@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -95,7 +96,13 @@ def resolve_stability_summary(
     )
     if unavailable:
         return StabilitySummary(
-            None, "poor", run_avg_pct, run_avg_score, limiting, instant, unavailable=True
+            None,
+            "poor",
+            run_avg_pct,
+            run_avg_score,
+            LIMITING_SENSOR_UNAVAILABLE,
+            instant,
+            unavailable=True,
         )
     current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
     return StabilitySummary(
@@ -255,6 +262,7 @@ def light_leak_codes(data: GrowboxCoordinatorData | None) -> frozenset[str]:
 
 
 type CarbonFilterStatus = Literal["ok", "warning", "replace"]
+type CarbonFilterSeverity = Literal["ok", "warning", "error"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -265,6 +273,27 @@ class CarbonFilterWear:
     max_hours: float
     wear_pct: float
     status: CarbonFilterStatus
+
+    @property
+    def display_pct(self) -> int:
+        """Floored integer percentage matching frontend ``akfDisplayPercent``."""
+        if not math.isfinite(self.wear_pct):
+            return 0
+        return max(0, math.floor(self.wear_pct))
+
+    @property
+    def severity(self) -> CarbonFilterSeverity:
+        """Unified AKF severity: ``error`` when overdue (>= 100%), ``warning`` at 80–99%."""
+        if self.wear_pct >= 100.0:
+            return "error"
+        if self.wear_pct >= 80.0:
+            return "warning"
+        return "ok"
+
+    @property
+    def alert_severity(self) -> Literal["warning", "error"]:
+        """Tier-1 alert severity: ``warning`` (amber) at 95–99% and ``error`` (red) at >= 100%."""
+        return "error" if self.wear_pct >= 100.0 else "warning"
 
 
 def _classify_akf_status(wear_pct: float) -> CarbonFilterStatus:
@@ -285,9 +314,21 @@ def compute_carbon_filter_wear(
     )
     if not has_akf:
         return None
-    wear_hours = round(max(0.0, counters.carbon_filter_wear_hours), 1)
+    raw_hours = (
+        counters.carbon_filter_wear_hours
+        if math.isfinite(counters.carbon_filter_wear_hours)
+        else 0.0
+    )
+    raw_hours = max(0.0, raw_hours)
     max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    wear_pct = round((wear_hours / max_hours) * 100.0, 1) if max_hours > 0.0 else 0.0
+    raw_pct = (raw_hours / max_hours) * 100.0 if max_hours > 0.0 else 0.0
+    wear_hours = round(raw_hours, 1)
+    wear_pct = round(raw_pct, 1)
+    # Never let 1-decimal rounding push wear across the 80% / 95% / 100% thresholds early.
+    for boundary in (80.0, 95.0, 100.0):
+        if raw_pct < boundary <= wear_pct:
+            wear_pct = round(boundary - 0.1, 1)
+            break
     return CarbonFilterWear(
         wear_hours=wear_hours,
         max_hours=max_hours,
@@ -352,7 +393,15 @@ def evaluate_growbox_alerts(
     """Evaluate all growbox P0/P1/advisory alerts once as a domain read model."""
     leaks = light_leak_codes(data)
     if data is None:
-        return GrowboxAlertSnapshot(light_leak_codes=leaks)
+        stored = getattr(coord, "stored_state", None)
+        wear = (
+            compute_carbon_filter_wear(coord.entry, stored.counters) if stored is not None else None
+        )
+        filter_replace = wear if wear is not None and wear.status == "replace" else None
+        return GrowboxAlertSnapshot(
+            light_leak_codes=leaks,
+            carbon_filter_replace=filter_replace,
+        )
 
     lung_sub = coord.lung_room_subentry
     fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()

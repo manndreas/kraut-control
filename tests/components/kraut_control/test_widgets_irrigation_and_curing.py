@@ -822,7 +822,17 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
     assert res["burp_needed_count"] == 1
     assert str(res["journal_path"]).endswith("-journal")
     assert res["drying"] is not None
+    assert res["drying"]["planned_drying_days"] == 14
+    assert res["drying"]["planned_drying_is_custom"] is False
     assert res["drying"]["equilibrium_state"] == "holding"
+    await coord.async_set_phase_plan(phase_days={"drying": 9})
+    custom_plan_res = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )
+    assert custom_plan_res["drying"] is not None
+    assert custom_plan_res["drying"]["planned_drying_days"] == 9
+    assert custom_plan_res["drying"]["planned_drying_is_custom"] is True
+    await coord.async_set_phase_plan(reset_to_defaults=True)
     assert res["drying"]["temp_check"]["status"] == "ok"
     assert res["drying"]["rh_check"]["status"] == "ok"
     assert [c["rh_status"] for c in res["containers"]] == ["burp_needed", "in_band", "too_dry"]

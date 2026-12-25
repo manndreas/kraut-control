@@ -146,8 +146,8 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert proj_state is not None
     assert proj_state.attributes.get("state_class") is None
     assert proj_state.attributes["warmup_complete"] is True
-    # 43d elapsed in EARLY_FLOWER clamps remaining days to the LATE_FLOWER baseline (17d)
-    assert proj_state.attributes["assumed_remaining_days"] == 17
+    # 43d elapsed in EARLY_FLOWER clamps remaining days to the LATE_FLOWER+DRYING baseline (21d)
+    assert proj_state.attributes["assumed_remaining_days"] == 21
     assert float(proj_state.state) > float(cost_state.state)
 
     # Under 24h elapsed on Tent 2 -> state is unknown (warmup_complete=False)
@@ -164,7 +164,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert proj_t2.state == "unknown"
     assert proj_t2.attributes["warmup_complete"] is False
 
-    # Autoflower genetics uses a shorter remaining-days estimate (29d vs 38d)
+    # Autoflower genetics uses a shorter remaining-days estimate (33d vs 42d)
     hass.config_entries.async_update_entry(
         tent2, data={**tent2.data, CONF_GENETICS_TYPE: "autoflower"}
     )
@@ -180,8 +180,8 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     proj_t2_auto = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
     assert proj_t2_auto is not None
     assert proj_t2_auto.attributes["genetics"] == "autoflower"
-    # Day 6 of EARLY_FLOWER (5 elapsed days) trims Autoflower baseline 29d -> 24d
-    assert proj_t2_auto.attributes["assumed_remaining_days"] == 24
+    # Day 6 of EARLY_FLOWER (5 elapsed days) trims Autoflower baseline 33d -> 28d
+    assert proj_t2_auto.attributes["assumed_remaining_days"] == 28
 
     # Target set_phase_day by entity_id and finish_run(curing) by device_id
     await hass.services.async_call(

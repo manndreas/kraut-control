@@ -109,7 +109,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
 
   // Jar status icons, tones, and i18n keys
   for (const [st, icon, tone, key] of [
-    ["burp_needed", "mdi:alert-outline", "error", "status_burp_needed"],
+    ["burp_needed", "mdi:alert-outline", "warn", "status_burp_needed"],
     ["elevated", "mdi:water-alert-outline", "warn", "status_elevated"],
     ["in_band", "mdi:check-circle-outline", "ok", "status_in_band"],
     ["dry", "mdi:arrow-down-circle-outline", "info", "status_dry"],
@@ -155,7 +155,7 @@ test("pure curing helpers compute shared gauge scales, icons, tones, ages, defau
   );
   assert.equal(
     formatRelativeBurpAge("2026-12-18T16:00:00Z", baseMs, CURING_CARD_I18N.en),
-    "4h ago",
+    "4 h ago",
   );
   assert.equal(
     formatRelativeBurpAge("2026-12-16T18:00:00Z", baseMs, CURING_CARD_I18N.de),
@@ -295,7 +295,8 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   const jar1Pill = root.querySelector('[data-jar-status-pill="jar1"]') as HTMLElement;
   assert.equal(jar1Pill.tagName, "BUTTON");
   assert.equal(jar1Pill.getAttribute("role"), null);
-  assert.ok(jar1Pill.classList.contains("is-error"));
+  assert.ok(jar1Pill.classList.contains("is-warn"));
+  assert.ok(root.querySelector(".cur-burp-banner.is-warn"));
   assert.ok(root.querySelector('[data-jar-id="jar1"].is-burp-needed'));
 
   const jar2Pill = root.querySelector('[data-jar-status-pill="jar2"]') as HTMLElement;
@@ -1031,12 +1032,12 @@ test("curing-card guards display-only setConfig, in-flight target switches, disa
     await settle(card);
     pushCb?.(timedPayload);
     await settle(card);
-    assert.ok((root.textContent || "").includes("10m ago"));
+    assert.ok((root.textContent || "").includes("10 min ago"));
 
     vi.setSystemTime(new Date("2026-12-18T20:15:00Z"));
     document.dispatchEvent(new Event("visibilitychange"));
     await settle(card);
-    assert.ok((root.textContent || "").includes("25m ago"));
+    assert.ok((root.textContent || "").includes("25 min ago"));
   } finally {
     vi.useRealTimers();
   }
@@ -1138,4 +1139,161 @@ test("curing-card suppresses detached burp logging state/toast and keeps burp li
   } finally {
     window.removeEventListener("hass-notification", onNotif);
   }
+});
+
+test("curing-card suppresses top burp banner when suppress_redundant_alerts is true while preserving jar-row indicators", async () => {
+  const card = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Drying Tent", suppress_redundant_alerts: true, language: "en" },
+    hass: createMockHass({ payload: makePayload() }).hass,
+  });
+  const root = card.shadowRoot!;
+  assert.equal(root.querySelector('[data-burp-banner="true"]'), null);
+  assert.ok(root.querySelector('.cur-jar.is-burp-needed[data-jar-id="jar1"]'));
+  assert.ok(root.querySelector('[data-log-burp="true"]'));
+});
+
+test("curing-card shows admin-only Add curing container link in drying/curing empty states and hides it for non-admins", async () => {
+  const navPaths: string[] = [];
+  const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+    navPaths.push(String(url));
+  });
+  try {
+    // 1) Admin in curing phase with 0 containers -> shows Add curing container CTA -> opens integration page
+    const curingEmptyPayload = makePayload({
+      phase: "curing",
+      phase_day: 5,
+      drying: null,
+      containers: [],
+      burp_needed_count: 0,
+    });
+    const adminCard = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Dry Box", language: "en" },
+      hass: createMockHass({ user: { is_admin: true }, payload: curingEmptyPayload }).hass,
+    });
+    const addBtnCuring = adminCard.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-add-curing-container="true"]',
+    );
+    assert.ok(addBtnCuring);
+    addBtnCuring.click();
+    assert.equal(navPaths.at(-1), "/config/integrations/integration/kraut_control");
+
+    // 2) Admin in drying phase with 0 containers -> shows empty-drying-containers row with Add CTA
+    const dryingEmptyPayload = makePayload({
+      phase: "drying",
+      containers: [],
+      burp_needed_count: 0,
+    });
+    const dryingAdminCard = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Dry Box", language: "en" },
+      hass: createMockHass({ user: { is_admin: true }, payload: dryingEmptyPayload }).hass,
+    });
+    assert.ok(dryingAdminCard.shadowRoot!.querySelector('[data-empty-drying-containers="true"]'));
+    const addBtnDrying = dryingAdminCard.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-add-curing-container="true"]',
+    );
+    assert.ok(addBtnDrying);
+    addBtnDrying.click();
+    assert.equal(navPaths.at(-1), "/config/integrations/integration/kraut_control");
+
+    // 3) Non-admin hides the integration CTA in both curing and drying empty states
+    const nonAdminCuring = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Dry Box", language: "en" },
+      hass: createMockHass({ user: { is_admin: false }, payload: curingEmptyPayload }).hass,
+    });
+    assert.equal(
+      nonAdminCuring.shadowRoot!.querySelector('[data-add-curing-container="true"]'),
+      null,
+    );
+
+    const nonAdminDrying = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Dry Box", language: "en" },
+      hass: createMockHass({ user: { is_admin: false }, payload: dryingEmptyPayload }).hass,
+    });
+    assert.equal(
+      nonAdminDrying.shadowRoot!.querySelector('[data-add-curing-container="true"]'),
+      null,
+    );
+    assert.equal(
+      nonAdminDrying.shadowRoot!.querySelector('[data-empty-drying-containers="true"]'),
+      null,
+    );
+  } finally {
+    pushSpy.mockRestore();
+  }
+});
+
+test("curing-card distinguishes planned_drying_is_custom false vs true (EN/DE), hides CTA on journal_path: null, and uses impersonal German empty hint", async () => {
+  // 1) planned_drying_is_custom: false displays typical 10–14 d band even when planned_drying_days is present
+  const defaultPlanPayload = makePayload({
+    journal_path: null,
+    drying: makeDrying({
+      drying_day: 6,
+      typical_days_band: [10, 14],
+      planned_drying_days: 12,
+      planned_drying_is_custom: false,
+      equilibrium_ready: true,
+      equilibrium_state: "ready",
+      equilibrium_hours: 24,
+      equilibrium_pct: 100,
+    }),
+  });
+  const card = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Dry Box", language: "en" },
+    hass: createMockHass({ payload: defaultPlanPayload }).hass,
+  });
+  assert.equal(card.shadowRoot!.querySelector(".cur-day-ref")?.textContent?.trim(), "10–14 d");
+  // payload journal_path: null hides [data-open-run] even when equilibrium_ready is true
+  assert.equal(card.shadowRoot!.querySelector('[data-open-run="true"]'), null);
+
+  // Explicit config journal_path: null also hides [data-open-run] even when payload provides journal_path
+  const configNullCard = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Dry Box", language: "en", journal_path: null },
+    hass: createMockHass({
+      payload: { ...defaultPlanPayload, journal_path: "/kraut-control/dry-journal" },
+    }).hass,
+  });
+  assert.equal(configNullCard.shadowRoot!.querySelector('[data-open-run="true"]'), null);
+
+  // 2) planned_drying_is_custom: true shows "Plan: 12 d" (EN) and "Plan: 12\u00a0T." (DE)
+  const customPlanPayload = makePayload({
+    drying: makeDrying({
+      drying_day: 6,
+      typical_days_band: [10, 14],
+      planned_drying_days: 12,
+      planned_drying_is_custom: true,
+    }),
+  });
+  const cardEn = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Dry Box", language: "en" },
+    hass: createMockHass({ payload: customPlanPayload }).hass,
+  });
+  assert.equal(cardEn.shadowRoot!.querySelector(".cur-day-ref")?.textContent?.trim(), "Plan: 12 d");
+
+  const cardDe = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Dry Box", language: "de" },
+    hass: createMockHass({ payload: customPlanPayload }).hass,
+  });
+  assert.equal(
+    cardDe.shadowRoot!.querySelector(".cur-day-ref")?.textContent?.trim(),
+    "Plan: 12\u00a0T.",
+  );
+
+  // 3) German empty_drying_containers_hint uses impersonal copy (no "du"/"deine")
+  const emptyDe = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Dry Box", language: "de" },
+    hass: createMockHass({
+      user: { is_admin: true },
+      payload: makePayload({
+        phase: "drying",
+        containers: [],
+        burp_needed_count: 0,
+      }),
+    }).hass,
+  });
+  const hintText = emptyDe.shadowRoot!.querySelector(".cur-empty-jars-hint")?.textContent?.trim();
+  assert.equal(
+    hintText,
+    "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen.",
+  );
+  assert.equal(/\b(du|dein|deine|deinen|deiner)\b/i.test(hintText || ""), false);
 });

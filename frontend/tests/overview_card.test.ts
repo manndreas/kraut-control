@@ -5,8 +5,8 @@ import {
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
+  formatOverviewStabilityPct,
   formatOverviewTargetBandParts,
-  formatOverviewWholePct,
   operatingModeIcon,
   overviewMetricStatusIcon,
   overviewStabilityIcon,
@@ -107,7 +107,11 @@ describe("overview pure helpers", () => {
       unit: "\u00a0%",
     });
     expect(formatOverviewTargetBandParts("vpd", [1.1, 1.5], "de")).toEqual({
-      range: "1,1–1,5",
+      range: "1,10–1,50",
+      unit: " kPa",
+    });
+    expect(formatOverviewTargetBandParts("vpd", [1.3, 1.6], "en")).toEqual({
+      range: "1.30–1.60",
       unit: " kPa",
     });
     expect(formatOverviewTargetBandParts("vpd", null, "en")).toBeNull();
@@ -118,9 +122,9 @@ describe("overview pure helpers", () => {
     expect(formatOverviewCuringRange(61.0, null, "de")).toBe("61\u00a0%");
     expect(formatOverviewCuringRange(null, 62.0, "en")).toBeNull();
 
-    expect(formatOverviewWholePct(88.6, "en")).toBe("89%");
-    expect(formatOverviewWholePct(88.6, "de")).toBe("89\u00a0%");
-    expect(formatOverviewWholePct(null, "en")).toBe("—");
+    expect(formatOverviewStabilityPct(88.6, "en")).toBe("88.6%");
+    expect(formatOverviewStabilityPct(88.6, "de")).toBe("88,6\u00a0%");
+    expect(formatOverviewStabilityPct(null, "en")).toBe("—");
     expect(formatOverviewHours(14.0, "en")).toBe("14");
     expect(formatOverviewHours(14.5, "de")).toBe("14,5");
     expect(formatOverviewHours(Number.NaN, "en")).toBe("0");
@@ -363,7 +367,7 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     assert.equal(moreInfoIds.at(-1), "light.grow_light");
 
     const stabBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="stability"]');
-    assert.ok(stabBtn?.textContent?.includes("Stability 89%"));
+    assert.ok(stabBtn?.textContent?.includes("Stability 88.6%"));
     assert.ok(stabBtn?.querySelector(".ov-stab-icon"));
     stabBtn?.click();
     assert.equal(moreInfoIds.at(-1), "sensor.flower_tent_1_stability");
@@ -412,7 +416,11 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
       '[data-alert-item="carbon_filter_replace"] .ov-alert-main',
     );
     assert.ok(akfAlertBtn);
-    assert.equal(akfAlertBtn.title, "Open Run & Journal");
+    assert.equal(akfAlertBtn.title, "Open Run & journal");
+    assert.equal(
+      akfAlertBtn.querySelector(".ov-alert-affordance")?.getAttribute("icon"),
+      "mdi:chevron-right",
+    );
     akfAlertBtn.click();
     assert.equal(pushSpy.mock.calls.at(-1)?.[2], "/kraut-control/flower_tent_1-journal");
   } finally {
@@ -1540,4 +1548,70 @@ test("overview card renders manual operating mode pill and null disabled target 
   const pill = card.shadowRoot?.querySelector(".ov-mode-pill.mode-manual");
   assert.ok(pill);
   assert.ok(pill.textContent?.includes("Manual"));
+});
+
+test("overview card formats Leaf VPD targets to 2 decimals (1.30–1.60 kPa) and keeps Limited chip non-clickable when settings_path is null", async () => {
+  const card = await mountCard(KrautControlOverviewCard, {
+    config: { growbox: "Late Flower Tent", language: "en" },
+    hass: createMockHass({
+      user: { is_admin: true },
+      payload: makeOverviewPayload({
+        growbox: "Late Flower Tent",
+        settings_path: null,
+        metrics: {
+          temp: {
+            value: 24.0,
+            unit: "°C",
+            target_band: [22.0, 26.0],
+            status: "in_range",
+            entity_id: "sensor.t",
+          },
+          rh: {
+            value: 45.0,
+            unit: "%",
+            target_band: [40.0, 50.0],
+            status: "in_range",
+            entity_id: "sensor.rh",
+          },
+          vpd: {
+            value: 1.45,
+            unit: "kPa",
+            target_band: [1.3, 1.6],
+            status: "in_range",
+            entity_id: "sensor.vpd",
+          },
+        },
+        status: {
+          state: "dehumidifying",
+          label: "Dehumidifying",
+          reason: "RH high",
+          priority: "P2",
+          excluded_actuators_count: 0,
+          excluded_actuator_names: [],
+          timers: [],
+          limited_actuators: [
+            {
+              actuator_id: "fan.exh",
+              role: "exhaust_fan",
+              role_label: "Exhaust fan",
+              kind: "user_max",
+              unconstrained_pct: 100,
+              applied_pct: 60,
+              safety_purge_capped: false,
+            },
+          ],
+        },
+      }),
+    }).hass,
+  });
+
+  const root = card.shadowRoot!;
+  const vpdTile = root.querySelector<HTMLButtonElement>('[data-kpi="vpd"]');
+  assert.ok(vpdTile);
+  assert.ok(vpdTile.textContent?.includes("1.30–1.60 kPa"));
+  assert.ok(vpdTile.getAttribute("aria-label")?.includes("1.30–1.60 kPa"));
+
+  // Even for admin users, settings_path: null renders Limited chip as non-clickable <span>
+  assert.equal(root.querySelector("button[data-limited-settings]"), null);
+  assert.ok(root.querySelector('span[data-limited-settings="info"]'));
 });

@@ -505,4 +505,57 @@ describe("Field Guide locale versioning, CalcController guards, and live cross-t
     await card.updateComplete;
     assert.equal(root.querySelector('[data-ai-save-panel="true"]'), null);
   });
+
+  test("DLI calculator suppresses contradictory generic Vegetative stage badge when synced Flower tent target matches", async () => {
+    window.sessionStorage?.clear?.();
+    const card = await mountCard(KrautControlFieldGuideCard, {
+      config: {
+        language: "en",
+        available_locales: ["en", "de"],
+        locale_base_url: "/kraut_control_static/field_guide_locale",
+        initial_tab: "calculators",
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+        tent_contexts: [
+          {
+            entry_id: "flower_1",
+            name: "Flower Tent 1",
+            phase: "late_flower",
+            targets: { hours_on: 12, dli: [35, 45] },
+            entities: {
+              status: "sensor.f1_status",
+              ppfd: "sensor.f1_ppfd",
+            },
+          },
+        ],
+      },
+      hass: {
+        locale: { language: "en" },
+        states: {
+          "sensor.f1_status": { state: "optimal", attributes: { is_lights_on: true } },
+          // 900 µmol/m²/s * 12 h = 38.9 mol/m²/d (inside Flower 35–45, previously clashed with generic Vegetative 18–40)
+          "sensor.f1_ppfd": { state: "900", attributes: {} },
+        },
+        callWS: async <T = unknown>(): Promise<T> => ({}) as T,
+      },
+    });
+
+    const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+    assert.equal(root.getElementById("out-dli-badge"), null);
+    const tentBadge = mustEl<HTMLElement>(
+      root.getElementById("out-dli-tent-badge"),
+      "#out-dli-tent-badge",
+    );
+    assert.ok(tentBadge.classList.contains("badge-ok"));
+    assert.ok(tentBadge.textContent?.includes("Flower Tent 1"));
+    assert.ok(tentBadge.textContent?.includes("35–45"));
+
+    // Dragging PPFD below Flower target restores generic stage badge alongside tent warning badge
+    const ppfdIn = mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd");
+    ppfdIn.value = "350";
+    ppfdIn.dispatchEvent(new Event("input"));
+    await card.updateComplete;
+    assert.ok(root.getElementById("out-dli-badge"));
+    assert.ok(root.getElementById("out-dli-tent-badge")?.classList.contains("badge-warn"));
+  });
 });

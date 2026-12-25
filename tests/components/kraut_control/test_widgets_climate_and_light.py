@@ -686,3 +686,271 @@ async def test_widget_unavailable_and_optional_status_tile_branches(
     assert "maintenance_pause_ends_entity" not in tiles[0]
     assert "manual_hold_ends_entity" not in tiles[0]
     assert "alerts" not in tiles[0]
+
+
+async def test_climate_targets_lung_room_scope_multi_tent_diagnostics_and_edges(
+    hass: HomeAssistant,
+) -> None:
+    """Verify climate_targets scope='lung_room' with multi-tent Δ moisture attribution and edges."""
+    from custom_components.kraut_control.frontend import build_climate_targets_response
+    from custom_components.kraut_control.frontend.const import WS_TYPE_CLIMATE_TARGETS
+
+    # Tent without a Lung Room returns clean found=False for scope='lung_room'
+    no_lr_tent = await _setup_widget_tent(
+        hass,
+        name="Solo Tent",
+        with_light=False,
+        with_irrigation=False,
+        with_lung_room=False,
+    )
+    no_lr_res = build_climate_targets_response(
+        hass, growbox="Solo Tent", language="en", scope="lung_room"
+    )
+    assert no_lr_res["found"] is False
+    assert no_lr_res["empty_message"]
+
+    # Unknown scope falls back cleanly to growbox mode
+    fallback_res = build_climate_targets_response(
+        hass, growbox="Solo Tent", language="en", scope="unexpected_scope"
+    )
+    assert fallback_res["found"] is True
+    assert fallback_res["scope"] == "growbox"
+
+    # Two tents sharing one Lung Room (distinct tent climates -> distinct per-tent Δ moisture)
+    tent_a = await _setup_widget_tent(
+        hass,
+        name="Veg Room Tent",
+        with_light=False,
+        with_irrigation=False,
+        with_lung_room=True,
+    )
+    tent_b = await _setup_widget_tent(
+        hass,
+        name="Bloom Room Tent",
+        with_light=False,
+        with_irrigation=False,
+        with_lung_room=True,
+        share_lung_room_from=tent_a,
+    )
+    # Also add a tent in a DIFFERENT Lung Room to ensure room_key filtering excludes unrelated rooms
+    from custom_components.kraut_control.const import (
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    other_room_tent = make_growbox_entry(
+        name="Other Room Tent",
+        temp_sensors=("sensor.wt_t",),
+        humidity_sensors=("sensor.wt_h",),
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement Cellar",
+                "unique_id": "basement_cellar",
+                "data": {
+                    CONF_ROOM_NAME: "Basement Cellar",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.wt_room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.wt_room_h"],
+                },
+            }
+        ],
+    )
+    other_room_tent.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(other_room_tent.entry_id)
+    await hass.async_block_till_done()
+
+    # Give room sensors fractional readings to verify 1-decimal precision on Temp/RH and 2 on VPD
+    hass.states.async_set("sensor.wt_room_t", "20.4")
+    hass.states.async_set("sensor.wt_room_h", "46.5")
+    await tent_a.runtime_data.coordinator.async_refresh()
+    await tent_b.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    # Exercise live WS handler with scope='lung_room'
+    ws_handler, ws_schema = hass.data["websocket_api"][WS_TYPE_CLIMATE_TARGETS]
+    conn = MagicMock()
+    ws_handler(
+        hass,
+        conn,
+        ws_schema(
+            {
+                "id": 211,
+                "type": WS_TYPE_CLIMATE_TARGETS,
+                "growbox": "Veg Room Tent",
+                "scope": "lung_room",
+                "language": "en",
+            }
+        ),
+    )
+    res = conn.send_result.call_args[0][1]
+    assert res["found"] is True
+    assert res["scope"] == "lung_room"
+    assert res["room_name"] == "Living Room"
+    assert res["growbox"] == "Veg Room Tent"
+    assert res["live"]["temp_c"] == 20.4
+    assert res["live"]["rh_pct"] == 46.5
+    assert isinstance(res["live"]["vpd_kpa"], float)
+    assert res["unavailable"] == {"vpd": False, "temp": False, "rh": False}
+    assert res["entities"]["temp"] is not None
+    assert res["entities"]["rh"] is not None
+    assert res["entities"]["vpd"] is not None
+    assert res["entities"]["status"] is not None
+    assert res["entities"]["phase"] is None
+    assert res["targets"]["vpd_kpa"] is None
+    assert res["targets"]["rh_pct"] is None
+    assert res["targets"]["day_temp_c"] == res["targets"]["night_temp_c"]
+    assert res["targets"]["day_temp_c"] is not None
+    assert res["targets"]["hard_max_rh_pct"] == 62.0
+    assert res["targets"]["akf_cap_active"] is False
+    assert res["dark_intervals"] == []
+    assert "photoperiod" not in res
+    assert "probes" not in res
+
+    diag = res["room_diagnostics"]
+    assert isinstance(diag["dew_point_c"], float)
+    assert diag["dew_point_entity_id"] is not None
+    assert isinstance(diag["abs_humidity_g_m3"], float)
+    assert diag["abs_humidity_entity_id"] is not None
+    deltas = diag["moisture_deltas"]
+    assert [d["growbox"] for d in deltas] == ["Veg Room Tent", "Bloom Room Tent"]
+    for item in deltas:
+        assert isinstance(item["delta_g_m3"], float)
+        assert item["entity_id"] is not None
+
+    # Unavailable room entities mask live readings & diagnostics honestly
+    hass.states.async_set(str(res["entities"]["temp"]), STATE_UNAVAILABLE)
+    hass.states.async_set(str(res["entities"]["rh"]), STATE_UNAVAILABLE)
+    hass.states.async_set(str(res["entities"]["vpd"]), STATE_UNAVAILABLE)
+    hass.states.async_set(str(diag["dew_point_entity_id"]), STATE_UNAVAILABLE)
+    hass.states.async_set(str(diag["abs_humidity_entity_id"]), STATE_UNAVAILABLE)
+    hass.states.async_set(str(deltas[0]["entity_id"]), STATE_UNAVAILABLE)
+    unavail = build_climate_targets_response(
+        hass, growbox="Veg Room Tent", language="en", scope="lung_room"
+    )
+    assert unavail["unavailable"] == {"vpd": True, "temp": True, "rh": True}
+    assert unavail["live"] == {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
+    assert unavail["room_diagnostics"]["dew_point_c"] is None
+    assert unavail["room_diagnostics"]["abs_humidity_g_m3"] is None
+    assert unavail["room_diagnostics"]["moisture_deltas"][0]["delta_g_m3"] is None
+    assert unavail["room_diagnostics"]["moisture_deltas"][1]["delta_g_m3"] is not None
+
+    # Graceful fallback when coordinator.data is None on primary & sibling
+    orig_a = tent_a.runtime_data.coordinator.data
+    orig_b = tent_b.runtime_data.coordinator.data
+    tent_a.runtime_data.coordinator.data = None
+    tent_b.runtime_data.coordinator.data = None
+    try:
+        cold = build_climate_targets_response(
+            hass, growbox="Veg Room Tent", language="en", scope="lung_room"
+        )
+        assert cold["found"] is True
+        assert cold["live"] == {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
+        assert cold["room_diagnostics"]["dew_point_c"] is None
+        assert cold["room_diagnostics"]["abs_humidity_g_m3"] is None
+        assert all(d["delta_g_m3"] is None for d in cold["room_diagnostics"]["moisture_deltas"])
+    finally:
+        tent_a.runtime_data.coordinator.data = orig_a
+        tent_b.runtime_data.coordinator.data = orig_b
+
+    assert no_lr_tent.entry_id
+
+
+async def test_climate_targets_lung_room_omitted_growbox_falls_back_to_active_lung_room_tent(
+    hass: HomeAssistant,
+) -> None:
+    """scope='lung_room' without growbox/entity_id resolves to the first active tent with a room."""
+    from types import MappingProxyType
+
+    from custom_components.kraut_control.const import (
+        CONF_MAX_ROOM_RH_PCT,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+    from custom_components.kraut_control.engine import OperatingMode
+    from custom_components.kraut_control.frontend.widgets import build_climate_targets_response
+
+    hass.states.async_set("sensor.fb_t0", "24.0")
+    hass.states.async_set("sensor.fb_h0", "55.0")
+    hass.states.async_set("sensor.fb_t1", "24.5")
+    hass.states.async_set("sensor.fb_h1", "54.0")
+    hass.states.async_set("sensor.fb_t2", "23.5")
+    hass.states.async_set("sensor.fb_h2", "52.0")
+    hass.states.async_set("sensor.fb_rt", "20.2")
+    hass.states.async_set("sensor.fb_rh", "47.0")
+
+    # loaded[0]: NO Lung Room
+    plain = make_growbox_entry(
+        name="Plain First Tent",
+        temp_sensors=("sensor.fb_t0",),
+        humidity_sensors=("sensor.fb_h0",),
+    )
+    # loaded[1]: has Lung Room but in Standby
+    standby_lr = make_growbox_entry(
+        name="Standby LR Tent",
+        temp_sensors=("sensor.fb_t1",),
+        humidity_sensors=("sensor.fb_h1",),
+        operating_mode=OperatingMode.STANDBY.value,
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTFBLRSTANDBY0001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement Lab",
+                "unique_id": "basement_lab",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Basement Lab",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.fb_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.fb_rh"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    # loaded[2]: has Lung Room and is actively controlling (Autopilot)
+    active_lr = make_growbox_entry(
+        name="Active LR Tent",
+        temp_sensors=("sensor.fb_t2",),
+        humidity_sensors=("sensor.fb_h2",),
+        operating_mode=OperatingMode.AUTOPILOT.value,
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTFBLRACTIVE00001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement Lab",
+                "unique_id": "basement_lab",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Basement Lab",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.fb_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.fb_rh"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    for entry in (plain, standby_lr, active_lr):
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Omitted growbox/entity_id skips plain loaded[0] and prefers actively controlling tent
+    res = build_climate_targets_response(hass, scope="lung_room", language="en")
+    assert res["found"] is True
+    assert res["scope"] == "lung_room"
+    assert res["growbox"] == "Active LR Tent"
+    assert res["room_name"] == "Basement Lab"
+
+    # Explicit growbox without Lung Room still honestly returns found=False
+    explicit = build_climate_targets_response(
+        hass, growbox="Plain First Tent", scope="lung_room", language="en"
+    )
+    assert explicit["found"] is False
+
+    for entry in (plain, standby_lr, active_lr):
+        assert await hass.config_entries.async_unload(entry.entry_id)

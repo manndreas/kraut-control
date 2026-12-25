@@ -397,7 +397,7 @@ export function renderTargetsTab({
                       ? "badge-danger"
                       : bandClass(live.rh, resolvedRhBand, 5)
                     : "badge-soft",
-                  live?.rh != null ? `${fmtNum(live.rh, sep, 0)}${pct}` : "",
+                  live?.rh != null ? `${fmtNum(live.rh, sep, 1)}${pct}` : "",
                   ent.rh,
                 );
                 const liveVpdChip = liveChip(
@@ -439,41 +439,51 @@ export function renderTargetsTab({
                       <span class="targets-light-pill">${light}</span>
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_temp}>
-                      <div class="targets-dual-val">
-                        <span class="targets-val-primary">${dayTemp}</span>
-                        ${
-                          sameDayNight
-                            ? nothing
-                            : html`
-                                <span class="targets-dual-sep" aria-hidden="true">/</span>
-                                <span class="targets-val-sub">
-                                  <span class="targets-val-tag targets-mobile-hide-tag">${nightShort} </span>${nightTemp}
-                                </span>
-                              `
-                        }
+                      <div class="targets-cell-inner">
+                        <div class="targets-dual-val">
+                          <span class="targets-val-primary">${dayTemp}</span>
+                          ${
+                            sameDayNight
+                              ? nothing
+                              : html`
+                                  <span class="targets-dual-sep" aria-hidden="true">/</span>
+                                  <span class="targets-val-sub">
+                                    <span class="targets-val-tag targets-mobile-hide-tag">${nightShort} </span>${nightTemp}
+                                  </span>
+                                `
+                          }
+                        </div>
+                        ${liveTempChip}
                       </div>
-                      ${liveTempChip}
                     </td>
                     <td class="targets-cell-metric" data-label=${t.col_rh}>
-                      <span class="targets-val-primary">${rh}</span>${liveRhChip}
+                      <div class="targets-cell-inner">
+                        <span class="targets-val-primary">${rh}</span>${liveRhChip}
+                      </div>
                     </td>
                     <td
                       class="targets-cell-metric ${vpd === "—" && liveVpdChip === nothing ? "is-empty" : ""}"
                       data-label=${t.col_vpd}
                     >
-                      <span class="targets-val-primary">${vpd}</span>${liveVpdChip}
+                      <div class="targets-cell-inner">
+                        <span class="targets-val-primary">${vpd}</span>${liveVpdChip}
+                      </div>
                     </td>
                     <td
                       class="targets-cell-metric ${dli === "—" && liveDliChip === nothing ? "is-empty" : ""}"
                       data-label=${t.col_dli}
                     >
-                      <span class="targets-val-primary">${dli}</span>${liveDliChip}
+                      <div class="targets-cell-inner">
+                        <span class="targets-val-primary">${dli}</span>${liveDliChip}
+                      </div>
                     </td>
                     <td
                       class="targets-cell-metric ${ppfd === "—" && livePpfdChip === nothing ? "is-empty" : ""}"
                       data-label=${t.col_ppfd}
                     >
-                      <span class="targets-val-primary">${ppfd}</span>${livePpfdChip}
+                      <div class="targets-cell-inner">
+                        <span class="targets-val-primary">${ppfd}</span>${livePpfdChip}
+                      </div>
                     </td>
                   </tr>
                 `;

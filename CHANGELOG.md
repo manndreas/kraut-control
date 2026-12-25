@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Enriched Cockpit Status Card & compact Run Summary in Column 1:**
+  - Added the live push WebSocket endpoint `kraut_control/status_telemetry`
+    (`kraut_control/subscribe_status_telemetry`) and an optional
+    `show_telemetry: true` mode on `custom:kraut-control-status-card` (enabled
+    automatically in each growbox's Cockpit while keeping Lung-Room and legacy
+    entity-only status cards zero-WS) displaying **Climate stability** (current
+    and run average), configured **CO₂** and total **Power** readings, active
+    **Quiet hours** / **Door open** pills, linked **Lung Room** intake climate
+    (`°C`, `% RH`, `Δ g/m³`, and intake feasibility tooltip with 1-tap
+    navigation), and clickable **Active climate control** actuator chips
+    (exhaust, circulation, humidifier, dehumidifier, heater, cooler).
+  - Added a read-only `compact: true` summary mode (with `navigation_path`) to
+    `custom:kraut-control-run-card` and placed it beneath a **Run & journal**
+    heading at the bottom of Cockpit Column 1 — surfacing the clickable run
+    identity header, journal note & photo counts, advisory phase-plan /
+    harvest-window / trichome progress, run cost forecast, and a slim read-only
+    carbon-filter bar deep-linking directly into the matching **Run &
+    maintenance** tab/section while keeping lifecycle actions safely inside
+    **Run & journal** (and focusing the Cockpit navigation card cleanly on
+    **Devices & control**).
+- **Cross-tab UX handoffs, Lung Room climate chart & inline gradual light shift:**
+  - Upgraded the **Lung Room** tab with a unified
+    `custom:kraut-control-climate-chart-card` (`scope: lung_room`) showing
+    `Temp | RH | Air VPD` history, comfort band and mold ceiling overlays, and
+    clickable dew-point, absolute humidity, and per-tent moisture-delta
+    diagnostic chips, paired with clickable linked-growbox `context_links` on
+    the zero-WS Lung Room status card.
+  - Added an inline **Shift lights-on time gradually** control in **Settings →
+    Light & photoperiod** with live push updates, plus bidirectional navigation
+    links, cross-tab Settings/Run/Field Guide handoffs (deep-linking into
+    in-app Handbook chapters, Diagnostics, Calculators, My Setup, and filtered
+    Settings views), optional `dry_yield_grams` entry when finishing drying, a
+    direct **Finish run (Drying)** button on **Plan & harvest**, post-harvest
+    Column 2 promotion of **Drying & curing**, admin-only **Add curing
+    container** shortcuts, monitor-only 2-column compaction, and icon-only
+    utility tabs for setups with `4+` growboxes.
 - **Local Home Assistant deploy, rollback & official-release CLI:** Added
   `tools/deploy_ha.py` (backed by `tools/_ha_deploy/`, `.env.example`, and
   `make deploy-check` / `make deploy` / `make deploy-official`) to install or

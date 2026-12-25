@@ -13,6 +13,7 @@ import { KrautControlLightCycleCard } from "../../src/cards/light_cycle/light-cy
 import { KrautControlNavCard } from "../../src/cards/nav/nav-card.ts";
 import { KrautControlOverviewCard } from "../../src/cards/overview/overview-card.ts";
 import { KrautControlPhaseTipCard } from "../../src/cards/phase_tip/phase-tip-card.ts";
+import { KrautControlRunCard } from "../../src/cards/run/run-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
 import type { NavSummaryPayload } from "../../src/types.ts";
 import {
@@ -25,6 +26,10 @@ import {
   makeNavSummaryPayload,
   makeOverviewPayload,
   makePhaseTipPayload,
+  makeRunCarbonFilter,
+  makeRunPayload,
+  makeStatusActuatorChip,
+  makeStatusTelemetryPayload,
 } from "../fixtures/payloads.ts";
 import {
   assertZeroOverflow,
@@ -349,7 +354,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
       },
     ],
     field_guide_path: "/kraut-control/field-guide",
-    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing",
+    chapter_label: "Vollständiges Kapitel lesen: 08 – Ernte, Trocknung & Curing",
     chapter_url: "https://example.invalid/ch08.md",
   });
 
@@ -382,11 +387,13 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     expect(moreInfoId).toBe("select.blutezelt_growth_phase");
 
     const guideBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-guide-btn");
-    const chapterLink = card.shadowRoot?.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
+    const chapterLink = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      'button.pt-chapter-link[data-action="open-handbook-chapter"]',
+    );
     expect(guideBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
     expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    expect(chapterLink!.getAttribute("aria-label")).toBe(
-      "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing (öffnet in neuem Tab)",
+    expect(chapterLink!.textContent?.trim()).toContain(
+      "Vollständiges Kapitel lesen: 08 – Ernte, Trocknung & Curing",
     );
 
     for (const width of ["412px", "360px"]) {
@@ -1662,5 +1669,173 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
     mountedOverview.cleanup();
     mountedNav.cleanup();
     mountedLoading.cleanup();
+  }
+});
+
+test("enriched status-card telemetry and compact run-card render with zero overflow at 360px and 412px in real Chromium", async () => {
+  for (const width of [360, 412] as const) {
+    const statusCard = new KrautControlStatusCard();
+    statusCard.setConfig({
+      entity: "sensor.browser_tent_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      lung_room_path: "/kraut-control/lung-rooms",
+      language: "de",
+    });
+    const mountedStatus = mountInWrapper(width, statusCard);
+
+    const runCard = new KrautControlRunCard();
+    runCard.setConfig({
+      growbox: "Flower Tent 1",
+      show_header: false,
+      compact: true,
+      navigation_path: "/kraut-control/flower_tent_1-journal",
+      language: "de",
+    });
+    const mountedRun = mountInWrapper(width, runCard);
+
+    try {
+      statusCard.hass = createMockHass({
+        language: "de",
+        states: {
+          "sensor.browser_tent_status": {
+            state: "optimal",
+            attributes: {
+              status_reason: "VPD & Klima im Zielband",
+              active_priority: "P3_AGRONOMIC_TARGET",
+            },
+          },
+        },
+        payload: makeStatusTelemetryPayload({
+          language: "de",
+          quiet_hours_active: true,
+          door_open: true,
+          actuators: [
+            makeStatusActuatorChip({ role_label: "Abluft", actual_label: "25\u00a0%" }),
+            makeStatusActuatorChip({
+              actuator_id: "fan.circ",
+              entity_id: "fan.circ",
+              role: "circulation_fan",
+              role_label: "Umluft",
+              icon: "mdi:fan-auto",
+              actual_is_on: true,
+              actual_label: "30\u00a0%",
+              is_limited: true,
+            }),
+            makeStatusActuatorChip({
+              actuator_id: "switch.dehum",
+              entity_id: "switch.dehum",
+              role: "dehumidifier",
+              role_label: "Entfeuchter",
+              icon: "mdi:air-humidifier-off",
+              actual_is_on: false,
+              actual_label: "Aus",
+            }),
+          ],
+        }),
+      }).hass;
+
+      runCard.hass = createMockHass({
+        language: "de",
+        payload: makeRunPayload({
+          language: "de",
+          phase: "late_flower",
+          phase_label: "Späte Blüte / Reifung",
+          carbon_filter: makeRunCarbonFilter(),
+        }),
+      }).hass;
+
+      const telBlock = await waitForShadow<HTMLElement>(
+        statusCard,
+        '[data-telemetry-block="true"]',
+      );
+      expect(telBlock.querySelectorAll(".st-act-chip").length).toBe(3);
+      for (const btn of Array.from(
+        telBlock.querySelectorAll<HTMLButtonElement>("button.kc-chip, button.st-lung-row"),
+      )) {
+        expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      }
+      assertZeroOverflow(statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+
+      const compactCard = await waitForShadow<HTMLElement>(
+        runCard,
+        'ha-card[data-run-compact="true"]',
+      );
+      expect(compactCard.querySelector('[data-compact-akf="true"]')).not.toBeNull();
+      expect(compactCard.querySelector('button[data-run-head-nav="true"]')).not.toBeNull();
+      expect(compactCard.querySelector('[role="tablist"]')).toBeNull();
+      assertZeroOverflow(compactCard);
+    } finally {
+      mountedStatus.cleanup();
+      mountedRun.cleanup();
+    }
+  }
+});
+
+test("enriched status-card and compact run-card mirror directional icons and keep zero overflow in RTL", async () => {
+  const statusCard = new KrautControlStatusCard();
+  statusCard.setAttribute("dir", "rtl");
+  statusCard.setConfig({
+    entity: "sensor.rtl_tent_status",
+    growbox: "Flower Tent 1",
+    show_telemetry: true,
+    lung_room_path: "/kraut-control/lung-rooms",
+    alerts: [
+      {
+        entity: "binary_sensor.rtl_room_mold",
+        kind: "lung_room_mold_risk",
+        severity: "error",
+        navigation_path: "/kraut-control/lung-rooms",
+      },
+    ],
+    language: "en",
+  });
+  const mStatus = mountInWrapper(380, statusCard);
+
+  const runCard = new KrautControlRunCard();
+  runCard.setAttribute("dir", "rtl");
+  runCard.setConfig({
+    growbox: "Flower Tent 1",
+    show_header: false,
+    compact: true,
+    navigation_path: "/kraut-control/flower_tent_1-journal",
+    language: "en",
+  });
+  const mRun = mountInWrapper(380, runCard);
+
+  try {
+    statusCard.hass = createMockHass({
+      states: {
+        "sensor.rtl_tent_status": {
+          state: "optimal",
+          attributes: { status_reason: "In band", active_priority: "P3_AGRONOMIC_TARGET" },
+        },
+        "binary_sensor.rtl_room_mold": {
+          state: "on",
+          attributes: {},
+        },
+      },
+      payload: makeStatusTelemetryPayload(),
+    }).hass;
+    runCard.hass = createMockHass({
+      payload: makeRunPayload({
+        phase: "late_flower",
+        phase_label: "Late flower / ripening",
+        carbon_filter: makeRunCarbonFilter(),
+      }),
+    }).hass;
+
+    const lungChevron = await waitForShadow<HTMLElement>(statusCard, ".st-lung-chevron");
+    const alertArrow = statusCard.shadowRoot!.querySelector<HTMLElement>(".st-alert-affordance")!;
+    expect(getComputedStyle(lungChevron).scale).toBe("-1 1");
+    expect(getComputedStyle(alertArrow).scale).toBe("-1 1");
+    assertZeroOverflow(statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+
+    const runHeadChevron = await waitForShadow<HTMLElement>(runCard, ".run-head-chevron");
+    expect(getComputedStyle(runHeadChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
+    assertZeroOverflow(runCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+  } finally {
+    mStatus.cleanup();
+    mRun.cleanup();
   }
 });

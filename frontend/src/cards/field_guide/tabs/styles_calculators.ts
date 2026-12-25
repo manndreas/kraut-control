@@ -156,7 +156,7 @@ export const CALCULATORS_TAB_STYLES = css`
     padding: 7px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     font-size: var(--kc-font-xs);
     line-height: 1.35;
   }
@@ -370,7 +370,7 @@ export const CALCULATORS_TAB_STYLES = css`
   .metric-tile {
     border-radius: var(--kc-radius-m);
     padding: 9px 11px;
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     min-width: 0;
   }

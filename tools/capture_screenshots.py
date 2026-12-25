@@ -338,6 +338,12 @@ def _build_recorder_curves(steps: int) -> dict[str, Any]:
         ripple = 0.4 * math.sin(rem * 6.0 * math.pi)
         return round(48.7 + 2.2 * diurnal + ripple, 1)
 
+    def _room_vpd_curve(i: int) -> float:
+        rem = 1.0 - i / (steps - 1)
+        diurnal = math.cos(rem * 2.0 * math.pi)
+        ripple = -0.02 * math.sin(rem * 6.0 * math.pi)
+        return round(1.22 + 0.09 * diurnal + ripple, 2)
+
     return {
         "sensor.flower_tent_1_canopy_temperature": _temp_curve,
         "sensor.flower_tent_1_canopy_humidity": _rh_curve,
@@ -351,6 +357,9 @@ def _build_recorder_curves(steps: int) -> dict[str, Any]:
         "sensor.drying_tent_60_60_leaf_vpd": _dry_vpd_curve,
         "sensor.lung_room_temperature": _room_temp_curve,
         "sensor.lung_room_humidity": _room_rh_curve,
+        "sensor.grow_room_temperature": _room_temp_curve,
+        "sensor.grow_room_humidity": _room_rh_curve,
+        "sensor.grow_room_air_vpd": _room_vpd_curve,
     }
 
 
@@ -497,7 +506,11 @@ def _seed_recorder_history() -> None:
 
 
 def _recorder_entities_ready() -> bool:
-    """Return True once Recorder SQLite has committed initial rows for seeded demo entities."""
+    """Return True once Recorder SQLite has committed initial rows for seeded demo entities.
+
+    Includes the coupled Lung Room climate sensors (temperature, humidity, and air VPD)
+    so the Lung Room climate history chart always receives complete 24h seeded curves.
+    """
     db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
     if not db_path.exists():
         return False
@@ -506,6 +519,9 @@ def _recorder_entities_ready() -> bool:
         "sensor.flower_tent_1_leaf_vpd",
         "sensor.drying_tent_60_60_canopy_temperature",
         "sensor.lung_room_temperature",
+        "sensor.grow_room_temperature",
+        "sensor.grow_room_humidity",
+        "sensor.grow_room_air_vpd",
         "binary_sensor.window",
         "switch.room_dehumidifier",
     )
@@ -1823,7 +1839,14 @@ async def _capture_group_subviews(worker: _WorkerState, *, entry1_id: str) -> No
         await worker.capture_fitted("subview-devices")
 
     if worker.wants("dashboard-lung-room"):
-        await worker.navigate("/kraut-control/lung-rooms")
+        await worker.navigate(
+            "/kraut-control/lung-rooms",
+            required_tags=(
+                "kraut-control-status-card",
+                "kraut-control-actuators-card",
+                "kraut-control-climate-chart-card",
+            ),
+        )
         await worker.capture_fitted("dashboard-lung-room")
 
     if worker.wants("dashboard-settings"):

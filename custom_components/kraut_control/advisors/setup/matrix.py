@@ -176,7 +176,10 @@ def _build_circulation_subsystem(
     tier = _best_tier([_entity_control_tier(hass, e) for e in circ_eids])
     details: list[DetailSpec] = []
     if circ_bindings:
-        details.append(DetailSpec("fans_count", params=(("count", len(circ_bindings)),)))
+        if len(circ_bindings) == 1:
+            details.append(DetailSpec("fans_count_one"))
+        else:
+            details.append(DetailSpec("fans_count", params=(("count", len(circ_bindings)),)))
         if any(b.mode_select is not None for b in circ_bindings):
             details.append(DetailSpec("controller_guard"))
     return tier, tuple(details), circ_eids
@@ -224,10 +227,15 @@ def _build_irrigation_capability(
         for s in irr_subs
     )
     irr_tier = TIER_VARIABLE if has_vwc else TIER_ON_OFF
+    is_single = len(irr_subs) == 1
+    if has_ec_ph:
+        summary_key = "irrigation_summary_ec_ph_one" if is_single else "irrigation_summary_ec_ph"
+    else:
+        summary_key = "irrigation_summary_one" if is_single else "irrigation_summary"
     irr_details = (
         DetailSpec(
-            "irrigation_summary_ec_ph" if has_ec_ph else "irrigation_summary",
-            params=(("count", len(irr_subs)),),
+            summary_key,
+            params=() if is_single else (("count", len(irr_subs)),),
             nested_keys=(
                 ("mode", "irrigation_mode_vwc" if has_vwc else "irrigation_mode_schedule"),
             ),

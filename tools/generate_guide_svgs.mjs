@@ -14,10 +14,7 @@ import {
   FALLBACK_SUBSTRATES,
 } from "../frontend/src/cards/field_guide/fallbacks.ts";
 import { svpKpa } from "../frontend/src/cards/field_guide/physics.ts";
-import {
-  renderBotanicalLeafEmblem,
-  renderSymptomSvg,
-} from "../frontend/src/cards/field_guide/svgs.ts";
+import { renderSymptomSvg } from "../frontend/src/cards/field_guide/svgs.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(repoRoot, "docs/images/guide");
@@ -1634,183 +1631,190 @@ function buildCh10ControlTheory() {
 
 function buildHowItWorks(theme) {
   const dark = theme === "dark";
-  const T = dark
+  // Colors match the KrautControl brand banner palette (docs/images/brand/logo-banner*.svg).
+  const C = dark
     ? {
-        cardBg1: "#1c2620",
-        cardBg2: "#161f1a",
-        cardBorder: "#32473a",
-        engineBg1: "#183823",
-        engineBg2: "#102718",
-        engineBorder: "#4caf50",
-        pillBg: "#1e472b",
-        emblemBg: "#235232",
-        pillBorder: "#38784b",
-        pillText: "#b8e6c2",
-        iconBg: "#23362b",
-        accent: "#5ac46b",
-        ink: "#e8f2eb",
-        muted: "#9bb3a3",
-        sub: "#7d9685",
-        leafTop: "#6cd47b",
-        leafMid: "#49ad59",
-        leafBot: "#2e7d3d",
-        leafStroke: "#0c2913",
-        leafVein: "#1a5226",
-        leafPetiole: "#07170b",
+        card: "#141B18",
+        inner: "#0E1310",
+        border: "#26352E",
+        borderHi: "#3C5448",
+        divider: "#202E27",
+        ink: "#EAF3EE",
+        muted: "#8BA295",
+        subtle: "#738A7D",
+        leaf: "#4ADE80",
+        leafLine: "#22C55E",
+        leafTintOpacity: "0.09",
+        sun: "#FBBF24",
+        sunLine: "#F59E0B",
+        sunTintOpacity: "0.12",
+        water: "#38BDF8",
+        waterTintOpacity: "0.12",
+        mint: "#34D399",
       }
     : {
-        cardBg1: "#ffffff",
-        cardBg2: "#f3f8f4",
-        cardBorder: "#c8d9cd",
-        engineBg1: "#e8f5eb",
-        engineBg2: "#d8eedd",
-        engineBorder: "#257a40",
-        pillBg: "#ffffff",
-        emblemBg: "#ffffff",
-        pillBorder: "#b4d4bd",
-        pillText: "#1f6134",
-        iconBg: "#e3f1e7",
-        accent: "#257a40",
-        ink: "#1a2e20",
-        muted: "#4a6151",
-        sub: "#637a6a",
-        leafTop: "#58ad61",
-        leafMid: "#43934c",
-        leafBot: "#2c6e35",
-        leafStroke: "#1c4a24",
-        leafVein: "#245c2d",
-        leafPetiole: "#1c4a24",
+        card: "#F7FAF8",
+        inner: "#FFFFFF",
+        border: "#D5E2DB",
+        borderHi: "#A9C2B4",
+        divider: "#E1ECE6",
+        ink: "#132019",
+        muted: "#4F6559",
+        subtle: "#647A6E",
+        leaf: "#16803C",
+        leafLine: "#16A34A",
+        leafTintOpacity: "0.07",
+        sun: "#D97706",
+        sunLine: "#D97706",
+        sunTintOpacity: "0.08",
+        water: "#0284C7",
+        waterTintOpacity: "0.08",
+        mint: "#059669",
       };
 
   const pfx = `hiw-${theme}`;
-  const cardW = 308;
-  const cardH = 108;
+  const brandFont = "Avenir Next, -apple-system, 'Segoe UI', system-ui, sans-serif";
+  const monoFont = "Menlo, ui-monospace, SFMono-Regular, monospace";
 
-  // Unified card builder: EVERY box uses identical icon placement, title/subtitle typography,
-  // and body lines aligned cleanly to the subtitle indent (x + 62).
-  const renderCard = ({ x, y, title, sub, line1, line2, iconSvg }) => `
-  <rect x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="14" fill="url(#${pfx}-card)" stroke="${T.cardBorder}" stroke-width="1.5"/>
-  <rect x="${x + 18}" y="${y + 18}" width="32" height="32" rx="8" fill="${T.iconBg}"/>
-  <g transform="translate(${x + 34}, ${y + 34})">${iconSvg}</g>
-  <text x="${x + 62}" y="${y + 32}" font-size="16" font-weight="700" fill="${T.ink}">${escXml(title)}</text>
-  <text x="${x + 62}" y="${y + 49}" font-size="11.5" fill="${T.sub}">${escXml(sub)}</text>
-  <text x="${x + 62}" y="${y + 73}" font-size="12.5" fill="${T.muted}">${escXml(line1)}</text>
-  <text x="${x + 62}" y="${y + 92}" font-size="12.5" fill="${T.muted}">${escXml(line2)}</text>`;
+  const fanGlyph = (cx, cy, r) => `
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
+    <circle cx="${cx}" cy="${cy}" r="1.7" fill="${C.ink}"/>
+    <path d="M${cx} ${cy - 1.7} C${cx + 3.2} ${cy - 5.6} ${cx + 5.2} ${cy - 2.8} ${cx + 1.4} ${cy - 0.5} M${cx + 1.4} ${cy + 0.8} C${cx + 3.2} ${cy + 5.4} ${cx - 0.4} ${cy + 5.6} ${cx - 0.7} ${cy + 1.4} M${cx - 1.5} ${cy + 0.5} C${cx - 5.6} ${cy - 0.5} ${cx - 4.2} ${cy - 4.2} ${cx - 0.5} ${cy - 1.4}" fill="none" stroke="${C.ink}" stroke-width="1.25" stroke-linecap="round"/>`;
 
-  const leafEmblem = renderBotanicalLeafEmblem({
-    idPrefix: `${pfx}-leaf`,
-    topColor: T.leafTop,
-    midColor: T.leafMid,
-    botColor: T.leafBot,
-    stroke: T.leafStroke,
-    veinColor: T.leafVein,
-    petioleColor: T.leafPetiole,
-  });
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 388" width="1020" height="388" font-family="${FONT}" role="img" aria-label="KrautControl data flow">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 348" width="680" height="394" font-family="${brandFont}" role="img" aria-label="KrautControl architecture showing Outdoor air, Lung Room, Growbox 1..N, Control Engine P0 to P4, Dashboard, and Manual Hold">
   <defs>
-    <linearGradient id="${pfx}-card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${T.cardBg1}"/>
-      <stop offset="100%" stop-color="${T.cardBg2}"/>
+    <pattern id="${pfx}-hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="${C.border}" stroke-width="1.3"/>
+    </pattern>
+    <linearGradient id="${pfx}-light" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="${C.sunLine}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="${C.sunLine}" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="${pfx}-eng" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${T.engineBg1}"/>
-      <stop offset="100%" stop-color="${T.engineBg2}"/>
-    </linearGradient>
-    ${arrowMarker(`${pfx}-head`, T.accent, { size: 7, refX: 8.5, tipX: 9.5 })}
-    ${arrowMarker(`${pfx}-head-rev`, T.accent, { size: 7, refX: 1.5, tipX: 9.5, reverse: true })}
+    <marker id="${pfx}-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.muted}"/>
+    </marker>
+    <marker id="${pfx}-mt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.mint}"/>
+    </marker>
+    <marker id="${pfx}-lf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.leafLine}"/>
+    </marker>
+    <marker id="${pfx}-sn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.sunLine}"/>
+    </marker>
   </defs>
 
-  <!-- Left Column: Inputs (3 uniform aligned cards, y=18, 140, 262 -> 18..370) -->
-  ${renderCard({
-    x: 16,
-    y: 18,
-    title: "Your sensors",
-    sub: "Live canopy & root-zone inputs",
-    line1: "temp · RH · CO₂ · PPFD",
-    line2: "VWC · power · doors",
-    iconSvg: `<g stroke="${T.accent}" stroke-width="1.8" stroke-linecap="round" fill="none">
-      <path d="M0 -8 V4"/><circle cx="0" cy="6" r="2.6" fill="${T.accent}" stroke="none"/>
-      <path d="M-7 -4 Q-10 0 -7 4 M7 -4 Q10 0 7 4"/>
-    </g>`,
-  })}
+  <!-- Zone Headers -->
+  <text x="56" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.muted}">Outdoor</text>
+  <text x="218" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.ink}">Lung Room</text>
+  <text x="444" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.leaf}">Growbox 1..N</text>
 
-  ${renderCard({
-    x: 16,
-    y: 140,
-    title: "Weather / Lung Room",
-    sub: "Outdoor & intake air reference",
-    line1: "intake temp · RH · forecast",
-    line2: "abs. humidity check (g/m³)",
-    iconSvg: `<g stroke="${T.accent}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-8 6 H8 C10.5 6 12 4 12 2 C12 -0.2 10.2 -2 8 -2 C7.4 -5.5 4.3 -8 0.6 -8 C-2.8 -8 -5.6 -5.7 -6.4 -2.6 C-8.8 -2.2 -10.5 -0.2 -10.5 2 C-10.5 4.2 -9.2 6 -8 6 Z"/>
-    </g>`,
-  })}
+  <!-- Ground Datum -->
+  <line x1="16" y1="202" x2="584" y2="202" stroke="${C.divider}" stroke-width="1.2"/>
 
-  ${renderCard({
-    x: 16,
-    y: 262,
-    title: "Lung-Room arbiter",
-    sub: "Shared pre-conditioning loop",
-    line1: "multi-tent dehumidifier / AC",
-    line2: "HRV / ERV & window ventilation",
-    iconSvg: `<g stroke="${T.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-9 -4 H9 L5 -8 M9 4 H-9 L-5 8"/>
-    </g>`,
-  })}
+  <!-- Lung Room Architectural Enclosure + Hatched Exterior Wall -->
+  <path d="M118 40 H570 Q578 40 578 48 V202 H118 Z" fill="${C.card}" stroke="${C.border}" stroke-width="1.4"/>
+  <rect x="104" y="40" width="14" height="162" fill="url(#${pfx}-hatch)" stroke="${C.borderHi}" stroke-width="1.4"/>
+  <rect x="102" y="70" width="18" height="36" rx="3" fill="${C.inner}" stroke="${C.mint}" stroke-width="1.5"/>
 
-  <!-- Center Hero Card: KrautControl engine (aligned top & bottom with left column: y=18..370) -->
-  <rect x="376" y="18" width="268" height="352" rx="18" fill="url(#${pfx}-eng)" stroke="${T.engineBorder}" stroke-width="2.2"/>
-  <!-- New 7-leaflet serrated botanical leaf emblem from svgs.ts -->
-  <circle cx="510" cy="88" r="34" fill="${T.emblemBg}" stroke="${T.pillBorder}" stroke-width="1.3"/>
-  <g transform="translate(510, 88) scale(0.58) translate(-60, -49)">
-    ${leafEmblem}
+  <!-- Outdoor Air Intake -->
+  <g fill="none" stroke="${C.muted}" stroke-width="1.7" stroke-linecap="round">
+    <path d="M20 80 Q38 74 56 80 T92 80" marker-end="url(#${pfx}-m)"/>
+    <path d="M20 96 Q38 90 56 96 T92 96" marker-end="url(#${pfx}-m)"/>
   </g>
-  <text x="510" y="154" text-anchor="middle" font-size="20" font-weight="700" fill="${T.accent}">KrautControl engine</text>
-  <text x="510" y="176" text-anchor="middle" font-size="12" fill="${T.muted}">100% local · deterministic physics</text>
+  <text x="56" y="123" text-anchor="middle" font-size="12.5" font-weight="500" fill="${C.subtle}">Temp · RH</text>
 
-  <!-- Feature Pills inside Engine -->
-  <rect x="400" y="200" width="220" height="34" rx="9" fill="${T.pillBg}" stroke="${T.pillBorder}" stroke-width="1.1"/>
-  <text x="510" y="221.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.pillText}">Psychrometrics (VPD · g/m³)</text>
+  <!-- Lung Room Appliances (HRV & Climate share y=125 typographic baseline) -->
+  <rect x="138" y="66" width="44" height="42" rx="8" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
+  <path d="M149 77 L171 97 M171 77 L149 97" stroke="${C.mint}" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="160" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.muted}">HRV</text>
 
-  <rect x="400" y="246" width="220" height="34" rx="9" fill="${T.pillBg}" stroke="${T.pillBorder}" stroke-width="1.1"/>
-  <text x="510" y="267.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.pillText}">Phase &amp; substrate profiles</text>
+  <text x="242" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.muted}">Climate</text>
+  <rect x="218" y="134" width="48" height="68" rx="8" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
+  <line x1="230" y1="148" x2="254" y2="148" stroke="${C.muted}" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="230" y1="156" x2="254" y2="156" stroke="${C.muted}" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M242 167 C242 167 249 177 249 181 A7 7 0 0 1 235 181 C235 177 242 167 242 167 Z" fill="none" stroke="${C.mint}" stroke-width="1.6"/>
 
-  <rect x="400" y="292" width="220" height="34" rx="9" fill="${T.pillBg}" stroke="${T.pillBorder}" stroke-width="1.1"/>
-  <text x="510" y="313.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="${T.pillText}">5-tier safety priorities (P0–P4)</text>
+  <!-- Conditioned Intake Air Into Growbox -->
+  <line x1="274" y1="172" x2="318" y2="172" stroke="${C.mint}" stroke-width="1.9" stroke-dasharray="4 3" marker-end="url(#${pfx}-mt)"/>
 
-  <!-- Right Column: Outputs (2 uniform aligned cards, symmetrically centered vertically) -->
-  ${renderCard({
-    x: 696,
-    y: 66,
-    title: "Your devices",
-    sub: "Deterministic actuator control",
-    line1: "light · EC fans · (de)humidifiers",
-    line2: "heat / AC · irrigation valves",
-    iconSvg: `<g stroke="${T.accent}" stroke-width="1.8" stroke-linecap="round" fill="none">
-      <line x1="-8" y1="-5" x2="8" y2="-5"/><circle cx="-3" cy="-5" r="2.2" fill="${T.accent}"/>
-      <line x1="-8" y1="5" x2="8" y2="5"/><circle cx="4" cy="5" r="2.2" fill="${T.accent}"/>
-    </g>`,
-  })}
+  <!-- Stacked Offset Frame Behind Growbox (1..N) -->
+  <path d="M342 58 V48 H554 V192 H542" fill="none" stroke="${C.borderHi}" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/>
 
-  ${renderCard({
-    x: 696,
-    y: 214,
-    title: "Dashboard",
-    sub: "Native Home Assistant Lovelace",
-    line1: "live climate charts · field guide",
-    line2: "alerts · explainable run reports",
-    iconSvg: `<g stroke="${T.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-8 6 V0 M-2 6 V-6 M4 6 V-3 M8 6 H-9"/>
-    </g>`,
-  })}
+  <!-- Primary Growbox -->
+  <rect x="328" y="58" width="214" height="144" rx="10" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.6"/>
+  <rect x="324" y="162" width="8" height="20" rx="2.5" fill="${C.inner}" stroke="${C.mint}" stroke-width="1.4"/>
 
-  <!-- Connectors aligned to exact vertical centers of each card -->
-  <line x1="326" y1="72" x2="370" y2="72" stroke="${T.accent}" stroke-width="2.4" marker-end="url(#${pfx}-head)"/>
-  <line x1="326" y1="194" x2="370" y2="194" stroke="${T.accent}" stroke-width="2.4" marker-end="url(#${pfx}-head)"/>
-  <line x1="330" y1="316" x2="370" y2="316" stroke="${T.accent}" stroke-width="2.4" marker-start="url(#${pfx}-head-rev)" marker-end="url(#${pfx}-head)"/>
-  <line x1="646" y1="120" x2="690" y2="120" stroke="${T.accent}" stroke-width="2.4" marker-end="url(#${pfx}-head)"/>
-  <line x1="646" y1="268" x2="690" y2="268" stroke="${T.accent}" stroke-width="2.4" marker-end="url(#${pfx}-head)"/>
+  <!-- Carbon Filter + Fan Impeller + Exhaust -->
+  <rect x="440" y="67" width="34" height="13" rx="3.5" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.3"/>
+  <line x1="448" y1="70" x2="448" y2="77" stroke="${C.border}" stroke-width="1.2"/>
+  <line x1="457" y1="70" x2="457" y2="77" stroke="${C.border}" stroke-width="1.2"/>
+  <line x1="466" y1="70" x2="466" y2="77" stroke="${C.border}" stroke-width="1.2"/>
+  <line x1="474" y1="73.5" x2="564" y2="73.5" stroke="${C.muted}" stroke-width="1.7" stroke-linecap="round" marker-end="url(#${pfx}-m)"/>
+  ${fanGlyph(496, 73.5, 8.5)}
+
+  <!-- LED Bar + Light Cone -->
+  <polygon points="388,92 468,92 484,126 372,126" fill="url(#${pfx}-light)"/>
+  <line x1="386" y1="90" x2="470" y2="90" stroke="${C.sunLine}" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Plant & Pot + Irrigation -->
+  <g transform="translate(428, 158)" fill="none" stroke="${C.leaf}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 14 V-20"/>
+    <path d="M0 -3 C-15 -7 -22 -16 -18 -25 C-8 -24 0 -15 0 -3 Z"/>
+    <path d="M0 -9 C15 -13 22 -22 18 -31 C8 -30 0 -21 0 -9 Z"/>
+    <path d="M-19 14 H19 L14 44 H-14 Z" stroke="${C.borderHi}" stroke-width="1.5" fill="${C.inner}" fill-opacity="0.55"/>
+  </g>
+  <rect x="492" y="179" width="18" height="23" rx="3.5" fill="${C.water}" fill-opacity="${C.waterTintOpacity}" stroke="${C.water}" stroke-width="1.3"/>
+  <path d="M501 179 V164 H441 V172" fill="none" stroke="${C.water}" stroke-width="1.5" stroke-dasharray="3 2" stroke-linejoin="round"/>
+  <circle cx="428" cy="186" r="2.8" fill="${C.water}"/>
+
+  <!-- Canopy & Lower Probes -->
+  <line x1="328" y1="114" x2="348" y2="114" stroke="${C.ink}" stroke-width="1.5"/>
+  <circle cx="350" cy="114" r="3.2" fill="${C.ink}"/>
+  <line x1="328" y1="140" x2="348" y2="140" stroke="${C.muted}" stroke-width="1.5"/>
+  <circle cx="350" cy="140" r="3.2" fill="${C.muted}"/>
+
+  <!-- Control Loop Wiring -->
+  <path d="M56 134 V297 H96" fill="none" stroke="${C.muted}" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
+
+  <line x1="176" y1="202" x2="176" y2="252" stroke="${C.muted}" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
+  <text x="164" y="234" text-anchor="end" font-size="13.5" font-weight="500" fill="${C.muted}">Sensors</text>
+
+  <line x1="302" y1="260" x2="302" y2="221" stroke="${C.leafLine}" stroke-width="1.9"/>
+  <path d="M242 208 V221 H428 V208" fill="none" stroke="${C.leafLine}" stroke-width="1.7"/>
+  <line x1="242" y1="217" x2="242" y2="208" stroke="${C.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
+  <line x1="428" y1="217" x2="428" y2="208" stroke="${C.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
+  <circle cx="302" cy="221" r="2.7" fill="${C.leafLine}"/>
+  <text x="314" y="242" text-anchor="start" font-size="13.5" font-weight="600" fill="${C.leaf}">Devices</text>
+
+  <!-- Control Engine Card -->
+  <rect x="104" y="260" width="248" height="74" rx="12" fill="${C.card}" stroke="${C.leafLine}" stroke-width="1.5"/>
+  <text x="228" y="285" text-anchor="middle" font-size="15" font-weight="600" letter-spacing="-0.2" fill="${C.ink}">Control Engine</text>
+  <g transform="translate(118, 297)">
+    <rect x="0" y="0" width="40" height="25" rx="6" fill="${C.sunLine}" fill-opacity="${C.sunTintOpacity}" stroke="${C.sunLine}" stroke-width="1.3"/>
+    <text x="20" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.sun}">P0</text>
+    <rect x="45" y="0" width="40" height="25" rx="6" fill="${C.sunLine}" fill-opacity="${C.sunTintOpacity}" stroke="${C.sunLine}" stroke-width="1.2" opacity="0.82"/>
+    <text x="65" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.sun}">P1</text>
+    <rect x="90" y="0" width="40" height="25" rx="6" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.3"/>
+    <text x="110" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.leaf}">P2</text>
+    <rect x="135" y="0" width="40" height="25" rx="6" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.3"/>
+    <text x="155" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.leaf}">P3</text>
+    <rect x="180" y="0" width="40" height="25" rx="6" fill="${C.inner}" stroke="${C.border}" stroke-width="1.2"/>
+    <text x="200" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.muted}">P4</text>
+  </g>
+
+  <!-- Manual Hold & Dashboard -->
+  <line x1="358" y1="284" x2="442" y2="284" stroke="${C.muted}" stroke-width="1.6" marker-end="url(#${pfx}-m)"/>
+  <line x1="442" y1="306" x2="358" y2="306" stroke="${C.sunLine}" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#${pfx}-sn)"/>
+  <text x="400" y="328" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.sun}">Manual Hold</text>
+
+  <rect x="448" y="260" width="130" height="74" rx="12" fill="${C.card}" stroke="${C.border}" stroke-width="1.4"/>
+  <g transform="translate(472, 297)" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linejoin="round">
+    <rect x="-9.5" y="-9.5" width="8" height="19" rx="2"/>
+    <rect x="1" y="-9.5" width="9.5" height="8" rx="2"/>
+    <rect x="1" y="1.5" width="9.5" height="8" rx="2"/>
+  </g>
+  <text x="529" y="302" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.2" fill="${C.ink}">Dashboard</text>
 </svg>
 `;
 }

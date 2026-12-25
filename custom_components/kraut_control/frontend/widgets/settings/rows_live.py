@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -82,6 +82,7 @@ class EntryHubCtx:
     reg_by_uid: dict[str, er.RegistryEntry]
     active_limits: dict[str, tuple[str, SettingsHintTone]]
     shared_room_tents: dict[str, list[str]]
+    now_utc: datetime
     local_now: time
 
 

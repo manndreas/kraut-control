@@ -215,6 +215,7 @@ export class WidgetDataController<T> implements ReactiveController {
   /** Update `hass` from the host's `set hass(hass)` property and sync/refresh as needed. */
   setHass(hass: HomeAssistant | null | undefined): void {
     const prevCallWS = this._hass?.callWS;
+    const prevIsAdmin = this._hass?.user?.is_admin !== false;
     this._hass = hass || null;
     if (!this._hass) {
       this._params = null;
@@ -228,6 +229,7 @@ export class WidgetDataController<T> implements ReactiveController {
     if (!this._connected) {
       return;
     }
+    const adminChanged = (this._hass.user?.is_admin !== false) !== prevIsAdmin;
     this._attachReadyListener((this._hass.connection ?? null) as ReadyAwareConnection | null);
     if (!this._data) {
       if (this._loading) {
@@ -256,6 +258,9 @@ export class WidgetDataController<T> implements ReactiveController {
       }
       this.sync(false);
       return;
+    }
+    if (adminChanged) {
+      this._host.requestUpdate();
     }
     const paramsChanged = this.sync(false);
     if (paramsChanged) {

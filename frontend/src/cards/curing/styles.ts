@@ -10,20 +10,20 @@
 import { css } from "lit";
 
 export const CURING_CARD_STYLES = css`
-  /* Keep secondary inline drill-down cues calm at rest; reveal clearly on hover/focus. */
+  /* Keep secondary inline drill-down cues visible at rest (UI_STYLE_GUIDE §4) so touch users see clickability. */
   .cur-status-pill ha-icon.cur-drill-icon,
   .cur-jar-temp-btn ha-icon.cur-drill-icon {
-    color: var(--secondary-text-color);
-    opacity: 0;
-    margin-left: -2px;
+    color: var(--kc-text-muted);
+    opacity: 0.78;
+    margin-inline-start: -1px;
   }
 
   .cur-status-pill:hover:not(:disabled) ha-icon.cur-drill-icon,
   .cur-status-pill:focus-visible ha-icon.cur-drill-icon,
   .cur-jar-temp-btn:hover:not(:disabled) ha-icon.cur-drill-icon,
   .cur-jar-temp-btn:focus-visible ha-icon.cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
 
   .cur-title-row {
@@ -51,7 +51,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-burp-banner ha-icon {
     --mdc-icon-size: 18px;
-    color: var(--error-color, #e53935);
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
   }
 
@@ -108,8 +108,8 @@ export const CURING_CARD_STYLES = css`
 
   .cur-drying-ident:hover:not(:disabled) .cur-drill-icon,
   .cur-drying-ident:focus-visible .cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
 
   .cur-drying-ident:disabled {
@@ -175,7 +175,7 @@ export const CURING_CARD_STYLES = css`
     min-width: 60px;
     height: 8px;
     border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
   }
@@ -244,7 +244,7 @@ export const CURING_CARD_STYLES = css`
     padding: 6px 10px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);
@@ -298,7 +298,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-check-lbl {
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     flex-shrink: 0;
   }
 
@@ -313,7 +313,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-check-band {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -342,6 +342,11 @@ export const CURING_CARD_STYLES = css`
     justify-content: flex-end;
   }
 
+  .cur-next-chev {
+    --mdc-icon-size: 15px;
+    color: currentColor;
+  }
+
   /* ── Section Divider & Containers Subheader ────────────────────────────── */
   .cur-section-sep {
     display: flex;
@@ -362,6 +367,39 @@ export const CURING_CARD_STYLES = css`
   .cur-empty-inline {
     padding-top: 10px;
     border-top: 1px solid var(--kc-divider);
+  }
+
+  .cur-empty-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .cur-empty-jars-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
+  .cur-empty-jars-hint {
+    flex: 1 1 180px;
+    min-width: 0;
+    font-size: var(--kc-font-xs);
+    line-height: 1.4;
+    color: var(--secondary-text-color);
+  }
+
+  .cur-add-jar-btn {
+    flex-shrink: 0;
+  }
+
+  .cur-add-jar-btn .kc-drill-icon {
+    color: currentColor;
   }
 
   /* ── Curing Container Rows ─────────────────────────────────────────────── */
@@ -391,7 +429,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar.is-burp-needed {
-    background: color-mix(in srgb, var(--error-color, #e53935) 7%, transparent);
+    background: color-mix(in srgb, var(--warning-color, #f59e0b) 8%, transparent);
     border-top-color: transparent;
   }
 
@@ -499,8 +537,8 @@ export const CURING_CARD_STYLES = css`
 
   .cur-jar-rh-btn:hover:not(:disabled) .cur-drill-icon,
   .cur-jar-rh-btn:focus-visible .cur-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
 
   .cur-jar-rh-btn:disabled {
@@ -520,12 +558,12 @@ export const CURING_CARD_STYLES = css`
     appearance: none;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 4px;
     min-height: 28px;
-    padding: 4px 8px 2px;
-    border-radius: var(--kc-radius-s);
+    padding: 4px 10px 2px;
+    border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);
@@ -536,13 +574,16 @@ export const CURING_CARD_STYLES = css`
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   }
 
-  .cur-jar-temp-btn ha-icon:not(.cur-drill-icon) {
-    color: var(--secondary-text-color);
+  .cur-jar-temp-btn ha-icon {
     transform: translateY(-1px);
   }
 
+  .cur-jar-temp-btn ha-icon:not(.cur-drill-icon) {
+    color: var(--kc-text-muted);
+  }
+
   .cur-jar-temp-btn.is-unavailable {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     border-style: dashed;
   }
 
@@ -558,12 +599,13 @@ export const CURING_CARD_STYLES = css`
   .cur-jar-target {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     line-height: 1.3;
-    margin-left: auto;
+    margin-inline-start: auto;
+    white-space: nowrap;
   }
 
   .cur-jar-target-sep {
@@ -575,7 +617,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-target-burp.is-alert {
-    color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
+    color: color-mix(in srgb, #d97706 42%, var(--primary-text-color));
   }
 
   /* ── Curing RH Bullet-Gauge (55% stall + 58–62% sweet spot + Burp marker) */
@@ -726,7 +768,7 @@ export const CURING_CARD_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, var(--kc-divider));
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
 
   .cur-burp-panel-title {
@@ -764,7 +806,7 @@ export const CURING_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     min-height: 1.4em;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     overflow-wrap: break-word;
   }
 
@@ -816,6 +858,20 @@ export const CURING_CARD_STYLES = css`
     margin-top: 0;
   }
 
+  /* Avoid a dangling trailing separator dot when Target & Burp wrap on 1-col HA Sections cards. */
+  @container (max-width: 460px) {
+    .cur-jar-target {
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 1px;
+      text-align: end;
+    }
+
+    .cur-jar-target-sep {
+      display: none;
+    }
+  }
+
   /* Deterministic stacking below 320px inner width prevents target-row & footer wrap bounces on narrow mobile while keeping 3-col desktop single-row. */
   @container (max-width: 320px) {
     .cur-drying-sub {
@@ -829,7 +885,12 @@ export const CURING_CARD_STYLES = css`
     }
 
     .cur-jar-target {
-      margin-left: 0;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      text-align: start;
+      margin-inline-start: 0;
     }
 
     .cur-footer {

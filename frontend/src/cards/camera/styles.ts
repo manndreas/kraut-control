@@ -66,15 +66,65 @@ export const CAMERA_CARD_STYLES = css`
   .cam-meta-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 6px 8px;
     flex-wrap: wrap;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     line-height: var(--kc-lh-tight);
   }
 
+  .cam-meta-info {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    min-width: 0;
+  }
+
   .cam-meta-sep {
     opacity: 0.55;
+  }
+
+  .cam-diag-link {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 4px 9px 2px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-recessed);
+    color: var(--primary-text-color);
+    font-family: inherit;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    --mdc-icon-size: 14px;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .cam-diag-link ha-icon {
+    transform: translateY(-1px);
+  }
+
+  .cam-diag-link ha-icon:not(.kc-drill-icon) {
+    color: var(--kc-primary-icon);
+  }
+
+  .cam-diag-link .kc-drill-icon {
+    --mdc-icon-size: 13px;
+    margin-inline: -2px;
+    color: currentColor;
+  }
+
+  .cam-diag-link:hover {
+    border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-hover-bg);
+    color: var(--kc-primary-text);
   }
 
   /* Multi-camera tabs (layered on KC_SEGMENTED_STYLES; only rendered when >= 2 cameras) */
@@ -111,6 +161,48 @@ export const CAMERA_CARD_STYLES = css`
   .cam-stage-wrap {
     position: relative;
     width: 100%;
+  }
+
+  /* Fullscreen detail button pinned over the dark media stage (Appendix A light-on-dark scrim). */
+  .cam-stage-wrap .cam-fullscreen-btn {
+    position: absolute;
+    bottom: 8px;
+    inset-inline-end: 8px;
+    z-index: 3;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    background: rgba(10, 14, 20, 0.8);
+    color: #fff;
+    --mdc-icon-size: 18px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .cam-stage-wrap .cam-fullscreen-btn.is-compare {
+    top: 8px;
+    bottom: auto;
+  }
+
+  .cam-stage-wrap .cam-fullscreen-btn:hover:not(:disabled) {
+    background: rgba(20, 28, 40, 0.94);
+    border-color: rgba(255, 255, 255, 0.68);
+    color: #fff;
+  }
+
+  .cam-stage-wrap .cam-fullscreen-btn:disabled {
+    background: rgba(10, 14, 20, 0.62);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.48);
+    opacity: 1;
+  }
+
+  .cam-stage-wrap .cam-fullscreen-btn:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
   }
 
   .cam-stage {
@@ -333,28 +425,61 @@ export const CAMERA_CARD_STYLES = css`
   .cam-actions .kc-btn-tonal,
   .cam-actions .kc-btn-secondary {
     min-height: 34px;
-    padding: 6px 9px 4px;
+    padding: 6px 8px 4px;
+    gap: 5px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
   }
 
   .cam-actions [data-action="capture-snapshot"] {
-    min-width: 104px;
+    min-width: 92px;
   }
 
   .cam-actions [data-action="toggle-compare"] {
-    min-width: 108px;
+    min-width: 94px;
   }
 
   .cam-actions .kc-btn-tonal ha-icon,
   .cam-actions .kc-btn-secondary ha-icon {
     --mdc-icon-size: 16px;
+    transform: translateY(-1px);
   }
 
-  .cam-actions .cam-fullscreen-btn {
-    width: 34px;
-    height: 34px;
-    margin-inline-start: auto;
+  .cam-actions button > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cam-actions .kc-btn-secondary ha-icon.cam-journal-chev {
+    --mdc-icon-size: 13px;
+    margin-inline: -3px -2px;
+    color: currentColor;
+    opacity: 0.85;
+  }
+
+  @container (max-width: 440px) {
+    .cam-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      align-items: center;
+    }
+
+    .cam-actions .cam-action-group {
+      display: flex;
+      width: 100%;
+      min-width: 0;
+      margin-inline-end: 0;
+    }
+
+    .cam-actions .kc-btn-tonal,
+    .cam-actions .kc-btn-secondary {
+      flex: 1 1 0%;
+      width: 100%;
+      min-width: 0;
+      padding-inline: 8px;
+    }
   }
 
   .cam-spin {
@@ -418,7 +543,8 @@ export const CAMERA_CARD_STYLES = css`
     text-underline-offset: 2px;
   }
 
-  /* Recent 6-photo strip (fixed aspect ratio -> zero CLS) */
+  /* Recent 6-photo strip (fixed aspect ratio -> zero CLS).
+     Keep 4 or 5 thumbnails on one balanced row instead of leaving a ragged 3 + 2 blank corner. */
   .cam-strip {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -429,6 +555,10 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 0;
   }
 
+  .cam-strip:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
   .cam-strip-item {
     min-width: 0;
   }
@@ -436,6 +566,30 @@ export const CAMERA_CARD_STYLES = css`
   @container (max-width: 440px) {
     .cam-strip {
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .cam-strip:has(> :nth-child(5):last-child) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .cam-strip:has(> :nth-child(4):last-child) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @container (max-width: 400px) {
+    .cam-strip:has(> :nth-child(5):last-child) .cam-thumb-btn {
+      aspect-ratio: 4 / 3;
+    }
+
+    .cam-strip:has(> :nth-child(5):last-child) .cam-thumb-star {
+      top: 2px;
+      right: 2px;
+    }
+
+    .cam-strip:has(> :nth-child(5):last-child) .cam-thumb-day {
+      left: 3px;
+      bottom: 2px;
     }
   }
 
@@ -447,7 +601,7 @@ export const CAMERA_CARD_STYLES = css`
     padding: 0;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     overflow: hidden;
     cursor: pointer;
     transition: border-color 0.15s ease, transform 0.12s ease;
@@ -540,7 +694,9 @@ export const CAMERA_CARD_STYLES = css`
       animation: none;
     }
 
-    .cam-thumb-btn {
+    .cam-thumb-btn,
+    .cam-diag-link,
+    .cam-stage-wrap .cam-fullscreen-btn {
       transition: none;
     }
   }

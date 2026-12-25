@@ -134,7 +134,25 @@ export const SETTINGS_CARD_I18N = {
     "pair_min": "Min",
     "pair_max": "Max",
     "pair_start": "Start",
-    "pair_end": "End"
+    "pair_end": "End",
+    "open_growbox_view": "Open {growbox}",
+    "open_lung_rooms_view": "Open Lung Rooms",
+    "lights_on_shift_toggle": "Shift lights-on time gradually",
+    "lights_on_shift_close": "Close",
+    "lights_on_shift_hint": "Moves lights-on in small daily steps while keeping the flowering dark period protected (dark nights are never shortened).",
+    "lights_on_shift_target_label": "Target lights-on time",
+    "lights_on_shift_step_label": "Max step per day (min)",
+    "lights_on_shift_time_error": "Enter a valid time (HH:MM).",
+    "lights_on_shift_step_error": "Enter a whole number between 5 and 120 min.",
+    "lights_on_shift_same_time": "Target time already matches the current lights-on time.",
+    "lights_on_shift_submit": "Schedule shift",
+    "lights_on_shift_confirm_title": "Gradually shift lights-on from {current} to {target} ({step} min/day)?",
+    "lights_on_shift_confirm_yes": "Start shift",
+    "lights_on_shift_started_toast": "Gradual lights-on shift scheduled ({current} → {target}).",
+    "lights_on_shift_active_summary": "Active shift: {current} → {target} ({done}/{total} steps · {step} min/day)",
+    "lights_on_shift_cancel_btn": "Cancel shift",
+    "lights_on_shift_cancelled_toast": "Gradual lights-on shift canceled.",
+    "lights_on_shift_error": "Could not update lights-on shift:"
   },
   "de": {
     "heading": "Einstellungs-Hub",
@@ -265,7 +283,25 @@ export const SETTINGS_CARD_I18N = {
     "pair_min": "Min.",
     "pair_max": "Max.",
     "pair_start": "Start",
-    "pair_end": "Ende"
+    "pair_end": "Ende",
+    "open_growbox_view": "{growbox} öffnen",
+    "open_lung_rooms_view": "Lung Rooms öffnen",
+    "lights_on_shift_toggle": "Einschaltzeit schrittweise verschieben",
+    "lights_on_shift_close": "Schließen",
+    "lights_on_shift_hint": "Verschiebt die Einschaltzeit in kleinen Tagesschritten bei geschützter Blüte-Dunkelphase (Nachtphasen werden nie verkürzt).",
+    "lights_on_shift_target_label": "Ziel-Einschaltzeit",
+    "lights_on_shift_step_label": "Max. Schritt pro Tag (Min.)",
+    "lights_on_shift_time_error": "Gültige Uhrzeit (HH:MM) eingeben.",
+    "lights_on_shift_step_error": "Ganze Zahl zwischen 5 und 120 Min. eingeben.",
+    "lights_on_shift_same_time": "Zielzeit entspricht bereits der aktuellen Einschaltzeit.",
+    "lights_on_shift_submit": "Verschiebung planen",
+    "lights_on_shift_confirm_title": "Einschaltzeit schrittweise von {current} auf {target} ({step} Min./Tag) verschieben?",
+    "lights_on_shift_confirm_yes": "Verschiebung starten",
+    "lights_on_shift_started_toast": "Schrittweise Lichtverschiebung geplant ({current} → {target}).",
+    "lights_on_shift_active_summary": "Aktive Verschiebung: {current} → {target} ({done}/{total} Schritte · {step} Min./Tag)",
+    "lights_on_shift_cancel_btn": "Verschiebung abbrechen",
+    "lights_on_shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
+    "lights_on_shift_error": "Lichtverschiebung fehlgeschlagen:"
   }
 } as const;
 export type SettingsCardI18nKey = keyof typeof SETTINGS_CARD_I18N.en;

@@ -56,6 +56,9 @@ def test_stability_ok_and_climate_sensor_override() -> None:
         climate_sensors_unavailable=True,
     )
     assert hidden.current_pct is None
+    assert hidden.level == "poor"
+    assert hidden.unavailable is True
+    assert hidden.limiting_factor == "sensor_unavailable"
 
 
 def test_stability_sensor_uses_read_model_and_hides_stale_ema() -> None:
@@ -556,11 +559,67 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
         irrigation_zone_subentries=[],
         curing_container_subentries=[],
     )
-    # None data yields empty alert snapshot safely
+    # None data yields empty alert snapshot safely when no wear reached replacement
     empty_snap = evaluate_growbox_alerts(coord_stub, None)  # type: ignore[arg-type]
     assert empty_snap.light_leak_codes == frozenset()
     assert empty_snap.lamp_on_in_guarded_dark is False
     assert empty_snap.carbon_filter_replace is None
+
+    # Cold-start parity (data=None): overdue AKF wear in stored_state still produces replace alert
+    coord_cold_akf = SimpleNamespace(
+        entry=coord_stub.entry,
+        stored_state=SimpleNamespace(
+            counters=PersistentCounters(
+                carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.98
+            )
+        ),
+        lung_room_subentry=None,
+        irrigation_zone_subentries=[],
+        curing_container_subentries=[],
+    )
+    cold_snap = evaluate_growbox_alerts(coord_cold_akf, None)  # type: ignore[arg-type]
+    assert cold_snap.carbon_filter_replace is not None
+    assert cold_snap.carbon_filter_replace.status == "replace"
+    assert cold_snap.carbon_filter_replace.alert_severity == "warning"
+
+    # Unrounded boundary precision: 6399.96 h / 7599.96 h / 7999.96 h never cross thresholds early
+    w_near_80 = compute_carbon_filter_wear(
+        coord_stub.entry, PersistentCounters(carbon_filter_wear_hours=6399.96)
+    )
+    assert w_near_80 is not None
+    assert w_near_80.wear_pct == 79.9
+    assert w_near_80.status == "ok"
+
+    w_near_95 = compute_carbon_filter_wear(
+        coord_stub.entry, PersistentCounters(carbon_filter_wear_hours=7599.96)
+    )
+    assert w_near_95 is not None
+    assert w_near_95.wear_pct == 94.9
+    assert w_near_95.display_pct == 94
+    assert w_near_95.status == "warning"
+
+    w_near_100_frac = compute_carbon_filter_wear(
+        coord_stub.entry, PersistentCounters(carbon_filter_wear_hours=7999.96)
+    )
+    assert w_near_100_frac is not None
+    assert w_near_100_frac.wear_pct == 99.9
+    assert w_near_100_frac.status == "replace"
+    assert w_near_100_frac.alert_severity == "warning"
+
+    # Non-finite NaN/Inf wear inputs are sanitized safely instead of crashing display_pct
+    from custom_components.kraut_control.coordinator.read_models.alerts import CarbonFilterWear
+
+    for bad_hours in (float("nan"), float("inf"), float("-inf"), -10.0):
+        w_bad = compute_carbon_filter_wear(
+            coord_stub.entry, PersistentCounters(carbon_filter_wear_hours=bad_hours)
+        )
+        assert w_bad is not None
+        assert w_bad.wear_hours == 0.0
+        assert w_bad.wear_pct == 0.0
+        assert w_bad.display_pct == 0
+        assert w_bad.status == "ok"
+    assert CarbonFilterWear(0.0, 8000.0, float("nan"), "ok").display_pct == 0
+    assert CarbonFilterWear(0.0, 8000.0, float("inf"), "ok").display_pct == 0
 
     # Carbon filter wear classification (ok / warning / replace / disabled)
     assert (
@@ -573,17 +632,35 @@ def test_evaluate_growbox_alerts_carbon_filter_and_tuning_bounds() -> None:
     w_ok = compute_carbon_filter_wear(
         coord_stub.entry, PersistentCounters(carbon_filter_wear_hours=100.0)
     )
-    assert w_ok is not None and w_ok.status == "ok"
+    assert w_ok is not None and w_ok.status == "ok" and w_ok.severity == "ok"
+    assert w_ok.display_pct == 1
     w_warn = compute_carbon_filter_wear(
         coord_stub.entry,
         PersistentCounters(carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.85),
     )
-    assert w_warn is not None and w_warn.status == "warning"
+    assert w_warn is not None and w_warn.status == "warning" and w_warn.severity == "warning"
+    # Boundary clamping prevents 7999h (99.9875%) from rounding prematurely into 100% / error
+    w_near_100 = compute_carbon_filter_wear(
+        coord_stub.entry,
+        PersistentCounters(carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS - 1.0),
+    )
+    assert w_near_100 is not None
+    assert w_near_100.wear_pct == 99.9
+    assert w_near_100.display_pct == 99
+    assert w_near_100.status == "replace"
+    assert w_near_100.severity == "warning"
+    assert w_near_100.alert_severity == "warning"
     w_rep = compute_carbon_filter_wear(
         coord_stub.entry,
         PersistentCounters(carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.98),
     )
-    assert w_rep is not None and w_rep.status == "replace"
+    assert w_rep is not None and w_rep.status == "replace" and w_rep.alert_severity == "warning"
+    w_over = compute_carbon_filter_wear(
+        coord_stub.entry,
+        PersistentCounters(carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS),
+    )
+    assert w_over is not None and w_over.status == "replace"
+    assert w_over.severity == "error" and w_over.alert_severity == "error"
 
     # Parity: every NUMBER_DESCRIPTIONS entry present in TUNING_BOUNDS uses identical bounds
     for desc in NUMBER_DESCRIPTIONS:

@@ -20,6 +20,11 @@ import { CAMERA_CARD_I18N, type CameraCardI18nKey } from "../../generated/i18n/c
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep } from "../../shared/format.ts";
 import {
+  rememberActiveGrowbox,
+  requestFieldGuideDeepLink,
+  requestJournalHandoff,
+} from "../../shared/nav_handoff.ts";
+import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -189,6 +194,9 @@ export class KrautControlCameraCard extends LitElement {
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
       onData: (payload) => {
+        if (payload.found && payload.entry_id) {
+          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        }
         // Reset non-flowering dark live opt-in whenever lighting resumes or flowering guard engages.
         if (
           !payload.capture_block_reason ||
@@ -593,7 +601,7 @@ export class KrautControlCameraCard extends LitElement {
       this._toast = {
         kind: "ok",
         text: this._t("snapshot_saved_toast"),
-        showJournalLink: Boolean(this._config.journal_path?.trim()),
+        showJournalLink: Boolean(this._resolvedJournalPath()),
       };
       void this._widget.refresh();
     } catch (err) {
@@ -739,9 +747,61 @@ export class KrautControlCameraCard extends LitElement {
     this._lightbox.close();
   };
 
-  private _handleOpenJournal = (): void => {
-    const path = this._config.journal_path?.trim();
+  private _resolvedJournalPath(): string {
+    if ("journal_path" in this._config && this._config.journal_path !== undefined) {
+      return typeof this._config.journal_path === "string" ? this._config.journal_path.trim() : "";
+    }
+    return typeof this._widget.data?.journal_path === "string"
+      ? this._widget.data.journal_path.trim()
+      : "";
+  }
+
+  private _resolvedFieldGuidePath(): string {
+    if ("field_guide_path" in this._config && this._config.field_guide_path !== undefined) {
+      return typeof this._config.field_guide_path === "string"
+        ? this._config.field_guide_path.trim()
+        : "";
+    }
+    return typeof this._widget.data?.field_guide_path === "string"
+      ? this._widget.data.field_guide_path.trim()
+      : "";
+  }
+
+  private _handleOpenDiagnostics = (): void => {
+    const path = this._resolvedFieldGuidePath();
     if (!path) return;
+    const data = this._widget.data;
+    requestFieldGuideDeepLink({
+      tab: "diagnostics",
+      ...(data?.entry_id ? { entryId: data.entry_id } : {}),
+      ...(data?.growbox ? { growbox: data.growbox } : {}),
+    });
+    this._lightbox.reset();
+    navigateToLovelacePath(path);
+  };
+
+  private _handleOpenJournal = (): void => {
+    const path = this._resolvedJournalPath();
+    if (!path) return;
+    const data = this._widget.data;
+    const activeCam = this._activeCamera();
+    requestJournalHandoff({
+      ...(data?.entry_id ? { entryId: data.entry_id } : {}),
+      tab: "photos",
+      ...(activeCam?.entity_id ? { cameraId: activeCam.entity_id } : {}),
+    });
+    this._lightbox.reset();
+    navigateToLovelacePath(path);
+  };
+
+  private _handleOpenJournalFromToast = (): void => {
+    const path = this._resolvedJournalPath();
+    if (!path) return;
+    const data = this._widget.data;
+    requestJournalHandoff({
+      ...(data?.entry_id ? { entryId: data.entry_id } : {}),
+      tab: "all",
+    });
     this._lightbox.reset();
     navigateToLovelacePath(path);
   };
@@ -781,13 +841,36 @@ export class KrautControlCameraCard extends LitElement {
   }
 
   private _renderMetaRow(lastPhotoLabel: string, count: number, maxPhotos: number): TemplateResult {
+    const hasDiagnostics = Boolean(this._resolvedFieldGuidePath());
     return html`
       <div class="cam-meta-row kc-tabular" data-camera-meta="true">
-        <span>${lastPhotoLabel}</span>
-        <span class="cam-meta-sep" aria-hidden="true">·</span>
-        <span data-camera-photo-count="true">
-          ${this._t("photo_count", { count, max: maxPhotos })}
+        <span class="cam-meta-info">
+          <span>${lastPhotoLabel}</span>
+          <span class="cam-meta-sep" aria-hidden="true">·</span>
+          <span data-camera-photo-count="true">
+            ${this._t("photo_count", { count, max: maxPhotos })}
+          </span>
         </span>
+        ${
+          hasDiagnostics
+            ? html`
+                <button
+                  type="button"
+                  class="cam-diag-link"
+                  data-action="open-diagnostics"
+                  @click=${this._handleOpenDiagnostics}
+                >
+                  <ha-icon icon="mdi:stethoscope" aria-hidden="true"></ha-icon>
+                  <span>${this._t("diagnostics_btn")}</span>
+                  <ha-icon
+                    class="kc-drill-icon"
+                    icon="mdi:chevron-right"
+                    aria-hidden="true"
+                  ></ha-icon>
+                </button>
+              `
+            : nothing
+        }
       </div>
     `;
   }
@@ -896,7 +979,6 @@ export class KrautControlCameraCard extends LitElement {
     const hasTimelapseAction = Boolean(activeCam.timelapse_url || activeCam.timelapse_generate_url);
     const showTimelapseHint =
       !hasTimelapseAction && Boolean(data.timelapse_enabled) && activeCam.snapshot_count >= 1;
-    const isFloweringDark = data.capture_block_reason === "dark_period_flowering";
 
     return html`
       <div class="cam-actions">
@@ -995,30 +1077,44 @@ export class KrautControlCameraCard extends LitElement {
               >
                 <ha-icon icon="mdi:notebook-outline" aria-hidden="true"></ha-icon>
                 <span>${this._t("journal_btn")}</span>
+                <ha-icon
+                  class="kc-drill-icon cam-journal-chev"
+                  icon="mdi:chevron-right"
+                  aria-hidden="true"
+                ></ha-icon>
               </button>`
             : nothing
         }
-
-        <button
-          type="button"
-          class="kc-icon-btn cam-fullscreen-btn"
-          data-action="open-more-info"
-          aria-label=${
-            isFloweringDark
-              ? `${this._t("fullscreen_btn")}${formatDashSep(this._lang())}${this._t("dark_period_title")}`
-              : this._t("fullscreen_btn")
-          }
-          title=${isFloweringDark ? this._t("dark_period_title") : this._t("fullscreen_btn")}
-          ?disabled=${isFloweringDark}
-          @click=${() => {
-            // Invariant #4: never open native live camera dialog during guarded flowering nights.
-            if (isFloweringDark) return;
-            dispatchMoreInfo(this, activeCam.entity_id);
-          }}
-        >
-          <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
-        </button>
       </div>
+    `;
+  }
+
+  private _renderStageFullscreenBtn(
+    data: CameraOverviewPayload,
+    activeCam: CameraCardCameraItem,
+    inCompareMode: boolean,
+  ): TemplateResult {
+    const isFloweringDark = data.capture_block_reason === "dark_period_flowering";
+    return html`
+      <button
+        type="button"
+        class="kc-icon-btn cam-fullscreen-btn ${inCompareMode ? "is-compare" : ""}"
+        data-action="open-more-info"
+        aria-label=${
+          isFloweringDark
+            ? `${this._t("fullscreen_btn")}${formatDashSep(this._lang())}${this._t("dark_period_title")}`
+            : this._t("fullscreen_btn")
+        }
+        title=${isFloweringDark ? this._t("dark_period_title") : this._t("fullscreen_btn")}
+        ?disabled=${isFloweringDark}
+        @click=${() => {
+          // Invariant #4: never open native live camera dialog during guarded flowering nights.
+          if (isFloweringDark) return;
+          dispatchMoreInfo(this, activeCam.entity_id);
+        }}
+      >
+        <ha-icon icon="mdi:fullscreen" aria-hidden="true"></ha-icon>
+      </button>
     `;
   }
 
@@ -1039,7 +1135,7 @@ export class KrautControlCameraCard extends LitElement {
               type="button"
               class="cam-toast-link"
               data-toast-open-journal="true"
-              @click=${this._handleOpenJournal}
+              @click=${this._handleOpenJournalFromToast}
             >
               ${this._t("open_journal")}
             </button>`
@@ -1109,7 +1205,7 @@ export class KrautControlCameraCard extends LitElement {
       : this._t("no_photos_yet");
     const hasServiceTarget = Boolean(this._serviceTarget());
     const hasCompare = Boolean(activeCam.compare_snapshot);
-    const hasJournal = Boolean(this._config.journal_path?.trim());
+    const hasJournal = Boolean(this._resolvedJournalPath());
     const isMediaFailed = (p: string | null | undefined) => this._media.hasFailed(p);
     const lbMedia = this._lightbox.media;
 
@@ -1179,6 +1275,7 @@ export class KrautControlCameraCard extends LitElement {
                     },
                   })
             }
+            ${this._renderStageFullscreenBtn(data, activeCam, this._compareMode && hasCompare)}
             ${this._renderToast(hasJournal)}
           </div>
 

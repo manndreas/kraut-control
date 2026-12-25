@@ -2,7 +2,13 @@
 
 from typing import NotRequired, TypedDict
 
-from .common import ClimateProbeMetric, LightCycleMode, NumberBand, SensorPlacementKind
+from .common import (
+    ClimateProbeMetric,
+    ClimateTargetsScope,
+    LightCycleMode,
+    NumberBand,
+    SensorPlacementKind,
+)
 
 
 class ClimateTargetsEntities(TypedDict):
@@ -78,13 +84,33 @@ class ClimateStratificationInfo(TypedDict):
     is_stratified: bool
 
 
+class LungRoomMoistureDeltaItem(TypedDict):
+    """Per-tent moisture delta (tent vs. Lung Room absolute humidity) for a shared Lung Room."""
+
+    growbox: str
+    delta_g_m3: float | None
+    entity_id: NotRequired[str | None]
+
+
+class ClimateRoomDiagnostics(TypedDict):
+    """Psychrometric room diagnostics for ``climate_targets`` with ``scope == 'lung_room'``."""
+
+    dew_point_c: float | None
+    dew_point_entity_id: NotRequired[str | None]
+    abs_humidity_g_m3: float | None
+    abs_humidity_entity_id: NotRequired[str | None]
+    moisture_deltas: list[LungRoomMoistureDeltaItem]
+
+
 class ClimateTargetsPayload(TypedDict):
     """Payload for ``kraut_control/climate_targets``."""
 
     found: bool
     language: str
+    scope: NotRequired[ClimateTargetsScope]
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
+    room_name: NotRequired[str]
     phase: NotRequired[str]
     phase_label: NotRequired[str]
     entities: NotRequired[ClimateTargetsEntities]
@@ -95,6 +121,7 @@ class ClimateTargetsPayload(TypedDict):
     dark_intervals: NotRequired[list[tuple[str, str]]]
     probes: NotRequired[list[ClimateProbeInfo]]
     stratification: NotRequired[ClimateStratificationInfo | None]
+    room_diagnostics: NotRequired[ClimateRoomDiagnostics]
     server_now_utc: NotRequired[str]
     empty_message: NotRequired[str]
 

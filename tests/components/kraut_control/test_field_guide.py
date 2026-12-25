@@ -375,7 +375,9 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
                 assert ("Coco" if lang == "en" else "Kokos") in (
                     tip_photo_payload["substrate_tips"][0]["name"]
                 )
-                assert "Living Soil" in tip_auto_payload["substrate_tips"][0]["name"]
+                assert ("Living soil" if lang == "en" else "Living Soil") in (
+                    tip_auto_payload["substrate_tips"][0]["name"]
+                )
                 rh_target = next(t for t in tip_photo_payload["targets"] if t["key"] == "rh")
                 if lang == "de":
                     assert "\u00a0%" in rh_target["value"]
@@ -508,7 +510,13 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert sidebar_cards[3]["type"] == "custom:kraut-control-phase-tip-card"
     assert sidebar_cards[3]["growbox"] == "Field Guide"
     assert sidebar_cards[3]["show_header"] is False
-    assert any(c.get("heading") == "Aktivität" for c in sidebar_cards)
+    # 24-h Activity logbook moved from cramped Journal sidebar to full-width Devices subview
+    assert not any(c.get("heading") == "Aktivität" for c in sidebar_cards)
+    devices_sub = next(v for v in dash_de["views"] if str(v["path"]).endswith("-devices"))
+    assert any(
+        sec.get("column_span") == 2 and any(c.get("heading") == "Aktivität" for c in sec["cards"])
+        for sec in devices_sub["sections"]
+    )
     live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
     assert live_tip["found"] is True
     assert live_tip["custom_recipe_name"] == "Clone Boost"

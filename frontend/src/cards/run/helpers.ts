@@ -17,6 +17,7 @@ import { type ParsedTrichomeSplit, parseTrichomeSplit } from "../../shared/trich
 import type {
   DryingReadinessStatus,
   HarvestWindowStatus,
+  RunCarbonFilterSeverity,
   RunCarbonFilterStatus,
   RunLimitingFactor,
   RunOverviewPayload,
@@ -44,6 +45,8 @@ export interface RunCardConfig {
   entity?: string;
   show_header?: boolean;
   initial_tab?: RunCardTab;
+  compact?: boolean;
+  navigation_path?: string | null;
   language?: string;
 }
 
@@ -74,8 +77,10 @@ export function activePlannedDays(plan: RunPhasePlanPayload | null | undefined):
 /** Return a subtle semantic indicator dot tone for a tab when it has notable status. */
 export function resolveTabBadgeTone(tab: RunCardTab, data: RunOverviewPayload): RunTone | null {
   if (tab === "overview") {
-    if (data.carbon_filter?.status === "replace") return "error";
-    if (data.carbon_filter?.status === "warning") return "warn";
+    if (data.carbon_filter) {
+      const tone = akfTone(data.carbon_filter.status, data.carbon_filter.severity);
+      return tone === "ok" ? null : tone;
+    }
     return null;
   }
   if (tab === "plan") {
@@ -220,8 +225,14 @@ export function resolveStabilityPresentation(
   };
 }
 
-/** Map carbon filter wear status to visual tone. */
-export function akfTone(status: RunCarbonFilterStatus): RunTone {
+/** Map carbon filter wear status and backend severity to visual tone. */
+export function akfTone(
+  status: RunCarbonFilterStatus,
+  severity?: RunCarbonFilterSeverity,
+): RunTone {
+  if (severity === "error") return "error";
+  if (severity === "warning") return "warn";
+  if (severity === "ok") return "ok";
   switch (status) {
     case "replace":
       return "error";
@@ -304,6 +315,29 @@ export function parseHarvestTargetDay(raw: string): {
   const parsed = Number(trimmed);
   const valid = Number.isInteger(parsed) && parsed >= 21 && parsed <= 240;
   return { valid, value: valid ? parsed : Number.NaN, empty: false };
+}
+
+/**
+ * Parse and validate an optional dry-yield input string (grams in 0..10000).
+ * Blank input returns `{ empty: true, valid: true, value: null }` so omitted
+ * values are never coerced into `0`.
+ */
+export function parseOptionalDryYield(raw: string): {
+  empty: boolean;
+  valid: boolean;
+  value: number | null;
+} {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { empty: true, valid: true, value: null };
+  const normalized =
+    trimmed.includes(",") && !trimmed.includes(".") ? trimmed.replace(",", ".") : trimmed;
+  const parsed = Number(normalized);
+  const valid = Number.isFinite(parsed) && parsed >= 0 && parsed <= 10000;
+  return {
+    empty: false,
+    valid,
+    value: valid ? Number(parsed.toFixed(1)) : null,
+  };
 }
 
 /** Format kWh compactly with locale thousands separators (`2.45 kWh`, `1,250.4 kWh`). */
@@ -432,9 +466,10 @@ export function formatDryingDetail(
   rhPct: number | null | undefined,
   lang: string,
 ): string {
+  const sp = isGermanLang(lang) ? "\u00a0" : " ";
   const parts: string[] = [];
   if (typeof tempC === "number" && Number.isFinite(tempC)) {
-    parts.push(`${formatDecimal(tempC, 1, lang)} °C`);
+    parts.push(`${formatDecimal(tempC, 1, lang)}${sp}°C`);
   }
   if (typeof rhPct === "number" && Number.isFinite(rhPct)) {
     parts.push(formatPercent(rhPct, 0, lang));

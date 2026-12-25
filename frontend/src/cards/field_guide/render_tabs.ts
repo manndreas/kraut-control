@@ -5,6 +5,7 @@
 
 import { type CSSResult, html, nothing, type TemplateResult } from "lit";
 
+import { requestJournalHandoff, requestSettingsHandoff } from "../../shared/nav_handoff.ts";
 import type {
   ActiveEntrySummary,
   FieldGuideConfig,
@@ -150,6 +151,7 @@ export interface ActiveTabPanelArgs {
   focusSelectors: (selectors: readonly string[]) => void;
   askAiAboutSymptom: (symptom: TriageSymptom) => void;
   runAiCheck: () => void;
+  openHandbookChapter: (chapterNum: string) => void;
   highlightRecommendation: (elementId: string) => void;
   onRetry: () => void;
 }
@@ -520,12 +522,17 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
           patchUi({ zoneId, symptomId, diagSearch: "" }, true),
         onAskAiAboutSymptom: args.askAiAboutSymptom,
         onOpenEntity: (entityId) => dispatchMoreInfo(args.eventTarget, entityId),
+        onOpenChapter: args.openHandbookChapter,
         onScrollSymptoms: (direction) => args.symStrip.scrollBy(direction),
         onSymptomScroll: () => args.symStrip.updateHints(),
       },
     });
   }
   if (activeTab === "ai_check") {
+    const rawSettingsPath = hydration.config.settings_view_path;
+    const settingsViewPath =
+      typeof rawSettingsPath === "string" && rawSettingsPath.trim() ? rawSettingsPath.trim() : null;
+    const isAdmin = hydration.hass?.user?.is_admin !== false;
     return args.getTabModule("ai_check")!.renderAiCheckTab({
       loc,
       activeCtx,
@@ -536,7 +543,33 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
         onRunAiCheck: args.runAiCheck,
         onFocusId: args.focusId,
         onFocusSelectors: args.focusSelectors,
-        onOpenJournalView: navigateToLovelacePath,
+        onOpenJournalView: (path, entryKey) => {
+          requestJournalHandoff({
+            ...(activeCtx?.entry_id ? { entryId: activeCtx.entry_id } : {}),
+            tab: "all",
+            ...(entryKey ? { entryKey } : {}),
+          });
+          navigateToLovelacePath(path);
+        },
+        ...(isAdmin
+          ? settingsViewPath !== null
+            ? {
+                aiSetupCtaKind: "settings" as const,
+                onOpenAiSettings: () => {
+                  requestSettingsHandoff({
+                    ...(activeCtx?.entry_id ? { scopeId: activeCtx.entry_id } : {}),
+                    groupKey: "auxiliary_safety",
+                  });
+                  navigateToLovelacePath(settingsViewPath);
+                },
+              }
+            : {
+                aiSetupCtaKind: "integration" as const,
+                onOpenAiSettings: () => {
+                  navigateToLovelacePath("/config/integrations/integration/kraut_control");
+                },
+              }
+          : {}),
       },
     });
   }
@@ -613,8 +646,16 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
         },
         onSelectSettingsSource: (settingsFinderSource) => patchUi({ settingsFinderSource }),
         onOpenSettingsHub: canOpenSettingsHub
-          ? () => navigateToLovelacePath(settingsViewPath)
+          ? () => {
+              const query = ui.settingsFinderQuery.trim();
+              requestSettingsHandoff({
+                ...(activeCtx?.entry_id ? { scopeId: activeCtx.entry_id } : {}),
+                ...(query ? { query } : {}),
+              });
+              navigateToLovelacePath(settingsViewPath);
+            }
           : undefined,
+        onOpenChapter: args.openHandbookChapter,
       },
     });
   }

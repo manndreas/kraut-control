@@ -732,6 +732,7 @@ def build_field_guide_view(
     tent_contexts: Sequence[dict[str, Any]] | None = None,
     setup_advisor: Sequence[dict[str, Any]] | None = None,
     settings_view_path: str | None = None,
+    show_icon_and_title: bool = True,
 ) -> dict[str, Any]:
     """Build the dedicated ``Field Guide`` Lovelace sections view."""
     lang = normalize_language(language)
@@ -762,7 +763,7 @@ def build_field_guide_view(
         "title": t(lang, "guide.ui.view_title"),
         "path": FIELD_GUIDE_VIEW_PATH,
         "icon": "mdi:book-open-variant",
-        "show_icon_and_title": True,
+        "show_icon_and_title": show_icon_and_title,
         "max_columns": 2,
         "sections": sections,
     }

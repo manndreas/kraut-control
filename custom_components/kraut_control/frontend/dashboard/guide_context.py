@@ -375,6 +375,7 @@ def _build_field_guide_kwargs(
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
+    include_settings: bool = True,
 ) -> dict[str, Any]:
     first_entry = guide_entries[0]
     first_subs = _entry_substrates(first_entry)
@@ -461,10 +462,14 @@ def _build_field_guide_kwargs(
             advisor_reports,
             locales=available_locales(),
         ),
-        "settings_view_path": _resolve_dashboard_nav_path(
-            SETTINGS_VIEW_PATH,
-            standalone=standalone,
-            sidebar_enabled=sidebar_enabled,
+        "settings_view_path": (
+            _resolve_dashboard_nav_path(
+                SETTINGS_VIEW_PATH,
+                standalone=standalone,
+                sidebar_enabled=sidebar_enabled,
+            )
+            if include_settings
+            else None
         ),
     }
 

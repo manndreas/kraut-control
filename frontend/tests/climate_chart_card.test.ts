@@ -315,7 +315,7 @@ test("Lit Climate Chart card renders tabs with live values, day/night temp bands
   assert.ok(root.textContent!.includes("Blatt-VPD"));
   assert.ok(root.textContent!.includes("1,25 kPa"));
   assert.ok(root.textContent!.includes("25,4 °C"));
-  assert.ok(root.textContent!.includes("54\u00a0%"));
+  assert.ok(root.textContent!.includes("54,0\u00a0%"));
   assert.ok(root.querySelector("svg.cc-plot-svg"));
   assert.equal(root.querySelectorAll("rect.cc-dark-band").length, 1);
   assert.equal(root.querySelectorAll("rect.cc-target-band").length, 1);
@@ -723,7 +723,7 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
 
     // Only RH sensor available + targets: null -> auto-switches metric from vpd to rh
     mode = "rh_only_no_targets";
-    el.setConfig({ default_metric: "vpd" });
+    el.setConfig({ growbox: "RH Only Tent", default_metric: "vpd" });
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.equal(
@@ -753,7 +753,7 @@ test("Lit Climate Chart card handles errors, not-found, no-sensors, partial enti
     assert.equal(seriesCalls, callsBeforeMetaOnly);
 
     mode = "series_error";
-    el.setConfig({ default_metric: "vpd" });
+    el.setConfig({ growbox: "Error Tent", default_metric: "vpd" });
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(el.shadowRoot!.querySelector(".cc-error")?.textContent?.includes("Database timeout"));
@@ -1123,9 +1123,12 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.ok(root.querySelector(".cc-phase-badge"));
-    assert.ok(root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60\u00a0%"));
+    assert.ok(
+      root.querySelector(".cc-alert-banner.is-danger")?.textContent?.includes("60,0\u00a0%"),
+    );
 
-    // suppress_mold_alert_banner hides the redundant red ceiling banner while keeping RH KPI status
+    // suppress_mold_alert_banner hides both the redundant red ceiling banner AND the
+    // sensor-unavailable banner while keeping honest Unavailable & above-ceiling KPI status
     el.setConfig({
       growbox: "Tent 1",
       default_metric: "vpd",
@@ -1140,6 +1143,8 @@ test("Lit Climate Chart card supports WS push subscriptions, Retry recovery, mor
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
     assert.equal(root.querySelector(".cc-alert-banner.is-danger"), null);
+    assert.equal(root.querySelector(".cc-alert-banner.is-warn"), null);
+    assert.ok(root.querySelector('.cc-tab[data-metric="vpd"] .cc-tab-val.is-unavailable'));
     assert.ok(root.querySelector('.cc-tab[data-metric="rh"] .cc-status-ind.is-above_ceiling'));
 
     // Series failure renders inline Retry button and recovers on click
@@ -2034,4 +2039,446 @@ test("Climate Chart card selects RH in manual rh_only mode and omits target band
   assert.equal(emptyLive.getAttribute("aria-live"), "polite");
   assert.equal(emptyLive.classList.contains("is-empty"), true);
   assert.equal(root.querySelector(".cc-alerts"), null);
+});
+
+test("Lit Climate Chart card supports Lung Room scope, tab order, Air VPD, mold ceiling, and room_diagnostics", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  const wsCalls: Record<string, unknown>[] = [];
+  const moreInfoIds: string[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  const lungMetaMulti: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    scope: "lung_room",
+    room_name: "Basement Room",
+    entities: {
+      temp: "sensor.basement_temp",
+      rh: "sensor.basement_rh",
+      vpd: "sensor.basement_vpd",
+      status: "sensor.basement_status",
+      phase: null,
+    },
+    live: { temp_c: 20.8, rh_pct: 46.5, vpd_kpa: 1.31 },
+    targets: {
+      vpd_kpa: null,
+      day_temp_c: [18.0, 24.0],
+      night_temp_c: [18.0, 24.0],
+      rh_pct: null,
+      hard_max_rh_pct: 65.0,
+      akf_cap_active: false,
+    },
+    dark_intervals: [],
+    room_diagnostics: {
+      dew_point_c: 8.9,
+      dew_point_entity_id: "sensor.basement_dew_point",
+      abs_humidity_g_m3: 8.4,
+      abs_humidity_entity_id: "sensor.basement_abs_humidity",
+      moisture_deltas: [
+        { growbox: "Flower Tent 1", delta_g_m3: 1.2, entity_id: "sensor.t1_delta" },
+        { growbox: "Drying Tent", delta_g_m3: -0.4, entity_id: "sensor.t2_delta" },
+      ],
+    },
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  let activeMeta: ClimateTargetsPayload = lungMetaMulti;
+  try {
+    const el = await mountCard(KrautControlClimateChartCard, {
+      config: {
+        entity: "sensor.basement_status",
+        scope: "lung_room",
+        default_metric: "temp",
+        suppress_mold_alert_banner: true,
+        show_header: true,
+        language: "en",
+      },
+      hass: {
+        language: "en",
+        states: {
+          "sensor.basement_temp": { state: "20.8" },
+          "sensor.basement_rh": { state: "46.5" },
+          "sensor.basement_vpd": { state: "1.31" },
+          "sensor.basement_status": { state: "optimal" },
+          "sensor.basement_dew_point": { state: "8.9" },
+          "sensor.basement_abs_humidity": { state: "8.4" },
+          "sensor.t1_delta": { state: "1.2" },
+          "sensor.t2_delta": { state: "-0.4" },
+        },
+        callWS: async <T>(msg: Record<string, unknown>) => {
+          wsCalls.push(msg);
+          if (msg.type === "kraut_control/climate_targets") return activeMeta as T;
+          return {
+            "sensor.basement_temp": [
+              { s: "20.4", lu: (nowMs - 2 * h) / 1000 },
+              { s: "20.8", lu: (nowMs - 60_000) / 1000 },
+            ],
+            "sensor.basement_rh": [
+              { s: "47.0", lu: (nowMs - 2 * h) / 1000 },
+              { s: "46.5", lu: (nowMs - 60_000) / 1000 },
+            ],
+            "sensor.basement_vpd": [
+              { s: "1.28", lu: (nowMs - 2 * h) / 1000 },
+              { s: "1.31", lu: (nowMs - 60_000) / 1000 },
+            ],
+          } as T;
+        },
+      },
+    });
+
+    const root = el.shadowRoot!;
+    // WS request forwarded scope: "lung_room"
+    const metaCall = wsCalls.find((c) => c.type === "kraut_control/climate_targets");
+    assert.equal(metaCall?.scope, "lung_room");
+
+    // Header badge shows room_name when phase_label is absent
+    assert.equal(root.querySelector(".cc-phase-badge")?.textContent?.trim(), "Basement Room");
+
+    // Tab order in Lung Room is Temp | RH | Air VPD, defaulting to Temp
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>("button.cc-tab")];
+    assert.deepEqual(
+      tabs.map((t) => t.dataset.metric),
+      ["temp", "rh", "vpd"],
+    );
+    assert.ok(tabs[0].classList.contains("is-active"));
+    assert.equal(tabs[2].querySelector(".cc-tab-name")?.textContent?.trim(), "Air VPD");
+    assert.ok(tabs[1].textContent?.includes("46.5%"));
+    assert.ok(root.querySelector(".cc-legend")?.textContent?.includes("Room comfort band"));
+
+    // Room diagnostics strip renders dew point, abs. humidity, and multi-tent Δ Moisture chips
+    const diagGroup = root.querySelector('[data-room-diag="true"]');
+    assert.ok(diagGroup);
+    assert.equal(diagGroup.getAttribute("aria-label"), "Room psychrometrics");
+    assert.ok(diagGroup.textContent?.includes("Dew point"));
+    assert.ok(diagGroup.textContent?.includes("8.9 °C"));
+    assert.ok(diagGroup.textContent?.includes("Abs. humidity"));
+    assert.ok(diagGroup.textContent?.includes("8.4 g/m³"));
+    assert.ok(diagGroup.textContent?.includes("Δ Flower Tent 1"));
+    assert.ok(diagGroup.textContent?.includes("+1.2 g/m³"));
+    assert.ok(diagGroup.textContent?.includes("Δ Drying Tent"));
+    assert.ok(diagGroup.textContent?.includes("−0.4 g/m³"));
+    // Tooltip must be mounted as sibling of button, NEVER nested inside <button>
+    assert.equal(diagGroup.querySelector("button kc-tooltip"), null);
+    assert.equal(diagGroup.querySelectorAll(".cc-diag-item > kc-tooltip.cc-diag-tip").length, 2);
+
+    // Clicking diagnostic chips dispatches hass-more-info
+    diagGroup.querySelector<HTMLButtonElement>('[data-diag="dew_point"]')!.click();
+    diagGroup.querySelector<HTMLButtonElement>('[data-diag="abs_humidity"]')!.click();
+    diagGroup
+      .querySelector<HTMLButtonElement>('[data-diag-growbox="Flower Tent 1"] button')!
+      .click();
+    assert.deepEqual(moreInfoIds, [
+      "sensor.basement_dew_point",
+      "sensor.basement_abs_humidity",
+      "sensor.t1_delta",
+    ]);
+
+    // Switching to RH shows Mold ceiling summary; switching to Air VPD shows Air VPD tooltip
+    tabs[1].click();
+    await settle(el);
+    assert.ok(
+      (root.querySelector(".cc-target-summary")?.textContent || "").includes("Mold ceiling: 65.0%"),
+    );
+    tabs[2].click();
+    await settle(el);
+    assert.ok((root.querySelector(".cc-target-summary")?.textContent || "").includes("Air VPD"));
+
+    // Single-tent room_diagnostics uses generic "Δ moisture" label; switching scope triggers resync
+    activeMeta = {
+      ...lungMetaMulti,
+      room_diagnostics: {
+        dew_point_c: 8.9,
+        abs_humidity_g_m3: 8.4,
+        moisture_deltas: [{ growbox: "Flower Tent 1", delta_g_m3: 1.0 }],
+      },
+    };
+    const callsBeforeScopeSwitch = wsCalls.filter(
+      (c) => c.type === "kraut_control/climate_targets",
+    ).length;
+    el.setConfig({ entity: "sensor.basement_status", scope: "growbox", language: "en" });
+    await settle(el);
+    el.setConfig({ entity: "sensor.basement_status", scope: "lung_room", language: "en" });
+    await settle(el);
+    const callsAfterScopeSwitch = wsCalls.filter(
+      (c) => c.type === "kraut_control/climate_targets",
+    ).length;
+    assert.ok(callsAfterScopeSwitch >= callsBeforeScopeSwitch + 2);
+    const singleDiag = el.shadowRoot!.querySelector('[data-room-diag="true"]');
+    assert.ok(singleDiag?.textContent?.includes("Δ moisture"));
+    assert.ok(!singleDiag?.textContent?.includes("Δ Flower Tent 1"));
+
+    // Empty Lung Room sensors uses localized no_room_sensors copy
+    activeMeta = { ...lungMetaMulti, entities: { temp: null, rh: null, vpd: null } };
+    el.setConfig({
+      entity: "sensor.empty_room_status",
+      scope: "lung_room",
+      language: "en",
+      default_range: "6h",
+    });
+    await settle(el);
+    assert.ok(el.shadowRoot!.textContent?.includes("No Lung Room climate sensors configured."));
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+  }
+});
+
+test("Lit Climate Chart fetches new series immediately on default_metric/default_range setConfig under live WS push and no-ops on identical config", async () => {
+  vi.useFakeTimers();
+  const nowMs = Date.parse("2026-06-15T12:00:00Z");
+  vi.setSystemTime(nowMs);
+  const h = 3_600_000;
+
+  let subscribeCalls = 0;
+  const seriesRequests: Array<{ type: string; ids: string[] }> = [];
+  let pushCb: ((payload: ClimateTargetsPayload) => void) | null = null;
+
+  const baseMeta: ClimateTargetsPayload = {
+    found: true,
+    language: "en",
+    entry_id: "e_sub",
+    growbox: "Sub Tent",
+    phase: "early_flower",
+    phase_label: "Early Flower",
+    entities: {
+      vpd: "sensor.sub_vpd",
+      temp: "sensor.sub_temp",
+      rh: "sensor.sub_rh",
+    },
+    live: { vpd_kpa: 1.15, temp_c: 24.5, rh_pct: 52.0 },
+    targets: {
+      vpd_kpa: [1.0, 1.3],
+      day_temp_c: [23.0, 26.0],
+      night_temp_c: [19.0, 22.0],
+      rh_pct: [45.0, 55.0],
+      hard_max_rh_pct: 62.0,
+    },
+    photoperiod: { mode: "normal", is_lights_on: true, lights_on_minutes: 360, hours_on: 12 },
+    dark_intervals: [],
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  try {
+    const el = await mountCard(KrautControlClimateChartCard, {
+      config: { growbox: "Sub Tent", default_metric: "vpd", default_range: "24h" },
+      hass: createMockHass({
+        states: {
+          "sensor.sub_vpd": { state: "1.15" },
+          "sensor.sub_temp": { state: "24.5" },
+          "sensor.sub_rh": { state: "52.0" },
+        },
+        subscribe: {
+          subscribeMessage: async (cb) => {
+            subscribeCalls += 1;
+            pushCb = cb as (payload: ClimateTargetsPayload) => void;
+            pushCb(baseMeta);
+            return () => {
+              pushCb = null;
+            };
+          },
+        },
+        callWS: (msg) => {
+          if (msg.type === "history/history_during_period") {
+            const ids = msg.entity_ids as string[];
+            seriesRequests.push({ type: "history", ids });
+            return {
+              [ids[0]]: [
+                { s: "24.0", lu: (nowMs - 2 * h) / 1000 },
+                { s: "24.5", lu: (nowMs - 60_000) / 1000 },
+              ],
+            };
+          }
+          if (msg.type === "recorder/statistics_during_period") {
+            const ids = msg.statistic_ids as string[];
+            seriesRequests.push({ type: "stats", ids });
+            return {
+              [ids[0]]: [
+                { start: (nowMs - 48 * h) / 1000, mean: 24.0, min: 23.0, max: 25.0 },
+                { start: (nowMs - 3_600_000) / 1000, mean: 24.5, min: 24.0, max: 25.0 },
+              ],
+            };
+          }
+          return baseMeta;
+        },
+      }).hass,
+      settle: false,
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+
+    assert.equal(subscribeCalls, 1);
+    assert.equal(seriesRequests.length, 1);
+    assert.deepEqual(seriesRequests[0], { type: "history", ids: ["sensor.sub_vpd"] });
+
+    // Identical config is a complete no-op (zero extra subscribe or series fetches)
+    el.setConfig({ growbox: "Sub Tent", default_metric: "vpd", default_range: "24h" });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(subscribeCalls, 1);
+    assert.equal(seriesRequests.length, 1);
+
+    // Changing default_metric while live-subscribed immediately fetches temp series without re-subscribing
+    el.setConfig({ growbox: "Sub Tent", default_metric: "temp", default_range: "24h" });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(subscribeCalls, 1);
+    assert.equal(seriesRequests.length, 2);
+    assert.deepEqual(seriesRequests[1], { type: "history", ids: ["sensor.sub_temp"] });
+
+    // Changing default_range to 7d immediately fetches hourly statistics without re-subscribing
+    el.setConfig({ growbox: "Sub Tent", default_metric: "temp", default_range: "7d" });
+    await vi.advanceTimersByTimeAsync(20);
+    await el.updateComplete;
+    assert.equal(subscribeCalls, 1);
+    assert.equal(seriesRequests.length, 3);
+    assert.deepEqual(seriesRequests[2], { type: "stats", ids: ["sensor.sub_temp"] });
+
+    // Keyboard hover resets cleanly when a push flips found -> false (no synchronous blur hazard)
+    const root = el.shadowRoot!;
+    root
+      .querySelector<HTMLElement>(".cc-plot-wrap")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    await el.updateComplete;
+    assert.ok(root.querySelector(".cc-tooltip"));
+    pushCb!({ found: false, language: "en", empty_message: "Removed" });
+    await el.updateComplete;
+    assert.equal(root.querySelector(".cc-tooltip"), null);
+    assert.ok(root.textContent?.includes("Removed"));
+
+    el.remove();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("Lit Climate Chart formats DE Lung Room diagnostics with DIN 5008 NBSP, static chips, all-null hiding, -0.04 delta, standalone mold banner, and fallback room watch", async () => {
+  const nowMs = Date.now();
+  const h = 3_600_000;
+  let metaCalls = 0;
+
+  let activeMeta: ClimateTargetsPayload = {
+    found: true,
+    language: "de",
+    scope: "lung_room",
+    room_name: "Kellerraum",
+    entities: {
+      temp: "sensor.room_temp",
+      rh: "sensor.room_rh",
+      vpd: "sensor.room_vpd",
+      status: "sensor.room_status",
+      phase: null,
+    },
+    live: { temp_c: 20.8, rh_pct: 68.5, vpd_kpa: 0.78 },
+    targets: {
+      vpd_kpa: null,
+      day_temp_c: [18.0, 24.0],
+      night_temp_c: [18.0, 24.0],
+      rh_pct: null,
+      hard_max_rh_pct: 65.0,
+      akf_cap_active: false,
+    },
+    dark_intervals: [],
+    room_diagnostics: {
+      dew_point_c: 8.9,
+      dew_point_entity_id: null,
+      abs_humidity_g_m3: 8.4,
+      abs_humidity_entity_id: null,
+      moisture_deltas: [
+        { growbox: "Blütezelt 1", delta_g_m3: 1.2, entity_id: null },
+        { growbox: "Trocknungszelt", delta_g_m3: -0.04, entity_id: null },
+      ],
+    },
+    server_now_utc: new Date(nowMs).toISOString(),
+  };
+
+  const buildHass = (statusState: string, maxRoomRh: number, preCool: number | null) =>
+    createMockHass({
+      language: "de",
+      states: {
+        "sensor.room_temp": { state: "20.8" },
+        "sensor.room_rh": { state: "68.5" },
+        "sensor.room_vpd": { state: "0.78" },
+        "sensor.room_status": {
+          state: statusState,
+          attributes: {
+            effective_max_room_rh_pct: maxRoomRh,
+            pre_cooling_target_temp_c: preCool,
+          },
+        },
+      },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          metaCalls += 1;
+          return activeMeta;
+        }
+        return {
+          "sensor.room_temp": [
+            { s: "20.4", lu: (nowMs - 2 * h) / 1000 },
+            { s: "20.8", lu: (nowMs - 60_000) / 1000 },
+          ],
+        };
+      },
+    }).hass;
+
+  const el = await mountCard(KrautControlClimateChartCard, {
+    config: {
+      entity: "sensor.room_status",
+      scope: "lung_room",
+      default_metric: "temp",
+      suppress_mold_alert_banner: false,
+      show_header: true,
+      language: "de",
+    },
+    hass: buildHass("mold_guard", 65, null),
+  });
+
+  const root = el.shadowRoot!;
+  // Lung Room legend applies .is-lung-room to avoid multi-row empty void
+  assert.ok(root.querySelector(".cc-legend.is-lung-room"));
+
+  // Standalone suppress_mold_alert_banner: false renders the red RH mold ceiling breach banner
+  const moldBanner = root.querySelector(".cc-alert-banner.is-danger");
+  assert.ok(moldBanner);
+  assert.ok(moldBanner.textContent?.includes("68,5\u00a0%"));
+  assert.ok(moldBanner.textContent?.includes("65,0\u00a0%"));
+
+  // German diagnostics use DIN 5008 non-breaking spaces, static <span> chips (entity_id: null),
+  // and normalize sub-0.05 negative delta (-0.04) to "0,0\u00a0g/m³" without stray minus sign
+  const diagGroup = root.querySelector('[data-room-diag="true"]');
+  assert.ok(diagGroup);
+  assert.equal(diagGroup.querySelectorAll("button.cc-diag-chip").length, 0);
+  assert.equal(diagGroup.querySelectorAll("span.cc-diag-chip.is-static").length, 4);
+  assert.ok(diagGroup.textContent?.includes("8,9\u00a0°C"));
+  assert.ok(diagGroup.textContent?.includes("8,4\u00a0g/m³"));
+  assert.ok(diagGroup.textContent?.includes("+1,2\u00a0g/m³"));
+  const dryChipText =
+    diagGroup.querySelector('[data-diag-growbox="Trocknungszelt"] .cc-diag-val')?.textContent || "";
+  assert.equal(dryChipText, "0,0\u00a0g/m³");
+
+  // Lung Room fallback watch key detects status state, effective_max_room_rh_pct, and pre_cooling_target_temp_c
+  const callsAfterMount = metaCalls;
+  el.hass = buildHass("cooling", 65, null);
+  await settle(el);
+  assert.equal(metaCalls, callsAfterMount + 1);
+
+  el.hass = buildHass("cooling", 60, null);
+  await settle(el);
+  assert.equal(metaCalls, callsAfterMount + 2);
+
+  // All-null room_diagnostics hides [data-room-diag] completely
+  activeMeta = {
+    ...activeMeta,
+    room_diagnostics: {
+      dew_point_c: null,
+      abs_humidity_g_m3: null,
+      moisture_deltas: [{ growbox: "Blütezelt 1", delta_g_m3: null }],
+    },
+  };
+  el.hass = buildHass("cooling", 60, 19.5);
+  await settle(el);
+  assert.equal(metaCalls, callsAfterMount + 3);
+  assert.equal(root.querySelector('[data-room-diag="true"]'), null);
 });

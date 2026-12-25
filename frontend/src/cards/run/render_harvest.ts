@@ -46,6 +46,12 @@ interface RenderHarvestReadinessContext {
   onSubmitTrichomeCheck: (ev: Event) => void;
   onSetHarvestSlotPreference: (pref: HarvestSlotPreference) => void;
   onToggleHarvestReady: (checked: boolean) => void;
+  canFinishDrying: boolean;
+  isConfirmingFinishDrying: boolean;
+  busy: boolean;
+  onRequestFinishDrying: () => void;
+  finishConfirmBarTpl: TemplateResult | typeof nothing;
+  lifecycleErrorTpl: TemplateResult | typeof nothing;
   actionErrorTpl: TemplateResult | typeof nothing;
 }
 
@@ -69,6 +75,12 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     onSubmitTrichomeCheck,
     onSetHarvestSlotPreference,
     onToggleHarvestReady,
+    canFinishDrying,
+    isConfirmingFinishDrying,
+    busy,
+    onRequestFinishDrying,
+    finishConfirmBarTpl,
+    lifecycleErrorTpl,
     actionErrorTpl,
   } = ctx;
   const {
@@ -106,7 +118,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
   const showTargetErr = !targetState.empty && targetInvalid;
 
   return html`
-    <div class="run-tab-section" data-harvest-readiness="true">
+    <div class="run-tab-section" data-harvest-readiness="true" data-run-section="harvest">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
@@ -511,6 +523,31 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
       </div>
 
       ${actionErrorTpl}
+
+      ${
+        canFinishDrying
+          ? html`
+              <div class="run-harvest-finish" data-harvest-finish-block="true">
+                ${lifecycleErrorTpl}
+                ${finishConfirmBarTpl}
+                <div class="run-actions-row">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary run-action-btn ${isConfirmingFinishDrying ? "is-confirming" : ""}"
+                    data-lifecycle-action="finish_drying"
+                    data-harvest-finish-btn="true"
+                    aria-expanded=${isConfirmingFinishDrying ? "true" : "false"}
+                    ?disabled=${busy}
+                    @click=${onRequestFinishDrying}
+                  >
+                    <ha-icon icon="mdi:flag-checkered" aria-hidden="true"></ha-icon>
+                    <span>${t("btn_finish_drying")}</span>
+                  </button>
+                </div>
+              </div>
+            `
+          : nothing
+      }
     </div>
   `;
 }

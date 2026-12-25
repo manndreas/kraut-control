@@ -486,7 +486,7 @@ export const IRRIGATION_CARD_STYLES = css`
     width: 44px;
     height: 6px;
     border-radius: var(--kc-radius-pill);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     box-shadow: inset 0 0 0 1px var(--kc-divider);
     overflow: hidden;
     flex-shrink: 0;
@@ -523,18 +523,19 @@ export const IRRIGATION_CARD_STYLES = css`
     flex-wrap: nowrap;
     white-space: nowrap;
     min-height: 28px;
-    padding: 4px 9px 2px;
-    border-radius: var(--kc-radius-m);
+    padding: 4px 10px 2px;
+    border-radius: var(--kc-radius-pill);
+    background: var(--kc-surface-recessed);
     font-weight: 400;
     line-height: 1.25;
   }
 
   .irr-chip ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .irr-chip-lbl {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     font-weight: 500;
   }
 
@@ -543,7 +544,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-chip-range {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     font-weight: 500;
   }
 
@@ -559,7 +560,7 @@ export const IRRIGATION_CARD_STYLES = css`
   }
 
   .irr-chip.is-unavailable {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   /* Deterministic container stacks below 320px inner width prevent 1↔2 row bounces on narrow phones while keeping 3-col desktop single-row. */

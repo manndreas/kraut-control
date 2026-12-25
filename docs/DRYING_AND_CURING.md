@@ -82,17 +82,21 @@ container** subentry per container:
 
 Whenever a growbox enters **Drying (`60/60`)** or **Curing** — or has one or
 more **Curing container** subentries configured — KrautControl automatically
-renders the **Drying & Curing** card (`custom:kraut-control-curing-card`,
-promoted into Column 3 on dedicated drying tents without a grow light):
+renders the **Drying & Curing** card (`custom:kraut-control-curing-card`):
+during post-harvest phases it is promoted directly beneath **Canopy & Leaf
+VPD** in Column 2 on active growboxes (or to the top of Column 3 on dedicated
+drying tents without a grow light):
 
-- **Drying `60/60` equilibrium tracker:** Shows drying day (`Day X · 10–14 d`),
+- **Drying `60/60` equilibrium tracker:** Shows drying day (`Day X · 10–14 d`,
+  or `Plan: X d` when a custom drying duration is set in the phase plan),
   the 24-hour passive equilibrium progress bar with honest reset/waiting status
   and explanatory tooltip, clickable `60/60` Temperature/Humidity target-band
   check chips, and a quick link to **Run & Maintenance** once equilibrium is
   reached.
-- **Curing container gauges:** Shows curing day/week context when active,
-  top-first **Burp needed** alerts, shared-scale `58–62% RH` sweet-spot gauges
-  with `< 55%` stall and burp-threshold markers, clickable humidity and
+- **Curing container gauges:** Shows curing day/week context when active (with
+  an admin-only **Add curing container** shortcut when no jars are configured
+  yet), top-first **Burp needed** alerts, shared-scale `58–62% RH` sweet-spot
+  gauges with `< 55%` stall and burp-threshold markers, clickable humidity and
   temperature probes (including offline state), last-burped timestamps, and an
   inline **Log burp** container picker writing straight into the Grow Journal.
 

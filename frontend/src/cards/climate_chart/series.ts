@@ -12,6 +12,7 @@ import type {
   ClimateChartRange,
   ClimateTargetsBandConfig,
   ClimateTargetsPayload,
+  ClimateTargetsScope,
   ClimateTimeInterval,
   HassEntityState,
   NumberBand,
@@ -22,6 +23,7 @@ export interface ClimateChartCardConfig {
   type?: string;
   growbox?: string;
   entity?: string;
+  scope?: ClimateTargetsScope;
   default_metric?: ClimateChartMetric;
   default_range?: ClimateChartRange;
   show_header?: boolean;
@@ -820,7 +822,7 @@ export function formatMetricValue(
   if (value === null || !Number.isFinite(value)) return "—";
   if (metric === "vpd") return `${formatNum(value, lang, 2)} kPa`;
   if (metric === "temp") return `${formatNum(value, lang, 1)} °C`;
-  return formatPercent(value, 0, lang);
+  return formatPercent(value, 1, lang);
 }
 
 export function formatBandShort(

@@ -55,10 +55,22 @@ export class KrautControlDashboardStrategy extends HTMLElement {
     const lang = resolveStrategyLanguage(config, hass);
     if (lang) wsMsg.language = lang;
     const dashboard = await hass.callWS<Record<string, unknown>>(wsMsg);
-    if (config?.title) {
-      return { ...dashboard, title: config.title };
+    let result: Record<string, unknown> = dashboard;
+    if (hass?.user?.is_admin === false && Array.isArray(dashboard.views)) {
+      const filteredViews = dashboard.views.filter(
+        (view) =>
+          !(
+            view &&
+            typeof view === "object" &&
+            (view as Record<string, unknown>).path === "settings"
+          ),
+      );
+      result = { ...result, views: filteredViews };
     }
-    return dashboard;
+    if (config?.title) {
+      return { ...result, title: config.title };
+    }
+    return result;
   }
 }
 

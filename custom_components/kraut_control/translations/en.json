@@ -59,7 +59,7 @@
     "substrate_type": {
       "options": {
         "standard_soil": "Standard soil",
-        "living_soil": "Living Soil",
+        "living_soil": "Living soil",
         "coco_rockwool": "Coco / rockwool (crop steering)"
       }
     },
@@ -209,7 +209,7 @@
         "sections": {
           "advanced_light": {
             "name": "Advanced: Grow-light controller mode & power switch",
-            "description": "Optional external controller mode select or upstream smart plug/relay paired with a 0–10 V / PWM dimmer for clean 0 W dark-period cutoffs (link a dedicated power sensor in Auxiliary Sensors or Device Wiring).",
+            "description": "Optional external controller mode select or upstream smart plug/relay paired with a 0–10 V / PWM dimmer for clean 0 W dark-period cutoffs (link a dedicated power sensor in Auxiliary sensors or Device wiring).",
             "data": {
               "grow_light_mode_select": "Controller mode select (optional)",
               "grow_light_power_switch": "Upstream grow-light power switch (optional)"
@@ -269,7 +269,7 @@
     "step": {
       "init": {
         "title": "Configure Growbox Options",
-        "description": "Adjust control tuning, probe placements, optional sensors, or camera & timelapse. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are editable inline in the Settings tab or on the Growbox device; Lung Room, Irrigation Zones, Phase Recipes, Curing Containers, and Device Wiring live under Sub-entries.",
+        "description": "Adjust control tuning, probe placements, optional sensors, or camera & timelapse. Hardware bindings and daily lights-on time live under Reconfigure; live limits and offsets (fan min/max, breeze variation, day/night temp & VPD offsets, quiet-hours switch) are editable inline in the Settings tab or on the Growbox device; Lung Room, Irrigation zones, Phase recipes, Curing containers, and Device wiring live under Sub-entries.",
         "menu_options": {
           "tuning": "Control, quiet hours, expert offsets & dashboard",
           "sensor_placements": "Sensor placement (canopy / upper / lower / monitor)",
@@ -386,7 +386,7 @@
               "nominal_ppfd_umol": "Calibrated 100% canopy PPFD (optional)"
             },
             "data_description": {
-              "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption. Per-appliance smart-plug power sensors (humidifier, dehumidifier, heater, fans) are configured via Device Wiring sub-entries.",
+              "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption. Per-appliance smart-plug power sensors (humidifier, dehumidifier, heater, fans) are configured via Device wiring sub-entries.",
               "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
               "nominal_ppfd_umol": "Leave empty unless you measured your light's 100% PPFD at canopy height (e.g. with a PAR meter or Photone app). Enables an estimated DLI sensor without a dedicated PPFD/Lux sensor."
             }
@@ -692,8 +692,8 @@
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
             "irrigation_actuator": "Switch or valve entity controlling water flow.",
-            "substrate_type": "Selects dryback bounds and soak timing for Soil, Living Soil, or Coco/Rockwool.",
-            "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & Soak cycles.",
+            "substrate_type": "Selects dryback bounds and soak timing for Soil, Living soil, or Coco/Rockwool.",
+            "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & soak cycles.",
             "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification."
           },
           "sections": {
@@ -758,8 +758,8 @@
           "data_description": {
             "zone_name": "Display name for this irrigation zone (e.g. Main Bed or Pot 1).",
             "irrigation_actuator": "Switch or valve entity controlling water flow.",
-            "substrate_type": "Selects dryback bounds and soak timing for Soil, Living Soil, or Coco/Rockwool.",
-            "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & Soak cycles.",
+            "substrate_type": "Selects dryback bounds and soak timing for Soil, Living soil, or Coco/Rockwool.",
+            "irrigation_mode": "Interval waters on a daytime schedule; Moisture Autopilot uses Pulse & soak cycles.",
             "soil_moisture_sensor": "Required for Moisture Autopilot and closed-loop ΔVWC response verification."
           },
           "sections": {
@@ -994,10 +994,10 @@
       }
     },
     "device_binding": {
-      "entry_type": "Device Wiring",
+      "entry_type": "Device wiring",
       "initiate_flow": {
-        "user": "Add Device Wiring",
-        "reconfigure": "Edit Device Wiring"
+        "user": "Add device wiring",
+        "reconfigure": "Edit device wiring"
       },
       "step": {
         "user": {
@@ -1012,14 +1012,14 @@
           },
           "data_description": {
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
-            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "binding_name": "Optional friendly label shown in the Regulated devices card instead of the raw entity name.",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
             "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
             "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
           }
         },
         "reconfigure": {
-          "title": "Reconfigure Device Wiring",
+          "title": "Reconfigure device wiring",
           "description": "Update cross-device helper entities linked to this physical actuator.",
           "data": {
             "control_entity": "Primary actuator control entity",
@@ -1030,7 +1030,7 @@
           },
           "data_description": {
             "control_entity": "Configured growbox actuator entity to enrich with cross-device helper entities.",
-            "binding_name": "Optional friendly label shown in the Regulated Devices card instead of the raw entity name.",
+            "binding_name": "Optional friendly label shown in the Regulated devices card instead of the raw entity name.",
             "mode_select": "External controller mode select entity (e.g. AC Infinity UIS) guarded against autonomous Auto/VPD/Schedule conflicts.",
             "power_switch": "Upstream smart plug or relay energized before turning on and cut off cleanly at 0% or when turned off (cannot be paired with a switch.* primary control).",
             "power_sensor": "Dedicated wattage sensor (W) attributed to this physical actuator for fault detection and per-role energy tracking."
@@ -1633,7 +1633,7 @@
       "fields": {
         "actuator_entity_id": {
           "name": "Actuator entity",
-          "description": "Entity ID of the growbox, irrigation, or linked Lung-Room actuator to pause or resume."
+          "description": "Entity ID of the growbox, irrigation, or linked Lung Room actuator to pause or resume."
         },
         "excluded": {
           "name": "Exclude from automation",
@@ -2267,7 +2267,7 @@
       "message": "Cannot start manual watering for {zone} in {growbox}: linked pump or valve ({entity_id}) is currently unavailable."
     },
     "irrigation_actuator_excluded": {
-      "message": "Cannot start manual watering for {zone} in {growbox}: linked pump or valve ({entity_id}) is paused from automation. Resume it first in Devices & Control."
+      "message": "Cannot start manual watering for {zone} in {growbox}: linked pump or valve ({entity_id}) is paused from automation. Resume it first in Devices & control."
     },
     "emergency_lockout_action_blocked": {
       "message": "Action refused in {growbox}: a critical safety lockout ({reason}) is currently active."

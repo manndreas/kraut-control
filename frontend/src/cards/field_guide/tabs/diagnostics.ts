@@ -9,7 +9,12 @@ import { renderSafeInlineMarkdownHtml } from "../../../markdown.ts";
 import { matchesSearchTokens } from "../../../shared/search.ts";
 import type { TentContext } from "../../../types.ts";
 import { renderDiagLiveTemplate } from "../live.ts";
-import { renderExternalLink, renderSearchBox } from "../primitives.ts";
+import {
+  extractHandbookChapterNum,
+  renderExternalLink,
+  renderInternalChapterLink,
+  renderSearchBox,
+} from "../primitives.ts";
 import { renderSymptomSvg, renderZoneSilhouetteSvg } from "../svgs.ts";
 import type { FieldGuideLocale, LiveTentReading, TriageSymptom } from "../types.ts";
 
@@ -23,6 +28,7 @@ export interface DiagnosticsTabCallbacks {
   onSelectSearchMatch: (zoneId: string, symptomId: string) => void;
   onAskAiAboutSymptom: (symptom: TriageSymptom) => void;
   onOpenEntity: (entityId: string) => void;
+  onOpenChapter?: (chapterNum: string) => void;
   onScrollSymptoms: (direction: -1 | 1) => void;
   onSymptomScroll: () => void;
 }
@@ -317,10 +323,25 @@ export function renderDiagnosticsTab({
                   `
                   : nothing
               }
-              ${renderExternalLink(docsUrl(symptom.chapter), t.read_chapter, {
-                leadingIcon: "mdi:book-open-page-variant-outline",
-                className: "diag-chapter-link",
-              })}
+              ${(() => {
+                const chapterNum = extractHandbookChapterNum(symptom.chapter);
+                if (callbacks.onOpenChapter && chapterNum) {
+                  return renderInternalChapterLink(
+                    chapterNum,
+                    t.read_chapter_handbook || t.read_chapter,
+                    callbacks.onOpenChapter,
+                    {
+                      leadingIcon: "mdi:book-open-page-variant-outline",
+                      className: "diag-chapter-link",
+                    },
+                  );
+                }
+                return renderExternalLink(docsUrl(symptom.chapter), t.read_chapter, {
+                  leadingIcon: "mdi:book-open-page-variant-outline",
+                  className: "diag-chapter-link",
+                  externalSuffix: t.external_link_suffix,
+                });
+              })()}
             </div>
           </div>
         </div>

@@ -1422,3 +1422,151 @@ def test_setup_advisor_camera_unavailable_diagnostic_detail(hass: HomeAssistant)
     assert "2 cameras" in caps_multi_ok["safety_sensors"].format_detail(lang="en")
     assert "unavailable" not in caps_multi_ok["safety_sensors"].format_detail(lang="en")
     assert "2 Kameras" in caps_multi_ok["safety_sensors"].format_detail(lang="de")
+
+
+def test_setup_advisor_pluralizes_fans_and_irrigation_zones_en_and_de(
+    hass: HomeAssistant,
+) -> None:
+    """Setup Advisor renders singular '1 fan'/'1 zone' vs plural '2 fans'/'2 zones' in EN & DE."""
+    from custom_components.kraut_control.const import (
+        CONF_EC_SENSOR,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    )
+
+    hass.states.async_set("fan.circ_1", "on", {"supported_features": 1, "percentage": 40})
+    hass.states.async_set("fan.circ_2", "on", {"supported_features": 1, "percentage": 40})
+
+    # 1 fan + 1 zone (no EC/pH)
+    entry_one = make_growbox_entry(
+        name="Singular Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        circulation_fans=("fan.circ_1",),
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": "zone_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone 1",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_1",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            }
+        ],
+    )
+    caps_one = {c.key: c for c in build_capability_matrix(hass, entry_one)}
+    assert caps_one["circulation"].format_detail(lang="en") == "1 fan"
+    assert caps_one["circulation"].format_detail(lang="de") == "1 Lüfter"
+    assert caps_one["irrigation"].format_detail(lang="en") == "1 zone · Schedule"
+    assert caps_one["irrigation"].format_detail(lang="de") == "1 Zone · Intervall"
+
+    # 1 zone with EC/pH
+    entry_one_ec = make_growbox_entry(
+        name="Singular EC Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": "zone_1_ec",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone 1",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_1",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                        CONF_EC_SENSOR: "sensor.ec_1",
+                    }
+                ),
+            }
+        ],
+    )
+    caps_one_ec = {c.key: c for c in build_capability_matrix(hass, entry_one_ec)}
+    assert caps_one_ec["irrigation"].format_detail(lang="en") == "1 zone · Pulse & soak VWC · EC/pH"
+    assert caps_one_ec["irrigation"].format_detail(lang="de") == "1 Zone · Pulse & Soak VWC · EC/pH"
+
+    # 2 fans + 2 zones (both without and with EC/pH)
+    entry_two = make_growbox_entry(
+        name="Plural Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        circulation_fans=("fan.circ_1", "fan.circ_2"),
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone A",
+                "unique_id": "zone_a",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone A",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_a",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone B",
+                "unique_id": "zone_b",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone B",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_b",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            },
+        ],
+    )
+    caps_two = {c.key: c for c in build_capability_matrix(hass, entry_two)}
+    assert caps_two["circulation"].format_detail(lang="en") == "2 fans"
+    assert caps_two["circulation"].format_detail(lang="de") == "2 Lüfter"
+    assert caps_two["irrigation"].format_detail(lang="en") == "2 zones · Schedule"
+    assert caps_two["irrigation"].format_detail(lang="de") == "2 Zonen · Intervall"
+
+    entry_two_ec = make_growbox_entry(
+        name="Plural EC Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone A",
+                "unique_id": "zone_a_ec",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone A",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_a",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                        CONF_EC_SENSOR: "sensor.ec_a",
+                    }
+                ),
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone B",
+                "unique_id": "zone_b_ec",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Zone B",
+                        CONF_IRRIGATION_ACTUATOR: "switch.pump_b",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+                    }
+                ),
+            },
+        ],
+    )
+    caps_two_ec = {c.key: c for c in build_capability_matrix(hass, entry_two_ec)}
+    assert (
+        caps_two_ec["irrigation"].format_detail(lang="en") == "2 zones · Pulse & soak VWC · EC/pH"
+    )
+    assert (
+        caps_two_ec["irrigation"].format_detail(lang="de") == "2 Zonen · Pulse & Soak VWC · EC/pH"
+    )

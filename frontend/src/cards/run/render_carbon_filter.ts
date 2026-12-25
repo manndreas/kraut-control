@@ -45,7 +45,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
     confirmBarTpl,
   } = ctx;
 
-  const tone = akfTone(akf.status);
+  const tone = akfTone(akf.status, akf.severity);
   const barPct = Math.max(0, Math.min(100, akf.wear_pct));
   const displayPct = akfDisplayPercent(akf.wear_pct);
   const usedStr = formatHours(akf.wear_hours, lang);
@@ -63,7 +63,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
       : `kc-btn-secondary run-compact-btn run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
 
   return html`
-    <div class="run-section" data-akf-block="true">
+    <div class="run-section" data-akf-block="true" data-run-section="akf">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
@@ -159,6 +159,115 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
 
       ${actionErrorTpl}
       ${confirmBarTpl}
+    </div>
+  `;
+}
+
+interface RenderCompactCarbonFilterContext {
+  akf: RunCarbonFilterPayload;
+  lang: string;
+  t: RunTranslate;
+  onOpenMoreInfo: (entityId: string | null | undefined) => void;
+  onOpenNav?: (() => void) | null;
+  navTooltip?: string;
+}
+
+/** Render a slim read-only AKF progress row for compact cockpit mode (no reset control). */
+export function renderCompactCarbonFilterRow(
+  ctx: RenderCompactCarbonFilterContext,
+): TemplateResult {
+  const { akf, lang, t, onOpenMoreInfo, onOpenNav, navTooltip } = ctx;
+  const tone = akfTone(akf.status, akf.severity);
+  const barPct = Math.max(0, Math.min(100, akf.wear_pct));
+  const displayPct = akfDisplayPercent(akf.wear_pct);
+  const usedStr = formatHours(akf.wear_hours, lang);
+  const maxStr = formatHours(akf.max_hours, lang);
+  const statusLabel = t(akfStatusLabelKey(akf.status));
+  const ariaProgress = t("akf_aria_progress", {
+    used: usedStr,
+    max: maxStr,
+    pct: displayPct,
+  });
+  const usesNav = Boolean(onOpenNav);
+  const usesMoreInfo = !usesNav && Boolean(akf.entity_id);
+  const interactive = usesNav || usesMoreInfo;
+
+  // Per WAI-ARIA 1.2 (button children are presentational), never nest role="progressbar"
+  // inside <button>; attach progressbar semantics only on the static <div> branch.
+  const trackTpl = interactive
+    ? html`
+        <span class="run-akf-track is-compact" aria-hidden="true">
+          <span
+            class="run-akf-fill is-${tone} ${barPct > 0 ? "has-wear" : ""}"
+            style="width: ${barPct.toFixed(1)}%"
+          ></span>
+        </span>
+      `
+    : html`
+        <span
+          class="run-akf-track is-compact"
+          role="progressbar"
+          aria-label=${ariaProgress}
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow=${Math.min(100, Math.round(barPct))}
+        >
+          <span
+            class="run-akf-fill is-${tone} ${barPct > 0 ? "has-wear" : ""}"
+            style="width: ${barPct.toFixed(1)}%"
+          ></span>
+        </span>
+      `;
+
+  const inner = html`
+    <span class="run-teaser-top">
+      <span class="run-teaser-title">
+        <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+        <span>${t("akf_heading")}</span>
+      </span>
+      <span class="run-teaser-end">
+        <span class="run-compact-akf-stat kc-tabular">
+          <ha-icon
+            class="run-status-icon is-${tone}"
+            icon=${statusToneIcon(tone)}
+            aria-hidden="true"
+          ></ha-icon>
+          <span>${statusLabel} · ${formatPercent(displayPct, 0, lang)}</span>
+        </span>
+        ${
+          interactive
+            ? html`<ha-icon
+                class="kc-drill-icon"
+                icon=${usesNav ? "mdi:chevron-right" : "mdi:open-in-new"}
+                aria-hidden="true"
+              ></ha-icon>`
+            : nothing
+        }
+      </span>
+    </span>
+    ${trackTpl}
+    <span class="run-teaser-meta kc-tabular">
+      <span>${t("akf_progress", { used: usedStr, max: maxStr })}</span>
+    </span>
+  `;
+
+  if (interactive) {
+    return html`
+      <button
+        type="button"
+        class="kc-divider-item run-teaser-btn"
+        data-compact-akf="true"
+        title=${usesNav ? (navTooltip ?? t("compact_open_journal")) : t("open_details")}
+        @click=${() => (usesNav ? onOpenNav!() : onOpenMoreInfo(akf.entity_id))}
+      >
+        ${inner}
+      </button>
+    `;
+  }
+
+  return html`
+    <div class="kc-divider-item run-teaser-btn is-static" data-compact-akf="true">
+      ${inner}
     </div>
   `;
 }

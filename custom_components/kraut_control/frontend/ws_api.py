@@ -13,6 +13,7 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 
 from ..advisors.ai import AI_UPLOAD_MAX_BYTES, AI_UPLOAD_MAX_PHOTOS
 from ..coercion import is_finite_number, is_strict_int, opt_str
@@ -23,6 +24,7 @@ from ..const import (
 )
 from ..engine import ACTION_HINT_CODE_SET
 from ..i18n import t
+from ..lung_room_siblings import lung_room_key
 from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
 from ..runs.snapshots import unique_run_media
 from ..settings_catalog import SettingValidationError
@@ -46,6 +48,7 @@ from .const import (
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
+    WS_TYPE_STATUS_TELEMETRY,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
@@ -58,6 +61,7 @@ from .const import (
     WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+    WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
     WS_TYPE_UPDATE_SETTING,
 )
 from .dashboard import (
@@ -90,9 +94,16 @@ from .widgets import (
     build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
+    build_status_telemetry_response,
     resolve_active_timelapse_rel_paths,
 )
-from .widgets.common import _loaded_entries, _resolve_entry_for_widget, resolve_widget_language
+from .widgets.climate import resolve_default_lung_room_entry
+from .widgets.common import (
+    _loaded_entries,
+    _resolve_entry_for_widget,
+    _resolve_entry_in_list,
+    resolve_widget_language,
+)
 
 _TICK_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_TICK})
 _TICK_AND_JOURNAL_TOPICS: frozenset[FrontendUpdateTopic] = frozenset(
@@ -112,6 +123,48 @@ def _resolve_default_widget_entry_id(
         entity_id=opt_str(kwargs.get("entity_id")),
     )
     return entry.entry_id if entry is not None else None
+
+
+def _resolve_climate_targets_entry_ids(
+    hass: HomeAssistant,
+    kwargs: Mapping[str, Any],
+) -> frozenset[str] | None:
+    """Scope climate_targets to one tent, or to all tents sharing the target Lung Room."""
+    raw_scope = (opt_str(kwargs.get("scope")) or "growbox").lower().replace("-", "_")
+    loaded = _loaded_entries(hass)
+    if not loaded:
+        return None
+    growbox = opt_str(kwargs.get("growbox"))
+    entity_id = opt_str(kwargs.get("entity_id"))
+    entity_reg = er.async_get(hass) if entity_id else None
+    entry = _resolve_entry_in_list(
+        loaded,
+        growbox=growbox,
+        entity_id=entity_id,
+        entity_reg=entity_reg,
+    )
+    if raw_scope != "lung_room":
+        return frozenset({entry.entry_id}) if entry is not None else None
+    if (
+        entry is not None
+        and entry.runtime_data.coordinator.lung_room_subentry is None
+        and growbox is None
+        and entity_id is None
+    ):
+        entry = resolve_default_lung_room_entry(loaded)
+    if entry is None:
+        return None
+    lung_sub = entry.runtime_data.coordinator.lung_room_subentry
+    if lung_sub is None:
+        return frozenset({entry.entry_id})
+    target_key = entry.runtime_data.coordinator.room_key or lung_room_key(lung_sub)
+    members = frozenset(
+        member.entry_id
+        for member in loaded
+        if (m_sub := member.runtime_data.coordinator.lung_room_subentry) is not None
+        and (member.runtime_data.coordinator.room_key or lung_room_key(m_sub)) == target_key
+    )
+    return members or frozenset({entry.entry_id})
 
 
 def _resolve_settings_catalog_entry_id(
@@ -205,6 +258,9 @@ class WidgetCommandSpec:
     cache_timelapse: bool = False
     require_admin: bool = False
     entry_id_resolver: Callable[[HomeAssistant, Mapping[str, Any]], str | None] | None = None
+    entry_ids_resolver: (
+        Callable[[HomeAssistant, Mapping[str, Any]], frozenset[str] | None] | None
+    ) = None
 
 
 WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
@@ -250,7 +306,9 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         ws_type=WS_TYPE_CLIMATE_TARGETS,
         subscribe_type=WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
         builder=build_climate_targets_response,
+        extra_fields=(("scope", "growbox"),),
         topics=_TICK_ONLY_TOPICS,
+        entry_ids_resolver=_resolve_climate_targets_entry_ids,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_IRRIGATION_OVERVIEW,
@@ -275,6 +333,12 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
         topics=_TICK_AND_JOURNAL_TOPICS,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_STATUS_TELEMETRY,
+        subscribe_type=WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
+        builder=build_status_telemetry_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CAMERA_OVERVIEW,
@@ -375,6 +439,7 @@ def _make_subscribe_handler(
     spec: WidgetCommandSpec,
 ) -> websocket_api.WebSocketCommandHandler:
     resolver = spec.entry_id_resolver or _resolve_default_widget_entry_id
+    ids_resolver = spec.entry_ids_resolver
     builder = spec.builder
 
     @callback
@@ -384,6 +449,8 @@ def _make_subscribe_handler(
         msg: dict[str, Any],
     ) -> None:
         kwargs = _extract_widget_kwargs(spec, msg)
+        resolve_ids = (lambda: ids_resolver(hass, kwargs)) if ids_resolver is not None else None
+        resolve_id = None if ids_resolver is not None else (lambda: resolver(hass, kwargs))
         if spec.cache_timelapse:
             tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
 
@@ -399,7 +466,8 @@ def _make_subscribe_handler(
                 ),
                 topics=spec.topics,
                 on_non_tick_signal=_mark_dirty,
-                resolve_target_entry_id=lambda: resolver(hass, kwargs),
+                resolve_target_entry_id=resolve_id,
+                resolve_target_entry_ids=resolve_ids,
             )
             return
 
@@ -409,7 +477,8 @@ def _make_subscribe_handler(
             msg["id"],
             build_payload=lambda: builder(hass, **kwargs),
             topics=spec.topics,
-            resolve_target_entry_id=lambda: resolver(hass, kwargs),
+            resolve_target_entry_id=resolve_id,
+            resolve_target_entry_ids=resolve_ids,
         )
 
     return _sub_handler
@@ -451,7 +520,12 @@ def _ws_handle_dashboard_config(
             ),
         )
         return
-    connection.send_result(msg["id"], build_dashboard_config(hass, language=language))
+    ws_user = getattr(connection, "user", None)
+    is_admin = bool(getattr(ws_user, "is_admin", False))
+    connection.send_result(
+        msg["id"],
+        build_dashboard_config(hass, language=language, include_settings=is_admin),
+    )
 
 
 def _decode_base64_payload(raw_payload: str) -> bytes:

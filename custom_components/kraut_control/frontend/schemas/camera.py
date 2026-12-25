@@ -63,6 +63,8 @@ class CameraOverviewPayload(TypedDict):
     growbox: NotRequired[str]
     status_entity_id: NotRequired[str | None]
     phase_entity_id: NotRequired[str | None]
+    journal_path: NotRequired[str | None]
+    field_guide_path: NotRequired[str | None]
     run_id: NotRequired[str]
     run_day: NotRequired[int]
     phase: NotRequired[str]

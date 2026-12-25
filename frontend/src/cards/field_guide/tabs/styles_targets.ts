@@ -110,6 +110,18 @@ export const TARGETS_TAB_STYLES = css`
   .targets-table tbody tr:last-child td {
     border-bottom: none;
   }
+  .targets-phase-table tbody tr {
+    height: 1px;
+  }
+  .targets-phase-table td.targets-cell-metric {
+    height: 100%;
+  }
+  .targets-cell-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    height: 100%;
+  }
   .targets-name-stack {
     display: flex;
     flex-direction: column;
@@ -134,7 +146,7 @@ export const TARGETS_TAB_STYLES = css`
     padding: 3px 7px 1px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -164,7 +176,8 @@ export const TARGETS_TAB_STYLES = css`
     color: var(--fg-muted);
   }
   .target-live-row {
-    margin-top: 4px;
+    margin-top: auto;
+    padding-top: 5px;
   }
   @container (max-width: 640px) {
     .targets-table-wrap {
@@ -177,6 +190,15 @@ export const TARGETS_TAB_STYLES = css`
     }
     .targets-table thead {
       display: none;
+    }
+    .targets-phase-table tbody tr {
+      height: auto;
+    }
+    .targets-phase-table td.targets-cell-metric {
+      height: auto;
+    }
+    .targets-cell-inner {
+      display: contents;
     }
     .targets-table tbody tr {
       position: relative;
@@ -266,6 +288,7 @@ export const TARGETS_TAB_STYLES = css`
     }
     .target-live-row {
       margin-top: 0;
+      padding-top: 0;
     }
     .targets-live-chip {
       white-space: nowrap;
@@ -350,7 +373,7 @@ export const TARGETS_TAB_STYLES = css`
     position: relative;
     height: 24px;
     border-radius: var(--kc-radius-s);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     overflow: visible;
   }
   .vwc-track-svg {

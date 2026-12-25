@@ -490,7 +490,7 @@ export const ACTUATORS_CARD_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px 6px;
+    gap: 8px 10px;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
     color: var(--secondary-text-color);
@@ -521,8 +521,12 @@ export const ACTUATORS_CARD_STYLES = css`
   .ac-limit-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 8px;
     max-width: 100%;
+  }
+
+  .ac-limit-wrap .ac-val-tip {
+    --kc-tip-gap: 0px;
   }
 
   .ac-limit-chip {
@@ -547,8 +551,8 @@ export const ACTUATORS_CARD_STYLES = css`
 
   .ac-limit-chip ha-icon.ac-limit-drill {
     --mdc-icon-size: 11px;
-    color: var(--secondary-text-color);
-    opacity: 0.55;
+    color: var(--kc-text-muted);
+    opacity: 0.82;
   }
 
   .ac-limit-chip.is-interactive:hover ha-icon.ac-limit-drill {
@@ -727,6 +731,13 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 0;
     margin-left: auto;
   }
+  .ac-sensor-placement {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px 6px;
+    min-width: 0;
+  }
   .ac-placement-chip {
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -753,8 +764,8 @@ export const ACTUATORS_CARD_STYLES = css`
   }
   .ac-placement-chip.is-monitor_only {
     border-color: var(--kc-divider);
-    background: var(--kc-surface-subtle);
-    color: var(--secondary-text-color);
+    background: var(--kc-surface-recessed);
+    color: var(--kc-text-muted);
   }
   .ac-sensor-ui-note {
     font-size: var(--kc-font-xs);
@@ -772,6 +783,25 @@ export const ACTUATORS_CARD_STYLES = css`
   /* WCAG 2.1 AA fault readout: primary text on tinted pill + red icon (avoids low-contrast red text). */
   .ac-sensor-val.is-fault {
     min-width: 0;
+  }
+
+  /* Calm admin-only Settings Hub return footer (especially on HA subviews without top tabs) */
+  .ac-footer {
+    justify-content: flex-end;
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .ac-settings-btn {
+    min-height: 32px;
+    padding-inline: 10px;
+    font-size: var(--kc-font-xs);
+    gap: 5px;
+    --mdc-icon-size: 14px;
+  }
+
+  .ac-settings-btn ha-icon:first-child {
+    color: var(--kc-primary-icon);
   }
 
   /* Desktop 6-column table layout via Container Query (min tracks + gaps + padding = 672px <= 680px). */
@@ -856,8 +886,42 @@ export const ACTUATORS_CARD_STYLES = css`
       padding: 8px 8px;
     }
 
-    .ac-sensor-row {
+    .ac-sensors-section.is-sensors-only .ac-sensor-row {
       padding: 8px 8px;
+    }
+
+    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-row {
+      display: grid;
+      grid-template-columns: var(--ac-table-cols);
+      grid-template-areas: "ident status power reason prio actions";
+      align-items: center;
+      column-gap: 10px;
+      row-gap: 0;
+      padding: 8px 8px;
+    }
+
+    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-ident {
+      grid-area: ident;
+      flex: initial;
+    }
+
+    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-meta {
+      display: contents;
+    }
+
+    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-val {
+      grid-area: status;
+      justify-self: start;
+      text-align: start;
+      min-width: 0;
+    }
+
+    .ac-sensors-section:not(.is-sensors-only) .ac-sensor-placement {
+      grid-area: reason;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px 6px;
     }
 
     .ac-meta,

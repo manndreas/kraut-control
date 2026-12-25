@@ -222,11 +222,23 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-status-card": defineCardMeta("kraut-control-status-card", {
     name: "KrautControl Controller Status",
     description:
-      "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, and direct Resume Autopilot action.",
+      "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, optional live telemetry & climate actuators, and direct Resume Autopilot action.",
     configForm: () =>
       buildStandardConfigForm({
         includeShowHeader: false,
-        beforeEntity: [{ name: "name", selector: { text: {} } }],
+        beforeEntity: [
+          { name: "name", selector: { text: {} } },
+          { name: "show_telemetry", selector: { boolean: {} } },
+          { name: "lung_room_path", selector: { text: {} } },
+        ],
+        extraLabelsEn: {
+          show_telemetry: "Show live telemetry & active control",
+          lung_room_path: "Lung Room navigation path (optional)",
+        },
+        extraLabelsDe: {
+          show_telemetry: "Live-Telemetrie & aktive Regelung anzeigen",
+          lung_room_path: "Lung-Room-Navigationspfad (optional)",
+        },
       }),
     cardSize: 2,
   }),
@@ -366,18 +378,28 @@ const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = 
   "kraut-control-run-card": defineCardMeta("kraut-control-run-card", {
     name: "KrautControl Run, Energy & Maintenance",
     description:
-      "Tabbed run, harvest, energy & maintenance workspace with top-first alerts, Current vs. Run Avg stability, compact harvest/energy summaries, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
+      "Tabbed run, harvest, energy & maintenance workspace (with optional compact read-only summary mode) featuring top-first alerts, stability, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
     stubDefaults: { show_header: true },
     configForm: () => {
       const de = isDocumentGerman();
       return buildStandardConfigForm({
         beforeEntity: [
+          { name: "compact", selector: { boolean: {} } },
+          { name: "navigation_path", selector: { text: {} } },
           selectField("initial_tab", [
             { value: "overview", label: de ? "Übersicht" : "Overview" },
             { value: "plan", label: de ? "Plan & Ernte" : "Plan & Harvest" },
             { value: "energy", label: de ? "Energie" : "Energy" },
           ]),
         ],
+        extraLabelsEn: {
+          compact: "Compact summary mode (read-only)",
+          navigation_path: "Navigation path in compact mode (optional)",
+        },
+        extraLabelsDe: {
+          compact: "Kompaktmodus (nur Übersicht)",
+          navigation_path: "Navigationspfad im Kompaktmodus (optional)",
+        },
       });
     },
     cardSize: 4,

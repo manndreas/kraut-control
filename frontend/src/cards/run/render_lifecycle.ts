@@ -6,6 +6,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import type { RunOverviewPayload } from "../../types.ts";
@@ -13,6 +14,7 @@ import { renderDismissibleAlert } from "../shared.ts";
 import {
   activePlannedDays,
   akfDisplayPercent,
+  akfTone,
   formatCurrency,
   formatEnergyKwh,
   formatPercent,
@@ -22,6 +24,7 @@ import {
   harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
+  parseOptionalDryYield,
   phaseAccentColor,
   phaseIcon,
   type RunCardTab,
@@ -62,13 +65,26 @@ interface RenderConfirmBarContext {
   scope: "akf" | "lifecycle" | "plan" | "shift";
   pendingAction: RunConfirmAction | null;
   busyAction: RunConfirmAction | null;
+  dryYieldDraft?: string;
+  onDryYieldInput?: (value: string) => void;
   t: RunTranslate;
   onCancel: () => void;
   onConfirm: (action: RunConfirmAction) => void;
 }
 
 export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResult | typeof nothing {
-  const { data, fallbackGrowbox, scope, pendingAction, busyAction, t, onCancel, onConfirm } = ctx;
+  const {
+    data,
+    fallbackGrowbox,
+    scope,
+    pendingAction,
+    busyAction,
+    dryYieldDraft = "",
+    onDryYieldInput,
+    t,
+    onCancel,
+    onConfirm,
+  } = ctx;
   if (!pendingAction) return nothing;
   if (scope === "akf" && pendingAction !== "reset_akf") return nothing;
   if (scope === "plan" && pendingAction !== "reset_plan") return nothing;
@@ -117,6 +133,11 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   const confirmBtnClass = destructive
     ? "kc-btn-secondary is-danger run-confirm-danger"
     : "kc-btn-tonal";
+  const showDryYield = pendingAction === "finish_curing" && Boolean(onDryYieldInput);
+  const dryYieldState = showDryYield
+    ? parseOptionalDryYield(dryYieldDraft)
+    : { empty: true, valid: true, value: null };
+  const dryYieldInvalid = showDryYield && !dryYieldState.valid;
 
   return html`
     <div
@@ -133,6 +154,53 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
         ></ha-icon>
         <span>${promptText}</span>
       </span>
+      ${
+        showDryYield
+          ? html`
+              <div class="run-confirm-yield-field" data-dry-yield-field="true">
+                <div class="run-confirm-yield-row">
+                  <label class="run-plan-field-lbl" for="run-dry-yield-input">
+                    ${t("dry_yield_label")}
+                  </label>
+                  <input
+                    id="run-dry-yield-input"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    class="kc-input run-plan-input run-confirm-yield-input kc-tabular"
+                    data-dry-yield-input="true"
+                    placeholder=${t("dry_yield_placeholder")}
+                    ?disabled=${busy}
+                    aria-invalid=${dryYieldInvalid ? "true" : "false"}
+                    aria-describedby=${dryYieldInvalid ? "run-dry-yield-err" : nothing}
+                    .value=${live(dryYieldDraft)}
+                    @input=${(ev: Event) => {
+                      onDryYieldInput?.((ev.target as HTMLInputElement).value);
+                    }}
+                  />
+                </div>
+                <div
+                  class="kc-live-region ${dryYieldInvalid ? "" : "is-empty"}"
+                  role="alert"
+                >
+                  ${
+                    dryYieldInvalid
+                      ? html`
+                          <span
+                            id="run-dry-yield-err"
+                            class="run-confirm-yield-err"
+                            data-dry-yield-err="true"
+                          >
+                            ${t("dry_yield_range_error")}
+                          </span>
+                        `
+                      : nothing
+                  }
+                </div>
+              </div>
+            `
+          : nothing
+      }
       <span class="kc-confirm-actions">
         <button
           type="button"
@@ -147,7 +215,8 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
           type="button"
           class=${confirmBtnClass}
           data-confirm-yes=${pendingAction}
-          ?disabled=${busy}
+          aria-busy=${busyAction === pendingAction ? "true" : nothing}
+          ?disabled=${busy || dryYieldInvalid}
           @click=${() => onConfirm(pendingAction)}
         >
           ${busyAction === pendingAction ? t("working_btn") : confirmLabel}
@@ -175,7 +244,7 @@ export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): Template
     `${isPrimaryLifecycleAction(phase, action) ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${pendingAction === action ? "is-confirming" : ""}`;
 
   return html`
-    <div class="run-section" data-lifecycle-block="true">
+    <div class="run-section" data-lifecycle-block="true" data-run-section="lifecycle">
       ${actionErrorTpl}
       ${confirmBarTpl}
       <div class="run-actions-row">
@@ -229,7 +298,23 @@ export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): Template
   `;
 }
 
-export function renderRunSkeleton(): TemplateResult {
+export function renderRunSkeleton(compact = false): TemplateResult {
+  if (compact) {
+    return html`
+      <div class="kc-skeleton" aria-hidden="true">
+        <div class="kc-skel-row">
+          <span class="kc-skel-box kc-skel-circle"></span>
+          <div class="kc-skel-lines">
+            <span class="kc-skel-box" style="width: 58%; height: 15px"></span>
+            <span class="kc-skel-box" style="width: 46%; height: 12px"></span>
+          </div>
+          <span class="kc-skel-box" style="width: 96px; height: 22px; border-radius: 999px"></span>
+        </div>
+        <span class="kc-skel-box" style="width: 100%; height: 42px; border-radius: 6px"></span>
+        <span class="kc-skel-box" style="width: 100%; height: 32px; border-radius: 6px"></span>
+      </div>
+    `;
+  }
   return html`
     <div class="kc-skeleton" aria-hidden="true">
       <div class="kc-skel-row">
@@ -284,15 +369,20 @@ interface RenderTopAlertsContext {
   activeTab: RunCardTab;
   t: RunTranslate;
   onSelectTab: (tab: RunCardTab) => void;
+  compact?: boolean;
+  onOpenPlan?: (() => void) | null;
 }
 
 export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult {
-  const { data, activeTab, t, onSelectTab } = ctx;
-  const akfReplaceDue = data.carbon_filter?.status === "replace";
+  const { data, activeTab, t, onSelectTab, compact = false, onOpenPlan } = ctx;
+  // Compact cockpit mode skips the duplicate AKF replace alert already shown in Status + Nav cards.
+  const akfReplaceDue = !compact && data.carbon_filter?.status === "replace";
   const phasePlanDue = Boolean(
     data.phase_plan?.active_phase_due && data.phase_plan.active_planned_days,
   );
   const hasAlerts = akfReplaceDue || phasePlanDue;
+  const showPlanCta = compact ? Boolean(onOpenPlan) : true;
+  const hidePlanCtaPlaceholder = !compact && activeTab === "plan";
 
   return html`
     <div
@@ -307,9 +397,8 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
                 ${
                   akfReplaceDue && data.carbon_filter
                     ? html`
-                        <!-- Run & Nav cards use 3-tier AKF error tone at >=95% while Overview keeps it warning below P0/P1. -->
                         <div
-                          class="kc-alert is-error run-top-alert"
+                          class="kc-alert ${akfTone(data.carbon_filter.status, data.carbon_filter.severity) === "error" ? "is-error" : "is-warn"} run-top-alert"
                           data-akf-alert="replace"
                         >
                           <span class="kc-alert-body run-top-alert-body">
@@ -341,17 +430,23 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
                               <span class="run-plan-due-note">${t("phase_plan_due_note")}</span>
                             </span>
                           </span>
-                          <button
-                            type="button"
-                            class="kc-btn-secondary run-alert-jump-btn ${activeTab === "plan" ? "is-placeholder" : ""}"
-                            data-jump-tab="plan"
-                            aria-hidden=${activeTab === "plan" ? "true" : nothing}
-                            tabindex=${activeTab === "plan" ? "-1" : nothing}
-                            ?disabled=${activeTab === "plan"}
-                            @click=${() => onSelectTab("plan")}
-                          >
-                            ${t("harvest_slot_open_btn")}
-                          </button>
+                          ${
+                            showPlanCta
+                              ? html`
+                                  <button
+                                    type="button"
+                                    class="kc-btn-secondary run-alert-jump-btn ${hidePlanCtaPlaceholder ? "is-placeholder" : ""}"
+                                    data-jump-tab="plan"
+                                    aria-hidden=${hidePlanCtaPlaceholder ? "true" : nothing}
+                                    tabindex=${hidePlanCtaPlaceholder ? "-1" : nothing}
+                                    ?disabled=${hidePlanCtaPlaceholder}
+                                    @click=${() => (compact && onOpenPlan ? onOpenPlan() : onSelectTab("plan"))}
+                                  >
+                                    ${t("harvest_slot_open_btn")}
+                                  </button>
+                                `
+                              : nothing
+                          }
                         </div>
                       `
                     : nothing
@@ -366,17 +461,18 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
 
 /** Render tab-conditional harvest slot callout *below* `.run-tabs` so clicking Plan never shifts tabs. */
 export function renderHarvestSlotAlert(ctx: RenderTopAlertsContext): TemplateResult {
-  const { data, lang, activeTab, t, onSelectTab } = ctx;
+  const { data, lang, activeTab, t, onSelectTab, compact = false, onOpenPlan } = ctx;
   const hr = data.harvest_readiness;
   const slotWindowStr = hr ? formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang) : "";
   const showOpenSlotBanner = Boolean(
-    activeTab !== "plan" &&
+    (compact || activeTab !== "plan") &&
       hr &&
       hr.harvest_slot_preference === "end_of_dark_period" &&
       hr.slot_available &&
       hr.slot_open_now &&
       slotWindowStr,
   );
+  const showSlotCta = compact ? Boolean(onOpenPlan) : true;
   return html`
     <div
       class="kc-live-region ${showOpenSlotBanner ? "" : "is-empty"}"
@@ -395,14 +491,20 @@ export function renderHarvestSlotAlert(ctx: RenderTopAlertsContext): TemplateRes
                   <ha-icon icon="mdi:weather-sunset-up" aria-hidden="true"></ha-icon>
                   <span class="kc-tabular">${t("harvest_slot_open_now", { window: slotWindowStr })}</span>
                 </span>
-                <button
-                  type="button"
-                  class="kc-btn-secondary run-alert-jump-btn"
-                  data-jump-tab="plan"
-                  @click=${() => onSelectTab("plan")}
-                >
-                  ${t("harvest_slot_open_btn")}
-                </button>
+                ${
+                  showSlotCta
+                    ? html`
+                        <button
+                          type="button"
+                          class="kc-btn-secondary run-alert-jump-btn"
+                          data-jump-tab="plan"
+                          @click=${() => (compact && onOpenPlan ? onOpenPlan() : onSelectTab("plan"))}
+                        >
+                          ${t("harvest_slot_open_btn")}
+                        </button>
+                      `
+                    : nothing
+                }
               </div>
             `
           : nothing
@@ -415,10 +517,13 @@ interface RenderIdentityHeaderContext {
   data: RunOverviewPayload;
   t: RunTranslate;
   onOpenMoreInfo: (entityId: string | null | undefined) => void;
+  compact?: boolean;
+  onOpenJournal?: (() => void) | null;
+  compactTooltip?: string;
 }
 
 export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): TemplateResult {
-  const { data, t, onOpenMoreInfo } = ctx;
+  const { data, t, onOpenMoreInfo, compact = false, onOpenJournal, compactTooltip } = ctx;
   const openDetailsLabel = t("open_details");
   const runDisplayName = data.display_name || data.run_name || "";
   const runTitleTooltip = data.run_id ? `${runDisplayName} (${data.run_id})` : runDisplayName;
@@ -427,6 +532,79 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
     plannedDays != null
       ? t("phase_day_ratio_short", { day: data.phase_day ?? 1, planned: plannedDays })
       : t("phase_day_short", { day: data.phase_day ?? 1 });
+
+  if (compact) {
+    // Compact cockpit mode omits the redundant phase pill (shown in Growth Phase tile above)
+    // and dotted day links, making the entire identity header a clean 1-tap Journal jump.
+    const journalParts: string[] = [];
+    if (typeof data.journal_entry_count === "number" && data.journal_entry_count > 0) {
+      journalParts.push(
+        data.journal_entry_count === 1
+          ? t("journal_entries_one")
+          : t("journal_entries_many", { count: data.journal_entry_count }),
+      );
+    }
+    if (typeof data.journal_photo_count === "number" && data.journal_photo_count > 0) {
+      journalParts.push(
+        data.journal_photo_count === 1
+          ? t("journal_photos_one")
+          : t("journal_photos_many", { count: data.journal_photo_count }),
+      );
+    }
+    const compactInner = html`
+      <span class="run-icon-badge" aria-hidden="true">
+        <ha-icon icon=${phaseIcon(data.phase)}></ha-icon>
+      </span>
+      <span class="run-titles">
+        <span class="run-title-row">
+          <span class="run-name" title=${runTitleTooltip}>${runDisplayName}</span>
+        </span>
+        <span class="run-days-row kc-tabular">
+          <span class="run-day-static" data-day-btn="run_day">
+            ${t("run_day_short", { day: data.run_day ?? 1 })}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span class="run-day-static" data-day-btn="phase_day">${phaseDayLabel}</span>
+        </span>
+        ${
+          journalParts.length > 0
+            ? html`
+                <span
+                  class="run-compact-journal-row kc-tabular"
+                  data-compact-journal-counts="true"
+                >
+                  ${journalParts.join(" · ")}
+                </span>
+              `
+            : nothing
+        }
+      </span>
+      ${
+        onOpenJournal
+          ? html`<ha-icon
+              class="kc-drill-icon run-head-chevron"
+              icon="mdi:chevron-right"
+              aria-hidden="true"
+            ></ha-icon>`
+          : nothing
+      }
+    `;
+
+    if (onOpenJournal) {
+      return html`
+        <button
+          type="button"
+          class="run-head is-clickable"
+          data-run-head-nav="true"
+          title=${compactTooltip ?? t("compact_open_journal")}
+          @click=${onOpenJournal}
+        >
+          ${compactInner}
+        </button>
+      `;
+    }
+    return html`<div class="run-head">${compactInner}</div>`;
+  }
 
   const hasClickableRunDay = Boolean(data.entities?.run_day);
 
@@ -626,17 +804,36 @@ interface RenderOverviewTeasersContext {
   lang: string;
   t: RunTranslate;
   onSelectTab: (tab: RunCardTab) => void;
+  compact?: boolean;
+  onOpenCompactHarvest?: (() => void) | null;
+  onOpenCompactPhasePlan?: (() => void) | null;
+  onOpenCompactEnergy?: (() => void) | null;
+  compactTooltip?: string;
+  trailingRowTpl?: TemplateResult | typeof nothing;
 }
 
 export function renderOverviewTeasers(
   ctx: RenderOverviewTeasersContext,
 ): TemplateResult | typeof nothing {
-  const { data, lang, t, onSelectTab } = ctx;
+  const {
+    data,
+    lang,
+    t,
+    onSelectTab,
+    compact = false,
+    onOpenCompactHarvest,
+    onOpenCompactPhasePlan,
+    onOpenCompactEnergy,
+    compactTooltip,
+    trailingRowTpl = nothing,
+  } = ctx;
   const hr = data.harvest_readiness ?? null;
-  const plan = data.phase_plan ?? null;
+  // Post-harvest phases (drying/curing) show dedicated 60/60 & curing cards; omit the phase-plan bar in compact mode.
+  const isPostHarvest = data.phase === "drying" || data.phase === "curing";
+  const plan = compact && isPostHarvest ? null : (data.phase_plan ?? null);
   const energy = data.energy ?? null;
 
-  if (!hr && !plan && !energy) return nothing;
+  if (!hr && !plan && !energy && trailingRowTpl === nothing) return nothing;
 
   const renderPlanOrHarvestTeaser = (): TemplateResult | typeof nothing => {
     if (hr) {
@@ -657,6 +854,48 @@ export function renderOverviewTeasers(
             amber: latest.amber_pct,
           })} · ${t(trichomeStageLabelKey(hr.trichome_stage))}`
         : t("trichome_stage_none");
+      const canAct = !compact || Boolean(onOpenCompactHarvest);
+
+      const content = html`
+        <span class="run-teaser-top">
+          <span class="run-teaser-title">
+            <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
+            <span>${t("harvest_heading")}</span>
+          </span>
+          <span class="run-teaser-end">
+            <span class="kc-chip is-compact run-harvest-chip is-${winTone}">
+              ${t(harvestWindowLabelKey(hr.window_status))}
+            </span>
+            ${
+              canAct
+                ? html`<ha-icon
+                    class="kc-drill-icon"
+                    icon="mdi:chevron-right"
+                    aria-hidden="true"
+                  ></ha-icon>`
+                : nothing
+            }
+          </span>
+        </span>
+        <span class="run-akf-track is-compact" aria-hidden="true">
+          <span
+            class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
+            style="width: ${progressPct.toFixed(1)}%"
+          ></span>
+        </span>
+        <span class="run-teaser-meta run-teaser-meta-split kc-tabular">
+          <span>${dayRatioText}</span>
+          <span>${triSummary}</span>
+        </span>
+      `;
+
+      if (!canAct) {
+        return html`
+          <div class="kc-divider-item run-teaser-btn is-static" data-overview-teaser="harvest">
+            ${content}
+          </div>
+        `;
+      }
 
       return html`
         <button
@@ -664,35 +903,10 @@ export function renderOverviewTeasers(
           class="kc-divider-item run-teaser-btn"
           data-overview-teaser="harvest"
           data-jump-tab="plan"
-          title=${t("teaser_open_plan")}
-          @click=${() => onSelectTab("plan")}
+          title=${compact ? (compactTooltip ?? t("compact_open_journal")) : t("teaser_open_plan")}
+          @click=${() => (compact && onOpenCompactHarvest ? onOpenCompactHarvest() : onSelectTab("plan"))}
         >
-          <span class="run-teaser-top">
-            <span class="run-teaser-title">
-              <ha-icon icon="mdi:flower-tulip-outline" aria-hidden="true"></ha-icon>
-              <span>${t("harvest_heading")}</span>
-            </span>
-            <span class="run-teaser-end">
-              <span class="kc-chip is-compact run-harvest-chip is-${winTone}">
-                ${t(harvestWindowLabelKey(hr.window_status))}
-              </span>
-              <ha-icon
-                class="kc-drill-icon"
-                icon="mdi:chevron-right"
-                aria-hidden="true"
-              ></ha-icon>
-            </span>
-          </span>
-          <span class="run-akf-track is-compact" aria-hidden="true">
-            <span
-              class="run-akf-fill is-${winTone} ${progressPct > 0 ? "has-wear" : ""}"
-              style="width: ${progressPct.toFixed(1)}%"
-            ></span>
-          </span>
-          <span class="run-teaser-meta run-teaser-meta-split kc-tabular">
-            <span>${dayRatioText}</span>
-            <span>${triSummary}</span>
-          </span>
+          ${content}
         </button>
       `;
     }
@@ -706,6 +920,49 @@ export function renderOverviewTeasers(
               planned: activeItem.planned_days,
             })}`
           : t("phase_plan_total", { days: plan.total_planned_days });
+      const canAct = !compact || Boolean(onOpenCompactPhasePlan);
+
+      const content = html`
+        <span class="run-teaser-top">
+          <span class="run-teaser-title">
+            <ha-icon icon="mdi:calendar-range-outline" aria-hidden="true"></ha-icon>
+            <span>${t("phase_plan_heading")}</span>
+          </span>
+          <span class="run-teaser-end">
+            <span class="run-teaser-stat kc-tabular">
+              ${t("phase_plan_total", { days: plan.total_planned_days })}
+            </span>
+            ${
+              canAct
+                ? html`<ha-icon
+                    class="kc-drill-icon"
+                    icon="mdi:chevron-right"
+                    aria-hidden="true"
+                  ></ha-icon>`
+                : nothing
+            }
+          </span>
+        </span>
+        <span class="run-mini-plan-bar" aria-hidden="true">
+          ${plan.items.map(
+            (item) => html`
+              <span
+                class="run-plan-bar-seg is-${item.status} ${item.due ? "is-due" : ""}"
+                style="flex: ${Math.max(1, item.planned_days)} 0 0; --run-seg-color: ${phaseAccentColor(item.phase)}"
+              ></span>
+            `,
+          )}
+        </span>
+        <span class="run-teaser-meta kc-tabular">${activeMeta}</span>
+      `;
+
+      if (!canAct) {
+        return html`
+          <div class="kc-divider-item run-teaser-btn is-static" data-overview-teaser="plan">
+            ${content}
+          </div>
+        `;
+      }
 
       return html`
         <button
@@ -713,36 +970,10 @@ export function renderOverviewTeasers(
           class="kc-divider-item run-teaser-btn"
           data-overview-teaser="plan"
           data-jump-tab="plan"
-          title=${t("teaser_open_phase_plan")}
-          @click=${() => onSelectTab("plan")}
+          title=${compact ? (compactTooltip ?? t("compact_open_journal")) : t("teaser_open_phase_plan")}
+          @click=${() => (compact && onOpenCompactPhasePlan ? onOpenCompactPhasePlan() : onSelectTab("plan"))}
         >
-          <span class="run-teaser-top">
-            <span class="run-teaser-title">
-              <ha-icon icon="mdi:calendar-range-outline" aria-hidden="true"></ha-icon>
-              <span>${t("phase_plan_heading")}</span>
-            </span>
-            <span class="run-teaser-end">
-              <span class="run-teaser-stat kc-tabular">
-                ${t("phase_plan_total", { days: plan.total_planned_days })}
-              </span>
-              <ha-icon
-                class="kc-drill-icon"
-                icon="mdi:chevron-right"
-                aria-hidden="true"
-              ></ha-icon>
-            </span>
-          </span>
-          <span class="run-mini-plan-bar" aria-hidden="true">
-            ${plan.items.map(
-              (item) => html`
-                <span
-                  class="run-plan-bar-seg is-${item.status} ${item.due ? "is-due" : ""}"
-                  style="flex: ${Math.max(1, item.planned_days)} 0 0; --run-seg-color: ${phaseAccentColor(item.phase)}"
-                ></span>
-              `,
-            )}
-          </span>
-          <span class="run-teaser-meta kc-tabular">${activeMeta}</span>
+          ${content}
         </button>
       `;
     }
@@ -769,6 +1000,61 @@ export function renderOverviewTeasers(
     }
 
     const runSummary = `${formatCurrency(energy.run_cost, energy.currency, lang)} · ${formatEnergyKwh(energy.run_energy_kwh, lang)}`;
+    const canAct = !compact || Boolean(onOpenCompactEnergy);
+
+    // Compact cockpit mode omits live wattage here so Card 1 remains the single live-power readout.
+    const showLiveWatts = !compact && energy.live_power_w !== null;
+    const showPowerError =
+      !compact && energy.live_power_w === null && energy.live_power_unavailable;
+
+    const content = html`
+      <span class="run-teaser-top">
+        <span class="run-teaser-title">
+          <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
+          <span>${t("energy_heading")}</span>
+        </span>
+        <span class="run-teaser-end">
+          ${
+            showLiveWatts
+              ? html`
+                  <span class="run-teaser-watts kc-tabular">
+                    ${formatWatts(energy.live_power_w!, lang)}
+                  </span>
+                `
+              : showPowerError
+                ? html`
+                    <span class="run-teaser-watts is-error">
+                      <ha-icon
+                        class="run-watt-icon is-error"
+                        icon="mdi:flash-off"
+                        aria-hidden="true"
+                      ></ha-icon>
+                      <span>${t("live_power_unavailable")}</span>
+                    </span>
+                  `
+                : nothing
+          }
+          ${
+            canAct
+              ? html`<ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>`
+              : nothing
+          }
+        </span>
+      </span>
+      <span class="run-teaser-meta kc-tabular">
+        <span>${runSummary}</span>
+        <span aria-hidden="true">·</span>
+        <span>${forecastPart}</span>
+      </span>
+    `;
+
+    if (!canAct) {
+      return html`
+        <div class="kc-divider-item run-teaser-btn is-static" data-overview-teaser="energy">
+          ${content}
+        </div>
+      `;
+    }
 
     return html`
       <button
@@ -776,43 +1062,11 @@ export function renderOverviewTeasers(
         class="kc-divider-item run-teaser-btn"
         data-overview-teaser="energy"
         data-jump-tab="energy"
-        title=${t("teaser_open_energy")}
-        @click=${() => onSelectTab("energy")}
+        title=${compact ? (compactTooltip ?? t("compact_open_journal")) : t("teaser_open_energy")}
+        @click=${() =>
+          compact && onOpenCompactEnergy ? onOpenCompactEnergy() : onSelectTab("energy")}
       >
-        <span class="run-teaser-top">
-          <span class="run-teaser-title">
-            <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
-            <span>${t("energy_heading")}</span>
-          </span>
-          <span class="run-teaser-end">
-            ${
-              energy.live_power_w !== null
-                ? html`
-                    <span class="run-teaser-watts kc-tabular">
-                      ${formatWatts(energy.live_power_w, lang)}
-                    </span>
-                  `
-                : energy.live_power_unavailable
-                  ? html`
-                      <span class="run-teaser-watts is-error">
-                        <ha-icon
-                          class="run-watt-icon is-error"
-                          icon="mdi:flash-off"
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span>${t("live_power_unavailable")}</span>
-                      </span>
-                    `
-                  : nothing
-            }
-            <ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-          </span>
-        </span>
-        <span class="run-teaser-meta kc-tabular">
-          <span>${runSummary}</span>
-          <span aria-hidden="true">·</span>
-          <span>${forecastPart}</span>
-        </span>
+        ${content}
       </button>
     `;
   };
@@ -822,6 +1076,7 @@ export function renderOverviewTeasers(
       <div class="kc-divider-list run-teaser-list">
         ${renderPlanOrHarvestTeaser()}
         ${renderEnergyTeaser()}
+        ${trailingRowTpl}
       </div>
     </div>
   `;

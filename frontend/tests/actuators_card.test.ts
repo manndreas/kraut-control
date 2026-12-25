@@ -4,6 +4,7 @@ import { describe, test, vi } from "vitest";
 import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card.ts";
 import { isFaultDevice } from "../src/cards/actuators/helpers.ts";
 import { quantizePowerState } from "../src/cards/shared.ts";
+import { consumeSettingsHandoff } from "../src/shared/nav_handoff.ts";
 import type { ActuatorOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
@@ -1118,7 +1119,7 @@ describe("Lit Actuators card empty states, role groups, timers, and stale fetch 
       assert.ok(el.shadowRoot!.textContent!.includes("Custom empty growbox."));
 
       responsePayload = { found: false, language: "en", devices: [] };
-      el.setConfig({ show_header: true });
+      el.setConfig({ growbox: "Empty Default", show_header: true });
       await vi.advanceTimersByTimeAsync(20);
       await el.updateComplete;
       assert.ok(el.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
@@ -1129,14 +1130,14 @@ describe("Lit Actuators card empty states, role groups, timers, and stale fetch 
         status_entity_id: "sensor.p_status",
         devices: [],
       };
-      el.setConfig({ show_header: true });
+      el.setConfig({ growbox: "No Devices", show_header: true });
       await vi.advanceTimersByTimeAsync(20);
       await el.updateComplete;
       assert.ok(el.shadowRoot!.textContent!.includes("No actuators configured"));
       assert.equal(el.shadowRoot!.querySelector(".kc-card-header .kc-badge"), null);
 
       responsePayload = makeFaultOffGroupsPayload();
-      el.setConfig({ show_header: true });
+      el.setConfig({ growbox: "Fault Groups", show_header: true });
       await vi.advanceTimersByTimeAsync(20);
       await el.updateComplete;
 
@@ -2425,5 +2426,130 @@ test("Lit Actuators card suppresses detached async mutations/toasts and keeps Ti
     assert.equal(root.querySelector(".ac-action-alert"), null);
   } finally {
     window.removeEventListener("hass-notification", onNotif);
+  }
+});
+
+test("Lit Actuators card routes Lung Room Limited chip to shared lung_room group, skips display-only setConfig WS refetch, and scopes is-sensors-only", async () => {
+  window.sessionStorage.clear();
+  const pushedPaths: string[] = [];
+  const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation((_d, _u, url) => {
+    pushedPaths.push(String(url));
+  });
+
+  let wsCalls = 0;
+  const payload: ActuatorOverviewPayload = {
+    found: true,
+    language: "en",
+    entry_id: "entry_lr_1",
+    growbox: "Flower Tent 1",
+    status_entity_id: "sensor.t1_status",
+    settings_path: "/kraut-control/settings",
+    excluded_count: 0,
+    manual_hold_count: 0,
+    devices: [
+      {
+        actuator_id: "humidifier.room_dehum",
+        name: "Room Dehumidifier",
+        scope: "lung_room",
+        scope_label: "Lung Room",
+        role: "dehumidifier",
+        role_label: "Dehumidifier",
+        icon: "mdi:air-humidifier-off",
+        actual_is_on: true,
+        actual_label: "50%",
+        is_unavailable: false,
+        has_command: true,
+        is_converged: true,
+        target_turn_on: true,
+        target_label: "50%",
+        priority: "P3",
+        reason_key: "room_cap",
+        reason_label: "Limited by room cap",
+        control_state: "active",
+        control_state_label: "Autopilot",
+        excluded: false,
+        excluded_until: null,
+        manual_hold_until: null,
+        power_w: 180,
+        limit: {
+          kind: "lung_room_cap",
+          unconstrained_pct: 80,
+          applied_pct: 50,
+          safety_purge_capped: false,
+          setting_entity_id: null,
+        },
+      },
+    ],
+    sensors: [
+      {
+        entity_id: "sensor.room_t",
+        name: "Room Temp",
+        metric: "temp",
+        placement: "canopy",
+        placement_label: "Room",
+        is_control: true,
+        value_label: "20.8 °C",
+        is_unavailable: false,
+        is_stale: false,
+      },
+    ],
+  };
+
+  try {
+    const el = await mountCard(KrautControlActuatorsCard, {
+      config: { growbox: "Flower Tent 1", scope: "lung_room", show_header: true, language: "en" },
+      hass: createMockHass({
+        user: { is_admin: true },
+        callWS: () => {
+          wsCalls += 1;
+          return payload;
+        },
+      }).hass,
+    });
+
+    const root = el.shadowRoot!;
+    assert.equal(wsCalls, 1);
+
+    // Mixed devices + sensors omits .is-sensors-only (retains 6-column table alignment)
+    const mixedSensorSec = root.querySelector('.ac-sensors-section[data-scope="sensors"]');
+    assert.ok(mixedSensorSec);
+    assert.equal(mixedSensorSec.classList.contains("is-sensors-only"), false);
+
+    // Clicking Limited chip in scope="lung_room" hands off groupKey: "lung_room" (not openLimits)
+    const limBtn = root.querySelector<HTMLButtonElement>('[data-limit-settings="true"]');
+    assert.ok(limBtn);
+    limBtn.click();
+    assert.equal(pushedPaths.at(-1), "/kraut-control/settings");
+    assert.deepEqual(consumeSettingsHandoff(), {
+      scopeId: "entry_lr_1",
+      groupKey: "lung_room",
+    });
+
+    // Display-only setConfig (show_header toggle) skips WS refetch completely
+    el.setConfig({
+      growbox: "Flower Tent 1",
+      scope: "lung_room",
+      show_header: false,
+      language: "en",
+    });
+    await settle(el);
+    assert.equal(wsCalls, 1);
+    assert.ok(root.querySelector("ha-card.no-header"));
+
+    // Sensors-only card applies .is-sensors-only so desktop does not render 3 empty trailing columns
+    const sensorsOnlyEl = await mountCard(KrautControlActuatorsCard, {
+      config: { growbox: "Monitor Tent", language: "en" },
+      hass: createMockHass({
+        payload: { ...payload, devices: [] },
+      }).hass,
+    });
+    assert.ok(
+      sensorsOnlyEl.shadowRoot!.querySelector(
+        '.ac-sensors-section.is-sensors-only[data-scope="sensors"]',
+      ),
+    );
+  } finally {
+    pushSpy.mockRestore();
+    window.sessionStorage.clear();
   }
 });

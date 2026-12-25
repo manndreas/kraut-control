@@ -278,9 +278,18 @@ describe("registerAllLazyCards", () => {
     {
       tag: "kraut-control-status-card",
       size: 2,
-      fields: ["growbox", "name", "entity"],
-      enLabels: { name: "Card title (optional)" },
-      deLabels: { growbox: "Growbox-Name (optional)", name: "Kartentitel (optional)" },
+      fields: ["growbox", "name", "show_telemetry", "lung_room_path", "entity"],
+      enLabels: {
+        name: "Card title (optional)",
+        show_telemetry: "Show live telemetry & active control",
+        lung_room_path: "Lung Room navigation path (optional)",
+      },
+      deLabels: {
+        growbox: "Growbox-Name (optional)",
+        name: "Kartentitel (optional)",
+        show_telemetry: "Live-Telemetrie & aktive Regelung anzeigen",
+        lung_room_path: "Lung-Room-Navigationspfad (optional)",
+      },
     },
     {
       tag: "kraut-control-nav-card",
@@ -356,9 +365,18 @@ describe("registerAllLazyCards", () => {
     {
       tag: "kraut-control-run-card",
       size: 4,
-      fields: ["growbox", "show_header", "initial_tab", "entity"],
-      enLabels: { show_header: "Show card header", initial_tab: "Initial tab" },
-      deLabels: { show_header: "Kartenkopf anzeigen" },
+      fields: ["growbox", "show_header", "compact", "navigation_path", "initial_tab", "entity"],
+      enLabels: {
+        show_header: "Show card header",
+        compact: "Compact summary mode (read-only)",
+        navigation_path: "Navigation path in compact mode (optional)",
+        initial_tab: "Initial tab",
+      },
+      deLabels: {
+        show_header: "Kartenkopf anzeigen",
+        compact: "Kompaktmodus (nur Übersicht)",
+        navigation_path: "Navigationspfad im Kompaktmodus (optional)",
+      },
       enSelects: { initial_tab: { overview: "Overview", plan: "Plan & Harvest" } },
       deSelects: { initial_tab: { overview: "Übersicht", plan: "Plan & Ernte" } },
     },

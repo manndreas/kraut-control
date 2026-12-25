@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
+import { FieldGuideHydrationController } from "../src/cards/field_guide/hydration_controller.ts";
+import { requestFieldGuideDeepLink } from "../src/shared/nav_handoff.ts";
 import type { FieldGuideConfig, HomeAssistant, TentContext } from "../src/types.ts";
 import {
   KrautControlFieldGuideCard,
@@ -647,13 +649,29 @@ test("Field Guide card handles keyboard navigation, sizing APIs, session restore
     ).getAttribute("aria-selected"),
     "true",
   );
-  // Stale selectedTentIdx (99) was clamped to 0, and docs_base_url sanitized to GitHub default
+  // Stale selectedTentIdx (99) was clamped to 0, and diagnostics chapter link routes to in-app Handbook
   assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "0");
-  const chapterLink = mustEl<HTMLAnchorElement>(
-    root.querySelector(".diag-result-footer a.diag-chapter-link"),
-    "chapter link",
+  const chapterBtn = mustEl<HTMLButtonElement>(
+    root.querySelector(".diag-result-footer button.diag-chapter-link[data-open-chapter]"),
+    "in-app chapter link button",
   );
-  assert.ok(chapterLink.href.startsWith("https://github.com/"));
+  assert.ok(chapterBtn.getAttribute("data-open-chapter"));
+  // Verify docs_base_url sanitization to GitHub default by navigating to Handbook and back
+  chapterBtn.click();
+  await waitForTabReady(card);
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+  const handbookLink = mustEl<HTMLAnchorElement>(
+    root.querySelector(".chapter-row a.chapter-link"),
+    "handbook external chapter link",
+  );
+  assert.ok(handbookLink.href.startsWith("https://github.com/"));
+  mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+  await waitForTabReady(card);
 
   // Invalid tent select value is ignored
   const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
@@ -1370,4 +1388,148 @@ test("Field Guide preserves hydrated payload on display-only setConfig, gates ar
   assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-selected"), "true");
   assert.equal(root.getElementById("tab-targets")?.getAttribute("aria-controls"), "panel-targets");
   assert.equal(root.getElementById("tab-calculators")?.getAttribute("aria-controls"), null);
+
+  // External target="_blank" links include localized external_link_suffix in aria-label (EN & DE)
+  card.setConfig({
+    type: "custom:kraut-control-field-guide-card",
+    initial_tab: "chapters",
+    language: "en",
+    docs_base_url: "https://example.org/docs",
+    growbox: "Hydrate Tent",
+  });
+  await waitForTabReady(card);
+  const enExtLink = root.querySelector<HTMLAnchorElement>('a[target="_blank"]');
+  assert.ok(enExtLink);
+  assert.ok((enExtLink.getAttribute("aria-label") || "").includes("(opens in new tab)"));
+
+  const deCard = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "chapters",
+      language: "de",
+      locale_base_url: "/kraut_control_static/field_guide_locale",
+      docs_base_url: "https://example.org/docs",
+      phases: [...FALLBACK_PHASES],
+      substrates: [...FALLBACK_SUBSTRATES],
+    },
+    settle: false,
+  });
+  await waitForTabReady(deCard);
+  const deExtLink = deCard.shadowRoot?.querySelector<HTMLAnchorElement>('a[target="_blank"]');
+  assert.ok(deExtLink);
+  assert.ok((deExtLink.getAttribute("aria-label") || "").includes("(öffnet in neuem Tab)"));
+  deCard.remove();
+});
+
+test("Field Guide deep-link resists YAML initial_tab overwrite, switches off glossary on chapterNum, persists & resyncs tent, and tracks admin without hass.states", async () => {
+  window.sessionStorage?.clear?.();
+  // Seed prior session stuck in glossary mode + dirty simulation on tent 0
+  window.sessionStorage?.setItem(
+    "kraut_control_field_guide_state_v1",
+    JSON.stringify({
+      tab: "chapters",
+      handbookMode: "glossary",
+      selectedTentIdx: 0,
+      selectedTentEntryId: "dl_t1",
+      calcDirty: true,
+      _ppfd: 300,
+    }),
+  );
+
+  // Queue deep-link targeting chapter 03 WITHOUT handbookMode + targeting Tent B on a card whose YAML initial_tab is "calculators"
+  requestFieldGuideDeepLink({
+    tab: "chapters",
+    chapterNum: "03",
+    entryId: "dl_t2",
+  });
+
+  const card = await mountCard(KrautControlFieldGuideCard, {
+    config: {
+      type: "custom:kraut-control-field-guide-card",
+      initial_tab: "calculators",
+    },
+    hass: {
+      locale: { language: "en" },
+      states: {
+        "sensor.t2_status": { state: "optimal", attributes: { is_lights_on: true } },
+        "sensor.t2_ppfd": { state: "880", attributes: {} },
+      },
+      callWS: async <T = unknown>() =>
+        ({
+          language: "en",
+          available_locales: ["en", "de"],
+          locale_base_url: "/kraut_control_static/field_guide_locale",
+          phases: [...FALLBACK_PHASES],
+          substrates: [...FALLBACK_SUBSTRATES],
+          tent_contexts: [
+            {
+              entry_id: "dl_t1",
+              name: "Tent A",
+              phase: "early_veg",
+              entities: { status: "sensor.t1_status", ppfd: "sensor.t1_ppfd" },
+            },
+            {
+              entry_id: "dl_t2",
+              name: "Tent B",
+              phase: "late_flower",
+              entities: { status: "sensor.t2_status", ppfd: "sensor.t2_ppfd" },
+            },
+          ],
+        }) as T,
+    },
+    settle: false,
+  });
+  await waitForTabReady(card);
+  const root = mustEl<ShadowRoot>(card.shadowRoot, "shadowRoot");
+
+  // Deep-link tab wins over YAML initial_tab: "calculators" after WS hydration
+  assert.equal(
+    mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").getAttribute(
+      "aria-selected",
+    ),
+    "true",
+  );
+  // chapterNum without handbookMode automatically switches off glossary to chapters
+  assert.equal(
+    mustEl<HTMLButtonElement>(
+      root.querySelector('[data-hbmode="chapters"]'),
+      "chapters mode btn",
+    ).getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.ok(root.querySelector('[data-chapter-num="03"]'));
+  // Resolved deep-link tent is selected AND persisted in sessionStorage
+  assert.equal(mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent").value, "1");
+  const saved = JSON.parse(
+    window.sessionStorage.getItem("kraut_control_field_guide_state_v1") || "{}",
+  ) as Record<string, unknown>;
+  assert.equal(saved.selectedTentEntryId, "dl_t2");
+  assert.equal(saved.calcDirty, false);
+
+  // Switching to Calculators shows Tent B's synced live PPFD (880), not stale dirty 300 from Tent A
+  mustEl<HTMLButtonElement>(root.getElementById("tab-calculators"), "#tab-calculators").click();
+  await waitForTabReady(card);
+  assert.equal(mustEl<HTMLInputElement>(root.getElementById("in-ppfd"), "#in-ppfd").value, "880");
+
+  // computeLiveSignature includes admin flag even when hass.states is omitted
+  const ctrl = new FieldGuideHydrationController(
+    {
+      addController() {},
+      removeController() {},
+      requestUpdate() {},
+      updateComplete: Promise.resolve(true),
+    },
+    {
+      onScopeChanged() {},
+      onConfigApplied() {},
+      onLanguageChanged: () => false,
+      onLiveChanged() {},
+    },
+  );
+  assert.equal(ctrl.computeLiveSignature(null), "");
+  assert.equal(ctrl.computeLiveSignature({ user: { is_admin: true } } as HomeAssistant), "admin=1");
+  assert.equal(
+    ctrl.computeLiveSignature({ user: { is_admin: false } } as HomeAssistant),
+    "admin=0",
+  );
 });

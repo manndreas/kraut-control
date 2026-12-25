@@ -44,9 +44,12 @@ export interface ActuatorRowRenderContext {
   resumingAll: boolean;
   busyIds: ReadonlySet<string>;
   pendingMenu: PendingActuatorMenu | null;
+  entryId?: string;
   fieldGuidePath: string | null | undefined;
   lbl: ActuatorsLabelFn;
   onOpenMoreInfo: (entityId: string) => void;
+  onOpenLimitedSettings?: () => void;
+  onOpenSetupGuide?: () => void;
   onSetExclusion: (
     dev: ActuatorOverviewDevice,
     excluded: boolean,
@@ -128,12 +131,14 @@ function _renderPriorityBadge(
   priority: string,
   lang: string,
   fieldGuidePath: string | null | undefined,
+  entryId?: string,
 ): TemplateResult {
   return html`
     <kc-priority-badge
       .priority=${priority}
       .lang=${lang}
       .fieldGuidePath=${fieldGuidePath}
+      .entryId=${entryId}
     ></kc-priority-badge>
   `;
 }
@@ -187,12 +192,30 @@ function _renderLimitChip(
               ></ha-icon>
             </button>
           `
-          : html`
-            <span class="kc-chip ac-limit-chip ${toneCls}">
-              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-              <span>${chipLabel}</span>
-            </span>
-          `
+          : ctx.onOpenLimitedSettings
+            ? html`
+              <button
+                type="button"
+                class="kc-chip ac-limit-chip is-interactive ${toneCls}"
+                data-limit-settings="true"
+                title=${ctx.lbl("open_settings_title")}
+                @click=${ctx.onOpenLimitedSettings}
+              >
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                <span>${chipLabel}</span>
+                <ha-icon
+                  class="kc-drill-icon ac-limit-drill"
+                  icon="mdi:chevron-right"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : html`
+              <span class="kc-chip ac-limit-chip ${toneCls}">
+                <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                <span>${chipLabel}</span>
+              </span>
+            `
       }
       <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
     </span>
@@ -201,14 +224,16 @@ function _renderLimitChip(
 
 function _renderCapacityChip(
   dev: ActuatorOverviewDevice,
-  lbl: ActuatorsLabelFn,
+  ctx: ActuatorRowRenderContext,
 ): TemplateResult | typeof nothing {
   const cap = dev.capacity_state;
   // Skip "ok" and avoid duplicating "user_limited" when dev.limit already renders its limit chip.
   if (cap !== "at_capacity" && cap !== "idle_overshoot") return nothing;
   const isWarn = cap === "at_capacity";
-  const chipLabel = lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");
-  const tipText = lbl(isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip");
+  const chipLabel = ctx.lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");
+  const tipText = ctx.lbl(
+    isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip",
+  );
   const icon = isWarn ? "mdi:gauge-full" : "mdi:chart-bell-curve";
 
   return html`
@@ -216,10 +241,32 @@ function _renderCapacityChip(
       class="ac-limit-wrap ac-capacity-wrap ${isWarn ? "is-warning" : ""}"
       data-capacity-state=${cap}
     >
-      <span class="kc-chip ac-limit-chip ${isWarn ? "is-warn is-warning" : "is-info"}">
-        <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-        <span>${chipLabel}</span>
-      </span>
+      ${
+        isWarn && ctx.onOpenSetupGuide
+          ? html`
+            <button
+              type="button"
+              class="kc-chip ac-limit-chip is-interactive is-warn is-warning"
+              data-capacity-guide="true"
+              title=${ctx.lbl("capacity_open_guide")}
+              @click=${ctx.onOpenSetupGuide}
+            >
+              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+              <span>${chipLabel}</span>
+              <ha-icon
+                class="kc-drill-icon ac-limit-drill"
+                icon="mdi:chevron-right"
+                aria-hidden="true"
+              ></ha-icon>
+            </button>
+          `
+          : html`
+            <span class="kc-chip ac-limit-chip ${isWarn ? "is-warn is-warning" : "is-info"}">
+              <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+              <span>${chipLabel}</span>
+            </span>
+          `
+      }
       <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
     </span>
   `;
@@ -448,7 +495,7 @@ export function renderActuatorDeviceRow(
             <div class="ac-prio-cell ${showPrio ? "" : "is-empty"}">
               ${
                 showPrio && dev.priority
-                  ? _renderPriorityBadge(dev.priority, ctx.lang, ctx.fieldGuidePath)
+                  ? _renderPriorityBadge(dev.priority, ctx.lang, ctx.fieldGuidePath, ctx.entryId)
                   : hidePrioPlaceholder
                     ? nothing
                     : "—"
@@ -458,7 +505,7 @@ export function renderActuatorDeviceRow(
         </div>
 
         <div class="ac-reason-cell">
-          ${ctrlPill}${_renderLimitChip(dev, ctx)}${_renderCapacityChip(dev, ctx.lbl)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
+          ${ctrlPill}${_renderLimitChip(dev, ctx)}${_renderCapacityChip(dev, ctx)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
         </div>
       </div>
 
@@ -553,7 +600,12 @@ export function renderActuatorRoleGroup(
           group.sharedPriority
             ? html`
               <div class="ac-group-prio">
-                ${_renderPriorityBadge(group.sharedPriority, ctx.lang, ctx.fieldGuidePath)}
+                ${_renderPriorityBadge(
+                  group.sharedPriority,
+                  ctx.lang,
+                  ctx.fieldGuidePath,
+                  ctx.entryId,
+                )}
               </div>
             `
             : nothing
@@ -618,14 +670,16 @@ export function renderActuatorSensorsSection(
                 </button>
               </div>
               <div class="ac-sensor-meta">
-                <span class="kc-chip ac-placement-chip is-${sensor.placement}">
-                  ${sensor.placement_label}
+                <span class="ac-sensor-placement">
+                  <span class="kc-chip ac-placement-chip is-${sensor.placement}">
+                    ${sensor.placement_label}
+                  </span>
+                  ${
+                    !sensor.is_control
+                      ? html`<span class="ac-sensor-ui-note">${lbl("sensor_monitor_only_note")}</span>`
+                      : nothing
+                  }
                 </span>
-                ${
-                  !sensor.is_control
-                    ? html`<span class="ac-sensor-ui-note">${lbl("sensor_monitor_only_note")}</span>`
-                    : nothing
-                }
                 <span class="ac-sensor-val ${isSensorFault ? "kc-chip is-compact is-error is-fault" : ""}">
                   ${
                     isSensorFault

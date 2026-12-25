@@ -40,6 +40,7 @@ type SensorPlacementKind = Literal[
     "monitor_only",
 ]
 type ClimateProbeMetric = Literal["temp", "rh"]
+type ClimateTargetsScope = Literal["growbox", "lung_room"]
 type JournalMediaSource = Literal["camera", "upload"]
 type JournalRunStatus = Literal["active", "completed"]
 type TransitionAction = Literal["on", "off"]
@@ -74,6 +75,7 @@ type RunLimitingFactor = Literal[
     "sensor_unavailable",
 ]
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
+type RunCarbonFilterSeverity = Literal["ok", "warning", "error"]
 type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
 type LightsOnShiftDirection = Literal["later", "earlier"]
 type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]

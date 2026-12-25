@@ -311,14 +311,18 @@ describe("Setup Advisor tab rendering and tent scoping", () => {
     );
     assert.equal(prog.getAttribute("aria-valuenow"), "26");
 
-    // Non-http hardware_recipes_url must safely fall back to DEFAULT_HARDWARE_RECIPES_URL (never javascript:)
+    // Non-http hardware_recipes_url must safely fall back to DEFAULT_HARDWARE_RECIPES_URL (never javascript:),
+    // while Ch. 00 routes to the in-app Handbook tab.
     const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
-    assert.equal(footerLinks.length, 2);
+    assert.equal(footerLinks.length, 1);
     assert.ok(footerLinks[0].href.startsWith("https://"));
     assert.ok(footerLinks[0].href.includes("HARDWARE_RECIPES.md"));
     assert.ok(!footerLinks[0].href.startsWith("javascript:"));
-    assert.ok(footerLinks[1].href.includes("00-"));
-    assert.ok(footerLinks[1].querySelector(".setup-link-tail"));
+    const ch00Btn = mustEl<HTMLButtonElement>(
+      root.querySelector('.result-footer button[data-open-chapter="00"]'),
+      "in-app ch00 handbook button",
+    );
+    assert.ok(ch00Btn.querySelector(".setup-link-tail"));
 
     const recTarget = mustEl<HTMLElement>(
       root.getElementById("rec-0-upgrade_fan"),
@@ -1826,4 +1830,25 @@ test("Targets tab keeps disabled manual axes neutral (badge-soft) while P1 max_r
   assert.ok(tempChip.classList.contains("badge-soft"));
   assert.ok(rhChip.classList.contains("badge-danger"));
   assert.ok(vpdChip.classList.contains("badge-ok"));
+  // Canopy Live RH formats with 1 decimal and metric cells use aligned .targets-cell-inner stack
+  assert.ok(rhChip.textContent?.includes("72.0%"));
+  assert.ok(
+    root.querySelectorAll("tr.row-active td.targets-cell-metric .targets-cell-inner").length === 5,
+  );
+
+  // German locale formats canopy Live RH with 1 decimal + DIN 5008 non-breaking space
+  card.hass = { ...card.hass!, locale: { language: "de" } };
+  await settle(card);
+  const deRhChip = mustEl<HTMLElement>(
+    root.querySelector('tr.row-active button.live-inline[data-entity-id="sensor.mv_rh"]'),
+    "de rh chip",
+  );
+  assert.ok(deRhChip.textContent?.includes("72,0\u00a0%"));
+
+  // Diagnostics leaf schematics use recessed surface token instead of raw secondary-background-color
+  mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();
+  await waitForTabReady(card);
+  const symptomSvg = mustEl<SVGElement>(root.querySelector(".symptom-svg"), ".symptom-svg");
+  assert.ok(symptomSvg.outerHTML.includes("var(--kc-surface-recessed"));
+  assert.ok(!symptomSvg.outerHTML.includes("var(--secondary-background-color"));
 });

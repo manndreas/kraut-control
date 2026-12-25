@@ -29,6 +29,7 @@ interface JournalToolbarProps {
   labels: Readonly<Record<JournalCardI18nKey, string>>;
   onRunSwitch: (ev: Event) => void;
   onToggleExport: () => void;
+  onJumpToRun?: () => void;
 }
 
 function _runOptionLabel(
@@ -131,6 +132,22 @@ export function renderJournalToolbar(props: JournalToolbarProps): TemplateResult
           <ha-icon icon="mdi:download-outline" aria-hidden="true"></ha-icon>
         </button>
       </div>
+      ${
+        props.onJumpToRun
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary jr-jump-run-btn"
+              data-jump-to-run="true"
+              title=${L.jump_to_run_aria}
+              @click=${props.onJumpToRun}
+            >
+              <span>${L.jump_to_run}</span>
+              <ha-icon icon="mdi:arrow-down" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : nothing
+      }
     </div>
   `;
 }

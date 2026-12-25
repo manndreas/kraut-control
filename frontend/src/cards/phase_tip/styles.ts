@@ -114,7 +114,7 @@ export const PHASE_TIP_STYLES = css`
     padding: 8px 10px;
     border-radius: var(--kc-radius-s, 6px);
     border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
-    border-left: 3px solid var(--warning-color, #f59e0b);
+    border-inline-start: 3px solid var(--warning-color, #f59e0b);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 10%, transparent);
     color: var(--primary-text-color);
   }
@@ -312,7 +312,7 @@ export const PHASE_TIP_STYLES = css`
     border-radius: var(--kc-radius-s, 6px);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 28%, transparent);
-    border-left: 3px solid var(--primary-color, #03a9f4);
+    border-inline-start: 3px solid var(--primary-color, #03a9f4);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--primary-text-color);
@@ -376,10 +376,10 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-sub-tip {
     margin: 0;
-    padding-left: 22px;
+    padding-inline-start: 22px;
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .pt-sub-tip .pt-code {
@@ -404,18 +404,26 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-chapter-link {
+    appearance: none;
     display: inline-block;
     padding: 4px 0;
-    color: var(--secondary-text-color);
+    border: none;
+    background: transparent;
+    color: var(--kc-primary-text);
+    font-family: inherit;
+    font-size: inherit;
     font-weight: 600;
     line-height: 1.4;
+    text-align: start;
     text-decoration: none;
+    cursor: pointer;
     transition: color 0.15s ease;
   }
 
   .pt-chapter-link:hover {
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-icon);
     text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .pt-chapter-tail {
@@ -424,13 +432,19 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-chapter-tail ha-icon {
     --mdc-icon-size: 12px;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     vertical-align: -2px;
+    color: currentColor;
     opacity: 0.85;
   }
 
   .pt-chapter-link:hover .pt-chapter-tail ha-icon {
     opacity: 1;
+  }
+
+  :host(:dir(rtl)) .pt-guide-chev,
+  :host(:dir(rtl)) .pt-chapter-tail ha-icon[icon="mdi:chevron-right"] {
+    scale: -1 1;
   }
 
   /* ── Loading Skeleton Geometry ─────────────────────────────────────────── */

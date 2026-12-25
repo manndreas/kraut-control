@@ -8,6 +8,7 @@ import {
   formatClimateContext,
   formatDecimal,
   formatJournalTimestamp,
+  isGermanLang,
 } from "../../shared/format.ts";
 import {
   type OptionalTrichomeDraftState,
@@ -303,7 +304,8 @@ export function formatRangeStat(
   const fmt = (v: number) =>
     decimals === 0 ? String(Math.round(v)) : formatDecimal(v, decimals, lang);
   if (min !== null && max !== null && fmt(min) !== fmt(max)) {
-    return `${fmt(min)}–${fmt(max)}${unit} (Ø ${fmt(avg)}${unit})`;
+    const avgPrefix = isGermanLang(lang) ? "Ø" : "avg";
+    return `${fmt(min)}–${fmt(max)}${unit} (${avgPrefix} ${fmt(avg)}${unit})`;
   }
   return `${fmt(avg)}${unit}`;
 }

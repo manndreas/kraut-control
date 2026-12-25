@@ -12,14 +12,14 @@ import { css } from "lit";
 
 export const RUN_CARD_STYLES = css`
   ha-card {
-    /* Lighter tile surface than raw --secondary-background-color (#e5e5e5) so Light Mode stays calm and >= 4.5:1 AA. */
-    --run-tile-bg: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
+    /* Unified calm recessed surface so Light Mode stays airy and >= 4.5:1 AA. */
+    --run-tile-bg: var(--kc-surface-recessed);
     --run-tile-muted: color-mix(in srgb, var(--primary-text-color) 72%, var(--kc-surface-card));
     /* Mixed with --primary-text-color so semantic icons & progress fills clear AA in Light & Dark modes. */
     --run-icon-ok: color-mix(in srgb, #10b981 76%, var(--primary-text-color));
     --run-icon-warn: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, var(--primary-text-color));
     --run-icon-error: var(--error-color, #e53935);
-    --run-error-text: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
+    --run-error-text: color-mix(in srgb, var(--error-color, #e53935) 62%, var(--primary-text-color));
   }
 
   /* ── Shared Compact Section-Header Button Scale ────────────────────────── */
@@ -52,6 +52,10 @@ export const RUN_CARD_STYLES = css`
     color: var(--run-icon-error);
   }
 
+  .run-top-alert.is-warn .run-top-alert-body ha-icon {
+    color: var(--run-icon-warn);
+  }
+
   .run-slot-alert .kc-alert-body ha-icon {
     color: var(--run-icon-ok);
   }
@@ -68,6 +72,49 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     gap: 10px;
     min-width: 0;
+  }
+
+  button.run-head.is-clickable {
+    appearance: none;
+    box-sizing: border-box;
+    width: calc(100% + 12px);
+    margin-block: -4px;
+    margin-inline: -6px;
+    padding: 4px 6px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  button.run-head.is-clickable:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .run-head-chevron {
+    --mdc-icon-size: 18px;
+    flex-shrink: 0;
+    color: var(--secondary-text-color);
+    opacity: 0.82;
+    transition: opacity 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+
+  :host(:dir(rtl)) .run-head-chevron {
+    transform: scaleX(-1);
+  }
+
+  button.run-head.is-clickable:hover .run-head-chevron {
+    opacity: 1;
+    color: var(--kc-primary-icon);
+    transform: translateX(2px);
+  }
+
+  :host(:dir(rtl)) button.run-head.is-clickable:hover .run-head-chevron {
+    transform: scaleX(-1) translateX(2px);
   }
 
   .run-icon-badge {
@@ -143,22 +190,26 @@ export const RUN_CARD_STYLES = css`
     font-family: inherit;
     font-size: inherit;
     font-weight: 500;
-    text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
-    text-underline-offset: 2px;
     cursor: pointer;
-    transition: color 0.15s ease, background-color 0.15s ease, text-decoration-color 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease;
   }
 
   .run-day-btn:hover {
     color: var(--kc-primary-text);
     background: var(--kc-hover-bg);
-    text-decoration-color: currentColor;
   }
 
   .run-day-static {
     display: inline-flex;
     align-items: center;
     font-weight: 500;
+  }
+
+  .run-compact-journal-row {
+    font-size: var(--kc-font-xs);
+    line-height: 1.3;
+    font-weight: 500;
+    color: var(--secondary-text-color);
   }
 
   .run-phase-pill {
@@ -302,6 +353,39 @@ export const RUN_CARD_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
+  .run-teaser-btn.is-static {
+    cursor: default;
+  }
+
+  .run-teaser-btn.is-static:hover {
+    background: transparent;
+  }
+
+  ha-card.is-compact-run {
+    padding-block: 12px;
+    padding-inline: 12px 14px;
+  }
+
+  ha-card.is-compact-run .run-head-chevron,
+  ha-card.is-compact-run .run-teaser-end .kc-drill-icon {
+    --mdc-icon-size: 14px;
+  }
+
+  .run-compact-akf-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--kc-text-muted);
+    --mdc-icon-size: 14px;
+  }
+
+  ha-card.is-compact-run .run-teaser-section {
+    padding-top: 6px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
   .run-teaser-top {
     display: flex;
     align-items: center;
@@ -334,6 +418,7 @@ export const RUN_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+    margin-inline-start: auto;
   }
 
   .run-teaser-stat {
@@ -378,8 +463,8 @@ export const RUN_CARD_STYLES = css`
     margin-block: 1px;
     gap: 2px;
     border-radius: var(--kc-radius-pill);
-    background: var(--run-tile-bg);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    background: var(--kc-surface-recessed);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 16%, var(--kc-divider));
     overflow: hidden;
   }
 
@@ -528,6 +613,11 @@ export const RUN_CARD_STYLES = css`
 
   .run-kwh-btn {
     margin-inline: -4px;
+  }
+
+  .run-tariff-btn {
+    color: var(--secondary-text-color);
+    font-weight: 500;
   }
 
   .run-role-block {
@@ -708,9 +798,9 @@ export const RUN_CARD_STYLES = css`
     min-width: 60px;
     height: 7px;
     border-radius: var(--kc-radius-pill);
-    background: var(--run-tile-bg);
-    /* Hairline inset border keeps the unfilled track clearly visible in Dark Mode. */
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    background: var(--kc-surface-recessed);
+    /* Hairline inset border keeps 0% and partial tracks visible in both Light & Dark modes. */
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 16%, var(--kc-divider));
     overflow: hidden;
   }
 
@@ -1029,7 +1119,7 @@ export const RUN_CARD_STYLES = css`
 
   .run-plan-field-lbl {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1273,8 +1363,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-harvest-ready-lbl input[type="checkbox"]:checked {
-    background-color: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
+    background-color: var(--kc-primary-icon);
+    border-color: var(--kc-primary-icon);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3.2 8.2 6.6 11.6 12.8 4.6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: center;
@@ -1310,6 +1400,14 @@ export const RUN_CARD_STYLES = css`
     color: var(--run-icon-ok);
   }
 
+  .run-harvest-finish {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
   /* ── Guarded Lifecycle Actions & Contextual Confirmation Bar ───────────── */
   .run-actions-row {
     display: flex;
@@ -1331,6 +1429,34 @@ export const RUN_CARD_STYLES = css`
   .kc-confirm-bar.run-confirm-bar {
     font-size: var(--kc-font-xs);
     line-height: 1.4;
+  }
+
+  .run-confirm-yield-field {
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .run-confirm-yield-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-width: 0;
+  }
+
+  .run-confirm-yield-input {
+    width: 124px;
+    max-width: 100%;
+  }
+
+  .run-confirm-yield-err {
+    font-size: var(--kc-font-xs);
+    line-height: 1.35;
+    font-weight: 500;
+    color: var(--run-error-text);
   }
 
   .kc-confirm-bar.run-confirm-bar:not(.is-danger) {
@@ -1380,6 +1506,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    button.run-head.is-clickable,
+    .run-head-chevron,
     .run-day-btn,
     .run-watt-pill,
     .run-akf-fill,
@@ -1388,6 +1516,14 @@ export const RUN_CARD_STYLES = css`
     .run-teaser-btn + .run-teaser-btn::before,
     .run-harvest-ready-lbl input[type="checkbox"] {
       transition: none;
+    }
+
+    button.run-head.is-clickable:hover .run-head-chevron {
+      transform: none;
+    }
+
+    :host(:dir(rtl)) button.run-head.is-clickable:hover .run-head-chevron {
+      transform: scaleX(-1);
     }
   }
 `;

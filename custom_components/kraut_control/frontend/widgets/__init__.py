@@ -22,6 +22,7 @@ from .settings import (
     build_export_settings_response,
     build_settings_catalog_response,
 )
+from .status_telemetry import build_status_telemetry_response
 
 __all__ = [
     "async_import_settings_action",
@@ -39,5 +40,6 @@ __all__ = [
     "build_phase_tip_response",
     "build_run_overview_response",
     "build_settings_catalog_response",
+    "build_status_telemetry_response",
     "resolve_active_timelapse_rel_paths",
 ]

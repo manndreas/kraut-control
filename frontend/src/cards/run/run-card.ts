@@ -15,6 +15,17 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { RUN_CARD_I18N, type RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import {
+  consumeRunHandoff,
+  KC_SCROLL_TO_RUN_EVENT,
+  type RunHandoff,
+  type RunHandoffSection,
+  registerFullRunCard,
+  rememberActiveGrowbox,
+  requestRunHandoff,
+  requestSettingsHandoff,
+  type ScrollToRunDetail,
+} from "../../shared/nav_handoff.ts";
 import { KC_TRICHOME_STYLES, parseTrichomeSplit } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
@@ -43,6 +54,7 @@ import {
   dispatchMoreInfo,
   focusFirstAvailable,
   handleRovingTabKeydown,
+  navigateToLovelacePath,
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
@@ -54,12 +66,13 @@ import {
   availableRunTabs,
   normalizeRunTab,
   parseHarvestTargetDay,
+  parseOptionalDryYield,
   phaseAccentColor,
   type RunCardConfig,
   type RunCardTab,
   type RunConfirmAction,
 } from "./helpers.ts";
-import { renderCarbonFilterBlock } from "./render_carbon_filter.ts";
+import { renderCarbonFilterBlock, renderCompactCarbonFilterRow } from "./render_carbon_filter.ts";
 import { renderEnergyBlock } from "./render_energy.ts";
 import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
@@ -114,6 +127,7 @@ export class KrautControlRunCard extends LitElement {
     _trichomeAmber: { state: true },
     _trichomeNote: { state: true },
     _savingTrichomes: { state: true },
+    _dryYieldDraft: { state: true },
   };
 
   static getStubConfig(): RunCardConfig {
@@ -128,6 +142,10 @@ export class KrautControlRunCard extends LitElement {
   private _actionGen = 0;
   private _lastRunId: string | null = null;
   private _focusSeq = 0;
+  private _scrollSeq = 0;
+  private _scrollListenerAttached = false;
+  private _unregisterFullRunCard: (() => void) | null = null;
+  private _registeredEntryId: string | null = null;
   private readonly _confirm = new ConfirmActionController<RunConfirmAction>(this, {
     requireConnected: false,
     isBusy: () => this._busyAction !== null,
@@ -136,6 +154,7 @@ export class KrautControlRunCard extends LitElement {
     },
     onClose: () => {
       this._pendingConfirmRunId = null;
+      this._dryYieldDraft = "";
     },
   });
   private readonly _widget: WidgetDataController<RunOverviewPayload>;
@@ -156,6 +175,7 @@ export class KrautControlRunCard extends LitElement {
   declare private _trichomeAmber: string;
   declare private _trichomeNote: string;
   declare private _savingTrichomes: boolean;
+  declare private _dryYieldDraft: string;
 
   constructor() {
     super();
@@ -175,6 +195,7 @@ export class KrautControlRunCard extends LitElement {
     this._trichomeAmber = "15";
     this._trichomeNote = "";
     this._savingTrichomes = false;
+    this._dryYieldDraft = "";
     this._widget = new WidgetDataController<RunOverviewPayload>(this, {
       subscribeType: "kraut_control/subscribe_run_overview",
       fallbackType: "kraut_control/run_overview",
@@ -186,10 +207,95 @@ export class KrautControlRunCard extends LitElement {
     });
   }
 
+  private _prefersReducedMotion(): boolean {
+    return Boolean(
+      typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
+    );
+  }
+
+  private _syncRunCardRegistration(data: RunOverviewPayload | null = this._widget.data): void {
+    const shouldRegister =
+      this.isConnected && this._config.compact !== true && Boolean(data?.found);
+    const nextEntryId = shouldRegister ? (data?.entry_id ?? "").trim() : null;
+    if (
+      nextEntryId === this._registeredEntryId &&
+      Boolean(this._unregisterFullRunCard) === shouldRegister
+    ) {
+      return;
+    }
+    this._unregisterFullRunCard?.();
+    this._unregisterFullRunCard = null;
+    this._registeredEntryId = null;
+    if (shouldRegister) {
+      this._registeredEntryId = nextEntryId;
+      this._unregisterFullRunCard = registerFullRunCard(nextEntryId);
+    }
+  }
+
+  private _onScrollToRun = (ev: Event): void => {
+    if (this._config.compact === true || !this._widget.data?.found) return;
+    const detail = (ev as CustomEvent<ScrollToRunDetail | undefined>).detail;
+    const myEntryId = this._widget.data.entry_id;
+    if (detail?.entryId && detail.entryId !== myEntryId) return;
+    const behavior: ScrollBehavior = this._prefersReducedMotion() ? "auto" : "smooth";
+    this.scrollIntoView?.({ behavior, block: "start" });
+  };
+
+  private _scrollToSection(section: RunHandoffSection): void {
+    const seq = ++this._scrollSeq;
+    void this.updateComplete.then(() => {
+      if (!this.isConnected || seq !== this._scrollSeq) return;
+      const target =
+        this.shadowRoot?.querySelector<HTMLElement>(`[data-run-section="${section}"]`) ??
+        this.shadowRoot?.querySelector<HTMLElement>(`[data-run-panel="${this._activeTab}"]`) ??
+        this;
+      const behavior: ScrollBehavior = this._prefersReducedMotion() ? "auto" : "smooth";
+      target.scrollIntoView?.({ behavior, block: "center" });
+    });
+  }
+
+  private _applyRunHandoff(data: RunOverviewPayload): void {
+    if (this._config.compact === true || !data.found) return;
+    const handoff = consumeRunHandoff(data.entry_id);
+    if (!handoff) return;
+    const tabs = availableRunTabs(data);
+    if (handoff.tab && tabs.includes(handoff.tab)) {
+      this._activeTab = handoff.tab;
+    }
+    if (handoff.scrollTo) {
+      this._scrollToSection(handoff.scrollTo);
+    }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    if (typeof window !== "undefined" && !this._scrollListenerAttached) {
+      window.addEventListener(KC_SCROLL_TO_RUN_EVENT, this._onScrollToRun);
+      this._scrollListenerAttached = true;
+    }
+    this._syncRunCardRegistration();
+    if (this._widget.data?.found) {
+      this._applyRunHandoff(this._widget.data);
+    }
+  }
+
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    if (typeof window !== "undefined" && this._scrollListenerAttached) {
+      window.removeEventListener(KC_SCROLL_TO_RUN_EVENT, this._onScrollToRun);
+      this._scrollListenerAttached = false;
+    }
+    this._unregisterFullRunCard?.();
+    this._unregisterFullRunCard = null;
+    this._registeredEntryId = null;
+    this._busyAction = null;
+    this._savingPlan = false;
+    this._savingHarvest = false;
+    this._savingTrichomes = false;
     this._actionGen += 1;
     this._focusSeq += 1;
+    this._scrollSeq += 1;
   }
 
   setConfig(config: RunCardConfig): void {
@@ -197,11 +303,13 @@ export class KrautControlRunCard extends LitElement {
     const prevEntity = this._config.entity;
     const prevLanguage = this._config.language;
     const prevInitialTab = this._config.initial_tab;
+    const prevCompact = this._config.compact === true;
     this._config = { ...(config || {}) };
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
     const langChanged = this._config.language !== prevLanguage;
     const initialTabChanged = this._config.initial_tab !== prevInitialTab;
+    const becameCompact = this._config.compact === true && !prevCompact;
     if (targetChanged) {
       this._actionGen += 1;
       this._lastRunId = null;
@@ -220,13 +328,29 @@ export class KrautControlRunCard extends LitElement {
       this._trichomeCloudy = "75";
       this._trichomeAmber = "15";
       this._trichomeNote = "";
+      this._dryYieldDraft = "";
       this._confirm.close(false);
-    } else if (initialTabChanged) {
-      this._activeTab = normalizeRunTab(this._config.initial_tab);
+    } else {
+      if (initialTabChanged) {
+        this._activeTab = normalizeRunTab(this._config.initial_tab);
+        if (this._confirm.isOpen && !this._confirm.is("cancel_shift")) {
+          this._confirm.close(false);
+        }
+      }
+      if (becameCompact) {
+        this._confirm.close(false);
+        this._editingPlan = false;
+        this._planDraft = {};
+        this._editingHarvestTarget = false;
+        this._harvestTargetDraft = "";
+        this._loggingTrichomes = false;
+        this._actionError = null;
+      }
     }
     this._widget.resetForConfig(targetChanged, false, {
       resync: targetChanged || langChanged,
     });
+    this._syncRunCardRegistration();
   }
 
   set hass(hass: HomeAssistant | undefined) {
@@ -239,8 +363,19 @@ export class KrautControlRunCard extends LitElement {
 
   getCardSize(): number {
     const data = this._widget.data;
+    const compact = this._config.compact === true;
     if (!data) return cardMeta("kraut-control-run-card").cardSize;
     if (!data.found) return 2;
+    if (compact) {
+      let rows = 2;
+      const isPostHarvest = data.phase === "drying" || data.phase === "curing";
+      const hasPlanOrHarvest = Boolean(
+        data.harvest_readiness || (!isPostHarvest && data.phase_plan),
+      );
+      if (hasPlanOrHarvest || data.energy) rows += 1;
+      if (data.carbon_filter) rows += 1;
+      return rows;
+    }
     let rows = 3;
     if (data.carbon_filter || data.energy || data.harvest_readiness || data.phase_plan) {
       rows += 1;
@@ -298,7 +433,7 @@ export class KrautControlRunCard extends LitElement {
         const shiftAttr = statusAttrs.lights_on_shift as Record<string, unknown> | null | undefined;
         parts.push(
           shiftAttr
-            ? `shift:${String(shiftAttr.current_time ?? "")}:${String(shiftAttr.target_time ?? "")}:${String(shiftAttr.completed_steps ?? "")}`
+            ? `shift:${String(shiftAttr.current_time ?? "")}:${String(shiftAttr.target_time ?? "")}:${String(shiftAttr.completed_steps ?? "")}:${String(shiftAttr.max_minutes_per_day ?? "")}:${String(shiftAttr.total_steps ?? "")}`
             : "shift:",
         );
       }
@@ -317,7 +452,11 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _reconcileOnData(data: RunOverviewPayload): void {
+    this._syncRunCardRegistration(data);
     this._reconcilePendingConfirm();
+    if (data.found && data.entry_id) {
+      rememberActiveGrowbox(data.entry_id, data.growbox);
+    }
     const nextRunId = data.found ? (data.run_id ?? null) : null;
     const runChanged =
       this._lastRunId !== null && nextRunId !== null && nextRunId !== this._lastRunId;
@@ -333,6 +472,7 @@ export class KrautControlRunCard extends LitElement {
         if (!tabs.includes(this._activeTab)) {
           this._activeTab = "overview";
         }
+        this._applyRunHandoff(data);
       }
       return;
     }
@@ -348,6 +488,7 @@ export class KrautControlRunCard extends LitElement {
       this._editingHarvestTarget = false;
       this._loggingTrichomes = false;
     }
+    this._applyRunHandoff(data);
   }
 
   private _selectTab = (tab: RunCardTab, focusTab = false): void => {
@@ -374,9 +515,8 @@ export class KrautControlRunCard extends LitElement {
     handleRovingTabKeydown(ev, order, currentTab, (nextTab) => this._selectTab(nextTab, true));
   };
 
-  private _focusSelector(selector: string, fallback?: string): void {
+  private _focusSelector(...selectors: string[]): void {
     const seq = ++this._focusSeq;
-    const selectors = fallback ? [selector, fallback] : [selector];
     focusFirstAvailable(this, selectors, () => seq === this._focusSeq);
   }
 
@@ -495,6 +635,7 @@ export class KrautControlRunCard extends LitElement {
 
   private _requestConfirm(action: RunConfirmAction): void {
     this._actionError = null;
+    this._dryYieldDraft = "";
     const returnPrimary =
       action === "reset_plan"
         ? '[data-phase-plan-reset="true"]'
@@ -518,10 +659,12 @@ export class KrautControlRunCard extends LitElement {
     toastMessage: string;
     setBusy: (busy: boolean) => void;
     onSuccess?: () => void;
+    onAfterSuccess?: () => void;
   }): Promise<void> {
     const hass = this._widget.hass;
     if (!hass) return;
     const gen = this._actionGen;
+    let succeeded = false;
     opts.setBusy(true);
     this._actionError = null;
     try {
@@ -529,6 +672,7 @@ export class KrautControlRunCard extends LitElement {
         entity_id: opts.targetEid,
       });
       if (gen !== this._actionGen) return;
+      succeeded = true;
       opts.onSuccess?.();
       if (this.isConnected) {
         showToast(opts.toastMessage, { host: this, kind: "success" });
@@ -545,6 +689,9 @@ export class KrautControlRunCard extends LitElement {
     } finally {
       if (gen === this._actionGen) {
         opts.setBusy(false);
+        if (succeeded) {
+          opts.onAfterSuccess?.();
+        }
       }
     }
   }
@@ -555,6 +702,14 @@ export class KrautControlRunCard extends LitElement {
     if (!this._widget.hass || !data || !targetEid || this._busyAction) return;
 
     const growboxName = data.growbox || this._config.growbox || "";
+    const finishCuringData: Record<string, unknown> = { next_phase: "curing" };
+    if (action === "finish_curing") {
+      const parsedYield = parseOptionalDryYield(this._dryYieldDraft);
+      if (!parsedYield.valid) return;
+      if (!parsedYield.empty && parsedYield.value !== null) {
+        finishCuringData.dry_yield_grams = parsedYield.value;
+      }
+    }
     const specs: Record<
       RunConfirmAction,
       {
@@ -572,7 +727,7 @@ export class KrautControlRunCard extends LitElement {
       },
       finish_curing: {
         service: "finish_run",
-        serviceData: { next_phase: "curing" },
+        serviceData: finishCuringData,
         toast: this._t("toast_finish_curing", { growbox: growboxName }),
         scope: "lifecycle",
       },
@@ -616,7 +771,35 @@ export class KrautControlRunCard extends LitElement {
         this._confirm.close(false);
         if (action === "reset_plan") {
           this._editingPlan = false;
-          this._focusSelector('[data-phase-plan-toggle="true"]');
+        }
+      },
+      onAfterSuccess: () => {
+        if (action === "reset_plan") {
+          this._focusSelector(
+            '[data-phase-plan-toggle="true"]',
+            "#run-tab-plan",
+            "#run-tab-overview",
+          );
+        } else if (action === "reset_akf") {
+          this._focusSelector(
+            '[data-lifecycle-action="reset_akf"]',
+            `#run-tab-${this._activeTab}`,
+            "#run-tab-overview",
+            "[data-lifecycle-action]",
+          );
+        } else if (action === "cancel_shift") {
+          this._focusSelector(
+            `#run-tab-${this._activeTab}`,
+            "#run-tab-overview",
+            "[data-lifecycle-action]",
+          );
+        } else {
+          this._focusSelector(
+            `[data-lifecycle-action="${action}"]`,
+            "[data-lifecycle-action]",
+            `#run-tab-${this._activeTab}`,
+            "#run-tab-overview",
+          );
         }
       },
     });
@@ -641,6 +824,10 @@ export class KrautControlRunCard extends LitElement {
       scope,
       pendingAction: this._confirm.pending,
       busyAction: this._busyAction,
+      dryYieldDraft: this._dryYieldDraft,
+      onDryYieldInput: (val) => {
+        this._dryYieldDraft = val;
+      },
       t: this._t,
       onCancel: this._confirm.cancel,
       onConfirm: (action) => void this._executeConfirmedAction(action),
@@ -673,12 +860,16 @@ export class KrautControlRunCard extends LitElement {
   };
 
   private _onPlanBlur = (phase: string, fallbackDays: number): void => {
+    if (!this._editingPlan) return;
     const raw = (this._planDraft[phase] ?? "").trim();
     const parsed = Number.parseInt(raw, 10);
-    const normalized = Number.isFinite(parsed)
-      ? Math.max(1, Math.min(365, parsed))
-      : Math.max(1, Math.min(365, fallbackDays));
-    this._planDraft = { ...this._planDraft, [phase]: String(normalized) };
+    const normalized = String(
+      Number.isFinite(parsed)
+        ? Math.max(1, Math.min(365, parsed))
+        : Math.max(1, Math.min(365, fallbackDays)),
+    );
+    if (this._planDraft[phase] === normalized) return;
+    this._planDraft = { ...this._planDraft, [phase]: normalized };
   };
 
   private async _savePhasePlan(data: RunOverviewPayload): Promise<void> {
@@ -908,6 +1099,15 @@ export class KrautControlRunCard extends LitElement {
                   onSetHarvestSlotPreference: (pref) =>
                     void this._setHarvestSlotPreference(data, pref),
                   onToggleHarvestReady: (checked) => void this._toggleHarvestReady(data, checked),
+                  canFinishDrying:
+                    hasTargetEntity && data.phase !== "drying" && data.phase !== "curing",
+                  isConfirmingFinishDrying: this._confirm.is("finish_drying"),
+                  busy: this._busyAction !== null,
+                  onRequestFinishDrying: () => this._requestConfirm("finish_drying"),
+                  finishConfirmBarTpl: this._confirm.is("finish_drying")
+                    ? this._renderConfirmBar(data, "lifecycle")
+                    : nothing,
+                  lifecycleErrorTpl: this._renderActionError("lifecycle"),
                   actionErrorTpl: this._renderActionError("harvest"),
                 })
               : nothing
@@ -939,6 +1139,8 @@ export class KrautControlRunCard extends LitElement {
     }
 
     if (activeTab === "energy" && data.energy) {
+      const settingsPath = (data.settings_path ?? "").trim();
+      const canEditTariff = this._widget.hass?.user?.is_admin !== false && Boolean(settingsPath);
       return html`
         <div
           id=${panelId}
@@ -953,6 +1155,16 @@ export class KrautControlRunCard extends LitElement {
             lang,
             t: this._t,
             onOpenMoreInfo: this._openMoreInfo,
+            onEditTariff: canEditTariff
+              ? () => {
+                  requestSettingsHandoff({
+                    ...(data.entry_id ? { scopeId: data.entry_id } : {}),
+                    groupKey: "auxiliary_safety",
+                    rowKey: "electricity_price_per_kwh",
+                  });
+                  navigateToLovelacePath(settingsPath);
+                }
+              : null,
           })}
         </div>
       `;
@@ -1015,15 +1227,47 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
+  private _compactNavigationPath(): string {
+    if ("navigation_path" in this._config && this._config.navigation_path !== undefined) {
+      const raw = this._config.navigation_path;
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+    return (this._widget.data?.journal_path ?? "").trim();
+  }
+
+  private _buildCompactAction(
+    fallbackEntityId: string | null | undefined,
+    handoff?: Omit<RunHandoff, "entryId">,
+  ): (() => void) | null {
+    const navPath = this._compactNavigationPath();
+    if (navPath) {
+      const entryId = this._widget.data?.entry_id;
+      return () => {
+        if (handoff) {
+          requestRunHandoff({
+            ...handoff,
+            ...(entryId ? { entryId } : {}),
+          });
+        }
+        navigateToLovelacePath(navPath);
+      };
+    }
+    if (fallbackEntityId) {
+      return () => this._openMoreInfo(fallbackEntityId);
+    }
+    return null;
+  }
+
   override render(): TemplateResult {
     const lang = this._lang();
     const data = this._widget.data;
+    const compact = this._config.compact === true;
 
     if (this._widget.loading && !data) {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
-          ${renderRunSkeleton()}
+          ${renderRunSkeleton(compact)}
         </ha-card>
       `;
     }
@@ -1055,6 +1299,99 @@ export class KrautControlRunCard extends LitElement {
 
     const phaseColor = phaseAccentColor(data.phase);
     const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
+
+    if (compact) {
+      const navPath = this._compactNavigationPath();
+      const entryId = data.entry_id;
+      const onOpenCompactJournal = navPath ? () => navigateToLovelacePath(navPath) : null;
+      const onOpenCompactPhasePlan = this._buildCompactAction(
+        data.phase_plan?.phase_plan_due_entity_id ?? data.entities?.phase_day,
+        { tab: "plan", scrollTo: "plan" },
+      );
+      const onOpenCompactHarvest = this._buildCompactAction(
+        data.harvest_readiness?.harvest_slot_entity_id ?? data.entities?.phase_day,
+        { tab: "plan", scrollTo: "harvest" },
+      );
+      const onOpenCompactEnergy = this._buildCompactAction(
+        data.energy?.run_cost_entity_id ?? data.energy?.run_energy_entity_id,
+        { tab: "energy", scrollTo: "energy" },
+      );
+      const onOpenCompactAkf = navPath
+        ? () => {
+            requestRunHandoff({
+              ...(entryId ? { entryId } : {}),
+              tab: "overview",
+              scrollTo: "akf",
+            });
+            navigateToLovelacePath(navPath);
+          }
+        : null;
+      const compactTooltip = navPath ? this._t("compact_open_journal") : this._t("open_details");
+      const compactAkfRow = data.carbon_filter
+        ? renderCompactCarbonFilterRow({
+            akf: data.carbon_filter,
+            lang,
+            t: this._t,
+            onOpenMoreInfo: this._openMoreInfo,
+            onOpenNav: onOpenCompactAkf,
+            navTooltip: compactTooltip,
+          })
+        : nothing;
+
+      return html`
+        <ha-card
+          class="is-compact-run"
+          style="--run-phase-color: ${phaseColor}"
+          data-run-compact="true"
+        >
+          ${this._renderHeader(data.growbox)}
+          <div class="kc-stack">
+            ${renderRunTopAlerts({
+              data,
+              lang,
+              activeTab: "overview",
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenPlan: onOpenCompactPhasePlan,
+            })}
+
+            ${renderRunIdentityHeader({
+              data,
+              t: this._t,
+              onOpenMoreInfo: this._openMoreInfo,
+              compact: true,
+              onOpenJournal: onOpenCompactJournal,
+              compactTooltip,
+            })}
+
+            ${renderHarvestSlotAlert({
+              data,
+              lang,
+              activeTab: "overview",
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenPlan: onOpenCompactHarvest,
+            })}
+
+            ${renderOverviewTeasers({
+              data,
+              lang,
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenCompactHarvest,
+              onOpenCompactPhasePlan,
+              onOpenCompactEnergy,
+              compactTooltip,
+              trailingRowTpl: compactAkfRow,
+            })}
+          </div>
+        </ha-card>
+      `;
+    }
+
     const tabs = availableRunTabs(data);
     const activeTab: RunCardTab = tabs.includes(this._activeTab) ? this._activeTab : "overview";
 

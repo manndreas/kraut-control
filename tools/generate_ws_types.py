@@ -33,6 +33,7 @@ SCHEMA_MODULES: tuple[str, ...] = (
     "curing.py",
     "run.py",
     "overview.py",
+    "status.py",
     "settings.py",
     "camera.py",
 )

@@ -183,6 +183,7 @@ async def test_camera_overview_not_found_and_empty_cameras(hass: HomeAssistant) 
 
     payload = build_camera_overview_response(hass, growbox="No Cam Tent")
     assert payload["found"] is True
+    assert payload["journal_path"] == "/kraut-control/no_cam_tent-journal"
     assert payload["cameras"] == []
     assert payload["can_capture_snapshot_now"] is False
     assert payload["max_snapshots_per_camera"] == MAX_SNAPSHOTS_PER_RUN
@@ -521,3 +522,36 @@ async def test_camera_card_shared_photo_star_unstar_consistency(
     assert snap_after["entry_id"] == "note-1"
     assert snap_after["starred"] is False
     assert snap_after["note"] == "Mainline cola"
+
+
+async def test_camera_overview_exposes_field_guide_path(hass: HomeAssistant) -> None:
+    """Camera overview payload includes field_guide_path when enabled and None when disabled."""
+    from custom_components.kraut_control.const import CONF_SHOW_FIELD_GUIDE
+
+    hass.states.async_set("sensor.fg_cam_t", "24.0")
+    hass.states.async_set("sensor.fg_cam_h", "55.0")
+    hass.states.async_set("camera.fg_cam_top", "idle")
+
+    entry = make_growbox_entry(
+        name="Camera Bridge Tent",
+        temp_sensors=("sensor.fg_cam_t",),
+        humidity_sensors=("sensor.fg_cam_h",),
+        options={CONF_TENT_CAMERAS: [{"entity_id": "camera.fg_cam_top", "label": "Top"}]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    payload_enabled = build_camera_overview_response(hass, growbox="Camera Bridge Tent")
+    assert payload_enabled["found"] is True
+    assert payload_enabled["field_guide_path"] == "/kraut-control/field-guide"
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options={**entry.options, CONF_SHOW_FIELD_GUIDE: False},
+    )
+    await hass.async_block_till_done()
+
+    payload_disabled = build_camera_overview_response(hass, growbox="Camera Bridge Tent")
+    assert payload_disabled["found"] is True
+    assert payload_disabled["field_guide_path"] is None

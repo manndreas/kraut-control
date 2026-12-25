@@ -19,7 +19,6 @@ from ...const import (
     CONF_CONTAINER_NAME,
     CONF_LEAK_SENSOR,
     CONF_REGISTER_SIDEBAR_DASHBOARD,
-    CONF_ROOM_NAME,
     CONF_SHOW_FIELD_GUIDE,
     CONF_ZONE_NAME,
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
@@ -28,7 +27,8 @@ from ...const import (
 )
 from ...engine.irrigation import IrrigationZoneStatus
 from ...i18n import normalize_language
-from ...identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
+from ...identifiers import entity_unique_id, entry_display_name
+from ...lung_room_siblings import lung_room_key
 from ...models import KrautControlConfigEntry
 from ..const import (
     DASHBOARD_URL_PATH,
@@ -38,7 +38,8 @@ from ..const import (
 )
 
 _NUMERIC_INPUT_FEATURE: list[dict[str, Any]] = [{"type": "numeric-input", "style": "buttons"}]
-_LOGBOOK_ROWS = 8
+# 7 rows (440 px) cleanly fits 5 full 2-line logbook entries without clipping row 6 mid-sentence.
+_LOGBOOK_ROWS = 7
 _LUNG_ROOM_LOGBOOK_ROWS = 5
 
 _ENTITY_REG_CACHE: ContextVar[dict[tuple[int, str], dict[str, er.RegistryEntry]] | None] = (
@@ -134,7 +135,7 @@ def _build_shared_room_status_eids(
     for entry in loaded_entries:
         if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is None:
             continue
-        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        room_key = entry.runtime_data.coordinator.room_key or lung_room_key(lung_sub)
         if (
             lr_eid := _lookup_entity_id(
                 entity_reg,
@@ -574,6 +575,7 @@ def _build_status_alert_configs(
     standalone: bool = False,
     sidebar_enabled: bool = True,
     journal_path: str | None = None,
+    devices_path: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build reactive P0/P1 problem and maintenance alert configs embedded in the status card."""
     alerts: list[dict[str, Any]] = []
@@ -591,6 +593,8 @@ def _build_status_alert_configs(
             }
             if detail_attr is not None:
                 alert["detail_attribute"] = detail_attr
+            if devices_path is not None and key in ("device_fault", "sensor_degraded"):
+                alert["navigation_path"] = devices_path
             alerts.append(alert)
     if (lung_sub := entry.runtime_data.coordinator.lung_room_subentry) is not None and (
         room_mold_eid := _lookup_entity_id(
@@ -640,6 +644,7 @@ def _build_status_alert_configs(
             "kind": "carbon_filter_replace",
             "severity": "warning",
             "above": round(CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95, 1),
+            "error_above": float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS),
         }
         if journal_path is not None:
             akf_alert["navigation_path"] = journal_path
@@ -655,7 +660,10 @@ def _build_status_tiles(
     standalone: bool = False,
     sidebar_enabled: bool = True,
     journal_path: str | None = None,
+    devices_path: str | None = None,
+    lung_room_path: str | None = None,
     field_guide_path: str | None = None,
+    show_telemetry: bool = False,
 ) -> list[dict[str, Any]]:
     """Build the reactive controller status card with integrated alerts and timers."""
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
@@ -666,6 +674,15 @@ def _build_status_tiles(
         "entity": status_eid,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
+    if show_telemetry:
+        card["growbox"] = entry_display_name(entry)
+        card["show_telemetry"] = True
+        if lung_room_path is not None:
+            card["lung_room_path"] = lung_room_path
+        if devices_path is not None:
+            card["devices_path"] = devices_path
+        if journal_path is not None:
+            card["journal_path"] = journal_path
     if language is not None:
         card["language"] = language
     card["field_guide_path"] = field_guide_path
@@ -687,6 +704,7 @@ def _build_status_tiles(
         standalone=standalone,
         sidebar_enabled=sidebar_enabled,
         journal_path=journal_path,
+        devices_path=devices_path,
     ):
         card["alerts"] = alerts
     return [card]

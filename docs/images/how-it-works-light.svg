@@ -1,104 +1,138 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 388" width="1020" height="388" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="KrautControl data flow">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 348" width="680" height="394" font-family="Avenir Next, -apple-system, 'Segoe UI', system-ui, sans-serif" role="img" aria-label="KrautControl architecture showing Outdoor air, Lung Room, Growbox 1..N, Control Engine P0 to P4, Dashboard, and Manual Hold">
   <defs>
-    <linearGradient id="hiw-light-card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#f3f8f4"/>
+    <pattern id="hiw-light-hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#D5E2DB" stroke-width="1.3"/>
+    </pattern>
+    <linearGradient id="hiw-light-light" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#D97706" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#D97706" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="hiw-light-eng" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#e8f5eb"/>
-      <stop offset="100%" stop-color="#d8eedd"/>
-    </linearGradient>
-    <marker id="hiw-light-head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1 L9.5 5 L0 9 Z" fill="#257a40"/></marker>
-    <marker id="hiw-light-head-rev" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 1 L0.5 5 L10 9 Z" fill="#257a40"/></marker>
+    <marker id="hiw-light-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="#4F6559"/>
+    </marker>
+    <marker id="hiw-light-mt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="#059669"/>
+    </marker>
+    <marker id="hiw-light-lf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="#16A34A"/>
+    </marker>
+    <marker id="hiw-light-sn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="#D97706"/>
+    </marker>
   </defs>
 
-  <!-- Left Column: Inputs (3 uniform aligned cards, y=18, 140, 262 -> 18..370) -->
-  
-  <rect x="16" y="18" width="308" height="108" rx="14" fill="url(#hiw-light-card)" stroke="#c8d9cd" stroke-width="1.5"/>
-  <rect x="34" y="36" width="32" height="32" rx="8" fill="#e3f1e7"/>
-  <g transform="translate(50, 52)"><g stroke="#257a40" stroke-width="1.8" stroke-linecap="round" fill="none">
-      <path d="M0 -8 V4"/><circle cx="0" cy="6" r="2.6" fill="#257a40" stroke="none"/>
-      <path d="M-7 -4 Q-10 0 -7 4 M7 -4 Q10 0 7 4"/>
-    </g></g>
-  <text x="78" y="50" font-size="16" font-weight="700" fill="#1a2e20">Your sensors</text>
-  <text x="78" y="67" font-size="11.5" fill="#637a6a">Live canopy &amp; root-zone inputs</text>
-  <text x="78" y="91" font-size="12.5" fill="#4a6151">temp · RH · CO₂ · PPFD</text>
-  <text x="78" y="110" font-size="12.5" fill="#4a6151">VWC · power · doors</text>
+  <!-- Zone Headers -->
+  <text x="56" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="#4F6559">Outdoor</text>
+  <text x="218" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="#132019">Lung Room</text>
+  <text x="444" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="#16803C">Growbox 1..N</text>
 
-  
-  <rect x="16" y="140" width="308" height="108" rx="14" fill="url(#hiw-light-card)" stroke="#c8d9cd" stroke-width="1.5"/>
-  <rect x="34" y="158" width="32" height="32" rx="8" fill="#e3f1e7"/>
-  <g transform="translate(50, 174)"><g stroke="#257a40" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-8 6 H8 C10.5 6 12 4 12 2 C12 -0.2 10.2 -2 8 -2 C7.4 -5.5 4.3 -8 0.6 -8 C-2.8 -8 -5.6 -5.7 -6.4 -2.6 C-8.8 -2.2 -10.5 -0.2 -10.5 2 C-10.5 4.2 -9.2 6 -8 6 Z"/>
-    </g></g>
-  <text x="78" y="172" font-size="16" font-weight="700" fill="#1a2e20">Weather / Lung Room</text>
-  <text x="78" y="189" font-size="11.5" fill="#637a6a">Outdoor &amp; intake air reference</text>
-  <text x="78" y="213" font-size="12.5" fill="#4a6151">intake temp · RH · forecast</text>
-  <text x="78" y="232" font-size="12.5" fill="#4a6151">abs. humidity check (g/m³)</text>
+  <!-- Ground Datum -->
+  <line x1="16" y1="202" x2="584" y2="202" stroke="#E1ECE6" stroke-width="1.2"/>
 
-  
-  <rect x="16" y="262" width="308" height="108" rx="14" fill="url(#hiw-light-card)" stroke="#c8d9cd" stroke-width="1.5"/>
-  <rect x="34" y="280" width="32" height="32" rx="8" fill="#e3f1e7"/>
-  <g transform="translate(50, 296)"><g stroke="#257a40" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-9 -4 H9 L5 -8 M9 4 H-9 L-5 8"/>
-    </g></g>
-  <text x="78" y="294" font-size="16" font-weight="700" fill="#1a2e20">Lung-Room arbiter</text>
-  <text x="78" y="311" font-size="11.5" fill="#637a6a">Shared pre-conditioning loop</text>
-  <text x="78" y="335" font-size="12.5" fill="#4a6151">multi-tent dehumidifier / AC</text>
-  <text x="78" y="354" font-size="12.5" fill="#4a6151">HRV / ERV &amp; window ventilation</text>
+  <!-- Lung Room Architectural Enclosure + Hatched Exterior Wall -->
+  <path d="M118 40 H570 Q578 40 578 48 V202 H118 Z" fill="#F7FAF8" stroke="#D5E2DB" stroke-width="1.4"/>
+  <rect x="104" y="40" width="14" height="162" fill="url(#hiw-light-hatch)" stroke="#A9C2B4" stroke-width="1.4"/>
+  <rect x="102" y="70" width="18" height="36" rx="3" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
 
-  <!-- Center Hero Card: KrautControl engine (aligned top & bottom with left column: y=18..370) -->
-  <rect x="376" y="18" width="268" height="352" rx="18" fill="url(#hiw-light-eng)" stroke="#257a40" stroke-width="2.2"/>
-  <!-- New 7-leaflet serrated botanical leaf emblem from svgs.ts -->
-  <circle cx="510" cy="88" r="34" fill="#ffffff" stroke="#b4d4bd" stroke-width="1.3"/>
-  <g transform="translate(510, 88) scale(0.58) translate(-60, -49)">
-    <defs><clipPath id="hiw-light-leaf-c0"><path d="M58.50 73.40 C57.32 73.37 55.85 73.23 54.51 73.36 Q51.59 73.42 48.80 74.06 L47.64 76.04 Q45.36 77.40 43.34 79.63 L42.21 81.67 Q41.32 82.73 40.24 83.86 Q41.65 83.41 42.92 83.13 L45.06 83.15 Q47.84 82.50 50.13 81.16 L52.30 81.23 Q54.39 79.15 56.14 76.70 C57.03 75.65 57.80 74.37 58.50 73.40 Z"/></clipPath><clipPath id="hiw-light-leaf-c1"><path d="M61.50 73.40 C62.20 74.37 62.97 75.65 63.86 76.70 Q65.61 79.15 67.70 81.23 L69.87 81.16 Q72.16 82.50 74.94 83.15 L77.08 83.13 Q78.35 83.41 79.76 83.86 Q78.68 82.73 77.79 81.67 L76.66 79.63 Q74.64 77.40 72.36 76.04 L71.20 74.06 Q68.41 73.42 65.49 73.36 C64.15 73.23 62.68 73.37 61.50 73.40 Z"/></clipPath><clipPath id="hiw-light-leaf-c2"><path d="M58.60 72.40 C56.77 70.81 54.64 68.69 52.36 67.10 Q50.15 64.78 47.74 62.60 L45.42 63.60 Q43.13 61.57 40.49 60.24 L38.02 61.81 Q35.51 60.60 32.62 60.19 L30.17 61.68 Q27.42 61.37 24.34 61.69 L22.04 62.61 Q19.26 62.93 16.06 63.07 Q18.88 64.35 21.23 65.65 L22.83 67.33 Q25.44 68.78 28.07 69.55 L29.50 71.84 Q32.29 72.61 35.14 72.55 L36.54 74.96 Q39.56 74.88 42.62 74.07 L44.16 75.96 Q47.38 75.10 50.50 74.06 C53.29 73.73 56.22 72.89 58.60 72.40 Z"/></clipPath><clipPath id="hiw-light-leaf-c3"><path d="M61.40 72.40 C63.78 72.89 66.71 73.73 69.50 74.06 Q72.62 75.10 75.84 75.96 L77.38 74.07 Q80.44 74.88 83.46 74.96 L84.86 72.55 Q87.71 72.61 90.50 71.84 L91.93 69.55 Q94.56 68.78 97.17 67.33 L98.77 65.65 Q101.12 64.35 103.94 63.07 Q100.74 62.93 97.96 62.61 L95.66 61.69 Q92.58 61.37 89.83 61.68 L87.38 60.19 Q84.49 60.60 81.98 61.81 L79.51 60.24 Q76.87 61.57 74.58 63.60 L72.26 62.60 Q69.85 64.78 67.64 67.10 C65.36 68.69 63.23 70.81 61.40 72.40 Z"/></clipPath><clipPath id="hiw-light-leaf-c4"><path d="M59.20 71.80 C58.56 68.80 58.01 65.02 56.93 61.65 Q56.69 58.31 56.27 54.91 L53.63 54.39 Q53.38 51.06 52.46 48.04 L49.30 47.92 Q48.58 44.95 47.06 42.39 L43.81 42.33 Q42.48 39.83 40.36 37.73 L37.39 37.47 Q35.43 35.44 32.84 33.71 L30.40 33.03 Q27.45 31.11 24.22 28.68 Q26.01 32.21 27.33 35.39 L27.48 37.82 Q28.67 40.63 30.29 42.91 L29.89 45.77 Q31.53 48.23 33.75 50.05 L33.06 53.13 Q35.28 55.15 38.08 56.52 L37.47 59.54 Q40.25 61.13 43.50 62.16 L43.38 64.80 Q46.63 66.02 49.87 67.07 C52.90 68.94 56.45 70.41 59.20 71.80 Z"/></clipPath><clipPath id="hiw-light-leaf-c5"><path d="M60.80 71.80 C63.55 70.41 67.10 68.94 70.13 67.07 Q73.37 66.02 76.62 64.80 L76.50 62.16 Q79.75 61.13 82.53 59.54 L81.92 56.52 Q84.72 55.15 86.94 53.13 L86.25 50.05 Q88.47 48.23 90.11 45.77 L89.71 42.91 Q91.33 40.63 92.52 37.82 L92.67 35.39 Q93.99 32.21 95.78 28.68 Q92.55 31.11 89.60 33.03 L87.16 33.71 Q84.57 35.44 82.61 37.47 L79.64 37.73 Q77.52 39.83 76.19 42.33 L72.94 42.39 Q71.42 44.95 70.70 47.92 L67.54 48.04 Q66.62 51.06 66.37 54.39 L63.73 54.91 Q63.31 58.31 63.07 61.65 C61.99 65.02 61.44 68.80 60.80 71.80 Z"/></clipPath><clipPath id="hiw-light-leaf-c6"><path d="M60.00 71.50 C61.51 68.33 63.67 64.52 65.07 60.70 Q67.02 58.04 68.90 55.22 L66.99 53.30 Q69.11 50.63 70.56 47.81 L67.99 45.89 Q69.74 43.22 70.62 40.41 L67.83 38.48 Q69.01 35.81 69.28 33.00 L66.64 31.07 Q67.15 28.40 66.82 25.59 L64.65 23.66 Q64.49 21.00 63.68 18.18 L62.21 16.26 Q61.03 12.45 60.00 8.00 Q58.97 12.45 57.79 16.26 L56.32 18.18 Q55.51 21.00 55.35 23.66 L53.18 25.59 Q52.85 28.40 53.36 31.07 L50.72 33.00 Q50.99 35.81 52.17 38.48 L49.38 40.41 Q50.26 43.22 52.01 45.89 L49.44 47.81 Q50.89 50.63 53.01 53.30 L51.10 55.22 Q52.98 58.04 54.93 60.70 C56.33 64.52 58.49 68.33 60.00 71.50 Z"/></clipPath><linearGradient id="hiw-light-leaf-bg" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#58ad61"/>
-      <stop offset="55%" stop-color="#43934c"/>
-      <stop offset="100%" stop-color="#2c6e35"/>
-    </linearGradient></defs><path d="M58.7 71.5 Q59.6 80.5 58.6 89.8 L60.6 89.8 Q61.2 80.5 61.3 71.5 Z" fill="#1c4a24"/><g><path d="M58.50 73.40 C57.32 73.37 55.85 73.23 54.51 73.36 Q51.59 73.42 48.80 74.06 L47.64 76.04 Q45.36 77.40 43.34 79.63 L42.21 81.67 Q41.32 82.73 40.24 83.86 Q41.65 83.41 42.92 83.13 L45.06 83.15 Q47.84 82.50 50.13 81.16 L52.30 81.23 Q54.39 79.15 56.14 76.70 C57.03 75.65 57.80 74.37 58.50 73.40 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c0)"><path d="M58.50 73.40 C57.32 73.37 55.85 73.23 54.51 73.36 Q51.59 73.42 48.80 74.06 L47.64 76.04 Q45.36 77.40 43.34 79.63 L42.21 81.67 Q41.32 82.73 40.24 83.86 Q48.89 78.60 58.50 73.40 Z" fill="#0c2612" opacity="0.12"/><path d="M58.12 73.59 Q49.25 78.39 41.31 83.19" stroke="#245c2d" stroke-width="0.80" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M56.81 74.25 Q53.33 75.03 50.03 75.24 M56.81 74.25 Q54.15 76.72 52.09 79.48 M51.19 77.29 Q47.04 78.43 44.40 80.46 M51.19 77.29 Q47.99 80.38 45.01 81.71" stroke="#245c2d" stroke-width="0.43" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M58.50 73.40 C57.32 73.37 55.85 73.23 54.51 73.36 Q51.59 73.42 48.80 74.06 L47.64 76.04 Q45.36 77.40 43.34 79.63 L42.21 81.67 Q41.32 82.73 40.24 83.86 Q41.65 83.41 42.92 83.13 L45.06 83.15 Q47.84 82.50 50.13 81.16 L52.30 81.23 Q54.39 79.15 56.14 76.70 C57.03 75.65 57.80 74.37 58.50 73.40 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M61.50 73.40 C62.20 74.37 62.97 75.65 63.86 76.70 Q65.61 79.15 67.70 81.23 L69.87 81.16 Q72.16 82.50 74.94 83.15 L77.08 83.13 Q78.35 83.41 79.76 83.86 Q78.68 82.73 77.79 81.67 L76.66 79.63 Q74.64 77.40 72.36 76.04 L71.20 74.06 Q68.41 73.42 65.49 73.36 C64.15 73.23 62.68 73.37 61.50 73.40 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c1)"><path d="M61.50 73.40 C62.20 74.37 62.97 75.65 63.86 76.70 Q65.61 79.15 67.70 81.23 L69.87 81.16 Q72.16 82.50 74.94 83.15 L77.08 83.13 Q78.35 83.41 79.76 83.86 Q71.11 78.60 61.50 73.40 Z" fill="#0c2612" opacity="0.12"/><path d="M61.88 73.59 Q70.75 78.39 78.69 83.19" stroke="#245c2d" stroke-width="0.80" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M63.19 74.25 Q65.85 76.72 67.91 79.48 M63.19 74.25 Q66.67 75.03 69.97 75.24 M68.81 77.29 Q72.01 80.38 74.99 81.71 M68.81 77.29 Q72.96 78.43 75.60 80.46" stroke="#245c2d" stroke-width="0.43" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M61.50 73.40 C62.20 74.37 62.97 75.65 63.86 76.70 Q65.61 79.15 67.70 81.23 L69.87 81.16 Q72.16 82.50 74.94 83.15 L77.08 83.13 Q78.35 83.41 79.76 83.86 Q78.68 82.73 77.79 81.67 L76.66 79.63 Q74.64 77.40 72.36 76.04 L71.20 74.06 Q68.41 73.42 65.49 73.36 C64.15 73.23 62.68 73.37 61.50 73.40 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M58.60 72.40 C56.77 70.81 54.64 68.69 52.36 67.10 Q50.15 64.78 47.74 62.60 L45.42 63.60 Q43.13 61.57 40.49 60.24 L38.02 61.81 Q35.51 60.60 32.62 60.19 L30.17 61.68 Q27.42 61.37 24.34 61.69 L22.04 62.61 Q19.26 62.93 16.06 63.07 Q18.88 64.35 21.23 65.65 L22.83 67.33 Q25.44 68.78 28.07 69.55 L29.50 71.84 Q32.29 72.61 35.14 72.55 L36.54 74.96 Q39.56 74.88 42.62 74.07 L44.16 75.96 Q47.38 75.10 50.50 74.06 C53.29 73.73 56.22 72.89 58.60 72.40 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c2)"><path d="M58.60 72.40 C56.77 70.81 54.64 68.69 52.36 67.10 Q50.15 64.78 47.74 62.60 L45.42 63.60 Q43.13 61.57 40.49 60.24 L38.02 61.81 Q35.51 60.60 32.62 60.19 L30.17 61.68 Q27.42 61.37 24.34 61.69 L22.04 62.61 Q19.26 62.93 16.06 63.07 Q36.58 67.18 58.60 72.40 Z" fill="#0c2612" opacity="0.12"/><path d="M57.76 72.18 Q37.43 67.37 18.64 63.56" stroke="#245c2d" stroke-width="1.15" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M54.09 71.24 Q50.39 68.73 47.58 65.54 M54.09 71.24 Q49.59 71.74 45.50 73.29 M46.69 69.45 Q42.86 66.27 40.30 63.29 M46.69 69.45 Q41.69 70.60 37.92 72.17 M39.26 67.77 Q35.10 64.64 32.56 62.76 M39.26 67.77 Q33.97 68.85 30.75 69.52 M31.81 66.17 Q27.15 63.70 24.53 63.32 M31.81 66.17 Q26.38 66.58 23.83 65.93" stroke="#245c2d" stroke-width="0.60" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M58.60 72.40 C56.77 70.81 54.64 68.69 52.36 67.10 Q50.15 64.78 47.74 62.60 L45.42 63.60 Q43.13 61.57 40.49 60.24 L38.02 61.81 Q35.51 60.60 32.62 60.19 L30.17 61.68 Q27.42 61.37 24.34 61.69 L22.04 62.61 Q19.26 62.93 16.06 63.07 Q18.88 64.35 21.23 65.65 L22.83 67.33 Q25.44 68.78 28.07 69.55 L29.50 71.84 Q32.29 72.61 35.14 72.55 L36.54 74.96 Q39.56 74.88 42.62 74.07 L44.16 75.96 Q47.38 75.10 50.50 74.06 C53.29 73.73 56.22 72.89 58.60 72.40 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M61.40 72.40 C63.78 72.89 66.71 73.73 69.50 74.06 Q72.62 75.10 75.84 75.96 L77.38 74.07 Q80.44 74.88 83.46 74.96 L84.86 72.55 Q87.71 72.61 90.50 71.84 L91.93 69.55 Q94.56 68.78 97.17 67.33 L98.77 65.65 Q101.12 64.35 103.94 63.07 Q100.74 62.93 97.96 62.61 L95.66 61.69 Q92.58 61.37 89.83 61.68 L87.38 60.19 Q84.49 60.60 81.98 61.81 L79.51 60.24 Q76.87 61.57 74.58 63.60 L72.26 62.60 Q69.85 64.78 67.64 67.10 C65.36 68.69 63.23 70.81 61.40 72.40 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c3)"><path d="M61.40 72.40 C63.78 72.89 66.71 73.73 69.50 74.06 Q72.62 75.10 75.84 75.96 L77.38 74.07 Q80.44 74.88 83.46 74.96 L84.86 72.55 Q87.71 72.61 90.50 71.84 L91.93 69.55 Q94.56 68.78 97.17 67.33 L98.77 65.65 Q101.12 64.35 103.94 63.07 Q83.42 67.18 61.40 72.40 Z" fill="#0c2612" opacity="0.12"/><path d="M62.24 72.18 Q82.57 67.37 101.36 63.56" stroke="#245c2d" stroke-width="1.15" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M65.91 71.24 Q70.41 71.74 74.50 73.29 M65.91 71.24 Q69.61 68.73 72.42 65.54 M73.31 69.45 Q78.31 70.60 82.08 72.17 M73.31 69.45 Q77.14 66.27 79.70 63.29 M80.74 67.77 Q86.03 68.85 89.25 69.52 M80.74 67.77 Q84.90 64.64 87.44 62.76 M88.19 66.17 Q93.62 66.58 96.17 65.93 M88.19 66.17 Q92.85 63.70 95.47 63.32" stroke="#245c2d" stroke-width="0.60" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M61.40 72.40 C63.78 72.89 66.71 73.73 69.50 74.06 Q72.62 75.10 75.84 75.96 L77.38 74.07 Q80.44 74.88 83.46 74.96 L84.86 72.55 Q87.71 72.61 90.50 71.84 L91.93 69.55 Q94.56 68.78 97.17 67.33 L98.77 65.65 Q101.12 64.35 103.94 63.07 Q100.74 62.93 97.96 62.61 L95.66 61.69 Q92.58 61.37 89.83 61.68 L87.38 60.19 Q84.49 60.60 81.98 61.81 L79.51 60.24 Q76.87 61.57 74.58 63.60 L72.26 62.60 Q69.85 64.78 67.64 67.10 C65.36 68.69 63.23 70.81 61.40 72.40 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M59.20 71.80 C58.56 68.80 58.01 65.02 56.93 61.65 Q56.69 58.31 56.27 54.91 L53.63 54.39 Q53.38 51.06 52.46 48.04 L49.30 47.92 Q48.58 44.95 47.06 42.39 L43.81 42.33 Q42.48 39.83 40.36 37.73 L37.39 37.47 Q35.43 35.44 32.84 33.71 L30.40 33.03 Q27.45 31.11 24.22 28.68 Q26.01 32.21 27.33 35.39 L27.48 37.82 Q28.67 40.63 30.29 42.91 L29.89 45.77 Q31.53 48.23 33.75 50.05 L33.06 53.13 Q35.28 55.15 38.08 56.52 L37.47 59.54 Q40.25 61.13 43.50 62.16 L43.38 64.80 Q46.63 66.02 49.87 67.07 C52.90 68.94 56.45 70.41 59.20 71.80 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c4)"><path d="M59.20 71.80 C58.56 68.80 58.01 65.02 56.93 61.65 Q56.69 58.31 56.27 54.91 L53.63 54.39 Q53.38 51.06 52.46 48.04 L49.30 47.92 Q48.58 44.95 47.06 42.39 L43.81 42.33 Q42.48 39.83 40.36 37.73 L37.39 37.47 Q35.43 35.44 32.84 33.71 L30.40 33.03 Q27.45 31.11 24.22 28.68 Q41.24 49.20 59.20 71.80 Z" fill="#0c2612" opacity="0.12"/><path d="M58.52 70.92 Q41.94 50.07 26.37 31.23" stroke="#245c2d" stroke-width="1.15" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M55.13 66.56 Q53.91 61.97 53.95 57.47 M55.13 66.56 Q50.92 64.26 46.47 63.21 M50.31 60.46 Q49.49 55.17 49.83 50.84 M50.31 60.46 Q45.26 58.41 40.87 57.71 M45.45 54.40 Q44.54 48.78 44.74 44.95 M45.45 54.40 Q40.05 52.23 36.17 51.53 M40.55 48.36 Q39.12 42.75 38.57 39.89 M40.55 48.36 Q35.24 45.73 32.47 44.57 M35.62 42.35 Q33.33 37.01 31.88 35.23 M35.62 42.35 Q30.73 39.01 29.24 37.26" stroke="#245c2d" stroke-width="0.60" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M59.20 71.80 C58.56 68.80 58.01 65.02 56.93 61.65 Q56.69 58.31 56.27 54.91 L53.63 54.39 Q53.38 51.06 52.46 48.04 L49.30 47.92 Q48.58 44.95 47.06 42.39 L43.81 42.33 Q42.48 39.83 40.36 37.73 L37.39 37.47 Q35.43 35.44 32.84 33.71 L30.40 33.03 Q27.45 31.11 24.22 28.68 Q26.01 32.21 27.33 35.39 L27.48 37.82 Q28.67 40.63 30.29 42.91 L29.89 45.77 Q31.53 48.23 33.75 50.05 L33.06 53.13 Q35.28 55.15 38.08 56.52 L37.47 59.54 Q40.25 61.13 43.50 62.16 L43.38 64.80 Q46.63 66.02 49.87 67.07 C52.90 68.94 56.45 70.41 59.20 71.80 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M60.80 71.80 C63.55 70.41 67.10 68.94 70.13 67.07 Q73.37 66.02 76.62 64.80 L76.50 62.16 Q79.75 61.13 82.53 59.54 L81.92 56.52 Q84.72 55.15 86.94 53.13 L86.25 50.05 Q88.47 48.23 90.11 45.77 L89.71 42.91 Q91.33 40.63 92.52 37.82 L92.67 35.39 Q93.99 32.21 95.78 28.68 Q92.55 31.11 89.60 33.03 L87.16 33.71 Q84.57 35.44 82.61 37.47 L79.64 37.73 Q77.52 39.83 76.19 42.33 L72.94 42.39 Q71.42 44.95 70.70 47.92 L67.54 48.04 Q66.62 51.06 66.37 54.39 L63.73 54.91 Q63.31 58.31 63.07 61.65 C61.99 65.02 61.44 68.80 60.80 71.80 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c5)"><path d="M60.80 71.80 C63.55 70.41 67.10 68.94 70.13 67.07 Q73.37 66.02 76.62 64.80 L76.50 62.16 Q79.75 61.13 82.53 59.54 L81.92 56.52 Q84.72 55.15 86.94 53.13 L86.25 50.05 Q88.47 48.23 90.11 45.77 L89.71 42.91 Q91.33 40.63 92.52 37.82 L92.67 35.39 Q93.99 32.21 95.78 28.68 Q78.76 49.20 60.80 71.80 Z" fill="#0c2612" opacity="0.12"/><path d="M61.48 70.92 Q78.06 50.07 93.63 31.23" stroke="#245c2d" stroke-width="1.15" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M64.87 66.56 Q69.08 64.26 73.53 63.21 M64.87 66.56 Q66.09 61.97 66.05 57.47 M69.69 60.46 Q74.74 58.41 79.13 57.71 M69.69 60.46 Q70.51 55.17 70.17 50.84 M74.55 54.40 Q79.95 52.23 83.83 51.53 M74.55 54.40 Q75.46 48.78 75.26 44.95 M79.45 48.36 Q84.76 45.73 87.53 44.57 M79.45 48.36 Q80.88 42.75 81.43 39.89 M84.38 42.35 Q89.27 39.01 90.76 37.26 M84.38 42.35 Q86.67 37.01 88.12 35.23" stroke="#245c2d" stroke-width="0.60" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M60.80 71.80 C63.55 70.41 67.10 68.94 70.13 67.07 Q73.37 66.02 76.62 64.80 L76.50 62.16 Q79.75 61.13 82.53 59.54 L81.92 56.52 Q84.72 55.15 86.94 53.13 L86.25 50.05 Q88.47 48.23 90.11 45.77 L89.71 42.91 Q91.33 40.63 92.52 37.82 L92.67 35.39 Q93.99 32.21 95.78 28.68 Q92.55 31.11 89.60 33.03 L87.16 33.71 Q84.57 35.44 82.61 37.47 L79.64 37.73 Q77.52 39.83 76.19 42.33 L72.94 42.39 Q71.42 44.95 70.70 47.92 L67.54 48.04 Q66.62 51.06 66.37 54.39 L63.73 54.91 Q63.31 58.31 63.07 61.65 C61.99 65.02 61.44 68.80 60.80 71.80 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g><g><path d="M60.00 71.50 C61.51 68.33 63.67 64.52 65.07 60.70 Q67.02 58.04 68.90 55.22 L66.99 53.30 Q69.11 50.63 70.56 47.81 L67.99 45.89 Q69.74 43.22 70.62 40.41 L67.83 38.48 Q69.01 35.81 69.28 33.00 L66.64 31.07 Q67.15 28.40 66.82 25.59 L64.65 23.66 Q64.49 21.00 63.68 18.18 L62.21 16.26 Q61.03 12.45 60.00 8.00 Q58.97 12.45 57.79 16.26 L56.32 18.18 Q55.51 21.00 55.35 23.66 L53.18 25.59 Q52.85 28.40 53.36 31.07 L50.72 33.00 Q50.99 35.81 52.17 38.48 L49.38 40.41 Q50.26 43.22 52.01 45.89 L49.44 47.81 Q50.89 50.63 53.01 53.30 L51.10 55.22 Q52.98 58.04 54.93 60.70 C56.33 64.52 58.49 68.33 60.00 71.50 Z" fill="url(#hiw-light-leaf-bg)"/><g clip-path="url(#hiw-light-leaf-c6)"><path d="M60.00 71.50 C61.51 68.33 63.67 64.52 65.07 60.70 Q67.02 58.04 68.90 55.22 L66.99 53.30 Q69.11 50.63 70.56 47.81 L67.99 45.89 Q69.74 43.22 70.62 40.41 L67.83 38.48 Q69.01 35.81 69.28 33.00 L66.64 31.07 Q67.15 28.40 66.82 25.59 L64.65 23.66 Q64.49 21.00 63.68 18.18 L62.21 16.26 Q61.03 12.45 60.00 8.00 Q60.00 38.48 60.00 71.50 Z" fill="#0c2612" opacity="0.12"/><path d="M60.00 70.23 Q60.00 39.75 60.00 11.81" stroke="#245c2d" stroke-width="1.15" stroke-linecap="round" fill="none" opacity="0.92"/><path d="M60.00 63.37 Q62.11 59.12 65.17 55.82 M60.00 63.37 Q57.89 59.12 54.83 55.82 M60.00 55.96 Q62.92 51.41 66.28 48.41 M60.00 55.96 Q57.08 51.41 53.72 48.41 M60.00 48.56 Q63.23 43.71 66.43 41.00 M60.00 48.56 Q56.77 43.71 53.57 41.00 M60.00 41.15 Q63.09 36.00 65.71 33.59 M60.00 41.15 Q56.91 36.00 54.29 33.59 M60.00 33.74 Q62.55 28.30 64.00 26.18 M60.00 33.74 Q57.45 28.30 56.00 26.18 M60.00 26.33 Q61.71 20.59 61.90 18.77 M60.00 26.33 Q58.29 20.59 58.10 18.77" stroke="#245c2d" stroke-width="0.60" stroke-linecap="round" fill="none" opacity="0.65"/></g><path d="M60.00 71.50 C61.51 68.33 63.67 64.52 65.07 60.70 Q67.02 58.04 68.90 55.22 L66.99 53.30 Q69.11 50.63 70.56 47.81 L67.99 45.89 Q69.74 43.22 70.62 40.41 L67.83 38.48 Q69.01 35.81 69.28 33.00 L66.64 31.07 Q67.15 28.40 66.82 25.59 L64.65 23.66 Q64.49 21.00 63.68 18.18 L62.21 16.26 Q61.03 12.45 60.00 8.00 Q58.97 12.45 57.79 16.26 L56.32 18.18 Q55.51 21.00 55.35 23.66 L53.18 25.59 Q52.85 28.40 53.36 31.07 L50.72 33.00 Q50.99 35.81 52.17 38.48 L49.38 40.41 Q50.26 43.22 52.01 45.89 L49.44 47.81 Q50.89 50.63 53.01 53.30 L51.10 55.22 Q52.98 58.04 54.93 60.70 C56.33 64.52 58.49 68.33 60.00 71.50 Z" fill="none" stroke="#1c4a24" stroke-width="0.95" stroke-linejoin="round"/></g>
+  <!-- Outdoor Air Intake -->
+  <g fill="none" stroke="#4F6559" stroke-width="1.7" stroke-linecap="round">
+    <path d="M20 80 Q38 74 56 80 T92 80" marker-end="url(#hiw-light-m)"/>
+    <path d="M20 96 Q38 90 56 96 T92 96" marker-end="url(#hiw-light-m)"/>
   </g>
-  <text x="510" y="154" text-anchor="middle" font-size="20" font-weight="700" fill="#257a40">KrautControl engine</text>
-  <text x="510" y="176" text-anchor="middle" font-size="12" fill="#4a6151">100% local · deterministic physics</text>
+  <text x="56" y="123" text-anchor="middle" font-size="12.5" font-weight="500" fill="#647A6E">Temp · RH</text>
 
-  <!-- Feature Pills inside Engine -->
-  <rect x="400" y="200" width="220" height="34" rx="9" fill="#ffffff" stroke="#b4d4bd" stroke-width="1.1"/>
-  <text x="510" y="221.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f6134">Psychrometrics (VPD · g/m³)</text>
+  <!-- Lung Room Appliances (HRV & Climate share y=125 typographic baseline) -->
+  <rect x="138" y="66" width="44" height="42" rx="8" fill="#FFFFFF" stroke="#A9C2B4" stroke-width="1.4"/>
+  <path d="M149 77 L171 97 M171 77 L149 97" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="160" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4F6559">HRV</text>
 
-  <rect x="400" y="246" width="220" height="34" rx="9" fill="#ffffff" stroke="#b4d4bd" stroke-width="1.1"/>
-  <text x="510" y="267.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f6134">Phase &amp; substrate profiles</text>
+  <text x="242" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4F6559">Climate</text>
+  <rect x="218" y="134" width="48" height="68" rx="8" fill="#FFFFFF" stroke="#A9C2B4" stroke-width="1.4"/>
+  <line x1="230" y1="148" x2="254" y2="148" stroke="#4F6559" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="230" y1="156" x2="254" y2="156" stroke="#4F6559" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M242 167 C242 167 249 177 249 181 A7 7 0 0 1 235 181 C235 177 242 167 242 167 Z" fill="none" stroke="#059669" stroke-width="1.6"/>
 
-  <rect x="400" y="292" width="220" height="34" rx="9" fill="#ffffff" stroke="#b4d4bd" stroke-width="1.1"/>
-  <text x="510" y="313.5" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f6134">5-tier safety priorities (P0–P4)</text>
+  <!-- Conditioned Intake Air Into Growbox -->
+  <line x1="274" y1="172" x2="318" y2="172" stroke="#059669" stroke-width="1.9" stroke-dasharray="4 3" marker-end="url(#hiw-light-mt)"/>
 
-  <!-- Right Column: Outputs (2 uniform aligned cards, symmetrically centered vertically) -->
+  <!-- Stacked Offset Frame Behind Growbox (1..N) -->
+  <path d="M342 58 V48 H554 V192 H542" fill="none" stroke="#A9C2B4" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/>
+
+  <!-- Primary Growbox -->
+  <rect x="328" y="58" width="214" height="144" rx="10" fill="#16A34A" fill-opacity="0.07" stroke="#16A34A" stroke-width="1.6"/>
+  <rect x="324" y="162" width="8" height="20" rx="2.5" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+
+  <!-- Carbon Filter + Fan Impeller + Exhaust -->
+  <rect x="440" y="67" width="34" height="13" rx="3.5" fill="#FFFFFF" stroke="#A9C2B4" stroke-width="1.3"/>
+  <line x1="448" y1="70" x2="448" y2="77" stroke="#D5E2DB" stroke-width="1.2"/>
+  <line x1="457" y1="70" x2="457" y2="77" stroke="#D5E2DB" stroke-width="1.2"/>
+  <line x1="466" y1="70" x2="466" y2="77" stroke="#D5E2DB" stroke-width="1.2"/>
+  <line x1="474" y1="73.5" x2="564" y2="73.5" stroke="#4F6559" stroke-width="1.7" stroke-linecap="round" marker-end="url(#hiw-light-m)"/>
   
-  <rect x="696" y="66" width="308" height="108" rx="14" fill="url(#hiw-light-card)" stroke="#c8d9cd" stroke-width="1.5"/>
-  <rect x="714" y="84" width="32" height="32" rx="8" fill="#e3f1e7"/>
-  <g transform="translate(730, 100)"><g stroke="#257a40" stroke-width="1.8" stroke-linecap="round" fill="none">
-      <line x1="-8" y1="-5" x2="8" y2="-5"/><circle cx="-3" cy="-5" r="2.2" fill="#257a40"/>
-      <line x1="-8" y1="5" x2="8" y2="5"/><circle cx="4" cy="5" r="2.2" fill="#257a40"/>
-    </g></g>
-  <text x="758" y="98" font-size="16" font-weight="700" fill="#1a2e20">Your devices</text>
-  <text x="758" y="115" font-size="11.5" fill="#637a6a">Deterministic actuator control</text>
-  <text x="758" y="139" font-size="12.5" fill="#4a6151">light · EC fans · (de)humidifiers</text>
-  <text x="758" y="158" font-size="12.5" fill="#4a6151">heat / AC · irrigation valves</text>
+    <circle cx="496" cy="73.5" r="8.5" fill="#FFFFFF" stroke="#A9C2B4" stroke-width="1.4"/>
+    <circle cx="496" cy="73.5" r="1.7" fill="#132019"/>
+    <path d="M496 71.8 C499.2 67.9 501.2 70.7 497.4 73 M497.4 74.3 C499.2 78.9 495.6 79.1 495.3 74.9 M494.5 74 C490.4 73 491.8 69.3 495.5 72.1" fill="none" stroke="#132019" stroke-width="1.25" stroke-linecap="round"/>
 
-  
-  <rect x="696" y="214" width="308" height="108" rx="14" fill="url(#hiw-light-card)" stroke="#c8d9cd" stroke-width="1.5"/>
-  <rect x="714" y="232" width="32" height="32" rx="8" fill="#e3f1e7"/>
-  <g transform="translate(730, 248)"><g stroke="#257a40" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
-      <path d="M-8 6 V0 M-2 6 V-6 M4 6 V-3 M8 6 H-9"/>
-    </g></g>
-  <text x="758" y="246" font-size="16" font-weight="700" fill="#1a2e20">Dashboard</text>
-  <text x="758" y="263" font-size="11.5" fill="#637a6a">Native Home Assistant Lovelace</text>
-  <text x="758" y="287" font-size="12.5" fill="#4a6151">live climate charts · field guide</text>
-  <text x="758" y="306" font-size="12.5" fill="#4a6151">alerts · explainable run reports</text>
+  <!-- LED Bar + Light Cone -->
+  <polygon points="388,92 468,92 484,126 372,126" fill="url(#hiw-light-light)"/>
+  <line x1="386" y1="90" x2="470" y2="90" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
 
-  <!-- Connectors aligned to exact vertical centers of each card -->
-  <line x1="326" y1="72" x2="370" y2="72" stroke="#257a40" stroke-width="2.4" marker-end="url(#hiw-light-head)"/>
-  <line x1="326" y1="194" x2="370" y2="194" stroke="#257a40" stroke-width="2.4" marker-end="url(#hiw-light-head)"/>
-  <line x1="330" y1="316" x2="370" y2="316" stroke="#257a40" stroke-width="2.4" marker-start="url(#hiw-light-head-rev)" marker-end="url(#hiw-light-head)"/>
-  <line x1="646" y1="120" x2="690" y2="120" stroke="#257a40" stroke-width="2.4" marker-end="url(#hiw-light-head)"/>
-  <line x1="646" y1="268" x2="690" y2="268" stroke="#257a40" stroke-width="2.4" marker-end="url(#hiw-light-head)"/>
+  <!-- Plant & Pot + Irrigation -->
+  <g transform="translate(428, 158)" fill="none" stroke="#16803C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 14 V-20"/>
+    <path d="M0 -3 C-15 -7 -22 -16 -18 -25 C-8 -24 0 -15 0 -3 Z"/>
+    <path d="M0 -9 C15 -13 22 -22 18 -31 C8 -30 0 -21 0 -9 Z"/>
+    <path d="M-19 14 H19 L14 44 H-14 Z" stroke="#A9C2B4" stroke-width="1.5" fill="#FFFFFF" fill-opacity="0.55"/>
+  </g>
+  <rect x="492" y="179" width="18" height="23" rx="3.5" fill="#0284C7" fill-opacity="0.08" stroke="#0284C7" stroke-width="1.3"/>
+  <path d="M501 179 V164 H441 V172" fill="none" stroke="#0284C7" stroke-width="1.5" stroke-dasharray="3 2" stroke-linejoin="round"/>
+  <circle cx="428" cy="186" r="2.8" fill="#0284C7"/>
+
+  <!-- Canopy & Lower Probes -->
+  <line x1="328" y1="114" x2="348" y2="114" stroke="#132019" stroke-width="1.5"/>
+  <circle cx="350" cy="114" r="3.2" fill="#132019"/>
+  <line x1="328" y1="140" x2="348" y2="140" stroke="#4F6559" stroke-width="1.5"/>
+  <circle cx="350" cy="140" r="3.2" fill="#4F6559"/>
+
+  <!-- Control Loop Wiring -->
+  <path d="M56 134 V297 H96" fill="none" stroke="#4F6559" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#hiw-light-m)"/>
+
+  <line x1="176" y1="202" x2="176" y2="252" stroke="#4F6559" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#hiw-light-m)"/>
+  <text x="164" y="234" text-anchor="end" font-size="13.5" font-weight="500" fill="#4F6559">Sensors</text>
+
+  <line x1="302" y1="260" x2="302" y2="221" stroke="#16A34A" stroke-width="1.9"/>
+  <path d="M242 208 V221 H428 V208" fill="none" stroke="#16A34A" stroke-width="1.7"/>
+  <line x1="242" y1="217" x2="242" y2="208" stroke="#16A34A" stroke-width="1.7" marker-end="url(#hiw-light-lf)"/>
+  <line x1="428" y1="217" x2="428" y2="208" stroke="#16A34A" stroke-width="1.7" marker-end="url(#hiw-light-lf)"/>
+  <circle cx="302" cy="221" r="2.7" fill="#16A34A"/>
+  <text x="314" y="242" text-anchor="start" font-size="13.5" font-weight="600" fill="#16803C">Devices</text>
+
+  <!-- Control Engine Card -->
+  <rect x="104" y="260" width="248" height="74" rx="12" fill="#F7FAF8" stroke="#16A34A" stroke-width="1.5"/>
+  <text x="228" y="285" text-anchor="middle" font-size="15" font-weight="600" letter-spacing="-0.2" fill="#132019">Control Engine</text>
+  <g transform="translate(118, 297)">
+    <rect x="0" y="0" width="40" height="25" rx="6" fill="#D97706" fill-opacity="0.08" stroke="#D97706" stroke-width="1.3"/>
+    <text x="20" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Menlo, ui-monospace, SFMono-Regular, monospace" fill="#D97706">P0</text>
+    <rect x="45" y="0" width="40" height="25" rx="6" fill="#D97706" fill-opacity="0.08" stroke="#D97706" stroke-width="1.2" opacity="0.82"/>
+    <text x="65" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Menlo, ui-monospace, SFMono-Regular, monospace" fill="#D97706">P1</text>
+    <rect x="90" y="0" width="40" height="25" rx="6" fill="#16A34A" fill-opacity="0.07" stroke="#16A34A" stroke-width="1.3"/>
+    <text x="110" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Menlo, ui-monospace, SFMono-Regular, monospace" fill="#16803C">P2</text>
+    <rect x="135" y="0" width="40" height="25" rx="6" fill="#16A34A" fill-opacity="0.07" stroke="#16A34A" stroke-width="1.3"/>
+    <text x="155" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Menlo, ui-monospace, SFMono-Regular, monospace" fill="#16803C">P3</text>
+    <rect x="180" y="0" width="40" height="25" rx="6" fill="#FFFFFF" stroke="#D5E2DB" stroke-width="1.2"/>
+    <text x="200" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="Menlo, ui-monospace, SFMono-Regular, monospace" fill="#4F6559">P4</text>
+  </g>
+
+  <!-- Manual Hold & Dashboard -->
+  <line x1="358" y1="284" x2="442" y2="284" stroke="#4F6559" stroke-width="1.6" marker-end="url(#hiw-light-m)"/>
+  <line x1="442" y1="306" x2="358" y2="306" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#hiw-light-sn)"/>
+  <text x="400" y="328" text-anchor="middle" font-size="12.5" font-weight="600" fill="#D97706">Manual Hold</text>
+
+  <rect x="448" y="260" width="130" height="74" rx="12" fill="#F7FAF8" stroke="#D5E2DB" stroke-width="1.4"/>
+  <g transform="translate(472, 297)" fill="none" stroke="#132019" stroke-width="1.5" stroke-linejoin="round">
+    <rect x="-9.5" y="-9.5" width="8" height="19" rx="2"/>
+    <rect x="1" y="-9.5" width="9.5" height="8" rx="2"/>
+    <rect x="1" y="1.5" width="9.5" height="8" rx="2"/>
+  </g>
+  <text x="529" y="302" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.2" fill="#132019">Dashboard</text>
 </svg>

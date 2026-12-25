@@ -468,13 +468,13 @@ async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
         eid for eid in shared_lr_logbook["entities"] if eid != "select.meltem_basement"
     ]
     assert len(shared_status_eids) == 2
-    veg_journal = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-journal")
-    flower_journal = next(v for v in shared_dash["views"] if v["path"] == "flower_tent-journal")
+    veg_devices = next(v for v in shared_dash["views"] if v["path"] == "veg_tent-devices")
+    flower_devices = next(v for v in shared_dash["views"] if v["path"] == "flower_tent-devices")
     veg_lb = next(
-        c for s in veg_journal["sections"] for c in s["cards"] if c.get("type") == "logbook"
+        c for s in veg_devices["sections"] for c in s["cards"] if c.get("type") == "logbook"
     )
     flower_lb = next(
-        c for s in flower_journal["sections"] for c in s["cards"] if c.get("type") == "logbook"
+        c for s in flower_devices["sections"] for c in s["cards"] if c.get("type") == "logbook"
     )
     assert set(shared_status_eids) <= set(veg_lb["entities"])
     assert set(shared_status_eids) <= set(flower_lb["entities"])

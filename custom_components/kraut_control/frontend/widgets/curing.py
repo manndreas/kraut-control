@@ -13,19 +13,23 @@ from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_TEMP_SENSOR,
+    CONF_GENETICS_TYPE,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
 )
 from ...coordinator.read_models import (
     collect_curing_container_states,
+    entry_genetics,
     resolve_drying_equilibrium_display,
 )
 from ...engine import (
     CuringContainerSnapshot,
     EffectivePhaseTargets,
     GrowthPhase,
+    default_phase_plan_days,
     get_phase_profile,
+    resolve_phase_plan_days,
 )
 from ...engine.counters import drying_equilibrium_state
 from ...i18n import t_or
@@ -132,9 +136,19 @@ def _build_drying_payload(
         eff_targets.night_temp_c if eff_targets.control_temperature else drying_ref.night_temp_c
     )
     rh_band = eff_targets.target_rh_pct if eff_targets.control_rh else drying_ref.target_rh_pct
+    stored = ctx.coordinator.stored_state
+    genetics = entry_genetics(
+        stored.current_run_metadata.genetics_type or ctx.entry.data.get(CONF_GENETICS_TYPE)
+    )
+    default_drying_days = default_phase_plan_days(genetics)[GrowthPhase.DRYING]
+    planned_drying_days = resolve_phase_plan_days(genetics, stored.current_run_phase_plan)[
+        GrowthPhase.DRYING
+    ]
     return {
         "drying_day": phase_day,
         "typical_days_band": _TYPICAL_DRYING_DAYS_BAND,
+        "planned_drying_days": planned_drying_days,
+        "planned_drying_is_custom": planned_drying_days != default_drying_days,
         "equilibrium_hours": eq.hours,
         "equilibrium_target_hours": eq.target_hours,
         "equilibrium_pct": eq.pct,

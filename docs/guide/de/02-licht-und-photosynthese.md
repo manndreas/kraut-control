@@ -119,7 +119,7 @@ Gelegentlich muss die tägliche `lights_on_time` verschoben werden – etwa um d
 - **Drei Licht-Modi:** Zur Auswahl stehen `manual_percent`, automatisches `phase_preset`-Dimmen (`35 %` → `100 %` → `95 %`) oder sensorgeführte `ppfd_target`-Regelung mit verknüpftem Lichtsensor.
 - **Automatische `lx → PPFD`-Umrechnung & Live-DLI:** Jeder HA-`illuminance`-Sensor rechnet automatisch über den konfigurierbaren **Umrechnungsfaktor Lux zu PPFD** (Standard `0,0185`) in `µmol/m²/s` um und integriert das tägliche Lichtintegral (`daily_light_integral`, `mol/m²/d`).
 - **Thermisches Dimmen & Sonnenauf- und -untergang:** Lineares Schutzdimmen ab `31 °C` (`P1`), Notabschaltung ab `43 °C` (`P0`) und sanfte 20-Minuten-Rampen verhindern Stomata-Schocks.
-- **Sanfter Licht-Shift & Phasenplan:** Mit `kraut_control.shift_lights_on_time` wandert `lights_on_time` schrittweise pro Zyklus (Standard `30 Min./Tag`, auch über Mitternacht), ohne dass Blüte-Nächte schrumpfen, während der `P2`-Pre-Dark-Purge sauber ausgerichtet bleibt. Optionale Soll-Tage pro Phase lassen sich auf der **Durchgang & Wartung**-Karte planen (rein beratend – Phasen wechseln nie automatisch).
+- **Sanfter Licht-Shift & Phasenplan:** Über **Einstellungen → Licht & Photoperiode → Einschaltzeit schrittweise verschieben** (oder `kraut_control.shift_lights_on_time`) wandert `lights_on_time` schrittweise pro Zyklus (Standard `30 Min./Tag`, auch über Mitternacht), ohne dass Blüte-Nächte schrumpfen, während der `P2`-Pre-Dark-Purge sauber ausgerichtet bleibt. Optionale Soll-Tage pro Phase lassen sich auf der **Durchgang & Wartung**-Karte planen (rein beratend – Phasen wechseln nie automatisch).
 
 ## Wissenschaftliche Quellen
 

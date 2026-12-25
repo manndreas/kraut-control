@@ -663,17 +663,20 @@ describe("light_cycle/geometry formatting helpers", () => {
     const cockpit = computeLightCycleAlerts(busyPayload, "en", true);
     expect(cockpit).toEqual([]);
 
-    // Non-redundant alerts (lamp unavailable, thermal dim, non-guarded mismatch) remain visible in cockpit mode
-    const nonRedundant = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        actual_light_unavailable: true,
-        thermal_dimming_active: true,
-      }),
-      "en",
-      true,
-    );
-    expect(nonRedundant.map((a) => a.id)).toEqual(["lamp_unavailable", "thermal_dim"]);
+    // lamp_unavailable is also suppressed in cockpit mode (already surfaced by Cockpit Status
+    // device_fault) while thermal_dim remains visible; standalone mode keeps lamp_unavailable.
+    const faultPayload = makePayload({
+      has_grow_light: true,
+      actual_light_unavailable: true,
+      thermal_dimming_active: true,
+    });
+    expect(computeLightCycleAlerts(faultPayload, "en", false).map((a) => a.id)).toEqual([
+      "lamp_unavailable",
+      "thermal_dim",
+    ]);
+    expect(computeLightCycleAlerts(faultPayload, "en", true).map((a) => a.id)).toEqual([
+      "thermal_dim",
+    ]);
 
     // German readout formats percentage with space and sub-10 W with decimal comma
     expect(

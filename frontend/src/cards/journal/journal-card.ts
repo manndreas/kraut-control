@@ -15,6 +15,13 @@ import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import {
+  consumeJournalHandoff,
+  dispatchScrollToRun,
+  hasFullRunCard,
+  RUN_CARD_REGISTRY_EVENT,
+  rememberActiveGrowbox,
+} from "../../shared/nav_handoff.ts";
 import { KC_TRICHOME_STYLES } from "../../shared/trichome.ts";
 import {
   KC_ALERT_STYLES,
@@ -48,6 +55,7 @@ import {
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
+  unrefTimer,
 } from "../shared.ts";
 import { JournalComposerController } from "./composer_controller.ts";
 import { JournalExportController } from "./export_controller.ts";
@@ -134,6 +142,7 @@ export class KrautControlJournalCard extends LitElement {
     _mediaUrls: { state: true },
     _expandedBodyIds: { state: true },
     _openMenuEntryId: { state: true },
+    _highlightedEntryKey: { state: true },
   };
 
   static getStubConfig(): JournalCardConfig {
@@ -177,7 +186,15 @@ export class KrautControlJournalCard extends LitElement {
   declare private _mediaUrls: Record<string, string>;
   declare private _expandedBodyIds: ReadonlySet<string>;
   declare private _openMenuEntryId: string | null;
+  declare private _highlightedEntryKey: string | null;
+  private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private _scrollSeq = 0;
   private _docClickListening = false;
+  private _runRegistryListening = false;
+
+  private readonly _onRunCardRegistryChanged = (): void => {
+    this.requestUpdate();
+  };
 
   constructor() {
     super();
@@ -198,6 +215,7 @@ export class KrautControlJournalCard extends LitElement {
     this._mediaUrls = {};
     this._expandedBodyIds = new Set();
     this._openMenuEntryId = null;
+    this._highlightedEntryKey = null;
     this._widget = new WidgetDataController<JournalPayload>(this, {
       subscribeType: "kraut_control/subscribe_journal",
       fallbackType: "kraut_control/journal",
@@ -259,7 +277,12 @@ export class KrautControlJournalCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    if (typeof window !== "undefined" && !this._runRegistryListening) {
+      window.addEventListener(RUN_CARD_REGISTRY_EVENT, this._onRunCardRegistryChanged);
+      this._runRegistryListening = true;
+    }
     if (this._widget.data?.found) {
+      this._consumePendingHandoff(this._widget.data);
       void this.updateComplete.then(() => {
         if (this.isConnected) {
           this._observeOrHydrateMedia();
@@ -276,7 +299,87 @@ export class KrautControlJournalCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    if (typeof window !== "undefined" && this._runRegistryListening) {
+      window.removeEventListener(RUN_CARD_REGISTRY_EVENT, this._onRunCardRegistryChanged);
+      this._runRegistryListening = false;
+    }
+    this._clearHighlightTimer();
     this._detachMenuDocListener();
+  }
+
+  private _clearHighlightTimer(): void {
+    if (this._highlightTimer !== null) {
+      clearTimeout(this._highlightTimer);
+      this._highlightTimer = null;
+    }
+    this._highlightedEntryKey = null;
+    this._scrollSeq += 1;
+  }
+
+  private _highlightAndScrollToEntry(entryId: string): void {
+    this._clearHighlightTimer();
+    const seq = ++this._scrollSeq;
+    this._highlightedEntryKey = entryId;
+    this._highlightTimer = setTimeout(() => {
+      this._highlightTimer = null;
+      this._highlightedEntryKey = null;
+    }, 2_200);
+    unrefTimer(this._highlightTimer);
+    void this.updateComplete.then(() => {
+      if (!this.isConnected || seq !== this._scrollSeq) return;
+      const row = this.shadowRoot?.querySelector<HTMLElement>(
+        `[data-entry-id="${escapeAttrValue(entryId)}"]`,
+      );
+      if (!row || typeof row.scrollIntoView !== "function") return;
+      const reduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      row.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    });
+  }
+
+  private _consumePendingHandoff(payload: JournalPayload): void {
+    const handoff = consumeJournalHandoff(payload.entry_id);
+    if (!handoff) return;
+    const cameras = payload.cameras || [];
+    const allItems = payload.timeline || [];
+
+    if (handoff.tab === "photos" || handoff.tab === "all") {
+      this._filter = handoff.tab;
+    }
+    const filterPatch: Partial<JournalFilterState> = {};
+    if (handoff.cameraId && cameras.some((cam) => cam.entity_id === handoff.cameraId)) {
+      filterPatch.cameraId = handoff.cameraId;
+    }
+    if (handoff.tag) {
+      filterPatch.tag = handoff.tag;
+    }
+    if (Object.keys(filterPatch).length > 0) {
+      this._patchFilters(filterPatch);
+    } else {
+      this._resetPagination();
+    }
+
+    if (handoff.entryKey) {
+      const targetItem = allItems.find(
+        (item) => item.entry_id === handoff.entryKey || item.id === handoff.entryKey,
+      );
+      if (targetItem) {
+        if (handoff.tab !== "photos") {
+          this._filter = "all";
+        }
+        this._filters = clearFiltersBlockingItem(this._filters, targetItem);
+        if (this._filter === "all") {
+          const orderedItems = this._getOrderedTimelineItems(allItems);
+          const idx = orderedItems.findIndex((item) => item.entry_id === targetItem.entry_id);
+          if (idx >= this._visibleTimelineCount) {
+            this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
+          }
+          this._highlightAndScrollToEntry(targetItem.entry_id);
+        }
+      }
+    }
   }
 
   private _attachMenuDocListener(): void {
@@ -486,6 +589,7 @@ export class KrautControlJournalCard extends LitElement {
   }
 
   private _resetRunScopedState(): void {
+    this._clearHighlightTimer();
     this._composerCtrl.reset();
     this._exportCtrl.reset();
     this._lightboxCtrl.reset();
@@ -544,6 +648,9 @@ export class KrautControlJournalCard extends LitElement {
     this._lastAppliedRunSelector = nextRunId;
     this._macroCachePayload = null;
     this._macroCacheModel = null;
+    if (payload.found && payload.entry_id) {
+      rememberActiveGrowbox(payload.entry_id, payload.growbox);
+    }
     if (payload.found && payload.selected_run) {
       if (this._selectedRunId !== null || payload.selected_run.status !== "active") {
         this._selectedRunId = payload.selected_run.selector;
@@ -554,6 +661,7 @@ export class KrautControlJournalCard extends LitElement {
       }
       this._composerCtrl.reconcilePhotoMode(payload);
       this._reconcileUiState(payload, payload.selected_run);
+      this._consumePendingHandoff(payload);
       if (typeof IntersectionObserver !== "function") {
         this._mediaLoader.hydratePaths(this._collectPayloadMediaPaths(payload));
       }
@@ -613,6 +721,9 @@ export class KrautControlJournalCard extends LitElement {
 
   private _onTabKeyDown(ev: KeyboardEvent, currentKey: TimelineFilter): void {
     handleRovingTabKeydown(ev, TAB_ORDER, currentKey, (nextKey) => {
+      if (nextKey !== "all") {
+        this._clearHighlightTimer();
+      }
       this._filter = nextKey;
       this._resetPagination();
       focusAfterUpdate(this, `#jr-tab-${nextKey}`);
@@ -820,6 +931,7 @@ export class KrautControlJournalCard extends LitElement {
       composer: this._composerCtrl,
       lightbox: this._lightboxCtrl,
       openMenuEntryId: this._openMenuEntryId,
+      highlightedEntryKey: this._highlightedEntryKey,
       expandedBodyIds: this._expandedBodyIds,
       onToggleBody: (entryId) => {
         const next = new Set(this._expandedBodyIds);
@@ -888,6 +1000,9 @@ export class KrautControlJournalCard extends LitElement {
             this._closeEntryMenu(false);
             this._exportCtrl.toggle();
           },
+          onJumpToRun: hasFullRunCard(payload.entry_id)
+            ? () => dispatchScrollToRun(payload.entry_id)
+            : undefined,
         })}
 
         ${renderRunSummaryBlock({
@@ -967,6 +1082,9 @@ export class KrautControlJournalCard extends LitElement {
           labels: L,
           onSelectTab: (key) => {
             this._closeEntryMenu(false);
+            if (key !== "all") {
+              this._clearHighlightTimer();
+            }
             this._filter = key;
             this._resetPagination();
           },

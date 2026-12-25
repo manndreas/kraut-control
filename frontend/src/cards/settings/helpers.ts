@@ -795,6 +795,56 @@ export function formatImportValidationCode(
   return key ? t(key) : code;
 }
 
+export const MIN_LIGHTS_ON_SHIFT_STEP_MINUTES = 5;
+export const MAX_LIGHTS_ON_SHIFT_STEP_MINUTES = 120;
+export const DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES = 30;
+
+export interface LightsOnShiftValidation {
+  valid: boolean;
+  timeValid: boolean;
+  stepValid: boolean;
+  sameAsCurrent: boolean;
+  normalizedTarget: string;
+  stepMinutes: number | null;
+}
+
+const _HHMM_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/**
+ * Validate gradual lights-on shift form inputs against the backend service bounds
+ * (`5..120` integer min/day, strict `HH:MM` target time, non-empty guard).
+ */
+export function validateLightsOnShiftInput(
+  targetTime: string,
+  stepMinutesRaw: string,
+  effectiveCurrentTime: string,
+): LightsOnShiftValidation {
+  const trimmedTime = targetTime.trim();
+  const timeValid = _HHMM_TIME_RE.test(trimmedTime);
+  const normalizedTarget = timeValid ? trimmedTime : "";
+
+  const trimmedStep = stepMinutesRaw.trim();
+  const parsedStep = trimmedStep === "" ? Number.NaN : Number(trimmedStep);
+  const stepValid =
+    trimmedStep !== "" &&
+    Number.isInteger(parsedStep) &&
+    parsedStep >= MIN_LIGHTS_ON_SHIFT_STEP_MINUTES &&
+    parsedStep <= MAX_LIGHTS_ON_SHIFT_STEP_MINUTES;
+  const stepMinutes = stepValid ? parsedStep : null;
+
+  const currentClean = effectiveCurrentTime.trim().slice(0, 5);
+  const sameAsCurrent = timeValid && currentClean !== "" && normalizedTarget === currentClean;
+
+  return {
+    valid: timeValid && stepValid && !sameAsCurrent,
+    timeValid,
+    stepValid,
+    sameAsCurrent,
+    normalizedTarget,
+    stepMinutes,
+  };
+}
+
 /** Build a clean filename for downloading per-growbox settings JSON. */
 export function buildExportFilename(growboxName: string): string {
   return `kraut-control-settings-${slugifyFilename(growboxName)}.json`;

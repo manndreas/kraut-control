@@ -25,6 +25,7 @@ from ..engine import (
     evaluate_tick,
     reconcile_lung_room_assist,
 )
+from ..frontend import async_notify_frontend_update
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import has_due_scheduled_snapshot
 from ..telemetry import (
@@ -96,6 +97,7 @@ class StateSyncOutcome:
     next_irr_wakeup: datetime | None
     prev_zone_states: dict[str, IrrigationZonePersistentState]
     needs_immediate_save: bool
+    lights_on_shift_changed: bool = False
 
 
 async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinatorData:
@@ -360,6 +362,10 @@ def sync_stored_state(
     )
     prev_shift = coord.stored_state.counters.lights_on_shift
     coord.stored_state.counters = updated_counters
+    lights_on_shift_changed = (
+        updated_counters.lights_on_shift != prev_shift
+        or result.completed_lights_on_time is not None
+    )
     if updated_counters.lights_on_shift != prev_shift:
         needs_immediate_save = True
     if result.completed_lights_on_time is not None:
@@ -431,6 +437,7 @@ def sync_stored_state(
         next_irr_wakeup=next_irr_wakeup,
         prev_zone_states=prev_zone_states,
         needs_immediate_save=needs_immediate_save,
+        lights_on_shift_changed=lights_on_shift_changed,
     )
 
 
@@ -578,4 +585,10 @@ def publish_tick(
     )
     if not coord.is_unloading:
         sync_coordinator_repairs(coord, coord_data)
+        if sync.lights_on_shift_changed:
+            async_notify_frontend_update(
+                coord.hass,
+                entry_id=coord.entry.entry_id,
+                topic="config",
+            )
     return coord_data

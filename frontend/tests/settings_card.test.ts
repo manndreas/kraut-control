@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, expect, it, test, vi } from "vitest";
 
+import { validateLightsOnShiftInput } from "../src/cards/settings/helpers.ts";
 import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
+import {
+  consumeSettingsHandoff,
+  readSettingsViewState,
+  requestSettingsHandoff,
+  saveSettingsViewState,
+} from "../src/shared/nav_handoff.ts";
 import type {
   SettingsCatalogPayload,
   SettingsExportPayload,
@@ -1916,5 +1923,703 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
     await settle(card);
     expect(root.querySelector(".sh-rail")).toBeNull();
     expect(root.querySelector('[data-pair-id="exhaust_speed"]')).not.toBeNull();
+  });
+
+  it("supports gradual lights-on shift scheduling, empty-string guard, inline confirm, and active-shift cancel", async () => {
+    // Pure validator checks: exact bounds 5/120, integer step 12, invalid HH:MM / "24:00"
+    expect(validateLightsOnShiftInput("08:00", "30", "06:00")).toMatchObject({
+      valid: true,
+      normalizedTarget: "08:00",
+      stepMinutes: 30,
+      sameAsCurrent: false,
+    });
+    expect(validateLightsOnShiftInput("08:00", "5", "06:00")).toMatchObject({
+      valid: true,
+      stepMinutes: 5,
+    });
+    expect(validateLightsOnShiftInput("08:00", "120", "06:00")).toMatchObject({
+      valid: true,
+      stepMinutes: 120,
+    });
+    expect(validateLightsOnShiftInput("08:00", "12", "06:00")).toMatchObject({
+      valid: true,
+      stepMinutes: 12,
+    });
+    expect(validateLightsOnShiftInput("08:00", "", "06:00").valid).toBe(false);
+    expect(validateLightsOnShiftInput("08:00", "   ", "06:00").stepValid).toBe(false);
+    expect(validateLightsOnShiftInput("08:00", "4", "06:00").stepValid).toBe(false);
+    expect(validateLightsOnShiftInput("08:00", "121", "06:00").stepValid).toBe(false);
+    expect(validateLightsOnShiftInput("08:00", "15.5", "06:00").stepValid).toBe(false);
+    expect(validateLightsOnShiftInput("06:00", "30", "06:00")).toMatchObject({
+      valid: false,
+      sameAsCurrent: true,
+    });
+    expect(validateLightsOnShiftInput("24:00", "30", "06:00").timeValid).toBe(false);
+    expect(validateLightsOnShiftInput("99:99", "30", "06:00").timeValid).toBe(false);
+    expect(validateLightsOnShiftInput("bad", "30", "06:00").timeValid).toBe(false);
+
+    const lightCatalog = makeCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "e_light_1",
+          name: "Flower Tent",
+          status_entity_id: "sensor.flower_tent_status",
+          view_path: "/kraut-control/flower-tent",
+          active_lights_on_shift: null,
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Light & Photoperiod",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "e_light_1:lights_on_time",
+                  key: "lights_on_time",
+                  group: "light_photoperiod",
+                  label: "Lights-on time",
+                  description: "Configured daily start of photoperiod.",
+                  value_display: "06:00",
+                  default_display: "06:00",
+                  entry_id: "e_light_1",
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const mock = createMockHass<SettingsCatalogPayload>({
+      language: "en",
+      user: { id: "admin", is_admin: true },
+      payload: lightCatalog,
+      subscribe: true,
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = card.shadowRoot!;
+
+    // Context bar interpolates actual growbox name (never literal "{growbox}")
+    const openTentBtn = root.querySelector<HTMLButtonElement>('[data-open-operational="growbox"]');
+    expect(openTentBtn?.textContent).toContain("Open Flower Tent");
+    expect(openTentBtn?.textContent).not.toContain("{growbox}");
+
+    // Panel starts closed (zero clutter)
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
+    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!;
+    toggleBtn.click();
+    await settle(card);
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
+
+    // Initially target matches current 06:00 -> Schedule disabled, #sh-shift-same-time-note (role="status") linked
+    const schedBtn = () =>
+      root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!;
+    const timeIn = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
+    const stepIn = root.querySelector<HTMLInputElement>('[data-shift-step-minutes="true"]')!;
+    expect(stepIn.getAttribute("step")).toBe("1");
+    expect(schedBtn().disabled).toBe(true);
+    const sameNoteRegion = root.getElementById("sh-shift-same-time-note");
+    expect(sameNoteRegion?.getAttribute("role")).toBe("status");
+    expect(timeIn.getAttribute("aria-describedby")).toBe("sh-shift-same-time-note");
+    expect(root.querySelector('[data-shift-same-time="true"]')).not.toBeNull();
+
+    // When BOTH time and step are invalid, each input points to its own separate error ID inside .kc-live-region
+    Object.defineProperty(timeIn, "value", { value: "24:00", configurable: true, writable: true });
+    timeIn.dispatchEvent(new Event("input"));
+    stepIn.value = "";
+    stepIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(schedBtn().disabled).toBe(true);
+    expect(timeIn.getAttribute("aria-describedby")).toBe("sh-shift-time-err");
+    expect(stepIn.getAttribute("aria-describedby")).toBe("sh-shift-step-err");
+    expect(root.getElementById("sh-shift-time-err")).not.toBeNull();
+    expect(root.getElementById("sh-shift-step-err")).not.toBeNull();
+    delete (timeIn as unknown as Record<string, unknown>).value;
+
+    // Entering valid target + step 12 (non-multiple of 5) enables Schedule -> confirm bar -> document Escape dismisses -> confirm calls service
+    timeIn.value = "08:00";
+    timeIn.dispatchEvent(new Event("input"));
+    stepIn.value = "12";
+    stepIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(schedBtn().disabled).toBe(false);
+
+    schedBtn().click();
+    await settle(card);
+    const confirmBar = root.querySelector<HTMLElement>('[data-shift-confirm-bar="true"]');
+    expect(confirmBar?.getAttribute("role")).toBe("alertdialog");
+
+    // Pressing Escape on document (focus outside <ha-card>) dismisses schedule confirm bar cleanly
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    expect(root.querySelector('[data-shift-confirm-bar="true"]')).toBeNull();
+
+    schedBtn().click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+    await settle(card);
+    expect(mock.serviceCalls).toHaveLength(1);
+    expect(mock.serviceCalls[0]).toEqual({
+      domain: "kraut_control",
+      service: "shift_lights_on_time",
+      serviceData: { target_time: "08:00", max_minutes_per_day: 12, cancel: false },
+      target: { entity_id: "sensor.flower_tent_status" },
+    });
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
+
+    // Push active shift -> shows summary + inline cancel confirmation + focus return to shift toggle
+    mock.pushEvent({
+      ...lightCatalog,
+      growboxes: [
+        {
+          ...lightCatalog.growboxes[0],
+          active_lights_on_shift: {
+            start_time: "06:00",
+            current_time: "06:20",
+            target_time: "08:00",
+            max_minutes_per_day: 20,
+            direction: "later",
+            completed_steps: 1,
+            total_steps: 6,
+          },
+        },
+      ],
+    });
+    await settle(card);
+    const activeShiftEl = root.querySelector<HTMLElement>('[data-settings-active-shift="true"]');
+    expect(activeShiftEl?.textContent).toContain("06:20 → 08:00");
+    expect(activeShiftEl?.textContent).toContain("1/6");
+
+    // Clicking Cancel shift opens inline confirmation instead of firing service immediately
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!;
+    cancelBtn.click();
+    await settle(card);
+    expect(mock.serviceCalls).toHaveLength(1);
+    expect(cancelBtn.getAttribute("aria-expanded")).toBe("true");
+    const cancelConfirmBar = root.querySelector<HTMLElement>(
+      '[data-shift-cancel-confirm-bar="true"]',
+    );
+    expect(cancelConfirmBar?.getAttribute("role")).toBe("alertdialog");
+
+    // Escape on document dismisses cancel confirmation cleanly
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    expect(root.querySelector('[data-shift-cancel-confirm-bar="true"]')).toBeNull();
+
+    // Re-open cancel confirm and confirm -> executes service and restores focus to shift toggle
+    cancelBtn.click();
+    await settle(card);
+    let toggleFocused = false;
+    const toggleEl = root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!;
+    toggleEl.focus = () => {
+      toggleFocused = true;
+    };
+    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+    await settle(card);
+    expect(mock.serviceCalls).toHaveLength(2);
+    expect(mock.serviceCalls[1]).toEqual({
+      domain: "kraut_control",
+      service: "shift_lights_on_time",
+      serviceData: { cancel: true },
+      target: { entity_id: "sensor.flower_tent_status" },
+    });
+    expect(toggleFocused).toBe(true);
+  });
+
+  it("handles shift errors, Escape priority, cross-scope search shifts, disconnect reset, and German locale", async () => {
+    let failService = true;
+    const multiCatalog = makeCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "tent_1",
+          name: "Tent One",
+          status_entity_id: "sensor.t1_status",
+          view_path: null,
+          active_lights_on_shift: {
+            start_time: "06:00",
+            current_time: "06:15",
+            target_time: "08:00",
+            max_minutes_per_day: 15,
+            direction: "later",
+            completed_steps: 1,
+            total_steps: 8,
+          },
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Licht & Photoperiode",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "tent_1:lights_on_time",
+                  key: "lights_on_time",
+                  group: "light_photoperiod",
+                  label: "Einschaltzeit",
+                  value_display: "06:00",
+                  entry_id: "tent_1",
+                  keywords: "lights on einschaltzeit",
+                }),
+                makeSettingsRow({
+                  id: "tent_1:propagation_dome",
+                  key: "propagation_dome",
+                  group: "light_photoperiod",
+                  label: "Anzuchthaube",
+                  value_display: "Aus",
+                  entry_id: "tent_1",
+                  requires_reload: true,
+                  option_control: {
+                    value_type: "bool",
+                    raw_value: false,
+                    default_value: false,
+                    mid_run_risky: true,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "tent_1:light_pct",
+                  key: "light_pct",
+                  group: "light_photoperiod",
+                  label: "Lichtleistung",
+                  value_display: "80 %",
+                  entry_id: "tent_1",
+                  entity_control: {
+                    entity_id: "number.t1_light",
+                    domain: "number",
+                    min: 0,
+                    max: 100,
+                    step: 5,
+                    unit: "%",
+                    disabled_in_registry: false,
+                  },
+                }),
+              ],
+            }),
+            makeSettingsGroup({
+              key: "exhaust",
+              title: "Abluft",
+              icon: "mdi:fan",
+              rows: [
+                makeSettingsRow({
+                  id: "tent_1:max_exhaust",
+                  key: "max_exhaust",
+                  group: "exhaust",
+                  label: "Max. Abluft",
+                  value_display: "80 %",
+                  entry_id: "tent_1",
+                  keywords: "abluft exhaust",
+                }),
+              ],
+            }),
+          ],
+        }),
+        makeSettingsGrowbox({
+          entry_id: "tent_2",
+          name: "Tent Two",
+          status_entity_id: "sensor.t2_status",
+          view_path: null,
+          active_lights_on_shift: null,
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Licht & Photoperiode",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "tent_2:lights_on_time",
+                  key: "lights_on_time",
+                  group: "light_photoperiod",
+                  label: "Einschaltzeit",
+                  value_display: "07:00",
+                  entry_id: "tent_2",
+                  keywords: "lights on einschaltzeit",
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+      lung_rooms_path: null,
+    });
+
+    const calledTargets: Array<{ target?: Record<string, unknown>; cancel: unknown }> = [];
+    let pendingResolve: (() => void) | null = null;
+    const mock = createMockHass<SettingsCatalogPayload>({
+      language: "de",
+      user: { id: "admin", is_admin: true },
+      states: {
+        "number.t1_light": { state: "80" },
+        "sensor.t1_status": {
+          state: "optimal",
+          attributes: {
+            lights_on_shift: {
+              current_time: "06:15",
+              target_time: "08:00",
+              completed_steps: 1,
+              max_minutes_per_day: 15,
+              total_steps: 8,
+            },
+          },
+        },
+      },
+      payload: multiCatalog,
+      subscribe: true,
+      callService: async (_domain, _service, data, target) => {
+        calledTargets.push({ target, cancel: data?.cancel });
+        if (pendingResolve) {
+          await new Promise<void>((resolve) => {
+            pendingResolve = resolve;
+          });
+          return;
+        }
+        if (failService) {
+          throw new Error("Shift service rejected");
+        }
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
+      hass: mock.hass,
+    });
+    const root = card.shadowRoot!;
+
+    // view_path: null hides operational return button
+    expect(root.querySelector('[data-open-operational="growbox"]')).toBeNull();
+    // Mixed group reserves desktop alignment spacer on option row beside entity row
+    expect(root.querySelector('[data-row-key="propagation_dome"] .sh-ctrl-spacer')).not.toBeNull();
+    // German active shift summary formatting
+    expect(root.querySelector('[data-settings-active-shift="true"]')?.textContent).toContain(
+      "15\u00a0Min./Tag",
+    );
+
+    // Service error banner on schedule failure & cancel failure
+    root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+    await settle(card);
+    const timeIn = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
+    timeIn.value = "09:00";
+    timeIn.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+    await settle(card);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+      "Lichtverschiebung fehlgeschlagen:",
+    );
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Shift service rejected");
+
+    // Cancel failure also renders error banner
+    root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+    await settle(card);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Shift service rejected");
+
+    // Escape priority: option _confirm is dismissed BEFORE _shiftOpen
+    root.querySelector<HTMLButtonElement>('[data-option-switch="propagation_dome"]')!.click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="propagation_dome"]')).not.toBeNull();
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
+    root
+      .querySelector("ha-card")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="propagation_dome"]')).toBeNull();
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
+
+    // When shift panel is not rendered (filtered out by search), Escape is NOT intercepted
+    const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
+    search.value = "abluft";
+    search.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
+    const escEv = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    root.querySelector("ha-card")!.dispatchEvent(escEv);
+    expect(escEv.defaultPrevented).toBe(false);
+
+    // Cross-scope search renders Gradual Shift controls for EVERY growbox's lights_on_time row
+    failService = false;
+    search.value = "einschaltzeit";
+    search.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(root.querySelectorAll('[data-lights-on-shift-controls="true"]')).toHaveLength(2);
+    const tent2Wrap = root.querySelector<HTMLElement>('[data-shift-entry="tent_2"]')!;
+    tent2Wrap.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+    await settle(card);
+    const t2Time = tent2Wrap.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
+    t2Time.value = "09:30";
+    t2Time.dispatchEvent(new Event("input"));
+    await settle(card);
+    tent2Wrap.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
+    await settle(card);
+    tent2Wrap.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+    await settle(card);
+    expect(calledTargets.at(-1)).toEqual({
+      target: { entity_id: "sensor.t2_status" },
+      cancel: false,
+    });
+
+    // Clear search and verify switching nav tab resets open shift panel
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+    await settle(card);
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:exhaust"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:light_photoperiod"]')!.click();
+    await settle(card);
+    expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
+
+    // Watch key detects changes in max_minutes_per_day / total_steps on subscribed hass update
+    let watchRenders = 0;
+    const origReq = card.requestUpdate.bind(card);
+    card.requestUpdate = (...args: Parameters<typeof card.requestUpdate>) => {
+      watchRenders += 1;
+      return origReq(...args);
+    };
+    card.hass = {
+      ...mock.hass,
+      states: {
+        ...mock.hass.states,
+        "sensor.t1_status": {
+          state: "optimal",
+          attributes: {
+            lights_on_shift: {
+              current_time: "06:15",
+              target_time: "08:00",
+              completed_steps: 1,
+              max_minutes_per_day: 30,
+              total_steps: 4,
+            },
+          },
+        },
+      },
+    };
+    await card.updateComplete;
+    expect(watchRenders).toBeGreaterThanOrEqual(1);
+    card.requestUpdate = origReq;
+
+    // Disconnect while shift request is busy resets _shiftBusy cleanly on reconnect
+    pendingResolve = () => {};
+    root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!.click();
+    await settle(card);
+    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+    await card.updateComplete;
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.disabled,
+    ).toBe(true);
+    card.remove();
+    document.body.appendChild(card);
+    await settle(card);
+    expect(
+      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.disabled,
+    ).toBe(false);
+  });
+
+  it("handles Tent C dedicated Lung Room priority, openLimits with 0 limits, showExpert preservation, single-scope isolation, and non-admin re-render guard", async () => {
+    window.sessionStorage.clear();
+    const sharedLrGroup = makeSettingsGroup({
+      key: "lung_room",
+      title: "Lung Room",
+      icon: "mdi:home-thermometer-outline",
+      room_key: "main_room",
+      shared_tents: ["Tent A", "Tent B"],
+      rows: [
+        makeSettingsRow({
+          id: "lr:identity",
+          key: "lung_room_identity",
+          group: "lung_room",
+          label: "Lung Room",
+          value_display: "Main Room",
+        }),
+      ],
+    });
+    const dedicatedLrGroup = makeSettingsGroup({
+      key: "lung_room",
+      title: "Lung Room",
+      icon: "mdi:home-thermometer-outline",
+      room_key: "basement_room",
+      shared_tents: ["Tent C"],
+      rows: [
+        makeSettingsRow({
+          id: "tent_c:lr_min",
+          key: "lung_room_min_temp",
+          group: "lung_room",
+          label: "Basement Min Temp",
+          value_display: "18 °C",
+          entry_id: "tent_c",
+        }),
+      ],
+    });
+    const catalog = makeCatalogPayload({
+      lung_rooms_path: null,
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "tent_a",
+          name: "Tent A",
+          groups: [
+            makeSettingsGroup({
+              key: "exhaust",
+              title: "Exhaust",
+              rows: [
+                makeSettingsRow({
+                  id: "tent_a:exh",
+                  key: "max_exhaust",
+                  group: "exhaust",
+                  label: "Max Exhaust",
+                  is_expert: true,
+                }),
+              ],
+            }),
+            sharedLrGroup,
+          ],
+        }),
+        makeSettingsGrowbox({
+          entry_id: "tent_b",
+          name: "Tent B",
+          groups: [sharedLrGroup],
+        }),
+        makeSettingsGrowbox({
+          entry_id: "tent_c",
+          name: "Tent C",
+          groups: [
+            makeSettingsGroup({
+              key: "exhaust",
+              title: "Exhaust",
+              rows: [
+                makeSettingsRow({
+                  id: "tent_c:exh",
+                  key: "max_exhaust",
+                  group: "exhaust",
+                  label: "Tent C Exhaust",
+                }),
+              ],
+            }),
+            dedicatedLrGroup,
+          ],
+        }),
+      ],
+    });
+
+    // 1) Tent C dedicated Lung Room handoff is NEVER hijacked onto Tent A/B shared Lung Room,
+    //    AND saved showExpert: true is preserved across handoff!
+    saveSettingsViewState({ scopeId: "tent_a", navKey: "group:exhaust", showExpert: true });
+    requestSettingsHandoff({ scopeId: "tent_c", groupKey: "lung_room" });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
+    });
+    const root = card.shadowRoot!;
+    expect(root.querySelector('[data-tier-section="tent_c"]')).not.toBeNull();
+    expect(root.querySelector<HTMLSelectElement>("[data-scope-select]")?.value).toBe("tent_c");
+    expect(
+      root.querySelector('[data-nav-tab="group:lung_room"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(root.textContent).toContain("Basement Min Temp");
+    expect(readSettingsViewState()?.showExpert).toBe(true);
+
+    // Switching to shared lung room with lung_rooms_path: null hides return button
+    root.querySelector<HTMLSelectElement>("[data-scope-select]")!.value = "lung_room:main_room";
+    root
+      .querySelector<HTMLSelectElement>("[data-scope-select]")!
+      .dispatchEvent(new Event("change"));
+    await settle(card);
+    expect(root.querySelector('[data-open-operational="lung_rooms"]')).toBeNull();
+
+    // 2) openLimits: true with 0 active limits renders #sh-nav-tab-limits (tabindex=0, no count badge) & mobile option
+    requestSettingsHandoff({ scopeId: "tent_a", openLimits: true });
+    const limitsCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
+    });
+    const lRoot = limitsCard.shadowRoot!;
+    const limitsTab = lRoot.getElementById("sh-nav-tab-limits");
+    expect(limitsTab).not.toBeNull();
+    expect(limitsTab?.getAttribute("tabindex")).toBe("0");
+    expect(limitsTab?.getAttribute("aria-selected")).toBe("true");
+    expect(limitsTab?.querySelector(".sh-rail-count")).toBeNull();
+    expect(lRoot.getElementById("sh-detail-panel")?.getAttribute("aria-labelledby")).toBe(
+      "sh-nav-tab-limits",
+    );
+    const mobLimitsOpt = lRoot.querySelector<HTMLOptionElement>(
+      '[data-mobile-category-select] option[value="limits"]',
+    );
+    expect(mobLimitsOpt).not.toBeNull();
+    expect(mobLimitsOpt?.textContent?.trim()).toBe("Active limits");
+    expect(lRoot.querySelector('[data-empty-smart-view="limits"]')).not.toBeNull();
+
+    // 3) Single-scope standalone settings card neither consumes hub handoff nor overwrites saved hub state
+    saveSettingsViewState({ scopeId: "tent_c", navKey: "group:lung_room", showExpert: true });
+    requestSettingsHandoff({ scopeId: "tent_a", groupKey: "exhaust" });
+    const singleScopeCard = await mountCard(KrautControlSettingsCard, {
+      config: {
+        type: "custom:kraut-control-settings-card",
+        scope: "exhaust",
+        growbox: "Tent A",
+        language: "en",
+      },
+      hass: createMockHass({
+        user: { id: "admin", is_admin: true },
+        payload: { ...catalog, scope: "exhaust", global_group: null },
+      }).hass,
+    });
+    expect(consumeSettingsHandoff()).toEqual({ scopeId: "tent_a", groupKey: "exhaust" });
+    singleScopeCard.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")?.click();
+    await settle(singleScopeCard);
+    expect(readSettingsViewState()).toEqual({
+      scopeId: "tent_c",
+      navKey: "group:lung_room",
+      showExpert: true,
+    });
+
+    // 4) Non-admin re-render guard skips repeated same-language hass ticks and updates on language change
+    const noopWs = async <T>(): Promise<T> => ({}) as T;
+    const nonAdminCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all" },
+      hass: {
+        language: "en",
+        user: { id: "viewer", is_admin: false },
+        states: {},
+        callWS: noopWs,
+      },
+    });
+    let nonAdminRenders = 0;
+    const origNaReq = nonAdminCard.requestUpdate.bind(nonAdminCard);
+    nonAdminCard.requestUpdate = (...args: Parameters<typeof nonAdminCard.requestUpdate>) => {
+      nonAdminRenders += 1;
+      return origNaReq(...args);
+    };
+    nonAdminCard.hass = {
+      language: "en",
+      user: { id: "viewer", is_admin: false },
+      states: { "sensor.tick": { state: "1" } },
+      callWS: noopWs,
+    };
+    nonAdminCard.hass = {
+      language: "en",
+      user: { id: "viewer", is_admin: false },
+      states: { "sensor.tick": { state: "2" } },
+      callWS: noopWs,
+    };
+    await nonAdminCard.updateComplete;
+    expect(nonAdminRenders).toBe(0);
+
+    nonAdminCard.hass = {
+      language: "de",
+      user: { id: "viewer", is_admin: false },
+      states: { "sensor.tick": { state: "3" } },
+      callWS: noopWs,
+    };
+    await nonAdminCard.updateComplete;
+    expect(nonAdminRenders).toBe(1);
+    expect(nonAdminCard.shadowRoot!.textContent).toContain("Administratorrechte erforderlich");
   });
 });

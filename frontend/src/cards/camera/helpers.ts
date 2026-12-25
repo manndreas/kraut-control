@@ -18,7 +18,8 @@ export interface CameraCardConfig {
   type?: string;
   growbox?: string;
   entity?: string;
-  journal_path?: string;
+  journal_path?: string | null;
+  field_guide_path?: string | null;
   show_header?: boolean;
   language?: string;
 }

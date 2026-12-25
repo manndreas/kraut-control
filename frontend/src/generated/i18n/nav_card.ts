@@ -6,8 +6,8 @@
 
 export const NAV_CARD_I18N = {
   "en": {
-    "journal_title": "Run & Journal",
-    "devices_title": "Devices & Control",
+    "journal_title": "Run & journal",
+    "devices_title": "Devices & control",
     "day_count": "Day {count}",
     "photo_singular": "{count} photo",
     "photo_plural": "{count} photos",

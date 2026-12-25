@@ -27,6 +27,8 @@
     "diag_search_clear": "Symptomsuche leeren",
     "diag_search_no_matches": "Keine passenden Symptome gefunden.",
     "read_chapter": "Kapitel öffnen (GitHub)",
+    "read_chapter_handbook": "Im Handbuch öffnen",
+    "external_link_suffix": "öffnet in neuem Tab",
     "calc_tabs": {
       "dli": "PPFD ↔ DLI",
       "vpd": "VPD & Taupunkt",
@@ -239,6 +241,8 @@
     "ai_readonly_tip": "Reine Analyse ohne Schreibzugriff – die KI steuert keine Geräte. Hochgeladene Fotos werden automatisch verkleinert und sofort nach der Analyse gelöscht.",
     "ai_prompts_label": "Schnell-Prompts",
     "ai_setup_hint": "In den KrautControl-Optionen eine AI-Task-Entität konfigurieren, um den schreibgeschützten KI-Grow-Check für {tent} zu aktivieren.",
+    "ai_setup_open_settings": "Einstellungen öffnen",
+    "ai_setup_open_integration": "Integration öffnen",
     "ai_focus_placeholder": "Optionaler Fokus oder eigene Frage (z. B. Blattspitzen oder Nacht-rF prüfen)…",
     "ai_focus_clear": "Fokus leeren",
     "ai_run_btn": "KI-Check starten",

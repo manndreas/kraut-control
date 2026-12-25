@@ -22,7 +22,7 @@ export const OVERVIEW_CARD_STYLES = css`
     --kc-accent-inset: 10px;
     /* Theme-adaptive WCAG 2.1 AA tokens: darken accents on light cards, brighten on dark cards. */
     --ov-text-secondary: var(--kc-text-muted);
-    --ov-surface-kpi: color-mix(in srgb, var(--kc-surface-subtle) 48%, var(--kc-surface-card));
+    --ov-surface-kpi: var(--kc-surface-recessed);
     --ov-accent-primary: var(--kc-primary-icon);
     --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color));
     --ov-accent-info: color-mix(in srgb, var(--info-color, #039be5) 78%, var(--primary-text-color));
@@ -246,6 +246,11 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--ov-text-secondary);
     opacity: 0.8;
     align-self: flex-start;
+  }
+
+  :host(:dir(rtl)) .ov-alert-affordance[icon="mdi:chevron-right"],
+  :host(:dir(rtl)) .ov-chevron:not(.is-more-info) {
+    transform: scaleX(-1);
   }
 
   .ov-alert-main:hover:not(:disabled) .ov-alert-affordance {

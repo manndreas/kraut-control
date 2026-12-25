@@ -3,9 +3,10 @@
  */
 
 import assert from "node:assert/strict";
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
+import { consumeSettingsHandoff } from "../src/shared/nav_handoff.ts";
 import {
   KrautControlFieldGuideCard,
   mustEl,
@@ -1054,5 +1055,103 @@ describe("AI Grow Check multi-turn conversation and Save to Journal", () => {
     assert.ok(saveCall2);
     assert.equal(saveCall2.attach_camera_snapshot, true);
     assert.ok(Array.isArray(saveCall2.uploaded_photos) && saveCall2.uploaded_photos.length === 1);
+  });
+
+  test("AI Check empty state shows admin-only Settings/Integration CTA and hides it for non-admins", async () => {
+    window.sessionStorage.clear();
+    const navPaths: string[] = [];
+    const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+      navPaths.push(String(url));
+    });
+    try {
+      const baseCfg = {
+        language: "en",
+        available_locales: ["en", "de"],
+        locale_base_url: "/kraut_control_static/field_guide_locale",
+        settings_view_path: "/kraut-control/settings",
+        initial_tab: "ai_check" as const,
+        phases: [...FALLBACK_PHASES],
+        substrates: [...FALLBACK_SUBSTRATES],
+        tent_contexts: [
+          {
+            entry_id: "ai-enabled-tent",
+            name: "AI Tent",
+            phase: "early_flower",
+            ai_task_entity: "ai_task.local_llm",
+            entities: { status: "sensor.ai_tent_status" },
+          },
+          {
+            entry_id: "ai-missing-tent",
+            name: "No-AI Tent",
+            phase: "early_veg",
+            ai_task_entity: null,
+            entities: { status: "sensor.no_ai_status" },
+          },
+        ],
+      };
+
+      // 1) Admin with settings_view_path -> Open Settings queues auxiliary_safety handoff
+      const card = await mountCard(KrautControlFieldGuideCard, {
+        config: baseCfg,
+        hass: {
+          language: "en",
+          locale: { language: "en" },
+          user: { is_admin: true },
+          states: {},
+          callWS: async <T>() => ({}) as T,
+        },
+      });
+      await waitForTabReady(card);
+      const root = card.shadowRoot!;
+      const tentSel = mustEl<HTMLSelectElement>(root.getElementById("sel-tent"), "#sel-tent");
+      tentSel.value = "1";
+      tentSel.dispatchEvent(new Event("change"));
+      await settle(card);
+
+      const settingsBtn = mustEl<HTMLButtonElement>(
+        root.querySelector('[data-ai-open-settings="true"]'),
+        "ai open settings btn",
+      );
+      assert.equal(settingsBtn.getAttribute("data-ai-setup-target"), "settings");
+      settingsBtn.click();
+      assert.equal(navPaths.at(-1), "/kraut-control/settings");
+      assert.deepEqual(consumeSettingsHandoff(), {
+        scopeId: "ai-missing-tent",
+        groupKey: "auxiliary_safety",
+      });
+
+      // 2) Admin without settings_view_path -> falls back to HA Integration page with consistent icons
+      card.setConfig({ ...baseCfg, settings_view_path: null });
+      await settle(card);
+      const integBtn = mustEl<HTMLButtonElement>(
+        root.querySelector('[data-ai-open-settings="true"]'),
+        "ai open integration btn",
+      );
+      assert.equal(integBtn.getAttribute("data-ai-setup-target"), "integration");
+      assert.equal(
+        integBtn.querySelector("ha-icon:first-child")?.getAttribute("icon"),
+        "mdi:cog-outline",
+      );
+      assert.equal(
+        integBtn.querySelector("ha-icon.kc-drill-icon")?.getAttribute("icon"),
+        "mdi:open-in-new",
+      );
+      integBtn.click();
+      assert.equal(navPaths.at(-1), "/config/integrations/integration/kraut_control");
+
+      // 3) Non-admin sees no settings/integration CTA
+      card.hass = {
+        language: "en",
+        locale: { language: "en" },
+        user: { is_admin: false },
+        states: {},
+        callWS: async <T>() => ({}) as T,
+      };
+      await settle(card);
+      assert.equal(root.querySelector('[data-ai-open-settings="true"]'), null);
+    } finally {
+      pushSpy.mockRestore();
+      window.sessionStorage.clear();
+    }
   });
 });

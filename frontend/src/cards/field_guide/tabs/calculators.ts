@@ -289,7 +289,11 @@ export function renderCalculatorsTab({
             </div>
 
             <div class="status-row">
-              ${_renderStatusPill("out-dli-badge", st.dliState)}
+              ${
+                st.dliTentBadge?.cls === "badge-ok" && st.dliState.cls !== "badge-warn"
+                  ? nothing
+                  : _renderStatusPill("out-dli-badge", st.dliState)
+              }
               ${
                 st.dliTentBadge ? _renderStatusPill("out-dli-tent-badge", st.dliTentBadge) : nothing
               }

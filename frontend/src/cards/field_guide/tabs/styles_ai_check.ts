@@ -18,7 +18,8 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 14px 16px;
     border-radius: var(--kc-radius-l);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
+    color: var(--kc-text-muted);
   }
   .ai-empty-head {
     display: flex;
@@ -46,6 +47,12 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-empty-body ha-icon {
     margin-top: 2px;
+  }
+  .ai-empty-actions {
+    display: flex;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .ai-context-bar {
     display: flex;
@@ -80,7 +87,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 7px 11px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     font-size: var(--kc-font-xs);
     color: var(--fg-muted);
   }
@@ -114,6 +121,10 @@ export const AI_CHECK_TAB_STYLES = css`
   .ai-link-btn:hover {
     background: var(--kc-hover-bg);
   }
+  .ai-link-btn .kc-drill-icon {
+    --mdc-icon-size: 14px;
+    color: currentColor;
+  }
   .ai-thread {
     display: flex;
     flex-direction: column;
@@ -133,11 +144,11 @@ export const AI_CHECK_TAB_STYLES = css`
     min-width: 0;
   }
   .ai-bubble.is-user {
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-subtle));
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-recessed));
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 24%, var(--kc-divider));
   }
   .ai-bubble.is-assistant {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   .ai-bubble-head {
     display: flex;
@@ -185,7 +196,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 12px 14px;
     border-radius: var(--kc-radius-l);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--kc-divider));
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   .ai-save-head {
     display: flex;
@@ -269,7 +280,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     font-size: var(--kc-font-s);
     color: var(--fg-muted);
   }
@@ -344,9 +355,11 @@ export const AI_CHECK_TAB_STYLES = css`
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* Crisp card-surface interactive chips (distinct from disabled/recessed fills in Light Mode). */
   .ai-chip {
     min-height: 30px;
-    border-color: var(--kc-border-strong);
+    border-color: color-mix(in srgb, var(--primary-text-color) 22%, var(--kc-divider));
+    background: var(--kc-surface-card);
     color: var(--primary-text-color);
   }
   .ai-chip.is-symptom ha-icon {
@@ -451,7 +464,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 6px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   .ai-camera-scope-label {
     display: inline-flex;
@@ -475,7 +488,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   .ai-sources-drawer-head {
     display: flex;
@@ -640,7 +653,7 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 14px 16px;
     border-radius: var(--kc-radius-l);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     min-width: 0;
   }
   .ai-loading-box {

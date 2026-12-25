@@ -64,7 +64,8 @@ from ....const import (
 )
 from ....engine import SubstrateType, get_substrate_profile
 from ....i18n import format_band, format_number, format_unit, t, t_or
-from ....identifiers import config_entry_unique_id, entry_display_name, friendly_entity_name
+from ....identifiers import entry_display_name, friendly_entity_name
+from ....lung_room_siblings import lung_room_key
 from ...schemas import SettingsGroupPayload, SettingsRowItem
 from .groups_hardware import GROUP_SPEC_BY_KEY
 from .rows_live import (
@@ -98,7 +99,7 @@ def build_lung_room_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     d = sub.data
     sid = sub.subentry_id
     room_name = str(d.get(CONF_ROOM_NAME, sub.title))
-    room_key = config_entry_unique_id(room_name)
+    room_key = coord.room_key or lung_room_key(sub)
     peers = ctx.shared_room_tents.get(room_key, [entry_display_name(ctx.entry)])
     shared_hint: str | None = None
     if len(peers) >= 2:

@@ -1,0 +1,374 @@
+"""Live cockpit telemetry payload builder for ``kraut_control/status_telemetry``."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Final
+
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from ...advisors.capabilities import compute_live_growbox_power_watts
+from ...bindings import get_role_control, has_role_binding
+from ...coercion import opt_str
+from ...const import (
+    CONF_CO2_SENSOR,
+    CONF_POWER_SENSOR,
+    CONF_ROOM_NAME,
+    CONF_TENT_DOOR_SENSOR,
+)
+from ...coordinator.read_models import compute_carbon_filter_wear, resolve_stability_summary
+from ...engine import (
+    ActuatorCommand,
+    ActuatorRole,
+    ZoneKind,
+    evaluate_ventilation_feasibility,
+    is_time_in_window,
+)
+from ...entity_state import is_present_but_unavailable
+from ...i18n import format_int, t_or, t_section
+from ...identifiers import strip_actuator_role_prefix
+from ...telemetry import read_binary, read_numeric
+from ..schemas import (
+    ActuatorCapacityState,
+    RunLimitingFactor,
+    StatusActuatorChip,
+    StatusCarbonFilterAlert,
+    StatusLungRoomContext,
+    StatusTelemetryPayload,
+)
+from .actuators import _collect_ranked_commands, _serialize_device_row
+from .alerts import build_active_growbox_alerts
+from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
+
+if TYPE_CHECKING:
+    from ...adapters import HardwareAdapter
+
+_CLIMATE_ACTUATOR_ROLE_ORDER: Final[dict[ActuatorRole, int]] = {
+    ActuatorRole.EXHAUST_FAN: 0,
+    ActuatorRole.CIRCULATION_FAN: 1,
+    ActuatorRole.HUMIDIFIER: 2,
+    ActuatorRole.DEHUMIDIFIER: 3,
+    ActuatorRole.HEATER: 4,
+    ActuatorRole.COOLER: 5,
+}
+
+
+def _select_dual_role_adapter(
+    hass: HomeAssistant,
+    phys_eid: str,
+    group: list[tuple[int, str, HardwareAdapter]],
+    tent_cmds: dict[str, ActuatorCommand],
+) -> tuple[int, str, HardwareAdapter, bool]:
+    """Resolve one representative adapter for a dual-role physical ``climate.*`` entity."""
+    active_item = next(
+        (item for item in group if (cmd := tent_cmds.get(item[1])) is not None and cmd.turn_on),
+        None,
+    )
+    if active_item is not None:
+        return (*active_item, False)
+
+    live_st = hass.states.get(phys_eid)
+    live_mode = live_st.state if live_st is not None else None
+    live_role = (
+        ActuatorRole.HEATER
+        if live_mode == "heat"
+        else ActuatorRole.COOLER
+        if live_mode == "cool"
+        else None
+    )
+    if live_role is not None:
+        live_item = next((item for item in group if item[2].role is live_role), None)
+        if live_item is not None:
+            return (*live_item, False)
+
+    return (*group[0], True)
+
+
+def _build_climate_actuator_chips(
+    ctx: WidgetContext,
+    *,
+    now_utc: datetime,
+) -> list[StatusActuatorChip]:
+    """Serialize configured tent climate/airflow actuators in deterministic display order."""
+    coord = ctx.coordinator
+    data = coord.data
+    card_labels = t_section(ctx.language, "backend_widgets.actuators")
+    operating_mode = coord.stored_state.operating_mode.value
+
+    tent_cmds: dict[str, ActuatorCommand] = {}
+    if data is not None:
+        _collect_ranked_commands(data.result.planned_commands or data.result.commands, tent_cmds)
+
+    lung_sub = coord.lung_room_subentry
+    lung_subentry_id = lung_sub.subentry_id if lung_sub is not None else None
+    relevant_limit_ids = (
+        frozenset(item.actuator_id for item in data.result.limited_actuators if item.relevant)
+        if data is not None
+        else frozenset()
+    )
+    capacity_by_role: dict[str, ActuatorCapacityState] = (
+        dict(data.result.capacity_states) if data is not None else {}
+    )
+
+    candidates_by_phys: dict[str, list[tuple[int, str, HardwareAdapter]]] = {}
+    for act_id, adapter in coord.adapters.items():
+        role_rank = _CLIMATE_ACTUATOR_ROLE_ORDER.get(adapter.role)
+        if role_rank is None:
+            continue
+        phys_eid = strip_actuator_role_prefix(act_id)
+        candidates_by_phys.setdefault(phys_eid, []).append((role_rank, act_id, adapter))
+
+    ranked_chips: list[tuple[int, str, StatusActuatorChip]] = []
+    for phys_eid, group in candidates_by_phys.items():
+        group.sort(key=lambda item: item[0])
+        if len(group) > 1:
+            role_rank, act_id, adapter, neutral_climate = _select_dual_role_adapter(
+                ctx.hass, phys_eid, group, tent_cmds
+            )
+        else:
+            role_rank, act_id, adapter = group[0]
+            neutral_climate = False
+
+        row = _serialize_device_row(
+            ctx.hass,
+            adapter,
+            scope="tent",
+            scope_label=card_labels["scope_tent"],
+            cmd=tent_cmds.get(act_id),
+            operating_mode=operating_mode,
+            now_utc=now_utc,
+            lang=ctx.language,
+            labels=card_labels,
+            entity_reg=ctx.entity_reg,
+            entry_id=ctx.entry.entry_id,
+            lung_subentry_id=lung_subentry_id,
+            entity_map=ctx.entity_map,
+            relevant_limit_ids=relevant_limit_ids,
+            capacity_by_role=capacity_by_role,
+        )
+        cap_state = row.get("capacity_state", "ok")
+        limit_info = row.get("limit")
+        role_val = "room_climate" if neutral_climate else row["role"]
+        role_label = (
+            t_or(ctx.language, "logbook.roles.room_climate", "Room climate")
+            if neutral_climate
+            else row["role_label"]
+        )
+        icon = "mdi:thermostat" if neutral_climate else row["icon"]
+        chip: StatusActuatorChip = {
+            "actuator_id": row["actuator_id"],
+            "entity_id": row.get("entity_id") or strip_actuator_role_prefix(row["actuator_id"]),
+            "role": role_val,
+            "role_label": role_label,
+            "name": row["name"],
+            "icon": icon,
+            "actual_is_on": row["actual_is_on"],
+            "actual_label": row["actual_label"],
+            "control_state": row["control_state"],
+            "is_unavailable": row["is_unavailable"],
+            "is_limited": cap_state == "user_limited",
+            "safety_purge_capped": bool(
+                limit_info is not None and limit_info.get("safety_purge_capped")
+            ),
+            "at_capacity": cap_state == "at_capacity",
+            "reason_label": row["reason_label"],
+        }
+        ranked_chips.append((role_rank, row["name"].lower(), chip))
+
+    ranked_chips.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in ranked_chips]
+
+
+def _build_lung_room_context(
+    ctx: WidgetContext,
+    *,
+    nav: WidgetNavPaths,
+) -> StatusLungRoomContext | None:
+    """Serialize compact linked Lung-Room climate and intake feasibility context."""
+    coord = ctx.coordinator
+    lung_sub = coord.lung_room_subentry
+    if lung_sub is None:
+        return None
+
+    data = coord.data
+    lung_env = data.snapshot.lung_room if data is not None else None
+    grow_env = data.snapshot.growbox if data is not None else None
+    temp_c = (
+        round(lung_env.temperature_c, 1) + 0.0
+        if (lung_env is not None and lung_env.temperature_c is not None)
+        else None
+    )
+    rh_pct = (
+        round(lung_env.relative_humidity_pct, 1) + 0.0
+        if (lung_env is not None and lung_env.relative_humidity_pct is not None)
+        else None
+    )
+    grow_m = data.result.growbox_metrics if data is not None else None
+    lung_m = data.result.lung_room_metrics if data is not None else None
+    moisture_delta = (
+        round(grow_m.absolute_humidity_g_m3 - lung_m.absolute_humidity_g_m3, 1) + 0.0
+        if (grow_m is not None and lung_m is not None)
+        else None
+    )
+    feas = (
+        evaluate_ventilation_feasibility(
+            source_zone=ZoneKind.LUNG_ROOM,
+            source_temp_c=lung_env.temperature_c,
+            source_rh_pct=lung_env.relative_humidity_pct,
+            target_zone=ZoneKind.GROWBOX,
+            target_temp_c=grow_env.temperature_c,
+            target_rh_pct=grow_env.relative_humidity_pct,
+        )
+        if grow_env is not None
+        and grow_env.temperature_c is not None
+        and lung_env is not None
+        and lung_env.temperature_c is not None
+        else None
+    )
+    room_name = str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)).strip() or lung_sub.title
+    return {
+        "room_name": room_name,
+        "temp_c": temp_c,
+        "rh_pct": rh_pct,
+        "moisture_delta_g_m3": moisture_delta,
+        "cooling_feasible": (
+            feas.can_cool_target if (feas is not None and feas.temp_axis_known) else None
+        ),
+        "drying_feasible": (
+            feas.can_dehumidify_target if (feas is not None and feas.humidity_axis_known) else None
+        ),
+        "status_entity_id": ctx.entity_id("lung_room_status", subentry_id=lung_sub.subentry_id),
+        "navigation_path": nav.lung_rooms_path,
+    }
+
+
+def build_status_telemetry_response(
+    hass: HomeAssistant,
+    *,
+    language: str | None = None,
+    growbox: str | None = None,
+    entity_id: str | None = None,
+) -> StatusTelemetryPayload:
+    """Build live cockpit stability, environment, and climate-actuator telemetry."""
+    ctx, resolved_lang, empty_msg = resolve_widget_context(
+        hass, language=language, growbox=growbox, entity_id=entity_id
+    )
+    if ctx is None:
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": empty_msg,
+        }
+
+    entry = ctx.entry
+    coord = ctx.coordinator
+    data = coord.data
+    now_utc = dt_util.utcnow()
+    local_dt = dt_util.as_local(now_utc)
+    counters = data.result.counters if data is not None else coord.stored_state.counters
+    nav = ctx.nav_paths()
+
+    temp_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_temperature"))
+    rh_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_humidity"))
+    stability = resolve_stability_summary(
+        data.result if data is not None else None,
+        counters,
+        climate_sensors_unavailable=temp_unavail and rh_unavail,
+    )
+    raw_limiting = stability.limiting_factor or "optimal"
+    limiting_factor: RunLimitingFactor = VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
+
+    has_fan = has_role_binding(entry.data, ActuatorRole.EXHAUST_FAN) or has_role_binding(
+        entry.data, ActuatorRole.CIRCULATION_FAN
+    )
+    cfg = coord.build_controller_config()
+    quiet_hours_active = bool(
+        has_fan
+        and cfg.quiet_hours_enabled
+        and is_time_in_window(local_dt.time(), cfg.quiet_hours_start, cfg.quiet_hours_end)
+    )
+
+    payload: StatusTelemetryPayload = {
+        "found": True,
+        "language": resolved_lang,
+        "entry_id": entry.entry_id,
+        "growbox": ctx.growbox,
+        "devices_path": nav.devices_path,
+        "journal_path": nav.journal_path,
+        "settings_path": nav.settings_path,
+        "stability_current_pct": stability.current_pct,
+        "stability_run_avg_pct": stability.run_avg_pct,
+        "stability_level": stability.level,
+        "limiting_factor": limiting_factor,
+        "stability_entity_id": ctx.entity_id("stability_score"),
+        "quiet_hours_active": quiet_hours_active,
+        "quiet_hours_entity_id": ctx.entity_id("quiet_hours_enabled") if has_fan else None,
+        "alerts": build_active_growbox_alerts(
+            ctx,
+            data=data,
+            tent_nav_path=None,
+            devices_path=nav.devices_path,
+            journal_path=nav.journal_path,
+            lung_room_path=nav.lung_rooms_path,
+            light_entity_id=get_role_control(entry.data, ActuatorRole.GROW_LIGHT),
+        ),
+        "actuators": _build_climate_actuator_chips(ctx, now_utc=now_utc),
+    }
+
+    if (wear := compute_carbon_filter_wear(entry, counters)) is not None and (
+        wear.status == "replace"
+    ):
+        overview_labels = t_section(resolved_lang, "backend_widgets.overview")
+        akf_alert: StatusCarbonFilterAlert = {
+            "wear_hours": wear.wear_hours,
+            "max_hours": wear.max_hours,
+            "wear_pct": wear.wear_pct,
+            "status": wear.status,
+            "severity": wear.alert_severity,
+            "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
+                used=format_int(wear.wear_hours, resolved_lang),
+                max=format_int(wear.max_hours, resolved_lang),
+                pct=wear.display_pct,
+            ),
+            "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
+            "navigation_path": nav.journal_path,
+        }
+        payload["carbon_filter_replace"] = akf_alert
+
+    if (co2_sensor_eid := opt_str(entry.options.get(CONF_CO2_SENSOR))) is not None:
+        raw_co2 = (
+            data.snapshot.growbox.co2_ppm
+            if data is not None
+            else read_numeric(hass, co2_sensor_eid, now_utc=now_utc)
+        )
+        co2_ppm = round(raw_co2) if raw_co2 is not None else None
+        payload["co2_ppm"] = co2_ppm
+        payload["co2_unavailable"] = co2_ppm is None
+        payload["co2_entity_id"] = ctx.entity_id("canopy_co2") or co2_sensor_eid
+
+    live_power = compute_live_growbox_power_watts(
+        hass,
+        coord=coord,
+        power_sensor_eid=opt_str(entry.options.get(CONF_POWER_SENSOR)),
+        data=data,
+    )
+    if live_power.configured_sensor_ids:
+        payload["live_power_w"] = (
+            round(live_power.total_w, 0) if live_power.total_w is not None else None
+        )
+        payload["live_power_unavailable"] = live_power.is_unavailable
+        payload["live_power_entity_id"] = live_power.clickable_entity_id
+
+    if (door_eid := opt_str(entry.options.get(CONF_TENT_DOOR_SENSOR))) is not None:
+        payload["door_open"] = (
+            bool(data.snapshot.growbox.contact_open)
+            if data is not None
+            else read_binary(hass, door_eid)
+        )
+        payload["door_entity_id"] = door_eid
+
+    if (lung_room := _build_lung_room_context(ctx, nav=nav)) is not None:
+        payload["lung_room"] = lung_room
+
+    return payload

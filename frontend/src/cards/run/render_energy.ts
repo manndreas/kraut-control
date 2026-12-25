@@ -86,10 +86,11 @@ interface RenderEnergyBlockContext {
   lang: string;
   t: RunTranslate;
   onOpenMoreInfo: (entityId: string | null | undefined) => void;
+  onEditTariff?: (() => void) | null;
 }
 
 export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult {
-  const { data, energy, lang, t, onOpenMoreInfo } = ctx;
+  const { data, energy, lang, t, onOpenMoreInfo, onEditTariff } = ctx;
   const tariffStr = formatTariff(energy.tariff_per_kwh, energy.currency, lang);
   const geneticsLabel =
     data.genetics_type === "autoflower" ? t("genetics_autoflower") : t("genetics_photoperiod");
@@ -240,8 +241,10 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
   const runEnergyFormatted = formatEnergyKwh(energy.run_energy_kwh, lang);
   const lifetimeFormatted = formatEnergyKwh(energy.lifetime_energy_kwh, lang);
 
+  const canEditTariff = Boolean(onEditTariff);
+
   return html`
-    <div class="run-tab-section" data-energy-block="true">
+    <div class="run-tab-section" data-energy-block="true" data-run-section="energy">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:lightning-bolt-outline" aria-hidden="true"></ha-icon>
@@ -256,7 +259,7 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
           kpiKey: "run_cost",
           label: t("cost_run_label"),
           value: runCostFormatted,
-          sub: tariffHint,
+          sub: canEditTariff ? undefined : tariffHint,
           entityId: energy.run_cost_entity_id,
           title: runCostTitle,
           openDetailsLabel: openHint,
@@ -332,6 +335,28 @@ export function renderEnergyBlock(ctx: RenderEnergyBlockContext): TemplateResult
                 `
           }
         </div>
+        ${
+          canEditTariff && onEditTariff
+            ? html`
+                <div class="run-energy-kwh-item">
+                  <button
+                    type="button"
+                    class="run-akf-hours-btn run-kwh-btn run-tariff-btn kc-tabular"
+                    data-action="edit-tariff"
+                    title=${t("tariff_edit_title")}
+                    @click=${onEditTariff}
+                  >
+                    <span>${tariffHint}</span>
+                    <ha-icon
+                      class="kc-drill-icon run-open-icon"
+                      icon="mdi:chevron-right"
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                </div>
+              `
+            : nothing
+        }
       </div>
 
       ${(() => {

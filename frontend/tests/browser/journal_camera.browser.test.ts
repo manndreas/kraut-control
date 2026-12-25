@@ -22,6 +22,7 @@ import {
   assertZeroOverflow,
   mountInWrapper,
   nextFrame,
+  rectsOverlap,
   setupBrowserSuite,
   waitForShadow,
 } from "./_helpers.ts";
@@ -825,6 +826,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       growbox: "Camera Tent",
       status_entity_id: "sensor.camera_tent_status",
       phase_entity_id: "select.camera_tent_phase",
+      field_guide_path: "/kraut-control/field-guide",
       run_id: "run_001",
       is_lights_on: false,
       can_capture_snapshot_now: false,
@@ -885,7 +887,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
           },
           "camera.cam_side": {
             state: "idle",
@@ -899,6 +901,15 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       await nextFrame(card);
       const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
       assertZeroOverflow(haCard);
+
+      const diagBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+        '.cam-meta-row [data-action="open-diagnostics"]',
+      );
+      expect(diagBtn).not.toBeNull();
+      expect(diagBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(
+        card.shadowRoot!.querySelector('.cam-actions [data-action="open-diagnostics"]'),
+      ).toBeNull();
 
       const stageRect = stage.getBoundingClientRect();
       expect(stageRect.width).toBeGreaterThan(280);
@@ -966,6 +977,108 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
     }
   });
 
+  it("balances starred 5-photo strip with 0px star/day badge overlap, stage fullscreen pin, and symmetrical 2x2 actions grid at <=440px", async () => {
+    const snaps = Array.from({ length: 5 }, (_, idx) => ({
+      entry_id: `snap-${idx}`,
+      file_path: `snapshots/t1/run_001/s${idx}.jpg`,
+      image_url: `/docs/images/logo-banner.png?s=${idx}`,
+      captured_at: `2026-06-15T1${idx}:00:00+00:00`,
+      run_day: 20 + idx,
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      phase_day: 5 + idx,
+      canopy_temp_c: 24.5,
+      canopy_rh_pct: 55.0,
+      leaf_vpd_kpa: 1.2,
+      camera_id: "camera.cam_5",
+      camera_label: "Canopy",
+      starred: true,
+      exclude_from_timelapse: false,
+      note: `Snap ${idx + 1}`,
+    }));
+    const card = new KrautControlCameraCard();
+    card.setConfig({ growbox: "5-Snap Tent", journal_path: "tent-journal", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = createMockHass({
+        payload: makeCameraPayload({
+          growbox: "5-Snap Tent",
+          cameras: [
+            makeCameraItem({
+              entity_id: "camera.cam_5",
+              label: "Canopy",
+              snapshot_count: 5,
+              has_timelapse: true,
+              timelapse_url: "/api/kraut_control/timelapse/e1/cam.mp4",
+              recent_snapshots: snaps,
+              compare_snapshot: snaps[0],
+              compare_days_apart: 4,
+            }),
+          ],
+        }),
+        states: {
+          "camera.cam_5": {
+            state: "idle",
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+          },
+          "sensor.flower_tent_status": { state: "optimal" },
+        },
+      }).hass;
+      await waitForShadow(card, "ul.cam-strip");
+      const root = card.shadowRoot!;
+      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+
+      for (const width of [360, 412, 440]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+
+        // Single-row 5-thumbnail strip with 0px overlap between .cam-thumb-star and .cam-thumb-day
+        const thumbs = Array.from(root.querySelectorAll<HTMLElement>(".cam-thumb-btn"));
+        expect(thumbs.length).toBe(5);
+        const firstThumbTop = thumbs[0]!.getBoundingClientRect().top;
+        for (const t of thumbs) {
+          expect(Math.abs(t.getBoundingClientRect().top - firstThumbTop)).toBeLessThanOrEqual(2);
+          const star = t.querySelector<HTMLElement>(".cam-thumb-star");
+          const day = t.querySelector<HTMLElement>(".cam-thumb-day");
+          expect(star).not.toBeNull();
+          expect(day).not.toBeNull();
+          expect(
+            rectsOverlap(star!.getBoundingClientRect(), day!.getBoundingClientRect(), 0),
+            `camera strip @ ${width}px: .cam-thumb-star overlaps .cam-thumb-day`,
+          ).toBe(false);
+        }
+
+        // .cam-fullscreen-btn sits cleanly inside .cam-stage-wrap (not inside .cam-actions)
+        const stageWrap = root.querySelector<HTMLElement>(".cam-stage-wrap")!;
+        const fsBtn = stageWrap.querySelector<HTMLElement>(".cam-fullscreen-btn")!;
+        expect(fsBtn).not.toBeNull();
+        expect(root.querySelector(".cam-actions .cam-fullscreen-btn")).toBeNull();
+        const wrapRect = stageWrap.getBoundingClientRect();
+        const fsRect = fsBtn.getBoundingClientRect();
+        expect(fsRect.left).toBeGreaterThanOrEqual(wrapRect.left - 0.5);
+        expect(fsRect.right).toBeLessThanOrEqual(wrapRect.right + 0.5);
+        expect(fsRect.top).toBeGreaterThanOrEqual(wrapRect.top - 0.5);
+        expect(fsRect.bottom).toBeLessThanOrEqual(wrapRect.bottom + 0.5);
+
+        // .cam-actions forms a symmetrical 2x2 grid at <= 440px
+        const actions = root.querySelector<HTMLElement>(".cam-actions")!;
+        expect(getComputedStyle(actions).display).toBe("grid");
+        expect(getComputedStyle(actions).gridTemplateColumns.trim().split(/\s+/).length).toBe(2);
+        const actionItems = Array.from(actions.children) as HTMLElement[];
+        expect(actionItems.length).toBe(4);
+        const [r0c0, r0c1, r1c0, r1c1] = actionItems.map((el) => el.getBoundingClientRect());
+        expect(Math.abs(r0c0.top - r0c1.top)).toBeLessThanOrEqual(2);
+        expect(Math.abs(r1c0.top - r1c1.top)).toBeLessThanOrEqual(2);
+        expect(r1c0.top).toBeGreaterThanOrEqual(r0c0.bottom - 1);
+        expect(Math.abs(r0c0.width - r0c1.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(r1c0.width - r1c1.width)).toBeLessThanOrEqual(2);
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
   it("enforces >=24px overlay/toast-link targets and zero overflow with long custom phase names at 360px", async () => {
     const payload = makeCameraPayload({
       entry_id: "e_browser_cam_targets",
@@ -1004,7 +1117,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         states: {
           "camera.cam_top": {
             state: "idle",
-            attributes: { entity_picture: "/docs/images/logo-banner-flipped.png" },
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },

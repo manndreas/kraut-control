@@ -24,7 +24,7 @@ DEFAULT_PHOTOPERIOD_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyT
         GrowthPhase.STRETCH: 20,
         GrowthPhase.EARLY_FLOWER: 21,
         GrowthPhase.LATE_FLOWER: 7,
-        GrowthPhase.DRYING: 10,
+        GrowthPhase.DRYING: 14,
     }
 )
 
@@ -36,7 +36,7 @@ DEFAULT_AUTOFLOWER_PHASE_DAYS: Final[Mapping[GrowthPhase, int]] = MappingProxyTy
         GrowthPhase.STRETCH: 12,
         GrowthPhase.EARLY_FLOWER: 14,
         GrowthPhase.LATE_FLOWER: 5,
-        GrowthPhase.DRYING: 10,
+        GrowthPhase.DRYING: 14,
     }
 )
 

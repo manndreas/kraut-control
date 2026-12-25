@@ -116,11 +116,15 @@ export interface ExternalLinkOptions {
   tailClass?: string;
   title?: string;
   ariaLabel?: string;
+  lang?: string;
+  externalSuffix?: string;
 }
 
 /**
  * Wrap-safe external link binding the final word and `mdi:open-in-new` icon
  * together so 2-line wraps on narrow screens never orphan the trailing icon.
+ * Appends localized `external_link_suffix` to `aria-label` so assistive tech
+ * clearly distinguishes external browser links from HA `more-info` dialogs.
  */
 export function renderExternalLink(
   href: string,
@@ -133,6 +137,12 @@ export function renderExternalLink(
   const tail = splitIdx > 0 ? trimmed.slice(splitIdx + 1) : trimmed;
   const cls = options.className ? `fg-ext-link ${options.className}` : "fg-ext-link";
   const tailCls = options.tailClass ? `fg-link-tail ${options.tailClass}` : "fg-link-tail";
+  const baseAria = (options.ariaLabel || trimmed).trim();
+  const suffix = options.externalSuffix?.trim() ?? "";
+  const fullAriaLabel =
+    suffix && !baseAria.toLowerCase().includes(suffix.toLowerCase())
+      ? `${baseAria} (${suffix})`
+      : baseAria;
   return html`
     <a
       class=${cls}
@@ -140,7 +150,7 @@ export function renderExternalLink(
       target="_blank"
       rel="noopener noreferrer"
       title=${options.title || nothing}
-      aria-label=${options.ariaLabel || nothing}
+      aria-label=${fullAriaLabel || nothing}
     >
       ${
         options.leadingIcon
@@ -152,6 +162,56 @@ export function renderExternalLink(
         aria-hidden="true"
       ></ha-icon></span>
     </a>
+  `;
+}
+
+/**
+ * Extract the leading 2-digit Handbook chapter number (`"00"`..`"12"`) from a
+ * chapter filename or URL path, or `null` when absent.
+ */
+export function extractHandbookChapterNum(fileOrUrl: string | null | undefined): string | null {
+  if (!fileOrUrl) return null;
+  const match = /(?:^|\/)(\d{2})-[^/]+(?:\.md)?(?:[#?].*)?$/i.exec(fileOrUrl.trim());
+  return match ? match[1] : null;
+}
+
+/**
+ * Wrap-safe internal link button that switches to the in-app Field Guide
+ * Handbook tab and scrolls to `chapterNum`.
+ */
+export function renderInternalChapterLink(
+  chapterNum: string,
+  label: string,
+  onOpenChapter: (chapterNum: string) => void,
+  options: ExternalLinkOptions = {},
+): TemplateResult {
+  const trimmed = label.trim();
+  const splitIdx = trimmed.lastIndexOf(" ");
+  const head = splitIdx > 0 ? `${trimmed.slice(0, splitIdx)} ` : "";
+  const tail = splitIdx > 0 ? trimmed.slice(splitIdx + 1) : trimmed;
+  const cls = options.className
+    ? `fg-ext-link fg-internal-link ${options.className}`
+    : "fg-ext-link fg-internal-link";
+  const tailCls = options.tailClass ? `fg-link-tail ${options.tailClass}` : "fg-link-tail";
+  return html`
+    <button
+      type="button"
+      class=${cls}
+      data-open-chapter=${chapterNum}
+      title=${options.title || nothing}
+      aria-label=${options.ariaLabel || nothing}
+      @click=${() => onOpenChapter(chapterNum)}
+    >
+      ${
+        options.leadingIcon
+          ? html`<ha-icon class="fg-link-icon" icon=${options.leadingIcon} aria-hidden="true"></ha-icon>`
+          : nothing
+      }${head}<span class=${tailCls}>${tail}<ha-icon
+        class="fg-ext-icon"
+        icon="mdi:chevron-right"
+        aria-hidden="true"
+      ></ha-icon></span>
+    </button>
   `;
 }
 

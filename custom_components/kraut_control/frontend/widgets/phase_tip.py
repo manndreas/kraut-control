@@ -86,6 +86,7 @@ def build_phase_tip_response(
             standalone=True,
             sidebar_enabled=nav.sidebar_enabled,
             journal_path=nav.journal_path,
+            devices_path=nav.devices_path,
         ),
     )
     return {

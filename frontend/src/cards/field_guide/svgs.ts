@@ -1060,5 +1060,5 @@ export function renderSymptomSvg(symptomId: string, idSuffix = ""): string {
     ? renderer(g)
     : _healthyLeafSvg(g, { stops: ["#56a85f", "#489451", "#32753b"] });
 
-  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
+  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--kc-surface-recessed, rgba(127,127,127,0.06))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
 }

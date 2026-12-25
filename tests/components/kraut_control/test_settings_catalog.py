@@ -231,6 +231,11 @@ async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
     assert global_by_key["ui_language"]["value_display"] == "Deutsch"
 
     assert len(cat["growboxes"]) == 1
+    assert cat["lung_rooms_path"] is None
+    assert cat["settings_path"] is None
+    assert cat["growboxes"][0]["view_path"] is None
+    assert cat["growboxes"][0]["devices_path"] is None
+    assert cat["growboxes"][0]["journal_path"] is None
     groups = {g["key"]: g for g in cat["growboxes"][0]["groups"]}
     for unconf in (
         "light_photoperiod",
@@ -593,7 +598,12 @@ async def test_settings_catalog_full_setup_all_groups_and_live_hints(
 
     cat = build_settings_catalog_response(hass, language="en", growbox="Full Tent")
     assert cat["found"] is True
+    assert cat["lung_rooms_path"] == "/kraut-control/lung-rooms"
+    assert cat["settings_path"] == "/kraut-control/settings"
     assert cat["growboxes"][0]["name"] == "Full Tent"
+    assert cat["growboxes"][0]["view_path"] == "/kraut-control/full_tent"
+    assert cat["growboxes"][0]["devices_path"] == "/kraut-control/full_tent-devices"
+    assert cat["growboxes"][0]["journal_path"] == "/kraut-control/full_tent-journal"
     assert cat["global_group"] is not None
     g_rows = {r["key"]: r for r in cat["global_group"]["rows"]}
     assert "Mixed" in g_rows["register_sidebar_dashboard"]["value_display"]
@@ -2473,3 +2483,194 @@ async def test_localized_validation_and_settings_action_errors_de(
         )
     assert err_ppfd.value.code == "ppfd_sensor_required"
     assert "PPFD-/Lux-Sensor" in err_ppfd.value.message
+
+
+async def test_settings_catalog_exposes_active_lights_on_shift(hass: HomeAssistant) -> None:
+    """Settings catalog exposes active_lights_on_shift when a gradual shift is active."""
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    hass.states.async_set("sensor.shift_cat_t", "24.0")
+    hass.states.async_set("sensor.shift_cat_h", "55.0")
+    hass.states.async_set("light.shift_cat_lamp", "on")
+
+    entry = make_growbox_entry(
+        name="Shift Cat Tent",
+        temp_sensors=("sensor.shift_cat_t",),
+        humidity_sensors=("sensor.shift_cat_h",),
+        grow_light="light.shift_cat_lamp",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    idle_catalog = build_settings_catalog_response(hass, growbox="Shift Cat Tent", language="en")
+    assert idle_catalog["found"] is True
+    assert idle_catalog["growboxes"][0]["active_lights_on_shift"] is None
+
+    coord = entry.runtime_data.coordinator
+    await coord.async_shift_lights_on_time(target_time=time(9, 0), max_minutes_per_day=30)
+    await hass.async_block_till_done()
+
+    active_catalog = build_settings_catalog_response(hass, growbox="Shift Cat Tent", language="en")
+    active_shift = active_catalog["growboxes"][0]["active_lights_on_shift"]
+    assert active_shift is not None
+    assert active_shift["start_time"] == "06:00"
+    assert active_shift["current_time"] == "06:00"
+    assert active_shift["target_time"] == "09:00"
+    assert active_shift["max_minutes_per_day"] == 30
+    assert active_shift["direction"] == "later"
+    assert active_shift["completed_steps"] == 0
+    assert active_shift["total_steps"] == 6
+
+    # Earlier shift direction + live topic="config" emission on shift mutation
+    with patch(
+        "custom_components.kraut_control.coordinator.run_actions.async_notify_frontend_update",
+    ) as run_notify:
+        earlier_res = await coord.async_shift_lights_on_time(
+            target_time=time(3, 0), max_minutes_per_day=30
+        )
+        await hass.async_block_till_done()
+        assert earlier_res["direction"] == "earlier"
+        assert earlier_res["total_steps"] == 6
+        assert any(
+            call.kwargs.get("topic") == "config" and call.kwargs.get("entry_id") == entry.entry_id
+            for call in run_notify.call_args_list
+        )
+
+    earlier_cat = build_settings_catalog_response(hass, growbox="Shift Cat Tent", language="en")
+    earlier_shift = earlier_cat["growboxes"][0]["active_lights_on_shift"]
+    assert earlier_shift is not None
+    assert earlier_shift["direction"] == "earlier"
+    assert earlier_shift["target_time"] == "03:00"
+    assert earlier_shift["total_steps"] == 6
+
+    # fresh_config=True: stale cached tick data without a shift does not hide stored active shift
+    orig_data = coord.data
+    assert orig_data is not None
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            counters=replace(orig_data.result.counters, lights_on_shift=None),
+        ),
+    )
+    try:
+        fresh_cat = build_settings_catalog_response(hass, growbox="Shift Cat Tent", language="en")
+        assert fresh_cat["growboxes"][0]["active_lights_on_shift"] is not None
+        light_grp = next(
+            g for g in fresh_cat["growboxes"][0]["groups"] if g["key"] == "light_photoperiod"
+        )
+        on_row = next(r for r in light_grp["rows"] if r["key"] == "lights_on_time")
+        assert on_row.get("effective_hint") is not None
+        assert "03:00" in str(on_row["effective_hint"])
+    finally:
+        coord.data = orig_data
+
+    # Completing a shift during a coordinator tick emits topic="config" for Settings Hub live push
+    from custom_components.kraut_control.engine import LightsOnShiftState
+
+    past_due = datetime(2025, 1, 1, 6, 0, tzinfo=UTC)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        lights_on_shift=LightsOnShiftState(
+            start_time=time(6, 0),
+            current_time=time(6, 0),
+            target_time=time(6, 30),
+            max_minutes_per_day=30,
+            step_direction=1,
+            next_step_at_utc=past_due,
+            total_steps=1,
+            completed_steps=0,
+        ),
+    )
+    with patch(
+        "custom_components.kraut_control.coordinator.tick.async_notify_frontend_update",
+    ) as tick_notify:
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        assert any(
+            call.kwargs.get("topic") == "config" and call.kwargs.get("entry_id") == entry.entry_id
+            for call in tick_notify.call_args_list
+        )
+
+    completed_cat = build_settings_catalog_response(hass, growbox="Shift Cat Tent", language="en")
+    assert completed_cat["growboxes"][0]["active_lights_on_shift"] is None
+
+    # Re-start and cancel emits topic="config" and clears shift
+    await coord.async_shift_lights_on_time(target_time=time(8, 0), max_minutes_per_day=30)
+    with patch(
+        "custom_components.kraut_control.coordinator.run_actions.async_notify_frontend_update",
+    ) as cancel_notify:
+        await coord.async_shift_lights_on_time(cancel=True)
+        await hass.async_block_till_done()
+        assert any(
+            call.kwargs.get("topic") == "config" and call.kwargs.get("entry_id") == entry.entry_id
+            for call in cancel_notify.call_args_list
+        )
+
+    cancelled_catalog = build_settings_catalog_response(
+        hass, growbox="Shift Cat Tent", language="en"
+    )
+    assert cancelled_catalog["growboxes"][0]["active_lights_on_shift"] is None
+
+
+async def test_settings_catalog_preserves_distinct_emoji_lung_room_keys(
+    hass: HomeAssistant,
+) -> None:
+    """Two emoji-only Lung Rooms keep distinct canonical room keys in Settings Hub."""
+    hass.states.async_set("sensor.sc_em_t1", "24.0")
+    hass.states.async_set("sensor.sc_em_h1", "55.0")
+    hass.states.async_set("sensor.sc_em_t2", "23.0")
+    hass.states.async_set("sensor.sc_em_h2", "52.0")
+
+    e1 = make_growbox_entry(
+        name="Hub Emoji A",
+        temp_sensors=("sensor.sc_em_t1",),
+        humidity_sensors=("sensor.sc_em_h1",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTHUBEMOJI000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "🌿",
+                "unique_id": "hub_emoji_1",
+                "data": {CONF_ROOM_NAME: "🌿"},
+            }
+        ],
+    )
+    e2 = make_growbox_entry(
+        name="Hub Emoji B",
+        temp_sensors=("sensor.sc_em_t2",),
+        humidity_sensors=("sensor.sc_em_h2",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTHUBEMOJI000002",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "🔥",
+                "unique_id": "hub_emoji_2",
+                "data": {CONF_ROOM_NAME: "🔥"},
+            }
+        ],
+    )
+    e1.add_to_hass(hass)
+    e2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e1.entry_id)
+    await hass.async_block_till_done()
+
+    cat = build_settings_catalog_response(hass, language="en")
+    assert cat["found"] is True
+    assert cat["global_group"] is not None
+    shared_row = next(r for r in cat["global_group"]["rows"] if r["key"] == "shared_lung_rooms")
+    assert "🌿 (Hub Emoji A)" in shared_row["value_display"]
+    assert "🔥 (Hub Emoji B)" in shared_row["value_display"]
+    assert shared_row.get("effective_hint") is None
+
+    lr_groups = [
+        next(g for g in gb["groups"] if g["key"] == "lung_room") for gb in cat["growboxes"]
+    ]
+    assert lr_groups[0]["room_key"] != lr_groups[1]["room_key"]
+    assert lr_groups[0].get("shared_tents") is None
+    assert lr_groups[1].get("shared_tents") is None
+
+    assert await hass.config_entries.async_unload(e1.entry_id)
+    assert await hass.config_entries.async_unload(e2.entry_id)

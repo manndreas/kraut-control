@@ -1,13 +1,32 @@
 import assert from "node:assert/strict";
 import { describe, test, vi } from "vitest";
 
-import { shouldShowResumeAction } from "../src/cards/status/helpers.ts";
+import {
+  collectActiveAlerts,
+  formatLungRoomSummary,
+  hasTelemetryContent,
+  mergeTelemetryCarbonFilterAlert,
+  normalizeContextLinks,
+  resolveActionHintTarget,
+  resolveActuatorChipLabel,
+  resolveActuatorChipStatusIcon,
+  resolveActuatorChipStatusTag,
+  resolveActuatorChipTone,
+  resolveActuatorChipTooltip,
+  resolveLungRoomFeasibilityHint,
+  resolveStabilityIcon,
+  resolveStabilityTooltip,
+  resolveStatusStabilityPresentation,
+  resolveTelemetryAlerts,
+  shouldShowResumeAction,
+} from "../src/cards/status/helpers.ts";
 import { KrautControlStatusCard, type StatusCardConfig } from "../src/cards/status/status-card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import { formatPriorityBadge, resolveStatusPresentation } from "../src/shared/status.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { makeStatusActuatorChip, makeStatusTelemetryPayload } from "./fixtures/payloads.ts";
 
 test("status card helpers map every ControllerStatus tone/icon, priority badge, and resume visibility", () => {
   const expectedTones: Record<string, string> = {
@@ -1625,6 +1644,1235 @@ test("Status card watches limited_actuators/conflict details, disables unavailab
     await settle(el);
     assert.equal(root.querySelector(".kc-alert.is-error"), null);
   } finally {
+    dismissFallbackToast();
+  }
+});
+
+test("status-card cockpit telemetry helpers cover stability, lung room, and actuator chips", () => {
+  const en = STATUS_CARD_I18N.en;
+  assert.equal(resolveStabilityIcon("good"), "mdi:check-circle");
+  assert.equal(resolveStabilityIcon("warn"), "mdi:alert-circle");
+  assert.equal(resolveStabilityIcon("poor"), "mdi:alert-octagon");
+  assert.equal(resolveStabilityIcon("unknown"), "mdi:minus-circle-outline");
+
+  assert.equal(resolveStabilityTooltip("optimal", en), en.stability_tooltip_optimal);
+  assert.equal(resolveStabilityTooltip("optimal", en, "poor"), en.stability_tooltip_recovering);
+  assert.equal(resolveStabilityTooltip("optimal", en, "warn"), en.stability_tooltip_recovering);
+  assert.ok(resolveStabilityTooltip("temperature", en).includes("Temp"));
+  assert.ok(resolveStabilityTooltip("mold_risk", en).includes("Mold risk"));
+  const offlineStab = resolveStatusStabilityPresentation("good", "sensor_unavailable", en);
+  assert.equal(offlineStab.tone, "error");
+  assert.equal(offlineStab.icon, "mdi:alert-octagon");
+  assert.ok(offlineStab.tooltip.includes(en.factor_sensor_unavailable));
+  const recoveringStab = resolveStatusStabilityPresentation("poor", "optimal", en);
+  assert.equal(recoveringStab.tone, "error");
+  assert.equal(recoveringStab.tooltip, en.stability_tooltip_recovering);
+
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: 20,
+        rh_pct: 45,
+        moisture_delta_g_m3: 1.0,
+        cooling_feasible: true,
+        drying_feasible: true,
+      },
+      en,
+    ),
+    en.lung_room_can_cool_dry,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: 20,
+        rh_pct: 60,
+        moisture_delta_g_m3: -0.5,
+        cooling_feasible: true,
+        drying_feasible: false,
+      },
+      en,
+    ),
+    en.lung_room_can_cool,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: 26,
+        rh_pct: 40,
+        moisture_delta_g_m3: 0.8,
+        cooling_feasible: false,
+        drying_feasible: true,
+      },
+      en,
+    ),
+    en.lung_room_can_dry,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: 26,
+        rh_pct: 70,
+        moisture_delta_g_m3: -1.2,
+        cooling_feasible: false,
+        drying_feasible: false,
+      },
+      en,
+    ),
+    en.lung_room_limited,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: 26,
+        rh_pct: null,
+        moisture_delta_g_m3: null,
+        cooling_feasible: false,
+        drying_feasible: null,
+      },
+      en,
+    ),
+    en.lung_room_cannot_cool,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      {
+        room_name: "R",
+        temp_c: null,
+        rh_pct: 70,
+        moisture_delta_g_m3: null,
+        cooling_feasible: null,
+        drying_feasible: false,
+      },
+      en,
+    ),
+    en.lung_room_cannot_dry,
+  );
+  assert.equal(
+    resolveLungRoomFeasibilityHint(
+      { room_name: "R", temp_c: null, rh_pct: null, moisture_delta_g_m3: null },
+      en,
+    ),
+    "",
+  );
+
+  assert.equal(
+    formatLungRoomSummary(
+      { room_name: "Grow Room", temp_c: 20.8, rh_pct: 47, moisture_delta_g_m3: 1.0 },
+      "en",
+    ),
+    "20.8 °C · 47.0% · Δ +1.0 g/m³",
+  );
+  // Sub-0.05 positive float rounds to 0.0 without spurious "+" sign
+  assert.equal(
+    formatLungRoomSummary(
+      { room_name: "Grow Room", temp_c: 20.8, rh_pct: 47, moisture_delta_g_m3: 0.04 },
+      "en",
+    ),
+    "20.8 °C · 47.0% · Δ 0.0 g/m³",
+  );
+  assert.equal(
+    formatLungRoomSummary(
+      { room_name: "Grow Room", temp_c: 20.8, rh_pct: 47, moisture_delta_g_m3: -0.4 },
+      "de",
+    ),
+    "20,8\u00a0°C · 47,0\u00a0% · Δ −0,4\u00a0g/m³",
+  );
+
+  assert.equal(resolveActuatorChipTone(makeStatusActuatorChip({ is_unavailable: true })), "error");
+  assert.equal(
+    resolveActuatorChipTone(makeStatusActuatorChip({ control_state: "mode_conflict" })),
+    "error",
+  );
+  assert.equal(
+    resolveActuatorChipTone(makeStatusActuatorChip({ control_state: "excluded" })),
+    "warn",
+  );
+  assert.equal(
+    resolveActuatorChipTone(makeStatusActuatorChip({ control_state: "manual_hold" })),
+    "warn",
+  );
+  assert.equal(resolveActuatorChipTone(makeStatusActuatorChip({ at_capacity: true })), "warn");
+  assert.equal(
+    resolveActuatorChipTone(
+      makeStatusActuatorChip({ is_limited: true, safety_purge_capped: true }),
+    ),
+    "warn",
+  );
+  assert.equal(resolveActuatorChipTone(makeStatusActuatorChip({ is_limited: true })), "info");
+  assert.equal(resolveActuatorChipTone(makeStatusActuatorChip({ actual_is_on: true })), "active");
+  assert.equal(resolveActuatorChipTone(makeStatusActuatorChip({ actual_is_on: false })), "idle");
+
+  assert.equal(
+    resolveActuatorChipStatusTag(makeStatusActuatorChip({ control_state: "mode_conflict" }), en),
+    en.actuator_mode_conflict,
+  );
+  assert.equal(
+    resolveActuatorChipStatusIcon(makeStatusActuatorChip({ control_state: "excluded" })),
+    "mdi:pause-circle-outline",
+  );
+  assert.equal(
+    resolveActuatorChipStatusIcon(makeStatusActuatorChip({ control_state: "manual_hold" })),
+    "mdi:hand-back-left-outline",
+  );
+  assert.equal(
+    resolveActuatorChipStatusIcon(makeStatusActuatorChip({ safety_purge_capped: true })),
+    "mdi:alert-outline",
+  );
+  assert.equal(resolveActuatorChipStatusIcon(makeStatusActuatorChip({ actual_is_on: true })), null);
+
+  const dupCounts = new Map([
+    ["circulation_fan", 2],
+    ["exhaust_fan", 1],
+  ]);
+  assert.equal(
+    resolveActuatorChipLabel(
+      makeStatusActuatorChip({ role: "exhaust_fan", role_label: "Exhaust", name: "Big Fan" }),
+      dupCounts,
+    ),
+    "Exhaust",
+  );
+  assert.equal(
+    resolveActuatorChipLabel(
+      makeStatusActuatorChip({
+        role: "circulation_fan",
+        role_label: "Circulation",
+        name: "Upper Circ",
+      }),
+      dupCounts,
+    ),
+    "Upper Circ",
+  );
+
+  assert.ok(
+    resolveActuatorChipTooltip(makeStatusActuatorChip({ at_capacity: true }), en, "en").includes(
+      en.actuator_at_capacity,
+    ),
+  );
+  assert.ok(
+    resolveActuatorChipTooltip(
+      makeStatusActuatorChip({ control_state: "excluded" }),
+      en,
+      "en",
+    ).includes(en.actuator_paused),
+  );
+  assert.ok(
+    resolveActuatorChipTooltip(
+      makeStatusActuatorChip({ control_state: "manual_hold" }),
+      en,
+      "en",
+    ).includes(en.actuator_manual_hold),
+  );
+  assert.ok(
+    resolveActuatorChipTooltip(makeStatusActuatorChip({ is_limited: true }), en, "en").includes(
+      en.actuator_limited,
+    ),
+  );
+  assert.ok(
+    resolveActuatorChipTooltip(
+      makeStatusActuatorChip({ control_state: "mode_conflict" }),
+      en,
+      "en",
+    ).includes(en.actuator_mode_conflict),
+  );
+  // Avoid redundant "(Unavailable)" suffix when reason_label already mentions unavailability
+  assert.equal(
+    resolveActuatorChipTooltip(
+      makeStatusActuatorChip({
+        name: "Exhaust",
+        is_unavailable: true,
+        reason_label: "Device or sensor unavailable",
+      }),
+      en,
+      "en",
+    ),
+    "Exhaust — Device or sensor unavailable",
+  );
+  assert.ok(
+    resolveActuatorChipTooltip(
+      makeStatusActuatorChip({ is_unavailable: true, reason_label: "" }),
+      en,
+      "en",
+    ).includes(en.actuator_unavailable),
+  );
+
+  assert.equal(hasTelemetryContent(null), false);
+  assert.equal(hasTelemetryContent({ found: false, language: "en" }), false);
+  assert.equal(hasTelemetryContent({ found: true, language: "en", actuators: [] }), false);
+  assert.equal(
+    hasTelemetryContent({
+      found: true,
+      language: "en",
+      stability_current_pct: null,
+      limiting_factor: "sensor_unavailable",
+      actuators: [],
+    }),
+    true,
+  );
+  assert.equal(hasTelemetryContent(makeStatusTelemetryPayload()), true);
+});
+
+test("status-card keeps zero WS traffic without show_telemetry and renders live telemetry when enabled", async () => {
+  const moreInfoEntities: string[] = [];
+  const navPaths: string[] = [];
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  const onLocationChanged = (): void => {
+    navPaths.push(window.location.pathname);
+  };
+  window.addEventListener("hass-more-info", onMoreInfo);
+  window.addEventListener("location-changed", onLocationChanged);
+
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
+  const wsCalls: Record<string, unknown>[] = [];
+  let pushTelemetry: ((payload: unknown) => void) | null = null;
+  let unsubCount = 0;
+
+  try {
+    // 1. Default (show_telemetry omitted): zero WS calls (preserves Lung Room & legacy cards)
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Flower Tent 1",
+      language: "en",
+    });
+    const baseStates = {
+      "sensor.flower_tent_1_status": {
+        state: "optimal",
+        attributes: {
+          status_reason: "VPD & climate in target band",
+          active_priority: "P3_AGRONOMIC_TARGET",
+        },
+      },
+    };
+    const hass: HomeAssistant = {
+      locale: { language: "en" },
+      states: baseStates,
+      connection: {
+        subscribeMessage: async (cb, msg) => {
+          wsCalls.push(msg);
+          pushTelemetry = cb as (payload: unknown) => void;
+          return () => {
+            unsubCount += 1;
+          };
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls.push(msg);
+        return makeStatusTelemetryPayload() as T;
+      },
+    };
+    el.hass = hass;
+    await settle(el);
+    assert.equal(wsCalls.length, 0);
+    assert.equal(el.shadowRoot!.querySelector("[data-telemetry-block]"), null);
+
+    // 2. Enabling show_telemetry subscribes, renders skeleton while waiting, then full telemetry
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      lung_room_path: "/kraut-control/lung-rooms",
+      language: "en",
+    });
+    await settle(el);
+    assert.equal(wsCalls.length, 1);
+    assert.equal(wsCalls[0].type, "kraut_control/subscribe_status_telemetry");
+    assert.ok(el.shadowRoot!.querySelector(".st-telemetry-skel"));
+    assert.ok(el.getCardSize() >= 3);
+
+    pushTelemetry!(
+      makeStatusTelemetryPayload({
+        quiet_hours_active: true,
+        door_open: true,
+      }),
+    );
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    assert.ok(root.querySelector('[data-telemetry-block="true"]'));
+    const stabEl = root.querySelector('[data-telemetry="stability"]')!;
+    assert.ok(stabEl.textContent?.includes("Stability"));
+    assert.ok(stabEl.textContent?.includes("95.5%"));
+    assert.ok(stabEl.textContent?.includes("avg 92.4%"));
+    assert.ok(stabEl.getAttribute("aria-label")?.includes("Stability 95.5%"));
+    assert.ok(root.querySelector('[data-telemetry="co2"]')?.textContent?.includes("640 ppm"));
+    assert.ok(root.querySelector('[data-telemetry="power"]')?.textContent?.includes("342 W"));
+    assert.ok(root.querySelector('[data-telemetry="quiet-hours"]'));
+    assert.ok(root.querySelector('[data-telemetry="door-open"]'));
+    assert.ok(
+      root.querySelector('[data-telemetry="lung-room"]')?.textContent?.includes("Grow Room"),
+    );
+    assert.equal(root.querySelectorAll(".st-act-chip").length, 4);
+    assert.equal(el.getCardSize(), 4);
+
+    // Lung Room footer sits below actuators separated by a divider
+    const telChildren = Array.from(root.querySelector('[data-telemetry-block="true"]')!.children);
+    assert.ok(telChildren.at(-1)?.classList.contains("st-lung-wrap"));
+    assert.ok(telChildren.at(-1)?.classList.contains("has-divider"));
+
+    // Clicking stability, CO2, power, door, and actuator chips triggers hass-more-info
+    root.querySelector<HTMLButtonElement>('[data-telemetry="stability"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-telemetry="co2"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-telemetry="power"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-telemetry="door-open"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-actuator-role="exhaust_fan"]')!.click();
+    assert.deepEqual(moreInfoEntities, [
+      "sensor.flower_tent_1_climate_stability_score",
+      "sensor.flower_tent_1_canopy_co2",
+      "sensor.flower_tent_1_power",
+      "binary_sensor.flower_tent_1_door",
+      "fan.exhaust",
+    ]);
+
+    // Clicking Lung Room navigates to configured lung_room_path
+    root.querySelector<HTMLButtonElement>('[data-telemetry="lung-room"]')!.click();
+    assert.equal(navPaths.at(-1), "/kraut-control/lung-rooms");
+
+    // 2b. Explicit lung_room_path: null forces more-info even when payload carries navigation_path;
+    //     paused_door_open status suppresses duplicate Tier-4 door_open chip;
+    //     sensor_unavailable limiting_factor keeps stability chip visible with offline copy.
+    moreInfoEntities.length = 0;
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      lung_room_path: null,
+      language: "en",
+    });
+    el.hass = {
+      ...hass,
+      states: {
+        "sensor.flower_tent_1_status": {
+          state: "paused_door_open",
+          attributes: { status_reason: "Tent door open" },
+        },
+      },
+    };
+    await settle(el);
+    pushTelemetry!(
+      makeStatusTelemetryPayload({
+        stability_current_pct: null,
+        stability_run_avg_pct: 91.2,
+        limiting_factor: "sensor_unavailable",
+        quiet_hours_active: true,
+        quiet_hours_entity_id: "switch.flower_tent_1_quiet_hours_schedule",
+        door_open: true,
+        actuators: [
+          makeStatusActuatorChip({
+            control_state: "excluded",
+            actual_is_on: false,
+            actual_label: "Off",
+          }),
+        ],
+      }),
+    );
+    await settle(el);
+    assert.equal(root.querySelector('[data-telemetry="door-open"]'), null);
+    assert.ok(
+      root.querySelector('[data-telemetry="stability"]')?.textContent?.includes("Sensor offline"),
+    );
+    const pausedChip = root.querySelector<HTMLButtonElement>('[data-actuator-role="exhaust_fan"]')!;
+    assert.ok(pausedChip.querySelector(".st-act-status-icon"));
+    assert.ok(pausedChip.getAttribute("aria-label")?.includes("Paused"));
+    root.querySelector<HTMLButtonElement>('[data-telemetry="quiet-hours"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-telemetry="lung-room"]')!.click();
+    assert.deepEqual(moreInfoEntities, [
+      "switch.flower_tent_1_quiet_hours_schedule",
+      "sensor.grow_room_status",
+    ]);
+
+    // Restore optimal state before step 3
+    el.hass = hass;
+    await settle(el);
+
+    // 3. Offline CO2/power + standalone Lung Room fallback to more-info + static actuator without entity_id
+    moreInfoEntities.length = 0;
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      lung_room_path: "",
+      language: "en",
+    });
+    await settle(el);
+    pushTelemetry!(
+      makeStatusTelemetryPayload({
+        stability_entity_id: null,
+        co2_ppm: null,
+        co2_unavailable: true,
+        co2_entity_id: "sensor.co2_raw",
+        live_power_w: null,
+        live_power_unavailable: true,
+        live_power_entity_id: "sensor.pwr_raw",
+        door_open: true,
+        door_entity_id: null,
+        lung_room: {
+          room_name: "Grow Room",
+          temp_c: 20.8,
+          rh_pct: 47,
+          moisture_delta_g_m3: 1.0,
+          status_entity_id: "sensor.grow_room_status",
+          navigation_path: null,
+        },
+        actuators: [
+          makeStatusActuatorChip({
+            entity_id: undefined,
+            actual_is_on: false,
+            actual_label: "Off",
+          }),
+        ],
+      }),
+    );
+    await settle(el);
+    assert.ok(root.querySelector('[data-telemetry="co2"]')?.textContent?.includes("CO₂ offline"));
+    assert.ok(
+      root.querySelector('[data-telemetry="power"]')?.textContent?.includes("Power offline"),
+    );
+    root.querySelector<HTMLButtonElement>('[data-telemetry="lung-room"]')!.click();
+    assert.deepEqual(moreInfoEntities, ["sensor.grow_room_status"]);
+    assert.equal(root.querySelector("span.st-act-chip")?.tagName.toLowerCase(), "span");
+
+    // Static Lung Room row when neither navigation_path nor status_entity_id is available
+    pushTelemetry!(
+      makeStatusTelemetryPayload({
+        lung_room: {
+          room_name: "Static Room",
+          temp_c: 21.0,
+          rh_pct: 50,
+          moisture_delta_g_m3: null,
+          status_entity_id: null,
+          navigation_path: null,
+        },
+        co2_ppm: null,
+        co2_unavailable: true,
+        co2_entity_id: null,
+        live_power_w: null,
+        live_power_unavailable: true,
+        live_power_entity_id: null,
+      }),
+    );
+    await settle(el);
+    assert.ok(root.querySelector("div.st-lung-row.is-static"));
+
+    // 4. Disabling show_telemetry tears down subscription and clears stale cached telemetry
+    const prevUnsubs = unsubCount;
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Tent B",
+      show_telemetry: false,
+      language: "en",
+    });
+    await settle(el);
+    assert.ok(unsubCount > prevUnsubs);
+    assert.equal(root.querySelector("[data-telemetry-block]"), null);
+
+    // Re-enabling show_telemetry on Tent B must show skeleton (never flash stale Tent A data)
+    el.setConfig({
+      entity: "sensor.flower_tent_1_status",
+      growbox: "Tent B",
+      show_telemetry: true,
+      language: "en",
+    });
+    await settle(el);
+    assert.ok(root.querySelector(".st-telemetry-skel"));
+    assert.equal(root.querySelector('[data-telemetry="lung-room"]'), null);
+  } finally {
+    window.removeEventListener("hass-more-info", onMoreInfo);
+    window.removeEventListener("location-changed", onLocationChanged);
+    dismissFallbackToast();
+  }
+});
+
+test("status-card guards display-only setConfig after hydration, avoids double WS subscribe, and surfaces telemetry error retry", async () => {
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
+  let phaseTipCalls = 0;
+  let telemetrySubCalls = 0;
+
+  try {
+    el.setConfig({ growbox: "Tent A", show_telemetry: true, language: "en" });
+    const hass: HomeAssistant = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_a_status": {
+          state: "optimal",
+          attributes: { status_reason: "In band" },
+        },
+      },
+      connection: {
+        subscribeMessage: async (cb, msg) => {
+          if (msg.type === "kraut_control/subscribe_status_telemetry") {
+            telemetrySubCalls += 1;
+            (cb as (payload: unknown) => void)(makeStatusTelemetryPayload({ growbox: "Tent A" }));
+          }
+          return () => undefined;
+        },
+      },
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        if (msg.type === "kraut_control/phase_tip") {
+          phaseTipCalls += 1;
+          return { found: true, status_entity_id: "sensor.tent_a_status" } as PhaseTipPayload as T;
+        }
+        return makeStatusTelemetryPayload({ growbox: "Tent A" }) as T;
+      },
+    };
+    el.hass = hass;
+    await settle(el);
+    // Subsequent hass tick after hydration must NOT mutate telemetry WS params or double-subscribe
+    el.hass = { ...hass };
+    await settle(el);
+    assert.equal(phaseTipCalls, 1);
+    assert.equal(telemetrySubCalls, 1);
+
+    // Display-only setConfig (editing card title) must NOT wipe _resolvedEntity or fire WS calls
+    el.setConfig({ growbox: "Tent A", name: "Edited Title", show_telemetry: true, language: "en" });
+    await settle(el);
+    assert.equal(phaseTipCalls, 1);
+    assert.equal(telemetrySubCalls, 1);
+    assert.equal(el.shadowRoot!.querySelector(".st-skel-wrap"), null);
+    assert.ok(el.shadowRoot!.querySelector('[data-telemetry-block="true"]'));
+
+    // Fallback callWS failure surfaces subtle inline retry row while keeping Tier 2 status visible
+    let failOnce = true;
+    const errEl = await mountCard(KrautControlStatusCard, { settle: false });
+    errEl.setConfig({
+      entity: "sensor.tent_a_status",
+      growbox: "Tent A",
+      show_telemetry: true,
+      language: "en",
+    });
+    errEl.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.tent_a_status": {
+          state: "optimal",
+          attributes: { status_reason: "In band" },
+        },
+      },
+      callWS: async <T>(): Promise<T> => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("telemetry_offline");
+        }
+        return makeStatusTelemetryPayload({ growbox: "Tent A" }) as T;
+      },
+    };
+    await settle(errEl);
+    assert.ok(errEl.shadowRoot!.querySelector(".st-primary-btn"));
+    const retryBtn = errEl.shadowRoot!.querySelector<HTMLButtonElement>(
+      '[data-action="retry-telemetry"]',
+    );
+    assert.ok(retryBtn);
+    retryBtn.click();
+    await settle(errEl);
+    assert.ok(errEl.shadowRoot!.querySelector('[data-telemetry-block="true"]'));
+    errEl.remove();
+  } finally {
+    dismissFallbackToast();
+  }
+});
+
+test("status-card Lung Room context_links stay Zero-WS, navigate cleanly, and fall back to context_subtitle", async () => {
+  const navPaths: string[] = [];
+  const onLocationChanged = (): void => {
+    navPaths.push(window.location.pathname);
+  };
+  window.addEventListener("location-changed", onLocationChanged);
+
+  let wsCalls = 0;
+  let subCalls = 0;
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
+
+  try {
+    el.setConfig({
+      entity: "sensor.basement_room_status",
+      name: "Basement Room",
+      context_subtitle: "Connected tents: Flower Tent 1, Drying Tent 60/60",
+      context_links: [
+        { label: "Flower Tent 1", path: "/kraut-control/flower_tent_1" },
+        { label: "Drying Tent 60/60", path: "/kraut-control/drying_tent_60_60" },
+      ],
+      language: "en",
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.basement_room_status": {
+          state: "optimal",
+          attributes: { status_reason: "Room climate stable" },
+        },
+      },
+      connection: {
+        subscribeMessage: async () => {
+          subCalls += 1;
+          return () => undefined;
+        },
+      },
+      callWS: async <T>(): Promise<T> => {
+        wsCalls += 1;
+        return {} as T;
+      },
+    };
+    await settle(el);
+
+    // Zero WS traffic for Lung Room status-card!
+    assert.equal(wsCalls, 0);
+    assert.equal(subCalls, 0);
+
+    const root = el.shadowRoot!;
+    const linkGroup = root.querySelector(".st-context-links");
+    assert.ok(linkGroup);
+    assert.equal(linkGroup.getAttribute("role"), "group");
+    assert.equal(linkGroup.getAttribute("aria-label"), "Linked growboxes");
+    // context_subtitle is suppressed while context_links are present
+    assert.ok(!(root.querySelector(".st-reason")?.textContent || "").includes("Connected tents:"));
+
+    const linkBtns = [...root.querySelectorAll<HTMLButtonElement>(".st-context-link-btn")];
+    assert.equal(linkBtns.length, 2);
+    // WCAG 2.5.3 Label-in-Name: omit redundant aria-label so accessible name equals visible growbox label
+    assert.equal(linkBtns[0].getAttribute("aria-label"), null);
+    assert.equal(linkBtns[0].title, "Open Flower Tent 1");
+    assert.equal(
+      linkBtns[0].querySelector(".st-context-link-chev")?.getAttribute("icon"),
+      "mdi:chevron-right",
+    );
+    linkBtns[1].click();
+    assert.equal(navPaths.at(-1), "/kraut-control/drying_tent_60_60");
+
+    // Empty context_links falls back cleanly to context_subtitle (still Zero-WS)
+    el.setConfig({
+      entity: "sensor.basement_room_status",
+      name: "Basement Room",
+      context_subtitle: "Connected tents: Flower Tent 1",
+      context_links: [],
+      language: "en",
+    });
+    await settle(el);
+    assert.equal(wsCalls, 0);
+    assert.equal(subCalls, 0);
+    assert.equal(root.querySelector(".st-context-links"), null);
+    assert.ok(
+      (root.querySelector(".st-reason")?.textContent || "").includes(
+        "Connected tents: Flower Tent 1",
+      ),
+    );
+  } finally {
+    window.removeEventListener("location-changed", onLocationChanged);
+  }
+});
+
+test("status-card prefers rich telemetry.alerts, uses mdi:chevron-right for nav alerts, and mounts Lung Room tooltip as non-nested sibling", async () => {
+  const navPaths: string[] = [];
+  const onLocationChanged = (): void => {
+    navPaths.push(window.location.pathname);
+  };
+  window.addEventListener("location-changed", onLocationChanged);
+
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
+
+  try {
+    const richPayload = makeStatusTelemetryPayload({
+      growbox: "Flower Tent 1",
+      entry_id: "entry_rich",
+      lung_room: {
+        room_name: "Grow Room",
+        temp_c: 20.8,
+        rh_pct: 46.5,
+        moisture_delta_g_m3: 1.2,
+        cooling_feasible: true,
+        drying_feasible: true,
+        status_entity_id: "sensor.grow_room_status",
+      },
+      carbon_filter_replace: {
+        status: "replace",
+        severity: "warning",
+        wear_pct: 96,
+        wear_hours: 7700,
+        max_hours: 8000,
+        detail: "7,700 / 8,000 h (96%)",
+        entity_id: "sensor.t1_akf",
+        navigation_path: "/kraut-control/flower_tent_1-journal",
+      },
+      alerts: [
+        {
+          kind: "lung_room_mold_risk",
+          severity: "error",
+          title: "Mold risk",
+          detail: "65.2% RH ≥ 64%",
+          entity_id: "binary_sensor.t1_mold",
+          navigation_path: "/kraut-control/flower_tent_1-devices",
+        },
+        {
+          kind: "carbon_filter_replace",
+          severity: "warning",
+          title: "Replace carbon filter",
+          detail: "7,700 / 8,000 h (96%)",
+          entity_id: "sensor.t1_akf",
+          navigation_path: "/kraut-control/flower_tent_1-journal",
+        },
+      ],
+    });
+
+    el.setConfig({
+      entity: "sensor.t1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      lung_room_path: "/kraut-control/lung-rooms",
+      alerts: [
+        {
+          entity: "binary_sensor.t1_mold",
+          kind: "lung_room_mold_risk",
+          severity: "error",
+          name: "Legacy entity alert",
+        },
+      ],
+      language: "en",
+    });
+    el.hass = {
+      locale: { language: "en" },
+      states: {
+        "sensor.t1_status": { state: "optimal", attributes: { status_reason: "Active" } },
+        "binary_sensor.t1_mold": { state: "on" },
+      },
+      callWS: async <T>(): Promise<T> => richPayload as T,
+    };
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    // Rich telemetry.alerts replaces legacy entity-level alert and deduplicates carbon_filter_replace
+    const alertBtns = [...root.querySelectorAll<HTMLButtonElement>(".st-alert-item")];
+    assert.equal(alertBtns.length, 2);
+    assert.ok(alertBtns[0].textContent?.includes("65.2% RH ≥ 64%"));
+    assert.ok(!alertBtns[0].textContent?.includes("Legacy entity alert"));
+    assert.equal(
+      alertBtns[0].querySelector(".st-alert-affordance")?.getAttribute("icon"),
+      "mdi:chevron-right",
+    );
+    assert.equal(
+      alertBtns[1].querySelector(".st-alert-affordance")?.getAttribute("icon"),
+      "mdi:chevron-right",
+    );
+
+    // Clicking carbon_filter_replace alert navigates to Run & journal subview
+    alertBtns[1].click();
+    assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-journal");
+
+    // Lung Room row shows 1-decimal RH and mounts <kc-tooltip> as a sibling (NEVER nested in <button>)
+    const lungWrap = root.querySelector(".st-lung-wrap.has-tip");
+    assert.ok(lungWrap);
+    assert.ok(lungWrap.textContent?.includes("46.5%"));
+    assert.equal(lungWrap.querySelector("button kc-tooltip"), null);
+    assert.ok(lungWrap.querySelector(":scope > kc-tooltip.st-lung-tip"));
+  } finally {
+    window.removeEventListener("location-changed", onLocationChanged);
+    dismissFallbackToast();
+  }
+});
+
+test("status-card helpers cover devices/journal/lung_room overrides, error_above escalation, malformed context_links, and action hint targets", () => {
+  const en = STATUS_CARD_I18N.en;
+
+  // 1. error_above escalates entity-only carbon_filter_replace alerts from warning -> error
+  const warnOnly = collectActiveAlerts(
+    [
+      {
+        entity: "sensor.akf_wear",
+        kind: "carbon_filter_replace",
+        severity: "warning",
+        above: 7600,
+        error_above: 8000,
+      },
+    ],
+    { "sensor.akf_wear": { state: "7750.0", attributes: {} } },
+    en,
+  );
+  assert.equal(warnOnly.length, 1);
+  assert.equal(warnOnly[0].severity, "warning");
+
+  const escalated = collectActiveAlerts(
+    [
+      {
+        entity: "sensor.akf_wear",
+        kind: "carbon_filter_replace",
+        severity: "warning",
+        above: 7600,
+        error_above: 8000,
+      },
+      {
+        entity: "binary_sensor.degraded",
+        kind: "sensor_degraded",
+        severity: "warning",
+      },
+    ],
+    {
+      "sensor.akf_wear": { state: "8000.0", attributes: {} },
+      "binary_sensor.degraded": { state: "on", attributes: {} },
+    },
+    en,
+  );
+  assert.equal(escalated.length, 2);
+  assert.equal(escalated[0].kind, "carbon_filter_replace");
+  assert.equal(escalated[0].severity, "error");
+
+  // 2. resolveTelemetryAlerts honors explicit devices_path, journal_path, and lung_room_path overrides
+  const rawAlerts = [
+    {
+      kind: "device_fault" as const,
+      severity: "error" as const,
+      title: "Fault",
+      detail: "Fan offline",
+      entity_id: "binary_sensor.fault",
+      navigation_path: "/kraut-control/tent-1-devices",
+    },
+    {
+      kind: "sensor_degraded" as const,
+      severity: "warning" as const,
+      title: "Degraded",
+      detail: "",
+      entity_id: "binary_sensor.degraded",
+      navigation_path: "/kraut-control/tent-1-devices",
+    },
+    {
+      kind: "carbon_filter_replace" as const,
+      severity: "warning" as const,
+      title: "Replace filter",
+      detail: "96%",
+      entity_id: null,
+      navigation_path: "/kraut-control/tent-1-journal",
+    },
+    {
+      kind: "lung_room_mold_risk" as const,
+      severity: "error" as const,
+      title: "Mold risk",
+      detail: "68% RH",
+      entity_id: "binary_sensor.room_mold",
+      navigation_path: "/kraut-control/lung-rooms",
+    },
+  ];
+  const relOverrides = resolveTelemetryAlerts(rawAlerts, {
+    devicesPathOverride: "tent-1-devices",
+    journalPathOverride: "tent-1-journal",
+    lungRoomPathOverride: "lung-rooms",
+  });
+  assert.equal(
+    relOverrides.find((a) => a.kind === "device_fault")?.navigationPath,
+    "tent-1-devices",
+  );
+  assert.equal(
+    relOverrides.find((a) => a.kind === "sensor_degraded")?.navigationPath,
+    "tent-1-devices",
+  );
+  assert.equal(
+    relOverrides.find((a) => a.kind === "carbon_filter_replace")?.navigationPath,
+    "tent-1-journal",
+  );
+  assert.equal(
+    relOverrides.find((a) => a.kind === "lung_room_mold_risk")?.navigationPath,
+    "lung-rooms",
+  );
+
+  // Explicit null overrides clear navigationPath (e.g. sidebar_enabled=False)
+  const nullOverrides = resolveTelemetryAlerts(rawAlerts, {
+    devicesPathOverride: null,
+    journalPathOverride: null,
+    lungRoomPathOverride: null,
+  });
+  for (const item of nullOverrides) {
+    assert.equal(item.navigationPath, undefined);
+  }
+
+  // mergeTelemetryCarbonFilterAlert honors journalPathOverride
+  const mergedNull = mergeTelemetryCarbonFilterAlert(
+    [],
+    {
+      wear_hours: 7800,
+      max_hours: 8000,
+      wear_pct: 97,
+      status: "replace",
+      severity: "warning",
+      detail: "97%",
+      entity_id: null,
+      navigation_path: "/kraut-control/tent-1-journal",
+    },
+    en,
+    "/kraut-control/tent-1-journal",
+    { journalPathOverride: null },
+  );
+  assert.equal(mergedNull.length, 1);
+  assert.equal(mergedNull[0].navigationPath, undefined);
+
+  // 3. normalizeContextLinks skips malformed inputs and trims valid ones
+  assert.deepEqual(normalizeContextLinks(null), []);
+  assert.deepEqual(normalizeContextLinks("not-an-array"), []);
+  assert.deepEqual(
+    normalizeContextLinks([
+      null,
+      42,
+      "bad",
+      { label: "   ", path: "/a" },
+      { label: "No path", path: "  " },
+      { label: 123, path: "/b" },
+      { label: "  Tent 1 ", path: "  tent-1  " },
+    ]),
+    [{ label: "Tent 1", path: "tent-1" }],
+  );
+
+  // 4. resolveActionHintTarget maps all hint families and handles missing paths
+  const paths = {
+    journalPath: "tent-1-journal",
+    lungRoomPath: "lung-rooms",
+    devicesPath: "tent-1-devices",
+  };
+  assert.deepEqual(resolveActionHintTarget("check_filter", paths, en), {
+    kind: "akf",
+    path: "tent-1-journal",
+    title: en.open_journal,
+  });
+  assert.deepEqual(resolveActionHintTarget("open_window_cool", paths, en), {
+    kind: "lung_room",
+    path: "lung-rooms",
+    title: en.open_lung_rooms,
+  });
+  assert.deepEqual(resolveActionHintTarget("open_window_dry", paths, en), {
+    kind: "lung_room",
+    path: "lung-rooms",
+    title: en.open_lung_rooms,
+  });
+  assert.deepEqual(resolveActionHintTarget("close_window_heat", paths, en), {
+    kind: "lung_room",
+    path: "lung-rooms",
+    title: en.open_lung_rooms,
+  });
+  assert.deepEqual(resolveActionHintTarget("raise_light", paths, en), {
+    kind: "devices",
+    path: "tent-1-devices",
+    title: en.open_devices,
+  });
+  assert.deepEqual(resolveActionHintTarget("refill_or_empty_appliance", paths, en), {
+    kind: "devices",
+    path: "tent-1-devices",
+    title: en.open_devices,
+  });
+  assert.equal(resolveActionHintTarget("unknown_hint", paths, en), null);
+  assert.equal(resolveActionHintTarget("raise_light", { devicesPath: null }, en), null);
+});
+
+test("status-card handles path overrides, static non-interactive alerts, empty telemetry.alerts precedence, sidebar_enabled=False, and fallback alert watch", async () => {
+  const navPaths: string[] = [];
+  const moreInfoIds: string[] = [];
+  const onNav = (): void => {
+    navPaths.push(window.location.pathname);
+  };
+  const onMoreInfo = (ev: Event): void => {
+    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  };
+  window.addEventListener("location-changed", onNav);
+  window.addEventListener("hass-more-info", onMoreInfo);
+
+  const el = await mountCard(KrautControlStatusCard, { settle: false });
+
+  try {
+    let wsCalls = 0;
+    let activePayload = makeStatusTelemetryPayload({
+      entry_id: "e_custom",
+      growbox: "Flower Tent 1",
+      devices_path: "/kraut-control/flower_tent_1-devices",
+      journal_path: "/kraut-control/flower_tent_1-journal",
+      settings_path: "/kraut-control/settings",
+      // telemetry.alerts without carbon_filter_replace -> merged with telemetry.carbon_filter_replace
+      alerts: [
+        {
+          kind: "device_fault",
+          severity: "error",
+          title: "Exhaust fault",
+          detail: "Offline",
+          entity_id: "binary_sensor.t1_fault",
+          navigation_path: "/kraut-control/flower_tent_1-devices",
+        },
+        {
+          kind: "lung_room_mold_risk",
+          severity: "error",
+          title: "Room mold",
+          detail: "68% RH",
+          entity_id: "binary_sensor.room_mold",
+          navigation_path: "/kraut-control/lung-rooms",
+        },
+      ],
+      carbon_filter_replace: {
+        wear_hours: 7800,
+        max_hours: 8000,
+        wear_pct: 97,
+        status: "replace",
+        severity: "warning",
+        detail: "7,800 / 8,000 h (97%)",
+        entity_id: "sensor.t1_akf_wear",
+        navigation_path: "/kraut-control/flower_tent_1-journal",
+      },
+    });
+
+    const buildHass = (faultState: string, akfState: string): HomeAssistant => ({
+      locale: { language: "en" },
+      user: { is_admin: true },
+      states: {
+        "sensor.t1_status": {
+          state: "out_of_range",
+          attributes: {
+            excluded_actuators_count: 1,
+            excluded_actuator_names: ["Exhaust"],
+            limited_actuators: [
+              {
+                role: "exhaust_fan",
+                role_label: "Exhaust",
+                kind: "user_max",
+                unconstrained_pct: 90,
+                applied_pct: 60,
+                relevant: true,
+              },
+            ],
+            action_hints: [
+              {
+                code: "raise_light",
+                severity: "warning",
+                title: "Raise grow light",
+                detail: "Canopy hot",
+              },
+            ],
+          },
+        },
+        "binary_sensor.t1_fault": { state: faultState },
+        "binary_sensor.room_mold": { state: "on" },
+        "sensor.t1_akf_wear": { state: akfState },
+      },
+      callWS: async <T>(): Promise<T> => {
+        wsCalls += 1;
+        return activePayload as T;
+      },
+    });
+
+    // 1. Custom relative devices_path / journal_path overrides + lung_room_path: null
+    el.setConfig({
+      entity: "sensor.t1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      devices_path: "tent-1-devices",
+      journal_path: "tent-1-journal",
+      lung_room_path: null,
+      alerts: [
+        { entity: "binary_sensor.t1_fault", kind: "device_fault" },
+        { entity: "sensor.t1_akf_wear", kind: "carbon_filter_replace", above: 7600 },
+      ],
+      language: "en",
+    });
+    el.hass = buildHass("off", "7800");
+    await settle(el);
+
+    const root = el.shadowRoot!;
+    assert.equal(wsCalls, 1);
+
+    // Merged carbon_filter_replace uses config.journal_path override; device_fault uses devices_path
+    const faultBtn = root.querySelector<HTMLButtonElement>(
+      'button[data-alert-kind="device_fault"]',
+    )!;
+    const akfBtn = root.querySelector<HTMLButtonElement>(
+      'button[data-alert-kind="carbon_filter_replace"]',
+    )!;
+    const moldBtn = root.querySelector<HTMLButtonElement>(
+      'button[data-alert-kind="lung_room_mold_risk"]',
+    )!;
+    assert.ok(faultBtn && akfBtn && moldBtn);
+    faultBtn.click();
+    assert.ok(navPaths.at(-1)?.endsWith("/tent-1-devices"));
+    akfBtn.click();
+    assert.ok(navPaths.at(-1)?.endsWith("/tent-1-journal"));
+    // lung_room_path: null drops navigationPath so mold alert falls back to more-info with mdi:open-in-new
+    assert.equal(
+      moldBtn.querySelector(".st-alert-affordance")?.getAttribute("icon"),
+      "mdi:open-in-new",
+    );
+    moldBtn.click();
+    assert.equal(moreInfoIds.at(-1), "binary_sensor.room_mold");
+
+    // Display-only devices_path / journal_path update must NOT refetch WS
+    const wsBeforeDisplay = wsCalls;
+    el.setConfig({
+      entity: "sensor.t1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      devices_path: "tent-1-devices-v2",
+      journal_path: "tent-1-journal-v2",
+      lung_room_path: null,
+      alerts: [
+        { entity: "binary_sensor.t1_fault", kind: "device_fault" },
+        { entity: "sensor.t1_akf_wear", kind: "carbon_filter_replace", above: 7600 },
+      ],
+      language: "en",
+    });
+    await settle(el);
+    assert.equal(wsCalls, wsBeforeDisplay);
+
+    // 2. callWS fallback watches config.alerts entity transitions AND carbon_filter_replace.entity_id
+    el.hass = buildHass("on", "7800");
+    await settle(el);
+    assert.equal(wsCalls, wsBeforeDisplay + 1);
+    el.hass = buildHass("on", "8050");
+    await settle(el);
+    assert.equal(wsCalls, wsBeforeDisplay + 2);
+
+    // 3. sidebar_enabled=False (settings_path: null, devices_path: null, journal_path: null) +
+    //    entity-less AKF alert renders non-interactive <div class="... is-static"> without affordance/tooltip
+    activePayload = makeStatusTelemetryPayload({
+      entry_id: "e_nosb",
+      growbox: "Flower Tent 1",
+      devices_path: null,
+      journal_path: null,
+      settings_path: null,
+      alerts: [],
+      carbon_filter_replace: {
+        wear_hours: 8100,
+        max_hours: 8000,
+        wear_pct: 101,
+        status: "replace",
+        severity: "error",
+        detail: "8,100 / 8,000 h (101%)",
+        entity_id: null,
+        navigation_path: null,
+      },
+    });
+    el.setConfig({
+      entity: "sensor.t1_status",
+      growbox: "Flower Tent 1",
+      show_telemetry: true,
+      devices_path: null,
+      journal_path: null,
+      alerts: [{ entity: "binary_sensor.t1_fault", kind: "device_fault" }],
+      language: "en",
+    });
+    el.hass = buildHass("on", "8100");
+    await settle(el);
+
+    // Static AKF alert is a <div> (not a dead <button>), has .is-static, no affordance icon, no title
+    const staticAkf = root.querySelector<HTMLElement>(
+      'div.st-alert-item.is-static[data-alert-kind="carbon_filter_replace"]',
+    );
+    assert.ok(staticAkf);
+    assert.equal(root.querySelector('button[data-alert-kind="carbon_filter_replace"]'), null);
+    assert.equal(staticAkf.querySelector(".st-alert-affordance"), null);
+    assert.equal(staticAkf.getAttribute("title"), null);
+    // telemetry.alerts: [] superseded legacy config.alerts (device_fault is NOT rendered!)
+    assert.equal(root.querySelector('[data-alert-kind="device_fault"]'), null);
+    // sidebar_enabled=False -> Limited chip, Paused chip, and action hint are non-navigable
+    assert.equal(root.querySelector("button[data-limited-settings]"), null);
+    assert.ok(root.querySelector("span[data-limited-settings]"));
+    assert.equal(root.querySelector("button[data-paused-count]"), null);
+    assert.ok(root.querySelector("span[data-paused-count]"));
+    assert.equal(root.querySelector('[data-action="navigate-hint"]'), null);
+  } finally {
+    window.removeEventListener("location-changed", onNav);
+    window.removeEventListener("hass-more-info", onMoreInfo);
     dismissFallbackToast();
   }
 });

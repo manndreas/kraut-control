@@ -119,7 +119,7 @@ Occasionally you need to move your daily `lights_on_time` — for example to run
 - **Three Light Intensity Modes:** Choose `manual_percent`, automatic `phase_preset` dimming (`35%` → `100%` → `95%`), or sensor-guided `ppfd_target` control when a canopy light sensor is linked.
 - **Automatic `lx → PPFD` Conversion & Live DLI:** Any Home Assistant `illuminance` sensor converts automatically via the configurable **Lux-to-PPFD conversion factor** (default `0.0185`) to track live `daily_light_integral` (`mol/m²/d`).
 - **Thermal Dimming & Sunrise/Sunset Ramps:** Linear thermal dimming begins at `31 °C` (`P1`), critical light shutoff protects at `43 °C` (`P0`), and gentle 20-minute sunrise/sunset ramps avoid sudden stomatal shock.
-- **Gradual Schedule Shifts & Phase Plan:** Use `kraut_control.shift_lights_on_time` to move `lights_on_time` in daily steps (default `30 min/day`, including across midnight) while guaranteeing flowering nights never shrink and `P2` Pre-Dark Purge stays aligned. Track optional target durations per phase on the **Run & Maintenance** card (strictly advisory — phases never switch automatically).
+- **Gradual Schedule Shifts & Phase Plan:** Use **Settings → Light & photoperiod → Shift lights-on time gradually** (or `kraut_control.shift_lights_on_time`) to move `lights_on_time` in daily steps (default `30 min/day`, including across midnight) while guaranteeing flowering nights never shrink and `P2` Pre-Dark Purge stays aligned. Track optional target durations per phase on the **Run & Maintenance** card (strictly advisory — phases never switch automatically).
 
 ## Scientific References
 

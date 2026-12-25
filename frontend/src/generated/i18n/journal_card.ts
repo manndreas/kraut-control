@@ -6,8 +6,8 @@
 
 export const JOURNAL_CARD_I18N = {
   "en": {
-    "title": "Grow Journal & timeline",
-    "loading": "Loading Grow Journal…",
+    "title": "Grow journal & timeline",
+    "loading": "Loading grow journal…",
     "empty_no_growbox": "No loaded KrautControl growbox found.",
     "empty_timeline": "No journal entries or phase milestones recorded for this run yet.",
     "run_switcher_label": "Select grow run",
@@ -182,7 +182,9 @@ export const JOURNAL_CARD_I18N = {
     "export_fetch_unavailable": "Authenticated HTTP fetch unavailable.",
     "export_missing_url": "Missing ZIP export URL.",
     "export_ws_unavailable": "Home Assistant WebSocket connection unavailable.",
-    "export_missing_entity": "Missing growbox status entity."
+    "export_missing_entity": "Missing growbox status entity.",
+    "jump_to_run": "Run & maintenance",
+    "jump_to_run_aria": "Jump to Run & maintenance"
   },
   "de": {
     "title": "Grow-Tagebuch & Verlauf",
@@ -361,7 +363,9 @@ export const JOURNAL_CARD_I18N = {
     "export_fetch_unavailable": "Authentifizierter HTTP-Abruf nicht verfügbar.",
     "export_missing_url": "ZIP-Export-URL fehlt.",
     "export_ws_unavailable": "Home-Assistant-WebSocket-Verbindung nicht verfügbar.",
-    "export_missing_entity": "Growbox-Statusentität fehlt."
+    "export_missing_entity": "Growbox-Statusentität fehlt.",
+    "jump_to_run": "Durchgang & Wartung",
+    "jump_to_run_aria": "Zu Durchgang & Wartung springen"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

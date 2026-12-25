@@ -848,7 +848,7 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_phase_day',
-                    'name': 'Day',
+                    'name': 'Phase day',
                     'state_content': list([
                       'name',
                       'state',
@@ -872,11 +872,13 @@
                     'detail_attribute': 'fault_summary',
                     'entity': 'binary_sensor.snapshot_growbox_device_or_sensor_fault',
                     'kind': 'device_fault',
+                    'navigation_path': 'snapshot_growbox-devices',
                     'severity': 'error',
                   }),
                   dict({
                     'entity': 'binary_sensor.snapshot_growbox_sensor_fusion_degraded',
                     'kind': 'sensor_degraded',
+                    'navigation_path': 'snapshot_growbox-devices',
                     'severity': 'warning',
                   }),
                   dict({
@@ -905,16 +907,21 @@
                     'severity': 'warning',
                   }),
                 ]),
+                'devices_path': 'snapshot_growbox-devices',
                 'entity': 'sensor.snapshot_growbox_controller_status',
                 'field_guide_path': 'field-guide',
                 'grid_options': dict({
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'growbox': 'Snapshot Growbox',
+                'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
+                'lung_room_path': 'lung-rooms',
                 'maintenance_pause_ends_entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
                 'manual_hold_ends_entity': 'sensor.snapshot_growbox_manual_hold_ends',
                 'resume_entity': 'button.snapshot_growbox_resume_autopilot',
+                'show_telemetry': True,
                 'type': 'custom:kraut-control-status-card',
               }),
               dict({
@@ -1123,7 +1130,7 @@
                 'type': 'tile',
               }),
               dict({
-                'color': 'yellow',
+                'color': 'amber',
                 'entity': 'button.snapshot_growbox_inspection_light_10_min',
                 'grid_options': dict({
                   'columns': 6,
@@ -1154,9 +1161,31 @@
                   'rows': 'auto',
                 }),
                 'growbox': 'Snapshot Growbox',
-                'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
+                'show_journal': False,
                 'type': 'custom:kraut-control-nav-card',
+              }),
+              dict({
+                'heading': 'Run & journal',
+                'heading_style': 'title',
+                'icon': 'mdi:chart-box-outline',
+                'tap_action': dict({
+                  'action': 'navigate',
+                  'navigation_path': 'snapshot_growbox-journal',
+                }),
+                'type': 'heading',
+              }),
+              dict({
+                'compact': True,
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'navigation_path': 'snapshot_growbox-journal',
+                'show_header': False,
+                'type': 'custom:kraut-control-run-card',
               }),
             ]),
             'type': 'grid',
@@ -1237,6 +1266,7 @@
                 'growbox': 'Snapshot Growbox',
                 'language': 'en',
                 'show_header': False,
+                'suppress_redundant_alerts': True,
                 'type': 'custom:kraut-control-irrigation-card',
               }),
             ]),
@@ -1276,6 +1306,7 @@
                 'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
                 'show_header': False,
+                'suppress_redundant_alerts': True,
                 'type': 'custom:kraut-control-curing-card',
               }),
             ]),
@@ -1295,7 +1326,7 @@
           dict({
             'cards': list([
               dict({
-                'heading': 'Grow Journal & timeline',
+                'heading': 'Grow journal & timeline',
                 'heading_style': 'title',
                 'icon': 'mdi:notebook-edit-outline',
                 'type': 'heading',
@@ -1353,25 +1384,6 @@
                 'show_header': False,
                 'type': 'custom:kraut-control-phase-tip-card',
               }),
-              dict({
-                'heading': 'Activity',
-                'heading_style': 'title',
-                'icon': 'mdi:history',
-                'type': 'heading',
-              }),
-              dict({
-                'entities': list([
-                  'sensor.snapshot_growbox_controller_status',
-                  'sensor.basement_room_status',
-                  'sensor.main_bed_irrigation_status',
-                ]),
-                'grid_options': dict({
-                  'columns': 'full',
-                  'rows': 8,
-                }),
-                'hours_to_show': 24,
-                'type': 'logbook',
-              }),
             ]),
             'type': 'grid',
           }),
@@ -1410,6 +1422,31 @@
             'column_span': 2,
             'type': 'grid',
           }),
+          dict({
+            'cards': list([
+              dict({
+                'heading': 'Activity',
+                'heading_style': 'title',
+                'icon': 'mdi:history',
+                'type': 'heading',
+              }),
+              dict({
+                'entities': list([
+                  'sensor.snapshot_growbox_controller_status',
+                  'sensor.basement_room_status',
+                  'sensor.main_bed_irrigation_status',
+                ]),
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 7,
+                }),
+                'hours_to_show': 24,
+                'type': 'logbook',
+              }),
+            ]),
+            'column_span': 2,
+            'type': 'grid',
+          }),
         ]),
         'subview': True,
         'title': 'Snapshot Growbox · Devices & control',
@@ -1437,6 +1474,12 @@
                     'severity': 'error',
                   }),
                 ]),
+                'context_links': list([
+                  dict({
+                    'label': 'Snapshot Growbox',
+                    'path': 'snapshot_growbox',
+                  }),
+                ]),
                 'context_subtitle': 'Growboxes: Snapshot Growbox',
                 'entity': 'sensor.basement_room_status',
                 'field_guide_path': 'field-guide',
@@ -1459,64 +1502,17 @@
                 'type': 'heading',
               }),
               dict({
-                'detail': 2,
-                'entity': 'sensor.basement_room_temperature',
-                'graph': 'line',
+                'default_metric': 'temp',
                 'grid_options': dict({
-                  'columns': 6,
-                  'rows': 2,
-                }),
-                'hours_to_show': 24,
-                'name': 'Temperature',
-                'type': 'sensor',
-              }),
-              dict({
-                'detail': 2,
-                'entity': 'sensor.basement_room_humidity',
-                'graph': 'line',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 2,
-                }),
-                'hours_to_show': 24,
-                'name': 'Humidity',
-                'type': 'sensor',
-              }),
-              dict({
-                'entity': 'sensor.basement_room_air_vpd',
-                'grid_options': dict({
-                  'columns': 6,
+                  'columns': 'full',
                   'rows': 'auto',
                 }),
-                'name': 'Air VPD',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.basement_room_dew_point',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Dew point',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.basement_room_absolute_humidity',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Abs. humidity',
-                'type': 'tile',
-              }),
-              dict({
-                'entity': 'sensor.basement_room_tent_to_room_moisture_delta',
-                'grid_options': dict({
-                  'columns': 6,
-                  'rows': 'auto',
-                }),
-                'name': 'Δ Moisture',
-                'type': 'tile',
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'scope': 'lung_room',
+                'show_header': False,
+                'suppress_mold_alert_banner': True,
+                'type': 'custom:kraut-control-climate-chart-card',
               }),
             ]),
             'type': 'grid',
@@ -2058,7 +2054,7 @@
                           dict({
                             'advisor_status': '',
                             'advisor_status_label': '',
-                            'detail': '1 Zone(n) · Pulse & Soak VWC',
+                            'detail': '1 Zone · Pulse & Soak VWC',
                             'importance': 'optional',
                             'importance_label': 'Optional',
                             'label': 'Bewässerung',
@@ -2192,7 +2188,7 @@
                           dict({
                             'advisor_status': '',
                             'advisor_status_label': '',
-                            'detail': '1 zone(s) · Pulse & Soak VWC',
+                            'detail': '1 zone · Pulse & soak VWC',
                             'importance': 'optional',
                             'importance_label': 'Optional',
                             'label': 'Irrigation',
@@ -2273,7 +2269,7 @@
                     'lights_on_delay_min': 30,
                     'names': dict({
                       'de': 'Living Soil',
-                      'en': 'Living Soil',
+                      'en': 'Living soil',
                     }),
                     'pulse_seconds': 15,
                     'soak_minutes': 8,
@@ -3016,7 +3012,7 @@
       'overdue_days': 0,
       'phase_day': 21,
       'phase_plan': dict({
-        'drying': 10,
+        'drying': 14,
         'early_flower': 21,
         'early_veg': 15,
         'late_flower': 7,
@@ -5041,7 +5037,7 @@
     'object_id_base': 'Tent-to-room moisture delta',
     'options': dict({
       'sensor': dict({
-        'suggested_display_precision': 2,
+        'suggested_display_precision': 1,
       }),
     }),
     'original_device_class': None,
@@ -5733,7 +5729,7 @@
         'emergency_leak_lockout',
       ]),
       'phase_plan_days': dict({
-        'drying': 10,
+        'drying': 14,
         'early_flower': 21,
         'early_veg': 15,
         'late_flower': 7,
@@ -6243,7 +6239,7 @@
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_projected_run_electricity_cost-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
-      'assumed_remaining_days': 18,
+      'assumed_remaining_days': 22,
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'monetary',
       'elapsed_hours': 480.0,
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'Snapshot Growbox Projected run electricity cost',

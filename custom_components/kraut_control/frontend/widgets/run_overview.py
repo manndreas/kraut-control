@@ -38,9 +38,11 @@ from ...engine import (
     is_phase_plan_due,
     resolve_phase_plan_days,
 )
+from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or
 from ...persistence import StoredGrowboxState
 from ...runs.metrics import resolve_run_display_name
+from ...runs.snapshots import unique_run_media
 from ..schemas import (
     HarvestSlotPreference,
     RunCarbonFilterPayload,
@@ -54,21 +56,16 @@ from ..schemas import (
     RunPhasePlanPayload,
     RunPhasePlanStatus,
 )
-from .common import WidgetContext, resolve_widget_context
+from .common import (
+    VALID_LIMITING_FACTORS,
+    WidgetContext,
+    is_note_journal_entry,
+    resolve_widget_context,
+)
 from .light_cycle import _serialize_lights_on_shift
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
-
-_VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
-    "optimal": "optimal",
-    "temperature": "temperature",
-    "vpd": "vpd",
-    "humidity": "humidity",
-    "mold_risk": "mold_risk",
-    "humidity_ceiling": "humidity_ceiling",
-    "sensor_unavailable": "sensor_unavailable",
-}
 
 
 def _resolve_live_power(
@@ -385,6 +382,7 @@ def _build_carbon_filter_payload(
         "max_hours": max_hours,
         "wear_pct": wear_pct,
         "status": status,
+        "severity": wear.severity,
         "current_multiplier": multiplier,
         "canopy_rh_pct": canopy_rh,
         "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
@@ -435,11 +433,15 @@ def build_run_overview_response(
         stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
     )
 
-    breakdown = data.result.stability_breakdown if data is not None else None
-    raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
-    limiting_factor: RunLimitingFactor = _VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
-
-    stability = resolve_stability_summary(data.result if data is not None else None, counters)
+    temp_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_temperature"))
+    rh_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_humidity"))
+    stability = resolve_stability_summary(
+        data.result if data is not None else None,
+        counters,
+        climate_sensors_unavailable=temp_unavail and rh_unavail,
+    )
+    raw_limiting = stability.limiting_factor or "optimal"
+    limiting_factor: RunLimitingFactor = VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
     stability_current = stability.current_pct
     stability_level = stability.level
     stability_run_avg = stability.run_avg_pct
@@ -478,6 +480,11 @@ def build_run_overview_response(
         now_utc, counters=counters, fresh_config=True
     ).active_shift
     lights_on_shift_payload = _serialize_lights_on_shift(active_shift)
+    nav = ctx.nav_paths()
+    journal_entry_count = sum(
+        1 for item in stored.current_run_journal if is_note_journal_entry(item)
+    )
+    journal_photo_count = len(unique_run_media(stored.current_run_journal))
 
     return {
         "found": True,
@@ -508,5 +515,10 @@ def build_run_overview_response(
             "run_day": ctx.entity_id("run_day"),
             "stability_score": ctx.entity_id("stability_score"),
         },
+        "journal_entry_count": journal_entry_count,
+        "journal_photo_count": journal_photo_count,
+        "journal_path": nav.journal_path,
+        "devices_path": nav.devices_path,
+        "settings_path": nav.settings_path,
         "server_now_utc": now_utc.isoformat(),
     }

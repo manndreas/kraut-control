@@ -22,6 +22,7 @@ from .camera import (
 from .climate import (
     AiUploadPhotoPayload,
     ClimateProbeInfo,
+    ClimateRoomDiagnostics,
     ClimateStratificationInfo,
     ClimateTargetsBandConfig,
     ClimateTargetsEntities,
@@ -29,6 +30,7 @@ from .climate import (
     ClimateTargetsPayload,
     ClimateTargetsPhotoperiod,
     ClimateTargetsUnavailable,
+    LungRoomMoistureDeltaItem,
 )
 from .common import (
     ActuatorCapacityState,
@@ -38,6 +40,7 @@ from .common import (
     CameraCaptureBlockReason,
     CameraViewMode,
     ClimateProbeMetric,
+    ClimateTargetsScope,
     CuringEquilibriumState,
     CuringJarRhStatus,
     CuringMetricCheckStatus,
@@ -58,6 +61,7 @@ from .common import (
     OverviewAlertSeverity,
     OverviewMetricStatus,
     OverviewTimerKind,
+    RunCarbonFilterSeverity,
     RunCarbonFilterStatus,
     RunForecastMethod,
     RunLimitingFactor,
@@ -164,6 +168,12 @@ from .settings import (
     SettingsSourceKind,
     SettingsUpdateResultPayload,
 )
+from .status import (
+    StatusActuatorChip,
+    StatusCarbonFilterAlert,
+    StatusLungRoomContext,
+    StatusTelemetryPayload,
+)
 
 __all__ = [
     "ActiveEntrySummary",
@@ -184,12 +194,14 @@ __all__ = [
     "ClimateConflictKind",
     "ClimateProbeInfo",
     "ClimateProbeMetric",
+    "ClimateRoomDiagnostics",
     "ClimateStratificationInfo",
     "ClimateTargetsBandConfig",
     "ClimateTargetsEntities",
     "ClimateTargetsLive",
     "ClimateTargetsPayload",
     "ClimateTargetsPhotoperiod",
+    "ClimateTargetsScope",
     "ClimateTargetsUnavailable",
     "CuringClimateCheck",
     "CuringContainerEntities",
@@ -233,6 +245,7 @@ __all__ = [
     "LightsOnShiftDirection",
     "LightsOnShiftPayload",
     "LiveTelemetrySnapshot",
+    "LungRoomMoistureDeltaItem",
     "NavSummaryPayload",
     "NumberBand",
     "OverviewActionHintItem",
@@ -257,6 +270,7 @@ __all__ = [
     "PhaseTipSubstrateNote",
     "PhaseTipTarget",
     "RunCarbonFilterPayload",
+    "RunCarbonFilterSeverity",
     "RunCarbonFilterStatus",
     "RunEnergyPayload",
     "RunEnergyRoleItem",
@@ -293,7 +307,11 @@ __all__ = [
     "SetupAdvisorReport",
     "SetupCapabilityItem",
     "SetupRecommendationItem",
+    "StatusActuatorChip",
     "StatusAlertConfigPayload",
+    "StatusCarbonFilterAlert",
+    "StatusLungRoomContext",
+    "StatusTelemetryPayload",
     "SubstrateLocaleFields",
     "SubstrateReference",
     "TentContext",

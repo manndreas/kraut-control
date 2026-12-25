@@ -6,7 +6,7 @@
 
 export const CURING_CARD_I18N = {
   "en": {
-    "title": "Drying & Curing",
+    "title": "Drying & curing",
     "loading": "Loading drying & curing status…",
     "load_error": "Could not load drying & curing data.",
     "retry": "Retry",
@@ -31,7 +31,7 @@ export const CURING_CARD_I18N = {
     "eq_state_waiting_rh": "Waiting for passive {low}–{high}% RH",
     "eq_state_unavailable": "Tent humidity sensor unavailable",
     "eq_ready_badge": "Ready",
-    "eq_next_step_btn": "Finish drying in Run & Maintenance",
+    "eq_next_step_btn": "Finish drying in Run & maintenance",
     "aria_eq_progress": "Drying equilibrium progress {hours} of {target} hours ({pct}%)",
     "curing_title": "Curing",
     "curing_tooltip_label": "About curing",
@@ -68,9 +68,9 @@ export const CURING_CARD_I18N = {
     "aria_jar_temp_btn": "{name} temperature {value} — {details}",
     "aria_jar_temp_readonly": "{name} temperature {value}",
     "age_just_now": "just now",
-    "age_minutes": "{m}m ago",
-    "age_hours": "{h}h ago",
-    "age_days": "{d}d ago",
+    "age_minutes": "{m} min ago",
+    "age_hours": "{h} h ago",
+    "age_days": "{d} d ago",
     "log_burp_btn": "Log burp",
     "log_burp_btn_due": "Log burp ({count})",
     "log_burp_saving": "Logging…",
@@ -80,9 +80,12 @@ export const CURING_CARD_I18N = {
     "log_burp_logged_hint": "Logged {age}",
     "log_burp_note_prefix": "Burped curing containers",
     "log_burp_note_single": "Burped {name}",
-    "log_burp_toast": "Burp logged to Grow Journal.",
+    "log_burp_toast": "Burp logged to grow journal.",
     "log_burp_error": "Could not log burp entry:",
-    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries the contents further."
+    "log_burp_too_dry_warn": "Warning: at least one selected container is below 55% RH — burping dries the contents further.",
+    "drying_day_planned": "Plan: {days} d",
+    "add_container_btn": "Add curing container",
+    "empty_drying_containers_hint": "No curing containers configured yet — add jars in the integration to track curing RH and burp reminders."
   },
   "de": {
     "title": "Trocknung & Curing",
@@ -161,7 +164,10 @@ export const CURING_CARD_I18N = {
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Tagebuch protokolliert.",
     "log_burp_error": "Lüften konnte nicht protokolliert werden:",
-    "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus."
+    "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus.",
+    "drying_day_planned": "Plan: {days} T.",
+    "add_container_btn": "Curing-Behälter hinzufügen",
+    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen."
   }
 } as const;
 export type CuringCardI18nKey = keyof typeof CURING_CARD_I18N.en;

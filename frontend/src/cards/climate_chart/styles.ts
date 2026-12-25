@@ -80,7 +80,7 @@ export const CLIMATE_CHART_STYLES = css`
     padding: 8px 10px;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
-    background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     font-family: inherit;
     cursor: pointer;
@@ -403,11 +403,7 @@ export const CLIMATE_CHART_STYLES = css`
     width: 100%;
     height: 100%;
     border-radius: var(--kc-radius-s, 6px);
-    background: color-mix(
-      in srgb,
-      var(--secondary-background-color, rgba(127, 127, 127, 0.08)) 65%,
-      transparent
-    );
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.2));
     box-sizing: border-box;
   }
@@ -546,6 +542,9 @@ export const CLIMATE_CHART_STYLES = css`
     line-height: 1.35;
     font-variant-numeric: tabular-nums;
   }
+  .cc-legend.is-lung-room {
+    min-height: 0;
+  }
   .cc-legend.is-placeholder {
     border-top-color: transparent;
   }
@@ -659,6 +658,71 @@ export const CLIMATE_CHART_STYLES = css`
     border-top-style: dotted;
   }
 
+  /* ── Tier 5: Lung Room Psychrometric Diagnostics Strip ─────────────────── */
+  .cc-room-diag {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--kc-divider);
+  }
+  .cc-diag-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cc-diag-chip {
+    gap: 5px;
+    min-width: 0;
+    padding-inline: 9px;
+    font-weight: 500;
+    color: var(--primary-text-color);
+    max-width: 100%;
+  }
+  .cc-diag-chip.is-static {
+    cursor: default;
+  }
+  .cc-diag-chip ha-icon:first-child {
+    --mdc-icon-size: 14px;
+    color: var(--kc-primary-icon);
+    flex-shrink: 0;
+  }
+  .cc-diag-chip .kc-drill-icon {
+    --mdc-icon-size: 11px;
+    color: var(--kc-text-muted);
+    opacity: 0.72;
+    flex-shrink: 0;
+  }
+  button.cc-diag-chip:hover .kc-drill-icon,
+  button.cc-diag-chip:focus-visible .kc-drill-icon {
+    opacity: 1;
+    color: var(--kc-primary-icon);
+  }
+  .cc-diag-lbl {
+    color: var(--kc-text-muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cc-diag-val {
+    font-weight: 600;
+    color: var(--primary-text-color);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .cc-diag-tip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: 0px;
+    flex-shrink: 0;
+  }
+
   /* ── Calm Plot-Area Fallback States & Card Skeleton (uses KC_CARD_CHROME_STYLES .kc-empty-box) ── */
   .cc-skel-tabs {
     display: grid;
@@ -682,13 +746,13 @@ export const CLIMATE_CHART_STYLES = css`
 
   /* Reserve 2 wrapped legend rows on mid-width desktop cards so VPD ↔ 7d RH / multi-probe never jumps. */
   @container (min-width: 501px) and (max-width: 780px) {
-    .cc-legend.has-probe-meta {
+    .cc-legend.has-probe-meta:not(.is-lung-room) {
       min-height: 70px;
     }
   }
 
   @container (min-width: 501px) and (max-width: 660px) {
-    .cc-legend {
+    .cc-legend:not(.is-lung-room) {
       min-height: 68px;
     }
   }
@@ -706,17 +770,17 @@ export const CLIMATE_CHART_STYLES = css`
       margin-left: 0;
     }
     /* Keep single-probe cards compact (3 wrapped rows max at 7d RH); reserve 4 rows only with probe/stratification chips. */
-    .cc-legend {
+    .cc-legend:not(.is-lung-room) {
       min-height: 80px;
     }
-    .cc-legend.has-probe-meta {
+    .cc-legend.has-probe-meta:not(.is-lung-room) {
       min-height: 98px;
     }
   }
 
   /* At 1-col desktop widths (381-500px), single-probe 7d RH fits cleanly in 2 rows (avoid excess whitespace). */
   @container (min-width: 381px) and (max-width: 500px) {
-    .cc-legend:not(.has-probe-meta) {
+    .cc-legend:not(.has-probe-meta):not(.is-lung-room) {
       min-height: 54px;
     }
   }
