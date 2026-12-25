@@ -1277,34 +1277,20 @@ async def test_climate_cold_boot_typing_dual_mode_and_safe_setback(
     await arbiter.async_unregister_growbox("entry_b01", room_key, now_utc=now)
 
 
-async def test_number_step_floor_climate_step_deadband_nan_and_select_case(
+async def test_number_step_floor_climate_step_deadband_and_select_case(
     hass: HomeAssistant,
 ) -> None:
-    """Verify step floor, climate step deadband, NaN safety, and case-insensitive select presets."""
+    """Verify number step floor, climate step deadband, and case-insensitive select presets."""
     from homeassistant.components.climate import ClimateEntityFeature
-    from homeassistant.components.cover import CoverEntityFeature
-    from homeassistant.components.humidifier import HumidifierEntityFeature
-    from homeassistant.components.valve import ValveEntityFeature
 
-    from custom_components.kraut_control.adapters import (
-        CoverActuatorAdapter,
-        HumidifierActuatorAdapter,
-        LightActuatorAdapter,
-        SelectActuatorAdapter,
-        ValveActuatorAdapter,
-    )
+    from custom_components.kraut_control.adapters import SelectActuatorAdapter
 
     calls = register_recording_services(
         hass,
         {
-            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
-            "light": ("turn_on", "turn_off"),
             "number": ("set_value",),
             "select": ("select_option",),
-            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
             "climate": ("set_hvac_mode", "set_temperature"),
-            "valve": ("open_valve", "close_valve", "set_valve_position"),
-            "cover": ("open_cover", "close_cover", "set_cover_position"),
         },
     )
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
@@ -1390,7 +1376,63 @@ async def test_number_step_floor_climate_step_deadband_nan_and_select_case(
     )
     assert res_trv_off.coalesced is True
 
-    # Non-finite level_pct (NaN / Inf) never crashes any entity or composite adapter
+    # SelectActuatorAdapter resolves preset_mode case-insensitively against options
+    hass.states.async_set("select.cased_fan", "Off", {"options": ["Off", "Low", "High"]})
+    sel_cased = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.cased_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.cased_fan",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_sel = await sel_cased.async_apply(
+        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
+        now_utc=now,
+    )
+    assert res_sel.dispatched is True
+    assert calls[-1].data["option"] == "High"
+    hass.states.async_set("select.cased_fan", "High", {"options": ["Off", "Low", "High"]})
+    res_sel_conv = await sel_cased.async_apply(
+        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
+        now_utc=now,
+    )
+    assert res_sel_conv.coalesced is True
+
+
+async def test_adapters_handle_non_finite_level_pct_safely(
+    hass: HomeAssistant,
+) -> None:
+    """Verify non-finite level_pct (NaN / Inf) never crashes any entity or composite adapter."""
+    from homeassistant.components.climate import ClimateEntityFeature
+    from homeassistant.components.cover import CoverEntityFeature
+    from homeassistant.components.humidifier import HumidifierEntityFeature
+    from homeassistant.components.valve import ValveEntityFeature
+
+    from custom_components.kraut_control.adapters import (
+        CoverActuatorAdapter,
+        HumidifierActuatorAdapter,
+        LightActuatorAdapter,
+        SelectActuatorAdapter,
+        ValveActuatorAdapter,
+    )
+
+    register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "light": ("turn_on", "turn_off"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
     hass.states.async_set(
         "fan.nan_safe",
         "off",
@@ -1506,29 +1548,6 @@ async def test_number_step_floor_climate_step_deadband_nan_and_select_case(
                 now_utc=now,
             )
             assert res.failed is False
-
-    # SelectActuatorAdapter resolves preset_mode case-insensitively against options
-    hass.states.async_set("select.cased_fan", "Off", {"options": ["Off", "Low", "High"]})
-    sel_cased = SelectActuatorAdapter(
-        hass,
-        actuator_id="select.cased_fan",
-        role=ActuatorRole.EXHAUST_FAN,
-        entity_id="select.cased_fan",
-        write_guard=no_guard,
-    )
-    calls.clear()
-    res_sel = await sel_cased.async_apply(
-        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
-        now_utc=now,
-    )
-    assert res_sel.dispatched is True
-    assert calls[-1].data["option"] == "High"
-    hass.states.async_set("select.cased_fan", "High", {"options": ["Off", "Low", "High"]})
-    res_sel_conv = await sel_cased.async_apply(
-        ActuatorCommand("select.cased_fan", ActuatorRole.EXHAUST_FAN, True, preset_mode="high"),
-        now_utc=now,
-    )
-    assert res_sel_conv.coalesced is True
 
 
 async def test_shared_room_climate_dehumidifier_and_climate_adapter_optimizations(

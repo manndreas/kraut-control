@@ -983,20 +983,11 @@ def test_reconcile_lung_room_assist_status_reasons_and_unmet_demand() -> None:
     )
 
 
-def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() -> None:
-    """Verify arbiter priority safety, P1 thermal override, quiet isolation, and KWL reconciliation."""
-    from custom_components.kraut_control.engine import (
-        ActuatorCommand,
-        LungRoomArbitrationResult,
-        LungRoomAssistContext,
-        LungRoomStatus,
-        deduplicate_commands,
-        reconcile_lung_room_assist,
-    )
-    from custom_components.kraut_control.engine.models import UnmetDemandCounters
+def test_arbiter_dedup_p1_mutual_exclusion_thermal_override_and_quiet_isolation() -> None:
+    """Verify arbiter priority safety, P1 mutual exclusion, thermal override, and quiet isolation."""
+    from custom_components.kraut_control.engine import ActuatorCommand, deduplicate_commands
 
     now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
-    prev_tick = now - timedelta(minutes=30)
 
     # deduplicate_commands never lets P3 turn_on=True override a P1 safety cutoff
     dedup = deduplicate_commands(
@@ -1141,6 +1132,22 @@ def test_arbiter_priority_safety_thermal_p1_quiet_isolation_and_vent_assist() ->
         SharedLungRoomTargets(ventilation_id="fan.kwl"),
     )
     assert mixed_quiet.commands[0].level_pct == pytest.approx(45.0)
+
+
+def test_arbiter_setpoint_clamping_mold_reason_preservation_and_kwl_reconciliation() -> None:
+    """Verify setpoint clamping, mold-guard reason preservation, and KWL assist reconciliation."""
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        LungRoomArbitrationResult,
+        LungRoomAssistContext,
+        LungRoomStatus,
+        reconcile_lung_room_assist,
+    )
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
+
+    now = datetime(2026, 7, 15, 23, 30, tzinfo=UTC)
+    prev_tick = now - timedelta(minutes=30)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
     # Target room temp is clamped into [min, max] on both sides, and dehum setpoint >= 30%
     seedling = resolve_effective_targets(GrowthPhase.SEEDLING)

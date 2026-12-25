@@ -706,10 +706,10 @@ def test_adapter_factory_all_domains_and_tent_builder(hass: HomeAssistant) -> No
     assert isinstance(built_std["fan.inline"], FanActuatorAdapter)
 
 
-async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
+async def test_standard_adapters_unavailable_fallbacks_and_edge_branches(
     hass: HomeAssistant,
 ) -> None:
-    """Verify offline state handling, preset convergence, and composite edge branches."""
+    """Verify offline state handling, preset convergence, and standard adapter edge branches."""
     calls = register_recording_services(
         hass,
         {
@@ -853,6 +853,22 @@ async def test_adapter_unavailable_fallbacks_presets_and_edge_branches(
         write_guard=no_guard,
     )
     assert cov_simple.read_snapshot(now_utc=now).level_pct == 100.0
+
+
+async def test_composite_adapters_uis_and_room_ventilation_edge_branches(
+    hass: HomeAssistant,
+) -> None:
+    """Verify UIS standalone/conflict and RoomVentilationAdapter select/fan edge branches."""
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "number": ("set_value",),
+            "select": ("select_option",),
+        },
+    )
+    now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # AC Infinity UIS: standalone speed number (no mode select), invalid states, and auto_takeover
     uis_speed_only = AcInfinityUisAdapter(

@@ -164,8 +164,8 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     assert stby_res.status is ControllerStatus.STANDBY
 
 
-def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety() -> None:
-    """Verify cycle-guard mutual exclusion, P0/P1 overrides, light guards, & drying blip."""
+def test_mutual_exclusion_cycle_guards_and_emergency_priorities() -> None:
+    """Verify P0/P1 emergency overrides and P3 cycle-guard mutual exclusion across all pairs."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     recent = now - timedelta(seconds=30)
@@ -280,7 +280,13 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert p3_ch[ActuatorRole.HEATER].turn_on is False
     assert p3_ch[ActuatorRole.HEATER].reason_key == "mutual_exclusion_guard"
 
-    # 4) Standby suppresses false light wattage/door alerts, yet still enforces P0 leak lockout!
+
+def test_standby_safety_transition_boundary_and_drying_intervention_guards() -> None:
+    """Verify Standby P0 leak lockout, light transition boundary, drying blip, and interventions."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    targets = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+
+    # 1) Standby suppresses false light wattage/door alerts, yet still enforces P0 leak lockout!
     stby_acts = (
         ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0, power_w=0.0),
         ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
@@ -315,7 +321,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     assert len(stby_leak.commands) == 1
     assert stby_leak.commands[0].turn_on is False
 
-    # 5) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms.
+    # 2) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms.
     boundary_res = evaluate_tick(
         make_tick(
             now,
@@ -334,7 +340,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     )
     assert not any(ev.code == "grow_light_no_power" for ev in boundary_res.safety_events)
 
-    # 6) Drying equilibrium survives a transient sensor blip without resetting to 0h,
+    # 3) Drying equilibrium survives a transient sensor blip without resetting to 0h,
     # and Advisor mode tracks observed OFF light without integrating fake DLI
     dry_blip = evaluate_tick(
         make_tick(
@@ -374,7 +380,7 @@ def test_mutual_exclusion_cycle_guards_emergency_priorities_and_standby_safety()
     )
     assert adv_off_light.counters.accumulated_dli_mol_m2_d == pytest.approx(5.0)
 
-    # 7) Drying active_moisture_intervention matches physical hardware in Advisor/Standby
+    # 4) Drying active_moisture_intervention matches physical hardware in Advisor/Standby
     # and respects excluded/manual-hold running appliances in Autopilot
     dry_targets = resolve_effective_targets(GrowthPhase.DRYING)
     adv_dehum_off = evaluate_tick(
@@ -711,14 +717,11 @@ def test_actuator_power_loss_watchdogs() -> None:
     ]
 
 
-def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() -> None:
-    """Regression tests for safety hierarchy, status honesty, no-exhaust PI, and mutual exclusion."""
-    import math
-
+def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
+    """Verify P1 nighttime/mold hierarchy, status honesty, and missing/excluded exhaust staging."""
     now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
     recent = now - timedelta(seconds=30)
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
-    drying = resolve_effective_targets(GrowthPhase.DRYING)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
     # Nighttime overheating (38 °C < 43 °C P0) must override P4 quiet hours & cycle guards!
@@ -856,6 +859,16 @@ def test_safety_hierarchy_status_honesty_no_exhaust_pi_and_mutual_exclusion() ->
         )
     )
     assert next(c for c in excl_exh_cool.commands if c.role is ActuatorRole.COOLER).turn_on
+
+
+def test_drying_pi_scaling_held_heater_exclusion_and_counter_edge_guards() -> None:
+    """Verify drying PI dt scaling, manual-hold exclusion, unmet counters, and clock/power guards."""
+    import math
+
+    now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
     # Exhaust PI integrates rh_excess in DRYING even when VPD is in band, and scales with dt
     # RH 55-60%, VPD 0.75-1.05; 20 °C/61.5% -> VPD ~0.90 (in band)

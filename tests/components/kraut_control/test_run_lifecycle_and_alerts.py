@@ -10,6 +10,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
@@ -370,12 +371,11 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert coord.stored_state.operating_mode.value == "advisor"
 
 
-async def test_export_run_data_recorder_lts_formats_and_edge_cases(
+async def test_export_run_data_recorder_lts_formats_and_validation(
     hass: HomeAssistant,
-    tmp_path: Any,
+    tmp_path: Path,
 ) -> None:
-    """Verify export_run_data across Recorder LTS, JSON/Markdown saves, subentries, and fallbacks."""
-    from pathlib import Path
+    """Verify export_run_data with Recorder fallback, mocked LTS JSON/Markdown saves, and validation."""
     from unittest.mock import patch
 
     hass.config.config_dir = str(tmp_path)
@@ -523,6 +523,49 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
             }
         )
 
+
+async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify subentry metric discovery, Recorder/history fallbacks, and auto-export OSError guard."""
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.persistence import LastRunSummary
+
+    hass.config.config_dir = str(tmp_path)
+    tent = await create_tent(hass, "Export Subentry Tent")
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+    status_eid = "sensor.export_subentry_tent_controller_status"
+
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=30),
+        phase_started_at=now - timedelta(days=10),
+        energy=EnergyCounters(energy_kwh_current_run=80.0),
+        last_tick_utc=now - timedelta(seconds=30),
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_FINISH_RUN,
+        {
+            ATTR_ENTITY_ID: status_eid,
+            "next_phase": "drying",
+            "save_export": False,
+        },
+        blocking=True,
+    )
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            ATTR_ENTITY_ID: status_eid,
+            "initial_phase": "early_veg",
+            "run_name": "Subentry Run",
+        },
+        blocking=True,
+    )
+
     # Add lung-room and irrigation subentries to test subentry metric discovery in exports
     hass.states.async_set("sensor.exp_room_t", "20.5")
     hass.states.async_set("sensor.exp_room_h", "49.0")
@@ -567,10 +610,21 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     await hass.async_block_till_done()
     coord = tent.runtime_data.coordinator
 
+    async def _call_export(data: dict[str, Any]) -> dict[str, Any]:
+        resp: Any = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_EXPORT_RUN_DATA,
+            data,
+            blocking=True,
+            return_response=True,
+        )
+        assert isinstance(resp, dict)
+        return resp
+
     # Active run export by "current" keyword and explicit current_run_id
     cur_resp = await _call_export(
         {
-            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            ATTR_ENTITY_ID: status_eid,
             "run_selection": "current",
             "format": "json",
             "include_statistics": False,
@@ -582,7 +636,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
 
     by_cur_id = await _call_export(
         {
-            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            ATTR_ENTITY_ID: status_eid,
             "run_selection": coord.stored_state.current_run_id,
             "format": "markdown",
             "include_statistics": False,
@@ -597,7 +651,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     with patch("homeassistant.components.recorder.get_instance", return_value=failing_rec):
         err_resp = await _call_export(
             {
-                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                ATTR_ENTITY_ID: status_eid,
                 "run_selection": "latest",
                 "format": "json",
                 "include_statistics": True,
@@ -619,7 +673,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     with patch("homeassistant.components.recorder.get_instance", return_value=dt_rec):
         sub_resp = await _call_export(
             {
-                ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+                ATTR_ENTITY_ID: status_eid,
                 "run_selection": "latest",
                 "format": "json",
                 "include_statistics": True,
@@ -640,7 +694,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     coord.stored_state.current_run_phase_history.clear()
     no_arch = await _call_export(
         {
-            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            ATTR_ENTITY_ID: status_eid,
             "run_selection": "latest",
             "format": "json",
             "include_statistics": True,
@@ -650,8 +704,6 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     assert no_arch["growboxes"][0]["runs"][0]["statistics"] == {}
 
     # Also test legacy state where last_run_summary is populated while run_history is empty
-    from custom_components.kraut_control.persistence import LastRunSummary
-
     coord.stored_state.run_history.append(
         LastRunSummary(
             finished_at=now,
@@ -662,7 +714,7 @@ async def test_export_run_data_recorder_lts_formats_and_edge_cases(
     )
     legacy_exp = await _call_export(
         {
-            ATTR_ENTITY_ID: "sensor.export_tent_controller_status",
+            ATTR_ENTITY_ID: status_eid,
             "run_selection": "latest",
             "format": "markdown",
             "include_statistics": False,
@@ -710,7 +762,7 @@ def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
 
 async def _setup_blueprint_alert_tent(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[Any, Any, Any, Any, list[dict[str, Any]], list[dict[str, Any]], str]:
@@ -870,7 +922,7 @@ async def _setup_blueprint_alert_tent(
 
 async def test_device_fault_and_condensation_blueprint_alerts(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1012,7 +1064,7 @@ async def test_device_fault_and_condensation_blueprint_alerts(
 
 async def test_device_fault_branches_and_dark_period_light_leak_alert(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1170,7 +1222,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
 async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_dashboard(
     hass: HomeAssistant,
     tmp_path: Any,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify dropdown-drying archive safety, thermostat->offset sync, slider coupling, & DE UI."""
     from homeassistant.components.climate import (
@@ -1565,45 +1617,26 @@ async def test_ai_blueprint_execution_and_service_validation_hardening(
     assert dark_err.value.translation_key == "dark_period_snapshot_blocked"
 
 
-async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
+async def test_post_harvest_merge_yield_efficiency_and_timelapse_failure(
     hass: HomeAssistant,
     tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify post-harvest merging, g/kWh yield efficiency, and export hardening."""
+    """Verify post-harvest media/journal merge, g/kWh yield efficiency, and timelapse failure guard."""
     from dataclasses import replace as dc_replace
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import patch
 
-    from custom_components.kraut_control.const import (
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_SOIL_MOISTURE_SENSOR,
-        CONF_ZONE_NAME,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
     from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
-    from custom_components.kraut_control.persistence.codec.primitives import (
-        optional_positive_float,
-        optional_positive_int,
-    )
-    from custom_components.kraut_control.runs.export import (
-        async_build_growbox_export,
-        format_export_markdown,
-    )
-    from custom_components.kraut_control.runs.export.statistics import (
-        _async_query_period_statistics,
-        _discover_metric_entities,
-    )
-    from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
+    from custom_components.kraut_control.runs.export import async_build_growbox_export
     from custom_components.kraut_control.runs.snapshots import unique_run_media
 
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.r8_lc_t", "24.0")
     hass.states.async_set("sensor.r8_lc_h", "55.0")
     hass.states.async_set("light.r8_lc_l", "on")
-    hass.states.async_set("switch.r8_pump_1", "off")
-    hass.states.async_set("switch.r8_pump_2", "off")
-    hass.states.async_set("sensor.r8_soil_1", "45.0")
-    hass.states.async_set("sensor.r8_soil_2", "48.0")
 
     entry = make_growbox_entry(
         name="R8 Life Tent",
@@ -1614,49 +1647,20 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         initial_phase=GrowthPhase.LATE_FLOWER.value,
         phase_day=40,
         operating_mode="autopilot",
-        subentries_data=[
-            {
-                "data": {
-                    CONF_ZONE_NAME: "Zone 1",
-                    CONF_IRRIGATION_ACTUATOR: "switch.r8_pump_1",
-                    CONF_SOIL_MOISTURE_SENSOR: "sensor.r8_soil_1",
-                },
-                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
-                "title": "Zone 1",
-                "unique_id": None,
-            },
-            {
-                "data": {
-                    CONF_ZONE_NAME: "Zone 1",
-                    CONF_IRRIGATION_ACTUATOR: "switch.r8_pump_2",
-                    CONF_SOIL_MOISTURE_SENSOR: "sensor.r8_soil_2",
-                },
-                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
-                "title": "Zone 1",
-                "unique_id": None,
-            },
-        ],
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
 
-    # optional_positive_int/float safely reject NaN, Inf, and bool
-    for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 0, -5):
-        assert optional_positive_int(bad_num) is None
-        assert optional_positive_float(bad_num) is None
-
     # Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
-    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     coord.stored_state.counters = dc_replace(
         coord.stored_state.counters,
         run_started_at=now - timedelta(days=70),
         phase_started_at=now - timedelta(days=40),
         energy=EnergyCounters(energy_kwh_current_run=200.0),
     )
-    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
-        await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
+    await coord.async_finish_run(next_phase=GrowthPhase.DRYING, save_export=False)
     assert coord.stored_state.counters.energy.energy_kwh_current_run == 0.0
 
     # Updating dry_yield_grams during DRYING must compute g/kWh from archived 200 kWh, NOT 0 kWh!
@@ -1719,11 +1723,8 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
     ]
 
     # Finish DRYING -> CURING merges snapshots & sorts journal
-    with patch(
-        "custom_components.kraut_control.coordinator.dt_util.utcnow",
-        return_value=now + timedelta(days=7),
-    ):
-        await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    freezer.move_to(now + timedelta(days=7))
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
     assert coord.stored_state.last_run_summary is not None
     assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 1
     assert [j.entry_id for j in coord.stored_state.last_run_summary.journal] == [
@@ -1748,11 +1749,8 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         ),
     )
     coord.stored_state.current_run_journal = [cure_snap]
-    with patch(
-        "custom_components.kraut_control.coordinator.dt_util.utcnow",
-        return_value=now + timedelta(days=11),
-    ):
-        await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    freezer.move_to(now + timedelta(days=11))
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
     assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 2
 
     cure_snap_2 = RunJournalEntry(
@@ -1770,11 +1768,8 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         ),
     )
     coord.stored_state.current_run_journal = [cure_snap_2]
-    with patch(
-        "custom_components.kraut_control.coordinator.dt_util.utcnow",
-        return_value=now + timedelta(days=13),
-    ):
-        await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    freezer.move_to(now + timedelta(days=13))
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
     assert len(unique_run_media(coord.stored_state.last_run_summary.journal)) == 3
 
     # Timelapse failure during export_run_data is logged and non-fatal
@@ -1792,6 +1787,75 @@ async def test_post_harvest_merge_yield_efficiency_and_export_hardening(
         )
     assert "timelapse_path" not in tl_payload["runs"][0]
     assert tl_payload["runs"][0].get("timelapse_paths") is None
+
+
+async def test_export_hardening_traversal_nan_stats_zone_disambiguation_and_markdown(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify primitive guards, path traversal rejection, NaN Recorder rows, zone keys, & Markdown escaping."""
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.persistence.codec.primitives import (
+        optional_positive_float,
+        optional_positive_int,
+    )
+    from custom_components.kraut_control.runs.export import format_export_markdown
+    from custom_components.kraut_control.runs.export.statistics import (
+        _async_query_period_statistics,
+        _discover_metric_entities,
+    )
+    from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
+
+    now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    hass.config.config_dir = str(tmp_path)
+    hass.states.async_set("sensor.exp_hard_t", "24.0")
+    hass.states.async_set("sensor.exp_hard_h", "55.0")
+    hass.states.async_set("switch.exp_hard_pump_1", "off")
+    hass.states.async_set("switch.exp_hard_pump_2", "off")
+    hass.states.async_set("sensor.exp_hard_soil_1", "45.0")
+    hass.states.async_set("sensor.exp_hard_soil_2", "48.0")
+
+    entry = make_growbox_entry(
+        name="Hardening Tent",
+        temp_sensors=("sensor.exp_hard_t",),
+        humidity_sensors=("sensor.exp_hard_h",),
+        genetics_type="photoperiod",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        phase_day=40,
+        operating_mode="autopilot",
+        subentries_data=[
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Zone 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.exp_hard_pump_1",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.exp_hard_soil_1",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": None,
+            },
+            {
+                "data": {
+                    CONF_ZONE_NAME: "Zone 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.exp_hard_pump_2",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.exp_hard_soil_2",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": None,
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # optional_positive_int/float safely reject NaN, Inf, and bool
+    for bad_num in (float("nan"), float("inf"), float("-inf"), True, False, 0, -5):
+        assert optional_positive_int(bad_num) is None
+        assert optional_positive_float(bad_num) is None
 
     # Reject path traversal on export write and NaN/Inf/bool in Recorder stats
     with pytest.raises(ValueError, match="outside export directory"):
@@ -2268,9 +2332,9 @@ async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_en
 
 async def test_custom_recipe_phase_transitions_and_noop_selection(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify L2 custom-recipe phase_change logging and no-op phase selection guard."""
+    """Verify custom-recipe phase_change logging and no-op phase selection guard."""
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
         CONF_RECIPE_NAME,

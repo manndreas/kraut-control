@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 from aiohttp.test_utils import make_mocked_request
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.http import KEY_HASS
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import ATTR_ENTITY_ID
@@ -296,11 +297,11 @@ def test_engine_day_night_aggregation_coverage_and_sparkline() -> None:
     assert render_unicode_sparkline([1.0, 2.0], max_width=1) == ""
 
 
-async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
+async def test_hourly_export_schema_csv_markdown_and_ai_view(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
-    """Verify hourly LTS export, day/night splits, CSV, Markdown sparklines, AI strip, warnings."""
+    """Verify hourly LTS export, day/night splits, CSV, Markdown sparklines, and AI strip."""
     hass.config.config_dir = str(tmp_path)
     schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
     entry = await create_tent(hass, "Series Tent")
@@ -424,7 +425,7 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
     assert "day_night_summary" in ai_temp
     assert "daily" in ai_temp
 
-    # CSV export produces tidy UTF-8 rows + sanitizes formula-prefixed units.
+    # CSV export produces tidy UTF-8 rows.
     csv_text = format_climate_csv(payload["runs"][0], local_tz=UTC)
     assert csv_text is not None
     parsed_rows = list(csv.DictReader(io.StringIO(csv_text)))
@@ -433,6 +434,19 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
     assert parsed_rows[0]["local_date"] == "2026-07-01"
     assert parsed_rows[0]["period"] == "night"
     assert parsed_rows[12]["period"] == "day"
+
+    # Markdown report includes sparklines, coverage, Day vs. Night table, and warning blockquote.
+    md = format_export_markdown([payload])
+    assert "| Metric | Min | Mean | Max | Trend | Coverage | Unit | Samples |" in md
+    assert "100.0%" in md
+    assert "#### Day vs. Night Climate Summary" in md
+    assert "| `canopy_temperature` | 25.0 (24.5–25.5) | 21.0 (20.5–21.5) | +4.00 |" in md
+    assert "> **Recorder Statistics Note:**" in md
+
+
+def test_climate_csv_and_markdown_formatting_edge_cases() -> None:
+    """Verify CSV formula sanitization, empty CSV guards, and Markdown day/night edge rows."""
+    end = datetime(2026, 7, 2, 0, 0, tzinfo=UTC)
 
     # Formula sanitization & empty/non-hourly CSV edge cases.
     formula_run: dict[str, Any] = {
@@ -454,14 +468,6 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
     assert "'=CMD()" in sanitized_csv
     assert format_climate_csv({"statistics": {}}) is None
     assert format_climate_csv({"statistics": None}) is None
-
-    # Markdown report includes sparklines, coverage, Day vs. Night table, and warning blockquote.
-    md = format_export_markdown([payload])
-    assert "| Metric | Min | Mean | Max | Trend | Coverage | Unit | Samples |" in md
-    assert "100.0%" in md
-    assert "#### Day vs. Night Climate Summary" in md
-    assert "| `canopy_temperature` | 25.0 (24.5–25.5) | 21.0 (20.5–21.5) | +4.00 |" in md
-    assert "> **Recorder Statistics Note:**" in md
 
     # Edge cases in Markdown day/night table formatting (mean without min/max, None delta).
     edge_md = format_export_markdown(
@@ -513,7 +519,24 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
     )
     assert "| `temp` | — | 19.0 | — | °C |" in edge_md
 
-    # Test all honest statistics_warning branches:
+
+async def test_export_statistics_warning_branches(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify all honest statistics_warning branches (empty, partial, healthy, no entities)."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await create_tent(hass, "Warning Tent")
+    coord = entry.runtime_data.coordinator
+    start = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
+    end = start + timedelta(hours=24)
+    coord.stored_state.counters = dc_replace(
+        coord.stored_state.counters,
+        run_started_at=start,
+        phase_started_at=start,
+    )
+    fake_rec = MagicMock()
+
     # 1) Recorder returns empty dict (sensors excluded from Recorder).
     fake_rec.async_add_executor_job = AsyncMock(return_value={})
     with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
@@ -596,12 +619,14 @@ async def test_hourly_export_schema_csv_markdown_ai_and_warnings(
 async def test_zip_endpoint_and_service_statistics_resolution(
     hass: HomeAssistant,
     tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify ZIP ?resolution=hour|day (climate.csv) and export_run_data statistics_resolution."""
+    now = datetime(2026, 7, 5, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     entry = await create_tent(hass, "Zip Series Tent")
     coord = entry.runtime_data.coordinator
-    now = datetime(2026, 7, 5, 12, 0, tzinfo=UTC)
     coord.stored_state.counters = dc_replace(
         coord.stored_state.counters,
         run_started_at=now - timedelta(hours=6),
@@ -623,12 +648,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
     )
 
     # 1) Service action defaults to "day", supports "hour".
-    with (
-        patch("homeassistant.components.recorder.get_instance", return_value=fake_rec),
-        patch(
-            "custom_components.kraut_control.runs.export.builder.dt_util.utcnow", return_value=now
-        ),
-    ):
+    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
         day_resp: Any = await hass.services.async_call(
             DOMAIN,
             SERVICE_EXPORT_RUN_DATA,
@@ -674,10 +694,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
     # 3) Multi-run ZIP helper writes per-run <run_slug>/climate.csv (including slug collision dedup).
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     (export_dir / SNAPSHOTS_SUBDIR_NAME).mkdir(parents=True, exist_ok=True)
-    with (
-        patch("homeassistant.components.recorder.get_instance", return_value=fake_rec),
-        patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now),
-    ):
+    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
         await hass.services.async_call(
             DOMAIN,
             SERVICE_FINISH_RUN,

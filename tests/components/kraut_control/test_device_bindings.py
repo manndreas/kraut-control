@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import cast
+from typing import Any, cast
 
 from homeassistant import config_entries
 from homeassistant.components.fan import FanEntityFeature
@@ -323,7 +323,7 @@ async def test_mode_guarded_adapter_and_switched_composition(hass: HomeAssistant
 async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     hass: HomeAssistant,
 ) -> None:
-    """Verify multi-port grouping, fan+relay merge, duplicate-control guard, and ambiguity."""
+    """Verify multi-port grouping, fan+relay merge, port-correlated power, and duplicate-control guard."""
     ext_entry = MockConfigEntry(domain="ac_infinity", title="Hardware Mock")
     ext_entry.add_to_hass(hass)
     dev_reg = dr.async_get(hass)
@@ -467,7 +467,17 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     assert "select.exh_mode" not in adapters
     assert "switch.main_led_relay" not in adapters
 
-    # 4) Ambiguous same-device grouping (2 fans + 1 uncorrelated switch on one device)
+
+async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
+    hass: HomeAssistant,
+) -> None:
+    """Verify ambiguous same-device grouping, Setup Advisor flag, shared pump, and fallback edges."""
+    ext_entry = MockConfigEntry(domain="ac_infinity", title="Hardware Mock")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+
+    # 1) Ambiguous same-device grouping (2 fans + 1 uncorrelated switch on one device)
     dev_ambig = dev_reg.async_get_or_create(
         config_entry_id=ext_entry.entry_id,
         identifiers={("tuya", "ambig_dual_fan")},
@@ -1643,37 +1653,53 @@ async def test_config_flow_and_reconfigure_actuator_uniqueness(
     assert rc_dup_lr.get("errors") == {CONF_DEHUMIDIFIER: "actuator_already_assigned"}
 
 
-async def test_subentry_and_repair_actuator_uniqueness_guards(
+def _setup_uniqueness_entries(
     hass: HomeAssistant,
-) -> None:
-    """Lung Room, Irrigation, Device Wiring, and Repair rebind enforce actuator uniqueness."""
-    from custom_components.kraut_control.binding_uniqueness import (
-        check_rebind_actuator_uniqueness,
-        collect_entry_actuator_slots,
-    )
+    *,
+    with_alpha_pump: bool = False,
+) -> tuple[MockConfigEntry, MockConfigEntry]:
+    """Create Tent Alpha and Tent Beta entries for subentry and repair uniqueness tests."""
     from custom_components.kraut_control.const import (
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
-        CONF_ROOM_CLIMATE,
-        CONF_ROOM_DEHUMIDIFIER,
-        CONF_ROOM_EXTRACT_FAN,
-        CONF_ROOM_HUMIDIFIER,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_SHARED_LUNG_ROOM_SOURCE,
         CONF_SUBSTRATE_TYPE,
         CONF_ZONE_NAME,
         IRRIGATION_MODE_INTERVAL,
-        SECTION_LUNG_ROOM_APPLIANCES,
-        SECTION_LUNG_ROOM_VENTILATION,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
     )
-    from custom_components.kraut_control.repairs.flows import RebindMissingEntityRepairFlow
-    from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
 
+    alpha_subentries: list[dict[str, Any]] = [
+        {
+            "subentry_id": "sub_a_bind",
+            "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+            "title": "Exhaust Wiring",
+            "unique_id": "device_binding:fan_a_exh",
+            "data": MappingProxyType(
+                {
+                    CONF_BINDING_CONTROL_ENTITY: "fan.a_exh",
+                    CONF_BINDING_MODE_SELECT: "select.a_exh_mode",
+                    CONF_BINDING_POWER_SWITCH: "switch.a_exh_plug",
+                }
+            ),
+        },
+    ]
+    if with_alpha_pump:
+        alpha_subentries.append(
+            {
+                "subentry_id": "sub_a_irr",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Alpha Bed",
+                "unique_id": "irrigation_zone:alpha_bed",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Alpha Bed",
+                        CONF_IRRIGATION_ACTUATOR: "switch.a_pump",
+                        CONF_SUBSTRATE_TYPE: "standard_soil",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            }
+        )
     entry_a = make_growbox_entry(
         name="Tent Alpha",
         temp_sensors=("sensor.a_t",),
@@ -1684,21 +1710,7 @@ async def test_subentry_and_repair_actuator_uniqueness_guards(
         humidifier="switch.a_hum",
         heater="climate.a_split",
         cooler="climate.a_split",
-        subentries_data=[
-            {
-                "subentry_id": "sub_a_bind",
-                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
-                "title": "Exhaust Wiring",
-                "unique_id": "device_binding:fan_a_exh",
-                "data": MappingProxyType(
-                    {
-                        CONF_BINDING_CONTROL_ENTITY: "fan.a_exh",
-                        CONF_BINDING_MODE_SELECT: "select.a_exh_mode",
-                        CONF_BINDING_POWER_SWITCH: "switch.a_exh_plug",
-                    }
-                ),
-            },
-        ],
+        subentries_data=alpha_subentries,
     )
     entry_b = make_growbox_entry(
         name="Tent Beta",
@@ -1724,6 +1736,35 @@ async def test_subentry_and_repair_actuator_uniqueness_guards(
     )
     entry_a.add_to_hass(hass)
     entry_b.add_to_hass(hass)
+    return entry_a, entry_b
+
+
+async def test_lung_room_and_irrigation_subentry_actuator_uniqueness_guards(
+    hass: HomeAssistant,
+) -> None:
+    """Lung Room and Irrigation subentry flows enforce cross-tent and internal actuator uniqueness."""
+    from custom_components.kraut_control.const import (
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_ROOM_CLIMATE,
+        CONF_ROOM_DEHUMIDIFIER,
+        CONF_ROOM_EXTRACT_FAN,
+        CONF_ROOM_HUMIDIFIER,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_ROOM_VENTILATION_ENTITY,
+        CONF_SHARED_LUNG_ROOM_SOURCE,
+        CONF_SUBSTRATE_TYPE,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SECTION_LUNG_ROOM_APPLIANCES,
+        SECTION_LUNG_ROOM_VENTILATION,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    entry_a, entry_b = _setup_uniqueness_entries(hass)
 
     # 1) LungRoomSubentryFlow: rejects tent collisions & internal duplicates, allows split-AC combo
     lr_init = await hass.config_entries.subentries.async_init(
@@ -1840,7 +1881,21 @@ async def test_subentry_and_repair_actuator_uniqueness_guards(
     )
     assert irr_ok.get("type") is FlowResultType.CREATE_ENTRY
 
-    # 3) DeviceBindingSubentryFlow rejects aux collisions (self-pair, tent, wiring, irrigation)
+
+async def test_device_binding_and_repair_rebind_actuator_uniqueness_guards(
+    hass: HomeAssistant,
+) -> None:
+    """Device Wiring validation and Repair rebind enforce cross-slot actuator uniqueness."""
+    from custom_components.kraut_control.binding_uniqueness import (
+        check_rebind_actuator_uniqueness,
+        collect_entry_actuator_slots,
+    )
+    from custom_components.kraut_control.repairs.flows import RebindMissingEntityRepairFlow
+    from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
+
+    entry_a, _entry_b = _setup_uniqueness_entries(hass, with_alpha_pump=True)
+
+    # 1) DeviceBindingSubentryFlow rejects aux collisions (self-pair, tent, wiring, irrigation)
     db_err_other_aux = _validate_device_binding(
         entry_a,
         hass=hass,
@@ -1887,7 +1942,7 @@ async def test_subentry_and_repair_actuator_uniqueness_guards(
         == {}
     )
 
-    # 4) RebindMissingEntityRepairFlow & check_rebind_actuator_uniqueness guards
+    # 2) RebindMissingEntityRepairFlow & check_rebind_actuator_uniqueness guards
     assert check_rebind_actuator_uniqueness(hass, entry_a, old_entity_id="", new_entity_id="a.b")
     assert check_rebind_actuator_uniqueness(
         hass, entry_a, old_entity_id="sensor.a_t", new_entity_id="sensor.other"

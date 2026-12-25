@@ -29,8 +29,8 @@ from tools.simulate_climate import run_simulation
 from ._helpers import make_tick
 
 
-def test_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> None:
-    """Tent appliances stay latched until crossing band midpoint; safety/tending/standby reset."""
+def test_tent_thermal_appliance_hysteresis_latches_and_safety_clears() -> None:
+    """Cooler and heater stay latched until band midpoint; tending/standby clear latches cleanly."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     changed = now - timedelta(minutes=10)
     flower = resolve_effective_targets(
@@ -168,7 +168,28 @@ def test_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> No
     )
     assert standby_clear.counters.climate_loop.heater_latched is False
 
-    # 3) Dehumidifier & Humidifier hysteresis in VPD (day) and RH-only (night) modes
+    # 3) Closed-loop simulator confirms bounded tent cooler transitions without edge flapping
+    hyst_sim = run_simulation(
+        phase=GrowthPhase.EARLY_FLOWER,
+        hours=8,
+        step_seconds=60,
+        lung_temp_c=23.5,
+        lung_rh_pct=46.0,
+        led_heat_c_min=0.95,
+    )
+    assert hyst_sim.cooler_on_ticks > 0
+    assert hyst_sim.cooler_transitions <= 20
+    assert hyst_sim.simultaneous_heat_and_cool_ticks == 0
+
+
+def test_tent_humidity_appliance_hysteresis_latches_and_purge_clears() -> None:
+    """Dehumidifier and humidifier stay latched across VPD/RH midpoints and clear on guards/purge."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    changed = now - timedelta(minutes=10)
+    flower = resolve_effective_targets(
+        GrowthPhase.EARLY_FLOWER
+    )  # day 24-25 (mid 24.5), RH 48-52 (mid 50), VPD 1.2-1.4 (mid 1.3)
+
     # Day VPD mode: Early Flower target_leaf_vpd = 1.2-1.4 (mid 1.3), target_rh = 48-52 (mid 50).
     # At 24.0 °C / 51% RH (leaf 22.5 °C): VPD ~1.21 < 1.3 mid -> latched dehum keeps drying!
     dehum_day_hold = evaluate_tick(
@@ -286,19 +307,6 @@ def test_tent_appliance_hysteresis_latches_to_midpoint_and_safety_clears() -> No
         )
     )
     assert hum_purge_clear.counters.climate_loop.humidifier_latched is False
-
-    # 4) Closed-loop simulator confirms bounded tent cooler transitions without edge flapping
-    hyst_sim = run_simulation(
-        phase=GrowthPhase.EARLY_FLOWER,
-        hours=8,
-        step_seconds=60,
-        lung_temp_c=23.5,
-        lung_rh_pct=46.0,
-        led_heat_c_min=0.95,
-    )
-    assert hyst_sim.cooler_on_ticks > 0
-    assert hyst_sim.cooler_transitions <= 20
-    assert hyst_sim.simultaneous_heat_and_cool_ticks == 0
 
 
 def test_day_night_transition_interpolation_feedforward_and_lamp_ema() -> None:

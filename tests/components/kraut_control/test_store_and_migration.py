@@ -1038,10 +1038,8 @@ async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
     assert MAX_SNAPSHOTS_PER_RUN == 500
 
 
-async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_runs(
-    hass: HomeAssistant,
-) -> None:
-    """Verify H4/H5/L1: linked scheduled/manual snaps survive, >500 v1.1 runs stay lossless."""
+def test_v1_1_migration_preserves_linked_scheduled_manual_and_cleared_tag_snaps() -> None:
+    """Verify linked scheduled/manual v1.1 snapshots and cleared-tag graduation survive migration."""
     t0 = datetime(2026, 5, 1, 8, 0, tzinfo=UTC)
     t_sched = t0 + timedelta(days=9, hours=4)
     t_manual = t0 + timedelta(days=14, hours=4)
@@ -1155,7 +1153,7 @@ async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_
     assert by_id["j-owner-2"].starred is False
     assert by_id["j-owner-2"].body is None
 
-    # L1: explicitly clearing all tags (tags=()) graduates a scheduled snapshot out of bare auto
+    # Explicitly clearing all tags (tags=()) graduates a scheduled snapshot out of bare auto
     cleared_tags_snap = RunJournalEntry(
         entry_id="cleared-tags-snap",
         timestamp_utc=t0,
@@ -1192,15 +1190,22 @@ async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_
         )
         for i in range(3)
     ]
-    kept_l1, evicted_l1 = partition_bounded_journal(
+    kept_cleared, evicted_cleared = partition_bounded_journal(
         [cleared_tags_snap, *newer_auto],
         max_user_entries=MAX_JOURNAL_ENTRIES_PER_RUN,
         max_auto_per_camera=1,
     )
-    assert [e.entry_id for e in kept_l1] == ["cleared-tags-snap", "auto-2"]
-    assert {e.entry_id for e in evicted_l1} == {"auto-0", "auto-1"}
+    assert [e.entry_id for e in kept_cleared] == ["cleared-tags-snap", "auto-2"]
+    assert {e.entry_id for e in evicted_cleared} == {"auto-0", "auto-1"}
 
-    # H5: phase_change milestones survive > MAX_JOURNAL_ENTRIES_PER_RUN user note churn
+
+async def test_v1_1_high_volume_migration_and_phase_milestone_retention(
+    hass: HomeAssistant,
+) -> None:
+    """Verify phase_change milestones and >500-entry v1.1 runs survive migration without truncation."""
+    t0 = datetime(2026, 5, 1, 8, 0, tzinfo=UTC)
+
+    # phase_change milestones survive > MAX_JOURNAL_ENTRIES_PER_RUN user note churn
     phase_milestone = RunJournalEntry(
         entry_id="ph-day1",
         timestamp_utc=t0,
@@ -1226,7 +1231,7 @@ async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_
     assert len(kept_ph) == MAX_JOURNAL_ENTRIES_PER_RUN + 1
     assert len(evicted_ph) == 15
 
-    # H5: high-volume v1.1 migration (>500 non-bare entries) survives auto-save & Boot 2 reload
+    # High-volume v1.1 migration (>500 non-bare entries) survives auto-save & Boot 2 reload
     legacy_notes = [
         {
             "entry_id": f"n-{i:03d}",
@@ -1305,12 +1310,11 @@ async def test_v1_1_migration_preserves_linked_scheduled_manual_and_high_volume_
     assert len(boot2.current_run_journal) == 586
 
 
-async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_cleanup(
+async def test_store_migration_save_resilience_readonly_and_multicam_retention(
     hass: HomeAssistant,
-    tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Verify M3/M4: async_load OSError guard, read-only load, multi-cam retention, & cleanup."""
+    """Verify async_load OSError guard, read-only load, single-write lockout clear, & multi-cam retention."""
     from custom_components.kraut_control.runs.entry_runs import (
         async_clear_irrigation_lockout,
         async_load_live_entry_state,
@@ -1333,7 +1337,7 @@ async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_c
         "current_run_journal": [],
     }
 
-    # M3: OSError during migration auto-save logs a warning without crashing async_load
+    # OSError during migration auto-save logs a warning without crashing async_load
     err_store = KrautControlStore(hass, "entry_mig_oserr")
     await err_store._store.async_save(v1_1_raw)
     caplog.clear()
@@ -1342,7 +1346,7 @@ async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_c
     assert len(loaded.current_run_journal) == 1
     assert "Failed to persist migrated v1.2 store" in caplog.text
 
-    # M3: async_load_live_entry_state on unloaded entry uses persist_migration=False
+    # async_load_live_entry_state on unloaded entry uses persist_migration=False
     unloaded_entry = make_growbox_entry(
         entry_id="01KRAUTUNLOADEDMIG000001",
         unique_id="unloaded_mig_tent",
@@ -1356,14 +1360,14 @@ async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_c
     raw_still_v1_1 = await ro_store._store.async_load()
     assert isinstance(raw_still_v1_1, dict) and "current_run_snapshots" in raw_still_v1_1
 
-    # M3: async_clear_irrigation_lockout reuses a single store instance (single write)
+    # async_clear_irrigation_lockout reuses a single store instance (single write)
     with patch.object(
         KrautControlStore, "async_save", autospec=True, wraps=KrautControlStore.async_save
     ) as save_spy:
         assert await async_clear_irrigation_lockout(hass, unloaded_entry, "zone_a") is True
         assert save_spy.call_count == 1
 
-    # M4: multi-camera to_dict() & from_dict() never drop frames when secondary captured first
+    # Multi-camera to_dict() & from_dict() never drop frames when secondary captured first
     sec_entries = [
         RunJournalEntry(
             entry_id=f"sec-{i:03d}",
@@ -1429,7 +1433,13 @@ async def test_store_migration_save_resilience_readonly_and_multicam_lifecycle_c
     reloaded_multi = StoredGrowboxState.from_dict(dumped_multi)
     assert len(reloaded_multi.current_run_journal) == MAX_SNAPSHOTS_PER_RUN + 30
 
-    # M4: lifecycle evictions in async_finish_run & async_select_phase_option unlink orphan JPEGs
+
+async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify lifecycle evictions in finish_run and phase transitions unlink unreferenced JPEGs."""
+    t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     snaps_dir = export_dir / "snapshots" / "cleanup_tent" / "run_001"

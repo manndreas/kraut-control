@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from syrupy.assertion import SnapshotAssertion
 
@@ -312,13 +313,15 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
     hass: HomeAssistant,
     tmp_path: Path,
     snapshot: SnapshotAssertion,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Validate active, archived, multi-run, post-harvest merge, empty-stats, and ZIP exports."""
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
     entry = await create_tent(hass, "Schema Tent")
     coord = entry.runtime_data.coordinator
-    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
 
     # Seed active run with phase history, snapshot, journal entry, and unmet demand for advisor.
     coord.stored_state.counters = dc_replace(
@@ -431,12 +434,11 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
     _assert_payload_matches_typeddicts(bare_payload)
 
     # 3) Post-harvest merge (finish_run -> DRYING, add drying media, export(all)).
-    with patch("custom_components.kraut_control.coordinator.dt_util.utcnow", return_value=now):
-        await coord.async_finish_run(
-            next_phase=GrowthPhase.DRYING,
-            notes="Harvested at peak cloudiness",
-            save_export=False,
-        )
+    await coord.async_finish_run(
+        next_phase=GrowthPhase.DRYING,
+        notes="Harvested at peak cloudiness",
+        save_export=False,
+    )
     coord.stored_state.current_run_journal = [
         RunJournalEntry(
             entry_id="j_dry",
@@ -471,11 +473,8 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
     _assert_payload_matches_typeddicts(merged_payload)
 
     # 4) Archived completed run (`latest`) + multi-run (`all` after start_new_run).
-    with patch(
-        "custom_components.kraut_control.coordinator.dt_util.utcnow",
-        return_value=now + timedelta(days=8),
-    ):
-        await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    freezer.move_to(now + timedelta(days=8))
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
 
     archived_payload = await async_build_growbox_export(
         hass,
@@ -551,7 +550,7 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
     tmp_path: Path,
 ) -> None:
     """Uploaded photos carry source='upload', never enter export timelapses, and never trigger
-    multi-camera ZIP folder splitting on single-camera runs (M1).
+    multi-camera ZIP folder splitting on single-camera runs.
     """
     from custom_components.kraut_control.frontend.export_zip_view import _build_media_archive_plan
     from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
@@ -659,7 +658,7 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
 
 
 def test_markdown_code_span_backtick_escaping() -> None:
-    """Verify L3 CommonMark inline-code escaping for custom journal tags containing backticks."""
+    """Verify CommonMark inline-code escaping for custom journal tags containing backticks."""
     from custom_components.kraut_control.runs.export import format_export_markdown
     from custom_components.kraut_control.runs.export.markdown import _md_code
 

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -342,24 +343,19 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
 
     # kW / mW unit normalization on CONF_POWER_SENSOR
     hass.states.async_set("sensor.run_w_power", "0.45", {"unit_of_measurement": "kW"})
-    assert (
-        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")["energy"][
-            "live_power_w"
-        ]
-        == 450.0
-    )
+    kw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert kw_res["energy"] is not None
+    assert kw_res["energy"]["live_power_w"] == 450.0
     hass.states.async_set("sensor.run_w_power", "250000", {"unit_of_measurement": "mW"})
-    assert (
-        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")["energy"][
-            "live_power_w"
-        ]
-        == 250.0
-    )
+    mw_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert mw_res["energy"] is not None
+    assert mw_res["energy"]["live_power_w"] == 250.0
     hass.states.async_set("sensor.run_w_power", "310", {"unit_of_measurement": "W"})
 
     # Single offline power sensor reports honest unavailable status + clickable entity_id
     hass.states.async_set("sensor.run_w_power", STATE_UNAVAILABLE)
     unavail_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert unavail_res["energy"] is not None
     assert unavail_res["energy"]["live_power_w"] is None
     assert unavail_res["energy"]["live_power_unavailable"] is True
     assert unavail_res["energy"]["live_power_entity_id"] == "sensor.run_w_power"
@@ -378,8 +374,10 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
     await hass.async_block_till_done()
     parity_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
     # 1.014 * 3.0 = 3.042 -> 3.04 (not pre-rounded 1.01 * 3.0 = 3.03)
+    assert parity_res["energy"] is not None
     assert parity_res["energy"]["run_cost"] == 3.04
     # Overdue AKF wear_pct stays honest above 100%
+    assert parity_res["carbon_filter"] is not None
     assert parity_res["carbon_filter"]["wear_pct"] == 110.0
     assert parity_res["carbon_filter"]["status"] == "replace"
 
@@ -387,12 +385,9 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
     ent_reg = er.async_get(hass)
     akf_eid = "sensor.run_widget_tent_carbon_filter_weighted_wear"
     ent_reg.async_update_entity(akf_eid, disabled_by=None)
-    assert (
-        build_run_overview_response(hass, growbox="Run Widget Tent", language="en")[
-            "carbon_filter"
-        ]["entity_id"]
-        == akf_eid
-    )
+    enabled_akf_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert enabled_akf_res["carbon_filter"] is not None
+    assert enabled_akf_res["carbon_filter"]["entity_id"] == akf_eid
 
     # Service kraut_control.reset_carbon_filter_wear resets AKF counter to 0.0, persists, and logs
     akf_events: list[dict[str, Any]] = []
@@ -411,6 +406,7 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
         unsub_ev()
     assert any(ev.get("kind") == "carbon_filter_replaced" for ev in akf_events)
     after_reset = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert after_reset["carbon_filter"] is not None
     assert after_reset["carbon_filter"]["wear_hours"] == 0.0
     assert after_reset["carbon_filter"]["status"] == "ok"
 
@@ -463,6 +459,7 @@ async def test_run_overview_live_power_dedup_offline_stability_bare_tent_and_col
         snapshot=replace(orig_data.snapshot, actuators=(act_ex_plug,)),
     )
     summed_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="en")
+    assert summed_res["energy"] is not None
     assert summed_res["energy"]["live_power_w"] == 345.0
     assert summed_res["energy"]["live_power_entity_id"] is None
     assert summed_res["energy"]["power_sensor_entity_ids"] == [
@@ -470,6 +467,7 @@ async def test_run_overview_live_power_dedup_offline_stability_bare_tent_and_col
         "sensor.run_w_power",
     ]
     # Exhaust fan OFF suppresses active high-RH wear multiplier warning
+    assert summed_res["carbon_filter"] is not None
     assert summed_res["carbon_filter"]["current_multiplier"] == 1.0
 
     # Exercise actuator power summation fallback (when CONF_POWER_SENSOR is absent) + limiting_factor
@@ -512,6 +510,7 @@ async def test_run_overview_live_power_dedup_offline_stability_bare_tent_and_col
         ),
     )
     dedup_res = build_run_overview_response(hass, growbox="Run Widget Tent", language="de")
+    assert dedup_res["energy"] is not None
     assert dedup_res["energy"]["live_power_w"] == 42.0
     assert dedup_res["energy"]["live_power_entity_id"] == "sensor.shared_w"
     assert dedup_res["limiting_factor"] == "vpd"
@@ -604,7 +603,7 @@ async def test_run_overview_live_power_dedup_offline_stability_bare_tent_and_col
 
 async def test_run_overview_live_clock_fresh_targets_and_role_dust_filter(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify live server_now_utc/harvest-slot clock, fresh targets, and role breakdown dust filter."""
     from dataclasses import replace
@@ -732,7 +731,7 @@ def test_overview_metric_classifier(
     )
 
 
-async def _setup_overview_widget_tent(hass: HomeAssistant, freezer: Any) -> Any:
+async def _setup_overview_widget_tent(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
     """Set up a lit growbox with camera, lung room, irrigation zone, and curing jar."""
     from custom_components.kraut_control.const import (
         CONF_BURP_ALERT_RH_PCT,
@@ -823,11 +822,11 @@ async def _setup_overview_widget_tent(hass: HomeAssistant, freezer: Any) -> Any:
     return entry
 
 
-async def test_growbox_overview_alerts_timers_dark_guard_and_ws(
+async def test_growbox_overview_alerts_kpis_timers_and_ws(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify overview alerts, KPIs, timers, dark light-leak guard, missing light adapter, & WS."""
+    """Verify overview alerts, KPIs, locale formatting, active timers, and one-shot WS handler."""
     from dataclasses import replace
 
     from custom_components.kraut_control.engine import IrrigationZoneStatus
@@ -958,7 +957,46 @@ async def test_growbox_overview_alerts_timers_dark_guard_and_ws(
         assert timer_kinds == {"maintenance_pause", "manual_hold", "inspection_light"}
         assert len(res["status"]["manual_override_names"]) == 2
         assert res["status"]["excluded_actuators_count"] == 2
+    finally:
+        coord.data = orig_data
+        coord.stored_state.maintenance_pause_until = None
+        coord.stored_state.inspection_light_until = None
 
+    # Direct one-shot WS handler returns payload
+    handler, schema = hass.data["websocket_api"][WS_TYPE_GROWBOX_OVERVIEW]
+    conn = FakeWsConnection()
+    validated = schema(
+        {
+            "id": 92,
+            "type": WS_TYPE_GROWBOX_OVERVIEW,
+            "growbox": "Overview Tent",
+            "language": "en",
+        }
+    )
+    handler(hass, conn, validated)
+    assert len(conn.results) == 1
+    assert conn.results[0][0] == 92
+    assert conn.results[0][1]["found"] is True
+    assert conn.results[0][1]["growbox"] == "Overview Tent"
+
+
+async def test_growbox_overview_irrigation_warnings_dark_leak_and_missing_light(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify single-zone irrigation warnings, dark-period light leak, RH boundary, & missing lamp."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.engine.models import SafetyEvent
+    from custom_components.kraut_control.frontend import build_growbox_overview_response
+
+    entry = await _setup_overview_widget_tent(hass, freezer)
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+    irr_sid = coord.irrigation_zone_subentries[0].subentry_id
+    orig_irr_rt = orig_data.irrigation_zones[irr_sid]
+
+    try:
         # Single-zone leak_sensor_unavailable & reservoir_nutrient_drift surface warning alerts
         unavail_leak_rt = replace(
             orig_irr_rt,
@@ -970,7 +1008,7 @@ async def test_growbox_overview_alerts_timers_dark_guard_and_ws(
             ),
         )
         coord.data = replace(
-            coord.data,
+            orig_data,
             irrigation_zones={**orig_data.irrigation_zones, irr_sid: unavail_leak_rt},
         )
         leak_res = build_growbox_overview_response(hass, growbox="Overview Tent", language="en")
@@ -1056,30 +1094,12 @@ async def test_growbox_overview_alerts_timers_dark_guard_and_ws(
             coord.adapters.update(saved_adapters)
     finally:
         coord.data = orig_data
-        coord.stored_state.maintenance_pause_until = None
         coord.stored_state.inspection_light_until = None
-
-    # Direct one-shot WS handler returns payload
-    handler, schema = hass.data["websocket_api"][WS_TYPE_GROWBOX_OVERVIEW]
-    conn = FakeWsConnection()
-    validated = schema(
-        {
-            "id": 92,
-            "type": WS_TYPE_GROWBOX_OVERVIEW,
-            "growbox": "Overview Tent",
-            "language": "en",
-        }
-    )
-    handler(hass, conn, validated)
-    assert len(conn.results) == 1
-    assert conn.results[0][0] == 92
-    assert conn.results[0][1]["found"] is True
-    assert conn.results[0][1]["growbox"] == "Overview Tent"
 
 
 async def test_growbox_overview_multi_zone_grouping_drying_curing_sidebar_and_cold_start(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify multi-zone/jar grouping, drying/curing phases, sidebar toggle, & cold start."""
     from dataclasses import replace
@@ -1162,6 +1182,7 @@ async def test_growbox_overview_multi_zone_grouping_drying_curing_sidebar_and_co
         assert len(multi_drift) == 1
         assert "Coco Drip" in multi_drift[0]["detail"]
         assert "Soil Drip" in multi_drift[0]["detail"]
+        assert grouped_de["curing"] is not None
         assert grouped_de["curing"]["container_count"] == 2
         assert grouped_de["curing"]["min_rh_pct"] == 65.1
         assert grouped_de["curing"]["max_rh_pct"] == 66.5
@@ -1349,7 +1370,7 @@ async def test_overview_widget_exposes_primary_last_snapshot_url_excluding_ai_up
 
 async def test_overview_widget_drying_rounding_edge_and_live_server_clock(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Drying near-ready rounding stays honest and server_now_utc/timers use live wall clock."""
     from dataclasses import replace
@@ -1408,7 +1429,7 @@ async def test_overview_widget_drying_rounding_edge_and_live_server_clock(
 async def test_nav_card_journal_count_and_ws_journal_perf_caching(
     hass: HomeAssistant,
 ) -> None:
-    """Verify M2 nav-card note count filtering and M8 WS journal caching & single-pass scan."""
+    """Verify nav-card note count filtering and WS journal caching & single-pass scan."""
     from unittest.mock import patch
 
     from custom_components.kraut_control.frontend.widgets import journal as journal_widget
@@ -1530,13 +1551,13 @@ async def test_nav_card_journal_count_and_ws_journal_perf_caching(
         ),
     ]
 
-    # M2: nav_summary counts 8 unique photos and 6 notes (excluding 3 bare photo-only snapshots).
+    # nav_summary counts 8 unique photos and 6 notes (excluding 3 bare photo-only snapshots).
     nav_res = build_nav_summary_response(hass, growbox="Nav Perf Tent", language="en")
     assert nav_res["found"] is True
     assert nav_res["snapshot_count"] == 8
     assert nav_res["journal_count"] == 6
 
-    # M8: Add an archived run and verify LRU cache + single active-run unique_run_media scan.
+    # Add an archived run and verify LRU cache + single active-run unique_run_media scan.
     arch_run = LastRunSummary(
         finished_at=now - timedelta(days=10),
         total_days=40,

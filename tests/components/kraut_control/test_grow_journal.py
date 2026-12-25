@@ -1,4 +1,4 @@
-"""Tests for AP 10: Grow Journal & Photo Timeline (Store, Service, Export, AI, Auth HTTP, WS)."""
+"""Tests for Grow Journal & Photo Timeline (Store, Service, Export, AI, Auth HTTP, WS)."""
 
 from __future__ import annotations
 
@@ -445,7 +445,7 @@ async def test_journal_export_ai_archiving_and_ws_timeline(
         blocking=True,
     )
 
-    # B2: during Drying/Curing the active run and the archived cultivation run share run_id
+    # During Drying/Curing the active run and the archived cultivation run share run_id
     # "run-001"; the active one is addressed via the unambiguous "current" selector.
     post_harvest = build_journal_response(hass, language="en", growbox="Timeline Tent")
     assert [r["run_id"] for r in post_harvest["runs"]] == ["run-001", "run-001"]
@@ -877,23 +877,16 @@ async def test_export_md_hardening_no_gif_reencode_and_diagnostics_redaction(
 
 async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     hass: HomeAssistant,
-    tmp_path: Any,
+    tmp_path: Path,
 ) -> None:
     """ZIP & Play Timelapse build/refresh active-run GIFs, honor options, and cache fresh GIFs."""
-    import io
     import os
     import zipfile
-    from pathlib import Path
-    from unittest.mock import MagicMock, patch
 
-    from homeassistant.components.http import KEY_HASS
+    from aiohttp import web
 
-    from custom_components.kraut_control.const import (
-        CONF_CAMERA_TIMELAPSE_GIF,
-        EXPORT_DIR_NAME,
-    )
+    from custom_components.kraut_control.const import CONF_CAMERA_TIMELAPSE_GIF
     from custom_components.kraut_control.runs.snapshots import (
-        async_ensure_run_timelapse,
         ensure_run_timelapse_sync,
         is_timelapse_fresh,
         timelapse_rel_path_for_run,
@@ -1016,7 +1009,6 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     snap_req = MagicMock()
     snap_req.app = {KEY_HASS: hass}
     snap_req.headers = {}
-    from aiohttp import web
 
     snap_resp = await snap_view.get(snap_req, tent.entry_id, tl_rel)
     assert isinstance(snap_resp, web.FileResponse)
@@ -1039,7 +1031,45 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
         assert "timelapse.gif" not in zf.namelist()
         assert "#### Timelapse" not in zf.read("report.md").decode("utf-8")
 
-    # 7) Edge cases: < 2 photos, subsampling, timeout & executor failure return cleanly
+
+async def test_timelapse_generation_edge_cases_legacy_path_and_orphan_guard(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify timelapse subsampling, error guards, legacy renamed-growbox path, and orphan GIF guard."""
+    import zipfile
+
+    from custom_components.kraut_control.const import CONF_CAMERA_TIMELAPSE_GIF
+    from custom_components.kraut_control.runs.snapshots import (
+        async_ensure_run_timelapse,
+        ensure_run_timelapse_sync,
+        is_timelapse_fresh,
+        timelapse_rel_path_for_run,
+    )
+
+    from ._helpers import create_tent
+
+    hass.config.config_dir = str(tmp_path)
+    tent = await create_tent(hass, "Timelapse Edge Tent")
+    coord = tent.runtime_data.coordinator
+    now = datetime.now(tz=UTC)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+
+    def _write_jpeg(rel_path: str, color: tuple[int, int, int]) -> Path:
+        target = export_dir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(make_jpeg_bytes(color=color))
+        return target
+
+    s1_rel = "snapshots/timelapse_edge_tent/run_001/day001.jpg"
+    s2_rel = "snapshots/timelapse_edge_tent/run_001/day002.jpg"
+    s3_rel = "snapshots/timelapse_edge_tent/run_001/day003.jpg"
+    await hass.async_add_executor_job(_write_jpeg, s1_rel, (120, 40, 40))
+    await hass.async_add_executor_job(_write_jpeg, s2_rel, (40, 120, 40))
+    await hass.async_add_executor_job(_write_jpeg, s3_rel, (40, 40, 120))
+    tl_rel = timelapse_rel_path_for_run(tent.title, coord.stored_state.current_run_id)
+
+    # 1) Edge cases: < 2 photos, missing file freshness, subsampling, timeout & executor failure
     assert ensure_run_timelapse_sync(export_dir, [s1_rel], tl_rel) == (None, False)
     assert not is_timelapse_fresh(export_dir, tl_rel, [s1_rel, "snapshots/missing.jpg"])
     assert await async_ensure_run_timelapse(
@@ -1055,7 +1085,7 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
         )
     )
     assert subsampled_rel == tl_rel
-    assert subsampled_rebuilt is False or (export_dir / tl_rel).exists()
+    assert subsampled_rebuilt is True and (export_dir / tl_rel).exists()
     with patch(
         "custom_components.kraut_control.runs.snapshots.asyncio.wait_for",
         side_effect=TimeoutError,
@@ -1077,7 +1107,7 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
             snapshot_rel_paths=[s1_rel, s2_rel],
         ) == (None, False)
 
-    # 8) Archived run with legacy renamed-growbox timelapse_path rebuilds at exact requested path
+    # 2) Archived run with legacy renamed-growbox timelapse_path rebuilds at exact requested path
     hass.config_entries.async_update_entry(
         tent,
         options={**tent.options, CONF_CAMERA_TIMELAPSE_GIF: True},
@@ -1116,12 +1146,16 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
             ),
         )
     )
+    snap_view = KrautControlSnapshotView()
+    snap_req = MagicMock()
+    snap_req.app = {KEY_HASS: hass}
+    snap_req.headers = {}
     legacy_resp = await snap_view.get(snap_req, tent.entry_id, legacy_tl_rel)
     assert legacy_resp.status == 200
     assert legacy_resp.content_type == "image/gif"
     assert (export_dir / legacy_tl_rel).is_file()
 
-    # 9) Orphaned timelapse.gif on disk is NOT packed when a run has < 2 photos
+    # 3) Orphaned timelapse.gif on disk is NOT packed when a run has < 2 photos
     coord.stored_state.current_run_journal = [
         RunJournalEntry(
             entry_id="snap-only-1",
@@ -1134,7 +1168,7 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
         )
     ]
     assert (export_dir / tl_rel).is_file()
-    status_1p, _headers_1p, raw_zip_1p = await _fetch_zip("current")
+    status_1p, _headers_1p, raw_zip_1p = await invoke_zip_view(hass, tent.entry_id, "current")
     assert status_1p == 200
     with zipfile.ZipFile(io.BytesIO(raw_zip_1p)) as zf:
         assert "timelapse.gif" not in zf.namelist()
@@ -1326,7 +1360,7 @@ async def test_journal_widget_post_harvest_zip_live_dark_guard_and_multicam_time
 
 
 def test_logbook_journal_entry_formatting_with_and_without_detail() -> None:
-    """Verify L4 Logbook journal formatting omits dangling colon when detail is empty."""
+    """Verify Logbook journal formatting omits dangling colon when detail is empty."""
     from custom_components.kraut_control.logbook import format_activity_message
 
     assert (

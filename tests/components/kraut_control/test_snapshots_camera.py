@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from PIL import Image
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -678,12 +679,14 @@ def test_store_snapshot_serialization_bounds_and_legacy_fallback() -> None:
     assert len(restored.run_history[0].journal) == MAX_SNAPSHOTS_PER_RUN
 
 
-async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
+async def _setup_photo_tent(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     tmp_path: Path,
-) -> None:
-    """Exercise OptionsFlow, scheduled lights-on capture, manual service, timelapse GIF & export."""
+    *,
+    options: dict[str, Any] | None = None,
+) -> MockConfigEntry:
+    """Set up a flowering Photo Tent config entry at 2026-12-10 12:30 UTC."""
     hass.config.config_dir = str(tmp_path)
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-10T12:30:00+00:00")
@@ -704,11 +707,21 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         grow_light="light.cam_led",
         lights_on_time="06:00:00",
         operating_mode="advisor",
-        options={},
+        options=options or {},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    return entry
+
+
+async def test_camera_snapshots_options_schedule_dark_guards_and_cooldown(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+) -> None:
+    """Exercise OptionsFlow, scheduled lights-on capture, manual service, dark guards & cooldown."""
+    entry = await _setup_photo_tent(hass, freezer, tmp_path)
 
     # 1) Calling capture_snapshot without camera configured raises translated ServiceValidationError
     with pytest.raises(ServiceValidationError) as no_cam_err:
@@ -855,7 +868,42 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         await coord.async_refresh()
         assert offline_fetch.await_count == 1
 
-    # 7) Finish run with save_export=True archives snapshots & generates timelapse.gif in report
+
+async def test_camera_snapshots_finish_run_timelapse_export_and_error_resilience(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+) -> None:
+    """Verify finish_run timelapse GIF archiving, Markdown/JSON export, and GIF failure resilience."""
+    png1 = make_jpeg_bytes(mode="RGB", size=(120, 90), color=(40, 170, 50), fmt="PNG")
+    png2 = make_jpeg_bytes(mode="RGB", size=(120, 90), color=(70, 210, 90), fmt="PNG")
+    with patch_camera_fetch(png1):
+        entry = await _setup_photo_tent(
+            hass,
+            freezer,
+            tmp_path,
+            options={
+                CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_cam"}],
+                CONF_CAMERA_SNAPSHOTS_PER_DAY: 1,
+                CONF_CAMERA_TIMELAPSE_GIF: True,
+            },
+        )
+    coord = entry.runtime_data.coordinator
+    first_snap = unique_run_media(coord.stored_state.current_run_journal)[0]
+
+    # Capture two additional frames for a 3-frame timelapse
+    for ts in ("2026-12-10T13:00:00+00:00", "2026-12-10T14:00:00+00:00"):
+        freezer.move_to(ts)
+        with patch_camera_fetch(png2):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_CAPTURE_SNAPSHOT,
+                {ATTR_ENTITY_ID: "sensor.photo_tent_controller_status"},
+                blocking=True,
+                return_response=True,
+            )
+
+    # 1) Finish run with save_export=True archives snapshots & generates timelapse.gif in report
     await hass.services.async_call(
         DOMAIN,
         SERVICE_FINISH_RUN,
@@ -882,7 +930,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
     assert f"./{first_snap.file_path}" in report_md
     assert coord.stored_state.current_run_journal == []
 
-    # 8) export_run_data returns snapshots + timelapse in Markdown and JSON
+    # 2) export_run_data returns snapshots + timelapse in Markdown and JSON
     md_resp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
@@ -914,7 +962,13 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         return_response=True,
     )
     assert isinstance(json_resp, dict)
-    run_payload = json_resp["growboxes"][0]["runs"][0]
+    raw_gbs = json_resp["growboxes"]
+    assert isinstance(raw_gbs, list)
+    gb0 = raw_gbs[0]
+    assert isinstance(gb0, dict)
+    raw_runs = gb0["runs"]
+    assert isinstance(raw_runs, list)
+    run_payload = raw_runs[0]
     assert isinstance(run_payload, dict) and isinstance(run_payload["snapshots"], list)
     assert len(run_payload["snapshots"]) == 3
     assert "timelapse_path" not in run_payload
@@ -922,7 +976,7 @@ async def test_camera_snapshots_end_to_end_options_schedule_service_and_report(
         "camera.tent_cam": "snapshots/photo_tent/run_001/timelapse.gif"
     }
 
-    # 9) Timelapse generation exception during auto-export logs warning without failing finish_run
+    # 3) Timelapse generation exception during auto-export logs warning without failing finish_run
     coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
     coord.stored_state.current_run_journal = list(archived.journal)
     with patch(
@@ -1086,7 +1140,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
             is False
         )
 
-    # B3: manual capture shares the scheduled guard (Standby / latched shutoff count as dark)
+    # Manual capture shares the scheduled guard (Standby / latched shutoff count as dark)
     from dataclasses import replace as dc_replace
 
     orig_counters = coord.stored_state.counters
@@ -1307,15 +1361,21 @@ async def _seed_multicam_two_frames_each(
             return_response=True,
         )
     assert isinstance(resp_top, dict) and isinstance(resp_side, dict)
+    top_snaps = resp_top["snapshots"]
+    side_snaps = resp_side["snapshots"]
+    assert isinstance(top_snaps, list) and isinstance(side_snaps, list)
+    top_snap0 = top_snaps[0]
+    side_snap0 = side_snaps[0]
+    assert isinstance(top_snap0, dict) and isinstance(side_snap0, dict)
     return (
         entry,
         coord,
         export_dir,
         now_utc,
         side_snap_1,
-        str(resp_top["snapshots"][0]["entry_id"]),
-        str(resp_side["snapshots"][0]["entry_id"]),
-        str(resp_side["snapshots"][0]["file_path"]),
+        str(top_snap0["entry_id"]),
+        str(side_snap0["entry_id"]),
+        str(side_snap0["file_path"]),
     )
 
 
@@ -1520,8 +1580,14 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
                 blocking=True,
                 return_response=True,
             )
-    assert isinstance(resp_top, dict) and resp_top["snapshots"][0]["camera_id"] == "camera.top"
-    assert isinstance(resp_side, dict) and resp_side["snapshots"][0]["camera_id"] == "image.side"
+    assert isinstance(resp_top, dict)
+    top_snaps = resp_top["snapshots"]
+    assert isinstance(top_snaps, list) and isinstance(top_snaps[0], dict)
+    assert top_snaps[0]["camera_id"] == "camera.top"
+    assert isinstance(resp_side, dict)
+    side_snaps = resp_side["snapshots"]
+    assert isinstance(side_snaps, list) and isinstance(side_snaps[0], dict)
+    assert side_snaps[0]["camera_id"] == "image.side"
 
 
 async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
@@ -1601,9 +1667,13 @@ async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
         return_response=True,
     )
     assert isinstance(upd_resp, dict)
-    assert upd_resp["entry"]["text"] == "Blurry hand in frame"
-    assert upd_resp["entry"]["starred"] is True
-    assert upd_resp["entry"]["media"][0]["exclude_from_timelapse"] is True
+    upd_entry = upd_resp["entry"]
+    assert isinstance(upd_entry, dict)
+    assert upd_entry["text"] == "Blurry hand in frame"
+    assert upd_entry["starred"] is True
+    upd_media = upd_entry["media"]
+    assert isinstance(upd_media, list) and isinstance(upd_media[0], dict)
+    assert upd_media[0]["exclude_from_timelapse"] is True
     assert not (export_dir / "snapshots/multicam_tent/run_001/timelapse_image_side.gif").exists()
     assert (export_dir / "snapshots/multicam_tent/run_001/timelapse.gif").is_file()
 
@@ -1784,10 +1854,14 @@ async def test_multi_camera_archived_run_update_timelapse_rebuild_and_helpers(
         return_response=True,
     )
     assert isinstance(arch_upd, dict)
-    assert arch_upd["entry"]["run_id"] == "run-001"
-    assert arch_upd["entry"]["text"] == ""
-    assert arch_upd["entry"]["starred"] is True
-    assert arch_upd["entry"]["media"][0]["exclude_from_timelapse"] is True
+    arch_entry = arch_upd["entry"]
+    assert isinstance(arch_entry, dict)
+    assert arch_entry["run_id"] == "run-001"
+    assert arch_entry["text"] == ""
+    assert arch_entry["starred"] is True
+    arch_media = arch_entry["media"]
+    assert isinstance(arch_media, list) and isinstance(arch_media[0], dict)
+    assert arch_media[0]["exclude_from_timelapse"] is True
     arch_after = coord.find_archived_run("run-001")
     assert arch_after is not None and arch_after.timelapse_paths == ()
 
@@ -2044,37 +2118,15 @@ def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
     assert noop.timelapse_paths == named_primary.timelapse_paths
 
 
-async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_timelapse(
-    hass: HomeAssistant,
-    freezer: FrozenDateTimeFactory,
+def test_snapshot_source_separation_bucket_quota_codec_and_gif_path_guard(
     tmp_path: Path,
 ) -> None:
-    """Verify upload bucket isolation, ring-buffer JPEG eviction cleanup, and text edit timelapse."""
-    from custom_components.kraut_control.const import (
-        CONF_TENT_CAMERAS,
-        EXPORT_DIR_NAME,
-        MAX_SNAPSHOTS_PER_RUN,
-    )
-    from custom_components.kraut_control.frontend.widgets.camera import (
-        build_camera_overview_response,
-    )
-    from custom_components.kraut_control.persistence import (
-        JournalMedia,
-        LastRunSummary,
-        RunJournalEntry,
-        StoredGrowboxState,
-        bound_run_journal,
-    )
-    from custom_components.kraut_control.runs.snapshots import (
-        build_timelapse_gif,
-        group_media_by_camera,
-    )
+    """Verify upload bucket isolation, legacy camera folding, codec round-trip, and GIF path guard."""
+    from custom_components.kraut_control.persistence import bound_run_journal
+    from custom_components.kraut_control.runs.snapshots import group_media_by_camera
 
-    hass.config.config_dir = str(tmp_path)
-    await hass.config.async_set_time_zone("UTC")
-    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    export_dir = tmp_path / EXPORT_DIR_NAME
     now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
-    freezer.move_to(now)
 
     # 1) Uploads live in the protected user bucket and never consume scheduled camera quota
     cam_entries = [
@@ -2184,7 +2236,24 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
         is None
     )
 
-    # 3) Ring-buffer eviction deletes unreferenced JPEGs on disk while preserving shared JPEGs
+
+async def test_snapshot_ring_buffer_eviction_cleanup_and_note_preserves_timelapse(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+) -> None:
+    """Verify ring-buffer JPEG eviction cleanup, upload gallery exclusion, and text edit timelapse."""
+    from custom_components.kraut_control.frontend.widgets.camera import (
+        build_camera_overview_response,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    await hass.config.async_set_time_zone("UTC")
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+
+    # Ring-buffer eviction deletes unreferenced JPEGs on disk while preserving shared JPEGs
     hass.states.async_set("sensor.evict_t", "24.0")
     hass.states.async_set("sensor.evict_h", "55.0")
     hass.states.async_set("camera.evict_cam", "idle")
@@ -2298,7 +2367,7 @@ async def test_snapshot_source_separation_eviction_cleanup_and_note_preserves_ti
     cam_ov = build_camera_overview_response(hass, growbox="Evict Tent")
     assert all("_upload" not in s["file_path"] for s in cam_ov["cameras"][0]["recent_snapshots"])
 
-    # 4) Text/star edit on active & archived snapshot entries preserves existing timelapse_path
+    # Text/star edit on active & archived snapshot entries preserves existing timelapse_path
     active_tl_rel = "snapshots/evict_tent/run_001/timelapse.gif"
     (export_dir / active_tl_rel).write_bytes(b"GIF89a")
     rec_a_entry_id = rec_a.entry_id
@@ -2356,7 +2425,7 @@ async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuil
     tmp_path: Path,
 ) -> None:
     """Reordering cameras in Options must not overwrite/delete another camera's archived GIF,
-    and failed rebuilds (<2 decodable frames) must remove stale GIFs from disk & archive (H6, M6).
+    and failed rebuilds (<2 decodable frames) must remove stale GIFs from disk & archive.
     """
     from custom_components.kraut_control.const import CONF_TENT_CAMERAS, EXPORT_DIR_NAME
     from custom_components.kraut_control.persistence import (
@@ -2492,7 +2561,7 @@ async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuil
     assert arch_after_2 is not None
     assert dict(arch_after_2.timelapse_paths) == {"camera.top": top_tl_rel}
 
-    # 3) Corrupting one of 2 remaining camera.top JPEGs on delete removes the stale timelapse.gif (M6).
+    # 3) Corrupting one of 2 remaining camera.top JPEGs on delete removes the stale timelapse.gif.
     (export_dir / top_paths[1]).write_bytes(b"not-a-valid-jpeg")
     await coord.async_delete_journal_entry(entry_id="top-0", run_id="run-001")
     assert not (export_dir / top_tl_rel).exists()

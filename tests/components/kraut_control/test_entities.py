@@ -180,7 +180,7 @@ async def _setup_equipped_growbox(hass: HomeAssistant, name: str = "Main Tent") 
 
 
 async def test_all_seven_entity_platforms_and_live_controls(
-    hass: HomeAssistant, freezer: Any
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     """Verify select, sensor, binary_sensor, number, switch, button, and climate platforms."""
     lights_on_local = dt_util.as_utc(
@@ -586,7 +586,7 @@ async def test_multi_tent_shared_lung_room_custom_recipe_and_curing_jar_entities
 
 async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climate(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify Autoflower custom recipe hours, multi-stage flower_days, & shared climate."""
     from datetime import timedelta
@@ -715,7 +715,7 @@ async def test_autoflower_recipe_hours_multi_phase_flower_days_and_shared_climat
 
 async def test_fahrenheit_sensors_standalone_power_resume_room_holds_and_flower_days(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify °F/K input conversion, standalone power metering, room hold clear, & flower days."""
     from datetime import timedelta
@@ -1102,25 +1102,17 @@ async def test_honest_dli_dimmer_gating_friendly_overrides_and_fault_summary(
     assert dli_meas.attributes["source"] == "measured"
 
 
-async def test_button_safety_guards_recorder_hygiene_and_lts(
+async def _setup_safety_guard_tent_entities(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify button safety guards, recorder hygiene, LTS counters, and offline states."""
-    from datetime import UTC, datetime
-
-    from homeassistant.components.sensor import SensorStateClass
-    from homeassistant.const import MATCH_ALL
-    from homeassistant.helpers import device_registry as dr
-
-    from custom_components.kraut_control.binary_sensor import KrautControlBinarySensor
+) -> tuple[Any, Any, list[dict[str, Any]]]:
+    """Create R6 Guard Tent with Lung Room, Irrigation Bed, and Curing Jar for entity tests."""
     from custom_components.kraut_control.const import (
         CONF_DAILY_MAX_SECONDS,
         CONF_EC_SENSOR,
         CONF_INTERVAL_HOURS,
         CONF_IRRIGATION_ACTUATOR,
         CONF_IRRIGATION_MODE,
-        CONF_LEAK_SENSOR,
         CONF_MAX_PULSE_WATCHDOG_SECONDS,
         CONF_PULSE_SECONDS,
         CONF_RESERVOIR_EMPTY_SENSOR,
@@ -1129,18 +1121,6 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
         CONF_ZONE_NAME,
         IRRIGATION_MODE_MOISTURE_AUTOPILOT,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
-    from custom_components.kraut_control.engine import (
-        ControllerStatus,
-        IrrigationZonePersistentState,
-        IrrigationZoneStatus,
-        OperatingMode,
-    )
-    from custom_components.kraut_control.sensor import (
-        KrautControlProjectedRunCostSensor,
-        KrautControlRunCostSensor,
-        KrautControlSensor,
-        _next_light_transition_attributes,
     )
 
     freezer.move_to("2026-06-15T18:00:00Z")
@@ -1239,7 +1219,29 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    coord = entry.runtime_data.coordinator
+    return entry, entry.runtime_data.coordinator, calls
+
+
+async def test_recorder_hygiene_lts_counters_and_offline_problem_states(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify Lung-Room device model, recorder hygiene, LTS state classes, and offline states."""
+    from dataclasses import replace as _replace
+
+    from homeassistant.components.sensor import SensorStateClass
+    from homeassistant.const import MATCH_ALL
+    from homeassistant.helpers import device_registry as dr
+
+    from custom_components.kraut_control.binary_sensor import KrautControlBinarySensor
+    from custom_components.kraut_control.sensor import (
+        KrautControlProjectedRunCostSensor,
+        KrautControlRunCostSensor,
+        KrautControlSensor,
+        _next_light_transition_attributes,
+    )
+
+    entry, coord, _calls = await _setup_safety_guard_tent_entities(hass, freezer)
 
     # Lung-Room child device keeps model="Coupled Lung Room" after number & switch setup
     dev_reg = dr.async_get(hass)
@@ -1280,6 +1282,63 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
     run_cost_st = require_state(hass, "sensor.r6_guard_tent_grow_run_electricity_cost")
     assert run_cost_st.attributes["state_class"] == SensorStateClass.TOTAL
     assert run_cost_st.attributes["last_reset"] == run_energy_st.attributes["last_reset"]
+
+    # Expired maintenance_pause_until immediately reports unknown (no 30s stale timestamp)
+    await coord.async_start_maintenance_pause(minutes=1)
+    assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state != "unknown"
+    freezer.tick(timedelta(minutes=2))
+    await coord.async_refresh()
+    assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state == "unknown"
+
+    # _next_light_transition_attributes passes local_dt cleanly
+    nlt_attrs = _next_light_transition_attributes(coord)
+    assert nlt_attrs["next_state"] in ("on", "off")
+
+    # Offline sensors report "unknown" (None) on Problem binary sensors, not "off" ("OK")
+    hass.states.async_set("sensor.r6_t", "unavailable")
+    hass.states.async_set("sensor.r6_room_t", "unavailable")
+    hass.states.async_set("sensor.r6_jar_rh", "unavailable")
+    hass.states.async_set("sensor.r6_ec", "unavailable")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert require_state(hass, "binary_sensor.r6_guard_tent_condensation_mold_risk").state == (
+        "unknown"
+    )
+    assert require_state(hass, "binary_sensor.r6_lung_room_room_mold_condensation_risk").state == (
+        "unknown"
+    )
+    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
+    assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
+
+    # Missing zone/jar runtime returns None (unknown) on subentry binary sensors
+    orig_coord_data = coord.data
+    coord.data = _replace(
+        orig_coord_data,
+        irrigation_zones={},
+        snapshot=_replace(orig_coord_data.snapshot, curing_containers=()),
+    )
+    coord.async_update_listeners()
+    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
+    assert require_state(hass, "binary_sensor.r6_bed_irrigation_safety_lockout").state == "unknown"
+    assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
+    coord.data = orig_coord_data
+
+
+async def test_button_safety_guards_advisor_leak_reservoir_and_thermal_lockouts(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify button and coordinator safety guards across Advisor, leak, reservoir, and thermal lockouts."""
+    from datetime import UTC, datetime
+
+    from custom_components.kraut_control.engine import (
+        ControllerStatus,
+        IrrigationZonePersistentState,
+        IrrigationZoneStatus,
+        OperatingMode,
+    )
+
+    _entry, coord, calls = await _setup_safety_guard_tent_entities(hass, freezer)
 
     # Water Now refused in Advisor mode (read-only invariant)
     await coord.async_set_operating_mode(OperatingMode.ADVISOR)
@@ -1395,50 +1454,9 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
         await coord.async_trigger_inspection_light()
     assert err_therm_insp.value.translation_key == "emergency_lockout_action_blocked"
 
-    # Expired maintenance_pause_until immediately reports unknown (no 30s stale timestamp)
+    # Live leak before next tick latches locked_status still refuses Water Now
     hass.states.async_set("sensor.r6_t", "24.0")
     await coord.async_refresh()
-    await coord.async_start_maintenance_pause(minutes=1)
-    assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state != "unknown"
-    freezer.tick(timedelta(minutes=2))
-    await coord.async_refresh()
-    assert require_state(hass, "sensor.r6_guard_tent_maintenance_pause_ends").state == "unknown"
-
-    # _next_light_transition_attributes passes local_dt cleanly
-    nlt_attrs = _next_light_transition_attributes(coord)
-    assert nlt_attrs["next_state"] in ("on", "off")
-
-    # Offline sensors report "unknown" (None) on Problem binary sensors, not "off" ("OK")
-    hass.states.async_set("sensor.r6_t", "unavailable")
-    hass.states.async_set("sensor.r6_room_t", "unavailable")
-    hass.states.async_set("sensor.r6_jar_rh", "unavailable")
-    hass.states.async_set("sensor.r6_ec", "unavailable")
-    await coord.async_refresh()
-    await hass.async_block_till_done()
-    assert require_state(hass, "binary_sensor.r6_guard_tent_condensation_mold_risk").state == (
-        "unknown"
-    )
-    assert require_state(hass, "binary_sensor.r6_lung_room_room_mold_condensation_risk").state == (
-        "unknown"
-    )
-    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
-    assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
-
-    # Missing zone/jar runtime returns None (unknown) on subentry binary sensors
-    from dataclasses import replace as _replace
-
-    orig_coord_data = coord.data
-    coord.data = _replace(
-        orig_coord_data,
-        irrigation_zones={},
-        snapshot=_replace(orig_coord_data.snapshot, curing_containers=()),
-    )
-    coord.async_update_listeners()
-    assert require_state(hass, "binary_sensor.r6_jar_burp_jar_needed").state == "unknown"
-    assert require_state(hass, "binary_sensor.r6_bed_irrigation_safety_lockout").state == "unknown"
-    assert require_state(hass, "binary_sensor.r6_bed_reservoir_ec_ph_temp_drift").state == "unknown"
-    # Live leak before next tick latches locked_status still refuses Water Now
-    coord.data = orig_coord_data
     hass.states.async_set("binary_sensor.r6_leak", "on")
     with pytest.raises(ServiceValidationError) as err_pre_tick_leak:
         await coord.async_water_zone_now("sub_r6_irr")
@@ -1446,22 +1464,8 @@ async def test_button_safety_guards_recorder_hygiene_and_lts(
     hass.states.async_set("binary_sensor.r6_leak", "off")
 
 
-async def test_capability_gating_orphan_cleanup_climate_and_nan_hardening(
-    hass: HomeAssistant,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify capability gating, orphan cleanup, climate modes, and NaN hardening."""
-    from dataclasses import replace
-    from unittest.mock import AsyncMock, patch
-
-    from homeassistant.components.fan import FanEntityFeature
-    from homeassistant.components.sensor import SensorExtraStoredData
-    from pytest_homeassistant.common import MockConfigEntry
-
-    from custom_components.kraut_control.advisors.capabilities import (
-        circulation_fans_variable_status,
-        fan_variable_speed_status,
-    )
+def _make_binary_exhaust_tent_entry(hass: HomeAssistant) -> Any:
+    """Create minimal tent entry with binary switch.* exhaust fan and corrupt/None options."""
     from custom_components.kraut_control.const import (
         CONF_ELECTRICITY_PRICE_PER_KWH,
         CONF_IRRIGATION_ACTUATOR,
@@ -1473,53 +1477,7 @@ async def test_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         OPT_NIGHT_TEMP_OFFSET_C,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
-    from custom_components.kraut_control.engine import ControllerStatus, OperatingMode
-    from custom_components.kraut_control.entity_cleanup import cleanup_orphaned_capability_entities
-    from custom_components.kraut_control.identifiers import entity_unique_id
-    from custom_components.kraut_control.sensor import (
-        KrautControlLifetimeEnergySensor,
-        KrautControlProjectedRunCostSensor,
-        KrautControlRunCostSensor,
-    )
 
-    freezer.move_to("2026-06-15T18:00:00Z")
-    track_service_calls(hass)
-
-    # fan_variable_speed_status handles None supported_features & cold-boot registry fallback
-    ent_reg = er.async_get(hass)
-    plug_entry = MockConfigEntry(domain="test_fans", title="Test Fans")
-    plug_entry.add_to_hass(hass)
-    ent_reg.async_get_or_create(
-        "fan",
-        "test_fans",
-        "cold_onoff_fan",
-        suggested_object_id="cold_onoff_fan",
-        config_entry=plug_entry,
-        supported_features=0,
-    )
-    ent_reg.async_get_or_create(
-        "fan",
-        "test_fans",
-        "cold_var_fan",
-        suggested_object_id="cold_var_fan",
-        config_entry=plug_entry,
-        supported_features=int(FanEntityFeature.SET_SPEED),
-    )
-    hass.states.async_set("fan.none_features", "on", {"supported_features": None})
-    hass.states.async_set("fan.bad_features", "on", {"supported_features": "bad"})
-    assert fan_variable_speed_status(hass, "switch.exh_plug") is False
-    assert fan_variable_speed_status(hass, "number.exh_pwm") is True
-    assert fan_variable_speed_status(hass, "fan.cold_onoff_fan") is False
-    assert fan_variable_speed_status(hass, "fan.cold_var_fan") is True
-    assert fan_variable_speed_status(hass, "fan.unknown_cold_fan") is None
-    assert fan_variable_speed_status(hass, "fan.none_features") is None
-    assert fan_variable_speed_status(hass, "fan.bad_features") is None
-    assert fan_variable_speed_status(hass, "sensor.not_a_fan") is False
-    assert fan_variable_speed_status(hass, "") is False
-    assert circulation_fans_variable_status(hass, None) is False
-    assert circulation_fans_variable_status(hass, ["fan.unknown_cold_fan"]) is None
-
-    # Setup minimal tent with binary switch.* exhaust fan (no grow light, no power, no door)
     hass.states.async_set("sensor.min_r6_t", "24.0")
     hass.states.async_set("sensor.min_r6_h", "52.0")
     hass.states.async_set("switch.min_r6_exh", "off")
@@ -1577,6 +1535,62 @@ async def test_capability_gating_orphan_cleanup_climate_and_nan_hardening(
         ],
     )
     entry.add_to_hass(hass)
+    return entry
+
+
+async def test_capability_gating_fan_speed_status_and_orphan_entity_cleanup(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify fan capability status fallbacks, binary fan gating, and orphan entity cleanup."""
+    from homeassistant.components.fan import FanEntityFeature
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.advisors.capabilities import (
+        circulation_fans_variable_status,
+        fan_variable_speed_status,
+    )
+    from custom_components.kraut_control.entity_cleanup import cleanup_orphaned_capability_entities
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    freezer.move_to("2026-06-15T18:00:00Z")
+    track_service_calls(hass)
+
+    # fan_variable_speed_status handles None supported_features & cold-boot registry fallback
+    ent_reg = er.async_get(hass)
+    plug_entry = MockConfigEntry(domain="test_fans", title="Test Fans")
+    plug_entry.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "fan",
+        "test_fans",
+        "cold_onoff_fan",
+        suggested_object_id="cold_onoff_fan",
+        config_entry=plug_entry,
+        supported_features=0,
+    )
+    ent_reg.async_get_or_create(
+        "fan",
+        "test_fans",
+        "cold_var_fan",
+        suggested_object_id="cold_var_fan",
+        config_entry=plug_entry,
+        supported_features=int(FanEntityFeature.SET_SPEED),
+    )
+    hass.states.async_set("fan.none_features", "on", {"supported_features": None})
+    hass.states.async_set("fan.bad_features", "on", {"supported_features": "bad"})
+    assert fan_variable_speed_status(hass, "switch.exh_plug") is False
+    assert fan_variable_speed_status(hass, "number.exh_pwm") is True
+    assert fan_variable_speed_status(hass, "fan.cold_onoff_fan") is False
+    assert fan_variable_speed_status(hass, "fan.cold_var_fan") is True
+    assert fan_variable_speed_status(hass, "fan.unknown_cold_fan") is None
+    assert fan_variable_speed_status(hass, "fan.none_features") is None
+    assert fan_variable_speed_status(hass, "fan.bad_features") is None
+    assert fan_variable_speed_status(hass, "sensor.not_a_fan") is False
+    assert fan_variable_speed_status(hass, "") is False
+    assert circulation_fans_variable_status(hass, None) is False
+    assert circulation_fans_variable_status(hass, ["fan.unknown_cold_fan"]) is None
+
+    entry = _make_binary_exhaust_tent_entry(hass)
 
     # Pre-seed stale orphaned capability entities (simulating removed hardware/options)
     stale_specs = (
@@ -1620,6 +1634,31 @@ async def test_capability_gating_orphan_cleanup_climate_and_nan_hardening(
 
     coord = entry.runtime_data.coordinator
     assert cleanup_orphaned_capability_entities(hass, entry, coord) == 0
+
+
+async def test_number_energy_cost_and_climate_nan_and_mode_hardening(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify corrupt option fallbacks, Number/Energy/Cost NaN guards, and Climate HVAC modes."""
+    from dataclasses import replace
+    from unittest.mock import AsyncMock, patch
+
+    from homeassistant.components.sensor import SensorExtraStoredData
+
+    from custom_components.kraut_control.engine import ControllerStatus, OperatingMode
+    from custom_components.kraut_control.sensor import (
+        KrautControlLifetimeEnergySensor,
+        KrautControlProjectedRunCostSensor,
+        KrautControlRunCostSensor,
+    )
+
+    freezer.move_to("2026-06-15T18:00:00Z")
+    track_service_calls(hass)
+    entry = _make_binary_exhaust_tent_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
 
     # Corrupt None / bad-string stored options fall back safely on Number entities
     day_off_st = require_state(hass, "number.r6_binary_tent_day_temperature_offset")
