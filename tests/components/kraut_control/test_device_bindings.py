@@ -33,7 +33,12 @@ from custom_components.kraut_control.adapters import (
 from custom_components.kraut_control.advisors.capabilities import has_configured_power_telemetry
 from custom_components.kraut_control.advisors.setup import evaluate_setup_advisor
 from custom_components.kraut_control.bindings import (
+    BINDING_ROLE_CONTROL_DOMAINS,
+    ENTITY_BINDING_DOMAINS,
+    TENT_FORM_ACTUATOR_KEYS,
     DeviceBinding,
+    binding_domains,
+    collect_entry_power_sensors,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
     form_draft_to_stored_bindings,
@@ -44,6 +49,7 @@ from custom_components.kraut_control.bindings import (
     has_role_binding,
     iter_stored_device_bindings,
     normalize_stored_device_bindings,
+    sanitize_aux_slots,
     serialize_device_binding,
     stored_bindings_to_form_defaults,
 )
@@ -1976,3 +1982,187 @@ async def test_device_binding_and_repair_rebind_actuator_uniqueness_guards(
     rebind_ok = await rebind_flow.async_step_init({CONF_REPLACEMENT_ENTITY: "switch.a_hum_new"})
     assert rebind_ok.get("type") is FlowResultType.CREATE_ENTRY
     assert get_role_control(entry_a.data, ActuatorRole.HUMIDIFIER) == "switch.a_hum_new"
+
+
+def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
+    """Verify immutable domain maps, slot sanitization, draft dedup, and corrupt-data safety."""
+    from custom_components.kraut_control.const import (
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_PUMP_POWER_SENSOR,
+        CONF_ROOM_TEMP_SENSORS,
+        CONF_SHADING_COVERS,
+        CONF_TENT_CAMERAS,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    # 1) Read-only domain mappings and shared power_sensor key
+    assert isinstance(ENTITY_BINDING_DOMAINS, MappingProxyType)
+    assert isinstance(BINDING_ROLE_CONTROL_DOMAINS, MappingProxyType)
+    assert ENTITY_BINDING_DOMAINS[CONF_POWER_SENSOR] == ("sensor",)
+    assert ENTITY_BINDING_DOMAINS[CONF_BINDING_POWER_SENSOR] == ("sensor",)
+    assert set(TENT_FORM_ACTUATOR_KEYS) <= set(ENTITY_BINDING_DOMAINS)
+    light_domains = binding_domains(CONF_GROW_LIGHT)
+    light_domains.append("custom_mutated")
+    assert "custom_mutated" not in ENTITY_BINDING_DOMAINS[CONF_GROW_LIGHT]
+
+    # 2) Auxiliary slot sanitization trims whitespace and drops blank / case-colliding entries
+    assert sanitize_aux_slots(
+        " light.led ",
+        mode_select=" select.led_mode ",
+        power_switch=" switch.led_plug ",
+    ) == ("select.led_mode", "switch.led_plug")
+    assert sanitize_aux_slots(
+        "light.led",
+        mode_select=" LIGHT.LED ",
+        power_switch="   ",
+    ) == (None, None)
+    assert sanitize_aux_slots(
+        "Switch.heater",
+        mode_select="select.heater_mode",
+        power_switch="switch.other_plug",
+    ) == ("select.heater_mode", None)
+
+    # 3) Draft conversion & normalization filter corrupt items and deduplicate case-insensitively
+    assert (
+        form_draft_to_stored_bindings(
+            {CONF_CIRCULATION_FANS: "fan.not_a_list"},
+            existing_bindings="corrupt",
+        )
+        == []
+    )
+    rebuilt = form_draft_to_stored_bindings(
+        {
+            CONF_GROW_LIGHT: "light.main",
+            CONF_CIRCULATION_FANS: ["", "  ", 42, " fan.clip_1 ", "FAN.CLIP_1", "fan.clip_2"],
+        },
+        existing_bindings=[
+            {
+                "role": "grow_light",
+                "control": "LIGHT.MAIN",
+                "name": "Main LED",
+                "mode_select": "select.old_mode",
+                "power_sensor": "sensor.led_w",
+            },
+            {
+                "role": "circulation_fan",
+                "control": "fan.clip_1",
+                "name": "Left Clip",
+                "mode_select": "select.clip_mode",
+                "power_switch": "switch.clip_plug",
+                "power_sensor": "sensor.clip_w",
+            },
+        ],
+    )
+    assert rebuilt == [
+        {
+            "role": "grow_light",
+            "control": "light.main",
+            "name": "Main LED",
+            "power_sensor": "sensor.led_w",
+        },
+        {
+            "role": "circulation_fan",
+            "control": "fan.clip_1",
+            "name": "Left Clip",
+            "mode_select": "select.clip_mode",
+            "power_switch": "switch.clip_plug",
+            "power_sensor": "sensor.clip_w",
+        },
+        {"role": "circulation_fan", "control": "fan.clip_2"},
+    ]
+    assert normalize_stored_device_bindings(
+        [
+            {"role": "circulation_fan", "control": "fan.a"},
+            {"role": "circulation_fan", "control": "FAN.A"},
+        ]
+    ) == [{"role": "circulation_fan", "control": "fan.a"}]
+
+    # 4) Collectors tolerate corrupt non-list / whitespace values and keep deterministic power order
+    corrupt_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Edge Case Tent",
+        data={
+            CONF_TEMP_SENSORS: [" sensor.t1 ", "  ", 123],
+            CONF_HUMIDITY_SENSORS: "sensor.bare_string_not_list",
+            CONF_DEVICE_BINDINGS: [
+                {"role": "exhaust_fan", "control": "fan.exh", "power_sensor": "sensor.exh_w"},
+                {"role": "heater", "control": "climate.heat", "power_sensor": "SENSOR.OPT_W"},
+            ],
+        },
+        options={
+            CONF_POWER_SENSOR: " sensor.opt_w ",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.home",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_top"}],
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Wiring",
+                "unique_id": "db_1",
+                "data": {
+                    CONF_BINDING_CONTROL_ENTITY: " fan.exh ",
+                    CONF_BINDING_POWER_SENSOR: "sensor.sub_bind_w",
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Zone 1",
+                "unique_id": "irr_1",
+                "data": {
+                    CONF_PUMP_POWER_SENSOR: "sensor.pump_w",
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Room",
+                "unique_id": "lr_1",
+                "data": {
+                    CONF_ROOM_TEMP_SENSORS: None,
+                    CONF_SHADING_COVERS: [" cover.west ", "  ", None],
+                },
+            },
+            {
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Jar 1",
+                "unique_id": "jar_1",
+                "data": {
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
+                },
+            },
+        ],
+    )
+
+    assert collect_referenced_sensor_entities(corrupt_entry, include_optional_auxiliary=True) == {
+        "sensor.t1",
+        "sensor.exh_w",
+        "SENSOR.OPT_W",
+        "sensor.opt_w",
+        "weather.home",
+        "camera.tent_top",
+        "sensor.sub_bind_w",
+        "sensor.pump_w",
+        "sensor.jar_rh",
+    }
+    assert collect_referenced_sensor_entities(corrupt_entry, include_optional_auxiliary=False) == {
+        "sensor.t1",
+        "sensor.exh_w",
+        "SENSOR.OPT_W",
+        "sensor.opt_w",
+        "sensor.sub_bind_w",
+        "sensor.pump_w",
+    }
+    assert collect_referenced_actuator_entities(corrupt_entry) == {
+        "fan.exh",
+        "climate.heat",
+        "cover.west",
+    }
+    # Deterministic order: options -> bindings -> irrigation zones -> device_binding subentries
+    assert collect_entry_power_sensors(corrupt_entry) == [
+        "sensor.opt_w",
+        "sensor.exh_w",
+        "sensor.pump_w",
+        "sensor.sub_bind_w",
+    ]

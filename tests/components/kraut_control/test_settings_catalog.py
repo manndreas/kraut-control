@@ -1004,6 +1004,195 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
     assert is_setting_equal(get_setting_spec("quiet_max_fan_pct"), "x", 50.0) is False
 
 
+def test_settings_validation_boundary_and_type_invariants() -> None:
+    """Validate strict ASCII time parsing, IEEE-754 bounds, huge ints, and typed equality."""
+    import math
+
+    from custom_components.kraut_control.const import OPT_DAY_TEMP_OFFSET_C
+    from custom_components.kraut_control.engine.models import FusionStrategy
+    from custom_components.kraut_control.settings_catalog import (
+        SettingValueSpec,
+        normalize_options_mapping,
+    )
+    from custom_components.kraut_control.settings_catalog.validation import _validate_numeric_value
+
+    # Time parsing trims ASCII horizontal space only and rejects Unicode digits & newlines
+    assert normalize_time_str(" 22:30 ") == "22:30:00"
+    assert normalize_time_str("\t07:15:45\t") == "07:15:45"
+    for bad_time in (
+        "0١:0٢",
+        "١٢:٣٠",
+        "1٢:3٤:5٦",
+        "22:30\n",
+        "22:30\r\n",
+        "\n22:30",
+        "22:30\u00a0",
+        "24:00",
+        "23:60",
+        "23:59:60",
+        "7:00",
+        "",
+        None,
+        True,
+    ):
+        with pytest.raises(SettingValidationError) as err_t:
+            normalize_time_str(bad_time)
+        assert err_t.value.code == "invalid_time"
+
+    # Numeric validation rejects bool/str/non-finite/overflowing ints and normalizes -0.0
+    for bad_num in (
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        10**400,
+        "50",
+        "50.0",
+        None,
+    ):
+        with pytest.raises(SettingValidationError) as err_num:
+            validate_setting_value("quiet_max_fan_pct", bad_num)
+        assert err_num.value.code == "invalid_type"
+
+    neg_zero = validate_setting_value("day_temp_offset", -0.0)
+    assert isinstance(neg_zero, float) and neg_zero == 0.0 and math.copysign(1.0, neg_zero) == 1.0
+    tiny_neg = validate_setting_value("day_temp_offset", -0.001)
+    assert isinstance(tiny_neg, float) and tiny_neg == 0.0 and math.copysign(1.0, tiny_neg) == 1.0
+
+    # Values within 1e-9 epsilon snap to bounds; values past epsilon fail out_of_range
+    near_min = validate_setting_value("min_exhaust_speed", -5e-10)
+    assert isinstance(near_min, float) and near_min == 0.0 and math.copysign(1.0, near_min) == 1.0
+    assert validate_setting_value("max_exhaust_speed", 100.0 + 5e-10) == 100.0
+    near_max_int = validate_setting_value("tent_door_open_delay_seconds", 300.0 + 5e-10)
+    assert near_max_int == 300 and type(near_max_int) is int
+    assert validate_setting_value("vpd_offset", 0.1 + 0.05) == 0.15
+
+    with pytest.raises(SettingValidationError) as err_low:
+        validate_setting_value("min_exhaust_speed", -1e-8)
+    assert err_low.value.code == "out_of_range"
+    with pytest.raises(SettingValidationError) as err_high:
+        validate_setting_value("max_exhaust_speed", 100.0 + 1e-8)
+    assert err_high.value.code == "out_of_range"
+
+    # Defensive unbounded/stepless path in _validate_numeric_value (bypassing __post_init__)
+    stepless = SettingValueSpec.__new__(SettingValueSpec)
+    for attr, val in (
+        ("option_key", "custom_free"),
+        ("value_type", "number"),
+        ("default", 0.0),
+        ("min_value", None),
+        ("max_value", None),
+        ("step", None),
+    ):
+        object.__setattr__(stepless, attr, val)
+    assert _validate_numeric_value("custom_free", stepless, 12.3456789) == 12.3456789
+    stepless_zero = _validate_numeric_value("custom_free", stepless, -0.0)
+    assert (
+        isinstance(stepless_zero, float)
+        and stepless_zero == 0.0
+        and math.copysign(1.0, stepless_zero) == 1.0
+    )
+
+    # Integer select validation handles leading zeros, -0.0, huge ints, and Unicode digits safely
+    for raw_snap, expected_snap in ((0, 0), (-0.0, 0), ("00", 0), ("04", 4), (" 2 ", 2)):
+        coerced = validate_setting_value("camera_snapshots_per_day", raw_snap)
+        assert coerced == expected_snap and type(coerced) is int
+    for bad_snap in (
+        "²",
+        "٢",
+        "4\n",
+        "1" * 5000,
+        10**400,
+        10**5000,
+        2.5,
+        float("nan"),
+        float("inf"),
+        None,
+        "99",
+    ):
+        with pytest.raises(SettingValidationError) as err_snap:
+            validate_setting_value("camera_snapshots_per_day", bad_snap)
+        assert err_snap.value.code == "invalid_option"
+
+    # String select normalizes StrEnum to plain str and rejects non-str including huge ints
+    enum_val = validate_setting_value("fusion_strategy", FusionStrategy.WORST_CASE)
+    assert enum_val == "worst_case" and type(enum_val) is str
+    for bad_select in (123, True, None, 10**5000):
+        with pytest.raises(SettingValidationError) as err_sel:
+            validate_setting_value("fusion_strategy", bad_select)
+        assert err_sel.value.code == "invalid_option"
+
+    # is_setting_equal enforces strict types (no True == 1 / False == 0) and never raises
+    num_spec = get_setting_spec("quiet_max_fan_pct")
+    assert is_setting_equal(num_spec, True, 1) is False
+    assert is_setting_equal(num_spec, False, 0) is False
+    assert is_setting_equal(num_spec, False, 0.0) is False
+    assert is_setting_equal(num_spec, -0.0, 0.0) is True
+    assert is_setting_equal(num_spec, float("nan"), float("nan")) is False
+    assert is_setting_equal(num_spec, float("inf"), float("inf")) is False
+    assert is_setting_equal(num_spec, 10**400, 10**400) is False
+    assert is_setting_equal(num_spec, 50.0, 50.0 + 5e-7) is True
+    assert is_setting_equal(num_spec, 50.0, 50.0 + 5e-6) is False
+
+    bool_spec = get_setting_spec("propagation_dome_used")
+    assert is_setting_equal(bool_spec, True, False) is False
+    assert is_setting_equal(bool_spec, 1, True) is False
+    assert is_setting_equal(bool_spec, 0, False) is False
+    assert is_setting_equal(bool_spec, "false", True) is False
+
+    time_spec = get_setting_spec("quiet_hours_start")
+    assert is_setting_equal(time_spec, "21:00", "22:00:00") is False
+    assert is_setting_equal(time_spec, "bad", "22:00:00") is False
+    assert is_setting_equal(time_spec, "22:00\n", "22:00:00") is False
+    assert is_setting_equal(time_spec, "0١:0٢", "01:02:00") is False
+    assert is_setting_equal(time_spec, 123, "22:00:00") is False
+
+    snap_spec = get_setting_spec("camera_snapshots_per_day")
+    assert is_setting_equal(snap_spec, "2", 2) is True
+    assert is_setting_equal(snap_spec, 2.0, 2) is True
+    assert is_setting_equal(snap_spec, "04", 4) is True
+    assert is_setting_equal(snap_spec, -0.0, 0) is True
+    assert is_setting_equal(snap_spec, True, 1) is False
+    assert is_setting_equal(snap_spec, False, 0) is False
+    assert is_setting_equal(snap_spec, 99, 99) is False
+    assert is_setting_equal(snap_spec, 10**5000, 0) is False
+    assert is_setting_equal(snap_spec, "²", 2) is False
+
+    str_sel_spec = get_setting_spec("fusion_strategy")
+    assert is_setting_equal(str_sel_spec, "average", "median") is False
+    assert is_setting_equal(str_sel_spec, 123, "123") is False
+    assert is_setting_equal(str_sel_spec, 10**5000, "average") is False
+
+    # normalize_options_mapping coerces catalog entries, preserves unknown keys, fails closed
+    frozen_in = MappingProxyType(
+        {
+            CONF_MANUAL_HOLD_MINUTES: 30.0,
+            CONF_QUIET_HOURS_START: "21:30",
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: "4",
+            OPT_DAY_TEMP_OFFSET_C: -0.0,
+            "unknown_passthrough": {"keep": True},
+        }
+    )
+    norm = normalize_options_mapping(frozen_in)
+    assert norm[CONF_MANUAL_HOLD_MINUTES] == 30 and type(norm[CONF_MANUAL_HOLD_MINUTES]) is int
+    assert norm[CONF_QUIET_HOURS_START] == "21:30:00"
+    assert (
+        norm[CONF_CAMERA_SNAPSHOTS_PER_DAY] == 4
+        and type(norm[CONF_CAMERA_SNAPSHOTS_PER_DAY]) is int
+    )
+    day_off = norm[OPT_DAY_TEMP_OFFSET_C]
+    assert isinstance(day_off, float) and day_off == 0.0 and math.copysign(1.0, day_off) == 1.0
+    assert norm["unknown_passthrough"] == {"keep": True}
+
+    with pytest.raises(SettingValidationError) as err_corrupt_type:
+        normalize_options_mapping({CONF_MANUAL_HOLD_MINUTES: True})
+    assert err_corrupt_type.value.code == "invalid_type"
+    with pytest.raises(SettingValidationError) as err_corrupt_range:
+        normalize_options_mapping({CONF_QUIET_MAX_FAN_PCT: 999.0})
+    assert err_corrupt_range.value.code == "out_of_range"
+
+
 async def test_settings_hub_admin_ws_update_setting_and_permissions(
     hass: HomeAssistant,
 ) -> None:
@@ -2674,3 +2863,224 @@ async def test_settings_catalog_preserves_distinct_emoji_lung_room_keys(
 
     assert await hass.config_entries.async_unload(e1.entry_id)
     assert await hass.config_entries.async_unload(e2.entry_id)
+
+
+def test_settings_catalog_specs_immutability_and_invariants() -> None:
+    """Catalog lookup tables are immutable and every definition obeys group/scope/keyword rules."""
+    from custom_components.kraut_control.settings_catalog import (
+        SETTING_DEFINITIONS_BY_OPTION_KEY,
+        TUNING_BOUNDS,
+        VALID_GROUP_KEYS,
+    )
+
+    # All derived lookup tables are read-only MappingProxyType instances
+    for mapping in (
+        SETTING_DEFINITIONS_BY_KEY,
+        SETTING_DEFINITIONS_BY_OPTION_KEY,
+        TUNING_BOUNDS,
+    ):
+        assert isinstance(mapping, MappingProxyType)
+        with pytest.raises(TypeError):
+            mapping["injected"] = None  # type: ignore[index]
+
+    assert len(VALID_GROUP_KEYS) == len(GROWBOX_GROUP_SPECS)
+    optional_groups = {spec.key for spec in GROWBOX_GROUP_SPECS if spec.optional}
+    for lang in ("en", "de"):
+        assert set(t_section(lang, "settings_hub")["add_hints"]) == optional_groups
+
+    valid_all_groups = {GLOBAL_GROUP_SPEC.key, *VALID_GROUP_KEYS}
+    for defn in SETTING_DEFINITIONS:
+        assert defn.group in valid_all_groups
+        spec = defn.value_spec
+        if spec is None:
+            continue
+        assert validate_setting_value(defn.key, spec.default) == (
+            normalize_time_str(str(spec.default)) if spec.value_type == "time" else spec.default
+        )
+        assert spec.option_key in defn.keywords.split()
+        if defn.group == "global":
+            assert spec.scope == "global"
+        elif defn.group == "lung_room":
+            assert spec.scope == "lung_room"
+        else:
+            assert spec.scope == "growbox"
+
+
+def test_settings_catalog_spec_dataclasses_reject_invalid_definitions() -> None:
+    """SettingValueSpec, SettingDefinition, and unique indexing fail fast on malformed specs."""
+    from custom_components.kraut_control.settings_catalog.specs import (
+        SettingDefinition,
+        SettingValueSpec,
+        _index_unique,
+    )
+
+    with pytest.raises(ValueError, match="Duplicate test key"):
+        _index_unique([("dup", 1), ("dup", 2)], label="test key")
+
+    invalid_value_specs: tuple[dict[str, Any], ...] = (
+        {"option_key": "  ", "value_type": "bool", "default": False},
+        # Numeric / int invariant failures
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+            "options": ("a",),
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+            "store_as_int": True,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": None,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": 0.0,
+            "max_value": float("inf"),
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": 10.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 5.0,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 0.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "int",
+            "default": 5.0,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "int",
+            "default": True,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": True,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": float("nan"),
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        {
+            "option_key": "k",
+            "value_type": "number",
+            "default": 11.0,
+            "min_value": 0.0,
+            "max_value": 10.0,
+            "step": 1.0,
+        },
+        # Select invariant failures
+        {
+            "option_key": "k",
+            "value_type": "select",
+            "default": "a",
+            "options": ("a", "b"),
+            "min_value": 0.0,
+        },
+        {"option_key": "k", "value_type": "select", "default": "a", "options": ()},
+        {"option_key": "k", "value_type": "select", "default": "a", "options": ("a", "a")},
+        {
+            "option_key": "k",
+            "value_type": "select",
+            "default": 1,
+            "options": ("01", "2"),
+            "store_as_int": True,
+        },
+        {
+            "option_key": "k",
+            "value_type": "select",
+            "default": True,
+            "options": ("0", "1"),
+            "store_as_int": True,
+        },
+        {
+            "option_key": "k",
+            "value_type": "select",
+            "default": 3,
+            "options": ("0", "1"),
+            "store_as_int": True,
+        },
+        {"option_key": "k", "value_type": "select", "default": "c", "options": ("a", "b")},
+        # Bool / time invariant failures
+        {"option_key": "k", "value_type": "bool", "default": True, "min_value": 0.0},
+        {"option_key": "k", "value_type": "bool", "default": True, "options": ("a",)},
+        {"option_key": "k", "value_type": "bool", "default": 1},
+        {"option_key": "k", "value_type": "time", "default": "25:00"},
+        {"option_key": "k", "value_type": "time", "default": 1200},
+    )
+    for kwargs in invalid_value_specs:
+        with pytest.raises(ValueError):
+            SettingValueSpec(**kwargs)
+
+    # SettingDefinition invariant failures
+    with pytest.raises(ValueError, match="non-empty"):
+        SettingDefinition(key=" ", group="global", source="options", menu_key="m", keywords="k")
+    with pytest.raises(ValueError, match="decimals"):
+        SettingDefinition(
+            key="k",
+            group="global",
+            source="options",
+            menu_key="m",
+            keywords="k",
+            decimals=-1,
+        )
+    with pytest.raises(ValueError, match="enum_section"):
+        SettingDefinition(
+            key="k",
+            group="global",
+            source="options",
+            menu_key="m",
+            keywords="k",
+            enum_section="fusion_strategy",
+        )
+    with pytest.raises(ValueError, match="enum_section"):
+        SettingDefinition(
+            key="k",
+            group="global",
+            source="options",
+            menu_key="m",
+            keywords="k",
+            enum_section="fusion_strategy",
+            value_spec=SettingValueSpec(option_key="opt", value_type="bool", default=False),
+        )

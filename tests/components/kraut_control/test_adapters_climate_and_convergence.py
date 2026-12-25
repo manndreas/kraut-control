@@ -1706,3 +1706,765 @@ async def test_shared_room_climate_dehumidifier_and_climate_adapter_optimization
     assert adapter.is_dual_mode is False
     assert adapter.supports_dry is True
     await arbiter.async_unregister_growbox(room_key, "entry_split", now_utc=now)
+
+
+async def test_climate_unit_bounds_fahrenheit_deadband_and_range_thermostats(
+    hass: HomeAssistant,
+) -> None:
+    """Verify exact bound clamping, Fahrenheit deadband, range readback, and registry fallbacks."""
+    from homeassistant.components.climate import ClimateEntityFeature
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+    from pytest_homeassistant.common import MockConfigEntry
+
+    calls = register_recording_services(
+        hass,
+        {"climate": ("set_hvac_mode", "set_temperature")},
+    )
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Dedicated climate dehumidifier reports binary UI capability; update_climate_role keeps invariant
+    dehum_clim = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.dry_unit",
+        role=ActuatorRole.DEHUMIDIFIER,
+        entity_id="climate.dry_unit",
+        write_guard=no_guard,
+    )
+    assert dehum_clim.ui_capability_kind() == "binary"
+    assert dehum_clim.supports_dry is True
+
+    role_clim = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.role_sync",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.role_sync",
+        write_guard=no_guard,
+    )
+    assert role_clim.ui_capability_kind() == "temperature"
+    role_clim.update_climate_role(ActuatorRole.DEHUMIDIFIER, dual_mode=False)
+    assert role_clim.supports_dry is True
+    assert role_clim.ui_capability_kind() == "binary"
+
+    # 2) Fractional min_temp/max_temp bounds stay inside [min, max] without out-of-range rounding,
+    #    and non-finite bounds are ignored individually.
+    hass.states.async_set(
+        "climate.frac_bounds",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": ["HEAT", "OFF"],
+            "min_temp": 16.05,
+            "max_temp": 29.95,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    frac_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.frac_bounds",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.frac_bounds",
+        write_guard=no_guard,
+    )
+    assert frac_ad._clamped_ha_temp(hass.states.get("climate.frac_bounds"), 12.0) == 16.05
+    assert frac_ad._clamped_ha_temp(hass.states.get("climate.frac_bounds"), 35.0) == 29.95
+    # Uppercase preset_mode & hvac_modes normalize cleanly; whitespace preset falls back to role
+    calls.clear()
+    res_upper = await frac_ad.async_apply(
+        ActuatorCommand(
+            "climate.frac_bounds",
+            ActuatorRole.HEATER,
+            True,
+            level_pct=35.0,
+            preset_mode=" HEAT ",
+        ),
+        now_utc=now,
+    )
+    assert res_upper.dispatched is True
+    assert calls[-1].service == "set_temperature"
+    assert calls[-1].data["temperature"] == 29.95
+
+    hass.states.async_set(
+        "climate.frac_bounds",
+        HVACMode.OFF,
+        {
+            "hvac_modes": ["HEAT", "OFF"],
+            "min_temp": float("nan"),
+            "max_temp": 26.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    calls.clear()
+    res_ws_preset = await frac_ad.async_apply(
+        ActuatorCommand(
+            "climate.frac_bounds",
+            ActuatorRole.HEATER,
+            True,
+            level_pct=30.0,
+            preset_mode="   ",
+        ),
+        now_utc=now,
+    )
+    assert res_ws_preset.dispatched is True
+    assert calls[0].data["hvac_mode"] == "heat"
+    assert calls[1].data["temperature"] == 26.0
+
+    # 3) Fahrenheit clamping & whole-degree 0.5 °F deadband prevent setpoint spam
+    orig_units = hass.config.units
+    try:
+        hass.config.units = US_CUSTOMARY_SYSTEM
+        hass.states.async_set(
+            "climate.us_tstat",
+            HVACMode.HEAT,
+            {
+                "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+                "min_temp": 60.0,
+                "max_temp": 86.0,
+                "temperature": 77.0,
+                "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            },
+        )
+        us_ad = ClimateActuatorAdapter(
+            hass,
+            actuator_id="climate.us_tstat",
+            role=ActuatorRole.HEATER,
+            entity_id="climate.us_tstat",
+            write_guard=no_guard,
+        )
+        assert us_ad._clamped_ha_temp(hass.states.get("climate.us_tstat"), 15.0) == 60.0
+        # 25.2 °C -> 77.4 °F; whole-degree thermostat reports 77.0 °F (delta 0.4 <= 0.5 °F)
+        assert (
+            await us_ad.async_apply(
+                ActuatorCommand("climate.us_tstat", ActuatorRole.HEATER, True, level_pct=25.2),
+                now_utc=now,
+            )
+        ).coalesced is True
+        # Explicit negative-zero normalization on round(31.999 °F -> -0.0 °C)
+        zero_c = us_ad._from_ha_temp(31.999)
+        assert zero_c == 0.0 and str(zero_c) == "0.0"
+    finally:
+        hass.config.units = orig_units
+
+    # 4) TARGET_TEMPERATURE_RANGE-only thermostat: skips set_temperature, reads low/high bounds
+    hass.states.async_set(
+        "climate.range_only",
+        HVACMode.HEAT_COOL,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL],
+            "target_temp_low": 20.0,
+            "target_temp_high": 26.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE_RANGE),
+        },
+    )
+    range_heat = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.range_only",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.range_only",
+        write_guard=no_guard,
+    )
+    range_cool = ClimateActuatorAdapter(
+        hass,
+        actuator_id="cooler:climate.range_only",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.range_only",
+        write_guard=no_guard,
+    )
+    range_dual = ClimateActuatorAdapter(
+        hass,
+        actuator_id="dual:climate.range_only",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.range_only",
+        dual_mode=True,
+        write_guard=no_guard,
+    )
+    assert range_heat.read_snapshot(now_utc=now).level_pct == pytest.approx(20.0)
+    assert range_cool.read_snapshot(now_utc=now).level_pct == pytest.approx(26.0)
+    assert range_dual.read_snapshot(now_utc=now).level_pct is None
+
+    # Dual-mode reads low in HEAT and high in COOL
+    hass.states.async_set(
+        "climate.range_only",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL],
+            "target_temp_low": 21.0,
+            "target_temp_high": 26.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE_RANGE),
+        },
+    )
+    assert range_dual.read_snapshot(now_utc=now).level_pct == pytest.approx(21.0)
+    # Direct dispatch when already in HEAT on range-only entity coalesces without set_temperature
+    direct_res = await range_heat._async_dispatch_command(
+        ActuatorCommand("climate.range_only", ActuatorRole.HEATER, True, level_pct=23.0)
+    )
+    assert direct_res.dispatched is False
+    assert direct_res.coalesced is True
+    assert direct_res.reason == "already_converged"
+
+    hass.states.async_set(
+        "climate.range_only",
+        HVACMode.COOL,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL],
+            "target_temp_low": 21.0,
+            "target_temp_high": 25.5,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE_RANGE),
+        },
+    )
+    assert range_dual.read_snapshot(now_utc=now).level_pct == pytest.approx(25.5)
+
+    # Turning on a range-only entity from OFF switches mode without calling set_temperature
+    hass.states.async_set(
+        "climate.range_only",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE_RANGE),
+        },
+    )
+    calls.clear()
+    res_range_on = await range_heat.async_apply(
+        ActuatorCommand("climate.range_only", ActuatorRole.HEATER, True, level_pct=23.0),
+        now_utc=now,
+    )
+    assert res_range_on.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode"]
+
+    # 5) Entity registry cold-boot fallbacks for hvac_modes & supported_features
+    ent_reg = er.async_get(hass)
+    ext_entry = MockConfigEntry(domain="test_clim", title="Cold Climate")
+    ext_entry.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "climate",
+        "test_clim",
+        "cold_range_uid",
+        suggested_object_id="cold_range",
+        config_entry=ext_entry,
+        capabilities={"hvac_modes": ["off", "heat"]},
+        supported_features=int(ClimateEntityFeature.TARGET_TEMPERATURE_RANGE),
+    )
+    cold_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.cold_range",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.cold_range",
+        write_guard=no_guard,
+    )
+    # State is None at cold boot -> registry blocks unsupported cool & blocks set_temperature
+    res_cold_cool = await cold_ad.async_apply(
+        ActuatorCommand(
+            "climate.cold_range", ActuatorRole.COOLER, True, level_pct=20.0, preset_mode="cool"
+        ),
+        now_utc=now,
+    )
+    assert res_cold_cool.dispatched is False
+    assert res_cold_cool.reason == "unsupported_hvac_mode"
+    calls.clear()
+    res_cold_heat = await cold_ad.async_apply(
+        ActuatorCommand("climate.cold_range", ActuatorRole.HEATER, True, level_pct=22.0),
+        now_utc=now,
+    )
+    assert res_cold_heat.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode"]
+
+    # Blank-only hvac_modes list is treated as unknown (fail-open)
+    hass.states.async_set("climate.blank_modes", HVACMode.OFF, {"hvac_modes": ["  ", ""]})
+    blank_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.blank_modes",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.blank_modes",
+        write_guard=no_guard,
+    )
+    assert blank_ad._supports_hvac_mode(hass.states.get("climate.blank_modes"), HVACMode.HEAT)
+
+
+async def test_climate_setback_safety_dry_exit_partial_failure_and_override_echo(
+    hass: HomeAssistant,
+) -> None:
+    """Verify idle setback direction/convergence, DRY exit without OFF, partial failure, and echoes."""
+    from homeassistant.components.climate import ClimateEntityFeature
+    from homeassistant.exceptions import HomeAssistantError
+
+    calls: list[ServiceCall] = []
+    fail_set_temp = False
+    update_bounds_on_mode = False
+
+    async def _handle_set_mode(call: ServiceCall) -> None:
+        calls.append(call)
+        eid = str(call.data["entity_id"])
+        mode = str(call.data["hvac_mode"])
+        if update_bounds_on_mode:
+            cur = hass.states.get(eid)
+            attrs = dict(cur.attributes) if cur is not None else {}
+            if mode == HVACMode.COOL:
+                attrs["min_temp"] = 18.0
+                attrs["max_temp"] = 30.0
+            hass.states.async_set(eid, mode, attrs, context=call.context)
+
+    async def _handle_set_temp(call: ServiceCall) -> None:
+        calls.append(call)
+        if fail_set_temp:
+            raise HomeAssistantError("temporary device busy")
+
+    hass.services.async_register("climate", "set_hvac_mode", _handle_set_mode)
+    hass.services.async_register("climate", "set_temperature", _handle_set_temp)
+
+    now = datetime(2026, 12, 22, 14, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # 1) Dual-mode entity in heat_cool: last active command resolves direction, idle OFF does NOT
+    hass.states.async_set(
+        "climate.dual_hc",
+        HVACMode.HEAT_COOL,
+        {
+            "hvac_modes": [HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL],
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "temperature": 22.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    dual_hc = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.dual_hc",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.dual_hc",
+        dual_mode=True,
+        write_guard=no_guard,
+    )
+    # Idle OFF with default role=COOLER must NOT poison _last_active_thermal_mode
+    dual_hc._last_applied_command = ActuatorCommand("climate.dual_hc", ActuatorRole.COOLER, False)
+    assert dual_hc._idle_setback_ha_temp(hass.states.get("climate.dual_hc")) is None
+
+    # Active DRY command also carries no heating/cooling direction
+    dual_hc._last_applied_command = ActuatorCommand(
+        "climate.dual_hc", ActuatorRole.DEHUMIDIFIER, True
+    )
+    assert dual_hc._idle_setback_ha_temp(hass.states.get("climate.dual_hc")) is None
+
+    # Active HEATER command -> setback to clamped 16.0 °C
+    dual_hc._last_applied_command = ActuatorCommand(
+        "climate.dual_hc", ActuatorRole.HEATER, True, level_pct=24.0
+    )
+    assert dual_hc._idle_setback_ha_temp(hass.states.get("climate.dual_hc")) == 16.0
+
+    # Active COOLER command -> setback to 30.0 °C
+    dual_hc._last_applied_command = ActuatorCommand(
+        "climate.dual_hc", ActuatorRole.COOLER, True, level_pct=20.0
+    )
+    assert dual_hc._idle_setback_ha_temp(hass.states.get("climate.dual_hc")) == 30.0
+
+    # Auto-only dual-mode entity never guesses 30 °C without an active command; non-dual uses role
+    hass.states.async_set(
+        "climate.auto_only",
+        HVACMode.AUTO,
+        {
+            "hvac_modes": [HVACMode.AUTO],
+            "min_temp": 15.0,
+            "max_temp": 30.0,
+            "temperature": 22.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    dual_auto = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.auto_only",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.auto_only",
+        dual_mode=True,
+        write_guard=no_guard,
+    )
+    assert dual_auto._idle_setback_ha_temp(hass.states.get("climate.auto_only")) is None
+    single_auto_heat = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.auto_only",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.auto_only",
+        dual_mode=False,
+        write_guard=no_guard,
+    )
+    assert single_auto_heat._idle_setback_ha_temp(hass.states.get("climate.auto_only")) == 15.0
+
+    # Missing hvac_modes in AUTO state also refuses blind setback on dual-mode and uses role on single
+    hass.states.async_set(
+        "climate.no_modes_auto",
+        HVACMode.AUTO,
+        {
+            "min_temp": 15.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    dual_no_modes = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.no_modes_auto",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.no_modes_auto",
+        dual_mode=True,
+        write_guard=no_guard,
+    )
+    assert dual_no_modes._idle_setback_ha_temp(hass.states.get("climate.no_modes_auto")) is None
+    single_no_modes = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.no_modes_auto",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.no_modes_auto",
+        dual_mode=False,
+        write_guard=no_guard,
+    )
+    assert single_no_modes._idle_setback_ha_temp(hass.states.get("climate.no_modes_auto")) == 30.0
+
+    # Inverted bounds and unavailable state return None from _idle_setback_ha_temp
+    hass.states.async_set(
+        "climate.bad_bounds",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT],
+            "min_temp": 30.0,
+            "max_temp": 10.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    bad_bounds_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.bad_bounds",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.bad_bounds",
+        write_guard=no_guard,
+    )
+    assert bad_bounds_ad._idle_setback_ha_temp(hass.states.get("climate.bad_bounds")) is None
+    hass.states.async_set(
+        "climate.bad_bounds",
+        "unavailable",
+        {
+            "hvac_modes": [HVACMode.HEAT],
+            "min_temp": 15.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    assert bad_bounds_ad._idle_setback_ha_temp(hass.states.get("climate.bad_bounds")) is None
+
+    # Unsupported preset_mode="cool" on heat-only TRV turn_on=False is ignored safely (stays 15 °C)
+    hass.states.async_set(
+        "climate.trv_only_heat",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.HEAT],
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+            "temperature": 10.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    trv_heat = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.trv_only_heat",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.trv_only_heat",
+        write_guard=no_guard,
+    )
+    assert (
+        trv_heat._idle_setback_ha_temp(
+            hass.states.get("climate.trv_only_heat"),
+            command=ActuatorCommand(
+                "climate.trv_only_heat", ActuatorRole.COOLER, False, preset_mode="cool"
+            ),
+        )
+        == 15.0
+    )
+    # 2) One-sided idle setback convergence: TRV already at 10 °C (< 15 °C) is idle & coalesces
+    assert trv_heat.read_snapshot(now_utc=now).is_on is False
+    calls.clear()
+    res_already_cold = await trv_heat.async_apply(
+        ActuatorCommand("climate.trv_only_heat", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert res_already_cold.coalesced is True
+    assert calls == []
+
+    # Cool-only AC already at 32 °C (> 30 °C) is idle & coalesces without lowering to 30 °C
+    hass.states.async_set(
+        "climate.ac_only_cool",
+        HVACMode.COOL,
+        {
+            "hvac_modes": [HVACMode.COOL],
+            "min_temp": 16.0,
+            "max_temp": 35.0,
+            "temperature": 32.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    ac_cool = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.ac_only_cool",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.ac_only_cool",
+        write_guard=no_guard,
+    )
+    assert ac_cool.read_snapshot(now_utc=now).is_on is False
+    assert (
+        await ac_cool.async_apply(
+            ActuatorCommand("climate.ac_only_cool", ActuatorRole.COOLER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Entity already in HVACMode.OFF converges on turn_on=False even if hvac_modes omits "off"
+    hass.states.async_set(
+        "climate.quirky_off",
+        HVACMode.OFF,
+        {"hvac_modes": [HVACMode.HEAT]},
+    )
+    quirky_ad = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.quirky_off",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.quirky_off",
+        write_guard=no_guard,
+    )
+    assert (
+        await quirky_ad.async_apply(
+            ActuatorCommand("climate.quirky_off", ActuatorRole.HEATER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Entity supporting OFF while in HEAT is NOT converged on turn_on=False -> calls set_hvac_mode(off)
+    hass.states.async_set(
+        "climate.std_off",
+        HVACMode.HEAT,
+        {"hvac_modes": [HVACMode.OFF, HVACMode.HEAT]},
+    )
+    std_off = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.std_off",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.std_off",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_std_off = await std_off.async_apply(
+        ActuatorCommand("climate.std_off", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert res_std_off.dispatched is True
+    assert [(c.service, c.data["hvac_mode"]) for c in calls] == [("set_hvac_mode", HVACMode.OFF)]
+
+    # Thermal role with explicit preset_mode="dry" never sends set_temperature
+    hass.states.async_set(
+        "climate.ac_dry_preset",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.COOL, HVACMode.DRY],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    ac_dry_preset = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.ac_dry_preset",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.ac_dry_preset",
+        supports_dry=True,
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_dry_preset = await ac_dry_preset.async_apply(
+        ActuatorCommand(
+            "climate.ac_dry_preset",
+            ActuatorRole.COOLER,
+            True,
+            level_pct=22.0,
+            preset_mode="dry",
+        ),
+        now_utc=now,
+    )
+    assert res_dry_preset.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode"]
+    assert calls[0].data["hvac_mode"] == "dry"
+
+    # 3) Unit without HVACMode.OFF running in DRY: reports is_on=True despite stale 30 °C,
+    #    and turn_on=False exits DRY -> COOL + setback temperature in order!
+    hass.states.async_set(
+        "climate.no_off_dry",
+        HVACMode.DRY,
+        {
+            "hvac_modes": [HVACMode.COOL, HVACMode.DRY],
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "temperature": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    no_off_dry = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.no_off_dry",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.no_off_dry",
+        supports_dry=True,
+        write_guard=no_guard,
+    )
+    assert no_off_dry.read_snapshot(now_utc=now).is_on is True
+    calls.clear()
+    res_exit_dry = await no_off_dry.async_apply(
+        ActuatorCommand("climate.no_off_dry", ActuatorRole.COOLER, False),
+        now_utc=now,
+    )
+    assert res_exit_dry.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    assert calls[0].data["hvac_mode"] == HVACMode.COOL
+    assert calls[1].data["temperature"] == 30.0
+    assert calls[0].context.id == calls[1].context.id
+
+    # Heat+dry unit without OFF also exits DRY -> HEAT + 15.0 °C setback
+    hass.states.async_set(
+        "climate.no_off_heat_dry",
+        HVACMode.DRY,
+        {
+            "hvac_modes": [HVACMode.HEAT, HVACMode.DRY],
+            "min_temp": 15.0,
+            "max_temp": 28.0,
+            "temperature": 15.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    no_off_hd = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.no_off_heat_dry",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.no_off_heat_dry",
+        supports_dry=True,
+        write_guard=no_guard,
+    )
+    assert no_off_hd.read_snapshot(now_utc=now).is_on is True
+    calls.clear()
+    res_exit_hd = await no_off_hd.async_apply(
+        ActuatorCommand("climate.no_off_heat_dry", ActuatorRole.HEATER, False),
+        now_utc=now,
+    )
+    assert res_exit_hd.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    assert calls[0].data["hvac_mode"] == HVACMode.HEAT
+    assert calls[1].data["temperature"] == 15.0
+
+    # 4) Dynamic per-mode bounds after set_hvac_mode & partial failure recovery
+    hass.states.async_set(
+        "climate.dyn_ac",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL],
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    dyn_ac = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.dyn_ac",
+        role=ActuatorRole.COOLER,
+        entity_id="climate.dyn_ac",
+        dual_mode=True,
+        write_guard=no_guard,
+    )
+    update_bounds_on_mode = True
+    calls.clear()
+    res_dyn = await dyn_ac.async_apply(
+        ActuatorCommand("climate.dyn_ac", ActuatorRole.COOLER, True, level_pct=17.0),
+        now_utc=now,
+    )
+    assert res_dyn.dispatched is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    # Post-mode state updated min_temp from 16.0 -> 18.0; set_temperature clamped to 18.0!
+    assert calls[1].data["temperature"] == 18.0
+
+    # Partial failure: set_hvac_mode succeeds, set_temperature fails -> retry skips mode write
+    hass.states.async_set(
+        "climate.dyn_ac",
+        HVACMode.OFF,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL],
+            "min_temp": 16.0,
+            "max_temp": 30.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    fail_set_temp = True
+    calls.clear()
+    res_part_fail = await dyn_ac.async_apply(
+        ActuatorCommand("climate.dyn_ac", ActuatorRole.COOLER, True, level_pct=21.0),
+        now_utc=now,
+    )
+    assert res_part_fail.failed is True
+    assert [c.service for c in calls] == ["set_hvac_mode", "set_temperature"]
+    assert calls[0].context.id == calls[1].context.id
+    fail_set_temp = False
+    update_bounds_on_mode = False
+    calls.clear()
+    res_retry = await dyn_ac.async_apply(
+        ActuatorCommand("climate.dyn_ac", ActuatorRole.COOLER, True, level_pct=21.0),
+        now_utc=now,
+    )
+    assert res_retry.dispatched is True
+    assert [c.service for c in calls] == ["set_temperature"]
+    assert calls[0].data["temperature"] == 21.0
+
+    # 5) ManualOverrideTracker echo suppression on temperature-only write catches physical OFF
+    clock = [200.0]
+    tracker = ManualOverrideTracker(
+        hass, hold_minutes=30.0, echo_suppression_seconds=5.0, monotonic_fn=lambda: clock[0]
+    )
+    hass.states.async_set(
+        "climate.echo_ac",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+            "temperature": 22.0,
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+        },
+    )
+    echo_ac = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.echo_ac",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.echo_ac",
+        override_tracker=tracker,
+        write_guard=no_guard,
+    )
+    tracker.async_start()
+    try:
+        res_temp = await echo_ac.async_apply(
+            ActuatorCommand("climate.echo_ac", ActuatorRole.HEATER, True, level_pct=24.0),
+            now_utc=now,
+        )
+        assert res_temp.dispatched is True
+        # Hardware echo keeps state=heat with updated temperature -> suppressed, no manual hold!
+        clock[0] = 201.0
+        hass.states.async_set(
+            "climate.echo_ac",
+            HVACMode.HEAT,
+            {
+                "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+                "temperature": 24.0,
+                "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            },
+        )
+        await hass.async_block_till_done()
+        assert tracker.is_on_hold("climate.echo_ac") is False
+
+        # Physical button press to OFF during the echo window DOES latch a manual hold!
+        clock[0] = 202.0
+        hass.states.async_set(
+            "climate.echo_ac",
+            HVACMode.OFF,
+            {
+                "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+                "temperature": 24.0,
+                "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            },
+        )
+        await hass.async_block_till_done()
+        assert tracker.is_on_hold("climate.echo_ac") is True
+    finally:
+        tracker.async_stop()

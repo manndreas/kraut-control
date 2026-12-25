@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import overload
 
 from homeassistant.core import State
 
-from ..coercion import strict_finite_float as finite_num
+from ..coercion import opt_str, strict_finite_float
 from ..engine.models import ActuatorCommand
 from ..entity_state import supported_features
 
@@ -19,6 +20,13 @@ __all__ = [
 ]
 
 
+def finite_num(raw: object) -> float | None:
+    """Return a finite ``float`` for ``int``/``float`` values, normalizing ``-0.0`` to ``0.0``."""
+    val = strict_finite_float(raw)
+    # Normalize IEEE-754 -0.0 to +0.0 so HA service calls and JSON payloads never emit -0.0.
+    return val + 0.0 if val is not None else None
+
+
 def command_wants_off(command: ActuatorCommand) -> bool:
     """Return True when ``command`` turns off or explicitly requests ``<= 0%``."""
     if not command.turn_on:
@@ -28,11 +36,15 @@ def command_wants_off(command: ActuatorCommand) -> bool:
 
 
 @overload
-def attr_float(state: State | None, attr: str) -> float | None: ...
+def attr_float(state: State | None, attr: str, default: None = None) -> float | None: ...
 
 
 @overload
 def attr_float(state: State | None, attr: str, default: float) -> float: ...
+
+
+@overload
+def attr_float(state: State | None, attr: str, default: float | None) -> float | None: ...
 
 
 def attr_float(state: State | None, attr: str, default: float | None = None) -> float | None:
@@ -43,19 +55,42 @@ def attr_float(state: State | None, attr: str, default: float | None = None) -> 
     return val if val is not None else default
 
 
+def _normalize_option(value: str) -> str:
+    """Normalize option text for canonical Unicode case-insensitive comparison."""
+    return unicodedata.normalize("NFC", value.strip()).casefold()
+
+
+def _extract_string_options(raw_opts: object) -> list[str]:
+    """Return plain non-blank option strings in deterministic order, or ``[]`` if unavailable."""
+    if not isinstance(raw_opts, (list, tuple, set, frozenset)):
+        return []
+    # Ignore non-string/blank entries so e.g. None never masquerades as "None";
+    # str.__str__ preserves the raw value on legacy (str, Enum) subclasses in Python 3.11+.
+    opts = [str.__str__(opt) for opt in raw_opts if isinstance(opt, str) and opt.strip()]
+    return sorted(opts) if isinstance(raw_opts, (set, frozenset)) else opts
+
+
 def match_option(state: State | None, attr_key: str, desired: str) -> str | None:
     """Match ``desired`` case-insensitively against a state's option list when present.
 
-    Returns ``desired`` unchanged when ``state`` or its option list is unavailable, or
-    ``None`` when an explicit non-empty option list does not contain ``desired``.
+    Returns trimmed ``desired`` when ``state`` or its option list is unavailable, or
+    ``None`` when ``desired`` is blank or an explicit option list does not contain it.
     """
+    trimmed = opt_str(desired)
+    if trimmed is None:
+        return None
     if state is None:
-        return desired
-    raw_opts = state.attributes.get(attr_key)
-    if not isinstance(raw_opts, (list, tuple)) or not raw_opts:
-        return desired
-    wanted = desired.strip().lower()
-    for opt in raw_opts:
-        if str(opt).strip().lower() == wanted:
-            return str(opt)
+        return trimmed
+    opts = _extract_string_options(state.attributes.get(attr_key))
+    if not opts:
+        return trimmed
+    raw_desired = str.__str__(desired)
+    if raw_desired in opts:
+        return raw_desired
+    if trimmed != raw_desired and trimmed in opts:
+        return trimmed
+    wanted = _normalize_option(trimmed)
+    for opt in opts:
+        if _normalize_option(opt) == wanted:
+            return opt
     return None
