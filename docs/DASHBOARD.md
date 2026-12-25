@@ -12,12 +12,13 @@ All dashboard generation runs in Python via WebSocket
 `kraut_control/journal`, `kraut_control/nav_summary`,
 `kraut_control/climate_targets`, `kraut_control/irrigation_overview`,
 `kraut_control/curing_overview`, `kraut_control/run_overview`,
-`kraut_control/growbox_overview`, `kraut_control/ai_upload_photo`,
+`kraut_control/growbox_overview`, `kraut_control/status_telemetry`,
+`kraut_control/ai_upload_photo`,
 `kraut_control/save_ai_check_to_journal`, `kraut_control/snooze_action_hint`,
 and the admin-only `kraut_control/settings_catalog`,
 `kraut_control/update_setting`, `kraut_control/export_settings`, and
 `kraut_control/import_settings`, plus live server-push subscriptions for all
-twelve reactive cards), paired with a code-split TypeScript + Lit `esbuild`
+thirteen reactive cards), paired with a code-split TypeScript + Lit `esbuild`
 frontend (a tiny ESM entry shell at
 `/kraut_control_static/kraut-control-strategy.js` that lazy-loads immutable
 hashed card chunks on demand):
@@ -46,11 +47,16 @@ hashed card chunks on demand):
   - **Core Cockpit & Telemetry cards:** Column 1 hosts
     `custom:kraut-control-status-card` (integrated `P0`/`P1` alerts, live
     pause/hold/inspection countdowns, `P3` conflict and *"Limited by your
-    settings"* chips, semantic accent bar, inline **Resume**), guarded
-    **Operating mode** & **Growth phase** tiles, **Pause (30 min)** /
-    **Inspect (10 min)** tending buttons, and the **Navigation Jump Card**
-    (`custom:kraut-control-nav-card`) into two dedicated subviews. Column 2
-    hosts `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH`
+    settings"* chips, semantic accent bar, inline **Resume**, plus live
+    telemetry with **Stability**, configured **CO₂** and total **Power**,
+    linked **Lung Room** intake climate & feasibility, and clickable **Active
+    climate control** actuator chips), guarded **Operating mode** & **Growth
+    phase** tiles, **Pause (30 min)** / **Inspect (10 min)** tending buttons,
+    the **Navigation Jump Card** (`custom:kraut-control-nav-card`) into two
+    dedicated subviews, and a compact read-only **Run & progress** card
+    (`custom:kraut-control-run-card` with `compact: true`) surfacing run/phase
+    identity, advisory harvest/phase-plan progress, cost forecast, and a slim
+    carbon-filter bar. Column 2 hosts `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH`
     tabs, live target gauge, target band, dark shading, `6h–7d` ranges with
     instant push updates) paired with **Irrigation & Substrate** when a camera
     is configured. Column 3 hosts the 24-hour graphical Light Cycle card
@@ -257,8 +263,9 @@ sections:
 ```
 
 *(Note: `section: cockpit` embeds the Tent Camera card at the bottom by default
-for backwards compatibility; use `section: camera` when placing the Tent Camera
-section separately.)*
+for backwards compatibility and omits the subview Navigation and compact
+**Run & progress** cards; use `section: camera` for a separate Tent Camera
+section and `section: telemetry` for the Run card in custom section layouts.)*
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
 
@@ -270,9 +277,17 @@ automatically via WebSocket:
   Home Assistant–aligned controller status card with integrated active P0/P1
   problem alerts, live pause/hold/inspection countdowns, semantic accent bar,
   `P0`–`P4` priority tooltip, discrete `P3` climate-conflict balance chip with
-  tooltip (`0 px` footprint when healthy), paused-device counter, and direct
-  **Resume Autopilot** button (`entity` or `growbox` optional when only 1
-  growbox is configured).
+  tooltip (`0 px` footprint when healthy), paused-device counter, optional live
+  telemetry & active climate-actuator chips (`show_telemetry: true`), and
+  direct **Resume Autopilot** button (`entity` or `growbox` optional when only
+  1 growbox is configured).
+
+  ```yaml
+  type: custom:kraut-control-status-card
+  growbox: Flower Tent 1            # optional when only 1 growbox is configured
+  show_telemetry: true              # optional: show stability, CO2, power, Lung Room & climate actuators
+  lung_room_path: /custom/rooms     # optional override (or null to force more-info instead of navigation)
+  ```
 
 - **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
   Compact cockpit jump card linking directly into the **Run & Journal** and
@@ -436,6 +451,8 @@ automatically via WebSocket:
   type: custom:kraut-control-run-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   show_header: true              # optional (default: true)
+  compact: false                 # optional: read-only cockpit summary without tabs/lifecycle actions
+  navigation_path: /kraut-control/flower-tent-1-journal  # optional teaser target in compact mode
   initial_tab: overview          # optional: overview | plan | energy (default: overview)
   ```
 

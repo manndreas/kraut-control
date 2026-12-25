@@ -143,12 +143,14 @@ def _build_cockpit_section(
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
     journal_path: str | None = None,
+    lung_room_path: str | None = None,
     field_guide_path: str | None = None,
     standalone: bool = False,
     sidebar_enabled: bool = True,
     include_camera: bool = True,
+    include_run_summary: bool = False,
 ) -> dict[str, Any]:
-    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav)."""
+    """Build Section 1: Mobile-first Cockpit (Alerts, Status, Mode/Phase, Tending, Nav, Run)."""
     cockpit_heading: dict[str, Any] = {
         "type": "heading",
         "heading": labels["cockpit"].format(name=name) if show_name else labels["cockpit_short"],
@@ -172,7 +174,9 @@ def _build_cockpit_section(
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
             journal_path=journal_path,
+            lung_room_path=lung_room_path,
             field_guide_path=field_guide_path,
+            show_telemetry=True,
         )
     )
     mode_confirm = labels["confirm_change_operating_mode"].format(name=name)
@@ -214,7 +218,7 @@ def _build_cockpit_section(
                     entity_reg,
                     entry.entry_id,
                     "inspection_light",
-                    color="yellow",
+                    color="amber",
                     label_override=labels["tile_inspect"],
                 ),
             ]
@@ -222,6 +226,29 @@ def _build_cockpit_section(
     )
     if nav_card is not None:
         control_cards.append(nav_card)
+    if include_run_summary:
+        run_heading: dict[str, Any] = {
+            "type": "heading",
+            "heading": labels["run_cockpit"],
+            "heading_style": "title",
+            "icon": "mdi:chart-box-outline",
+        }
+        if journal_path is not None:
+            run_heading["tap_action"] = {
+                "action": "navigate",
+                "navigation_path": journal_path,
+            }
+        run_card: dict[str, Any] = {
+            "type": "custom:kraut-control-run-card",
+            "growbox": name,
+            "language": language,
+            "show_header": False,
+            "compact": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        }
+        if journal_path is not None:
+            run_card["navigation_path"] = journal_path
+        control_cards.extend([run_heading, run_card])
     if (
         include_camera
         and (

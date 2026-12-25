@@ -173,7 +173,25 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert overview_cards[0].get("show_camera") is True
     first_section_cards = dash_cfg["views"][1]["sections"][0]["cards"]
     assert first_section_cards[0].get("type") == "heading"
-    assert first_section_cards[-1].get("type") == "custom:kraut-control-nav-card"
+    assert first_section_cards[1].get("type") == "custom:kraut-control-status-card"
+    assert first_section_cards[1].get("show_telemetry") is True
+    assert "devices_path" not in first_section_cards[1]
+    assert first_section_cards[-3].get("type") == "custom:kraut-control-nav-card"
+    assert first_section_cards[-3].get("show_journal") is False
+    assert first_section_cards[-3].get("devices_path") == "cam_tent-devices"
+    assert "journal_path" not in first_section_cards[-3]
+    assert first_section_cards[-2].get("type") == "heading"
+    assert first_section_cards[-2].get("heading") == "Run & progress"
+    assert first_section_cards[-1].get("type") == "custom:kraut-control-run-card"
+    assert first_section_cards[-1].get("compact") is True
+    assert first_section_cards[-1].get("show_header") is False
+    assert first_section_cards[-1].get("navigation_path") == "cam_tent-journal"
+    inspect_tile = next(
+        c
+        for c in first_section_cards
+        if c.get("entity") == "button.cam_tent_inspection_light_10_min"
+    )
+    assert inspect_tile.get("color") == "amber"
     col3_cards = dash_cfg["views"][1]["sections"][2]["cards"]
     assert col3_cards[-2].get("type") == "heading"
     assert col3_cards[-2].get("heading") == "Tent camera"
@@ -189,6 +207,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     cockpit_sec = build_section_config(hass, section="cockpit", growbox="Cam Tent", language="en")
     assert cockpit_sec["cards"][-1].get("type") == "custom:kraut-control-camera-card"
     assert cockpit_sec["cards"][-1].get("show_header") is True
+    assert all(c.get("type") != "custom:kraut-control-run-card" for c in cockpit_sec["cards"])
 
     # Coordinator live window contact open-delay wakeup scheduling: opening room window schedules
     # exact wakeup timer without immediately pausing room until 30s debounce elapses!
@@ -700,6 +719,11 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert len(curing_cards) == 1
     assert curing_cards[0]["growbox"] == "Growbox Andi"
     assert curing_cards[0]["show_header"] is False
+    assert curing_cards[0]["suppress_redundant_alerts"] is True
+    standalone_drying = build_section_config(
+        hass, section="drying_curing", growbox="Growbox Andi", language="en"
+    )
+    assert "suppress_redundant_alerts" not in standalone_drying["cards"][1]
     curing_data = build_curing_overview_response(hass, growbox="Growbox Andi", language="en")
     jar_names = [jar["name"] for jar in curing_data["containers"]]
     assert "Jar Alpha" in jar_names
@@ -979,8 +1003,31 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
         for c in t1_view["sections"][0]["cards"]
         if c.get("type") == "custom:kraut-control-nav-card"
     )
-    assert t1_nav["journal_path"] == "flower_box-journal"
+    assert t1_nav["show_journal"] is False
+    assert "journal_path" not in t1_nav
     assert t1_nav["devices_path"] == "flower_box-devices"
+    t1_run_compact = next(
+        c
+        for c in t1_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-run-card"
+    )
+    assert t1_run_compact["compact"] is True
+    assert t1_run_compact["navigation_path"] == "flower_box-journal"
+
+    # Built-in growbox view wires relative lung_room_path when a Lung Room is linked,
+    # and omits it on tents without a Lung Room.
+    t1_status = next(
+        c
+        for c in t1_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert t1_status["lung_room_path"] == "lung-rooms"
+    t2_status = next(
+        c
+        for c in t2_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "lung_room_path" not in t2_status
 
     t2_all_headings = [
         c.get("heading")
@@ -1423,8 +1470,16 @@ async def test_standalone_dashboard_navigation_urls_and_subview_flags(
         for c in sec["cards"]
         if c.get("type") == "custom:kraut-control-nav-card"
     )
-    assert nav_card["journal_path"] == "/kraut-control/flower_box-journal"
+    assert nav_card["show_journal"] is False
+    assert "journal_path" not in nav_card
     assert nav_card["devices_path"] == "/kraut-control/flower_box-devices"
+    run_card = next(
+        c
+        for sec in growbox_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-run-card"
+    )
+    assert run_card["navigation_path"] == "/kraut-control/flower_box-journal"
 
     tip_sec = build_section_config(hass, section="phase_tip", growbox="Flower Box", language="en")
     assert tip_sec["cards"][0]["tap_action"]["navigation_path"] == "/kraut-control/field-guide"
@@ -2174,6 +2229,56 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         hass, section="camera", growbox="Rebal Lightless", language="en"
     )
     assert "journal_path" not in cam_no_sidebar["cards"][1]
+
+    # Standalone view: growbox omits nav_card, run heading tap_action, run navigation_path, and
+    # lung_room_path when sidebar is disabled; emits absolute /kraut-control/... paths when enabled.
+    from custom_components.kraut_control.frontend import build_view_config
+
+    lr_reb = await hass.config_entries.subentries.async_init(
+        (light_entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_reb["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Rebal Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.reb_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.reb_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
+    standalone_no_sb = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
+    no_sb_cards = standalone_no_sb["sections"][0]["cards"]
+    no_sb_status = next(
+        c for c in no_sb_cards if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "lung_room_path" not in no_sb_status
+    assert all(c.get("type") != "custom:kraut-control-nav-card" for c in no_sb_cards)
+    no_sb_run_heading = next(c for c in no_sb_cards if c.get("heading") == "Run & progress")
+    assert "tap_action" not in no_sb_run_heading
+    no_sb_run_card = next(
+        c for c in no_sb_cards if c.get("type") == "custom:kraut-control-run-card"
+    )
+    assert "navigation_path" not in no_sb_run_card
+
+    hass.config_entries.async_update_entry(
+        light_entry,
+        options={**light_entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: True},
+    )
+    await hass.async_block_till_done()
+    standalone_sb = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
+    sb_cards = standalone_sb["sections"][0]["cards"]
+    sb_status = next(c for c in sb_cards if c.get("type") == "custom:kraut-control-status-card")
+    assert sb_status["lung_room_path"] == "/kraut-control/lung-rooms"
+    sb_run_heading = next(c for c in sb_cards if c.get("heading") == "Run & progress")
+    assert sb_run_heading["tap_action"]["navigation_path"] == "/kraut-control/rebal_light-journal"
+    sb_run_card = next(c for c in sb_cards if c.get("type") == "custom:kraut-control-run-card")
+    assert sb_run_card["navigation_path"] == "/kraut-control/rebal_light-journal"
 
     # 6) column_span=2 forwarded through WS handler produces 24-column packing for section: offsets
     ws_results: list[dict[str, Any]] = []

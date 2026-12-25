@@ -70,6 +70,49 @@ export const RUN_CARD_STYLES = css`
     min-width: 0;
   }
 
+  button.run-head.is-clickable {
+    appearance: none;
+    box-sizing: border-box;
+    width: calc(100% + 12px);
+    margin-block: -4px;
+    margin-inline: -6px;
+    padding: 4px 6px;
+    border: none;
+    border-radius: var(--kc-radius-m);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  button.run-head.is-clickable:hover {
+    background: var(--kc-hover-bg);
+  }
+
+  .run-head-chevron {
+    --mdc-icon-size: 18px;
+    flex-shrink: 0;
+    color: var(--secondary-text-color);
+    opacity: 0.82;
+    transition: opacity 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+
+  :host(:dir(rtl)) .run-head-chevron {
+    transform: scaleX(-1);
+  }
+
+  button.run-head.is-clickable:hover .run-head-chevron {
+    opacity: 1;
+    color: var(--kc-primary-icon);
+    transform: translateX(2px);
+  }
+
+  :host(:dir(rtl)) button.run-head.is-clickable:hover .run-head-chevron {
+    transform: scaleX(-1) translateX(2px);
+  }
+
   .run-icon-badge {
     width: 36px;
     height: 36px;
@@ -302,6 +345,52 @@ export const RUN_CARD_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
+  .run-teaser-btn.is-static {
+    cursor: default;
+  }
+
+  .run-teaser-btn.is-static:hover {
+    background: transparent;
+  }
+
+  ha-card.is-compact-run {
+    padding-block: 12px;
+    padding-inline: 12px 14px;
+  }
+
+  ha-card.is-compact-run .run-teaser-end .kc-drill-icon {
+    --mdc-icon-size: 14px;
+  }
+
+  .run-compact-akf-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .run-compact-akf-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--kc-text-muted);
+    --mdc-icon-size: 14px;
+  }
+
+  .run-compact-akf-stat .kc-drill-icon {
+    --mdc-icon-size: 12px;
+  }
+
+  ha-card.is-compact-run .run-teaser-section {
+    padding-top: 6px;
+    border-top: 1px solid var(--kc-divider);
+  }
+
   .run-teaser-top {
     display: flex;
     align-items: center;
@@ -378,8 +467,8 @@ export const RUN_CARD_STYLES = css`
     margin-block: 1px;
     gap: 2px;
     border-radius: var(--kc-radius-pill);
-    background: var(--run-tile-bg);
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 16%, var(--kc-divider));
     overflow: hidden;
   }
 
@@ -708,9 +797,9 @@ export const RUN_CARD_STYLES = css`
     min-width: 60px;
     height: 7px;
     border-radius: var(--kc-radius-pill);
-    background: var(--run-tile-bg);
-    /* Hairline inset border keeps the unfilled track clearly visible in Dark Mode. */
-    box-shadow: inset 0 0 0 1px var(--kc-divider);
+    background: var(--kc-surface-subtle);
+    /* Hairline inset border keeps 0% and partial tracks visible in both Light & Dark modes. */
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 16%, var(--kc-divider));
     overflow: hidden;
   }
 
@@ -1273,8 +1362,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   .run-harvest-ready-lbl input[type="checkbox"]:checked {
-    background-color: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
+    background-color: var(--kc-primary-icon);
+    border-color: var(--kc-primary-icon);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3.2 8.2 6.6 11.6 12.8 4.6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: center;
@@ -1380,6 +1469,8 @@ export const RUN_CARD_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
+    button.run-head.is-clickable,
+    .run-head-chevron,
     .run-day-btn,
     .run-watt-pill,
     .run-akf-fill,
@@ -1388,6 +1479,14 @@ export const RUN_CARD_STYLES = css`
     .run-teaser-btn + .run-teaser-btn::before,
     .run-harvest-ready-lbl input[type="checkbox"] {
       transition: none;
+    }
+
+    button.run-head.is-clickable:hover .run-head-chevron {
+      transform: none;
+    }
+
+    :host(:dir(rtl)) button.run-head.is-clickable:hover .run-head-chevron {
+      transform: scaleX(-1);
     }
   }
 `;

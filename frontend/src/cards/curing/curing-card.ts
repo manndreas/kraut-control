@@ -1081,6 +1081,8 @@ export class KrautControlCuringCard extends LitElement {
     const containers = data.containers || [];
     const dueContainers = containers.filter((c) => c.burp_needed);
     const burpCount = dueContainers.length;
+    const showBurpBanner =
+      dueContainers.length > 0 && this._config.suppress_redundant_alerts !== true;
 
     if (!drying && containers.length === 0) {
       if (data.phase === "curing") {
@@ -1129,11 +1131,11 @@ export class KrautControlCuringCard extends LitElement {
         ${this._renderHeader(data.growbox)}
         <div class="kc-stack">
           <div
-            class="kc-live-region ${dueContainers.length > 0 ? "" : "is-empty"}"
+            class="kc-live-region ${showBurpBanner ? "" : "is-empty"}"
             role="status"
             aria-live="polite"
           >
-            ${dueContainers.length > 0 ? this._renderBurpBanner(dueContainers) : nothing}
+            ${showBurpBanner ? this._renderBurpBanner(dueContainers) : nothing}
           </div>
 
           ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}

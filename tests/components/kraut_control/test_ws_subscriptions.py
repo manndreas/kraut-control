@@ -12,6 +12,7 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     SNAPSHOTS_SUBDIR_NAME,
 )
+from custom_components.kraut_control.engine import ActuatorRole
 from custom_components.kraut_control.frontend import async_notify_frontend_update
 from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
 from custom_components.kraut_control.frontend.const import (
@@ -25,6 +26,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SUBSCRIBE_NAV_SUMMARY,
     WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
+    WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
 )
 from custom_components.kraut_control.frontend.subscriptions import subscribe_widget_payload
 
@@ -47,14 +49,14 @@ async def _drain_loop(hass: HomeAssistant) -> None:
 async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_updates(
     hass: HomeAssistant,
 ) -> None:
-    """Verify all 4 subscribe_* WS commands push initial + live updates and clean up."""
+    """Verify all 10 subscribe_* WS commands push initial + live updates and clean up."""
     entry1 = await create_tent(hass, "Push Tent A", with_uis=True)
     entry2 = await create_tent(hass, "Push Tent B")
 
     ws_handlers = hass.data["websocket_api"]
     conn = FakeWsConnection()
 
-    # 1) Subscribe to all 9 reactive widget streams for Tent A (validating schemas too)
+    # 1) Subscribe to all 10 reactive widget streams for Tent A (validating schemas too)
     streams: tuple[tuple[int, str, dict[str, Any]], ...] = (
         (1, WS_TYPE_SUBSCRIBE_NAV_SUMMARY, {}),
         (2, WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW, {"scope": "tent"}),
@@ -65,6 +67,7 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
         (7, WS_TYPE_SUBSCRIBE_CURING_OVERVIEW, {}),
         (8, WS_TYPE_SUBSCRIBE_RUN_OVERVIEW, {}),
         (9, WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW, {}),
+        (10, WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY, {}),
     )
     for msg_id, ws_type, extra in streams:
         handler, schema = ws_handlers[ws_type]
@@ -77,12 +80,12 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
         }
         validated = schema(raw_msg)
         handler(hass, conn, validated)
-    await conn.wait_for_messages(9)
+    await conn.wait_for_messages(10)
     await _drain_loop(hass)
 
-    assert len(conn.results) == 9
-    assert len(conn.messages) == 9
-    assert set(conn.subscriptions.keys()) == {1, 2, 3, 4, 5, 6, 7, 8, 9}
+    assert len(conn.results) == 10
+    assert len(conn.messages) == 10
+    assert set(conn.subscriptions.keys()) == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
     for msg in conn.messages:
         assert msg["type"] == "event"
         assert msg["event"]["found"] is True
@@ -112,10 +115,21 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     assert "labels" not in pushed_by_id[3]
     conn.messages.clear()
 
-    # 3b) Unchanged ticks are deduplicated across all 9 streams (ignoring server_now_utc)
+    # 3b) Unchanged ticks are deduplicated across all 10 streams (ignoring server_now_utc)
     async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="tick")
     await _drain_loop(hass)
     assert conn.messages == []
+
+    # 3c) Actuator exclusion change pushes immediately on topic="tick" to status_telemetry
+    exhaust_act_id = next(
+        aid for aid, adp in coord1.adapters.items() if adp.role is ActuatorRole.EXHAUST_FAN
+    )
+    await coord1.async_set_actuator_exclusion(exhaust_act_id, excluded=True)
+    await _drain_loop(hass)
+    status_pushes = [m["event"] for m in conn.messages if m["id"] == 10]
+    assert len(status_pushes) >= 1
+    assert any(c["control_state"] == "excluded" for c in status_pushes[-1]["actuators"])
+    conn.messages.clear()
 
     # 4) Unsubscribing while a debounced timer is pending cancels cleanly without leaks
     async_notify_frontend_update(hass, entry_id=entry1.entry_id)

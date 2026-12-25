@@ -52,6 +52,8 @@ import {
   makeSettingsGroup,
   makeSettingsGrowbox,
   makeSettingsRow,
+  makeStatusActuatorChip,
+  makeStatusTelemetryPayload,
 } from "../fixtures/payloads.ts";
 import {
   applyHaTheme,
@@ -1512,6 +1514,89 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
       expect(getComputedStyle(errChip).borderColor).toBe(errBefore.border);
       await userEvent.unhover(errChip);
 
+      // 3b. Status card: semantic actuator chips preserve semantic colors on hover (never clobbered to primary blue)
+      const stHover = new KrautControlStatusCard();
+      stHover.setConfig({
+        entity: "sensor.hover_status",
+        growbox: "Hover Tent",
+        show_telemetry: true,
+        language: "en",
+      });
+      const mStHover = mountInWrapper(400, stHover);
+      try {
+        stHover.hass = createMockHass({
+          states: {
+            "sensor.hover_status": { state: "optimal", attributes: { status_reason: "In band" } },
+          },
+          payload: makeStatusTelemetryPayload({
+            door_open: true,
+            actuators: [
+              makeStatusActuatorChip({
+                role: "exhaust_fan",
+                actual_is_on: true,
+                actual_label: "40%",
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.heater",
+                entity_id: "switch.heater",
+                role: "heater",
+                role_label: "Heater",
+                actual_is_on: true,
+                actual_label: "On",
+                at_capacity: true,
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.hum",
+                entity_id: "switch.hum",
+                role: "humidifier",
+                role_label: "Humidifier",
+                actual_is_on: false,
+                actual_label: "Unavailable",
+                is_unavailable: true,
+                control_state: "unavailable",
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.dehum",
+                entity_id: "switch.dehum",
+                role: "dehumidifier",
+                role_label: "Dehumidifier",
+                actual_is_on: false,
+                actual_label: "Off",
+              }),
+            ],
+          }),
+        }).hass;
+        const stErrChip = await waitForShadow<HTMLButtonElement>(
+          stHover,
+          "button.st-act-chip.tone-error",
+        );
+        const stWarnChip = stHover.shadowRoot!.querySelector<HTMLButtonElement>(
+          "button.st-act-chip.tone-warn",
+        )!;
+        const stIdleChip = stHover.shadowRoot!.querySelector<HTMLButtonElement>(
+          "button.st-act-chip.tone-idle",
+        )!;
+        // Hovering tone-error / tone-warn intensifies semantic accent rather than flipping to primary blue
+        const idleBgBefore = getComputedStyle(stIdleChip).backgroundColor;
+        await userEvent.hover(stIdleChip);
+        await nextFrame(stHover);
+        expect(getComputedStyle(stIdleChip).backgroundColor).not.toBe(idleBgBefore);
+        await userEvent.hover(stErrChip);
+        await nextFrame(stHover);
+        // Error border stays red-dominant (R > B), never clobbered to primary blue
+        const errBorder = parseCssColor(getComputedStyle(stErrChip).borderColor);
+        expect(errBorder).not.toBeNull();
+        expect(errBorder![0]).toBeGreaterThan(errBorder![2]);
+        await userEvent.hover(stWarnChip);
+        await nextFrame(stHover);
+        const warnBorder = parseCssColor(getComputedStyle(stWarnChip).borderColor);
+        expect(warnBorder).not.toBeNull();
+        expect(warnBorder![0]).toBeGreaterThan(warnBorder![2]);
+        await userEvent.unhover(stWarnChip);
+      } finally {
+        mStHover.cleanup();
+      }
+
       // 4. Climate chart: .kc-seg-btn.is-active vs inactive sibling on hover
       const cc = new KrautControlClimateChartCard();
       cc.setConfig({ growbox: "Hover Tent", default_metric: "vpd", default_range: "24h" });
@@ -1657,5 +1742,159 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
     }).hass;
     await waitForShadow(lc, "button.lc-legend-btn");
     assertTooltipClearance("light_cycle@412", lc.shadowRoot, 3);
+  });
+
+  it("clears WCAG 2.1 AA contrast in Light & Dark themes for enriched status-card telemetry and compact run-card", async () => {
+    for (const dark of [false, true] as const) {
+      const mode = dark ? "Dark" : "Light";
+      const cardBg = applyHaTheme(dark);
+
+      const statusCard = new KrautControlStatusCard();
+      statusCard.setConfig({
+        entity: "sensor.a11y_tent_status",
+        growbox: "Contrast Tent",
+        show_telemetry: true,
+        lung_room_path: "/kraut-control/lung-rooms",
+        language: "en",
+      });
+      const mStatus = mountInWrapper(380, statusCard);
+
+      const runCard = new KrautControlRunCard();
+      runCard.setConfig({
+        growbox: "Contrast Tent",
+        show_header: false,
+        compact: true,
+        navigation_path: "/kraut-control/contrast-journal",
+        language: "en",
+      });
+      const mRun = mountInWrapper(380, runCard);
+
+      try {
+        statusCard.hass = createMockHass({
+          states: {
+            "sensor.a11y_tent_status": {
+              state: "optimal",
+              attributes: {
+                status_reason: "VPD & climate in target band",
+                active_priority: "P3_AGRONOMIC_TARGET",
+              },
+            },
+          },
+          payload: makeStatusTelemetryPayload({
+            quiet_hours_active: true,
+            door_open: true,
+            actuators: [
+              makeStatusActuatorChip({
+                role: "exhaust_fan",
+                role_label: "Exhaust",
+                actual_is_on: true,
+                actual_label: "40%",
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "fan.circ",
+                entity_id: "fan.circ",
+                role: "circulation_fan",
+                role_label: "Circulation",
+                actual_is_on: true,
+                actual_label: "30%",
+                is_limited: true,
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.dehum",
+                entity_id: "switch.dehum",
+                role: "dehumidifier",
+                role_label: "Dehumidifier",
+                actual_is_on: false,
+                actual_label: "Off",
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.heater",
+                entity_id: "switch.heater",
+                role: "heater",
+                role_label: "Heater",
+                actual_is_on: true,
+                actual_label: "On",
+                at_capacity: true,
+              }),
+              makeStatusActuatorChip({
+                actuator_id: "switch.hum",
+                entity_id: "switch.hum",
+                role: "humidifier",
+                role_label: "Humidifier",
+                actual_is_on: false,
+                actual_label: "Unavailable",
+                is_unavailable: true,
+                control_state: "unavailable",
+              }),
+            ],
+          }),
+        }).hass;
+
+        runCard.hass = createMockHass({
+          payload: makeRunPayload({
+            phase: "late_flower",
+            phase_label: "Late Flower / Ripening",
+            carbon_filter: makeRunCarbonFilter(),
+          }),
+        }).hass;
+
+        await waitForShadow(statusCard, '[data-telemetry-block="true"]');
+        const sRoot = statusCard.shadowRoot!;
+        for (const sel of [
+          '[data-telemetry="stability"] .st-metric-val',
+          '[data-telemetry="stability"] .st-metric-sub',
+          '[data-telemetry="co2"] .st-metric-val',
+          '[data-telemetry="power"] .st-metric-val',
+          '[data-telemetry="quiet-hours"]',
+          '[data-telemetry="door-open"]',
+          '[data-telemetry="lung-room"] .st-lung-name',
+          '[data-telemetry="lung-room"] .st-lung-vals',
+        ]) {
+          assertTextContrast(sRoot.querySelector(sel), cardBg, `${mode} status ${sel}`);
+        }
+        for (const iconSel of [
+          ".st-drill-icon",
+          '[data-telemetry="stability"] > ha-icon',
+          '[data-telemetry="co2"] > ha-icon',
+          '[data-telemetry="power"] > ha-icon',
+          '[data-telemetry="quiet-hours"] > ha-icon',
+          '[data-telemetry="door-open"] > ha-icon',
+          ".st-lung-icon",
+          ".st-lung-chevron",
+        ]) {
+          assertIconContrast(sRoot.querySelector(iconSel), cardBg, `${mode} status ${iconSel}`);
+        }
+        for (const chip of Array.from(sRoot.querySelectorAll<HTMLElement>(".st-act-chip"))) {
+          const tone = chip.dataset.actuatorTone ?? "unknown";
+          assertTextContrast(chip, cardBg, `${mode} status actuator chip (${tone})`);
+          assertTextContrast(
+            chip.querySelector(".st-act-val"),
+            cardBg,
+            `${mode} status actuator val (${tone})`,
+          );
+          assertIconContrast(
+            chip.querySelector("ha-icon"),
+            cardBg,
+            `${mode} status actuator icon (${tone})`,
+          );
+        }
+
+        await waitForShadow(runCard, 'ha-card[data-run-compact="true"]');
+        const rRoot = runCard.shadowRoot!;
+        assertTextContrast(
+          rRoot.querySelector('[data-compact-akf="true"] .run-compact-akf-stat'),
+          cardBg,
+          `${mode} compact run AKF stat`,
+        );
+        assertTextContrast(
+          rRoot.querySelector('[data-compact-akf="true"] .run-teaser-meta'),
+          cardBg,
+          `${mode} compact run AKF hours`,
+        );
+      } finally {
+        mStatus.cleanup();
+        mRun.cleanup();
+      }
+    }
   });
 });

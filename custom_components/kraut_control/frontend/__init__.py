@@ -42,6 +42,7 @@ from .widgets import (
     build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
+    build_status_telemetry_response,
 )
 from .ws_api import register_ws_commands
 
@@ -66,6 +67,7 @@ __all__ = [
     "build_run_overview_response",
     "build_section_config",
     "build_settings_catalog_response",
+    "build_status_telemetry_response",
     "build_view_config",
 ]
 

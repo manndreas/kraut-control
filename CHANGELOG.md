@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Enriched Cockpit Status Card & compact Run Summary in Column 1:**
+  - Added the live push WebSocket endpoint `kraut_control/status_telemetry`
+    (`kraut_control/subscribe_status_telemetry`) and an optional
+    `show_telemetry: true` mode on `custom:kraut-control-status-card` (enabled
+    automatically in each growbox's Cockpit while keeping Lung-Room and legacy
+    entity-only status cards zero-WS) displaying **Climate stability** (current
+    and run average), configured **CO₂** and total **Power** readings, active
+    **Quiet hours** / **Door open** pills, linked **Lung Room** intake climate
+    (`°C`, `% RH`, `Δ g/m³`, and intake feasibility tooltip with 1-tap
+    navigation), and clickable **Active climate control** actuator chips
+    (exhaust, circulation, humidifier, dehumidifier, heater, cooler).
+  - Added a read-only `compact: true` summary mode (with `navigation_path`) to
+    `custom:kraut-control-run-card` and placed it beneath a **Run & progress**
+    heading at the bottom of Cockpit Column 1 — surfacing the clickable run
+    identity header, advisory phase-plan / harvest-window / trichome progress,
+    run cost forecast, and a slim read-only carbon-filter bar while keeping
+    tabs and lifecycle actions safely inside **Run & Journal** (and focusing the
+    Cockpit navigation card cleanly on **Devices & Control**).
 - **Local Home Assistant deploy, rollback & official-release CLI:** Added
   `tools/deploy_ha.py` (backed by `tools/_ha_deploy/`, `.env.example`, and
   `make deploy-check` / `make deploy` / `make deploy-official`) to install or

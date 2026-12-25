@@ -43,6 +43,7 @@ import {
   dispatchMoreInfo,
   focusFirstAvailable,
   handleRovingTabKeydown,
+  navigateToLovelacePath,
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
@@ -59,7 +60,7 @@ import {
   type RunCardTab,
   type RunConfirmAction,
 } from "./helpers.ts";
-import { renderCarbonFilterBlock } from "./render_carbon_filter.ts";
+import { renderCarbonFilterBlock, renderCompactCarbonFilterRow } from "./render_carbon_filter.ts";
 import { renderEnergyBlock } from "./render_energy.ts";
 import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
@@ -239,8 +240,19 @@ export class KrautControlRunCard extends LitElement {
 
   getCardSize(): number {
     const data = this._widget.data;
+    const compact = this._config.compact === true;
     if (!data) return cardMeta("kraut-control-run-card").cardSize;
     if (!data.found) return 2;
+    if (compact) {
+      let rows = 2;
+      const isPostHarvest = data.phase === "drying" || data.phase === "curing";
+      const hasPlanOrHarvest = Boolean(
+        data.harvest_readiness || (!isPostHarvest && data.phase_plan),
+      );
+      if (hasPlanOrHarvest || data.energy) rows += 1;
+      if (data.carbon_filter) rows += 1;
+      return rows;
+    }
     let rows = 3;
     if (data.carbon_filter || data.energy || data.harvest_readiness || data.phase_plan) {
       rows += 1;
@@ -1015,15 +1027,35 @@ export class KrautControlRunCard extends LitElement {
     `;
   }
 
+  private _compactNavigationPath(): string {
+    if ("navigation_path" in this._config && this._config.navigation_path !== undefined) {
+      const raw = this._config.navigation_path;
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+    return (this._widget.data?.journal_path ?? "").trim();
+  }
+
+  private _buildCompactAction(fallbackEntityId: string | null | undefined): (() => void) | null {
+    const navPath = this._compactNavigationPath();
+    if (navPath) {
+      return () => navigateToLovelacePath(navPath);
+    }
+    if (fallbackEntityId) {
+      return () => this._openMoreInfo(fallbackEntityId);
+    }
+    return null;
+  }
+
   override render(): TemplateResult {
     const lang = this._lang();
     const data = this._widget.data;
+    const compact = this._config.compact === true;
 
     if (this._widget.loading && !data) {
       return html`
         <ha-card aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
-          ${renderRunSkeleton()}
+          ${renderRunSkeleton(compact)}
         </ha-card>
       `;
     }
@@ -1055,6 +1087,83 @@ export class KrautControlRunCard extends LitElement {
 
     const phaseColor = phaseAccentColor(data.phase);
     const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
+
+    if (compact) {
+      const navPath = this._compactNavigationPath();
+      const onOpenCompactJournal = navPath ? () => navigateToLovelacePath(navPath) : null;
+      const onOpenCompactPhasePlan = this._buildCompactAction(
+        data.phase_plan?.phase_plan_due_entity_id ?? data.entities?.phase_day,
+      );
+      const onOpenCompactHarvest = this._buildCompactAction(
+        data.harvest_readiness?.harvest_slot_entity_id ?? data.entities?.phase_day,
+      );
+      const onOpenCompactEnergy = this._buildCompactAction(
+        data.energy?.run_cost_entity_id ?? data.energy?.run_energy_entity_id,
+      );
+      const compactTooltip = navPath ? this._t("compact_open_journal") : this._t("open_details");
+      const compactAkfRow = data.carbon_filter
+        ? renderCompactCarbonFilterRow({
+            akf: data.carbon_filter,
+            lang,
+            t: this._t,
+            onOpenMoreInfo: this._openMoreInfo,
+          })
+        : nothing;
+
+      return html`
+        <ha-card
+          class="is-compact-run"
+          style="--run-phase-color: ${phaseColor}"
+          data-run-compact="true"
+        >
+          ${this._renderHeader(data.growbox)}
+          <div class="kc-stack">
+            ${renderRunTopAlerts({
+              data,
+              lang,
+              activeTab: "overview",
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenPlan: onOpenCompactPhasePlan,
+            })}
+
+            ${renderRunIdentityHeader({
+              data,
+              t: this._t,
+              onOpenMoreInfo: this._openMoreInfo,
+              compact: true,
+              onOpenJournal: onOpenCompactJournal,
+              compactTooltip,
+            })}
+
+            ${renderHarvestSlotAlert({
+              data,
+              lang,
+              activeTab: "overview",
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenPlan: onOpenCompactHarvest,
+            })}
+
+            ${renderOverviewTeasers({
+              data,
+              lang,
+              t: this._t,
+              onSelectTab: (tab) => this._selectTab(tab),
+              compact: true,
+              onOpenCompactHarvest,
+              onOpenCompactPhasePlan,
+              onOpenCompactEnergy,
+              compactTooltip,
+              trailingRowTpl: compactAkfRow,
+            })}
+          </div>
+        </ha-card>
+      `;
+    }
+
     const tabs = availableRunTabs(data);
     const activeTab: RunCardTab = tabs.includes(this._activeTab) ? this._activeTab : "overview";
 

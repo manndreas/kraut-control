@@ -1852,4 +1852,249 @@ describe("run-card hardening, form ARIA, focus management, and edge cases", () =
     await settle(card);
     assert.equal(card.getCardSize(), 2);
   });
+
+  test("run-card compact mode renders read-only cockpit summary without tabs, stability, or lifecycle actions", async () => {
+    const navPaths: string[] = [];
+    const moreInfoEntities: string[] = [];
+    const onLocationChanged = (): void => {
+      navPaths.push(window.location.pathname);
+    };
+    const onMoreInfo = (ev: Event): void => {
+      moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    };
+    window.addEventListener("location-changed", onLocationChanged);
+    window.addEventListener("hass-more-info", onMoreInfo);
+
+    try {
+      const base = makePayload({
+        phase: "late_flower",
+        phase_label: "Late Flower / Ripening",
+        phase_day: 14,
+        run_day: 95,
+        phase_plan: {
+          items: [
+            {
+              phase: "early_veg",
+              label: "Early Veg",
+              planned_days: 14,
+              actual_days: 14,
+              status: "completed",
+              is_custom: false,
+              due: false,
+            },
+            {
+              phase: "late_flower",
+              label: "Late Flower",
+              planned_days: 14,
+              actual_days: 14,
+              status: "active",
+              is_custom: false,
+              due: true,
+            },
+          ],
+          total_planned_days: 95,
+          is_custom: false,
+          active_phase_due: true,
+          active_planned_days: 14,
+          phase_plan_due_entity_id: "binary_sensor.flower_plan_due",
+        },
+        harvest_readiness: {
+          reference_basis: "flower_day",
+          current_day: 59,
+          window_start_day: 58,
+          window_end_day: 68,
+          expected_harvest_day: 63,
+          window_status: "in_window",
+          progress_pct: 92,
+          trichome_count: 2,
+          latest_trichomes: {
+            clear_pct: 5,
+            cloudy_pct: 80,
+            amber_pct: 15,
+            timestamp_utc: "2026-12-19T10:00:00+00:00",
+            run_day: 95,
+          },
+          trichome_stage: "peak_window",
+          harvest_slot_preference: "end_of_dark_period",
+          harvest_ready_marked: true,
+          slot_available: true,
+          slot_open_now: true,
+          slot_start_utc: "2026-12-19T05:30:00+00:00",
+          slot_end_utc: "2026-12-19T06:00:00+00:00",
+          drying_readiness_status: "ready",
+          harvest_slot_entity_id: "binary_sensor.flower_harvest_slot",
+        },
+        carbon_filter: {
+          wear_hours: 7900,
+          max_hours: 8000,
+          wear_pct: 98.8,
+          status: "replace",
+          current_multiplier: 1.0,
+          canopy_rh_pct: 47,
+          entity_id: "sensor.flower_akf_wear",
+        },
+        lights_on_shift: {
+          start_time: "06:00",
+          current_time: "07:00",
+          target_time: "08:00",
+          max_minutes_per_day: 30,
+          direction: "later",
+          completed_steps: 2,
+          total_steps: 4,
+        },
+      });
+
+      // Cold-start loading compact skeleton preserves cardMeta.cardSize (4) to avoid 4->3->4 bounce
+      const loadingCard = await mountCard(KrautControlRunCard, {
+        config: {
+          growbox: "Flower Tent 1",
+          show_header: false,
+          compact: true,
+          navigation_path: "/kraut-control/flower_tent_1-journal",
+        },
+        hass: {
+          locale: { language: "en" },
+          states: {},
+          callWS: () => new Promise(() => {}),
+        },
+      });
+      assert.equal(loadingCard.getCardSize(), 4);
+      assert.ok(loadingCard.shadowRoot!.querySelector(".kc-skeleton"));
+
+      let pushPayload: ((p: unknown) => void) | null = null;
+      const hass: HomeAssistant = {
+        locale: { language: "en" },
+        states: {},
+        connection: {
+          subscribeMessage: async (cb) => {
+            pushPayload = cb as (p: unknown) => void;
+            (cb as (p: unknown) => void)(base);
+            return () => undefined;
+          },
+        },
+        callWS: async <T>(): Promise<T> => base as T,
+      };
+      const push = (next: unknown): void => {
+        pushPayload?.(next);
+      };
+      const card = await mountCard(KrautControlRunCard, {
+        config: {
+          growbox: "Flower Tent 1",
+          show_header: false,
+          compact: true,
+          navigation_path: "/kraut-control/flower_tent_1-journal",
+        },
+        hass,
+      });
+
+      const root = card.shadowRoot!;
+      assert.ok(root.querySelector('ha-card[data-run-compact="true"]'));
+      assert.equal(card.getCardSize(), 4);
+      // Full card controls are omitted in compact mode (including redundant phase pill)
+      assert.equal(root.querySelector('[role="tablist"]'), null);
+      assert.equal(root.querySelector('[data-kpi="stability_current"]'), null);
+      assert.equal(root.querySelector('[data-run-lights-on-shift="true"]'), null);
+      assert.equal(root.querySelector('[data-akf-alert="replace"]'), null);
+      assert.equal(root.querySelector('[data-lifecycle-block="true"]'), null);
+      assert.equal(root.querySelector('[data-lifecycle-action="reset_akf"]'), null);
+      assert.equal(root.querySelector(".run-phase-pill"), null);
+
+      // Compact content: clickable identity header + advisory due/slot alerts + unified teaser list (Harvest, Energy, slim AKF)
+      const headBtn = root.querySelector<HTMLButtonElement>('button[data-run-head-nav="true"]')!;
+      assert.ok(headBtn);
+      assert.ok(root.querySelector('[data-phase-plan-due="true"]'));
+      assert.ok(root.querySelector('[data-harvest-slot-alert="open"]'));
+      assert.ok(root.querySelector('[data-overview-teaser="harvest"]'));
+      const energyTeaser = root.querySelector<HTMLButtonElement>(
+        '[data-overview-teaser="energy"]',
+      )!;
+      assert.ok(energyTeaser);
+      assert.equal(energyTeaser.querySelector(".run-teaser-watts"), null);
+      const compactAkfBtn = root.querySelector<HTMLButtonElement>(
+        '.run-teaser-list button[data-compact-akf="true"]',
+      )!;
+      assert.ok(compactAkfBtn);
+      // WAI-ARIA 1.2: never nest role="progressbar" inside <button>
+      assert.equal(compactAkfBtn.querySelector('[role="progressbar"]'), null);
+      assert.ok(compactAkfBtn.querySelector(".kc-drill-icon"));
+
+      // Header, teasers, and banners navigate to journal path; AKF row opens more-info
+      headBtn.click();
+      assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-journal");
+      root.querySelector<HTMLButtonElement>('[data-overview-teaser="harvest"]')!.click();
+      assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-journal");
+      energyTeaser.click();
+      assert.equal(navPaths.at(-1), "/kraut-control/flower_tent_1-journal");
+      compactAkfBtn.click();
+      assert.deepEqual(moreInfoEntities, ["sensor.flower_akf_wear"]);
+
+      // Standalone compact mode without navigation_path uses backend payload.journal_path fallback
+      navPaths.length = 0;
+      card.setConfig({
+        growbox: "Flower Tent 1",
+        show_header: false,
+        compact: true,
+      });
+      push({ ...base, journal_path: "/kraut-control/from-backend-journal" });
+      await settle(card);
+      root.querySelector<HTMLButtonElement>('button[data-run-head-nav="true"]')!.click();
+      assert.equal(navPaths.at(-1), "/kraut-control/from-backend-journal");
+
+      // Explicit navigation_path: null disables navigation and splits standalone alert more-info fallbacks
+      moreInfoEntities.length = 0;
+      card.setConfig({
+        growbox: "Flower Tent 1",
+        show_header: false,
+        compact: true,
+        navigation_path: null,
+      });
+      await settle(card);
+      assert.equal(root.querySelector('button[data-run-head-nav="true"]'), null);
+      root.querySelector<HTMLButtonElement>('[data-phase-plan-due="true"] button')!.click();
+      root.querySelector<HTMLButtonElement>('[data-harvest-slot-alert="open"] button')!.click();
+      assert.deepEqual(moreInfoEntities, [
+        "binary_sensor.flower_plan_due",
+        "binary_sensor.flower_harvest_slot",
+      ]);
+
+      // Drying phase without harvest/energy still counts carbon_filter in getCardSize() and uses progressbar on static AKF
+      moreInfoEntities.length = 0;
+      push({
+        ...base,
+        phase: "drying",
+        phase_label: "Drying (60/60)",
+        harvest_readiness: null,
+        energy: null,
+        carbon_filter: { ...base.carbon_filter!, entity_id: null },
+      });
+      await settle(card);
+      assert.equal(root.querySelector('[data-overview-teaser="plan"]'), null);
+      assert.equal(card.getCardSize(), 3);
+      const staticAkf = root.querySelector('div.run-teaser-btn.is-static[data-compact-akf="true"]');
+      assert.ok(staticAkf);
+      assert.ok(staticAkf.querySelector('[role="progressbar"]'));
+
+      // Static teasers when neither navigation_path nor fallback entities exist
+      push({
+        ...base,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        harvest_readiness: null,
+        phase_plan: {
+          ...base.phase_plan!,
+          active_phase_due: false,
+          phase_plan_due_entity_id: null,
+        },
+        energy: { ...base.energy!, run_cost_entity_id: null, run_energy_entity_id: null },
+        entities: { status: "sensor.flower_status" },
+        carbon_filter: null,
+      });
+      await settle(card);
+      assert.ok(root.querySelector('div.run-teaser-btn.is-static[data-overview-teaser="plan"]'));
+      assert.ok(root.querySelector('div.run-teaser-btn.is-static[data-overview-teaser="energy"]'));
+    } finally {
+      window.removeEventListener("location-changed", onLocationChanged);
+      window.removeEventListener("hass-more-info", onMoreInfo);
+    }
+  });
 });

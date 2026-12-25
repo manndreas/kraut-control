@@ -16,6 +16,7 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { IntervalController } from "../../controllers/interval.ts";
+import { WidgetDataController } from "../../controllers/widget_data.ts";
 
 import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
@@ -23,7 +24,13 @@ import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
-import { splitTrailingWordForWrap } from "../../shared/format.ts";
+import {
+  formatDashSep,
+  formatInteger,
+  formatPercent,
+  isGermanLang,
+  splitTrailingWordForWrap,
+} from "../../shared/format.ts";
 import {
   escalateStatusTone,
   formatPriorityBadge,
@@ -49,13 +56,23 @@ import {
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
-import type { HassEntityState, HomeAssistant, PhaseTipPayload } from "../../types.ts";
+import type {
+  HassEntityState,
+  HomeAssistant,
+  PhaseTipPayload,
+  StatusActuatorChip,
+  StatusLungRoomContext,
+  StatusTelemetryPayload,
+} from "../../types.ts";
+import { roleAccentColor } from "../actuators/helpers.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
+  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   navigateToLovelacePath,
   normalizeCardLocale,
+  quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
   renderDismissibleAlert,
@@ -66,9 +83,18 @@ import {
 import {
   collectActiveAlerts,
   collectActiveTimers,
+  formatLungRoomSummary,
+  hasTelemetryContent,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
+  resolveActuatorChipLabel,
+  resolveActuatorChipStatusIcon,
+  resolveActuatorChipStatusTag,
+  resolveActuatorChipTone,
+  resolveActuatorChipTooltip,
   resolveAlertTooltip,
+  resolveLungRoomFeasibilityHint,
+  resolveStatusStabilityPresentation,
   type StatusAlertConfig,
   type StatusTimerConfig,
   shouldShowResumeAction,
@@ -104,6 +130,8 @@ export interface StatusCardConfig {
   maintenance_pause_ends_entity?: string;
   manual_hold_ends_entity?: string;
   field_guide_path?: string | null;
+  show_telemetry?: boolean;
+  lung_room_path?: string | null;
 }
 
 const _TIMER_TICK_MS = 30_000;
@@ -154,6 +182,7 @@ export class KrautControlStatusCard extends LitElement {
   private _hydratedFieldGuidePath: string | null | undefined = undefined;
   private _lastHasActiveTimers = false;
   private readonly _countdown = new IntervalController(this);
+  private readonly _telemetry: WidgetDataController<StatusTelemetryPayload>;
 
   declare private _config: StatusCardConfig;
   declare private _resolvedEntity: string | null;
@@ -178,6 +207,15 @@ export class KrautControlStatusCard extends LitElement {
     this._error = null;
     this._stateSig = "";
     this._nowMs = Date.now();
+    // Stays dormant (`hass = null`) unless `show_telemetry: true`, preserving zero WS traffic
+    // for compact Lung-Room and legacy entity-only status cards.
+    this._telemetry = new WidgetDataController<StatusTelemetryPayload>(this, {
+      subscribeType: "kraut_control/subscribe_status_telemetry",
+      fallbackType: "kraut_control/status_telemetry",
+      retryCooldownMs: 30_000,
+      getParams: () => this._telemetryWsParams(),
+      getWatchKey: () => this._computeTelemetryWatchKey(),
+    });
   }
 
   override connectedCallback(): void {
@@ -209,26 +247,51 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   setConfig(config: StatusCardConfig): void {
-    this._config = config || {};
-    this._resolvedEntity = this._config.entity || null;
-    this._hydratedResumeEntity = null;
-    this._hydratedMaintEndsEntity = null;
-    this._hydratedHoldEndsEntity = null;
-    this._hydratedAlerts = undefined;
-    this._hydratedFieldGuidePath = undefined;
-    this._hydrateSeq += 1;
-    this._actionSeq += 1;
-    this._hydrating = false;
-    this._busy = false;
-    this._hintBusy = false;
-    this._hydrateError = null;
-    this._notFound = false;
-    this._hydrateAttemptedKey = "";
-    this._hydrateRetryAfterMs = 0;
-    this._error = null;
+    const prev = this._config;
+    const next = config || {};
+    const telemetryEnabled = next.show_telemetry === true;
+    const targetChanged =
+      (prev.growbox || "") !== (next.growbox || "") || (prev.entity || "") !== (next.entity || "");
+    const langChanged = (prev.language || "") !== (next.language || "");
+    this._config = next;
+    if (next.entity) {
+      this._resolvedEntity = next.entity;
+    } else if (targetChanged || langChanged) {
+      this._resolvedEntity = null;
+    }
+    if (targetChanged || langChanged) {
+      this._hydratedResumeEntity = null;
+      this._hydratedMaintEndsEntity = null;
+      this._hydratedHoldEndsEntity = null;
+      this._hydratedAlerts = undefined;
+      this._hydratedFieldGuidePath = undefined;
+      this._hydrateSeq += 1;
+      this._hydrating = false;
+      this._hydrateError = null;
+      this._notFound = false;
+      this._hydrateAttemptedKey = "";
+      this._hydrateRetryAfterMs = 0;
+    }
+    if (targetChanged) {
+      this._actionSeq += 1;
+      this._busy = false;
+      this._hintBusy = false;
+      this._error = null;
+    }
     this._nowMs = Date.now();
     this._syncStateSignature();
-    if (!this._resolvedEntity && this._hass) {
+    if (!telemetryEnabled) {
+      this._telemetry.setHass(null);
+      this._telemetry.resetForConfig(true, false, { resync: false });
+    } else {
+      this._telemetry.resetForConfig(targetChanged, false, {
+        resync: targetChanged || langChanged || prev.show_telemetry !== true,
+      });
+      if (this._hass) {
+        this._telemetry.setHass(this._hass);
+      }
+    }
+    if (!this._resolvedEntity && this._hass && !this._hydrating) {
       void this._hydrateEntity();
     }
   }
@@ -236,6 +299,9 @@ export class KrautControlStatusCard extends LitElement {
   set hass(hass: HomeAssistant | null) {
     this._hass = hass;
     this._syncStateSignature();
+    if (this._config.show_telemetry === true) {
+      this._telemetry.setHass(hass);
+    }
     if (!this._resolvedEntity && hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox || ""}|${this._resolvedLang()}`;
       if (attemptKey !== this._hydrateAttemptedKey || Date.now() >= this._hydrateRetryAfterMs) {
@@ -305,7 +371,20 @@ export class KrautControlStatusCard extends LitElement {
     if (!stateObj) return baseSize;
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     const view = this._deriveStatusView(stateObj, states, t);
-    return Math.min(6, baseSize + view.activeAlerts.length + (view.showFooter ? 1 : 0));
+    let telemetryRows = 0;
+    if (this._config.show_telemetry === true) {
+      const tel = this._telemetry.data;
+      if (tel?.found) {
+        if (hasTelemetryContent(tel)) telemetryRows += 1;
+        if (tel.lung_room && (tel.actuators?.length ?? 0) > 0) telemetryRows += 1;
+      } else if (this._telemetry.loading) {
+        telemetryRows += 1;
+      }
+    }
+    return Math.min(
+      8,
+      baseSize + view.activeAlerts.length + (view.showFooter ? 1 : 0) + telemetryRows,
+    );
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -314,6 +393,44 @@ export class KrautControlStatusCard extends LitElement {
 
   private _resolvedLang(): string {
     return resolveCardLang(this._hass, this._config.language);
+  }
+
+  private _telemetryWsParams(): Record<string, unknown> {
+    // Use only explicit config targeting so post-mount entity hydration never mutates
+    // active subscription params and tears down / double-subscribes the WS stream.
+    return buildStandardWsParams(this._resolvedLang(), this._config);
+  }
+
+  private _computeTelemetryWatchKey(): string {
+    const lang = this._resolvedLang();
+    const states = this._hass?.states;
+    const tel = this._telemetry.data;
+    const watched = [
+      this._entityId(),
+      tel?.stability_entity_id,
+      tel?.co2_entity_id,
+      tel?.quiet_hours_entity_id,
+      tel?.door_entity_id,
+      tel?.lung_room?.status_entity_id,
+    ];
+    const sigs = watched.map((eid) => (eid && states ? (states[eid]?.state ?? "") : ""));
+    sigs.push(
+      tel?.live_power_entity_id && states
+        ? quantizePowerState(states[tel.live_power_entity_id]?.state)
+        : "",
+    );
+    for (const act of tel?.actuators ?? []) {
+      const st = act.entity_id && states ? states[act.entity_id] : undefined;
+      if (!st) {
+        sigs.push("");
+        continue;
+      }
+      const attrs = st.attributes ?? {};
+      sigs.push(
+        `${st.state}:${String(attrs.percentage ?? "")}:${String(attrs.temperature ?? "")}:${String(attrs.humidity ?? "")}:${String(attrs.current_position ?? "")}`,
+      );
+    }
+    return `${lang}|${this._config.growbox || ""}|${sigs.join("|")}`;
   }
 
   private _entityId(): string | null {
@@ -704,6 +821,455 @@ export class KrautControlStatusCard extends LitElement {
     `;
   }
 
+  private _resolveLungRoomPath(room: StatusLungRoomContext): string {
+    if ("lung_room_path" in this._config && this._config.lung_room_path !== undefined) {
+      const raw = this._config.lung_room_path;
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+    return (room.navigation_path ?? "").trim();
+  }
+
+  private _renderLungRoomRow(
+    room: StatusLungRoomContext,
+    lang: string,
+    t: StatusLocaleStrings,
+    hasDivider: boolean,
+  ): TemplateResult {
+    const summary = formatLungRoomSummary(room, lang);
+    const navPath = this._resolveLungRoomPath(room);
+    const statusEid = room.status_entity_id ?? null;
+    const feasHint = resolveLungRoomFeasibilityHint(room, t);
+    const clickable = Boolean(navPath || statusEid);
+    const tooltipParts = [feasHint, navPath ? t.open_lung_rooms : statusEid ? t.open_details : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const ariaLabel = [room.room_name, summary, feasHint].filter(Boolean).join(" · ");
+
+    const inner = html`
+      <span class="st-lung-main">
+        <ha-icon
+          class="st-lung-icon"
+          icon="mdi:home-thermometer-outline"
+          aria-hidden="true"
+        ></ha-icon>
+        <span class="st-lung-name">${room.room_name}</span>
+        ${summary ? html`<span class="st-lung-vals kc-tabular">${summary}</span>` : nothing}
+      </span>
+      <span class="st-lung-end">
+        ${
+          clickable
+            ? html`<ha-icon
+                class="st-lung-chevron"
+                icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
+                aria-hidden="true"
+              ></ha-icon>`
+            : nothing
+        }
+      </span>
+    `;
+
+    const rowTpl = navPath
+      ? html`
+          <button
+            type="button"
+            class="st-lung-row"
+            data-telemetry="lung-room"
+            aria-label=${ariaLabel}
+            title=${tooltipParts || nothing}
+            @click=${() => navigateToLovelacePath(navPath)}
+          >
+            ${inner}
+          </button>
+        `
+      : statusEid
+        ? html`
+            <button
+              type="button"
+              class="st-lung-row"
+              data-telemetry="lung-room"
+              aria-label=${ariaLabel}
+              title=${tooltipParts || nothing}
+              @click=${() => this._openMoreInfo(statusEid)}
+            >
+              ${inner}
+            </button>
+          `
+        : html`
+            <div
+              class="st-lung-row is-static"
+              data-telemetry="lung-room"
+              title=${tooltipParts || nothing}
+            >
+              ${inner}
+            </div>
+          `;
+
+    return html`<div class="st-lung-wrap ${hasDivider ? "has-divider" : ""}">${rowTpl}</div>`;
+  }
+
+  private _renderActuatorChip(
+    chip: StatusActuatorChip,
+    roleCounts: ReadonlyMap<string, number>,
+    lang: string,
+    t: StatusLocaleStrings,
+  ): TemplateResult {
+    const tone = resolveActuatorChipTone(chip);
+    const label = resolveActuatorChipLabel(chip, roleCounts);
+    const tooltip = resolveActuatorChipTooltip(chip, t, lang);
+    const statusTag = resolveActuatorChipStatusTag(chip, t);
+    const statusIcon = resolveActuatorChipStatusIcon(chip);
+    const accent = roleAccentColor(chip.role);
+    const eid = chip.entity_id ?? null;
+    const ariaLabel = statusTag
+      ? `${label} ${chip.actual_label}${formatDashSep(lang)}${statusTag}`
+      : undefined;
+
+    const content = html`
+      <ha-icon icon=${chip.icon} aria-hidden="true"></ha-icon>
+      <span class="kc-chip-truncate">${label}</span>
+      <span class="st-act-val kc-tabular">${chip.actual_label}</span>
+      ${
+        statusIcon
+          ? html`<ha-icon
+              class="st-act-status-icon"
+              icon=${statusIcon}
+              aria-hidden="true"
+            ></ha-icon>`
+          : nothing
+      }
+    `;
+
+    if (eid) {
+      return html`
+        <button
+          type="button"
+          class="kc-chip st-act-chip tone-${tone}"
+          style="--st-act-accent: ${accent};"
+          data-actuator-role=${chip.role}
+          data-actuator-tone=${tone}
+          aria-label=${ariaLabel ?? nothing}
+          title=${tooltip}
+          @click=${() => this._openMoreInfo(eid)}
+        >
+          ${content}
+        </button>
+      `;
+    }
+    return html`
+      <span
+        class="kc-chip st-act-chip tone-${tone}"
+        style="--st-act-accent: ${accent};"
+        data-actuator-role=${chip.role}
+        data-actuator-tone=${tone}
+        aria-label=${ariaLabel ?? nothing}
+        title=${tooltip}
+      >
+        ${content}
+      </span>
+    `;
+  }
+
+  private _renderTelemetrySection(
+    statusState: string,
+    lang: string,
+    t: StatusLocaleStrings,
+  ): TemplateResult | typeof nothing {
+    if (this._config.show_telemetry !== true) return nothing;
+    const data = this._telemetry.data;
+    if (!data) {
+      if (this._telemetry.loading) {
+        return html`
+          <div class="st-telemetry-block" aria-busy="true" aria-label=${t.telemetry_region_label}>
+            <div class="st-telemetry-skel">
+              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 118px;"></span>
+              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 74px;"></span>
+              <span class="kc-skel-box st-telemetry-skel-pill" style="width: 96px;"></span>
+            </div>
+          </div>
+        `;
+      }
+      if (this._telemetry.error) {
+        return html`
+          <div class="st-telemetry-block" data-telemetry-error="true">
+            <div class="st-telemetry-error" role="status" aria-live="polite">
+              <span class="st-telemetry-error-msg" title=${this._telemetry.error}>
+                <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
+                <span>${t.telemetry_error}</span>
+              </span>
+              <button
+                type="button"
+                class="kc-retry-btn"
+                data-action="retry-telemetry"
+                @click=${this._telemetry.retry}
+              >
+                <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                <span>${t.retry_btn}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+      return nothing;
+    }
+    if (!hasTelemetryContent(data)) return nothing;
+
+    const sp = isGermanLang(lang) ? "\u00a0" : " ";
+    const metricChips: TemplateResult[] = [];
+
+    const hasStabilityVal =
+      data.stability_current_pct != null && Number.isFinite(data.stability_current_pct);
+    const stabilityOffline = data.limiting_factor === "sensor_unavailable";
+    if (hasStabilityVal || stabilityOffline) {
+      const stabPres = resolveStatusStabilityPresentation(
+        data.stability_level,
+        data.limiting_factor,
+        t,
+      );
+      const toneCls = stabPres.tone === "muted" ? "" : `is-${stabPres.tone}`;
+      const avgText =
+        data.stability_run_avg_pct != null && Number.isFinite(data.stability_run_avg_pct)
+          ? t.stability_avg_short.replace(
+              "{pct}",
+              formatPercent(data.stability_run_avg_pct, 1, lang),
+            )
+          : "";
+      const stabValText = hasStabilityVal
+        ? formatPercent(data.stability_current_pct!, 1, lang)
+        : t.factor_sensor_unavailable;
+      const stabVisibleSummary = avgText
+        ? `${t.stability_label} ${stabValText} · ${avgText}`
+        : `${t.stability_label} ${stabValText}`;
+      const stabAria = `${stabVisibleSummary}${formatDashSep(lang)}${stabPres.tooltip}`;
+      const stabEid = data.stability_entity_id ?? null;
+      const stabInner = html`
+        <ha-icon icon=${stabPres.icon} aria-hidden="true"></ha-icon>
+        <span class="st-metric-lbl">${t.stability_label}</span>
+        <span class="st-metric-val kc-tabular">${stabValText}</span>
+        ${avgText ? html`<span class="st-metric-sub kc-tabular">· ${avgText}</span>` : nothing}
+      `;
+      metricChips.push(
+        stabEid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip ${toneCls}"
+                data-telemetry="stability"
+                aria-label=${stabAria}
+                title=${`${t.stability_label}: ${stabPres.tooltip}`}
+                @click=${() => this._openMoreInfo(stabEid)}
+              >
+                ${stabInner}
+              </button>
+            `
+          : html`
+              <span
+                class="kc-chip st-metric-chip ${toneCls}"
+                data-telemetry="stability"
+                aria-label=${stabAria}
+                title=${`${t.stability_label}: ${stabPres.tooltip}`}
+              >
+                ${stabInner}
+              </span>
+            `,
+      );
+    }
+
+    if (data.co2_ppm != null && Number.isFinite(data.co2_ppm)) {
+      const co2Eid = data.co2_entity_id ?? null;
+      const co2Val = `${formatInteger(data.co2_ppm, lang)}${sp}ppm`;
+      const co2Inner = html`
+        <ha-icon icon="mdi:molecule-co2" aria-hidden="true"></ha-icon>
+        <span class="st-metric-val kc-tabular">${co2Val}</span>
+      `;
+      metricChips.push(
+        co2Eid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-info"
+                data-telemetry="co2"
+                aria-label=${`${t.co2_label} ${co2Val}`}
+                title=${`${t.co2_label} · ${t.open_details}`}
+                @click=${() => this._openMoreInfo(co2Eid)}
+              >
+                ${co2Inner}
+              </button>
+            `
+          : html`
+              <span
+                class="kc-chip st-metric-chip is-info"
+                data-telemetry="co2"
+                aria-label=${`${t.co2_label} ${co2Val}`}
+              >
+                ${co2Inner}
+              </span>
+            `,
+      );
+    } else if (data.co2_unavailable) {
+      const co2Eid = data.co2_entity_id ?? null;
+      metricChips.push(
+        co2Eid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-error"
+                data-telemetry="co2"
+                title=${t.open_details}
+                @click=${() => this._openMoreInfo(co2Eid)}
+              >
+                <ha-icon icon="mdi:molecule-co2" aria-hidden="true"></ha-icon>
+                <span>${t.co2_unavailable}</span>
+              </button>
+            `
+          : html`
+              <span class="kc-chip st-metric-chip is-error" data-telemetry="co2">
+                <ha-icon icon="mdi:molecule-co2" aria-hidden="true"></ha-icon>
+                <span>${t.co2_unavailable}</span>
+              </span>
+            `,
+      );
+    }
+
+    if (data.live_power_w != null && Number.isFinite(data.live_power_w)) {
+      const pwrEid = data.live_power_entity_id ?? null;
+      const pwrVal = `${formatInteger(data.live_power_w, lang)}${sp}W`;
+      const pwrInner = html`
+        <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
+        <span class="st-metric-val kc-tabular">${pwrVal}</span>
+      `;
+      metricChips.push(
+        pwrEid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-info"
+                data-telemetry="power"
+                aria-label=${`${t.power_label} ${pwrVal}`}
+                title=${`${t.power_label} · ${t.open_details}`}
+                @click=${() => this._openMoreInfo(pwrEid)}
+              >
+                ${pwrInner}
+              </button>
+            `
+          : html`
+              <span
+                class="kc-chip st-metric-chip is-info"
+                data-telemetry="power"
+                aria-label=${`${t.power_label} ${pwrVal}`}
+              >
+                ${pwrInner}
+              </span>
+            `,
+      );
+    } else if (data.live_power_unavailable) {
+      const pwrEid = data.live_power_entity_id ?? null;
+      metricChips.push(
+        pwrEid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-error"
+                data-telemetry="power"
+                title=${t.open_details}
+                @click=${() => this._openMoreInfo(pwrEid)}
+              >
+                <ha-icon icon="mdi:flash-off" aria-hidden="true"></ha-icon>
+                <span>${t.power_unavailable}</span>
+              </button>
+            `
+          : html`
+              <span class="kc-chip st-metric-chip is-error" data-telemetry="power">
+                <ha-icon icon="mdi:flash-off" aria-hidden="true"></ha-icon>
+                <span>${t.power_unavailable}</span>
+              </span>
+            `,
+      );
+    }
+
+    if (data.quiet_hours_active) {
+      const qhEid = data.quiet_hours_entity_id ?? null;
+      metricChips.push(
+        qhEid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-quiet"
+                data-telemetry="quiet-hours"
+                title=${t.open_details}
+                @click=${() => this._openMoreInfo(qhEid)}
+              >
+                <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
+                <span>${t.quiet_hours_active}</span>
+              </button>
+            `
+          : html`
+              <span class="kc-chip st-metric-chip is-quiet" data-telemetry="quiet-hours">
+                <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
+                <span>${t.quiet_hours_active}</span>
+              </span>
+            `,
+      );
+    }
+
+    // Avoid duplicating "Door open" directly below Tier 2's "Paused (door open)" status.
+    if (data.door_open && statusState !== "paused_door_open") {
+      const doorEid = data.door_entity_id ?? null;
+      metricChips.push(
+        doorEid
+          ? html`
+              <button
+                type="button"
+                class="kc-chip st-metric-chip is-warn"
+                data-telemetry="door-open"
+                title=${t.open_details}
+                @click=${() => this._openMoreInfo(doorEid)}
+              >
+                <ha-icon icon="mdi:door-open" aria-hidden="true"></ha-icon>
+                <span>${t.door_open}</span>
+              </button>
+            `
+          : html`
+              <span class="kc-chip st-metric-chip is-warn" data-telemetry="door-open">
+                <ha-icon icon="mdi:door-open" aria-hidden="true"></ha-icon>
+                <span>${t.door_open}</span>
+              </span>
+            `,
+      );
+    }
+
+    const actuators = Array.isArray(data.actuators) ? data.actuators : [];
+    const roleCounts = new Map<string, number>();
+    for (const act of actuators) {
+      roleCounts.set(act.role, (roleCounts.get(act.role) ?? 0) + 1);
+    }
+    const hasTentRows = metricChips.length > 0 || actuators.length > 0;
+    if (!hasTentRows && !data.lung_room) return nothing;
+
+    return html`
+      <div class="st-telemetry-block" data-telemetry-block="true">
+        ${
+          metricChips.length > 0
+            ? html`
+                <div class="st-telemetry-row" role="group" aria-label=${t.telemetry_region_label}>
+                  ${metricChips}
+                </div>
+              `
+            : nothing
+        }
+        ${
+          actuators.length > 0
+            ? html`
+                <div class="st-actuators-row" role="group" aria-label=${t.actuators_region_label}>
+                  ${actuators.map((chip) => this._renderActuatorChip(chip, roleCounts, lang, t))}
+                </div>
+              `
+            : nothing
+        }
+        ${data.lung_room ? this._renderLungRoomRow(data.lung_room, lang, t, hasTentRows) : nothing}
+      </div>
+    `;
+  }
+
   protected override render(): TemplateResult {
     const t = resolveCardLabels(STATUS_CARD_I18N, this._resolvedLang());
     const eid = this._entityId();
@@ -835,6 +1401,8 @@ export class KrautControlStatusCard extends LitElement {
             `
             : nothing
         }
+
+        ${this._renderTelemetrySection(stateObj.state, this._resolvedLang(), t)}
 
         ${
           this._error

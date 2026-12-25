@@ -60,6 +60,7 @@ def _build_drying_and_curing_section(
     labels: Mapping[str, str],
     language: str,
     journal_path: str | None = None,
+    suppress_redundant_alerts: bool = False,
 ) -> dict[str, Any] | None:
     """Build Drying & Curing section when jars exist or phase is drying/curing."""
     coord = entry.runtime_data.coordinator
@@ -73,6 +74,8 @@ def _build_drying_and_curing_section(
         "show_header": False,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
+    if suppress_redundant_alerts:
+        curing_card["suppress_redundant_alerts"] = True
     if journal_path is not None:
         curing_card["journal_path"] = journal_path
     return {

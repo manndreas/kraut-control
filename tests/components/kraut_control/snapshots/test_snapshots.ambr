@@ -848,7 +848,7 @@
                 'badges': list([
                   dict({
                     'entity': 'sensor.snapshot_growbox_phase_day',
-                    'name': 'Day',
+                    'name': 'Phase day',
                     'state_content': list([
                       'name',
                       'state',
@@ -911,10 +911,13 @@
                   'columns': 'full',
                   'rows': 'auto',
                 }),
+                'growbox': 'Snapshot Growbox',
                 'language': 'en',
+                'lung_room_path': 'lung-rooms',
                 'maintenance_pause_ends_entity': 'sensor.snapshot_growbox_maintenance_pause_ends',
                 'manual_hold_ends_entity': 'sensor.snapshot_growbox_manual_hold_ends',
                 'resume_entity': 'button.snapshot_growbox_resume_autopilot',
+                'show_telemetry': True,
                 'type': 'custom:kraut-control-status-card',
               }),
               dict({
@@ -1123,7 +1126,7 @@
                 'type': 'tile',
               }),
               dict({
-                'color': 'yellow',
+                'color': 'amber',
                 'entity': 'button.snapshot_growbox_inspection_light_10_min',
                 'grid_options': dict({
                   'columns': 6,
@@ -1154,9 +1157,31 @@
                   'rows': 'auto',
                 }),
                 'growbox': 'Snapshot Growbox',
-                'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
+                'show_journal': False,
                 'type': 'custom:kraut-control-nav-card',
+              }),
+              dict({
+                'heading': 'Run & progress',
+                'heading_style': 'title',
+                'icon': 'mdi:chart-box-outline',
+                'tap_action': dict({
+                  'action': 'navigate',
+                  'navigation_path': 'snapshot_growbox-journal',
+                }),
+                'type': 'heading',
+              }),
+              dict({
+                'compact': True,
+                'grid_options': dict({
+                  'columns': 'full',
+                  'rows': 'auto',
+                }),
+                'growbox': 'Snapshot Growbox',
+                'language': 'en',
+                'navigation_path': 'snapshot_growbox-journal',
+                'show_header': False,
+                'type': 'custom:kraut-control-run-card',
               }),
             ]),
             'type': 'grid',
@@ -1276,6 +1301,7 @@
                 'journal_path': 'snapshot_growbox-journal',
                 'language': 'en',
                 'show_header': False,
+                'suppress_redundant_alerts': True,
                 'type': 'custom:kraut-control-curing-card',
               }),
             ]),

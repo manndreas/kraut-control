@@ -1,0 +1,68 @@
+"""TypedDict schemas for Controller Status Telemetry WebSocket payloads."""
+
+from typing import NotRequired, TypedDict
+
+from .common import (
+    ActuatorControlState,
+    RunLimitingFactor,
+    RunStabilityLevel,
+)
+
+
+class StatusActuatorChip(TypedDict):
+    """Compact live climate/airflow actuator chip for ``kraut-control-status-card``."""
+
+    actuator_id: str
+    entity_id: NotRequired[str]
+    role: str
+    role_label: str
+    name: str
+    icon: str
+    actual_is_on: bool
+    actual_label: str
+    control_state: ActuatorControlState
+    is_unavailable: bool
+    is_limited: NotRequired[bool]
+    safety_purge_capped: NotRequired[bool]
+    at_capacity: NotRequired[bool]
+    reason_label: NotRequired[str]
+
+
+class StatusLungRoomContext(TypedDict):
+    """Compact linked Lung-Room intake context for ``kraut-control-status-card``."""
+
+    room_name: str
+    temp_c: float | None
+    rh_pct: float | None
+    moisture_delta_g_m3: float | None
+    cooling_feasible: NotRequired[bool | None]
+    drying_feasible: NotRequired[bool | None]
+    status_entity_id: NotRequired[str | None]
+    navigation_path: NotRequired[str | None]
+
+
+class StatusTelemetryPayload(TypedDict):
+    """Payload for ``kraut_control/status_telemetry``."""
+
+    found: bool
+    language: str
+    entry_id: NotRequired[str]
+    growbox: NotRequired[str]
+    stability_current_pct: NotRequired[float | None]
+    stability_run_avg_pct: NotRequired[float | None]
+    stability_level: NotRequired[RunStabilityLevel]
+    limiting_factor: NotRequired[RunLimitingFactor]
+    stability_entity_id: NotRequired[str | None]
+    co2_ppm: NotRequired[int | None]
+    co2_unavailable: NotRequired[bool]
+    co2_entity_id: NotRequired[str | None]
+    live_power_w: NotRequired[float | None]
+    live_power_unavailable: NotRequired[bool]
+    live_power_entity_id: NotRequired[str | None]
+    quiet_hours_active: NotRequired[bool]
+    quiet_hours_entity_id: NotRequired[str | None]
+    door_open: NotRequired[bool]
+    door_entity_id: NotRequired[str | None]
+    lung_room: NotRequired[StatusLungRoomContext | None]
+    actuators: NotRequired[list[StatusActuatorChip]]
+    empty_message: NotRequired[str]

@@ -1139,3 +1139,14 @@ test("curing-card suppresses detached burp logging state/toast and keeps burp li
     window.removeEventListener("hass-notification", onNotif);
   }
 });
+
+test("curing-card suppresses top burp banner when suppress_redundant_alerts is true while preserving jar-row indicators", async () => {
+  const card = await mountCard(KrautControlCuringCard, {
+    config: { growbox: "Drying Tent", suppress_redundant_alerts: true, language: "en" },
+    hass: createMockHass({ payload: makePayload() }).hass,
+  });
+  const root = card.shadowRoot!;
+  assert.equal(root.querySelector('[data-burp-banner="true"]'), null);
+  assert.ok(root.querySelector('.cur-jar.is-burp-needed[data-jar-id="jar1"]'));
+  assert.ok(root.querySelector('[data-log-burp="true"]'));
+});

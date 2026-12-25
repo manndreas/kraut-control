@@ -37,6 +37,8 @@ import type {
   SettingsGroupPayload,
   SettingsGrowboxPayload,
   SettingsRowItem,
+  StatusActuatorChip,
+  StatusTelemetryPayload,
 } from "../../src/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -1352,6 +1354,103 @@ export function makeSettingsCatalogPayload(
       }),
     ],
     server_now_utc: "2026-06-15T12:00:00+00:00",
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Status Telemetry payload factories
+// ---------------------------------------------------------------------------
+
+export function makeStatusActuatorChip(
+  overrides: Partial<StatusActuatorChip> = {},
+): StatusActuatorChip {
+  return {
+    actuator_id: "fan.exhaust",
+    entity_id: "fan.exhaust",
+    role: "exhaust_fan",
+    role_label: "Exhaust",
+    name: "Exhaust Fan",
+    icon: "mdi:fan",
+    actual_is_on: true,
+    actual_label: "25%",
+    control_state: "active",
+    is_unavailable: false,
+    is_limited: false,
+    at_capacity: false,
+    reason_label: "minimum odor-control exhaust",
+    ...overrides,
+  };
+}
+
+export function makeStatusTelemetryPayload(
+  overrides: Partial<StatusTelemetryPayload> = {},
+): StatusTelemetryPayload {
+  return {
+    found: true,
+    language: "en",
+    entry_id: "e1",
+    growbox: "Flower Tent 1",
+    stability_current_pct: 95.5,
+    stability_run_avg_pct: 92.4,
+    stability_level: "good",
+    limiting_factor: "optimal",
+    stability_entity_id: "sensor.flower_tent_1_climate_stability_score",
+    co2_ppm: 640,
+    co2_unavailable: false,
+    co2_entity_id: "sensor.flower_tent_1_canopy_co2",
+    live_power_w: 342,
+    live_power_unavailable: false,
+    live_power_entity_id: "sensor.flower_tent_1_power",
+    quiet_hours_active: false,
+    door_open: false,
+    door_entity_id: "binary_sensor.flower_tent_1_door",
+    lung_room: {
+      room_name: "Grow Room",
+      temp_c: 20.8,
+      rh_pct: 47,
+      moisture_delta_g_m3: 1.0,
+      cooling_feasible: true,
+      drying_feasible: true,
+      status_entity_id: "sensor.grow_room_status",
+      navigation_path: "/kraut-control/lung-rooms",
+    },
+    actuators: [
+      makeStatusActuatorChip(),
+      makeStatusActuatorChip({
+        actuator_id: "fan.circ",
+        entity_id: "fan.circ",
+        role: "circulation_fan",
+        role_label: "Circulation",
+        name: "Circulation Fan",
+        icon: "mdi:fan-auto",
+        actual_is_on: true,
+        actual_label: "30%",
+        reason_label: "canopy baseline airflow",
+      }),
+      makeStatusActuatorChip({
+        actuator_id: "switch.hum",
+        entity_id: "switch.hum",
+        role: "humidifier",
+        role_label: "Humidifier",
+        name: "Humidifier",
+        icon: "mdi:air-humidifier",
+        actual_is_on: false,
+        actual_label: "Off",
+        reason_label: "target band reached",
+      }),
+      makeStatusActuatorChip({
+        actuator_id: "switch.dehum",
+        entity_id: "switch.dehum",
+        role: "dehumidifier",
+        role_label: "Dehumidifier",
+        name: "Dehumidifier",
+        icon: "mdi:air-humidifier-off",
+        actual_is_on: false,
+        actual_label: "Off",
+        reason_label: "target band reached",
+      }),
+    ],
     ...overrides,
   };
 }

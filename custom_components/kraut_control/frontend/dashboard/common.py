@@ -655,7 +655,9 @@ def _build_status_tiles(
     standalone: bool = False,
     sidebar_enabled: bool = True,
     journal_path: str | None = None,
+    lung_room_path: str | None = None,
     field_guide_path: str | None = None,
+    show_telemetry: bool = False,
 ) -> list[dict[str, Any]]:
     """Build the reactive controller status card with integrated alerts and timers."""
     status_eid = _lookup_entity_id(entity_reg, entry.entry_id, "status")
@@ -666,6 +668,11 @@ def _build_status_tiles(
         "entity": status_eid,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
+    if show_telemetry:
+        card["growbox"] = entry_display_name(entry)
+        card["show_telemetry"] = True
+        if lung_room_path is not None:
+            card["lung_room_path"] = lung_room_path
     if language is not None:
         card["language"] = language
     card["field_guide_path"] = field_guide_path

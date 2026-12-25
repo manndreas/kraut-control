@@ -160,5 +160,6 @@ class RunOverviewPayload(TypedDict):
     harvest_readiness: NotRequired[RunHarvestReadinessPayload | None]
     lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     entities: NotRequired[RunOverviewEntities]
+    journal_path: NotRequired[str | None]
     server_now_utc: NotRequired[str]
     empty_message: NotRequired[str]

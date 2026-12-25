@@ -112,8 +112,8 @@ export const KC_STATUS_CHIPS_STYLES = css`
   }
 
   button.kc-ctx-chip:hover .kc-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
 
   .kc-ctx-chip-sep {

@@ -4,6 +4,8 @@
  * tone escalation, and context-chip resolvers live in `shared/status.ts`.
  */
 
+import { formatDashSep, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
+import { stabilityTone } from "../../shared/phases.ts";
 import {
   formatRemainingCountdown,
   resolveAlertMeta,
@@ -11,7 +13,16 @@ import {
   type StatusLocaleStrings,
   type StatusTimerKind,
 } from "../../shared/status.ts";
-import type { HassEntityState, OverviewAlertKind, OverviewAlertSeverity } from "../../types.ts";
+import type {
+  HassEntityState,
+  OverviewAlertKind,
+  OverviewAlertSeverity,
+  RunLimitingFactor,
+  RunStabilityLevel,
+  StatusActuatorChip,
+  StatusLungRoomContext,
+  StatusTelemetryPayload,
+} from "../../types.ts";
 
 export type StatusAlertSeverity = OverviewAlertSeverity;
 export type StatusAlertKind = OverviewAlertKind;
@@ -224,4 +235,214 @@ export function resolveAlertTooltip(
     return labels.open_journal;
   }
   return labels.open_view;
+}
+
+export type ActuatorChipTone = "active" | "idle" | "warn" | "info" | "error";
+
+export interface StatusStabilityPresentation {
+  tone: "ok" | "warn" | "error" | "muted";
+  icon: string;
+  tooltip: string;
+}
+
+/** Return the semantic icon for a stability level. */
+export function resolveStabilityIcon(level: RunStabilityLevel | undefined): string {
+  const tone = stabilityTone(level);
+  if (tone === "ok") return "mdi:check-circle";
+  if (tone === "warn") return "mdi:alert-circle";
+  if (tone === "error") return "mdi:alert-octagon";
+  return "mdi:minus-circle-outline";
+}
+
+/** Resolve localized tooltip copy explaining the active stability limiting factor. */
+export function resolveStabilityTooltip(
+  factor: RunLimitingFactor | undefined,
+  labels: StatusLocaleStrings,
+  level?: RunStabilityLevel,
+): string {
+  if (!factor || factor === "optimal") {
+    const baseTone = stabilityTone(level);
+    if (baseTone === "warn" || baseTone === "error") {
+      return labels.stability_tooltip_recovering;
+    }
+    return labels.stability_tooltip_optimal;
+  }
+  const dict = labels as Readonly<Record<string, string>>;
+  const factorLabel = dict[`factor_${factor}`] || factor;
+  return labels.stability_tooltip_limiting.replace("{factor}", factorLabel);
+}
+
+/**
+ * Reconcile EMA stability level and instantaneous limiting factor so the cockpit
+ * chip never pairs contradictory tones and tooltips (e.g. a red EMA score with
+ * "inside the active target band", or a missing sensor hiding offline status).
+ */
+export function resolveStatusStabilityPresentation(
+  level: RunStabilityLevel | undefined,
+  factor: RunLimitingFactor | undefined,
+  labels: StatusLocaleStrings,
+): StatusStabilityPresentation {
+  if (factor === "sensor_unavailable") {
+    return {
+      tone: "error",
+      icon: "mdi:alert-octagon",
+      tooltip: resolveStabilityTooltip(factor, labels, level),
+    };
+  }
+  const baseTone = stabilityTone(level);
+  return {
+    tone: baseTone,
+    icon: resolveStabilityIcon(level),
+    tooltip: resolveStabilityTooltip(factor, labels, level),
+  };
+}
+
+/** Resolve localized intake-air feasibility explanation for the linked Lung Room. */
+export function resolveLungRoomFeasibilityHint(
+  room: StatusLungRoomContext,
+  labels: StatusLocaleStrings,
+): string {
+  const cool = room.cooling_feasible;
+  const dry = room.drying_feasible;
+  if (cool === true && dry === true) return labels.lung_room_can_cool_dry;
+  if (cool === true) return labels.lung_room_can_cool;
+  if (dry === true) return labels.lung_room_can_dry;
+  if (cool === false && dry === false) return labels.lung_room_limited;
+  if (cool === false) return labels.lung_room_cannot_cool;
+  if (dry === false) return labels.lung_room_cannot_dry;
+  return "";
+}
+
+/** Format compact Lung-Room climate values (`20.8 °C · 47% · Δ +1.0 g/m³`). */
+export function formatLungRoomSummary(room: StatusLungRoomContext, lang: string): string {
+  const sp = isGermanLang(lang) ? "\u00a0" : " ";
+  const parts: string[] = [];
+  if (typeof room.temp_c === "number" && Number.isFinite(room.temp_c)) {
+    parts.push(`${formatDecimal(room.temp_c, 1, lang)}${sp}°C`);
+  }
+  if (typeof room.rh_pct === "number" && Number.isFinite(room.rh_pct)) {
+    parts.push(formatPercent(room.rh_pct, 0, lang));
+  }
+  if (typeof room.moisture_delta_g_m3 === "number" && Number.isFinite(room.moisture_delta_g_m3)) {
+    const rounded = Math.round(room.moisture_delta_g_m3 * 10) / 10;
+    const sign = rounded > 0 ? "+" : "";
+    parts.push(`Δ ${sign}${formatDecimal(rounded, 1, lang)}${sp}g/m³`);
+  }
+  return parts.join(" · ");
+}
+
+/** Classify a live climate-actuator chip into its semantic visual tone. */
+export function resolveActuatorChipTone(chip: StatusActuatorChip): ActuatorChipTone {
+  if (
+    chip.is_unavailable ||
+    chip.control_state === "unavailable" ||
+    chip.control_state === "mode_conflict"
+  ) {
+    return "error";
+  }
+  if (
+    chip.control_state === "excluded" ||
+    chip.control_state === "manual_hold" ||
+    chip.at_capacity ||
+    chip.safety_purge_capped
+  ) {
+    return "warn";
+  }
+  if (chip.is_limited) {
+    return "info";
+  }
+  return chip.actual_is_on ? "active" : "idle";
+}
+
+/** Resolve concise chip label (role label when unique, device name when duplicated). */
+export function resolveActuatorChipLabel(
+  chip: StatusActuatorChip,
+  roleCounts: ReadonlyMap<string, number>,
+): string {
+  const count = roleCounts.get(chip.role) ?? 1;
+  return count > 1 && chip.name.trim() ? chip.name.trim() : chip.role_label;
+}
+
+/** Return localized non-nominal status tag for screen readers and tooltips (empty when nominal). */
+export function resolveActuatorChipStatusTag(
+  chip: StatusActuatorChip,
+  labels: StatusLocaleStrings,
+): string {
+  if (chip.is_unavailable || chip.control_state === "unavailable") {
+    return labels.actuator_unavailable;
+  }
+  if (chip.control_state === "mode_conflict") {
+    return labels.actuator_mode_conflict;
+  }
+  if (chip.control_state === "excluded") {
+    return labels.actuator_paused;
+  }
+  if (chip.control_state === "manual_hold") {
+    return labels.actuator_manual_hold;
+  }
+  if (chip.at_capacity) {
+    return labels.actuator_at_capacity;
+  }
+  if (chip.safety_purge_capped || chip.is_limited) {
+    return labels.actuator_limited;
+  }
+  return "";
+}
+
+/** Return a non-color status glyph for non-nominal actuator states (WCAG 1.4.1). */
+export function resolveActuatorChipStatusIcon(chip: StatusActuatorChip): string | null {
+  if (
+    chip.is_unavailable ||
+    chip.control_state === "unavailable" ||
+    chip.control_state === "mode_conflict"
+  ) {
+    return "mdi:alert-circle-outline";
+  }
+  if (chip.control_state === "excluded") {
+    return "mdi:pause-circle-outline";
+  }
+  if (chip.control_state === "manual_hold") {
+    return "mdi:hand-back-left-outline";
+  }
+  if (chip.at_capacity || chip.safety_purge_capped) {
+    return "mdi:alert-outline";
+  }
+  if (chip.is_limited) {
+    return "mdi:tune-variant";
+  }
+  return null;
+}
+
+/** Build an informative hover tooltip for one climate-actuator chip. */
+export function resolveActuatorChipTooltip(
+  chip: StatusActuatorChip,
+  labels: StatusLocaleStrings,
+  lang: string,
+): string {
+  const sep = formatDashSep(lang);
+  const statusTag = resolveActuatorChipStatusTag(chip, labels);
+  const base = chip.reason_label ? `${chip.name}${sep}${chip.reason_label}` : chip.name;
+  if (!statusTag) return base;
+  // Avoid redundant "(Unavailable)" suffix when reason_label already states unavailability.
+  if (chip.reason_label?.toLowerCase().includes(statusTag.toLowerCase())) {
+    return base;
+  }
+  return `${base} (${statusTag})`;
+}
+
+/** Return true when a telemetry payload has at least one visible cockpit detail block. */
+export function hasTelemetryContent(data: StatusTelemetryPayload | null | undefined): boolean {
+  if (!data?.found) return false;
+  return Boolean(
+    data.stability_current_pct != null ||
+      data.limiting_factor === "sensor_unavailable" ||
+      data.co2_ppm != null ||
+      data.co2_unavailable ||
+      data.live_power_w != null ||
+      data.live_power_unavailable ||
+      data.quiet_hours_active ||
+      data.door_open ||
+      data.lung_room ||
+      (Array.isArray(data.actuators) && data.actuators.length > 0),
+  );
 }

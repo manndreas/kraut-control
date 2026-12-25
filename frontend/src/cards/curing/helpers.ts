@@ -25,6 +25,7 @@ export interface CuringCardConfig {
   entity?: string;
   show_header?: boolean;
   journal_path?: string;
+  suppress_redundant_alerts?: boolean;
   language?: string;
 }
 

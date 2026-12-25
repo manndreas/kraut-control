@@ -164,6 +164,11 @@ from .settings import (
     SettingsSourceKind,
     SettingsUpdateResultPayload,
 )
+from .status import (
+    StatusActuatorChip,
+    StatusLungRoomContext,
+    StatusTelemetryPayload,
+)
 
 __all__ = [
     "ActiveEntrySummary",
@@ -293,7 +298,10 @@ __all__ = [
     "SetupAdvisorReport",
     "SetupCapabilityItem",
     "SetupRecommendationItem",
+    "StatusActuatorChip",
     "StatusAlertConfigPayload",
+    "StatusLungRoomContext",
+    "StatusTelemetryPayload",
     "SubstrateLocaleFields",
     "SubstrateReference",
     "TentContext",

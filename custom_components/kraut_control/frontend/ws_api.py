@@ -46,6 +46,7 @@ from .const import (
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_SNOOZE_ACTION_HINT,
+    WS_TYPE_STATUS_TELEMETRY,
     WS_TYPE_SUBSCRIBE_ACTUATOR_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CAMERA_OVERVIEW,
     WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
@@ -58,6 +59,7 @@ from .const import (
     WS_TYPE_SUBSCRIBE_PHASE_TIP,
     WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
+    WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
     WS_TYPE_UPDATE_SETTING,
 )
 from .dashboard import (
@@ -90,6 +92,7 @@ from .widgets import (
     build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
+    build_status_telemetry_response,
     resolve_active_timelapse_rel_paths,
 )
 from .widgets.common import _loaded_entries, _resolve_entry_for_widget, resolve_widget_language
@@ -275,6 +278,12 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
         topics=_TICK_AND_JOURNAL_TOPICS,
+    ),
+    WidgetCommandSpec(
+        ws_type=WS_TYPE_STATUS_TELEMETRY,
+        subscribe_type=WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
+        builder=build_status_telemetry_response,
+        topics=_TICK_ONLY_TOPICS,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CAMERA_OVERVIEW,

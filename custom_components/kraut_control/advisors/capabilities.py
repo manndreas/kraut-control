@@ -183,6 +183,28 @@ class LiveGrowboxPower(NamedTuple):
     configured_sensor_ids: list[str]
 
 
+def _read_cold_boot_adapter_power(
+    hass: HomeAssistant,
+    coord: Any,
+    seen_sensors: set[str],
+    contributing_sensors: list[str],
+) -> tuple[float, bool]:
+    """Read live power directly from adapter sensors when coordinator data is not yet ready."""
+    subtotal = 0.0
+    found = False
+    for adapter in coord.adapters.values():
+        eid = adapter.power_sensor_entity_id
+        if eid is None or eid in seen_sensors:
+            continue
+        val = power_watts_from_state(hass.states.get(eid))
+        if val is not None:
+            subtotal += val
+            found = True
+            seen_sensors.add(eid)
+            contributing_sensors.append(eid)
+    return subtotal, found
+
+
 def compute_live_growbox_power_watts(
     hass: HomeAssistant,
     *,
@@ -231,6 +253,12 @@ def compute_live_growbox_power_watts(
                 contributing_sensors.append(act.power_sensor_id)
             total += max(0.0, act.power_w)
             found_any = True
+    else:
+        sub_total, sub_found = _read_cold_boot_adapter_power(
+            hass, coord, seen_sensors, contributing_sensors
+        )
+        total += sub_total
+        found_any = found_any or sub_found
 
     is_unavailable = bool(configured_sensors) and not found_any
     if found_any and len(contributing_sensors) == 1 and len(configured_sensors) <= 1:

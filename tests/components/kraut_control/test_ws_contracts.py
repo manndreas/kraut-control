@@ -74,6 +74,7 @@ from custom_components.kraut_control.frontend import (
     build_phase_tip_response,
     build_run_overview_response,
     build_settings_catalog_response,
+    build_status_telemetry_response,
 )
 from custom_components.kraut_control.frontend import schemas as ws_schemas
 from custom_components.kraut_control.frontend.const import (
@@ -101,6 +102,7 @@ from custom_components.kraut_control.frontend.schemas import (
     SettingsExportPayload,
     SettingsImportResultPayload,
     SettingsUpdateResultPayload,
+    StatusTelemetryPayload,
 )
 from custom_components.kraut_control.frontend.widgets import (
     async_import_settings_action,
@@ -232,6 +234,7 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path) -> None:
         SettingsUpdateResultPayload,
         SettingsExportPayload,
         SettingsImportResultPayload,
+        StatusTelemetryPayload,
     ):
         hints = typing.get_type_hints(td, include_extras=True)
         assert hints, f"Expected annotations on {td.__name__}"
@@ -541,6 +544,7 @@ async def _validate_primary_and_ai_ws_contracts(
         (build_journal_response, JournalPayload, "journal"),
         (build_phase_tip_response, PhaseTipPayload, "phase_tip"),
         (build_growbox_overview_response, GrowboxOverviewPayload, "growbox_overview"),
+        (build_status_telemetry_response, StatusTelemetryPayload, "status_telemetry"),
         (build_irrigation_overview_response, IrrigationOverviewPayload, "irrigation_overview"),
         (build_curing_overview_response, CuringOverviewPayload, "curing_overview"),
         (build_run_overview_response, RunOverviewPayload, "run_overview"),
@@ -691,6 +695,7 @@ def _validate_not_found_ws_contracts(hass: HomeAssistant, visited: set[type[Any]
         (build_journal_response, JournalPayload, "journal(not_found)"),
         (build_phase_tip_response, PhaseTipPayload, "phase_tip(not_found)"),
         (build_growbox_overview_response, GrowboxOverviewPayload, "growbox_overview(not_found)"),
+        (build_status_telemetry_response, StatusTelemetryPayload, "status_telemetry(not_found)"),
         (
             build_irrigation_overview_response,
             IrrigationOverviewPayload,

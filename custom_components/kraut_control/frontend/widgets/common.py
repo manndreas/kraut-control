@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -36,11 +36,22 @@ from ..dashboard.common import (
 from ..dashboard.common import (
     _resolve_entry_in_list as _resolve_entry_in_list,
 )
+from ..schemas import RunLimitingFactor
 
 if TYPE_CHECKING:
     from ...coordinator import KrautControlCoordinator
 
 type BandStatus = Literal["unavailable", "low", "high", "ok"]
+
+VALID_LIMITING_FACTORS: Final[dict[str, RunLimitingFactor]] = {
+    "optimal": "optimal",
+    "temperature": "temperature",
+    "vpd": "vpd",
+    "humidity": "humidity",
+    "mold_risk": "mold_risk",
+    "humidity_ceiling": "humidity_ceiling",
+    "sensor_unavailable": "sensor_unavailable",
+}
 
 
 @dataclass(frozen=True, slots=True)

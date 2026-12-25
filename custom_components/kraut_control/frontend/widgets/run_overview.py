@@ -54,21 +54,11 @@ from ..schemas import (
     RunPhasePlanPayload,
     RunPhasePlanStatus,
 )
-from .common import WidgetContext, resolve_widget_context
+from .common import VALID_LIMITING_FACTORS, WidgetContext, resolve_widget_context
 from .light_cycle import _serialize_lights_on_shift
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
-
-_VALID_LIMITING_FACTORS: dict[str, RunLimitingFactor] = {
-    "optimal": "optimal",
-    "temperature": "temperature",
-    "vpd": "vpd",
-    "humidity": "humidity",
-    "mold_risk": "mold_risk",
-    "humidity_ceiling": "humidity_ceiling",
-    "sensor_unavailable": "sensor_unavailable",
-}
 
 
 def _resolve_live_power(
@@ -437,7 +427,7 @@ def build_run_overview_response(
 
     breakdown = data.result.stability_breakdown if data is not None else None
     raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
-    limiting_factor: RunLimitingFactor = _VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
+    limiting_factor: RunLimitingFactor = VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
 
     stability = resolve_stability_summary(data.result if data is not None else None, counters)
     stability_current = stability.current_pct
@@ -508,5 +498,6 @@ def build_run_overview_response(
             "run_day": ctx.entity_id("run_day"),
             "stability_score": ctx.entity_id("stability_score"),
         },
+        "journal_path": ctx.nav_paths().journal_path,
         "server_now_utc": now_utc.isoformat(),
     }

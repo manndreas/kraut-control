@@ -1007,6 +1007,7 @@ export interface RunOverviewPayload {
   harvest_readiness?: RunHarvestReadinessPayload | null;
   lights_on_shift?: LightsOnShiftPayload | null;
   entities?: RunOverviewEntities;
+  journal_path?: string | null;
   server_now_utc?: string;
   empty_message?: string;
 }
@@ -1138,6 +1139,59 @@ export interface GrowboxOverviewPayload {
   last_snapshot_url?: string | null;
   entities?: OverviewEntitiesPayload;
   server_now_utc?: string;
+  empty_message?: string;
+}
+
+export interface StatusActuatorChip {
+  actuator_id: string;
+  entity_id?: string;
+  role: string;
+  role_label: string;
+  name: string;
+  icon: string;
+  actual_is_on: boolean;
+  actual_label: string;
+  control_state: ActuatorControlState;
+  is_unavailable: boolean;
+  is_limited?: boolean;
+  safety_purge_capped?: boolean;
+  at_capacity?: boolean;
+  reason_label?: string;
+}
+
+export interface StatusLungRoomContext {
+  room_name: string;
+  temp_c: number | null;
+  rh_pct: number | null;
+  moisture_delta_g_m3: number | null;
+  cooling_feasible?: boolean | null;
+  drying_feasible?: boolean | null;
+  status_entity_id?: string | null;
+  navigation_path?: string | null;
+}
+
+export interface StatusTelemetryPayload {
+  found: boolean;
+  language: string;
+  entry_id?: string;
+  growbox?: string;
+  stability_current_pct?: number | null;
+  stability_run_avg_pct?: number | null;
+  stability_level?: RunStabilityLevel;
+  limiting_factor?: RunLimitingFactor;
+  stability_entity_id?: string | null;
+  co2_ppm?: number | null;
+  co2_unavailable?: boolean;
+  co2_entity_id?: string | null;
+  live_power_w?: number | null;
+  live_power_unavailable?: boolean;
+  live_power_entity_id?: string | null;
+  quiet_hours_active?: boolean;
+  quiet_hours_entity_id?: string | null;
+  door_open?: boolean;
+  door_entity_id?: string | null;
+  lung_room?: StatusLungRoomContext | null;
+  actuators?: StatusActuatorChip[];
   empty_message?: string;
 }
 

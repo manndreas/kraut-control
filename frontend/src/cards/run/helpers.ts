@@ -44,6 +44,8 @@ export interface RunCardConfig {
   entity?: string;
   show_header?: boolean;
   initial_tab?: RunCardTab;
+  compact?: boolean;
+  navigation_path?: string | null;
   language?: string;
 }
 
@@ -432,9 +434,10 @@ export function formatDryingDetail(
   rhPct: number | null | undefined,
   lang: string,
 ): string {
+  const sp = isGermanLang(lang) ? "\u00a0" : " ";
   const parts: string[] = [];
   if (typeof tempC === "number" && Number.isFinite(tempC)) {
-    parts.push(`${formatDecimal(tempC, 1, lang)} °C`);
+    parts.push(`${formatDecimal(tempC, 1, lang)}${sp}°C`);
   }
   if (typeof rhPct === "number" && Number.isFinite(rhPct)) {
     parts.push(formatPercent(rhPct, 0, lang));

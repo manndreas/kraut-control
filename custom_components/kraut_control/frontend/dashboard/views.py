@@ -260,6 +260,13 @@ def _build_growbox_view(
     devices_path = _resolve_dashboard_nav_path(
         raw_devices_path, standalone=standalone, sidebar_enabled=sidebar_enabled
     )
+    lung_room_path = (
+        _resolve_dashboard_nav_path(
+            LUNG_ROOMS_VIEW_PATH, standalone=standalone, sidebar_enabled=sidebar_enabled
+        )
+        if entry.runtime_data.coordinator.lung_room_subentry is not None
+        else None
+    )
 
     # Column 3 pairs Lighting (or Drying & Curing on lightless tents) with Camera when present
     # (or Drying & Curing / Irrigation otherwise), keeping Cockpit calm and all 3 desktop columns
@@ -275,6 +282,7 @@ def _build_growbox_view(
         labels=labels,
         language=language,
         journal_path=journal_path,
+        suppress_redundant_alerts=True,
     )
     irrigation_sec = _build_irrigation_section(entry, name=name, labels=labels, language=language)
     camera_sec = _build_camera_section(
@@ -307,18 +315,18 @@ def _build_growbox_view(
             col3_cards.extend(remaining_irrigation["cards"])
             remaining_irrigation = None
 
+    # Compact Run & progress right below links directly to Run & Journal, so keep the
+    # Cockpit nav card focused on Devices & Control without duplicating the Journal jump row.
     nav_card: dict[str, Any] | None = None
-    if journal_path is not None or devices_path is not None:
+    if devices_path is not None:
         nav_card = {
             "type": "custom:kraut-control-nav-card",
             "growbox": name,
             "language": language,
+            "devices_path": devices_path,
+            "show_journal": False,
             "grid_options": {"columns": "full", "rows": "auto"},
         }
-        if journal_path is not None:
-            nav_card["journal_path"] = journal_path
-        if devices_path is not None:
-            nav_card["devices_path"] = devices_path
 
     # Column 2 pairs Canopy & Leaf VPD with remaining Irrigation (or Drying & Curing when
     # Camera occupies Column 3 and Irrigation is absent) to avoid orphan row-2 sections.
@@ -345,10 +353,12 @@ def _build_growbox_view(
             show_name=False,
             nav_card=nav_card,
             journal_path=journal_path,
+            lung_room_path=lung_room_path,
             field_guide_path=field_guide_path,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
             include_camera=False,
+            include_run_summary=True,
         ),
         {"type": "grid", "cards": col2_cards} if col2_cards else None,
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
