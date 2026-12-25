@@ -32,6 +32,11 @@ import {
   splitTrailingWordForWrap,
 } from "../../shared/format.ts";
 import {
+  rememberActiveGrowbox,
+  requestRunHandoff,
+  requestSettingsHandoff,
+} from "../../shared/nav_handoff.ts";
+import {
   escalateStatusTone,
   formatPriorityBadge,
   type ResolvedActionHintChip,
@@ -85,8 +90,11 @@ import {
   collectActiveTimers,
   formatLungRoomSummary,
   hasTelemetryContent,
+  mergeTelemetryCarbonFilterAlert,
+  normalizeContextLinks,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
+  resolveActionHintTarget,
   resolveActuatorChipLabel,
   resolveActuatorChipStatusIcon,
   resolveActuatorChipStatusTag,
@@ -95,7 +103,9 @@ import {
   resolveAlertTooltip,
   resolveLungRoomFeasibilityHint,
   resolveStatusStabilityPresentation,
+  resolveTelemetryAlerts,
   type StatusAlertConfig,
+  type StatusContextLink,
   type StatusTimerConfig,
   shouldShowResumeAction,
 } from "./helpers.ts";
@@ -125,6 +135,7 @@ export interface StatusCardConfig {
   growbox?: string;
   name?: string;
   context_subtitle?: string;
+  context_links?: StatusContextLink[];
   language?: string;
   alerts?: StatusAlertConfig[];
   maintenance_pause_ends_entity?: string;
@@ -132,6 +143,8 @@ export interface StatusCardConfig {
   field_guide_path?: string | null;
   show_telemetry?: boolean;
   lung_room_path?: string | null;
+  devices_path?: string | null;
+  journal_path?: string | null;
 }
 
 const _TIMER_TICK_MS = 30_000;
@@ -180,6 +193,8 @@ export class KrautControlStatusCard extends LitElement {
   private _hydratedHoldEndsEntity: string | null = null;
   private _hydratedAlerts: readonly StatusAlertConfig[] | undefined = undefined;
   private _hydratedFieldGuidePath: string | null | undefined = undefined;
+  private _hydratedEntryId: string | null = null;
+  private _contextLinksCache: StatusContextLink[] = [];
   private _lastHasActiveTimers = false;
   private readonly _countdown = new IntervalController(this);
   private readonly _telemetry: WidgetDataController<StatusTelemetryPayload>;
@@ -215,6 +230,11 @@ export class KrautControlStatusCard extends LitElement {
       retryCooldownMs: 30_000,
       getParams: () => this._telemetryWsParams(),
       getWatchKey: () => this._computeTelemetryWatchKey(),
+      onData: (payload) => {
+        if (payload.found && payload.entry_id) {
+          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        }
+      },
     });
   }
 
@@ -254,6 +274,8 @@ export class KrautControlStatusCard extends LitElement {
       (prev.growbox || "") !== (next.growbox || "") || (prev.entity || "") !== (next.entity || "");
     const langChanged = (prev.language || "") !== (next.language || "");
     this._config = next;
+    // Display-only Lung Room growbox links (never triggers WS subscriptions or hydration).
+    this._contextLinksCache = normalizeContextLinks(next.context_links);
     if (next.entity) {
       this._resolvedEntity = next.entity;
     } else if (targetChanged || langChanged) {
@@ -265,6 +287,7 @@ export class KrautControlStatusCard extends LitElement {
       this._hydratedHoldEndsEntity = null;
       this._hydratedAlerts = undefined;
       this._hydratedFieldGuidePath = undefined;
+      this._hydratedEntryId = null;
       this._hydrateSeq += 1;
       this._hydrating = false;
       this._hydrateError = null;
@@ -321,7 +344,36 @@ export class KrautControlStatusCard extends LitElement {
   ): DerivedStatusView {
     const attrs = stateObj.attributes ?? {};
     const pres = resolveStatusPresentation(stateObj.state);
-    const activeAlerts = collectActiveAlerts(this._alertsConfig(), states, t);
+    const tel = this._config.show_telemetry === true ? this._telemetry.data : null;
+    const alertPathOpts = {
+      ...("lung_room_path" in this._config
+        ? { lungRoomPathOverride: this._config.lung_room_path }
+        : {}),
+      ...("devices_path" in this._config ? { devicesPathOverride: this._config.devices_path } : {}),
+      ...("journal_path" in this._config ? { journalPathOverride: this._config.journal_path } : {}),
+    };
+    const journalOverrideOpt =
+      "journal_path" in this._config
+        ? { journalPathOverride: this._config.journal_path }
+        : undefined;
+    const activeAlerts =
+      tel?.found && Array.isArray(tel.alerts)
+        ? mergeTelemetryCarbonFilterAlert(
+            resolveTelemetryAlerts(tel.alerts, alertPathOpts),
+            tel.alerts.some((a) => a.kind === "carbon_filter_replace")
+              ? null
+              : tel.carbon_filter_replace,
+            t,
+            tel.journal_path,
+            journalOverrideOpt,
+          )
+        : mergeTelemetryCarbonFilterAlert(
+            collectActiveAlerts(this._alertsConfig(), states, t),
+            tel?.found ? tel.carbon_filter_replace : null,
+            t,
+            tel?.found ? tel.journal_path : null,
+            journalOverrideOpt,
+          );
     const effectiveTone = escalateStatusTone(pres.tone, activeAlerts);
     const activeTimers = collectActiveTimers(this._timerConfig(), stateObj, states, this._nowMs, t);
     const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
@@ -381,9 +433,14 @@ export class KrautControlStatusCard extends LitElement {
         telemetryRows += 1;
       }
     }
+    const contextLinksRow = this._contextLinksCache.length > 0 ? 1 : 0;
     return Math.min(
       8,
-      baseSize + view.activeAlerts.length + (view.showFooter ? 1 : 0) + telemetryRows,
+      baseSize +
+        view.activeAlerts.length +
+        (view.showFooter ? 1 : 0) +
+        contextLinksRow +
+        telemetryRows,
     );
   }
 
@@ -412,6 +469,7 @@ export class KrautControlStatusCard extends LitElement {
       tel?.quiet_hours_entity_id,
       tel?.door_entity_id,
       tel?.lung_room?.status_entity_id,
+      tel?.carbon_filter_replace?.entity_id,
     ];
     const sigs = watched.map((eid) => (eid && states ? (states[eid]?.state ?? "") : ""));
     sigs.push(
@@ -429,6 +487,24 @@ export class KrautControlStatusCard extends LitElement {
       sigs.push(
         `${st.state}:${String(attrs.percentage ?? "")}:${String(attrs.temperature ?? "")}:${String(attrs.humidity ?? "")}:${String(attrs.current_position ?? "")}`,
       );
+    }
+    for (const alert of tel?.alerts ?? []) {
+      if (alert.entity_id && states) {
+        sigs.push(`a:${alert.entity_id}:${states[alert.entity_id]?.state ?? ""}`);
+      }
+    }
+    const alertsCfg = this._alertsConfig();
+    if (alertsCfg && states) {
+      for (const cfg of alertsCfg) {
+        if (cfg?.entity) {
+          const st = states[cfg.entity];
+          const detail =
+            cfg.detail_attribute && st?.attributes
+              ? String(st.attributes[cfg.detail_attribute] ?? "")
+              : "";
+          sigs.push(`c:${cfg.entity}:${st?.state ?? ""}:${detail}`);
+        }
+      }
     }
     return `${lang}|${this._config.growbox || ""}|${sigs.join("|")}`;
   }
@@ -487,6 +563,7 @@ export class KrautControlStatusCard extends LitElement {
     const attrs = st?.attributes ?? {};
     const parts: string[] = [
       lang,
+      String(this._hass?.user?.is_admin !== false),
       eid || "",
       st?.state ?? "",
       String(attrs.status_reason ?? ""),
@@ -590,6 +667,10 @@ export class KrautControlStatusCard extends LitElement {
             : undefined;
         this._hydratedFieldGuidePath =
           "field_guide_path" in res ? (res.field_guide_path ?? null) : undefined;
+        this._hydratedEntryId = res.entry_id || null;
+        if (res.entry_id) {
+          rememberActiveGrowbox(res.entry_id, res.growbox);
+        }
         this._hydrateRetryAfterMs = 0;
         this._notFound = false;
         this._syncStateSignature();
@@ -620,6 +701,11 @@ export class KrautControlStatusCard extends LitElement {
     return resolveFieldGuidePath(this._config, this._hydratedFieldGuidePath);
   }
 
+  private _resolvedEntryId(): string | undefined {
+    const tel = this._config.show_telemetry === true ? this._telemetry.data : null;
+    return (tel?.found && tel.entry_id) || this._hydratedEntryId || undefined;
+  }
+
   private _openMoreInfo(entityId?: string | null): void {
     const eid = entityId ?? this._entityId();
     if (!eid) return;
@@ -627,11 +713,28 @@ export class KrautControlStatusCard extends LitElement {
   }
 
   private _onAlertClick(alert: ResolvedStatusAlert): void {
+    const entryId = this._resolvedEntryId();
+    if (alert.kind === "carbon_filter_replace") {
+      const tel = this._config.show_telemetry === true ? this._telemetry.data : null;
+      const navPath =
+        alert.navigationPath || (tel?.found ? this._resolveJournalPath(tel) : "") || undefined;
+      if (navPath) {
+        requestRunHandoff({
+          ...(entryId ? { entryId } : {}),
+          tab: "overview",
+          scrollTo: "akf",
+        });
+        navigateToLovelacePath(navPath);
+        return;
+      }
+    }
     if (alert.navigationPath) {
       navigateToLovelacePath(alert.navigationPath);
       return;
     }
-    dispatchMoreInfo(this, alert.entity);
+    if (alert.entity) {
+      dispatchMoreInfo(this, alert.entity);
+    }
   }
 
   private async _onResumeClick(ev: Event): Promise<void> {
@@ -727,7 +830,8 @@ export class KrautControlStatusCard extends LitElement {
       labels: t,
       fallbackUnavailable: true,
     });
-    const contextSub = (this._config.context_subtitle ?? "").trim();
+    const contextSub =
+      this._contextLinksCache.length > 0 ? "" : (this._config.context_subtitle ?? "").trim();
     return primary && contextSub ? `${primary} · ${contextSub}` : primary || contextSub;
   }
 
@@ -747,36 +851,51 @@ export class KrautControlStatusCard extends LitElement {
           hasAlerts
             ? html`
               <div class="kc-alert-stack st-alerts-stack">
-                ${alerts.map(
-                  (alert) => html`
+                ${alerts.map((alert) => {
+                  const hasAction = Boolean(alert.navigationPath || alert.entity);
+                  const body = html`
+                    <ha-icon
+                      class="kc-alert-row-icon st-alert-icon"
+                      icon=${alert.icon}
+                      aria-hidden="true"
+                    ></ha-icon>
+                    <span class="kc-alert-row-text">
+                      <span class="kc-alert-row-title">${alert.title}</span>
+                      ${
+                        alert.detail
+                          ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
+                          : nothing
+                      }
+                    </span>
+                  `;
+                  if (!hasAction) {
+                    return html`
+                      <div
+                        class="kc-alert-row st-alert-item sev-${alert.severity} is-static"
+                        data-alert-kind=${alert.kind ?? nothing}
+                      >
+                        ${body}
+                      </div>
+                    `;
+                  }
+                  return html`
                     <button
                       type="button"
                       class="kc-alert-row st-alert-item sev-${alert.severity}"
-                      data-alert-entity=${alert.entity}
+                      data-alert-entity=${alert.entity || nothing}
+                      data-alert-kind=${alert.kind ?? nothing}
                       title=${resolveAlertTooltip(alert, t)}
                       @click=${() => this._onAlertClick(alert)}
                     >
-                      <ha-icon
-                        class="kc-alert-row-icon st-alert-icon"
-                        icon=${alert.icon}
-                        aria-hidden="true"
-                      ></ha-icon>
-                      <span class="kc-alert-row-text">
-                        <span class="kc-alert-row-title">${alert.title}</span>
-                        ${
-                          alert.detail
-                            ? html`<span class="kc-alert-row-detail">${alert.detail}</span>`
-                            : nothing
-                        }
-                      </span>
+                      ${body}
                       <ha-icon
                         class="kc-alert-row-affordance st-alert-affordance"
-                        icon=${alert.navigationPath ? "mdi:arrow-right" : "mdi:open-in-new"}
+                        icon=${alert.navigationPath ? "mdi:chevron-right" : "mdi:open-in-new"}
                         aria-hidden="true"
                       ></ha-icon>
                     </button>
-                  `,
-                )}
+                  `;
+                })}
               </div>
             `
             : nothing
@@ -821,6 +940,22 @@ export class KrautControlStatusCard extends LitElement {
     `;
   }
 
+  private _resolveDevicesPath(tel: StatusTelemetryPayload | null): string {
+    if ("devices_path" in this._config && this._config.devices_path !== undefined) {
+      const raw = this._config.devices_path;
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+    return (tel?.devices_path ?? "").trim();
+  }
+
+  private _resolveJournalPath(tel: StatusTelemetryPayload | null): string {
+    if ("journal_path" in this._config && this._config.journal_path !== undefined) {
+      const raw = this._config.journal_path;
+      return typeof raw === "string" ? raw.trim() : "";
+    }
+    return (tel?.journal_path ?? "").trim();
+  }
+
   private _resolveLungRoomPath(room: StatusLungRoomContext): string {
     if ("lung_room_path" in this._config && this._config.lung_room_path !== undefined) {
       const raw = this._config.lung_room_path;
@@ -855,17 +990,19 @@ export class KrautControlStatusCard extends LitElement {
         <span class="st-lung-name">${room.room_name}</span>
         ${summary ? html`<span class="st-lung-vals kc-tabular">${summary}</span>` : nothing}
       </span>
-      <span class="st-lung-end">
-        ${
-          clickable
-            ? html`<ha-icon
-                class="st-lung-chevron"
-                icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
-                aria-hidden="true"
-              ></ha-icon>`
-            : nothing
-        }
-      </span>
+      ${
+        clickable
+          ? html`
+              <span class="st-lung-end">
+                <ha-icon
+                  class="st-lung-chevron"
+                  icon=${navPath ? "mdi:chevron-right" : "mdi:open-in-new"}
+                  aria-hidden="true"
+                ></ha-icon>
+              </span>
+            `
+          : nothing
+      }
     `;
 
     const rowTpl = navPath
@@ -904,7 +1041,20 @@ export class KrautControlStatusCard extends LitElement {
             </div>
           `;
 
-    return html`<div class="st-lung-wrap ${hasDivider ? "has-divider" : ""}">${rowTpl}</div>`;
+    return html`
+      <div class="st-lung-wrap ${hasDivider ? "has-divider" : ""} ${feasHint ? "has-tip" : ""}">
+        ${rowTpl}
+        ${
+          feasHint
+            ? html`<kc-tooltip
+                class="st-lung-tip"
+                .text=${feasHint}
+                .label=${room.room_name}
+              ></kc-tooltip>`
+            : nothing
+        }
+      </div>
+    `;
   }
 
   private _renderActuatorChip(
@@ -1305,6 +1455,7 @@ export class KrautControlStatusCard extends LitElement {
     const prio = formatPriorityBadge(attrs.active_priority);
     const resumeUnavailable = Boolean(resumeEid && states?.[resumeEid]?.state === "unavailable");
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
+    const contextLinks = this._contextLinksCache;
 
     return html`
       <ha-card class="tone-${effectiveTone} state-tone-${pres.tone}">
@@ -1345,6 +1496,7 @@ export class KrautControlStatusCard extends LitElement {
                     .priority=${prio}
                     .lang=${this._resolvedLang()}
                     .fieldGuidePath=${this._resolvedFieldGuidePath()}
+                    .entryId=${this._resolvedEntryId()}
                   ></kc-priority-badge>
                 </span>
               `
@@ -1353,52 +1505,139 @@ export class KrautControlStatusCard extends LitElement {
         </div>
 
         ${
-          showFooter
+          contextLinks.length > 0
             ? html`
-              <div class="kc-card-footer st-footer">
-                ${renderStatusContextChips({
-                  variant: "status",
-                  conflictChip,
-                  limitedChip,
-                  actionHintChip,
-                  timers: activeTimers.map((timer) => ({
-                    kind: timer.kind,
-                    icon: timer.icon,
-                    label: timer.label,
-                    remainingLabel: timer.remainingLabel,
-                    entityId: timer.entity,
-                  })),
-                  excludedCount: hasExcluded ? excludedCount : 0,
-                  excludedNames,
-                  labels: t,
-                  openDetailsTitle: t.open_details,
-                  onOpenEntity: (entityId) => this._openMoreInfo(entityId),
-                  hintActions: {
-                    busy: this._hintBusy,
-                    onAction: (ev, code, permanent) =>
-                      void this._onActionHintAction(ev, code, permanent),
-                  },
-                })}
-                ${
-                  showResume
-                    ? html`
-                      <div class="st-actions">
-                        <button
-                          type="button"
-                          class="kc-btn-tonal st-resume-btn"
-                          data-action="resume-autopilot"
-                          ?disabled=${this._busy || resumeUnavailable}
-                          @click=${this._onResumeClick}
-                        >
-                          <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
-                          ${t.resume_btn}
-                        </button>
-                      </div>
-                    `
-                    : nothing
+                <div
+                  class="st-context-links"
+                  role="group"
+                  aria-label=${t.context_links_label}
+                  data-context-links="true"
+                >
+                  ${contextLinks.map((link) => {
+                    const openLabel = t.open_growbox.replace("{name}", () => link.label);
+                    return html`
+                      <button
+                        type="button"
+                        class="kc-chip is-compact st-context-link-btn"
+                        data-context-link-path=${link.path}
+                        title=${openLabel}
+                        @click=${() => navigateToLovelacePath(link.path)}
+                      >
+                        <ha-icon icon="mdi:greenhouse" aria-hidden="true"></ha-icon>
+                        <span class="kc-chip-truncate">${link.label}</span>
+                        <ha-icon
+                          class="kc-drill-icon st-context-link-chev"
+                          icon="mdi:chevron-right"
+                          aria-hidden="true"
+                        ></ha-icon>
+                      </button>
+                    `;
+                  })}
+                </div>
+              `
+            : nothing
+        }
+
+        ${
+          showFooter
+            ? (
+                () => {
+                  const entryId = this._resolvedEntryId();
+                  const tel =
+                    this._config.show_telemetry === true && this._telemetry.data?.found
+                      ? this._telemetry.data
+                      : null;
+                  const isAdmin = this._hass?.user?.is_admin !== false;
+                  const settingsPath = (tel?.settings_path ?? "").trim();
+                  const devicesPath = this._resolveDevicesPath(tel);
+                  const journalPath = this._resolveJournalPath(tel);
+                  const lungRoomPath = tel?.lung_room
+                    ? this._resolveLungRoomPath(tel.lung_room)
+                    : typeof this._config.lung_room_path === "string"
+                      ? this._config.lung_room_path.trim()
+                      : "";
+                  const hintTarget = actionHintChip
+                    ? resolveActionHintTarget(
+                        actionHintChip.code,
+                        { journalPath, lungRoomPath, devicesPath },
+                        t,
+                      )
+                    : null;
+                  return html`
+                  <div class="kc-card-footer st-footer">
+                    ${renderStatusContextChips({
+                      variant: "status",
+                      conflictChip,
+                      limitedChip,
+                      actionHintChip,
+                      timers: activeTimers.map((timer) => ({
+                        kind: timer.kind,
+                        icon: timer.icon,
+                        label: timer.label,
+                        remainingLabel: timer.remainingLabel,
+                        entityId: timer.entity,
+                      })),
+                      excludedCount: hasExcluded ? excludedCount : 0,
+                      excludedNames,
+                      labels: t,
+                      openDetailsTitle: t.open_details,
+                      onOpenEntity: (entityId) => this._openMoreInfo(entityId),
+                      onOpenLimitedSettings:
+                        isAdmin && settingsPath
+                          ? () => {
+                              requestSettingsHandoff({
+                                ...(entryId ? { scopeId: entryId } : {}),
+                                openLimits: true,
+                              });
+                              navigateToLovelacePath(settingsPath);
+                            }
+                          : undefined,
+                      onOpenPausedDevices: devicesPath
+                        ? () => navigateToLovelacePath(devicesPath)
+                        : undefined,
+                      actionHintNav: hintTarget
+                        ? {
+                            title: hintTarget.title,
+                            onNavigate: () => {
+                              if (hintTarget.kind === "akf") {
+                                requestRunHandoff({
+                                  ...(entryId ? { entryId } : {}),
+                                  tab: "overview",
+                                  scrollTo: "akf",
+                                });
+                              }
+                              navigateToLovelacePath(hintTarget.path);
+                            },
+                          }
+                        : undefined,
+                      hintActions: {
+                        busy: this._hintBusy,
+                        onAction: (ev, code, permanent) =>
+                          void this._onActionHintAction(ev, code, permanent),
+                      },
+                    })}
+                    ${
+                      showResume
+                        ? html`
+                          <div class="st-actions">
+                            <button
+                              type="button"
+                              class="kc-btn-tonal st-resume-btn"
+                              data-action="resume-autopilot"
+                              ?disabled=${this._busy || resumeUnavailable}
+                              @click=${this._onResumeClick}
+                            >
+                              <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+                              ${t.resume_btn}
+                            </button>
+                          </div>
+                        `
+                        : nothing
+                    }
+                  </div>
+                `;
                 }
-              </div>
-            `
+              )()
             : nothing
         }
 

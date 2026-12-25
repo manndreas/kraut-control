@@ -62,7 +62,20 @@ export const CLIMATE_CHART_I18N = {
     "aria_range": "Time range",
     "aria_bullet": "{metric} scale: {value}, target {target}",
     "aria_chart": "{metric} ({range}): current {value}. {target}. Recorded span {min} to {max}.",
-    "aria_chart_no_target": "{metric} ({range}): current {value}. Recorded span {min} to {max}."
+    "aria_chart_no_target": "{metric} ({range}): current {value}. Recorded span {min} to {max}.",
+    "tab_air_vpd": "Air VPD",
+    "legend_room_temp_band": "Room comfort band",
+    "room_mold_ceiling": "Mold ceiling: {max}",
+    "tip_air_vpd": "Air VPD measures room vapor pressure deficit calculated from room temperature and humidity.",
+    "tip_room_temp": "Room comfort temperature band used by Lung Room heating, cooling, and ventilation.",
+    "tip_room_rh": "The dashed red ceiling marks the room mold humidity limit above which room dehumidification and ventilation intervene.",
+    "no_room_sensors": "No Lung Room climate sensors configured.",
+    "room_diag_region_label": "Room psychrometrics",
+    "room_dew_point": "Dew point",
+    "room_abs_humidity": "Abs. humidity",
+    "room_moisture_delta": "Δ moisture",
+    "room_moisture_delta_tent": "Δ {growbox}",
+    "room_moisture_delta_tip": "Tent minus Lung Room absolute humidity for {growbox} — positive values mean intake air is drier than the tent."
   },
   "de": {
     "heading": "Klimaverlauf",
@@ -121,7 +134,20 @@ export const CLIMATE_CHART_I18N = {
     "aria_range": "Zeitraum",
     "aria_bullet": "{metric}-Skala: {value}, Ziel {target}",
     "aria_chart": "{metric} ({range}): aktuell {value}. {target}. Verlauf {min} bis {max}.",
-    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}."
+    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}.",
+    "tab_air_vpd": "Luft-VPD",
+    "legend_room_temp_band": "Raum-Komfortband",
+    "room_mold_ceiling": "Schimmelgrenze: {max}",
+    "tip_air_vpd": "Luft-VPD beschreibt das Dampfdruckdefizit der Raumluft aus Raumtemperatur und relativer Luftfeuchte.",
+    "tip_room_temp": "Raum-Komforttemperaturband für Heizung, Kühlung und Lüftung im Lung Room.",
+    "tip_room_rh": "Die gestrichelte rote Linie markiert die Raum-Schimmelgrenze, ab der Entfeuchtung und Lüftung im Lung Room eingreifen.",
+    "no_room_sensors": "Keine Lung-Room-Klimasensoren konfiguriert.",
+    "room_diag_region_label": "Raum-Psychrometrie",
+    "room_dew_point": "Taupunkt",
+    "room_abs_humidity": "Abs. Feuchte",
+    "room_moisture_delta": "Δ Feuchte",
+    "room_moisture_delta_tent": "Δ {growbox}",
+    "room_moisture_delta_tip": "Absolute Luftfeuchte Zelt minus Lung Room für {growbox} – positive Werte bedeuten trockenere Zuluft als im Zelt."
   }
 } as const;
 export type ClimateChartI18nKey = keyof typeof CLIMATE_CHART_I18N.en;

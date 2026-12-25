@@ -13,7 +13,13 @@ import type {
   SetupRecommendationItem,
 } from "../../../types.ts";
 import { fmtNum, pctSuffix } from "../physics.ts";
-import { findMatchingTent, renderExternalLink, renderSearchBox } from "../primitives.ts";
+import {
+  extractHandbookChapterNum,
+  findMatchingTent,
+  renderExternalLink,
+  renderInternalChapterLink,
+  renderSearchBox,
+} from "../primitives.ts";
 import type { FieldGuideLocale, SettingsFinderItem, SettingsFinderSource } from "../types.ts";
 
 export { SETUP_TAB_STYLES as TAB_STYLES } from "./styles_setup.ts";
@@ -25,6 +31,7 @@ export interface SetupTabCallbacks {
   onClearSettingsQuery: () => void;
   onSelectSettingsSource: (source: SettingsFinderSource | null) => void;
   onOpenSettingsHub?: () => void;
+  onOpenChapter?: (chapterNum: string) => void;
 }
 
 export interface SetupTabArgs {
@@ -712,14 +719,26 @@ export function renderSetupTab({
                 leadingIcon: "mdi:tools",
                 className: "setup-ext-link",
                 tailClass: "setup-link-tail",
+                externalSuffix: t.external_link_suffix,
               })
             : nothing
         }
-        ${renderExternalLink(docsUrl(ch00File), t.setup_ch00_link, {
-          leadingIcon: "mdi:book-open-outline",
-          className: "setup-ext-link",
-          tailClass: "setup-link-tail",
-        })}
+        ${(() => {
+          const ch00Num = extractHandbookChapterNum(ch00File);
+          if (callbacks.onOpenChapter && ch00Num) {
+            return renderInternalChapterLink(ch00Num, t.setup_ch00_link, callbacks.onOpenChapter, {
+              leadingIcon: "mdi:book-open-outline",
+              className: "setup-ext-link",
+              tailClass: "setup-link-tail",
+            });
+          }
+          return renderExternalLink(docsUrl(ch00File), t.setup_ch00_link, {
+            leadingIcon: "mdi:book-open-outline",
+            className: "setup-ext-link",
+            tailClass: "setup-link-tail",
+            externalSuffix: t.external_link_suffix,
+          });
+        })()}
       </div>
     </div>
   `;

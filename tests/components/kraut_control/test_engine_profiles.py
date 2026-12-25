@@ -271,27 +271,27 @@ def test_projected_run_electricity_cost_model() -> None:
         project_run_electricity_cost,
     )
 
-    assert estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD) == 98
-    assert estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.AUTOFLOWER) == 75
-    assert estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD) == 10
-    assert estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.AUTOFLOWER) == 10
+    assert estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD) == 102
+    assert estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.AUTOFLOWER) == 79
+    assert estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD) == 14
+    assert estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.AUTOFLOWER) == 14
     assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.PHOTOPERIOD) == 0
     assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.AUTOFLOWER) == 0
     # Elapsed phase days reduce remaining estimate down to the next phase's floor (or 1d in Drying)
     assert (
         estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=1)
-        == 17
+        == 21
     )
     assert (
         estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=5)
-        == 13
+        == 17
     )
     assert (
         estimate_remaining_run_days(GrowthPhase.LATE_FLOWER, GeneticsType.PHOTOPERIOD, phase_day=14)
-        == 10
+        == 14
     )
     assert (
-        estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=4) == 7
+        estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=4) == 11
     )
     assert (
         estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=14) == 1
@@ -312,9 +312,9 @@ def test_projected_run_electricity_cost_model() -> None:
         is None
     )
 
-    # After 10 days (240 h) at 2.0 kWh/day in EARLY_FLOWER (38 remaining days: 21d early_flower,
-    # 7d late_flower @ 95%, 10d drying @ 0% lights) @ 0.30/kWh: phase-aware light-index scaling
-    # accounts for late-flower taper & lights-off drying (strictly below flat 96.0 kWh).
+    # After 10 days (240 h) at 2.0 kWh/day in EARLY_FLOWER (42 remaining days: 21d early_flower,
+    # 7d late_flower @ 95%, 14d drying @ 0% lights) @ 0.30/kWh: phase-aware light-index scaling
+    # accounts for late-flower taper & lights-off drying (strictly below flat 104.0 kWh).
     proj = project_run_electricity_cost(
         current_energy_kwh=20.0,
         elapsed_hours=240.0,
@@ -323,11 +323,11 @@ def test_projected_run_electricity_cost_model() -> None:
         genetics=GeneticsType.PHOTOPERIOD,
     )
     assert proj is not None
-    assert proj.assumed_remaining_days == 38
+    assert proj.assumed_remaining_days == 42
     assert proj.avg_daily_kwh == 2.0
     assert proj.avg_daily_cost == 0.6
     assert proj.forecast_method == "light_index"
-    assert 75.0 < proj.projected_total_kwh < 88.0
+    assert 75.0 < proj.projected_total_kwh < 92.0
     assert proj.projected_total_cost == round(proj.projected_total_kwh * 0.30, 2)
     assert (
         proj.projected_total_cost_low <= proj.projected_total_cost <= proj.projected_total_cost_high
@@ -338,7 +338,7 @@ def test_projected_run_electricity_cost_model() -> None:
         "drying",
     ]
 
-    # Autoflower uses shorter remaining days (29 vs 38 in EARLY_FLOWER)
+    # Autoflower uses shorter remaining days (33 vs 42 in EARLY_FLOWER)
     proj_auto = project_run_electricity_cost(
         current_energy_kwh=20.0,
         elapsed_hours=240.0,
@@ -347,7 +347,7 @@ def test_projected_run_electricity_cost_model() -> None:
         genetics=GeneticsType.AUTOFLOWER,
     )
     assert proj_auto is not None
-    assert proj_auto.assumed_remaining_days == 29
+    assert proj_auto.assumed_remaining_days == 33
     assert proj_auto.projected_total_cost < proj.projected_total_cost
 
     # CURING always has 0 remaining days and returns actual accrued cost immediately

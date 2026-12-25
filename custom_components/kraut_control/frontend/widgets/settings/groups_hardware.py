@@ -155,7 +155,7 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
 
     lights_on = fmt_hhmm_str(entry.data.get(CONF_LIGHTS_ON_TIME), DEFAULT_LIGHTS_ON_TIME)
     default_lights_on = fmt_hhmm_str(DEFAULT_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME)
-    shift = coord.resolve_effective_photoperiod().active_shift
+    shift = coord.resolve_effective_photoperiod(ctx.now_utc, fresh_config=True).active_shift
     shift_hint = (
         str(ctx.hub["hints"]["lights_on_shift_active"]).format(
             current=shift.current_time.strftime("%H:%M"),

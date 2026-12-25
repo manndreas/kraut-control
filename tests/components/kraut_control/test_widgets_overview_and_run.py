@@ -331,12 +331,17 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
     assert res["energy"]["lifetime_energy_kwh"] == 240.0
     assert res["energy"]["warmup_complete"] is True
     assert res["energy"]["projected_cost"] is not None
-    # 10d elapsed in Autoflower EARLY_FLOWER trims baseline 29d -> 19d
-    assert res["energy"]["assumed_remaining_days"] == 19
+    # 10d elapsed in Autoflower EARLY_FLOWER trims baseline 33d -> 23d
+    assert res["energy"]["assumed_remaining_days"] == 23
     assert res["carbon_filter"] is not None
     assert res["carbon_filter"]["wear_hours"] == 6800.0
     assert res["carbon_filter"]["wear_pct"] == 85.0
     assert res["carbon_filter"]["status"] == "warning"
+    assert res["carbon_filter"]["severity"] == "warning"
+    assert res["devices_path"] == "/kraut-control/run_widget_tent-devices"
+    assert res["settings_path"] == "/kraut-control/settings"
+    assert res["journal_entry_count"] == 0
+    assert res["journal_photo_count"] == 0
     assert res["carbon_filter"]["current_multiplier"] > 1.0
     # Disabled-by-default AKF sensor is omitted from clickable entity_id until enabled
     assert res["carbon_filter"]["entity_id"] is None
@@ -376,10 +381,11 @@ async def test_run_overview_energy_units_akf_wear_reset_and_ws_handler(
     # 1.014 * 3.0 = 3.042 -> 3.04 (not pre-rounded 1.01 * 3.0 = 3.03)
     assert parity_res["energy"] is not None
     assert parity_res["energy"]["run_cost"] == 3.04
-    # Overdue AKF wear_pct stays honest above 100%
+    # Overdue AKF wear_pct stays honest above 100% and escalates severity to error
     assert parity_res["carbon_filter"] is not None
     assert parity_res["carbon_filter"]["wear_pct"] == 110.0
     assert parity_res["carbon_filter"]["status"] == "replace"
+    assert parity_res["carbon_filter"]["severity"] == "error"
 
     # Enabling AKF entity exposes clickable entity_id
     ent_reg = er.async_get(hass)
@@ -937,6 +943,17 @@ async def test_growbox_overview_alerts_kpis_timers_and_ws(
             alert_by_kind["carbon_filter_replace"]["navigation_path"]
             == "/kraut-control/overview_tent-journal"
         )
+        assert (
+            alert_by_kind["device_fault"]["navigation_path"]
+            == "/kraut-control/overview_tent-devices"
+        )
+        assert (
+            alert_by_kind["sensor_degraded"]["navigation_path"]
+            == "/kraut-control/overview_tent-devices"
+        )
+        assert res["devices_path"] == "/kraut-control/overview_tent-devices"
+        assert res["journal_path"] == "/kraut-control/overview_tent-journal"
+        assert res["settings_path"] == "/kraut-control/settings"
         assert alert_by_kind["carbon_filter_replace"]["severity"] == "warning"
         assert "7,700 / 8,000 h" in alert_by_kind["carbon_filter_replace"]["detail"]
 

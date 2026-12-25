@@ -801,6 +801,8 @@ def build_actuator_overview_response(
         "operating_mode": operating_mode,
         "status_entity_id": ctx.entity_id("status"),
         "lung_room_status_entity_id": lung_room_status_eid,
+        "devices_path": nav.devices_path,
+        "settings_path": nav.settings_path,
         "field_guide_path": nav.field_guide_path,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,

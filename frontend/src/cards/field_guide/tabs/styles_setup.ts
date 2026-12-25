@@ -96,7 +96,7 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-tier-badge.badge-tier-0,
   .setup-stage-pill.badge-tier-0 {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     color: var(--fg-muted);
   }
@@ -660,7 +660,7 @@ export const SETUP_TAB_STYLES = css`
   }
   .setup-where-source.src-dashboard {
     border-color: var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   .setup-where-path {
     display: flex;

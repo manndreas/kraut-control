@@ -5,6 +5,8 @@ import {
   KrautControlPhaseTipCard,
   type PhaseTipCardConfig,
 } from "../src/cards/phase_tip/phase-tip-card.ts";
+import { PHASE_TIP_STYLES } from "../src/cards/phase_tip/styles.ts";
+import { consumeFieldGuideDeepLink } from "../src/shared/nav_handoff.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
@@ -133,7 +135,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   assert.deepEqual(moreInfoEvents, ["select.flower_tent_growth_phase"]);
 
   // Targets grid exposes list semantics with backend targets_label, deviations use role="note",
-  // and external chapter link announces new-tab behavior with Label-in-Name.
+  // and chapter link routes to the in-app Handbook when field_guide_path is active.
   const targetsGrid = root.querySelector(".pt-targets-grid");
   assert.equal(targetsGrid?.getAttribute("role"), "list");
   assert.equal(targetsGrid?.getAttribute("aria-label"), "Targets");
@@ -141,13 +143,20 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   const deviationsEl = root.querySelector(".pt-deviations");
   assert.equal(deviationsEl?.getAttribute("role"), "note");
   assert.equal(deviationsEl?.getAttribute("aria-label"), "Customized vs. recommendation");
-  const chapterLink = root.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
-  assert.equal(
-    chapterLink?.getAttribute("aria-label"),
-    "Read full chapter: 02 — Light & Photosynthesis (opens in new tab)",
+  const chapterBtn = root.querySelector<HTMLButtonElement>(
+    'button.pt-chapter-link[data-action="open-handbook-chapter"]',
   );
+  assert.ok(chapterBtn);
+  assert.ok(chapterBtn.textContent?.includes("Read full chapter: 02 — Light & Photosynthesis"));
+  assert.ok(
+    chapterBtn.querySelector('.pt-chapter-tail ha-icon.kc-drill-icon[icon="mdi:chevron-right"]'),
+  );
+  assert.ok(root.querySelector(".pt-guide-btn ha-icon.kc-drill-icon.pt-guide-chev"));
+  assert.ok(PHASE_TIP_STYLES.cssText.includes("color: var(--kc-primary-text)"));
+  assert.ok(PHASE_TIP_STYLES.cssText.includes("margin-inline-start: 4px"));
+  assert.ok(PHASE_TIP_STYLES.cssText.includes(":host(:dir(rtl)) .pt-guide-chev"));
 
-  // Clickable in-app Field Guide button triggers HA location-changed navigation
+  // Clickable in-app Field Guide button & chapter button trigger HA location-changed with deep links
   let navEvents = 0;
   const onNav = () => {
     navEvents += 1;
@@ -158,6 +167,16 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
     assert.ok(guideBtn);
     guideBtn.click();
     assert.equal(navEvents, 1);
+    assert.deepEqual(consumeFieldGuideDeepLink(), { tab: "targets", growbox: "Flower Tent" });
+
+    chapterBtn.click();
+    assert.equal(navEvents, 2);
+    assert.deepEqual(consumeFieldGuideDeepLink(), {
+      tab: "chapters",
+      handbookMode: "chapters",
+      chapterNum: "02",
+      growbox: "Flower Tent",
+    });
   } finally {
     window.removeEventListener("location-changed", onNav);
   }

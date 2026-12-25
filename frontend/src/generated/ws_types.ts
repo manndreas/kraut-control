@@ -22,6 +22,8 @@ export type SensorPlacementKind = "canopy" | "upper" | "lower" | "controller_pro
 
 export type ClimateProbeMetric = "temp" | "rh";
 
+export type ClimateTargetsScope = "growbox" | "lung_room";
+
 export type JournalMediaSource = "camera" | "upload";
 
 export type JournalRunStatus = "active" | "completed";
@@ -45,6 +47,8 @@ export type RunStabilityLevel = "good" | "warn" | "poor" | "unknown";
 export type RunLimitingFactor = "optimal" | "temperature" | "vpd" | "humidity" | "mold_risk" | "humidity_ceiling" | "sensor_unavailable";
 
 export type RunCarbonFilterStatus = "ok" | "warning" | "replace";
+
+export type RunCarbonFilterSeverity = "ok" | "warning" | "error";
 
 export type RunForecastMethod = "light_index" | "phase_history" | "dim_curve" | "actual_final";
 
@@ -468,6 +472,8 @@ export interface ActuatorOverviewPayload {
   operating_mode?: string;
   status_entity_id?: string | null;
   lung_room_status_entity_id?: string | null;
+  devices_path?: string | null;
+  settings_path?: string | null;
   field_guide_path?: string | null;
   excluded_count?: number;
   manual_hold_count?: number;
@@ -715,11 +721,27 @@ export interface ClimateStratificationInfo {
   is_stratified: boolean;
 }
 
+export interface LungRoomMoistureDeltaItem {
+  growbox: string;
+  delta_g_m3: number | null;
+  entity_id?: string | null;
+}
+
+export interface ClimateRoomDiagnostics {
+  dew_point_c: number | null;
+  dew_point_entity_id?: string | null;
+  abs_humidity_g_m3: number | null;
+  abs_humidity_entity_id?: string | null;
+  moisture_deltas: LungRoomMoistureDeltaItem[];
+}
+
 export interface ClimateTargetsPayload {
   found: boolean;
   language: string;
+  scope?: ClimateTargetsScope;
   entry_id?: string;
   growbox?: string;
+  room_name?: string;
   phase?: string;
   phase_label?: string;
   entities?: ClimateTargetsEntities;
@@ -730,6 +752,7 @@ export interface ClimateTargetsPayload {
   dark_intervals?: Array<readonly [string, string]>;
   probes?: ClimateProbeInfo[];
   stratification?: ClimateStratificationInfo | null;
+  room_diagnostics?: ClimateRoomDiagnostics;
   server_now_utc?: string;
   empty_message?: string;
 }
@@ -832,6 +855,8 @@ export interface CuringClimateCheck {
 export interface CuringDryingPayload {
   drying_day: number;
   typical_days_band: NumberBand;
+  planned_drying_days?: number | null;
+  planned_drying_is_custom?: boolean;
   equilibrium_hours: number;
   equilibrium_target_hours: number;
   equilibrium_pct: number;
@@ -920,6 +945,7 @@ export interface RunCarbonFilterPayload {
   max_hours: number;
   wear_pct: number;
   status: RunCarbonFilterStatus;
+  severity?: RunCarbonFilterSeverity;
   current_multiplier: number;
   canopy_rh_pct: number | null;
   entity_id?: string | null;
@@ -1007,7 +1033,11 @@ export interface RunOverviewPayload {
   harvest_readiness?: RunHarvestReadinessPayload | null;
   lights_on_shift?: LightsOnShiftPayload | null;
   entities?: RunOverviewEntities;
+  journal_entry_count?: number;
+  journal_photo_count?: number;
   journal_path?: string | null;
+  devices_path?: string | null;
+  settings_path?: string | null;
   server_now_utc?: string;
   empty_message?: string;
 }
@@ -1119,6 +1149,9 @@ export interface GrowboxOverviewPayload {
   entry_id?: string;
   growbox?: string;
   navigation_path?: string | null;
+  devices_path?: string | null;
+  journal_path?: string | null;
+  settings_path?: string | null;
   field_guide_path?: string | null;
   phase?: string;
   phase_label?: string;
@@ -1170,11 +1203,25 @@ export interface StatusLungRoomContext {
   navigation_path?: string | null;
 }
 
+export interface StatusCarbonFilterAlert {
+  wear_hours: number;
+  max_hours: number;
+  wear_pct: number;
+  status: "replace";
+  severity: "warning" | "error";
+  detail: string;
+  entity_id?: string | null;
+  navigation_path?: string | null;
+}
+
 export interface StatusTelemetryPayload {
   found: boolean;
   language: string;
   entry_id?: string;
   growbox?: string;
+  devices_path?: string | null;
+  journal_path?: string | null;
+  settings_path?: string | null;
   stability_current_pct?: number | null;
   stability_run_avg_pct?: number | null;
   stability_level?: RunStabilityLevel;
@@ -1191,6 +1238,8 @@ export interface StatusTelemetryPayload {
   door_open?: boolean;
   door_entity_id?: string | null;
   lung_room?: StatusLungRoomContext | null;
+  alerts?: OverviewAlertItem[];
+  carbon_filter_replace?: StatusCarbonFilterAlert | null;
   actuators?: StatusActuatorChip[];
   empty_message?: string;
 }
@@ -1287,6 +1336,10 @@ export interface SettingsGrowboxPayload {
   operating_mode: string;
   operating_mode_label: string;
   status_entity_id?: string | null;
+  active_lights_on_shift?: LightsOnShiftPayload | null;
+  view_path?: string | null;
+  devices_path?: string | null;
+  journal_path?: string | null;
   modified_count: number;
   groups: SettingsGroupPayload[];
 }
@@ -1296,6 +1349,8 @@ export interface SettingsCatalogPayload {
   language: string;
   scope: string;
   integration_url: string;
+  lung_rooms_path?: string | null;
+  settings_path?: string | null;
   global_group?: SettingsGroupPayload | null;
   growboxes: SettingsGrowboxPayload[];
   server_now_utc?: string;
@@ -1391,6 +1446,8 @@ export interface CameraOverviewPayload {
   growbox?: string;
   status_entity_id?: string | null;
   phase_entity_id?: string | null;
+  journal_path?: string | null;
+  field_guide_path?: string | null;
   run_id?: string;
   run_day?: number;
   phase?: string;

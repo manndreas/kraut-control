@@ -35,7 +35,7 @@ export const CAMERA_CARD_I18N = {
     "snapshot_blocked_dark": "Blocked while lights are off.",
     "snapshot_saved_toast": "Snapshot saved",
     "snapshot_error": "Could not capture snapshot:",
-    "open_journal": "Open in Journal",
+    "open_journal": "Open in journal",
     "journal_btn": "Journal",
     "timelapse_btn": "Timelapse",
     "timelapse_title": "Run timelapse",
@@ -56,7 +56,8 @@ export const CAMERA_CARD_I18N = {
     "next": "Next",
     "close": "Close",
     "dismiss": "Dismiss",
-    "media_load_error": "Could not load media."
+    "media_load_error": "Could not load media.",
+    "diagnostics_btn": "Diagnostics"
   },
   "de": {
     "heading": "Zeltkamera",
@@ -109,7 +110,8 @@ export const CAMERA_CARD_I18N = {
     "next": "Weiter",
     "close": "Schließen",
     "dismiss": "Schließen",
-    "media_load_error": "Medium konnte nicht geladen werden."
+    "media_load_error": "Medium konnte nicht geladen werden.",
+    "diagnostics_btn": "Diagnose"
   }
 } as const;
 export type CameraCardI18nKey = keyof typeof CAMERA_CARD_I18N.en;

@@ -38,7 +38,7 @@ immediate while structural wiring stays safe:
 | **Dashboard, sidebar & Field Guide** (`register_sidebar_dashboard`, `show_field_guide`, auto-export on run finish & format) | **Settings** tab (inline) or **Configure → Control, Quiet Hours, Expert Offsets & Dashboard → Dashboard, Field Guide & auto-export** | Global *(sidebar)* / Growbox | Settings Hub: immediate in place *(syncs all growboxes)*; Options flow: reloads entry |
 | **Operating mode, growth phase & phase day** (`operating_mode`, `growth_phase`, `phase_day`, phase plan) | Live `select` entities & **Cockpit** / **Run & Maintenance** cards; initial defaults & genetics in **Reconfigure (1/3)**; `set_phase_day` & `set_phase_plan` actions | Growbox | Immediate (in place) |
 | **Primary tent sensors & placement** (`temp_sensors`, `humidity_sensors`, `sensor_placements`, `fusion_strategy`) | Bind probes in **Reconfigure (1/3)**; assign **Canopy / Upper / Lower / Controller probe / Monitor only** in **Configure → Sensor Placement**; set `fusion_strategy` inline in **Settings** tab or **Configure → Control, Quiet Hours, Expert Offsets & Dashboard** | Growbox | `fusion_strategy` in Settings Hub: immediate in place; Reconfigure / Options flow: reloads entry |
-| **Grow light, intensity & photoperiod** (`grow_light`, `lights_on_time`, upstream mode/power switch; `max_light_intensity`, `light_intensity_mode`, `sunrise_ramp_minutes`, `tending_inspection_dim`; `autoflower_hours_on`, `min_dim_percent`, `heat_limited_light_max_cut_pct`) | Hardware & immediate `lights_on_time` in **Reconfigure (2/3)**; safe gradual shifts via `kraut_control.shift_lights_on_time`; live dimmer ceiling/mode/ramps/tending dim inline in **Settings** tab (or on Growbox device); autoflower hours, LED floor & P3 heat-dim cap in **Settings** tab or **Configure → Control, Quiet Hours, Expert Offsets & Dashboard** | Growbox | Live entities, gradual shift, `autoflower_hours_on` & `heat_limited_light_max_cut_pct` (Settings Hub): immediate; `min_dim_percent`, Reconfigure / Options flow: reloads entry |
+| **Grow light, intensity & photoperiod** (`grow_light`, `lights_on_time`, upstream mode/power switch; `max_light_intensity`, `light_intensity_mode`, `sunrise_ramp_minutes`, `tending_inspection_dim`; `autoflower_hours_on`, `min_dim_percent`, `heat_limited_light_max_cut_pct`) | Hardware & immediate `lights_on_time` in **Reconfigure (2/3)**; safe gradual shifts inline in **Settings → Light & photoperiod → Shift lights-on time gradually** or via `kraut_control.shift_lights_on_time`; live dimmer ceiling/mode/ramps/tending dim inline in **Settings** tab (or on Growbox device); autoflower hours, LED floor & P3 heat-dim cap in **Settings** tab or **Configure → Control, Quiet Hours, Expert Offsets & Dashboard** | Growbox | Live entities, gradual shift, `autoflower_hours_on` & `heat_limited_light_max_cut_pct` (Settings Hub): immediate; `min_dim_percent`, Reconfigure / Options flow: reloads entry |
 | **Exhaust fan & carbon filter** (`exhaust_fan`, `carbon_filter_installed`, advanced mode/power switch/wattage; `min_exhaust_speed`, `max_exhaust_speed`; filter wear reset) | Hardware & carbon-filter toggle in **Reconfigure (2/3)**; live min/max speeds inline in **Settings** tab (or Growbox device / opt-in `section: airflow`); wear reset on **Run & Maintenance** card or `reset_carbon_filter_wear` | Growbox | Live entities & wear reset: immediate; Reconfigure: reloads entry |
 | **Canopy circulation & breeze variation** (`circulation_fans`; `min_circulation_speed`, `max_circulation_speed`, `circulation_breeze_variation`) | Fan entities in **Reconfigure (2/3)**; live min/max speeds & opt-in breeze variation switch inline in **Settings** tab (or Growbox device / opt-in `section: airflow`) | Growbox | Live entities: immediate; Reconfigure: reloads entry |
 | **Climate targets, Manual setpoints, Leaf VPD & custom recipes** (`day_temp_offset`, `night_temp_offset`, `vpd_offset`; `manual_target_mode`, `manual_target_temp`, `manual_target_rh`, `manual_target_vpd`, `manual_night_temp_drop`; `day_leaf_temp_offset_c`, `night_leaf_temp_offset_c`; `propagation_dome_used`; custom phase recipes) | Live day/night temp & VPD offsets and direct Manual targets inline in **Settings** tab (or **Cockpit** when in `manual` mode / **Climate** entity / Growbox device / opt-in `section: offsets`); stomatal leaf offsets & optional manual night drop as disabled-by-default `CONFIG` entities; `propagation_dome_used` inline in **Settings** tab; custom phase bands via **Custom Phase Recipe** sub-entry | Growbox / Sub-entry | Live entities & `propagation_dome_used` (Settings Hub): immediate; Options flow / Sub-entry: reloads entry |
@@ -357,7 +357,9 @@ dark period: later shifts extend darkness by the daily step, while earlier
 shifts shorten the light phase so the ensuing dark period stays full length
 (with `P2` Pre-Dark Purge, sunrise/sunset ramps, and camera dark guards aligned
 automatically). Once the target is reached, `lights_on_time` syncs back into the
-growbox configuration automatically.
+growbox configuration automatically. Home Assistant administrators can also
+schedule or cancel a gradual shift inline in **Settings → Light & photoperiod →
+Shift lights-on time gradually**.
 
 - **Target:** Growbox entity, device, area, floor, or label
 - **`target_time`** *(optional time, required unless `cancel: true`)*: Desired
@@ -381,9 +383,9 @@ switch automatically.
   `late_flower` / `drying`** *(optional integers, `1..365`)*: Planned days for
   each respective phase.
 - **`reset_to_defaults`** *(optional boolean, default `false`)*: Clear custom
-  overrides and restore the typical Photoperiod (`98 d`, including a `10 d`
-  default drying plan within the `10–14 d` window) or Autoflower (`75 d`,
-  including `10 d` drying) defaults.
+  overrides and restore the typical Photoperiod (`102 d`, including a `14 d`
+  default drying plan within the `10–14 d` window) or Autoflower (`79 d`,
+  including `14 d` drying) defaults.
 
 ### `kraut_control.finish_run`
 

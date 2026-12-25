@@ -6,6 +6,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import type { RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import type { RunOverviewPayload } from "../../types.ts";
@@ -13,6 +14,7 @@ import { renderDismissibleAlert } from "../shared.ts";
 import {
   activePlannedDays,
   akfDisplayPercent,
+  akfTone,
   formatCurrency,
   formatEnergyKwh,
   formatPercent,
@@ -22,6 +24,7 @@ import {
   harvestWindowTone,
   isDestructiveConfirmAction,
   isPrimaryLifecycleAction,
+  parseOptionalDryYield,
   phaseAccentColor,
   phaseIcon,
   type RunCardTab,
@@ -62,13 +65,26 @@ interface RenderConfirmBarContext {
   scope: "akf" | "lifecycle" | "plan" | "shift";
   pendingAction: RunConfirmAction | null;
   busyAction: RunConfirmAction | null;
+  dryYieldDraft?: string;
+  onDryYieldInput?: (value: string) => void;
   t: RunTranslate;
   onCancel: () => void;
   onConfirm: (action: RunConfirmAction) => void;
 }
 
 export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResult | typeof nothing {
-  const { data, fallbackGrowbox, scope, pendingAction, busyAction, t, onCancel, onConfirm } = ctx;
+  const {
+    data,
+    fallbackGrowbox,
+    scope,
+    pendingAction,
+    busyAction,
+    dryYieldDraft = "",
+    onDryYieldInput,
+    t,
+    onCancel,
+    onConfirm,
+  } = ctx;
   if (!pendingAction) return nothing;
   if (scope === "akf" && pendingAction !== "reset_akf") return nothing;
   if (scope === "plan" && pendingAction !== "reset_plan") return nothing;
@@ -117,6 +133,11 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   const confirmBtnClass = destructive
     ? "kc-btn-secondary is-danger run-confirm-danger"
     : "kc-btn-tonal";
+  const showDryYield = pendingAction === "finish_curing" && Boolean(onDryYieldInput);
+  const dryYieldState = showDryYield
+    ? parseOptionalDryYield(dryYieldDraft)
+    : { empty: true, valid: true, value: null };
+  const dryYieldInvalid = showDryYield && !dryYieldState.valid;
 
   return html`
     <div
@@ -133,6 +154,53 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
         ></ha-icon>
         <span>${promptText}</span>
       </span>
+      ${
+        showDryYield
+          ? html`
+              <div class="run-confirm-yield-field" data-dry-yield-field="true">
+                <div class="run-confirm-yield-row">
+                  <label class="run-plan-field-lbl" for="run-dry-yield-input">
+                    ${t("dry_yield_label")}
+                  </label>
+                  <input
+                    id="run-dry-yield-input"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    class="kc-input run-plan-input run-confirm-yield-input kc-tabular"
+                    data-dry-yield-input="true"
+                    placeholder=${t("dry_yield_placeholder")}
+                    ?disabled=${busy}
+                    aria-invalid=${dryYieldInvalid ? "true" : "false"}
+                    aria-describedby=${dryYieldInvalid ? "run-dry-yield-err" : nothing}
+                    .value=${live(dryYieldDraft)}
+                    @input=${(ev: Event) => {
+                      onDryYieldInput?.((ev.target as HTMLInputElement).value);
+                    }}
+                  />
+                </div>
+                <div
+                  class="kc-live-region ${dryYieldInvalid ? "" : "is-empty"}"
+                  role="alert"
+                >
+                  ${
+                    dryYieldInvalid
+                      ? html`
+                          <span
+                            id="run-dry-yield-err"
+                            class="run-confirm-yield-err"
+                            data-dry-yield-err="true"
+                          >
+                            ${t("dry_yield_range_error")}
+                          </span>
+                        `
+                      : nothing
+                  }
+                </div>
+              </div>
+            `
+          : nothing
+      }
       <span class="kc-confirm-actions">
         <button
           type="button"
@@ -147,7 +215,8 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
           type="button"
           class=${confirmBtnClass}
           data-confirm-yes=${pendingAction}
-          ?disabled=${busy}
+          aria-busy=${busyAction === pendingAction ? "true" : nothing}
+          ?disabled=${busy || dryYieldInvalid}
           @click=${() => onConfirm(pendingAction)}
         >
           ${busyAction === pendingAction ? t("working_btn") : confirmLabel}
@@ -175,7 +244,7 @@ export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): Template
     `${isPrimaryLifecycleAction(phase, action) ? "kc-btn-tonal" : "kc-btn-secondary"} run-action-btn ${pendingAction === action ? "is-confirming" : ""}`;
 
   return html`
-    <div class="run-section" data-lifecycle-block="true">
+    <div class="run-section" data-lifecycle-block="true" data-run-section="lifecycle">
       ${actionErrorTpl}
       ${confirmBarTpl}
       <div class="run-actions-row">
@@ -328,9 +397,8 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
                 ${
                   akfReplaceDue && data.carbon_filter
                     ? html`
-                        <!-- Run & Nav cards use 3-tier AKF error tone at >=95% while Overview keeps it warning below P0/P1. -->
                         <div
-                          class="kc-alert is-error run-top-alert"
+                          class="kc-alert ${akfTone(data.carbon_filter.status, data.carbon_filter.severity) === "error" ? "is-error" : "is-warn"} run-top-alert"
                           data-akf-alert="replace"
                         >
                           <span class="kc-alert-body run-top-alert-body">
@@ -468,6 +536,21 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
   if (compact) {
     // Compact cockpit mode omits the redundant phase pill (shown in Growth Phase tile above)
     // and dotted day links, making the entire identity header a clean 1-tap Journal jump.
+    const journalParts: string[] = [];
+    if (typeof data.journal_entry_count === "number" && data.journal_entry_count > 0) {
+      journalParts.push(
+        data.journal_entry_count === 1
+          ? t("journal_entries_one")
+          : t("journal_entries_many", { count: data.journal_entry_count }),
+      );
+    }
+    if (typeof data.journal_photo_count === "number" && data.journal_photo_count > 0) {
+      journalParts.push(
+        data.journal_photo_count === 1
+          ? t("journal_photos_one")
+          : t("journal_photos_many", { count: data.journal_photo_count }),
+      );
+    }
     const compactInner = html`
       <span class="run-icon-badge" aria-hidden="true">
         <ha-icon icon=${phaseIcon(data.phase)}></ha-icon>
@@ -483,6 +566,18 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
           <span aria-hidden="true">·</span>
           <span class="run-day-static" data-day-btn="phase_day">${phaseDayLabel}</span>
         </span>
+        ${
+          journalParts.length > 0
+            ? html`
+                <span
+                  class="run-compact-journal-row kc-tabular"
+                  data-compact-journal-counts="true"
+                >
+                  ${journalParts.join(" · ")}
+                </span>
+              `
+            : nothing
+        }
       </span>
       ${
         onOpenJournal
@@ -733,7 +828,7 @@ export function renderOverviewTeasers(
     trailingRowTpl = nothing,
   } = ctx;
   const hr = data.harvest_readiness ?? null;
-  // Drying and curing sit outside the 6-phase veg/flower plan; omit stale plan bars in compact mode.
+  // Post-harvest phases (drying/curing) show dedicated 60/60 & curing cards; omit the phase-plan bar in compact mode.
   const isPostHarvest = data.phase === "drying" || data.phase === "curing";
   const plan = compact && isPostHarvest ? null : (data.phase_plan ?? null);
   const energy = data.energy ?? null;

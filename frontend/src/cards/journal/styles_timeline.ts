@@ -103,7 +103,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
 
   .jr-cal-nav {
@@ -236,7 +236,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
 
   .jr-search-bar .kc-input {
@@ -377,7 +377,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: var(--kc-radius-m);
     overflow: hidden;
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     cursor: pointer;
     padding: 0;
     text-align: start;
@@ -468,7 +468,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 5px 8px;
     margin: 0 -8px 2px;
     border-radius: var(--kc-radius-s);
-    background: color-mix(in srgb, var(--kc-surface-subtle) 78%, transparent);
+    background: var(--kc-surface-recessed);
   }
 
   .jr-phase-head.is-phase-header {
@@ -530,6 +530,17 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-phase-head.is-menu-open {
     position: relative;
     z-index: 15;
+  }
+
+  .jr-item.is-highlighted {
+    border-radius: var(--kc-radius-s);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+    box-shadow: inset 3px 0 0 var(--primary-color, #03a9f4);
+    transition: background-color 0.25s ease;
+  }
+
+  :host(:dir(rtl)) .jr-item.is-highlighted {
+    box-shadow: inset -3px 0 0 var(--primary-color, #03a9f4);
   }
 
   .jr-extra-tag-pill {
@@ -968,7 +979,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 3px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     cursor: pointer;
     text-align: start;

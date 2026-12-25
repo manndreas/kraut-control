@@ -45,6 +45,7 @@ export type ClimateChartLabelFn = (
 
 export interface BulletGaugeRenderArgs {
   metric: ClimateChartMetric;
+  metricLabel?: string;
   lang: string;
   isLightsOn: boolean;
   reading: LiveMetricReading;
@@ -55,7 +56,7 @@ export interface BulletGaugeRenderArgs {
 
 /** Render the horizontal target-band bullet gauge (or a reserved placeholder slot). */
 export function renderBulletGauge(args: BulletGaugeRenderArgs): TemplateResult {
-  const { metric, lang, isLightsOn, reading, targets, lbl, statusLabelFor } = args;
+  const { metric, metricLabel, lang, isLightsOn, reading, targets, lbl, statusLabelFor } = args;
   const bullet = computeBulletGauge(
     metric,
     reading.value,
@@ -68,7 +69,7 @@ export function renderBulletGauge(args: BulletGaugeRenderArgs): TemplateResult {
     return html`<div class="cc-bullet is-placeholder" aria-hidden="true"></div>`;
   }
 
-  const metricName = lbl(`tab_${metric}`);
+  const metricName = metricLabel ?? lbl(`tab_${metric}`);
   const valText = reading.unavailable
     ? lbl("unavailable_short")
     : formatMetricValue(reading.value, metric, lang);
@@ -222,12 +223,13 @@ function _formatHoverLiveText(
   plotRange: ClimateChartRange,
   lang: string,
   lbl: ClimateChartLabelFn,
+  showDayNightContext: boolean,
 ): string {
-  const parts: string[] = [
-    formatTooltipTime(hover.pt.t, plotRange, lang),
-    hover.isDark ? lbl("tooltip_night") : lbl("tooltip_day"),
-    formatMetricValue(hover.pt.v, plotMetric, lang),
-  ];
+  const parts: string[] = [formatTooltipTime(hover.pt.t, plotRange, lang)];
+  if (showDayNightContext) {
+    parts.push(hover.isDark ? lbl("tooltip_night") : lbl("tooltip_day"));
+  }
+  parts.push(formatMetricValue(hover.pt.v, plotMetric, lang));
   if (hover.pt.min !== undefined && hover.pt.max !== undefined) {
     parts.push(
       `${lbl("tooltip_min_max")}: ${formatMetricValue(hover.pt.min, plotMetric, lang)} – ${formatMetricValue(hover.pt.max, plotMetric, lang)}`,
@@ -268,8 +270,11 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
   } = args;
 
   const isStale = loadingSeries && points.length > 0;
+  const isLungRoom = meta.scope === "lung_room";
   const hasProbeMeta = _hasAnyProbeMeta(meta);
-  const legendMetaCls = hasProbeMeta ? "has-probe-meta" : "";
+  const legendMetaCls = [hasProbeMeta ? "has-probe-meta" : "", isLungRoom ? "is-lung-room" : ""]
+    .filter(Boolean)
+    .join(" ");
   const accent = METRIC_COLORS[plotMetric];
   const errorOverlay = seriesError
     ? html`
@@ -365,9 +370,11 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
       (placementCounts.get(entry.probe.placement) ?? 0) + 1,
     );
   }
+  const showDayNightContext =
+    !isLungRoom && (Boolean(meta.photoperiod) || model.darkIntervals.length > 0);
   const srHoverAnnouncement =
     hoverViaKeyboard && model.hover
-      ? _formatHoverLiveText(model.hover, plotMetric, plotRange, lang, lbl)
+      ? _formatHoverLiveText(model.hover, plotMetric, plotRange, lang, lbl, showDayNightContext)
       : "";
 
   // The SVG uses preserveAspectRatio="none" to fill any card width, so axis labels
@@ -586,15 +593,21 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                   >
                     <div class="cc-tt-time">
                       <span>${formatTooltipTime(model.hover.pt.t, plotRange, lang)}</span>
-                      <span class="cc-tt-period ${model.hover.isDark ? "is-night" : "is-day"}">
-                        <ha-icon
-                          icon=${model.hover.isDark ? "mdi:weather-night" : "mdi:white-balance-sunny"}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span>
-                          ${model.hover.isDark ? lbl("tooltip_night") : lbl("tooltip_day")}
-                        </span>
-                      </span>
+                      ${
+                        showDayNightContext
+                          ? html`
+                            <span class="cc-tt-period ${model.hover.isDark ? "is-night" : "is-day"}">
+                              <ha-icon
+                                icon=${model.hover.isDark ? "mdi:weather-night" : "mdi:white-balance-sunny"}
+                                aria-hidden="true"
+                              ></ha-icon>
+                              <span>
+                                ${model.hover.isDark ? lbl("tooltip_night") : lbl("tooltip_day")}
+                              </span>
+                            </span>
+                          `
+                          : nothing
+                      }
                     </div>
                     <div class="cc-tt-val">
                       ${formatMetricValue(model.hover.pt.v, plotMetric, lang)}
@@ -689,9 +702,11 @@ export function renderClimatePlotStage(args: ClimatePlotStageRenderArgs): Templa
                 <span class="cc-swatch is-band"></span>
                 <span>
                   ${
-                    model.showDayNightLegend
-                      ? lbl("legend_day_night_band")
-                      : lbl("legend_target_band")
+                    isLungRoom && plotMetric === "temp"
+                      ? lbl("legend_room_temp_band")
+                      : model.showDayNightLegend
+                        ? lbl("legend_day_night_band")
+                        : lbl("legend_target_band")
                   }
                 </span>
               </span>

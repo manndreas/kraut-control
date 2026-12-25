@@ -408,6 +408,7 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: Any) -> None:
     coord.stored_state.current_run_journal.extend([snap_old, snap_new])
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
+        carbon_filter_wear_hours=7800.0,
         lights_on_shift=create_lights_on_shift(
             current_time=coord.controller_config().lights_on_time,
             target_time=(datetime(2026, 1, 1, 8, 0)).time(),
@@ -553,6 +554,16 @@ async def _validate_primary_and_ai_ws_contracts(
     ):
         payload = builder(hass, growbox=name, language="en")
         assert_matches_typeddict(payload, schema, label=label, visited=visited)
+
+    lung_climate_payload = build_climate_targets_response(
+        hass, growbox=name, language="en", scope="lung_room"
+    )
+    assert_matches_typeddict(
+        lung_climate_payload,
+        ClimateTargetsPayload,
+        label="climate_targets(lung_room)",
+        visited=visited,
+    )
 
     guide = build_field_guide_payload(hass, language="en")
     assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config", visited=visited)

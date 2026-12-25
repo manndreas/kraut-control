@@ -497,11 +497,23 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         journal_subview = next(
             v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-journal")
         )
-        logbook_cards = [
-            card
+        assert not any(
+            card.get("type") == "logbook"
             for sec in journal_subview["sections"]
             for card in sec["cards"]
-            if card.get("type") == "logbook"
+        )
+        devices_subview = next(
+            v for v in dash["views"] if v.get("subview") and str(v["path"]).endswith("-devices")
+        )
+        logbook_sections = [
+            sec
+            for sec in devices_subview["sections"]
+            if any(card.get("type") == "logbook" for card in sec["cards"])
+        ]
+        assert len(logbook_sections) == 1
+        assert logbook_sections[0]["column_span"] == 2
+        logbook_cards = [
+            card for card in logbook_sections[0]["cards"] if card.get("type") == "logbook"
         ]
         assert len(logbook_cards) == 1
         assert logbook_cards[0]["hours_to_show"] == 24
@@ -773,7 +785,7 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         language="en",
     )
     assert msg_en_unknown == (
-        "Room ventilation (manually held) → 20% (Lung-Room ventilation boost · P3)"
+        "Room ventilation (manually held) → 20% (Lung Room ventilation boost · P3)"
     )
 
     msg_de_known = format_activity_message(

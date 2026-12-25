@@ -85,6 +85,27 @@ export const JOURNAL_BASE_STYLES = css`
     --kc-tip-offset-y: 0px;
   }
 
+  /* Mobile-only quick jump to the sibling Run & Maintenance card stacked below on narrow viewports. */
+  .jr-jump-run-btn {
+    display: none;
+    min-height: 32px;
+    padding-inline: 10px;
+    font-size: var(--kc-font-xs);
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .jr-jump-run-btn ha-icon {
+    --mdc-icon-size: 14px;
+    color: var(--kc-primary-icon);
+  }
+
+  @media (max-width: 870px) {
+    .jr-jump-run-btn {
+      display: inline-flex;
+    }
+  }
+
   /* Layer 2: Calm Run Overview (1-Line Metadata + Conditional Facts + Sleek Phase Progress Bar) */
   .jr-run-summary {
     display: flex;
@@ -246,7 +267,7 @@ export const JOURNAL_BASE_STYLES = css`
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     border-inline-start: 3px solid var(--primary-color, #03a9f4);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     margin-bottom: 12px;
@@ -417,6 +438,8 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     .jr-photo-card,
     .jr-photo-img,
     .jr-inline-photo,
+    .jr-item,
+    .jr-item.is-highlighted,
     .jr-row-menu-btn,
     .jr-row-menu-item {
       transition: none;

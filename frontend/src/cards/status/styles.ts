@@ -38,7 +38,11 @@ export const STATUS_CARD_STYLES = css`
     cursor: pointer;
   }
 
-  .st-alert-item:hover {
+  .st-alert-item.is-static {
+    cursor: default;
+  }
+
+  button.st-alert-item:hover {
     background: color-mix(in srgb, var(--kc-alert-color) 17%, transparent);
     border-color: color-mix(in srgb, var(--kc-alert-color) 52%, transparent);
   }
@@ -51,11 +55,11 @@ export const STATUS_CARD_STYLES = css`
     opacity: 0.8;
   }
 
-  :host(:dir(rtl)) .st-alert-affordance[icon="mdi:arrow-right"] {
-    transform: scaleX(-1);
+  :host(:dir(rtl)) .st-alert-affordance[icon="mdi:chevron-right"] {
+    scale: -1 1;
   }
 
-  .st-alert-item:hover .st-alert-affordance {
+  button.st-alert-item:hover .st-alert-affordance {
     opacity: 1;
     color: var(--kc-primary-icon);
   }
@@ -180,6 +184,47 @@ export const STATUS_CARD_STYLES = css`
     gap: 6px;
   }
 
+  /* Display-only linked growbox pill bar (Zero-WS Lung Room status card) */
+  .st-context-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 9px;
+    padding-top: 8px;
+    padding-inline-start: 2px;
+    border-top: 1px solid var(--kc-divider);
+    min-width: 0;
+  }
+
+  .kc-chip.st-context-link-btn {
+    min-height: 26px;
+    font-weight: 500;
+    background: var(--kc-surface-recessed);
+    border-color: color-mix(in srgb, var(--primary-text-color) 14%, var(--kc-divider));
+    color: var(--primary-text-color);
+  }
+
+  .kc-chip.st-context-link-btn > ha-icon:not(.kc-drill-icon) {
+    color: var(--kc-primary-icon);
+  }
+
+  button.kc-chip.st-context-link-btn:hover {
+    border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-hover-bg);
+    color: var(--primary-text-color);
+  }
+
+  button.kc-chip.st-context-link-btn:hover .st-context-link-chev {
+    opacity: 1;
+    color: var(--kc-primary-icon);
+  }
+
+  .st-context-link-chev {
+    --mdc-icon-size: 13px;
+    margin-inline-start: -1px;
+  }
+
   /* Tier 3 — Active Context Chips (Timers & Paused Devices) + Resume Action */
   .st-footer {
     margin-top: 10px;
@@ -239,7 +284,7 @@ export const STATUS_CARD_STYLES = css`
   .kc-chip.st-metric-chip.is-ok,
   .kc-chip.st-metric-chip.is-info,
   .kc-chip.st-metric-chip.is-quiet {
-    background: color-mix(in srgb, var(--kc-surface-subtle) 52%, var(--kc-surface-card));
+    background: var(--kc-surface-recessed);
     border-color: color-mix(in srgb, var(--primary-text-color) 14%, var(--kc-divider));
     font-weight: 500;
   }
@@ -303,8 +348,11 @@ export const STATUS_CARD_STYLES = css`
     font-weight: 400;
   }
 
-  /* Lung-Room intake footer row */
+  /* Lung-Room intake footer row (sibling <kc-tooltip> keeps >= 8px clearance for touch halo) */
   .st-lung-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-width: 0;
   }
 
@@ -320,6 +368,7 @@ export const STATUS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex: 1 1 auto;
     width: calc(100% + 12px);
     min-height: 28px;
     margin: 0;
@@ -336,6 +385,20 @@ export const STATUS_CARD_STYLES = css`
     cursor: pointer;
     transition: background-color 0.15s ease;
     min-width: 0;
+  }
+
+  .st-lung-wrap.has-tip .st-lung-row {
+    width: auto;
+    margin-inline: -6px 0;
+    padding-inline: 6px 2px;
+  }
+
+  .st-lung-tip {
+    --kc-tip-size: 15px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+    --kc-tip-offset-y: 0px;
+    flex-shrink: 0;
   }
 
   .st-lung-row.is-static {
@@ -391,8 +454,12 @@ export const STATUS_CARD_STYLES = css`
     transition: opacity 0.15s ease, color 0.15s ease;
   }
 
-  :host(:dir(rtl)) .st-lung-chevron {
-    transform: scaleX(-1);
+  .st-lung-chevron[icon="mdi:chevron-right"] {
+    margin-inline-end: -2px;
+  }
+
+  :host(:dir(rtl)) .st-lung-chevron[icon="mdi:chevron-right"] {
+    scale: -1 1;
   }
 
   /* Live climate actuator chips */
@@ -417,7 +484,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .kc-chip.st-act-chip.tone-idle {
-    background: color-mix(in srgb, var(--kc-surface-subtle) 45%, var(--kc-surface-card));
+    background: var(--kc-surface-recessed);
     border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--kc-divider));
     color: var(--kc-text-muted);
   }

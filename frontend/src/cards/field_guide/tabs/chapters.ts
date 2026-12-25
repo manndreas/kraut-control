@@ -189,6 +189,7 @@ export function renderChaptersTab({
                   className: "glossary-row-link",
                   title: src.ariaLabel,
                   ariaLabel: src.ariaLabel,
+                  externalSuffix: t.external_link_suffix,
                 })}
                 <p class="glossary-def">${item.def}</p>
               </article>
@@ -221,6 +222,7 @@ export function renderChaptersTab({
                   className: "chapter-link",
                   title: t.read_chapter,
                   ariaLabel: `${ch.num} ${ch.title}${formatDashSep(loc.number_locale)}${t.read_chapter}`,
+                  externalSuffix: t.external_link_suffix,
                 })}
                 <ul class="chapter-points">
                   ${(ch.points || []).map((pt) => html`<li>${pt}</li>`)}
@@ -332,6 +334,7 @@ export function renderChaptersTab({
               ${renderExternalLink(docsUrl(glossFile), t.open_glossary, {
                 leadingIcon: "mdi:book-open-outline",
                 className: "hb-footer-link",
+                externalSuffix: t.external_link_suffix,
               })}
             </div>
           `

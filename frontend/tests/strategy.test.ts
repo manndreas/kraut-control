@@ -164,3 +164,34 @@ test("Strategies handle missing config, language fallbacks, path/room overrides,
   );
   assert.equal(secNeg.column_span, undefined);
 });
+
+test("Dashboard strategy defensively filters settings view for non-admin users", async () => {
+  const backendDashboard = {
+    title: "KrautControl",
+    views: [
+      { path: "overview", title: "Overview" },
+      { path: "flower-tent", title: "Flower Tent" },
+      { path: "settings", title: "Settings" },
+    ],
+  };
+
+  const nonAdminHass: HomeAssistant = {
+    user: { is_admin: false },
+    callWS: async <T = unknown>(): Promise<T> => ({ ...backendDashboard }) as T,
+  };
+  const nonAdminDash = await KrautControlDashboardStrategy.generate({}, nonAdminHass);
+  assert.deepEqual(
+    (nonAdminDash.views as Array<{ path: string }>).map((v) => v.path),
+    ["overview", "flower-tent"],
+  );
+
+  const adminHass: HomeAssistant = {
+    user: { is_admin: true },
+    callWS: async <T = unknown>(): Promise<T> => ({ ...backendDashboard }) as T,
+  };
+  const adminDash = await KrautControlDashboardStrategy.generate({}, adminHass);
+  assert.deepEqual(
+    (adminDash.views as Array<{ path: string }>).map((v) => v.path),
+    ["overview", "flower-tent", "settings"],
+  );
+});

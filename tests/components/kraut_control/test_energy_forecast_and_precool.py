@@ -1066,5 +1066,5 @@ def test_energy_forecast_edge_cases_dim_curve_linear_fit_and_drying_fallback() -
         phase_energy_hours=4.0,  # < 12h -> no direct rate; cur_light_index == 0.0
     )
     assert proj_dry is not None
-    assert proj_dry.assumed_remaining_days == 10
+    assert proj_dry.assumed_remaining_days == 14
     assert proj_dry.phase_breakdown[0].projected_daily_kwh > 0.0

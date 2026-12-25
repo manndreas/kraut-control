@@ -354,7 +354,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
       },
     ],
     field_guide_path: "/kraut-control/field-guide",
-    chapter_label: "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing",
+    chapter_label: "Vollständiges Kapitel lesen: 08 – Ernte, Trocknung & Curing",
     chapter_url: "https://example.invalid/ch08.md",
   });
 
@@ -387,11 +387,13 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     expect(moreInfoId).toBe("select.blutezelt_growth_phase");
 
     const guideBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-guide-btn");
-    const chapterLink = card.shadowRoot?.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
+    const chapterLink = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      'button.pt-chapter-link[data-action="open-handbook-chapter"]',
+    );
     expect(guideBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
     expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    expect(chapterLink!.getAttribute("aria-label")).toBe(
-      "Vollständiges Kapitel lesen: 08 — Ernte, Trocknung & Curing (öffnet in neuem Tab)",
+    expect(chapterLink!.textContent?.trim()).toContain(
+      "Vollständiges Kapitel lesen: 08 – Ernte, Trocknung & Curing",
     );
 
     for (const width of ["412px", "360px"]) {
@@ -1825,8 +1827,8 @@ test("enriched status-card and compact run-card mirror directional icons and kee
 
     const lungChevron = await waitForShadow<HTMLElement>(statusCard, ".st-lung-chevron");
     const alertArrow = statusCard.shadowRoot!.querySelector<HTMLElement>(".st-alert-affordance")!;
-    expect(getComputedStyle(lungChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
-    expect(getComputedStyle(alertArrow).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
+    expect(getComputedStyle(lungChevron).scale).toBe("-1 1");
+    expect(getComputedStyle(alertArrow).scale).toBe("-1 1");
     assertZeroOverflow(statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
 
     const runHeadChevron = await waitForShadow<HTMLElement>(runCard, ".run-head-chevron");

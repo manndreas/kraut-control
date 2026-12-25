@@ -65,9 +65,9 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-scope-select {
     min-height: 36px;
     height: 36px;
-    padding-inline: 12px 32px;
-    background-position: right 9px center;
-    border-radius: var(--kc-radius-s);
+    padding-inline: 14px 34px;
+    background-position: right 11px center;
+    border-radius: var(--kc-radius-pill);
     font-size: var(--kc-font-s);
     font-weight: 500;
     line-height: 1.2;
@@ -76,7 +76,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   :host(:dir(rtl)) .sh-scope-select {
-    background-position: left 9px center;
+    background-position: left 11px center;
   }
 
   /* Skeleton loading chrome */
@@ -144,7 +144,7 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 14px 16px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     --mdc-icon-size: 24px;
   }
@@ -210,7 +210,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 100%;
     min-height: 36px;
     height: 36px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     padding-block: 0;
     padding-inline-start: 35px;
     padding-inline-end: 12px;
@@ -247,11 +247,11 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-expert-toggle {
     min-height: 36px;
     height: 36px;
-    padding-inline: 12px;
-    border-radius: var(--kc-radius-s);
+    padding-inline: 14px;
+    border-radius: var(--kc-radius-pill);
     background: transparent;
     font-size: var(--kc-font-s);
-    font-weight: 400;
+    font-weight: 500;
     gap: 6px;
     --mdc-icon-size: 15px;
   }
@@ -448,7 +448,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 100%;
     min-height: 36px;
     height: 36px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
     font-weight: 500;
   }
@@ -483,30 +483,25 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 6px 12px;
-    padding: 0;
-    min-height: 24px;
+    gap: 6px 10px;
+    padding: 0 0 2px;
+    min-height: 28px;
     min-width: 0;
   }
 
-  .sh-context-title {
+  .sh-context-scope {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
-    font-size: var(--kc-font-s);
-    font-weight: 500;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
     color: var(--secondary-text-color);
     line-height: 1.25;
-    --mdc-icon-size: 16px;
+    --mdc-icon-size: 15px;
     min-width: 0;
   }
 
-  .sh-context-title ha-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
+  .sh-context-scope ha-icon {
     color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
@@ -516,10 +511,27 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
 
   .sh-context-chips .kc-chip {
     font-weight: 400;
+  }
+
+  .sh-context-nav-btn {
+    min-height: 28px;
+    height: 28px;
+    margin-inline-start: auto;
+    padding-inline: 10px;
+    padding-block: 5px 3px;
+    font-size: var(--kc-font-xs);
+    gap: 4px;
+    --mdc-icon-size: 14px;
+  }
+
+  .sh-context-nav-btn .kc-drill-icon {
+    --mdc-icon-size: 14px;
+    color: var(--kc-primary-icon);
   }
 
   /* Topic Group rhythm: flush with row left/right edges, no heavy shaded bar */
@@ -536,7 +548,7 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 12px;
-    padding: 2px 0 12px;
+    padding: 2px 0 10px;
     border-bottom: 1px solid var(--kc-divider);
     min-width: 0;
   }
@@ -544,17 +556,17 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-group-title-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     min-width: 0;
-    --mdc-icon-size: 20px;
+    --mdc-icon-size: 18px;
   }
 
   .sh-group-title-wrap ha-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
@@ -574,7 +586,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-group-title {
-    font-size: var(--kc-font-l);
+    font-size: var(--kc-font-subhead);
     font-weight: 500;
     color: var(--primary-text-color);
     line-height: 1.3;
@@ -614,7 +626,7 @@ export const SETTINGS_CARD_STYLES = css`
     border: 1px dashed var(--kc-divider);
     font-size: var(--kc-font-s);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .sh-subblocks-wrap {
@@ -630,7 +642,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 15px;
   }
 
@@ -639,7 +651,7 @@ export const SETTINGS_CARD_STYLES = css`
     margin-top: 12px;
     border: 1px solid var(--kc-divider);
     border-radius: var(--kc-radius-m);
-    background: color-mix(in srgb, var(--kc-surface-subtle) 55%, var(--kc-surface-card));
+    background: var(--kc-surface-recessed);
     overflow: visible;
   }
 
@@ -792,6 +804,17 @@ export const SETTINGS_CARD_STYLES = css`
     background: var(--warning-color, #ffa600);
   }
 
+  .sh-row.is-highlighted,
+  .sh-pair-slot.is-highlighted {
+    border-radius: var(--kc-radius-s);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
+    transition: background-color 0.25s ease;
+  }
+
+  .sh-row.is-highlighted::before {
+    background: var(--primary-color, #03a9f4);
+  }
+
   .sh-row-info {
     display: flex;
     flex-direction: column;
@@ -826,7 +849,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-row-desc {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.45;
     max-width: 68ch;
     overflow-wrap: anywhere;
@@ -853,7 +876,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-badge.is-expert {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     color: var(--kc-text-muted);
   }
@@ -879,7 +902,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1.4;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 14px;
     overflow-wrap: anywhere;
   }
@@ -1007,7 +1030,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-pair-summary {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .sh-pair-grid {
@@ -1024,7 +1047,7 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 12px 14px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: color-mix(in srgb, var(--kc-surface-subtle) 55%, var(--kc-surface-card));
+    background: var(--kc-surface-recessed);
     min-width: 0;
   }
 
@@ -1141,7 +1164,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-default-text {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
   }
@@ -1192,9 +1215,9 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 34px;
     height: 36px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-input);
     color: var(--primary-text-color);
     font: inherit;
     font-size: 17px;
@@ -1220,7 +1243,7 @@ export const SETTINGS_CARD_STYLES = css`
     min-height: 36px;
     height: 36px;
     padding: 0 6px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     text-align: center;
     font-size: var(--kc-font-s);
     font-variant-numeric: tabular-nums;
@@ -1234,7 +1257,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     white-space: nowrap;
   }
 
@@ -1243,7 +1266,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .sh-switch-btn {
@@ -1257,7 +1280,7 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 3px;
     border-radius: 999px;
     border: 1.5px solid var(--secondary-text-color);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     cursor: pointer;
     flex-shrink: 0;
     transition: background-color 0.16s ease, border-color 0.16s ease;
@@ -1304,7 +1327,7 @@ export const SETTINGS_CARD_STYLES = css`
     max-width: 210px;
     min-height: 36px;
     height: 36px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
     font-weight: 400;
   }
@@ -1314,17 +1337,150 @@ export const SETTINGS_CARD_STYLES = css`
     min-height: 36px;
     height: 36px;
     padding: 0 8px;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
     font-variant-numeric: tabular-nums;
     font-weight: 400;
   }
 
   .sh-icon-btn {
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-m);
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 16px;
+  }
+
+  /* Keeps option controls aligned on the same desktop column axis as sibling rows with [↗]. */
+  .sh-ctrl-spacer {
+    display: inline-block;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+  }
+
+  .sh-pair-slot .sh-ctrl-spacer {
+    display: none;
+  }
+
+  /* Gradual lights-on shift inline disclosure inside the lights_on_time row */
+  .sh-shift-wrap {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 2px;
+    min-width: 0;
+  }
+
+  .sh-shift-active {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 8px 12px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 36%, var(--kc-divider));
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 10%, var(--kc-surface-card));
+    min-width: 0;
+  }
+
+  .sh-shift-active-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--primary-text-color);
+    line-height: 1.35;
+    --mdc-icon-size: 16px;
+    min-width: 0;
+  }
+
+  .sh-shift-active-text ha-icon {
+    color: var(--kc-primary-icon);
+    flex-shrink: 0;
+  }
+
+  .sh-shift-cancel-btn {
+    flex-shrink: 0;
+  }
+
+  .sh-shift-trigger-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .sh-shift-toggle-btn {
+    font-weight: 500;
+  }
+
+  .sh-shift-toggle-btn.is-active {
+    border-color: var(--primary-color, #03a9f4);
+    background: var(--kc-hover-bg);
+  }
+
+  .sh-shift-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--kc-radius-m);
+    border: 1px solid var(--kc-divider);
+    background: var(--kc-surface-recessed);
+    min-width: 0;
+  }
+
+  .sh-shift-feedback {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sh-shift-hint {
+    margin: 0;
+    font-size: var(--kc-font-xs);
+    line-height: 1.45;
+    color: var(--kc-text-muted);
+  }
+
+  .sh-shift-inputs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: flex-end;
+    min-width: 0;
+  }
+
+  .sh-shift-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .sh-shift-field-lbl {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    color: var(--kc-text-muted);
+    line-height: 1.3;
+  }
+
+  .sh-shift-error {
+    font-size: var(--kc-font-xs);
+    font-weight: 500;
+    line-height: 1.35;
+    color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
+  }
+
+  .sh-shift-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   /* Inline confirmation bar grid span */
@@ -1366,7 +1522,7 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 14px 16px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     min-width: 0;
   }
 
@@ -1482,8 +1638,8 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 6px;
     min-height: 36px;
     height: 36px;
-    padding: 0 12px;
-    border-radius: var(--kc-radius-s);
+    padding: 0 14px;
+    border-radius: var(--kc-radius-pill);
     text-decoration: none;
     font-size: var(--kc-font-s);
     font-weight: 500;
@@ -1709,6 +1865,10 @@ export const SETTINGS_CARD_STYLES = css`
       width: 100%;
       max-width: 140px;
     }
+
+    .sh-ctrl-spacer {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1719,7 +1879,12 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-switch-thumb,
     .sh-icon-btn,
     .sh-link-btn,
+    .sh-context-nav-btn,
     .sh-hw-link,
+    .sh-row,
+    .sh-row.is-highlighted,
+    .sh-pair-slot,
+    .sh-pair-slot.is-highlighted,
     .sh-inactive-chevron,
     .sh-unconfigured-chevron {
       transition: none;

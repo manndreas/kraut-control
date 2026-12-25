@@ -11,7 +11,7 @@ export const JOURNAL_PANELS_STYLES = css`
     padding: 12px 14px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     margin-bottom: 12px;
     display: flex;
     flex-direction: column;
@@ -207,7 +207,7 @@ export const JOURNAL_PANELS_STYLES = css`
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     --kc-md-quote-accent: #7e57c2;
   }
 
@@ -235,7 +235,7 @@ export const JOURNAL_PANELS_STYLES = css`
     padding: 6px 8px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
 
   .jr-ai-prov-list dt {
@@ -477,7 +477,7 @@ export const JOURNAL_PANELS_STYLES = css`
     gap: 8px;
     padding: 8px 14px;
     border-top: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
 
   .jr-lb-caption-input {

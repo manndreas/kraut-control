@@ -103,16 +103,19 @@ async def test_ws_push_subscriptions_deliver_initial_coalesced_and_filtered_upda
     await coord1.async_add_journal_entry(text="Push note", category="note")
     async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="journal")
     async_notify_frontend_update(hass, entry_id=entry1.entry_id, topic="journal")
-    await conn.wait_for_messages(2)
+    await conn.wait_for_messages(3)
     await _drain_loop(hass)
 
     pushed_by_id = {m["id"]: m["event"] for m in conn.messages}
-    assert set(pushed_by_id.keys()) == {1, 3}
+    assert set(pushed_by_id.keys()) == {1, 3, 8}
     assert pushed_by_id[1]["journal_count"] == 1
     assert pushed_by_id[3]["runs"][0]["journal_count"] == 1
+    assert pushed_by_id[8]["journal_entry_count"] == 1
+    assert pushed_by_id[8]["journal_photo_count"] == 0
     # Static UI labels live in per-card frontend i18n modules and are never sent over WS.
     assert "labels" not in pushed_by_id[1]
     assert "labels" not in pushed_by_id[3]
+    assert "labels" not in pushed_by_id[8]
     conn.messages.clear()
 
     # 3b) Unchanged ticks are deduplicated across all 10 streams (ignoring server_now_utc)
@@ -767,3 +770,160 @@ async def test_ws_snooze_action_hint_rejects_non_finite_minutes(
                 idx,
                 {"ok": True, "code": "open_window_cool", "dismissed": False},
             )
+
+
+async def test_ws_subscribe_climate_targets_lung_room_receives_sibling_pushes(
+    hass: HomeAssistant,
+) -> None:
+    """scope='lung_room' climate_targets pushes on sibling-tent ticks and ignores other rooms."""
+    from types import MappingProxyType
+
+    from custom_components.kraut_control.const import (
+        CONF_MAX_ROOM_RH_PCT,
+        CONF_ROOM_HUMIDITY_SENSORS,
+        CONF_ROOM_NAME,
+        CONF_ROOM_TEMP_SENSORS,
+        SUBENTRY_TYPE_LUNG_ROOM,
+    )
+
+    hass.states.async_set("sensor.sub_lr_t0", "24.0")
+    hass.states.async_set("sensor.sub_lr_h0", "55.0")
+    hass.states.async_set("sensor.sub_lr_t1", "24.5")
+    hass.states.async_set("sensor.sub_lr_h1", "54.0")
+    hass.states.async_set("sensor.sub_lr_t2", "23.0")
+    hass.states.async_set("sensor.sub_lr_h2", "58.0")
+    hass.states.async_set("sensor.sub_lr_t3", "25.0")
+    hass.states.async_set("sensor.sub_lr_h3", "50.0")
+    hass.states.async_set("sensor.sub_lr_rt1", "20.0")
+    hass.states.async_set("sensor.sub_lr_rh1", "46.0")
+    hass.states.async_set("sensor.sub_lr_rt2", "19.0")
+    hass.states.async_set("sensor.sub_lr_rh2", "44.0")
+
+    # Tent 0 has no Lung Room (loaded[0] tests omitted-growbox fallback scoping too)
+    no_lr = make_growbox_entry(
+        name="Sub Plain Tent",
+        temp_sensors=("sensor.sub_lr_t0",),
+        humidity_sensors=("sensor.sub_lr_h0",),
+    )
+    # Tent A & Tent B share Lung Room "Grow Room"
+    tent_a = make_growbox_entry(
+        name="Sub Room Tent A",
+        temp_sensors=("sensor.sub_lr_t1",),
+        humidity_sensors=("sensor.sub_lr_h1",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTSUBLRA000000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Grow Room",
+                "unique_id": "grow_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Grow Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.sub_lr_rt1"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.sub_lr_rh1"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    tent_b = make_growbox_entry(
+        name="Sub Room Tent B",
+        temp_sensors=("sensor.sub_lr_t2",),
+        humidity_sensors=("sensor.sub_lr_h2",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTSUBLRB000000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Grow Room",
+                "unique_id": "grow_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Grow Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.sub_lr_rt1"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.sub_lr_rh1"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    # Tent C is in a separate Lung Room "Other Room"
+    tent_c = make_growbox_entry(
+        name="Sub Other Room Tent",
+        temp_sensors=("sensor.sub_lr_t3",),
+        humidity_sensors=("sensor.sub_lr_h3",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTSUBLRC000000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Other Room",
+                "unique_id": "other_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Other Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.sub_lr_rt2"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.sub_lr_rh2"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    for entry in (no_lr, tent_a, tent_b, tent_c):
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ws_handlers = hass.data["websocket_api"]
+    handler, schema = ws_handlers[WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS]
+
+    # Subscribe with omitted growbox (falls back to Tent A + sibling Tent B in "Grow Room")
+    conn_lr = FakeWsConnection()
+    handler(
+        hass,
+        conn_lr,
+        schema({"id": 91, "type": WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS, "scope": "lung_room"}),
+    )
+    await conn_lr.wait_for_messages(1)
+    initial_deltas = conn_lr.messages[0]["event"]["room_diagnostics"]["moisture_deltas"]
+    assert [d["growbox"] for d in initial_deltas] == ["Sub Room Tent A", "Sub Room Tent B"]
+    orig_b_delta = initial_deltas[1]["delta_g_m3"]
+    conn_lr.messages.clear()
+
+    # Unrelated Tent C tick is ignored even if Tent B state would differ
+    async_notify_frontend_update(hass, entry_id=tent_c.entry_id, topic="tick")
+    await _drain_loop(hass)
+    assert conn_lr.messages == []
+
+    # Sibling Tent B humidity rises -> Tent B tick pushes fresh moisture_deltas to Lung Room sub!
+    hass.states.async_set("sensor.sub_lr_h2", "72.0")
+    await tent_b.runtime_data.coordinator.async_refresh()
+    await conn_lr.wait_for_messages(1)
+    pushed_deltas = conn_lr.messages[-1]["event"]["room_diagnostics"]["moisture_deltas"]
+    assert pushed_deltas[1]["delta_g_m3"] != orig_b_delta
+
+    # Growbox-scoped subscription on Tent A remains strictly isolated from sibling Tent B ticks
+    conn_gb = FakeWsConnection()
+    handler(
+        hass,
+        conn_gb,
+        schema(
+            {
+                "id": 92,
+                "type": WS_TYPE_SUBSCRIBE_CLIMATE_TARGETS,
+                "growbox": "Sub Room Tent A",
+                "scope": "growbox",
+            }
+        ),
+    )
+    await conn_gb.wait_for_messages(1)
+    conn_gb.messages.clear()
+    async_notify_frontend_update(hass, entry_id=tent_b.entry_id, topic="tick")
+    await _drain_loop(hass)
+    assert conn_gb.messages == []
+
+    conn_lr.subscriptions[91]()
+    conn_gb.subscriptions[92]()
+    for entry in (no_lr, tent_a, tent_b, tent_c):
+        assert await hass.config_entries.async_unload(entry.entry_id)

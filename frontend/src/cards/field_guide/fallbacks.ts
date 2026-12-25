@@ -216,7 +216,7 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
   {
     substrate: "living_soil",
     names: {
-      en: "Living Soil",
+      en: "Living soil",
       de: "Living Soil",
     },
     veg_vwc_pct: [48, 60],

@@ -29,6 +29,7 @@ import { extractHaErrorMessage } from "../../errors.ts";
 import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep } from "../../shared/format.ts";
+import { rememberActiveGrowbox, requestRunHandoff } from "../../shared/nav_handoff.ts";
 import {
   KC_ALERT_STYLES,
   KC_BULLET_GAUGE_STYLES,
@@ -86,6 +87,7 @@ import { CURING_CARD_STYLES } from "./styles.ts";
 
 const _AGE_TICK_MS = 60_000;
 const _OPTIMISTIC_SERVER_SYNC_GRACE_MS = 5_000;
+const _INTEGRATION_SETTINGS_PATH = "/config/integrations/integration/kraut_control";
 
 export class KrautControlCuringCard extends LitElement {
   static override styles = [
@@ -148,6 +150,9 @@ export class KrautControlCuringCard extends LitElement {
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
       onData: (payload) => {
+        if (payload.found && payload.entry_id) {
+          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        }
         this._nowMs = this._widget.serverNowMs();
         this._reconcileOptimisticBurps(payload.containers || []);
         this._reconcileBurpSelection(payload);
@@ -505,6 +510,7 @@ export class KrautControlCuringCard extends LitElement {
     drying: CuringDryingPayload,
     journalPath: string | null | undefined,
     lang: string,
+    entryId?: string,
   ): TemplateResult {
     const tone = equilibriumTone(drying.equilibrium_state);
     const icon = equilibriumIcon(drying.equilibrium_state);
@@ -513,6 +519,18 @@ export class KrautControlCuringCard extends LitElement {
     const hoursStr = formatCompactNum(drying.equilibrium_hours, lang);
     const targetStr = formatCompactNum(drying.equilibrium_target_hours, lang);
     const [minDays, maxDays] = drying.typical_days_band;
+    const plannedDays =
+      drying.planned_drying_is_custom &&
+      typeof drying.planned_drying_days === "number" &&
+      drying.planned_drying_days > 0
+        ? Math.round(drying.planned_drying_days)
+        : null;
+    const dryingDayRef = plannedDays
+      ? this._t("drying_day_planned", { days: plannedDays })
+      : this._t("drying_day_target", {
+          min: Math.round(minDays),
+          max: Math.round(maxDays),
+        });
     const [eqLow, eqHigh] = drying.equilibrium_rh_band;
     const [rhLow, rhHigh] = drying.rh_check.band;
     const dryingTooltip = this._t("drying_tooltip", {
@@ -570,12 +588,7 @@ export class KrautControlCuringCard extends LitElement {
           </div>
           <div class="cur-day-meta kc-tabular">
             <span class="cur-day-val">${this._t("drying_day", { day: drying.drying_day })}</span>
-            <span class="cur-day-ref">
-              ${this._t("drying_day_target", {
-                min: Math.round(minDays),
-                max: Math.round(maxDays),
-              })}
-            </span>
+            <span class="cur-day-ref">${dryingDayRef}</span>
           </div>
         </div>
 
@@ -616,10 +629,21 @@ export class KrautControlCuringCard extends LitElement {
                     type="button"
                     class="kc-btn-secondary"
                     data-open-run="true"
-                    @click=${() => navigateToLovelacePath(journalPath)}
+                    @click=${() => {
+                      requestRunHandoff({
+                        ...(entryId ? { entryId } : {}),
+                        tab: "overview",
+                        scrollTo: "lifecycle",
+                      });
+                      navigateToLovelacePath(journalPath);
+                    }}
                   >
                     <span>${this._t("eq_next_step_btn")}</span>
-                    <ha-icon icon="mdi:arrow-right" aria-hidden="true"></ha-icon>
+                    <ha-icon
+                      class="kc-drill-icon cur-next-chev"
+                      icon="mdi:chevron-right"
+                      aria-hidden="true"
+                    ></ha-icon>
                   </button>
                 </div>
               `
@@ -674,7 +698,7 @@ export class KrautControlCuringCard extends LitElement {
         : this._t("burp_banner_multi", { count: dueContainers.length, names });
     return html`
       <div
-        class="kc-alert is-error cur-burp-banner"
+        class="kc-alert is-warn cur-burp-banner"
         data-burp-banner="true"
       >
         <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
@@ -1007,6 +1031,30 @@ export class KrautControlCuringCard extends LitElement {
     `;
   }
 
+  private _isAdminUser(): boolean {
+    return this._widget.hass?.user?.is_admin !== false;
+  }
+
+  private _openIntegrationSettings = (): void => {
+    navigateToLovelacePath(_INTEGRATION_SETTINGS_PATH);
+  };
+
+  private _renderAddContainerButton(): TemplateResult | typeof nothing {
+    if (!this._isAdminUser()) return nothing;
+    return html`
+      <button
+        type="button"
+        class="kc-btn-secondary cur-add-jar-btn"
+        data-add-curing-container="true"
+        @click=${this._openIntegrationSettings}
+      >
+        <ha-icon icon="mdi:plus-circle-outline" aria-hidden="true"></ha-icon>
+        <span>${this._t("add_container_btn")}</span>
+        <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+      </button>
+    `;
+  }
+
   private _renderHeader(growboxName?: string): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
     return renderCardHeader({
@@ -1087,6 +1135,7 @@ export class KrautControlCuringCard extends LitElement {
     if (!drying && containers.length === 0) {
       if (data.phase === "curing") {
         const day = data.phase_day ?? 1;
+        const addBtn = this._renderAddContainerButton();
         return html`
           <ha-card>
             ${this._renderHeader(data.growbox)}
@@ -1098,6 +1147,7 @@ export class KrautControlCuringCard extends LitElement {
                 extraClass: "cur-empty-inline",
                 dataState: "empty-curing",
               })}
+              ${addBtn !== nothing ? html`<div class="cur-empty-actions">${addBtn}</div>` : nothing}
             </div>
           </ha-card>
         `;
@@ -1118,7 +1168,14 @@ export class KrautControlCuringCard extends LitElement {
     const labels = this._labels();
     const sharedScale = computeSharedJarScale(containers);
     const showCuringContext = !drying && data.phase === "curing" && containers.length > 0;
-    const effectiveJournalPath = this._config.journal_path || data.journal_path;
+    const effectiveJournalPath =
+      "journal_path" in this._config && this._config.journal_path !== undefined
+        ? typeof this._config.journal_path === "string"
+          ? this._config.journal_path.trim()
+          : ""
+        : typeof data.journal_path === "string"
+          ? data.journal_path.trim()
+          : "";
     const lastLoggedAge = formatRelativeBurpAge(this._lastLoggedAt, nowMs, labels);
     const burpBtnLabel = this._loggingBurp
       ? this._t("log_burp_saving")
@@ -1138,7 +1195,7 @@ export class KrautControlCuringCard extends LitElement {
             ${showBurpBanner ? this._renderBurpBanner(dueContainers) : nothing}
           </div>
 
-          ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang) : nothing}
+          ${drying ? this._renderDryingBlock(drying, effectiveJournalPath, lang, data.entry_id) : nothing}
 
           ${showCuringContext ? this._renderCuringContextBlock(data.phase_day ?? 1, containers, lang) : nothing}
 
@@ -1160,7 +1217,16 @@ export class KrautControlCuringCard extends LitElement {
                   </div>
                   ${this._renderGaugeLegend(containers, lang)}
                 `
-              : nothing
+              : (data.phase === "drying" || data.phase === "curing") && this._isAdminUser()
+                ? html`
+                    <div class="cur-empty-jars-row" data-empty-drying-containers="true">
+                      <span class="cur-empty-jars-hint">
+                        ${this._t("empty_drying_containers_hint")}
+                      </span>
+                      ${this._renderAddContainerButton()}
+                    </div>
+                  `
+                : nothing
           }
 
           ${

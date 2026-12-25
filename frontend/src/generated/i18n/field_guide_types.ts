@@ -29,6 +29,8 @@ export interface FieldGuideUiStrings {
   diag_search_clear: string;
   diag_search_no_matches: string;
   read_chapter: string;
+  read_chapter_handbook: string;
+  external_link_suffix: string;
   calc_tabs: {
     dli: string;
     vpd: string;
@@ -237,6 +239,8 @@ export interface FieldGuideUiStrings {
   ai_readonly_tip: string;
   ai_prompts_label: string;
   ai_setup_hint: string;
+  ai_setup_open_settings: string;
+  ai_setup_open_integration: string;
   ai_focus_placeholder: string;
   ai_focus_clear: string;
   ai_run_btn: string;

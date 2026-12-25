@@ -341,8 +341,8 @@ describe("KrautControlNavCard loading, badges, empty states, error recovery, and
       );
       assert.ok(faultBadge.textContent!.includes("2 faults"));
       assert.ok(root.textContent!.includes("2 / 4 active · 1 paused"));
-      assert.ok(root.textContent!.includes("Run & Journal"));
-      assert.ok(root.textContent!.includes("Devices & Control"));
+      assert.ok(root.textContent!.includes("Run & journal"));
+      assert.ok(root.textContent!.includes("Devices & control"));
 
       const devicesBtn = root.querySelector('button[data-nav="devices"]') as HTMLButtonElement;
       assert.ok(devicesBtn);

@@ -6,7 +6,7 @@
 
 export const RUN_CARD_I18N = {
   "en": {
-    "title": "Run & Maintenance",
+    "title": "Run & maintenance",
     "loading": "Loading run, energy & maintenance data…",
     "load_error": "Could not load run overview.",
     "retry": "Retry",
@@ -15,7 +15,7 @@ export const RUN_CARD_I18N = {
     "run_day_short": "Day {day}",
     "phase_day_short": "Phase day {day}",
     "phase_day_ratio_short": "Phase day {day}/{planned}",
-    "tabs_label": "Run & Maintenance sections",
+    "tabs_label": "Run & maintenance sections",
     "tab_overview": "Overview",
     "tab_plan": "Plan",
     "tab_plan_harvest": "Plan & harvest",
@@ -23,7 +23,7 @@ export const RUN_CARD_I18N = {
     "teaser_open_plan": "Open plan & harvest",
     "teaser_open_phase_plan": "Open phase plan",
     "teaser_open_energy": "Open energy details",
-    "compact_open_journal": "Open Run & Journal",
+    "compact_open_journal": "Open Run & journal",
     "teaser_forecast_short": "Forecast {cost}",
     "stability_current_label": "Current stability",
     "stability_run_avg_label": "Run average",
@@ -135,7 +135,7 @@ export const RUN_CARD_I18N = {
     "trichome_note_placeholder": "e.g. upper colas mostly cloudy…",
     "trichome_sum_error": "Percentages must sum to 100% (currently {sum}%).",
     "trichome_save_btn": "Save check",
-    "trichome_saved_toast": "Trichome check saved to Grow Journal.",
+    "trichome_saved_toast": "Trichome check saved to grow journal.",
     "harvest_checklist_heading": "Pre-harvest checklist",
     "harvest_check_trichomes_done": "Trichomes inspected ({count} checks)",
     "harvest_check_trichomes_done_one": "Trichomes inspected (1 check)",
@@ -175,7 +175,15 @@ export const RUN_CARD_I18N = {
     "toast_finish_drying": "Run archived — switched {growbox} to 60/60 Drying.",
     "toast_finish_curing": "Drying recorded — switched {growbox} to Curing.",
     "toast_start_new": "Started a new grow run in {growbox}.",
-    "action_error": "Action failed:"
+    "action_error": "Action failed:",
+    "journal_entries_one": "1 entry",
+    "journal_entries_many": "{count} entries",
+    "journal_photos_one": "1 photo",
+    "journal_photos_many": "{count} photos",
+    "tariff_edit_title": "Edit electricity tariff in Settings Hub",
+    "dry_yield_label": "Dry yield (g, optional)",
+    "dry_yield_placeholder": "e.g. 120.5",
+    "dry_yield_range_error": "Enter a number between 0 and 10,000 g (or leave blank)."
   },
   "de": {
     "title": "Durchgang & Wartung",
@@ -267,9 +275,9 @@ export const RUN_CARD_I18N = {
     "phase_plan_custom_badge": "Angepasst",
     "phase_plan_saved_toast": "Phasenplan aktualisiert.",
     "phase_plan_reset_toast": "Phasenplan auf Genetik-Standard zurückgesetzt.",
-    "shift_badge": "Licht-Verschiebung {current} → {target} ({done}/{total})",
+    "shift_badge": "Lichtverschiebung {current} → {target} ({done}/{total})",
     "shift_cancel_btn": "Verschiebung abbrechen",
-    "shift_cancelled_toast": "Sanfte Licht-Verschiebung abgebrochen.",
+    "shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
     "harvest_heading": "Erntereife",
     "harvest_tooltip_label": "Hinweis zur Erntereife",
     "harvest_tooltip": "Rein beratend: verfolgt das Blütetag-Fenster, strukturierte Trichom-Checks, die 60/60-Trocknungsbereitschaft des Lung Rooms und optional ein Ernte-Zeitfenster vor Lichtbeginn. Steuert niemals Licht oder Phasenwechsel.",
@@ -339,7 +347,7 @@ export const RUN_CARD_I18N = {
     "confirm_start_new_yes": "Durchgang starten",
     "confirm_reset_plan": "Phasenplan für {growbox} auf die Genetik-Standardwerte zurücksetzen?",
     "confirm_reset_plan_yes": "Zurücksetzen",
-    "confirm_cancel_shift": "Aktive sanfte Licht-Verschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
+    "confirm_cancel_shift": "Aktive schrittweise Lichtverschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
     "confirm_cancel_shift_yes": "Verschiebung abbrechen",
     "working_btn": "Wird ausgeführt…",
     "cancel_btn": "Abbrechen",
@@ -347,7 +355,15 @@ export const RUN_CARD_I18N = {
     "toast_finish_drying": "Durchgang archiviert – {growbox} auf 60/60-Trocknung umgestellt.",
     "toast_finish_curing": "Trocknung gespeichert – {growbox} auf Curing umgestellt.",
     "toast_start_new": "Neuer Durchgang in {growbox} gestartet.",
-    "action_error": "Aktion fehlgeschlagen:"
+    "action_error": "Aktion fehlgeschlagen:",
+    "journal_entries_one": "1 Eintrag",
+    "journal_entries_many": "{count} Einträge",
+    "journal_photos_one": "1 Foto",
+    "journal_photos_many": "{count} Fotos",
+    "tariff_edit_title": "Stromtarif im Einstellungs-Hub ändern",
+    "dry_yield_label": "Trockenertrag (g, optional)",
+    "dry_yield_placeholder": "z. B. 120,5",
+    "dry_yield_range_error": "Wert zwischen 0 und 10.000 g eingeben (oder leer lassen)."
   }
 } as const;
 export type RunCardI18nKey = keyof typeof RUN_CARD_I18N.en;

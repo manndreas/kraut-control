@@ -143,6 +143,7 @@ def _build_cockpit_section(
     show_name: bool = False,
     nav_card: dict[str, Any] | None = None,
     journal_path: str | None = None,
+    devices_path: str | None = None,
     lung_room_path: str | None = None,
     field_guide_path: str | None = None,
     standalone: bool = False,
@@ -174,6 +175,7 @@ def _build_cockpit_section(
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
             journal_path=journal_path,
+            devices_path=devices_path,
             lung_room_path=lung_room_path,
             field_guide_path=field_guide_path,
             show_telemetry=True,
@@ -204,26 +206,28 @@ def _build_cockpit_section(
         )
     )
     control_cards.extend(_build_manual_target_tiles(entity_reg, entry))
-    control_cards.extend(
-        _pack_tile_pair(
-            [
-                *_button_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "maintenance_pause",
-                    color="amber",
-                    label_override=labels["tile_pause"],
-                ),
-                *_button_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "inspection_light",
-                    color="amber",
-                    label_override=labels["tile_inspect"],
-                ),
-            ]
+    tending_tiles: list[dict[str, Any]] = []
+    coord = entry.runtime_data.coordinator
+    if coord.adapters or coord.room_adapters:
+        tending_tiles.extend(
+            _button_tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                "maintenance_pause",
+                color="amber",
+                label_override=labels["tile_pause"],
+            )
+        )
+    tending_tiles.extend(
+        _button_tile_if_present(
+            entity_reg,
+            entry.entry_id,
+            "inspection_light",
+            color="amber",
+            label_override=labels["tile_inspect"],
         )
     )
+    control_cards.extend(_pack_tile_pair(tending_tiles))
     if nav_card is not None:
         control_cards.append(nav_card)
     if include_run_summary:
@@ -388,7 +392,12 @@ def _build_lighting_section(
                 "grid_options": {"columns": "full", "rows": "auto"},
             }
         )
-    dli_badges = _heading_badges(entity_reg, entry.entry_id, ("daily_light_integral",))
+    dli_badges = _heading_badges(
+        entity_reg,
+        entry.entry_id,
+        ("daily_light_integral",),
+        names={"daily_light_integral": labels["badge_dli"]},
+    )
     if not light_cards:
         # On lightless tents with a PPFD/Lux probe, surface DLI as a tile instead of an empty heading.
         light_cards.extend(

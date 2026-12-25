@@ -40,10 +40,14 @@ hashed card chunks on demand):
     polling during guarded flowering nights) opening native live streaming on
     tap.
 - **Clean 1-Screen Growbox Main Tab + Dedicated Subviews:** Each growbox opens
-  with a calm, scannable 3-column cockpit keeping direct hardware toggles and
-  rarely-changed `EntityCategory.CONFIG` sliders off the autopilot main screen
-  (all live configuration bounds, modes, quiet hours, and offsets live in the
-  dedicated **Settings** tab):
+  with a calm, scannable 3-column cockpit (automatically compacting to a balanced
+  2-column layout on monitor-only tents without lighting, camera, or irrigation,
+  while omitting the **Pause (30 min)** button when no tent or room actuators are
+  bound) keeping direct hardware toggles and rarely-changed `EntityCategory.CONFIG`
+  sliders off the autopilot main screen (all live configuration bounds, modes,
+  quiet hours, and offsets live in the dedicated **Settings** tab; once `4` or
+  more growboxes are configured, utility tabs — **Lung Room**, **Field Guide**,
+  and **Settings** — compact to icon-only headers to keep tab bars tidy):
   - **Core Cockpit & Telemetry cards:** Column 1 hosts
     `custom:kraut-control-status-card` (integrated `P0`/`P1` alerts, live
     pause/hold/inspection countdowns, `P3` conflict and *"Limited by your
@@ -51,19 +55,23 @@ hashed card chunks on demand):
     telemetry with **Stability**, configured **CO₂** and total **Power**,
     linked **Lung Room** intake climate & feasibility, and clickable **Active
     climate control** actuator chips), guarded **Operating mode** & **Growth
-    phase** tiles, **Pause (30 min)** / **Inspect (10 min)** tending buttons,
-    the **Navigation Jump Card** (`custom:kraut-control-nav-card`) into two
-    dedicated subviews, and a compact read-only **Run & progress** card
-    (`custom:kraut-control-run-card` with `compact: true`) surfacing run/phase
-    identity, advisory harvest/phase-plan progress, cost forecast, and a slim
-    carbon-filter bar. Column 2 hosts `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH`
-    tabs, live target gauge, target band, dark shading, `6h–7d` ranges with
-    instant push updates) paired with **Irrigation & Substrate** when a camera
-    is configured. Column 3 hosts the 24-hour graphical Light Cycle card
-    (safety/mismatch and active gradual lights-on shift banners, `Photoperiod` /
-    `Autoflower` badge, ramps, Pre-Dark Purge, Quiet Hours, DST-safe countdown,
-    and live DLI heading badge) paired with the optional dedicated Camera card
-    (or Drying & Curing / Irrigation when no camera is configured).
+    phase** tiles, **Pause (30 min)** *(when tent or room actuators are bound)* /
+    **Inspect (10 min)** tending buttons, the **Navigation Jump Card**
+    (`custom:kraut-control-nav-card`, focused on **Devices & control**), and a
+    compact read-only **Run & journal** card (`custom:kraut-control-run-card`
+    with `compact: true`) linking directly to `<tent>-journal` while surfacing
+    run/phase identity, journal note & photo counts, advisory harvest/phase-plan
+    progress, cost forecast, and a clickable carbon-filter bar deep-linking
+    directly into the matching Run & Maintenance tab/section. Column 2 hosts
+    `custom:kraut-control-climate-chart-card` (`Leaf VPD | Temp | RH` tabs,
+    live target gauge, target band, dark shading, `6h–7d` ranges with instant
+    push updates) paired with **Irrigation & Substrate** (or promoted **Drying
+    & Curing** during post-harvest phases). Column 3 hosts the 24-hour graphical
+    Light Cycle card (safety/mismatch and active gradual lights-on shift
+    banners, `Photoperiod` / `Autoflower` badge, ramps, Pre-Dark Purge, Quiet
+    Hours, DST-safe countdown, and live `DLI` heading badge) paired with the
+    optional dedicated Camera card (or Drying & Curing / Irrigation when no
+    camera is configured).
   - **Grow Journal & Timeline Subview (`<tent>-journal`):** Wide 2-column
     layout combining the main journal stream with a lifecycle sidebar:
     - *Journal column:* Run switcher, 1-line run metadata strip with inline
@@ -84,21 +92,23 @@ hashed card chunks on demand):
       Tier-1 alerts above **Overview**, **Plan & Harvest**, and **Energy** tabs,
       clickable 1-line Harvest/Plan & Energy summaries, Current vs. Run average
       stability, proportional **Phase plan**, decluttered flowering-stage
-      **Harvest Readiness** with trichome logger & Lung Room `60/60` live
-      checks, paired run/forecast energy KPIs & *"Where does my power go?"* role
-      bar, carbon-filter wear & reset, and inline-confirmed lifecycle actions),
-      followed by the live **Field Guide · Phase Tip** card
-      (`custom:kraut-control-phase-tip-card`) and the 24-hour **Activity**
-      `logbook` card.
+      **Harvest Readiness** with trichome logger, Lung Room `60/60` live
+      checks, and direct **Finish run (Drying)** trigger, paired run/forecast
+      energy KPIs & *"Where does my power go?"* role bar, carbon-filter wear &
+      reset, and inline-confirmed lifecycle actions including optional dry-yield
+      entry when finishing drying), followed by the live **Field Guide · Phase
+      Tip** card (`custom:kraut-control-phase-tip-card`).
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` grouped by role (composite HRV
     supply/extract row, state-aware **Actual → Target** display, localized
     reason, interactive `P0`–`P4` tooltip linking to Field Guide Ch. 10,
-    compact **"Limited"** — with 1-tap `more-info` onto the governing limit
-    entity — **"At capacity"**, and **"Short-cycling / oversized"** chips,
-    pause/extend/resume controls, fault/pause badges, a **Climate Sensors**
-    list with per-probe placement badges — including on monitor-only tents —
-    and `Resume all`). See [Where is each setting?](./CONTROLS.md#where-is-each-setting)
+    compact **"Limited"** — with 1-tap `more-info` or admin **Settings** jump
+    — **"At capacity"** linking to Field Guide **My Setup**, and
+    **"Short-cycling / oversized"** chips, pause/extend/resume controls,
+    fault/pause badges, a grid-aligned **Climate Sensors** list with per-probe
+    placement badges — including on monitor-only tents — and `Resume all`),
+    paired with the full-width 24-hour **Activity** `logbook` card directly
+    below for device troubleshooting. See [Where is each setting?](./CONTROLS.md#where-is-each-setting)
     for a complete lookup across live dashboard controls, the **Settings** tab,
     Options, Reconfigure, and Sub-entries.
   - **Live Manual Action Hints (Status & Overview cards):** Whenever a
@@ -115,13 +125,16 @@ hashed card chunks on demand):
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Appears automatically when at
   least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes) in 3 balanced columns per room:
-  - Column 1: Unified `custom:kraut-control-status-card` with integrated
-    `lung_room_mold_risk` alerts, dynamic room pre-cooling subtitles, and
-    participating growboxes, plus window contacts and the room-scoped
-    **Regulated Room Devices** card (with composite HRV `In % · Out %` odor
-    negative-pressure targets and state-aware **Actual → Target** indicators).
-  - Column 2: 24-hour room climate sparklines and diagnostic tiles (Room VPD,
-    dew point, absolute humidity, and tent-to-room moisture delta).
+  - Column 1: Unified `custom:kraut-control-status-card` (zero-WS) with
+    integrated `lung_room_mold_risk` alerts, dynamic room pre-cooling
+    subtitles, and clickable links back to participating growboxes, plus window
+    contacts and the room-scoped **Regulated Room Devices** card (with composite
+    HRV `In % · Out %` odor negative-pressure targets and state-aware **Actual
+    → Target** indicators).
+  - Column 2: Unified `custom:kraut-control-climate-chart-card`
+    (`scope: lung_room`) with `Temp | RH | Air VPD` tabs, comfort band and
+    mold-ceiling overlays, `6h–7d` Recorder history, and clickable diagnostic
+    chips (Room dew point, absolute humidity, and per-tent moisture delta).
   - Column 3: 24-hour room **Activity** `logbook` covering room status, window
     contacts, and room actuators. Live room `CONFIG` limits (mold ceiling,
     comfort temperatures, HRV bounds, and room quiet hours) are edited inline
@@ -146,22 +159,25 @@ hashed card chunks on demand):
     bar, and tent-scoped `T0`–`T4` setup matrix.
   - **Handbook & Glossary:** 11 icon-indexed chapters plus a searchable 80-term
     bilingual glossary with category filters.
-- **Dedicated Admin-Only Settings Tab (`settings`):** Appended automatically as
-  a top-level `mdi:cog-outline` tab hosting `custom:kraut-control-settings-card`
-  (non-admins see a calm administrator-only notice without fetching
-  configuration internals):
+- **Dedicated Admin-Only Settings Tab (`settings`):** Appended automatically
+  for Home Assistant administrators as a top-level `mdi:cog-outline` tab
+  hosting `custom:kraut-control-settings-card` (hidden from non-admin users in
+  the built-in dashboard, with an administrator-only guard on standalone views):
   - Calm **Master-Detail workspace** on desktop (sticky left category rail
     grouped into **Overview**, **Control & Climate**, **Modules & Room**, and
     **Sensors & System**) collapsing into a compact category selector on mobile,
     paired with a single-scope switcher (each growbox, deduplicated shared
-    **Lung Room** scopes, and **Global**) plus instant cross-scope bilingual
-    search across settings, synonyms, and entity IDs.
+    **Lung Room** scopes, and **Global**), bidirectional return links back to
+    the active Growbox or Lung Room, session state memory, and instant
+    cross-scope bilingual search across settings, terms, and entity IDs.
   - Progressive disclosure: **Active limits** Tier-1 banner & Smart View with
     1-click jump, **Changed** Smart View with inline default captions, opt-in
     **Expert** toggle hiding advanced and HA-disabled controls until needed,
     collapsible inactive contextual blocks (manual targets in Autopilot,
     leaf-temp offsets when an IR sensor is active), paired Min/Max and
-    Start/End range controls, and compact **Hardware & Integration** sections.
+    Start/End range controls, an inline **Shift lights-on time gradually**
+    trigger under **Light & photoperiod**, and compact **Hardware &
+    Integration** sections.
   - Direct inline editing for both live `EntityCategory.CONFIG` entities and
     validated scalar `entry.options` (with inline confirmation for
     mid-run-risky or reloading edits and one-tap per-row reset to defaults),
@@ -264,7 +280,7 @@ sections:
 
 *(Note: `section: cockpit` embeds the Tent Camera card at the bottom by default
 for backwards compatibility and omits the subview Navigation and compact
-**Run & progress** cards; use `section: camera` for a separate Tent Camera
+**Run & journal** cards; use `section: camera` for a separate Tent Camera
 section and `section: telemetry` for the Run card in custom section layouts.)*
 
 ## Option C — Standalone Self-Hydrating Cards (Lovelace Card Picker)
@@ -287,6 +303,12 @@ automatically via WebSocket:
   growbox: Flower Tent 1            # optional when only 1 growbox is configured
   show_telemetry: true              # optional: show stability, CO2, power, Lung Room & climate actuators
   lung_room_path: /custom/rooms     # optional override (or null to force more-info instead of navigation)
+  devices_path: /custom/devices     # optional override for Devices & control alert jumps
+  journal_path: /custom/journal     # optional override for Run & journal alert jumps
+  field_guide_path: /lovelace/guide # optional override for P0-P4 Handbook Ch. 10 link
+  context_links:                    # optional Lung Room quick-jump chips back to linked growboxes
+    - label: Flower Tent 1
+      path: /kraut-control/flower-tent-1
   ```
 
 - **KrautControl Subview Navigation (`custom:kraut-control-nav-card`):**
@@ -318,7 +340,8 @@ automatically via WebSocket:
   ```yaml
   type: custom:kraut-control-climate-chart-card
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
-  default_metric: vpd            # optional: vpd | temp | rh (default: vpd)
+  scope: growbox                 # optional: growbox | lung_room (default: growbox)
+  default_metric: vpd            # optional: vpd | temp | rh (default: vpd; temp on lung_room)
   default_range: 24h             # optional: 6h | 24h | 7d (default: 24h)
   show_header: true              # optional (default: true)
   ```
@@ -348,14 +371,16 @@ automatically via WebSocket:
   growbox: Flower Tent 1         # optional when only 1 growbox is configured
   scope: all                     # optional: all | tent | lung_room (default: all)
   show_header: true              # optional (default: true)
+  field_guide_path: /lovelace/guide  # optional override for P0-P4 Handbook & My Setup handoffs
   ```
 
 - **KrautControl Phase Tip (`custom:kraut-control-phase-tip-card`):** Displays
   live contextual phase targets, custom-recipe/offset deviations, growth-stage
   substrate VWC guidance (omitted during post-harvest `drying`/`curing`),
   reliable **Open Field Guide** navigation (automatically hidden when the
-  sidebar Field Guide tab is disabled unless overridden), and handbook chapter
-  links, refreshing live whenever the growbox switches phases or targets:
+  sidebar Field Guide tab is disabled unless overridden), and direct in-app
+  Handbook chapter links (falling back to GitHub when the Field Guide tab is
+  unavailable), refreshing live whenever the growbox switches phases or targets:
 
   ```yaml
   type: custom:kraut-control-phase-tip-card
@@ -406,8 +431,9 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-irrigation-card
-  growbox: Flower Tent 1         # optional when only 1 growbox is configured
-  show_header: true              # optional (default: true)
+  growbox: Flower Tent 1            # optional when only 1 growbox is configured
+  show_header: true                 # optional (default: true)
+  suppress_redundant_alerts: false  # optional: hide lockout/drift alerts already shown by Status Card
   ```
 
 - **KrautControl Drying & Curing (`custom:kraut-control-curing-card`):**
@@ -424,8 +450,9 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-curing-card
-  growbox: Drying Tent 60/60     # optional when only 1 growbox is configured
-  show_header: true              # optional (default: true)
+  growbox: Drying Tent 60/60        # optional when only 1 growbox is configured
+  show_header: true                 # optional (default: true)
+  suppress_redundant_alerts: false  # optional: hide burp alerts already shown by Status Card
   journal_path: /kraut-control/drying-tent-60-60-journal  # optional custom-dashboard override
   ```
 
@@ -437,10 +464,11 @@ automatically via WebSocket:
   **Overview** (**Current** vs. **Run average** climate stability, clickable
   1-line Harvest/Plan & Energy teasers, humidity-weighted **Carbon filter** wear
   bar with guarded `kraut_control.reset_carbon_filter_wear` reset, and
-  inline-confirmed **Finish run (Drying)** / **Finish drying (Curing)** / **New
-  run** actions), **Plan & Harvest** (decluttered advisory **Harvest
-  readiness** with unified target-day button, flat trichome quick-logger &
-  trend, live 2-item pre-harvest checklist, and segmented harvest-slot switch,
+  inline-confirmed **Finish run (Drying)** / **Finish drying (Curing)** (with
+  optional `dry_yield_grams` entry) / **New run** actions), **Plan & Harvest**
+  (decluttered advisory **Harvest readiness** with unified target-day button,
+  flat trichome quick-logger & trend, live 2-item pre-harvest checklist,
+  segmented harvest-slot switch, and direct **Finish run (Drying)** trigger,
   plus proportional **Phase plan** bar, flat phase list, and inline editor),
   and **Energy** (capability-gated — live deduplicated wattage with honest
   unavailable status, paired **This run** cost/kWh + **Forecast** KPI tiles,
@@ -469,9 +497,10 @@ automatically via WebSocket:
 
   ```yaml
   type: custom:kraut-control-overview-card
-  growbox: Flower Tent 1         # optional when only 1 growbox is configured
-  show_camera: true              # optional (default: true)
-  navigation_path: flower_tent_1 # optional custom-dashboard view path override
+  growbox: Flower Tent 1            # optional when only 1 growbox is configured
+  show_camera: true                 # optional (default: true)
+  navigation_path: flower_tent_1    # optional custom-dashboard view path override
+  field_guide_path: /lovelace/guide # optional override for P0-P4 Handbook Ch. 10 link
   ```
 
 - **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**

@@ -127,7 +127,7 @@ export function formatOverviewTargetBandParts(
     };
   }
   return {
-    range: `${formatCompactDecimal(band[0], 2, lang)}–${formatCompactDecimal(band[1], 2, lang)}`,
+    range: `${formatDecimal(band[0], 2, lang)}–${formatDecimal(band[1], 2, lang)}`,
     unit: " kPa",
   };
 }
@@ -146,10 +146,10 @@ export function formatOverviewCuringRange(
   return loRound === hiRound ? `${loRound}${unit}` : `${loRound}–${hiRound}${unit}`;
 }
 
-/** Format a percentage without unnecessary decimals (`89%` EN / `89 %` DE). */
-export function formatOverviewWholePct(value: number | null | undefined, lang: string): string {
+/** Format climate stability percentage with 1 decimal (`95.2%` EN / `95,2 %` DE). */
+export function formatOverviewStabilityPct(value: number | null | undefined, lang: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return formatPercent(Math.round(value), 0, lang);
+  return formatPercent(value, 1, lang);
 }
 
 /** Format drying equilibrium hours compactly (`14` or `14.5`). */

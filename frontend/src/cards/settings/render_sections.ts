@@ -47,11 +47,15 @@ function inactiveBucketCopy(
   };
 }
 
-function renderEntry(rowCtx: SettingsRowRenderContext, entry: SettingsRenderEntry): TemplateResult {
+function renderEntry(
+  rowCtx: SettingsRowRenderContext,
+  entry: SettingsRenderEntry,
+  reserveMoreInfoSlot: boolean,
+): TemplateResult {
   if (entry.kind === "pair") {
     return renderPairedSettingsRow(rowCtx, entry.spec, entry.first, entry.second);
   }
-  return renderSettingsRow(rowCtx, entry.row);
+  return renderSettingsRow(rowCtx, entry.row, { reserveMoreInfoSlot });
 }
 
 function renderInactiveBucket(
@@ -60,6 +64,9 @@ function renderInactiveBucket(
   forceOpen: boolean,
 ): TemplateResult {
   const { title, reason } = inactiveBucketCopy(bucket.id, bucket.rows.length, rowCtx.t);
+  const reserveMoreInfoSlot = bucket.rows.some(
+    (r) => Boolean(r.entity_control) && !r.entity_control?.disabled_in_registry,
+  );
   return html`
     <details
       class="sh-inactive-block"
@@ -77,7 +84,10 @@ function renderInactiveBucket(
       </summary>
       <div class="kc-divider-list sh-inactive-body">
         ${bucket.rows.map((row) =>
-          renderSettingsRow(rowCtx, row, { suppressInactiveInfoHint: true }),
+          renderSettingsRow(rowCtx, row, {
+            suppressInactiveInfoHint: true,
+            reserveMoreInfoSlot,
+          }),
         )}
       </div>
     </details>
@@ -129,6 +139,12 @@ export function renderSettingsGroup(
   } = opts;
 
   const partitioned = partitionGroupRows(group.key, rows);
+  const reserveMoreInfoSlot = partitioned.editableEntries.some(
+    (entry) =>
+      entry.kind === "row" &&
+      Boolean(entry.row.entity_control) &&
+      !entry.row.entity_control?.disabled_in_registry,
+  );
   const hasInteractiveContent =
     partitioned.editableEntries.length > 0 || partitioned.inactiveBuckets.length > 0;
   const isPureReadOnly = !hasInteractiveContent && rows.length > 0;
@@ -201,7 +217,9 @@ export function renderSettingsGroup(
                 partitioned.editableEntries.length > 0
                   ? html`
                       <div class="kc-divider-list">
-                        ${partitioned.editableEntries.map((entry) => renderEntry(rowCtx, entry))}
+                        ${partitioned.editableEntries.map((entry) =>
+                          renderEntry(rowCtx, entry, reserveMoreInfoSlot),
+                        )}
                       </div>
                     `
                   : nothing

@@ -177,8 +177,9 @@ export class FieldGuideHydrationController implements ReactiveController {
 
   // Flat signature of only card-relevant entities (and admin flag) so set hass skips unrelated ticks.
   computeLiveSignature(hass: HomeAssistant | null): string {
-    if (!hass?.states) return "";
+    if (!hass) return "";
     const parts: string[] = [`admin=${hass.user?.is_admin === false ? "0" : "1"}`];
+    if (!hass.states) return parts.join("|");
     for (const ctx of this.tentContexts()) {
       const e = ctx.entities;
       if (!e) continue;

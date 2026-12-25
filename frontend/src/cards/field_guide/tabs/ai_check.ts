@@ -38,7 +38,9 @@ export interface AiCheckTabActions {
   onRunAiCheck: () => void;
   onFocusId: (id: string) => void;
   onFocusSelectors: (selectors: readonly string[]) => void;
-  onOpenJournalView: (path: string) => void;
+  onOpenJournalView: (path: string, entryKey?: string) => void;
+  onOpenAiSettings?: () => void;
+  aiSetupCtaKind?: "settings" | "integration";
 }
 
 export interface AiCheckTabArgs {
@@ -1008,6 +1010,7 @@ export function renderAiCheckTab({
   if (!activeCtx?.ai_task_entity || !activeCtx.entities?.status) {
     const tentLabel = activeCtx?.name || "Growbox";
     const setupHint = t.ai_setup_hint.replace("{tent}", tentLabel);
+    const isIntegrationCta = actions.aiSetupCtaKind === "integration";
     return html`
       <div class="ai-empty-box">
         <div class="ai-empty-head">
@@ -1024,6 +1027,31 @@ export function renderAiCheckTab({
           <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
           <span>${setupHint}</span>
         </div>
+        ${
+          actions.onOpenAiSettings
+            ? html`
+                <div class="ai-empty-actions">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary"
+                    data-ai-open-settings="true"
+                    data-ai-setup-target=${isIntegrationCta ? "integration" : "settings"}
+                    @click=${actions.onOpenAiSettings}
+                  >
+                    <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
+                    <span>
+                      ${isIntegrationCta ? t.ai_setup_open_integration : t.ai_setup_open_settings}
+                    </span>
+                    <ha-icon
+                      class="kc-drill-icon"
+                      icon=${isIntegrationCta ? "mdi:open-in-new" : "mdi:chevron-right"}
+                      aria-hidden="true"
+                    ></ha-icon>
+                  </button>
+                </div>
+              `
+            : nothing
+        }
       </div>
     `;
   }
@@ -1193,10 +1221,10 @@ export function renderAiCheckTab({
                       type="button"
                       class="ai-link-btn"
                       data-ai-open-journal
-                      @click=${() => actions.onOpenJournalView(journalPath)}
+                      @click=${() => actions.onOpenJournalView(journalPath, lastSavedInfo.entry_id)}
                     >
                       <span>${t.ai_saved_open_journal}</span>
-                      <ha-icon icon="mdi:arrow-right" aria-hidden="true"></ha-icon>
+                      <ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
                     </button>
                   `
                   : nothing

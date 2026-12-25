@@ -45,7 +45,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
     confirmBarTpl,
   } = ctx;
 
-  const tone = akfTone(akf.status);
+  const tone = akfTone(akf.status, akf.severity);
   const barPct = Math.max(0, Math.min(100, akf.wear_pct));
   const displayPct = akfDisplayPercent(akf.wear_pct);
   const usedStr = formatHours(akf.wear_hours, lang);
@@ -63,7 +63,7 @@ export function renderCarbonFilterBlock(ctx: RenderCarbonFilterContext): Templat
       : `kc-btn-secondary run-compact-btn run-akf-reset-btn ${isConfirmingReset ? "is-confirming" : ""}`;
 
   return html`
-    <div class="run-section" data-akf-block="true">
+    <div class="run-section" data-akf-block="true" data-run-section="akf">
       <div class="run-sec-head">
         <span class="run-sec-title">
           <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
@@ -168,14 +168,16 @@ interface RenderCompactCarbonFilterContext {
   lang: string;
   t: RunTranslate;
   onOpenMoreInfo: (entityId: string | null | undefined) => void;
+  onOpenNav?: (() => void) | null;
+  navTooltip?: string;
 }
 
 /** Render a slim read-only AKF progress row for compact cockpit mode (no reset control). */
 export function renderCompactCarbonFilterRow(
   ctx: RenderCompactCarbonFilterContext,
 ): TemplateResult {
-  const { akf, lang, t, onOpenMoreInfo } = ctx;
-  const tone = akfTone(akf.status);
+  const { akf, lang, t, onOpenMoreInfo, onOpenNav, navTooltip } = ctx;
+  const tone = akfTone(akf.status, akf.severity);
   const barPct = Math.max(0, Math.min(100, akf.wear_pct));
   const displayPct = akfDisplayPercent(akf.wear_pct);
   const usedStr = formatHours(akf.wear_hours, lang);
@@ -186,7 +188,9 @@ export function renderCompactCarbonFilterRow(
     max: maxStr,
     pct: displayPct,
   });
-  const interactive = Boolean(akf.entity_id);
+  const usesNav = Boolean(onOpenNav);
+  const usesMoreInfo = !usesNav && Boolean(akf.entity_id);
+  const interactive = usesNav || usesMoreInfo;
 
   // Per WAI-ARIA 1.2 (button children are presentational), never nest role="progressbar"
   // inside <button>; attach progressbar semantics only on the static <div> branch.
@@ -216,23 +220,25 @@ export function renderCompactCarbonFilterRow(
       `;
 
   const inner = html`
-    <span class="run-compact-akf-top">
+    <span class="run-teaser-top">
       <span class="run-teaser-title">
         <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
         <span>${t("akf_heading")}</span>
       </span>
-      <span class="run-compact-akf-stat kc-tabular">
-        <ha-icon
-          class="run-status-icon is-${tone}"
-          icon=${statusToneIcon(tone)}
-          aria-hidden="true"
-        ></ha-icon>
-        <span>${statusLabel} · ${formatPercent(displayPct, 0, lang)}</span>
+      <span class="run-teaser-end">
+        <span class="run-compact-akf-stat kc-tabular">
+          <ha-icon
+            class="run-status-icon is-${tone}"
+            icon=${statusToneIcon(tone)}
+            aria-hidden="true"
+          ></ha-icon>
+          <span>${statusLabel} · ${formatPercent(displayPct, 0, lang)}</span>
+        </span>
         ${
           interactive
             ? html`<ha-icon
                 class="kc-drill-icon"
-                icon="mdi:open-in-new"
+                icon=${usesNav ? "mdi:chevron-right" : "mdi:open-in-new"}
                 aria-hidden="true"
               ></ha-icon>`
             : nothing
@@ -251,8 +257,8 @@ export function renderCompactCarbonFilterRow(
         type="button"
         class="kc-divider-item run-teaser-btn"
         data-compact-akf="true"
-        title=${t("open_details")}
-        @click=${() => onOpenMoreInfo(akf.entity_id)}
+        title=${usesNav ? (navTooltip ?? t("compact_open_journal")) : t("open_details")}
+        @click=${() => (usesNav ? onOpenNav!() : onOpenMoreInfo(akf.entity_id))}
       >
         ${inner}
       </button>

@@ -369,16 +369,27 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
     """Phase-duration plans derive defaults, validate overrides, compute due, and feed forecasts."""
     photo_def = default_phase_plan_days(GeneticsType.PHOTOPERIOD)
     auto_def = default_phase_plan_days(GeneticsType.AUTOFLOWER)
-    assert sum(photo_def.values()) == 98
-    assert sum(auto_def.values()) == 75
+    assert sum(photo_def.values()) == 102
+    assert sum(auto_def.values()) == 79
 
     resolved = resolve_phase_plan_days(
         GeneticsType.PHOTOPERIOD,
         {"early_veg": 28, "invalid_phase": 10, "drying": 0, "stretch": 999},
     )
     assert resolved[GrowthPhase.EARLY_VEG] == 28
-    assert resolved[GrowthPhase.DRYING] == 10
+    assert resolved[GrowthPhase.DRYING] == 14
     assert resolved[GrowthPhase.STRETCH] == 20
+    # Default 14-day drying plan aligns with the 10–14 d 60/60 equilibrium band (no alarm on day 11)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.DRYING,
+        phase_day=11,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (False, 14)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.DRYING,
+        phase_day=15,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (True, 14)
 
     # 1-indexed phase_day: day == planned is still inside planned days; day > planned is due.
     assert is_phase_plan_due(
@@ -554,7 +565,7 @@ async def test_lights_on_shift_service_widgets_tick_reconfigure_and_logbook_end_
     assert ro["found"] is True
     assert ro["lights_on_shift"] is not None
     assert ro["phase_plan"] is not None
-    assert ro["phase_plan"]["total_planned_days"] == 98
+    assert ro["phase_plan"]["total_planned_days"] == 102
     assert ro["phase_plan"]["active_phase_due"] is False
 
     status_state = hass.states.get(status_eid)

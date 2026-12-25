@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import compute_live_growbox_power_watts
-from ...bindings import has_role_binding
+from ...bindings import get_role_control, has_role_binding
 from ...coercion import opt_str
 from ...const import (
     CONF_CO2_SENSOR,
@@ -17,7 +17,7 @@ from ...const import (
     CONF_ROOM_NAME,
     CONF_TENT_DOOR_SENSOR,
 )
-from ...coordinator.read_models import resolve_stability_summary
+from ...coordinator.read_models import compute_carbon_filter_wear, resolve_stability_summary
 from ...engine import (
     ActuatorCommand,
     ActuatorRole,
@@ -25,20 +25,21 @@ from ...engine import (
     evaluate_ventilation_feasibility,
     is_time_in_window,
 )
-from ...i18n import t_or, t_section
+from ...entity_state import is_present_but_unavailable
+from ...i18n import format_int, t_or, t_section
 from ...identifiers import strip_actuator_role_prefix
 from ...telemetry import read_binary, read_numeric
-from ..const import LUNG_ROOMS_VIEW_PATH
-from ..dashboard.common import _resolve_dashboard_nav_path
 from ..schemas import (
     ActuatorCapacityState,
     RunLimitingFactor,
     StatusActuatorChip,
+    StatusCarbonFilterAlert,
     StatusLungRoomContext,
     StatusTelemetryPayload,
 )
 from .actuators import _collect_ranked_commands, _serialize_device_row
-from .common import VALID_LIMITING_FACTORS, WidgetContext, resolve_widget_context
+from .alerts import build_active_growbox_alerts
+from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
 
 if TYPE_CHECKING:
     from ...adapters import HardwareAdapter
@@ -181,6 +182,8 @@ def _build_climate_actuator_chips(
 
 def _build_lung_room_context(
     ctx: WidgetContext,
+    *,
+    nav: WidgetNavPaths,
 ) -> StatusLungRoomContext | None:
     """Serialize compact linked Lung-Room climate and intake feasibility context."""
     coord = ctx.coordinator
@@ -197,7 +200,7 @@ def _build_lung_room_context(
         else None
     )
     rh_pct = (
-        round(lung_env.relative_humidity_pct, 0) + 0.0
+        round(lung_env.relative_humidity_pct, 1) + 0.0
         if (lung_env is not None and lung_env.relative_humidity_pct is not None)
         else None
     )
@@ -224,7 +227,6 @@ def _build_lung_room_context(
         else None
     )
     room_name = str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)).strip() or lung_sub.title
-    nav = ctx.nav_paths()
     return {
         "room_name": room_name,
         "temp_c": temp_c,
@@ -237,11 +239,7 @@ def _build_lung_room_context(
             feas.can_dehumidify_target if (feas is not None and feas.humidity_axis_known) else None
         ),
         "status_entity_id": ctx.entity_id("lung_room_status", subentry_id=lung_sub.subentry_id),
-        "navigation_path": _resolve_dashboard_nav_path(
-            LUNG_ROOMS_VIEW_PATH,
-            standalone=True,
-            sidebar_enabled=nav.sidebar_enabled,
-        ),
+        "navigation_path": nav.lung_rooms_path,
     }
 
 
@@ -269,10 +267,16 @@ def build_status_telemetry_response(
     now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
     counters = data.result.counters if data is not None else coord.stored_state.counters
+    nav = ctx.nav_paths()
 
-    stability = resolve_stability_summary(data.result if data is not None else None, counters)
-    breakdown = data.result.stability_breakdown if data is not None else None
-    raw_limiting = breakdown.limiting_factor if breakdown is not None else "optimal"
+    temp_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_temperature"))
+    rh_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_humidity"))
+    stability = resolve_stability_summary(
+        data.result if data is not None else None,
+        counters,
+        climate_sensors_unavailable=temp_unavail and rh_unavail,
+    )
+    raw_limiting = stability.limiting_factor or "optimal"
     limiting_factor: RunLimitingFactor = VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
 
     has_fan = has_role_binding(entry.data, ActuatorRole.EXHAUST_FAN) or has_role_binding(
@@ -290,6 +294,9 @@ def build_status_telemetry_response(
         "language": resolved_lang,
         "entry_id": entry.entry_id,
         "growbox": ctx.growbox,
+        "devices_path": nav.devices_path,
+        "journal_path": nav.journal_path,
+        "settings_path": nav.settings_path,
         "stability_current_pct": stability.current_pct,
         "stability_run_avg_pct": stability.run_avg_pct,
         "stability_level": stability.level,
@@ -297,8 +304,37 @@ def build_status_telemetry_response(
         "stability_entity_id": ctx.entity_id("stability_score"),
         "quiet_hours_active": quiet_hours_active,
         "quiet_hours_entity_id": ctx.entity_id("quiet_hours_enabled") if has_fan else None,
+        "alerts": build_active_growbox_alerts(
+            ctx,
+            data=data,
+            tent_nav_path=None,
+            devices_path=nav.devices_path,
+            journal_path=nav.journal_path,
+            lung_room_path=nav.lung_rooms_path,
+            light_entity_id=get_role_control(entry.data, ActuatorRole.GROW_LIGHT),
+        ),
         "actuators": _build_climate_actuator_chips(ctx, now_utc=now_utc),
     }
+
+    if (wear := compute_carbon_filter_wear(entry, counters)) is not None and (
+        wear.status == "replace"
+    ):
+        overview_labels = t_section(resolved_lang, "backend_widgets.overview")
+        akf_alert: StatusCarbonFilterAlert = {
+            "wear_hours": wear.wear_hours,
+            "max_hours": wear.max_hours,
+            "wear_pct": wear.wear_pct,
+            "status": wear.status,
+            "severity": wear.alert_severity,
+            "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
+                used=format_int(wear.wear_hours, resolved_lang),
+                max=format_int(wear.max_hours, resolved_lang),
+                pct=wear.display_pct,
+            ),
+            "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
+            "navigation_path": nav.journal_path,
+        }
+        payload["carbon_filter_replace"] = akf_alert
 
     if (co2_sensor_eid := opt_str(entry.options.get(CONF_CO2_SENSOR))) is not None:
         raw_co2 = (
@@ -332,7 +368,7 @@ def build_status_telemetry_response(
         )
         payload["door_entity_id"] = door_eid
 
-    if (lung_room := _build_lung_room_context(ctx)) is not None:
+    if (lung_room := _build_lung_room_context(ctx, nav=nav)) is not None:
         payload["lung_room"] = lung_room
 
     return payload

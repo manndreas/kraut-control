@@ -27,6 +27,8 @@
     "diag_search_clear": "Clear symptom search",
     "diag_search_no_matches": "No matching symptoms found.",
     "read_chapter": "Open chapter on GitHub",
+    "read_chapter_handbook": "Open in handbook",
+    "external_link_suffix": "opens in new tab",
     "calc_tabs": {
       "dli": "PPFD ↔ DLI",
       "vpd": "VPD & dew point",
@@ -54,8 +56,8 @@
     "calc_night_basis_label": "Daytime tent basis:",
     "calc_night_basis_edit": "Edit",
     "calc_night_temp": "Lights-off night temp",
-    "calc_room_temp": "Lung-Room intake temp",
-    "calc_room_rh": "Lung-Room intake RH",
+    "calc_room_temp": "Lung Room intake temp",
+    "calc_room_rh": "Lung Room intake RH",
     "calc_night_rh_out": "Predicted lights-off RH",
     "calc_tent_ah": "Tent abs. humidity",
     "calc_room_ah": "Room abs. humidity",
@@ -161,7 +163,7 @@
     "setup_col_tier": "Control tier",
     "setup_col_details": "Details",
     "setup_legend_title": "Control tiers:",
-    "setup_devices_hint_title": "Reading Regulated Devices (Actual → Target):",
+    "setup_devices_hint_title": "Reading Regulated devices (Actual → Target):",
     "setup_devices_hint_body": "An arrow appears only while a device differs from the autopilot target (e.g. ramping or write-rate limited). A dashed target with a hand icon means manual hold or pause — your setting is kept and the autopilot target is not applied.",
     "setup_tiers": {
       "none": "Not configured",
@@ -239,6 +241,8 @@
     "ai_readonly_tip": "Read-only analysis — the AI never controls devices. Uploaded photos are auto-resized and deleted immediately after analysis.",
     "ai_prompts_label": "Quick prompts",
     "ai_setup_hint": "Configure an AI Task entity in KrautControl options to enable the read-only AI Grow Check for {tent}.",
+    "ai_setup_open_settings": "Open settings",
+    "ai_setup_open_integration": "Open integration",
     "ai_focus_placeholder": "Optional focus or custom question (e.g. check leaf tips or night RH spikes)…",
     "ai_focus_clear": "Clear focus",
     "ai_run_btn": "Run AI Check",
@@ -288,7 +292,7 @@
       "irrigation": "Irrigation & root zone",
       "energy": "Energy & power",
       "camera": "Lights-on tent camera",
-      "journal": "Grow Journal notes"
+      "journal": "Grow journal notes"
     },
     "ai_photo_btn": "Photo",
     "ai_photo_btn_title": "Attach up to 3 photos (auto-resized, deleted immediately after analysis)",
@@ -342,7 +346,7 @@
     "ai_save_uploads_hint": "Opt-in only — uploaded photos are not saved on disk unless you check this box.",
     "ai_save_confirm_btn": "Save entry",
     "ai_saving": "Saving…",
-    "ai_saved_ok": "Saved to Grow Journal.",
+    "ai_saved_ok": "Saved to Grow journal.",
     "ai_saved_open_journal": "Open journal",
     "ai_save_error": "Could not save to journal:",
     "ai_last_saved_today": "Last saved analysis: today (Day {day})",
@@ -514,7 +518,7 @@
             "Lift the pot or check soil moisture VWC trend (is dryback occurring?).",
             "Check drainage holes and pot elevation."
           ],
-          "action": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation Zone.",
+          "action": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation zone.",
           "confused": "Underwatering (feather-light pot & thin papery leaves) or Pythium root rot (sudden daytime wilting + foul brown roots).",
           "chapter": "04-substrates-and-root-zone.md"
         },
@@ -802,7 +806,7 @@
       "keywords": "soil living soil coco kokos rockwool hydro cec kak oxygen dryback crop steering vwc root erde steinwolle wurzel gießen überwässerung pot topf",
       "points": [
         "Most overwatering is root oxygen starvation caused by watering too frequently.",
-        "Living Soil prefers steady 45–60% VWC without runoff; Coco/Rockwool excels with Pulse & Soak dryback.",
+        "Living soil prefers steady 45–60% VWC without runoff; Coco/Rockwool excels with Pulse & soak dryback.",
         "Maintain root-zone & reservoir temperatures at 18–22 °C for high dissolved oxygen."
       ]
     },
@@ -868,7 +872,7 @@
       "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity luftfeuchte ideal gas pi controller anti windup fusion median carbon filter aktivkohlefilter akf wear verschleiss thermal dimming thermisches dimmen deterministic offline physik formeln mathe regelungstechnik taupunkt",
       "points": [
         "100% local, offline, deterministic psychrometrics (Alduchov-Eskridge 1996 Magnus, Leaf VPD, ideal-gas g/m³) — zero black-box AI in the control loop.",
-        "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung-Room intake floor.",
+        "Exhaust PI control freezes integral windup once tent temp or g/m³ reaches the physical Lung Room intake floor.",
         "Median outlier filtering (≥ 3 probes), quadratic carbon-filter wear above 60% RH, and linear thermal dimming (31–43 °C) are documented with worked examples."
       ]
     }
@@ -919,7 +923,7 @@
     {
       "term": "HRV / ERV (Room Ventilation)",
       "cat": "Climate, Psychrometrics & Airflow",
-      "def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl’s Lung-Room controller.",
+      "def": "Mechanical whole-room heat-recovery ventilation that exchanges indoor air with outdoor air, coordinated by KrautControl’s Lung Room controller.",
       "file": "00-planning-and-setup-basics.md"
     },
     {
@@ -1145,7 +1149,7 @@
       "file": "05-nutrients-ph-and-ec.md"
     },
     {
-      "term": "Living Soil",
+      "term": "Living soil",
       "cat": "Substrates, Irrigation & Nutrients",
       "def": "Biologically active organic soil bed where microbes and mycorrhizae break down solid amendments; prefers steady moderate moisture (45–60% VWC) and zero runoff.",
       "file": "04-substrates-and-root-zone.md"
@@ -1207,7 +1211,7 @@
     {
       "term": "VWC (Volumetric Water Content, %)",
       "cat": "Substrates, Irrigation & Nutrients",
-      "def": "Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & Soak automation.",
+      "def": "Percentage of substrate volume occupied by water, measured by soil-moisture probes for Pulse & soak automation.",
       "file": "04-substrates-and-root-zone.md"
     },
     {
@@ -1321,7 +1325,7 @@
     {
       "term": "PI Controller & Anti-Windup",
       "cat": "KrautControl Concepts",
-      "def": "Proportional-Integral exhaust control loop that smoothly eliminates steady climate error while freezing integral accumulation whenever physical Lung-Room limits are reached.",
+      "def": "Proportional-Integral exhaust control loop that smoothly eliminates steady climate error while freezing integral accumulation whenever physical Lung Room limits are reached.",
       "file": "10-physics-formulas-and-control-theory.md"
     },
     {
@@ -1337,7 +1341,7 @@
       "file": "10-physics-formulas-and-control-theory.md"
     },
     {
-      "term": "Pulse & Soak",
+      "term": "Pulse & soak",
       "cat": "KrautControl Concepts",
       "def": "Closed-loop irrigation strategy firing short metered water pulses followed by mandatory soak pauses while verifying ΔVWC sensor response.",
       "file": "04-substrates-and-root-zone.md"
@@ -1351,7 +1355,7 @@
     {
       "term": "Tending / Maintenance Pause",
       "cat": "KrautControl Concepts",
-      "def": "Timed pause (30 min button or optional door contact) that pauses tent climate appliances (humidifier, dehumidifier, heater, cooler) and Lung-Room boosts, dims blinding LEDs to 15% during lights-on, and holds gentle exhaust while working in the tent.",
+      "def": "Timed pause (30 min button or optional door contact) that pauses tent climate appliances (humidifier, dehumidifier, heater, cooler) and Lung Room boosts, dims blinding LEDs to 15% during lights-on, and holds gentle exhaust while working in the tent.",
       "file": "glossary.md"
     }
   ],
@@ -1360,7 +1364,7 @@
       "id": "live_mode_phase",
       "topic": "Operating mode, growth phase & phase day",
       "source": "live_control",
-      "path": "Growbox device · Cockpit & Run & Maintenance card (genetics in Reconfigure 1/3)",
+      "path": "Growbox device · Cockpit & Run & maintenance card (genetics in Reconfigure 1/3)",
       "examples": "Autopilot / Manual / Advisor / Standby, active phase, custom phase plan, maintenance pause & inspection light",
       "keywords": "operating mode modus phase tag day run durchgang genetics genetik autopilot manual manuell advisor standby pause wartung maintenance inspection inspektionslicht plan phasenplan",
       "effect": "Live: immediate · Reconfigure: reloads"
@@ -1369,7 +1373,7 @@
       "id": "climate_offsets",
       "topic": "Climate targets, Leaf VPD & temperature offsets",
       "source": "settings_hub",
-      "path": "Settings Hub → Climate & Leaf VPD · Live controls on Growbox device · Configure → Control, quiet hours, expert offsets & dashboard (custom targets via Custom Phase Recipe sub-entry)",
+      "path": "Settings Hub → Climate & Leaf VPD · Live controls on Growbox device · Configure → Control, quiet hours, expert offsets & dashboard (custom targets via Custom phase recipe sub-entry)",
       "examples": "Day/night temperature & Leaf VPD offsets, manual targets (temp / RH / VPD / night drop), Climate entity, propagation dome, leaf-temp offsets",
       "keywords": "climate klima temp temperatur humidity luftfeuchte rh rf vpd leaf blatt blatttemperatur offset target ziel zielwerte sollwert manual manuell dome haube recipe rezept settings hub",
       "effect": "Live: immediate · Options: reloads"
@@ -1379,7 +1383,7 @@
       "topic": "Exhaust fan limits & carbon filter",
       "source": "live_control",
       "path": "Settings Hub → Exhaust & carbon filter · Live controls on Growbox device (hardware & filter toggle in Reconfigure 2/3)",
-      "examples": "Min/max exhaust speed, activated carbon filter toggle, filter wear reset on Run & Maintenance card",
+      "examples": "Min/max exhaust speed, activated carbon filter toggle, filter wear reset on Run & maintenance card",
       "keywords": "exhaust abluft fan ventilator luefter min max speed drehzahl akf carbon filter aktivkohlefilter kohlefilter wear verschleiss reset odor geruch unterdruck",
       "effect": "Live: immediate · Reconfigure: reloads"
     },
@@ -1423,7 +1427,7 @@
       "id": "appliances",
       "topic": "Tent humidifier, dehumidifier, heater & cooler",
       "source": "reconfigure",
-      "path": "Reconfigure (3/3) · Per-appliance tank/power sensors in Sub-entries → Device Wiring",
+      "path": "Reconfigure (3/3) · Per-appliance tank/power sensors in Sub-entries → Device wiring",
       "examples": "Tent humidifier, dehumidifier, heater/heat mat, cooler/AC, plus humidifier & dehumidifier power sensors for empty/full tank alerts",
       "keywords": "humidifier luftbefeuchter befeuchter dehumidifier luftentfeuchter entfeuchter heater heizung heizmatte cooler kuehlung klima klimageraete appliances ac tank plug schaltsteckdose watt",
       "effect": "Reloads entry"
@@ -1450,7 +1454,7 @@
       "id": "irrigation",
       "topic": "Irrigation zones, substrate & custom VWC bands",
       "source": "subentry",
-      "path": "Sub-entries → Irrigation Zone · Water now & Reset lockout on Zone device / Irrigation card",
+      "path": "Sub-entries → Irrigation zone · Water now & Reset lockout on Zone device / Irrigation card",
       "examples": "Valve/pump entity, substrate preset, interval vs. moisture autopilot, soil VWC probe, optional custom VWC band, pulse/soak/daily watchdogs, reservoir float/pump/EC/pH/water-temp probes",
       "keywords": "irrigation bewaesserung giessen zone pumpe pump ventil valve substrate substrat erde living soil coco kokos rockwool steinwolle vwc bodenfeuchte moisture feuchte dryback custom interval intervall pulse soak watchdog lockout sperre ec ph tank reservoir",
       "effect": "Buttons: immediate · Sub-entry: reloads"
@@ -1459,7 +1463,7 @@
       "id": "curing_drying",
       "topic": "Drying (60/60) & curing jars / Grove Bags",
       "source": "subentry",
-      "path": "Sub-entries → Curing container · Phase switch via Growth phase or Run & Maintenance card",
+      "path": "Sub-entries → Curing container · Phase switch via Growth phase or Run & maintenance card",
       "examples": "60/60 drying equilibrium tracking, wireless jar/bag humidity & temp probes, burp alert RH threshold, last-burped journal log",
       "keywords": "drying trocknen trocknung 60/60 curing reifen container behaelter jar glas glaeser grove bag beutel hygrometer burp lueften equilibrium gleichgewicht journal tagebuch",
       "effect": "Phase switch: immediate · Sub-entry: reloads"
@@ -1468,7 +1472,7 @@
       "id": "device_wiring",
       "topic": "Cross-device actuator wiring (power plug / mode / wattage)",
       "source": "subentry",
-      "path": "Sub-entries → Device Wiring (same-device entities group automatically)",
+      "path": "Sub-entries → Device wiring (same-device entities group automatically)",
       "examples": "Attach a separate smart plug power switch, external controller mode select, third-party power sensor, or display name to any actuator",
       "keywords": "device wiring geraete verknuepfung verknuepfen kopplung binding aktor actuator power switch schaltsteckdose steckdose stecker netzschalter mode select ac infinity uis smart plug relay relais power sensor leistungssensor watt tank",
       "effect": "Reloads entry"
@@ -1477,7 +1481,7 @@
       "id": "camera_timelapse",
       "topic": "Tent camera, live view & timelapse GIFs",
       "source": "settings_hub",
-      "path": "Settings Hub → Camera, timelapse & export · Configure → Camera & timelapse (entity pickers) · Snapshot on Tent Camera & Grow Journal cards",
+      "path": "Settings Hub → Camera, timelapse & export · Configure → Camera & timelapse (entity pickers) · Snapshot on Tent camera & Grow journal cards",
       "examples": "Up to 4 tent camera/image entities, Auto vs. Live WebRTC/go2rtc view, daily lights-on JPEG snapshots (never during dark periods), timelapse GIF generation",
       "keywords": "camera kamera zeltkamera live stream webrtc go2rtc rtsp snapshot foto photo bild image timelapse zeitraffer gif dark dunkelphase journal tagebuch settings hub",
       "effect": "Settings Hub: immediate · Camera entities: reloads"
@@ -1486,7 +1490,7 @@
       "id": "dashboard_run_export",
       "topic": "Dashboard, Field Guide, grow runs & report exports",
       "source": "dashboard",
-      "path": "Settings Hub → Global (Dashboard) & Camera, timelapse & export (auto-export) · Run & Maintenance, Grow Journal & Regulated Devices cards",
+      "path": "Settings Hub → Global (Dashboard) & Camera, timelapse & export (auto-export) · Run & maintenance, Grow journal & Regulated devices cards",
       "examples": "Sidebar dashboard visibility, Field Guide tips toggle, automatic post-harvest export & format, finish/start run, dry yield, actuator pause/exclude",
       "keywords": "dashboard sidebar seitenleiste field guide kraut praxis export report bericht markdown json zip run durchgang journal tagebuch ernte harvest yield ertrag pause exclude exkludieren settings hub",
       "effect": "Dashboard & Hub: immediate · Options: reloads"

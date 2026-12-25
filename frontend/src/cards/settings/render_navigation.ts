@@ -58,6 +58,7 @@ interface CategoryRailContext {
   activeNavId: string;
   scopeModifiedCount: number;
   scopeActiveLimitCount: number;
+  forceShowLimitsTab?: boolean;
   unconfiguredGroups: readonly SettingsGroupPayload[];
   t: SettingsTranslate;
   onSelectNav: (navId: string) => void;
@@ -297,6 +298,7 @@ export function collectRailData(
   growbox: SettingsGrowboxPayload,
   sharedLungRooms: readonly SharedLungRoomScope[],
   scopeActiveLimitCount: number,
+  forceShowLimitsTab = false,
 ): RailData {
   const buckets = orderGroupsIntoBuckets(growbox.groups);
   let sharedLungRoomJump: SharedLungRoomScope | null = null;
@@ -317,7 +319,7 @@ export function collectRailData(
   }
 
   const tabIds: string[] = [];
-  if (scopeActiveLimitCount > 0) tabIds.push("limits");
+  if (scopeActiveLimitCount > 0 || forceShowLimitsTab) tabIds.push("limits");
   tabIds.push("changed");
   for (const { groups } of navBuckets) {
     for (const grp of groups) {
@@ -334,10 +336,12 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
     activeNavId,
     scopeModifiedCount,
     scopeActiveLimitCount,
+    forceShowLimitsTab = false,
     onSelectNav,
     onSelectScope,
   } = ctx;
   const { navBuckets, sharedLungRoomJump, tabIds } = railData;
+  const showLimitsTab = scopeActiveLimitCount > 0 || forceShowLimitsTab;
 
   return html`
     <aside class="sh-rail" aria-label=${t("nav_categories_label")}>
@@ -350,7 +354,7 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
       >
         <div class="sh-rail-section-label">${t("nav_section_overview")}</div>
         ${
-          scopeActiveLimitCount > 0
+          showLimitsTab
             ? html`
                 <button
                   type="button"
@@ -359,13 +363,17 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
                   tabindex=${activeNavId === "limits" ? "0" : "-1"}
                   aria-selected=${activeNavId === "limits" ? "true" : "false"}
                   aria-controls="sh-detail-panel"
-                  class="sh-rail-item is-warn ${activeNavId === "limits" ? "is-active" : ""}"
+                  class="sh-rail-item ${scopeActiveLimitCount > 0 ? "is-warn" : ""} ${activeNavId === "limits" ? "is-active" : ""}"
                   data-nav-tab="limits"
                   @click=${() => onSelectNav("limits")}
                 >
                   <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
                   <span class="sh-rail-label">${t("nav_active_limits")}</span>
-                  <span class="kc-chip is-compact is-warn sh-rail-count">${scopeActiveLimitCount}</span>
+                  ${
+                    scopeActiveLimitCount > 0
+                      ? html`<span class="kc-chip is-compact is-warn sh-rail-count">${scopeActiveLimitCount}</span>`
+                      : nothing
+                  }
                 </button>
               `
             : nothing
@@ -457,10 +465,12 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
     activeNavId,
     scopeModifiedCount,
     scopeActiveLimitCount,
+    forceShowLimitsTab = false,
     onSelectNav,
     onSelectScope,
   } = ctx;
   const { navBuckets, sharedLungRoomJump } = railData;
+  const showLimitsOption = scopeActiveLimitCount > 0 || forceShowLimitsTab;
 
   return html`
     <div class="sh-mobile-nav">
@@ -474,10 +484,14 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
         >
           <optgroup label=${t("nav_section_overview")}>
             ${
-              scopeActiveLimitCount > 0
+              showLimitsOption
                 ? html`
                     <option value="limits" ?selected=${activeNavId === "limits"}>
-                      ${t("nav_active_limits")} (${scopeActiveLimitCount})
+                      ${
+                        scopeActiveLimitCount > 0
+                          ? `${t("nav_active_limits")} (${scopeActiveLimitCount})`
+                          : t("nav_active_limits")
+                      }
                     </option>
                   `
                 : nothing

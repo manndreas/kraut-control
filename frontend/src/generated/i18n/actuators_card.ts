@@ -73,7 +73,10 @@ export const ACTUATORS_CARD_I18N = {
     "capacity_idle_overshoot": "Short-cycling / oversized",
     "capacity_idle_overshoot_tooltip": "Frequent short-cycling, band overshoot, or prolonged minimum-speed operation detected.",
     "sensors_heading": "Climate sensors",
-    "sensor_monitor_only_note": "Non-control"
+    "sensor_monitor_only_note": "Non-control",
+    "open_settings": "Settings",
+    "open_settings_title": "Open Settings Hub",
+    "capacity_open_guide": "Check setup in Field Guide"
   },
   "de": {
     "heading": "Geregelte Geräte",
@@ -143,7 +146,10 @@ export const ACTUATORS_CARD_I18N = {
     "capacity_idle_overshoot": "Taktet / überdimensioniert",
     "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt.",
     "sensors_heading": "Klimasensoren",
-    "sensor_monitor_only_note": "Ohne Regelung"
+    "sensor_monitor_only_note": "Ohne Regelung",
+    "open_settings": "Einstellungen",
+    "open_settings_title": "Einstellungs-Hub öffnen",
+    "capacity_open_guide": "Setup im Kraut-Guide prüfen"
   }
 } as const;
 export type ActuatorsCardI18nKey = keyof typeof ACTUATORS_CARD_I18N.en;

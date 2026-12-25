@@ -8,8 +8,8 @@ from typing import Any
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import collect_entry_power_sensors
-from ...const import CONF_ROOM_NAME
-from ...identifiers import config_entry_unique_id, entry_display_name
+from ...identifiers import entry_display_name
+from ...lung_room_siblings import lung_room_key
 from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
 from .common import (
@@ -28,11 +28,21 @@ def _build_irrigation_section(
     name: str,
     labels: Mapping[str, str],
     language: str,
+    suppress_redundant_alerts: bool = False,
 ) -> dict[str, Any] | None:
     """Build Modular Irrigation Zones section when configured."""
     zones = entry.runtime_data.coordinator.irrigation_zone_subentries
     if not zones:
         return None
+    card: dict[str, Any] = {
+        "type": "custom:kraut-control-irrigation-card",
+        "growbox": name,
+        "language": language,
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    if suppress_redundant_alerts:
+        card["suppress_redundant_alerts"] = True
     return {
         "type": "grid",
         "cards": [
@@ -42,13 +52,7 @@ def _build_irrigation_section(
                 "heading_style": "title",
                 "icon": "mdi:watering-can-outline",
             },
-            {
-                "type": "custom:kraut-control-irrigation-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+            card,
         ],
     }
 
@@ -264,6 +268,7 @@ def _build_activity_log_section(
     *,
     labels: Mapping[str, str],
     shared_room_status_eids: dict[str, list[str]],
+    column_span: int | None = None,
 ) -> dict[str, Any] | None:
     """Build native Home Assistant 24-hour Activity Log section."""
     coord = entry.runtime_data.coordinator
@@ -271,7 +276,7 @@ def _build_activity_log_section(
     if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
         logbook_entities.append(status_eid)
     if (lung_sub := coord.lung_room_subentry) is not None:
-        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        room_key = coord.room_key or lung_room_key(lung_sub)
         logbook_entities.extend(shared_room_status_eids.get(room_key, ()))
     for irr_sub in coord.irrigation_zone_subentries:
         if (
@@ -285,7 +290,7 @@ def _build_activity_log_section(
             logbook_entities.append(irr_status_eid)
     if not logbook_entities:
         return None
-    return {
+    section: dict[str, Any] = {
         "type": "grid",
         "cards": [
             {
@@ -302,3 +307,6 @@ def _build_activity_log_section(
             },
         ],
     }
+    if column_span is not None:
+        section["column_span"] = column_span
+    return section

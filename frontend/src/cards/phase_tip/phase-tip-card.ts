@@ -15,6 +15,7 @@ import { PHASE_TIP_CARD_I18N } from "../../generated/i18n/phase_tip_card.ts";
 import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep, splitTrailingWordForWrap } from "../../shared/format.ts";
+import { rememberActiveGrowbox, requestFieldGuideDeepLink } from "../../shared/nav_handoff.ts";
 import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -33,6 +34,7 @@ import {
   renderCardErrorBox,
   renderCardHeader,
   resolveCardLang,
+  resolveFieldGuidePath,
   tCard,
 } from "../shared.ts";
 import {
@@ -49,8 +51,18 @@ export interface PhaseTipCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
-  field_guide_path?: string;
+  field_guide_path?: string | null;
   language?: string;
+}
+
+function extractChapterNum(
+  chapterUrl: string | undefined,
+  chapterLabel: string | undefined,
+): string | undefined {
+  const urlMatch = chapterUrl ? /\/(\d{2})-[^/]+(?:\.md)?(?:[#?].*)?$/i.exec(chapterUrl) : null;
+  if (urlMatch) return urlMatch[1];
+  const labelMatch = chapterLabel ? /\b(\d{2})\b/.exec(chapterLabel) : null;
+  return labelMatch ? labelMatch[1] : undefined;
 }
 
 function renderInlineMd(raw: string): Array<TemplateResult | string> {
@@ -103,6 +115,11 @@ export class KrautControlPhaseTipCard extends LitElement {
       retryCooldownMs: 15_000,
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
+      onData: (payload) => {
+        if (payload.found && payload.entry_id) {
+          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        }
+      },
     });
   }
 
@@ -160,10 +177,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private _effectiveGuidePath(d: PhaseTipPayload): string {
-    const cfgPath =
-      typeof this._config.field_guide_path === "string" ? this._config.field_guide_path.trim() : "";
-    if (cfgPath) return cfgPath;
-    return typeof d.field_guide_path === "string" ? d.field_guide_path.trim() : "";
+    return resolveFieldGuidePath(this._config, d) ?? "";
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -304,7 +318,13 @@ export class KrautControlPhaseTipCard extends LitElement {
     const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(d.tips) ? d.tips : []);
     const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
     const guidePath = this._effectiveGuidePath(d);
-    const hasChapterLink = Boolean(d.chapter_label) && isSafeHttpUrl(d.chapter_url);
+    const chapterNum = extractChapterNum(d.chapter_url, d.chapter_label);
+    const hasInAppChapter = Boolean(
+      guidePath && d.chapter_label && (chapterNum || isSafeHttpUrl(d.chapter_url)),
+    );
+    const hasExternalChapter =
+      !guidePath && Boolean(d.chapter_label) && isSafeHttpUrl(d.chapter_url);
+    const hasChapterLink = hasInAppChapter || hasExternalChapter;
     const chapterParts = hasChapterLink ? splitTrailingWordForWrap(d.chapter_label || "") : null;
     const showFooter = Boolean(guidePath) || hasChapterLink;
     const displayPhaseTitle =
@@ -490,12 +510,19 @@ export class KrautControlPhaseTipCard extends LitElement {
                       <button
                         type="button"
                         class="kc-btn-secondary pt-guide-btn"
-                        @click=${() => navigateToLovelacePath(guidePath)}
+                        @click=${() => {
+                          requestFieldGuideDeepLink({
+                            tab: "targets",
+                            ...(d.entry_id ? { entryId: d.entry_id } : {}),
+                            ...(d.growbox ? { growbox: d.growbox } : {}),
+                          });
+                          navigateToLovelacePath(guidePath);
+                        }}
                       >
                         <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
                         <span>${tCard(PHASE_TIP_CARD_I18N, lang, "open_field_guide")}</span>
                         <ha-icon
-                          class="pt-guide-chev"
+                          class="kc-drill-icon pt-guide-chev"
                           icon="mdi:chevron-right"
                           aria-hidden="true"
                         ></ha-icon>
@@ -504,17 +531,35 @@ export class KrautControlPhaseTipCard extends LitElement {
                     : nothing
                 }
                 ${
-                  hasChapterLink && chapterParts
+                  hasInAppChapter && chapterParts
                     ? html`
-                      <a
+                      <button
+                        type="button"
                         class="pt-chapter-link"
-                        href=${d.chapter_url!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="${d.chapter_label} (${tCard(PHASE_TIP_CARD_I18N, lang, "opens_in_new_tab")})"
-                      >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
+                        data-action="open-handbook-chapter"
+                        @click=${() => {
+                          requestFieldGuideDeepLink({
+                            tab: "chapters",
+                            handbookMode: "chapters",
+                            ...(chapterNum ? { chapterNum } : {}),
+                            ...(d.entry_id ? { entryId: d.entry_id } : {}),
+                            ...(d.growbox ? { growbox: d.growbox } : {}),
+                          });
+                          navigateToLovelacePath(guidePath);
+                        }}
+                      >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon></span></button>
                     `
-                    : nothing
+                    : hasExternalChapter && chapterParts
+                      ? html`
+                        <a
+                          class="pt-chapter-link"
+                          href=${d.chapter_url!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="${d.chapter_label} (${tCard(PHASE_TIP_CARD_I18N, lang, "opens_in_new_tab")})"
+                        >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
+                      `
+                      : nothing
                 }
               </div>
             `

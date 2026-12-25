@@ -6,13 +6,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import slugify
 
 from ...const import (
     CONF_ROOM_NAME,
     CONF_WINDOW_SENSORS,
 )
-from ...identifiers import config_entry_unique_id, entry_display_name
+from ...identifiers import entry_display_name
+from ...lung_room_siblings import lung_room_key, normalize_lung_room_name
 from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
@@ -21,12 +21,10 @@ from .common import (
     _fallback_grid_section,
     _lookup_entity_entry,
     _lookup_entity_id,
-    _pack_tile_pair,
     _pack_variable_tiles,
+    _resolve_dashboard_nav_path,
     _resolve_entry_in_list,
     _scoped_entity_registry_cache,
-    _short_entity_name,
-    _tile_if_present,
 )
 
 
@@ -51,6 +49,7 @@ def _build_lung_room_status_section(
     labels: Mapping[str, str],
     language: str = "en",
     field_guide_path: str | None = None,
+    context_links: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     psid = primary_sub.subentry_id
     status_cards: list[dict[str, Any]] = [
@@ -65,6 +64,7 @@ def _build_lung_room_status_section(
         entity_reg, primary_entry.entry_id, "lung_room_status", subentry_id=psid
     )
     if room_status_eid is not None:
+        # Zero-WS invariant: never enable show_telemetry on the Lung Room status card.
         room_status_card: dict[str, Any] = {
             "type": "custom:kraut-control-status-card",
             "entity": room_status_eid,
@@ -73,6 +73,8 @@ def _build_lung_room_status_section(
             "context_subtitle": labels["lung_room_tents_plain"].format(tents=tent_names),
             "grid_options": {"columns": "full", "rows": "auto"},
         }
+        if context_links:
+            room_status_card["context_links"] = context_links
         if (
             mold_eid := _lookup_entity_id(
                 entity_reg, primary_entry.entry_id, "lung_room_mold_risk", subentry_id=psid
@@ -124,49 +126,15 @@ def _build_lung_room_climate_section(
     primary_entry: KrautControlConfigEntry,
     psid: str,
     *,
+    primary_tent_name: str,
     labels: Mapping[str, str],
+    language: str,
 ) -> dict[str, Any] | None:
-    spark_cards: list[dict[str, Any]] = []
-    for spark_key, label_key in (
-        ("lung_room_temperature", "tile_temp"),
-        ("lung_room_humidity", "tile_humidity"),
-    ):
-        if (
-            spark_item := _lookup_entity_entry(
-                entity_reg, primary_entry.entry_id, spark_key, subentry_id=psid
-            )
-        ) is not None:
-            spark_card: dict[str, Any] = {
-                "type": "sensor",
-                "entity": spark_item.entity_id,
-                "graph": "line",
-                "hours_to_show": 24,
-                "detail": 2,
-                "grid_options": {"columns": 6, "rows": 2},
-            }
-            if (
-                short_name := _short_entity_name(spark_item, label_override=labels[label_key])
-            ) is not None:
-                spark_card["name"] = short_name
-            spark_cards.append(spark_card)
-
-    diag_tiles: list[dict[str, Any]] = []
-    for lkey, llabel in (
-        ("lung_room_vpd", None),
-        ("lung_room_dew_point", None),
-        ("lung_room_absolute_humidity", "tile_abs_humidity"),
-        ("lung_room_moisture_delta", "tile_moisture_delta"),
-    ):
-        diag_tiles.extend(
-            _tile_if_present(
-                entity_reg,
-                primary_entry.entry_id,
-                lkey,
-                subentry_id=psid,
-                label_override=labels[llabel] if llabel is not None else None,
-            )
-        )
-    if not spark_cards and not diag_tiles:
+    has_chart_sensor = any(
+        _lookup_entity_entry(entity_reg, primary_entry.entry_id, key, subentry_id=psid) is not None
+        for key in ("lung_room_temperature", "lung_room_humidity", "lung_room_vpd")
+    )
+    if not has_chart_sensor:
         return None
     climate_cards: list[dict[str, Any]] = [
         {
@@ -175,8 +143,16 @@ def _build_lung_room_climate_section(
             "heading_style": "title",
             "icon": "mdi:thermometer-lines",
         },
-        *_pack_tile_pair(spark_cards),
-        *_pack_variable_tiles(diag_tiles),
+        {
+            "type": "custom:kraut-control-climate-chart-card",
+            "growbox": primary_tent_name,
+            "scope": "lung_room",
+            "default_metric": "temp",
+            "language": language,
+            "show_header": False,
+            "suppress_mold_alert_banner": True,
+            "grid_options": {"columns": "full", "rows": "auto"},
+        },
     ]
     return {"type": "grid", "cards": climate_cards}
 
@@ -229,6 +205,10 @@ def _build_lung_rooms_view(
     include_activity: bool = True,
     show_single_room_heading: bool = False,
     field_guide_path: str | None = None,
+    entry_paths: Mapping[str, str] | None = None,
+    standalone: bool = False,
+    sidebar_enabled: bool = True,
+    show_icon_and_title: bool = True,
 ) -> dict[str, Any]:
     """Build a capability-gated, room-key-deduplicated Lung Room(s) dashboard tab."""
     groups: dict[str, list[tuple[KrautControlConfigEntry, Any]]] = {}
@@ -236,7 +216,7 @@ def _build_lung_rooms_view(
         lung_sub = entry.runtime_data.coordinator.lung_room_subentry
         if lung_sub is None:
             continue
-        room_key = config_entry_unique_id(str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)))
+        room_key = entry.runtime_data.coordinator.room_key or lung_room_key(lung_sub)
         groups.setdefault(room_key, []).append((entry, lung_sub))
 
     sections: list[dict[str, Any]] = []
@@ -258,6 +238,22 @@ def _build_lung_rooms_view(
         single_room_title = room_title
         primary_tent_name = entry_display_name(primary_entry)
         tent_names = ", ".join(entry_display_name(e) for e, _ in members)
+        context_links: list[dict[str, str]] = []
+        if entry_paths is not None:
+            for member_entry, _ in members:
+                if (raw_path := entry_paths.get(member_entry.entry_id)) is None:
+                    continue
+                if (
+                    nav_path := _resolve_dashboard_nav_path(
+                        raw_path, standalone=standalone, sidebar_enabled=sidebar_enabled
+                    )
+                ) is not None:
+                    context_links.append(
+                        {
+                            "label": entry_display_name(member_entry),
+                            "path": nav_path,
+                        }
+                    )
 
         sections.append(
             _build_lung_room_status_section(
@@ -271,6 +267,7 @@ def _build_lung_rooms_view(
                 labels=labels,
                 language=language,
                 field_guide_path=field_guide_path,
+                context_links=context_links or None,
             )
         )
         if (
@@ -278,7 +275,9 @@ def _build_lung_rooms_view(
                 entity_reg,
                 primary_entry,
                 psid,
+                primary_tent_name=primary_tent_name,
                 labels=labels,
+                language=language,
             )
         ) is not None:
             sections.append(climate_section)
@@ -307,7 +306,7 @@ def _build_lung_rooms_view(
         "title": title,
         "path": LUNG_ROOMS_VIEW_PATH,
         "icon": "mdi:home-thermometer-outline",
-        "show_icon_and_title": True,
+        "show_icon_and_title": show_icon_and_title,
         "max_columns": 3,
         "sections": sections,
     }
@@ -323,6 +322,9 @@ def _build_lung_room_section(
     language: str,
     shared_room_status_eids: dict[str, list[str]],
     field_guide_path: str | None = None,
+    entry_paths: Mapping[str, str] | None = None,
+    standalone: bool = True,
+    sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
     """Build a standalone merged Lung Room ``grid`` section for custom dashboards."""
     lung_entries = [
@@ -332,21 +334,24 @@ def _build_lung_room_section(
         return _fallback_grid_section(labels["strategy_no_lung_rooms"])
 
     if room and room.strip():
-        room_needle = room.strip().lower()
-        room_slug = slugify(room.strip())
+        room_clean = room.strip()
+        room_needle = room_clean.lower()
+        room_norm = normalize_lung_room_name(room_clean)
         target_entries = [
             e
             for e in lung_entries
             if (lr := e.runtime_data.coordinator.lung_room_subentry) is not None
             and (
-                str(lr.data.get(CONF_ROOM_NAME, lr.title)).lower() == room_needle
-                or slugify(str(lr.data.get(CONF_ROOM_NAME, lr.title))) == room_slug
+                str(lr.data.get(CONF_ROOM_NAME, lr.title)).strip().lower() == room_needle
+                or (
+                    room_norm is not None
+                    and (e.runtime_data.coordinator.room_key or lung_room_key(lr)) == room_norm
+                )
+                or (e.runtime_data.coordinator.room_key or lung_room_key(lr)) == room_clean
             )
         ]
         if not target_entries:
-            return _fallback_grid_section(
-                labels["strategy_room_not_found"].format(room=room.strip())
-            )
+            return _fallback_grid_section(labels["strategy_room_not_found"].format(room=room_clean))
     elif growbox and growbox.strip():
         gb_entry = _resolve_entry_in_list(lung_entries, growbox=growbox)
         if gb_entry is None:
@@ -354,18 +359,32 @@ def _build_lung_room_section(
                 labels["strategy_growbox_not_found"].format(growbox=growbox.strip())
             )
         # Expand to all tents sharing this growbox's room so shared-room aggregation stays intact.
-        gb_room_key = gb_entry.runtime_data.coordinator.room_key
+        gb_sub = gb_entry.runtime_data.coordinator.lung_room_subentry
+        gb_room_key = gb_entry.runtime_data.coordinator.room_key or (
+            lung_room_key(gb_sub) if gb_sub is not None else None
+        )
         target_entries = [
             e
             for e in lung_entries
-            if gb_room_key is None or e.runtime_data.coordinator.room_key == gb_room_key
+            if gb_room_key is None
+            or (
+                (lr := e.runtime_data.coordinator.lung_room_subentry) is not None
+                and (e.runtime_data.coordinator.room_key or lung_room_key(lr)) == gb_room_key
+            )
         ]
     else:
-        first_room_key = lung_entries[0].runtime_data.coordinator.room_key
+        first_sub = lung_entries[0].runtime_data.coordinator.lung_room_subentry
+        first_room_key = lung_entries[0].runtime_data.coordinator.room_key or (
+            lung_room_key(first_sub) if first_sub is not None else None
+        )
         target_entries = [
             e
             for e in lung_entries
-            if first_room_key is None or e.runtime_data.coordinator.room_key == first_room_key
+            if first_room_key is None
+            or (
+                (lr := e.runtime_data.coordinator.lung_room_subentry) is not None
+                and (e.runtime_data.coordinator.room_key or lung_room_key(lr)) == first_room_key
+            )
         ]
 
     # Reuse the view builder and flatten into one grid section: show the room name (no tab title)
@@ -380,6 +399,9 @@ def _build_lung_room_section(
             include_activity=False,
             show_single_room_heading=True,
             field_guide_path=field_guide_path,
+            entry_paths=entry_paths,
+            standalone=standalone,
+            sidebar_enabled=sidebar_enabled,
         )
     merged_cards: list[dict[str, Any]] = []
     for sec in lung_view["sections"]:

@@ -63,7 +63,7 @@ class KrautControlPriorityBadge extends LitElement {
         font-variant-numeric: tabular-nums;
         vertical-align: middle;
         color: var(--primary-text-color);
-        background: var(--kc-surface-subtle);
+        background: var(--kc-surface-recessed);
         border: 1px solid var(--kc-divider);
         white-space: nowrap;
       }
@@ -235,6 +235,7 @@ class KrautControlPriorityBadge extends LitElement {
     position: { type: String },
     detail: { type: String },
     fieldGuidePath: { attribute: false },
+    entryId: { type: String },
   };
 
   declare priority: string;
@@ -242,6 +243,7 @@ class KrautControlPriorityBadge extends LitElement {
   declare position: "top" | "bottom";
   declare detail: string;
   declare fieldGuidePath: string | null | undefined;
+  declare entryId: string | undefined;
 
   constructor() {
     super();
@@ -250,6 +252,7 @@ class KrautControlPriorityBadge extends LitElement {
     this.position = "top";
     this.detail = "";
     this.fieldGuidePath = undefined;
+    this.entryId = undefined;
   }
 
   private _t(key: StatusCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
@@ -271,10 +274,12 @@ class KrautControlPriorityBadge extends LitElement {
   private _onLearnMoreClick(ev: Event): void {
     ev.stopPropagation();
     this._closeTooltip();
+    const cleanEntryId = typeof this.entryId === "string" ? this.entryId.trim() : "";
     requestFieldGuideDeepLink({
       tab: "chapters",
       handbookMode: "chapters",
       chapterNum: "10",
+      ...(cleanEntryId ? { entryId: cleanEntryId } : {}),
     });
     const explicitPath = typeof this.fieldGuidePath === "string" ? this.fieldGuidePath.trim() : "";
     if (explicitPath) {

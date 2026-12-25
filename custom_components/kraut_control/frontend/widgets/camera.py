@@ -206,6 +206,8 @@ def build_camera_overview_response(
         completed_flower_days=state.completed_flower_days,
     )
 
+    nav_paths = ctx.nav_paths()
+
     return {
         "found": True,
         "language": resolved_lang,
@@ -213,6 +215,8 @@ def build_camera_overview_response(
         "growbox": gb_name,
         "status_entity_id": ctx.entity_id("status"),
         "phase_entity_id": ctx.entity_id("growth_phase"),
+        "journal_path": nav_paths.journal_path,
+        "field_guide_path": nav_paths.field_guide_path,
         "run_id": state.current_run_id,
         "run_day": max(1, run_view.total_days),
         "phase": state.active_phase.value,

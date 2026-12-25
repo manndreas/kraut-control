@@ -297,6 +297,7 @@ export function isScheduleExpectingLight(data: LightCyclePayload): boolean | nul
 const _COCKPIT_REDUNDANT_ALERT_IDS: ReadonlySet<string> = new Set([
   "thermal_shutoff",
   "light_leak",
+  "lamp_unavailable",
   "inspection",
   "pre_dark_purge",
 ]);

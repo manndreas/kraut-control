@@ -2,6 +2,8 @@
 
 from typing import Literal, NotRequired, TypedDict
 
+from .actuators import LightsOnShiftPayload
+
 type SettingsSourceKind = Literal["live_control", "options", "reconfigure", "subentry"]
 type SettingsControlDomain = Literal["number", "switch", "select"]
 type SettingsHintTone = Literal["info", "warn", "ok"]
@@ -102,6 +104,10 @@ class SettingsGrowboxPayload(TypedDict):
     operating_mode: str
     operating_mode_label: str
     status_entity_id: NotRequired[str | None]
+    active_lights_on_shift: NotRequired[LightsOnShiftPayload | None]
+    view_path: NotRequired[str | None]
+    devices_path: NotRequired[str | None]
+    journal_path: NotRequired[str | None]
     modified_count: int
     groups: list[SettingsGroupPayload]
 
@@ -113,6 +119,8 @@ class SettingsCatalogPayload(TypedDict):
     language: str
     scope: str
     integration_url: str
+    lung_rooms_path: NotRequired[str | None]
+    settings_path: NotRequired[str | None]
     global_group: NotRequired[SettingsGroupPayload | None]
     growboxes: list[SettingsGrowboxPayload]
     server_now_utc: NotRequired[str]

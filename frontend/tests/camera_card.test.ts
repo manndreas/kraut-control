@@ -10,6 +10,7 @@ import {
   SNAPSHOT_COOLDOWN_SECONDS,
   shouldPollCameraCard,
 } from "../src/cards/camera/helpers.ts";
+import { consumeFieldGuideDeepLink } from "../src/shared/nav_handoff.ts";
 import type { CameraOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
 import {
@@ -945,4 +946,105 @@ test("camera card enforces semantic strip list, lightbox focus preservation, in-
   modalErr.querySelector<HTMLButtonElement>(".kc-alert-dismiss")?.click();
   await settle(card);
   assert.equal(card.shadowRoot?.querySelector('[data-lightbox-action-error="true"]'), null);
+});
+
+test("camera-card Diagnostics bridge queues field-guide deep link from meta row and honors explicit null suppression", async () => {
+  window.sessionStorage.clear();
+  const navPaths: string[] = [];
+  const pushSpy = vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+    navPaths.push(String(url));
+  });
+  try {
+    const payload = makePayload({
+      entry_id: "cam-entry-42",
+      growbox: "Flower Tent",
+      field_guide_path: "/kraut-control/field-guide",
+      cameras: [makeCam()],
+    });
+    const { hass } = makeHass(payload);
+    const card = await mountCard(KrautControlCameraCard, {
+      config: { growbox: "Flower Tent", language: "en", show_header: false },
+      hass,
+    });
+    const root = card.shadowRoot!;
+    // Rendered inside meta row (never crowding .cam-actions)
+    assert.equal(root.querySelector('.cam-actions [data-action="open-diagnostics"]'), null);
+    const diagBtn = root.querySelector<HTMLButtonElement>(
+      '.cam-meta-row [data-action="open-diagnostics"]',
+    );
+    assert.ok(diagBtn);
+    diagBtn.click();
+    assert.equal(navPaths.at(-1), "/kraut-control/field-guide");
+    assert.deepEqual(consumeFieldGuideDeepLink(), {
+      tab: "diagnostics",
+      entryId: "cam-entry-42",
+      growbox: "Flower Tent",
+    });
+
+    // Explicit field_guide_path: null suppresses Diagnostics bridge cleanly
+    card.setConfig({
+      growbox: "Flower Tent",
+      language: "en",
+      show_header: true,
+      field_guide_path: null,
+    });
+    await settle(card);
+    assert.equal(root.querySelector('[data-action="open-diagnostics"]'), null);
+  } finally {
+    pushSpy.mockRestore();
+    window.sessionStorage.clear();
+  }
+});
+
+test("camera-card handles journal_path: null and payload.field_guide_path: null safely, renders German Diagnose button, and pins fullscreen button on stage", async () => {
+  const payload = makePayload({
+    entry_id: "cam-entry-null",
+    growbox: "Blütezelt",
+    journal_path: "/kraut-control/cam-journal",
+    field_guide_path: "/kraut-control/field-guide",
+    cameras: [makeCam()],
+  });
+  const { hass } = makeHass(payload);
+  const card = await mountCard(KrautControlCameraCard, {
+    config: {
+      growbox: "Blütezelt",
+      language: "de",
+      show_header: false,
+      journal_path: null,
+    },
+    hass,
+  });
+  const root = card.shadowRoot!;
+
+  // Explicit journal_path: null does not throw and hides Journal button
+  assert.equal(root.querySelector('[data-action="open-journal"]'), null);
+  // German Diagnostics pill renders inside meta row
+  const diagBtn = root.querySelector<HTMLButtonElement>(
+    '.cam-meta-row [data-action="open-diagnostics"]',
+  );
+  assert.ok(diagBtn);
+  assert.equal(diagBtn.textContent?.trim(), "Diagnose");
+
+  // Fullscreen button lives inside .cam-stage-wrap (not .cam-actions) and toggles .is-compare in compare mode
+  assert.equal(root.querySelector('.cam-actions [data-action="open-more-info"]'), null);
+  const fsBtn = root.querySelector<HTMLButtonElement>(
+    '.cam-stage-wrap [data-action="open-more-info"]',
+  );
+  assert.ok(fsBtn);
+  assert.equal(fsBtn.classList.contains("is-compare"), false);
+  root.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')?.click();
+  await settle(card);
+  assert.equal(
+    root
+      .querySelector('.cam-stage-wrap [data-action="open-more-info"]')
+      ?.classList.contains("is-compare"),
+    true,
+  );
+
+  // Backend payload.field_guide_path: null hides Diagnostics button without error
+  const nullGuideCard = await mountCard(KrautControlCameraCard, {
+    config: { growbox: "Blütezelt", language: "de", show_header: false },
+    hass: makeHass(makePayload({ field_guide_path: null, cameras: [makeCam()] })).hass,
+  });
+  assert.equal(nullGuideCard.shadowRoot!.querySelector('[data-action="open-diagnostics"]'), null);
 });

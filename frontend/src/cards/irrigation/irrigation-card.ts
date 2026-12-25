@@ -403,7 +403,9 @@ export class KrautControlIrrigationCard extends LitElement {
 
   private _renderCardAlerts(data: IrrigationOverviewPayload): TemplateResult | typeof nothing {
     const zones = data.zones ?? [];
-    const hasLeakOffline = zones.some((z) => !z.is_locked && z.leak_sensor_unavailable);
+    const hasLeakOffline =
+      this._config.suppress_redundant_alerts !== true &&
+      zones.some((z) => !z.is_locked && z.leak_sensor_unavailable);
     const isAdvisor = data.operating_mode === "advisor";
     if (!hasLeakOffline && !isAdvisor) return nothing;
     return html`

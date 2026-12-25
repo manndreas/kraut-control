@@ -13,6 +13,11 @@ import {
   toLocalDateKey,
 } from "../src/cards/journal/timeline.ts";
 import { parseContentDispositionFilename } from "../src/export_client.ts";
+import {
+  KC_SCROLL_TO_RUN_EVENT,
+  registerFullRunCard,
+  requestJournalHandoff,
+} from "../src/shared/nav_handoff.ts";
 import type { HomeAssistant, JournalPayload } from "../src/types.ts";
 import {
   dismissFallbackToast,
@@ -1921,4 +1926,93 @@ test("JournalCard search folds umlauts and matches multi-word queries across tim
   const photoItems = root.querySelectorAll(".jr-photo-card");
   assert.equal(photoItems.length, 1);
   assert.equal(photoItems[0].getAttribute("data-snap-idx"), "0");
+});
+
+test("JournalCard gates mobile jump-to-run on live RunCard registry and clears highlights on disconnect/target change/photos tab", async () => {
+  window.sessionStorage.clear();
+  const payload = makeJournalPayload({
+    entry_id: "jr_reg_tent",
+  });
+  const card = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: createMockHass({ payload }).hass,
+  });
+  const root = card.shadowRoot!;
+
+  // 1) Hidden when NO non-compact run-card is mounted for this growbox
+  assert.equal(root.querySelector('[data-jump-to-run="true"]'), null);
+
+  // Registering an unrelated growbox keeps the button hidden
+  const unregOther = registerFullRunCard("other_tent");
+  await settle(card);
+  assert.equal(root.querySelector('[data-jump-to-run="true"]'), null);
+
+  // Registering a matching non-compact run-card reveals the button reactively
+  const unregMatch = registerFullRunCard("jr_reg_tent");
+  await settle(card);
+  const jumpBtn = root.querySelector<HTMLButtonElement>('[data-jump-to-run="true"]');
+  assert.ok(jumpBtn);
+  // WCAG 2.5.3 Label-in-Name: no mismatched aria-label overriding visible label, keeps title
+  assert.equal(jumpBtn.getAttribute("aria-label"), null);
+  assert.ok(jumpBtn.getAttribute("title"));
+
+  const jumpedIds: Array<string | undefined> = [];
+  const onJump = (ev: Event): void => {
+    jumpedIds.push((ev as CustomEvent<{ entryId?: string }>).detail?.entryId);
+  };
+  window.addEventListener(KC_SCROLL_TO_RUN_EVENT, onJump);
+  try {
+    jumpBtn.click();
+    assert.deepEqual(jumpedIds, ["jr_reg_tent"]);
+  } finally {
+    window.removeEventListener(KC_SCROLL_TO_RUN_EVENT, onJump);
+  }
+
+  // Unregistering hides the button reactively
+  unregMatch();
+  unregOther();
+  await settle(card);
+  assert.equal(root.querySelector('[data-jump-to-run="true"]'), null);
+  card.remove();
+
+  // 2) Photos-tab handoff with entryKey does NOT highlight timeline items
+  requestJournalHandoff({ entryId: "jr_reg_tent", tab: "photos", entryKey: "abc" });
+  const photosCard = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: createMockHass({ payload }).hass,
+  });
+  assert.ok(photosCard.shadowRoot!.querySelector('#jr-tab-photos[aria-selected="true"]'));
+  photosCard.shadowRoot!.querySelector<HTMLButtonElement>("#jr-tab-all")!.click();
+  await settle(photosCard);
+  assert.equal(photosCard.shadowRoot!.querySelector(".jr-item.is-highlighted"), null);
+  photosCard.remove();
+
+  // 3) Highlight clears cleanly on disconnect and on target change
+  requestJournalHandoff({ entryId: "jr_reg_tent", tab: "all", entryKey: "abc" });
+  const hlCard = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: createMockHass({ payload }).hass,
+  });
+  assert.equal(
+    hlCard.shadowRoot!.querySelector('[data-entry-id="abc"]')?.classList.contains("is-highlighted"),
+    true,
+  );
+  hlCard.remove();
+  document.body.appendChild(hlCard);
+  await settle(hlCard);
+  assert.equal(hlCard.shadowRoot!.querySelector(".jr-item.is-highlighted"), null);
+
+  // Target change also clears active highlight
+  requestJournalHandoff({ entryId: "jr_reg_tent", tab: "all", entryKey: "abc" });
+  const hlCard2 = await mountCard(KrautControlJournalCard, {
+    config: { growbox: "Main Tent", language: "en" },
+    hass: createMockHass({ payload }).hass,
+  });
+  assert.ok(hlCard2.shadowRoot!.querySelector(".jr-item.is-highlighted"));
+  hlCard2.setConfig({ growbox: "Other Tent", language: "en" });
+  await settle(hlCard2);
+  assert.equal(hlCard2.shadowRoot!.querySelector(".jr-item.is-highlighted"), null);
+  hlCard.remove();
+  hlCard2.remove();
+  window.sessionStorage.clear();
 });

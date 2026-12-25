@@ -420,6 +420,7 @@ async def async_shift_lights_on_time(
                     ),
                 }
     await coord.async_refresh()
+    async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
     return result_payload
 
 

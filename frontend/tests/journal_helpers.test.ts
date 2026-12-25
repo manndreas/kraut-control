@@ -361,9 +361,10 @@ describe("journal/formatters", () => {
 
   it("formats range statistics for ranges, equal bounds, missing bounds, and decimals", () => {
     expect(formatRangeStat(20, null, 25, 1, " °C")).toBeNull();
-    expect(formatRangeStat(22.1, 24.0, 26.2, 1, " °C")).toBe("22.1–26.2 °C (Ø 24.0 °C)");
+    expect(formatRangeStat(22.1, 24.0, 26.2, 1, " °C")).toBe("22.1–26.2 °C (avg 24.0 °C)");
     expect(formatRangeStat(22.1, 24.0, 26.2, 1, " °C", "de")).toBe("22,1–26,2 °C (Ø 24,0 °C)");
-    expect(formatRangeStat(55.2, 60.4, 65.8, 0, "%")).toBe("55–66% (Ø 60%)");
+    expect(formatRangeStat(55.2, 60.4, 65.8, 0, "%")).toBe("55–66% (avg 60%)");
+    expect(formatRangeStat(55.2, 60.4, 65.8, 0, "%", "de")).toBe("55–66% (Ø 60%)");
     expect(formatRangeStat(24.01, 24.02, 24.04, 1, " °C")).toBe("24.0 °C");
     expect(formatRangeStat(null, 24.5, 26.0, 1, " °C")).toBe("24.5 °C");
     expect(formatRangeStat(22.0, 24.5, null, 1, " °C")).toBe("24.5 °C");

@@ -144,7 +144,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   }
   .fg-link-icon {
     vertical-align: -2.5px;
-    margin-right: 4px;
+    margin-inline-end: 4px;
   }
   .fg-link-tail {
     white-space: nowrap;
@@ -152,12 +152,26 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-ext-icon {
     --mdc-icon-size: 12px;
     vertical-align: -1.5px;
-    margin-left: 3px;
+    margin-inline-start: 3px;
     opacity: 0.78;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
+  :host(:dir(rtl)) .fg-ext-icon[icon="mdi:chevron-right"] {
+    scale: -1 1;
+  }
   .fg-ext-link:hover .fg-ext-icon {
     opacity: 1;
+  }
+  .fg-internal-link {
+    appearance: none;
+    display: inline-block;
+    padding-block: 3px;
+    padding-inline: 0;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    text-align: start;
+    cursor: pointer;
   }
 
   /* Shared chart containers & legend swatches */
@@ -278,8 +292,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     gap: 3px 6px;
     max-width: 100%;
     min-height: 30px;
-    padding: 5px 7px 3px;
-    border-radius: var(--kc-radius-s);
+    padding: 5px 10px 3px;
+    border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
@@ -293,7 +307,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     flex-wrap: nowrap;
     gap: 4px;
     min-height: 24px;
-    padding: 3px 7px 1px;
+    padding: 3px 9px 1px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -320,7 +334,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     background: color-mix(in srgb, var(--error-color, #db4437) 11%, var(--kc-surface-card));
   }
   .fg-live-chip-compact.is-soft {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
   }
   /* Match 11px width of .fg-live-status-icon via margin-inline so ok↔warn never widens live chips. */
   .fg-live-dot {
@@ -389,7 +403,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     padding: 8px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: color-mix(in srgb, var(--primary-text-color) 3%, var(--kc-surface-card));
+    background: var(--kc-surface-recessed);
   }
   .fg-live-strip-head {
     display: flex;
@@ -411,7 +425,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     padding: 0;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     overflow: hidden;
   }
   .fg-disclosure-summary {

@@ -80,6 +80,7 @@ class _WidgetSubscription:
         topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
         on_non_tick_signal: Callable[[], None] | None = None,
         resolve_target_entry_id: Callable[[], str | None] | None = None,
+        resolve_target_entry_ids: Callable[[], frozenset[str] | None] | None = None,
     ) -> None:
         self._hass = hass
         self._connection = connection
@@ -89,10 +90,16 @@ class _WidgetSubscription:
         self._topics = topics
         self._on_non_tick_signal = on_non_tick_signal
         self._resolve_target_entry_id = resolve_target_entry_id
-        # Populate _target_entry_id upfront so signals arriving during initial build
-        # are already scoped to the target growbox instead of acting as a wildcard.
+        self._resolve_target_entry_ids = resolve_target_entry_ids
+        # Populate target entry scope upfront so signals arriving during initial build
+        # are already scoped instead of acting as an unintended wildcard.
         self._target_entry_id: str | None = (
-            resolve_target_entry_id() if resolve_target_entry_id is not None else None
+            resolve_target_entry_id()
+            if resolve_target_entry_ids is None and resolve_target_entry_id is not None
+            else None
+        )
+        self._target_entry_ids: frozenset[str] | None = (
+            resolve_target_entry_ids() if resolve_target_entry_ids is not None else None
         )
         self._last_digest: bytes | None = None
         self._pending_handle: asyncio.TimerHandle | None = None
@@ -102,6 +109,11 @@ class _WidgetSubscription:
         self._unsub_dispatcher: Callable[[], None] | None = None
 
     def _update_target_entry_id(self, payload: Mapping[str, Any]) -> None:
+        if self._resolve_target_entry_ids is not None:
+            # Multi-entry scopes (e.g. shared Lung Room) resolve dynamically from live members
+            # so a single payload["entry_id"] never clobbers sibling tent pushes.
+            self._target_entry_ids = self._resolve_target_entry_ids()
+            return
         entry_id = payload.get("entry_id")
         if isinstance(entry_id, str):
             self._target_entry_id = entry_id
@@ -207,12 +219,15 @@ class _WidgetSubscription:
         if not _topic_matches(topic, self._topics):
             return
         # None on either side acts as a wildcard (global broadcast or unresolved growbox).
-        if (
-            self._target_entry_id is not None
-            and updated_entry_id is not None
-            and updated_entry_id != self._target_entry_id
-        ):
-            return
+        if updated_entry_id is not None:
+            if self._resolve_target_entry_ids is not None:
+                if (
+                    self._target_entry_ids is not None
+                    and updated_entry_id not in self._target_entry_ids
+                ):
+                    return
+            elif self._target_entry_id is not None and updated_entry_id != self._target_entry_id:
+                return
         if topic != FRONTEND_TOPIC_TICK and self._on_non_tick_signal is not None:
             self._on_non_tick_signal()
         self._schedule_coalesced()
@@ -243,6 +258,7 @@ def subscribe_widget_payload(
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS,
     on_non_tick_signal: Callable[[], None] | None = None,
     resolve_target_entry_id: Callable[[], str | None] | None = None,
+    resolve_target_entry_ids: Callable[[], frozenset[str] | None] | None = None,
 ) -> None:
     """Subscribe a sync or async widget payload builder with coalescing and safe teardown."""
     _WidgetSubscription(
@@ -254,4 +270,5 @@ def subscribe_widget_payload(
         topics=topics,
         on_non_tick_signal=on_non_tick_signal,
         resolve_target_entry_id=resolve_target_entry_id,
+        resolve_target_entry_ids=resolve_target_entry_ids,
     ).start()

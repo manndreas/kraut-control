@@ -689,7 +689,7 @@ LUNG_ROOM_SENSOR_DESCRIPTIONS: tuple[KrautControlSensorDescription, ...] = (
         native_unit_of_measurement="g/m³",
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        suggested_display_precision=2,
+        suggested_display_precision=1,
         value_fn=_lung_room_moisture_delta,
     ),
 )

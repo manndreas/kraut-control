@@ -40,6 +40,8 @@ export const KC_TOKENS = css`
     --kc-border-strong: var(--divider-color, rgba(127, 127, 127, 0.36));
     --kc-surface-card: var(--ha-card-background, var(--card-background-color, #fff));
     --kc-surface-subtle: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+    --kc-surface-recessed: color-mix(in srgb, var(--kc-surface-subtle) 50%, var(--kc-surface-card));
+    --kc-surface-input: color-mix(in srgb, var(--kc-surface-subtle) 22%, var(--kc-surface-card));
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
     --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
     /* WCAG 2.1 AA contrast-safe mixes across HA Light & Dark themes. */
@@ -100,7 +102,14 @@ export const KC_SELECT_STYLES = css`
     padding-inline: 12px 36px;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.36));
-    background-color: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    background-color: var(
+      --kc-surface-input,
+      color-mix(
+        in srgb,
+        var(--kc-surface-subtle, rgba(127, 127, 127, 0.08)) 22%,
+        var(--kc-surface-card, #fff)
+      )
+    );
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2378828e' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 11px center;
@@ -207,7 +216,7 @@ export const KC_ALERT_STYLES = css`
     font-size: var(--kc-font-s, 0.8125rem);
     line-height: var(--kc-lh-normal, 1.45);
     border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
-    background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
   }
 
@@ -272,7 +281,7 @@ export const KC_ALERT_STYLES = css`
     min-height: 28px;
     background: transparent;
     border: none;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     font-size: 0.9rem;
     line-height: 1;
     padding: 4px;
@@ -492,14 +501,14 @@ export const KC_CARD_CHROME_STYLES = css`
     height: var(--mdc-icon-size, 12px);
     --mdc-icon-size: 12px;
     line-height: 1;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     opacity: 0.85;
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
 
   :host(:dir(rtl)) .kc-drill-icon[icon="mdi:chevron-right"] {
-    transform: scaleX(-1);
+    scale: -1 1;
   }
 
   .kc-card-footer {
@@ -568,7 +577,7 @@ export const KC_CARD_CHROME_STYLES = css`
     font-weight: 600;
     line-height: 1.2;
     vertical-align: middle;
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--kc-text-muted);
     border: 1px solid var(--kc-divider);
     --mdc-icon-size: 14px;
@@ -636,14 +645,14 @@ export const KC_CARD_CHROME_STYLES = css`
     gap: 8px;
     font-size: var(--kc-font-m);
     line-height: var(--kc-lh-normal);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .kc-empty-state ha-icon {
     --mdc-icon-size: 18px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     flex-shrink: 0;
-    opacity: 0.8;
+    opacity: 0.85;
   }
 
   .kc-empty-box {
@@ -653,7 +662,7 @@ export const KC_CARD_CHROME_STYLES = css`
     min-height: 120px;
     padding: 16px 14px;
     border-radius: var(--kc-radius-m, 10px);
-    background: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    background: var(--kc-surface-recessed);
     border: 1px dashed var(--kc-divider, rgba(127, 127, 127, 0.3));
     font-size: var(--kc-font-s, 0.8125rem);
     color: var(--kc-text-muted);
@@ -812,7 +821,7 @@ export const KC_BUTTON_STYLES = css`
     padding: 6px 12px 4px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-border-strong);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);
@@ -841,7 +850,7 @@ export const KC_BUTTON_STYLES = css`
     padding: 0;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
     cursor: pointer;
     flex-shrink: 0;
@@ -903,7 +912,7 @@ export const KC_SEGMENTED_STYLES = css`
     gap: 2px;
     padding: 3px;
     border-radius: var(--kc-radius-m, 10px);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     max-width: 100%;
   }
@@ -981,7 +990,7 @@ export const KC_INPUT_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .kc-input,
@@ -991,12 +1000,25 @@ export const KC_INPUT_STYLES = css`
     padding: 8px 12px;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.36));
-    background-color: var(--kc-surface-subtle, rgba(127, 127, 127, 0.08));
+    background-color: var(
+      --kc-surface-input,
+      color-mix(
+        in srgb,
+        var(--kc-surface-subtle, rgba(127, 127, 127, 0.08)) 22%,
+        var(--kc-surface-card, #fff)
+      )
+    );
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-m, 0.875rem);
     line-height: var(--kc-lh-normal, 1.45);
     transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .kc-input::placeholder,
+  .kc-textarea::placeholder {
+    color: var(--kc-text-muted);
+    opacity: 1;
   }
 
   .kc-input {
@@ -1365,7 +1387,7 @@ export const KC_MARKDOWN_STYLES = css`
 
   .kc-md th {
     padding: 6px 8px;
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     font-size: var(--kc-font-xs);
     color: var(--kc-text-muted);
     font-weight: 600;
@@ -1418,7 +1440,7 @@ export const KC_CHIP_STYLES = css`
     font-variant-numeric: tabular-nums;
     vertical-align: middle;
     color: var(--primary-text-color);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     --mdc-icon-size: 14px;
     max-width: 100%;
@@ -1566,7 +1588,7 @@ export const KC_KPI_TILE_STYLES = css`
     padding: 8px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-kpi-bg, var(--kc-surface-subtle));
+    background: var(--kc-kpi-bg, var(--kc-surface-recessed));
     color: var(--primary-text-color);
     font-family: inherit;
     font-size: var(--kc-font-xs);

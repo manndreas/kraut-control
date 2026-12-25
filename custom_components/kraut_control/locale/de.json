@@ -259,10 +259,11 @@
     "lung_room_tents_plain": "Growboxen: {tents}",
     "badge_day": "Phasentag",
     "badge_dew_spread": "ΔTaupunkt",
+    "badge_dli": "DLI",
     "irrigation": "Bewässerung & Substrat",
     "drying_curing": "Trocknung & Curing",
     "run_lifecycle": "Durchgang & Wartung",
-    "run_cockpit": "Durchgang & Fortschritt",
+    "run_cockpit": "Durchgang & Tagebuch",
     "energy": "Energie & Kosten",
     "journal": "Grow-Tagebuch & Verlauf",
     "activity": "Aktivität",
@@ -353,10 +354,10 @@
     "genetics_autoflower": "Autoflower",
     "sunrise_short": "Sonnenaufgang",
     "sunset_short": "Sonnenuntergang",
-    "shift_banner": "Licht-Verschiebung aktiv: {current} → {target} · Schritt {done}/{total} ({step} Min./Tag)",
+    "shift_banner": "Lichtverschiebung aktiv: {current} → {target} · Schritt {done}/{total} ({step} Min./Tag)",
     "shift_cancel_btn": "Verschiebung abbrechen",
     "shift_cancelling": "Wird abgebrochen…",
-    "shift_cancelled_toast": "Schrittweise Licht-Verschiebung abgebrochen.",
+    "shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
     "shift_cancel_error": "Verschiebung konnte nicht abgebrochen werden:",
     "dismiss_btn": "Schließen",
     "retry_btn": "Erneut versuchen",
@@ -433,7 +434,10 @@
     "capacity_idle_overshoot": "Taktet / überdimensioniert",
     "capacity_idle_overshoot_tooltip": "Häufiges Takten, Überschwingen über das Zielband oder dauerhafter Minimalbetrieb erkannt.",
     "sensors_heading": "Klimasensoren",
-    "sensor_monitor_only_note": "Ohne Regelung"
+    "sensor_monitor_only_note": "Ohne Regelung",
+    "open_settings": "Einstellungen",
+    "open_settings_title": "Einstellungs-Hub öffnen",
+    "capacity_open_guide": "Setup im Kraut-Guide prüfen"
   },
   "sensor_placements": {
     "canopy": "Blätterdach",
@@ -619,7 +623,9 @@
     "export_fetch_unavailable": "Authentifizierter HTTP-Abruf nicht verfügbar.",
     "export_missing_url": "ZIP-Export-URL fehlt.",
     "export_ws_unavailable": "Home-Assistant-WebSocket-Verbindung nicht verfügbar.",
-    "export_missing_entity": "Growbox-Statusentität fehlt."
+    "export_missing_entity": "Growbox-Statusentität fehlt.",
+    "jump_to_run": "Durchgang & Wartung",
+    "jump_to_run_aria": "Zu Durchgang & Wartung springen"
   },
   "advisor": {
     "tiers": {
@@ -664,6 +670,7 @@
       "ppfd_sensor": "PPFD-/Lux-Sensor",
       "akf_cap": "AKF-Schutz",
       "controller_guard": "Controller-Konfliktschutz",
+      "fans_count_one": "1 Lüfter",
       "fans_count": "{count} Lüfter",
       "location_both": "Zelt + Lung Room",
       "location_room": "Lung Room",
@@ -671,8 +678,10 @@
       "tent_ac": "Zelt-Kühlung",
       "room_ac": "Lung-Room-Klimagerät",
       "shading_covers": "Sonnenschutz-Rollos",
-      "irrigation_summary": "{count} Zone(n) · {mode}",
-      "irrigation_summary_ec_ph": "{count} Zone(n) · {mode} · EC/pH",
+      "irrigation_summary_one": "1 Zone · {mode}",
+      "irrigation_summary": "{count} Zonen · {mode}",
+      "irrigation_summary_ec_ph_one": "1 Zone · {mode} · EC/pH",
+      "irrigation_summary_ec_ph": "{count} Zonen · {mode} · EC/pH",
       "irrigation_mode_vwc": "Pulse & Soak VWC",
       "irrigation_mode_schedule": "Intervall",
       "kwl_linked": "KWL / Raumlüftung verknüpft",
@@ -1059,7 +1068,20 @@
     "aria_range": "Zeitraum",
     "aria_bullet": "{metric}-Skala: {value}, Ziel {target}",
     "aria_chart": "{metric} ({range}): aktuell {value}. {target}. Verlauf {min} bis {max}.",
-    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}."
+    "aria_chart_no_target": "{metric} ({range}): aktuell {value}. Verlauf {min} bis {max}.",
+    "tab_air_vpd": "Luft-VPD",
+    "legend_room_temp_band": "Raum-Komfortband",
+    "room_mold_ceiling": "Schimmelgrenze: {max}",
+    "tip_air_vpd": "Luft-VPD beschreibt das Dampfdruckdefizit der Raumluft aus Raumtemperatur und relativer Luftfeuchte.",
+    "tip_room_temp": "Raum-Komforttemperaturband für Heizung, Kühlung und Lüftung im Lung Room.",
+    "tip_room_rh": "Die gestrichelte rote Linie markiert die Raum-Schimmelgrenze, ab der Entfeuchtung und Lüftung im Lung Room eingreifen.",
+    "no_room_sensors": "Keine Lung-Room-Klimasensoren konfiguriert.",
+    "room_diag_region_label": "Raum-Psychrometrie",
+    "room_dew_point": "Taupunkt",
+    "room_abs_humidity": "Abs. Feuchte",
+    "room_moisture_delta": "Δ Feuchte",
+    "room_moisture_delta_tent": "Δ {growbox}",
+    "room_moisture_delta_tip": "Absolute Luftfeuchte Zelt minus Lung Room für {growbox} – positive Werte bedeuten trockenere Zuluft als im Zelt."
   },
   "status_card": {
     "heading_fallback": "Regler-Status",
@@ -1192,7 +1214,11 @@
     "actuator_manual_hold": "Manuelle Haltezeit",
     "actuator_mode_conflict": "Moduskonflikt",
     "actuator_unavailable": "Nicht verfügbar",
-    "telemetry_error": "Live-Telemetrie nicht verfügbar"
+    "telemetry_error": "Live-Telemetrie nicht verfügbar",
+    "open_settings": "Im Einstellungs-Hub öffnen",
+    "open_devices": "Geräte & Regelung öffnen",
+    "context_links_label": "Verknüpfte Growboxen",
+    "open_growbox": "{name} öffnen"
   },
   "phase_tip_card": {
     "heading_fallback": "Kraut-Guide · Phasentipp",
@@ -1369,7 +1395,10 @@
     "log_burp_note_single": "{name} gelüftet",
     "log_burp_toast": "Lüften im Grow-Tagebuch protokolliert.",
     "log_burp_error": "Lüften konnte nicht protokolliert werden:",
-    "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus."
+    "log_burp_too_dry_warn": "Warnung: Mindestens ein gewählter Behälter liegt unter 55 % rF – Lüften trocknet den Inhalt weiter aus.",
+    "drying_day_planned": "Plan: {days} T.",
+    "add_container_btn": "Curing-Behälter hinzufügen",
+    "empty_drying_containers_hint": "Noch keine Curing-Behälter eingerichtet – Gläser in der Integration hinzufügen, um Curing-rF und Lüften zu verfolgen."
   },
   "run_card": {
     "title": "Durchgang & Wartung",
@@ -1461,9 +1490,9 @@
     "phase_plan_custom_badge": "Angepasst",
     "phase_plan_saved_toast": "Phasenplan aktualisiert.",
     "phase_plan_reset_toast": "Phasenplan auf Genetik-Standard zurückgesetzt.",
-    "shift_badge": "Licht-Verschiebung {current} → {target} ({done}/{total})",
+    "shift_badge": "Lichtverschiebung {current} → {target} ({done}/{total})",
     "shift_cancel_btn": "Verschiebung abbrechen",
-    "shift_cancelled_toast": "Sanfte Licht-Verschiebung abgebrochen.",
+    "shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
     "harvest_heading": "Erntereife",
     "harvest_tooltip_label": "Hinweis zur Erntereife",
     "harvest_tooltip": "Rein beratend: verfolgt das Blütetag-Fenster, strukturierte Trichom-Checks, die 60/60-Trocknungsbereitschaft des Lung Rooms und optional ein Ernte-Zeitfenster vor Lichtbeginn. Steuert niemals Licht oder Phasenwechsel.",
@@ -1533,7 +1562,7 @@
     "confirm_start_new_yes": "Durchgang starten",
     "confirm_reset_plan": "Phasenplan für {growbox} auf die Genetik-Standardwerte zurücksetzen?",
     "confirm_reset_plan_yes": "Zurücksetzen",
-    "confirm_cancel_shift": "Aktive sanfte Licht-Verschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
+    "confirm_cancel_shift": "Aktive schrittweise Lichtverschiebung für {growbox} abbrechen und aktuellen Zeitplan behalten?",
     "confirm_cancel_shift_yes": "Verschiebung abbrechen",
     "working_btn": "Wird ausgeführt…",
     "cancel_btn": "Abbrechen",
@@ -1541,7 +1570,15 @@
     "toast_finish_drying": "Durchgang archiviert – {growbox} auf 60/60-Trocknung umgestellt.",
     "toast_finish_curing": "Trocknung gespeichert – {growbox} auf Curing umgestellt.",
     "toast_start_new": "Neuer Durchgang in {growbox} gestartet.",
-    "action_error": "Aktion fehlgeschlagen:"
+    "action_error": "Aktion fehlgeschlagen:",
+    "journal_entries_one": "1 Eintrag",
+    "journal_entries_many": "{count} Einträge",
+    "journal_photos_one": "1 Foto",
+    "journal_photos_many": "{count} Fotos",
+    "tariff_edit_title": "Stromtarif im Einstellungs-Hub ändern",
+    "dry_yield_label": "Trockenertrag (g, optional)",
+    "dry_yield_placeholder": "z. B. 120,5",
+    "dry_yield_range_error": "Wert zwischen 0 und 10.000 g eingeben (oder leer lassen)."
   },
   "overview_card": {
     "loading": "Growbox-Übersicht wird geladen…",
@@ -1713,7 +1750,25 @@
     "pair_min": "Min.",
     "pair_max": "Max.",
     "pair_start": "Start",
-    "pair_end": "Ende"
+    "pair_end": "Ende",
+    "open_growbox_view": "{growbox} öffnen",
+    "open_lung_rooms_view": "Lung Rooms öffnen",
+    "lights_on_shift_toggle": "Einschaltzeit schrittweise verschieben",
+    "lights_on_shift_close": "Schließen",
+    "lights_on_shift_hint": "Verschiebt die Einschaltzeit in kleinen Tagesschritten bei geschützter Blüte-Dunkelphase (Nachtphasen werden nie verkürzt).",
+    "lights_on_shift_target_label": "Ziel-Einschaltzeit",
+    "lights_on_shift_step_label": "Max. Schritt pro Tag (Min.)",
+    "lights_on_shift_time_error": "Gültige Uhrzeit (HH:MM) eingeben.",
+    "lights_on_shift_step_error": "Ganze Zahl zwischen 5 und 120 Min. eingeben.",
+    "lights_on_shift_same_time": "Zielzeit entspricht bereits der aktuellen Einschaltzeit.",
+    "lights_on_shift_submit": "Verschiebung planen",
+    "lights_on_shift_confirm_title": "Einschaltzeit schrittweise von {current} auf {target} ({step} Min./Tag) verschieben?",
+    "lights_on_shift_confirm_yes": "Verschiebung starten",
+    "lights_on_shift_started_toast": "Schrittweise Lichtverschiebung geplant ({current} → {target}).",
+    "lights_on_shift_active_summary": "Aktive Verschiebung: {current} → {target} ({done}/{total} Schritte · {step} Min./Tag)",
+    "lights_on_shift_cancel_btn": "Verschiebung abbrechen",
+    "lights_on_shift_cancelled_toast": "Schrittweise Lichtverschiebung abgebrochen.",
+    "lights_on_shift_error": "Lichtverschiebung fehlgeschlagen:"
   },
   "settings_hub": {
     "groups": {
@@ -2245,7 +2300,8 @@
     "next": "Weiter",
     "close": "Schließen",
     "dismiss": "Schließen",
-    "media_load_error": "Medium konnte nicht geladen werden."
+    "media_load_error": "Medium konnte nicht geladen werden.",
+    "diagnostics_btn": "Diagnose"
   },
   "backend_widgets": {
     "actuators": {

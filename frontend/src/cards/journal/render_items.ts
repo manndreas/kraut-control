@@ -46,6 +46,7 @@ export interface TimelineRowContext {
   composer: JournalComposerController;
   lightbox: JournalLightboxController;
   openMenuEntryId: string | null;
+  highlightedEntryKey?: string | null;
   expandedBodyIds: ReadonlySet<string>;
   onToggleBody: (entryId: string) => void;
   onToggleEntryMenu: (entryId: string) => void;
@@ -407,6 +408,7 @@ export function renderPhaseGroupHeader(
     const isEditing = composer.editingEntry?.entryId === entryId;
     const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
     const isMenuOpen = ctx.openMenuEntryId === entryId;
+    const isHighlighted = ctx.highlightedEntryKey === entryId;
     const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
     const title = group.phaseLabel || headerEntry.tag_labels?.[0] || L.tab_timeline;
     const entryContext = [title, `${L.day_prefix} ${headerEntry.run_day}`]
@@ -415,7 +417,7 @@ export function renderPhaseGroupHeader(
 
     return html`
       <div
-        class="jr-phase-head jr-item is-phase-header ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""}"
+        class="jr-phase-head jr-item is-phase-header ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""} ${isHighlighted ? "is-highlighted" : ""}"
         data-phase-group=${group.phase || nothing}
         data-entry-id=${entryId}
       >
@@ -489,6 +491,7 @@ export function renderTimelineItem(
   const isEditing = composer.editingEntry?.entryId === entryId;
   const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
   const isMenuOpen = ctx.openMenuEntryId === entryId;
+  const isHighlighted = ctx.highlightedEntryKey === entryId;
   const aiMeta = item.ai_metadata || null;
   const isAiEntry = Boolean(aiMeta);
   const hasBody = typeof item.body === "string" && item.body.trim().length > 0;
@@ -514,7 +517,7 @@ export function renderTimelineItem(
 
   return html`
     <div
-      class="kc-divider-item jr-item ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""}"
+      class="kc-divider-item jr-item ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""} ${isHighlighted ? "is-highlighted" : ""}"
       style="--item-accent: ${accent}"
       data-entry-id=${entryId}
       data-ai-entry=${isAiEntry ? "true" : nothing}

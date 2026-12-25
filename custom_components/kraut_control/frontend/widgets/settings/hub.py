@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import time
+from datetime import datetime, time
 from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
@@ -19,12 +19,19 @@ from ....const import (
 )
 from ....engine import ActuatorRole
 from ....i18n import format_number, t_or, t_section
-from ....identifiers import config_entry_unique_id, entity_unique_id, entry_display_name
+from ....identifiers import entity_unique_id, entry_display_name
+from ....lung_room_siblings import lung_room_key
 from ....models import KrautControlConfigEntry
 from ....settings_catalog import (
     GLOBAL_GROUP_SPEC,
     INTEGRATION_SETTINGS_URL,
     VALID_GROUP_KEYS,
+)
+from ...const import LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
+from ...dashboard.common import (
+    _resolve_dashboard_nav_path,
+    _resolve_entry_dashboard_paths,
+    _subview_paths_for,
 )
 from ...schemas import (
     SettingsCatalogPayload,
@@ -40,6 +47,7 @@ from ..common import (
     resolve_limit_setting_key,
     resolve_widget_language,
 )
+from ..light_cycle import _serialize_lights_on_shift
 from .groups_hardware import (
     build_appliances_group,
     build_auxiliary_safety_group,
@@ -188,10 +196,7 @@ def _build_global_group(
         room_title = room_key
         for entry in loaded:
             if (lsub := entry.runtime_data.coordinator.lung_room_subentry) is not None:
-                if (
-                    config_entry_unique_id(str(lsub.data.get(CONF_ROOM_NAME, lsub.title)))
-                    == room_key
-                ):
+                if (entry.runtime_data.coordinator.room_key or lung_room_key(lsub)) == room_key:
                     room_title = str(lsub.data.get(CONF_ROOM_NAME, lsub.title))
                     break
         if len(tent_names) >= 2:
@@ -234,8 +239,12 @@ def _build_growbox_payload(
     hub: Mapping[str, Any],
     en_hub: Mapping[str, Any],
     shared_room_tents: dict[str, list[str]],
+    now_utc: datetime,
     local_now: time,
     group_filter: str | None,
+    view_path: str | None,
+    devices_path: str | None,
+    journal_path: str | None,
 ) -> SettingsGrowboxPayload:
     coord = entry.runtime_data.coordinator
     reg_by_uid = {
@@ -252,6 +261,7 @@ def _build_growbox_payload(
         reg_by_uid=reg_by_uid,
         active_limits=_active_limit_hints(entry, lang, hub),
         shared_room_tents=shared_room_tents,
+        now_utc=now_utc,
         local_now=local_now,
     )
     groups: list[SettingsGroupPayload] = []
@@ -264,6 +274,9 @@ def _build_growbox_payload(
     op_mode = coord.stored_state.operating_mode.value
     op_labels: Mapping[str, str] = hub["enums"]["operating_mode"]
     status_reg = reg_by_uid.get(entity_unique_id(entry.entry_id, "status"))
+    active_shift = _serialize_lights_on_shift(
+        coord.resolve_effective_photoperiod(now_utc, fresh_config=True).active_shift
+    )
 
     return {
         "entry_id": entry.entry_id,
@@ -273,6 +286,10 @@ def _build_growbox_payload(
         "operating_mode": op_mode,
         "operating_mode_label": op_labels.get(op_mode, op_mode),
         "status_entity_id": status_reg.entity_id if status_reg is not None else None,
+        "active_lights_on_shift": active_shift,
+        "view_path": view_path,
+        "devices_path": devices_path,
+        "journal_path": journal_path,
         "modified_count": sum(g["modified_count"] for g in groups),
         "groups": groups,
     }
@@ -322,7 +339,7 @@ def build_settings_catalog_response(
     shared_room_tents: dict[str, list[str]] = {}
     for entry in loaded:
         if (lsub := entry.runtime_data.coordinator.lung_room_subentry) is not None:
-            r_key = config_entry_unique_id(str(lsub.data.get(CONF_ROOM_NAME, lsub.title)))
+            r_key = entry.runtime_data.coordinator.room_key or lung_room_key(lsub)
             shared_room_tents.setdefault(r_key, []).append(entry_display_name(entry))
 
     entity_reg = er.async_get(hass)
@@ -349,27 +366,55 @@ def build_settings_catalog_response(
     else:
         target_entries = list(loaded)
 
-    group_filter = raw_scope if raw_scope in VALID_GROUP_KEYS else None
-    growboxes = [
-        _build_growbox_payload(
-            hass,
-            entity_reg,
-            entry,
-            lang=resolved_lang,
-            hub=hub,
-            en_hub=en_hub,
-            shared_room_tents=shared_room_tents,
-            local_now=local_now,
-            group_filter=group_filter,
+    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
+    has_lung_rooms = bool(shared_room_tents)
+    lung_rooms_path = (
+        _resolve_dashboard_nav_path(
+            LUNG_ROOMS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
         )
-        for entry in target_entries
-    ]
+        if has_lung_rooms
+        else None
+    )
+    settings_path = _resolve_dashboard_nav_path(
+        SETTINGS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
+    )
+
+    group_filter = raw_scope if raw_scope in VALID_GROUP_KEYS else None
+    growboxes: list[SettingsGrowboxPayload] = []
+    for entry in target_entries:
+        raw_view = entry_paths[entry.entry_id]
+        raw_journal, raw_devices = _subview_paths_for(raw_view)
+        growboxes.append(
+            _build_growbox_payload(
+                hass,
+                entity_reg,
+                entry,
+                lang=resolved_lang,
+                hub=hub,
+                en_hub=en_hub,
+                shared_room_tents=shared_room_tents,
+                now_utc=now_utc,
+                local_now=local_now,
+                group_filter=group_filter,
+                view_path=_resolve_dashboard_nav_path(
+                    raw_view, standalone=True, sidebar_enabled=sidebar_enabled
+                ),
+                devices_path=_resolve_dashboard_nav_path(
+                    raw_devices, standalone=True, sidebar_enabled=sidebar_enabled
+                ),
+                journal_path=_resolve_dashboard_nav_path(
+                    raw_journal, standalone=True, sidebar_enabled=sidebar_enabled
+                ),
+            )
+        )
 
     return {
         "found": True,
         "language": resolved_lang,
         "scope": raw_scope,
         "integration_url": INTEGRATION_SETTINGS_URL,
+        "lung_rooms_path": lung_rooms_path,
+        "settings_path": settings_path,
         "global_group": global_group,
         "growboxes": growboxes,
         "server_now_utc": now_utc.isoformat(),

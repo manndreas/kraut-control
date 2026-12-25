@@ -141,6 +141,9 @@ export class KrautControlLightCycleCard extends LitElement {
       onData: (payload, receivedAtMs) => {
         this._fetchedAtMs = receivedAtMs;
         this._nowMs = receivedAtMs;
+        if (!payload.found) {
+          this._setScrubMin(null);
+        }
         if (!payload.lights_on_shift) {
           this._shiftError = null;
         }
@@ -343,7 +346,7 @@ export class KrautControlLightCycleCard extends LitElement {
     const rawShift = statusAttrs?.lights_on_shift as Record<string, unknown> | null | undefined;
     const stShift =
       rawShift && typeof rawShift === "object"
-        ? `${String(rawShift.current_time ?? "")}:${String(rawShift.target_time ?? "")}:${String(rawShift.completed_steps ?? "")}`
+        ? `${String(rawShift.current_time ?? "")}:${String(rawShift.target_time ?? "")}:${String(rawShift.completed_steps ?? "")}:${String(rawShift.max_minutes_per_day ?? "")}:${String(rawShift.total_steps ?? "")}`
         : "";
     const stTrans = transEid && states ? (states[transEid]?.state ?? "") : "";
     const stQuiet = quietEid && states ? (states[quietEid]?.state ?? "") : "";

@@ -29,6 +29,7 @@ from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
+    ControllerStatus,
     GrowthPhase,
     IrrigationHintZone,
     LungRoomAssistContext,
@@ -342,7 +343,9 @@ def test_tank_filter_raise_light_and_water_manually_hints() -> None:
     """Equipment, filter wear, thermal light dimming, and manual watering hints fire accurately."""
     start = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
 
-    # 1) Empty humidifier tank (<2.5W after 60s settle) -> activates at 120s persistence
+    # 1) Empty humidifier tank (<2.5W after 60s settle):
+    #    - Suppressed when headline status is already FAULT_EMPTY_TANK (avoids 3 stacked alerts).
+    #    - Fires when a higher-priority status (e.g. P1 mold guard) masks FAULT_EMPTY_TANK.
     hum_act = ActuatorStateSnapshot(
         "humidifier.tent",
         ActuatorRole.HUMIDIFIER,
@@ -350,7 +353,7 @@ def test_tank_filter_raise_light_and_water_manually_hints() -> None:
         power_w=0.5,
         last_changed_at=start - timedelta(minutes=5),
     )
-    res_tank, _ = _run_ticks(
+    res_tank_suppressed, _ = _run_ticks(
         lambda *, now, counters: _snap(
             now=now,
             tent_temp=24.0,
@@ -362,26 +365,53 @@ def test_tank_filter_raise_light_and_water_manually_hints() -> None:
         ticks=2,
         step_seconds=int(DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS // 2),
     )
+    assert res_tank_suppressed.status is ControllerStatus.FAULT_EMPTY_TANK
+    assert all(h.code != "refill_or_empty_appliance" for h in res_tank_suppressed.action_hints)
+
+    res_tank, _ = _run_ticks(
+        lambda *, now, counters: _snap(
+            now=now,
+            tent_temp=24.0,
+            tent_rh=78.0,  # P1 mold guard masks FAULT_EMPTY_TANK headline
+            actuators=(hum_act,),
+            counters=counters,
+        ),
+        start=start,
+        ticks=2,
+        step_seconds=int(DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS // 2),
+    )
+    assert res_tank.status is not ControllerStatus.FAULT_EMPTY_TANK
     tank_hints = [h for h in res_tank.action_hints if h.code == "refill_or_empty_appliance"]
     assert len(tank_hints) == 1
     assert tank_hints[0].detail_target == "humidifier"
     assert "Refill humidifier tank" in format_action_hint(tank_hints[0], lang="en")["title"]
     assert "Befeuchter-Tank nachfüllen" in format_action_hint(tank_hints[0], lang="de")["title"]
 
-    # 2) Carbon filter wear >= 85% -> info; >= 100% -> warning
+    # 2) Carbon filter wear 85–94.9% -> info with floored %; >= 95% -> suppressed for Tier-1 alert
     res_filter = evaluate_tick(
         _snap(
             now=start + timedelta(seconds=600),
             counters=PersistentCounters(
                 last_tick_utc=start,
-                carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.9,
+                carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.896,
             ),
         )
     )
     flt = [h for h in res_filter.action_hints if h.code == "check_filter"]
     assert len(flt) == 1
     assert flt[0].severity == "info"
-    assert flt[0].expected_delta == 90.0
+    assert flt[0].expected_delta == 89.0
+
+    res_filter_replace = evaluate_tick(
+        _snap(
+            now=start + timedelta(seconds=600),
+            counters=PersistentCounters(
+                last_tick_utc=start,
+                carbon_filter_wear_hours=CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95,
+            ),
+        )
+    )
+    assert all(h.code != "check_filter" for h in res_filter_replace.action_hints)
 
     # 3) Raise light on persistent P1 thermal dimming (>31C) while cooling unhandled
     light_act = ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0)
@@ -1187,3 +1217,96 @@ def test_action_hints_transition_ramp_and_stratification_ssot() -> None:
     )
     paused_res = evaluate_tick(paused_snap)
     assert apply_irrigation_action_hints(paused_snap, paused_res, ()) is paused_res
+
+
+def test_refill_hint_dismissal_survives_fault_empty_tank_p1_toggles_and_nan_filter() -> None:
+    """Dismissal of refill_or_empty_appliance persists across FAULT_EMPTY_TANK <-> P1 toggles."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.engine import (
+        ControllerStatus,
+        PriorityTier,
+        TickResult,
+        apply_action_hint_snooze,
+    )
+    from custom_components.kraut_control.engine.action_hints import compute_action_hints
+    from custom_components.kraut_control.engine.models import SafetyEvent
+
+    t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    tank_event = SafetyEvent(
+        code="humidifier_tank_empty_or_idle",
+        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        message_key="humidifier_tank_empty_or_idle",
+    )
+
+    def _base_result(
+        status: ControllerStatus, *, with_tank: bool, counters: PersistentCounters
+    ) -> TickResult:
+        return TickResult(
+            status=status,
+            reason_key="test",
+            is_lights_on=True,
+            active_priority=PriorityTier.P1_CROP_AND_MOLD_GUARD
+            if status is ControllerStatus.DEHUMIDIFYING
+            else PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+            growbox_metrics=None,
+            lung_room_metrics=None,
+            commands=(),
+            safety_events=(tank_event,) if with_tank else (),
+            counters=counters,
+            next_wakeup_utc=t0 + timedelta(minutes=5),
+        )
+
+    # 1) User dismisses refill_or_empty_appliance while P1 DEHUMIDIFYING supersedes FAULT_EMPTY_TANK
+    dismissed_counters = apply_action_hint_snooze(
+        PersistentCounters(last_tick_utc=t0),
+        code="refill_or_empty_appliance",
+        now_utc=t0,
+        dismiss=True,
+    )
+    snap_fault = _snap(
+        now=t0 + timedelta(minutes=1),
+        counters=dismissed_counters,
+    )
+    # 2) P1 clears -> status flips to FAULT_EMPTY_TANK while tank event remains active
+    hints_fault, c_after_fault = compute_action_hints(
+        snap_fault,
+        _base_result(
+            ControllerStatus.FAULT_EMPTY_TANK, with_tank=True, counters=dismissed_counters
+        ),
+    )
+    assert hints_fault == ()
+    assert "refill_or_empty_appliance" in c_after_fault.action_hints.dismissed_codes
+
+    # 3) P1 returns -> dismissal is STILL respected (hint does not re-emit!)
+    snap_p1 = _snap(
+        now=t0 + timedelta(minutes=10),
+        counters=c_after_fault,
+    )
+    hints_p1, c_after_p1 = compute_action_hints(
+        snap_p1,
+        _base_result(ControllerStatus.DEHUMIDIFYING, with_tank=True, counters=c_after_fault),
+    )
+    assert all(h.code != "refill_or_empty_appliance" for h in hints_p1)
+    assert "refill_or_empty_appliance" in c_after_p1.action_hints.dismissed_codes
+
+    # 4) User refills tank -> safety event clears -> dismissal re-arms
+    snap_clear = _snap(
+        now=t0 + timedelta(minutes=15),
+        counters=c_after_p1,
+    )
+    _, c_cleared = compute_action_hints(
+        snap_clear,
+        _base_result(ControllerStatus.OPTIMAL, with_tank=False, counters=c_after_p1),
+    )
+    assert "refill_or_empty_appliance" not in c_cleared.action_hints.dismissed_codes
+
+    # 5) Non-finite NaN/Inf carbon_filter_wear_hours never triggers check_filter or crashes
+    for bad_wear in (float("nan"), float("inf")):
+        bad_counters = replace(c_cleared, carbon_filter_wear_hours=bad_wear)
+        snap_bad = _snap(now=t0 + timedelta(minutes=20), counters=bad_counters)
+        hints_bad, _ = compute_action_hints(
+            snap_bad,
+            _base_result(ControllerStatus.OPTIMAL, with_tank=False, counters=bad_counters),
+        )
+        assert all(h.code != "check_filter" for h in hints_bad)

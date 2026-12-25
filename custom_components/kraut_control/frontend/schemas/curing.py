@@ -25,6 +25,8 @@ class CuringDryingPayload(TypedDict):
 
     drying_day: int
     typical_days_band: NumberBand
+    planned_drying_days: NotRequired[int | None]
+    planned_drying_is_custom: NotRequired[bool]
     equilibrium_hours: float
     equilibrium_target_hours: float
     equilibrium_pct: float

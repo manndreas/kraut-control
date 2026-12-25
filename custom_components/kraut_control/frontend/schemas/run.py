@@ -8,6 +8,7 @@ from .common import (
     HarvestReferenceBasis,
     HarvestSlotPreference,
     HarvestWindowStatus,
+    RunCarbonFilterSeverity,
     RunCarbonFilterStatus,
     RunForecastMethod,
     RunLimitingFactor,
@@ -61,6 +62,7 @@ class RunCarbonFilterPayload(TypedDict):
     max_hours: float
     wear_pct: float
     status: RunCarbonFilterStatus
+    severity: NotRequired[RunCarbonFilterSeverity]
     current_multiplier: float
     canopy_rh_pct: float | None
     entity_id: NotRequired[str | None]
@@ -160,6 +162,10 @@ class RunOverviewPayload(TypedDict):
     harvest_readiness: NotRequired[RunHarvestReadinessPayload | None]
     lights_on_shift: NotRequired[LightsOnShiftPayload | None]
     entities: NotRequired[RunOverviewEntities]
+    journal_entry_count: NotRequired[int]
+    journal_photo_count: NotRequired[int]
     journal_path: NotRequired[str | None]
+    devices_path: NotRequired[str | None]
+    settings_path: NotRequired[str | None]
     server_now_utc: NotRequired[str]
     empty_message: NotRequired[str]

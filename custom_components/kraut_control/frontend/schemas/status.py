@@ -1,12 +1,13 @@
 """TypedDict schemas for Controller Status Telemetry WebSocket payloads."""
 
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from .common import (
     ActuatorControlState,
     RunLimitingFactor,
     RunStabilityLevel,
 )
+from .overview import OverviewAlertItem
 
 
 class StatusActuatorChip(TypedDict):
@@ -41,6 +42,19 @@ class StatusLungRoomContext(TypedDict):
     navigation_path: NotRequired[str | None]
 
 
+class StatusCarbonFilterAlert(TypedDict):
+    """Active carbon-filter replacement alert (>= 95% wear) for ``kraut-control-status-card``."""
+
+    wear_hours: float
+    max_hours: float
+    wear_pct: float
+    status: Literal["replace"]
+    severity: Literal["warning", "error"]
+    detail: str
+    entity_id: NotRequired[str | None]
+    navigation_path: NotRequired[str | None]
+
+
 class StatusTelemetryPayload(TypedDict):
     """Payload for ``kraut_control/status_telemetry``."""
 
@@ -48,6 +62,9 @@ class StatusTelemetryPayload(TypedDict):
     language: str
     entry_id: NotRequired[str]
     growbox: NotRequired[str]
+    devices_path: NotRequired[str | None]
+    journal_path: NotRequired[str | None]
+    settings_path: NotRequired[str | None]
     stability_current_pct: NotRequired[float | None]
     stability_run_avg_pct: NotRequired[float | None]
     stability_level: NotRequired[RunStabilityLevel]
@@ -64,5 +81,7 @@ class StatusTelemetryPayload(TypedDict):
     door_open: NotRequired[bool]
     door_entity_id: NotRequired[str | None]
     lung_room: NotRequired[StatusLungRoomContext | None]
+    alerts: NotRequired[list[OverviewAlertItem]]
+    carbon_filter_replace: NotRequired[StatusCarbonFilterAlert | None]
     actuators: NotRequired[list[StatusActuatorChip]]
     empty_message: NotRequired[str]

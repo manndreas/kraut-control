@@ -111,6 +111,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
     <div
       class=${isFirstInTab ? "run-tab-section" : "run-section"}
       data-phase-plan-block="true"
+      data-run-section="plan"
     >
       <div class="run-sec-head">
         <span class="run-sec-title">

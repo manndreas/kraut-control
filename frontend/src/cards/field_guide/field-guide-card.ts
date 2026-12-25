@@ -19,8 +19,10 @@ import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
   consumeFieldGuideDeepLink,
+  readLastActiveGrowbox,
+  rememberActiveGrowbox,
   VALID_FIELD_GUIDE_TABS,
-} from "../../shared/field_guide_links.ts";
+} from "../../shared/nav_handoff.ts";
 import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
@@ -43,7 +45,7 @@ import { focusAfterUpdate, focusFirstAvailable, handleRovingTabKeydown } from ".
 import { FieldGuideAiController } from "./ai_controller.ts";
 import { AsyncCacheLoader } from "./async_cache.ts";
 import { FieldGuideCalcController } from "./calc_controller.ts";
-import { buildSymptomPromptText } from "./constants.ts";
+import { buildSymptomPromptText, VALID_CALC_KINDS } from "./constants.ts";
 import { FieldGuideHydrationController } from "./hydration_controller.ts";
 import { readLiveTent } from "./live.ts";
 import { FieldGuideLocaleController } from "./locale_controller.ts";
@@ -70,7 +72,7 @@ import {
 } from "./session_state.ts";
 import { FIELD_GUIDE_STYLES } from "./styles.ts";
 import { FIELD_GUIDE_PRIMITIVE_STYLES } from "./styles_primitives.ts";
-import type { LiveTentReading, TriageSymptom } from "./types.ts";
+import type { CalculatorKey, LiveTentReading, TriageSymptom } from "./types.ts";
 
 const DEFAULT_DOCS_BASE = "https://github.com/manndreas/kraut-control/blob/main/docs/guide";
 const DEFAULT_HARDWARE_RECIPES_URL =
@@ -129,8 +131,13 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   private _pendingChapterNum: string | null = null;
+  private _pendingSymptomId: string | null = null;
+  private _pendingDeepLinkTent: { entryId?: string; growbox?: string } | null = null;
+  private _selectedTentEntryId: string | null = null;
+  private _manualTentSelection = false;
   private _geneticsManual = false;
   private _restoredTabFromSession = false;
+  private _appliedDeepLink = false;
   private _tabErrors = new Map<FieldGuideTabKey, string>();
   private _adoptedTabStyles = new Map<FieldGuideTabKey, CSSResult>();
   private _recHighlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -173,6 +180,8 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._hydration = new FieldGuideHydrationController(this, {
       onScopeChanged: () => {
         this._restoredTabFromSession = false;
+        this._appliedDeepLink = false;
+        this._manualTentSelection = false;
         this._aiCtrl.resetScope();
         this._restoreSessionState();
       },
@@ -229,6 +238,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       handbookMode: this._ui.handbookMode,
       glossaryCategoryIdx: this._ui.glossaryCategoryIdx,
       selectedTentIdx: this._selectedTentIdx,
+      selectedTentEntryId: this._selectedTentEntryId,
       zoneId: this._ui.zoneId,
       symptomId: this._ui.symptomId,
       search: this._ui.search,
@@ -250,6 +260,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (p.tab !== undefined) this._tab = p.tab;
     if (restored.restoredTab) this._restoredTabFromSession = true;
     if (p.selectedTentIdx !== undefined) this._selectedTentIdx = p.selectedTentIdx;
+    if (p.selectedTentEntryId !== undefined) this._selectedTentEntryId = p.selectedTentEntryId;
     if (p.geneticsManual !== undefined) this._geneticsManual = p.geneticsManual;
 
     const uiPatch: Partial<FieldGuideUiState> = {};
@@ -300,14 +311,103 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._persistSessionState();
   }
 
+  private _findTentIndex(
+    contexts: readonly TentContext[],
+    target: { entryId?: string | null; growbox?: string | null },
+  ): number {
+    const entryId = target.entryId?.trim();
+    if (entryId) {
+      const byId = contexts.findIndex((c) => c.entry_id === entryId);
+      if (byId >= 0) return byId;
+    }
+    const rawName = target.growbox?.trim();
+    if (rawName) {
+      const norm = normalizeScopeKey(rawName);
+      const byName = contexts.findIndex(
+        (c) => c.entry_id === rawName || normalizeScopeKey(c.name || "") === norm,
+      );
+      if (byName >= 0) return byName;
+    }
+    return -1;
+  }
+
+  private _resolveTentSelection(config: FieldGuideConfig): void {
+    const contexts = this._hydration.tentContexts();
+    if (contexts.length === 0) return;
+
+    if (typeof config.growbox === "string" && config.growbox.trim()) {
+      const idx = this._findTentIndex(contexts, {
+        entryId: config.growbox,
+        growbox: config.growbox,
+      });
+      if (idx >= 0) {
+        this._selectedTentIdx = idx;
+        this._selectedTentEntryId = contexts[idx]?.entry_id ?? null;
+        return;
+      }
+    }
+
+    if (this._pendingDeepLinkTent) {
+      const idx = this._findTentIndex(contexts, this._pendingDeepLinkTent);
+      this._pendingDeepLinkTent = null;
+      if (idx >= 0) {
+        this._selectedTentIdx = idx;
+        this._selectedTentEntryId = contexts[idx]?.entry_id ?? null;
+        if (this._selectedTentEntryId) {
+          rememberActiveGrowbox(this._selectedTentEntryId, contexts[idx]?.name);
+        }
+        this._calcCtrl.clearDirtyAndSync();
+        this._persistSessionState();
+        return;
+      }
+    }
+
+    if (!this._manualTentSelection) {
+      const lastActive = readLastActiveGrowbox();
+      if (lastActive) {
+        const idx = this._findTentIndex(contexts, lastActive);
+        if (idx >= 0) {
+          this._selectedTentIdx = idx;
+          this._selectedTentEntryId = contexts[idx]?.entry_id ?? null;
+          return;
+        }
+      }
+    }
+
+    if (this._selectedTentEntryId) {
+      const idx = this._findTentIndex(contexts, { entryId: this._selectedTentEntryId });
+      if (idx >= 0) {
+        this._selectedTentIdx = idx;
+        return;
+      }
+    }
+
+    if (this._selectedTentIdx >= contexts.length || this._selectedTentIdx < 0) {
+      this._selectedTentIdx = 0;
+    }
+    this._selectedTentEntryId = contexts[this._selectedTentIdx]?.entry_id ?? null;
+  }
+
+  private _openHandbookChapter(chapterNum: string): void {
+    this._tab = "chapters";
+    this._pendingChapterNum = chapterNum;
+    this._aiCtrl.setSourcesOpen(false);
+    this._aiCtrl.clearCopyState();
+    this._clearRecHighlight();
+    this._ui = { ...this._ui, handbookMode: "chapters", search: "" };
+    this._persistSessionState();
+    void this._ensureTabModule("chapters");
+  }
+
   private _onConfigApplied(config: FieldGuideConfig, rawConfig: FieldGuideConfig): void {
     const haLang = this._hydration.hass?.locale?.language || this._hydration.hass?.language;
     const effectiveLang = haLang || config.language;
     if (effectiveLang) this._localeCtrl.setLang(effectiveLang);
 
-    // Honor explicit YAML initial_tab, but let a restored session tab beat the "diagnostics"
-    // stub default from getStubConfig() while ignoring backend-hydrated initial_tab values.
+    // Honor explicit YAML initial_tab, but let an active deep-link or restored session tab
+    // win (without letting backend-hydrated initial_tab overwrite local state).
     if (
+      !this._appliedDeepLink &&
       config.initial_tab &&
       VALID_FIELD_GUIDE_TABS.includes(config.initial_tab) &&
       config.initial_tab === rawConfig.initial_tab &&
@@ -315,15 +415,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     ) {
       this._tab = config.initial_tab;
     }
-    if (typeof config.growbox === "string" && config.growbox.trim()) {
-      const target = normalizeScopeKey(config.growbox);
-      const idx = this._hydration
-        .tentContexts()
-        .findIndex(
-          (c) => c.entry_id === config.growbox || normalizeScopeKey(c.name || "") === target,
-        );
-      if (idx >= 0) this._selectedTentIdx = idx;
-    }
+    this._resolveTentSelection(config);
     const activeCtx = this._activeTent();
     if (!this._geneticsManual) {
       const rawGen = activeCtx?.genetics || config.active_genetics;
@@ -342,13 +434,31 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _applyPendingDeepLink(): void {
     const link = consumeFieldGuideDeepLink();
     if (!link) return;
+    this._appliedDeepLink = true;
     this._tab = link.tab;
     this._restoredTabFromSession = true;
     const uiPatch: Partial<FieldGuideUiState> = {};
-    if (link.handbookMode) uiPatch.handbookMode = link.handbookMode;
+    if (link.handbookMode) {
+      uiPatch.handbookMode = link.handbookMode;
+    } else if (link.chapterNum) {
+      uiPatch.handbookMode = "chapters";
+    }
     if (link.chapterNum) {
       uiPatch.search = "";
       this._pendingChapterNum = link.chapterNum;
+    }
+    if (link.entryId || link.growbox) {
+      this._pendingDeepLinkTent = {
+        ...(link.entryId ? { entryId: link.entryId } : {}),
+        ...(link.growbox ? { growbox: link.growbox } : {}),
+      };
+      this._resolveTentSelection(this._hydration.config);
+    }
+    if (link.symptomId) {
+      this._pendingSymptomId = link.symptomId;
+    }
+    if (link.calcKind && VALID_CALC_KINDS.includes(link.calcKind as CalculatorKey)) {
+      this._calcCtrl.setKind(link.calcKind as CalculatorKey);
     }
     if (Object.keys(uiPatch).length > 0) {
       this._ui = { ...this._ui, ...uiPatch };
@@ -506,11 +616,16 @@ export class KrautControlFieldGuideCard extends LitElement {
     if (!sel) return;
     const idx = Number(sel.value);
     if (!Number.isInteger(idx) || idx < 0) return;
+    this._manualTentSelection = true;
     this._selectedTentIdx = idx;
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
     this._clearRecHighlight();
     const nextCtx = this._activeTent();
+    this._selectedTentEntryId = nextCtx?.entry_id ?? null;
+    if (nextCtx?.entry_id) {
+      rememberActiveGrowbox(nextCtx.entry_id, nextCtx.name);
+    }
     const uiPatch: Partial<FieldGuideUiState> = { checklistOpenOverride: null };
     if (!this._geneticsManual && nextCtx?.genetics) {
       uiPatch.genetics = nextCtx.genetics === "autoflower" ? "autoflower" : "photoperiod";
@@ -533,6 +648,16 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
     const zones = loc.triage_zones || [];
     if (zones.length > 0) {
+      if (this._pendingSymptomId) {
+        const targetSym = this._pendingSymptomId;
+        this._pendingSymptomId = null;
+        for (const z of zones) {
+          if ((z.symptoms || []).some((s) => s.id === targetSym)) {
+            this._ui = { ...this._ui, zoneId: z.id, symptomId: targetSym };
+            break;
+          }
+        }
+      }
       const zone = zones.find((z) => z.id === this._ui.zoneId) || zones[0];
       const syms = zone.symptoms || [];
       const nextSymptomId =
@@ -633,6 +758,7 @@ export class KrautControlFieldGuideCard extends LitElement {
             focusSelectors: (selectors) => this._focusSelectors(selectors),
             askAiAboutSymptom: (s) => this._askAiAboutSymptom(s),
             runAiCheck: () => void this._runAiCheck(),
+            openHandbookChapter: (chapterNum) => this._openHandbookChapter(chapterNum),
             highlightRecommendation: (id) => this._highlightRecommendation(id),
             onRetry: () => void this._ensureTabModule(activeTab, true),
           })}
@@ -642,10 +768,12 @@ export class KrautControlFieldGuideCard extends LitElement {
           <span class="fg-footer-links">
             ${renderExternalLink("https://github.com/sponsors/manndreas", t.footer_sponsors, {
               className: "footer-link",
+              externalSuffix: t.external_link_suffix,
             })}
             <span class="fg-footer-sep" aria-hidden="true">·</span>
             ${renderExternalLink("https://ko-fi.com/manndreas", t.footer_kofi, {
               className: "footer-link",
+              externalSuffix: t.external_link_suffix,
             })}
           </span>
         </div>

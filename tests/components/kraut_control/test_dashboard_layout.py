@@ -175,13 +175,14 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert first_section_cards[0].get("type") == "heading"
     assert first_section_cards[1].get("type") == "custom:kraut-control-status-card"
     assert first_section_cards[1].get("show_telemetry") is True
-    assert "devices_path" not in first_section_cards[1]
+    assert first_section_cards[1].get("devices_path") == "cam_tent-devices"
+    assert first_section_cards[1].get("journal_path") == "cam_tent-journal"
     assert first_section_cards[-3].get("type") == "custom:kraut-control-nav-card"
     assert first_section_cards[-3].get("show_journal") is False
     assert first_section_cards[-3].get("devices_path") == "cam_tent-devices"
     assert "journal_path" not in first_section_cards[-3]
     assert first_section_cards[-2].get("type") == "heading"
-    assert first_section_cards[-2].get("heading") == "Run & progress"
+    assert first_section_cards[-2].get("heading") == "Run & journal"
     assert first_section_cards[-1].get("type") == "custom:kraut-control-run-card"
     assert first_section_cards[-1].get("compact") is True
     assert first_section_cards[-1].get("show_header") is False
@@ -1069,11 +1070,35 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert dp_vis["condition"] == "or"
     assert dp_vis["conditions"][0]["condition"] == "numeric_state"
     assert dp_vis["conditions"][0]["below"] == 4.0
-    room_json = str(room_view)
-    assert room_json.count("sensor.andis_room_tent_to_room_moisture_delta") == 1
+    room_chart_cards = [
+        c
+        for sec in room_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-climate-chart-card"
+    ]
+    assert len(room_chart_cards) == 1
+    assert room_chart_cards[0] == {
+        "type": "custom:kraut-control-climate-chart-card",
+        "growbox": "Flower Box",
+        "scope": "lung_room",
+        "default_metric": "temp",
+        "language": "de",
+        "show_header": False,
+        "suppress_mold_alert_banner": True,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+    room_status_card = next(
+        c
+        for sec in room_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "show_telemetry" not in room_status_card
+    assert room_status_card["context_links"] == [{"label": "Flower Box", "path": "flower_box"}]
 
-    # 6) Activity logbook cards: taller (rows == 8) on Journal subviews, compact (rows == 5)
-    #    with window + room-actuator entities on the Lung Room tab.
+    # 6) Activity logbook cards: full-width (column_span == 2, rows == 7) on Devices subviews
+    #    (removed from cramped Journal sidebars), compact (rows == 5) with window + room-actuator
+    #    entities on the Lung Room tab.
     journal_logbooks = [
         c
         for v in dash["views"]
@@ -1082,11 +1107,23 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
         for c in sec["cards"]
         if c.get("type") == "logbook"
     ]
+    assert journal_logbooks == []
+    devices_logbook_sections = [
+        sec
+        for v in dash["views"]
+        if v.get("path", "").endswith("-devices")
+        for sec in v["sections"]
+        if any(c.get("type") == "logbook" for c in sec["cards"])
+    ]
+    devices_logbooks = [
+        c for sec in devices_logbook_sections for c in sec["cards"] if c.get("type") == "logbook"
+    ]
     room_logbooks = [
         c for sec in room_view["sections"] for c in sec["cards"] if c.get("type") == "logbook"
     ]
-    assert len(journal_logbooks) >= 2
-    assert all(c["grid_options"]["rows"] == 8 for c in journal_logbooks)
+    assert len(devices_logbooks) >= 2
+    assert all(sec.get("column_span") == 2 for sec in devices_logbook_sections)
+    assert all(c["grid_options"]["rows"] == 7 for c in devices_logbooks)
     assert len(room_logbooks) == 1
     assert room_logbooks[0]["grid_options"]["rows"] == 5
     assert "binary_sensor.win_left" in room_logbooks[0]["entities"]
@@ -1140,12 +1177,22 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
         "growbox": "Flower Box",
         "language": "de",
         "show_header": False,
+        "suppress_redundant_alerts": True,
         "grid_options": {"columns": "full", "rows": "auto"},
     }
-
-    # Opt-in standalone `section: airflow` remains backwards-compatible for custom YAML dashboards
+    # Lighting heading badge includes explicit "DLI" label matching Phase day / Dew spread
+    light_heading = col3_cards[0]
+    assert light_heading["badges"][0]["name"] == "DLI"
+    assert light_heading["badges"][0]["state_content"] == ["name", "state"]
     from custom_components.kraut_control.frontend import build_section_config
 
+    # Standalone section: irrigation omits suppress_redundant_alerts
+    standalone_irr = build_section_config(
+        hass, section="irrigation", growbox="Flower Box", language="de"
+    )
+    assert "suppress_redundant_alerts" not in standalone_irr["cards"][1]
+
+    # Opt-in standalone `section: airflow` remains backwards-compatible for custom YAML dashboards
     airflow_sec = build_section_config(hass, section="airflow", growbox="Flower Box", language="de")
     assert airflow_sec["cards"][0]["heading"] == "Luftstrom"
     _assert_pair_aligned(
@@ -1237,7 +1284,8 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert missing_lr["cards"][0]["type"] == "markdown"
     assert "No Such Tent" in missing_lr["cards"][0]["content"]
 
-    # Disabling lung_room_humidity expands remaining temp sparkline to full width
+    # Disabling lung_room_humidity keeps the Lung Room climate chart card; disabling all 3 room
+    # climate sensors omits the climate section cleanly (no orphan heading).
     from custom_components.kraut_control.identifiers import entity_unique_id
 
     ent_reg = er.async_get(hass)
@@ -1249,10 +1297,63 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert lr_rh_eid is not None
     ent_reg.async_update_entity(lr_rh_eid, disabled_by=er.RegistryEntryDisabler.USER)
     lr_view = build_view_config(hass, view="lung_rooms", language="en")
+    lr_status = next(
+        c
+        for c in lr_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert lr_status["context_links"] == [
+        {"label": "Flower Box", "path": "/kraut-control/flower_box"}
+    ]
+    assert "show_telemetry" not in lr_status
     climate_sec = lr_view["sections"][1]
-    spark_cards = [c for c in climate_sec["cards"] if c.get("type") == "sensor"]
-    assert len(spark_cards) == 1
-    assert spark_cards[0]["grid_options"] == {"columns": "full", "rows": 2}
+    chart_cards = [
+        c
+        for c in climate_sec["cards"]
+        if c.get("type") == "custom:kraut-control-climate-chart-card"
+    ]
+    assert len(chart_cards) == 1
+    assert chart_cards[0]["scope"] == "lung_room"
+    assert chart_cards[0]["default_metric"] == "temp"
+    assert chart_cards[0]["grid_options"] == {"columns": "full", "rows": "auto"}
+    assert all(c.get("type") != "sensor" for c in climate_sec["cards"])
+
+    # Standalone section: lung_room also carries the Lung Room climate chart and absolute context_links
+    lr_sec = build_section_config(hass, section="lung_room", growbox="Flower Box", language="en")
+    lr_sec_status = next(
+        c for c in lr_sec["cards"] if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert lr_sec_status["context_links"] == [
+        {"label": "Flower Box", "path": "/kraut-control/flower_box"}
+    ]
+    assert any(
+        c.get("type") == "custom:kraut-control-climate-chart-card" and c.get("scope") == "lung_room"
+        for c in lr_sec["cards"]
+    )
+
+    # Disabling remaining room climate sensors omits the climate section without orphan heading
+    for key in ("lung_room_temperature", "lung_room_vpd"):
+        eid = ent_reg.async_get_entity_id(
+            "sensor",
+            DOMAIN,
+            entity_unique_id(t1.entry_id, key, subentry_id="01KRAUTGRIDLR000000001"),
+        )
+        assert eid is not None
+        ent_reg.async_update_entity(eid, disabled_by=er.RegistryEntryDisabler.USER)
+    lr_no_climate = build_view_config(hass, view="lung_rooms", language="en")
+    assert all(
+        c.get("type") != "custom:kraut-control-climate-chart-card"
+        for sec in lr_no_climate["sections"]
+        for c in sec["cards"]
+    )
+    for key in ("lung_room_temperature", "lung_room_humidity", "lung_room_vpd"):
+        eid = ent_reg.async_get_entity_id(
+            "sensor",
+            DOMAIN,
+            entity_unique_id(t1.entry_id, key, subentry_id="01KRAUTGRIDLR000000001"),
+        )
+        if eid is not None:
+            ent_reg.async_update_entity(eid, disabled_by=None)
 
     # Overview view and standalone overview section use full-width custom:kraut-control-overview-card
     ov_view = build_view_config(hass, view="overview", language="en")
@@ -1630,6 +1731,13 @@ async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
     assert alerts_by_kind["carbon_filter_replace"]["navigation_path"] == (
         "/kraut-control/alert_parity_box-journal"
     )
+    # device_fault & sensor_degraded route directly into Devices & Control
+    assert alerts_by_kind["device_fault"]["navigation_path"] == (
+        "/kraut-control/alert_parity_box-devices"
+    )
+    assert alerts_by_kind["sensor_degraded"]["navigation_path"] == (
+        "/kraut-control/alert_parity_box-devices"
+    )
 
     # When sidebar is disabled, standalone cockpit carbon_filter_replace omits navigation_path.
     from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
@@ -2001,8 +2109,10 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
     t2_sparse_dev = next(
         v for v in dash_sparse["views"] if v["path"] == f"{t2_sparse_view['path']}-devices"
     )
-    assert len(t2_sparse_dev["sections"]) == 1
+    assert len(t2_sparse_dev["sections"]) == 2
     assert t2_sparse_dev["sections"][0]["cards"][1]["type"] == "custom:kraut-control-actuators-card"
+    assert t2_sparse_dev["sections"][1]["column_span"] == 2
+    assert t2_sparse_dev["sections"][1]["cards"][1]["type"] == "logbook"
 
     hass.config_entries.async_update_entry(
         t_space,
@@ -2012,6 +2122,9 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
             "humidity_sensors": [],
         },
     )
+    for item in er.async_entries_for_config_entry(ent_reg, t_space.entry_id):
+        if item.unique_id.endswith("_status"):
+            ent_reg.async_update_entity(item.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
     t2_empty_dev = build_view_config(hass, view="devices", growbox="Tent 1", language="en")
     assert len(t2_empty_dev["sections"]) == 1
     assert t2_empty_dev["sections"][0]["cards"][0]["type"] == "markdown"
@@ -2144,6 +2257,46 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     assert view_all["sections"][2]["cards"][-1]["type"] == "custom:kraut-control-camera-card"
     assert view_all["sections"][3]["cards"][1]["type"] == "custom:kraut-control-curing-card"
 
+    # 2b) Entering Drying/Curing promotes Drying & Curing into Col 2 beneath Canopy & Leaf VPD
+    #     and demotes idle Irrigation to Section 4 (never demoting Drying & Curing below Camera/Irrigation!)
+    await light_entry.runtime_data.coordinator.async_select_phase_option("drying")
+    await hass.async_block_till_done()
+    view_drying_all = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
+    assert len(view_drying_all["sections"]) == 4
+    assert any(
+        c.get("type") == "custom:kraut-control-curing-card"
+        for c in view_drying_all["sections"][1]["cards"]
+    )
+    assert view_drying_all["sections"][2]["cards"][-1]["type"] == "custom:kraut-control-camera-card"
+    assert (
+        view_drying_all["sections"][3]["cards"][1]["type"] == "custom:kraut-control-irrigation-card"
+    )
+    # Without a camera during Drying, Drying & Curing stays in Col 2 while Irrigation moves to Col 3
+    hass.config_entries.async_update_entry(
+        light_entry,
+        options={k: v for k, v in light_entry.options.items() if k != CONF_TENT_CAMERAS},
+    )
+    await hass.async_block_till_done()
+    view_drying_no_cam = build_view_config(
+        hass, view="growbox", growbox="Rebal Light", language="en"
+    )
+    assert len(view_drying_no_cam["sections"]) == 3
+    assert any(
+        c.get("type") == "custom:kraut-control-curing-card"
+        for c in view_drying_no_cam["sections"][1]["cards"]
+    )
+    assert any(
+        c.get("type") == "custom:kraut-control-irrigation-card"
+        for c in view_drying_no_cam["sections"][2]["cards"]
+    )
+    # Restore camera & early_flower for subsequent assertions
+    hass.config_entries.async_update_entry(
+        light_entry,
+        options={**light_entry.options, CONF_TENT_CAMERAS: [{"entity_id": "camera.reb_cam"}]},
+    )
+    await light_entry.runtime_data.coordinator.async_select_phase_option("early_flower")
+    await hass.async_block_till_done()
+
     # 3) Lightless tent with Irrigation only -> Irrigation moves into Column 3
     lightless = make_growbox_entry(
         name="Rebal Lightless",
@@ -2259,7 +2412,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     )
     assert "lung_room_path" not in no_sb_status
     assert all(c.get("type") != "custom:kraut-control-nav-card" for c in no_sb_cards)
-    no_sb_run_heading = next(c for c in no_sb_cards if c.get("heading") == "Run & progress")
+    no_sb_run_heading = next(c for c in no_sb_cards if c.get("heading") == "Run & journal")
     assert "tap_action" not in no_sb_run_heading
     no_sb_run_card = next(
         c for c in no_sb_cards if c.get("type") == "custom:kraut-control-run-card"
@@ -2275,10 +2428,37 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     sb_cards = standalone_sb["sections"][0]["cards"]
     sb_status = next(c for c in sb_cards if c.get("type") == "custom:kraut-control-status-card")
     assert sb_status["lung_room_path"] == "/kraut-control/lung-rooms"
-    sb_run_heading = next(c for c in sb_cards if c.get("heading") == "Run & progress")
+    sb_run_heading = next(c for c in sb_cards if c.get("heading") == "Run & journal")
     assert sb_run_heading["tap_action"]["navigation_path"] == "/kraut-control/rebal_light-journal"
     sb_run_card = next(c for c in sb_cards if c.get("type") == "custom:kraut-control-run-card")
     assert sb_run_card["navigation_path"] == "/kraut-control/rebal_light-journal"
+
+    # 5b) Settings tab hidden for non-admin WS users & when include_settings=False
+    non_admin_dash = build_dashboard_config(hass, language="en", include_settings=False)
+    assert all(v["path"] != "settings" for v in non_admin_dash["views"])
+    from ._helpers import FakeWsConnection
+
+    non_admin_conn = FakeWsConnection(is_admin=False)
+    _ws_handle_dashboard_config(
+        hass,
+        non_admin_conn,  # type: ignore[arg-type]
+        {"id": 101, "type": "kraut_control/dashboard_config", "language": "en"},
+    )
+    assert all(v["path"] != "settings" for v in non_admin_conn.results[0][1]["views"])
+    none_user_conn = FakeWsConnection(is_admin=None)
+    _ws_handle_dashboard_config(
+        hass,
+        none_user_conn,  # type: ignore[arg-type]
+        {"id": 102, "type": "kraut_control/dashboard_config", "language": "en"},
+    )
+    assert all(v["path"] != "settings" for v in none_user_conn.results[0][1]["views"])
+    admin_conn = FakeWsConnection(is_admin=True)
+    _ws_handle_dashboard_config(
+        hass,
+        admin_conn,  # type: ignore[arg-type]
+        {"id": 103, "type": "kraut_control/dashboard_config", "language": "en"},
+    )
+    assert admin_conn.results[0][1]["views"][-1]["path"] == "settings"
 
     # 6) column_span=2 forwarded through WS handler produces 24-column packing for section: offsets
     ws_results: list[dict[str, Any]] = []
@@ -2349,3 +2529,309 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
 
     assert await hass.config_entries.async_unload(light_entry.entry_id)
     assert await hass.config_entries.async_unload(lightless.entry_id)
+
+
+async def test_monitor_only_tent_layout_and_lung_room_context_links_fallback(
+    hass: HomeAssistant,
+) -> None:
+    """Monitor-only tents omit Pause 30 min, use max_columns=2, and Lung Room falls back cleanly."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
+    from custom_components.kraut_control.frontend import build_view_config
+    from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
+        _build_lung_rooms_view,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    hass.states.async_set("sensor.mon_t", "23.5")
+    hass.states.async_set("sensor.mon_h", "54.0")
+    hass.states.async_set("sensor.mon_rt", "20.8")
+    hass.states.async_set("sensor.mon_rh", "46.5")
+    mon = make_growbox_entry(
+        name="Monitor Tent",
+        temp_sensors=("sensor.mon_t",),
+        humidity_sensors=("sensor.mon_h",),
+        initial_phase="early_veg",
+        operating_mode="advisor",
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTMONLR0000000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Study Room",
+                "unique_id": "study_room",
+                "data": {
+                    CONF_ROOM_NAME: "Study Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.mon_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.mon_rh"],
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                },
+            }
+        ],
+    )
+    mon.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mon.entry_id)
+    await hass.async_block_till_done()
+
+    assert not mon.runtime_data.coordinator.adapters
+    dash = build_dashboard_config(hass, language="en")
+    mon_view = next(v for v in dash["views"] if v["title"] == "Monitor Tent")
+    # 2 active sections (Cockpit + Canopy & Leaf VPD) -> balanced 2-column desktop layout
+    assert len(mon_view["sections"]) == 2
+    assert mon_view["max_columns"] == 2
+    cockpit_cards = mon_view["sections"][0]["cards"]
+    cockpit_eids = [c.get("entity") for c in cockpit_cards if isinstance(c.get("entity"), str)]
+    assert "button.monitor_tent_maintenance_pause_30_min" not in cockpit_eids
+    assert "select.monitor_tent_operating_mode" in cockpit_eids
+    assert "select.monitor_tent_growth_phase" in cockpit_eids
+
+    # Built-in Lung Room status card has static context_links and NEVER show_telemetry
+    lr_view = next(v for v in dash["views"] if v["path"] == "lung-rooms")
+    lr_status = next(
+        c
+        for c in lr_view["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert lr_status["context_links"] == [{"label": "Monitor Tent", "path": "monitor_tent"}]
+    assert "Monitor Tent" in lr_status["context_subtitle"]
+    assert "show_telemetry" not in lr_status
+
+    # Direct _build_lung_rooms_view call with missing entry_id in entry_paths skips cleanly
+    direct_lr = _build_lung_rooms_view(
+        er.async_get(hass),
+        [mon],
+        labels=t_section("en", "dashboard"),
+        language="en",
+        shared_room_status_eids={},
+        entry_paths={"other_id": "other"},
+    )
+    direct_status = next(
+        c
+        for c in direct_lr["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "context_links" not in direct_status
+    assert "Monitor Tent" in direct_status["context_subtitle"]
+
+    # Standalone Lung Room view with sidebar disabled omits context_links & falls back to subtitle
+    hass.config_entries.async_update_entry(
+        mon,
+        options={**mon.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+    )
+    await hass.async_block_till_done()
+    standalone_no_sb = build_view_config(hass, view="lung_rooms", language="en")
+    no_sb_status = next(
+        c
+        for c in standalone_no_sb["sections"][0]["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "context_links" not in no_sb_status
+    assert "Monitor Tent" in no_sb_status["context_subtitle"]
+
+    assert await hass.config_entries.async_unload(mon.entry_id)
+
+
+async def test_four_growboxes_compact_utility_tabs(hass: HomeAssistant) -> None:
+    """With 4+ growboxes, compact utility tabs to icon-only while keeping Overview & tents titled."""
+    entries = []
+    for idx in range(1, 5):
+        t_eid = f"sensor.multi4_t{idx}"
+        h_eid = f"sensor.multi4_h{idx}"
+        hass.states.async_set(t_eid, "24.0")
+        hass.states.async_set(h_eid, "55.0")
+        subentries = (
+            [
+                {
+                    "subentry_id": "01KRAUTMULTI4LR0000001",
+                    "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                    "title": "Shared Room",
+                    "unique_id": "shared_room",
+                    "data": {
+                        CONF_ROOM_NAME: "Shared Room",
+                        CONF_ROOM_TEMP_SENSORS: [t_eid],
+                        CONF_ROOM_HUMIDITY_SENSORS: [h_eid],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    },
+                }
+            ]
+            if idx == 1
+            else None
+        )
+        entry = make_growbox_entry(
+            name=f"Tent {idx}",
+            temp_sensors=(t_eid,),
+            humidity_sensors=(h_eid,),
+            subentries_data=subentries,
+        )
+        entries.append(entry)
+
+    # With 3 growboxes, every top-level tab retains show_icon_and_title=True.
+    for entry in entries[:3]:
+        entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entries[0].entry_id)
+    await hass.async_block_till_done()
+
+    dash_3 = build_dashboard_config(hass, language="en")
+    top_3 = {v["path"]: v for v in dash_3["views"] if not v.get("subview")}
+    assert {"overview", "tent_1", "tent_2", "tent_3", "lung-rooms", "field-guide", "settings"} <= (
+        top_3.keys()
+    )
+    for path, view in top_3.items():
+        assert view.get("show_icon_and_title") is True, f"3-tent {path} should show icon and title"
+
+    # Once a 4th growbox is loaded, utility tabs switch to icon-only while Overview & tents stay titled.
+    entries[3].add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entries[3].entry_id)
+    await hass.async_block_till_done()
+
+    dash_4 = build_dashboard_config(hass, language="en")
+    top_4 = {v["path"]: v for v in dash_4["views"] if not v.get("subview")}
+    for titled_path in ("overview", "tent_1", "tent_2", "tent_3", "tent_4"):
+        assert top_4[titled_path]["show_icon_and_title"] is True
+        assert top_4[titled_path].get("icon")
+        assert top_4[titled_path].get("title")
+    for compact_path in ("lung-rooms", "field-guide", "settings"):
+        assert top_4[compact_path]["show_icon_and_title"] is False
+        assert top_4[compact_path].get("icon")
+        assert top_4[compact_path].get("title")
+
+    for entry in entries:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_emoji_lung_rooms_room_adapter_pause_sidebar_disabled_and_non_admin_guide(
+    hass: HomeAssistant,
+) -> None:
+    """Verify canonical emoji lung_room_key, room-adapter pause, sidebar-disabled paths, and non-admin guide."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+        CONF_CARBON_FILTER_INSTALLED,
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        CONF_ROOM_DEHUMIDIFIER,
+    )
+    from custom_components.kraut_control.frontend.dashboard import build_section_config
+
+    hass.states.async_set("sensor.em_t1", "24.0")
+    hass.states.async_set("sensor.em_h1", "55.0")
+    hass.states.async_set("sensor.em_t2", "23.0")
+    hass.states.async_set("sensor.em_h2", "52.0")
+    hass.states.async_set("sensor.em_rt1", "20.5")
+    hass.states.async_set("sensor.em_rh1", "48.0")
+    hass.states.async_set("sensor.em_rt2", "19.5")
+    hass.states.async_set("sensor.em_rh2", "45.0")
+    hass.states.async_set("switch.em_room_dehum", "off")
+    hass.states.async_set("fan.em_exh", "on", {"percentage": 40})
+
+    # Tent 1 has no tent actuators, only a Lung Room actuator, so maintenance_pause stays visible
+    e1 = make_growbox_entry(
+        name="Emoji Tent 1",
+        temp_sensors=("sensor.em_t1",),
+        humidity_sensors=("sensor.em_h1",),
+        options={CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTEMOJIROOM000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "🌿",
+                "unique_id": "emoji_room_1",
+                "data": {
+                    CONF_ROOM_NAME: "🌿",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.em_rt1"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.em_rh1"],
+                    CONF_ROOM_DEHUMIDIFIER: "switch.em_room_dehum",
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                },
+            }
+        ],
+    )
+    # Tent 2 has a different emoji-only Lung Room ("🔥") + exhaust/AKF for error_above verification
+    e2 = make_growbox_entry(
+        name="Emoji Tent 2",
+        temp_sensors=("sensor.em_t2",),
+        humidity_sensors=("sensor.em_h2",),
+        exhaust_fan="fan.em_exh",
+        extra_data={CONF_CARBON_FILTER_INSTALLED: True},
+        options={CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTEMOJIROOM000002",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "🔥",
+                "unique_id": "emoji_room_2",
+                "data": {
+                    CONF_ROOM_NAME: "🔥",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.em_rt2"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.em_rh2"],
+                    CONF_MAX_ROOM_RH_PCT: 62.0,
+                },
+            }
+        ],
+    )
+    e1.add_to_hass(hass)
+    e2.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(e1.entry_id)
+    await hass.async_block_till_done()
+
+    # Enable carbon_filter_wear_hours on Tent 2 so the entity-only AKF alert config is emitted
+    ent_reg = er.async_get(hass)
+    akf_ent = next(
+        item
+        for item in er.async_entries_for_config_entry(ent_reg, e2.entry_id)
+        if item.unique_id.endswith("_carbon_filter_wear_hours")
+    )
+    ent_reg.async_update_entity(akf_ent.entity_id, disabled_by=None)
+
+    # 1) Both emoji rooms stay strictly separated in Lung Rooms view (not collapsed to "growbox")
+    dash_admin = build_dashboard_config(hass, language="en", include_settings=True)
+    lr_view = next(v for v in dash_admin["views"] if v["path"] == "lung-rooms")
+    room_headings = [
+        c["heading"]
+        for sec in lr_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "heading" and c.get("icon") == "mdi:home-thermometer-outline"
+    ]
+    assert room_headings == ["🌿", "🔥"]
+
+    # Standalone section: lung_room with room="🔥" matches ONLY "🔥" (never collides with "🌿")
+    fire_sec = build_section_config(hass, section="lung_room", room="🔥", language="en")
+    fire_headings = [
+        c["heading"]
+        for c in fire_sec["cards"]
+        if c.get("type") == "heading" and c.get("icon") == "mdi:home-thermometer-outline"
+    ]
+    assert fire_headings == ["🔥"]
+
+    # 2) Tent 1 (room_adapters only, zero tent adapters) keeps maintenance_pause tile
+    t1_view = next(v for v in dash_admin["views"] if v["path"] == "emoji_tent_1")
+    t1_cockpit = t1_view["sections"][0]["cards"]
+    assert any(
+        c.get("type") == "tile" and str(c.get("entity", "")).endswith("_maintenance_pause_30_min")
+        for c in t1_cockpit
+    )
+
+    # 3) Built-in dashboard preserves relative devices_path & journal_path on Cockpit status-card
+    #    even when sidebar_enabled=False, and AKF alert includes error_above
+    t2_view = next(v for v in dash_admin["views"] if v["path"] == "emoji_tent_2")
+    t2_status = next(
+        c
+        for c in t2_view["sections"][0]["cards"]
+        if c["type"] == "custom:kraut-control-status-card"
+    )
+    assert t2_status["devices_path"] == "emoji_tent_2-devices"
+    assert t2_status["journal_path"] == "emoji_tent_2-journal"
+    akf_alert = next(a for a in t2_status["alerts"] if a["kind"] == "carbon_filter_replace")
+    assert akf_alert["above"] == pytest.approx(CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95)
+    assert akf_alert["error_above"] == pytest.approx(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
+
+    # 4) include_settings=False omits settings_view_path on Field Guide card
+    fg_admin = next(v for v in dash_admin["views"] if v["path"] == "field-guide")
+    assert fg_admin["sections"][0]["cards"][0]["settings_view_path"] == "settings"
+
+    dash_user = build_dashboard_config(hass, language="en", include_settings=False)
+    fg_user = next(v for v in dash_user["views"] if v["path"] == "field-guide")
+    assert "settings_view_path" not in fg_user["sections"][0]["cards"][0]
+
+    assert await hass.config_entries.async_unload(e1.entry_id)
+    assert await hass.config_entries.async_unload(e2.entry_id)

@@ -69,6 +69,7 @@ class _SectionBuildContext:
     standalone: bool = True
     sidebar_enabled: bool = True
     journal_path: str | None = None
+    devices_path: str | None = None
     field_guide_path: str | None = None
     show_guide_tab: bool = True
     column_span: int | None = None
@@ -99,6 +100,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         language=ctx.language,
         show_name=True,
         journal_path=ctx.journal_path,
+        devices_path=ctx.devices_path,
         field_guide_path=ctx.field_guide_path,
         standalone=ctx.standalone,
         sidebar_enabled=ctx.sidebar_enabled,
@@ -161,6 +163,7 @@ _SECTION_BUILDERS: Final[dict[str, _SectionBuilder]] = {
         ctx.entry,
         labels=ctx.labels,
         shared_room_status_eids=ctx.shared_room_status_eids,
+        column_span=ctx.column_span,
     ),
 }
 
@@ -170,6 +173,7 @@ def _build_settings_view(
     labels: Mapping[str, str],
     language: str,
     growbox: str | None = None,
+    show_icon_and_title: bool = True,
 ) -> dict[str, Any]:
     """Build the admin-only Settings Hub top-level view."""
     card: dict[str, Any] = {
@@ -185,7 +189,7 @@ def _build_settings_view(
         "title": labels["settings_tab"],
         "path": SETTINGS_VIEW_PATH,
         "icon": "mdi:cog-outline",
-        "show_icon_and_title": True,
+        "show_icon_and_title": show_icon_and_title,
         "max_columns": 2,
         "sections": [
             {
@@ -240,6 +244,66 @@ def _build_multi_tent_overview_view(
     }
 
 
+def _arrange_growbox_secondary_columns(
+    *,
+    canopy_sec: dict[str, Any] | None,
+    lighting_sec: dict[str, Any] | None,
+    camera_sec: dict[str, Any] | None,
+    irrigation_sec: dict[str, Any] | None,
+    drying_curing_sec: dict[str, Any] | None,
+    is_post_harvest: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
+    """Place secondary growbox sections into Column 2, Column 3, and optional overflow.
+
+    During active growth, Irrigation sits under Canopy & Leaf VPD in Column 2 while Lighting +
+    Camera (or Drying & Curing / Irrigation) fill Column 3. During post-harvest (drying/curing),
+    Drying & Curing is promoted directly under Canopy & Leaf VPD (or top of Column 3 on lightless
+    tents), demoting idle Irrigation behind it.
+    """
+    col3_cards: list[dict[str, Any]] = []
+    remaining_irrigation = irrigation_sec
+    remaining_drying = drying_curing_sec
+
+    if lighting_sec is not None:
+        col3_cards.extend(lighting_sec["cards"])
+        if camera_sec is not None:
+            col3_cards.extend(camera_sec["cards"])
+        elif is_post_harvest and remaining_irrigation is not None:
+            col3_cards.extend(remaining_irrigation["cards"])
+            remaining_irrigation = None
+        elif not is_post_harvest and remaining_drying is not None:
+            col3_cards.extend(remaining_drying["cards"])
+            remaining_drying = None
+        elif remaining_irrigation is not None:
+            col3_cards.extend(remaining_irrigation["cards"])
+            remaining_irrigation = None
+    else:
+        if remaining_drying is not None:
+            col3_cards.extend(remaining_drying["cards"])
+            remaining_drying = None
+        if camera_sec is not None:
+            col3_cards.extend(camera_sec["cards"])
+        elif not col3_cards and remaining_irrigation is not None:
+            col3_cards.extend(remaining_irrigation["cards"])
+            remaining_irrigation = None
+
+    col2_cards: list[dict[str, Any]] = list(canopy_sec["cards"]) if canopy_sec is not None else []
+    primary, fallback = (
+        (remaining_drying, remaining_irrigation)
+        if is_post_harvest
+        else (remaining_irrigation, remaining_drying)
+    )
+    if primary is not None:
+        col2_cards.extend(primary["cards"])
+        overflow_sec = fallback
+    elif fallback is not None:
+        col2_cards.extend(fallback["cards"])
+        overflow_sec = None
+    else:
+        overflow_sec = None
+    return col2_cards, col3_cards, overflow_sec
+
+
 def _build_growbox_view(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
@@ -268,54 +332,43 @@ def _build_growbox_view(
         else None
     )
 
-    # Column 3 pairs Lighting (or Drying & Curing on lightless tents) with Camera when present
-    # (or Drying & Curing / Irrigation otherwise), keeping Cockpit calm and all 3 desktop columns
-    # balanced while improving mobile order (Cockpit -> Climate -> Irrigation -> Lighting -> Camera).
-    # Rarely-changed Airflow & Light CONFIG tiles live in the dedicated Settings Hub tab.
-    col3_cards: list[dict[str, Any]] = []
-    lighting_sec = _build_lighting_section(
-        entity_reg, entry, name=name, labels=labels, language=language
+    is_post_harvest = entry.runtime_data.coordinator.stored_state.active_phase.value in (
+        "drying",
+        "curing",
     )
-    drying_curing_sec = _build_drying_and_curing_section(
-        entry,
-        name=name,
-        labels=labels,
-        language=language,
-        journal_path=journal_path,
-        suppress_redundant_alerts=True,
+    col2_cards, col3_cards, overflow_sec = _arrange_growbox_secondary_columns(
+        canopy_sec=_build_canopy_physics_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        ),
+        lighting_sec=_build_lighting_section(
+            entity_reg, entry, name=name, labels=labels, language=language
+        ),
+        camera_sec=_build_camera_section(
+            entry,
+            name=name,
+            labels=labels,
+            language=language,
+            journal_path=journal_path,
+        ),
+        irrigation_sec=_build_irrigation_section(
+            entry,
+            name=name,
+            labels=labels,
+            language=language,
+            suppress_redundant_alerts=True,
+        ),
+        drying_curing_sec=_build_drying_and_curing_section(
+            entry,
+            name=name,
+            labels=labels,
+            language=language,
+            journal_path=journal_path,
+            suppress_redundant_alerts=True,
+        ),
+        is_post_harvest=is_post_harvest,
     )
-    irrigation_sec = _build_irrigation_section(entry, name=name, labels=labels, language=language)
-    camera_sec = _build_camera_section(
-        entry,
-        name=name,
-        labels=labels,
-        language=language,
-        journal_path=journal_path,
-    )
-    remaining_irrigation = irrigation_sec
-    remaining_drying = drying_curing_sec
 
-    if lighting_sec is not None:
-        col3_cards.extend(lighting_sec["cards"])
-        if camera_sec is not None:
-            col3_cards.extend(camera_sec["cards"])
-        elif remaining_drying is not None:
-            col3_cards.extend(remaining_drying["cards"])
-            remaining_drying = None
-        elif remaining_irrigation is not None:
-            col3_cards.extend(remaining_irrigation["cards"])
-            remaining_irrigation = None
-    else:
-        if remaining_drying is not None:
-            col3_cards.extend(remaining_drying["cards"])
-            remaining_drying = None
-        if camera_sec is not None:
-            col3_cards.extend(camera_sec["cards"])
-        elif not col3_cards and remaining_irrigation is not None:
-            col3_cards.extend(remaining_irrigation["cards"])
-            remaining_irrigation = None
-
-    # Compact Run & progress right below links directly to Run & Journal, so keep the
+    # Compact Run & journal right below links directly to Run & Journal, so keep the
     # Cockpit nav card focused on Devices & Control without duplicating the Journal jump row.
     nav_card: dict[str, Any] | None = None
     if devices_path is not None:
@@ -328,21 +381,6 @@ def _build_growbox_view(
             "grid_options": {"columns": "full", "rows": "auto"},
         }
 
-    # Column 2 pairs Canopy & Leaf VPD with remaining Irrigation (or Drying & Curing when
-    # Camera occupies Column 3 and Irrigation is absent) to avoid orphan row-2 sections.
-    col2_cards: list[dict[str, Any]] = []
-    if (
-        canopy_sec := _build_canopy_physics_section(
-            entity_reg, entry, name=name, labels=labels, language=language
-        )
-    ) is not None:
-        col2_cards.extend(canopy_sec["cards"])
-    if remaining_irrigation is not None:
-        col2_cards.extend(remaining_irrigation["cards"])
-    elif remaining_drying is not None:
-        col2_cards.extend(remaining_drying["cards"])
-        remaining_drying = None
-
     candidate_sections: list[dict[str, Any] | None] = [
         _build_cockpit_section(
             entity_reg,
@@ -353,6 +391,7 @@ def _build_growbox_view(
             show_name=False,
             nav_card=nav_card,
             journal_path=journal_path,
+            devices_path=devices_path,
             lung_room_path=lung_room_path,
             field_guide_path=field_guide_path,
             standalone=standalone,
@@ -362,27 +401,26 @@ def _build_growbox_view(
         ),
         {"type": "grid", "cards": col2_cards} if col2_cards else None,
         {"type": "grid", "cards": col3_cards} if col3_cards else None,
-        remaining_drying,
+        overflow_sec,
     ]
+    active_sections = [sec for sec in candidate_sections if sec is not None]
     return {
         "type": "sections",
         "title": name,
         "path": view_path,
         "icon": "mdi:greenhouse",
         "show_icon_and_title": True,
-        "max_columns": 3,
-        "sections": [sec for sec in candidate_sections if sec is not None],
+        "max_columns": 2 if len(active_sections) == 2 else 3,
+        "sections": active_sections,
     }
 
 
 def _build_growbox_journal_subview(
-    entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
     view_path: str,
     labels: Mapping[str, str],
     language: str,
-    shared_room_status_eids: dict[str, list[str]],
     standalone: bool = False,
     sidebar_enabled: bool = True,
 ) -> dict[str, Any]:
@@ -400,12 +438,6 @@ def _build_growbox_journal_subview(
             language=language,
             standalone=standalone,
             sidebar_enabled=sidebar_enabled,
-        ),
-        _build_activity_log_section(
-            entity_reg,
-            entry,
-            labels=labels,
-            shared_room_status_eids=shared_room_status_eids,
         ),
     ):
         if sub_sec is not None:
@@ -436,10 +468,11 @@ def _build_growbox_devices_subview(
     view_path: str,
     labels: Mapping[str, str],
     language: str,
+    shared_room_status_eids: dict[str, list[str]],
     standalone: bool = False,
     field_guide_path: str | None = None,
 ) -> dict[str, Any]:
-    """Build Subview 2: Devices & Control (wide tent-scoped actuators & climate sensors)."""
+    """Build Subview 2: Devices & Control (wide tent-scoped actuators, probes & 24h Activity)."""
     name = entry_display_name(entry)
     _, devices_path = _subview_paths_for(view_path)
 
@@ -453,15 +486,18 @@ def _build_growbox_devices_subview(
         column_span=2,
         field_guide_path=field_guide_path,
     )
-    sections = (
-        [actuators_sec]
-        if actuators_sec is not None
-        else [
-            _fallback_grid_section(
-                labels["strategy_section_empty"].format(section="devices", growbox=name)
-            )
-        ]
+    activity_sec = _build_activity_log_section(
+        entity_reg,
+        entry,
+        labels=labels,
+        shared_room_status_eids=shared_room_status_eids,
+        column_span=2,
     )
+    sections = [sec for sec in (actuators_sec, activity_sec) if sec is not None] or [
+        _fallback_grid_section(
+            labels["strategy_section_empty"].format(section="devices", growbox=name)
+        )
+    ]
     view_cfg: dict[str, Any] = {
         "type": "sections",
         "subview": not standalone,
@@ -480,6 +516,7 @@ def build_dashboard_config(
     hass: HomeAssistant,
     *,
     language: str | None = None,
+    include_settings: bool = True,
 ) -> dict[str, Any]:
     """Generate a complete Home Assistant ``sections`` Lovelace configuration.
 
@@ -545,12 +582,10 @@ def build_dashboard_config(
             )
             views.append(
                 _build_growbox_journal_subview(
-                    entity_reg,
                     entry,
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
-                    shared_room_status_eids=shared_room_status_eids,
                 )
             )
             views.append(
@@ -560,9 +595,13 @@ def build_dashboard_config(
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
                     field_guide_path=guide_nav,
                 )
             )
+
+        # Keep Overview + growbox tabs titled while compacting utility tabs once >= 4 growboxes exist.
+        utility_show_icon_and_title = len(loaded_entries) < 4
 
         if has_lung_rooms:
             views.append(
@@ -573,6 +612,10 @@ def build_dashboard_config(
                     language=resolved_lang,
                     shared_room_status_eids=shared_room_status_eids,
                     field_guide_path=guide_nav,
+                    entry_paths=entry_paths,
+                    standalone=False,
+                    sidebar_enabled=True,
+                    show_icon_and_title=utility_show_icon_and_title,
                 )
             )
 
@@ -585,16 +628,20 @@ def build_dashboard_config(
                         entity_reg,
                         guide_entries,
                         language=resolved_lang,
-                    )
+                        include_settings=include_settings,
+                    ),
+                    show_icon_and_title=utility_show_icon_and_title,
                 )
             )
 
-        views.append(
-            _build_settings_view(
-                labels=labels,
-                language=resolved_lang,
+        if include_settings:
+            views.append(
+                _build_settings_view(
+                    labels=labels,
+                    language=resolved_lang,
+                    show_icon_and_title=utility_show_icon_and_title,
+                )
             )
-        )
 
     return {
         "title": "KrautControl",
@@ -739,6 +786,9 @@ def build_view_config(
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
                 field_guide_path=standalone_guide_nav,
+                entry_paths=entry_paths,
+                standalone=True,
+                sidebar_enabled=sidebar_enabled,
             )
 
         if view_key in ("growbox", "journal", "devices"):
@@ -750,12 +800,10 @@ def build_view_config(
             v_path = entry_paths[entry.entry_id]
             if view_key == "journal":
                 return _build_growbox_journal_subview(
-                    entity_reg,
                     entry,
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
-                    shared_room_status_eids=shared_room_status_eids,
                     standalone=True,
                     sidebar_enabled=sidebar_enabled,
                 )
@@ -766,6 +814,7 @@ def build_view_config(
                     view_path=v_path,
                     labels=labels,
                     language=resolved_lang,
+                    shared_room_status_eids=shared_room_status_eids,
                     standalone=True,
                     field_guide_path=standalone_guide_nav,
                 )
@@ -842,6 +891,9 @@ def build_section_config(
                 language=resolved_lang,
                 shared_room_status_eids=shared_room_status_eids,
                 field_guide_path=standalone_guide_nav,
+                entry_paths=entry_paths,
+                standalone=True,
+                sidebar_enabled=sidebar_enabled,
             )
 
         if section_key == "settings":
@@ -876,9 +928,12 @@ def build_section_config(
                 labels["strategy_unknown_section"].format(section=section_key)
             )
 
-        raw_journal_path, _ = _subview_paths_for(entry_paths[entry.entry_id])
+        raw_journal_path, raw_devices_path = _subview_paths_for(entry_paths[entry.entry_id])
         journal_nav = _resolve_dashboard_nav_path(
             raw_journal_path, standalone=True, sidebar_enabled=sidebar_enabled
+        )
+        devices_nav = _resolve_dashboard_nav_path(
+            raw_devices_path, standalone=True, sidebar_enabled=sidebar_enabled
         )
         name = entry_display_name(entry)
         built = builder(
@@ -892,6 +947,7 @@ def build_section_config(
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
                 journal_path=journal_nav,
+                devices_path=devices_nav,
                 field_guide_path=standalone_guide_nav,
                 show_guide_tab=show_guide_tab,
                 column_span=column_span,

@@ -247,10 +247,10 @@ describe("pure irrigation helpers", () => {
     // Relative past formatting & idle refresh detection
     const L = IRRIGATION_CARD_I18N.en;
     assert.equal(formatRelativePast("2026-12-18T19:59:40Z", now, L), L.ago_just_now);
-    assert.equal(formatRelativePast("2026-12-18T19:45:00Z", now, L), "15m ago");
-    assert.equal(formatRelativePast("2026-12-18T18:00:00Z", now, L), "2h ago");
-    assert.equal(formatRelativePast("2026-12-18T17:45:00Z", now, L), "2h 15m ago");
-    assert.equal(formatRelativePast("2026-12-16T20:00:00Z", now, L), "2d ago");
+    assert.equal(formatRelativePast("2026-12-18T19:45:00Z", now, L), "15 min ago");
+    assert.equal(formatRelativePast("2026-12-18T18:00:00Z", now, L), "2 h ago");
+    assert.equal(formatRelativePast("2026-12-18T17:45:00Z", now, L), "2 h 15 min ago");
+    assert.equal(formatRelativePast("2026-12-16T20:00:00Z", now, L), "2 d ago");
     assert.equal(formatRelativePast(null, now, L), null);
     assert.equal(
       hasRelativeWateringTimestamp([makeZone({ last_watered_iso: "2026-12-18T19:00:00Z" })], now),
@@ -1037,7 +1037,7 @@ test("KrautControlIrrigationCard handles actuator faults, active lockout hints, 
   );
   assert.ok(
     (card.shadowRoot?.querySelector('[data-actuator-issue="z_excl"]')?.textContent || "").includes(
-      "paused in Devices & Control",
+      "paused in Devices & control",
     ),
   );
   assert.ok(
@@ -1445,4 +1445,51 @@ test("KrautControlIrrigationCard suppresses detached action state mutations, toa
   } finally {
     window.removeEventListener("hass-notification", onNotif);
   }
+});
+
+test("KrautControlIrrigationCard suppress_redundant_alerts hides top leak_sensor_unavailable banner without WS refetch while keeping lockout Reset CTA", async () => {
+  let wsCalls = 0;
+  const payload = makePayload({
+    zones: [
+      makeZone({
+        zone_id: "z_sup",
+        name: "Zone A",
+        leak_sensor_unavailable: true,
+        is_locked: false,
+      }),
+      makeZone({
+        zone_id: "z_locked",
+        name: "Zone B",
+        is_locked: true,
+        lockout_reason: "leak_detected",
+        can_reset_lockout: true,
+      }),
+    ],
+  });
+
+  const card = await mountCard(KrautControlIrrigationCard, {
+    config: { growbox: "Suppress Tent", language: "en", suppress_redundant_alerts: false },
+    hass: createMockHass({
+      callWS: () => {
+        wsCalls += 1;
+        return payload;
+      },
+    }).hass,
+  });
+
+  const root = card.shadowRoot!;
+  // Standalone mode shows both the leak-sensor-unavailable warning and the lockout Reset CTA
+  assert.ok(root.querySelector('[data-leak-offline="true"]'));
+  assert.ok(root.querySelector('[data-reset-lockout="z_locked"]'));
+  assert.ok(root.querySelector('[data-zone-id="z_sup"]'));
+
+  const callsBeforeToggle = wsCalls;
+  // Toggling suppress_redundant_alerts is display-only (zero WS refetch), hides the duplicate
+  // top leak_sensor_unavailable banner, and keeps lockout Reset CTA + zone cards intact.
+  card.setConfig({ growbox: "Suppress Tent", language: "en", suppress_redundant_alerts: true });
+  await settle(card);
+  assert.equal(wsCalls, callsBeforeToggle);
+  assert.equal(root.querySelector('[data-leak-offline="true"]'), null);
+  assert.ok(root.querySelector('[data-reset-lockout="z_locked"]'));
+  assert.ok(root.querySelector('[data-zone-id="z_sup"]'));
 });

@@ -9,19 +9,24 @@ import { live } from "lit/directives/live.js";
 
 import type {
   HomeAssistant,
+  LightsOnShiftPayload,
   SettingsEntityControl,
   SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
 import {
   clampAndRoundNumber,
+  DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
   isRowActiveLimit,
   isRowEditableInline,
   localizeSettingUnit,
+  MAX_LIGHTS_ON_SHIFT_STEP_MINUTES,
+  MIN_LIGHTS_ON_SHIFT_STEP_MINUTES,
   readLiveNumberValue,
   readLiveSelectValue,
   readLiveSwitchState,
   type SettingPairSpec,
+  validateLightsOnShiftInput,
 } from "./helpers.ts";
 import type { SettingsTranslate } from "./portability_controller.ts";
 
@@ -39,12 +44,36 @@ export interface PendingOptionConfirm {
   requiresReload: boolean;
 }
 
+export interface SettingsLightsOnShiftContext {
+  entryId: string;
+  statusEntityId: string;
+  activeShift: LightsOnShiftPayload | null;
+  open: boolean;
+  targetTime: string;
+  stepMinutes: string;
+  confirming: boolean;
+  cancelConfirming: boolean;
+  busy: boolean;
+  onToggleOpen: (defaultTargetTime: string, defaultStepMinutes: number) => void;
+  onTargetTimeChange: (value: string) => void;
+  onStepMinutesChange: (value: string) => void;
+  onRequestConfirm: () => void;
+  onCancelConfirm: () => void;
+  onConfirmShift: (targetTime: string, stepMinutes: number, currentTime: string) => void;
+  onRequestCancelActiveShift: () => void;
+  onDismissCancelConfirm: () => void;
+  onConfirmCancelActiveShift: () => void;
+}
+
 export interface SettingsRowRenderContext {
   hass: HomeAssistant | null;
   lang?: string;
   busyIds: ReadonlySet<string>;
   pendingConfirm: PendingOptionConfirm | null;
   showExpert: boolean;
+  highlightedRowKey?: string | null;
+  lightsOnShift?: SettingsLightsOnShiftContext | null;
+  getLightsOnShift?: (entryId: string) => SettingsLightsOnShiftContext | null;
   t: SettingsTranslate;
   onOpenMoreInfo: (entityId: string) => void;
   onCallEntityControl: (
@@ -71,6 +100,8 @@ interface RenderRowOptions {
   suppressInactiveInfoHint?: boolean;
   /** Compact read-only layout inside a Hardware & Integration block. */
   compactHardware?: boolean;
+  /** Reserve trailing 36px spacer on desktop option rows when sibling rows render `[↗]` more-info. */
+  reserveMoreInfoSlot?: boolean;
 }
 
 function buildRowTooltipText(row: SettingsRowItem, t: SettingsTranslate): string {
@@ -442,6 +473,7 @@ function renderOptionControl(
   ctx: SettingsRowRenderContext,
   row: SettingsRowItem,
   ctrl: SettingsOptionControl,
+  reserveMoreInfoSlot = false,
 ): TemplateResult {
   const { t } = ctx;
   const busy = ctx.busyIds.has(row.id);
@@ -453,6 +485,9 @@ function renderOptionControl(
   const resetBtn = renderResetButton(ctx, row, () =>
     ctx.onRequestOptionChange(row, ctrl, ctrl.default_value, true),
   );
+  const trailing = reserveMoreInfoSlot
+    ? html`${resetBtn}<span class="sh-ctrl-spacer" aria-hidden="true"></span>`
+    : resetBtn;
 
   if (ctrl.value_type === "bool") {
     const isOn = pendingEdit ? Boolean(pendingEdit.nextValue) : Boolean(ctrl.raw_value);
@@ -471,7 +506,7 @@ function renderOptionControl(
       leading: showMixedRatio
         ? html`<span class="sh-mixed-value" data-mixed-value>${row.value_display}</span>`
         : nothing,
-      trailing: resetBtn,
+      trailing,
       onToggle: () => ctx.onRequestOptionChange(row, ctrl, !isOn, false),
     });
   }
@@ -487,7 +522,7 @@ function renderOptionControl(
       displayVal,
       options: ctrl.options ?? [],
       busy,
-      trailing: resetBtn,
+      trailing,
       onChange: (val) => {
         if (!pendingEdit && val === currentVal) return;
         ctx.onRequestOptionChange(row, ctrl, val, false);
@@ -523,7 +558,7 @@ function renderOptionControl(
               ctx.onRequestOptionChange(row, ctrl, nextVal, false);
             }}
           />
-          ${resetBtn}
+          ${trailing}
         </div>
         ${renderModifiedDefaultCaption(ctx, row)}
       </div>
@@ -547,7 +582,7 @@ function renderOptionControl(
     unit: ctrl.unit,
     busy,
     allowCommitSameAsCurrent: Boolean(pendingEdit),
-    trailing: resetBtn,
+    trailing,
     onCommit: (clamped) => ctx.onRequestOptionChange(row, ctrl, clamped, false),
   });
 }
@@ -674,6 +709,330 @@ function renderExceptionBadges(
   `;
 }
 
+function resolveRowShiftContext(
+  ctx: SettingsRowRenderContext,
+  row: SettingsRowItem,
+): SettingsLightsOnShiftContext | null {
+  if (row.key !== "lights_on_time") return null;
+  const shiftCtx =
+    row.entry_id && ctx.getLightsOnShift
+      ? ctx.getLightsOnShift(row.entry_id)
+      : (ctx.lightsOnShift ?? null);
+  if (!shiftCtx) return null;
+  if (row.entry_id && row.entry_id !== shiftCtx.entryId) return null;
+  return shiftCtx;
+}
+
+function renderLightsOnShiftSection(
+  ctx: SettingsRowRenderContext,
+  row: SettingsRowItem,
+  shiftCtx: SettingsLightsOnShiftContext | null,
+): TemplateResult | typeof nothing {
+  if (!shiftCtx) return nothing;
+
+  const { t } = ctx;
+  const active = shiftCtx.activeShift;
+  const effectiveCurrent =
+    active?.current_time ||
+    (row.value_display && /^\d{2}:\d{2}/.test(row.value_display.trim())
+      ? row.value_display.trim().slice(0, 5)
+      : "06:00");
+  const defaultTarget = active?.target_time || effectiveCurrent;
+  const defaultStep = active?.max_minutes_per_day ?? DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES;
+  const validation = validateLightsOnShiftInput(
+    shiftCtx.targetTime,
+    shiftCtx.stepMinutes,
+    effectiveCurrent,
+  );
+  const showTimeErr = !validation.timeValid;
+  const showStepErr = !validation.stepValid;
+  const showSameTimeNote = validation.timeValid && validation.stepValid && validation.sameAsCurrent;
+  const confirmTitleId = "sh-shift-confirm-title";
+  const cancelConfirmTitleId = "sh-shift-cancel-confirm-title";
+  const activeSummary = active
+    ? t("lights_on_shift_active_summary", {
+        current: active.current_time,
+        target: active.target_time,
+        done: active.completed_steps,
+        total: active.total_steps,
+        step: active.max_minutes_per_day,
+      })
+    : "";
+
+  return html`
+    <div
+      class="sh-shift-wrap"
+      data-lights-on-shift-controls="true"
+      data-shift-entry=${shiftCtx.entryId}
+    >
+      ${
+        active
+          ? html`
+              <div class="sh-shift-active" data-settings-active-shift="true">
+                <span class="sh-shift-active-text kc-tabular">
+                  <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+                  <span>${activeSummary}</span>
+                </span>
+                <button
+                  type="button"
+                  class="kc-btn-secondary sh-shift-cancel-btn"
+                  data-settings-cancel-shift="true"
+                  aria-expanded=${shiftCtx.cancelConfirming ? "true" : "false"}
+                  aria-busy=${shiftCtx.busy ? "true" : nothing}
+                  ?disabled=${shiftCtx.busy}
+                  @click=${shiftCtx.onRequestCancelActiveShift}
+                >
+                  <ha-icon icon="mdi:close-circle-outline" aria-hidden="true"></ha-icon>
+                  <span>${t("lights_on_shift_cancel_btn")}</span>
+                </button>
+              </div>
+              ${
+                shiftCtx.cancelConfirming
+                  ? html`
+                      <div
+                        class="kc-confirm-bar is-warn sh-confirm-bar"
+                        role="alertdialog"
+                        aria-modal="false"
+                        aria-labelledby=${cancelConfirmTitleId}
+                        data-shift-cancel-confirm-bar="true"
+                      >
+                        <div class="sh-confirm-text">
+                          <span id=${cancelConfirmTitleId} class="sh-confirm-title">
+                            ${t("lights_on_shift_cancel_btn")}?
+                          </span>
+                          <span class="sh-confirm-note">${activeSummary}</span>
+                        </div>
+                        <div class="kc-confirm-actions">
+                          <button
+                            type="button"
+                            class="kc-btn-secondary"
+                            data-shift-cancel-confirm-cancel="true"
+                            ?disabled=${shiftCtx.busy}
+                            @click=${shiftCtx.onDismissCancelConfirm}
+                          >
+                            ${t("confirm_cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            class="kc-btn-tonal"
+                            data-shift-cancel-confirm-yes="true"
+                            aria-busy=${shiftCtx.busy ? "true" : nothing}
+                            ?disabled=${shiftCtx.busy}
+                            @click=${shiftCtx.onConfirmCancelActiveShift}
+                          >
+                            ${t("lights_on_shift_cancel_btn")}
+                          </button>
+                        </div>
+                      </div>
+                    `
+                  : nothing
+              }
+            `
+          : nothing
+      }
+
+      <div class="sh-shift-trigger-row">
+        <button
+          type="button"
+          class="kc-btn-secondary sh-shift-toggle-btn ${shiftCtx.open ? "is-active" : ""}"
+          data-settings-shift-toggle="true"
+          aria-expanded=${shiftCtx.open ? "true" : "false"}
+          aria-controls=${shiftCtx.open ? "sh-lights-shift-panel" : nothing}
+          ?disabled=${shiftCtx.busy}
+          @click=${() => shiftCtx.onToggleOpen(defaultTarget, defaultStep)}
+        >
+          <ha-icon
+            icon=${shiftCtx.open ? "mdi:close" : "mdi:sun-clock-outline"}
+            aria-hidden="true"
+          ></ha-icon>
+          <span>${t(shiftCtx.open ? "lights_on_shift_close" : "lights_on_shift_toggle")}</span>
+        </button>
+      </div>
+
+      ${
+        shiftCtx.open
+          ? html`
+              <div
+                id="sh-lights-shift-panel"
+                class="sh-shift-panel"
+                data-settings-shift-panel="true"
+              >
+                <p class="sh-shift-hint">${t("lights_on_shift_hint")}</p>
+                <div class="sh-shift-inputs">
+                  <div class="sh-shift-field">
+                    <label class="sh-shift-field-lbl" for="sh-shift-target-time">
+                      ${t("lights_on_shift_target_label")}
+                    </label>
+                    <input
+                      id="sh-shift-target-time"
+                      type="time"
+                      class="kc-input sh-time-input"
+                      data-shift-target-time="true"
+                      ?disabled=${shiftCtx.busy}
+                      aria-invalid=${showTimeErr ? "true" : "false"}
+                      aria-describedby=${
+                        showTimeErr
+                          ? "sh-shift-time-err"
+                          : showSameTimeNote
+                            ? "sh-shift-same-time-note"
+                            : nothing
+                      }
+                      .value=${live(shiftCtx.targetTime)}
+                      @input=${(ev: Event) =>
+                        shiftCtx.onTargetTimeChange((ev.target as HTMLInputElement).value)}
+                      @change=${(ev: Event) =>
+                        shiftCtx.onTargetTimeChange((ev.target as HTMLInputElement).value)}
+                    />
+                  </div>
+                  <div class="sh-shift-field">
+                    <label class="sh-shift-field-lbl" for="sh-shift-step-minutes">
+                      ${t("lights_on_shift_step_label")}
+                    </label>
+                    <input
+                      id="sh-shift-step-minutes"
+                      type="number"
+                      class="kc-input sh-num-input"
+                      min=${MIN_LIGHTS_ON_SHIFT_STEP_MINUTES}
+                      max=${MAX_LIGHTS_ON_SHIFT_STEP_MINUTES}
+                      step="1"
+                      data-shift-step-minutes="true"
+                      ?disabled=${shiftCtx.busy}
+                      aria-invalid=${showStepErr ? "true" : "false"}
+                      aria-describedby=${showStepErr ? "sh-shift-step-err" : nothing}
+                      .value=${live(shiftCtx.stepMinutes)}
+                      @input=${(ev: Event) =>
+                        shiftCtx.onStepMinutesChange((ev.target as HTMLInputElement).value)}
+                      @change=${(ev: Event) =>
+                        shiftCtx.onStepMinutesChange((ev.target as HTMLInputElement).value)}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  class="kc-live-region sh-shift-feedback ${showTimeErr || showStepErr ? "" : "is-empty"}"
+                  role="alert"
+                  aria-live="assertive"
+                  aria-atomic="true"
+                >
+                  ${
+                    showTimeErr
+                      ? html`
+                          <span
+                            id="sh-shift-time-err"
+                            class="sh-shift-error"
+                            data-shift-error="true"
+                            data-shift-time-error="true"
+                          >
+                            ${t("lights_on_shift_time_error")}
+                          </span>
+                        `
+                      : nothing
+                  }
+                  ${
+                    showStepErr
+                      ? html`
+                          <span
+                            id="sh-shift-step-err"
+                            class="sh-shift-error"
+                            data-shift-error="true"
+                            data-shift-step-error="true"
+                          >
+                            ${t("lights_on_shift_step_error")}
+                          </span>
+                        `
+                      : nothing
+                  }
+                </div>
+
+                <div
+                  id="sh-shift-same-time-note"
+                  class="kc-live-region ${showSameTimeNote ? "" : "is-empty"}"
+                  role="status"
+                  aria-live="polite"
+                >
+                  ${
+                    showSameTimeNote
+                      ? html`
+                          <span class="sh-note-info" data-shift-same-time="true">
+                            <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
+                            <span>${t("lights_on_shift_same_time")}</span>
+                          </span>
+                        `
+                      : nothing
+                  }
+                </div>
+
+                ${
+                  shiftCtx.confirming && validation.valid && validation.stepMinutes !== null
+                    ? html`
+                        <div
+                          class="kc-confirm-bar is-warn sh-confirm-bar"
+                          role="alertdialog"
+                          aria-modal="false"
+                          aria-labelledby=${confirmTitleId}
+                          data-shift-confirm-bar="true"
+                        >
+                          <div class="sh-confirm-text">
+                            <span id=${confirmTitleId} class="sh-confirm-title">
+                              ${t("lights_on_shift_confirm_title", {
+                                current: effectiveCurrent,
+                                target: validation.normalizedTarget,
+                                step: validation.stepMinutes,
+                              })}
+                            </span>
+                            <span class="sh-confirm-note">${t("lights_on_shift_hint")}</span>
+                          </div>
+                          <div class="kc-confirm-actions">
+                            <button
+                              type="button"
+                              class="kc-btn-secondary"
+                              data-shift-confirm-cancel="true"
+                              ?disabled=${shiftCtx.busy}
+                              @click=${shiftCtx.onCancelConfirm}
+                            >
+                              ${t("confirm_cancel")}
+                            </button>
+                            <button
+                              type="button"
+                              class="kc-btn-tonal"
+                              data-shift-confirm-yes="true"
+                              aria-busy=${shiftCtx.busy ? "true" : nothing}
+                              ?disabled=${shiftCtx.busy}
+                              @click=${() =>
+                                shiftCtx.onConfirmShift(
+                                  validation.normalizedTarget,
+                                  validation.stepMinutes!,
+                                  effectiveCurrent,
+                                )}
+                            >
+                              ${t("lights_on_shift_confirm_yes")}
+                            </button>
+                          </div>
+                        </div>
+                      `
+                    : html`
+                        <div class="sh-shift-actions">
+                          <button
+                            type="button"
+                            class="kc-btn-tonal"
+                            data-shift-schedule-btn="true"
+                            ?disabled=${!validation.valid || shiftCtx.busy}
+                            @click=${shiftCtx.onRequestConfirm}
+                          >
+                            <ha-icon icon="mdi:sun-clock-outline" aria-hidden="true"></ha-icon>
+                            <span>${t("lights_on_shift_submit")}</span>
+                          </button>
+                        </div>
+                      `
+                }
+              </div>
+            `
+          : nothing
+      }
+    </div>
+  `;
+}
+
 export function renderSettingsRow(
   ctx: SettingsRowRenderContext,
   row: SettingsRowItem,
@@ -683,9 +1042,14 @@ export function renderSettingsRow(
   const pendingForRow =
     ctx.pendingConfirm && ctx.pendingConfirm.rowId === row.id ? ctx.pendingConfirm : null;
 
+  const isHighlighted = ctx.highlightedRowKey === row.key;
+  const rowShiftCtx = resolveRowShiftContext(ctx, row);
+  const lightsOnShiftTpl = renderLightsOnShiftSection(ctx, row, rowShiftCtx);
+  const hideDuplicateShiftHint = row.key === "lights_on_time" && Boolean(rowShiftCtx?.activeShift);
+
   if (opts.compactHardware && !row.entity_control && !row.option_control) {
     return html`
-      <div class="sh-row is-hardware ${row.is_modified ? "is-modified" : ""}" data-row-key=${row.key}>
+      <div class="sh-row is-hardware ${row.is_modified ? "is-modified" : ""} ${isHighlighted ? "is-highlighted" : ""}" data-row-key=${row.key}>
         <div class="sh-row-info">
           <div class="sh-row-label-line">
             <span class="sh-row-label">${row.label}</span>
@@ -702,18 +1066,19 @@ export function renderSettingsRow(
             }
           </div>
           ${renderRowDescription(row)}
-          ${renderRowHint(row, opts.suppressInactiveInfoHint)}
+          ${hideDuplicateShiftHint ? nothing : renderRowHint(row, opts.suppressInactiveInfoHint)}
         </div>
         <div class="sh-row-control">
           ${renderHardwareLink(ctx, row)}
         </div>
+        ${lightsOnShiftTpl}
       </div>
     `;
   }
 
   return html`
     <div
-      class="sh-row ${row.is_modified ? "is-modified" : ""} ${isRowActiveLimit(row) ? "is-limited" : ""}"
+      class="sh-row ${row.is_modified ? "is-modified" : ""} ${isRowActiveLimit(row) ? "is-limited" : ""} ${isHighlighted ? "is-highlighted" : ""}"
       data-row-key=${row.key}
     >
       <div class="sh-row-info">
@@ -723,18 +1088,19 @@ export function renderSettingsRow(
           ${renderExceptionBadges(ctx, row)}
         </div>
         ${renderRowDescription(row)}
-        ${renderRowHint(row, opts.suppressInactiveInfoHint)}
+        ${hideDuplicateShiftHint ? nothing : renderRowHint(row, opts.suppressInactiveInfoHint)}
       </div>
       <div class="sh-row-control">
         ${
           row.entity_control
             ? renderInlineControl(ctx, row, row.entity_control)
             : row.option_control
-              ? renderOptionControl(ctx, row, row.option_control)
+              ? renderOptionControl(ctx, row, row.option_control, opts.reserveMoreInfoSlot)
               : renderHardwareLink(ctx, row)
         }
       </div>
       ${pendingForRow ? renderOptionConfirmBar(ctx, pendingForRow) : nothing}
+      ${lightsOnShiftTpl}
     </div>
   `;
 }
@@ -746,9 +1112,10 @@ function renderPairedBoundSlot(
 ): TemplateResult {
   const pendingForRow =
     ctx.pendingConfirm && ctx.pendingConfirm.rowId === row.id ? ctx.pendingConfirm : null;
+  const isHighlighted = ctx.highlightedRowKey === row.key;
   return html`
     <div
-      class="sh-pair-slot ${row.is_modified ? "is-modified" : ""} ${isRowActiveLimit(row) ? "is-limited" : ""}"
+      class="sh-pair-slot ${row.is_modified ? "is-modified" : ""} ${isRowActiveLimit(row) ? "is-limited" : ""} ${isHighlighted ? "is-highlighted" : ""}"
       data-row-key=${row.key}
     >
       <div class="sh-pair-slot-head">

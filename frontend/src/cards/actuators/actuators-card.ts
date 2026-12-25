@@ -45,6 +45,11 @@ import {
 } from "../../generated/i18n/actuators_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
+  rememberActiveGrowbox,
+  requestFieldGuideDeepLink,
+  requestSettingsHandoff,
+} from "../../shared/nav_handoff.ts";
+import {
   KC_ALERT_STYLES,
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
@@ -65,6 +70,7 @@ import {
   dispatchMoreInfo,
   escapeAttrValue,
   focusFirstAvailable,
+  navigateToLovelacePath,
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
@@ -144,7 +150,10 @@ export class KrautControlActuatorsCard extends LitElement {
       retryCooldownMs: 15_000,
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeCoreWatchKey(),
-      onData: (_payload, receivedAtMs) => {
+      onData: (payload, receivedAtMs) => {
+        if (payload.found && payload.entry_id && this._config.scope !== "lung_room") {
+          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        }
         this._nowMs = receivedAtMs;
         this._reconcileOpenMenu();
         this._lastCoreWatchKey = this._computeCoreWatchKey();
@@ -302,14 +311,18 @@ export class KrautControlActuatorsCard extends LitElement {
     const prevGrowbox = this._config.growbox;
     const prevEntity = this._config.entity;
     const prevScope = this._config.scope;
+    const prevLang = this._config.language;
     this._config = config || {};
-    this._lastCoreWatchKey = "";
-    this._lastPowerWatchKey = "";
-    this._clearPowerDebounce();
     const targetChanged =
       this._config.growbox !== prevGrowbox ||
       this._config.entity !== prevEntity ||
       this._config.scope !== prevScope;
+    const langChanged = this._config.language !== prevLang;
+    if (targetChanged || langChanged) {
+      this._lastCoreWatchKey = "";
+      this._lastPowerWatchKey = "";
+      this._clearPowerDebounce();
+    }
     if (targetChanged) {
       this._actionGen += 1;
       this._actionError = null;
@@ -317,7 +330,7 @@ export class KrautControlActuatorsCard extends LitElement {
       this._resumingAll = false;
       this._menu.close(false);
     }
-    this._widget.resetForConfig(targetChanged, true);
+    this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
   }
 
   set hass(hass: HomeAssistant | null) {
@@ -665,6 +678,10 @@ export class KrautControlActuatorsCard extends LitElement {
     const showTier1 = faultCount > 0 || pausedOrHeldCount > 0 || isAdvisorMode || isStandbyMode;
     const canControl = Boolean(d.status_entity_id || this._config.entity);
     const sections = groupActuatorDevices(devices);
+    const isAdmin = this._widget.hass?.user?.is_admin !== false;
+    const settingsPath = (d.settings_path ?? "").trim();
+    const canOpenSettings = isAdmin && Boolean(settingsPath);
+    const fieldGuidePath = resolveFieldGuidePath(this._config, d);
     const rowCtx: ActuatorRowRenderContext = {
       lang: this._resolvedLang(),
       serverNowMs: this._widget.serverNowMs(this._nowMs),
@@ -672,9 +689,35 @@ export class KrautControlActuatorsCard extends LitElement {
       resumingAll: this._resumingAll,
       busyIds: this._busyIds,
       pendingMenu: this._menu.pending,
-      fieldGuidePath: resolveFieldGuidePath(this._config, d),
+      entryId: d.entry_id,
+      fieldGuidePath,
       lbl: this._lbl,
       onOpenMoreInfo: this._openMoreInfo,
+      onOpenLimitedSettings: canOpenSettings
+        ? () => {
+            requestSettingsHandoff(
+              this._config.scope === "lung_room"
+                ? {
+                    ...(d.entry_id ? { scopeId: d.entry_id } : {}),
+                    groupKey: "lung_room",
+                  }
+                : {
+                    ...(d.entry_id ? { scopeId: d.entry_id } : {}),
+                    openLimits: true,
+                  },
+            );
+            navigateToLovelacePath(settingsPath);
+          }
+        : undefined,
+      onOpenSetupGuide: fieldGuidePath
+        ? () => {
+            requestFieldGuideDeepLink({
+              tab: "setup",
+              ...(d.entry_id ? { entryId: d.entry_id } : {}),
+            });
+            navigateToLovelacePath(fieldGuidePath);
+          }
+        : undefined,
       onSetExclusion: this._handleSetExclusion,
       onToggleMenu: this._toggleMenu,
       onCancelMenu: this._menu.cancel,
@@ -885,6 +928,37 @@ export class KrautControlActuatorsCard extends LitElement {
                   this._lbl,
                   this._openMoreInfo,
                 )
+              : nothing
+          }
+          ${
+            canOpenSettings
+              ? html`
+                <div class="kc-card-footer ac-footer">
+                  <button
+                    type="button"
+                    class="kc-btn-secondary ac-settings-btn"
+                    data-action="open-settings"
+                    title=${this._lbl("open_settings_title")}
+                    @click=${() => {
+                      requestSettingsHandoff(
+                        this._config.scope === "lung_room"
+                          ? {
+                              ...(d.entry_id ? { scopeId: d.entry_id } : {}),
+                              groupKey: "lung_room",
+                            }
+                          : {
+                              ...(d.entry_id ? { scopeId: d.entry_id } : {}),
+                            },
+                      );
+                      navigateToLovelacePath(settingsPath);
+                    }}
+                  >
+                    <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
+                    <span>${this._lbl("open_settings")}</span>
+                    <ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+                  </button>
+                </div>
+              `
               : nothing
           }
         </div>

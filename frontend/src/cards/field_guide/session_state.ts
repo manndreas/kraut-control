@@ -30,6 +30,7 @@ export interface FieldGuideSessionSnapshot extends CalcSessionFields {
   handbookMode: HandbookMode;
   glossaryCategoryIdx: number | null;
   selectedTentIdx: number;
+  selectedTentEntryId?: string | null;
   zoneId: string;
   symptomId: string;
   search: string;
@@ -103,6 +104,9 @@ export function readFieldGuideSession(
       saved.selectedTentIdx >= 0
     ) {
       patch.selectedTentIdx = saved.selectedTentIdx;
+    }
+    if (typeof saved.selectedTentEntryId === "string" && saved.selectedTentEntryId.trim()) {
+      patch.selectedTentEntryId = saved.selectedTentEntryId.trim();
     }
     if (typeof saved.zoneId === "string" && saved.zoneId) {
       patch.zoneId = saved.zoneId;

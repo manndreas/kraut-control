@@ -15,7 +15,7 @@ export const OVERVIEW_CARD_I18N = {
     "open_camera": "Open live camera",
     "open_camera_growbox": "Open {growbox} live camera",
     "open_lung_rooms": "Open Lung Rooms view",
-    "open_run_journal": "Open Run & Journal",
+    "open_run_journal": "Open Run & journal",
     "day_short": "Day {day}",
     "alerts_more": "+{count} more",
     "alerts_less": "Less",

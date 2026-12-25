@@ -24,7 +24,7 @@ export interface CuringCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
-  journal_path?: string;
+  journal_path?: string | null;
   suppress_redundant_alerts?: boolean;
   language?: string;
 }
@@ -227,7 +227,6 @@ export function jarStatusIcon(status: CuringJarRhStatus): string {
 export function jarStatusTone(status: CuringJarRhStatus): CuringTone {
   switch (status) {
     case "burp_needed":
-      return "error";
     case "elevated":
     case "too_dry":
       return "warn";

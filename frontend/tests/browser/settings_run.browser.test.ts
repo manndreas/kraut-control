@@ -339,14 +339,17 @@ describe("kraut-control-curing-card browser layout", () => {
       expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
       expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
 
-      // Top-first burp alert banner, WCAG 2.5.8 touch targets, and zero hitbox overlaps
+      // Top-first burp alert banner, WCAG 2.5.8 touch targets, rest-visible drill icon, and zero hitbox overlaps
       expect(card.shadowRoot?.querySelector('[data-burp-banner="true"]')).not.toBeNull();
       const jar1Pill = card.shadowRoot?.querySelector<HTMLElement>(
-        '[data-jar-status-pill="jar1"].is-error',
+        '[data-jar-status-pill="jar1"].is-warn',
       );
       expect(jar1Pill).not.toBeNull();
       expect(jar1Pill!.getAttribute("role")).toBeNull();
       expect(jar1Pill!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      const drillIcon = jar1Pill!.querySelector<HTMLElement>(".cur-drill-icon");
+      expect(drillIcon).not.toBeNull();
+      expect(Number.parseFloat(getComputedStyle(drillIcon!).opacity)).toBeGreaterThanOrEqual(0.7);
       expect(
         card
           .shadowRoot!.querySelector<HTMLElement>('[data-jar-temp="jar1"]')!
@@ -1341,6 +1344,301 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       await nextFrame(card);
       expect(card.shadowRoot!.activeElement?.getAttribute("data-nav-tab")).toBe("changed");
       assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("verifies Settings Hub harmonized radii, streamlined context bar, and gradual lights-on shift across 360px/412px/1280px", async () => {
+    const payload = makeSettingsCatalogPayload({
+      global_group: makeSettingsGroup({
+        key: "global",
+        title: "All Growboxes (Global)",
+        icon: "mdi:earth",
+        rows: [
+          makeSettingsRow({
+            id: "global:register_sidebar_dashboard",
+            key: "register_sidebar_dashboard",
+            group: "global",
+            label: "Sidebar dashboard",
+            description: "Automatically register the KrautControl Lovelace dashboard.",
+          }),
+        ],
+      }),
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "e_shift_browser",
+          name: "Shift Tent",
+          status_entity_id: "sensor.shift_tent_status",
+          view_path: "/kraut-control/shift-tent",
+          active_lights_on_shift: {
+            start_time: "06:00",
+            current_time: "07:00",
+            target_time: "09:00",
+            max_minutes_per_day: 30,
+            direction: "later",
+            completed_steps: 2,
+            total_steps: 6,
+          },
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Light & Photoperiod",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "e_shift_browser:lights_on_time",
+                  key: "lights_on_time",
+                  group: "light_photoperiod",
+                  label: "Lights-on time",
+                  description: "Daily photoperiod start.",
+                  value_display: "07:00",
+                  default_display: "06:00",
+                  entry_id: "e_shift_browser",
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const { hass, serviceCalls } = createMockHass({
+      user: { is_admin: true },
+      payload,
+    });
+    const card = new KrautControlSettingsCard();
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(1280, card);
+    try {
+      card.hass = hass;
+      await waitForShadow<HTMLElement>(card, '[data-settings-active-shift="true"]');
+      await nextFrame(card);
+
+      const root = card.shadowRoot!;
+      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+
+      // Harmonized radii: pill header action & scope selector (>= 99px), 10px search/category inputs
+      const exportBtnRadius = Number.parseFloat(
+        getComputedStyle(root.querySelector<HTMLElement>("[data-portability-toggle]")!)
+          .borderRadius,
+      );
+      expect(exportBtnRadius).toBeGreaterThanOrEqual(99);
+      const scopeRadius = Number.parseFloat(
+        getComputedStyle(root.querySelector<HTMLElement>("[data-scope-select]")!).borderRadius,
+      );
+      expect(scopeRadius).toBeGreaterThanOrEqual(99);
+      const searchRadius = Number.parseFloat(
+        getComputedStyle(root.querySelector<HTMLElement>("[data-settings-search]")!).borderRadius,
+      );
+      expect(searchRadius).toBeCloseTo(10, 0);
+      const mobileCatRadius = Number.parseFloat(
+        getComputedStyle(root.querySelector<HTMLElement>("[data-mobile-category-select]")!)
+          .borderRadius,
+      );
+      expect(mobileCatRadius).toBeCloseTo(10, 0);
+
+      // Streamlined context bar omits duplicate growbox heading when scope dropdown is shown
+      const contextBar = root.querySelector<HTMLElement>('[data-settings-context-bar="true"]')!;
+      expect(contextBar.querySelector(".sh-context-scope")).toBeNull();
+      const openTentBtn = contextBar.querySelector<HTMLButtonElement>(
+        '[data-open-operational="growbox"]',
+      )!;
+      expect(openTentBtn.textContent).toContain("Open Shift Tent");
+
+      // Expand gradual shift form -> enter valid target & step -> open confirm bar -> check 360/412/1280
+      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+      await waitForShadow<HTMLElement>(card, '[data-settings-shift-panel="true"]');
+      const timeInput = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
+      timeInput.value = "10:00";
+      timeInput.dispatchEvent(new Event("input"));
+      const stepInput = root.querySelector<HTMLInputElement>('[data-shift-step-minutes="true"]')!;
+      stepInput.value = "25";
+      stepInput.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
+      await waitForShadow<HTMLElement>(card, '[data-shift-confirm-bar="true"]');
+
+      for (const width of [360, 412, 1280]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+      }
+
+      root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+      await nextFrame(card);
+      expect(serviceCalls).toContainEqual(
+        expect.objectContaining({
+          domain: "kraut_control",
+          service: "shift_lights_on_time",
+          serviceData: { target_time: "10:00", max_minutes_per_day: 25, cancel: false },
+          target: { entity_id: "sensor.shift_tent_status" },
+        }),
+      );
+
+      // Cancel active shift requires inline confirmation bar ([data-shift-cancel-confirm-bar="true"])
+      const callsBeforeCancel = serviceCalls.length;
+      const cancelShiftBtn = root.querySelector<HTMLButtonElement>(
+        '[data-settings-cancel-shift="true"]',
+      )!;
+      cancelShiftBtn.click();
+      const cancelConfirmBar = await waitForShadow<HTMLElement>(
+        card,
+        '[data-shift-cancel-confirm-bar="true"]',
+      );
+      expect(cancelConfirmBar.getAttribute("role")).toBe("alertdialog");
+      expect(serviceCalls.length).toBe(callsBeforeCancel);
+      for (const width of [360, 412, 1280]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+      }
+      root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+      await nextFrame(card);
+      expect(serviceCalls).toContainEqual(
+        expect.objectContaining({
+          domain: "kraut_control",
+          service: "shift_lights_on_time",
+          serviceData: { cancel: true },
+          target: { entity_id: "sensor.shift_tent_status" },
+        }),
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("renders Run card Plan & harvest Finish run (Drying) inline confirm bar with zero overflow at 360px", async () => {
+    const floweringPayload = makeRunPayload({
+      phase: "late_flower",
+      phase_label: "Late Flower / Ripening",
+      harvest_readiness: {
+        reference_basis: "flower_day",
+        current_day: 63,
+        window_start_day: 56,
+        window_end_day: 70,
+        expected_harvest_day: 63,
+        window_status: "in_window",
+        progress_pct: 90,
+        trichome_count: 1,
+        latest_trichomes: {
+          clear_pct: 10,
+          cloudy_pct: 75,
+          amber_pct: 15,
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 84,
+        },
+        trichome_stage: "peak_window",
+        estimated_days_to_target: 0,
+        harvest_slot_preference: "any_time",
+        harvest_ready_marked: true,
+        slot_available: false,
+        slot_open_now: false,
+        drying_readiness_status: "ready",
+        drying_room_temp_c: 19.0,
+        drying_room_rh_pct: 58.0,
+      },
+      entities: {
+        status: "sensor.flower_tent_status",
+        growth_phase: "select.flower_tent_phase",
+      },
+    });
+    const { hass } = createMockHass({ payload: floweringPayload });
+    const card = new KrautControlRunCard();
+    card.setConfig({ growbox: "Flower Tent 1", language: "en", show_header: true });
+    const { cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = hass;
+      const planTab = await waitForShadow<HTMLButtonElement>(card, '[data-run-tab="plan"]');
+      planTab.click();
+      const finishBtn = await waitForShadow<HTMLButtonElement>(
+        card,
+        '[data-harvest-finish-btn="true"]',
+      );
+      const root = card.shadowRoot!;
+      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      assertZeroOverflow(haCard);
+
+      finishBtn.click();
+      const confirmBar = await waitForShadow<HTMLElement>(
+        card,
+        '[data-confirm-action="finish_drying"]',
+      );
+      expect(confirmBar.getAttribute("role")).toBe("alertdialog");
+      expect(finishBtn.getAttribute("aria-expanded")).toBe("true");
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("renders Run card Finish drying optional Dry yield input (German comma valid + non-numeric invalid) with zero overflow at 360px", async () => {
+    const dryingPayload = makeRunPayload({
+      phase: "drying",
+      phase_label: "Drying (60/60)",
+      harvest_readiness: null,
+      phase_plan: null,
+      energy: null,
+      carbon_filter: null,
+      entities: {
+        status: "sensor.dry_tent_status",
+        growth_phase: "select.dry_tent_phase",
+      },
+    });
+    const { hass, serviceCalls } = createMockHass({ payload: dryingPayload });
+    const card = new KrautControlRunCard();
+    card.setConfig({ growbox: "Dry Tent", language: "en", show_header: true });
+    const { cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = hass;
+      await waitForShadow<HTMLElement>(card, '[data-lifecycle-action="finish_curing"]');
+      const root = card.shadowRoot!;
+      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      root.querySelector<HTMLButtonElement>('[data-lifecycle-action="finish_curing"]')!.click();
+      const input = await waitForShadow<HTMLInputElement>(card, "#run-dry-yield-input");
+      await nextFrame(card);
+      expect(input.type).toBe("text");
+      expect(input.getAttribute("inputmode")).toBe("decimal");
+      assertZeroOverflow(haCard);
+
+      const confirmBtn = root.querySelector<HTMLButtonElement>(
+        '[data-confirm-yes="finish_curing"]',
+      )!;
+
+      // German decimal comma "120,5" is valid and keeps Confirm enabled
+      input.value = "120,5";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(root.querySelector("#run-dry-yield-err")).toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBe("false");
+      expect(confirmBtn.disabled).toBe(false);
+      assertZeroOverflow(haCard);
+
+      // Invalid non-numeric text "abc" shows #run-dry-yield-err and disables Confirm
+      input.value = "abc";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(root.querySelector("#run-dry-yield-err")).not.toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("run-dry-yield-err");
+      expect(confirmBtn.disabled).toBe(true);
+      assertZeroOverflow(haCard);
+
+      // Restore valid German decimal comma and confirm submits parsed numeric grams (120.5)
+      input.value = "120,5";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(confirmBtn.disabled).toBe(false);
+      confirmBtn.click();
+      await nextFrame(card);
+      expect(serviceCalls).toContainEqual(
+        expect.objectContaining({
+          domain: "kraut_control",
+          service: "finish_run",
+          serviceData: { next_phase: "curing", dry_yield_grams: 120.5 },
+        }),
+      );
     } finally {
       cleanup();
     }

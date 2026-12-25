@@ -15,7 +15,7 @@ export const STATUS_CARD_I18N = {
     "unavailable_detail": "Waiting for KrautControl integration data.",
     "open_details": "Open details",
     "open_lung_rooms": "Open Lung Rooms view",
-    "open_journal": "Open Run & Journal",
+    "open_journal": "Open Run & journal",
     "open_view": "Open view",
     "retry_btn": "Retry",
     "hydrate_error": "Could not load KrautControl status.",
@@ -83,10 +83,10 @@ export const STATUS_CARD_I18N = {
     "conflict_heating_vs_dehumidifying": "Balance: Heating ↔ Drying",
     "conflict_heating_vs_dehumidifying_detail": "Canopy is cool and humid — exhaust retains heat while an available dehumidifier dries and warms simultaneously (P1 mold guard always takes priority).",
     "conflict_dehumidifying_heat_trap": "Dehumidifier heat-trap guard",
-    "conflict_dehumidifying_heat_trap_detail": "In-tent dehumidifier is paused so compressor waste heat does not overheat the canopy; Lung-Room drying assists when available.",
+    "conflict_dehumidifying_heat_trap_detail": "In-tent dehumidifier is paused so compressor waste heat does not overheat the canopy; Lung Room drying assists when available.",
     "conflict_drying_vs_hot_intake": "Balance: Drying ↔ Warm intake",
-    "conflict_drying_vs_hot_intake_detail": "Lung-Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
-    "conflict_shared_lung_room_priority": "Shared Lung-Room priority",
+    "conflict_drying_vs_hot_intake_detail": "Lung Room air is drier but hotter than the tent — drying exhaust is limited in P3 to avoid pulling excess heat into the canopy.",
+    "conflict_shared_lung_room_priority": "Shared Lung Room priority",
     "conflict_shared_lung_room_priority_detail": "Another growbox in a higher-priority or more mold-sensitive stage currently holds the shared Lung Room.",
     "limited_by_settings": "Limited by your settings",
     "limited_safety_purge": "Safety purge limited by max cap",
@@ -136,7 +136,11 @@ export const STATUS_CARD_I18N = {
     "actuator_manual_hold": "Manual hold",
     "actuator_mode_conflict": "Mode conflict",
     "actuator_unavailable": "Unavailable",
-    "telemetry_error": "Live telemetry unavailable"
+    "telemetry_error": "Live telemetry unavailable",
+    "open_settings": "Open in Settings Hub",
+    "open_devices": "Open Devices & control",
+    "context_links_label": "Linked growboxes",
+    "open_growbox": "Open {name}"
   },
   "de": {
     "heading_fallback": "Regler-Status",
@@ -269,7 +273,11 @@ export const STATUS_CARD_I18N = {
     "actuator_manual_hold": "Manuelle Haltezeit",
     "actuator_mode_conflict": "Moduskonflikt",
     "actuator_unavailable": "Nicht verfügbar",
-    "telemetry_error": "Live-Telemetrie nicht verfügbar"
+    "telemetry_error": "Live-Telemetrie nicht verfügbar",
+    "open_settings": "Im Einstellungs-Hub öffnen",
+    "open_devices": "Geräte & Regelung öffnen",
+    "context_links_label": "Verknüpfte Growboxen",
+    "open_growbox": "{name} öffnen"
   }
 } as const;
 export type StatusCardI18nKey = keyof typeof STATUS_CARD_I18N.en;

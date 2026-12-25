@@ -1305,14 +1305,35 @@ test("Lit Light Cycle card handles shift targeting/dismiss, a11y live region & a
   await settle(elFb);
   assert.equal(fallbackCalls, 1);
 
-  // Changing lights_on_shift attribute on status entity triggers fallback refresh
+  // Changing lights_on_shift attribute (including max_minutes_per_day / total_steps) triggers fallback refresh
   elFb.hass = buildFbHass({
     current_time: "06:30",
     target_time: "08:00",
     completed_steps: 1,
+    max_minutes_per_day: 30,
+    total_steps: 4,
   });
   await settle(elFb);
   assert.equal(fallbackCalls, 2);
+
+  elFb.hass = buildFbHass({
+    current_time: "06:30",
+    target_time: "08:00",
+    completed_steps: 1,
+    max_minutes_per_day: 15,
+    total_steps: 8,
+  });
+  await settle(elFb);
+  assert.equal(fallbackCalls, 3);
+
+  // Pushing found: false while scrubbing clears active scrub pill cleanly (no synchronous blur hazard)
+  barStage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await settle(el);
+  assert.ok(root.querySelector(".lc-scrub-tip"));
+  pushCb!({ found: false, language: "de", empty_message: "Entfernt" });
+  await settle(el);
+  assert.equal(root.querySelector(".lc-scrub-tip"), null);
+  assert.ok(root.textContent?.includes("Entfernt"));
 });
 
 test("Lit Light Cycle card suppresses detached _cancelShift effects and persists empty alert live region", async () => {

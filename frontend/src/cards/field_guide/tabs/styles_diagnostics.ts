@@ -111,7 +111,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     box-sizing: border-box;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -289,7 +289,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
       scroll-snap-align: center;
       padding: 7px 10px;
       border: 1px solid var(--kc-divider);
-      background: var(--kc-surface-subtle);
+      background: var(--kc-surface-recessed);
     }
     .diag-sym-item.active {
       border-color: var(--primary-color, #03a9f4);
@@ -312,7 +312,7 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     padding: 14px 16px;
     border: 1px solid var(--kc-divider);
     border-radius: var(--kc-radius-l);
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     min-width: 0;
   }
   @container (max-width: 520px) {

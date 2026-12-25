@@ -34,6 +34,7 @@ import {
   formatDashSep,
   splitTrailingWordForWrap,
 } from "../../shared/format.ts";
+import { requestRunHandoff, requestSettingsHandoff } from "../../shared/nav_handoff.ts";
 import { phaseAccentColor, stabilityTone } from "../../shared/phases.ts";
 import {
   escalateStatusTone,
@@ -75,8 +76,8 @@ import {
   formatOverviewCuringRange,
   formatOverviewHours,
   formatOverviewMetricValue,
+  formatOverviewStabilityPct,
   formatOverviewTargetBandParts,
-  formatOverviewWholePct,
   type OverviewCardConfig,
   operatingModeIcon,
   overviewMetricStatusIcon,
@@ -440,6 +441,14 @@ export class KrautControlOverviewCard extends LitElement {
   private _handleAlertClick(alert: OverviewAlertItem): void {
     const navPath = resolveOverviewAlertNavPath(alert, this._config.navigation_path);
     if (navPath) {
+      if (alert.kind === "carbon_filter_replace") {
+        const entryId = this._widget.data?.entry_id;
+        requestRunHandoff({
+          ...(entryId ? { entryId } : {}),
+          tab: "overview",
+          scrollTo: "akf",
+        });
+      }
       navigateToLovelacePath(navPath);
       return;
     }
@@ -551,7 +560,7 @@ export class KrautControlOverviewCard extends LitElement {
             hasAction && (!isPrimary || extraCount === 0)
               ? html`<ha-icon
                   class="kc-alert-row-affordance ov-alert-affordance"
-                  icon=${routesToView ? "mdi:arrow-right" : "mdi:open-in-new"}
+                  icon=${routesToView ? "mdi:chevron-right" : "mdi:open-in-new"}
                   aria-hidden="true"
                 ></ha-icon>`
               : nothing
@@ -807,7 +816,7 @@ export class KrautControlOverviewCard extends LitElement {
 
     const stabTone = stabilityTone(data.stability_level ?? undefined);
     const stabIcon = overviewStabilityIcon(stabTone);
-    const stabPct = formatOverviewWholePct(data.stability_current_pct, lang);
+    const stabPct = formatOverviewStabilityPct(data.stability_current_pct, lang);
     const stabEid = data.entities?.stability_score;
 
     return html`
@@ -1167,6 +1176,7 @@ export class KrautControlOverviewCard extends LitElement {
                     .priority=${prio}
                     .lang=${lang}
                     .fieldGuidePath=${resolveFieldGuidePath(this._config, data)}
+                    .entryId=${data.entry_id}
                   ></kc-priority-badge>`
                 : nothing
             }
@@ -1183,6 +1193,16 @@ export class KrautControlOverviewCard extends LitElement {
             labels: statusLabels,
             openDetailsTitle: this._t("open_details"),
             onOpenEntity: (entityId) => dispatchMoreInfo(this, entityId),
+            onOpenLimitedSettings:
+              this._widget.hass?.user?.is_admin !== false && data.settings_path?.trim()
+                ? () => {
+                    requestSettingsHandoff({
+                      ...(data.entry_id ? { scopeId: data.entry_id } : {}),
+                      openLimits: true,
+                    });
+                    navigateToLovelacePath(data.settings_path!.trim());
+                  }
+                : undefined,
           })}
 
           <div class="kc-kpi-grid ov-kpi-grid">

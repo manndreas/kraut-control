@@ -176,7 +176,7 @@ export const FIELD_GUIDE_STYLES = css`
     flex-shrink: 0;
   }
   .fg-tone-pill.badge-soft {
-    background: var(--kc-surface-subtle);
+    background: var(--kc-surface-recessed);
     border: 1px solid var(--kc-divider);
     color: var(--primary-text-color);
   }

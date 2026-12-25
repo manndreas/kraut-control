@@ -20,7 +20,9 @@ from ...engine.models import LimitedActuatorSummary
 from ...i18n import normalize_language, t_section
 from ...identifiers import entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry
+from ...persistence import RunJournalEntry
 from ...telemetry import read_sensor_list
+from ..const import LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 from ..dashboard.common import (
     _loaded_entries as _loaded_entries,
 )
@@ -63,6 +65,8 @@ class WidgetNavPaths:
     journal_path: str | None
     devices_path: str | None
     field_guide_path: str | None
+    settings_path: str | None
+    lung_rooms_path: str | None
 
 
 @dataclass(slots=True)
@@ -84,9 +88,13 @@ class WidgetContext:
         return self.entity_map.get(uid)
 
     def nav_paths(self) -> WidgetNavPaths:
-        """Resolve standalone dashboard, journal, devices, and field-guide navigation paths."""
+        """Resolve standalone dashboard, journal, devices, settings, and guide paths."""
         sidebar_enabled, show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(
             self.loaded_entries
+        )
+        has_lung_rooms = any(
+            item.runtime_data.coordinator.lung_room_subentry is not None
+            for item in self.loaded_entries
         )
         raw_view = entry_paths[self.entry.entry_id]
         raw_journal, raw_devices = _subview_paths_for(raw_view)
@@ -106,7 +114,33 @@ class WidgetContext:
                 standalone=True,
                 sidebar_enabled=sidebar_enabled,
             ),
+            settings_path=_resolve_dashboard_nav_path(
+                SETTINGS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
+            ),
+            lung_rooms_path=(
+                _resolve_dashboard_nav_path(
+                    LUNG_ROOMS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
+                )
+                if has_lung_rooms
+                else None
+            ),
         )
+
+
+def is_note_journal_entry(entry: RunJournalEntry) -> bool:
+    """Return True for entries that count toward run/nav 'notes' summaries.
+
+    Excludes bare captionless photo-only snapshots so automated camera frames are not
+    double-counted as both photos and notes (matching ``timeline.ts`` ``noteCount``).
+    """
+    return bool(
+        entry.text.strip()
+        or (entry.body is not None and entry.body.strip())
+        or entry.trichome_reading is not None
+        or entry.ai_metadata is not None
+        or entry.burped_container_ids
+        or not entry.media
+    )
 
 
 def resolve_widget_language(hass: HomeAssistant, language: str | None) -> str:

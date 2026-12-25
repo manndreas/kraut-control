@@ -6,10 +6,12 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ...const import (
+    CONF_ROOM_NAME,
     DEFAULT_OUTLIER_MAX_DEV_RH_PCT,
     DEFAULT_OUTLIER_MAX_DEV_TEMP_C,
     DEFAULT_STRATIFICATION_RH_DELTA_PCT,
@@ -27,20 +29,30 @@ from ...engine import (
     time_to_minutes,
 )
 from ...entity_state import is_present_but_unavailable
-from ...i18n import t_or
-from ...identifiers import friendly_entity_name
+from ...i18n import t_or, t_section
+from ...identifiers import entity_unique_id, entry_display_name, friendly_entity_name
+from ...lung_room_siblings import lung_room_key
+from ...models import KrautControlConfigEntry
 from ..schemas import (
     ClimateProbeInfo,
     ClimateProbeMetric,
+    ClimateRoomDiagnostics,
     ClimateStratificationInfo,
     ClimateTargetsLive,
     ClimateTargetsPayload,
+    ClimateTargetsScope,
     ClimateTargetsUnavailable,
     LightCycleMode,
+    LungRoomMoistureDeltaItem,
     NumberBand,
     SensorPlacementKind,
 )
-from .common import read_tent_climate_probes, resolve_widget_context
+from .common import (
+    WidgetContext,
+    _build_entry_entity_map,
+    read_tent_climate_probes,
+    resolve_widget_context,
+)
 
 
 def _compute_dark_intervals_utc(
@@ -211,12 +223,183 @@ def _build_probes_and_stratification(
     return probes, strat
 
 
+def resolve_default_lung_room_entry(
+    loaded: list[KrautControlConfigEntry],
+) -> KrautControlConfigEntry | None:
+    """Return the first loaded growbox with a Lung Room, preferring active control."""
+    lung_entries = [
+        item for item in loaded if item.runtime_data.coordinator.lung_room_subentry is not None
+    ]
+    if not lung_entries:
+        return None
+    return next(
+        (
+            item
+            for item in lung_entries
+            if item.runtime_data.coordinator.stored_state.operating_mode.is_active_control
+        ),
+        lung_entries[0],
+    )
+
+
+def _build_lung_room_climate_targets(
+    ctx: WidgetContext,
+    *,
+    now_utc: datetime,
+) -> ClimateTargetsPayload:
+    """Build Lung Room target bands, live metrics, and per-tent moisture diagnostics."""
+    hass = ctx.hass
+    entry = ctx.entry
+    coord = ctx.coordinator
+    resolved_lang = ctx.language
+    lung_sub = coord.lung_room_subentry
+    if lung_sub is None:
+        return {
+            "found": False,
+            "language": resolved_lang,
+            "empty_message": t_section(resolved_lang, "dashboard")["strategy_no_lung_rooms"],
+        }
+
+    psid = lung_sub.subentry_id
+    room_name = str(lung_sub.data.get(CONF_ROOM_NAME, lung_sub.title)).strip() or lung_sub.title
+    target_room_key = coord.room_key or lung_room_key(lung_sub)
+    room_members: list[tuple[KrautControlConfigEntry, ConfigSubentry]] = []
+    for member_entry in ctx.loaded_entries:
+        member_coord = member_entry.runtime_data.coordinator
+        member_sub = member_coord.lung_room_subentry
+        if member_sub is None:
+            continue
+        member_key = member_coord.room_key or lung_room_key(member_sub)
+        if member_key == target_room_key:
+            room_members.append((member_entry, member_sub))
+
+    vpd_eid = ctx.entity_id("lung_room_vpd", subentry_id=psid)
+    temp_eid = ctx.entity_id("lung_room_temperature", subentry_id=psid)
+    rh_eid = ctx.entity_id("lung_room_humidity", subentry_id=psid)
+    status_eid = ctx.entity_id("lung_room_status", subentry_id=psid)
+    dew_point_eid = ctx.entity_id("lung_room_dew_point", subentry_id=psid)
+    abs_hum_eid = ctx.entity_id("lung_room_absolute_humidity", subentry_id=psid)
+
+    unavailable: ClimateTargetsUnavailable = {
+        "vpd": is_present_but_unavailable(hass, vpd_eid),
+        "temp": is_present_but_unavailable(hass, temp_eid),
+        "rh": is_present_but_unavailable(hass, rh_eid),
+    }
+
+    data = coord.data
+    lung_env = data.snapshot.lung_room if data is not None else None
+    lung_m = data.result.lung_room_metrics if data is not None else None
+
+    live: ClimateTargetsLive = {"vpd_kpa": None, "temp_c": None, "rh_pct": None}
+    if lung_m is not None and not unavailable["vpd"]:
+        live["vpd_kpa"] = round(lung_m.air_vpd_kpa, 2)
+    if lung_env is not None and lung_env.temperature_c is not None and not unavailable["temp"]:
+        live["temp_c"] = round(lung_env.temperature_c, 1)
+    if (
+        lung_env is not None
+        and lung_env.relative_humidity_pct is not None
+        and not unavailable["rh"]
+    ):
+        live["rh_pct"] = round(lung_env.relative_humidity_pct, 1)
+
+    cfg = data.snapshot.config if data is not None else coord.controller_config()
+    min_temp = round(min(cfg.lung_room_min_temp_c, cfg.lung_room_max_temp_c), 1)
+    max_temp = round(max(cfg.lung_room_min_temp_c, cfg.lung_room_max_temp_c), 1)
+    temp_band: NumberBand = (min_temp, max_temp)
+    effective_max_room_rh = (
+        data.room_arbitration.effective_max_room_rh_pct
+        if data is not None and data.room_arbitration is not None
+        else cfg.lung_room_max_rh_pct
+    )
+
+    moisture_deltas: list[LungRoomMoistureDeltaItem] = []
+    for member_entry, member_sub in room_members:
+        member_map = (
+            ctx.entity_map
+            if member_entry.entry_id == entry.entry_id
+            else _build_entry_entity_map(ctx.entity_reg, member_entry.entry_id)
+        )
+        delta_eid = member_map.get(
+            entity_unique_id(
+                member_entry.entry_id,
+                "lung_room_moisture_delta",
+                subentry_id=member_sub.subentry_id,
+            )
+        )
+        member_data = member_entry.runtime_data.coordinator.data
+        member_grow_m = member_data.result.growbox_metrics if member_data is not None else None
+        member_lung_m = member_data.result.lung_room_metrics if member_data is not None else None
+        delta_val = (
+            round(member_grow_m.absolute_humidity_g_m3 - member_lung_m.absolute_humidity_g_m3, 1)
+            + 0.0
+            if (
+                member_grow_m is not None
+                and member_lung_m is not None
+                and not is_present_but_unavailable(hass, delta_eid)
+            )
+            else None
+        )
+        moisture_deltas.append(
+            {
+                "growbox": entry_display_name(member_entry),
+                "delta_g_m3": delta_val,
+                "entity_id": delta_eid,
+            }
+        )
+
+    room_diagnostics: ClimateRoomDiagnostics = {
+        "dew_point_c": (
+            round(lung_m.dew_point_c, 1) + 0.0
+            if (lung_m is not None and not is_present_but_unavailable(hass, dew_point_eid))
+            else None
+        ),
+        "dew_point_entity_id": dew_point_eid,
+        "abs_humidity_g_m3": (
+            round(lung_m.absolute_humidity_g_m3, 1) + 0.0
+            if (lung_m is not None and not is_present_but_unavailable(hass, abs_hum_eid))
+            else None
+        ),
+        "abs_humidity_entity_id": abs_hum_eid,
+        "moisture_deltas": moisture_deltas,
+    }
+
+    return {
+        "found": True,
+        "scope": "lung_room",
+        "entry_id": entry.entry_id,
+        "growbox": ctx.growbox,
+        "room_name": room_name,
+        "language": resolved_lang,
+        "entities": {
+            "vpd": vpd_eid,
+            "temp": temp_eid,
+            "rh": rh_eid,
+            "status": status_eid,
+            "phase": None,
+        },
+        "live": live,
+        "unavailable": unavailable,
+        "targets": {
+            "vpd_kpa": None,
+            "day_temp_c": temp_band,
+            "night_temp_c": temp_band,
+            "rh_pct": None,
+            "hard_max_rh_pct": round(effective_max_room_rh, 1),
+            "akf_cap_active": False,
+        },
+        "dark_intervals": [],
+        "room_diagnostics": room_diagnostics,
+        "server_now_utc": now_utc.isoformat(),
+    }
+
+
 def build_climate_targets_response(
     hass: HomeAssistant,
     *,
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
+    scope: str = "growbox",
 ) -> ClimateTargetsPayload:
     """Build target bands, entity IDs, and photoperiod shading for ``climate-chart-card``."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -229,10 +412,33 @@ def build_climate_targets_response(
             "empty_message": empty_msg,
         }
 
+    now_utc = dt_util.utcnow()
+    clean_scope: ClimateTargetsScope = (
+        "lung_room"
+        if isinstance(scope, str) and scope.strip().lower().replace("-", "_") == "lung_room"
+        else "growbox"
+    )
+    if clean_scope == "lung_room":
+        if (
+            ctx.coordinator.lung_room_subentry is None
+            and not (growbox and growbox.strip())
+            and not (entity_id and entity_id.strip())
+            and (fallback_entry := resolve_default_lung_room_entry(ctx.loaded_entries)) is not None
+        ):
+            ctx = WidgetContext(
+                hass=ctx.hass,
+                language=ctx.language,
+                entry=fallback_entry,
+                coordinator=fallback_entry.runtime_data.coordinator,
+                growbox=entry_display_name(fallback_entry),
+                loaded_entries=ctx.loaded_entries,
+                entity_reg=ctx.entity_reg,
+                entity_map=_build_entry_entity_map(ctx.entity_reg, fallback_entry.entry_id),
+            )
+        return _build_lung_room_climate_targets(ctx, now_utc=now_utc)
+
     entry = ctx.entry
     coord = ctx.coordinator
-
-    now_utc = dt_util.utcnow()
     local_dt = dt_util.as_local(now_utc)
     targets = coord.effective_targets()
     cfg = coord.controller_config()
@@ -319,6 +525,7 @@ def build_climate_targets_response(
 
     payload: ClimateTargetsPayload = {
         "found": True,
+        "scope": "growbox",
         "entry_id": entry.entry_id,
         "growbox": ctx.growbox,
         "language": resolved_lang,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -583,9 +584,10 @@ def _maybe_add_tent_door_candidate(
 def _evaluate_equipment_candidates(
     snapshot: TickSnapshot,
     result: TickResult,
-) -> dict[ActionHintCode, _CandidateHint]:
+) -> tuple[dict[ActionHintCode, _CandidateHint], frozenset[ActionHintCode]]:
     """Evaluate empty/full appliance tank and carbon-filter maintenance hints."""
     candidates: dict[ActionHintCode, _CandidateHint] = {}
+    suppressed: set[ActionHintCode] = set()
 
     tank_roles: list[str] = []
     for ev in result.safety_events:
@@ -594,28 +596,41 @@ def _evaluate_equipment_candidates(
         elif ev.code == "dehumidifier_tank_empty_or_idle" and "dehumidifier" not in tank_roles:
             tank_roles.append("dehumidifier")
     if tank_roles:
-        target = "both" if len(tank_roles) > 1 else tank_roles[0]
-        candidates["refill_or_empty_appliance"] = _CandidateHint(
-            code="refill_or_empty_appliance",
-            severity="warning",
-            target_zone=ZoneKind.GROWBOX,
-            detail_target=target,
-            persistence_seconds=DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS,
-        )
+        # Suppress redundant tank hint when FAULT_EMPTY_TANK is already the primary status
+        # (alongside the Tier-1 device_fault alert) while preserving any prior dismissal.
+        if result.status is ControllerStatus.FAULT_EMPTY_TANK:
+            suppressed.add("refill_or_empty_appliance")
+        else:
+            target = "both" if len(tank_roles) > 1 else tank_roles[0]
+            candidates["refill_or_empty_appliance"] = _CandidateHint(
+                code="refill_or_empty_appliance",
+                severity="warning",
+                target_zone=ZoneKind.GROWBOX,
+                detail_target=target,
+                persistence_seconds=DEFAULT_ACTION_HINT_TANK_PERSISTENCE_SECONDS,
+            )
 
     wear_threshold = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * DEFAULT_ACTION_HINT_FILTER_WEAR_RATIO
+    replace_threshold = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95
     wear_hours = result.counters.carbon_filter_wear_hours
-    if snapshot.config.carbon_filter_installed and wear_hours >= wear_threshold:
-        wear_pct = round((wear_hours / CARBON_FILTER_WEAR_RECOMMENDED_HOURS) * 100.0, 0)
+    # Hand off to the Tier-1 carbon_filter_replace alert at >= 95% wear to avoid duplication.
+    if (
+        snapshot.config.carbon_filter_installed
+        and math.isfinite(wear_hours)
+        and wear_threshold <= wear_hours < replace_threshold
+    ):
+        wear_pct = float(
+            max(0, math.floor((wear_hours / CARBON_FILTER_WEAR_RECOMMENDED_HOURS) * 100.0))
+        )
         candidates["check_filter"] = _CandidateHint(
             code="check_filter",
-            severity="warning" if wear_hours >= CARBON_FILTER_WEAR_RECOMMENDED_HOURS else "info",
+            severity="info",
             target_zone=ZoneKind.GROWBOX,
             expected_benefit_key="filter_wear_pct",
             expected_delta=wear_pct,
         )
 
-    return candidates
+    return candidates, frozenset(suppressed)
 
 
 def _evaluate_irrigation_candidate(
@@ -678,10 +693,41 @@ def _evaluate_active_hint_window(
     return True, was_active_since, next_baseline, None
 
 
+def _reconcile_missing_candidate(
+    code: ActionHintCode,
+    *,
+    suppressed: bool,
+    prev_dismissed: set[str],
+    prev_pending_sec: float,
+    safe_dt: float,
+    dismissed_set: set[str],
+    pending_map: dict[str, float],
+) -> None:
+    """Handle one managed hint code whose candidate is absent on this tick."""
+    if suppressed:
+        # Underlying fault remains active while masked by a higher-level status banner:
+        # preserve prior dismissal and freeze pending timer so toggling back won't re-emit.
+        if code in prev_dismissed:
+            dismissed_set.add(code)
+        if prev_pending_sec > 0.0:
+            pending_map[code] = prev_pending_sec
+        return
+    # Condition cleared: decay timer at 2x speed and re-arm any prior dismissal.
+    decayed, _ = advance_hysteresis_timer(
+        prev_pending_sec,
+        active=False,
+        dt_seconds=safe_dt,
+        threshold_seconds=DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
+    )
+    if decayed > 0.0:
+        pending_map[code] = decayed
+
+
 def _reconcile_hint_codes(
     *,
     managed_codes: Sequence[ActionHintCode],
     candidates: Mapping[ActionHintCode, _CandidateHint],
+    suppressed_codes: frozenset[ActionHintCode] = frozenset(),
     prev_counters: PersistentCounters,
     target_counters: PersistentCounters,
     now_utc: datetime,
@@ -725,15 +771,15 @@ def _reconcile_hint_codes(
 
         cand = candidates.get(code)
         if cand is None:
-            # Condition cleared: decay timer at 2x speed and re-arm any prior dismissal.
-            decayed, _ = advance_hysteresis_timer(
-                prev_pending.get(code, 0.0),
-                active=False,
-                dt_seconds=safe_dt,
-                threshold_seconds=DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
+            _reconcile_missing_candidate(
+                code,
+                suppressed=code in suppressed_codes,
+                prev_dismissed=prev_dismissed,
+                prev_pending_sec=prev_pending.get(code, 0.0),
+                safe_dt=safe_dt,
+                dismissed_set=dismissed_set,
+                pending_map=pending_map,
             )
-            if decayed > 0.0:
-                pending_map[code] = decayed
             continue
 
         if code in prev_dismissed:
@@ -835,11 +881,13 @@ def compute_action_hints(
             room_vent_boost_axis=room_vent_boost_axis,
         )
     )
-    candidates.update(_evaluate_equipment_candidates(snapshot, result))
+    equipment_candidates, suppressed_codes = _evaluate_equipment_candidates(snapshot, result)
+    candidates.update(equipment_candidates)
 
     emitted, updated_counters = _reconcile_hint_codes(
         managed_codes=ACTION_HINT_CODES,
         candidates=candidates,
+        suppressed_codes=suppressed_codes,
         prev_counters=snapshot.counters,
         target_counters=result.counters,
         now_utc=snapshot.now_utc,

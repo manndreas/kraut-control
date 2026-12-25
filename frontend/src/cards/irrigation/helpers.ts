@@ -22,6 +22,7 @@ export interface IrrigationCardConfig {
   growbox?: string;
   entity?: string;
   show_header?: boolean;
+  suppress_redundant_alerts?: boolean;
   language?: string;
 }
 

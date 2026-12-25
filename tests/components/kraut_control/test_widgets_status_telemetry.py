@@ -68,7 +68,10 @@ async def test_status_telemetry_not_found_and_minimal_tent(hass: HomeAssistant) 
     assert payload["growbox"] == "Minimal Tent"
     assert payload["quiet_hours_active"] is False
     assert payload["quiet_hours_entity_id"] is None
-    assert "devices_path" not in payload
+    assert payload["devices_path"] == "/kraut-control/minimal_tent-devices"
+    assert payload["journal_path"] == "/kraut-control/minimal_tent-journal"
+    assert payload["settings_path"] == "/kraut-control/settings"
+    assert "carbon_filter_replace" not in payload
     # Grow light is shown in Column 3 Lighting, so tent climate actuator strip is empty.
     assert payload["actuators"] == []
     assert "co2_ppm" not in payload
@@ -121,7 +124,7 @@ async def test_status_telemetry_full_tent_actuators_lung_room_and_unavailable_se
     hass.states.async_set("switch.st_dehum", "on")
     hass.states.async_set("valve.st_irr", "off")
     hass.states.async_set("sensor.st_room_t", "20.4")
-    hass.states.async_set("sensor.st_room_h", "45.0")
+    hass.states.async_set("sensor.st_room_h", "46.5")
 
     entry = make_growbox_entry(
         name="Full Cockpit Tent",
@@ -245,13 +248,16 @@ async def test_status_telemetry_full_tent_actuators_lung_room_and_unavailable_se
     assert payload["door_entity_id"] == "binary_sensor.st_door"
     assert payload["quiet_hours_active"] is True
     assert payload["quiet_hours_entity_id"] is not None
-    assert "devices_path" not in payload
+    assert payload["devices_path"] == "/kraut-control/full_cockpit_tent-devices"
+    assert payload["journal_path"] == "/kraut-control/full_cockpit_tent-journal"
+    assert payload["settings_path"] == "/kraut-control/settings"
+    assert "carbon_filter_replace" not in payload
 
     lr = payload["lung_room"]
     assert lr is not None
     assert lr["room_name"] == "Grow Room"
     assert lr["temp_c"] == 20.4
-    assert lr["rh_pct"] == 45.0
+    assert lr["rh_pct"] == 46.5
     assert lr["moisture_delta_g_m3"] is not None and lr["moisture_delta_g_m3"] > 0
     assert lr["cooling_feasible"] is True
     assert lr["drying_feasible"] is True
@@ -319,6 +325,9 @@ async def test_status_telemetry_full_tent_actuators_lung_room_and_unavailable_se
     no_sidebar = build_status_telemetry_response(hass, growbox="Full Cockpit Tent", language="en")
     assert no_sidebar["lung_room"] is not None
     assert no_sidebar["lung_room"]["navigation_path"] is None
+    assert no_sidebar["devices_path"] is None
+    assert no_sidebar["journal_path"] is None
+    assert no_sidebar["settings_path"] is None
 
     # Restore CO2 + sidebar for degraded + cold-boot checks
     hass.config_entries.async_update_entry(
@@ -497,3 +506,337 @@ async def test_status_telemetry_dual_role_climate_and_cold_boot_fallback(
         assert cold_climate[0]["role"] == "heater"
     finally:
         coord.data = orig_data
+
+
+async def test_status_telemetry_akf_default_install_and_unavailable_climate_stability(
+    hass: HomeAssistant,
+) -> None:
+    """AKF alert emits at >= 95% even with disabled ER sensor; climate unavailability matches overview."""
+    from custom_components.kraut_control.frontend import (
+        build_growbox_overview_response,
+        build_run_overview_response,
+    )
+
+    hass.states.async_set("sensor.akf_t", "24.0")
+    hass.states.async_set("sensor.akf_h", "55.0")
+    hass.states.async_set("fan.akf_ex", "on", {"percentage": 40})
+    entry = make_growbox_entry(
+        name="AKF Telemetry Tent",
+        temp_sensors=("sensor.akf_t",),
+        humidity_sensors=("sensor.akf_h",),
+        exhaust_fan="fan.akf_ex",
+        carbon_filter_installed=True,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+    assert orig_data is not None
+
+    # 1) 99.6% wear (7968 / 8000 h) -> warning (amber), floored 99% (never premature 100%),
+    #    even while carbon_filter_wear_hours stays disabled in Entity Registry (default install).
+    coord.data = replace(
+        orig_data,
+        result=replace(
+            orig_data.result,
+            counters=replace(orig_data.result.counters, carbon_filter_wear_hours=7968.0),
+        ),
+    )
+    try:
+        tel_warn = build_status_telemetry_response(
+            hass, growbox="AKF Telemetry Tent", language="en"
+        )
+        akf_warn = tel_warn.get("carbon_filter_replace")
+        assert akf_warn is not None
+        assert akf_warn["status"] == "replace"
+        assert akf_warn["severity"] == "warning"
+        assert akf_warn["entity_id"] is None
+        assert akf_warn["navigation_path"] == "/kraut-control/akf_telemetry_tent-journal"
+        assert "(99%)" in akf_warn["detail"]
+
+        ov_warn = build_growbox_overview_response(hass, growbox="AKF Telemetry Tent", language="en")
+        ov_akf_warn = next(a for a in ov_warn["alerts"] if a["kind"] == "carbon_filter_replace")
+        assert ov_akf_warn["severity"] == "warning"
+        assert "(99%)" in ov_akf_warn["detail"]
+
+        run_warn = build_run_overview_response(hass, growbox="AKF Telemetry Tent", language="en")
+        assert run_warn["carbon_filter"] is not None
+        assert run_warn["carbon_filter"]["status"] == "replace"
+        assert run_warn["carbon_filter"]["severity"] == "warning"
+
+        # 2) >= 100% overdue (8160 / 8000 h -> 102%) escalates to error (red) across all 3 widgets
+        coord.data = replace(
+            orig_data,
+            result=replace(
+                orig_data.result,
+                counters=replace(orig_data.result.counters, carbon_filter_wear_hours=8160.0),
+            ),
+        )
+        tel_err = build_status_telemetry_response(hass, growbox="AKF Telemetry Tent", language="de")
+        akf_err = tel_err.get("carbon_filter_replace")
+        assert akf_err is not None
+        assert akf_err["severity"] == "error"
+        assert "(102\u00a0%)" in akf_err["detail"]
+
+        ov_err = build_growbox_overview_response(hass, growbox="AKF Telemetry Tent", language="de")
+        ov_akf_err = next(a for a in ov_err["alerts"] if a["kind"] == "carbon_filter_replace")
+        assert ov_akf_err["severity"] == "error"
+        assert "(102\u00a0%)" in ov_akf_err["detail"]
+
+        run_err = build_run_overview_response(hass, growbox="AKF Telemetry Tent", language="de")
+        assert run_err["carbon_filter"] is not None
+        assert run_err["carbon_filter"]["severity"] == "error"
+    finally:
+        coord.data = orig_data
+
+    # 3) Unavailable canopy temp + RH entities produce identical stability across Overview, Cockpit, Run
+    hass.states.async_set("sensor.akf_telemetry_tent_canopy_temperature", "unavailable")
+    hass.states.async_set("sensor.akf_telemetry_tent_canopy_humidity", "unavailable")
+    ov_unavail = build_growbox_overview_response(hass, growbox="AKF Telemetry Tent", language="en")
+    tel_unavail = build_status_telemetry_response(hass, growbox="AKF Telemetry Tent", language="en")
+    run_unavail = build_run_overview_response(hass, growbox="AKF Telemetry Tent", language="en")
+    assert ov_unavail["stability_current_pct"] is None
+    assert tel_unavail["stability_current_pct"] is None
+    assert run_unavail["stability_current_pct"] is None
+    assert tel_unavail["stability_level"] == "poor"
+    assert run_unavail["stability_level"] == "poor"
+
+
+async def test_status_telemetry_rich_alerts_grouping_and_cockpit_nav_paths(
+    hass: HomeAssistant,
+) -> None:
+    """Cockpit status_telemetry emits rich grouped alerts with Cockpit-local navigation paths."""
+    from custom_components.kraut_control.const import (
+        CONF_BURP_ALERT_RH_PCT,
+        CONF_CONTAINER_HUMIDITY_SENSOR,
+        CONF_CONTAINER_NAME,
+        CONF_EC_SENSOR,
+        CONF_LEAK_SENSOR,
+        SECTION_IRRIGATION_SENSORS,
+        SUBENTRY_TYPE_CURING_CONTAINER,
+    )
+    from custom_components.kraut_control.engine.irrigation import (
+        IrrigationZoneStatus,
+    )
+    from custom_components.kraut_control.engine.models import SafetyEvent
+
+    hass.states.async_set("sensor.al_t", "24.0")
+    hass.states.async_set("sensor.al_h", "76.0")
+    hass.states.async_set("light.al_led", "on")
+    hass.states.async_set("fan.al_ex", "on", {"percentage": 40})
+    hass.states.async_set("sensor.al_room_t", "21.0")
+    hass.states.async_set("sensor.al_room_h", "72.0")
+    hass.states.async_set("binary_sensor.al_leak", "unavailable")
+    hass.states.async_set("switch.al_pump1", "off")
+    hass.states.async_set("switch.al_pump2", "off")
+    hass.states.async_set("sensor.al_ec1", "3.8")
+    hass.states.async_set("sensor.al_ec2", "3.9")
+    hass.states.async_set("sensor.al_jar1", "66.2")
+    hass.states.async_set("sensor.al_jar2", "65.4")
+
+    entry = make_growbox_entry(
+        name="Rich Alerts Tent",
+        temp_sensors=("sensor.al_t",),
+        humidity_sensors=("sensor.al_h",),
+        grow_light="light.al_led",
+        exhaust_fan="fan.al_ex",
+        carbon_filter_installed=True,
+        initial_phase="early_flower",
+        operating_mode="autopilot",
+        options={CONF_LEAK_SENSOR: "binary_sensor.al_leak"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Add Lung Room, 2 Irrigation Zones, and 2 Curing Jars
+    lr_flow = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_flow["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Alert Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.al_room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.al_room_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    for z_name, pump, ec in (
+        ("Zone A", "switch.al_pump1", "sensor.al_ec1"),
+        ("Zone B", "switch.al_pump2", "sensor.al_ec2"),
+    ):
+        iz_flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        await hass.config_entries.subentries.async_configure(
+            str(iz_flow["flow_id"]),
+            {
+                CONF_ZONE_NAME: z_name,
+                CONF_IRRIGATION_ACTUATOR: pump,
+                CONF_SUBSTRATE_TYPE: "coco_rockwool",
+                CONF_IRRIGATION_MODE: "interval",
+                SECTION_IRRIGATION_SENSORS: {CONF_EC_SENSOR: ec},
+            },
+        )
+    for j_name, rh_eid in (("Jar 1", "sensor.al_jar1"), ("Jar 2", "sensor.al_jar2")):
+        jar_flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+            context={"source": config_entries.SOURCE_USER},
+        )
+        await hass.config_entries.subentries.async_configure(
+            str(jar_flow["flow_id"]),
+            {
+                CONF_CONTAINER_NAME: j_name,
+                CONF_CONTAINER_HUMIDITY_SENSOR: rh_eid,
+                CONF_BURP_ALERT_RH_PCT: 64.0,
+            },
+        )
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    orig_data = coord.data
+    assert orig_data is not None
+
+    # Lock Zone A so lockout + leak-sensor-unavailable + drift + burp + mold + fault + AKF all fire
+    zone_ids = [sub.subentry_id for sub in coord.irrigation_zone_subentries]
+    patched_zones = dict(orig_data.irrigation_zones)
+    z_a = patched_zones[zone_ids[0]]
+    patched_zones[zone_ids[0]] = replace(
+        z_a,
+        result=replace(
+            z_a.result,
+            state=replace(z_a.result.state, locked_status=IrrigationZoneStatus.LOCKED_LEAK),
+            nutrient_drift_detected=True,
+        ),
+    )
+    z_b = patched_zones[zone_ids[1]]
+    patched_zones[zone_ids[1]] = replace(
+        z_b,
+        telemetry=replace(z_b.telemetry, leak_sensor_unavailable=True),
+        result=replace(z_b.result, nutrient_drift_detected=True),
+    )
+
+    coord.data = replace(
+        orig_data,
+        in_startup_grace=False,
+        sensor_degraded=True,
+        device_fault_reasons=("actuator_unavailable",),
+        irrigation_zones=patched_zones,
+        result=replace(
+            orig_data.result,
+            safety_events=(
+                *orig_data.result.safety_events,
+                SafetyEvent(
+                    code="flowering_dark_period_light_on",
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                    message_key="flowering_dark_period_light_on",
+                ),
+            ),
+            counters=replace(orig_data.result.counters, carbon_filter_wear_hours=8100.0),
+        ),
+    )
+    try:
+        payload = build_status_telemetry_response(hass, growbox="Rich Alerts Tent", language="en")
+        alerts = payload.get("alerts")
+        assert alerts is not None
+        by_kind = {a["kind"]: a for a in alerts}
+
+        # Off-view navigation alerts route to Devices, Lung Rooms, and Journal respectively
+        assert (
+            by_kind["device_fault"]["navigation_path"] == "/kraut-control/rich_alerts_tent-devices"
+        )
+        assert by_kind["device_fault"]["detail"]
+        assert (
+            by_kind["sensor_degraded"]["navigation_path"]
+            == "/kraut-control/rich_alerts_tent-devices"
+        )
+        assert by_kind["lung_room_mold_risk"]["navigation_path"] == "/kraut-control/lung-rooms"
+        assert "%" in by_kind["lung_room_mold_risk"]["detail"]
+        assert (
+            by_kind["carbon_filter_replace"]["navigation_path"]
+            == "/kraut-control/rich_alerts_tent-journal"
+        )
+        assert payload.get("carbon_filter_replace") is not None
+
+        # On-view Cockpit alerts omit navigation_path (open more-info on entity_id) with rich detail
+        for local_kind in (
+            "dark_period_light_leak",
+            "condensation_risk",
+            "irrigation_lockout",
+            "leak_sensor_unavailable",
+            "reservoir_nutrient_drift",
+            "curing_burp_needed",
+        ):
+            assert local_kind in by_kind
+            assert "navigation_path" not in by_kind[local_kind]
+            assert by_kind[local_kind]["entity_id"] is not None
+            assert by_kind[local_kind]["detail"]
+
+        # Multi-zone drift & multi-jar burp are cleanly grouped in Cockpit alerts
+        assert "Zone A" in by_kind["reservoir_nutrient_drift"]["detail"]
+        assert "Zone B" in by_kind["reservoir_nutrient_drift"]["detail"]
+        assert "Jar 1 (66.2%)" in by_kind["curing_burp_needed"]["detail"]
+        assert "Jar 2 (65.4%)" in by_kind["curing_burp_needed"]["detail"]
+
+        # Disabling dark_period_light_leak binary sensor falls back to grow_light entity_id
+        from homeassistant.helpers import entity_registry as er
+
+        ent_reg = er.async_get(hass)
+        leak_eid = by_kind["dark_period_light_leak"]["entity_id"]
+        assert leak_eid is not None
+        ent_reg.async_update_entity(leak_eid, disabled_by=er.RegistryEntryDisabler.USER)
+        payload_fallback = build_status_telemetry_response(
+            hass, growbox="Rich Alerts Tent", language="en"
+        )
+        fb_leak = next(
+            a for a in payload_fallback["alerts"] if a["kind"] == "dark_period_light_leak"
+        )
+        assert fb_leak["entity_id"] == "light.al_led"
+        ent_reg.async_update_entity(leak_eid, disabled_by=None)
+    finally:
+        coord.data = orig_data
+
+
+async def test_stability_limiting_factor_reports_sensor_unavailable_between_ticks(
+    hass: HomeAssistant,
+) -> None:
+    """When canopy sensors go unavailable mid-tick, status & run cards report sensor_unavailable."""
+    from homeassistant.const import STATE_UNAVAILABLE
+
+    from custom_components.kraut_control.frontend.widgets import build_run_overview_response
+
+    hass.states.async_set("sensor.st_unav_t", "24.0")
+    hass.states.async_set("sensor.st_unav_h", "55.0")
+    entry = make_growbox_entry(
+        name="Sensor Loss Tent",
+        temp_sensors=("sensor.st_unav_t",),
+        humidity_sensors=("sensor.st_unav_h",),
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Simulate both canopy sensors flipping unavailable before the next coordinator tick fires
+    hass.states.async_set("sensor.sensor_loss_tent_canopy_temperature", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.sensor_loss_tent_canopy_humidity", STATE_UNAVAILABLE)
+
+    tel = build_status_telemetry_response(hass, growbox="Sensor Loss Tent", language="en")
+    assert tel["found"] is True
+    assert tel["stability_current_pct"] is None
+    assert tel["stability_level"] == "poor"
+    assert tel["limiting_factor"] == "sensor_unavailable"
+
+    run = build_run_overview_response(hass, growbox="Sensor Loss Tent", language="en")
+    assert run["found"] is True
+    assert run["stability_current_pct"] is None
+    assert run["stability_level"] == "poor"
+    assert run["limiting_factor"] == "sensor_unavailable"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

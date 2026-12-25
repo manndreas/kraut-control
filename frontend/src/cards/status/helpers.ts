@@ -15,11 +15,13 @@ import {
 } from "../../shared/status.ts";
 import type {
   HassEntityState,
+  OverviewAlertItem,
   OverviewAlertKind,
   OverviewAlertSeverity,
   RunLimitingFactor,
   RunStabilityLevel,
   StatusActuatorChip,
+  StatusCarbonFilterAlert,
   StatusLungRoomContext,
   StatusTelemetryPayload,
 } from "../../types.ts";
@@ -38,6 +40,7 @@ export interface StatusAlertConfig {
   navigation_path?: string;
   active_state?: string;
   above?: number;
+  error_above?: number;
 }
 
 export interface ResolvedStatusAlert {
@@ -107,6 +110,10 @@ function _isAlertStateActive(state: string, cfg: StatusAlertConfig): boolean {
     const num = Number(state);
     return Number.isFinite(num) && num >= cfg.above;
   }
+  if (typeof cfg.error_above === "number" && Number.isFinite(cfg.error_above)) {
+    const num = Number(state);
+    return Number.isFinite(num) && num >= cfg.error_above;
+  }
   return state === "on";
 }
 
@@ -125,7 +132,13 @@ export function collectActiveAlerts(
     if (!st || !_isAlertStateActive(st.state, cfg)) continue;
 
     const defaults = resolveAlertMeta(cfg.kind);
-    const severity: StatusAlertSeverity = cfg.severity ?? defaults.severity;
+    let severity: StatusAlertSeverity = cfg.severity ?? defaults.severity;
+    if (typeof cfg.error_above === "number" && Number.isFinite(cfg.error_above)) {
+      const num = Number(st.state);
+      if (Number.isFinite(num) && num >= cfg.error_above) {
+        severity = "error";
+      }
+    }
     const icon = cfg.icon || defaults.icon;
     const attrs = st.attributes ?? {};
 
@@ -157,6 +170,143 @@ export function collectActiveAlerts(
   }
 
   return active.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+}
+
+export interface StatusContextLink {
+  label: string;
+  path: string;
+}
+
+/** Normalize optional display-only Lung Room `context_links` YAML items. */
+export function normalizeContextLinks(raw: unknown): StatusContextLink[] {
+  if (!Array.isArray(raw)) return [];
+  const links: StatusContextLink[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const label = typeof rec.label === "string" ? rec.label.trim() : "";
+    const path = typeof rec.path === "string" ? rec.path.trim() : "";
+    if (!label || !path) continue;
+    links.push({ label, path });
+  }
+  return links;
+}
+
+export interface TelemetryAlertPathOverrides {
+  lungRoomPathOverride?: string | null;
+  devicesPathOverride?: string | null;
+  journalPathOverride?: string | null;
+}
+
+function _resolvePathOverride(
+  opts: TelemetryAlertPathOverrides | undefined,
+  key: keyof TelemetryAlertPathOverrides,
+): { has: boolean; path?: string } {
+  if (opts === undefined || !(key in opts) || opts[key] === undefined) {
+    return { has: false };
+  }
+  const raw = opts[key];
+  return {
+    has: true,
+    path: typeof raw === "string" ? raw.trim() || undefined : undefined,
+  };
+}
+
+/** Convert rich backend `telemetry.alerts` items into sorted `ResolvedStatusAlert` entries. */
+export function resolveTelemetryAlerts(
+  alerts: readonly OverviewAlertItem[],
+  opts?: TelemetryAlertPathOverrides,
+): ResolvedStatusAlert[] {
+  const lungRoom = _resolvePathOverride(opts, "lungRoomPathOverride");
+  const devices = _resolvePathOverride(opts, "devicesPathOverride");
+  const journal = _resolvePathOverride(opts, "journalPathOverride");
+
+  const resolved: ResolvedStatusAlert[] = alerts.map((item) => {
+    const defaults = resolveAlertMeta(item.kind);
+    let navPath: string | undefined;
+    if (item.kind === "lung_room_mold_risk" && lungRoom.has) {
+      navPath = lungRoom.path;
+    } else if ((item.kind === "device_fault" || item.kind === "sensor_degraded") && devices.has) {
+      navPath = devices.path;
+    } else if (item.kind === "carbon_filter_replace" && journal.has) {
+      navPath = journal.path;
+    } else {
+      navPath = item.navigation_path?.trim() || undefined;
+    }
+    return {
+      entity: item.entity_id?.trim() || "",
+      kind: item.kind,
+      severity: item.severity ?? defaults.severity,
+      icon: defaults.icon,
+      title: item.title,
+      detail: item.detail?.trim() || "",
+      ...(navPath ? { navigationPath: navPath } : {}),
+    };
+  });
+  return resolved.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+}
+
+/**
+ * Merge backend telemetry `carbon_filter_replace` into Tier-1 alerts,
+ * deduplicating by `kind === "carbon_filter_replace"` and preferring telemetry
+ * so default installs (with disabled wear entity) always alert while enabled
+ * installs never show duplicate rows.
+ */
+export function mergeTelemetryCarbonFilterAlert(
+  entityAlerts: readonly ResolvedStatusAlert[],
+  telemetryAlert: StatusCarbonFilterAlert | null | undefined,
+  labels: StatusLocaleStrings,
+  fallbackJournalPath?: string | null,
+  opts?: Pick<TelemetryAlertPathOverrides, "journalPathOverride">,
+): ResolvedStatusAlert[] {
+  if (!telemetryAlert) return [...entityAlerts];
+  const filtered = entityAlerts.filter((a) => a.kind !== "carbon_filter_replace");
+  const defaults = resolveAlertMeta("carbon_filter_replace");
+  const journal = _resolvePathOverride(opts, "journalPathOverride");
+  const navPath = journal.has
+    ? journal.path
+    : telemetryAlert.navigation_path?.trim() || fallbackJournalPath?.trim() || undefined;
+  filtered.push({
+    entity: telemetryAlert.entity_id?.trim() || "",
+    kind: "carbon_filter_replace",
+    severity: telemetryAlert.severity ?? defaults.severity,
+    icon: defaults.icon,
+    title: labels.alert_carbon_filter_replace,
+    detail: telemetryAlert.detail?.trim() || "",
+    ...(navPath ? { navigationPath: navPath } : {}),
+  });
+  return filtered.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+}
+
+export interface ActionHintNavTarget {
+  kind: "akf" | "lung_room" | "devices";
+  path: string;
+  title: string;
+}
+
+/** Map a live action-hint code to its contextual operational view path, if available. */
+export function resolveActionHintTarget(
+  code: string,
+  paths: {
+    journalPath?: string | null;
+    lungRoomPath?: string | null;
+    devicesPath?: string | null;
+  },
+  labels: StatusLocaleStrings,
+): ActionHintNavTarget | null {
+  if (code === "check_filter") {
+    const p = paths.journalPath?.trim();
+    return p ? { kind: "akf", path: p, title: labels.open_journal } : null;
+  }
+  if (code.startsWith("open_window_") || code === "close_window_heat") {
+    const p = paths.lungRoomPath?.trim();
+    return p ? { kind: "lung_room", path: p, title: labels.open_lung_rooms } : null;
+  }
+  if (code === "raise_light" || code === "refill_or_empty_appliance") {
+    const p = paths.devicesPath?.trim();
+    return p ? { kind: "devices", path: p, title: labels.open_devices } : null;
+  }
+  return null;
 }
 
 function _parseFutureTimestampMs(raw: unknown, nowMs: number): number | null {
@@ -313,7 +463,7 @@ export function resolveLungRoomFeasibilityHint(
   return "";
 }
 
-/** Format compact Lung-Room climate values (`20.8 °C · 47% · Δ +1.0 g/m³`). */
+/** Format compact Lung-Room climate values (`20.8 °C · 47.0% · Δ +1.0 g/m³`). */
 export function formatLungRoomSummary(room: StatusLungRoomContext, lang: string): string {
   const sp = isGermanLang(lang) ? "\u00a0" : " ";
   const parts: string[] = [];
@@ -321,7 +471,7 @@ export function formatLungRoomSummary(room: StatusLungRoomContext, lang: string)
     parts.push(`${formatDecimal(room.temp_c, 1, lang)}${sp}°C`);
   }
   if (typeof room.rh_pct === "number" && Number.isFinite(room.rh_pct)) {
-    parts.push(formatPercent(room.rh_pct, 0, lang));
+    parts.push(formatPercent(room.rh_pct, 1, lang));
   }
   if (typeof room.moisture_delta_g_m3 === "number" && Number.isFinite(room.moisture_delta_g_m3)) {
     const rounded = Math.round(room.moisture_delta_g_m3 * 10) / 10;
