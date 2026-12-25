@@ -64,7 +64,7 @@ make js-check docs-lint simulate test test-browser
 | `docs/` | User docs; `docs/guide/{en,de}/` is the bilingual Kraut Field Guide; `docs/dev/` holds developer docs and plans |
 | `blueprints/automation/kraut_control/` | Importable blueprints (`critical_safety_alerts.yaml` and opt-in read-only `ai_grow_check.yaml`) |
 | `tests/components/kraut_control/` | pytest suite with Syrupy snapshots (`snapshots/`) and Windows POSIX shims |
-| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), dev workflow helpers (`check_changed.py`, `ship_pr.py`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
+| `tools/` | Climate simulator (`simulate_climate.py`), codegen/sync scripts (`generate_ws_types.py`, `generate_export_schema.py`, `sync_translations.py`, `generate_guide_svgs.mjs`, `generate_brand_assets.py`), dev workflow helpers (`check_changed.py`, `ship_pr.py`), Home Assistant deploy/rollback/official-release CLI (`deploy_ha.py`, backed by `tools/_ha_deploy/`, template in `.env.example`), and screenshot generator (`capture_screenshots.py`, uses `.venv-screenshots`) |
 
 ## Invariants
 

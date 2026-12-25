@@ -71,6 +71,9 @@ make check-changed   # run only checks affected by branch and working-tree chang
 make check-full      # make check plus real-Chromium Vitest Browser Mode tests
 make pre-push        # fast 2-3s sanity gate before pushing (install hook with `make install-hooks`)
 make ship            # validate, push, open PR, and arm GitHub auto-merge (tools/ship_pr.py)
+make deploy-check    # read-only dry run comparing local files against HA (tools/deploy_ha.py)
+make deploy          # install/update local integration on HA and restart Core (DEPLOY_ARGS optional)
+make deploy-official # restore latest official GitHub Release on HA and restart Core
 make hygiene         # verify CodeQL workflow presence and tracked executable bits
 make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
 make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, build:check, parallel node --check, svg-check, and Vitest V8 coverage
@@ -92,6 +95,18 @@ make simulate        # run the standalone 24h coupled Growbox + Lung-Room physic
   `generated/i18n/*.ts` sync, that committed files under `bundle/` match
   `frontend/src/` (`node frontend/build.mjs --check`), real-Chromium browser
   tests (`frontend-browser`), and a 24h `simulate_climate` smoke check.
+- **Home Assistant Deploy CLI ([tools/deploy_ha.py](../../tools/deploy_ha.py)):**
+  Installs, updates, rolls back, or restores the latest official GitHub Release
+  on a Home Assistant instance using local gitignored `.env` credentials (copy
+  [`.env.example`](../../.env.example) to `.env`, or share a file via
+  `--env-file /path/to/.env`). Defaults to a read-only dry run (`make
+  deploy-check`); supports OpenSSH piped `.tar.gz` atomic swaps and mounted
+  local directories (`--transport local --config-dir ...`), pre-deploy backups
+  in `tmp/ha-backups/` (`--rollback`), opt-in automation blueprint syncing
+  (`--blueprints`), offline Git-tag fallback (`--release --release-source git`),
+  and HA API config check / restart / log verification (`--restart`). Pass extra
+  flags through Make via `DEPLOY_ARGS` (for example `make deploy
+  DEPLOY_ARGS="--build --blueprints --yes"`).
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
