@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import datetime, time
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
@@ -260,11 +263,11 @@ async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
     assert climate_only["growboxes"][0]["groups"][0]["key"] == "climate_vpd"
 
 
-async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
+async def _setup_full_and_sibling_tents(
     hass: HomeAssistant,
-    freezer: Any,
-) -> None:
-    """Full growbox + sibling tent verifies all 13 groups, live controls, and effective hints."""
+    freezer: FrozenDateTimeFactory,
+) -> tuple[MockConfigEntry, MockConfigEntry]:
+    """Create Full Tent (all 13 groups) and Sibling Tent sharing a Lung Room."""
     freezer.move_to(datetime(2026, 6, 15, 23, 0, tzinfo=dt_util.get_default_time_zone()))
 
     for eid, state, attrs in (
@@ -508,6 +511,15 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
     sibling.add_to_hass(hass)
     assert await hass.config_entries.async_setup(sibling.entry_id)
     await hass.async_block_till_done()
+    return full_entry, sibling
+
+
+async def test_settings_catalog_full_setup_all_groups_and_live_hints(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Full growbox + sibling tent verifies all 13 groups, live controls, and effective hints."""
+    full_entry, _sibling = await _setup_full_and_sibling_tents(hass, freezer)
 
     # Inject active custom recipe, lights-on shift, and relevant limited_actuators on Full Tent
     coord = full_entry.runtime_data.coordinator
@@ -613,7 +625,14 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
     assert all_rows["propagation_dome_used"]["is_modified"] is True
     assert "effective_hint" not in all_rows["carbon_filter_installed"]  # dome bypasses AKF cap
 
-    # Also test lung_room_cap hint branch, AKF cap active (no dome), & armed quiet hours (daytime 12:00)
+
+async def test_settings_catalog_daytime_armed_quiet_hours_lung_cap_and_akf_hint(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify armed daytime quiet hours, lung_room_cap warn tone, and active AKF cap hint."""
+    full_entry, _sibling = await _setup_full_and_sibling_tents(hass, freezer)
+
     hass.config_entries.async_update_entry(
         full_entry,
         options={**full_entry.options, CONF_PROPAGATION_DOME_USED: False},
@@ -621,6 +640,7 @@ async def test_settings_catalog_full_setup_live_hints_and_multi_tent_global(
     await hass.async_block_till_done()
     coord = full_entry.runtime_data.coordinator
     assert coord.data is not None
+    coord.stored_state.custom_recipe_subentry_id = "sub_recipe_full"
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     coord.data = replace(
         coord.data,
@@ -1318,7 +1338,16 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
     assert reloaded_res["requires_reload"] is True
     assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 90
 
-    # 5. Import error on missing growbox & additional edge branches (lung room update, time/unit formatting, no-op, unset_on_default)
+
+async def test_settings_hub_import_edge_formats_and_ws_update_setting_lung_room(
+    hass: HomeAssistant,
+) -> None:
+    """Verify import formatting/unset_on_default edges and update_setting for Lung Room & errors."""
+    entry = await create_tent(hass, "Edge Format Tent")
+    imp_handler, imp_schema = hass.data["websocket_api"][WS_TYPE_IMPORT_SETTINGS]
+    admin = FakeWsConnection(is_admin=True)
+
+    # 1. Import error on missing growbox & additional edge branches (time/unit formatting, unset_on_default)
     imp_handler(
         hass,
         admin,
@@ -1339,6 +1368,7 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
         entry,
         options={
             **entry.options,
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 4,
             CONF_QUIET_HOURS_START: "bad-time-fallback",
             CONF_NOMINAL_PPFD_UMOL: 950.0,
         },
@@ -1529,11 +1559,17 @@ async def test_settings_hub_multi_camera_row_display(hass: HomeAssistant) -> Non
     assert "camera.mc_top" in en_row["keywords"]
 
 
+async def _drain_loop(hass: HomeAssistant) -> None:
+    """Yield across scheduled next-turn timers and background tasks without wall-clock sleeps."""
+    for _ in range(3):
+        await asyncio.sleep(0)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
 async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recovery(
     hass: HomeAssistant,
 ) -> None:
     """Subscriptions resolve target entry_id up front, scope settings_catalog, and recover on error."""
-    import asyncio
     from unittest.mock import patch
 
     from custom_components.kraut_control.frontend.subscriptions import (
@@ -1573,8 +1609,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_TICK)
         async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
         async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
-        await asyncio.sleep(0.01)
-        await hass.async_block_till_done()
+        await _drain_loop(hass)
         assert len(conn_a.messages) == 1
 
         # Config update for Box A triggers an updated push when payload changes.
@@ -1583,8 +1618,8 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
             options={**box_a.options, CONF_FUSION_STRATEGY: "worst_case"},
         )
         async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_CONFIG)
-        await asyncio.sleep(0.01)
-        await hass.async_block_till_done()
+        await conn_a.wait_for_messages(2)
+        await _drain_loop(hass)
         assert len(conn_a.messages) == 2
 
         # Global scope="all" ignores tick/journal and reacts to any box config change.
@@ -1604,16 +1639,15 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         assert len(conn_all.messages) == 1
         async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_TICK)
         async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_JOURNAL)
-        await asyncio.sleep(0.01)
-        await hass.async_block_till_done()
+        await _drain_loop(hass)
         assert len(conn_all.messages) == 1
         hass.config_entries.async_update_entry(
             box_b,
             options={**box_b.options, CONF_FUSION_STRATEGY: "canopy_priority"},
         )
         async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
-        await asyncio.sleep(0.01)
-        await hass.async_block_till_done()
+        await conn_all.wait_for_messages(2)
+        await _drain_loop(hass)
         assert len(conn_all.messages) == 2
 
         # Implicit scope="growbox" (without growbox name) scopes to first loaded growbox.
@@ -1660,18 +1694,28 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
             resolve_target_entry_id=lambda: box_a.entry_id,
         )
         sub.start()
-        await first_started.wait()
+        await asyncio.wait_for(first_started.wait(), timeout=2.0)
         # Target entry_id is already set before the first push completes, so box_b is filtered out.
         async_notify_frontend_update(hass, entry_id=box_b.entry_id, topic=FRONTEND_TOPIC_CONFIG)
-        await asyncio.sleep(0.01)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        assert sub._pending_handle is None
         assert sub._rerun_requested is False
         # Matching box_a queues a rerun while call 1 is still in flight; call 1 then raises.
-        async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_CONFIG)
-        await asyncio.sleep(0.01)
+        flushed = asyncio.Event()
+        orig_flush = sub._flush
+
+        def _on_flush() -> None:
+            orig_flush()
+            flushed.set()
+
+        with patch.object(sub, "_flush", side_effect=_on_flush):
+            async_notify_frontend_update(hass, entry_id=box_a.entry_id, topic=FRONTEND_TOPIC_CONFIG)
+            await asyncio.wait_for(flushed.wait(), timeout=2.0)
         assert sub._rerun_requested is True
         release_first.set()
-        await asyncio.sleep(0.02)
-        await hass.async_block_till_done()
+        await async_conn.wait_for_messages(1)
+        await _drain_loop(hass)
 
         assert call_count == 2
         assert len(async_conn.messages) == 1

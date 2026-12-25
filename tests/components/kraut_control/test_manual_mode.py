@@ -17,6 +17,7 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.advisors.ai.context import build_live_context_markdown
 from custom_components.kraut_control.const import (
@@ -519,10 +520,10 @@ def test_simulate_climate_manual_modes_zero_conflicts() -> None:
     assert sim_trh.final_stability_score >= 85.0
 
 
-async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
+async def _setup_manual_tent(
     hass: HomeAssistant,
-) -> None:
-    """End-to-end HA test: Smart Seeding, entities, ClimateEntity, maintenance, start_new_run."""
+) -> tuple[MockConfigEntry, dict[str, str]]:
+    """Set up a late-flower Manual Tent config entry with lung room and entity IDs."""
     hass.states.async_set("sensor.m_t", "24.0")
     hass.states.async_set("sensor.m_h", "55.0")
     hass.states.async_set("sensor.m_room_t", "21.0")
@@ -558,7 +559,6 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coord = entry.runtime_data.coordinator
     entity_reg = er.async_get(hass)
 
     def _eid(domain: str, key: str) -> str:
@@ -566,13 +566,24 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
         assert eid is not None
         return eid
 
-    op_eid = _eid("select", "operating_mode")
-    axis_eid = _eid("select", "manual_target_mode")
-    temp_eid = _eid("number", "manual_target_temp")
-    rh_eid = _eid("number", "manual_target_rh")
-    vpd_eid = _eid("number", "manual_target_vpd")
-    climate_eid = _eid("climate", "growbox_climate")
-    maint_eid = _eid("button", "maintenance_pause")
+    eids = {
+        "op": _eid("select", "operating_mode"),
+        "axis": _eid("select", "manual_target_mode"),
+        "temp": _eid("number", "manual_target_temp"),
+        "rh": _eid("number", "manual_target_rh"),
+        "vpd": _eid("number", "manual_target_vpd"),
+        "climate": _eid("climate", "growbox_climate"),
+        "maint": _eid("button", "maintenance_pause"),
+    }
+    return entry, eids
+
+
+async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA test: Smart Seeding, live entity writes, maintenance pause, and ClimateEntity."""
+    entry, eids = await _setup_manual_tent(hass)
+    coord = entry.runtime_data.coordinator
 
     # Seed non-zero PI integral before switching to verify reset on mode change
     coord.stored_state.counters = coord.stored_state.counters.__class__(
@@ -589,7 +600,7 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.services.async_call(
         "select",
         "select_option",
-        {ATTR_ENTITY_ID: op_eid, "option": OperatingMode.MANUAL.value},
+        {ATTR_ENTITY_ID: eids["op"], "option": OperatingMode.MANUAL.value},
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -606,7 +617,9 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     assert health["autopilot_growboxes"] == 1
 
     # Maintenance pause works in MANUAL mode
-    await hass.services.async_call("button", "press", {ATTR_ENTITY_ID: maint_eid}, blocking=True)
+    await hass.services.async_call(
+        "button", "press", {ATTR_ENTITY_ID: eids["maint"]}, blocking=True
+    )
     await hass.async_block_till_done()
     assert coord.stored_state.maintenance_pause_until is not None
 
@@ -614,25 +627,25 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.services.async_call(
         "number",
         "set_value",
-        {ATTR_ENTITY_ID: temp_eid, "value": 25.5},
+        {ATTR_ENTITY_ID: eids["temp"], "value": 25.5},
         blocking=True,
     )
     await hass.services.async_call(
         "number",
         "set_value",
-        {ATTR_ENTITY_ID: rh_eid, "value": 58.0},
+        {ATTR_ENTITY_ID: eids["rh"], "value": 58.0},
         blocking=True,
     )
     await hass.services.async_call(
         "number",
         "set_value",
-        {ATTR_ENTITY_ID: vpd_eid, "value": 1.05},
+        {ATTR_ENTITY_ID: eids["vpd"], "value": 1.05},
         blocking=True,
     )
     await hass.services.async_call(
         "select",
         "select_option",
-        {ATTR_ENTITY_ID: axis_eid, "option": ManualTargetMode.TEMP_RH.value},
+        {ATTR_ENTITY_ID: eids["axis"], "option": ManualTargetMode.TEMP_RH.value},
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -650,12 +663,12 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
         await hass.services.async_call(
             "select",
             "select_option",
-            {ATTR_ENTITY_ID: axis_eid, "option": "invalid_axis"},
+            {ATTR_ENTITY_ID: eids["axis"], "option": "invalid_axis"},
             blocking=True,
         )
 
     # 3) ClimateEntity shows AUTO and edits manual_target_temp directly (not day_temp_offset)
-    clim_state = hass.states.get(climate_eid)
+    clim_state = hass.states.get(eids["climate"])
     assert clim_state is not None
     assert clim_state.state == HVACMode.AUTO
     assert clim_state.attributes[ATTR_TARGET_TEMP_LOW] == 25.0
@@ -664,7 +677,11 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.services.async_call(
         "climate",
         "set_temperature",
-        {ATTR_ENTITY_ID: climate_eid, ATTR_TARGET_TEMP_LOW: 21.0, ATTR_TARGET_TEMP_HIGH: 22.0},
+        {
+            ATTR_ENTITY_ID: eids["climate"],
+            ATTR_TARGET_TEMP_LOW: 21.0,
+            ATTR_TARGET_TEMP_HIGH: 22.0,
+        },
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -674,11 +691,11 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.services.async_call(
         "select",
         "select_option",
-        {ATTR_ENTITY_ID: axis_eid, "option": ManualTargetMode.VPD_ONLY.value},
+        {ATTR_ENTITY_ID: eids["axis"], "option": ManualTargetMode.VPD_ONLY.value},
         blocking=True,
     )
     await hass.async_block_till_done()
-    clim_vpd = hass.states.get(climate_eid)
+    clim_vpd = hass.states.get(eids["climate"])
     assert clim_vpd is not None
     assert clim_vpd.attributes.get(ATTR_TARGET_TEMP_LOW) is None
     assert clim_vpd.attributes.get(ATTR_TARGET_TEMP_HIGH) is None
@@ -687,11 +704,56 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
         await hass.services.async_call(
             "climate",
             "set_temperature",
-            {ATTR_ENTITY_ID: climate_eid, ATTR_TARGET_TEMP_LOW: 21.5, ATTR_TARGET_TEMP_HIGH: 22.5},
+            {
+                ATTR_ENTITY_ID: eids["climate"],
+                ATTR_TARGET_TEMP_LOW: 21.5,
+                ATTR_TARGET_TEMP_HIGH: 22.5,
+            },
             blocking=True,
         )
 
-    # 4) Widgets, Dashboard, Settings Hub, Field Guide, and AI Context reflect manual targets
+
+async def test_manual_mode_widgets_dashboard_guide_hub_and_run_lifecycle(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA test: widgets, Dashboard, Settings Hub, Field Guide, AI context & start_new_run."""
+    entry, eids = await _setup_manual_tent(hass)
+    coord = entry.runtime_data.coordinator
+    entity_reg = er.async_get(hass)
+
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: eids["op"], "option": OperatingMode.MANUAL.value},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {ATTR_ENTITY_ID: eids["temp"], "value": 21.5},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {ATTR_ENTITY_ID: eids["rh"], "value": 58.0},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {ATTR_ENTITY_ID: eids["vpd"], "value": 1.05},
+        blocking=True,
+    )
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: eids["axis"], "option": ManualTargetMode.VPD_ONLY.value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    # 1) Widgets, Dashboard, Settings Hub, Field Guide, and AI Context reflect manual targets
     climate_ws = build_climate_targets_response(hass, growbox="Manual Tent", language="de")
     assert climate_ws["found"] is True
     assert climate_ws["targets"]["day_temp_c"] is None
@@ -718,10 +780,10 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     # Dashboard Cockpit & Fine Offsets include manual tiles
     labels = t_section("de", "dashboard")
     cockpit = _build_cockpit_section(entity_reg, entry, name="Manual Tent", labels=labels)
-    assert any(c.get("entity") == axis_eid for c in cockpit["cards"])
+    assert any(c.get("entity") == eids["axis"] for c in cockpit["cards"])
     fine = _build_fine_offsets_section(entity_reg, entry, labels=labels, column_span=2)
     assert fine is not None
-    assert any(c.get("entity") == axis_eid for c in fine["cards"])
+    assert any(c.get("entity") == eids["axis"] for c in fine["cards"])
 
     # Field guide deviations + tip + AI context report manual axes accurately
     eff_vpd_only = coord.build_effective_targets()
@@ -750,11 +812,11 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     assert "Temp disabled" in ai_md
     assert "RH disabled" in ai_md
 
-    # 5) Switching back to autopilot preserves user's manual values and shows inactive hint in Hub
+    # 2) Switching back to autopilot preserves user's manual values and shows inactive hint in Hub
     await hass.services.async_call(
         "select",
         "select_option",
-        {ATTR_ENTITY_ID: op_eid, "option": OperatingMode.AUTOPILOT.value},
+        {ATTR_ENTITY_ID: eids["op"], "option": OperatingMode.AUTOPILOT.value},
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -771,7 +833,7 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
     await hass.services.async_call(
         "select",
         "select_option",
-        {ATTR_ENTITY_ID: op_eid, "option": OperatingMode.MANUAL.value},
+        {ATTR_ENTITY_ID: eids["op"], "option": OperatingMode.MANUAL.value},
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -786,19 +848,19 @@ async def test_manual_mode_ha_entities_smart_seeding_climate_and_lifecycle(
             OPT_MANUAL_NIGHT_TEMP_DROP_C: 2.0,
         },
     )
-    entity_reg.async_update_entity(axis_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    entity_reg.async_update_entity(eids["axis"], disabled_by=er.RegistryEntryDisabler.USER)
     hub_disabled = build_settings_catalog_response(hass, language="en")
     grp_dis = next(g for g in hub_disabled["growboxes"][0]["groups"] if g["key"] == "climate_vpd")
     row_dis = next(r for r in grp_dis["rows"] if r["key"] == "manual_target_mode")
     assert row_dis["entity_control"] is not None
     assert row_dis["entity_control"]["disabled_in_registry"] is True
 
-    # 6) start_new_run without operating_mode resets MANUAL -> AUTOPILOT
+    # 3) start_new_run without operating_mode resets MANUAL -> AUTOPILOT
     await hass.async_block_till_done()
     await hass.services.async_call(
         DOMAIN,
         SERVICE_START_NEW_RUN,
-        {ATTR_ENTITY_ID: op_eid, "initial_phase": "seedling"},
+        {ATTR_ENTITY_ID: eids["op"], "initial_phase": "seedling"},
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -894,7 +956,7 @@ def test_manual_p1_capacity_action_hints_pre_dark_vpd_and_two_tent_arbitration()
     assert dict(reconciled.capacity_states).get("lung_room:cooler") == "at_capacity"
 
 
-async def test_manual_mode_review_edge_cases_ha_lifecycle_curing_guide_and_export(
+async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
     hass: HomeAssistant,
 ) -> None:
     """Verify CURING seeding, finish_run reset, dark-period ClimateEntity, PI axis reset, Curing/Guide/Export."""

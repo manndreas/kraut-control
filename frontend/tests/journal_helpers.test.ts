@@ -208,7 +208,7 @@ describe("journal/formatters", () => {
     expect(tagColor("custom", true)).toBe("#00acc1");
     expect(tagColor("custom", false)).toBe("#607d8b");
     expect(tagColor(null, true)).toBe("#00acc1");
-    // L6: Prototype keys must never resolve to inherited Object.prototype functions
+    // Prototype keys must never resolve to inherited Object.prototype functions
     expect(tagIcon("constructor")).toBe("mdi:tag-outline");
     expect(tagIcon("toString")).toBe("mdi:tag-outline");
     expect(tagColor("constructor")).toBe("#607d8b");
@@ -234,7 +234,7 @@ describe("journal/formatters", () => {
       "watering_feeding",
       "Pheno-A",
     ]);
-    // L6: Localized preset labels canonicalize to preset.id instead of creating duplicate chips
+    // Localized preset labels canonicalize to preset.id instead of creating duplicate chips
     expect(addTagsToList([], "  Notiz , gießen / düngen , Notiz ", presets)).toEqual([
       "note",
       "watering_feeding",
@@ -1054,7 +1054,7 @@ describe("journal/actions", () => {
     });
     expect(callWS.mock.calls[0][0].service_data.timestamp).toBeTruthy();
 
-    // H1: Untouched timestamp (matches initialTimestampLocal) is omitted to preserve seconds & climate
+    // Untouched timestamp (matches initialTimestampLocal) is omitted to preserve seconds & climate
     await updateJournalEntryService(
       hass,
       "sensor.tent",

@@ -13,6 +13,7 @@ from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.automation import AUTOMATION_SPECS
 from custom_components.kraut_control.const import (
@@ -445,17 +446,15 @@ def test_persistence_v22_to_v23_roundtrip_and_hashability() -> None:
     assert roundtrip.run_history[0].metadata.harvest_slot_preference == HARVEST_SLOT_END_OF_DARK
 
 
-@pytest.mark.usefixtures("entity_registry_enabled_by_default")
-async def test_harvest_services_one_shot_trigger_export_and_widgets(
+async def _setup_harvest_tent(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """End-to-end test for trichome checks, metadata, one-shot harvest_slot_open, export & widgets."""
+) -> tuple[MockConfigEntry, str, str]:
+    """Set up a late-flower harvest readiness tent with a cool lung room at 10:00 UTC."""
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
     await hass.config.async_set_time_zone("UTC")
-    assert any(spec.key == "harvest_slot_open" for spec in AUTOMATION_SPECS)
 
     # Start in late_flower during daytime (10:00 UTC, 12/12 lights_on=06:00 UTC)
     freezer.move_to(datetime(2026, 6, 15, 10, 0, tzinfo=UTC))
@@ -501,9 +500,21 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     slot_uid = entity_unique_id(entry.entry_id, "harvest_slot_open")
     slot_entry = ent_reg.async_get_entity_id("binary_sensor", DOMAIN, slot_uid)
     assert slot_entry is not None
-
-    coord = entry.runtime_data.coordinator
     status_eid = status_entity_id(hass, entry.entry_id)
+    return entry, slot_entry, status_eid
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_harvest_services_one_shot_trigger_and_widgets(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end test for trichome checks, metadata, one-shot harvest_slot_open, and widgets."""
+    assert any(spec.key == "harvest_slot_open" for spec in AUTOMATION_SPECS)
+    entry, slot_entry, status_eid = await _setup_harvest_tent(hass, freezer, tmp_path, monkeypatch)
+    coord = entry.runtime_data.coordinator
 
     # 1. Invalid trichome splits (sum != 100, partial fields, out of range) rejected cleanly
     for bad_payload in (
@@ -554,8 +565,10 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
         return_response=True,
     )
     assert isinstance(add_resp, dict)
-    entry_id = add_resp["entry"]["entry_id"]
-    assert add_resp["entry"]["trichome_reading"] == {
+    added_entry = add_resp["entry"]
+    assert isinstance(added_entry, dict)
+    entry_id = added_entry["entry_id"]
+    assert added_entry["trichome_reading"] == {
         "clear_pct": 15,
         "cloudy_pct": 75,
         "amber_pct": 10,
@@ -575,7 +588,9 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
         return_response=True,
     )
     assert isinstance(upd_resp, dict)
-    assert upd_resp["entry"]["trichome_reading"] == {
+    updated_entry = upd_resp["entry"]
+    assert isinstance(updated_entry, dict)
+    assert updated_entry["trichome_reading"] == {
         "clear_pct": 10,
         "cloudy_pct": 75,
         "amber_pct": 15,
@@ -595,9 +610,11 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
         return_response=True,
     )
     assert isinstance(meta_resp, dict)
-    assert meta_resp["run"]["expected_harvest_day"] == 63
-    assert meta_resp["run"]["harvest_slot_preference"] == HARVEST_SLOT_END_OF_DARK
-    assert meta_resp["run"]["harvest_ready_marked"] is True
+    meta_run = meta_resp["run"]
+    assert isinstance(meta_run, dict)
+    assert meta_run["expected_harvest_day"] == 63
+    assert meta_run["harvest_slot_preference"] == HARVEST_SLOT_END_OF_DARK
+    assert meta_run["harvest_ready_marked"] is True
 
     # Daytime: slot is not open yet -> binary sensor OFF
     slot_state = hass.states.get(slot_entry)
@@ -648,13 +665,15 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     freezer.move_to(datetime(2026, 6, 16, 6, 5, tzinfo=UTC))
     await coord.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get(slot_entry).state == STATE_OFF  # type: ignore[union-attr]
+    slot_closed = hass.states.get(slot_entry)
+    assert slot_closed is not None and slot_closed.state == STATE_OFF
 
     # 6. Next morning's slot (2026-06-17 04:30 UTC): stays OFF (one-shot!)
     freezer.move_to(datetime(2026, 6, 17, 4, 30, tzinfo=UTC))
     await coord.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get(slot_entry).state == STATE_OFF  # type: ignore[union-attr]
+    slot_next = hass.states.get(slot_entry)
+    assert slot_next is not None and slot_next.state == STATE_OFF
 
     # Toggling harvest_ready_marked off clears the one-shot latch cleanly; clearing expected_harvest_day resets to None
     reset_resp = await hass.services.async_call(
@@ -669,23 +688,51 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
         return_response=True,
     )
     assert isinstance(reset_resp, dict)
-    assert reset_resp["run"]["expected_harvest_day"] is None
-    assert reset_resp["run"]["harvest_ready_marked"] is False
+    reset_run = reset_resp["run"]
+    assert isinstance(reset_run, dict)
+    assert reset_run["expected_harvest_day"] is None
+    assert reset_run["harvest_ready_marked"] is False
     assert coord.stored_state.harvest_slot_fired_at is None
 
-    # Restore expected_harvest_day=63 & harvest_ready_marked=True for export & finish_run checks
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_harvest_export_json_markdown_and_finish_run_reset(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify harvest trichome/metadata JSON & Markdown export and finish_run drying transition."""
+    entry, _, status_eid = await _setup_harvest_tent(hass, freezer, tmp_path, monkeypatch)
+    coord = entry.runtime_data.coordinator
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "tags": [JOURNAL_TAG_TRICHOME_CHECK],
+            "text": "Upper bracts mostly cloudy",
+            "trichome_clear_pct": 10,
+            "trichome_cloudy_pct": 75,
+            "trichome_amber_pct": 15,
+        },
+        blocking=True,
+        return_response=True,
+    )
     await hass.services.async_call(
         DOMAIN,
         SERVICE_UPDATE_RUN_METADATA,
         {
             "entity_id": status_eid,
             "expected_harvest_day": 63,
+            "harvest_slot_preference": HARVEST_SLOT_END_OF_DARK,
             "harvest_ready_marked": True,
         },
         blocking=True,
     )
 
-    # 7. Export JSON & Markdown include trichome_reading and expected_harvest_day
+    # Export JSON & Markdown include trichome_reading and expected_harvest_day
     exp = await hass.services.async_call(
         DOMAIN,
         SERVICE_EXPORT_RUN_DATA,
@@ -721,7 +768,7 @@ async def test_harvest_services_one_shot_trigger_export_and_widgets(
     assert "Expected harvest day | 63" in md
     assert "[Trichomes: 10% clear / 75% cloudy / 15% amber]" in md
 
-    # 8. Finishing run transitions to Drying and hides harvest_readiness + resets flag
+    # Finishing run transitions to Drying and hides harvest_readiness + resets flag
     await hass.services.async_call(
         DOMAIN,
         SERVICE_FINISH_RUN,

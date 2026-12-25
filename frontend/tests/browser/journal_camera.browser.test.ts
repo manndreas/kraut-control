@@ -519,11 +519,12 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
     }
   });
 
-  it("enforces 2-col mobile tabs, 32-char custom-tag containment, aria-expanded, remove_tag_btn, and RTL logical CSS at 360px/420px", async () => {
-    const longTagA = "supercalifragilisticexpialidocio";
-    const longTagB = "antidisestablishmentarianismxxxx";
+  const LONG_TAG_A = "supercalifragilisticexpialidocio";
+  const LONG_TAG_B = "antidisestablishmentarianismxxxx";
+
+  const mountResponsiveTagsJournal = async () => {
     const run = makeJournalRunSummary({
-      run_id: "run-ap5",
+      run_id: "run-responsive",
       run_name: "Responsive Layout Run",
       display_name: "Responsive Layout Run",
       active_phase: "early_flower",
@@ -536,9 +537,9 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       export_zip_url: undefined,
     });
     const payload = makeJournalPayload({
-      entry_id: "e_browser_ap5",
+      entry_id: "e_browser_responsive",
       growbox: "Responsive Tent",
-      status_entity_id: "sensor.ap5_status",
+      status_entity_id: "sensor.responsive_status",
       phase_entity_id: undefined,
       timelapse_enabled: false,
       cameras: [
@@ -573,7 +574,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           entry_id: "long-tag-entry",
           captured_at: "2026-06-15T12:00:00+00:00",
           file_path: "snaps/lt1.jpg",
-          image_url: "/api/kraut_control/snapshots/e_browser_ap5/lt1.jpg",
+          image_url: "/api/kraut_control/snapshots/e_browser_responsive/lt1.jpg",
           run_day: 15,
           phase: "early_flower",
           phase_label: "Early Flower",
@@ -595,9 +596,9 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           phase: "early_flower",
           phase_label: "Early Flower",
           phase_day: 5,
-          tags: [longTagA, longTagB],
-          tag_labels: [longTagA, longTagB],
-          primary_tag: longTagA,
+          tags: [LONG_TAG_A, LONG_TAG_B],
+          tag_labels: [LONG_TAG_A, LONG_TAG_B],
+          primary_tag: LONG_TAG_A,
           primary_icon: "mdi:tag-outline",
           text: "Entry with two 32-character custom tags next to an inline photo.",
           canopy_temp_c: 24.4,
@@ -606,7 +607,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           media: [
             makeJournalMediaItem({
               file_path: "snaps/lt1.jpg",
-              image_url: "/api/kraut_control/snapshots/e_browser_ap5/lt1.jpg",
+              image_url: "/api/kraut_control/snapshots/e_browser_responsive/lt1.jpg",
               captured_at: "2026-06-15T12:00:00+00:00",
               camera_id: "camera.cam_a",
               camera_label: "UltraLongPrimaryCanopyCameraName",
@@ -623,7 +624,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
     try {
       card.hass = createMockHass({
         payload,
-        states: { "sensor.ap5_status": { state: "optimal" } },
+        states: { "sensor.responsive_status": { state: "optimal" } },
         fetchWithAuth: fakeImageFetch,
       }).hass;
 
@@ -631,7 +632,16 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       await nextFrame(card);
       const root = card.shadowRoot!;
       const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      return { card, wrapper, root, haCard, row, cleanup };
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
+  };
 
+  it("enforces 2-col mobile tabs, 32-char custom-tag containment, overflow menu bounds, and search tag chips at 360px/420px", async () => {
+    const { card, wrapper, root, haCard, row, cleanup } = await mountResponsiveTagsJournal();
+    try {
       // .jr-tabs uses 2 full-width columns at 360px and 420px
       for (const widthPx of [360, 420]) {
         wrapper.style.width = `${widthPx}px`;
@@ -695,7 +705,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       );
       expect(searchInput.placeholder.toLowerCase()).toContain("tags");
       const filterTagBtn = root.querySelector<HTMLButtonElement>(
-        `[data-filter-tag="${longTagA}"]`,
+        `[data-filter-tag="${LONG_TAG_A}"]`,
       )!;
       expect(filterTagBtn.querySelector(".kc-chip-truncate")).not.toBeNull();
       expect(filterTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
@@ -712,7 +722,14 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       assertZeroOverflow(haCard);
       activeTagChip.click();
       await nextFrame(card);
+    } finally {
+      cleanup();
+    }
+  });
 
+  it("enforces remove_tag_btn labels, aria-expanded edit toggles, picked-chip padding, and RTL logical CSS at 360px", async () => {
+    const { card, wrapper, root, haCard, row, cleanup } = await mountResponsiveTagsJournal();
+    try {
       // Composer custom-tag removal chip exposes remove_tag_btn and truncates cleanly
       root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
       const moreTagsBtn = await waitForShadow<HTMLButtonElement>(
@@ -724,17 +741,17 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         card,
         '[data-composer-custom-tag="true"]',
       );
-      customInput.value = longTagA;
+      customInput.value = LONG_TAG_A;
       customInput.dispatchEvent(new Event("input"));
       await nextFrame(card);
       root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
       const composerTagBtn = await waitForShadow<HTMLButtonElement>(
         card,
-        `[data-journal-tag="${longTagA}"]`,
+        `[data-journal-tag="${LONG_TAG_A}"]`,
       );
       await nextFrame(card);
-      expect(composerTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${longTagA}`);
-      expect(composerTagBtn.getAttribute("title")).toBe(`Remove tag: ${longTagA}`);
+      expect(composerTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${LONG_TAG_A}`);
+      expect(composerTagBtn.getAttribute("title")).toBe(`Remove tag: ${LONG_TAG_A}`);
       expect(composerTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
         haCard.getBoundingClientRect().right + 0.5,
       );
@@ -744,6 +761,9 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
 
       // aria-expanded on [data-edit-entry] and [data-edit-toggle-photos], custom edit-tag labels,
       // .jr-picked-chip optical block padding, and RTL logical CSS
+      const menuToggle = row.querySelector<HTMLButtonElement>(
+        '[data-entry-menu-toggle="long-tag-entry"]',
+      )!;
       menuToggle.click();
       const editBtn = await waitForShadow<HTMLButtonElement>(
         card,
@@ -762,9 +782,9 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       menuToggle.click();
       await nextFrame(card);
 
-      const editTagBtn = root.querySelector<HTMLButtonElement>(`[data-edit-tag="${longTagA}"]`)!;
-      expect(editTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${longTagA}`);
-      expect(editTagBtn.getAttribute("title")).toBe(`Remove tag: ${longTagA}`);
+      const editTagBtn = root.querySelector<HTMLButtonElement>(`[data-edit-tag="${LONG_TAG_A}"]`)!;
+      expect(editTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${LONG_TAG_A}`);
+      expect(editTagBtn.getAttribute("title")).toBe(`Remove tag: ${LONG_TAG_A}`);
       expect(editTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
         haCard.getBoundingClientRect().right + 0.5,
       );

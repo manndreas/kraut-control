@@ -454,7 +454,7 @@ async def test_camera_overview_dark_guard_uses_live_targets_after_phase_switch(
 async def test_camera_card_shared_photo_star_unstar_consistency(
     hass: HomeAssistant,
 ) -> None:
-    """Shared photo starred on a linked note reports that note's entry_id so Unstar works (H3)."""
+    """Shared photo starred on a linked note reports that note's entry_id so Unstar works."""
     hass.states.async_set("sensor.st_temp", "24.0")
     hass.states.async_set("sensor.st_rh", "54.0")
     hass.states.async_set("light.st_lamp", "on")

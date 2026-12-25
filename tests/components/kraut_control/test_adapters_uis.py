@@ -811,19 +811,15 @@ async def test_uis_german_suffixes_port_matching_and_exponential_backoff(
     assert (await sw_custom.async_apply(cmd_p3_on, now_utc=now)).reason == "dispatch_backoff"
 
 
-async def test_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
+async def test_uis_cutoff_resilience_backoff_overflow_and_effective_off_bypass(
     hass: HomeAssistant,
 ) -> None:
-    """Verify UIS cutoff resilience, backoff overflow, effective OFF, and factory wiring."""
+    """Verify UIS cutoff resilience, backoff overflow, effective OFF bypass, and context reuse."""
     from homeassistant.exceptions import HomeAssistantError
-    from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import entity_registry as er
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.adapters import (
         AdapterWriteResult,
         NumberActuatorAdapter,
-        SwitchedPowerAdapter,
     )
 
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
@@ -995,7 +991,19 @@ async def test_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
     assert len(recorded_ctxs) == 2
     assert recorded_ctxs[0] == recorded_ctxs[1]
 
-    # UIS grow light behind power switch wraps AcInfinityUisAdapter & respects mode conflict
+
+async def test_build_tent_adapters_uis_switched_light_and_fan_deduplication(
+    hass: HomeAssistant,
+) -> None:
+    """Verify UIS switched grow-light wrapping, mode-conflict abort, and fan deduplication."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
+    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
+
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     sw_calls = register_recording_services(
         hass,
         {
@@ -1034,8 +1042,6 @@ async def test_uis_cutoff_resilience_backoff_overflow_rate_limit_and_factory(
         "Schedule",
         {"options": ["Off", "On", "Auto", "Schedule"]},
     )
-
-    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
 
     built_sw = build_tent_adapters(
         hass,

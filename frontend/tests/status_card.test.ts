@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import { shouldShowResumeAction } from "../src/cards/status/helpers.ts";
 import { KrautControlStatusCard, type StatusCardConfig } from "../src/cards/status/status-card.ts";
@@ -818,163 +818,174 @@ test("Status card keeps tooltip outside role=button, updates excluded_actuator_n
   }
 });
 
-test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 countdown timers, and ticks live", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
+describe("Status card Tier-1 alerts, Tier-3 timers, conflicts, limits, and action hints", () => {
+  test("renders sorted Tier-1 alerts, handles more-info and SPA navigation, ticks countdown timers, and clears cleanly", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(new Date("2026-12-18T12:00:00Z"));
 
-  const moreInfoEntities: string[] = [];
-  const navEvents: number[] = [];
-  const onMoreInfo = (ev: Event): void => {
-    moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
-  };
-  const onNav = (): void => {
-    navEvents.push(1);
-  };
-  window.addEventListener("hass-more-info", onMoreInfo);
-  window.addEventListener("location-changed", onNav);
+    const moreInfoEntities: string[] = [];
+    const navEvents: number[] = [];
+    const onMoreInfo = (ev: Event): void => {
+      moreInfoEntities.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    };
+    const onNav = (): void => {
+      navEvents.push(1);
+    };
+    window.addEventListener("hass-more-info", onMoreInfo);
+    window.addEventListener("location-changed", onNav);
 
-  const el = await mountCard(KrautControlStatusCard, { settle: false });
+    const el = await mountCard(KrautControlStatusCard, { settle: false });
 
-  try {
-    el.setConfig({
-      entity: "sensor.tent_status",
-      resume_entity: "button.tent_resume",
-      maintenance_pause_ends_entity: "sensor.tent_maint_ends",
-      manual_hold_ends_entity: "sensor.tent_hold_ends",
-      language: "de",
-      alerts: [
-        {
-          entity: "binary_sensor.tent_sensor_degraded",
-          kind: "sensor_degraded",
-          severity: "warning",
+    try {
+      el.setConfig({
+        entity: "sensor.tent_status",
+        resume_entity: "button.tent_resume",
+        maintenance_pause_ends_entity: "sensor.tent_maint_ends",
+        manual_hold_ends_entity: "sensor.tent_hold_ends",
+        language: "de",
+        alerts: [
+          {
+            entity: "binary_sensor.tent_sensor_degraded",
+            kind: "sensor_degraded",
+            severity: "warning",
+          },
+          {
+            entity: "binary_sensor.tent_device_fault",
+            kind: "device_fault",
+            severity: "error",
+            detail_attribute: "fault_summary",
+          },
+          {
+            entity: "binary_sensor.room_mold",
+            kind: "lung_room_mold_risk",
+            severity: "error",
+            navigation_path: "lung-rooms",
+          },
+        ],
+      });
+
+      el.hass = {
+        locale: { language: "de" },
+        states: {
+          "sensor.tent_status": {
+            state: "optimal",
+            attributes: {
+              status_reason: "Alles im grünen Bereich",
+              active_priority: "P3_OPTIMIZATION",
+              inspection_light_active: true,
+              inspection_light_ends_at: "2026-12-18T12:05:00Z",
+            },
+          },
+          "sensor.tent_maint_ends": { state: "2026-12-18T12:14:00Z" },
+          "sensor.tent_hold_ends": { state: "unknown" },
+          "binary_sensor.tent_sensor_degraded": { state: "on", attributes: {} },
+          "binary_sensor.tent_device_fault": {
+            state: "on",
+            attributes: { fault_summary: "Abluft offline" },
+          },
+          "binary_sensor.room_mold": { state: "on", attributes: {} },
         },
-        {
-          entity: "binary_sensor.tent_device_fault",
-          kind: "device_fault",
-          severity: "error",
-          detail_attribute: "fault_summary",
-        },
-        {
-          entity: "binary_sensor.room_mold",
-          kind: "lung_room_mold_risk",
-          severity: "error",
-          navigation_path: "lung-rooms",
-        },
-      ],
-    });
+        callWS: async <T>(): Promise<T> => ({}) as T,
+      };
+      await settle(el);
 
-    el.hass = {
-      locale: { language: "de" },
-      states: {
-        "sensor.tent_status": {
-          state: "optimal",
-          attributes: {
-            status_reason: "Alles im grünen Bereich",
-            active_priority: "P3_OPTIMIZATION",
-            inspection_light_active: true,
-            inspection_light_ends_at: "2026-12-18T12:05:00Z",
+      const root = el.shadowRoot!;
+      // Active error alerts render inside persistent polite live region and escalate card accent
+      const liveRegion = root.querySelector(".kc-live-region");
+      assert.ok(liveRegion);
+      assert.equal(liveRegion.getAttribute("role"), "status");
+      assert.equal(liveRegion.getAttribute("aria-live"), "polite");
+      assert.equal(liveRegion.classList.contains("is-empty"), false);
+      assert.equal(liveRegion.querySelector(".st-alerts-stack")?.getAttribute("role"), null);
+      assert.ok(root.querySelector("ha-card.tone-red.state-tone-green"));
+      const alertBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".st-alert-item"));
+      assert.equal(alertBtns.length, 3);
+      // Error alerts sorted before warning alert
+      assert.equal(alertBtns[0].dataset.alertEntity, "binary_sensor.tent_device_fault");
+      assert.ok(alertBtns[0].textContent!.includes("Abluft offline"));
+      assert.equal(alertBtns[1].dataset.alertEntity, "binary_sensor.room_mold");
+      assert.equal(alertBtns[2].dataset.alertEntity, "binary_sensor.tent_sensor_degraded");
+
+      // Clicking tent fault alert opens more-info
+      alertBtns[0].click();
+      assert.deepEqual(moreInfoEntities, ["binary_sensor.tent_device_fault"]);
+
+      // Clicking lung-room alert navigates via HA SPA router
+      alertBtns[1].click();
+      assert.equal(navEvents.length, 1);
+
+      // Timer chips render maintenance pause (button -> more-info) & inspection light (span)
+      const maintChip = root.querySelector(
+        'button[data-timer-kind="maintenance_pause"]',
+      ) as HTMLButtonElement | null;
+      assert.ok(maintChip);
+      assert.ok(maintChip.textContent!.includes("noch 14\u00a0Min."));
+      maintChip.click();
+      assert.deepEqual(moreInfoEntities, [
+        "binary_sensor.tent_device_fault",
+        "sensor.tent_maint_ends",
+      ]);
+
+      const inspChip = root.querySelector('span[data-timer-kind="inspection_light"]');
+      assert.ok(inspChip);
+      assert.ok(inspChip.textContent!.includes("noch 5\u00a0Min."));
+
+      // Advance fake timers 60 s -> interval updates countdown automatically
+      await vi.advanceTimersByTimeAsync(60_000);
+      await settle(el);
+      assert.ok(maintChip.textContent!.includes("noch 13\u00a0Min."));
+
+      // Clearing alerts & timers restores calm green tone and stops interval cleanly
+      el.hass = {
+        locale: { language: "de" },
+        states: {
+          "sensor.tent_status": {
+            state: "optimal",
+            attributes: { status_reason: "Alles im grünen Bereich" },
+          },
+          "sensor.tent_maint_ends": { state: "unknown" },
+          "sensor.tent_hold_ends": { state: "unknown" },
+          "binary_sensor.tent_sensor_degraded": { state: "off", attributes: {} },
+          "binary_sensor.tent_device_fault": { state: "off", attributes: {} },
+          "binary_sensor.room_mold": { state: "off", attributes: {} },
+        },
+        callWS: async <T>(): Promise<T> => ({}) as T,
+      };
+      await settle(el);
+      assert.ok(root.querySelector("ha-card.tone-green"));
+      assert.equal(root.querySelector(".st-alerts-stack"), null);
+      assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), true);
+      assert.equal(root.querySelector(".st-footer"), null);
+
+      // Lung-room style context_subtitle renders cleanly and redundant status_reason is suppressed
+      el.setConfig({
+        entity: "sensor.room_status",
+        language: "de",
+        context_subtitle: "Zelte: Flower Tent 1",
+      });
+      el.hass = {
+        locale: { language: "de" },
+        states: {
+          "sensor.room_status": {
+            state: "idle",
+            attributes: { status_reason: "Bereit (Passiv)" },
           },
         },
-        "sensor.tent_maint_ends": { state: "2026-12-18T12:14:00Z" },
-        "sensor.tent_hold_ends": { state: "unknown" },
-        "binary_sensor.tent_sensor_degraded": { state: "on", attributes: {} },
-        "binary_sensor.tent_device_fault": {
-          state: "on",
-          attributes: { fault_summary: "Abluft offline" },
-        },
-        "binary_sensor.room_mold": { state: "on", attributes: {} },
-      },
-      callWS: async <T>(): Promise<T> => ({}) as T,
-    };
-    await settle(el);
+        callWS: async <T>(): Promise<T> => ({}) as T,
+      };
+      await settle(el);
+      assert.ok(root.querySelector("ha-card.tone-green"));
+      assert.equal(root.querySelector(".st-reason")?.textContent?.trim(), "Zelte: Flower Tent 1");
+    } finally {
+      window.removeEventListener("hass-more-info", onMoreInfo);
+      window.removeEventListener("location-changed", onNav);
+      vi.useRealTimers();
+    }
+  });
 
+  test("renders discrete climate_conflict and limited_actuators Tier-3 chips across tones", async () => {
+    const el = await mountCard(KrautControlStatusCard, { settle: false });
     const root = el.shadowRoot!;
-    // Active error alerts render inside persistent polite live region and escalate card accent
-    const liveRegion = root.querySelector(".kc-live-region");
-    assert.ok(liveRegion);
-    assert.equal(liveRegion.getAttribute("role"), "status");
-    assert.equal(liveRegion.getAttribute("aria-live"), "polite");
-    assert.equal(liveRegion.classList.contains("is-empty"), false);
-    assert.equal(liveRegion.querySelector(".st-alerts-stack")?.getAttribute("role"), null);
-    assert.ok(root.querySelector("ha-card.tone-red.state-tone-green"));
-    const alertBtns = Array.from(root.querySelectorAll<HTMLButtonElement>(".st-alert-item"));
-    assert.equal(alertBtns.length, 3);
-    // Error alerts sorted before warning alert
-    assert.equal(alertBtns[0].dataset.alertEntity, "binary_sensor.tent_device_fault");
-    assert.ok(alertBtns[0].textContent!.includes("Abluft offline"));
-    assert.equal(alertBtns[1].dataset.alertEntity, "binary_sensor.room_mold");
-    assert.equal(alertBtns[2].dataset.alertEntity, "binary_sensor.tent_sensor_degraded");
-
-    // Clicking tent fault alert opens more-info
-    alertBtns[0].click();
-    assert.deepEqual(moreInfoEntities, ["binary_sensor.tent_device_fault"]);
-
-    // Clicking lung-room alert navigates via HA SPA router
-    alertBtns[1].click();
-    assert.equal(navEvents.length, 1);
-
-    // Timer chips render maintenance pause (button -> more-info) & inspection light (span)
-    const maintChip = root.querySelector(
-      'button[data-timer-kind="maintenance_pause"]',
-    ) as HTMLButtonElement | null;
-    assert.ok(maintChip);
-    assert.ok(maintChip.textContent!.includes("noch 14\u00a0Min."));
-    maintChip.click();
-    assert.deepEqual(moreInfoEntities, [
-      "binary_sensor.tent_device_fault",
-      "sensor.tent_maint_ends",
-    ]);
-
-    const inspChip = root.querySelector('span[data-timer-kind="inspection_light"]');
-    assert.ok(inspChip);
-    assert.ok(inspChip.textContent!.includes("noch 5\u00a0Min."));
-
-    // Advance fake timers 60 s -> interval updates countdown automatically
-    await vi.advanceTimersByTimeAsync(60_000);
-    await settle(el);
-    assert.ok(maintChip.textContent!.includes("noch 13\u00a0Min."));
-
-    // Clearing alerts & timers restores calm green tone and stops interval cleanly
-    el.hass = {
-      locale: { language: "de" },
-      states: {
-        "sensor.tent_status": {
-          state: "optimal",
-          attributes: { status_reason: "Alles im grünen Bereich" },
-        },
-        "sensor.tent_maint_ends": { state: "unknown" },
-        "sensor.tent_hold_ends": { state: "unknown" },
-        "binary_sensor.tent_sensor_degraded": { state: "off", attributes: {} },
-        "binary_sensor.tent_device_fault": { state: "off", attributes: {} },
-        "binary_sensor.room_mold": { state: "off", attributes: {} },
-      },
-      callWS: async <T>(): Promise<T> => ({}) as T,
-    };
-    await settle(el);
-    assert.ok(root.querySelector("ha-card.tone-green"));
-    assert.equal(root.querySelector(".st-alerts-stack"), null);
-    assert.equal(root.querySelector(".kc-live-region")?.classList.contains("is-empty"), true);
-    assert.equal(root.querySelector(".st-footer"), null);
-
-    // Lung-room style context_subtitle renders cleanly and redundant status_reason is suppressed
-    el.setConfig({
-      entity: "sensor.room_status",
-      language: "de",
-      context_subtitle: "Zelte: Flower Tent 1",
-    });
-    el.hass = {
-      locale: { language: "de" },
-      states: {
-        "sensor.room_status": {
-          state: "idle",
-          attributes: { status_reason: "Bereit (Passiv)" },
-        },
-      },
-      callWS: async <T>(): Promise<T> => ({}) as T,
-    };
-    await settle(el);
-    assert.ok(root.querySelector("ha-card.tone-green"));
-    assert.equal(root.querySelector(".st-reason")?.textContent?.trim(), "Zelte: Flower Tent 1");
 
     // Discrete climate_conflict renders a calm informational chip in Tier 3 and disappears when null
     el.setConfig({ entity: "sensor.tent_status", language: "de" });
@@ -1086,10 +1097,15 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     const limWarn = root.querySelector('.is-warning[data-limited-settings="warning"]');
     assert.ok(limWarn);
     assert.ok(limWarn.textContent?.includes("Safety purge limited by max cap"));
+  });
 
-    // Live Action Hints chip: top-1 + overflow, 1-click Snooze 2 h & Dismiss WS calls, error handling
+  test("renders live action hints with overflow badge and handles Snooze, Dismiss, and WS errors", async () => {
+    const el = await mountCard(KrautControlStatusCard, { settle: false });
+    const root = el.shadowRoot!;
     const hintWsCalls: Array<Record<string, unknown>> = [];
     let failHintWs = false;
+
+    el.setConfig({ entity: "sensor.tent_status", growbox: "Tent A", language: "en" });
     el.hass = {
       locale: { language: "en" },
       states: {
@@ -1120,7 +1136,6 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
         return { ok: true } as T;
       },
     };
-    el.setConfig({ entity: "sensor.tent_status", growbox: "Tent A", language: "en" });
     await settle(el);
     const hintChip = root.querySelector('.is-warning[data-action-hint="open_window_dry"]');
     assert.ok(hintChip);
@@ -1147,11 +1162,7 @@ test("Status card renders integrated Tier-1 alerts, SPA navigation, Tier-3 count
     (hintChip.querySelector('[data-action="snooze-hint"]') as HTMLButtonElement).click();
     await settle(el);
     assert.ok(root.querySelector(".kc-alert.is-error")?.textContent?.includes("ws fail"));
-  } finally {
-    window.removeEventListener("hass-more-info", onMoreInfo);
-    window.removeEventListener("location-changed", onNav);
-    vi.useRealTimers();
-  }
+  });
 });
 
 test("Status card collects active_state, numeric above, and binary parity alerts", async () => {

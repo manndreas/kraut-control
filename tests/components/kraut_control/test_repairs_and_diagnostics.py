@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
@@ -465,7 +466,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
 
 async def test_floor_label_targets_ulid_path_dedup_repairs_and_none_data_guards(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify floor/label service targeting, ULID view path dedup, repairs, & None-data guards."""
     from homeassistant.helpers import (
@@ -873,36 +874,21 @@ async def test_repairs_cross_domain_rebind_optional_unbind_errors_and_localizati
     )
 
 
-async def test_repairs_diagnostics_health_and_drying_condition(
+async def test_repair_flows_validation_uis_errors_and_unloaded_lockout_reset(
     hass: HomeAssistant,
 ) -> None:
-    """Verify repairs, UIS switched dimmer, diagnostics redaction, health, and conditions."""
+    """Verify repair domain validation, UIS conflict error handling, and unloaded lockout reset."""
     from homeassistant.data_entry_flow import FlowResultType
-    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
 
-    from custom_components.kraut_control.adapters import (
-        AcInfinityUisAdapter,
-        SwitchedPowerAdapter,
-    )
     from custom_components.kraut_control.const import (
         CONF_LEAK_SENSOR,
         CONF_RESERVOIR_EMPTY_SENSOR,
     )
-    from custom_components.kraut_control.diagnostics import _json_safe
     from custom_components.kraut_control.engine import (
-        ActuatorRole,
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
-    from custom_components.kraut_control.persistence import (
-        KrautControlStore,
-        LastRunSummary,
-        RunJournalEntry,
-    )
-    from custom_components.kraut_control.repairs import (
-        CONF_REMOVE_ENTITY,
-        sync_coordinator_repairs,
-    )
+    from custom_components.kraut_control.persistence import KrautControlStore
     from custom_components.kraut_control.repairs.flows import (
         _can_unbind_entity,
         _resolve_allowed_domains,
@@ -1052,7 +1038,29 @@ async def test_repairs_diagnostics_health_and_drying_condition(
     assert reloaded_u.irrigation_zones["sub_irr_u"].locked_status is None
     assert reloaded_u.irrigation_zones["sub_irr_u"].daily_runtime_seconds == 0.0
 
-    # 4) Loaded tent setup for lockout repairs, diagnostics redaction, and health reporting
+
+async def test_loaded_uis_switched_repair_diagnostics_health_and_drying_condition(
+    hass: HomeAssistant,
+) -> None:
+    """Verify switched UIS conflict repair, diagnostics redaction, health, and drying condition."""
+    from homeassistant.data_entry_flow import FlowResultType
+    from homeassistant.helpers.condition import async_from_config as async_cond_from_config
+
+    from custom_components.kraut_control.adapters import (
+        AcInfinityUisAdapter,
+        SwitchedPowerAdapter,
+    )
+    from custom_components.kraut_control.diagnostics import _json_safe
+    from custom_components.kraut_control.engine import ActuatorRole
+    from custom_components.kraut_control.persistence import LastRunSummary, RunJournalEntry
+    from custom_components.kraut_control.repairs import (
+        CONF_REMOVE_ENTITY,
+        sync_coordinator_repairs,
+    )
+
+    issue_reg = ir.async_get(hass)
+
+    # Loaded tent setup for lockout repairs, diagnostics redaction, and health reporting
     hass.states.async_set("binary_sensor.leak", "off")
     hass.states.async_set("valve.r7_z1", "closed", {"supported_features": 0})
     hass.states.async_set("sensor.r7_vwc", "45.0")
@@ -1228,7 +1236,7 @@ async def test_repair_flow_rebinds_and_unbinds_multi_camera_entries(
 
 async def test_ac_infinity_repair_guards_flowering_dark_light_and_diagnostics_redacts_body_paths(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Repair flow never switches a GROW_LIGHT UIS port to On in flowering dark; diagnostics redacts body & paths."""
     from datetime import UTC, datetime

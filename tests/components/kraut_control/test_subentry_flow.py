@@ -74,10 +74,104 @@ from custom_components.kraut_control.models import KrautControlConfigEntry
 from ._helpers import create_growbox_entry, make_growbox_entry
 
 
-async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
+async def _setup_shared_lung_room_tents(
+    hass: HomeAssistant,
+) -> tuple[
+    config_entries.ConfigEntry[object],
+    config_entries.ConfigEntry[object],
+    config_entries.ConfigEntry[object],
+    config_entries.ConfigSubentry,
+]:
+    """Create Veg & Flower tents sharing Basement Lung Room plus Drying Tent with Attic Room."""
+    hass.states.async_set(
+        "select.meltem_basement",
+        "medium",
+        {"options": ["inactive", "low", "medium", "high", "intensive"]},
+    )
+    tent_a = await create_growbox_entry(hass, "Veg Tent")
+    tent_b = await create_growbox_entry(hass, "Flower Tent")
+    tent_c = await create_growbox_entry(hass, "Drying Tent")
+
+    sub_init = await hass.config_entries.subentries.async_init(
+        (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(sub_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Basement Lung Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "select.meltem_basement",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_MIN_ROOM_TEMP_C: 18.0,
+                CONF_MAX_ROOM_TEMP_C: 24.0,
+                CONF_MIN_ROOM_VENTILATION_PCT: 10.0,
+                CONF_MAX_ROOM_VENTILATION_PCT: 70.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
+        },
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(sub_init["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "low"},
+    )
+    await hass.async_block_till_done()
+    sub_a = next(iter(tent_a.subentries.values()))
+
+    share_init = await hass.config_entries.subentries.async_init(
+        (tent_b.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(share_init["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: f"{tent_a.entry_id}:{sub_a.subentry_id}"},
+    )
+    await hass.async_block_till_done()
+
+    hass.states.async_set(
+        "fan.attic_preset_fan",
+        "on",
+        {"supported_features": 8, "preset_modes": ["eco", "low", "boost"]},
+    )
+    new_init = await hass.config_entries.subentries.async_init(
+        (tent_c.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Attic Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.attic_preset_fan",
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "apply_baseline_preset",
+            },
+        },
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(new_init["flow_id"]),
+        {CONF_STANDBY_BASELINE_PRESET: "eco"},
+    )
+    await hass.async_block_till_done()
+    return tent_a, tent_b, tent_c, sub_a
+
+
+async def test_lung_room_subentry_creation_sharing_and_fan_reconfigure(
     hass: HomeAssistant,
 ) -> None:
-    """Verify Lung Room creation, 1-per-tent limit, 1-click multi-tent sharing, and reconfigure."""
+    """Verify Lung Room creation validation, 1-per-tent limit, 1-click sharing, and fan reconfigure."""
     hass.states.async_set(
         "select.meltem_basement",
         "medium",
@@ -242,6 +336,13 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert sub_c.data[CONF_STANDBY_BASELINE_PRESET] == "eco"
     assert CONF_STANDBY_BASELINE_FAN_PCT not in sub_c.data
 
+
+async def test_lung_room_reconfigure_sibling_sync_clamping_and_dashboard_dedup(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Lung Room reconfigure sibling sync, live number clamping, and dashboard deduplication."""
+    tent_a, tent_b, _tent_c, sub_a = await _setup_shared_lung_room_tents(hass)
+
     # Reconfigure Lung Room on Tent A (with validation check + direct release_only completion)
     reconf = await hass.config_entries.subentries.async_init(
         (tent_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
@@ -379,11 +480,13 @@ async def test_lung_room_subentry_one_click_sharing_and_reconfigure(
     assert set(shared_status_eids) <= set(flower_lb["entities"])
 
 
-async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> None:
-    """Verify validation, creation, and reconfiguration of Irrigation, Recipes, and Jars."""
-    tent = await create_growbox_entry(hass, "Full Modular Tent")
+async def test_irrigation_zone_subentry_validation_create_and_reconfigure(
+    hass: HomeAssistant,
+) -> None:
+    """Verify validation, creation, flat storage, and reconfiguration of Irrigation Zones."""
+    tent = await create_growbox_entry(hass, "Irrigation Modular Tent")
 
-    # 1) Irrigation Zone: test safety-cap & moisture-sensor validation, then create & reconfigure
+    # Irrigation Zone: test safety-cap & moisture-sensor validation, then create & reconfigure
     irr_init = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
@@ -476,7 +579,12 @@ async def test_irrigation_recipe_and_curing_subentries(hass: HomeAssistant) -> N
     assert SECTION_IRRIGATION_SCHEDULE not in irr_sub.data
     assert SECTION_IRRIGATION_SENSORS not in irr_sub.data
 
-    # 2) Custom Phase Recipe: test min > max validation, create, and reconfigure
+
+async def test_phase_recipe_and_curing_container_subentries(hass: HomeAssistant) -> None:
+    """Verify validation, creation, and reconfiguration of Phase Recipes and Curing Jars."""
+    tent = await create_growbox_entry(hass, "Full Modular Tent")
+
+    # 1) Custom Phase Recipe: test min > max validation, create, and reconfigure
     rec_init = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
         context={"source": config_entries.SOURCE_USER},
@@ -1209,21 +1317,14 @@ def test_subentry_sections_collapse_defaults_and_flat_storage() -> None:
     assert rec_default[SECTION_RECIPE_HUMIDITY_VPD].options["collapsed"] is False
 
 
-async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_errors(
+async def test_lung_room_collision_vent_range_and_standby_cleanup(
     hass: HomeAssistant,
 ) -> None:
-    """Verify Lung Room, Irrigation, and Curing validation & schema resilience."""
+    """Verify Lung Room validation, duplicate name collisions, and standby preset cleanup."""
     from custom_components.kraut_control.const import (
         CONF_ODOR_NEGATIVE_PRESSURE_ENABLED,
         CONF_ROOM_EXTRACT_FAN,
         CONF_SHADING_COVERS,
-    )
-    from custom_components.kraut_control.flows import (
-        build_curing_container_schema,
-        build_irrigation_zone_schema,
-        build_lung_room_schema,
-        build_lung_room_standby_schema,
-        build_phase_recipe_schema,
     )
     from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
@@ -1421,8 +1522,26 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
     sig_clean, *_ = arbiter._parse_room_config_signature("basement", sub_a)
     assert sig_legacy == sig_clean
 
-    # 5) Irrigation reconfigure keeps cleared moisture sensor on error & rejects empty actuator
-    from custom_components.kraut_control.flows.subentry import _validate_irrigation_zone
+
+async def test_irrigation_curing_reconfigure_errors_and_schema_resilience(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Irrigation/Curing validation errors and subentry schema None/corrupt resilience."""
+    from custom_components.kraut_control.flows import (
+        build_curing_container_schema,
+        build_irrigation_zone_schema,
+        build_lung_room_schema,
+        build_lung_room_standby_schema,
+        build_phase_recipe_schema,
+    )
+    from custom_components.kraut_control.flows.subentry import (
+        CuringContainerSubentryFlow,
+        _validate_irrigation_zone,
+    )
+
+    tent_a = await create_growbox_entry(hass, "Schema Tent A")
+
+    # 1) Irrigation reconfigure keeps cleared moisture sensor on error & rejects empty actuator
 
     assert _validate_irrigation_zone(
         {
@@ -1472,9 +1591,7 @@ async def test_lung_room_collision_vent_range_standby_cleanup_and_reconfigure_er
     irr_markers = {k.schema: k for k in irr_err_schema.schema}
     assert irr_markers[CONF_SOIL_MOISTURE_SENSOR].description is None
 
-    # 6) Curing container rejects empty humidity sensor (defensive handler validation)
-    from custom_components.kraut_control.flows.subentry import CuringContainerSubentryFlow
-
+    # 2) Curing container rejects empty humidity sensor (defensive handler validation)
     jar_flow = CuringContainerSubentryFlow()
     jar_flow.hass = hass
     jar_flow.handler = (tent_a.entry_id, SUBENTRY_TYPE_CURING_CONTAINER)

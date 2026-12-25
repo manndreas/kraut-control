@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
@@ -49,24 +50,23 @@ from custom_components.kraut_control.frontend import (
 from ._helpers import create_tent, get_shared_room, has_shared_room, make_growbox_entry
 
 
-async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_select(
+async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Verify sidebar Lovelace registration, camera card, Lux->PPFD scaling, & light mode select."""
+    """Verify sidebar Lovelace registration, camera card, Lux->PPFD scaling, and unregistration."""
     from homeassistant.components.lovelace import LovelaceData
     from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
-    from homeassistant.const import ATTR_OPTION
+    from homeassistant.helpers import entity_registry as er
     from homeassistant.util import dt as dt_util
 
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
-    from custom_components.kraut_control.advisors.capabilities import has_dimmable_grow_light
     from custom_components.kraut_control.const import (
         CONF_LUX_TO_PPFD_FACTOR,
         CONF_PPFD_SENSOR,
         CONF_REGISTER_SIDEBAR_DASHBOARD,
-        OPT_LIGHT_INTENSITY_MODE,
+        CONF_WINDOW_SENSORS,
     )
     from custom_components.kraut_control.frontend import (
         KrautControlLovelaceDashboard,
@@ -190,6 +190,105 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     assert cockpit_sec["cards"][-1].get("type") == "custom:kraut-control-camera-card"
     assert cockpit_sec["cards"][-1].get("show_header") is True
 
+    # Coordinator live window contact open-delay wakeup scheduling: opening room window schedules
+    # exact wakeup timer without immediately pausing room until 30s debounce elapses!
+    hass.states.async_set("binary_sensor.cam_win", "off")
+    lr_cam = await hass.config_entries.subentries.async_init(
+        (t1.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(lr_cam["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Cam Room",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.t1"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.h1"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_WINDOW_SENSORS: ["binary_sensor.cam_win"],
+            },
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.cam_win", "on")
+    await hass.async_block_till_done()
+    assert t1.runtime_data.coordinator._unsub_pulse_timer is not None
+
+    # Dashboard builds cleanly even if all entities for a tent are removed from EntityRegistry
+    ent_reg = er.async_get(hass)
+    for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
+        ent_reg.async_remove(item.entity_id)
+    sparse_dash = build_dashboard_config(hass)
+    assert len(sparse_dash["views"]) == 10
+    lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
+    assert lung_view["title"] == "Cam Room"
+
+    # Sidebar dashboard unregisters only once every tent disables register_sidebar_dashboard
+    for entry in (t1, t2):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+        )
+    await hass.async_block_till_done()
+    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
+
+    # Non-clobbering guard if user registered their own custom dashboard at kraut-control
+    hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH] = object()  # type: ignore[assignment]
+    hass.config_entries.async_update_entry(
+        t1,
+        options={**t1.options, CONF_REGISTER_SIDEBAR_DASHBOARD: True},
+    )
+    await hass.async_block_till_done()
+    await async_sync_sidebar_dashboard(hass)
+    assert not isinstance(
+        hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH],
+        KrautControlLovelaceDashboard,
+    )
+
+
+async def test_light_mode_select_validation_fallback_and_dimmability_detection(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify light intensity mode select validation, fallback, and grow-light dimmability."""
+    from homeassistant.const import ATTR_OPTION
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.kraut_control.advisors.capabilities import has_dimmable_grow_light
+    from custom_components.kraut_control.const import (
+        CONF_LUX_TO_PPFD_FACTOR,
+        CONF_PPFD_SENSOR,
+        OPT_LIGHT_INTENSITY_MODE,
+    )
+
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
+    hass.states.async_set(
+        "sensor.lux_meter",
+        "30000",
+        {"device_class": "illuminance", "unit_of_measurement": "lx"},
+    )
+    t1 = await create_tent(hass, "Cam Tent")
+
+    opt_m = await hass.config_entries.options.async_init(t1.entry_id)
+    opt_aux = await hass.config_entries.options.async_configure(
+        str(opt_m["flow_id"]),
+        {"next_step_id": "auxiliary_sensors"},
+    )
+    await hass.config_entries.options.async_configure(
+        str(opt_aux["flow_id"]),
+        {
+            CONF_PPFD_SENSOR: "sensor.lux_meter",
+            SECTION_POWER_AND_LUX: {
+                CONF_LUX_TO_PPFD_FACTOR: 0.02,
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
     lm_eid = "select.cam_tent_light_intensity_mode"
     await hass.services.async_call(
@@ -199,8 +298,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
         blocking=True,
     )
     assert hass.states.get(lm_eid).state == "ppfd_target"  # type: ignore[union-attr]
-
-    from homeassistant.exceptions import ServiceValidationError
 
     lm_entity = hass.data["entity_components"]["select"].get_entity(lm_eid)
     assert lm_entity is not None
@@ -247,68 +344,6 @@ async def test_sidebar_dashboard_lifecycle_camera_lux_conversion_and_light_mode_
     hass.config_entries.async_update_entry(t1, data=_with_light("light.only_onoff"))
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
-
-    # Coordinator live window contact open-delay wakeup scheduling: opening room window schedules
-    # exact wakeup timer without immediately pausing room until 30s debounce elapses!
-    hass.states.async_set("binary_sensor.cam_win", "off")
-    lr_cam = await hass.config_entries.subentries.async_init(
-        (t1.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
-        context={"source": config_entries.SOURCE_USER},
-    )
-    from custom_components.kraut_control.const import CONF_WINDOW_SENSORS
-
-    await hass.config_entries.subentries.async_configure(
-        str(lr_cam["flow_id"]),
-        {
-            CONF_ROOM_NAME: "Cam Room",
-            CONF_ROOM_TEMP_SENSORS: ["sensor.t1"],
-            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.h1"],
-            SECTION_LUNG_ROOM_VENTILATION: {
-                CONF_WINDOW_SENSORS: ["binary_sensor.cam_win"],
-            },
-            SECTION_LUNG_ROOM_LIMITS: {
-                CONF_MAX_ROOM_RH_PCT: 62.0,
-                CONF_STANDBY_RELEASE_POLICY: "release_only",
-            },
-        },
-    )
-    await hass.async_block_till_done()
-    hass.states.async_set("binary_sensor.cam_win", "on")
-    await hass.async_block_till_done()
-    assert t1.runtime_data.coordinator._unsub_pulse_timer is not None
-
-    # Dashboard builds cleanly even if all entities for a tent are removed from EntityRegistry
-    from homeassistant.helpers import entity_registry as er
-
-    ent_reg = er.async_get(hass)
-    for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
-        ent_reg.async_remove(item.entity_id)
-    sparse_dash = build_dashboard_config(hass)
-    assert len(sparse_dash["views"]) == 10
-    lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
-    assert lung_view["title"] == "Cam Room"
-
-    # Sidebar dashboard unregisters only once every tent disables register_sidebar_dashboard
-    for entry in (t1, t2):
-        hass.config_entries.async_update_entry(
-            entry,
-            options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
-        )
-    await hass.async_block_till_done()
-    assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
-
-    # Non-clobbering guard if user registered their own custom dashboard at kraut-control
-    hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH] = object()  # type: ignore[assignment]
-    hass.config_entries.async_update_entry(
-        t1,
-        options={**t1.options, CONF_REGISTER_SIDEBAR_DASHBOARD: True},
-    )
-    await hass.async_block_till_done()
-    await async_sync_sidebar_dashboard(hass)
-    assert not isinstance(
-        hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH],
-        KrautControlLovelaceDashboard,
-    )
 
 
 async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
@@ -1174,7 +1209,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert len(spark_cards) == 1
     assert spark_cards[0]["grid_options"] == {"columns": "full", "rows": 2}
 
-    # Step 7: overview view and standalone overview section use full-width custom:kraut-control-overview-card
+    # Overview view and standalone overview section use full-width custom:kraut-control-overview-card
     ov_view = build_view_config(hass, view="overview", language="en")
     assert len(ov_view["sections"]) == 2
     assert ov_view["sections"][0]["cards"] == [
@@ -1200,7 +1235,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
         }
     ]
 
-    # Step 5: drying_curing section uses full-width custom:kraut-control-curing-card
+    # drying_curing section uses full-width custom:kraut-control-curing-card
     hass.states.async_set("sensor.r10_jar_rh", "61.0")
     jar_flow = await hass.config_entries.subentries.async_init(
         (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
@@ -1677,57 +1712,17 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_precedence(
-    hass: HomeAssistant,
-) -> None:
-    """Verify no empty reload flash, no panel-event spam, ER live sync, and exact name resolution."""
+def _make_prec_tent_dash_entry() -> Any:
+    """Build ``Tent-1`` with flowering and veg phase recipes for dashboard sync/precedence tests."""
     from types import MappingProxyType
-    from unittest.mock import patch
-
-    from homeassistant.components.lovelace import LovelaceData
-    from homeassistant.components.lovelace.const import (
-        LOVELACE_DATA,
-        MODE_STORAGE,
-    )
-    from homeassistant.helpers import entity_registry as er
 
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
-        CONF_DAY_LEAF_TEMP_OFFSET_C,
         CONF_RECIPE_NAME,
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_SHOW_FIELD_GUIDE,
-        SERVICE_EXPORT_DASHBOARD_CONFIG,
         SUBENTRY_TYPE_PHASE_RECIPE,
     )
-    from custom_components.kraut_control.frontend import (
-        async_sync_sidebar_dashboard,
-        build_section_config,
-        build_view_config,
-    )
-    from custom_components.kraut_control.frontend.dashboard.common import _resolve_entry_in_list
-    from custom_components.kraut_control.identifiers import entity_unique_id
 
-    # Empty dashboard fallback carries mdi:sprout icon
-    empty_dash = build_dashboard_config(hass, language="en")
-    assert empty_dash["views"][0]["icon"] == "mdi:sprout"
-
-    hass.data[LOVELACE_DATA] = LovelaceData(
-        resource_mode=MODE_STORAGE,
-        dashboards={None: None},  # type: ignore[dict-item]
-        resources=None,  # type: ignore[arg-type]
-        yaml_dashboards={},
-    )
-    panel_events: list[Any] = []
-    lovelace_events: list[Any] = []
-    hass.bus.async_listen("panels_updated", panel_events.append)
-    hass.bus.async_listen("lovelace_updated", lovelace_events.append)
-
-    hass.states.async_set("sensor.prec_t", "24.0")
-    hass.states.async_set("sensor.prec_h", "55.0")
-    hass.states.async_set("fan.prec_ex", "on", {"percentage": 40})
-    # Similar names sharing the same slug ("tent_1") test strict resolution precedence.
-    t_dash = make_growbox_entry(
+    return make_growbox_entry(
         entry_id="01KRAUTPRECDASH0000001",
         unique_id="prec_tent_dash",
         name="Tent-1",
@@ -1764,6 +1759,42 @@ async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_prece
             },
         ],
     )
+
+
+async def test_dashboard_panel_sync_reload_guard_and_entity_registry_updates(
+    hass: HomeAssistant,
+) -> None:
+    """Verify no empty reload flash, no panel-event spam, and coalesced ER/option live sync."""
+    from homeassistant.components.lovelace import LovelaceData
+    from homeassistant.components.lovelace.const import (
+        LOVELACE_DATA,
+        MODE_STORAGE,
+    )
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import CONF_DAY_LEAF_TEMP_OFFSET_C
+    from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
+    from custom_components.kraut_control.identifiers import entity_unique_id
+
+    # Empty dashboard fallback carries mdi:sprout icon
+    empty_dash = build_dashboard_config(hass, language="en")
+    assert empty_dash["views"][0]["icon"] == "mdi:sprout"
+
+    hass.data[LOVELACE_DATA] = LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={None: None},  # type: ignore[dict-item]
+        resources=None,  # type: ignore[arg-type]
+        yaml_dashboards={},
+    )
+    panel_events: list[Any] = []
+    lovelace_events: list[Any] = []
+    hass.bus.async_listen("panels_updated", panel_events.append)
+    hass.bus.async_listen("lovelace_updated", lovelace_events.append)
+
+    hass.states.async_set("sensor.prec_t", "24.0")
+    hass.states.async_set("sensor.prec_h", "55.0")
+    hass.states.async_set("fan.prec_ex", "on", {"percentage": 40})
+    t_dash = _make_prec_tent_dash_entry()
     t_dash.add_to_hass(hass)
     assert await hass.config_entries.async_setup(t_dash.entry_id)
     await hass.async_block_till_done()
@@ -1815,6 +1846,36 @@ async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_prece
     await t_dash.runtime_data.coordinator.async_update_run_metadata(genetics_type="autoflower")
     await hass.async_block_till_done()
     assert len(lovelace_events) >= 1
+
+    assert await hass.config_entries.async_unload(t_dash.entry_id)
+
+
+async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
+    hass: HomeAssistant,
+) -> None:
+    """Verify exact name resolution, recipe badge visibility, sparse fallbacks, and YAML export."""
+    from unittest.mock import patch
+
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.const import (
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        CONF_SHOW_FIELD_GUIDE,
+        SERVICE_EXPORT_DASHBOARD_CONFIG,
+    )
+    from custom_components.kraut_control.frontend import (
+        build_section_config,
+        build_view_config,
+    )
+    from custom_components.kraut_control.frontend.dashboard.common import _resolve_entry_in_list
+
+    hass.states.async_set("sensor.prec_t", "24.0")
+    hass.states.async_set("sensor.prec_h", "55.0")
+    hass.states.async_set("fan.prec_ex", "on", {"percentage": 40})
+    t_dash = _make_prec_tent_dash_entry()
+    t_dash.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(t_dash.entry_id)
+    await hass.async_block_till_done()
 
     # Second tent named "Tent 1" (same slug as "Tent-1") resolves accurately by exact name.
     t_space = make_growbox_entry(
@@ -1875,6 +1936,7 @@ async def test_dashboard_panel_sync_reload_guard_entity_registry_and_entry_prece
     # Disabling all canopy sensors omits the Canopy section (no orphan heading);
     # monitor-only tents still populate Devices & Control with Regulated Devices (Climate Sensors),
     # while a truly empty entry (no adapters and no climate probes) falls back to markdown.
+    ent_reg = er.async_get(hass)
     for item in er.async_entries_for_config_entry(ent_reg, t_space.entry_id):
         if item.unique_id.endswith(("leaf_vpd", "canopy_temperature", "canopy_humidity")):
             ent_reg.async_update_entity(item.entity_id, disabled_by=er.RegistryEntryDisabler.USER)

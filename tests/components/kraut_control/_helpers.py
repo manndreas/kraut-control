@@ -77,7 +77,7 @@ from custom_components.kraut_control.engine import (
 from custom_components.kraut_control.frontend.export_zip_view import KrautControlExportZipView
 from custom_components.kraut_control.identifiers import entity_unique_id
 
-DEFAULT_TICK_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+_DEFAULT_TICK_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
 
 def _build_entry_device_bindings(
@@ -324,7 +324,7 @@ def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 def make_tick(
-    now_utc: datetime = DEFAULT_TICK_NOW,
+    now_utc: datetime = _DEFAULT_TICK_NOW,
     *,
     local_time: time | None = None,
     operating_mode: OperatingMode = OperatingMode.AUTOPILOT,

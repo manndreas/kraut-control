@@ -260,8 +260,11 @@ async def test_irrigation_overview_multi_zone_en_de_and_ws_handler(hass: HomeAss
     assert z1["name"] == "Coco Drip"
     assert z1["target_vwc_band"] == (35.0, 62.0)
     assert "vwc_status" not in z1
+    assert z1["ec"] is not None
     assert z1["ec"]["status"] == "low"
+    assert z1["ph"] is not None
     assert z1["ph"]["status"] == "high"
+    assert z1["water_temp"] is not None
     assert z1["water_temp"]["status"] == "unavailable"
     assert z1["can_water_now"] is True
     assert z1["can_reset_lockout"] is False
@@ -468,8 +471,10 @@ async def test_irrigation_overview_pulsing_soaking_lockout_and_advisor_budget_ca
     cap_res = build_irrigation_overview_response(hass, growbox="Irr Widget Tent", language="en")
     assert cap_res["zones"][0]["effective_pulse_seconds"] == 30.0
     assert cap_res["zones"][0]["pulse_cap_reason"] == "watchdog"
-    assert cap_res["zones"][0]["water_temp"]["value"] == 24.0
-    assert cap_res["zones"][0]["water_temp"]["status"] == "ok"
+    cap_water_temp = cap_res["zones"][0]["water_temp"]
+    assert cap_water_temp is not None
+    assert cap_water_temp["value"] == 24.0
+    assert cap_water_temp["status"] == "ok"
     assert cap_res["zones"][0]["vwc_pct"] == 35.0
     assert cap_res["zones"][1]["effective_pulse_seconds"] == 0.0
     assert cap_res["zones"][1]["can_water_now"] is False
@@ -837,6 +842,7 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
         ),
     )
     ready_res = build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="de")
+    assert ready_res["drying"] is not None
     assert ready_res["drying"]["equilibrium_state"] == "ready"
     assert ready_res["drying"]["equilibrium_pct"] == 100.0
 
@@ -852,6 +858,7 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
     near_ready_res = build_curing_overview_response(
         hass, growbox="Dry Cure Widget Tent", language="en"
     )
+    assert near_ready_res["drying"] is not None
     assert near_ready_res["drying"]["equilibrium_ready"] is False
     assert near_ready_res["drying"]["equilibrium_hours"] == 23.9
     assert near_ready_res["drying"]["equilibrium_pct"] == 99.8
@@ -883,12 +890,11 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
                 ),
             ),
         )
-        assert (
-            build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
-                "drying"
-            ]["equilibrium_state"]
-            == expected_state
-        )
+        rh_drying = build_curing_overview_response(
+            hass, growbox="Dry Cure Widget Tent", language="en"
+        )["drying"]
+        assert rh_drying is not None
+        assert rh_drying["equilibrium_state"] == expected_state
 
     # Jar at 63.96% with burp_needed=False stays elevated
     jar1_snap = orig_data.snapshot.curing_containers[0]
@@ -914,12 +920,11 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
         orig_data,
         result=replace(orig_data.result, growbox_metrics=None),
     )
-    assert (
-        build_curing_overview_response(hass, growbox="Dry Cure Widget Tent", language="en")[
-            "drying"
-        ]["equilibrium_state"]
-        == "unavailable"
-    )
+    unavail_drying = build_curing_overview_response(
+        hass, growbox="Dry Cure Widget Tent", language="en"
+    )["drying"]
+    assert unavail_drying is not None
+    assert unavail_drying["equilibrium_state"] == "unavailable"
 
     # Cold start (coord.data is None) falls back cleanly to live HA states + stored counters
     coord.data = None
@@ -931,6 +936,7 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
             hass, growbox="Dry Cure Widget Tent", language="en"
         )
         assert cold_near["found"] is True
+        assert cold_near["drying"] is not None
         assert cold_near["drying"]["equilibrium_ready"] is False
         assert cold_near["drying"]["equilibrium_hours"] == 23.9
         assert cold_near["drying"]["equilibrium_pct"] == 99.8
@@ -942,6 +948,7 @@ async def test_curing_overview_drying_equilibrium_states_and_cold_start(
             hass, growbox="Dry Cure Widget Tent", language="en"
         )
         assert cold_res["found"] is True
+        assert cold_res["drying"] is not None
         assert cold_res["drying"]["equilibrium_hours"] == 12.0
         assert cold_res["containers"][0]["burp_needed"] is True
     finally:

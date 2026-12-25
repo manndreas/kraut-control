@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from datetime import timedelta
 from types import MappingProxyType
 from typing import Any
@@ -14,6 +15,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
@@ -56,7 +58,7 @@ from ._helpers import (
 
 async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hold(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify Advisor/Standby never shuts off external pumps, shared-pump dedup, & room vent hold."""
     from homeassistant.core import Context
@@ -378,16 +380,19 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     )
 
 
-async def test_service_failure_isolation_priority_order_delayed_save_and_lung_room_conflict(
+async def _setup_iso_tent_a(
     hass: HomeAssistant,
-    freezer: Any,
-) -> None:
-    """Verify P0 irrigation runs despite light failure, routine ticks delay-save, & room conflicts."""
+    freezer: FrozenDateTimeFactory,
+) -> tuple[
+    config_entries.ConfigEntry,
+    Any,
+    list[tuple[str, str]],
+    dict[str, bool],
+    Callable[[ServiceCall], Coroutine[Any, Any, None]],
+]:
+    """Create Iso Tent A with irrigation zone, Conflict Room, and service call recorders."""
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T06:00:00+00:00")
-    import asyncio
-    from unittest.mock import patch
-
     from homeassistant.exceptions import HomeAssistantError
 
     from custom_components.kraut_control.const import (
@@ -397,13 +402,10 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
         CONF_IRRIGATION_MODE,
         CONF_MAX_PULSE_WATCHDOG_SECONDS,
         CONF_PULSE_SECONDS,
-        CONF_ROOM_DEHUMIDIFIER,
         CONF_SUBSTRATE_TYPE,
         CONF_ZONE_NAME,
-        SHARED_LUNG_ROOM_NEW,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
-    from custom_components.kraut_control.engine import IrrigationZonePersistentState
 
     dispatch_order: list[tuple[str, str]] = []
     fail_light = {"on": False}
@@ -508,6 +510,22 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     assert loaded_a is not None
     coord_a = loaded_a.runtime_data.coordinator
     expire_startup_grace(coord_a)
+    return loaded_a, coord_a, dispatch_order, fail_light, _rec_switch
+
+
+async def test_service_failure_isolation_priority_order_and_delayed_save(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify P0 irrigation runs despite light failure and routine ticks use delayed saves."""
+    import asyncio
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.engine import IrrigationZonePersistentState
+
+    _entry_a, coord_a, dispatch_order, fail_light, _rec_switch = await _setup_iso_tent_a(
+        hass, freezer
+    )
     sub_id = next(iter(coord_a.irrigation_zone_subentries)).subentry_id
 
     # P0 watchdog valve close must run before a failing P3 light command; the tick stays healthy
@@ -553,6 +571,18 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
         await asyncio.gather(coord_a.async_refresh(), coord_a.async_refresh())
         assert spy_save.await_count == 0
         assert spy_delay.call_count >= 1
+
+
+async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Conflicting Lung Room hardware preserves canonical targets and flags config mismatch."""
+    from custom_components.kraut_control.const import SHARED_LUNG_ROOM_NEW
+
+    _entry_a, coord_a, _dispatch_order, _fail_light, _rec_switch = await _setup_iso_tent_a(
+        hass, freezer
+    )
 
     # Conflicting hardware under the same room name preserves canonical targets and surfaces
     # lung_room_config_mismatch.
@@ -610,8 +640,6 @@ async def test_service_failure_isolation_priority_order_delayed_save_and_lung_ro
     assert dup_err.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
 
     # Simulate a legacy/storage-level conflicting subentry directly to verify runtime mismatch guard
-    from types import MappingProxyType
-
     hass.config_entries.async_add_subentry(
         entry_b,
         config_entries.ConfigSubentry(
@@ -1973,25 +2001,13 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
     assert not has_shared_room(domain_arbiter, room_key)
 
 
-async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
+async def _setup_safety_guard_tent(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> None:
-    """Verify live leak guard, TOCTOU lock validation, P0-before-P1 sorting, and stale VWC/jar faults."""
-    import asyncio
-    from datetime import datetime
-    from types import MappingProxyType
-
-    import pytest
+) -> tuple[MockConfigEntry, Any, str]:
+    """Create Safety Guard Tent with irrigation bed, curing jar, and leak/aux sensors."""
     from homeassistant.config_entries import ConfigSubentry
-    from homeassistant.exceptions import ServiceValidationError
 
-    from custom_components.kraut_control.adapters import (
-        AdapterWriteResult,
-        HardwareAdapter,
-        SwitchActuatorAdapter,
-        SwitchedPowerAdapter,
-    )
     from custom_components.kraut_control.const import (
         CONF_CO2_SENSOR,
         CONF_CONTAINER_HUMIDITY_SENSOR,
@@ -2003,28 +2019,9 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
         CONF_PPFD_SENSOR,
         CONF_SOIL_MOISTURE_SENSOR,
         CONF_ZONE_NAME,
-        DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
         IRRIGATION_MODE_MOISTURE_AUTOPILOT,
         SUBENTRY_TYPE_CURING_CONTAINER,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
-    from custom_components.kraut_control.coordinator.dispatch import async_dispatch_tick_commands
-    from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
-    from custom_components.kraut_control.engine import (
-        ActuatorCommand,
-        ActuatorRole,
-        ControllerStatus,
-        IrrigationMode,
-        IrrigationZoneConfig,
-        IrrigationZonePersistentState,
-        IrrigationZoneResult,
-        IrrigationZoneStatus,
-        IrrigationZoneTelemetry,
-        OperatingMode,
-        PersistentCounters,
-        PriorityTier,
-        RangeBand,
-        TickResult,
     )
 
     await hass.config.async_set_time_zone("UTC")
@@ -2099,6 +2096,26 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
     coord = entry.runtime_data.coordinator
     expire_startup_grace(entry.runtime_data)
     irr_sid = coord.irrigation_zone_subentries[0].subentry_id
+    return entry, coord, irr_sid
+
+
+async def test_live_leak_guard_toctou_locks_and_fail_closed_watering(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify live leak camera guard, TOCTOU lock validation, and fail-closed manual watering."""
+    import asyncio
+
+    import pytest
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.kraut_control.adapters import (
+        SwitchActuatorAdapter,
+        SwitchedPowerAdapter,
+    )
+    from custom_components.kraut_control.engine import ActuatorRole, OperatingMode
+
+    entry, coord, irr_sid = await _setup_safety_guard_tent(hass, freezer)
 
     # 1) Live leak immediately blocks camera_capture_block_key before the next tick refreshes status.
     assert coord.camera_capture_block_key() is None
@@ -2170,7 +2187,39 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
     assert mains_err.value.translation_placeholders["entity_id"] == "switch.sf_pump_mains"
     hass.states.async_set("switch.sf_pump_mains", "on")
 
-    # 4) Dispatch ordering sorts high_irr and high_tent so P0 cutoffs always dispatch ahead of P1.
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+
+async def test_priority_dispatch_sorting_and_stale_aux_sensor_faults(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify P0-before-P1 dispatch sorting and stale VWC/jar/PPFD/CO2 sensor faults."""
+    from datetime import datetime
+
+    from custom_components.kraut_control.adapters import AdapterWriteResult, HardwareAdapter
+    from custom_components.kraut_control.const import DEFAULT_CURING_SENSOR_STALENESS_SECONDS
+    from custom_components.kraut_control.coordinator.dispatch import async_dispatch_tick_commands
+    from custom_components.kraut_control.coordinator.irrigation import IrrigationZoneRuntime
+    from custom_components.kraut_control.engine import (
+        ActuatorCommand,
+        ActuatorRole,
+        ControllerStatus,
+        IrrigationMode,
+        IrrigationZoneConfig,
+        IrrigationZonePersistentState,
+        IrrigationZoneResult,
+        IrrigationZoneStatus,
+        IrrigationZoneTelemetry,
+        PersistentCounters,
+        PriorityTier,
+        RangeBand,
+        TickResult,
+    )
+
+    entry, coord, irr_sid = await _setup_safety_guard_tent(hass, freezer)
+
+    # 1) Dispatch ordering sorts high_irr and high_tent so P0 cutoffs always dispatch ahead of P1.
     dispatch_log: list[str] = []
 
     class _RecordingAdapter(HardwareAdapter):
@@ -2308,7 +2357,7 @@ async def test_live_leak_toctou_locks_priority_dispatch_and_stale_vwc_faults(
         "fan.tent_p1:P1_CROP_AND_MOLD_GUARD:on",
     ]
 
-    # 5) Stale VWC soil moisture, BLE curing jar, PPFD, and CO2 sensors are ignored as None and
+    # 2) Stale VWC soil moisture, BLE curing jar, PPFD, and CO2 sensors are ignored as None and
     #    surfaced as sensor_stale faults (keeping primary temp/RH fresh).
     freezer.tick(timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS + 120))
     hass.states.async_set("sensor.sf_t", "24.1")

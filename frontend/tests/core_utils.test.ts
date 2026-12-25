@@ -423,7 +423,7 @@ describe("writeTextToClipboard", () => {
   });
 });
 
-describe("shared P10 primitives (format, status, cards/shared, markdown, bullet_gauge)", () => {
+describe("shared card and runtime primitives (format, status, cards/shared, markdown, bullet_gauge)", () => {
   it("formats remaining ISO durations, climate context, and wrap-safe trailing words", () => {
     const baseMs = Date.parse("2026-06-01T12:00:00Z");
     expect(formatRemainingFromIso(null, baseMs, "en")).toBeNull();

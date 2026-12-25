@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import {
   activeZoneDeadlineIso,
@@ -29,306 +29,326 @@ import {
   makeIrrigationZone as makeZone,
 } from "./fixtures/payloads.ts";
 
-test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and tones", () => {
-  // Dynamic ±20% padded window around [35, 62] -> [15, 82]
-  const coco = computeVwcGauge(46.5, [35, 62], false);
-  assert.ok(coco);
-  assert.equal(coco.scaleMin, 15);
-  assert.equal(coco.scaleMax, 82);
-  assert.equal(coco.status, "in_band");
-  assert.ok(
-    coco.needlePct !== null && coco.needlePct > coco.lowPct && coco.needlePct < coco.highPct,
-  );
+describe("pure irrigation helpers", () => {
+  test("compute dynamic VWC gauges, status icons, status tones, and localized formatting", () => {
+    // Dynamic ±20% padded window around [35, 62] -> [15, 82]
+    const coco = computeVwcGauge(46.5, [35, 62], false);
+    assert.ok(coco);
+    assert.equal(coco.scaleMin, 15);
+    assert.equal(coco.scaleMax, 82);
+    assert.equal(coco.status, "in_band");
+    assert.ok(
+      coco.needlePct !== null && coco.needlePct > coco.lowPct && coco.needlePct < coco.highPct,
+    );
 
-  // Dry reading below padded scale expands window cleanly (clamped >= 0)
-  const dry = computeVwcGauge(10, [45, 56], false);
-  assert.ok(dry);
-  assert.equal(dry.status, "dry");
-  assert.equal(dry.scaleMin, 7);
-  assert.ok(dry.needlePct !== null && dry.needlePct < dry.lowPct);
+    // Dry reading below padded scale expands window cleanly (clamped >= 0)
+    const dry = computeVwcGauge(10, [45, 56], false);
+    assert.ok(dry);
+    assert.equal(dry.status, "dry");
+    assert.equal(dry.scaleMin, 7);
+    assert.ok(dry.needlePct !== null && dry.needlePct < dry.lowPct);
 
-  // Wet reading above target band
-  const wet = computeVwcGauge(92, [50, 68], false);
-  assert.ok(wet);
-  assert.equal(wet.status, "wet");
-  assert.equal(wet.scaleMax, 95);
+    // Wet reading above target band
+    const wet = computeVwcGauge(92, [50, 68], false);
+    assert.ok(wet);
+    assert.equal(wet.status, "wet");
+    assert.equal(wet.scaleMax, 95);
 
-  // Unavailable VWC omits needle
-  const unavail = computeVwcGauge(null, [35, 62], true);
-  assert.ok(unavail);
-  assert.equal(unavail.status, "unavailable");
-  assert.equal(unavail.needlePct, null);
+    // Unavailable VWC omits needle
+    const unavail = computeVwcGauge(null, [35, 62], true);
+    assert.ok(unavail);
+    assert.equal(unavail.status, "unavailable");
+    assert.equal(unavail.needlePct, null);
 
-  // Invalid band returns null
-  assert.equal(computeVwcGauge(50, null, false), null);
-  assert.equal(computeVwcGauge(50, [60, 40], false), null);
+    // Invalid band returns null
+    assert.equal(computeVwcGauge(50, null, false), null);
+    assert.equal(computeVwcGauge(50, [60, 40], false), null);
 
-  // Icons & tones across all 12 IrrigationZoneStatus values
-  for (const st of [
-    "idle",
-    "pulsing",
-    "soaking",
-    "manual_pulse",
-    "dark_window_blocked",
-    "leak_sensor_unavailable",
-    "locked_leak",
-    "locked_empty_reservoir",
-    "locked_daily_cap",
-    "locked_pulse_watchdog",
-    "locked_no_moisture_response",
-    "standby",
-  ]) {
-    assert.ok(zoneStatusIcon(st).startsWith("mdi:"));
-  }
-  assert.equal(zoneStatusIcon("idle", true, false), "mdi:pump-off");
-  assert.equal(zoneStatusIcon("idle", false, true), "mdi:pause-circle-outline");
-  assert.equal(zoneStatusIcon("locked_leak", true, false), "mdi:pipe-leak");
-  assert.equal(zoneStatusTone("error", "locked_leak"), "error");
-  assert.equal(zoneStatusTone("warning", "leak_sensor_unavailable"), "warn");
-  assert.equal(zoneStatusTone("ok", "idle", true, false), "warn");
-  assert.equal(zoneStatusTone("ok", "idle", false, true), "warn");
-  assert.equal(zoneStatusTone("active", "pulsing"), "active");
-  assert.equal(zoneStatusTone("info", "soaking"), "info");
-  assert.equal(zoneStatusTone("info", "dark_window_blocked"), "muted");
-  assert.equal(zoneStatusTone("ok", "idle"), "ok");
-
-  // Formatting (including >= 5m minute rollover and German localization)
-  assert.equal(formatDecimal(1.85, 2, "en"), "1.85");
-  assert.equal(formatDecimal(1.85, 2, "de"), "1,85");
-  assert.equal(formatSecondsShort(36, "en"), "36 s");
-  assert.equal(formatSecondsShort(6.5, "de"), "6,5 s");
-  assert.equal(formatSecondsShort(300, "en"), "5m");
-  assert.equal(formatSecondsShort(1840, "en"), "30m 40s");
-  assert.equal(formatSecondsShort(300, "de"), "5\u00a0Min.");
-  assert.equal(formatSecondsShort(1840, "de"), "30\u00a0Min. 40\u00a0s");
-  assert.equal(formatSecondsShort(Number.NaN, "en"), "0 s");
-
-  // Lockout reason capitalization (DE vs EN)
-  assert.equal(
-    formatLockoutReason("kein Bodenfeuchte-Anstieg nach Bewässerung", "de"),
-    "Kein Bodenfeuchte-Anstieg nach Bewässerung",
-  );
-  assert.equal(formatLockoutReason("water leak detected", "en"), "water leak detected");
-  assert.equal(formatLockoutReason(null, "de"), "");
-
-  // Effective pulse & next interval helpers rely on backend-computed fields
-  assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: 8 })), 8);
-  assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: -5 })), 0);
-  assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: Number.NaN })), 0);
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
-      "autopilot",
-    ),
-    "2026-12-19T18:00:00Z",
-  );
-  assert.equal(
-    nextIntervalTargetIso(makeZone({ mode: "interval", next_interval_at_iso: null }), "autopilot"),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({ mode: "moisture_autopilot", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({ mode: "interval", is_locked: true, next_interval_at_iso: "2026-12-19T18:00:00Z" }),
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({
-        mode: "interval",
-        status: "leak_sensor_unavailable",
-        next_interval_at_iso: "2026-12-19T18:00:00Z",
-      }),
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({
-        mode: "interval",
-        actuator_unavailable: true,
-        next_interval_at_iso: "2026-12-19T18:00:00Z",
-      }),
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({
-        mode: "interval",
-        actuator_excluded: true,
-        next_interval_at_iso: "2026-12-19T18:00:00Z",
-      }),
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({
-        mode: "interval",
-        daily_runtime_s: 180,
-        daily_max_s: 180,
-        next_interval_at_iso: "2026-12-19T18:00:00Z",
-      }),
-      "autopilot",
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
-      "advisor",
-    ),
-    null,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+    // Icons & tones across all 12 IrrigationZoneStatus values
+    for (const st of [
+      "idle",
+      "pulsing",
+      "soaking",
+      "manual_pulse",
+      "dark_window_blocked",
+      "leak_sensor_unavailable",
+      "locked_leak",
+      "locked_empty_reservoir",
+      "locked_daily_cap",
+      "locked_pulse_watchdog",
+      "locked_no_moisture_response",
       "standby",
-    ),
-    null,
-  );
+    ]) {
+      assert.ok(zoneStatusIcon(st).startsWith("mdi:"));
+    }
+    assert.equal(zoneStatusIcon("idle", true, false), "mdi:pump-off");
+    assert.equal(zoneStatusIcon("idle", false, true), "mdi:pause-circle-outline");
+    assert.equal(zoneStatusIcon("locked_leak", true, false), "mdi:pipe-leak");
+    assert.equal(zoneStatusTone("error", "locked_leak"), "error");
+    assert.equal(zoneStatusTone("warning", "leak_sensor_unavailable"), "warn");
+    assert.equal(zoneStatusTone("ok", "idle", true, false), "warn");
+    assert.equal(zoneStatusTone("ok", "idle", false, true), "warn");
+    assert.equal(zoneStatusTone("active", "pulsing"), "active");
+    assert.equal(zoneStatusTone("info", "soaking"), "info");
+    assert.equal(zoneStatusTone("info", "dark_window_blocked"), "muted");
+    assert.equal(zoneStatusTone("ok", "idle"), "ok");
 
-  // Countdown formatting (EN & DE) + interval formatting without frozen seconds
-  const now = Date.parse("2026-12-18T20:00:00Z");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now), "14 s");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:04:12Z", now), "4m 12s");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now), "5m");
-  assert.equal(formatRemainingCountdown("2026-12-18T21:15:00Z", now), "1h 15m");
-  assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now), "2h");
-  assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now, "de"), "14\u00a0s");
-  assert.equal(
-    formatRemainingCountdown("2026-12-18T20:04:12Z", now, "de"),
-    "4\u00a0Min. 12\u00a0s",
-  );
-  assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now, "de"), "5\u00a0Min.");
-  assert.equal(
-    formatRemainingCountdown("2026-12-18T21:15:00Z", now, "de"),
-    "1\u00a0Std. 15\u00a0Min.",
-  );
-  assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
-  assert.equal(formatRemainingCountdown("2026-12-18T19:59:00Z", now), null);
-  assert.equal(formatRemainingCountdown("not-a-date", now), null);
-  assert.equal(formatIntervalRemaining("2026-12-18T20:00:42Z", now, "en"), "soon");
-  assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "en"), "15m");
-  assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "de"), "15\u00a0Min.");
-  assert.equal(formatIntervalRemaining("2026-12-18T21:30:00Z", now, "en"), "1h 30m");
-  assert.equal(formatIntervalRemaining("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
-  assert.equal(formatIntervalRemaining("2026-12-18T19:59:00Z", now, "en"), null);
-  assert.equal(formatIntervalRemaining(null, now, "en"), null);
+    // Formatting (including >= 5m minute rollover and German localization)
+    assert.equal(formatDecimal(1.85, 2, "en"), "1.85");
+    assert.equal(formatDecimal(1.85, 2, "de"), "1,85");
+    assert.equal(formatSecondsShort(36, "en"), "36 s");
+    assert.equal(formatSecondsShort(6.5, "de"), "6,5 s");
+    assert.equal(formatSecondsShort(300, "en"), "5m");
+    assert.equal(formatSecondsShort(1840, "en"), "30m 40s");
+    assert.equal(formatSecondsShort(300, "de"), "5\u00a0Min.");
+    assert.equal(formatSecondsShort(1840, "de"), "30\u00a0Min. 40\u00a0s");
+    assert.equal(formatSecondsShort(Number.NaN, "en"), "0 s");
 
-  // Relative past formatting & idle refresh detection
-  const L = IRRIGATION_CARD_I18N.en;
-  assert.equal(formatRelativePast("2026-12-18T19:59:40Z", now, L), L.ago_just_now);
-  assert.equal(formatRelativePast("2026-12-18T19:45:00Z", now, L), "15m ago");
-  assert.equal(formatRelativePast("2026-12-18T18:00:00Z", now, L), "2h ago");
-  assert.equal(formatRelativePast("2026-12-18T17:45:00Z", now, L), "2h 15m ago");
-  assert.equal(formatRelativePast("2026-12-16T20:00:00Z", now, L), "2d ago");
-  assert.equal(formatRelativePast(null, now, L), null);
-  assert.equal(
-    hasRelativeWateringTimestamp([makeZone({ last_watered_iso: "2026-12-18T19:00:00Z" })], now),
-    true,
-  );
-  assert.equal(
-    hasRelativeWateringTimestamp([makeZone({ last_watered_iso: "2026-12-16T19:00:00Z" })], now),
-    false,
-  );
-  assert.equal(hasRelativeWateringTimestamp([makeZone({ last_watered_iso: null })], now), false);
+    // Lockout reason capitalization (DE vs EN)
+    assert.equal(
+      formatLockoutReason("kein Bodenfeuchte-Anstieg nach Bewässerung", "de"),
+      "Kein Bodenfeuchte-Anstieg nach Bewässerung",
+    );
+    assert.equal(formatLockoutReason("water leak detected", "en"), "water leak detected");
+    assert.equal(formatLockoutReason(null, "de"), "");
+  });
 
-  // Budget tones (including 0 s daily max), active/expired timers & disabled reasons
-  assert.equal(dailyBudgetTone(50), "ok");
-  assert.equal(dailyBudgetTone(50, 180), "ok");
-  assert.equal(dailyBudgetTone(0, 0), "error");
-  assert.equal(dailyBudgetTone(85), "warn");
-  assert.equal(dailyBudgetTone(100), "error");
-  assert.equal(hasActiveIrrigationTimer([makeZone()], now), false);
-  const activeZone = makeZone({ is_pulsing: true, pulse_ends_at_iso: "2026-12-18T20:01:00Z" });
-  assert.equal(activeZoneDeadlineIso(activeZone), "2026-12-18T20:01:00Z");
-  assert.equal(hasActiveIrrigationTimer([activeZone], now), true);
-  assert.equal(hasActiveIrrigationTimer([activeZone], Date.parse("2026-12-18T20:02:00Z")), false);
-  assert.equal(expiredActiveTimerKey([activeZone], now), null);
-  assert.equal(
-    expiredActiveTimerKey([activeZone], Date.parse("2026-12-18T20:01:03Z")),
-    "zone_1:2026-12-18T20:01:00Z",
-  );
-  assert.equal(waterNowDisabledReason(makeZone(), "autopilot", L), null);
-  assert.equal(
-    waterNowDisabledReason(makeZone({ can_water_now: false, is_pulsing: true }), "autopilot", L),
-    L.water_now_running,
-  );
-  assert.equal(
-    waterNowDisabledReason(makeZone({ can_water_now: false, is_locked: true }), "autopilot", L),
-    L.water_now_disabled_locked,
-  );
-  assert.equal(
-    waterNowDisabledReason(makeZone({ can_water_now: false, leak_detected: true }), "autopilot", L),
-    L.water_now_disabled_leak,
-  );
-  assert.equal(
-    waterNowDisabledReason(
-      makeZone({ can_water_now: false, leak_sensor_unavailable: true }),
-      "autopilot",
-      L,
-    ),
-    L.water_now_disabled_leak_unavailable,
-  );
-  assert.equal(
-    nextIntervalTargetIso(
-      makeZone({
-        mode: "interval",
-        leak_sensor_unavailable: true,
-        next_interval_at_iso: "2026-12-19T18:00:00Z",
-      }),
-      "autopilot",
-    ),
-    null,
-  );
-  assert.equal(
-    waterNowDisabledReason(
-      makeZone({ can_water_now: false, reservoir_empty: true }),
-      "autopilot",
-      L,
-    ),
-    L.water_now_disabled_reservoir,
-  );
-  assert.equal(
-    waterNowDisabledReason(makeZone({ can_water_now: false }), "advisor", L),
-    L.water_now_disabled_advisor,
-  );
-  assert.equal(
-    waterNowDisabledReason(
-      makeZone({ can_water_now: false, actuator_unavailable: true }),
-      "autopilot",
-      L,
-    ),
-    L.water_now_disabled_actuator_unavailable,
-  );
-  assert.equal(
-    waterNowDisabledReason(
-      makeZone({ can_water_now: false, actuator_excluded: true }),
-      "autopilot",
-      L,
-    ),
-    L.water_now_disabled_actuator_excluded,
-  );
-  assert.equal(
-    waterNowDisabledReason(
-      makeZone({ can_water_now: false, daily_runtime_s: 180, daily_max_s: 180 }),
-      "autopilot",
-      L,
-    ),
-    L.water_now_disabled_cap,
-  );
-  assert.equal(
-    waterNowDisabledReason(makeZone({ can_water_now: false, entities: {} }), "autopilot", L),
-    L.water_now_disabled_unavailable,
-  );
+  test("compute effective pulse seconds, next interval targets, and countdown or relative past formatting", () => {
+    // Effective pulse & next interval helpers rely on backend-computed fields
+    assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: 8 })), 8);
+    assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: -5 })), 0);
+    assert.equal(effectivePulseSeconds(makeZone({ effective_pulse_seconds: Number.NaN })), 0);
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+        "autopilot",
+      ),
+      "2026-12-19T18:00:00Z",
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({ mode: "interval", next_interval_at_iso: null }),
+        "autopilot",
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({ mode: "moisture_autopilot", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          is_locked: true,
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          status: "leak_sensor_unavailable",
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          leak_sensor_unavailable: true,
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+        "autopilot",
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          actuator_unavailable: true,
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          actuator_excluded: true,
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({
+          mode: "interval",
+          daily_runtime_s: 180,
+          daily_max_s: 180,
+          next_interval_at_iso: "2026-12-19T18:00:00Z",
+        }),
+        "autopilot",
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+        "advisor",
+      ),
+      null,
+    );
+    assert.equal(
+      nextIntervalTargetIso(
+        makeZone({ mode: "interval", next_interval_at_iso: "2026-12-19T18:00:00Z" }),
+        "standby",
+      ),
+      null,
+    );
+
+    // Countdown formatting (EN & DE) + interval formatting without frozen seconds
+    const now = Date.parse("2026-12-18T20:00:00Z");
+    assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now), "14 s");
+    assert.equal(formatRemainingCountdown("2026-12-18T20:04:12Z", now), "4m 12s");
+    assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now), "5m");
+    assert.equal(formatRemainingCountdown("2026-12-18T21:15:00Z", now), "1h 15m");
+    assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now), "2h");
+    assert.equal(formatRemainingCountdown("2026-12-18T20:00:14Z", now, "de"), "14\u00a0s");
+    assert.equal(
+      formatRemainingCountdown("2026-12-18T20:04:12Z", now, "de"),
+      "4\u00a0Min. 12\u00a0s",
+    );
+    assert.equal(formatRemainingCountdown("2026-12-18T20:05:00Z", now, "de"), "5\u00a0Min.");
+    assert.equal(
+      formatRemainingCountdown("2026-12-18T21:15:00Z", now, "de"),
+      "1\u00a0Std. 15\u00a0Min.",
+    );
+    assert.equal(formatRemainingCountdown("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
+    assert.equal(formatRemainingCountdown("2026-12-18T19:59:00Z", now), null);
+    assert.equal(formatRemainingCountdown("not-a-date", now), null);
+    assert.equal(formatIntervalRemaining("2026-12-18T20:00:42Z", now, "en"), "soon");
+    assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "en"), "15m");
+    assert.equal(formatIntervalRemaining("2026-12-18T20:15:00Z", now, "de"), "15\u00a0Min.");
+    assert.equal(formatIntervalRemaining("2026-12-18T21:30:00Z", now, "en"), "1h 30m");
+    assert.equal(formatIntervalRemaining("2026-12-18T22:00:00Z", now, "de"), "2\u00a0Std.");
+    assert.equal(formatIntervalRemaining("2026-12-18T19:59:00Z", now, "en"), null);
+    assert.equal(formatIntervalRemaining(null, now, "en"), null);
+
+    // Relative past formatting & idle refresh detection
+    const L = IRRIGATION_CARD_I18N.en;
+    assert.equal(formatRelativePast("2026-12-18T19:59:40Z", now, L), L.ago_just_now);
+    assert.equal(formatRelativePast("2026-12-18T19:45:00Z", now, L), "15m ago");
+    assert.equal(formatRelativePast("2026-12-18T18:00:00Z", now, L), "2h ago");
+    assert.equal(formatRelativePast("2026-12-18T17:45:00Z", now, L), "2h 15m ago");
+    assert.equal(formatRelativePast("2026-12-16T20:00:00Z", now, L), "2d ago");
+    assert.equal(formatRelativePast(null, now, L), null);
+    assert.equal(
+      hasRelativeWateringTimestamp([makeZone({ last_watered_iso: "2026-12-18T19:00:00Z" })], now),
+      true,
+    );
+    assert.equal(
+      hasRelativeWateringTimestamp([makeZone({ last_watered_iso: "2026-12-16T19:00:00Z" })], now),
+      false,
+    );
+    assert.equal(hasRelativeWateringTimestamp([makeZone({ last_watered_iso: null })], now), false);
+  });
+
+  test("compute daily budget tones, active/expired timer keys, and Water now disabled reasons", () => {
+    const now = Date.parse("2026-12-18T20:00:00Z");
+    const L = IRRIGATION_CARD_I18N.en;
+
+    // Budget tones (including 0 s daily max), active/expired timers & disabled reasons
+    assert.equal(dailyBudgetTone(50), "ok");
+    assert.equal(dailyBudgetTone(50, 180), "ok");
+    assert.equal(dailyBudgetTone(0, 0), "error");
+    assert.equal(dailyBudgetTone(85), "warn");
+    assert.equal(dailyBudgetTone(100), "error");
+    assert.equal(hasActiveIrrigationTimer([makeZone()], now), false);
+    const activeZone = makeZone({ is_pulsing: true, pulse_ends_at_iso: "2026-12-18T20:01:00Z" });
+    assert.equal(activeZoneDeadlineIso(activeZone), "2026-12-18T20:01:00Z");
+    assert.equal(hasActiveIrrigationTimer([activeZone], now), true);
+    assert.equal(hasActiveIrrigationTimer([activeZone], Date.parse("2026-12-18T20:02:00Z")), false);
+    assert.equal(expiredActiveTimerKey([activeZone], now), null);
+    assert.equal(
+      expiredActiveTimerKey([activeZone], Date.parse("2026-12-18T20:01:03Z")),
+      "zone_1:2026-12-18T20:01:00Z",
+    );
+    assert.equal(waterNowDisabledReason(makeZone(), "autopilot", L), null);
+    assert.equal(
+      waterNowDisabledReason(makeZone({ can_water_now: false, is_pulsing: true }), "autopilot", L),
+      L.water_now_running,
+    );
+    assert.equal(
+      waterNowDisabledReason(makeZone({ can_water_now: false, is_locked: true }), "autopilot", L),
+      L.water_now_disabled_locked,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, leak_detected: true }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_leak,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, leak_sensor_unavailable: true }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_leak_unavailable,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, reservoir_empty: true }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_reservoir,
+    );
+    assert.equal(
+      waterNowDisabledReason(makeZone({ can_water_now: false }), "advisor", L),
+      L.water_now_disabled_advisor,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, actuator_unavailable: true }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_actuator_unavailable,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, actuator_excluded: true }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_actuator_excluded,
+    );
+    assert.equal(
+      waterNowDisabledReason(
+        makeZone({ can_water_now: false, daily_runtime_s: 180, daily_max_s: 180 }),
+        "autopilot",
+        L,
+      ),
+      L.water_now_disabled_cap,
+    );
+    assert.equal(
+      waterNowDisabledReason(makeZone({ can_water_now: false, entities: {} }), "autopilot", L),
+      L.water_now_disabled_unavailable,
+    );
+  });
 });
 
 test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, and multi-zone views", async () => {
@@ -570,313 +590,343 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
   clearSpy.mockRestore();
 });
 
-test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down, capped/standby confirm, scoped errors, disabled hints, interval next, and document Escape", async () => {
-  const pushRef: { cb: ((payload: IrrigationOverviewPayload) => void) | null } = { cb: null };
-  let subscribeCalls = 0;
-  let resolveService!: () => void;
-  let rejectService!: (err: Error) => void;
+describe("KrautControlIrrigationCard interactive pulse, confirmation, and forecast flows", () => {
+  const mountPushIrrigationCard = async (options?: { failFirstSubscribe?: boolean }) => {
+    const pushRef: { cb: ((payload: IrrigationOverviewPayload) => void) | null } = { cb: null };
+    let subscribeCalls = 0;
+    let resolveService!: () => void;
+    let rejectService!: (err: Error) => void;
 
-  const { hass } = createMockHass({
-    subscribe: {
-      subscribeMessage: async (cb) => {
-        subscribeCalls += 1;
-        if (subscribeCalls === 1) {
-          throw new Error("transient subscribe error");
-        }
-        pushRef.cb = cb as (payload: IrrigationOverviewPayload) => void;
-        return () => {};
+    const { hass } = createMockHass({
+      subscribe: {
+        subscribeMessage: async (cb) => {
+          subscribeCalls += 1;
+          if (options?.failFirstSubscribe && subscribeCalls === 1) {
+            throw new Error("transient subscribe error");
+          }
+          pushRef.cb = cb as (payload: IrrigationOverviewPayload) => void;
+          return () => {};
+        },
       },
-    },
-    callWS: () => {
-      if (subscribeCalls === 1) {
-        throw new Error("initial fallback failed");
-      }
-      return makePayload();
-    },
-    callService: async () =>
-      await new Promise<void>((res, rej) => {
-        resolveService = res;
-        rejectService = rej;
+      callWS: () => {
+        if (options?.failFirstSubscribe && subscribeCalls === 1) {
+          throw new Error("initial fallback failed");
+        }
+        return makePayload();
+      },
+      callService: async () =>
+        await new Promise<void>((res, rej) => {
+          resolveService = res;
+          rejectService = rej;
+        }),
+    });
+
+    const card = await mountCard(KrautControlIrrigationCard, {
+      config: { growbox: "Flower Tent 1", language: "en", show_header: true },
+      hass,
+    });
+    return {
+      card,
+      pushRef,
+      getSubscribeCalls: () => subscribeCalls,
+      getServiceResolvers: () => ({ resolveService, rejectService }),
+    };
+  };
+
+  test("retries WS subscription after initial failure and drills down from an active pulse button", async () => {
+    const { card, pushRef, getSubscribeCalls } = await mountPushIrrigationCard({
+      failFirstSubscribe: true,
+    });
+
+    // Retry resets WsSubscriptionController so subscribeMessage is re-attempted (not stuck in fallback)
+    assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
+    card.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn")?.click();
+    await settle(card);
+    assert.equal(getSubscribeCalls(), 2);
+    assert.ok(pushRef.cb);
+
+    // Active pulse shows live countdown in button (not duplicated in meta row), Label-in-Name aria-label,
+    // correct 1-indexed Pulse #N, and opens actuator more-info (not confirm bar)
+    const moreInfoIds: string[] = [];
+    card.addEventListener("hass-more-info", (ev) => {
+      moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    });
+    pushRef.cb(
+      makePayload({
+        server_now_utc: new Date().toISOString(),
+        zones: [
+          makeZone({
+            status: "pulsing",
+            status_label: "Watering pulse",
+            severity: "active",
+            is_pulsing: true,
+            pulses_in_cycle: 1,
+            pulse_ends_at_iso: new Date(Date.now() + 12_000).toISOString(),
+            can_water_now: false,
+          }),
+        ],
       }),
+    );
+    await settle(card);
+    const runningBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-water-now="zone_1"]',
+    );
+    assert.ok(runningBtn && !runningBtn.disabled);
+    assert.ok((runningBtn.textContent || "").includes("Watering ·"));
+    assert.ok((runningBtn.getAttribute("aria-label") || "").includes("Watering ·"));
+    assert.ok((runningBtn.getAttribute("aria-label") || "").includes("Open pump / valve details"));
+    assert.equal(card.shadowRoot?.querySelector(".irr-countdown"), null);
+    assert.equal(
+      card.shadowRoot?.querySelector('[data-cycle-pulse="zone_1"]')?.textContent?.trim(),
+      "· Pulse #2",
+    );
+    runningBtn.click();
+    await settle(card);
+    assert.deepEqual(moreInfoIds, ["switch.irrigation_pump"]);
+    assert.equal(card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]'), null);
   });
 
-  const card = await mountCard(KrautControlIrrigationCard, {
-    config: { growbox: "Flower Tent 1", language: "en", show_header: true },
-    hass: hass,
+  test("explains capped and drying confirmations, closes on document Escape, and falls back orphan errors", async () => {
+    const { card, pushRef, getServiceResolvers } = await mountPushIrrigationCard();
+    assert.ok(pushRef.cb);
+    const emit = pushRef.cb;
+
+    // Budget-capped confirmation prompt + aria-labelledby + document Escape
+    emit(
+      makePayload({
+        zones: [
+          makeZone({
+            pulse_seconds: 20,
+            effective_pulse_seconds: 5,
+            pulse_cap_reason: "budget",
+            daily_runtime_s: 175,
+            daily_max_s: 180,
+            can_water_now: true,
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
+    await settle(card);
+    const waterConfirm = card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]');
+    const labelledBy = waterConfirm?.getAttribute("aria-labelledby");
+    assert.ok(labelledBy);
+    assert.ok((card.shadowRoot?.getElementById(labelledBy)?.textContent || "").includes("5 s"));
+    assert.ok((waterConfirm?.textContent || "").includes("capped by remaining daily budget"));
+
+    // Document-level Escape closes confirm bar cleanly
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    assert.equal(card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]'), null);
+
+    // Watchdog-capped pulse attributes cap to pulse watchdog (not daily budget)
+    emit(
+      makePayload({
+        zones: [
+          makeZone({
+            pulse_seconds: 60,
+            effective_pulse_seconds: 30,
+            pulse_cap_reason: "watchdog",
+            daily_runtime_s: 0,
+            daily_max_s: 180,
+            can_water_now: true,
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
+    await settle(card);
+    assert.ok(
+      (card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]')?.textContent || "").includes(
+        "capped by pulse watchdog",
+      ),
+    );
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+
+    // Standby/Drying caution prompt + busy button label + scoped error
+    emit(
+      makePayload({
+        phase: "drying",
+        phase_label: "Drying (60/60)",
+        zones: [makeZone({ can_water_now: true })],
+      }),
+    );
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
+    await settle(card);
+    assert.ok(
+      (card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]')?.textContent || "").includes(
+        "Drying (60/60)",
+      ),
+    );
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-confirm-water-yes="zone_1"]')?.click();
+    await settle(card);
+    assert.ok(
+      (
+        card.shadowRoot?.querySelector('[data-confirm-water-yes="zone_1"]')?.textContent || ""
+      ).includes("Starting…"),
+    );
+    const { resolveService, rejectService } = getServiceResolvers();
+    rejectService(new Error("valve offline"));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-zone-id="zone_1"] [data-action-error]'));
+
+    // If the errored zone disappears, error falls back cleanly to card-top orphan alert
+    emit(makePayload({ zones: [makeZone({ zone_id: "zone_other", name: "Other Zone" })] }));
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector(".irr-orphan-error"));
+
+    assert.equal(typeof resolveService, "function");
   });
 
-  // Retry resets WsSubscriptionController so subscribeMessage is re-attempted (not stuck in fallback)
-  assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
-  card.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn")?.click();
-  await settle(card);
-  assert.equal(subscribeCalls, 2);
-  assert.ok(pushRef.cb);
-  const emit = pushRef.cb;
+  test("renders advisor banners, dark-window and interval tooltips, interval forecasts, and German lockout labels", async () => {
+    const { card, pushRef } = await mountPushIrrigationCard();
+    assert.ok(pushRef.cb);
+    const emit = pushRef.cb;
 
-  // 1) Active pulse shows live countdown in button (not duplicated in meta row), Label-in-Name aria-label,
-  //    correct 1-indexed Pulse #N, and opens actuator more-info (not confirm bar)
-  const moreInfoIds: string[] = [];
-  card.addEventListener("hass-more-info", (ev) => {
-    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+    // Tier-1 Advisor banner (no per-zone duplicate hint), dark_window tooltip + label,
+    // unavailable VWC dimming, and interval next-in suppressed outside autopilot
+    emit(
+      makePayload({
+        operating_mode: "advisor",
+        zones: [
+          makeZone({
+            zone_id: "z_dark",
+            status: "dark_window_blocked",
+            status_label: "Waiting for daytime window",
+            severity: "info",
+            vwc_pct: null,
+            vwc_unavailable: true,
+            can_water_now: false,
+            advisor_recommendation: null,
+          }),
+          makeZone({
+            zone_id: "z_int_adv",
+            mode: "interval",
+            mode_label: "Interval (24h)",
+            has_vwc_sensor: true,
+            last_watered_iso: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+            next_interval_at_iso: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+            can_water_now: false,
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    assert.ok(card.shadowRoot?.querySelector('[data-advisor-banner="true"]'));
+    assert.equal(card.shadowRoot?.querySelector('[data-disabled-hint="z_dark"]'), null);
+    assert.equal(card.shadowRoot?.querySelector('[data-next-interval="z_int_adv"]'), null);
+    assert.ok(card.shadowRoot?.querySelector('[data-vwc-zone="z_dark"] .irr-gauge.is-unavailable'));
+    const darkTip = card.shadowRoot?.querySelector<HTMLElement & { label?: string }>(
+      '[data-zone-id="z_dark"] .irr-state-line kc-tooltip',
+    );
+    assert.ok(darkTip);
+    assert.equal(darkTip.label, "Daytime watering window info");
+    // Interval-mode VWC tooltip explains reference corridor rather than Pulse & Soak triggers
+    const intervalVwcTip = card.shadowRoot?.querySelector<
+      HTMLElement & { text?: string; label?: string }
+    >('[data-vwc-zone="z_int_adv"] kc-tooltip');
+    assert.ok(intervalVwcTip?.text?.includes("Interval mode waters on schedule"));
+    assert.equal(intervalVwcTip?.label, "VWC target band info");
+
+    // Autopilot interval forecasts: Next in Xh, Next in < 1 min, Due soon, plus daily-cap disabled hint
+    emit(
+      makePayload({
+        operating_mode: "autopilot",
+        server_now_utc: new Date().toISOString(),
+        zones: [
+          makeZone({
+            zone_id: "z_int_future",
+            mode: "interval",
+            mode_label: "Interval (24h)",
+            has_vwc_sensor: false,
+            last_watered_iso: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+            next_interval_at_iso: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+            can_water_now: true,
+          }),
+          makeZone({
+            zone_id: "z_int_soon",
+            mode: "interval",
+            mode_label: "Interval (24h)",
+            has_vwc_sensor: false,
+            last_watered_iso: new Date(Date.now() - 23.99 * 3_600_000).toISOString(),
+            next_interval_at_iso: new Date(Date.now() + 35_000).toISOString(),
+            can_water_now: true,
+          }),
+          makeZone({
+            zone_id: "z_int_due",
+            mode: "interval",
+            mode_label: "Interval (24h)",
+            has_vwc_sensor: false,
+            last_watered_iso: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+            next_interval_at_iso: new Date(Date.now() - 3_600_000).toISOString(),
+            can_water_now: true,
+          }),
+          makeZone({
+            zone_id: "z_cap",
+            daily_runtime_s: 180,
+            daily_max_s: 180,
+            can_water_now: false,
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    assert.ok(
+      (
+        card.shadowRoot?.querySelector('[data-next-interval="z_int_future"]')?.textContent || ""
+      ).includes("Next in"),
+    );
+    assert.ok(
+      (
+        card.shadowRoot?.querySelector('[data-next-interval="z_int_soon"]')?.textContent || ""
+      ).includes("Next in < 1 min"),
+    );
+    assert.ok(
+      (
+        card.shadowRoot?.querySelector('[data-next-interval="z_int_due"]')?.textContent || ""
+      ).includes("Due soon"),
+    );
+    assert.ok(card.shadowRoot?.querySelector('[data-disabled-hint="z_cap"]'));
+
+    // German lockout capitalization + deduplicated short meta status ("Gesperrt")
+    card.setConfig({ growbox: "Flower Tent 1", language: "de", show_header: true });
+    await settle(card);
+    const emitDe = pushRef.cb;
+    assert.ok(emitDe);
+    emitDe(
+      makePayload({
+        language: "de",
+        zones: [
+          makeZone({
+            status: "locked_no_moisture_response",
+            status_label: "Gesperrt (kein Feuchteanstieg)",
+            severity: "error",
+            is_locked: true,
+            lockout_reason: "kein Bodenfeuchte-Anstieg nach Bewässerung",
+            can_water_now: false,
+            can_reset_lockout: true,
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    assert.ok(
+      (
+        card.shadowRoot?.querySelector('[data-lockout-banner="zone_1"]')?.textContent || ""
+      ).includes("Kein Bodenfeuchte-Anstieg"),
+    );
+    assert.equal(
+      card.shadowRoot?.querySelector(".irr-state-label")?.textContent?.trim(),
+      "Gesperrt",
+    );
   });
-  emit(
-    makePayload({
-      server_now_utc: new Date().toISOString(),
-      zones: [
-        makeZone({
-          status: "pulsing",
-          status_label: "Watering pulse",
-          severity: "active",
-          is_pulsing: true,
-          pulses_in_cycle: 1,
-          pulse_ends_at_iso: new Date(Date.now() + 12_000).toISOString(),
-          can_water_now: false,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  const runningBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]');
-  assert.ok(runningBtn && !runningBtn.disabled);
-  assert.ok((runningBtn.textContent || "").includes("Watering ·"));
-  assert.ok((runningBtn.getAttribute("aria-label") || "").includes("Watering ·"));
-  assert.ok((runningBtn.getAttribute("aria-label") || "").includes("Open pump / valve details"));
-  assert.equal(card.shadowRoot?.querySelector(".irr-countdown"), null);
-  assert.equal(
-    card.shadowRoot?.querySelector('[data-cycle-pulse="zone_1"]')?.textContent?.trim(),
-    "· Pulse #2",
-  );
-  runningBtn.click();
-  await settle(card);
-  assert.deepEqual(moreInfoIds, ["switch.irrigation_pump"]);
-  assert.equal(card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]'), null);
-
-  // 2) Budget-capped confirmation prompt + aria-labelledby + document Escape + busy Starting… + zone-scoped error + orphan fallback
-  emit(
-    makePayload({
-      zones: [
-        makeZone({
-          pulse_seconds: 20,
-          effective_pulse_seconds: 5,
-          pulse_cap_reason: "budget",
-          daily_runtime_s: 175,
-          daily_max_s: 180,
-          can_water_now: true,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
-  await settle(card);
-  const waterConfirm = card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]');
-  const labelledBy = waterConfirm?.getAttribute("aria-labelledby");
-  assert.ok(labelledBy);
-  assert.ok((card.shadowRoot?.getElementById(labelledBy)?.textContent || "").includes("5 s"));
-  assert.ok((waterConfirm?.textContent || "").includes("capped by remaining daily budget"));
-
-  // Document-level Escape closes confirm bar cleanly
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await settle(card);
-  assert.equal(card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]'), null);
-
-  // Watchdog-capped pulse attributes cap to pulse watchdog (not daily budget)
-  emit(
-    makePayload({
-      zones: [
-        makeZone({
-          pulse_seconds: 60,
-          effective_pulse_seconds: 30,
-          pulse_cap_reason: "watchdog",
-          daily_runtime_s: 0,
-          daily_max_s: 180,
-          can_water_now: true,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
-  await settle(card);
-  assert.ok(
-    (card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]')?.textContent || "").includes(
-      "capped by pulse watchdog",
-    ),
-  );
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await settle(card);
-
-  // Standby/Drying caution prompt + busy button label + scoped error
-  emit(
-    makePayload({
-      phase: "drying",
-      phase_label: "Drying (60/60)",
-      zones: [makeZone({ can_water_now: true })],
-    }),
-  );
-  await settle(card);
-  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="zone_1"]')?.click();
-  await settle(card);
-  assert.ok(
-    (card.shadowRoot?.querySelector('[data-confirm-water="zone_1"]')?.textContent || "").includes(
-      "Drying (60/60)",
-    ),
-  );
-  card.shadowRoot?.querySelector<HTMLButtonElement>('[data-confirm-water-yes="zone_1"]')?.click();
-  await settle(card);
-  assert.ok(
-    (
-      card.shadowRoot?.querySelector('[data-confirm-water-yes="zone_1"]')?.textContent || ""
-    ).includes("Starting…"),
-  );
-  rejectService(new Error("valve offline"));
-  await settle(card);
-  assert.ok(card.shadowRoot?.querySelector('[data-zone-id="zone_1"] [data-action-error]'));
-
-  // If the errored zone disappears, error falls back cleanly to card-top orphan alert
-  emit(makePayload({ zones: [makeZone({ zone_id: "zone_other", name: "Other Zone" })] }));
-  await settle(card);
-  assert.ok(card.shadowRoot?.querySelector(".irr-orphan-error"));
-
-  // 3) Tier-1 Advisor banner (no per-zone duplicate hint), dark_window tooltip + label,
-  //    unavailable VWC dimming, and interval next-in / < 1 min / due-soon display (in autopilot only)
-  emit(
-    makePayload({
-      operating_mode: "advisor",
-      zones: [
-        makeZone({
-          zone_id: "z_dark",
-          status: "dark_window_blocked",
-          status_label: "Waiting for daytime window",
-          severity: "info",
-          vwc_pct: null,
-          vwc_unavailable: true,
-          can_water_now: false,
-          advisor_recommendation: null,
-        }),
-        makeZone({
-          zone_id: "z_int_adv",
-          mode: "interval",
-          mode_label: "Interval (24h)",
-          has_vwc_sensor: true,
-          last_watered_iso: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-          next_interval_at_iso: new Date(Date.now() + 3 * 3_600_000).toISOString(),
-          can_water_now: false,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  assert.ok(card.shadowRoot?.querySelector('[data-advisor-banner="true"]'));
-  assert.equal(card.shadowRoot?.querySelector('[data-disabled-hint="z_dark"]'), null);
-  assert.equal(card.shadowRoot?.querySelector('[data-next-interval="z_int_adv"]'), null);
-  assert.ok(card.shadowRoot?.querySelector('[data-vwc-zone="z_dark"] .irr-gauge.is-unavailable'));
-  const darkTip = card.shadowRoot?.querySelector<HTMLElement & { label?: string }>(
-    '[data-zone-id="z_dark"] .irr-state-line kc-tooltip',
-  );
-  assert.ok(darkTip);
-  assert.equal(darkTip.label, "Daytime watering window info");
-  // Interval-mode VWC tooltip explains reference corridor rather than Pulse & Soak triggers
-  const intervalVwcTip = card.shadowRoot?.querySelector<
-    HTMLElement & { text?: string; label?: string }
-  >('[data-vwc-zone="z_int_adv"] kc-tooltip');
-  assert.ok(intervalVwcTip?.text?.includes("Interval mode waters on schedule"));
-  assert.equal(intervalVwcTip?.label, "VWC target band info");
-
-  // Autopilot interval forecasts: Next in Xh, Next in < 1 min, Due soon, plus daily-cap disabled hint
-  emit(
-    makePayload({
-      operating_mode: "autopilot",
-      server_now_utc: new Date().toISOString(),
-      zones: [
-        makeZone({
-          zone_id: "z_int_future",
-          mode: "interval",
-          mode_label: "Interval (24h)",
-          has_vwc_sensor: false,
-          last_watered_iso: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-          next_interval_at_iso: new Date(Date.now() + 3 * 3_600_000).toISOString(),
-          can_water_now: true,
-        }),
-        makeZone({
-          zone_id: "z_int_soon",
-          mode: "interval",
-          mode_label: "Interval (24h)",
-          has_vwc_sensor: false,
-          last_watered_iso: new Date(Date.now() - 23.99 * 3_600_000).toISOString(),
-          next_interval_at_iso: new Date(Date.now() + 35_000).toISOString(),
-          can_water_now: true,
-        }),
-        makeZone({
-          zone_id: "z_int_due",
-          mode: "interval",
-          mode_label: "Interval (24h)",
-          has_vwc_sensor: false,
-          last_watered_iso: new Date(Date.now() - 26 * 3_600_000).toISOString(),
-          next_interval_at_iso: new Date(Date.now() - 3_600_000).toISOString(),
-          can_water_now: true,
-        }),
-        makeZone({
-          zone_id: "z_cap",
-          daily_runtime_s: 180,
-          daily_max_s: 180,
-          can_water_now: false,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  assert.ok(
-    (
-      card.shadowRoot?.querySelector('[data-next-interval="z_int_future"]')?.textContent || ""
-    ).includes("Next in"),
-  );
-  assert.ok(
-    (
-      card.shadowRoot?.querySelector('[data-next-interval="z_int_soon"]')?.textContent || ""
-    ).includes("Next in < 1 min"),
-  );
-  assert.ok(
-    (
-      card.shadowRoot?.querySelector('[data-next-interval="z_int_due"]')?.textContent || ""
-    ).includes("Due soon"),
-  );
-  assert.ok(card.shadowRoot?.querySelector('[data-disabled-hint="z_cap"]'));
-
-  // 4) German lockout capitalization + deduplicated short meta status ("Gesperrt")
-  card.setConfig({ growbox: "Flower Tent 1", language: "de", show_header: true });
-  await settle(card);
-  const emitDe = pushRef.cb;
-  assert.ok(emitDe);
-  emitDe(
-    makePayload({
-      language: "de",
-      zones: [
-        makeZone({
-          status: "locked_no_moisture_response",
-          status_label: "Gesperrt (kein Feuchteanstieg)",
-          severity: "error",
-          is_locked: true,
-          lockout_reason: "kein Bodenfeuchte-Anstieg nach Bewässerung",
-          can_water_now: false,
-          can_reset_lockout: true,
-        }),
-      ],
-    }),
-  );
-  await settle(card);
-  assert.ok(
-    (card.shadowRoot?.querySelector('[data-lockout-banner="zone_1"]')?.textContent || "").includes(
-      "Kein Bodenfeuchte-Anstieg",
-    ),
-  );
-  assert.equal(card.shadowRoot?.querySelector(".irr-state-label")?.textContent?.trim(), "Gesperrt");
-
-  // Keep resolveService referenced cleanly
-  assert.equal(typeof resolveService, "function");
 });
 
-test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, and concurrent actions", async () => {
+test("KrautControlIrrigationCard handles actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, and concurrent actions", async () => {
   const subCalls: Array<{ connId: string; params: Record<string, unknown> }> = [];
   const cbs: Array<(payload: IrrigationOverviewPayload) => void> = [];
   let wsFallbacks = 0;
@@ -1164,7 +1214,7 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
   );
 });
 
-test("KrautControlIrrigationCard review hardening: leak fail-closed alert, sensor_unavailable label, semantic HTML & ARIA, display-only setConfig, stale in-flight guard, reconnect sync, and error dismiss focus", async () => {
+test("KrautControlIrrigationCard enforces leak fail-closed alert, sensor_unavailable label, semantic HTML & ARIA, display-only setConfig, stale in-flight guard, reconnect sync, and error dismiss focus", async () => {
   let wsCalls = 0;
   let resolveService = null as (() => void) | null;
   let rejectService = null as ((err: Error) => void) | null;

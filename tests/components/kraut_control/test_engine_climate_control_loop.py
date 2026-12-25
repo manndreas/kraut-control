@@ -481,13 +481,12 @@ def test_honest_out_of_range_status_and_uncalibrated_dli_gating() -> None:
     ) == pytest.approx(0.9, abs=1e-4)
 
 
-def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None:
-    """Verify P3 psychrometric balancing across all 4 quadrants, nighttime VPD, and counters."""
+def test_climate_conflict_matrix_quadrants_a_b_c_and_saturation_counters() -> None:
+    """Verify P3 psychrometric balancing across quadrants A, B, and C plus saturation counters."""
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     prev = now - timedelta(minutes=10)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
-    drying = resolve_effective_targets(GrowthPhase.DRYING)
 
     # Case A1: Warm & dry tent (26.5 C, 42% RH) with dry lung room (23.0 C, 30% RH)
     # Must balance P3 exhaust, keep tent humidifier running at moderate exhaust, bleed PI when
@@ -670,6 +669,13 @@ def test_climate_conflict_matrix_cases_a_b_c_d_and_saturation_counters() -> None
     )
     c_both_exh = next(c for c in case_c_both.commands if c.role is ActuatorRole.EXHAUST_FAN)
     assert c_both_exh.reason_key == "passive_exhaust_cooling_and_drying"
+
+
+def test_climate_conflict_nighttime_vpd_decoupling_purge_and_24h_benchmarks() -> None:
+    """Verify Case D nighttime stomatal VPD decoupling, pre-dark purge, drying VPD, and 24h sims."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    drying = resolve_effective_targets(GrowthPhase.DRYING)
 
     # Case D: Nighttime stomatal VPD decoupling (Late Flower at 19 C / 45% RH is OPTIMAL, not wet!)
     night_ok = evaluate_tick(

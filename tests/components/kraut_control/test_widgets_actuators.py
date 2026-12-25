@@ -636,26 +636,20 @@ async def test_widget_formatting_and_lung_room_exclusion_edge_cases(hass: HomeAs
     assert "labels" not in lc_power
 
 
-async def test_capability_honest_actuator_formatting(
+async def test_capability_honest_fan_humidifier_and_climate_formatting(
     hass: HomeAssistant,
 ) -> None:
-    """Verify capability-honest actuator formatting across all actuator adapter types."""
-    from homeassistant.components.cover import CoverEntityFeature
+    """Verify capability-honest actuator formatting for fans, humidifiers, and climate adapters."""
     from homeassistant.components.fan import FanEntityFeature
-    from homeassistant.components.valve import ValveEntityFeature
 
     from custom_components.kraut_control.adapters import (
         ClimateActuatorAdapter,
-        CoverActuatorAdapter,
         FanActuatorAdapter,
         HumidifierActuatorAdapter,
-        LightActuatorAdapter,
         SwitchActuatorAdapter,
-        ValveActuatorAdapter,
     )
     from custom_components.kraut_control.frontend.widgets.actuators import (
         _format_actual_state,
-        _format_composite_vent_target,
         _format_target_state,
         _serialize_device_row,
     )
@@ -719,6 +713,21 @@ async def test_capability_honest_actuator_formatting(
     assert row_var["actual_label"] == "40%"
     assert row_var["target_label"] == "60%"
     assert row_var["is_converged"] is False
+    assert (
+        _format_actual_state(
+            hass, var_fan, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
+        )
+        == "On"
+    )
+    assert (
+        _format_target_state(
+            ActuatorCommand("fan.var_exh", ActuatorRole.EXHAUST_FAN, True),
+            role=ActuatorRole.EXHAUST_FAN,
+            labels=labels_en,
+            capability="variable",
+        )
+        == "On"
+    )
 
     # Binary humidifier plug shows On with target RH hint instead of a fake percentage.
     hass.states.async_set("switch.room_hum_plug", "on")
@@ -796,6 +805,18 @@ async def test_capability_honest_actuator_formatting(
     )
     assert (
         _format_actual_state(
+            hass,
+            clim_native,
+            is_on=True,
+            level_pct=22.5,
+            is_unavailable=False,
+            labels=labels_de,
+            lang="de",
+        )
+        == "22,5 °C"
+    )
+    assert (
+        _format_actual_state(
             hass, clim_native, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
         )
         == "On"
@@ -818,6 +839,29 @@ async def test_capability_honest_actuator_formatting(
         )
         == "On"
     )
+
+
+async def test_capability_honest_valve_cover_light_and_composite_vent_formatting(
+    hass: HomeAssistant,
+) -> None:
+    """Verify capability-honest formatting for valves, covers, on/off lights, and composite vents."""
+    from homeassistant.components.cover import CoverEntityFeature
+    from homeassistant.components.valve import ValveEntityFeature
+
+    from custom_components.kraut_control.adapters import (
+        CoverActuatorAdapter,
+        LightActuatorAdapter,
+        ValveActuatorAdapter,
+    )
+    from custom_components.kraut_control.frontend.widgets.actuators import (
+        _format_actual_state,
+        _format_composite_vent_target,
+        _format_target_state,
+    )
+    from custom_components.kraut_control.i18n import t_section
+
+    labels_de = t_section("de", "backend_widgets.actuators")
+    labels_en = t_section("en", "backend_widgets.actuators")
 
     valve_missing = ValveActuatorAdapter(
         hass,
@@ -857,21 +901,6 @@ async def test_capability_honest_actuator_formatting(
         == "Closed (80%)"
     )
     assert (
-        _format_actual_state(
-            hass, var_fan, is_on=True, level_pct=None, is_unavailable=False, labels=labels_en
-        )
-        == "On"
-    )
-    assert (
-        _format_target_state(
-            ActuatorCommand("fan.var_exh", ActuatorRole.EXHAUST_FAN, True),
-            role=ActuatorRole.EXHAUST_FAN,
-            labels=labels_en,
-            capability="variable",
-        )
-        == "On"
-    )
-    assert (
         _format_target_state(
             ActuatorCommand("cover.pos", ActuatorRole.SHADING_COVER, True, level_pct=80.0),
             role=ActuatorRole.SHADING_COVER,
@@ -879,24 +908,6 @@ async def test_capability_honest_actuator_formatting(
             capability="variable",
         )
         == "Closed (80%)"
-    )
-    assert _format_composite_vent_target(20.0, 20.0, labels_en, lang="en") == "20%"
-    assert _format_composite_vent_target(20.0, 20.0, labels_de, lang="de") == "20\u00a0%"
-    assert (
-        _format_composite_vent_target(20.0, 30.0, labels_de, lang="de")
-        == "Zu 20\u00a0% · Ab 30\u00a0%"
-    )
-    assert (
-        _format_actual_state(
-            hass,
-            clim_native,
-            is_on=True,
-            level_pct=22.5,
-            is_unavailable=False,
-            labels=labels_de,
-            lang="de",
-        )
-        == "22,5 °C"
     )
     assert (
         _format_target_state(
@@ -907,6 +918,12 @@ async def test_capability_honest_actuator_formatting(
             capability="variable",
         )
         == "Geschlossen (80\u00a0%)"
+    )
+    assert _format_composite_vent_target(20.0, 20.0, labels_en, lang="en") == "20%"
+    assert _format_composite_vent_target(20.0, 20.0, labels_de, lang="de") == "20\u00a0%"
+    assert (
+        _format_composite_vent_target(20.0, 30.0, labels_de, lang="de")
+        == "Zu 20\u00a0% · Ab 30\u00a0%"
     )
 
     hass.states.async_set("light.onoff_tent", "on", {"supported_color_modes": ["onoff"]})

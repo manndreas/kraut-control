@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.logbook import (
     LOGBOOK_ENTRY_ENTITY_ID,
     LOGBOOK_ENTRY_ICON,
@@ -512,7 +513,7 @@ async def test_logbook_platform_and_end_to_end_activity_events(
 
 async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify irrigation P0/P1 safety events, Lung-Room holds, and KWL restore debouncer reset."""
     await hass.config.async_set_time_zone("UTC")

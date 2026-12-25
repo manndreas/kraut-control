@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import {
   createLazyCardClass,
@@ -223,13 +223,7 @@ test("createLazyCardClass handles concurrent loads, non-Error throws, minimal in
   elErr.remove();
 });
 
-test("registerAllLazyCards registers all 14 KrautControl cards, guards double registration, exposes stubs, and lazy-loads every wrapper", async () => {
-  registerAllLazyCards();
-  const countAfterFirst = (window.customCards || []).length;
-  // Double-registration guard must not throw or duplicate entries
-  registerAllLazyCards();
-  assert.equal((window.customCards || []).length, countAfterFirst);
-
+describe("registerAllLazyCards", () => {
   type ConfigForm = {
     schema: Array<{
       name: string;
@@ -250,7 +244,7 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
     deSelects?: Record<string, Record<string, string>>;
   };
 
-  const expected: CardMetadataExpectation[] = [
+  const EXPECTED_CARDS: CardMetadataExpectation[] = [
     {
       tag: "kraut-control-status-card",
       size: 2,
@@ -366,20 +360,6 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
     },
   ];
 
-  // Removed redundant report-download-card must no longer be registered
-  assert.equal(customElements.get("kraut-control-report-download-card"), undefined);
-  assert.equal(
-    (window.customCards || []).some((c) => c.type === "kraut-control-report-download-card"),
-    false,
-  );
-
-  const mockHass: HomeAssistant = {
-    language: "en",
-    locale: { language: "en" },
-    states: {},
-    callWS: async () => ({ found: false, language: "en" }) as never,
-  };
-
   const assertConfigForm = (
     spec: CardMetadataExpectation,
     getForm: (() => ConfigForm) | undefined,
@@ -443,62 +423,100 @@ test("registerAllLazyCards registers all 14 KrautControl cards, guards double re
     }
   };
 
-  for (const spec of expected) {
-    const { tag, size } = spec;
-    const ctor = customElements.get(tag) as
-      | (CustomElementConstructor & {
-          getStubConfig?: () => Record<string, unknown>;
-          getConfigForm?: () => ConfigForm;
-        })
-      | undefined;
-    assert.ok(ctor, `Missing customElement ${tag}`);
-    assert.ok(
-      (window.customCards || []).some((c) => c.type === tag),
-      `Missing customCards entry ${tag}`,
+  test("registers all 14 KrautControl cards once, excludes removed report card, and exposes wrapper metadata", () => {
+    registerAllLazyCards();
+    const countAfterFirst = (window.customCards || []).length;
+    // Double-registration guard must not throw or duplicate entries
+    registerAllLazyCards();
+    assert.equal((window.customCards || []).length, countAfterFirst);
+
+    // Removed redundant report-download-card must no longer be registered
+    assert.equal(customElements.get("kraut-control-report-download-card"), undefined);
+    assert.equal(
+      (window.customCards || []).some((c) => c.type === "kraut-control-report-download-card"),
+      false,
     );
 
-    const expectedStub = cardMeta(tag).stubConfig();
-    const stub = ctor.getStubConfig?.();
-    assert.deepEqual(stub, expectedStub, `Stub mismatch on wrapper ${tag}`);
-    assertConfigForm(spec, ctor.getConfigForm, tag);
-    assert.ok(
-      typeof cardMeta(tag).card.documentationURL === "string" &&
-        cardMeta(tag).card.documentationURL!.startsWith(
-          "https://github.com/manndreas/kraut-control/",
-        ),
-      `Invalid documentationURL on ${tag}: ${cardMeta(tag).card.documentationURL}`,
-    );
+    for (const spec of EXPECTED_CARDS) {
+      const { tag, size } = spec;
+      const ctor = customElements.get(tag) as
+        | (CustomElementConstructor & {
+            getStubConfig?: () => Record<string, unknown>;
+            getConfigForm?: () => ConfigForm;
+          })
+        | undefined;
+      assert.ok(ctor, `Missing customElement ${tag}`);
+      assert.ok(
+        (window.customCards || []).some((c) => c.type === tag),
+        `Missing customCards entry ${tag}`,
+      );
 
-    const el = document.createElement(tag) as LovelaceCardElement;
-    assert.equal(el.getCardSize?.(), size);
-    assert.deepEqual(el.getGridOptions?.(), cardMeta(tag).gridOptions);
+      const expectedStub = cardMeta(tag).stubConfig();
+      const stub = ctor.getStubConfig?.();
+      assert.deepEqual(stub, expectedStub, `Stub mismatch on wrapper ${tag}`);
+      assertConfigForm(spec, ctor.getConfigForm, tag);
+      assert.ok(
+        typeof cardMeta(tag).card.documentationURL === "string" &&
+          cardMeta(tag).card.documentationURL!.startsWith(
+            "https://github.com/manndreas/kraut-control/",
+          ),
+        `Invalid documentationURL on ${tag}: ${cardMeta(tag).card.documentationURL}`,
+      );
 
-    el.setConfig(stub || { type: `custom:${tag}` });
-    el.hass = mockHass;
-    document.body.appendChild(el);
-    // Dynamic ESM imports for large cards (e.g. field-guide-card) compile on demand on first load
-    await waitFor(() => Boolean(el.firstElementChild), undefined, 5000);
+      const el = document.createElement(tag) as LovelaceCardElement;
+      assert.equal(el.getCardSize?.(), size);
+      assert.deepEqual(el.getGridOptions?.(), cardMeta(tag).gridOptions);
+    }
+  });
 
-    assert.ok(customElements.get(`${tag}-impl`), `Expected lazy impl ${tag}-impl to be registered`);
-    assert.equal(el.querySelector(".kc-lazy-error"), null, `Unexpected lazy load error for ${tag}`);
-    const inner = el.firstElementChild as LovelaceCardElement | null;
-    assert.ok(inner, `Expected mounted inner element for ${tag}`);
-    // Verify loaded card class stubConfig, gridOptions and configForm stay 1:1 with central cardMeta
-    assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
-    const implCtor = customElements.get(`${tag}-impl`) as
-      | (CustomElementConstructor & {
-          getStubConfig?: () => Record<string, unknown>;
-          getConfigForm?: () => ConfigForm;
-        })
-      | undefined;
-    assert.deepEqual(
-      implCtor?.getStubConfig?.(),
-      expectedStub,
-      `Stub mismatch on loaded class ${tag}-impl`,
-    );
-    assertConfigForm(spec, implCtor?.getConfigForm, `${tag}-impl`);
-    el.remove();
-  }
+  test("lazy-loads every card wrapper and keeps loaded impl metadata in 1:1 parity with cardMeta", async () => {
+    registerAllLazyCards();
+    const mockHass: HomeAssistant = {
+      language: "en",
+      locale: { language: "en" },
+      states: {},
+      callWS: async () => ({ found: false, language: "en" }) as never,
+    };
+
+    for (const spec of EXPECTED_CARDS) {
+      const { tag } = spec;
+      const expectedStub = cardMeta(tag).stubConfig();
+      const el = document.createElement(tag) as LovelaceCardElement;
+
+      el.setConfig(expectedStub || { type: `custom:${tag}` });
+      el.hass = mockHass;
+      document.body.appendChild(el);
+      // Dynamic ESM imports for large cards (e.g. field-guide-card) compile on demand on first load
+      await waitFor(() => Boolean(el.firstElementChild), undefined, 5000);
+
+      assert.ok(
+        customElements.get(`${tag}-impl`),
+        `Expected lazy impl ${tag}-impl to be registered`,
+      );
+      assert.equal(
+        el.querySelector(".kc-lazy-error"),
+        null,
+        `Unexpected lazy load error for ${tag}`,
+      );
+      const inner = el.firstElementChild as LovelaceCardElement | null;
+      assert.ok(inner, `Expected mounted inner element for ${tag}`);
+      // Verify loaded card class stubConfig, gridOptions and configForm stay 1:1 with central cardMeta
+      assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
+      const implCtor = customElements.get(`${tag}-impl`) as
+        | (CustomElementConstructor & {
+            getStubConfig?: () => Record<string, unknown>;
+            getConfigForm?: () => ConfigForm;
+          })
+        | undefined;
+      assert.deepEqual(
+        implCtor?.getStubConfig?.(),
+        expectedStub,
+        `Stub mismatch on loaded class ${tag}-impl`,
+      );
+      assertConfigForm(spec, implCtor?.getConfigForm, `${tag}-impl`);
+      el.remove();
+    }
+  });
 });
 
 test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve and throttles chunk errors with Retry button", async () => {

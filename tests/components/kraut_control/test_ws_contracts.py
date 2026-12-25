@@ -242,11 +242,8 @@ def _all_schema_typeddicts() -> set[type[Any]]:
     return {obj for _, obj in inspect.getmembers(ws_schemas) if typing.is_typeddict(obj)}
 
 
-async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) -> None:
-    """Real backend WS builders must recursively satisfy 100% of ``frontend.schemas`` TypedDicts."""
-    visited: set[type[Any]] = set()
-
-    # 1. Richly configured flowering tent with dual probes, camera, irrigation, curing, lung room.
+async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[Any, str]:
+    """Create a flowering tent with dual probes, camera, lung room, irrigation, and curing jar."""
     hass.states.async_set("sensor.t1_top", "26.4")
     hass.states.async_set("sensor.t1_low", "22.0")
     hass.states.async_set("sensor.h1_top", "50.0")
@@ -347,11 +344,14 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         },
     )
     await hass.async_block_till_done()
+    return entry, name
 
+
+async def _seed_rich_contract_state(hass: HomeAssistant, entry: Any) -> None:
+    """Seed phase plan, journal snapshots, energy, light shift, limits, and action hints."""
     coord = entry.runtime_data.coordinator
     now_utc = datetime.now(UTC)
 
-    # Seed phase plan, role energy, snapshots, trichome check, light shift, action hint, limit, timer.
     await coord.async_set_phase_plan(phase_days={"early_flower": 35, "late_flower": 14})
     await coord.async_add_journal_entry(
         text="80% cloudy trichomes",
@@ -486,7 +486,13 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         ),
     )
 
-    # Save an AI check via real WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL so LastAiCheckInfo & JournalAiMetadata populate.
+
+async def _validate_primary_and_ai_ws_contracts(
+    hass: HomeAssistant,
+    name: str,
+    visited: set[type[Any]],
+) -> None:
+    """Validate SaveAiCheckJournalPayload, all 12 primary widget builders, and FieldGuideConfig."""
     save_ai_handler, save_ai_schema = hass.data["websocket_api"][WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL]
     save_ai_conn = MagicMock()
     save_ai_conn.user = MagicMock(id="contract-user")
@@ -527,7 +533,6 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         visited=visited,
     )
 
-    # Validate all primary widget payload builders recursively.
     for builder, schema, label in (
         (build_nav_summary_response, NavSummaryPayload, "nav_summary"),
         (build_climate_targets_response, ClimateTargetsPayload, "climate_targets"),
@@ -548,7 +553,12 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     guide = build_field_guide_payload(hass, language="en")
     assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config", visited=visited)
 
-    # 2. Second tent in DRYING phase (with unavailable probe variant) to exercise drying/curing & unavailable schemas.
+
+async def _validate_drying_and_unavailable_ws_contracts(
+    hass: HomeAssistant,
+    visited: set[type[Any]],
+) -> None:
+    """Validate drying overview/curing schemas and unavailable-probe ClimateTargetsPayload."""
     hass.states.async_set("sensor.dry_t", "19.0")
     hass.states.async_set("sensor.dry_h", "59.5")
     dry_entry = make_growbox_entry(
@@ -583,7 +593,13 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         visited=visited,
     )
 
-    # 3. Settings mutation, export, and dry-run import responses.
+
+async def _validate_settings_and_action_ws_contracts(
+    hass: HomeAssistant,
+    name: str,
+    visited: set[type[Any]],
+) -> None:
+    """Validate settings update/export/import, AI photo upload, snooze hint, and dashboard WS."""
     upd_res = await async_update_setting_action(
         hass, growbox=name, key="electricity_price_per_kwh", value=0.38
     )
@@ -605,7 +621,6 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         imp_res, SettingsImportResultPayload, label="import_settings", visited=visited
     )
 
-    # 4. Validate AiUploadPhotoPayload against real kraut_control/ai_upload_photo WS response.
     png_1x1 = (
         b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
         b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
@@ -632,7 +647,6 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         upload_payload, AiUploadPhotoPayload, label="ai_upload_photo", visited=visited
     )
 
-    # 5. Validate WS_TYPE_SNOOZE_ACTION_HINT and WS_TYPE_DASHBOARD_CONFIG responses.
     snooze_handler, snooze_schema = hass.data["websocket_api"][WS_TYPE_SNOOZE_ACTION_HINT]
     snooze_conn = MagicMock()
     snooze_handler(
@@ -666,7 +680,9 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
     assert isinstance(dash_payload, Mapping)
     assert isinstance(dash_payload.get("views"), list) and len(dash_payload["views"]) >= 1
 
-    # 6. Verify not-found responses also satisfy their TypedDict contracts.
+
+def _validate_not_found_ws_contracts(hass: HomeAssistant, visited: set[type[Any]]) -> None:
+    """Validate all 12 widget payload builders return typed not-found payloads."""
     for fn, td, label in (
         (build_nav_summary_response, NavSummaryPayload, "nav_summary(not_found)"),
         (build_climate_targets_response, ClimateTargetsPayload, "climate_targets(not_found)"),
@@ -689,7 +705,53 @@ async def test_live_ws_builders_conform_to_typed_schemas(hass: HomeAssistant) ->
         assert nf["found"] is False
         assert_matches_typeddict(nf, td, label=label, visited=visited)
 
-    # 7. Meta-assertion: 100% of all TypedDicts exported by frontend.schemas must be validated!
+
+async def test_live_ws_primary_widgets_and_field_guide_contracts(hass: HomeAssistant) -> None:
+    """Primary widget builders, AI check save, and field guide conform to typed schemas."""
+    entry, name = await _setup_rich_contract_tent(hass)
+    await _seed_rich_contract_state(hass, entry)
+    visited: set[type[Any]] = set()
+    await _validate_primary_and_ai_ws_contracts(hass, name, visited)
+    assert {
+        GrowboxOverviewPayload,
+        SaveAiCheckJournalPayload,
+        FieldGuideConfig,
+    } <= visited
+
+
+async def test_live_ws_drying_unavailable_and_not_found_contracts(hass: HomeAssistant) -> None:
+    """Drying, unavailable-probe, and not-found responses conform to typed schemas."""
+    visited: set[type[Any]] = set()
+    await _validate_drying_and_unavailable_ws_contracts(hass, visited)
+    _validate_not_found_ws_contracts(hass, visited)
+    assert {GrowboxOverviewPayload, CuringOverviewPayload, ClimateTargetsPayload} <= visited
+
+
+async def test_live_ws_settings_upload_and_action_contracts(hass: HomeAssistant) -> None:
+    """Settings mutations, photo upload, snooze hint, and dashboard config conform to schemas."""
+    entry, name = await _setup_rich_contract_tent(hass)
+    await _seed_rich_contract_state(hass, entry)
+    visited: set[type[Any]] = set()
+    await _validate_settings_and_action_ws_contracts(hass, name, visited)
+    assert {
+        SettingsUpdateResultPayload,
+        SettingsExportPayload,
+        SettingsImportResultPayload,
+        AiUploadPhotoPayload,
+    } <= visited
+
+
+async def test_live_ws_builders_cover_all_schema_typeddicts(hass: HomeAssistant) -> None:
+    """Real backend WS builders must recursively satisfy 100% of ``frontend.schemas`` TypedDicts."""
+    visited: set[type[Any]] = set()
+    entry, name = await _setup_rich_contract_tent(hass)
+    await _seed_rich_contract_state(hass, entry)
+
+    await _validate_primary_and_ai_ws_contracts(hass, name, visited)
+    await _validate_drying_and_unavailable_ws_contracts(hass, visited)
+    await _validate_settings_and_action_ws_contracts(hass, name, visited)
+    _validate_not_found_ws_contracts(hass, visited)
+
     all_schemas = _all_schema_typeddicts()
     unvisited = sorted(td.__name__ for td in (all_schemas - visited))
     assert not unvisited, (

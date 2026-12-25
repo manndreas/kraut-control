@@ -739,12 +739,12 @@ async def test_ai_grow_check_dark_period_photo_cleanup_dli_and_blueprint(
     assert "max 8 bullet points" not in bp_text
 
 
-async def test_ai_advisor_edge_branches_and_fallbacks(
+async def test_ai_advisor_edge_fallbacks_when_data_missing_or_empty(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    """Cover edge telemetry branches in ai_advisor.py (drying, warnings, data=None, standalone W)."""
-    from datetime import UTC, datetime, timedelta
+    """Cover ai_advisor.py fallback branches when coordinator data or subentries are missing."""
+    from datetime import UTC, datetime
     from types import SimpleNamespace
 
     from custom_components.kraut_control.advisors.ai import (
@@ -761,38 +761,8 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     from custom_components.kraut_control.const import (
         CONF_POWER_SENSOR,
         CONF_PROPAGATION_DOME_USED,
-        CONF_RECIPE_NAME,
     )
-    from custom_components.kraut_control.coordinator import (
-        GrowboxCoordinatorData,
-        IrrigationZoneRuntime,
-    )
-    from custom_components.kraut_control.engine.irrigation import (
-        IrrigationMode,
-        IrrigationZoneConfig,
-        IrrigationZonePersistentState,
-        IrrigationZoneResult,
-        IrrigationZoneStatus,
-        IrrigationZoneTelemetry,
-    )
-    from custom_components.kraut_control.engine.models import (
-        ActuatorCommand,
-        ActuatorRole,
-        ActuatorStateSnapshot,
-        ControllerStatus,
-        EnergyCounters,
-        GrowthPhase,
-        PersistentCounters,
-        PriorityTier,
-        PsychrometricMetrics,
-        RangeBand,
-        SafetyEvent,
-        SubstrateType,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.engine.profiles import resolve_effective_targets
+    from custom_components.kraut_control.engine.models import GrowthPhase
     from custom_components.kraut_control.persistence import StoredGrowboxState
 
     assert days_since(None, None) == 1
@@ -850,6 +820,74 @@ async def test_ai_advisor_edge_branches_and_fallbacks(
     assert _render_irrigation_section(coord_empty) == []
     assert _render_energy_section(hass, coord_empty) == []
 
+
+async def test_ai_advisor_edge_branches_rich_telemetry_warnings_and_drying(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Cover rich ai_advisor.py telemetry warnings, shared strip dedup, custom recipe, and drying."""
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from custom_components.kraut_control.advisors.ai import (
+        AI_SECTION_ENERGY,
+        AI_SECTION_IRRIGATION,
+        AI_SECTION_LIVE_CLIMATE,
+        AI_SECTION_LUNG_ROOM,
+        build_live_context_markdown,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_POWER_SENSOR,
+        CONF_PROPAGATION_DOME_USED,
+        CONF_RECIPE_NAME,
+    )
+    from custom_components.kraut_control.coordinator import (
+        GrowboxCoordinatorData,
+        IrrigationZoneRuntime,
+    )
+    from custom_components.kraut_control.engine.irrigation import (
+        IrrigationMode,
+        IrrigationZoneConfig,
+        IrrigationZonePersistentState,
+        IrrigationZoneResult,
+        IrrigationZoneStatus,
+        IrrigationZoneTelemetry,
+    )
+    from custom_components.kraut_control.engine.models import (
+        ActuatorCommand,
+        ActuatorRole,
+        ActuatorStateSnapshot,
+        ControllerStatus,
+        EnergyCounters,
+        GrowthPhase,
+        PersistentCounters,
+        PriorityTier,
+        PsychrometricMetrics,
+        RangeBand,
+        SafetyEvent,
+        SubstrateType,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.engine.profiles import resolve_effective_targets
+    from custom_components.kraut_control.persistence import StoredGrowboxState
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+
+    hass.states.async_set("sensor.standalone_w", "125.5")
+    dummy_entry = make_growbox_entry(
+        entry_id="01KRAUTAIEDGE00000000001",
+        name="Edge Tent",
+        temp_sensors=(),
+        humidity_sensors=(),
+        carbon_filter_installed=False,
+        options={
+            CONF_POWER_SENSOR: "sensor.standalone_w",
+            CONF_PROPAGATION_DOME_USED: True,
+        },
+    )
     targets_seed = resolve_effective_targets(
         GrowthPhase.SEEDLING,
         carbon_filter_installed=False,
@@ -1972,13 +2010,31 @@ async def test_ai_rate_limit_and_single_in_flight_guard(
     assert resp_ok["analysis"] == "Done."
 
 
-async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_export(
+async def _call_save_ai_check_ws(
+    hass: HomeAssistant,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Invoke the save_ai_check_to_journal websocket handler directly."""
+    from custom_components.kraut_control.frontend.ws_api import _ws_handle_save_ai_check_to_journal
+
+    conn = FakeWsConnection()
+    msg = {"id": 1, "type": "kraut_control/save_ai_check_to_journal", **payload}
+    handler: Any = getattr(
+        _ws_handle_save_ai_check_to_journal,
+        "__wrapped__",
+        _ws_handle_save_ai_check_to_journal,
+    )
+    await handler(hass, conn, msg)
+    return conn.last
+
+
+async def test_save_ai_check_to_journal_validation_persistence_widgets_and_export(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify Save AI Grow Check to journal: persistence, feedback-loop exclusion, cap, photos & export."""
+    """Verify Save AI Grow Check validation, dark guard, persistence, widgets, and export."""
     import base64
     import json
 
@@ -1989,31 +2045,15 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
         available_ai_sections,
         build_live_context_markdown,
     )
-    from custom_components.kraut_control.const import (
-        JOURNAL_TAG_AI_CHECK,
-        MAX_AI_CHECK_ENTRIES_PER_RUN,
-        SERVICE_ADD_JOURNAL_ENTRY,
-    )
+    from custom_components.kraut_control.const import JOURNAL_TAG_AI_CHECK
     from custom_components.kraut_control.frontend.dashboard import build_field_guide_payload
     from custom_components.kraut_control.frontend.widgets import build_journal_response
-    from custom_components.kraut_control.frontend.ws_api import _ws_handle_save_ai_check_to_journal
     from custom_components.kraut_control.persistence import StoredGrowboxState
     from custom_components.kraut_control.runs.export import (
         RUN_SELECTION_CURRENT,
         async_build_growbox_export,
         format_export_markdown,
     )
-
-    async def _call_save_ws(payload: dict[str, Any]) -> dict[str, Any]:
-        conn = FakeWsConnection()
-        msg = {"id": 1, "type": "kraut_control/save_ai_check_to_journal", **payload}
-        handler: Any = getattr(
-            _ws_handle_save_ai_check_to_journal,
-            "__wrapped__",
-            _ws_handle_save_ai_check_to_journal,
-        )
-        await handler(hass, conn, msg)
-        return conn.last
 
     await hass.config.async_set_time_zone("UTC")
     # Nighttime (23:00) during early_flower -> dark-period flowering guard active!
@@ -2035,34 +2075,38 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     )
 
     # Error branches: unknown growbox, >3 uploads, invalid base64, invalid magic bytes
-    err_gb = await _call_save_ws({"growbox": "no-such-tent", "text": "Check"})
+    err_gb = await _call_save_ai_check_ws(hass, {"growbox": "no-such-tent", "text": "Check"})
     assert err_gb["success"] is False
     assert err_gb["error"]["code"] == "growbox_not_found"
 
-    err_limit = await _call_save_ws(
-        {"growbox": entry.entry_id, "text": "Check", "uploaded_photos": [valid_b64] * 4}
+    err_limit = await _call_save_ai_check_ws(
+        hass,
+        {"growbox": entry.entry_id, "text": "Check", "uploaded_photos": [valid_b64] * 4},
     )
     assert err_limit["success"] is False
     assert err_limit["error"]["code"] == "photo_limit_exceeded"
 
-    err_b64 = await _call_save_ws(
-        {"growbox": entry.entry_id, "text": "Check", "uploaded_photos": ["not-valid-base64!!!"]}
+    err_b64 = await _call_save_ai_check_ws(
+        hass,
+        {"growbox": entry.entry_id, "text": "Check", "uploaded_photos": ["not-valid-base64!!!"]},
     )
     assert err_b64["success"] is False
     assert err_b64["error"]["code"] == "invalid_base64"
 
-    err_fmt = await _call_save_ws(
+    err_fmt = await _call_save_ai_check_ws(
+        hass,
         {
             "growbox": entry.entry_id,
             "text": "Check",
             "uploaded_photos": [base64.b64encode(b"plain text not an image").decode("ascii")],
-        }
+        },
     )
     assert err_fmt["success"] is False
     assert err_fmt["error"]["code"] == "invalid_image_format"
 
     # Valid save with attach_camera_snapshot=True (blocked by dark-period guard!) + 1 opt-in upload
-    saved_msg = await _call_save_ws(
+    saved_msg = await _call_save_ai_check_ws(
+        hass,
         {
             "growbox": entry.entry_id,
             "text": "VPD and leaf tip check",
@@ -2079,7 +2123,7 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
             },
             "attach_camera_snapshot": True,
             "uploaded_photos": [f"data:image/jpeg;base64,{valid_b64}"],
-        }
+        },
     )
     assert saved_msg["success"] is True
     saved_res = saved_msg["result"]
@@ -2121,7 +2165,9 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     assert ai_item["primary_tag"] == "ai_check"
     assert ai_item["primary_icon"] == "mdi:creation"
     assert ai_item["body"] and "Check runoff EC" in ai_item["body"]
-    assert ai_item["ai_metadata"]["source"] == "ai"
+    ai_item_meta = ai_item["ai_metadata"]
+    assert ai_item_meta is not None
+    assert ai_item_meta["source"] == "ai"
 
     # Export JSON includes ai_check category, body, and ai_metadata matching grow-report.v1.schema.json
     export_payload = await async_build_growbox_export(
@@ -2145,30 +2191,87 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     exported_journal = export_payload["runs"][0]["journal"]
     assert exported_journal[0]["category"] == "ai_check"
     assert exported_journal[0]["body"] and "Check runoff EC" in exported_journal[0]["body"]
-    assert exported_journal[0]["ai_metadata"]["source"] == "ai"
+    exported_ai_meta = exported_journal[0]["ai_metadata"]
+    assert exported_ai_meta is not None
+    assert exported_ai_meta["source"] == "ai"
 
     md_report = format_export_markdown([export_payload])
     assert "[AI-generated]" in md_report
     assert "ai_task.local_ollama" in md_report
     assert "> ### Summary" in md_report
 
+
+async def test_save_ai_check_to_journal_cap_updates_upload_errors_and_archive(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify AI journal cap, feedback-loop exclusion with notes, body updates, uploads, and archive."""
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+
+    from custom_components.kraut_control.advisors.ai import (
+        AI_SECTION_JOURNAL,
+        available_ai_sections,
+        build_live_context_markdown,
+    )
+    from custom_components.kraut_control.const import (
+        JOURNAL_TAG_AI_CHECK,
+        MAX_AI_CHECK_ENTRIES_PER_RUN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+    )
+    from custom_components.kraut_control.persistence import AiJournalMetadata, StoredGrowboxState
+    from custom_components.kraut_control.runs.export import (
+        RUN_SELECTION_CURRENT,
+        async_build_growbox_export,
+        format_export_markdown,
+    )
+    from custom_components.kraut_control.runs.snapshots import async_save_uploaded_journal_photo
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T23:00:00+00:00")
+    entry = await _setup_tent(
+        hass,
+        "Save AI Tent",
+        entry_id="01KRAUTAISAVE00000000002",
+        options={
+            CONF_AI_TASK_ENTITY: "ai_task.local_ollama",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.ai_cam"}],
+        },
+    )
+    coord = entry.runtime_data.coordinator
+
+    first_msg = await _call_save_ai_check_ws(
+        hass,
+        {
+            "growbox": entry.entry_id,
+            "text": "VPD and leaf tip check",
+            "body": "### Summary\n- **VPD:** 1.15 kPa looks good.",
+        },
+    )
+    assert first_msg["success"] is True
+    first_entry_id = first_msg["result"]["entry_id"]
+
     # Enforce MAX_AI_CHECK_ENTRIES_PER_RUN (20) cap while normal notes remain allowed
     for idx in range(MAX_AI_CHECK_ENTRIES_PER_RUN - 1):
-        res_n = await _call_save_ws(
+        res_n = await _call_save_ai_check_ws(
+            hass,
             {
                 "growbox": entry.entry_id,
                 "text": f"AI Check #{idx + 2}",
                 "body": f"Body #{idx + 2}",
-            }
+            },
         )
         assert res_n["success"] is True
 
-    err_cap = await _call_save_ws(
+    err_cap = await _call_save_ai_check_ws(
+        hass,
         {
             "growbox": entry.entry_id,
             "text": "21st AI Check",
             "body": "Over cap",
-        }
+        },
     )
     assert err_cap["success"] is False
     assert err_cap["error"]["code"] == "journal_ai_check_limit_reached"
@@ -2190,25 +2293,21 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     assert "Human observation note" in ctx_with_note
     assert "VPD and leaf tip check" not in ctx_with_note
 
-    # Cover remaining edge branches: body update, AiJournalMetadata dataclass, camera_attached=True
-    # in Markdown export, archived run summary codec copy, and bad/empty upload bytes.
-    from custom_components.kraut_control.const import SERVICE_UPDATE_JOURNAL_ENTRY
-    from custom_components.kraut_control.persistence import AiJournalMetadata
-    from custom_components.kraut_control.runs.snapshots import async_save_uploaded_journal_photo
-
+    # Cover remaining edge branches: body update, bad/empty upload bytes, camera_attached=True
+    # in Markdown export, and archived run summary codec round-trip.
     await hass.services.async_call(
         DOMAIN,
         SERVICE_UPDATE_JOURNAL_ENTRY,
         {
             ATTR_ENTITY_ID: "sensor.save_ai_tent_controller_status",
-            "entry_id": saved_res["entry_id"],
+            "entry_id": first_entry_id,
             "body": "### Updated Body\n\n- Line 2",
         },
         blocking=True,
         return_response=True,
     )
     assert any(
-        e.entry_id == saved_res["entry_id"] and e.body == "### Updated Body\n\n- Line 2"
+        e.entry_id == first_entry_id and e.body == "### Updated Body\n\n- Line 2"
         for e in coord.stored_state.current_run_journal
     )
 
@@ -2236,7 +2335,7 @@ async def test_save_ai_check_to_journal_feedback_loop_exclusion_cap_photos_and_e
     )
 
     # Delete one AI entry so we can add one with direct AiJournalMetadata(camera_attached=True)
-    await coord.async_delete_journal_entry(entry_id=saved_res["entry_id"])
+    await coord.async_delete_journal_entry(entry_id=first_entry_id)
     cam_meta = AiJournalMetadata(
         source="ai",
         ai_task_entity="ai_task.local_ollama",
@@ -2516,7 +2615,7 @@ async def test_ai_security_hardening_and_prompt_sanitization(hass: HomeAssistant
 
 async def test_ai_analyze_dark_image_uri_guard_case_insensitive_upload_and_dark_skip_reason(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify media-source://image/ dark guard, case-insensitive upload URIs, and dark_period_guard skip."""

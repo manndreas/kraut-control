@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
 from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -363,7 +363,7 @@ async def test_climate_targets_ws_and_dark_intervals(hass: HomeAssistant) -> Non
 
 async def test_switched_dimmer_uis_widgets_light_cycle_and_numeric_guards(
     hass: HomeAssistant,
-    freezer: Any,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """SwitchedDimmer+UIS in light_cycle/actuators/nav & finite numeric guards."""
     from dataclasses import replace

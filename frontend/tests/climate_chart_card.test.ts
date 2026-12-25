@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 import { KrautControlClimateChartCard } from "../src/cards/climate_chart/climate-chart-card.ts";
 import { buildClimatePlotModel } from "../src/cards/climate_chart/plot_model.ts";
@@ -1539,17 +1539,26 @@ test("Lit Climate Chart retains primary entity when it is also a probe and reset
   assert.equal(root.querySelectorAll("path.cc-probe-line").length, 0);
 });
 
-test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/reconnect, setConfig display toggles, and WAI-ARIA tabs", async () => {
-  vi.useFakeTimers();
-  try {
+describe("Lit Climate Chart push guards, WAI-ARIA tabs, reconnect, and metaError recovery", () => {
+  const createLoopChartHarness = async (options?: {
+    defaultMetric?: "vpd" | "temp" | "rh";
+    initialHistoryMode?: "empty" | "recorder_missing" | "ok" | "deferred";
+  }) => {
     const nowMs = Date.parse("2026-06-15T12:00:00Z");
     vi.setSystemTime(nowMs);
 
-    let pushCb = null as ((payload: ClimateTargetsPayload) => void) | null;
-    let subscribeCalls = 0;
-    let historyCalls = 0;
-    let historyMode: "empty" | "recorder_missing" | "ok" | "deferred" = "empty";
-    let resolveDeferredHistory = null as ((v: unknown) => void) | null;
+    const state = {
+      pushCb: null as ((payload: ClimateTargetsPayload) => void) | null,
+      subscribeCalls: 0,
+      historyCalls: 0,
+      historyMode: (options?.initialHistoryMode ?? "empty") as
+        | "empty"
+        | "recorder_missing"
+        | "ok"
+        | "deferred",
+      resolveDeferredHistory: null as ((v: unknown) => void) | null,
+      failNextMeta: false,
+    };
 
     const makePayload = (
       overrides: Partial<ClimateTargetsPayload> = {},
@@ -1586,9 +1595,12 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
       ...overrides,
     });
 
-    let failNextMeta = false;
     const el = await mountCard(KrautControlClimateChartCard, {
-      config: { growbox: "Loop Tent", show_header: true },
+      config: {
+        growbox: "Loop Tent",
+        show_header: true,
+        ...(options?.defaultMetric ? { default_metric: options.defaultMetric } : {}),
+      },
       settle: false,
     });
 
@@ -1602,33 +1614,33 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
         },
         subscribe: {
           subscribeMessage: async <T>(cb: (event: T) => void): Promise<() => void> => {
-            subscribeCalls += 1;
-            if (failNextMeta) {
+            state.subscribeCalls += 1;
+            if (state.failNextMeta) {
               throw new Error("Subscribe lost");
             }
-            pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
+            state.pushCb = cb as unknown as (payload: ClimateTargetsPayload) => void;
             return () => {
-              pushCb = null;
+              state.pushCb = null;
             };
           },
         },
         callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
           if (msg.type === "kraut_control/climate_targets") {
-            if (failNextMeta) {
+            if (state.failNextMeta) {
               throw new Error("Meta offline");
             }
             return makePayload() as T;
           }
-          historyCalls += 1;
-          if (historyMode === "empty") {
+          state.historyCalls += 1;
+          if (state.historyMode === "empty") {
             return {} as T;
           }
-          if (historyMode === "recorder_missing") {
+          if (state.historyMode === "recorder_missing") {
             throw { code: "unknown_command", message: "Unknown command." };
           }
-          if (historyMode === "deferred") {
+          if (state.historyMode === "deferred") {
             return new Promise<T>((r) => {
-              resolveDeferredHistory = r as (v: unknown) => void;
+              state.resolveDeferredHistory = r as (v: unknown) => void;
             });
           }
           const eid = (msg.entity_ids as string[])[0];
@@ -1644,152 +1656,172 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
     el.hass = buildHass();
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
-    pushCb!(makePayload());
+    state.pushCb!(makePayload());
     await vi.advanceTimersByTimeAsync(20);
     await el.updateComplete;
 
-    const root = el.shadowRoot!;
-    assert.equal(historyCalls, 1);
-    assert.ok(root.querySelector('[data-state="empty"]'));
+    return { el, root: el.shadowRoot!, state, makePayload, buildHass };
+  };
 
-    // 1) Repeated WS live-value pushes while history is empty must NOT loop or flicker skeleton
-    pushCb!(makePayload({ live: { vpd_kpa: 1.16, temp_c: 24.5, rh_pct: 66.0 } }));
-    pushCb!(makePayload({ live: { vpd_kpa: 1.17, temp_c: 24.6, rh_pct: 66.0 } }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(historyCalls, 1);
+  test("guards push-refetch loops, skips refetches on display-only setConfig, and supports WAI-ARIA tab navigation", async () => {
+    vi.useFakeTimers();
+    try {
+      const { el, root, state, makePayload } = await createLoopChartHarness();
+      assert.equal(state.historyCalls, 1);
+      assert.ok(root.querySelector('[data-state="empty"]'));
 
-    // Same for recorderUnavailable after switching to Temp
-    historyMode = "recorder_missing";
-    root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(historyCalls, 2);
-    assert.ok(root.querySelector('[data-state="recorder-unavailable"]'));
-    pushCb!(makePayload({ live: { vpd_kpa: 1.18, temp_c: 24.7, rh_pct: 66.0 } }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(historyCalls, 2);
+      // 1) Repeated WS live-value pushes while history is empty must NOT loop or flicker skeleton
+      state.pushCb!(makePayload({ live: { vpd_kpa: 1.16, temp_c: 24.5, rh_pct: 66.0 } }));
+      state.pushCb!(makePayload({ live: { vpd_kpa: 1.17, temp_c: 24.6, rh_pct: 66.0 } }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(state.historyCalls, 1);
 
-    // 2) Display-only setConfig toggle (show_header) must NOT trigger WS meta or history refetches
-    const subsBeforeToggle = subscribeCalls;
-    const histBeforeToggle = historyCalls;
-    el.setConfig({ growbox: "Loop Tent", show_header: false });
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(subscribeCalls, subsBeforeToggle);
-    assert.equal(historyCalls, histBeforeToggle);
-    assert.equal(root.querySelector(".kc-card-header"), null);
-    // Dynamic getCardSize: no header (6) + active RH mold ceiling alert (1) = 7
-    assert.equal(el.getCardSize(), 7);
-    el.setConfig({ growbox: "Loop Tent", show_header: false, suppress_mold_alert_banner: true });
-    await el.updateComplete;
-    assert.equal(el.getCardSize(), 6);
+      // Same for recorderUnavailable after switching to Temp
+      state.historyMode = "recorder_missing";
+      root.querySelector<HTMLButtonElement>('button.cc-tab[data-metric="temp"]')!.click();
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(state.historyCalls, 2);
+      assert.ok(root.querySelector('[data-state="recorder-unavailable"]'));
+      state.pushCb!(makePayload({ live: { vpd_kpa: 1.18, temp_c: 24.7, rh_pct: 66.0 } }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(state.historyCalls, 2);
 
-    // 3) WAI-ARIA tablist keyboard navigation (ArrowRight / ArrowLeft / Home / End), roving tabindex,
-    //    tabpanel linkage, and non-AKF mold ceiling status wording
-    const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
-    const vpdTab = root.querySelector<HTMLButtonElement>("#cc-tab-vpd")!;
-    const tempTab = root.querySelector<HTMLButtonElement>("#cc-tab-temp")!;
-    const rhTab = root.querySelector<HTMLButtonElement>("#cc-tab-rh")!;
-    const panel = root.querySelector<HTMLElement>("#cc-panel")!;
-    assert.equal(panel.getAttribute("role"), "tabpanel");
-    assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-temp");
-    assert.equal(tempTab.getAttribute("tabindex"), "0");
-    assert.equal(vpdTab.getAttribute("tabindex"), "-1");
-    assert.equal(rhTab.getAttribute("aria-controls"), "cc-panel");
-    // No nested role="img" inside role="tab"; status uses sr-only text with non-AKF mold wording
-    assert.equal(rhTab.querySelector('[role="img"]'), null);
-    assert.ok(rhTab.querySelector(".kc-sr-only")?.textContent?.includes("Above mold ceiling"));
-    assert.ok(!rhTab.querySelector(".kc-sr-only")?.textContent?.includes("carbon"));
+      // 2) Display-only setConfig toggle (show_header) must NOT trigger WS meta or history refetches
+      const subsBeforeToggle = state.subscribeCalls;
+      const histBeforeToggle = state.historyCalls;
+      el.setConfig({ growbox: "Loop Tent", show_header: false });
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(state.subscribeCalls, subsBeforeToggle);
+      assert.equal(state.historyCalls, histBeforeToggle);
+      assert.equal(root.querySelector(".kc-card-header"), null);
+      // Dynamic getCardSize: no header (6) + active RH mold ceiling alert (1) = 7
+      assert.equal(el.getCardSize(), 7);
+      el.setConfig({ growbox: "Loop Tent", show_header: false, suppress_mold_alert_banner: true });
+      await el.updateComplete;
+      assert.equal(el.getCardSize(), 6);
 
-    historyMode = "ok";
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(rhTab.getAttribute("aria-selected"), "true");
-    assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-rh");
+      // 3) WAI-ARIA tablist keyboard navigation (ArrowRight / ArrowLeft / Home / End), roving tabindex,
+      //    tabpanel linkage, and non-AKF mold ceiling status wording
+      const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
+      const vpdTab = root.querySelector<HTMLButtonElement>("#cc-tab-vpd")!;
+      const tempTab = root.querySelector<HTMLButtonElement>("#cc-tab-temp")!;
+      const rhTab = root.querySelector<HTMLButtonElement>("#cc-tab-rh")!;
+      const panel = root.querySelector<HTMLElement>("#cc-panel")!;
+      assert.equal(panel.getAttribute("role"), "tabpanel");
+      assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-temp");
+      assert.equal(tempTab.getAttribute("tabindex"), "0");
+      assert.equal(vpdTab.getAttribute("tabindex"), "-1");
+      assert.equal(rhTab.getAttribute("aria-controls"), "cc-panel");
+      // No nested role="img" inside role="tab"; status uses sr-only text with non-AKF mold wording
+      assert.equal(rhTab.querySelector('[role="img"]'), null);
+      assert.ok(rhTab.querySelector(".kc-sr-only")?.textContent?.includes("Above mold ceiling"));
+      assert.ok(!rhTab.querySelector(".kc-sr-only")?.textContent?.includes("carbon"));
 
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(vpdTab.getAttribute("aria-selected"), "true");
+      state.historyMode = "ok";
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(rhTab.getAttribute("aria-selected"), "true");
+      assert.equal(panel.getAttribute("aria-labelledby"), "cc-tab-rh");
 
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(rhTab.getAttribute("aria-selected"), "true");
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(vpdTab.getAttribute("aria-selected"), "true");
 
-    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(tempTab.getAttribute("aria-selected"), "true");
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(rhTab.getAttribute("aria-selected"), "true");
 
-    // 4) Y-axis edge ticks apply is-top to top-most tick (max) and is-bottom to bottom-most (min)
-    const yTicks = Array.from(root.querySelectorAll<HTMLElement>(".cc-y-tick"));
-    assert.ok(yTicks.length >= 2);
-    assert.equal(yTicks[0].classList.contains("is-bottom"), true);
-    assert.equal(yTicks[yTicks.length - 1].classList.contains("is-top"), true);
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(tempTab.getAttribute("aria-selected"), "true");
 
-    // 5) Disconnect while a history fetch is in-flight clears stale loading state & resumes on reconnect
-    historyMode = "deferred";
-    vpdTab.click();
-    await el.updateComplete;
-    assert.ok(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"));
-    el.remove();
-    resolveDeferredHistory?.({ "sensor.loop_vpd": [] });
-    await vi.advanceTimersByTimeAsync(20);
+      // 4) Y-axis edge ticks apply is-top to top-most tick (max) and is-bottom to bottom-most (min)
+      const yTicks = Array.from(root.querySelectorAll<HTMLElement>(".cc-y-tick"));
+      assert.ok(yTicks.length >= 2);
+      assert.equal(yTicks[0].classList.contains("is-bottom"), true);
+      assert.equal(yTicks[yTicks.length - 1].classList.contains("is-top"), true);
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    historyMode = "ok";
-    document.body.appendChild(el);
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.equal(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"), false);
-    assert.ok(root.querySelector("svg.cc-plot-svg"));
+  test("clears stale loading on disconnect/reconnect, recovers from post-load metaError, and applies language override", async () => {
+    vi.useFakeTimers();
+    try {
+      const { el, root, state, makePayload, buildHass } = await createLoopChartHarness({
+        defaultMetric: "temp",
+        initialHistoryMode: "ok",
+      });
+      const vpdTab = root.querySelector<HTMLButtonElement>("#cc-tab-vpd")!;
 
-    // 6) metaError occurring AFTER data is already loaded recovers when clicking Retry
-    failNextMeta = true;
-    el.hass = buildHass("de");
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(root.querySelector(".cc-series-error")?.textContent?.includes("Meta offline"));
+      // Disconnect while a history fetch is in-flight clears stale loading state & resumes on reconnect
+      state.historyMode = "deferred";
+      vpdTab.click();
+      await el.updateComplete;
+      assert.ok(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"));
+      el.remove();
+      state.resolveDeferredHistory?.({ "sensor.loop_vpd": [] });
+      await vi.advanceTimersByTimeAsync(20);
 
-    failNextMeta = false;
-    const subsBeforeRetry = subscribeCalls;
-    root.querySelector<HTMLButtonElement>(".cc-series-error .kc-retry-btn")!.click();
-    await vi.advanceTimersByTimeAsync(20);
-    pushCb?.(makePayload({ language: "de" }));
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(subscribeCalls > subsBeforeRetry);
-    assert.equal(root.querySelector(".cc-series-error"), null);
+      state.historyMode = "ok";
+      document.body.appendChild(el);
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.equal(root.querySelector(".cc-chart-stage")?.classList.contains("is-stale"), false);
+      assert.ok(root.querySelector("svg.cc-plot-svg"));
 
-    // 7) Explicit config.language overrides server meta.language for number formatting,
-    //    and null target band uses clean aria_chart_no_target without "(—). —."
-    el.setConfig({ growbox: "Loop Tent", language: "de" });
-    pushCb?.(
-      makePayload({
-        language: "en",
-        targets: {
-          vpd_kpa: null,
-          day_temp_c: [23.0, 26.0],
-          night_temp_c: [19.0, 22.0],
-          rh_pct: [45.0, 55.0],
-          hard_max_rh_pct: 62.0,
-        },
-      }),
-    );
-    await vi.advanceTimersByTimeAsync(20);
-    await el.updateComplete;
-    assert.ok(root.textContent!.includes("1,15 kPa"));
-    const chartAria = root.querySelector(".cc-plot-wrap")?.getAttribute("aria-label") ?? "";
-    assert.ok(!chartAria.includes("—"));
+      // metaError occurring AFTER data is already loaded recovers when clicking Retry
+      state.failNextMeta = true;
+      el.hass = buildHass("de");
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(root.querySelector(".cc-series-error")?.textContent?.includes("Meta offline"));
 
-    // 8) Localized configForm options respond to document.documentElement.lang
-    el.remove();
-  } finally {
-    vi.useRealTimers();
-  }
+      state.failNextMeta = false;
+      const subsBeforeRetry = state.subscribeCalls;
+      root.querySelector<HTMLButtonElement>(".cc-series-error .kc-retry-btn")!.click();
+      await vi.advanceTimersByTimeAsync(20);
+      state.pushCb?.(makePayload({ language: "de" }));
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(state.subscribeCalls > subsBeforeRetry);
+      assert.equal(root.querySelector(".cc-series-error"), null);
+
+      // Explicit config.language overrides server meta.language for number formatting,
+      // and null target band uses clean aria_chart_no_target without "(—). —."
+      el.setConfig({ growbox: "Loop Tent", language: "de" });
+      state.pushCb?.(
+        makePayload({
+          language: "en",
+          targets: {
+            vpd_kpa: null,
+            day_temp_c: [23.0, 26.0],
+            night_temp_c: [19.0, 22.0],
+            rh_pct: [45.0, 55.0],
+            hard_max_rh_pct: 62.0,
+          },
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(20);
+      await el.updateComplete;
+      assert.ok(root.textContent!.includes("1,15 kPa"));
+      const chartAria = root.querySelector(".cc-plot-wrap")?.getAttribute("aria-label") ?? "";
+      assert.ok(!chartAria.includes("—"));
+
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 test("buildClimatePlotModel extends available probe lines to endMs and disambiguates duplicate placements in tooltip", async () => {

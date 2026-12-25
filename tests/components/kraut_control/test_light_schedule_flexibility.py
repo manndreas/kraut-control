@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.const import (
     CONF_LIGHTS_ON_TIME,
@@ -485,10 +486,8 @@ def test_store_lights_on_shift_and_phase_plan_roundtrip() -> None:
     assert corrupt_loaded.current_run_phase_plan == {"drying": 9}
 
 
-async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end(
-    hass: HomeAssistant,
-) -> None:
-    """End-to-end HA integration test for shift_lights_on_time, set_phase_plan, phase_plan_due, and UI."""
+async def _setup_schedule_tent(hass: HomeAssistant) -> tuple[MockConfigEntry, str]:
+    """Set up a standard growbox config entry for schedule-flexibility integration tests."""
     hass.states.async_set("sensor.tent_temp", "24.0")
     hass.states.async_set("sensor.tent_rh", "58.0")
     hass.states.async_set("light.tent_lamp", "on", {"brightness": 180})
@@ -509,9 +508,15 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
+    return entry, "sensor.schedule_tent_controller_status"
 
+
+async def test_lights_on_shift_service_widgets_tick_reconfigure_and_logbook_end_to_end(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA integration test for shift_lights_on_time, widgets, tick sync, and logbook."""
+    entry, status_eid = await _setup_schedule_tent(hass)
     coord = entry.runtime_data.coordinator
-    status_eid = "sensor.schedule_tent_controller_status"
 
     # 1) Calling shift_lights_on_time without target_time or cancel raises validation error.
     with pytest.raises(ServiceValidationError):
@@ -532,9 +537,11 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
         return_response=True,
     )
     assert shift_resp is not None
-    assert shift_resp["shift"]["active"] is True
-    assert shift_resp["shift"]["target_time"] == "08:00"
-    assert shift_resp["shift"]["total_steps"] == 4
+    shift_payload = shift_resp["shift"]
+    assert isinstance(shift_payload, dict)
+    assert shift_payload["active"] is True
+    assert shift_payload["target_time"] == "08:00"
+    assert shift_payload["total_steps"] == 4
 
     # Both light_cycle and run_overview widgets + status sensor expose the active shift.
     lc = build_light_cycle_response(hass, growbox="Schedule Tent", language="en")
@@ -564,7 +571,9 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
         return_response=True,
     )
     assert earlier_resp is not None
-    assert earlier_resp["shift"]["direction"] == "earlier"
+    earlier_shift = earlier_resp["shift"]
+    assert isinstance(earlier_shift, dict)
+    assert earlier_shift["direction"] == "earlier"
     lc_earlier = build_light_cycle_response(hass, growbox="Schedule Tent", language="en")
     assert lc_earlier["found"] is True
     assert lc_earlier["hours_on"] == 18.0
@@ -585,8 +594,10 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
         return_response=True,
     )
     assert cancel_resp is not None
-    assert cancel_resp["shift"]["active"] is False
-    assert cancel_resp["shift"]["cancelled"] is True
+    cancel_shift = cancel_resp["shift"]
+    assert isinstance(cancel_shift, dict)
+    assert cancel_shift["active"] is False
+    assert cancel_shift["cancelled"] is True
     assert coord.stored_state.counters.lights_on_shift is None
 
     # Same target time as current is a clean no-op.
@@ -598,81 +609,15 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
         return_response=True,
     )
     assert noop_resp is not None
-    assert noop_resp["shift"]["active"] is False
+    noop_shift = noop_resp["shift"]
+    assert isinstance(noop_shift, dict)
+    assert noop_shift["active"] is False
 
-    # 4) Set custom phase plan making day 10 > planned 7 days -> phase_plan_due turns ON.
-    ent_reg = er.async_get(hass)
-    due_eid = next(
-        e.entity_id
-        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
-        if e.unique_id.endswith("_phase_plan_due")
-    )
-    assert ent_reg.async_get(due_eid) is not None
-    assert ent_reg.async_get(due_eid).disabled_by is None  # type: ignore[union-attr]
-
-    plan_resp = await hass.services.async_call(
-        DOMAIN,
-        SERVICE_SET_PHASE_PLAN,
-        {"entity_id": status_eid, "early_veg": 7, "drying": 12},
-        blocking=True,
-        return_response=True,
-    )
-    assert plan_resp is not None
-    assert plan_resp["plan"]["phase_plan"]["early_veg"] == 7
-    assert plan_resp["plan"]["phase_plan"]["drying"] == 12
-
-    due_state = hass.states.get(due_eid)
-    assert due_state is not None
-    assert due_state.state == "on"
-    assert due_state.attributes["planned_days"] == 7
-    assert due_state.attributes["overdue_days"] == 3
-
-    ro_due = build_run_overview_response(hass, growbox="Schedule Tent", language="en")
-    assert ro_due["phase_plan"] is not None
-    assert ro_due["phase_plan"]["active_phase_due"] is True
-    assert ro_due["phase_plan"]["is_custom"] is True
-
-    # 5) Start new run with keep_phase_plan=True keeps custom plan; default resets it.
-    await hass.services.async_call(
-        DOMAIN,
-        SERVICE_START_NEW_RUN,
-        {"entity_id": status_eid, "initial_phase": "early_veg", "keep_phase_plan": True},
-        blocking=True,
-    )
-    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {
-        "early_veg": 7,
-        "drying": 12,
-    }
-    await hass.services.async_call(
-        DOMAIN,
-        SERVICE_START_NEW_RUN,
-        {"entity_id": status_eid, "initial_phase": "seedling"},
-        blocking=True,
-    )
-    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
-
-    # 6) Reset to defaults via set_phase_plan.
-    await hass.services.async_call(
-        DOMAIN,
-        SERVICE_SET_PHASE_PLAN,
-        {"entity_id": status_eid, "early_veg": 20},
-        blocking=True,
-    )
-    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {"early_veg": 20}
-    await hass.services.async_call(
-        DOMAIN,
-        SERVICE_SET_PHASE_PLAN,
-        {"entity_id": status_eid, "reset_to_defaults": True},
-        blocking=True,
-    )
-    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
-
-    # 7) Completing a shift during a coordinator tick syncs entry.data[CONF_LIGHTS_ON_TIME].
-    coord_now = entry.runtime_data.coordinator
+    # 4) Completing a shift during a coordinator tick syncs entry.data[CONF_LIGHTS_ON_TIME].
     past_due = datetime(2025, 1, 1, 6, 0, tzinfo=UTC)
-    coord_now.stored_state.counters = PersistentCounters(
-        run_started_at=coord_now.stored_state.counters.run_started_at,
-        phase_started_at=coord_now.stored_state.counters.phase_started_at,
+    coord.stored_state.counters = PersistentCounters(
+        run_started_at=coord.stored_state.counters.run_started_at,
+        phase_started_at=coord.stored_state.counters.phase_started_at,
         lights_on_shift=LightsOnShiftState(
             start_time=time(6, 0),
             current_time=time(6, 0),
@@ -684,35 +629,35 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
             completed_steps=0,
         ),
     )
-    await coord_now.async_refresh()
+    await coord.async_refresh()
     assert entry.data[CONF_LIGHTS_ON_TIME] == "06:30:00"
-    assert coord_now.stored_state.counters.lights_on_shift is None
+    assert coord.stored_state.counters.lights_on_shift is None
 
-    # 8) Reconfigure changing lights_on_time cancels any pending shift; finish/start preserves it.
+    # 5) Reconfigure changing lights_on_time cancels any pending shift; finish/start preserves it.
     await hass.services.async_call(
         DOMAIN,
         SERVICE_SHIFT_LIGHTS_ON_TIME,
         {"entity_id": status_eid, "target_time": "08:00:00", "max_minutes_per_day": 30},
         blocking=True,
     )
-    assert coord_now.stored_state.counters.lights_on_shift is not None
-    state_copy = StoredGrowboxState.from_dict(coord_now.stored_state.to_dict())
+    assert coord.stored_state.counters.lights_on_shift is not None
+    state_copy = StoredGrowboxState.from_dict(coord.stored_state.to_dict())
     now_t = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
     apply_finish_run(hass, entry, state_copy, now=now_t, next_phase=GrowthPhase.DRYING)
     assert state_copy.counters.lights_on_shift is not None
     apply_start_new_run(hass, entry, state_copy, now=now_t, initial_phase=GrowthPhase.SEEDLING)
     assert state_copy.counters.lights_on_shift is not None
 
-    await coord_now.async_sync_reconfigured_state(
+    await coord.async_sync_reconfigured_state(
         new_mode=OperatingMode.AUTOPILOT,
-        new_phase=coord_now.stored_state.active_phase,
+        new_phase=coord.stored_state.active_phase,
         phase_day=1,
         baseline=None,
         cancel_lights_on_shift=True,
     )
-    assert coord_now.stored_state.counters.lights_on_shift is None
+    assert coord.stored_state.counters.lights_on_shift is None
 
-    # 9) Logbook message formatting in EN and DE for all three shift activity kinds.
+    # 6) Logbook message formatting in EN and DE for all three shift activity kinds.
     for lang in ("en", "de"):
         assert "06:00" in format_activity_message(
             {
@@ -735,6 +680,85 @@ async def test_services_widgets_binary_sensor_logbook_and_reconfigure_end_to_end
             },
             language=lang,
         )
+
+
+async def test_phase_plan_service_binary_sensor_widgets_and_run_lifecycle_end_to_end(
+    hass: HomeAssistant,
+) -> None:
+    """End-to-end HA integration test for set_phase_plan, phase_plan_due, and run lifecycle."""
+    entry, status_eid = await _setup_schedule_tent(hass)
+
+    # 1) Set custom phase plan making day 10 > planned 7 days -> phase_plan_due turns ON.
+    ent_reg = er.async_get(hass)
+    due_eid = next(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+        if e.unique_id.endswith("_phase_plan_due")
+    )
+    due_reg_entry = ent_reg.async_get(due_eid)
+    assert due_reg_entry is not None
+    assert due_reg_entry.disabled_by is None
+
+    plan_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "early_veg": 7, "drying": 12},
+        blocking=True,
+        return_response=True,
+    )
+    assert plan_resp is not None
+    plan_payload = plan_resp["plan"]
+    assert isinstance(plan_payload, dict)
+    phase_plan = plan_payload["phase_plan"]
+    assert isinstance(phase_plan, dict)
+    assert phase_plan["early_veg"] == 7
+    assert phase_plan["drying"] == 12
+
+    due_state = hass.states.get(due_eid)
+    assert due_state is not None
+    assert due_state.state == "on"
+    assert due_state.attributes["planned_days"] == 7
+    assert due_state.attributes["overdue_days"] == 3
+
+    ro_due = build_run_overview_response(hass, growbox="Schedule Tent", language="en")
+    assert ro_due["phase_plan"] is not None
+    assert ro_due["phase_plan"]["active_phase_due"] is True
+    assert ro_due["phase_plan"]["is_custom"] is True
+
+    # 2) Start new run with keep_phase_plan=True keeps custom plan; default resets it.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {"entity_id": status_eid, "initial_phase": "early_veg", "keep_phase_plan": True},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {
+        "early_veg": 7,
+        "drying": 12,
+    }
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {"entity_id": status_eid, "initial_phase": "seedling"},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
+
+    # 3) Reset to defaults via set_phase_plan.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "early_veg": 20},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {"early_veg": 20}
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_SET_PHASE_PLAN,
+        {"entity_id": status_eid, "reset_to_defaults": True},
+        blocking=True,
+    )
+    assert entry.runtime_data.coordinator.stored_state.current_run_phase_plan == {}
 
 
 def test_gradual_shift_dst_spring_forward_and_earlier_shift_outage_preserve_darkness() -> None:
@@ -937,6 +961,7 @@ async def test_widgets_and_coordinator_honor_active_lights_on_shift(
     overview = build_growbox_overview_response(hass, growbox="Shifted Tent", language="en")
     assert overview["found"] is True
     assert overview["is_dark_period"] is True
+    assert overview["light"] is not None
     assert overview["light"]["scheduled_is_on"] is False
     targets = coord.effective_targets()
     assert overview["metrics"]["temp"]["target_band"] == (
