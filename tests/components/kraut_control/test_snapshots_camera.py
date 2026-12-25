@@ -1407,9 +1407,14 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
     async def _fetch_top_fails(_hass: HomeAssistant, eid: str) -> bytes | None:
         return None if eid == "camera.top" else valid_jpeg_b
 
+    mono_clock = [10_000.0]
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(side_effect=_fetch_top_fails),
+        patch(
+            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
+            side_effect=lambda: mono_clock[0],
+        ),
     ):
         did_capture = await async_maybe_capture_scheduled_snapshot(
             coord,
@@ -1422,7 +1427,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
             result=tick_res,
         )
     assert did_capture is True
-    assert coord.last_snapshot_failure_for_camera("camera.top") == now_utc
+    assert coord.last_snapshot_failure_for_camera("camera.top") == 10_000.0
     assert coord.last_snapshot_failure_for_camera("image.side") is None
     snaps_after_1 = unique_run_media(coord.stored_state.current_run_journal)
     assert len(snaps_after_1) == 1
@@ -1436,7 +1441,12 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(valid_jpeg_a) as mock_fetch_cd,
+        patch(
+            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
+            side_effect=lambda: mono_clock[0],
+        ),
     ):
+        mono_clock[0] = 10_060.0
         assert (
             await async_maybe_capture_scheduled_snapshot(
                 coord,
@@ -1452,6 +1462,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
         )
         assert mock_fetch_cd.await_count == 0
 
+        mono_clock[0] = 10_950.0
         after_cd = now_utc + timedelta(seconds=950)
         assert (
             await async_maybe_capture_scheduled_snapshot(
@@ -1467,6 +1478,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
             is True
         )
         assert mock_fetch_cd.await_count == 1
+    assert coord.last_snapshot_failure_for_camera("camera.top") is None
     snaps_after_2 = unique_run_media(coord.stored_state.current_run_journal)
     assert len(snaps_after_2) == 2
     assert snaps_after_2[1].camera_id == "camera.top"
@@ -2596,5 +2608,141 @@ async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
     # bare-0000 was evicted from active run, yet shared_file stays on disk because run-000 uses it.
     assert all(e.entry_id != "bare-0000" for e in coord.stored_state.current_run_journal)
     assert shared_file.is_file()
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Snapshot failure cooldown uses monotonic time so wall-clock jumps neither bypass nor stall."""
+    from custom_components.kraut_control.const import SNAPSHOT_FAILURE_COOLDOWN_SECONDS
+    from custom_components.kraut_control.engine import (
+        ControllerConfig,
+        ControllerStatus,
+        PersistentCounters,
+        TickResult,
+        ZoneEnvironment,
+        ZoneKind,
+    )
+    from custom_components.kraut_control.runs.snapshot_service import (
+        async_maybe_capture_scheduled_snapshot,
+        has_due_scheduled_snapshot,
+    )
+
+    entry, coord, _export_dir, now_utc, valid_jpeg_a, _valid_jpeg_b = await _setup_multicam_tent(
+        hass, tmp_path, freezer
+    )
+    lit_win = PhotoperiodWindow(
+        is_lights_on=True,
+        minutes_into_period=300.0,
+        minutes_until_transition=780.0,
+        in_pre_dark_purge=False,
+    )
+    targets = coord.build_effective_targets()
+    cfg = ControllerConfig()
+    env = ZoneEnvironment(zone=ZoneKind.GROWBOX, temperature_c=24.5, relative_humidity_pct=56.0)
+    tick_res = TickResult(
+        status=ControllerStatus.OPTIMAL,
+        reason_key="test",
+        active_priority=coord.data.result.active_priority,
+        commands=(),
+        safety_events=(),
+        next_wakeup_utc=now_utc + timedelta(seconds=30),
+        counters=PersistentCounters(),
+        is_lights_on=True,
+    )
+    mono_clock = [5_000.0]
+
+    with (
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch(
+            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
+            side_effect=lambda: mono_clock[0],
+        ),
+    ):
+        # 1) Both cameras fail at monotonic t=5000.0; stored timestamps are floats.
+        with patch_camera_fetch(None):
+            assert (
+                await async_maybe_capture_scheduled_snapshot(
+                    coord,
+                    now_utc=now_utc,
+                    local_dt=now_utc,
+                    photo_win=lit_win,
+                    targets=targets,
+                    cfg=cfg,
+                    growbox_env=env,
+                    result=tick_res,
+                )
+                is False
+            )
+        assert coord.last_snapshot_failure_for_camera("camera.top") == 5_000.0
+        assert coord.last_snapshot_failure_for_camera("image.side") == 5_000.0
+
+        # 2) Forward NTP wall-clock jump (+2h) while monotonic elapsed is 60s cannot bypass cooldown.
+        mono_clock[0] = 5_060.0
+        jumped_forward = now_utc + timedelta(hours=2)
+        assert (
+            has_due_scheduled_snapshot(
+                coord,
+                now_utc=jumped_forward,
+                local_dt=jumped_forward,
+                photo_win=lit_win,
+                targets=targets,
+                cfg=cfg,
+                result=tick_res,
+            )
+            is False
+        )
+        with patch_camera_fetch(valid_jpeg_a) as mock_fetch_blocked:
+            assert (
+                await async_maybe_capture_scheduled_snapshot(
+                    coord,
+                    now_utc=jumped_forward,
+                    local_dt=jumped_forward,
+                    photo_win=lit_win,
+                    targets=targets,
+                    cfg=cfg,
+                    growbox_env=env,
+                    result=tick_res,
+                )
+                is False
+            )
+            assert mock_fetch_blocked.await_count == 0
+
+        # 3) Backward NTP wall-clock jump (-1h) after monotonic cooldown elapses still retries cleanly.
+        mono_clock[0] = 5_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS + 1.0
+        jumped_backward = now_utc - timedelta(hours=1)
+        assert (
+            has_due_scheduled_snapshot(
+                coord,
+                now_utc=jumped_backward,
+                local_dt=jumped_backward,
+                photo_win=lit_win,
+                targets=targets,
+                cfg=cfg,
+                result=tick_res,
+            )
+            is True
+        )
+        with patch_camera_fetch(valid_jpeg_a) as mock_fetch_retry:
+            assert (
+                await async_maybe_capture_scheduled_snapshot(
+                    coord,
+                    now_utc=jumped_backward,
+                    local_dt=jumped_backward,
+                    photo_win=lit_win,
+                    targets=targets,
+                    cfg=cfg,
+                    growbox_env=env,
+                    result=tick_res,
+                )
+                is True
+            )
+            assert mock_fetch_retry.await_count == 2
+        assert coord.last_snapshot_failure_for_camera("camera.top") is None
+        assert coord.last_snapshot_failure_for_camera("image.side") is None
 
     assert await hass.config_entries.async_unload(entry.entry_id)

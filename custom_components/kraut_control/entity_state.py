@@ -15,6 +15,8 @@ import math
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 
+from .coercion import is_strict_int
+
 
 def is_state_unavailable(state: State | None) -> bool:
     """Return True for a missing state object or ``unavailable``/``unknown``."""
@@ -45,7 +47,7 @@ def supported_features(state: State | None) -> int:
     if state is None:
         return 0
     raw = state.attributes.get("supported_features", 0)
-    return raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+    return raw if is_strict_int(raw) else 0
 
 
 def power_watts_from_state(state: State | None) -> float | None:

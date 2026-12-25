@@ -14,6 +14,7 @@ from typing import Any, Final, Literal
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
+from ..coercion import is_strict_int
 from ..const import (
     DEFAULT_COMMAND_MIN_INTERVAL_SECONDS,
     DEFAULT_LEVEL_DEADBAND_PCT,
@@ -60,11 +61,7 @@ def _registry_supported_features(hass: HomeAssistant, entity_id: str) -> int | N
     from homeassistant.helpers import entity_registry as er
 
     reg_entry = er.async_get(hass).async_get(entity_id)
-    if (
-        reg_entry is not None
-        and isinstance(reg_entry.supported_features, int)
-        and not isinstance(reg_entry.supported_features, bool)
-    ):
+    if reg_entry is not None and is_strict_int(reg_entry.supported_features):
         return reg_entry.supported_features
     return None
 

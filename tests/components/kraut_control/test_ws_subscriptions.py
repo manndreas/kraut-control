@@ -712,3 +712,44 @@ async def test_ws_subscribe_growbox_overview_pushes_on_journal_snapshot_change(
     assert conn.messages[-1]["event"]["last_snapshot_url"].endswith("/latest.jpg")
 
     conn.subscriptions[88]()
+
+
+async def test_ws_snooze_action_hint_rejects_non_finite_minutes(
+    hass: HomeAssistant,
+) -> None:
+    """Non-finite NaN/Inf or bool snooze_minutes fall back safely to the default duration."""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from custom_components.kraut_control.const import DEFAULT_ACTION_HINT_SNOOZE_MINUTES
+    from custom_components.kraut_control.frontend.const import WS_TYPE_SNOOZE_ACTION_HINT
+    from custom_components.kraut_control.frontend.ws_api import _ws_handle_snooze_action_hint
+
+    entry = await create_tent(hass, "Snooze Guard Tent")
+    coord = entry.runtime_data.coordinator
+
+    for idx, bad_minutes in enumerate(
+        (float("nan"), float("inf"), float("-inf"), True, False), start=1
+    ):
+        conn = MagicMock()
+        with patch.object(coord, "async_snooze_action_hint", new_callable=AsyncMock) as mock_snooze:
+            _ws_handle_snooze_action_hint(
+                hass,
+                conn,
+                {
+                    "id": idx,
+                    "type": WS_TYPE_SNOOZE_ACTION_HINT,
+                    "code": "open_window_cool",
+                    "growbox": entry.title,
+                    "snooze_minutes": bad_minutes,
+                },
+            )
+            await hass.async_block_till_done()
+            mock_snooze.assert_awaited_once_with(
+                "open_window_cool",
+                snooze_minutes=DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
+                dismiss=False,
+            )
+            conn.send_result.assert_called_once_with(
+                idx,
+                {"ok": True, "code": "open_window_cool", "dismissed": False},
+            )

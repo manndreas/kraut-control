@@ -184,12 +184,8 @@ def _append_run_phases_and_stats(lines: list[str], run: Mapping[str, Any]) -> No
             ]
         )
         for metric_key, summary in stats.items():
-            cov = summary.get("coverage_pct")
-            cov_cell = (
-                f"{cov:.1f}%"
-                if isinstance(cov, (int, float)) and not isinstance(cov, bool)
-                else "—"
-            )
+            cov = strict_finite_float(summary.get("coverage_pct"))
+            cov_cell = f"{cov:.1f}%" if cov is not None else "—"
             lines.append(
                 f"| `{metric_key}` | {_fmt_opt(summary.get('min'))} | "
                 f"{_fmt_opt(summary.get('mean'))} | {_fmt_opt(summary.get('max'))} | "

@@ -80,7 +80,8 @@ def normalize_language(language: str | None) -> str:
 
 def _resolve_raw(language: str | None, key: str) -> Any:
     lang = normalize_language(language)
-    for code in (lang, DEFAULT_LOCALE):
+    codes = (lang,) if lang == DEFAULT_LOCALE else (lang, DEFAULT_LOCALE)
+    for code in codes:
         node: Any = _CATALOGS.get(code)
         for part in key.split("."):
             if not isinstance(node, Mapping) or part not in node:

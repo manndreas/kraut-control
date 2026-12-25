@@ -974,9 +974,6 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     hass: HomeAssistant,
 ) -> None:
     """Verify view/section strategies, self-hydrating WS endpoints, and empty/fallback paths."""
-    from custom_components.kraut_control.frontend import _REGISTERED_KEY
-
-    hass.data.pop(_REGISTERED_KEY, None)
     await async_setup_frontend(hass)
     ws_handlers = hass.data["websocket_api"]
     dash_ws, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]

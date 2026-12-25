@@ -81,9 +81,6 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert len(empty_dash["views"]) == 1
 
     # Static HTTP path registration branch when hass.http is present
-    from custom_components.kraut_control.frontend import _REGISTERED_KEY
-
-    hass.data.pop(_REGISTERED_KEY, None)
     mock_http = SimpleNamespace(
         async_register_static_paths=AsyncMock(),
         register_view=MagicMock(),

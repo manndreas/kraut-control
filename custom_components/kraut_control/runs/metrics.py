@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final
 
-from ..coercion import days_since
+from ..coercion import days_since, is_strict_int
 from ..engine import GrowthPhase, PersistentCounters
 from ..i18n import normalize_language, t_or
 
@@ -47,7 +47,7 @@ def _extract_year_month(started_at: datetime | str | None) -> tuple[int, int] | 
 
 
 def _resolve_run_number(run_number: int | None, run_id: str | None) -> int:
-    if isinstance(run_number, int) and not isinstance(run_number, bool) and run_number >= 1:
+    if is_strict_int(run_number) and run_number >= 1:
         return run_number
     if isinstance(run_id, str) and (match := _RUN_ID_DIGITS_RE.search(run_id.strip())):
         parsed = int(match.group(1))
@@ -98,7 +98,7 @@ def run_display_name(run: Mapping[str, Any] | Any, lang: str = "en") -> str:
             run_name=run.get("run_name"),
             cultivar=run.get("cultivar"),
             started_at=run.get("started_at"),
-            run_number=raw_num if isinstance(raw_num, int) else None,
+            run_number=raw_num if is_strict_int(raw_num) else None,
             run_id=str(run.get("run_id") or "") or None,
             lang=lang,
         )

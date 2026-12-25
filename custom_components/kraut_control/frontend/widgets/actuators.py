@@ -21,6 +21,7 @@ from ...adapters import (
     RoomVentilationAdapter,
     SwitchedPowerAdapter,
 )
+from ...coercion import is_finite_number
 from ...const import (
     CONF_IRRIGATION_ACTUATOR,
     CONF_ROOM_NAME,
@@ -92,30 +93,14 @@ def _read_vent_channel_pct(hass: HomeAssistant, entity_id: str) -> tuple[bool, f
             return False, None
         raw_min = st.attributes.get("min", 0.0)
         raw_max = st.attributes.get("max", 100.0)
-        min_v = (
-            float(raw_min)
-            if isinstance(raw_min, (int, float))
-            and not isinstance(raw_min, bool)
-            and math.isfinite(raw_min)
-            else 0.0
-        )
-        max_v = (
-            float(raw_max)
-            if isinstance(raw_max, (int, float))
-            and not isinstance(raw_max, bool)
-            and math.isfinite(raw_max)
-            else 100.0
-        )
+        min_v = float(raw_min) if is_finite_number(raw_min) else 0.0
+        max_v = float(raw_max) if is_finite_number(raw_max) else 100.0
         span = max(1e-6, max_v - min_v)
         pct = min(100.0, max(0.0, round(((val - min_v) / span) * 100.0, 1)))
         return pct > 0.0, pct
     is_on = st.state == STATE_ON
     raw_pct = st.attributes.get("percentage")
-    if (
-        isinstance(raw_pct, (int, float))
-        and not isinstance(raw_pct, bool)
-        and math.isfinite(raw_pct)
-    ):
+    if is_finite_number(raw_pct):
         return is_on, round(float(raw_pct), 1)
     if not is_on:
         return False, 0.0

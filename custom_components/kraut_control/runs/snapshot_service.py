@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -560,7 +561,6 @@ def _iter_due_scheduled_cameras(
     *,
     cameras: Sequence[ConfiguredCamera],
     per_day: int,
-    now_utc: datetime,
     local_dt: datetime,
     photo_win: PhotoperiodWindow,
     targets: EffectivePhaseTargets,
@@ -595,7 +595,7 @@ def _iter_due_scheduled_cameras(
         last_fail = coordinator.last_snapshot_failure_for_camera(cam.entity_id)
         if (
             last_fail is not None
-            and (now_utc - last_fail).total_seconds() < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
+            and (time.monotonic() - last_fail) < SNAPSHOT_FAILURE_COOLDOWN_SECONDS
         ):
             continue
         yield cam, due_slot
@@ -612,6 +612,7 @@ def has_due_scheduled_snapshot(
     result: TickResult,
 ) -> bool:
     """Fast pure-memory check whether any configured camera has a due scheduled snapshot slot."""
+    del now_utc
     eligible = _scheduled_snapshot_cameras_and_cadence(
         coordinator, photo_win=photo_win, result=result
     )
@@ -623,7 +624,6 @@ def has_due_scheduled_snapshot(
             coordinator,
             cameras=cameras,
             per_day=per_day,
-            now_utc=now_utc,
             local_dt=local_dt,
             photo_win=photo_win,
             targets=targets,
@@ -661,7 +661,6 @@ async def async_maybe_capture_scheduled_snapshot(
         coordinator,
         cameras=cameras,
         per_day=per_day,
-        now_utc=now_utc,
         local_dt=local_dt,
         photo_win=photo_win,
         targets=targets,
@@ -683,7 +682,7 @@ async def async_maybe_capture_scheduled_snapshot(
             include_camera_slug_in_filename=not cam.is_primary,
         )
         if media is None:
-            coordinator.set_snapshot_failure_for_camera(cam.entity_id, now_utc)
+            coordinator.set_snapshot_failure_for_camera(cam.entity_id, time.monotonic())
             continue
 
         entry = RunJournalEntry(

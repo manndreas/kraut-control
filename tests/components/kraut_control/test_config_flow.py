@@ -452,3 +452,132 @@ async def test_options_flow_auxiliary_outdoor_humidity_sensor_roundtrip(
     )
     assert saved.get("type") is FlowResultType.CREATE_ENTRY
     assert saved["data"][CONF_OUTDOOR_HUMIDITY_SENSOR] == "sensor.outdoor_rh"
+
+
+async def test_reconfigure_uses_integration_abort_translations(
+    hass: HomeAssistant,
+) -> None:
+    """Reconfiguring entries or subentries sets reason without HA Core translation_domain."""
+    entry = await create_growbox_entry(hass, "Translation Tent")
+
+    # 1) Loaded ConfigFlow reconfigure uses async_update_and_abort with integration translations.
+    rc1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    rc2 = await hass.config_entries.flow.async_configure(
+        str(rc1["flow_id"]),
+        {
+            CONF_NAME: "Translation Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 2,
+        },
+    )
+    rc3 = await hass.config_entries.flow.async_configure(str(rc2["flow_id"]), {})
+    loaded_res = await hass.config_entries.flow.async_configure(
+        str(rc3["flow_id"]),
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert loaded_res.get("type") is FlowResultType.ABORT
+    assert loaded_res["reason"] == "reconfigure_successful"
+    assert loaded_res.get("translation_domain") is None
+
+    # 2) Loaded ConfigSubentryFlow reconfigure also preserves integration abort translations.
+    lung_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    lung_created = await hass.config_entries.subentries.async_configure(
+        str(lung_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Cellar",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 60.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert lung_created.get("type") is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    sub = next(iter(entry.subentries.values()))
+
+    sub_loaded_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": sub.subentry_id,
+        },
+    )
+    sub_loaded_res = await hass.config_entries.subentries.async_configure(
+        str(sub_loaded_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Cellar Updated",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert sub_loaded_res.get("type") is FlowResultType.ABORT
+    assert sub_loaded_res["reason"] == "reconfigure_successful"
+    assert sub_loaded_res.get("translation_domain") is None
+
+    # 3) Unloaded ConfigFlow and ConfigSubentryFlow use async_update_reload_and_abort with
+    #    translation_domain=None as well.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    sub_unloaded_init = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "subentry_id": sub.subentry_id,
+        },
+    )
+    sub_unloaded_res = await hass.config_entries.subentries.async_configure(
+        str(sub_unloaded_init["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Cellar Unloaded",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_LIMITS: {
+                CONF_MAX_ROOM_RH_PCT: 62.0,
+                CONF_STANDBY_RELEASE_POLICY: "release_only",
+            },
+        },
+    )
+    assert sub_unloaded_res.get("type") is FlowResultType.ABORT
+    assert sub_unloaded_res["reason"] == "reconfigure_successful"
+    assert sub_unloaded_res.get("translation_domain") is None
+
+    # Re-unload because the subentry reload above scheduled setup for the parent entry.
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    unloaded_rc1 = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    unloaded_rc2 = await hass.config_entries.flow.async_configure(
+        str(unloaded_rc1["flow_id"]),
+        {
+            CONF_NAME: "Translation Tent",
+            CONF_TEMP_SENSORS: ["sensor.t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
+            CONF_GENETICS_TYPE: "photoperiod",
+            CONF_INITIAL_PHASE: "early_veg",
+            CONF_PHASE_DAY: 2,
+        },
+    )
+    unloaded_rc3 = await hass.config_entries.flow.async_configure(str(unloaded_rc2["flow_id"]), {})
+    unloaded_res = await hass.config_entries.flow.async_configure(
+        str(unloaded_rc3["flow_id"]),
+        {CONF_OPERATING_MODE: "autopilot"},
+    )
+    assert unloaded_res.get("type") is FlowResultType.ABORT
+    assert unloaded_res["reason"] == "reconfigure_successful"
+    assert unloaded_res.get("translation_domain") is None

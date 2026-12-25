@@ -181,6 +181,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         )
         if hasattr(entry, "runtime_data"):
             delattr(entry, "runtime_data")
+        await async_sync_sidebar_dashboard(hass)
         raise
     return True
 

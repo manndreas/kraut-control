@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -11,8 +10,8 @@ from homeassistant.core import HomeAssistant
 from ...bindings import has_role_binding
 from ...cameras import resolve_configured_cameras
 from ...coercion import days_since as _days_since
+from ...coercion import is_finite_number, safe_float
 from ...coercion import opt_str as _opt_str
-from ...coercion import safe_float
 from ...const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_ELECTRICITY_PRICE_PER_KWH,
@@ -134,14 +133,7 @@ def _dli_status_line(coord: KrautControlCoordinator) -> str:
     entry = coord.entry
     ppfd_sensor = _opt_str(entry.options.get(CONF_PPFD_SENSOR))
     raw_nom = entry.options.get(CONF_NOMINAL_PPFD_UMOL)
-    nominal_ppfd = (
-        float(raw_nom)
-        if isinstance(raw_nom, (int, float))
-        and not isinstance(raw_nom, bool)
-        and math.isfinite(float(raw_nom))
-        and float(raw_nom) > 0
-        else None
-    )
+    nominal_ppfd = float(raw_nom) if is_finite_number(raw_nom) and raw_nom > 0 else None
     has_light = has_role_binding(entry.data, ActuatorRole.GROW_LIGHT)
     data = coord.data
     accum_dli = (
@@ -273,12 +265,7 @@ def _collect_active_target_modifiers(
             (OPT_VPD_OFFSET_KPA, "VPD offset", "kPa"),
         ):
             raw_off = entry.options.get(opt_key)
-            if (
-                isinstance(raw_off, (int, float))
-                and not isinstance(raw_off, bool)
-                and math.isfinite(float(raw_off))
-                and abs(float(raw_off)) > 1e-6
-            ):
+            if is_finite_number(raw_off) and abs(float(raw_off)) > 1e-6:
                 modifiers.append(f"{label} {float(raw_off):+.2g} {unit}")
     return modifiers
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, cast, overload
+from typing import Any, Protocol, overload
 
 import probatio as vol
 from homeassistant.config_entries import (
@@ -64,6 +64,13 @@ def flatten_sections(
     return flat
 
 
+class _ReconfigureFlow[TResult](Protocol):
+    """Protocol shared by ConfigFlow and ConfigSubentryFlow reconfigure updates."""
+
+    def async_update_and_abort(self, *args: Any, **kwargs: Any) -> TResult: ...
+    def async_update_reload_and_abort(self, *args: Any, **kwargs: Any) -> TResult: ...
+
+
 @overload
 def finish_reconfigure(
     flow: ConfigFlow,
@@ -72,6 +79,7 @@ def finish_reconfigure(
     title: str,
     data: Mapping[str, Any],
     unique_id: str,
+    reason: str = "reconfigure_successful",
 ) -> ConfigFlowResult: ...
 
 
@@ -84,36 +92,38 @@ def finish_reconfigure(
     title: str,
     data: Mapping[str, Any],
     unique_id: str,
+    reason: str = "reconfigure_successful",
 ) -> SubentryFlowResult: ...
 
 
-def finish_reconfigure(
-    flow: ConfigFlow | ConfigSubentryFlow,
+def finish_reconfigure[TResult](
+    flow: _ReconfigureFlow[TResult],
     entry: ConfigEntry[Any],
     subentry: ConfigSubentry | None = None,
     *,
     title: str,
     data: Mapping[str, Any],
     unique_id: str,
-) -> ConfigFlowResult | SubentryFlowResult:
+    reason: str = "reconfigure_successful",
+) -> TResult:
     """Update an entry or subentry safely whether its parent entry is loaded or unloaded."""
     targets: tuple[Any, ...] = (entry, subentry) if subentry is not None else (entry,)
-    flow_any: Any = flow
     # Loaded entries already reload via _async_reload_entry; avoid double reload.
     if entry.update_listeners:
-        return cast(
-            ConfigFlowResult | SubentryFlowResult,
-            flow_any.async_update_and_abort(*targets, title=title, data=data, unique_id=unique_id),
-        )
-    return cast(
-        ConfigFlowResult | SubentryFlowResult,
-        flow_any.async_update_reload_and_abort(
+        return flow.async_update_and_abort(
             *targets,
             title=title,
             data=data,
             unique_id=unique_id,
-            reload_even_if_entry_is_unchanged=False,
-        ),
+            reason=reason,
+        )
+    return flow.async_update_reload_and_abort(
+        *targets,
+        title=title,
+        data=data,
+        unique_id=unique_id,
+        reason=reason,
+        reload_even_if_entry_is_unchanged=False,
     )
 
 

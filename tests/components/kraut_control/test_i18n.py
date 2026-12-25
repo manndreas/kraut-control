@@ -461,3 +461,64 @@ def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
         _scan(json.loads(path.read_text(encoding="utf-8")), path.relative_to(component_dir))
 
     assert not violations, f"Shouted ALL-CAPS words found (use **bold** instead): {violations}"
+
+
+def test_coercion_type_is_guards_and_i18n_english_miss_single_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify TypeIs guards and single-pass English miss resolution in i18n._resolve_raw."""
+    from collections.abc import Mapping
+
+    from custom_components.kraut_control import i18n as i18n_mod
+    from custom_components.kraut_control.coercion import is_finite_number, is_strict_int
+
+    # is_strict_int accepts non-bool ints and rejects bool/float/str/None
+    good_ints: tuple[object, ...] = (0, 1, -42, 10**9)
+    bad_ints: tuple[object, ...] = (True, False, 1.0, 0.0, "1", None, [], float("nan"))
+    for val in good_ints:
+        assert is_strict_int(val) is True
+    for bad in bad_ints:
+        assert is_strict_int(bad) is False
+
+    # is_finite_number accepts finite ints/floats and rejects bool/NaN/Inf/str/None
+    good_nums: tuple[object, ...] = (0, 7, -3.5, 0.0, 1e6)
+    bad_nums: tuple[object, ...] = (
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "2.5",
+        None,
+        {},
+    )
+    for num in good_nums:
+        assert is_finite_number(num) is True
+    for bad_num in bad_nums:
+        assert is_finite_number(bad_num) is False
+
+    # English lookup misses traverse _CATALOGS["en"] only once; non-English falls back to "en"
+    lookups: list[str] = []
+    real_catalogs = i18n_mod._CATALOGS
+
+    class _CountingCatalogs(Mapping[str, Any]):
+        def __getitem__(self, key: str) -> Any:
+            return real_catalogs[key]
+
+        def __iter__(self) -> Any:
+            return iter(real_catalogs)
+
+        def __len__(self) -> int:
+            return len(real_catalogs)
+
+        def get(self, key: str, default: Any = None) -> Any:
+            lookups.append(key)
+            return real_catalogs.get(key, default)
+
+    monkeypatch.setattr(i18n_mod, "_CATALOGS", _CountingCatalogs())
+    assert i18n_mod._resolve_raw("en", "missing.key") is i18n_mod._MISSING
+    assert lookups == ["en"]
+
+    lookups.clear()
+    assert i18n_mod._resolve_raw("de", "missing.key") is i18n_mod._MISSING
+    assert lookups == ["de", "en"]

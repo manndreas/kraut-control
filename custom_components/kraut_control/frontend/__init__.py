@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant
+from typing import Any, Final
+
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util.hass_dict import HassKey
 
+from ..const import DOMAIN
 from .dashboard import (
     build_dashboard_config,
     build_field_guide_payload,
@@ -59,16 +69,44 @@ __all__ = [
     "build_view_config",
 ]
 
-_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_registered")
+_WS_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_ws_registered")
+_LIFECYCLE_LISTENER_KEY: HassKey[bool] = HassKey("kraut_control_frontend_lifecycle_listener")
+_ER_SYNC_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_er_sync_registered")
+_EXPORT_CLEANUP_DONE_KEY: HassKey[bool] = HassKey("kraut_control_frontend_export_cleanup_done")
+_UNLOADED_SYNC_STATES: Final[frozenset[ConfigEntryState]] = frozenset(
+    {
+        ConfigEntryState.NOT_LOADED,
+        ConfigEntryState.SETUP_ERROR,
+        ConfigEntryState.SETUP_RETRY,
+        ConfigEntryState.FAILED_UNLOAD,
+    }
+)
 
 
 async def async_setup_frontend(hass: HomeAssistant) -> None:
-    """Register WebSocket commands, HTTP views, and static frontend assets once."""
-    if hass.data.get(_REGISTERED_KEY):
-        return
-    hass.data[_REGISTERED_KEY] = True
+    """Register WebSocket commands, static frontend assets, and lifecycle hooks idempotently."""
+    if not hass.data.get(_WS_REGISTERED_KEY):
+        register_ws_commands(hass)
+        hass.data[_WS_REGISTERED_KEY] = True
 
-    register_ws_commands(hass)
-    register_entity_registry_sync(hass)
+    if not hass.data.get(_LIFECYCLE_LISTENER_KEY):
+
+        @callback
+        def _on_config_entry_changed(change: ConfigEntryChange, entry: ConfigEntry[Any]) -> None:
+            if entry.domain != DOMAIN:
+                return
+            if change is ConfigEntryChange.UPDATED and entry.state in _UNLOADED_SYNC_STATES:
+                hass.async_create_task(async_sync_sidebar_dashboard(hass))
+
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _on_config_entry_changed)
+        hass.data[_LIFECYCLE_LISTENER_KEY] = True
+
+    if not hass.data.get(_ER_SYNC_REGISTERED_KEY):
+        register_entity_registry_sync(hass)
+        hass.data[_ER_SYNC_REGISTERED_KEY] = True
+
     await async_register_static_assets(hass)
-    await async_cleanup_stale_export_temp_files(hass)
+
+    if not hass.data.get(_EXPORT_CLEANUP_DONE_KEY):
+        await async_cleanup_stale_export_temp_files(hass)
+        hass.data[_EXPORT_CLEANUP_DONE_KEY] = True

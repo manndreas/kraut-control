@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
+from homeassistant.util.hass_dict import HassKey
 
 from ..const import (
     CONF_REGISTER_SIDEBAR_DASHBOARD,
@@ -38,6 +39,10 @@ _BUNDLE_DIR = _FRONTEND_DIR / "bundle"
 _JS_FILE = _BUNDLE_DIR / "kraut-control-strategy.js"
 _CHUNKS_DIR = _BUNDLE_DIR / "chunks"
 _FIELD_GUIDE_LOCALE_DIR = _FRONTEND_DIR.parent / "locale" / "field_guide"
+_STATIC_PATHS_REGISTERED_KEY: HassKey[bool] = HassKey(
+    "kraut_control_frontend_static_paths_registered"
+)
+_EXTRA_JS_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_extra_js_registered")
 _ER_SYNC_FIELDS: Final[frozenset[str]] = frozenset({"disabled_by", "name", "entity_id"})
 # Delegate sidebar dashboard rendering to `ll-strategy-dashboard-kraut-control` so every
 # connected browser builds views in its own Home Assistant profile language (`hass.locale.language`).
@@ -56,13 +61,14 @@ def _read_manifest_version() -> str:
     )
 
 
-def _read_bundle_version_token() -> str:
-    """Return cache-busting token combining manifest version with entry-bundle SHA-256."""
+def _read_bundle_metadata() -> tuple[str, bool]:
+    """Read cache-busting token (version + bundle hash) and chunks presence in an executor."""
     manifest_version = _read_manifest_version()
     digest = ""
     if _JS_FILE.is_file():
         digest = hashlib.sha256(_JS_FILE.read_bytes()).hexdigest()[:8]
-    return f"{manifest_version}-{digest}" if digest else manifest_version
+    token = f"{manifest_version}-{digest}" if digest else manifest_version
+    return token, _CHUNKS_DIR.is_dir()
 
 
 class KrautControlLovelaceDashboard(LovelaceConfig):
@@ -104,35 +110,53 @@ class KrautControlLovelaceDashboard(LovelaceConfig):
 
 async def async_register_static_assets(hass: HomeAssistant) -> None:
     """Register HTTP views, static bundle paths, and the extra Lovelace JS module URL."""
-    if getattr(hass, "http", None) is not None:
-        hass.http.register_view(KrautControlSnapshotView())
-        hass.http.register_view(KrautControlExportZipView())
+    need_static = not hass.data.get(_STATIC_PATHS_REGISTERED_KEY)
+    need_extra_js = not hass.data.get(_EXTRA_JS_REGISTERED_KEY)
+    if not need_static and not need_extra_js:
+        return
+
+    http = getattr(hass, "http", None)
+    can_register_static = (
+        need_static and http is not None and hasattr(http, "async_register_static_paths")
+    )
+    can_register_extra_js = need_extra_js and DATA_EXTRA_MODULE_URL in hass.data
+    if not can_register_static and not can_register_extra_js:
+        return
+
+    version_token, has_chunks_dir = await hass.async_add_executor_job(_read_bundle_metadata)
+
+    if can_register_static and http is not None:
         # Entrypoint JS and locales disable HTTP caching (cache-busted via ?v=); chunks are
         # content-hashed so immutable caching is safe.
-        await hass.http.async_register_static_paths(
-            [
-                StaticPathConfig(
-                    FRONTEND_STATIC_URL,
-                    str(_JS_FILE),
-                    cache_headers=False,
-                ),
+        static_paths = [
+            StaticPathConfig(
+                FRONTEND_STATIC_URL,
+                str(_JS_FILE),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                FRONTEND_FIELD_GUIDE_LOCALE_URL,
+                str(_FIELD_GUIDE_LOCALE_DIR),
+                cache_headers=False,
+            ),
+        ]
+        if has_chunks_dir:
+            static_paths.append(
                 StaticPathConfig(
                     FRONTEND_CHUNKS_STATIC_URL,
                     str(_CHUNKS_DIR),
                     cache_headers=True,
-                ),
-                StaticPathConfig(
-                    FRONTEND_FIELD_GUIDE_LOCALE_URL,
-                    str(_FIELD_GUIDE_LOCALE_DIR),
-                    cache_headers=False,
-                ),
-            ]
-        )
+                )
+            )
+        await http.async_register_static_paths(static_paths)
+        http.register_view(KrautControlSnapshotView())
+        http.register_view(KrautControlExportZipView())
+        hass.data[_STATIC_PATHS_REGISTERED_KEY] = True
 
     # Only present when HA's frontend component is loaded; ?v= busts the unhashed entry JS.
-    if DATA_EXTRA_MODULE_URL in hass.data:
-        version_token = await hass.async_add_executor_job(_read_bundle_version_token)
+    if can_register_extra_js:
         add_extra_js_url(hass, f"{FRONTEND_STATIC_URL}?v={version_token}")
+        hass.data[_EXTRA_JS_REGISTERED_KEY] = True
 
 
 def register_entity_registry_sync(hass: HomeAssistant) -> None:
@@ -200,6 +224,7 @@ async def async_sync_sidebar_dashboard(
         and (
             (
                 entry.entry_id != unloading_entry_id
+                and entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS)
                 and getattr(entry, "runtime_data", None) is not None
             )
             or (
