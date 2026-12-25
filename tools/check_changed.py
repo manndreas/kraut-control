@@ -21,8 +21,9 @@ _PYTHON_RE = re.compile(
 )
 _DOCS_ONLY_PY_RE = re.compile(r"^(README\.md$|docs/)")
 _FRONTEND_RE = re.compile(
-    r"^(frontend/|vitest\.config\.ts$|biome\.json$|tsconfig\.json$|"
+    r"^(frontend/|vitest\.(?:browser\.)?config\.ts$|biome\.json$|tsconfig\.json$|"
     r"custom_components/kraut_control/frontend/|"
+    r"custom_components/kraut_control/manifest\.json$|"
     r"custom_components/kraut_control/runs/export_schema\.py$|"
     r"custom_components/kraut_control/strings\.json$|"
     r"custom_components/kraut_control/translations/|"
@@ -42,11 +43,14 @@ _SCREENSHOT_UI_RE = re.compile(
     r"^(frontend/src/|"
     r"custom_components/kraut_control/frontend/dashboard/|"
     r"custom_components/kraut_control/frontend/widgets/|"
+    r"custom_components/kraut_control/frontend/panel\.py$|"
     r"custom_components/kraut_control/frontend/field_guide\.py$|"
     r"custom_components/kraut_control/locale/|"
     r"custom_components/kraut_control/strings\.json$)"
 )
 _SCREENSHOT_DOCS_RE = re.compile(r"^docs/images/screenshots/")
+_WORKFLOW_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"#\s]+)['\"]?")
+_PINNED_ACTION_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
 
 
 def _git_lines(*args: str, repo_root: Path = REPO_ROOT) -> list[str]:
@@ -62,11 +66,37 @@ def _git_lines(*args: str, repo_root: Path = REPO_ROOT) -> list[str]:
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
+def _check_unpinned_actions(repo_root: Path) -> list[str]:
+    """Return workflow action references that are not pinned to a 40-char commit SHA."""
+    workflows_dir = repo_root / ".github" / "workflows"
+    unpinned: list[str] = []
+    if not workflows_dir.is_dir():
+        return unpinned
+    for wf in sorted(
+        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"}
+    ):
+        rel = wf.relative_to(repo_root).as_posix()
+        for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+            match = _WORKFLOW_USES_RE.match(line)
+            if not match:
+                continue
+            ref = match.group(1)
+            if ref.startswith("./"):
+                continue
+            if not _PINNED_ACTION_RE.match(ref):
+                unpinned.append(f"{rel}:{lineno} ({ref})")
+    return unpinned
+
+
 def check_hygiene(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Verify repository hygiene invariants (CodeQL workflow presence, tracked executable bits)."""
+    """Verify repository hygiene invariants (CodeQL, workflow SHA pins, tracked exec bits)."""
     errors: list[str] = []
     if not (repo_root / ".github" / "workflows" / "codeql.yml").is_file():
         errors.append("CodeQL workflow is missing (.github/workflows/codeql.yml)")
+
+    unpinned = _check_unpinned_actions(repo_root)
+    if unpinned:
+        errors.append(f"Unpinned GitHub Actions (pin to a 40-char commit SHA): {unpinned[:10]}")
 
     proc = subprocess.run(
         ["git", "ls-files", "-s"],
@@ -232,7 +262,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--hygiene",
         action="store_true",
-        help="Run repository hygiene checks (CodeQL workflow and tracked executable bits).",
+        help=(
+            "Run repository hygiene checks (CodeQL workflow, workflow SHA pins, "
+            "and tracked executable bits)."
+        ),
     )
     parser.add_argument(
         "--github-output",
