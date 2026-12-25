@@ -12,6 +12,7 @@ import { IntervalController } from "../src/controllers/interval.ts";
 import { MediaLightboxController } from "../src/controllers/media_lightbox.ts";
 import { WidgetDataController } from "../src/controllers/widget_data.ts";
 import type { HomeAssistant } from "../src/types.ts";
+import { createMockHass } from "./dom_helper.ts";
 
 class FakeHost implements ReactiveControllerHost {
   public controllers: ReactiveController[] = [];
@@ -435,15 +436,13 @@ test("WidgetDataController tracks server clock offset, retry recovery, and disco
     getWatchKey: () => `k:${calls}`,
   });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    callWS: async <T>() => {
+  const { hass } = createMockHass({
+    callWS: () => {
       calls += 1;
       if (shouldFail) throw new Error("boom");
-      return { ok: true, server_now_utc: serverIso } as unknown as T;
+      return { ok: true, server_now_utc: serverIso };
     },
-  };
+  });
 
   widget.setHass(hass);
   await Promise.resolve();

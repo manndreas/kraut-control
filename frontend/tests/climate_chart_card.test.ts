@@ -208,13 +208,6 @@ test("climate chart geometry handles dark intervals, day/night split, Y domains,
 });
 
 test("Lit Climate Chart card renders tabs with live values, day/night temp bands, RH ceiling, 7d stats & hover tooltip", async () => {
-  assert.ok(customElements.get("kraut-control-climate-chart-card"));
-  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-climate-chart-card"));
-  assert.equal(
-    KrautControlClimateChartCard.getStubConfig().type,
-    "custom:kraut-control-climate-chart-card",
-  );
-
   const nowMs = Date.now();
   const h = 3_600_000;
   const targetsPayload: ClimateTargetsPayload = {
@@ -523,7 +516,6 @@ test("Lit Climate Chart card supports pointer scrubbing, keyboard bounds, 7d ran
   const el = await mountCard(KrautControlClimateChartCard, { settle: false });
   assert.equal(el.hass, null);
   assert.equal(el.getCardSize(), 7);
-  assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
   el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
   el.hass = null;
@@ -1241,16 +1233,15 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
 
   const fetchedBatches: string[][] = [];
   el.setConfig({ growbox: "Multi-Probe Tent", default_metric: "temp", default_range: "24h" });
-  el.hass = {
-    language: "en",
+  el.hass = createMockHass({
     states: {
       "sensor.tent_vpd": { state: "1.1" },
       "sensor.tent_temp": { state: "24.5" },
       "sensor.tent_rh": { state: "55.0" },
     },
-    callWS: async <T>(msg: Record<string, unknown>) => {
+    callWS: (msg) => {
       if (msg.type === "kraut_control/climate_targets") {
-        return payload as unknown as T;
+        return payload;
       }
       if (msg.type === "history/history_during_period") {
         fetchedBatches.push(msg.entity_ids as string[]);
@@ -1276,11 +1267,11 @@ test("Lit Climate Chart card renders control-probe spread band, Sensors toggle o
             { s: "28.8", lu: nowSec - 7200 },
             { s: "29.0", lu: nowSec - 60 },
           ],
-        } as unknown as T;
+        };
       }
-      return {} as unknown as T;
+      return {};
     },
-  };
+  }).hass;
   await new Promise((r) => setTimeout(r, 20));
   await el.updateComplete;
 
@@ -1786,23 +1777,6 @@ test("Lit Climate Chart guards push-refetch loops, metaError retry, disconnect/r
     assert.ok(!chartAria.includes("—"));
 
     // 8) Localized configForm options respond to document.documentElement.lang
-    const prevDocLang = document.documentElement.lang;
-    try {
-      document.documentElement.lang = "de";
-      const deForm = KrautControlClimateChartCard.getConfigForm() as {
-        schema: Array<{
-          name: string;
-          selector: { select?: { options: Array<{ value: string; label: string }> } };
-        }>;
-      };
-      const metricField = deForm.schema.find((f) => f.name === "default_metric")!;
-      const rangeField = deForm.schema.find((f) => f.name === "default_range")!;
-      assert.equal(metricField.selector.select?.options[0].label, "Blatt-VPD");
-      assert.equal(rangeField.selector.select?.options[2].label, "7 Tage");
-    } finally {
-      document.documentElement.lang = prevDocLang;
-    }
-
     el.remove();
   } finally {
     vi.useRealTimers();

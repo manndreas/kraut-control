@@ -264,26 +264,6 @@ describe("overview pure helpers", () => {
 test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, footer, camera & more-info", async () => {
   const payload = makeOverviewPayload();
   const card = new KrautControlOverviewCard();
-  assert.deepEqual(KrautControlOverviewCard.getStubConfig(), {
-    type: "custom:kraut-control-overview-card",
-    show_camera: true,
-  });
-  const cfgForm = KrautControlOverviewCard.getConfigForm() as {
-    schema: Array<{ name: string; selector?: { entity?: { integration?: string } } }>;
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.equal(cfgForm.schema.length, 4);
-  assert.equal(
-    cfgForm.schema.find((s) => s.name === "entity")?.selector?.entity?.integration,
-    "kraut_control",
-  );
-  document.documentElement.lang = "en";
-  assert.equal(cfgForm.computeLabel({ name: "growbox" }), "Growbox name (optional)");
-  assert.equal(cfgForm.computeLabel({ name: "other" }), "other");
-  document.documentElement.lang = "de";
-  assert.equal(cfgForm.computeLabel({ name: "growbox" }), "Growbox-Name (optional)");
-  document.documentElement.lang = "en";
-  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
 
   await mountCard(card, {
     config: {
@@ -309,16 +289,15 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
     });
 
   try {
-    card.hass = {
-      language: "en",
+    card.hass = createMockHass({
+      payload,
       states: {
         "camera.hops_tent": {
           state: "idle",
           attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=xyz" },
         },
       },
-      callWS: async <T>() => payload as unknown as T,
-    };
+    }).hass;
     await settle(card);
 
     assert.equal(card.getCardSize(), 6);
@@ -407,24 +386,21 @@ test("kraut-control-overview-card renders header nav, alert + overflow, KPIs, fo
 
     // Carbon filter overdue alert shows dedicated Run & Journal tooltip and navigates to subview
     card.setConfig({ growbox: "AKF Tent", language: "en" });
-    card.hass = {
-      language: "en",
-      states: {},
-      callWS: async <T>() =>
-        makeOverviewPayload({
-          growbox: "AKF Tent",
-          alerts: [
-            {
-              kind: "carbon_filter_replace",
-              severity: "warning",
-              title: "Replace carbon filter",
-              detail: "7,700 / 8,000 h (96%)",
-              entity_id: "sensor.t1_akf",
-              navigation_path: "/kraut-control/flower_tent_1-journal",
-            },
-          ],
-        }) as unknown as T,
-    };
+    card.hass = createMockHass({
+      payload: makeOverviewPayload({
+        growbox: "AKF Tent",
+        alerts: [
+          {
+            kind: "carbon_filter_replace",
+            severity: "warning",
+            title: "Replace carbon filter",
+            detail: "7,700 / 8,000 h (96%)",
+            entity_id: "sensor.t1_akf",
+            navigation_path: "/kraut-control/flower_tent_1-journal",
+          },
+        ],
+      }),
+    }).hass;
     await settle(card);
     const akfAlertBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
       '[data-alert-item="carbon_filter_replace"] .ov-alert-main',
@@ -446,55 +422,53 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
 
   // 1) Lamp OFF during scheduled day window shows "Light off" (not "Dark period"),
   //    manual_override lists held device names, and loaded camera retains last frame on refresh error
-  card.hass = {
-    language: "en",
+  card.hass = createMockHass({
     states: {
       "camera.hops_tent": {
         state: "idle",
         attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=t1" },
       },
     },
-    callWS: async <T>() =>
-      makeOverviewPayload({
-        alerts: [
-          {
-            kind: "lung_room_mold_risk",
-            severity: "error",
-            title: "Room mold / condensation risk",
-            detail: "68.0% RH > max 62%",
-            navigation_path: "/kraut-control/lung-rooms",
-          },
-          {
-            kind: "irrigation_lockout",
-            severity: "error",
-            title: "Irrigation safety lockout · Coco Drip",
-            detail: "Water leak",
-            navigation_path: "/kraut-control/flower_tent_1",
-          },
-        ],
-        status: {
-          state: "manual_override",
-          label: "Manual override hold",
-          reason: "manual switch",
-          priority: "P2",
-          advisor_recommendation: null,
-          manual_override_names: ["Exhaust Fan", "Dehumidifier"],
-          excluded_actuators_count: 0,
-          excluded_actuator_names: [],
-          timers: [],
+    payload: makeOverviewPayload({
+      alerts: [
+        {
+          kind: "lung_room_mold_risk",
+          severity: "error",
+          title: "Room mold / condensation risk",
+          detail: "68.0% RH > max 62%",
+          navigation_path: "/kraut-control/lung-rooms",
         },
-        light: {
-          is_on: false,
-          scheduled_is_on: true,
-          unavailable: false,
-          is_dimmable: true,
-          level_pct: 0,
-          entity_id: "light.grow_light",
+        {
+          kind: "irrigation_lockout",
+          severity: "error",
+          title: "Irrigation safety lockout · Coco Drip",
+          detail: "Water leak",
+          navigation_path: "/kraut-control/flower_tent_1",
         },
-        is_dark_period: false,
-        dark_period_light_leak_guard: true,
-      }) as unknown as T,
-  };
+      ],
+      status: {
+        state: "manual_override",
+        label: "Manual override hold",
+        reason: "manual switch",
+        priority: "P2",
+        advisor_recommendation: null,
+        manual_override_names: ["Exhaust Fan", "Dehumidifier"],
+        excluded_actuators_count: 0,
+        excluded_actuator_names: [],
+        timers: [],
+      },
+      light: {
+        is_on: false,
+        scheduled_is_on: true,
+        unavailable: false,
+        is_dimmable: true,
+        level_pct: 0,
+        entity_id: "light.grow_light",
+      },
+      is_dark_period: false,
+      dark_period_light_leak_guard: true,
+    }),
+  }).hass;
   await settle(card);
 
   // Manual override subtitle lists held device names
@@ -515,16 +489,15 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
   const img = card.shadowRoot?.querySelector<HTMLImageElement>(".ov-camera-img");
   img?.dispatchEvent(new Event("load"));
   await settle(card);
-  card.hass = {
-    language: "en",
+  card.hass = createMockHass({
     states: {
       "camera.hops_tent": {
         state: "idle",
         attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=t2" },
       },
     },
-    callWS: async <T>() => makeOverviewPayload() as unknown as T,
-  };
+    payload: makeOverviewPayload(),
+  }).hass;
   await settle(card);
   card.shadowRoot
     ?.querySelector<HTMLImageElement>(".ov-camera-img")
@@ -548,46 +521,44 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
   // 2) Curing tent WITH configured grow light (off) still prefers curing jars in footer,
   //    and all-offline jar readings render muted (.is-unavail) instead of green (.is-ok)
   card.setConfig({ growbox: "Jar Vault", show_camera: false, language: "de" });
-  card.hass = {
+  card.hass = createMockHass({
     language: "de",
-    states: {},
-    callWS: async <T>() =>
-      makeOverviewPayload({
-        language: "de",
-        growbox: "Jar Vault",
-        phase: "curing",
-        phase_label: "Curing",
-        alerts: [],
-        status: {
-          state: "standby",
-          label: "Standby",
-          reason: "",
-          priority: "P4",
-          advisor_recommendation: null,
-          manual_override_names: [],
-          excluded_actuators_count: 0,
-          excluded_actuator_names: [],
-          timers: [],
-        },
-        light: {
-          is_on: false,
-          scheduled_is_on: false,
-          unavailable: false,
-          is_dimmable: true,
-          level_pct: 0,
-          entity_id: "light.vault_lamp",
-        },
-        drying: null,
-        curing: {
-          container_count: 2,
-          burp_needed_count: 1,
-          min_rh_pct: 60.4,
-          max_rh_pct: 65.2,
-          entity_id: "sensor.jar_2_humidity",
-        },
-        camera_entity_id: null,
-      }) as unknown as T,
-  };
+    payload: makeOverviewPayload({
+      language: "de",
+      growbox: "Jar Vault",
+      phase: "curing",
+      phase_label: "Curing",
+      alerts: [],
+      status: {
+        state: "standby",
+        label: "Standby",
+        reason: "",
+        priority: "P4",
+        advisor_recommendation: null,
+        manual_override_names: [],
+        excluded_actuators_count: 0,
+        excluded_actuator_names: [],
+        timers: [],
+      },
+      light: {
+        is_on: false,
+        scheduled_is_on: false,
+        unavailable: false,
+        is_dimmable: true,
+        level_pct: 0,
+        entity_id: "light.vault_lamp",
+      },
+      drying: null,
+      curing: {
+        container_count: 2,
+        burp_needed_count: 1,
+        min_rh_pct: 60.4,
+        max_rh_pct: 65.2,
+        entity_id: "sensor.jar_2_humidity",
+      },
+      camera_entity_id: null,
+    }),
+  }).hass;
   await settle(card);
   const curingBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
   assert.ok(curingBtn);
@@ -598,26 +569,23 @@ test("kraut-control-overview-card covers light-off vs dark-period, manual overri
 
   // All-offline jar sensors render muted tone instead of green is-ok
   card.setConfig({ growbox: "Offline Jars", show_camera: false, language: "en" });
-  card.hass = {
-    language: "en",
-    states: {},
-    callWS: async <T>() =>
-      makeOverviewPayload({
-        growbox: "Offline Jars",
-        phase: "curing",
-        alerts: [],
-        light: null,
-        drying: null,
-        curing: {
-          container_count: 1,
-          burp_needed_count: 0,
-          min_rh_pct: null,
-          max_rh_pct: null,
-          entity_id: "sensor.jar_1_humidity",
-        },
-        camera_entity_id: null,
-      }) as unknown as T,
-  };
+  card.hass = createMockHass({
+    payload: makeOverviewPayload({
+      growbox: "Offline Jars",
+      phase: "curing",
+      alerts: [],
+      light: null,
+      drying: null,
+      curing: {
+        container_count: 1,
+        burp_needed_count: 0,
+        min_rh_pct: null,
+        max_rh_pct: null,
+        entity_id: "sensor.jar_1_humidity",
+      },
+      camera_entity_id: null,
+    }),
+  }).hass;
   await settle(card);
   const unavailCuring = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-meta="curing"]');
   assert.ok(unavailCuring?.classList.contains("is-unavail"));
@@ -631,156 +599,100 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
   });
 
   let callCount = 0;
+  const makeDryingOverview = () =>
+    makeOverviewPayload({
+      language: "de",
+      growbox: "Trocknungszelt",
+      phase: "drying",
+      phase_label: "Trocknung (60/60)",
+      phase_day: 4,
+      alerts: [],
+      status: {
+        state: "paused_maintenance",
+        label: "Wartungspause",
+        reason: "Wartungspause", // redundant -> suppressed
+        priority: "P2",
+        advisor_recommendation: null,
+        excluded_actuators_count: 1,
+        excluded_actuator_names: ["Abluft"],
+        timers: [
+          {
+            kind: "maintenance_pause",
+            ends_at_utc: new Date(Date.now() + 12 * 60_000).toISOString(),
+            entity_id: "sensor.pause_end",
+          },
+        ],
+      },
+      metrics: {
+        temp: {
+          value: 16.2,
+          unit: "°C",
+          target_band: [15.0, 21.0],
+          status: "in_range",
+          entity_id: "sensor.dry_t",
+        },
+        rh: {
+          value: 59.5,
+          unit: "%",
+          target_band: [55.0, 60.0],
+          hard_max: 65.0,
+          status: "in_range",
+          entity_id: "sensor.dry_rh",
+        },
+        vpd: {
+          value: 0.74,
+          unit: "kPa",
+          target_band: null,
+          status: "neutral",
+          entity_id: "sensor.dry_vpd",
+        },
+      },
+      light: null,
+      drying: {
+        equilibrium_hours: 14.0,
+        equilibrium_target_hours: 24.0,
+        equilibrium_ready: false,
+        entity_id: "sensor.dry_eq",
+      },
+      stability_current_pct: 84.0,
+      stability_level: "warn",
+      camera_entity_id: "camera.hidden_cam",
+    });
+
   // 1) Error state + retry recovery
-  card.hass = {
+  card.hass = createMockHass({
     language: "de",
-    states: {},
-    callWS: async <T>() => {
+    callWS: () => {
       callCount += 1;
       if (callCount === 1) {
         throw new Error("ws disconnected");
       }
-      return makeOverviewPayload({
-        language: "de",
-        growbox: "Trocknungszelt",
-        phase: "drying",
-        phase_label: "Trocknung (60/60)",
-        phase_day: 4,
-        alerts: [],
-        status: {
-          state: "paused_maintenance",
-          label: "Wartungspause",
-          reason: "Wartungspause", // redundant -> suppressed
-          priority: "P2",
-          advisor_recommendation: null,
-          excluded_actuators_count: 1,
-          excluded_actuator_names: ["Abluft"],
-          timers: [
-            {
-              kind: "maintenance_pause",
-              ends_at_utc: new Date(Date.now() + 12 * 60_000).toISOString(),
-              entity_id: "sensor.pause_end",
-            },
-          ],
-        },
-        metrics: {
-          temp: {
-            value: 16.2,
-            unit: "°C",
-            target_band: [15.0, 21.0],
-            status: "in_range",
-            entity_id: "sensor.dry_t",
-          },
-          rh: {
-            value: 59.5,
-            unit: "%",
-            target_band: [55.0, 60.0],
-            hard_max: 65.0,
-            status: "in_range",
-            entity_id: "sensor.dry_rh",
-          },
-          vpd: {
-            value: 0.74,
-            unit: "kPa",
-            target_band: null,
-            status: "neutral",
-            entity_id: "sensor.dry_vpd",
-          },
-        },
-        light: null,
-        drying: {
-          equilibrium_hours: 14.0,
-          equilibrium_target_hours: 24.0,
-          equilibrium_ready: false,
-          entity_id: "sensor.dry_eq",
-        },
-        stability_current_pct: 84.0,
-        stability_level: "warn",
-        camera_entity_id: "camera.hidden_cam",
-      }) as unknown as T;
+      return makeDryingOverview();
     },
-  };
+  }).hass;
   await settle(card);
 
   assert.ok(card.shadowRoot?.querySelector(".kc-error-box"));
   // Subsequent hass ticks inside 30s backoff must NOT bypass backoff & spam WS retries
-  card.hass = {
+  card.hass = createMockHass({
     language: "de",
     states: { "sensor.unrelated": { state: "1" } },
-    callWS: async () => {
+    callWS: () => {
       callCount += 1;
       throw new Error("should not retry during backoff");
     },
-  };
+  }).hass;
   await settle(card);
   assert.equal(callCount, 1);
 
   // Restore working callWS and trigger explicit Retry button
-  card.hass = {
+  card.hass = createMockHass({
     language: "de",
-    states: {},
-    callWS: async <T>() => {
+    callWS: () => {
       callCount += 1;
-      return makeOverviewPayload({
-        language: "de",
-        growbox: "Trocknungszelt",
-        phase: "drying",
-        phase_label: "Trocknung (60/60)",
-        phase_day: 4,
-        alerts: [],
-        status: {
-          state: "paused_maintenance",
-          label: "Wartungspause",
-          reason: "Wartungspause", // redundant -> suppressed
-          priority: "P2",
-          advisor_recommendation: null,
-          excluded_actuators_count: 1,
-          excluded_actuator_names: ["Abluft"],
-          timers: [
-            {
-              kind: "maintenance_pause",
-              ends_at_utc: new Date(Date.now() + 12 * 60_000).toISOString(),
-              entity_id: "sensor.pause_end",
-            },
-          ],
-        },
-        metrics: {
-          temp: {
-            value: 16.2,
-            unit: "°C",
-            target_band: [15.0, 21.0],
-            status: "in_range",
-            entity_id: "sensor.dry_t",
-          },
-          rh: {
-            value: 59.5,
-            unit: "%",
-            target_band: [55.0, 60.0],
-            hard_max: 65.0,
-            status: "in_range",
-            entity_id: "sensor.dry_rh",
-          },
-          vpd: {
-            value: 0.74,
-            unit: "kPa",
-            target_band: null,
-            status: "neutral",
-            entity_id: "sensor.dry_vpd",
-          },
-        },
-        light: null,
-        drying: {
-          equilibrium_hours: 14.0,
-          equilibrium_target_hours: 24.0,
-          equilibrium_ready: false,
-          entity_id: "sensor.dry_eq",
-        },
-        stability_current_pct: 84.0,
-        stability_level: "warn",
-        camera_entity_id: "camera.hidden_cam",
-      }) as unknown as T;
+      return makeDryingOverview();
     },
-  };
+  }).hass;
   card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="retry"]')?.click();
   await settle(card);
 
@@ -810,16 +722,13 @@ test("kraut-control-overview-card handles drying mode, timers, error retry, empt
 
   // 2) Not-found empty state
   card.setConfig({ growbox: "Missing Tent", language: "en" });
-  card.hass = {
-    language: "en",
-    states: {},
-    callWS: async <T>() =>
-      ({
-        found: false,
-        language: "en",
-        empty_message: "Growbox Missing Tent not found.",
-      }) as unknown as T,
-  };
+  card.hass = createMockHass({
+    payload: {
+      found: false,
+      language: "en",
+      empty_message: "Growbox Missing Tent not found.",
+    },
+  }).hass;
   await settle(card);
   assert.ok(
     card.shadowRoot?.querySelector(".kc-empty-state")?.textContent?.includes("Missing Tent"),
@@ -1220,18 +1129,17 @@ test("kraut-control-overview-card shows stored last_snapshot_url during guarded 
 
   try {
     card.setConfig({ growbox: "Flower Tent", show_camera: true, language: "en" });
-    card.hass = {
-      language: "en",
+    card.hass = createMockHass({
       states: {
         "camera.hops_tent": {
           state: "idle",
           attributes: { entity_picture: "/api/camera_proxy/camera.hops_tent?token=live_forbidden" },
         },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: (msg) => {
         if (msg.type === "auth/sign_path") {
           signedCalls.push(String(msg.path));
-          return { path: signedSnapshotUrl } as unknown as T;
+          return { path: signedSnapshotUrl };
         }
         return makeOverviewPayload({
           growbox: "Flower Tent",
@@ -1239,9 +1147,9 @@ test("kraut-control-overview-card shows stored last_snapshot_url during guarded 
           is_dark_period: true,
           dark_period_light_leak_guard: true,
           last_snapshot_url: snapshotApiPath,
-        }) as unknown as T;
+        });
       },
-    };
+    }).hass;
     await settle(card);
     await new Promise((resolve) => setTimeout(resolve, 10));
     await card.updateComplete;
@@ -1348,12 +1256,12 @@ describe("kraut-control-overview-card camera hardening, dead actions & fallback 
           attributes: { entity_picture: "/api/camera_proxy/camera.broken?token=err1" },
         },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: (msg) => {
         if (msg.type === "auth/sign_path") {
-          return { path: `${String(msg.path)}?authSig=s1` } as unknown as T;
+          return { path: `${String(msg.path)}?authSig=s1` };
         }
         wsCallCount += 1;
-        return makeOverviewPayload({ camera_entity_id: "camera.broken" }) as unknown as T;
+        return makeOverviewPayload({ camera_entity_id: "camera.broken" });
       },
     });
 

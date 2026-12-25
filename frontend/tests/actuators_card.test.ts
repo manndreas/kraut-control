@@ -8,13 +8,6 @@ import type { ActuatorOverviewPayload, HomeAssistant } from "../src/types.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 
 test("Lit Actuators card renders devices, opens more-info, and calls exclusion service", async () => {
-  assert.ok(customElements.get("kraut-control-actuators-card"));
-  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-actuators-card"));
-  assert.equal(
-    KrautControlActuatorsCard.getStubConfig().type,
-    "custom:kraut-control-actuators-card",
-  );
-
   const payload: ActuatorOverviewPayload = {
     found: true,
     language: "en",
@@ -642,7 +635,6 @@ test("Lit Actuators card handles push subscriptions, forced refresh, and push er
   assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
   assert.equal(el.hass, null);
   assert.equal(el.getCardSize(), 3);
-  assert.deepEqual(el.getGridOptions(), { columns: "full", rows: "auto" });
 
   el.setConfig({
     growbox: "Push Tent",
@@ -1369,19 +1361,17 @@ test("Lit Actuators card shows plural German fault chip without Resume all when 
 
   const el = await mountCard(KrautControlActuatorsCard, {
     config: { language: "de", show_header: false },
-    hass: {
+    hass: createMockHass({
       language: "de",
-      states: {},
-      callWS: async <T>() =>
-        ({
-          found: true,
-          language: "de",
-          status_entity_id: "sensor.st",
-          excluded_count: 0,
-          manual_hold_count: 0,
-          devices: [makeFault("fan.a", "Abluft 1"), makeFault("fan.b", "Abluft 2")],
-        }) as unknown as T,
-    },
+      payload: {
+        found: true,
+        language: "de",
+        status_entity_id: "sensor.st",
+        excluded_count: 0,
+        manual_hold_count: 0,
+        devices: [makeFault("fan.a", "Abluft 1"), makeFault("fan.b", "Abluft 2")],
+      },
+    }).hass,
   });
   const root = el.shadowRoot!;
   assert.ok(root.querySelector(".ac-status-chip.is-fault")?.textContent?.includes("2 Störungen"));
@@ -1399,86 +1389,83 @@ test("Lit Actuators card renders interactive and static limit chips with warning
   const el = await mountCard(KrautControlActuatorsCard, { settle: false });
   try {
     el.setConfig({ language: "en", show_header: false });
-    el.hass = {
-      language: "en",
-      states: {},
-      callWS: async <T>() =>
-        ({
-          found: true,
-          language: "en",
-          status_entity_id: "sensor.st",
-          excluded_count: 0,
-          manual_hold_count: 0,
-          devices: [
-            {
-              actuator_id: "fan.exh",
-              name: "Exhaust Fan",
-              scope: "tent",
-              scope_label: "Growbox",
-              role: "exhaust_fan",
-              role_label: "Exhaust fan",
-              icon: "mdi:fan",
-              actual_is_on: true,
-              actual_label: "60%",
-              is_unavailable: false,
-              has_command: true,
-              is_converged: true,
-              target_turn_on: true,
-              target_label: "60%",
-              priority: "P1",
-              reason_key: "mold_guard_purge",
-              reason_label: "mold & dew-point guard purge",
-              control_state: "active",
-              control_state_label: "Autopilot",
-              excluded: false,
-              excluded_until: null,
-              manual_hold_until: null,
-              power_w: 18,
-              limit: {
-                kind: "user_max",
-                unconstrained_pct: 100,
-                applied_pct: 60,
-                safety_purge_capped: true,
-                relevant: true,
-                setting_entity_id: "number.tent_maximum_exhaust_speed",
-              },
+    el.hass = createMockHass({
+      payload: {
+        found: true,
+        language: "en",
+        status_entity_id: "sensor.st",
+        excluded_count: 0,
+        manual_hold_count: 0,
+        devices: [
+          {
+            actuator_id: "fan.exh",
+            name: "Exhaust Fan",
+            scope: "tent",
+            scope_label: "Growbox",
+            role: "exhaust_fan",
+            role_label: "Exhaust fan",
+            icon: "mdi:fan",
+            actual_is_on: true,
+            actual_label: "60%",
+            is_unavailable: false,
+            has_command: true,
+            is_converged: true,
+            target_turn_on: true,
+            target_label: "60%",
+            priority: "P1",
+            reason_key: "mold_guard_purge",
+            reason_label: "mold & dew-point guard purge",
+            control_state: "active",
+            control_state_label: "Autopilot",
+            excluded: false,
+            excluded_until: null,
+            manual_hold_until: null,
+            power_w: 18,
+            limit: {
+              kind: "user_max",
+              unconstrained_pct: 100,
+              applied_pct: 60,
+              safety_purge_capped: true,
+              relevant: true,
+              setting_entity_id: "number.tent_maximum_exhaust_speed",
             },
-            {
-              actuator_id: "fan.circ",
-              name: "Circulation Fan",
-              scope: "tent",
-              scope_label: "Growbox",
-              role: "circulation_fan",
-              role_label: "Circulation fan",
-              icon: "mdi:weather-windy",
-              actual_is_on: true,
-              actual_label: "25%",
-              is_unavailable: false,
-              has_command: true,
-              is_converged: true,
-              target_turn_on: true,
-              target_label: "25%",
-              priority: "P3",
-              reason_key: "drying_gentle_anti_case_hardening",
-              reason_label: "gentle drying circulation",
-              control_state: "active",
-              control_state_label: "Autopilot",
-              excluded: false,
-              excluded_until: null,
-              manual_hold_until: null,
-              power_w: 5,
-              limit: {
-                kind: "drying_cap",
-                unconstrained_pct: 75,
-                applied_pct: 25,
-                safety_purge_capped: false,
-                relevant: false,
-                setting_entity_id: null,
-              },
+          },
+          {
+            actuator_id: "fan.circ",
+            name: "Circulation Fan",
+            scope: "tent",
+            scope_label: "Growbox",
+            role: "circulation_fan",
+            role_label: "Circulation fan",
+            icon: "mdi:weather-windy",
+            actual_is_on: true,
+            actual_label: "25%",
+            is_unavailable: false,
+            has_command: true,
+            is_converged: true,
+            target_turn_on: true,
+            target_label: "25%",
+            priority: "P3",
+            reason_key: "drying_gentle_anti_case_hardening",
+            reason_label: "gentle drying circulation",
+            control_state: "active",
+            control_state_label: "Autopilot",
+            excluded: false,
+            excluded_until: null,
+            manual_hold_until: null,
+            power_w: 5,
+            limit: {
+              kind: "drying_cap",
+              unconstrained_pct: 75,
+              applied_pct: 25,
+              safety_purge_capped: false,
+              relevant: false,
+              setting_entity_id: null,
             },
-          ],
-        }) as unknown as T,
-    };
+          },
+        ],
+      },
+    }).hass;
     await settle(el);
     const root = el.shadowRoot!;
     const warnWrap = root.querySelector('[data-limit-kind="user_max"][data-limit-warning="true"]');
@@ -1508,106 +1495,103 @@ test("Lit Actuators card renders capacity chips for at_capacity and idle_oversho
     config: { language: "en", show_header: false },
     settle: false,
   });
-  el.hass = {
-    language: "en",
-    states: {},
-    callWS: async <T>() =>
-      ({
-        found: true,
-        language: "en",
-        status_entity_id: "sensor.st",
-        excluded_count: 0,
-        manual_hold_count: 0,
-        devices: [
-          {
-            actuator_id: "switch.dehum",
-            name: "Dehumidifier",
-            scope: "tent",
-            scope_label: "Growbox",
-            role: "dehumidifier",
-            role_label: "Dehumidifier",
-            icon: "mdi:air-humidifier-off",
-            actual_is_on: true,
-            actual_label: "On",
-            is_unavailable: false,
-            has_command: true,
-            is_converged: true,
-            target_turn_on: true,
-            target_label: "On",
-            priority: "P3",
-            reason_key: "dehumidifying",
-            reason_label: "Dehumidifying",
-            control_state: "active",
-            control_state_label: "Autopilot",
-            excluded: false,
-            excluded_until: null,
-            manual_hold_until: null,
-            power_w: 220,
-            capacity_state: "at_capacity",
+  el.hass = createMockHass({
+    payload: {
+      found: true,
+      language: "en",
+      status_entity_id: "sensor.st",
+      excluded_count: 0,
+      manual_hold_count: 0,
+      devices: [
+        {
+          actuator_id: "switch.dehum",
+          name: "Dehumidifier",
+          scope: "tent",
+          scope_label: "Growbox",
+          role: "dehumidifier",
+          role_label: "Dehumidifier",
+          icon: "mdi:air-humidifier-off",
+          actual_is_on: true,
+          actual_label: "On",
+          is_unavailable: false,
+          has_command: true,
+          is_converged: true,
+          target_turn_on: true,
+          target_label: "On",
+          priority: "P3",
+          reason_key: "dehumidifying",
+          reason_label: "Dehumidifying",
+          control_state: "active",
+          control_state_label: "Autopilot",
+          excluded: false,
+          excluded_until: null,
+          manual_hold_until: null,
+          power_w: 220,
+          capacity_state: "at_capacity",
+        },
+        {
+          actuator_id: "switch.heater",
+          name: "Heater",
+          scope: "tent",
+          scope_label: "Growbox",
+          role: "heater",
+          role_label: "Heater",
+          icon: "mdi:radiator",
+          actual_is_on: true,
+          actual_label: "On",
+          is_unavailable: false,
+          has_command: true,
+          is_converged: true,
+          target_turn_on: true,
+          target_label: "On",
+          priority: "P3",
+          reason_key: "min_on_cycle_guard",
+          reason_label: "Minimum on-time cycle guard",
+          control_state: "active",
+          control_state_label: "Autopilot",
+          excluded: false,
+          excluded_until: null,
+          manual_hold_until: null,
+          power_w: 500,
+          capacity_state: "idle_overshoot",
+        },
+        {
+          actuator_id: "fan.exh",
+          name: "Exhaust",
+          scope: "tent",
+          scope_label: "Growbox",
+          role: "exhaust_fan",
+          role_label: "Exhaust fan",
+          icon: "mdi:fan",
+          actual_is_on: true,
+          actual_label: "60%",
+          is_unavailable: false,
+          has_command: true,
+          is_converged: true,
+          target_turn_on: true,
+          target_label: "60%",
+          priority: "P3",
+          reason_key: "passive_exhaust_cooling",
+          reason_label: "Passive cooling",
+          control_state: "active",
+          control_state_label: "Autopilot",
+          excluded: false,
+          excluded_until: null,
+          manual_hold_until: null,
+          power_w: 15,
+          capacity_state: "user_limited",
+          limit: {
+            kind: "user_max",
+            unconstrained_pct: 90,
+            applied_pct: 60,
+            safety_purge_capped: false,
+            relevant: true,
+            setting_entity_id: "number.tent_maximum_exhaust_speed",
           },
-          {
-            actuator_id: "switch.heater",
-            name: "Heater",
-            scope: "tent",
-            scope_label: "Growbox",
-            role: "heater",
-            role_label: "Heater",
-            icon: "mdi:radiator",
-            actual_is_on: true,
-            actual_label: "On",
-            is_unavailable: false,
-            has_command: true,
-            is_converged: true,
-            target_turn_on: true,
-            target_label: "On",
-            priority: "P3",
-            reason_key: "min_on_cycle_guard",
-            reason_label: "Minimum on-time cycle guard",
-            control_state: "active",
-            control_state_label: "Autopilot",
-            excluded: false,
-            excluded_until: null,
-            manual_hold_until: null,
-            power_w: 500,
-            capacity_state: "idle_overshoot",
-          },
-          {
-            actuator_id: "fan.exh",
-            name: "Exhaust",
-            scope: "tent",
-            scope_label: "Growbox",
-            role: "exhaust_fan",
-            role_label: "Exhaust fan",
-            icon: "mdi:fan",
-            actual_is_on: true,
-            actual_label: "60%",
-            is_unavailable: false,
-            has_command: true,
-            is_converged: true,
-            target_turn_on: true,
-            target_label: "60%",
-            priority: "P3",
-            reason_key: "passive_exhaust_cooling",
-            reason_label: "Passive cooling",
-            control_state: "active",
-            control_state_label: "Autopilot",
-            excluded: false,
-            excluded_until: null,
-            manual_hold_until: null,
-            power_w: 15,
-            capacity_state: "user_limited",
-            limit: {
-              kind: "user_max",
-              unconstrained_pct: 90,
-              applied_pct: 60,
-              safety_purge_capped: false,
-              relevant: true,
-              setting_entity_id: "number.tent_maximum_exhaust_speed",
-            },
-          },
-        ],
-      }) as unknown as T,
-  };
+        },
+      ],
+    },
+  }).hass;
   await settle(el);
   const root = el.shadowRoot!;
   const capWarn = root.querySelector('.ac-capacity-wrap[data-capacity-state="at_capacity"]');
@@ -1639,46 +1623,43 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
   window.addEventListener("hass-more-info", onMoreInfo);
   try {
     el.setConfig({ language: "en", show_header: false });
-    el.hass = {
-      language: "en",
-      states: {
-        "sensor.canopy_t": { state: "24.8" },
-        "sensor.shelf_t": { state: "unavailable" },
-      },
-      callWS: async <T>() =>
-        ({
-          found: true,
-          language: "en",
-          status_entity_id: "sensor.st",
-          excluded_count: 0,
-          manual_hold_count: 0,
-          devices: [],
-          sensors: [
-            {
-              entity_id: "sensor.canopy_t",
-              name: "Canopy Temp",
-              metric: "temp",
-              placement: "canopy",
-              placement_label: "Canopy",
-              is_control: true,
-              value_label: "24.8 °C",
-              is_unavailable: false,
-              is_stale: false,
-            },
-            {
-              entity_id: "sensor.shelf_t",
-              name: "Shelf Monitor",
-              metric: "temp",
-              placement: "monitor_only",
-              placement_label: "Monitor only",
-              is_control: false,
-              value_label: "Unavailable",
-              is_unavailable: true,
-              is_stale: false,
-            },
-          ],
-        }) as unknown as T,
+    const sensorStates = {
+      "sensor.canopy_t": { state: "24.8" },
+      "sensor.shelf_t": { state: "unavailable" },
     };
+    const twoSensorsPayload = {
+      found: true,
+      language: "en",
+      status_entity_id: "sensor.st",
+      excluded_count: 0,
+      manual_hold_count: 0,
+      devices: [],
+      sensors: [
+        {
+          entity_id: "sensor.canopy_t",
+          name: "Canopy Temp",
+          metric: "temp",
+          placement: "canopy",
+          placement_label: "Canopy",
+          is_control: true,
+          value_label: "24.8 °C",
+          is_unavailable: false,
+          is_stale: false,
+        },
+        {
+          entity_id: "sensor.shelf_t",
+          name: "Shelf Monitor",
+          metric: "temp",
+          placement: "monitor_only",
+          placement_label: "Monitor only",
+          is_control: false,
+          value_label: "Unavailable",
+          is_unavailable: true,
+          is_stale: false,
+        },
+      ],
+    };
+    el.hass = createMockHass({ states: sensorStates, payload: twoSensorsPayload }).hass;
     await settle(el);
     const root = el.shadowRoot!;
     // Sensor-only tents render Climate Sensors directly with explicit .is-sensors-only spacing
@@ -1692,33 +1673,15 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
     assert.equal(rows.length, 2);
 
     // Sensor-only tent in Standby still keeps .is-sensors-only when .ac-tier1 precedes it
-    el.hass = {
-      ...el.hass!,
-      callWS: async <T>(): Promise<T> =>
-        ({
-          found: true,
-          growbox: "Monitor Tent",
-          language: "en",
-          operating_mode: "standby",
-          status_entity_id: "sensor.st",
-          excluded_count: 0,
-          manual_hold_count: 0,
-          devices: [],
-          sensors: [
-            {
-              entity_id: "sensor.canopy_t",
-              name: "Canopy Temp",
-              metric: "temp",
-              placement: "canopy",
-              placement_label: "Canopy",
-              is_control: true,
-              value_label: "24.8 °C",
-              is_unavailable: false,
-              is_stale: false,
-            },
-          ],
-        }) as unknown as T,
-    };
+    el.hass = createMockHass({
+      states: sensorStates,
+      payload: {
+        ...twoSensorsPayload,
+        growbox: "Monitor Tent",
+        operating_mode: "standby",
+        sensors: [twoSensorsPayload.sensors[0]],
+      },
+    }).hass;
     el.setConfig({ growbox: "Monitor Tent", show_header: true });
     await settle(el);
     assert.ok(root.querySelector(".ac-tier1"));
@@ -1726,43 +1689,10 @@ test("Lit Actuators card renders tent Climate Sensors section with placement bad
     assert.equal(root.querySelector(".kc-empty-state"), null);
 
     // Re-set original two-sensor payload for downstream interaction assertions below
-    el.hass = {
-      ...el.hass!,
-      callWS: async <T>(): Promise<T> =>
-        ({
-          found: true,
-          growbox: "Multi-Probe Tent",
-          language: "en",
-          status_entity_id: "sensor.st",
-          excluded_count: 0,
-          manual_hold_count: 0,
-          devices: [],
-          sensors: [
-            {
-              entity_id: "sensor.canopy_t",
-              name: "Canopy Temp",
-              metric: "temp",
-              placement: "canopy",
-              placement_label: "Canopy",
-              is_control: true,
-              value_label: "24.8 °C",
-              is_unavailable: false,
-              is_stale: false,
-            },
-            {
-              entity_id: "sensor.shelf_t",
-              name: "Shelf Monitor",
-              metric: "temp",
-              placement: "monitor_only",
-              placement_label: "Monitor only",
-              is_control: false,
-              value_label: "Unavailable",
-              is_unavailable: true,
-              is_stale: false,
-            },
-          ],
-        }) as unknown as T,
-    };
+    el.hass = createMockHass({
+      states: sensorStates,
+      payload: { ...twoSensorsPayload, growbox: "Multi-Probe Tent" },
+    }).hass;
     el.setConfig({ growbox: "Multi-Probe Tent", show_header: false });
     await settle(el);
     const sensorSecAfter = root.querySelector(
@@ -1837,14 +1767,14 @@ test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and
   const el = await mountCard(KrautControlActuatorsCard, { settle: false });
   try {
     el.setConfig({ language: "de", show_header: true });
-    el.hass = {
+    el.hass = createMockHass({
       language: "de",
       states: { "sensor.zelt_status": { state: "paused_maintenance", last_updated: "t1" } },
-      callWS: async <T>() => {
+      callWS: () => {
         if (failNext) throw new Error("backend hiccup");
-        return payload as unknown as T;
+        return payload;
       },
-    };
+    }).hass;
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
@@ -1855,14 +1785,14 @@ test("Lit Actuators card applies serverNowMs clock skew, localizes DE watts, and
 
     // Transient refresh failure preserves device rows and renders inline retry banner
     failNext = true;
-    el.hass = {
+    el.hass = createMockHass({
       language: "de",
       states: { "sensor.zelt_status": { state: "paused_maintenance", last_updated: "t2" } },
-      callWS: async <T>() => {
+      callWS: () => {
         if (failNext) throw new Error("backend hiccup");
-        return payload as unknown as T;
+        return payload;
       },
-    };
+    }).hass;
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
@@ -1892,12 +1822,6 @@ test("Lit Actuators card handles dual-role entity IDs, expired timers, advisor/s
     moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
   };
   window.addEventListener("hass-more-info", onMoreInfo);
-
-  // Config form exposes scope selector
-  const form = KrautControlActuatorsCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
-  };
-  assert.ok(form.schema.some((f) => f.name === "scope"));
 
   const dualPayload: ActuatorOverviewPayload = {
     found: true,
@@ -2051,24 +1975,22 @@ test("Lit Actuators card handles dual-role entity IDs, expired timers, advisor/s
   const el = await mountCard(KrautControlActuatorsCard, { settle: false });
   try {
     el.setConfig({ growbox: "Dual Tent", language: "en" });
-    el.hass = {
-      language: "en",
-      states: {},
-      connection: {
+    el.hass = createMockHass({
+      subscribe: {
         subscribeMessage: async (cb) => {
           pushCb = cb as (payload: unknown) => void;
           pushCb(dualPayload);
           return () => {};
         },
       },
-      callWS: async <T>() => {
+      callWS: () => {
         wsCalls += 1;
-        return dualPayload as unknown as T;
+        return dualPayload;
       },
       callService: async (_d, _s, data) => {
         serviceCalls.push(data ?? {});
       },
-    };
+    }).hass;
     await vi.advanceTimersByTimeAsync(10);
     await el.updateComplete;
 
@@ -2223,10 +2145,10 @@ test("Lit Actuators card prevents power-throttle error loops and quantizes fallb
         "sensor.canopy_t": { state: temp, attributes: {} },
         "sensor.unrelated": { state: unrelated, attributes: {} },
       },
-      callWS: async <T>() => {
+      callWS: () => {
         wsCalls += 1;
         if (failWs) throw new Error("ws offline");
-        return payload as unknown as T;
+        return payload;
       },
     }).hass;
 

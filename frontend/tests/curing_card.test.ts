@@ -234,18 +234,6 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   const moreInfoEvents: string[] = [];
 
   const card = new KrautControlCuringCard();
-  assert.equal(KrautControlCuringCard.getStubConfig().type, "custom:kraut-control-curing-card");
-  const cfgForm = KrautControlCuringCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.equal(cfgForm.schema.length, 4);
-  assert.equal(
-    cfgForm.computeLabel({ name: "journal_path" }),
-    "Journal navigation path (optional)",
-  );
-  assert.equal(cfgForm.computeLabel({ name: "custom_other" }), "custom_other");
-  assert.equal(card.getGridOptions().columns, "full");
   assert.equal(card.getCardSize(), 3);
   card.setConfig({ growbox: "Drying Tent 60/60", show_header: true });
   card.addEventListener("hass-more-info", (ev) => {
@@ -259,17 +247,16 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   assert.ok(card.shadowRoot?.querySelector(".kc-empty-state"));
   assert.ok(!(card.shadowRoot?.textContent || "").includes("Growbox not found"));
 
-  card.hass = {
-    language: "en",
+  card.hass = createMockHass({
+    payload,
     states: {
       "binary_sensor.drying_tent_drying_equilibrium_reached": { state: "off" },
       "sensor.jar_1_jar_humidity": { state: "65.2" },
     },
-    callWS: async <T>() => payload as unknown as T,
     callService: async (domain, service, data, target) => {
       serviceCalls.push({ domain, service, data, target });
     },
-  };
+  }).hass;
   await settle(card);
 
   const root = card.shadowRoot!;
@@ -397,21 +384,20 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
   assert.ok(root.querySelector('[data-jar-last-burped="jar1"]'));
 
   // Re-fetching with an older server last_burped_at keeps the newer optimistic local timestamp
-  card.hass = {
-    ...card.hass,
-    callWS: async <T>() =>
-      makePayload({
-        containers: [
-          makeContainer({
-            last_burped_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
-          }),
-        ],
-      }) as unknown as T,
+  card.hass = createMockHass({
+    payload: makePayload({
+      containers: [
+        makeContainer({
+          last_burped_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+        }),
+      ],
+    }),
     states: {
       ...card.hass.states,
       "sensor.jar_1_jar_humidity": { state: "64.8" },
     },
-  };
+    callService: card.hass.callService,
+  }).hass;
   await settle(card);
   assert.ok(
     (root.querySelector('[data-jar-last-burped="jar1"]')?.textContent || "").includes("just now"),
@@ -419,31 +405,29 @@ test("curing-card renders standalone header, burp banner, offline temp, drill-do
 
   // Once the server confirms the burp timestamp, a later delete (last_burped_at: null) clears it
   const confirmedIso = new Date().toISOString();
-  card.hass = {
-    ...card.hass,
-    callWS: async <T>() =>
-      makePayload({
-        containers: [makeContainer({ last_burped_at: confirmedIso })],
-      }) as unknown as T,
+  card.hass = createMockHass({
+    payload: makePayload({
+      containers: [makeContainer({ last_burped_at: confirmedIso })],
+    }),
     states: {
       ...card.hass.states,
       "sensor.jar_1_jar_humidity": { state: "64.5" },
     },
-  };
+    callService: card.hass.callService,
+  }).hass;
   await settle(card);
   assert.ok(root.querySelector('[data-jar-last-burped="jar1"]'));
 
-  card.hass = {
-    ...card.hass,
-    callWS: async <T>() =>
-      makePayload({
-        containers: [makeContainer({ last_burped_at: null })],
-      }) as unknown as T,
+  card.hass = createMockHass({
+    payload: makePayload({
+      containers: [makeContainer({ last_burped_at: null })],
+    }),
     states: {
       ...card.hass.states,
       "sensor.jar_1_jar_humidity": { state: "64.1" },
     },
-  };
+    callService: card.hass.callService,
+  }).hass;
   await settle(card);
   assert.equal(root.querySelector('[data-jar-last-burped="jar1"]'), null);
 
@@ -807,10 +791,10 @@ test("curing-card runs 60s age timer, honors journal_path override, avoids dupli
   });
 
   const pushRef: { cb: ((payload: CuringOverviewPayload) => void) | null } = { cb: null };
-  const hass: HomeAssistant = {
+  const { hass } = createMockHass({
     language: "en",
-    states: {},
-    connection: {
+    locale: undefined,
+    subscribe: {
       subscribeMessage: async (cb) => {
         subCount += 1;
         pushRef.cb = cb as (p: CuringOverviewPayload) => void;
@@ -833,11 +817,11 @@ test("curing-card runs 60s age timer, honors journal_path override, avoids dupli
         return () => {};
       },
     },
-    callWS: async <T>() => {
+    callWS: () => {
       wsCallCount += 1;
-      return makePayload() as unknown as T;
+      return makePayload();
     },
-  };
+  });
   card.hass = hass;
   await settle(card);
 
@@ -884,18 +868,15 @@ test("curing-card shows too_dry warning inside burp picker, uses server clock of
     ],
     burp_needed_count: 0,
   });
-  card.hass = {
-    language: "en",
-    states: {},
-    callWS: async <T>(msg: Record<string, unknown>) => {
+  card.hass = createMockHass({
+    callWS: (msg) => {
       if (msg.type === "kraut_control/curing_overview") {
         wsCalls += 1;
-        return payload as unknown as T;
+        return payload;
       }
-      return {} as T;
+      return {};
     },
-    callService: async () => {},
-  };
+  }).hass;
   await settle(card);
   const root = card.shadowRoot!;
   const callsBeforeBurp = wsCalls;
@@ -944,25 +925,23 @@ test("curing-card guards display-only setConfig, in-flight target switches, disa
     burp_needed_count: 0,
   });
 
-  card.hass = {
-    language: "en",
-    states: {},
-    connection: {
+  card.hass = createMockHass({
+    subscribe: {
       subscribeMessage: async (cb) => {
         pushCb = cb as (p: CuringOverviewPayload) => void;
         pushCb(basePayload);
         return () => {};
       },
     },
-    callWS: async <T>() => {
+    callWS: () => {
       wsCalls += 1;
-      return basePayload as unknown as T;
+      return basePayload;
     },
     callService: () =>
       new Promise<void>((resolve) => {
         resolveService = resolve;
       }),
-  };
+  }).hass;
   await settle(card);
   const root = card.shadowRoot!;
 

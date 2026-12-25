@@ -1160,7 +1160,7 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         "select.browser_light_mode": { state: "manual_percent" },
         "switch.browser_quiet": { state: "on" },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: async (msg) => {
         if (msg.type === "kraut_control/export_settings") {
           return {
             schema_version: 1,
@@ -1170,7 +1170,7 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
             diff_count: 1,
             diff: { quiet_hours_start: "21:30" },
             all_settings: { quiet_hours_start: "21:30" },
-          } as unknown as T;
+          };
         }
         if (msg.type === "kraut_control/import_settings") {
           return {
@@ -1192,9 +1192,9 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
             ],
             requires_reload: false,
             has_mid_run_risky: true,
-          } as unknown as T;
+          };
         }
-        return payload as unknown as T;
+        return payload;
       },
     }).hass;
   }

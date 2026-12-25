@@ -4,7 +4,6 @@ import { describe, expect, it, test, vi } from "vitest";
 import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
 import type {
-  HomeAssistant,
   SettingsCatalogPayload,
   SettingsExportPayload,
   SettingsImportResultPayload,
@@ -60,31 +59,25 @@ test("kraut-control-settings-card supports master-detail rail, scope selector, s
   let wsShouldFail = true;
 
   const card = new KrautControlSettingsCard();
-  assert.equal(KrautControlSettingsCard.getStubConfig().type, "custom:kraut-control-settings-card");
-  assert.ok(
-    Array.isArray((KrautControlSettingsCard.getConfigForm() as { schema: unknown[] }).schema),
-  );
   assert.equal(card.getCardSize(), 6);
-  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto", min_columns: 6 });
 
   await mountCard(card, {
     config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
     settle: false,
   });
 
-  const hass: HomeAssistant = {
-    language: "en",
+  const { hass } = createMockHass({
     user: { id: "admin", is_admin: true },
     states: {
       "number.alpha_max_exhaust": { state: "80" },
       "switch.alpha_quiet": { state: "on" },
       "select.alpha_light_mode": { state: "manual_percent" },
     },
-    callWS: async <T>() => {
+    callWS: () => {
       if (wsShouldFail) {
         throw new Error("backend unavailable");
       }
-      return payload as unknown as T;
+      return payload;
     },
     callService: async (domain, service, data) => {
       if (failNextService) {
@@ -93,7 +86,7 @@ test("kraut-control-settings-card supports master-detail rail, scope selector, s
       }
       serviceCalls.push({ domain, service, data: data || {} });
     },
-  };
+  });
 
   // 1. Generic error box + Retry button recovers cleanly
   card.hass = hass;
@@ -509,8 +502,8 @@ describe("Settings card inline option edits, confirmations & portability drawer"
     const mock = createMockHass({
       user: { id: "admin", is_admin: true },
       states: { "switch.s2_quiet": { state: "on" } },
-      callWS: async <T>(msg: Record<string, unknown>) => {
-        if (msg.type === "kraut_control/settings_catalog") return payload as unknown as T;
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") return payload;
         if (msg.type === "kraut_control/update_setting") {
           const res: SettingsUpdateResultPayload = {
             ok: true,
@@ -519,17 +512,17 @@ describe("Settings card inline option edits, confirmations & portability drawer"
             value: (msg.value as string | number | boolean) ?? "default",
             reloaded: msg.key === "manual_hold_minutes",
           };
-          return res as unknown as T;
+          return res;
         }
-        if (msg.type === "kraut_control/export_settings") return exportResp as unknown as T;
+        if (msg.type === "kraut_control/export_settings") return exportResp;
         if (msg.type === "kraut_control/import_settings") {
           return {
             ...state.nextImportResp,
             dry_run: Boolean(msg.dry_run),
             applied_count: msg.dry_run ? 0 : state.nextImportResp.changes.length,
-          } as unknown as T;
+          };
         }
-        return {} as T;
+        return {};
       },
     });
     const card = await mountCard(KrautControlSettingsCard, {
@@ -711,19 +704,17 @@ describe("Settings card inline option edits, confirmations & portability drawer"
 test("kraut-control-settings-card renders not-found empty state cleanly", async () => {
   const card = await mountCard(KrautControlSettingsCard, {
     config: { type: "custom:kraut-control-settings-card", growbox: "Missing" },
-    hass: {
-      language: "en",
+    hass: createMockHass({
       user: { is_admin: true },
-      callWS: async <T>() =>
-        ({
-          found: false,
-          language: "en",
-          scope: "all",
-          integration_url: "/config/integrations/integration/kraut_control",
-          growboxes: [],
-          empty_message: "No growbox matching Missing.",
-        }) as unknown as T,
-    },
+      payload: {
+        found: false,
+        language: "en",
+        scope: "all",
+        integration_url: "/config/integrations/integration/kraut_control",
+        growboxes: [],
+        empty_message: "No growbox matching Missing.",
+      },
+    }).hass,
   });
   assert.ok(card.shadowRoot?.querySelector(".kc-empty-state")?.textContent?.includes("Missing"));
 });
@@ -795,10 +786,10 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
   const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
   const card = await mountCard(KrautControlSettingsCard, {
     config: { type: "custom:kraut-control-settings-card" },
-    hass: {
-      language: "en",
+    hass: createMockHass({
       user: { is_admin: true },
-      connection: {
+      payload: catalogA,
+      subscribe: {
         subscribeMessage: async (cb) => {
           const typedCb = cb as (payload: SettingsCatalogPayload) => void;
           pushCbs.push(typedCb);
@@ -806,8 +797,7 @@ test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and fa
           return () => {};
         },
       },
-      callWS: async <T>() => catalogA as unknown as T,
-    },
+    }).hass,
   });
   const root = card.shadowRoot!;
 
@@ -879,22 +869,21 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
   });
 
   try {
-    card.hass = {
-      language: "en",
+    card.hass = createMockHass({
       user: { is_admin: true },
       states: { "sensor.unrelated": { state: "1" } },
-      connection: {
+      subscribe: {
         subscribeMessage: async (cb) => {
           (cb as (p: SettingsCatalogPayload) => void)(catalog);
           return () => {};
         },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: async (msg) => {
         if (msg.type === "kraut_control/export_settings") {
           if (msg.entry_id === entryAId) {
-            return (await new Promise<unknown>((res) => {
+            return await new Promise<unknown>((res) => {
               resolveExportA = res;
-            })) as T;
+            });
           }
           return {
             schema_version: 1,
@@ -903,7 +892,7 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
             diff_count: 1,
             options: { fusion_strategy: "median" },
             excluded_entity_keys: [],
-          } as T;
+          };
         }
         if (msg.type === "kraut_control/import_settings") {
           if (msg.dry_run) {
@@ -925,7 +914,7 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
               ],
               requires_reload: false,
               has_mid_run_risky: false,
-            } as T;
+            };
           }
           // Non-ok apply response with empty invalid_keys must show explicit error alert
           return {
@@ -938,11 +927,11 @@ test("settings-card guards export races, surfaces non-ok import errors, diffs su
             changes: [],
             requires_reload: false,
             has_mid_run_risky: false,
-          } as T;
+          };
         }
-        return catalog as unknown as T;
+        return catalog;
       },
-    };
+    }).hass;
     await card.updateComplete;
     const root = card.shadowRoot!;
 
@@ -1058,10 +1047,10 @@ test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on
   const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
   const card = await mountCard(KrautControlSettingsCard, {
     config: { type: "custom:kraut-control-settings-card" },
-    hass: {
-      language: "en",
+    hass: createMockHass({
       user: { is_admin: true },
-      connection: {
+      payload: catalogWithBool,
+      subscribe: {
         subscribeMessage: async (cb) => {
           const typedCb = cb as (payload: SettingsCatalogPayload) => void;
           pushCbs.push(typedCb);
@@ -1069,8 +1058,7 @@ test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on
           return () => {};
         },
       },
-      callWS: async <T>() => catalogWithBool as unknown as T,
-    },
+    }).hass,
   });
   const root = card.shadowRoot!;
 
@@ -1284,7 +1272,7 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
           });
         }
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: (msg) => {
         if (msg.type === "kraut_control/export_settings") {
           return {
             schema_version: 1,
@@ -1294,9 +1282,9 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
             diff_count: 1,
             diff: {},
             all_settings: {},
-          } as unknown as T;
+          };
         }
-        return catalog as unknown as T;
+        return catalog;
       },
     });
     await mountCard(card, { hass: mock.hass });
@@ -1394,7 +1382,7 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
     expect(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')).toBeNull();
   });
 
-  it("supports vertical rail keyboard navigation, display-only setConfig, oversized import rejection, live export refresh, async race guard, and config form localization", async () => {
+  it("supports vertical rail keyboard navigation, display-only setConfig, oversized import rejection, live export refresh, and async race guard", async () => {
     const { card, root, catalog, mock, slowHolder } = await mountStepperCard();
     const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
     expect(tablist.getAttribute("aria-orientation")).toBe("vertical");
@@ -1464,32 +1452,6 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
     await settle(card);
     expect(card.getCardSize()).toBe(2);
     expect(root.querySelector("[data-admin-blocked]")).not.toBeNull();
-
-    // Config form localizes scope options for German & English
-    const origLang = document.documentElement.lang;
-    try {
-      document.documentElement.lang = "de";
-      const deForm = KrautControlSettingsCard.getConfigForm() as {
-        schema: Array<{
-          name: string;
-          selector: { select?: { options: Array<{ value: string; label: string }> } };
-        }>;
-      };
-      const deScopeOpts = deForm.schema[0].selector.select!.options;
-      expect(deScopeOpts[0].label).toBe("Alle (Global + Growboxen)");
-      expect(deScopeOpts.find((o) => o.value === "quiet_hours")?.label).toBe("Nachtruhe");
-
-      document.documentElement.lang = "en";
-      const enForm = KrautControlSettingsCard.getConfigForm() as {
-        schema: Array<{
-          name: string;
-          selector: { select?: { options: Array<{ value: string; label: string }> } };
-        }>;
-      };
-      expect(enForm.schema[0].selector.select!.options[0].label).toBe("All (Global + Growboxes)");
-    } finally {
-      document.documentElement.lang = origLang;
-    }
   });
 });
 

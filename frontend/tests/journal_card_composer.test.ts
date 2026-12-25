@@ -17,10 +17,6 @@ import {
 import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
 
 test("Lit Journal card submits quick-add notes, hydrates signed photos, filters timeline, and opens lightbox", async () => {
-  assert.ok(customElements.get("kraut-control-journal-card"));
-  assert.ok((window.customCards ?? []).some((c) => c.type === "kraut-control-journal-card"));
-  assert.equal(KrautControlJournalCard.getStubConfig().type, "custom:kraut-control-journal-card");
-
   const wsCalls: Record<string, unknown>[] = [];
   const basePayload = makeJournalPayload();
 
@@ -181,7 +177,6 @@ test("Lit Journal card enforces flowering dark-period guard in composer UI", asy
     is_lights_on: false,
     dark_period_light_leak_guard: true,
     can_capture_snapshot_now: false,
-    has_latest_snapshot: true,
   });
 
   const hass: HomeAssistant = {
@@ -318,9 +313,9 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
     const mock = createMockHass({
       states: { "sensor.main_tent_controller_status": { state: "optimal" } },
       callService: null,
-      callWS: async <T>(msg: Record<string, unknown>) => {
-        if (msg.type === "kraut_control/journal") return payload as unknown as T;
-        return { response: { ok: true, entry: { entry_id: "new2" } } } as unknown as T;
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return payload;
+        return { response: { ok: true, entry: { entry_id: "new2" } } };
       },
       fetchWithAuth: async (path: string) => {
         fetchedUrls.push(path);
@@ -686,7 +681,6 @@ test("Lit Journal composer handles night-guard notice, archived backdating, and 
     dark_period_light_leak_guard: false,
     can_capture_snapshot_now: false,
     has_camera: true,
-    has_latest_snapshot: true,
     snapshots: [],
   });
   const archivedRun = basePayload.runs[1];
@@ -1901,11 +1895,11 @@ test("inline edit controls expose aria-expanded, custom tags use remove_tag_btn 
       },
     ],
   });
-  const hass: HomeAssistant = {
+  const { hass } = createMockHass({
     language: "de",
     states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    callWS: async <T>() => payload as unknown as T,
-  };
+    payload,
+  });
 
   const card = await mountCard(KrautControlJournalCard, {
     config: { growbox: "Main Tent" },

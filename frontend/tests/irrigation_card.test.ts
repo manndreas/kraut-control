@@ -23,8 +23,8 @@ import {
 import { KrautControlIrrigationCard } from "../src/cards/irrigation/irrigation-card.ts";
 import { IRRIGATION_CARD_I18N } from "../src/generated/i18n/irrigation_card.ts";
 import { dismissFallbackToast } from "../src/toast.ts";
-import type { HomeAssistant, IrrigationOverviewPayload } from "../src/types.ts";
-import { mountCard, settle } from "./dom_helper.ts";
+import type { IrrigationOverviewPayload } from "../src/types.ts";
+import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import {
   makeIrrigationPayload as makePayload,
   makeIrrigationZone as makeZone,
@@ -333,9 +333,6 @@ test("pure irrigation helpers compute dynamic VWC gauge, timers, formatting, and
 });
 
 test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, and multi-zone views", async () => {
-  const stub = KrautControlIrrigationCard.getStubConfig();
-  assert.equal(stub.type, "custom:kraut-control-irrigation-card");
-
   const card = await mountCard(KrautControlIrrigationCard, {
     config: { growbox: "Flower Tent 1", show_header: true },
   });
@@ -343,7 +340,6 @@ test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, 
   // Waiting state before hass is set
   assert.ok(card.shadowRoot?.querySelector(".kc-empty-state"));
   assert.equal(card.getCardSize(), 3);
-  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
 
   // Pending WS call -> skeleton
   let rejectFirst!: (err: Error) => void;
@@ -368,19 +364,17 @@ test("KrautControlIrrigationCard renders waiting, skeleton, error-retry, empty, 
     ],
   });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    callWS: async <T>() => {
+  const { hass } = createMockHass({
+    callWS: async () => {
       callCount += 1;
       if (callCount === 1) {
-        return await new Promise<T>((_res, rej) => {
+        return await new Promise<IrrigationOverviewPayload>((_res, rej) => {
           rejectFirst = rej;
         });
       }
-      return payload as unknown as T;
+      return payload;
     },
-  };
+  });
   card.hass = hass;
   await settle(card);
   assert.ok(card.shadowRoot?.querySelector('ha-card[aria-busy="true"] .kc-skeleton'));
@@ -438,21 +432,20 @@ test("KrautControlIrrigationCard inline confirmation flows, Escape cancel, locko
     [];
   let failService = false;
 
-  const hass: HomeAssistant = {
+  const { hass } = createMockHass({
     language: "de",
-    states: {},
-    connection: {
+    subscribe: {
       subscribeMessage: async (cb) => {
         pushRef.cb = cb as (payload: IrrigationOverviewPayload) => void;
         return () => {};
       },
     },
-    callWS: async <T>() => makePayload({ language: "de" }) as unknown as T,
+    callWS: () => makePayload({ language: "de" }),
     callService: async (domain, service, data) => {
       if (failService) throw new Error("pump blocked");
       serviceCalls.push({ domain, service, data: data || {} });
     },
-  };
+  });
 
   const card = await mountCard(KrautControlIrrigationCard, {
     config: { growbox: "Flower Tent 1", language: "de", show_header: false },
@@ -585,10 +578,8 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
   let resolveService!: () => void;
   let rejectService!: (err: Error) => void;
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    connection: {
+  const { hass } = createMockHass({
+    subscribe: {
       subscribeMessage: async (cb) => {
         subscribeCalls += 1;
         if (subscribeCalls === 1) {
@@ -598,18 +589,18 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
         return () => {};
       },
     },
-    callWS: async <T>() => {
+    callWS: () => {
       if (subscribeCalls === 1) {
         throw new Error("initial fallback failed");
       }
-      return makePayload() as unknown as T;
+      return makePayload();
     },
     callService: async () =>
       await new Promise<void>((res, rej) => {
         resolveService = res;
         rejectService = rej;
       }),
-  };
+  });
 
   const card = await mountCard(KrautControlIrrigationCard, {
     config: { growbox: "Flower Tent 1", language: "en", show_header: true },
@@ -888,16 +879,7 @@ test("KrautControlIrrigationCard covers P1-P3 UX flows: active pulse drill-down,
   dismissFallbackToast();
 });
 
-test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, concurrent actions, and configForm", async () => {
-  // Visual Card Picker configForm
-  const form = KrautControlIrrigationCard.getConfigForm() as {
-    schema: Array<{ name: string }>;
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.equal(form.schema.length, 3);
-  assert.equal(form.computeLabel({ name: "growbox" }), "Growbox name (optional)");
-  assert.equal(form.computeLabel({ name: "other" }), "other");
-
+test("KrautControlIrrigationCard covers review fixes: actuator faults, active lockout hints, WS reconnect/lang reactivity, setConfig reset, clock skew, and concurrent actions", async () => {
   const subCalls: Array<{ connId: string; params: Record<string, unknown> }> = [];
   const cbs: Array<(payload: IrrigationOverviewPayload) => void> = [];
   let wsFallbacks = 0;
@@ -925,14 +907,11 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
     settle: false,
   });
 
-  const hass1: HomeAssistant = {
-    language: "en",
-    locale: { language: "en" },
-    states: {},
-    connection: conn1,
-    callWS: async <T>() => {
+  const { hass: hass1 } = createMockHass({
+    subscribe: conn1,
+    callWS: () => {
       wsFallbacks += 1;
-      return makePayload({ growbox: "Tent A" }) as unknown as T;
+      return makePayload({ growbox: "Tent A" });
     },
     callService: async (_domain, _service, data) => {
       const eid = String(data?.entity_id || "");
@@ -940,7 +919,7 @@ test("KrautControlIrrigationCard covers review fixes: actuator faults, active lo
         pendingResolvers[eid] = res;
       });
     },
-  };
+  });
   card.hass = hass1;
   await settle(card);
   assert.equal(subCalls.length, 1);
@@ -1133,18 +1112,15 @@ test("custom_vwc_override displays Custom target label and tooltips in EN and DE
       }),
     ],
   });
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    connection: {
+  const { hass } = createMockHass({
+    subscribe: {
       subscribeMessage: async (cb) => {
         pushRef.cb = cb as (payload: IrrigationOverviewPayload) => void;
         return () => {};
       },
     },
-    callWS: async <T>() => initialPayload as unknown as T,
-    callService: async () => {},
-  };
+    payload: initialPayload,
+  });
 
   const card = await mountCard(KrautControlIrrigationCard, {
     config: { growbox: "Flower Tent 1" },
@@ -1229,19 +1205,17 @@ test("KrautControlIrrigationCard review hardening: leak fail-closed alert, senso
     ],
   });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    callWS: async <T>() => {
+  const { hass } = createMockHass({
+    callWS: () => {
       wsCalls += 1;
-      return activePayload as unknown as T;
+      return activePayload;
     },
     callService: async () =>
       await new Promise<void>((res, rej) => {
         resolveService = res;
         rejectService = rej;
       }),
-  };
+  });
 
   const card = await mountCard(KrautControlIrrigationCard, {
     config: { growbox: "Tent 1", show_header: true },

@@ -470,7 +470,6 @@ def _build_camera_meta_list(
             {
                 "entity_id": bucket.camera_id,
                 "label": label,
-                "slug": bucket.slug,
                 "snapshot_count": len(bucket.media),
                 "has_timelapse": has_tl,
                 "timelapse_url": _snapshot_api_url(entry_id, tl_rel) if has_tl else None,
@@ -624,7 +623,6 @@ def build_journal_response(
         "is_lights_on": coord.is_currently_lights_on(),
         "dark_period_light_leak_guard": targets.dark_period_light_leak_guard,
         "can_capture_snapshot_now": has_camera and coord.camera_capture_block_key() is None,
-        "has_latest_snapshot": bool(current_media),
         "timelapse_enabled": timelapse_enabled,
         "runs": runs,
         "selected_run": selected_summary,

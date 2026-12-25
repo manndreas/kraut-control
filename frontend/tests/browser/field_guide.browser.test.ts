@@ -7,6 +7,7 @@
 import { expect, test } from "vitest";
 
 import { KrautControlFieldGuideCard } from "../../src/cards/field_guide/field-guide-card.ts";
+import { createMockHass } from "../fixtures/payloads.ts";
 import {
   assertZeroOverflow,
   installFieldGuideLocaleFetchMock,
@@ -160,7 +161,7 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
         },
       ],
     });
-    card.hass = {
+    card.hass = createMockHass({
       language: "en",
       states: {
         "sensor.fg_status": { state: "optimal", attributes: { is_lights_on: true } },
@@ -171,15 +172,14 @@ test("kraut-control-field-guide-card responds to @container width, renders SVGs,
         "binary_sensor.fg_cond": { state: "on" },
         "sensor.fg_dli": { state: "42.0" },
       },
-      callWS: async <T>() =>
-        ({
-          response: {
-            camera_attached: false,
-            analysis:
-              "Check [a](https://a.de/onclick=alert(1)//) [b](https://b.de/\u0000TOK0\u0000) and **VPD**.",
-          },
-        }) as unknown as T,
-    };
+      callWS: () => ({
+        response: {
+          camera_attached: false,
+          analysis:
+            "Check [a](https://a.de/onclick=alert(1)//) [b](https://b.de/\u0000TOK0\u0000) and **VPD**.",
+        },
+      }),
+    }).hass;
     await waitForShadow(card, ".diag-workspace");
 
     const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
@@ -697,7 +697,7 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
   const { wrapper, cleanup } = mountInWrapper(820, card);
 
   try {
-    card.hass = {
+    card.hass = createMockHass({
       language: "en",
       states: {
         "sensor.ai_multi_status": { state: "optimal", attributes: { is_lights_on: true } },
@@ -705,7 +705,7 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
         "sensor.ai_multi_rh": { state: "46.0" },
         "sensor.ai_multi_vpd": { state: "1.42" },
       },
-      callWS: async <T>(msg: Record<string, unknown>) => {
+      callWS: (msg) => {
         wsCalls.push(msg);
         if (msg.type === "kraut_control/save_ai_check_to_journal") {
           return {
@@ -713,7 +713,7 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
             run_id: "run_001",
             snapshot_attached: false,
             uploaded_photos_saved: 0,
-          } as unknown as T;
+          };
         }
         aiCallCount += 1;
         return {
@@ -727,9 +727,9 @@ test("kraut-control-field-guide-card AI multi-turn conversation and Save-to-Jour
             ai_task_entity: "ai_task.local",
             language: "en",
           },
-        } as unknown as T;
+        };
       },
-    };
+    }).hass;
 
     await waitForShadow(card, "#in-ai-focus");
     await card._runAiCheck();

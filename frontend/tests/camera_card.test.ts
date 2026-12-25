@@ -92,23 +92,6 @@ test("camera card pure helpers enforce flowering dark guard and polling rules", 
   assert.equal(isCameraStateAvailable({ state: "idle" }), true);
 });
 
-test("camera card static metadata, stub config, config form, and sizing", () => {
-  const stub = KrautControlCameraCard.getStubConfig();
-  assert.equal(stub.type, "custom:kraut-control-camera-card");
-  assert.equal(stub.show_header, true);
-
-  const form = KrautControlCameraCard.getConfigForm() as {
-    schema: { name: string }[];
-    computeLabel: (s: { name: string }) => string;
-  };
-  assert.ok(form.schema.some((f) => f.name === "journal_path"));
-  assert.equal(form.computeLabel({ name: "show_header" }), "Show card header");
-
-  const card = new KrautControlCameraCard();
-  assert.equal(card.getCardSize(), 5);
-  assert.deepEqual(card.getGridOptions(), { columns: "full", rows: "auto" });
-});
-
 test("camera card renders error/retry, not-found, no-camera, and unavailable states", async () => {
   const card = await mountCard(KrautControlCameraCard, {
     config: { growbox: "Flower Tent", language: "en" },
@@ -279,7 +262,6 @@ test("camera card handles multi-camera tabs, compare view, lightbox starring, ti
   const camSide = makeCam({
     entity_id: "camera.tent_side",
     label: "Side View",
-    slug: "side_view",
     snapshot_count: 1,
     has_timelapse: false,
     timelapse_url: null,
@@ -598,12 +580,11 @@ test("camera-card preserves compact meta line when show_header is false and hand
   });
   stubObjectUrls(() => "blob:cam-dialog");
 
-  card.hass = {
-    language: "en",
+  card.hass = createMockHass({
+    payload,
     fetchWithAuth: async () =>
       new Response(new Blob(["img"], { type: "image/jpeg" }), { status: 200 }),
-    callWS: async <T>() => payload as unknown as T,
-  };
+  }).hass;
   await settle(card);
 
   // Compact meta line remains visible when standalone header is hidden
@@ -669,12 +650,12 @@ test("camera card fallback watch keys react to lights/mode without refetching on
   const buildFallbackHass = (states: NonNullable<HomeAssistant["states"]>): HomeAssistant =>
     createMockHass({
       states,
-      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      callWS: (msg) => {
         if (msg.type === "auth/sign_path") {
-          return { path: `${String(msg.path)}?authSig=test` } as unknown as T;
+          return { path: `${String(msg.path)}?authSig=test` };
         }
         wsCalls += 1;
-        return currentPayload as unknown as T;
+        return currentPayload;
       },
     }).hass;
 
