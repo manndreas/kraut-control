@@ -957,6 +957,7 @@ export class KrautControlSettingsCard extends LitElement {
             ? "sh-nav-tab-changed"
             : `sh-nav-tab-${activeNavId.slice(6)}`;
 
+      const hideLimitsBanner = !isSearching && this._selectedNav === "limits";
       mainBody = html`
         ${renderMobileCategoryBar(railCtx)}
         <div class="sh-workspace" data-tier-section=${activeGrowbox.entry_id}>
@@ -977,6 +978,11 @@ export class KrautControlSettingsCard extends LitElement {
                 <span class="kc-chip is-compact is-muted">${activeGrowbox.operating_mode_label}</span>
               </div>
             </div>
+            ${
+              hideLimitsBanner
+                ? nothing
+                : renderActiveLimitsBanner(activeLimitItems, this._t, this._handleJumpToLimit)
+            }
             ${renderPortabilityDrawer(activeGrowbox, this._portability, this._t)}
             ${detail.content}
             <div class="sh-mobile-unconfigured">
@@ -1015,7 +1021,8 @@ export class KrautControlSettingsCard extends LitElement {
       });
     }
 
-    const hideLimitsBanner = !isSearching && this._selectedNav === "limits";
+    const renderTopLimitsBanner =
+      !useMasterDetail && (isSearching || this._selectedNav !== "limits");
 
     return html`
       <ha-card @keydown=${this._handleCardKeydown}>
@@ -1069,9 +1076,9 @@ export class KrautControlSettingsCard extends LitElement {
           })}
 
           ${
-            hideLimitsBanner
-              ? nothing
-              : renderActiveLimitsBanner(activeLimitItems, this._t, this._handleJumpToLimit)
+            renderTopLimitsBanner
+              ? renderActiveLimitsBanner(activeLimitItems, this._t, this._handleJumpToLimit)
+              : nothing
           }
 
           ${mainBody}

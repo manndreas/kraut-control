@@ -753,15 +753,27 @@ export const SETTINGS_CARD_STYLES = css`
     --mdc-icon-size: 15px;
   }
 
-  /* Setting row anatomy: flush edges, predictable vertical anchor, inline description */
+  /* Setting row anatomy: gutter ::before indicator prevents horizontal jump when modified/limited without indenting rows. */
   .sh-row {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(276px, auto);
     align-items: start;
     gap: 10px 20px;
     padding: 14px 0;
     border-bottom: 1px solid var(--kc-divider);
     min-width: 0;
+  }
+
+  .sh-row::before {
+    content: "";
+    position: absolute;
+    inset-block: 10px;
+    inset-inline-start: -10px;
+    width: 3px;
+    border-radius: 2px;
+    background: transparent;
+    pointer-events: none;
   }
 
   .sh-row:last-child {
@@ -772,14 +784,12 @@ export const SETTINGS_CARD_STYLES = css`
     padding: 12px 0;
   }
 
-  .sh-row.is-modified {
-    padding-inline-start: 12px;
-    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+  .sh-row.is-modified::before {
+    background: var(--primary-color, #03a9f4);
   }
 
-  .sh-row.is-limited {
-    padding-inline-start: 12px;
-    border-inline-start: 3px solid var(--warning-color, #ffa600);
+  .sh-row.is-limited::before {
+    background: var(--warning-color, #ffa600);
   }
 
   .sh-row-info {
@@ -954,6 +964,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   /* Paired Min/Max & Start/End range row */
   .sh-pair-row {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -962,18 +973,27 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: 0;
   }
 
+  .sh-pair-row::before {
+    content: "";
+    position: absolute;
+    inset-block: 10px;
+    inset-inline-start: -10px;
+    width: 3px;
+    border-radius: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+
   .sh-pair-row:last-child {
     border-bottom: none;
   }
 
-  .sh-pair-row.is-modified {
-    padding-inline-start: 12px;
-    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+  .sh-pair-row.is-modified::before {
+    background: var(--primary-color, #03a9f4);
   }
 
-  .sh-pair-row.is-limited {
-    padding-inline-start: 12px;
-    border-inline-start: 3px solid var(--warning-color, #ffa600);
+  .sh-pair-row.is-limited::before {
+    background: var(--warning-color, #ffa600);
   }
 
   .sh-pair-head {
@@ -1080,10 +1100,24 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-ctrl-line {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     flex-wrap: wrap;
     gap: 8px;
     min-height: 36px;
     max-width: 100%;
+  }
+
+  /* Place Reset on the free side of right-aligned controls so steppers/switches never shift under the cursor. */
+  .sh-reset-btn {
+    order: -1;
+  }
+
+  .sh-pair-slot .sh-ctrl-line {
+    justify-content: flex-start;
+  }
+
+  .sh-pair-slot .sh-reset-btn {
+    order: 0;
   }
 
   .sh-value-stack {
@@ -1639,6 +1673,14 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-row-control {
       justify-content: flex-start;
       padding-top: 0;
+    }
+
+    .sh-ctrl-line {
+      justify-content: flex-start;
+    }
+
+    .sh-reset-btn {
+      order: 0;
     }
 
     .sh-ctrl-col,

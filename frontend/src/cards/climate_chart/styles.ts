@@ -358,7 +358,7 @@ export const CLIMATE_CHART_STYLES = css`
   .cc-y-axis {
     position: relative;
     height: 168px;
-    min-width: 18px;
+    min-width: 34px;
     user-select: none;
   }
   .cc-y-sizer {
@@ -678,6 +678,19 @@ export const CLIMATE_CHART_STYLES = css`
     height: 168px;
     width: 100%;
     border-radius: var(--kc-radius-s, 6px);
+  }
+
+  /* Reserve 2 wrapped legend rows on mid-width desktop cards so VPD ↔ 7d RH / multi-probe never jumps. */
+  @container (min-width: 501px) and (max-width: 780px) {
+    .cc-legend.has-probe-meta {
+      min-height: 70px;
+    }
+  }
+
+  @container (min-width: 501px) and (max-width: 660px) {
+    .cc-legend {
+      min-height: 68px;
+    }
   }
 
   /* Stack toolbar consistently on <=500px containers so Day+Night temp bands never jump rows. */

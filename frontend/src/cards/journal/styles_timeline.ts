@@ -53,6 +53,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-filter-btn {
+    position: relative;
     min-height: 36px;
     height: 36px;
     padding-inline: 11px;
@@ -70,7 +71,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
+  /* Overlay badge avoids widening .jr-filter-btn and wrapping .jr-view-controls while typing in Search. */
   .jr-filter-badge {
+    position: absolute;
+    top: -5px;
+    inset-inline-end: -5px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -80,9 +85,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: var(--kc-radius-pill);
     background: var(--kc-primary-icon);
     color: var(--kc-surface-card);
+    box-shadow: 0 0 0 1.5px var(--kc-surface-card);
     font-size: var(--kc-font-xs);
     font-weight: 700;
     line-height: 1;
+    pointer-events: none;
   }
 
   .jr-sort-icon-btn {
@@ -118,10 +125,13 @@ export const JOURNAL_TIMELINE_STYLES = css`
     background: var(--kc-surface-card);
   }
 
+  /* Reserve 6 week rows (266px) so paging between 4-, 5-, and 6-week months causes 0px CLS. */
   .jr-cal-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
+    min-height: 266px;
+    align-content: start;
   }
 
   .jr-cal-wd {

@@ -107,8 +107,14 @@ export const CAMERA_CARD_STYLES = css`
     font-style: italic;
   }
 
-  /* Fixed 16:9 stage prevents layout shift across live, dark-guard, and compare states. */
+  /* Fixed 16:9 stage wrapper keeps live, dark-guard, compare, and overlay toast at identical height. */
+  .cam-stage-wrap {
+    position: relative;
+    width: 100%;
+  }
+
   .cam-stage {
+    box-sizing: border-box;
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -241,17 +247,20 @@ export const CAMERA_CARD_STYLES = css`
     color: #fff;
   }
 
-  /* Side-by-side compare stage */
+  /* Side-by-side compare stage locked to the exact same 16:9 height as .cam-stage for 0px CLS. */
   .cam-compare-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+    width: 100%;
+    aspect-ratio: 16 / 9;
     min-width: 0;
   }
 
   .cam-compare-pane {
+    box-sizing: border-box;
     position: relative;
-    aspect-ratio: 4 / 3;
+    height: 100%;
     border-radius: var(--kc-radius-s);
     overflow: hidden;
     background: #11161c;
@@ -326,6 +335,15 @@ export const CAMERA_CARD_STYLES = css`
     min-height: 34px;
     padding: 6px 9px 4px;
     font-size: var(--kc-font-xs);
+    white-space: nowrap;
+  }
+
+  .cam-actions [data-action="capture-snapshot"] {
+    min-width: 104px;
+  }
+
+  .cam-actions [data-action="toggle-compare"] {
+    min-width: 108px;
   }
 
   .cam-actions .kc-btn-tonal ha-icon,
@@ -352,13 +370,19 @@ export const CAMERA_CARD_STYLES = css`
     }
   }
 
-  /* Feedback toast (extends KC_ALERT_STYLES .kc-alert) */
+  /* Overlay feedback toast inside .cam-stage-wrap so snapshot confirmation causes 0px CLS. */
   .cam-toast {
+    position: absolute;
+    inset-inline: 8px;
+    bottom: 8px;
+    z-index: 4;
     margin-top: 0;
     align-items: center;
     flex-wrap: wrap;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-tight);
+    background: color-mix(in srgb, var(--kc-surface-card) 94%, transparent);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   }
 
   .cam-toast.is-ok {

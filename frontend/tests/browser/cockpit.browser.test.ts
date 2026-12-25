@@ -1072,6 +1072,7 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
     expect(getComputedStyle(haCard).overflowAnchor).toBe("none");
 
     const heights: number[] = [];
+    const plotLefts: number[] = [];
     for (const metric of ["vpd", "temp", "rh"] as const) {
       card.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-metric="${metric}"]`)!.click();
       await nextFrame(card);
@@ -1080,10 +1081,13 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
         await nextFrame(card);
         await nextFrame(card);
         heights.push(Math.round(haCard.getBoundingClientRect().height));
+        const plotEl = card.shadowRoot!.querySelector<HTMLElement>(".cc-plot-wrap");
+        if (plotEl) plotLefts.push(Math.round(plotEl.getBoundingClientRect().left));
         assertZeroOverflow(haCard);
       }
     }
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+    expect(Math.max(...plotLefts) - Math.min(...plotLefts)).toBeLessThanOrEqual(1);
   } finally {
     cleanup();
   }

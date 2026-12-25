@@ -70,6 +70,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     background: var(--kc-hover-bg);
   }
   .fg-search-count {
+    min-width: 5.5ch;
+    text-align: end;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -206,7 +208,10 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .chart-legend {
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     gap: 5px 12px;
+    min-height: 24px;
+    box-sizing: border-box;
     margin-top: 8px;
     padding-top: 7px;
     border-top: 1px solid var(--kc-divider);
@@ -214,6 +219,11 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     font-variant-numeric: tabular-nums;
     color: var(--secondary-text-color);
     justify-content: center;
+  }
+  @container (max-width: 680px) {
+    .chart-legend {
+      min-height: 46px;
+    }
   }
   .chart-legend-item {
     display: inline-flex;
@@ -268,7 +278,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     gap: 3px 6px;
     max-width: 100%;
     min-height: 30px;
-    padding: 5px 9px 3px;
+    padding: 5px 7px 3px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
@@ -277,7 +287,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.2;
     text-align: left;
-    --mdc-icon-size: 14px;
+    --mdc-icon-size: 11px;
   }
   .fg-live-chip-compact {
     flex-wrap: nowrap;
@@ -312,9 +322,11 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-live-chip-compact.is-soft {
     background: var(--kc-surface-subtle);
   }
+  /* Match 11px width of .fg-live-status-icon via margin-inline so ok↔warn never widens live chips. */
   .fg-live-dot {
     width: 7px;
     height: 7px;
+    margin-inline: 2px;
     border-radius: 999px;
     flex-shrink: 0;
     transform: translateY(-1px);
@@ -324,6 +336,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-live-chip-compact .fg-live-dot {
     width: 6px;
     height: 6px;
+    margin-inline: 2.5px;
     opacity: 0.55;
   }
   .fg-live-chip.is-ok .fg-live-dot {

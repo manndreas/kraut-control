@@ -287,22 +287,12 @@ interface RenderTopAlertsContext {
 }
 
 export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult {
-  const { data, lang, activeTab, t, onSelectTab } = ctx;
+  const { data, activeTab, t, onSelectTab } = ctx;
   const akfReplaceDue = data.carbon_filter?.status === "replace";
   const phasePlanDue = Boolean(
     data.phase_plan?.active_phase_due && data.phase_plan.active_planned_days,
   );
-  const hr = data.harvest_readiness;
-  const slotWindowStr = hr ? formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang) : "";
-  const showOpenSlotBanner = Boolean(
-    activeTab !== "plan" &&
-      hr &&
-      hr.harvest_slot_preference === "end_of_dark_period" &&
-      hr.slot_available &&
-      hr.slot_open_now &&
-      slotWindowStr,
-  );
-  const hasAlerts = akfReplaceDue || phasePlanDue || showOpenSlotBanner;
+  const hasAlerts = akfReplaceDue || phasePlanDue;
 
   return html`
     <div
@@ -351,40 +341,13 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
                               <span class="run-plan-due-note">${t("phase_plan_due_note")}</span>
                             </span>
                           </span>
-                          ${
-                            activeTab !== "plan"
-                              ? html`
-                                  <button
-                                    type="button"
-                                    class="kc-btn-secondary run-alert-jump-btn"
-                                    data-jump-tab="plan"
-                                    @click=${() => onSelectTab("plan")}
-                                  >
-                                    ${t("harvest_slot_open_btn")}
-                                  </button>
-                                `
-                              : nothing
-                          }
-                        </div>
-                      `
-                    : nothing
-                }
-
-                ${
-                  showOpenSlotBanner
-                    ? html`
-                        <div
-                          class="kc-alert is-info run-top-alert run-slot-alert"
-                          data-harvest-slot-alert="open"
-                        >
-                          <span class="kc-alert-body">
-                            <ha-icon icon="mdi:weather-sunset-up" aria-hidden="true"></ha-icon>
-                            <span class="kc-tabular">${t("harvest_slot_open_now", { window: slotWindowStr })}</span>
-                          </span>
                           <button
                             type="button"
-                            class="kc-btn-secondary run-alert-jump-btn"
+                            class="kc-btn-secondary run-alert-jump-btn ${activeTab === "plan" ? "is-placeholder" : ""}"
                             data-jump-tab="plan"
+                            aria-hidden=${activeTab === "plan" ? "true" : nothing}
+                            tabindex=${activeTab === "plan" ? "-1" : nothing}
+                            ?disabled=${activeTab === "plan"}
                             @click=${() => onSelectTab("plan")}
                           >
                             ${t("harvest_slot_open_btn")}
@@ -393,6 +356,53 @@ export function renderRunTopAlerts(ctx: RenderTopAlertsContext): TemplateResult 
                       `
                     : nothing
                 }
+              </div>
+            `
+          : nothing
+      }
+    </div>
+  `;
+}
+
+/** Render tab-conditional harvest slot callout *below* `.run-tabs` so clicking Plan never shifts tabs. */
+export function renderHarvestSlotAlert(ctx: RenderTopAlertsContext): TemplateResult {
+  const { data, lang, activeTab, t, onSelectTab } = ctx;
+  const hr = data.harvest_readiness;
+  const slotWindowStr = hr ? formatSlotWindowLocal(hr.slot_start_utc, hr.slot_end_utc, lang) : "";
+  const showOpenSlotBanner = Boolean(
+    activeTab !== "plan" &&
+      hr &&
+      hr.harvest_slot_preference === "end_of_dark_period" &&
+      hr.slot_available &&
+      hr.slot_open_now &&
+      slotWindowStr,
+  );
+  return html`
+    <div
+      class="kc-live-region ${showOpenSlotBanner ? "" : "is-empty"}"
+      role="status"
+      aria-live="polite"
+      data-harvest-slot-region="true"
+    >
+      ${
+        showOpenSlotBanner
+          ? html`
+              <div
+                class="kc-alert is-info run-top-alert run-slot-alert"
+                data-harvest-slot-alert="open"
+              >
+                <span class="kc-alert-body">
+                  <ha-icon icon="mdi:weather-sunset-up" aria-hidden="true"></ha-icon>
+                  <span class="kc-tabular">${t("harvest_slot_open_now", { window: slotWindowStr })}</span>
+                </span>
+                <button
+                  type="button"
+                  class="kc-btn-secondary run-alert-jump-btn"
+                  data-jump-tab="plan"
+                  @click=${() => onSelectTab("plan")}
+                >
+                  ${t("harvest_slot_open_btn")}
+                </button>
               </div>
             `
           : nothing

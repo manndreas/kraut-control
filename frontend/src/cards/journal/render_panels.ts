@@ -376,15 +376,6 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           : nothing
       }
 
-      ${renderPickedPhotos({
-        entryId: null,
-        snapshotPaths: draft.snapshotPaths,
-        snapshots,
-        mediaUrls: props.mediaUrls,
-        labels: L,
-        onRemove: (fp) => composer.toggleDraftPhoto("composer", fp),
-      })}
-
       ${renderPhotoPicker({
         entryId: null,
         open: draft.photoPickerOpen,
@@ -399,6 +390,15 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
           composer.updateComposerDraft({
             photoPickerVisibleCount: draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
           }),
+      })}
+
+      ${renderPickedPhotos({
+        entryId: null,
+        snapshotPaths: draft.snapshotPaths,
+        snapshots,
+        mediaUrls: props.mediaUrls,
+        labels: L,
+        onRemove: (fp) => composer.toggleDraftPhoto("composer", fp),
       })}
 
       <div class="jr-composer-foot">

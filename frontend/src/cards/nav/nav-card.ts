@@ -243,7 +243,9 @@ export class KrautControlNavCard extends LitElement {
         line-height: 20px;
         letter-spacing: 0.1px;
         color: var(--primary-text-color);
-        overflow-wrap: anywhere;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .nav-sub {
@@ -252,7 +254,9 @@ export class KrautControlNavCard extends LitElement {
         line-height: 16px;
         color: var(--secondary-text-color);
         font-variant-numeric: tabular-nums;
-        overflow-wrap: anywhere;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       /* Exact 56px standalone skeleton rows (10+10 pad + 20px title + 16px subtitle = 56px). */

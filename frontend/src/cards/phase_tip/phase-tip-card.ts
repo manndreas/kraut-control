@@ -244,8 +244,17 @@ export class KrautControlPhaseTipCard extends LitElement {
     if (!data) {
       if (loading) {
         const loadingLabel = tCard(PHASE_TIP_CARD_I18N, lang, "loading");
+        const showHeader = this._config.show_header !== false;
         return html`
           <ha-card>
+            ${
+              showHeader
+                ? renderCardHeader({
+                    icon: "mdi:book-open-page-variant-outline",
+                    title: tCard(PHASE_TIP_CARD_I18N, lang, "heading_fallback"),
+                  })
+                : nothing
+            }
             <div class="kc-skeleton" aria-busy="true" aria-label=${loadingLabel}>
               <div class="kc-skel-row">
                 <div class="kc-skel-box" style="width: 44%"></div>

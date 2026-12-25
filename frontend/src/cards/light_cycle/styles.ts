@@ -29,7 +29,7 @@ export const LIGHT_CYCLE_STYLES = css`
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px 12px;
     margin-bottom: 8px;
     font-size: var(--kc-font-subhead, 0.9375rem);
@@ -300,6 +300,7 @@ export const LIGHT_CYCLE_STYLES = css`
     color: color-mix(in srgb, #5c6bc0 72%, var(--primary-text-color));
   }
   .lc-chip.is-lamp {
+    min-width: 104px;
     color: var(--primary-text-color);
   }
   .lc-chip.is-lamp.is-on {
@@ -343,7 +344,6 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-legend-item.is-active-purge {
     color: var(--primary-text-color);
-    font-weight: 600;
   }
   .lc-legend-btn {
     appearance: none;
@@ -410,6 +410,7 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-shift-cancel-btn {
     flex-shrink: 0;
+    min-width: 112px;
     min-height: 28px;
   }
   .lc-shift-error,
@@ -417,11 +418,34 @@ export const LIGHT_CYCLE_STYLES = css`
     margin-bottom: 8px;
   }
 
-  /* ── Loading Skeleton Bar Height (paired with shared KC_CARD_CHROME_STYLES) ─ */
+  /* ── Loading Skeleton Geometry (matches loaded card height to avoid hydration CLS) ─ */
   .lc-skel-bar {
     height: 28px;
     width: 100%;
     border-radius: 7px;
+  }
+  .lc-skel-track {
+    height: 18px;
+    width: 24%;
+    margin-inline: auto;
+  }
+  .lc-skel-chips {
+    display: flex;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .lc-skel-chip {
+    height: 26px;
+    border-radius: var(--kc-radius-pill);
+  }
+
+  /* Stack status/countdown deterministically below 460px so <1h countdown ticks never wrap/unwrap rows. */
+  @container (max-width: 460px) {
+    .lc-status-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

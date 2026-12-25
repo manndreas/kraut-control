@@ -133,6 +133,7 @@ export const CURING_CARD_STYLES = css`
   .cur-drying-sub {
     font-size: var(--kc-font-xs);
     line-height: 1.38;
+    min-height: 1.38em;
     color: var(--secondary-text-color);
     overflow-wrap: break-word;
   }
@@ -205,7 +206,9 @@ export const CURING_CARD_STYLES = css`
   .cur-eq-hours {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 4px;
+    min-width: 66px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     color: var(--secondary-text-color);
@@ -288,18 +291,24 @@ export const CURING_CARD_STYLES = css`
     align-items: baseline;
     gap: 5px;
     min-width: 0;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
   }
 
   .cur-check-lbl {
     font-weight: 600;
     color: var(--secondary-text-color);
+    flex-shrink: 0;
   }
 
   .cur-check-val {
     font-size: var(--kc-font-s);
     font-weight: 600;
     color: var(--primary-text-color);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .cur-check-band {
@@ -361,33 +370,29 @@ export const CURING_CARD_STYLES = css`
     flex-direction: column;
   }
 
+  /* Identical padding & zero vertical margin across normal and burp-needed states prevent RH-threshold CLS. */
   .cur-jar {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 10px 0;
+    padding: 10px 8px;
+    margin-inline: -8px;
+    border-radius: var(--kc-radius-s);
     border-top: 1px solid var(--kc-divider);
   }
 
   .cur-jar:first-child {
     border-top: none;
-    padding-top: 0;
+    padding-top: 6px;
   }
 
   .cur-jar:last-child {
-    padding-bottom: 0;
+    padding-bottom: 6px;
   }
 
   .cur-jar.is-burp-needed {
     background: color-mix(in srgb, var(--error-color, #e53935) 7%, transparent);
-    border-radius: var(--kc-radius-s);
-    padding: 10px 8px;
-    margin: 2px -8px;
     border-top-color: transparent;
-  }
-
-  .cur-jar.is-burp-needed:first-child {
-    margin-top: 0;
   }
 
   .cur-jar.is-burp-needed + .cur-jar {
@@ -457,7 +462,7 @@ export const CURING_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px 10px;
   }
 
@@ -565,9 +570,12 @@ export const CURING_CARD_STYLES = css`
     opacity: 0.55;
   }
 
+  .cur-jar-target-burp {
+    font-weight: 600;
+  }
+
   .cur-jar-target-burp.is-alert {
     color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
-    font-weight: 600;
   }
 
   /* ── Curing RH Bullet-Gauge (55% stall + 58–62% sweet spot + Burp marker) */
@@ -755,6 +763,7 @@ export const CURING_CARD_STYLES = css`
   .cur-burp-preview {
     font-size: var(--kc-font-xs);
     line-height: 1.4;
+    min-height: 1.4em;
     color: var(--secondary-text-color);
     overflow-wrap: break-word;
   }
@@ -768,37 +777,68 @@ export const CURING_CARD_STYLES = css`
   }
 
   /* ── Footer Action Row (builds on KC_CARD_CHROME_STYLES .kc-card-footer) ── */
+  .cur-footer {
+    flex-wrap: nowrap;
+  }
+
   .cur-footer-hint {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     color: var(--secondary-text-color);
     --mdc-icon-size: 14px;
   }
 
-  .cur-footer-hint ha-icon {
-    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+  .cur-footer-hint > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
+  .cur-footer-hint ha-icon {
+    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+    flex-shrink: 0;
+  }
+
+  /* Match 36px height across kc-btn-secondary (idle) and kc-btn-tonal (burp due) for 0px CLS. */
   .cur-burp-log-btn {
     margin-left: auto;
+    min-height: 36px;
     gap: 6px;
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .cur-action-error {
     margin-top: 0;
   }
 
-  /* ── Narrow Container Responsiveness (< 320px; 360px mobile card inner is ~328px) */
+  /* Deterministic stacking below 320px inner width prevents target-row & footer wrap bounces on narrow mobile while keeping 3-col desktop single-row. */
   @container (max-width: 320px) {
-    .cur-checks {
-      grid-template-columns: 1fr;
+    .cur-drying-sub {
+      min-height: calc(2 * 1.38em);
+    }
+
+    .cur-jar-metrics {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .cur-jar-target {
+      margin-left: 0;
     }
 
     .cur-footer {
+      flex-wrap: wrap;
       justify-content: stretch;
+    }
+
+    .cur-checks {
+      grid-template-columns: 1fr;
     }
 
     .cur-burp-log-btn {

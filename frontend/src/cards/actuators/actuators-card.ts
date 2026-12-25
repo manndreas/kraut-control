@@ -624,7 +624,16 @@ export class KrautControlActuatorsCard extends LitElement {
     }
     if (!data) {
       if (this._widget.loading) {
-        return renderActuatorsSkeleton(this._lbl("loading"));
+        const showHeader = this._config.show_header !== false;
+        return renderActuatorsSkeleton(this._lbl("loading"), {
+          showHeader,
+          header: showHeader
+            ? renderCardHeader({
+                icon: "mdi:devices",
+                title: this._lbl("heading"),
+              })
+            : nothing,
+        });
       }
       return html`
         <ha-card>

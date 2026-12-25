@@ -234,18 +234,15 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                       : nothing
                   }
                 </div>
-                ${
-                  showTargetErr
-                    ? html`<span
-                        id="run-harvest-target-err"
-                        class="run-trichome-err"
-                        role="alert"
-                        data-harvest-target-err="true"
-                      >
-                        ${t("harvest_target_range_error")}
-                      </span>`
-                    : nothing
-                }
+                <span
+                  id="run-harvest-target-err"
+                  class="run-trichome-err ${showTargetErr ? "" : "is-empty"}"
+                  role=${showTargetErr ? "alert" : nothing}
+                  aria-hidden=${showTargetErr ? nothing : "true"}
+                  data-harvest-target-err=${showTargetErr ? "true" : nothing}
+                >
+                  ${showTargetErr ? t("harvest_target_range_error") : ""}
+                </span>
               </form>
             `
           : nothing
@@ -390,18 +387,15 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
                       }}
                     />
                   </label>
-                  ${
-                    !split.valid
-                      ? html`<span
-                          id="run-trichome-sum-err"
-                          class="run-trichome-err"
-                          role="alert"
-                          data-trichome-sum-err="true"
-                        >
-                          ${t("trichome_sum_error", { sum: split.sum })}
-                        </span>`
-                      : nothing
-                  }
+                  <span
+                    id="run-trichome-sum-err"
+                    class="run-trichome-err ${split.valid ? "is-empty" : ""}"
+                    role=${split.valid ? nothing : "alert"}
+                    aria-hidden=${split.valid ? "true" : nothing}
+                    data-trichome-sum-err=${split.valid ? nothing : "true"}
+                  >
+                    ${split.valid ? "" : t("trichome_sum_error", { sum: split.sum })}
+                  </span>
                   <div class="run-plan-editor-actions">
                     <button
                       type="submit"

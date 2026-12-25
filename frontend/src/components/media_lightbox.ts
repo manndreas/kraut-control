@@ -204,6 +204,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   .kc-lb-stage {
     flex: 1 1 auto;
+    height: min(65vh, 520px);
     min-height: 200px;
     background: #0d1117;
     display: flex;
@@ -213,10 +214,10 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
   }
 
   .kc-lb-stage img {
+    width: 100%;
+    height: 100%;
     max-width: 100%;
-    max-height: 70vh;
-    width: auto;
-    height: auto;
+    max-height: 100%;
     object-fit: contain;
     display: block;
   }

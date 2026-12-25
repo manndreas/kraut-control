@@ -879,7 +879,7 @@ export class KrautControlCuringCard extends LitElement {
         ${
           lastBurpedAge
             ? html`
-                <div class="cur-jar-meta" data-jar-last-burped=${jar.container_id}>
+                <div class="cur-jar-meta kc-tabular" data-jar-last-burped=${jar.container_id}>
                   <ha-icon icon="mdi:history" aria-hidden="true"></ha-icon>
                   <span>${this._t("jar_last_burped", { age: lastBurpedAge })}</span>
                 </div>
@@ -1180,7 +1180,7 @@ export class KrautControlCuringCard extends LitElement {
                     ${
                       lastLoggedAge
                         ? html`
-                            <span class="cur-footer-hint" data-last-logged-hint="true">
+                            <span class="cur-footer-hint kc-tabular" data-last-logged-hint="true">
                               <ha-icon icon="mdi:check-circle-outline" aria-hidden="true"></ha-icon>
                               <span>${this._t("log_burp_logged_hint", { age: lastLoggedAge })}</span>
                             </span>

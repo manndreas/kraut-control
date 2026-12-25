@@ -127,7 +127,7 @@ export const FIELD_GUIDE_STYLES = css`
   }
   .fg-skel-panel {
     width: 100%;
-    height: 180px;
+    height: 440px;
     border-radius: var(--kc-radius-l, 12px);
   }
   /* Unified semantic status pill tones (Calculators status pills, Setup badges & priority tags) */

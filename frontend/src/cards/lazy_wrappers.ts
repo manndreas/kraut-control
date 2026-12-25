@@ -110,6 +110,10 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     connectedCallback(): void {
       // Custom elements default to `inline`, which collapses Lovelace grid/masonry sizing.
       this.style.display = "block";
+      // Reserve an approximate initial footprint while the async ESM chunk downloads to dampen cold-load cascade shifts.
+      if (!this._inner && spec.cardSize > 0) {
+        this.style.minHeight = `${Math.max(56, Math.round(spec.cardSize * 44))}px`;
+      }
       this._retryAfterMs = 0;
       if (!this._inner) {
         void this._mountInner(true);
@@ -139,10 +143,12 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
           inner.hass = this._hass;
         }
         this.replaceChildren(inner);
+        this.style.minHeight = "";
         this._inner = inner;
         this._retryAfterMs = 0;
       } catch (err) {
         if (gen !== this._mountGen || !this.isConnected) return;
+        this.style.minHeight = "";
         this._retryAfterMs = Date.now() + _LAZY_RETRY_COOLDOWN_MS;
         const msg = err instanceof Error ? err.message : String(err);
         const cardWrap = document.createElement("ha-card");

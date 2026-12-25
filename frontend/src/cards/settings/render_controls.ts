@@ -109,7 +109,7 @@ function renderResetButton(
   return html`
     <button
       type="button"
-      class="kc-icon-btn sh-icon-btn"
+      class="kc-icon-btn sh-icon-btn sh-reset-btn"
       aria-label=${resetLabel}
       title=${resetLabel}
       aria-busy=${busy ? "true" : nothing}

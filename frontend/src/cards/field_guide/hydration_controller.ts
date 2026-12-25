@@ -212,6 +212,10 @@ export class FieldGuideHydrationController implements ReactiveController {
     return parts.join("|");
   }
 
+  get isHydrating(): boolean {
+    return this._hydrating;
+  }
+
   private _applyEffectiveConfig(config: FieldGuideConfig): void {
     this._config = config;
     this._cb.onConfigApplied(config, this._rawConfig);
@@ -225,6 +229,7 @@ export class FieldGuideHydrationController implements ReactiveController {
     // Sequence token invalidates stale WS responses across setConfig() or disconnect cycles.
     const seq = ++this._hydrateSeq;
     this._hydrating = true;
+    this._host.requestUpdate();
     try {
       const wsMsg: Record<string, unknown> = {
         type: "kraut_control/field_guide_config",
@@ -256,6 +261,7 @@ export class FieldGuideHydrationController implements ReactiveController {
     } finally {
       if (seq === this._hydrateSeq) {
         this._hydrating = false;
+        this._host.requestUpdate();
       }
     }
   }

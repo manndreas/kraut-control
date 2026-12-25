@@ -923,9 +923,13 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       checkTooltipClearance();
 
       expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
+      const stageHeightBeforeCompare = stageRect.height;
       card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
-      await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
+      const compareEl = await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
       await nextFrame(card);
+      expect(
+        Math.abs(compareEl.getBoundingClientRect().height - stageHeightBeforeCompare),
+      ).toBeLessThanOrEqual(1);
       assertZeroOverflow(haCard);
 
       wrapper.style.width = "412px";

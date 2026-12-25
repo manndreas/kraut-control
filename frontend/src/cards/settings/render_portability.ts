@@ -64,7 +64,9 @@ export function renderPortabilityDrawer(
                     }
                   </span>
                 `
-              : nothing
+              : portability.exportBusy
+                ? html`<span class="kc-chip" aria-hidden="true">…</span>`
+                : nothing
           }
         </div>
       </div>

@@ -5,13 +5,19 @@
 import { css } from "lit";
 
 export const DIAGNOSTICS_TAB_STYLES = css`
+  /* Overlay autocomplete hits above the triage workspace so typing causes 0px vertical shift. */
   .diag-search-block {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
     margin-bottom: 12px;
   }
   .diag-search-results {
+    position: absolute;
+    top: calc(100% + 6px);
+    inset-inline: 0;
+    z-index: 25;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 6px;
@@ -19,8 +25,9 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     overflow-y: auto;
     padding: 6px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    border: 1px solid var(--kc-border-strong);
+    background: var(--kc-surface-card);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
   }
   .diag-search-hit-item {
     min-width: 0;
@@ -66,13 +73,18 @@ export const DIAGNOSTICS_TAB_STYLES = css`
     line-height: 1.25;
   }
   .diag-search-empty {
+    position: absolute;
+    top: calc(100% + 6px);
+    inset-inline: 0;
+    z-index: 25;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     padding: 8px 10px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-subtle);
+    border: 1px solid var(--kc-border-strong);
+    background: var(--kc-surface-card);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
     font-size: var(--kc-font-xs);
     color: var(--fg-muted);
     --mdc-icon-size: 16px;

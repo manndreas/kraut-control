@@ -147,9 +147,16 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-trichome-err {
+    min-height: 1.35em;
     font-size: var(--kc-font-xs);
+    line-height: 1.35;
     color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
     font-weight: 500;
+  }
+
+  .jr-trichome-box .jr-field-hint {
+    margin-top: 0;
+    min-height: 1.35em;
   }
 
   .jr-trichome-readout {

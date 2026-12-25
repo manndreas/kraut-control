@@ -65,6 +65,7 @@ import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
   type RunActionScope,
   renderActionErrorBanner,
+  renderHarvestSlotAlert,
   renderLifecycleBlock,
   renderOverviewTeasers,
   renderRunConfirmBar,
@@ -1100,6 +1101,14 @@ export class KrautControlRunCard extends LitElement {
             t: this._t,
             onSelectTab: (tab) => this._selectTab(tab),
             onTabKeyDown: this._onTabKeyDown,
+          })}
+
+          ${renderHarvestSlotAlert({
+            data,
+            lang,
+            activeTab,
+            t: this._t,
+            onSelectTab: (tab) => this._selectTab(tab),
           })}
 
           ${this._renderActiveTabPanel(data, activeTab, tabs.length > 1, lang, hasTargetEntity)}
