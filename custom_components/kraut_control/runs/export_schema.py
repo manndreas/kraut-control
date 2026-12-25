@@ -11,9 +11,52 @@ editing any type here.
 """
 
 # Omit ``from __future__ import annotations`` so TypedDict.__optional_keys__
-# resolves NotRequired[...] accurately at runtime (matching frontend/schemas.py).
+# resolves NotRequired[...] accurately at runtime (matching frontend/schemas/).
 
 from typing import Literal, NotRequired, TypedDict
+
+__all__ = [
+    "AiExportGrowbox",
+    "AiExportMetricStatistics",
+    "AiExportPayload",
+    "AiExportRun",
+    "AiExportRunBase",
+    "AiExportRunEnergy",
+    "ExportAiJournalMetadata",
+    "ExportDailyStatRow",
+    "ExportDayNightDailyRow",
+    "ExportDayNightSummary",
+    "ExportGeneticsType",
+    "ExportGrowbox",
+    "ExportGrowthPhase",
+    "ExportHourlyStatRow",
+    "ExportJournalCategory",
+    "ExportJournalEntry",
+    "ExportJournalMedia",
+    "ExportLightPeriod",
+    "ExportMediaSource",
+    "ExportMetricStatistics",
+    "ExportOperatingMode",
+    "ExportPayload",
+    "ExportPeriodAggregate",
+    "ExportPhase",
+    "ExportRecommendationPriority",
+    "ExportRun",
+    "ExportRunStatus",
+    "ExportSetupAdvisor",
+    "ExportSetupAdvisorStatus",
+    "ExportSetupCapability",
+    "ExportSetupImportance",
+    "ExportSetupRecommendation",
+    "ExportSetupStage",
+    "ExportSetupTier",
+    "ExportSetupTierCode",
+    "ExportSnapshot",
+    "ExportStatistics",
+    "ExportStatisticsResolution",
+    "ExportStatisticsSource",
+    "ExportTrichomeReading",
+]
 
 type ExportRunStatus = Literal["active", "completed"]
 type ExportGrowthPhase = Literal[

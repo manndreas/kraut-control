@@ -12,13 +12,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path, PurePosixPath
-from typing import Any, Final
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import slugify
 from PIL import Image, ImageOps
 
 from ..cameras import ConfiguredCamera, camera_slug
+from ..coercion import ensure_utc, is_finite_number, is_strict_int, opt_str
 from ..const import (
     EXPORT_DIR_NAME,
     JOURNAL_TAG_SNAPSHOT,
@@ -33,6 +34,45 @@ from ..persistence import JournalMedia, RunJournalEntry, StoredGrowboxState
 
 _LOGGER = logging.getLogger(__name__)
 
+# 60ms tolerance prevents 3-decimal rounding in PhotoperiodWindow from rolling 00:00:00 back 1 day.
+_CYCLE_DATE_ROUNDING_TOLERANCE_MINUTES: Final = 0.001
+_MAX_UNIQUE_FILENAME_ATTEMPTS: Final = 10_000
+_DELETABLE_SNAPSHOT_SUFFIXES: Final[frozenset[str]] = frozenset({".jpg", ".jpeg", ".gif"})
+_JPEG_SNAPSHOT_SUFFIXES: Final[frozenset[str]] = frozenset({".jpg", ".jpeg"})
+_GIF_TIMELAPSE_SUFFIXES: Final[frozenset[str]] = frozenset({".gif"})
+
+
+def _safe_path_slug(value: str, *, fallback: str) -> str:
+    """Return a non-empty HA slug for path segments, handling HA's ``"unknown"`` sentinel."""
+    stripped = value.strip()
+    if not stripped:
+        return fallback
+    normalized = slugify(stripped)
+    # HA slugify() returns "unknown" when no slug characters exist (e.g. emoji/punctuation);
+    # probe with a suffix so a literal "unknown" does not collapse to the fallback.
+    if not normalized or (normalized == "unknown" and slugify(f"{stripped}_x") == "x"):
+        return fallback
+    return normalized
+
+
+def _run_snapshots_rel_dir(growbox_name: str, run_id: str) -> str:
+    """Return canonical ``snapshots/<growbox_slug>/<run_slug>`` relative folder path."""
+    gb_slug = _safe_path_slug(growbox_name, fallback="growbox")
+    run_slug = _safe_path_slug(run_id, fallback="run")
+    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
+
+
+def _parse_iso_date(raw: str) -> date | None:
+    """Parse a canonical ``YYYY-MM-DD`` calendar date string, or return ``None``."""
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    try:
+        parsed = date.fromisoformat(stripped)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == stripped else None
+
 
 def _resolve_cycle_slot_date(
     *,
@@ -40,19 +80,29 @@ def _resolve_cycle_slot_date(
     local_time: time,
     local_date: str,
     local_dt: datetime | None,
-) -> str:
+) -> str | None:
     """Return the DST-safe local start date of the active lights-on cycle."""
     if photoperiod.cycle_start_date is not None:
-        return photoperiod.cycle_start_date
+        parsed_cycle = _parse_iso_date(photoperiod.cycle_start_date)
+        if parsed_cycle is not None:
+            return parsed_cycle.isoformat()
     # Subtract in UTC so overnight cycles crossing DST keep a single cycle start date.
     if local_dt is not None and local_dt.tzinfo is not None and local_dt.utcoffset() is not None:
-        cycle_start_utc = local_dt.astimezone(UTC) - timedelta(
-            minutes=photoperiod.minutes_into_period
+        elapsed_m = max(
+            0.0,
+            photoperiod.minutes_into_period - _CYCLE_DATE_ROUNDING_TOLERANCE_MINUTES,
         )
+        cycle_start_utc = local_dt.astimezone(UTC) - timedelta(minutes=elapsed_m)
         return cycle_start_utc.astimezone(local_dt.tzinfo).date().isoformat()
-    if time_to_minutes(local_time) < photoperiod.minutes_into_period:
-        return (date.fromisoformat(local_date) - timedelta(days=1)).isoformat()
-    return local_date
+    parsed_local = _parse_iso_date(local_date)
+    if parsed_local is None:
+        return None
+    if (
+        time_to_minutes(local_time) + _CYCLE_DATE_ROUNDING_TOLERANCE_MINUTES
+        < photoperiod.minutes_into_period
+    ):
+        return (parsed_local - timedelta(days=1)).isoformat()
+    return parsed_local.isoformat()
 
 
 def _select_24h_snapshot_slot(
@@ -63,9 +113,15 @@ def _select_24h_snapshot_slot(
     captured: set[str],
 ) -> str | None:
     # 24h lighting has no sunrise/sunset anchor; use fixed local clock windows (noon/9h/6h).
+    if not is_strict_int(snapshots_per_day) or snapshots_per_day <= 0:
+        return None
+    parsed_date = _parse_iso_date(local_date)
+    if parsed_date is None:
+        return None
+    date_key = parsed_date.isoformat()
     cur_m = time_to_minutes(local_time)
     if snapshots_per_day == 1:
-        key = f"{local_date}:solar_noon"
+        key = f"{date_key}:solar_noon"
         return key if cur_m >= 720.0 and key not in captured else None
     if snapshots_per_day >= 4:
         windows_24: tuple[tuple[str, float, float], ...] = (
@@ -75,15 +131,34 @@ def _select_24h_snapshot_slot(
             ("slot_4", 1080.0, 1440.0),
         )
         for name, start_m, end_m in windows_24:
-            key = f"{local_date}:{name}"
+            key = f"{date_key}:{name}"
             if start_m <= cur_m < end_m and key not in captured:
                 return key
         return None
-    morning_key = f"{local_date}:morning"
-    afternoon_key = f"{local_date}:afternoon"
+    morning_key = f"{date_key}:morning"
+    afternoon_key = f"{date_key}:afternoon"
     if 540.0 <= cur_m < 1080.0 and morning_key not in captured:
         return morning_key
     if cur_m >= 1080.0 and afternoon_key not in captured:
+        return afternoon_key
+    return None
+
+
+def _select_two_slot_photoperiod_key(
+    *,
+    slot_date: str,
+    elapsed_m: float,
+    total_on_m: float,
+    sunrise_ramp_minutes: float,
+    captured: set[str],
+) -> str | None:
+    morning_start = max(min(sunrise_ramp_minutes, total_on_m * 0.25), total_on_m * 0.15)
+    afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
+    morning_key = f"{slot_date}:morning"
+    afternoon_key = f"{slot_date}:afternoon"
+    if morning_start <= elapsed_m < afternoon_start and morning_key not in captured:
+        return morning_key
+    if elapsed_m >= afternoon_start and afternoon_key not in captured:
         return afternoon_key
     return None
 
@@ -98,8 +173,13 @@ def _select_four_slot_photoperiod_key(
     captured: set[str],
 ) -> str | None:
     # Delay the first slot past sunrise ramp-up so frames capture full lighting intensity.
+    safe_ramp = (
+        float(sunrise_ramp_minutes)
+        if is_finite_number(sunrise_ramp_minutes) and sunrise_ramp_minutes > 0.0
+        else 0.0
+    )
     first_start = max(
-        min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.2),
+        min(safe_ramp, total_on_m * 0.2),
         total_on_m * 0.12,
     )
     end_anchor = max(first_start + 30.0, min(total_on_m - margin_end_m, total_on_m * 0.88))
@@ -134,8 +214,15 @@ def select_due_snapshot_slot(
     local_dt: datetime | None = None,
 ) -> str | None:
     """Return a due ``YYYY-MM-DD:<slot>`` key during lights-on, or ``None`` if none is due."""
-    # Skip curing (closed dark jars/bags) and dark periods.
-    if snapshots_per_day <= 0 or active_phase is GrowthPhase.CURING or not photoperiod.is_lights_on:
+    # Skip invalid cadence (including bool), curing (closed dark jars/bags), and dark periods.
+    if (
+        not is_strict_int(snapshots_per_day)
+        or snapshots_per_day <= 0
+        or active_phase is GrowthPhase.CURING
+        or not photoperiod.is_lights_on
+        or not is_finite_number(hours_on)
+        or hours_on <= 0.0
+    ):
         return None
 
     captured = set(captured_slot_keys)
@@ -146,6 +233,14 @@ def select_due_snapshot_slot(
             local_date=local_date,
             captured=captured,
         )
+
+    if (
+        not is_finite_number(photoperiod.minutes_into_period)
+        or not is_finite_number(photoperiod.minutes_until_transition)
+        or photoperiod.minutes_into_period < 0.0
+        or photoperiod.minutes_until_transition < 0.0
+    ):
+        return None
 
     total_on_m = photoperiod.minutes_into_period + photoperiod.minutes_until_transition
     if total_on_m <= 0.0:
@@ -162,50 +257,63 @@ def select_due_snapshot_slot(
         local_date=local_date,
         local_dt=local_dt,
     )
+    if slot_date is None:
+        return None
     if snapshots_per_day == 1:
         key = f"{slot_date}:solar_noon"
         return key if elapsed_m >= total_on_m * 0.5 and key not in captured else None
 
+    safe_ramp_m = (
+        float(sunrise_ramp_minutes)
+        if is_finite_number(sunrise_ramp_minutes) and sunrise_ramp_minutes > 0.0
+        else 0.0
+    )
     if snapshots_per_day >= 4:
         return _select_four_slot_photoperiod_key(
             slot_date=slot_date,
             elapsed_m=elapsed_m,
             total_on_m=total_on_m,
             margin_end_m=margin_end_m,
-            sunrise_ramp_minutes=sunrise_ramp_minutes,
+            sunrise_ramp_minutes=safe_ramp_m,
             captured=captured,
         )
 
-    morning_start = max(min(max(0.0, sunrise_ramp_minutes), total_on_m * 0.25), total_on_m * 0.15)
-    afternoon_start = max(morning_start + 30.0, total_on_m * 0.72)
-    morning_key = f"{slot_date}:morning"
-    afternoon_key = f"{slot_date}:afternoon"
-    if morning_start <= elapsed_m < afternoon_start and morning_key not in captured:
-        return morning_key
-    if elapsed_m >= afternoon_start and afternoon_key not in captured:
-        return afternoon_key
-    return None
+    return _select_two_slot_photoperiod_key(
+        slot_date=slot_date,
+        elapsed_m=elapsed_m,
+        total_on_m=total_on_m,
+        sunrise_ramp_minutes=safe_ramp_m,
+        captured=captured,
+    )
 
 
-# Cap raw camera payload size before PIL decode to prevent memory spikes.
+# Cap raw camera payload size and pixel area before PIL raster decode to prevent memory spikes.
 MAX_CAMERA_SNAPSHOT_BYTES: Final = 20 * 1024 * 1024
+MAX_SNAPSHOT_IMAGE_PIXELS: Final = 64_000_000
 
 
 @contextmanager
 def _open_rgb_image(src: io.BytesIO | Path) -> Iterator[Image.Image]:
     """Open an image, apply EXIF orientation, convert to RGB, and safely close distinct handles."""
-    with Image.open(src) as opened:
-        oriented = ImageOps.exif_transpose(opened)
+    try:
+        opened = Image.open(src)
+    except Image.DecompressionBombError as err:
+        msg = "Image exceeds maximum allowed pixel count"
+        raise ValueError(msg) from err
+    with opened:
+        w, h = opened.size
+        if w <= 0 or h <= 0 or (w * h) > MAX_SNAPSHOT_IMAGE_PIXELS:
+            msg = f"Image dimensions {w}x{h} exceed maximum allowed pixel count"
+            raise ValueError(msg)
+        # Transpose in place to avoid duplicating the full raster buffer when no EXIF rotation applies.
+        ImageOps.exif_transpose(opened, in_place=True)
         rgb: Image.Image | None = None
         try:
-            rgb = _to_rgb_image(oriented)
+            rgb = _to_rgb_image(opened)
             yield rgb
         finally:
-            # Close only distinct derived images; exif_transpose/_to_rgb_image may return self.
-            if rgb is not None and rgb is not oriented and rgb is not opened:
+            if rgb is not None and rgb is not opened:
                 rgb.close()
-            if oriented is not opened:
-                oriented.close()
 
 
 def encode_snapshot_jpeg(
@@ -217,6 +325,12 @@ def encode_snapshot_jpeg(
     """Normalize arbitrary camera/image bytes into an EXIF-oriented RGB JPEG."""
     if not raw_bytes or len(raw_bytes) > MAX_CAMERA_SNAPSHOT_BYTES:
         msg = "Camera snapshot payload exceeds maximum allowed size"
+        raise ValueError(msg)
+    if not is_strict_int(quality) or not 1 <= quality <= 100:
+        msg = "JPEG quality must be an integer between 1 and 100"
+        raise ValueError(msg)
+    if max_width is not None and (not is_strict_int(max_width) or max_width <= 0):
+        msg = "max_width must be a positive integer"
         raise ValueError(msg)
     with _open_rgb_image(io.BytesIO(raw_bytes)) as rgb:
         resized: Image.Image | None = None
@@ -240,9 +354,20 @@ def encode_snapshot_jpeg(
 
 
 def _to_rgb_image(img: Image.Image) -> Image.Image:
-    if img.mode == "RGB":
+    if img.mode == "RGB" and not img.has_transparency_data:
         return img
-    if "A" in img.getbands():
+    if img.mode.startswith("I;16"):
+        # Pillow's direct I;16 -> RGB clamps values >= 255 to white; scale 16-bit down to 8-bit.
+        as_int = img.convert("I")
+        try:
+            as_l = as_int.point(lambda p: p * (1.0 / 256.0), mode="L")
+            try:
+                return as_l.convert("RGB")
+            finally:
+                as_l.close()
+        finally:
+            as_int.close()
+    if img.has_transparency_data:
         rgba = img.convert("RGBA")
         try:
             background = Image.new("RGB", rgba.size, (0, 0, 0))
@@ -253,6 +378,26 @@ def _to_rgb_image(img: Image.Image) -> Image.Image:
     return img.convert("RGB")
 
 
+def _publish_unique_temp_file(tmp_path: Path, target_path: Path) -> None:
+    """Publish ``tmp_path`` at ``target_path`` without overwriting an existing file.
+
+    Uses ``os.link`` for atomic exclusive creation on POSIX/NTFS filesystems, falling back
+    to exclusive reserve + ``os.replace`` on mounts that reject hard links (e.g. FAT32/CIFS).
+    """
+    try:
+        os.link(tmp_path, target_path)
+    except FileExistsError:
+        raise
+    except OSError:
+        with target_path.open("xb"):
+            pass
+        try:
+            os.replace(tmp_path, target_path)
+        except BaseException:
+            target_path.unlink(missing_ok=True)
+            raise
+
+
 def _encode_and_write_unique_jpeg(
     raw_bytes: bytes,
     export_dir: Path,
@@ -260,29 +405,68 @@ def _encode_and_write_unique_jpeg(
     base_name: str,
 ) -> str:
     jpeg_bytes = encode_snapshot_jpeg(raw_bytes)
-    base_dir = export_dir.resolve()
-    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
-    suffix = 1
-    while True:
-        rel_path = (
-            f"{rel_dir}/{base_name}.jpg" if suffix == 1 else f"{rel_dir}/{base_name}_{suffix}.jpg"
-        )
-        raw_target = base_dir / rel_path
-        target_path = raw_target.resolve()
-        # Block symlink/traversal escapes and use exclusive create ("xb") to avoid races.
-        if raw_target.is_symlink() or not target_path.is_relative_to(snapshots_root):
-            msg = f"Refusing snapshot write outside snapshots root: {rel_path}"
-            raise ValueError(msg)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with target_path.open("xb") as fh:
-                fh.write(jpeg_bytes)
-            return rel_path
-        except FileExistsError:
-            suffix += 1
+    if (
+        not base_name
+        or base_name in (".", "..")
+        or "/" in base_name
+        or "\\" in base_name
+        or "\x00" in base_name
+        or base_name != base_name.strip()
+    ):
+        msg = f"Refusing snapshot write outside snapshots root: {rel_dir}/{base_name}.jpg"
+        raise ValueError(msg)
+
+    first_rel = f"{rel_dir}/{base_name}.jpg"
+    first_target = _resolve_verified_snapshot_target(
+        export_dir,
+        first_rel,
+        allowed_suffixes=_JPEG_SNAPSHOT_SUFFIXES,
+    )
+    if first_target is None:
+        msg = f"Refusing snapshot write outside snapshots root: {first_rel}"
+        raise ValueError(msg)
+
+    target_dir = first_target.parent
+    target_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        # Stage in target_dir so publishing is atomic on the same filesystem with no partial reads.
+        with tempfile.NamedTemporaryFile(
+            dir=target_dir,
+            prefix=".snap_",
+            suffix=".jpg.tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(jpeg_bytes)
+
+        for suffix in range(1, _MAX_UNIQUE_FILENAME_ATTEMPTS + 1):
+            if suffix == 1:
+                rel_path = first_rel
+                target_path: Path | None = first_target
+            else:
+                rel_path = f"{rel_dir}/{base_name}_{suffix}.jpg"
+                target_path = _resolve_verified_snapshot_target(
+                    export_dir,
+                    rel_path,
+                    allowed_suffixes=_JPEG_SNAPSHOT_SUFFIXES,
+                )
+            if target_path is None:
+                msg = f"Refusing snapshot write outside snapshots root: {rel_path}"
+                raise ValueError(msg)
+            try:
+                _publish_unique_temp_file(tmp_path, target_path)
+                return rel_path
+            except FileExistsError:
+                continue
+        msg = f"Exhausted unique snapshot filename attempts for {first_rel}"
+        raise OSError(msg)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
-MAX_TIMELAPSE_FRAMES: int = 120
+MAX_TIMELAPSE_FRAMES: Final[int] = 120
 TIMELAPSE_BUILD_TIMEOUT_SECONDS: Final[float] = 30.0
 
 
@@ -339,7 +523,7 @@ def _save_gif_atomically(
             optimize=True,
         )
         os.replace(tmp_path, target_path)
-    except Exception:
+    except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
 
@@ -354,25 +538,45 @@ def build_timelapse_gif(
     max_frames: int = MAX_TIMELAPSE_FRAMES,
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
-    target_path = _resolve_verified_snapshot_target(export_dir, output_rel_path)
-    if target_path is None:
+    if not is_strict_int(max_width) or max_width <= 0:
+        msg = "max_width must be a positive integer"
+        raise ValueError(msg)
+    if not is_strict_int(frame_duration_ms) or frame_duration_ms <= 0:
+        msg = "frame_duration_ms must be a positive integer"
+        raise ValueError(msg)
+    if not is_strict_int(max_frames) or max_frames < 2:
+        msg = "max_frames must be an integer >= 2"
+        raise ValueError(msg)
+
+    target_path = _resolve_verified_snapshot_target(
+        export_dir,
+        output_rel_path,
+        allowed_suffixes=_GIF_TIMELAPSE_SUFFIXES,
+    )
+    if target_path is None or target_path.is_dir():
         _LOGGER.warning("Refusing timelapse output path outside snapshots dir: %s", output_rel_path)
         return None
 
-    selected_paths: Sequence[str] = snapshot_rel_paths
+    valid_sources = [
+        src
+        for rel in snapshot_rel_paths
+        if (src := _resolve_verified_snapshot_target(export_dir, rel)) is not None and src.is_file()
+    ]
+    if len(valid_sources) < 2:
+        return None
+
     # Uniformly downsample long runs while keeping both first and last chronological frames.
-    if max_frames >= 2 and len(snapshot_rel_paths) > max_frames:
-        step = (len(snapshot_rel_paths) - 1) / float(max_frames - 1)
-        selected_paths = [snapshot_rel_paths[round(i * step)] for i in range(max_frames)]
+    if len(valid_sources) > max_frames:
+        step = (len(valid_sources) - 1) / float(max_frames - 1)
+        selected_sources = [valid_sources[round(i * step)] for i in range(max_frames)]
+    else:
+        selected_sources = valid_sources
 
     frames: list[Image.Image] = []
     target_size: tuple[int, int] | None = None
 
     try:
-        for rel in selected_paths:
-            src = _resolve_verified_snapshot_target(export_dir, rel)
-            if src is None or not src.is_file():
-                continue
+        for src in selected_sources:
             try:
                 frame, target_size = _load_timelapse_frame(
                     src,
@@ -391,7 +595,7 @@ def build_timelapse_gif(
             frames,
             frame_duration_ms=frame_duration_ms,
         )
-        return output_rel_path
+        return output_rel_path.strip()
     finally:
         for frame in frames:
             frame.close()
@@ -410,7 +614,7 @@ async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes
                 image_comp.async_get_image(hass, entity_id),
                 timeout=CAMERA_FETCH_TIMEOUT_SECONDS,
             )
-            return bytes(img.content) if img.content else None
+            return bytes(img.content) if img is not None and img.content else None
         if entity_id.startswith("camera."):
             from homeassistant.components import camera as camera_comp
 
@@ -418,7 +622,7 @@ async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes
                 camera_comp.async_get_image(hass, entity_id),
                 timeout=CAMERA_FETCH_TIMEOUT_SECONDS,
             )
-            return bytes(cam_img.content) if cam_img.content else None
+            return bytes(cam_img.content) if cam_img is not None and cam_img.content else None
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Failed to fetch snapshot from %s: %s", entity_id, err)
         return None
@@ -437,12 +641,11 @@ async def _async_write_run_jpeg(
     log_label: str,
 ) -> str | None:
     """Encode ``raw_bytes`` to JPEG and write it uniquely into the run's snapshot folder."""
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
-    stamp = now_utc.strftime("%Y%m%d_%H%M%S")
-    base_name = f"day{max(1, run_day):03d}_{stamp}{filename_suffix}"
+    safe_day = run_day if is_strict_int(run_day) and run_day >= 1 else 1
+    stamp = ensure_utc(now_utc).strftime("%Y%m%d_%H%M%S")
+    base_name = f"day{safe_day:03d}_{stamp}{filename_suffix}"
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
-    rel_dir = f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}"
+    rel_dir = _run_snapshots_rel_dir(growbox_name, run_id)
     try:
         return await hass.async_add_executor_job(
             _encode_and_write_unique_jpeg,
@@ -599,13 +802,20 @@ def is_timelapse_fresh(
     snapshot_rel_paths: Sequence[str],
 ) -> bool:
     """Return True when ``output_rel_path`` exists and is at least as new as every snapshot."""
-    target = _resolve_verified_snapshot_target(export_dir, output_rel_path)
+    target = _resolve_verified_snapshot_target(
+        export_dir,
+        output_rel_path,
+        allowed_suffixes=_GIF_TIMELAPSE_SUFFIXES,
+    )
     if target is None or not target.is_file():
         return False
     try:
-        tl_mtime_ns = target.stat().st_mtime_ns
+        tl_stat = target.stat()
     except OSError:
         return False
+    if tl_stat.st_size <= 0:
+        return False
+    tl_mtime_ns = tl_stat.st_mtime_ns
 
     valid_snaps = 0
     newest_snap_ns = -1
@@ -637,7 +847,7 @@ def ensure_run_timelapse_sync(
     if len(snapshot_rel_paths) < 2:
         return None, False
     if is_timelapse_fresh(export_dir, output_rel_path, snapshot_rel_paths):
-        return output_rel_path, False
+        return output_rel_path.strip(), False
     built = build_timelapse_gif(
         export_dir,
         snapshot_rel_paths,
@@ -663,6 +873,11 @@ async def async_ensure_run_timelapse(
         return None, False
     output_rel = output_rel_path or timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    safe_timeout = (
+        float(timeout_seconds)
+        if is_finite_number(timeout_seconds) and timeout_seconds > 0.0
+        else TIMELAPSE_BUILD_TIMEOUT_SECONDS
+    )
     try:
         return await asyncio.wait_for(
             hass.async_add_executor_job(
@@ -671,19 +886,16 @@ async def async_ensure_run_timelapse(
                 tuple(snapshot_rel_paths),
                 output_rel,
             ),
-            timeout=timeout_seconds,
+            timeout=safe_timeout,
         )
     except TimeoutError:
         _LOGGER.warning(
-            "Timed out generating timelapse GIF for %s after %.1fs", run_id, timeout_seconds
+            "Timed out generating timelapse GIF for %s after %.1fs", run_id, safe_timeout
         )
         return None, False
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("On-demand timelapse GIF generation failed for %s: %s", run_id, err)
         return None, False
-
-
-_DELETABLE_SNAPSHOT_SUFFIXES = frozenset({".jpg", ".jpeg", ".gif"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -758,7 +970,7 @@ def _canonical_media_rank(item: ProjectedRunMedia) -> tuple[bool, bool, bool]:
     custom/non-bare-snapshot tags. Ties keep the earliest entry in journal order.
     """
     has_custom_tags = bool(item.tags) and item.tags != (JOURNAL_TAG_SNAPSHOT,)
-    return (item.starred, bool(item.text), has_custom_tags)
+    return (item.starred, bool(item.text.strip()), has_custom_tags)
 
 
 def unique_run_media(
@@ -790,7 +1002,7 @@ def unique_run_media(
             resolved.append(replace(item, exclude_from_timelapse=True))
         else:
             resolved.append(item)
-    return sorted(resolved, key=lambda m: (m.captured_at, m.file_path))
+    return sorted(resolved, key=lambda m: (ensure_utc(m.captured_at), m.file_path))
 
 
 def filter_timelapse_media(
@@ -800,10 +1012,13 @@ def filter_timelapse_media(
     primary_camera_id: str | None = None,
 ) -> list[str]:
     """Return non-excluded camera media paths for timelapse generation (optionally per camera)."""
+    excluded = {
+        rec.file_path for rec in media_items if rec.exclude_from_timelapse and rec.file_path
+    }
     paths: list[str] = []
     seen: set[str] = set()
     for rec in media_items:
-        if rec.source != "camera" or rec.exclude_from_timelapse or not rec.file_path:
+        if rec.source != "camera" or not rec.file_path or rec.file_path in excluded:
             continue
         if rec.file_path in seen:
             continue
@@ -892,24 +1107,28 @@ def group_media_by_camera(
 
 
 def group_snapshot_paths_by_camera(
-    snaps: Sequence[Mapping[str, Any]],
+    snaps: Sequence[Mapping[str, object]],
     *,
     configured_cameras: Sequence[ConfiguredCamera] = (),
 ) -> list[tuple[str | None, bool, list[str]]]:
     """Group non-excluded exported camera snapshot paths per camera (primary camera first)."""
     primary_id = configured_cameras[0].entity_id if configured_cameras else None
+    excluded_paths = {
+        fp
+        for snap in snaps
+        if snap.get("exclude_from_timelapse") and (fp := opt_str(snap.get("file_path"))) is not None
+    }
     grouped: dict[str | None, list[str]] = {cam.entity_id: [] for cam in configured_cameras}
+    seen: set[str] = set()
     for snap in snaps:
-        if snap.get("exclude_from_timelapse"):
-            continue
         raw_source = snap.get("source")
         if raw_source is not None and raw_source != "camera":
             continue
-        fp = snap.get("file_path")
-        if not isinstance(fp, str) or not fp:
+        fp = opt_str(snap.get("file_path"))
+        if fp is None or fp in excluded_paths or fp in seen:
             continue
-        raw_cam = snap.get("camera_id")
-        cam_key = raw_cam if isinstance(raw_cam, str) and raw_cam else primary_id
+        seen.add(fp)
+        cam_key = opt_str(snap.get("camera_id")) or primary_id
         grouped.setdefault(cam_key, []).append(fp)
 
     return [
@@ -930,31 +1149,42 @@ def timelapse_rel_path_for_run(
     is_primary: bool = True,
 ) -> str:
     """Return canonical relative export path for a run's timelapse GIF (per camera)."""
-    gb_slug = slugify(growbox_name) or "growbox"
-    run_slug = slugify(run_id) or "run"
+    rel_dir = _run_snapshots_rel_dir(growbox_name, run_id)
     if is_primary or camera_id is None:
-        return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse.gif"
-    return f"{SNAPSHOTS_SUBDIR_NAME}/{gb_slug}/{run_slug}/timelapse_{camera_slug(camera_id)}.gif"
+        return f"{rel_dir}/timelapse.gif"
+    return f"{rel_dir}/timelapse_{camera_slug(camera_id)}.gif"
 
 
-def _resolve_verified_snapshot_target(export_dir: Path, rel_path: str) -> Path | None:
-    # Defense-in-depth containment: restrict deletions/checks to non-symlink media in root.
+def _has_symlink_component(root: Path, rel: PurePosixPath) -> bool:
+    """Return True if any path segment under ``root`` along ``rel`` is a symlink."""
+    current = root
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _resolve_verified_snapshot_target(
+    export_dir: Path,
+    rel_path: str,
+    *,
+    allowed_suffixes: frozenset[str] = _DELETABLE_SNAPSHOT_SUFFIXES,
+) -> Path | None:
+    # Defense-in-depth containment: restrict media I/O to non-symlink paths inside snapshots root.
     if not rel_path or "\x00" in rel_path or "\\" in rel_path:
         return None
     stripped = rel_path.strip()
-    if not stripped or stripped.startswith("/"):
+    if any(part in ("", ".", "..") for part in stripped.split("/")):
         return None
     pure = PurePosixPath(stripped)
-    if any(part in ("", ".", "..") for part in pure.parts):
-        return None
-    if pure.suffix.lower() not in _DELETABLE_SNAPSHOT_SUFFIXES:
+    if pure.suffix.lower() not in allowed_suffixes:
         return None
     base_dir = export_dir.resolve()
-    snapshots_root = (base_dir / SNAPSHOTS_SUBDIR_NAME).resolve()
-    raw_target = base_dir / pure.as_posix()
-    if raw_target.is_symlink():
+    snapshots_root = base_dir / SNAPSHOTS_SUBDIR_NAME
+    if _has_symlink_component(base_dir, pure):
         return None
-    target = raw_target.resolve()
+    target = (base_dir / pure.as_posix()).resolve()
     if not target.is_relative_to(snapshots_root):
         return None
     return target

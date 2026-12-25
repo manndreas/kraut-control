@@ -1570,3 +1570,634 @@ def test_setup_advisor_pluralizes_fans_and_irrigation_zones_en_and_de(
     assert (
         caps_two_ec["irrigation"].format_detail(lang="de") == "2 Zonen · Pulse & Soak VWC · EC/pH"
     )
+
+
+def test_setup_recommendations_lookup_immutability_exports_and_locale_parity() -> None:
+    """Verify recommendation lookup tables are read-only and every code is localized in EN & DE."""
+    import ast
+    import json
+    from typing import cast
+
+    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
+
+    assert rec_mod.__all__ == ["evaluate_setup_advisor"]
+    assert isinstance(rec_mod._RECOMMENDATION_SUBSYSTEM, MappingProxyType)
+    assert isinstance(rec_mod._PRIORITY_ORDER, MappingProxyType)
+    with pytest.raises(TypeError):
+        cast(dict[str, str], rec_mod._RECOMMENDATION_SUBSYSTEM)["x"] = "light"
+    with pytest.raises(TypeError):
+        cast(dict[str, int], rec_mod._PRIORITY_ORDER)["P5"] = 5
+
+    # Extract every recommendation code emitted in recommendations.py via AST.
+    rec_path = Path(rec_mod.__file__)
+    tree = ast.parse(rec_path.read_text(encoding="utf-8"))
+    local_str_vars: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            strings = {
+                sub.value
+                for sub in ast.walk(node.value)
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+            }
+            for target in node.targets:
+                if isinstance(target, ast.Name) and strings:
+                    local_str_vars.setdefault(target.id, set()).update(strings)
+
+    emitted_codes: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "emit" and node.args:
+            first_arg = node.args[0]
+            if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                emitted_codes.add(first_arg.value)
+            elif isinstance(first_arg, ast.Name) and first_arg.id in local_str_vars:
+                emitted_codes.update(local_str_vars[first_arg.id])
+        elif isinstance(node.func, ast.Name) and node.func.id == "HardwareRecommendation":
+            for kw in node.keywords:
+                if (
+                    kw.arg == "code"
+                    and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)
+                ):
+                    emitted_codes.add(kw.value.value)
+
+    assert len(emitted_codes) >= 25
+    assert set(rec_mod._RECOMMENDATION_SUBSYSTEM) <= emitted_codes
+
+    valid_subsystems = {
+        "light",
+        "exhaust",
+        "circulation",
+        "dehumidification",
+        "humidification",
+        "cooling",
+        "heating",
+        "irrigation",
+        "lung_room",
+        "safety_sensors",
+    }
+    assert set(rec_mod._RECOMMENDATION_SUBSYSTEM.values()) <= valid_subsystems
+
+    locale_dir = rec_path.parents[2] / "locale"
+    for lang in ("en", "de"):
+        catalog = json.loads((locale_dir / f"{lang}.json").read_text(encoding="utf-8"))
+        localized_recs = catalog["advisor"]["recommendations"]
+        assert emitted_codes == set(localized_recs), f"{lang}.json advisor.recommendations drift"
+        for code in emitted_codes:
+            assert localized_recs[code]["title"].strip()
+            assert localized_recs[code]["reason"].strip()
+
+
+def test_setup_advisor_numeric_guards_overflow_bool_and_lung_room_saturation(
+    hass: HomeAssistant,
+) -> None:
+    """Verify NaN/Inf/negative/-0.0/bool/overflow safety across counters, warmup, and oversizing."""
+    import math
+    from typing import cast
+
+    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
+    from custom_components.kraut_control.const import SETUP_ADVISOR_WARMUP_HOURS
+    from custom_components.kraut_control.engine.capacity import lung_room_role_load_key
+
+    # Direct helper guards: NaN, ±Inf, negative, -0.0, bool, non-numeric, and huge ints
+    for bad in (
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        -5.0,
+        -0.0,
+        True,
+        False,
+        10**400,
+        None,
+        "10",
+    ):
+        nonneg = rec_mod._safe_nonneg(bad)
+        assert nonneg == 0.0
+        assert math.copysign(1.0, nonneg) == 1.0
+        assert rec_mod._safe_nonneg_int(bad) == 0
+
+    assert rec_mod._safe_nonneg(12.5) == 12.5
+    assert rec_mod._safe_nonneg_int(42) == 42
+    assert rec_mod._safe_nonneg_int(3.5) == 0
+
+    # _safe_warmup_hours fails closed to default on non-finite/negative/bool, permits >= 0.0
+    for invalid_warmup in (float("nan"), float("inf"), float("-inf"), -1.0, True, False, 10**400):
+        assert rec_mod._safe_warmup_hours(invalid_warmup) == SETUP_ADVISOR_WARMUP_HOURS
+    zero_warmup = rec_mod._safe_warmup_hours(-0.0)
+    assert zero_warmup == 0.0 and math.copysign(1.0, zero_warmup) == 1.0
+    assert rec_mod._safe_warmup_hours(24) == 24.0
+
+    # _bounded_pct clamps without overflow on extreme float ratios and rejects bool/non-finite
+    assert rec_mod._bounded_pct(1e308, 1e-10) == 100.0
+    assert rec_mod._bounded_pct(1e308, 1e308) == 100.0
+    assert rec_mod._bounded_pct(True, 10.0) == 0.0
+    assert rec_mod._bounded_pct(10.0, True) == 0.0
+    assert rec_mod._bounded_pct(-0.0, 100.0) == 0.0
+    assert rec_mod._bounded_pct(10.0, 0.0) == 0.0
+
+    hass.states.async_set(
+        "fan.var_exh", "on", {"supported_features": int(FanEntityFeature.SET_SPEED)}
+    )
+    hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("switch.dehum", "on")
+    hass.states.async_set("switch.heater", "on")
+
+    entry = make_growbox_entry(
+        name="Numeric Guard Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        dehumidifier="switch.dehum",
+        heater="switch.heater",
+    )
+
+    # Corrupt warmup_hours fails closed to 72h so 20h observed does NOT unlock climate advice
+    rep_bad_warmup = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=20.0, unmet_heating_hours=15.0),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        warmup_hours=float("nan"),
+    )
+    assert rep_bad_warmup.warmup_hours == SETUP_ADVISOR_WARMUP_HOURS
+    assert rep_bad_warmup.warmup_complete is False
+    assert rep_bad_warmup.recommendations == ()
+
+    # Corrupt UnmetDemandCounters (NaN/Inf/negative/-0.0/bool) never crash or trigger false recs
+    corrupt_unmet = UnmetDemandCounters(
+        observed_hours=100.0,
+        unmet_dehumidify_hours=float("nan"),
+        unmet_humidify_hours=float("inf"),
+        unmet_heating_hours=float("-inf"),
+        unmet_cooling_hours=-50.0,
+        heat_humidity_conflict_hours=-0.0,
+        user_capped_exhaust_hours=cast(float, True),
+        user_capped_circulation_hours=cast(float, False),
+        user_capped_light_hours=float("nan"),
+        user_capped_lung_ventilation_hours=float("inf"),
+        stratification_hours=cast(float, True),
+    )
+    rep_corrupt = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=corrupt_unmet,
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert rep_corrupt.recommendations == ()
+
+    # Non-finite tent saturation must NOT mask valid Lung-Room appliance saturation
+    rep_room_sat = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=100.0),
+        role_load=(
+            ("dehumidifier", RoleLoadCounters(saturated_hours=float("nan"))),
+            (
+                lung_room_role_load_key(ActuatorRole.DEHUMIDIFIER),
+                RoleLoadCounters(saturated_hours=20.0),
+            ),
+            ("heater", RoleLoadCounters(saturated_hours=float("inf"))),
+            (
+                lung_room_role_load_key(ActuatorRole.HEATER),
+                RoleLoadCounters(saturated_hours=15.0),
+            ),
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    by_code_sat = {r.code: r for r in rep_room_sat.recommendations}
+    assert by_code_sat["dehumidifier_at_capacity"].observed_pct == 20.0
+    assert by_code_sat["heater_at_capacity"].observed_pct == 15.0
+
+    # Oversizing: corrupt cycles/demand do not inflate overshoot pct or raise OverflowError;
+    # unconfigured cooler in role_load is ignored; non-finite exhaust counters fail closed
+    rep_oversize_corrupt = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=200.0),
+        role_load=(
+            (
+                "heater",
+                RoleLoadCounters(
+                    demand_hours=float("nan"),
+                    idle_overshoot_hours=40.0,
+                    cycles=cast(int, float("nan")),
+                    cycle_guard_hits=cast(int, True),
+                ),
+            ),
+            (
+                "dehumidifier",
+                RoleLoadCounters(
+                    demand_hours=10.0,
+                    idle_overshoot_hours=0.0,
+                    cycles=10**400,
+                    cycle_guard_hits=20,
+                ),
+            ),
+            (
+                "cooler",
+                RoleLoadCounters(demand_hours=10.0, cycles=80, cycle_guard_hits=25),
+            ),
+            (
+                "exhaust_fan",
+                RoleLoadCounters(
+                    lights_on_hours=120.0,
+                    lights_on_min_hours=115.0,
+                    saturated_hours=float("nan"),
+                ),
+            ),
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    by_code_ov = {r.code: r for r in rep_oversize_corrupt.recommendations}
+    assert set(by_code_ov) == {"oversized_appliance_short_cycling"}
+    assert by_code_ov["oversized_appliance_short_cycling"].observed_pct == 20.0
+
+    # Multiple oversized appliances take max pct and clamp huge cycle rates cleanly at 100.0
+    rep_oversize_max = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=200.0),
+        role_load=(
+            ("heater", RoleLoadCounters(demand_hours=10.0, cycles=50, cycle_guard_hits=15)),
+            (
+                "dehumidifier",
+                RoleLoadCounters(demand_hours=10.0, cycles=10**308, cycle_guard_hits=20),
+            ),
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert len(rep_oversize_max.recommendations) == 1
+    assert rep_oversize_max.recommendations[0].code == "oversized_appliance_short_cycling"
+    assert rep_oversize_max.recommendations[0].observed_pct == 100.0
+
+
+def test_setup_advisor_sensor_placement_defensive_parsing_and_canopy_probe_checks(
+    hass: HomeAssistant,
+) -> None:
+    """Verify bare-str and malformed sensor lists/placements are handled safely."""
+    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
+    from custom_components.kraut_control.const import (
+        CONF_HUMIDITY_SENSORS,
+        CONF_SENSOR_PLACEMENTS,
+        CONF_TEMP_SENSORS,
+    )
+
+    assert rec_mod._extract_sensor_ids(" sensor.t1 ") == ["sensor.t1"]
+    assert rec_mod._extract_sensor_ids("   ") == []
+    assert rec_mod._extract_sensor_ids([" sensor.t1 ", "", 123, None]) == ["sensor.t1"]
+    assert rec_mod._extract_sensor_ids(b"sensor.t1") == []
+    assert rec_mod._extract_sensor_ids(123) == []
+    assert rec_mod._extract_sensor_ids({"sensor.t1": "upper"}) == []
+
+    # Bare-string temp/humidity sensors with explicit non-canopy placements MUST flag missing canopy
+    bare_entry = MockConfigEntry(
+        domain="kraut_control",
+        title="Bare String Tent",
+        data={
+            CONF_TEMP_SENSORS: "sensor.t1",
+            CONF_HUMIDITY_SENSORS: "sensor.h1",
+        },
+        options={
+            CONF_SENSOR_PLACEMENTS: {
+                "sensor.t1": "upper",
+                "sensor.h1": "lower",
+            }
+        },
+    )
+    rep_bare = evaluate_setup_advisor(
+        hass,
+        bare_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=1.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert [r.code for r in rep_bare.recommendations] == ["no_canopy_probe_assigned"]
+
+    # Non-canopy temp probe paired with a canopy RH probe satisfies the canopy-probe check
+    has_canopy_entry = make_growbox_entry(
+        name="Has Canopy Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        options={
+            CONF_SENSOR_PLACEMENTS: {
+                "sensor.t1": "upper",
+                "sensor.h1": "canopy",
+            }
+        },
+    )
+    rep_has_canopy = evaluate_setup_advisor(
+        hass,
+        has_canopy_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=1.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert rep_has_canopy.recommendations == ()
+
+    # Malformed sensor lists (int/bytes/blank) with placements never crash and return False
+    malformed_entry = MockConfigEntry(
+        domain="kraut_control",
+        title="Malformed Sensors Tent",
+        data={
+            CONF_TEMP_SENSORS: 12345,
+            CONF_HUMIDITY_SENSORS: "   ",
+        },
+        options={CONF_SENSOR_PLACEMENTS: {"sensor.t1": "upper"}},
+    )
+    rep_malformed = evaluate_setup_advisor(
+        hass,
+        malformed_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=1.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert rep_malformed.recommendations == ()
+
+    # Non-mapping CONF_SENSOR_PLACEMENTS is ignored cleanly
+    bad_placements = make_growbox_entry(
+        name="Bad Placements Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        options={CONF_SENSOR_PLACEMENTS: ["upper"]},
+    )
+    rep_bad_place = evaluate_setup_advisor(
+        hass,
+        bad_placements,
+        unmet_demand=UnmetDemandCounters(observed_hours=1.0),
+        active_phase=GrowthPhase.EARLY_VEG,
+    )
+    assert rep_bad_place.recommendations == ()
+
+
+def test_setup_advisor_priority_ordering_dedup_cooling_caps_stages_and_hints(
+    hass: HomeAssistant,
+) -> None:
+    """Verify P0-P4 sorting, deduplication, cooling cap paths, stages, stratification, & hints."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.kraut_control.advisors.setup import (
+        ADVISOR_STATUS_BOTTLENECK,
+        ADVISOR_STATUS_NONE,
+        STAGE_FULL,
+        STAGE_MONITORING,
+        STAGE_PRECISION,
+        STAGE_STARTER,
+    )
+    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
+    from custom_components.kraut_control.advisors.setup.models import (
+        HardwareRecommendation,
+    )
+    from custom_components.kraut_control.const import (
+        CONF_PROPAGATION_DOME_USED,
+        CONF_SENSOR_PLACEMENTS,
+    )
+
+    # Direct unit test for _finalize_recommendations: stable P0-P4 ordering + duplicate removal
+    finalized = rec_mod._finalize_recommendations(
+        (
+            HardwareRecommendation(code="oversized_exhaust_fan", priority="P4", observed_pct=92.0),
+            HardwareRecommendation(code="raise_exhaust_limit", priority="P3", observed_pct=12.0),
+            HardwareRecommendation(code="add_dehumidifier", priority="P1", observed_pct=20.0),
+            HardwareRecommendation(code="raise_exhaust_limit", priority="P2", observed_pct=14.0),
+            HardwareRecommendation(code="add_leak_sensor", priority="P0"),
+        )
+    )
+    assert [(r.code, r.priority) for r in finalized] == [
+        ("add_leak_sensor", "P0"),
+        ("add_dehumidifier", "P1"),
+        ("raise_exhaust_limit", "P2"),
+        ("oversized_exhaust_fan", "P4"),
+    ]
+
+    # Set up variable light/exhaust, cooler, and an ambiguous dual-control circulation device
+    hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set(
+        "fan.var_exh", "on", {"supported_features": int(FanEntityFeature.SET_SPEED)}
+    )
+    hass.states.async_set("climate.tent_ac", "cool", {"hvac_modes": ["off", "cool"]})
+    hass.states.async_set("fan.onoff_exh", "on", {"supported_features": 0})
+    hass.states.async_set("number.uis_exh", "4", {"min": 0, "max": 10, "step": 1})
+
+    ext_entry = MockConfigEntry(domain="ext_ambig", title="Ambiguous Fan")
+    ext_entry.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    ambig_dev = dev_reg.async_get_or_create(
+        config_entry_id=ext_entry.entry_id,
+        identifiers={("ext_ambig", "dual_ctrl")},
+        name="Dual Ctrl",
+    )
+    ent_reg.async_get_or_create(
+        "fan", "ext_ambig", "c1", suggested_object_id="ambig_c1", device_id=ambig_dev.id
+    )
+    ent_reg.async_get_or_create(
+        "fan", "ext_ambig", "c2", suggested_object_id="ambig_c2", device_id=ambig_dev.id
+    )
+    ent_reg.async_get_or_create(
+        "switch", "ext_ambig", "sw", suggested_object_id="ambig_sw", device_id=ambig_dev.id
+    )
+
+    # 1) Combined P0 + P1 + P2 + P3 + P4 scenario verifies strict P0-P4 order and highest-priority
+    #    subsystem linkage (light -> P2 light_thermally_limited over P3 light_too_weak;
+    #    safety_sensors -> P0 add_leak_sensor over P3 no_canopy_probe_assigned).
+    multi_entry = make_growbox_entry(
+        name="Priority Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        circulation_fans=("fan.ambig_c1", "fan.ambig_c2", "switch.ambig_sw"),
+        options={
+            CONF_SENSOR_PLACEMENTS: {"sensor.t1": "upper", "sensor.h1": "lower"},
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Pot 1",
+                "unique_id": "prio_pot_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Pot 1",
+                        CONF_IRRIGATION_ACTUATOR: "valve.pot1",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    }
+                ),
+            }
+        ],
+    )
+    rep_prio = evaluate_setup_advisor(
+        hass,
+        multi_entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=180.0,
+            unmet_dehumidify_hours=30.0,
+            stratification_hours=36.0,
+        ),
+        role_load=(
+            ("grow_light", RoleLoadCounters(saturated_hours=30.0, thermal_dimming_hours=25.0)),
+            ("exhaust_fan", RoleLoadCounters(lights_on_hours=100.0, lights_on_min_hours=95.0)),
+        ),
+        action_hint_counts=(("open_window_cool", 8),),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    priorities = [r.priority for r in rep_prio.recommendations]
+    assert priorities == sorted(priorities, key=lambda p: rec_mod._PRIORITY_ORDER[p])
+    rec_codes = [r.code for r in rep_prio.recommendations]
+    assert "ambiguous_device_binding" in rec_codes
+    assert "no_canopy_probe_assigned" in rec_codes
+    assert "vertical_stratification_detected" in rec_codes
+    # Active P1-P3 climate recommendations suppress P4 frequent_manual_action_hints
+    assert "frequent_manual_action_hints" not in rec_codes
+    caps_prio = {c.key: c for c in rep_prio.capabilities}
+    assert caps_prio["safety_sensors"].advisor_status == ADVISOR_STATUS_BOTTLENECK
+    assert caps_prio["safety_sensors"].recommendation_code == "add_leak_sensor"
+    assert caps_prio["light"].advisor_status == ADVISOR_STATUS_BOTTLENECK
+    assert caps_prio["light"].recommendation_code == "light_thermally_limited"
+    assert caps_prio["circulation"].advisor_status == ADVISOR_STATUS_BOTTLENECK
+
+    # 2) Cooling-only heat stress with user-capped variable exhaust emits P2 raise_exhaust_limit
+    #    directly from _append_cooling_recommendations (without dehumidification trigger)
+    cool_cap_entry = make_growbox_entry(
+        name="Cool Cap Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        cooler="climate.tent_ac",
+    )
+    rep_cool_cap = evaluate_setup_advisor(
+        hass,
+        cool_cap_entry,
+        unmet_demand=UnmetDemandCounters(
+            observed_hours=100.0,
+            unmet_cooling_hours=10.0,
+            user_capped_exhaust_hours=6.0,
+        ),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert any(
+        r.code == "raise_exhaust_limit" and r.priority == "P2" for r in rep_cool_cap.recommendations
+    )
+
+    # 3) Cooling bottleneck >= 8% with configured cooler but sat_cool_pct < 10% emits no cooling
+    #    recommendation while suppressing room_ok on lung_room
+    rep_cool_nosat = evaluate_setup_advisor(
+        hass,
+        cool_cap_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=100.0, unmet_cooling_hours=9.0),
+        role_load=(("cooler", RoleLoadCounters(saturated_hours=5.0)),),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert rep_cool_nosat.recommendations == ()
+    nosat_caps = {c.key: c for c in rep_cool_nosat.capabilities}
+    assert nosat_caps["lung_room"].advisor_status == ADVISOR_STATUS_NONE
+
+    # 4) Seedling with propagation dome already used -> add_humidifier (not add_dome_or_humidifier)
+    dome_entry = make_growbox_entry(
+        name="Dome Tent",
+        temp_sensors=("sensor.t1",),
+        humidity_sensors=("sensor.h1",),
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        options={CONF_PROPAGATION_DOME_USED: True},
+    )
+    rep_dome = evaluate_setup_advisor(
+        hass,
+        dome_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0, unmet_humidify_hours=16.0),
+        active_phase=GrowthPhase.SEEDLING,
+    )
+    assert "add_humidifier" in {r.code for r in rep_dome.recommendations}
+    assert "add_dome_or_humidifier" not in {r.code for r in rep_dome.recommendations}
+
+    # 5) Frequent manual climate hints (>= 5) emits P4 when no P1-P3 climate rec exists
+    rep_hints = evaluate_setup_advisor(
+        hass,
+        dome_entry,
+        unmet_demand=UnmetDemandCounters(observed_hours=80.0),
+        action_hint_counts=(("open_window_dry", 3), ("open_tent_door_brief", 2)),
+        active_phase=GrowthPhase.EARLY_FLOWER,
+    )
+    assert [(r.code, r.priority, r.event_count) for r in rep_hints.recommendations] == [
+        ("frequent_manual_action_hints", "P4", 5)
+    ]
+
+    # 6) Setup stages: post-harvest monitoring/starter/precision + P0 capping full -> precision
+    dry_mon = make_growbox_entry(name="Dry Mon")
+    assert (
+        evaluate_setup_advisor(
+            hass, dry_mon, unmet_demand=UnmetDemandCounters(), active_phase=GrowthPhase.DRYING
+        ).setup_stage
+        == STAGE_MONITORING
+    )
+
+    dry_starter = make_growbox_entry(name="Dry Starter", exhaust_fan="fan.onoff_exh")
+    assert (
+        evaluate_setup_advisor(
+            hass, dry_starter, unmet_demand=UnmetDemandCounters(), active_phase=GrowthPhase.CURING
+        ).setup_stage
+        == STAGE_STARTER
+    )
+
+    dry_prec = make_growbox_entry(
+        name="Dry Prec", exhaust_fan="number.uis_exh", dehumidifier="switch.dehum"
+    )
+    assert (
+        evaluate_setup_advisor(
+            hass, dry_prec, unmet_demand=UnmetDemandCounters(), active_phase=GrowthPhase.DRYING
+        ).setup_stage
+        == STAGE_PRECISION
+    )
+
+    # Full-capable growbox WITHOUT leak sensor is capped at precision; adding leak unlocks full
+    lung_sub = {
+        "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+        "title": "Room",
+        "unique_id": "stage_room",
+        "data": MappingProxyType(
+            {
+                CONF_ROOM_NAME: "Room",
+                CONF_ROOM_TEMP_SENSORS: ["sensor.rt"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh"],
+            }
+        ),
+    }
+    irr_sub = {
+        "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+        "title": "Pot",
+        "unique_id": "stage_pot",
+        "data": MappingProxyType(
+            {
+                CONF_ZONE_NAME: "Pot",
+                CONF_IRRIGATION_ACTUATOR: "valve.pot",
+                CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+            }
+        ),
+    }
+    p0_capped = make_growbox_entry(
+        name="P0 Capped",
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        subentries_data=[lung_sub, irr_sub],
+    )
+    assert (
+        evaluate_setup_advisor(
+            hass, p0_capped, unmet_demand=UnmetDemandCounters(), active_phase=GrowthPhase.EARLY_VEG
+        ).setup_stage
+        == STAGE_PRECISION
+    )
+
+    full_safe = make_growbox_entry(
+        name="Full Safe",
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+        options={CONF_LEAK_SENSOR: "binary_sensor.leak"},
+        subentries_data=[lung_sub, irr_sub],
+    )
+    assert (
+        evaluate_setup_advisor(
+            hass, full_safe, unmet_demand=UnmetDemandCounters(), active_phase=GrowthPhase.EARLY_VEG
+        ).setup_stage
+        == STAGE_FULL
+    )

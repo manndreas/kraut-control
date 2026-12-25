@@ -2889,3 +2889,709 @@ async def test_post_harvest_archived_routing_toctou_and_activity_detail(
             assert toctou_err.value.translation_key == "journal_timestamp_out_of_range"
     finally:
         unsub()
+
+
+def test_journal_trichome_tag_text_and_container_id_normalization() -> None:
+    """Verify trichome bounds/sentinels, tag/text/body caps, bare-string IDs, and media indexing."""
+    from custom_components.kraut_control.const import (
+        JOURNAL_TAG_TRICHOME_CHECK,
+        MAX_JOURNAL_BODY_LENGTH,
+        MAX_JOURNAL_TEXT_LENGTH,
+    )
+    from custom_components.kraut_control.persistence import TrichomeReading
+    from custom_components.kraut_control.runs.journal_service import (
+        _coerce_tags,
+        _index_run_media_by_path,
+        _normalize_container_ids,
+        _normalize_explicit_snapshot_args,
+        _normalize_journal_body,
+        _normalize_journal_text,
+        _parse_trichome_reading,
+        _resolve_initial_tags,
+        _validate_and_resolve_media_paths,
+    )
+    from custom_components.kraut_control.runs.lifecycle import UNSET
+
+    # Trichome parser: valid splits, full clear / UNSET, and invalid/partial/bool/float inputs
+    assert _parse_trichome_reading(None, None, None) is None
+    assert _parse_trichome_reading(UNSET, UNSET, UNSET) is None
+    assert _parse_trichome_reading(15, 70, 15) == TrichomeReading(15, 70, 15)
+    assert _parse_trichome_reading(50.0, 40.0, 10.0) == TrichomeReading(50, 40, 10)
+
+    for bad_triple in (
+        (True, 99, 0),
+        (False, 50, 50),
+        (50.5, 49.5, 0),
+        (float("nan"), 50, 50),
+        (float("inf"), 0, 0),
+        (-5, 55, 50),
+        (101, 0, -1),
+        (20, 70, 20),
+        (0, 0, 0),
+        (20, 80, UNSET),
+        (20, 80, None),
+        (None, UNSET, UNSET),
+        (None, None, UNSET),
+    ):
+        with pytest.raises(ServiceValidationError) as tri_err:
+            _parse_trichome_reading(*bad_triple)
+        assert tri_err.value.translation_key == "invalid_trichome_reading"
+
+    # Text & body normalization handle non-strings and strip trailing spaces after length slicing
+    assert _normalize_journal_text(None) == ""
+    assert _normalize_journal_text(42) == ""
+    long_text = "x" * (MAX_JOURNAL_TEXT_LENGTH - 2) + "   tail"
+    assert _normalize_journal_text(long_text) == "x" * (MAX_JOURNAL_TEXT_LENGTH - 2)
+    assert _normalize_journal_body(None) is None
+    assert _normalize_journal_body("   \n\t ") is None
+    long_body = "b" * (MAX_JOURNAL_BODY_LENGTH - 2) + "   tail"
+    assert _normalize_journal_body(long_body) == "b" * (MAX_JOURNAL_BODY_LENGTH - 2)
+
+    # Tag coercion handles bare strings, mixed sequences, and non-sequences cleanly
+    assert _coerce_tags("training") == ("training",)
+    assert _coerce_tags(["note", 123, "Custom"]) == ("note", "Custom")
+    assert _coerce_tags(None) == ()
+    assert _coerce_tags(b"training") == ()
+    assert _coerce_tags(123) == ()
+
+    # Bare strings are treated as single IDs rather than iterated character-by-character
+    assert _normalize_container_ids("jar_01") == ("jar_01",)
+    assert _normalize_container_ids([" jar_01 ", "", "jar_01", "jar_02"]) == ("jar_01", "jar_02")
+    assert _normalize_container_ids(b"jar_01") == ()  # type: ignore[arg-type]
+    assert _normalize_explicit_snapshot_args("snapshots/t/r1/a.jpg") == ["snapshots/t/r1/a.jpg"]
+    assert _normalize_explicit_snapshot_args(
+        ["  ", "snapshots/t/r1/a.jpg", "snapshots/t/r1/a.jpg"]
+    ) == ["snapshots/t/r1/a.jpg"]
+    assert _normalize_explicit_snapshot_args(b"snapshots/t/r1/a.jpg") == []  # type: ignore[arg-type]
+
+    # Trichome-only entry defaults to the trichome_check preset tag
+    assert _resolve_initial_tags(
+        tags=UNSET,
+        category=UNSET,
+        has_text_or_body=False,
+        has_media=False,
+        has_trichomes=True,
+    ) == (JOURNAL_TAG_TRICHOME_CHECK,)
+
+    # Media path indexing ORs exclude_from_timelapse and existing_media preserves entry metadata
+    t0 = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)
+    t1 = t0 + timedelta(hours=1)
+    p1 = "snapshots/t/r1/p1.jpg"
+    e_incl = RunJournalEntry(
+        entry_id="e-incl",
+        timestamp_utc=t0,
+        run_day=1,
+        phase="early_flower",
+        phase_day=1,
+        tags=("snapshot",),
+        media=(JournalMedia(file_path=p1, captured_at=t0, exclude_from_timelapse=False),),
+    )
+    e_excl = RunJournalEntry(
+        entry_id="e-excl",
+        timestamp_utc=t1,
+        run_day=1,
+        phase="early_flower",
+        phase_day=1,
+        tags=("note",),
+        text="Blurry frame",
+        media=(JournalMedia(file_path=p1, captured_at=t1, exclude_from_timelapse=True),),
+    )
+    indexed = _index_run_media_by_path([e_incl, e_excl])
+    assert indexed[p1].exclude_from_timelapse is True
+
+    # Blank/non-string items are skipped, duplicates deduped, and existing_media metadata wins
+    own_media = JournalMedia(file_path=p1, captured_at=t1, camera_label="Own Label")
+    resolved = _validate_and_resolve_media_paths(
+        ["  ", 123, p1, f"/{p1}"],
+        run_entries=[e_incl],
+        existing_media=(own_media,),
+    )
+    assert resolved == (own_media,)
+
+
+async def test_journal_upload_cap_eviction_timelapse_sync_and_store_save_rollback(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify combined capture+upload cap leaves no orphans, eviction syncs timelapses, and failed saves roll back."""
+    from custom_components.kraut_control.const import (
+        MAX_JOURNAL_ENTRIES_PER_RUN,
+        MAX_JOURNAL_SNAPSHOT_PATHS,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    now = datetime(2026, 9, 1, 12, 0, tzinfo=UTC)
+    entry = await setup_journal_tent(hass, name="Rollback Cap Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now - timedelta(days=30),
+        phase_started_at=now - timedelta(days=10),
+    )
+
+    # 1) Combined live capture (1) + 8 valid uploads + empty + corrupt bytes caps at 8 files on disk
+    existing_rel = "snapshots/rollback_cap_tent/run_001/existing_ref.jpg"
+    (export_dir / existing_rel).parent.mkdir(parents=True, exist_ok=True)
+    (export_dir / existing_rel).write_bytes(make_jpeg_bytes(color=(10, 90, 20)))
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="existing-ref",
+            timestamp_utc=now - timedelta(hours=5),
+            run_day=20,
+            phase="early_veg",
+            phase_day=10,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=existing_rel,
+                    captured_at=now - timedelta(hours=5),
+                    camera_id="camera.journal_cam",
+                ),
+            ),
+        )
+    ]
+
+    uploads: list[bytes] = [
+        b"",
+        b"not-a-jpeg",
+        *[make_jpeg_bytes(color=(20 + i * 10, 120, 40)) for i in range(8)],
+    ]
+    snaps_root = export_dir / "snapshots"
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=now,
+        ),
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch_camera_fetch(make_jpeg_bytes(color=(80, 140, 30))),
+    ):
+        capped_entry, snap_status, _ = await coord.async_add_journal_entry(
+            text="Maxed out photo entry",
+            attach_snapshot=True,
+            uploaded_photos=uploads,
+            snapshot_paths=[existing_rel],
+        )
+    assert snap_status == "captured"
+    assert len(capped_entry.media) == MAX_JOURNAL_SNAPSHOT_PATHS
+    # Disk holds exactly existing_rel + 1 camera capture + 7 uploads (no orphaned 8th upload!)
+    disk_jpegs = {p.relative_to(export_dir).as_posix() for p in snaps_root.rglob("*.jpg")}
+    assert disk_jpegs == {existing_rel, *capped_entry.snapshot_paths}
+
+    # 2) Store save failure on active add rolls back current_run_journal & curing_last_burped
+    #    and deletes newly uploaded JPEG from disk.
+    journal_before = list(coord.stored_state.current_run_journal)
+    burped_before = dict(coord.stored_state.curing_last_burped)
+    with (
+        patch.object(coord.store, "async_save", side_effect=OSError("disk full")),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await coord.async_add_journal_entry(
+            text="Will fail save",
+            uploaded_photos=[make_jpeg_bytes(color=(200, 10, 10))],
+            curing_container_ids=["jar-rollback"],
+        )
+    assert coord.stored_state.current_run_journal == journal_before
+    assert coord.stored_state.curing_last_burped == burped_before
+    assert {p.relative_to(export_dir).as_posix() for p in snaps_root.rglob("*.jpg")} == disk_jpegs
+
+    # 3) Store save failure on update and delete rolls back journal & burp timestamps without
+    #    deleting attached media on disk.
+    burp_ts = now - timedelta(hours=2)
+    burp_entry, _, _ = await coord.async_add_journal_entry(
+        text="Burp with photo",
+        uploaded_photos=[make_jpeg_bytes(color=(150, 150, 20))],
+        curing_container_ids="jar-1",
+        timestamp=burp_ts.isoformat(),
+    )
+    burp_photo = burp_entry.snapshot_paths[0]
+    assert coord.stored_state.curing_last_burped["jar-1"] == burp_ts
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=now,
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+            new=AsyncMock(return_value=(None, None, None)),
+        ),
+        patch.object(coord.store, "async_save", side_effect=OSError("update save failed")),
+        pytest.raises(OSError, match="update save failed"),
+    ):
+        await coord.async_update_journal_entry(
+            entry_id=burp_entry.entry_id,
+            text="Rolled back edit",
+            snapshot_paths=[],
+            timestamp=(burp_ts - timedelta(hours=1)).isoformat(),
+        )
+    reloaded_burp = next(
+        e for e in coord.stored_state.current_run_journal if e.entry_id == burp_entry.entry_id
+    )
+    assert reloaded_burp.text == "Burp with photo"
+    assert reloaded_burp.snapshot_paths == (burp_photo,)
+    assert coord.stored_state.curing_last_burped["jar-1"] == burp_ts
+    assert (export_dir / burp_photo).is_file()
+
+    with (
+        patch.object(coord.store, "async_save", side_effect=OSError("delete save failed")),
+        pytest.raises(OSError, match="delete save failed"),
+    ):
+        await coord.async_delete_journal_entry(entry_id=burp_entry.entry_id)
+    assert any(e.entry_id == burp_entry.entry_id for e in coord.stored_state.current_run_journal)
+    assert coord.stored_state.curing_last_burped["jar-1"] == burp_ts
+    assert (export_dir / burp_photo).is_file()
+
+    # 4) Archived store save failure rolls back archived run journal cleanly
+    await coord.async_finish_run(next_phase=GrowthPhase.CURING, save_export=False)
+    await coord.async_start_new_run(initial_phase=GrowthPhase.SEEDLING)
+    arch_before = coord.find_archived_run("run-001")
+    assert arch_before is not None
+    with (
+        patch.object(coord.store, "async_save", side_effect=OSError("arch save failed")),
+        pytest.raises(OSError, match="arch save failed"),
+    ):
+        await coord.async_add_journal_entry(
+            text="Arch save fails",
+            run_id="run-001",
+            uploaded_photos=[make_jpeg_bytes(color=(10, 10, 200))],
+        )
+    assert coord.find_archived_run("run-001") == arch_before
+
+    # 5) Bounded-journal eviction of an older camera entry prunes & removes stale archived GIF,
+    #    and an immediately evicted backdated burp entry does not advance curing_last_burped.
+    evict_p1 = "snapshots/rollback_cap_tent/run_000/ev1.jpg"
+    evict_p2 = "snapshots/rollback_cap_tent/run_000/ev2.jpg"
+    evict_tl = "snapshots/rollback_cap_tent/run_000/timelapse.gif"
+    for rel in (evict_p1, evict_p2):
+        fp = export_dir / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(make_jpeg_bytes())
+    (export_dir / evict_tl).write_bytes(b"GIF89aSTALE")
+
+    arch_base = now - timedelta(days=60)
+    full_journal: list[RunJournalEntry] = [
+        RunJournalEntry(
+            entry_id="ev-cam-0",
+            timestamp_utc=arch_base,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            text="Oldest camera note to be evicted",
+            media=(
+                JournalMedia(
+                    file_path=evict_p1,
+                    captured_at=arch_base,
+                    camera_id="camera.journal_cam",
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="ev-cam-1",
+            timestamp_utc=arch_base + timedelta(minutes=1),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            text="Second camera note kept",
+            media=(
+                JournalMedia(
+                    file_path=evict_p2,
+                    captured_at=arch_base + timedelta(minutes=1),
+                    camera_id="camera.journal_cam",
+                ),
+            ),
+        ),
+        *[
+            RunJournalEntry(
+                entry_id=f"fill-{idx:04d}",
+                timestamp_utc=arch_base + timedelta(minutes=idx + 2),
+                run_day=2,
+                phase="early_veg",
+                phase_day=2,
+                tags=("note",),
+                text=f"Filler note {idx}",
+            )
+            for idx in range(MAX_JOURNAL_ENTRIES_PER_RUN - 2)
+        ],
+    ]
+    coord.stored_state.run_history.insert(
+        0,
+        LastRunSummary(
+            started_at=arch_base - timedelta(hours=1),
+            finished_at=arch_base + timedelta(days=5),
+            total_days=5,
+            flower_days=0,
+            total_energy_kwh=4.0,
+            run_id="run-000",
+            run_number=0,
+            timelapse_paths=(("camera.journal_cam", evict_tl),),
+            journal=tuple(full_journal),
+        ),
+    )
+
+    # Adding a newer note evicts ev-cam-0 -> deletes evict_p1 & prunes/removes stale evict_tl!
+    await coord.async_add_journal_entry(
+        run_id="run-000",
+        text="Pushes oldest camera entry out",
+        timestamp=(arch_base + timedelta(days=4)).isoformat(),
+    )
+    arch_evicted = coord.find_archived_run("run-000")
+    assert arch_evicted is not None
+    assert all(e.entry_id != "ev-cam-0" for e in arch_evicted.journal)
+    assert not (export_dir / evict_p1).exists()
+    assert (export_dir / evict_p2).is_file()
+    assert arch_evicted.timelapse_paths == ()
+    assert not (export_dir / evict_tl).exists()
+
+    # Backdated burp entry older than all 500 kept entries is immediately evicted without
+    # polluting curing_last_burped.
+    await coord.async_add_journal_entry(
+        run_id="run-000",
+        text="Too old burp note",
+        timestamp=(arch_base - timedelta(minutes=30)).isoformat(),
+        curing_container_ids=["jar-never-kept"],
+    )
+    assert "jar-never-kept" not in coord.stored_state.curing_last_burped
+
+
+async def test_journal_update_delete_edge_cases_burp_recompute_and_toctou_add(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify explicit active run_id routing, partial timelapse maps, upload unlink/delete,
+    cross-run timestamp media sync, burp recomputation, and add-path TOCTOU guards.
+    """
+    from custom_components.kraut_control.const import JOURNAL_TAG_TRICHOME_CHECK
+    from custom_components.kraut_control.runs.journal_service import (
+        _recompute_curing_last_burped,
+    )
+
+    hass.config.config_dir = str(tmp_path)
+    now = datetime(2026, 9, 10, 12, 0, tzinfo=UTC)
+    entry = await setup_journal_tent(hass, name="Edge Crud Tent", with_camera=True)
+    coord = entry.runtime_data.coordinator
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        run_started_at=now - timedelta(days=20),
+        phase_started_at=now - timedelta(days=10),
+    )
+
+    # 1) Explicit run_id matching active unarchived current_run_id routes to active run;
+    #    trichome-only entry defaults to trichome_check tag; partial clear fails, full clear works.
+    with patch(
+        "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+        return_value=now,
+    ):
+        tri_entry, _, tri_rid = await coord.async_add_journal_entry(
+            run_id="run-001",
+            trichome_clear_pct=20,
+            trichome_cloudy_pct=70,
+            trichome_amber_pct=10,
+        )
+    assert tri_rid == "run-001"
+    assert tri_entry.tags == (JOURNAL_TAG_TRICHOME_CHECK,)
+
+    with pytest.raises(ServiceValidationError) as partial_tri_err:
+        await coord.async_update_journal_entry(
+            entry_id=tri_entry.entry_id,
+            trichome_clear_pct=None,
+        )
+    assert partial_tri_err.value.translation_key == "invalid_trichome_reading"
+
+    cleared_tri, _ = await coord.async_update_journal_entry(
+        entry_id=tri_entry.entry_id,
+        text="Cleared trichomes",
+        trichome_clear_pct=None,
+        trichome_cloudy_pct=None,
+        trichome_amber_pct=None,
+    )
+    assert cleared_tri.trichome_reading is None
+
+    # Non-string text=None clears text when body exists; invalid timestamp type raises
+    upd_body, _ = await coord.async_update_journal_entry(
+        entry_id=tri_entry.entry_id,
+        text=None,
+        body="Kept via body",
+    )
+    assert upd_body.text == ""
+    assert upd_body.body == "Kept via body"
+
+    with pytest.raises(ServiceValidationError) as bad_ts_err:
+        await coord.async_update_journal_entry(
+            entry_id=tri_entry.entry_id,
+            timestamp=12345,
+        )
+    assert bad_ts_err.value.translation_key == "invalid_journal_timestamp"
+
+    # 2) Partial media_exclude_from_timelapse map with blank/slash keys leaves unmatched photo alone,
+    #    and unlinking / deleting upload photos skips camera timelapse sync while removing JPEGs.
+    cam_a = "snapshots/edge_crud_tent/run_001/cam_a.jpg"
+    cam_b = "snapshots/edge_crud_tent/run_001/cam_b.jpg"
+    for rel in (cam_a, cam_b):
+        fp = export_dir / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(make_jpeg_bytes())
+    multi_entry = RunJournalEntry(
+        entry_id="multi-cam",
+        timestamp_utc=now - timedelta(hours=3),
+        run_day=18,
+        phase="early_veg",
+        phase_day=8,
+        tags=("snapshot",),
+        media=(
+            JournalMedia(
+                file_path=cam_a,
+                captured_at=now - timedelta(hours=3),
+                camera_id="camera.journal_cam",
+                exclude_from_timelapse=False,
+            ),
+            JournalMedia(
+                file_path=cam_b,
+                captured_at=now - timedelta(hours=3),
+                camera_id="camera.journal_cam",
+                exclude_from_timelapse=False,
+            ),
+        ),
+    )
+    coord.stored_state.current_run_journal.append(multi_entry)
+    upd_partial, _ = await coord.async_update_journal_entry(
+        entry_id="multi-cam",
+        media_exclude_from_timelapse={"   ": True, "///": False, cam_a: True},
+    )
+    assert upd_partial.media[0].exclude_from_timelapse is True
+    assert upd_partial.media[1].exclude_from_timelapse is False
+
+    up_entry, _, _ = await coord.async_add_journal_entry(
+        text="Upload only",
+        uploaded_photos=[make_jpeg_bytes(color=(30, 60, 90)), make_jpeg_bytes(color=(90, 60, 30))],
+    )
+    up_p1, up_p2 = up_entry.snapshot_paths
+    await coord.async_update_journal_entry(entry_id=up_entry.entry_id, snapshot_paths=[up_p1])
+    assert not (export_dir / up_p2).exists()
+    _, del_up_files = await coord.async_delete_journal_entry(entry_id=up_entry.entry_id)
+    assert del_up_files == [up_p1]
+    assert not (export_dir / up_p1).exists()
+
+    # 3) _recompute_curing_last_burped scans active + archived entries with mixed order & other jars
+    t_old = now - timedelta(days=5)
+    t_new = now - timedelta(days=1)
+    coord.stored_state.current_run_journal.extend(
+        [
+            RunJournalEntry(
+                entry_id="burp-new",
+                timestamp_utc=t_new,
+                run_day=19,
+                phase="curing",
+                phase_day=9,
+                tags=("note",),
+                text="Newer burp",
+                burped_container_ids=("jar-a", "jar-other"),
+            ),
+            RunJournalEntry(
+                entry_id="burp-old",
+                timestamp_utc=t_old,
+                run_day=15,
+                phase="curing",
+                phase_day=5,
+                tags=("note",),
+                text="Older burp",
+                burped_container_ids=("jar-a",),
+            ),
+        ]
+    )
+    _recompute_curing_last_burped(coord.stored_state, ())
+    _recompute_curing_last_burped(coord.stored_state, ("jar-a", "jar-missing"))
+    assert coord.stored_state.curing_last_burped["jar-a"] == t_new
+    assert "jar-other" not in coord.stored_state.curing_last_burped
+    assert "jar-missing" not in coord.stored_state.curing_last_burped
+
+    # Backdated burp note must not move curing_last_burped backward (monotonic advance)
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=now,
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+            new=AsyncMock(return_value=(None, None, None)),
+        ),
+    ):
+        await coord.async_add_journal_entry(
+            text="Older backdated burp",
+            timestamp=(t_old - timedelta(hours=2)).isoformat(),
+            curing_container_ids=["jar-a"],
+        )
+    assert coord.stored_state.curing_last_burped["jar-a"] == t_new
+
+    # 4) Editing timestamp on an archived entry while active run AND another archived run hold media
+    #    exercises cross-run _collect_other_referenced_media_paths cleanly.
+    arch_shared = "snapshots/edge_crud_tent/run_000/shared.jpg"
+    arch_own = "snapshots/edge_crud_tent/run_000/own.jpg"
+    arch_other = "snapshots/edge_crud_tent/run_999/other.jpg"
+    for rel in (arch_shared, arch_own, arch_other):
+        fp = export_dir / rel
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(make_jpeg_bytes())
+
+    t_arch = now - timedelta(days=35)
+    t_arch_moved = t_arch + timedelta(hours=6)
+    coord.stored_state.run_history.extend(
+        [
+            LastRunSummary(
+                started_at=now - timedelta(days=45),
+                finished_at=now - timedelta(days=25),
+                total_days=20,
+                flower_days=0,
+                total_energy_kwh=10.0,
+                run_id="run-000",
+                run_number=0,
+                journal=(
+                    RunJournalEntry(
+                        entry_id="arch-edit-ts",
+                        timestamp_utc=t_arch,
+                        run_day=10,
+                        phase="early_veg",
+                        phase_day=10,
+                        tags=("note",),
+                        text="Archived entry with shared + own photo",
+                        media=(
+                            JournalMedia(file_path=arch_shared, captured_at=t_arch),
+                            JournalMedia(file_path=arch_own, captured_at=t_arch),
+                        ),
+                    ),
+                ),
+            ),
+            LastRunSummary(
+                started_at=now - timedelta(days=70),
+                finished_at=now - timedelta(days=50),
+                total_days=20,
+                flower_days=0,
+                total_energy_kwh=10.0,
+                run_id="run-prev",
+                run_number=1,
+                journal=(
+                    RunJournalEntry(
+                        entry_id="arch-other-ref",
+                        timestamp_utc=now - timedelta(days=60),
+                        run_day=10,
+                        phase="early_veg",
+                        phase_day=10,
+                        tags=("snapshot",),
+                        media=(
+                            JournalMedia(file_path=arch_shared, captured_at=t_arch),
+                            JournalMedia(
+                                file_path=arch_other, captured_at=now - timedelta(days=60)
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ]
+    )
+    with patch(
+        "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+        new=AsyncMock(return_value=(23.1, 55.2, 1.04)),
+    ):
+        upd_arch_ts, _ = await coord.async_update_journal_entry(
+            entry_id="arch-edit-ts",
+            run_id="run-000",
+            timestamp=t_arch_moved.isoformat(),
+        )
+    by_fp = {m.file_path: m for m in upd_arch_ts.media}
+    assert by_fp[arch_shared].captured_at == t_arch
+    assert by_fp[arch_own].captured_at == t_arch_moved
+
+    # 5) TOCTOU on async_add_journal_entry:
+    #    a) Archived run vanishes during unlocked backfill -> raises run_not_found & cleans upload
+    vanished_uploads: list[str] = []
+    orig_save_upload = __import__(
+        "custom_components.kraut_control.runs.journal_service",
+        fromlist=["async_save_uploaded_journal_photo"],
+    ).async_save_uploaded_journal_photo
+
+    async def _upload_and_drop_archive(*args: Any, **kwargs: Any) -> Any:
+        rec = await orig_save_upload(*args, **kwargs)
+        assert rec is not None
+        vanished_uploads.append(rec.file_path)
+        coord.stored_state.run_history = [
+            r for r in coord.stored_state.run_history if r.run_id != "run-prev"
+        ]
+        return rec
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+            new=AsyncMock(return_value=(None, None, None)),
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_save_uploaded_journal_photo",
+            side_effect=_upload_and_drop_archive,
+        ),
+        pytest.raises(ServiceValidationError) as vanished_err,
+    ):
+        await coord.async_add_journal_entry(
+            text="Archive drops mid-upload",
+            run_id="run-prev",
+            uploaded_photos=[make_jpeg_bytes(color=(12, 34, 56))],
+        )
+    assert vanished_err.value.translation_key == "run_not_found"
+    assert len(vanished_uploads) == 1
+    assert not (export_dir / vanished_uploads[0]).exists()
+
+    #    b) Active run rolls over during unlocked upload without attach_snapshot -> discards upload
+    rollover_uploads: list[str] = []
+
+    async def _upload_and_rollover(*args: Any, **kwargs: Any) -> Any:
+        rec = await orig_save_upload(*args, **kwargs)
+        assert rec is not None
+        rollover_uploads.append(rec.file_path)
+        coord.stored_state.run_counter += 1
+        return rec
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=now,
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_save_uploaded_journal_photo",
+            side_effect=_upload_and_rollover,
+        ),
+    ):
+        rolled_entry, rolled_status, rolled_rid = await coord.async_add_journal_entry(
+            text="Live note during upload rollover",
+            uploaded_photos=[make_jpeg_bytes(color=(65, 43, 21))],
+        )
+    assert rolled_rid == "run-002"
+    assert rolled_status is None
+    assert rolled_entry.snapshot_paths == ()
+    assert len(rollover_uploads) == 1
+    assert not (export_dir / rollover_uploads[0]).exists()
+
+    #    c) Backdated active add whose run_started_at advances past entry_ts during backfill fails
+    async def _advance_start_on_add(*_args: Any, **_kwargs: Any) -> Any:
+        coord.stored_state.counters = replace(
+            coord.stored_state.counters,
+            run_started_at=now - timedelta(hours=1),
+        )
+        return (22.0, 55.0, 1.0)
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.journal_service.dt_util.utcnow",
+            return_value=now,
+        ),
+        patch(
+            "custom_components.kraut_control.runs.journal_service.async_backfill_climate_context",
+            side_effect=_advance_start_on_add,
+        ),
+        pytest.raises(ServiceValidationError) as add_toctou_err,
+    ):
+        await coord.async_add_journal_entry(
+            text="Backdated note invalidated by concurrent run start",
+            timestamp=(now - timedelta(days=5)).isoformat(),
+        )
+    assert add_toctou_err.value.translation_key == "journal_timestamp_out_of_range"

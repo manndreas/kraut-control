@@ -2443,3 +2443,648 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
     finally:
         unsub()
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_lifecycle_primitives_numeric_guards_and_context_resolution() -> None:
+    """Verify UNSET sentinel, note/genetics/slot normalization, phase closure, summary guards, and gap lookup."""
+    import copy
+    import math
+
+    from custom_components.kraut_control.const import (
+        HARVEST_SLOT_ANY_TIME,
+        HARVEST_SLOT_END_OF_DARK,
+    )
+    from custom_components.kraut_control.engine import GrowthPhase, PersistentCounters
+    from custom_components.kraut_control.persistence import PhaseRecord
+    from custom_components.kraut_control.runs.lifecycle import (
+        POST_HARVEST_PHASES,
+        UNSET,
+        build_run_summary,
+        clean_harvest_slot_preference,
+        clean_optional_genetics,
+        close_open_phase_record,
+        merge_notes,
+        resolve_run_context_for_timestamp,
+    )
+
+    assert copy.copy(UNSET) is UNSET
+    assert copy.deepcopy(UNSET) is UNSET
+    assert UNSET is not None
+    assert POST_HARVEST_PHASES == frozenset({GrowthPhase.DRYING, GrowthPhase.CURING})
+
+    # merge_notes strips whitespace-only inputs and joins non-empty strings
+    assert merge_notes(None, None) is None
+    assert merge_notes("   ", "") is None
+    assert merge_notes("  First ", "   ") == "First"
+    assert merge_notes("  ", " Second ") == "Second"
+    assert merge_notes("First", "Second") == "First\nSecond"
+
+    # Genetics & harvest slot preference normalization
+    assert clean_optional_genetics("  AUTOFLOWER ") == "autoflower"
+    assert clean_optional_genetics("invalid") is None
+    assert clean_optional_genetics(123) is None
+    assert clean_harvest_slot_preference(" END_OF_DARK_PERIOD ") == HARVEST_SLOT_END_OF_DARK
+    assert clean_harvest_slot_preference("bogus") is None
+    assert clean_harvest_slot_preference(None) is None
+
+    # close_open_phase_record: empty without fallback, backward clock skew, closed tail, tiny/non-finite energy
+    t0 = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
+    naive_earlier = datetime(2026, 7, 9, 12, 0)
+    assert (
+        close_open_phase_record(
+            [],
+            now=t0,
+            fallback_phase="seedling",
+            fallback_started_at=None,
+        )
+        == []
+    )
+    synthesized = close_open_phase_record(
+        [],
+        now=naive_earlier,
+        fallback_phase="early_veg",
+        fallback_started_at=t0,
+        phase_energy_kwh=1e-6,
+    )
+    assert len(synthesized) == 1
+    assert synthesized[0].ended_at == t0
+    assert synthesized[0].duration_days == 1
+    assert synthesized[0].energy_kwh is None
+
+    already_closed = [
+        PhaseRecord(
+            phase="seedling",
+            started_at=t0 - timedelta(days=5),
+            ended_at=t0 - timedelta(days=1),
+            duration_days=5,
+            energy_kwh=4.2,
+        )
+    ]
+    assert (
+        close_open_phase_record(
+            already_closed,
+            now=t0,
+            fallback_phase="seedling",
+            fallback_started_at=t0,
+            phase_energy_kwh=99.0,
+        )
+        == already_closed
+    )
+
+    skew_closed = close_open_phase_record(
+        [PhaseRecord(phase="early_flower", started_at=t0)],
+        now=naive_earlier,
+        fallback_phase="early_flower",
+        fallback_started_at=t0,
+        phase_energy_kwh=float("inf"),
+    )
+    assert skew_closed[0].ended_at == t0
+    assert skew_closed[0].duration_days == 1
+    assert skew_closed[0].energy_kwh is None
+
+    # build_run_summary guards non-finite/negative/overflow prices, role energy, and metadata fields
+    counters = PersistentCounters(
+        run_started_at=t0 - timedelta(days=10),
+        phase_started_at=t0 - timedelta(days=5),
+        energy=EnergyCounters(energy_kwh_current_run=50.0),
+    )
+    summary_nan_price = build_run_summary(
+        now=datetime(2026, 7, 10, 12, 0),
+        counters=counters,
+        active_phase=GrowthPhase.EARLY_VEG,
+        run_number=0,
+        genetics_type="invalid",
+        dry_yield_grams=-5.0,
+        harvest_slot_preference="invalid",
+        electricity_price_per_kwh=float("nan"),
+        currency="  ",
+        role_energy_kwh=(
+            ("grow_light", 12.34567),
+            ("", 5.0),
+            ("heater", float("nan")),
+            ("fan", 0.0),
+            ("dehum", -2.0),
+        ),
+    )
+    assert summary_nan_price.finished_at == t0
+    assert summary_nan_price.run_number == 1
+    assert summary_nan_price.electricity_price_per_kwh is None
+    assert summary_nan_price.estimated_cost is None
+    assert summary_nan_price.currency is None
+    assert summary_nan_price.metadata.genetics_type is None
+    assert summary_nan_price.metadata.dry_yield_grams is None
+    assert summary_nan_price.metadata.harvest_slot_preference == HARVEST_SLOT_ANY_TIME
+    assert summary_nan_price.role_energy_kwh == (("grow_light", 12.3457),)
+
+    summary_neg_price = build_run_summary(
+        now=t0,
+        counters=counters,
+        active_phase=GrowthPhase.EARLY_VEG,
+        electricity_price_per_kwh=-0.5,
+    )
+    assert summary_neg_price.electricity_price_per_kwh == 0.0
+    assert math.copysign(1.0, summary_neg_price.electricity_price_per_kwh) == 1.0
+    assert summary_neg_price.estimated_cost == 0.0
+    assert math.copysign(1.0, summary_neg_price.estimated_cost) == 1.0
+
+    summary_overflow = build_run_summary(
+        now=t0,
+        counters=replace(counters, energy=EnergyCounters(energy_kwh_current_run=1e308)),
+        active_phase=GrowthPhase.EARLY_VEG,
+        electricity_price_per_kwh=10.0,
+    )
+    assert summary_overflow.electricity_price_per_kwh == 10.0
+    assert summary_overflow.estimated_cost is None
+
+    # resolve_run_context_for_timestamp handles naive timestamps, exact boundaries, and history gaps
+    gap_history = (
+        PhaseRecord(
+            phase="early_veg",
+            started_at=t0,
+            ended_at=t0 + timedelta(days=5),
+            duration_days=6,
+        ),
+        PhaseRecord(
+            phase="stretch",
+            started_at=t0 + timedelta(days=10),
+            ended_at=t0 + timedelta(days=15),
+            duration_days=6,
+        ),
+        PhaseRecord(
+            phase="early_flower",
+            started_at=t0 + timedelta(days=15),
+            ended_at=t0 + timedelta(days=30),
+            duration_days=16,
+        ),
+    )
+    # Timestamp inside gap (day 8) resolves to latest already-started phase, not future stretch
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=datetime(2026, 7, 17, 12, 0),
+        run_started_at=t0,
+        phase_history=gap_history,
+        fallback_phase="seedling",
+        fallback_phase_started_at=t0,
+    ) == (8, "early_veg", 8)
+    # Exact boundary at day 15 prefers newly entered early_flower over closing stretch
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=t0 + timedelta(days=15),
+        run_started_at=t0,
+        phase_history=gap_history,
+        fallback_phase="seedling",
+        fallback_phase_started_at=t0,
+    ) == (16, "early_flower", 1)
+
+
+def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync(
+    hass: HomeAssistant,
+) -> None:
+    """Verify drying energy clamping, journal merge eviction, unarchived curing, and yield sync."""
+    import math
+
+    from custom_components.kraut_control.const import (
+        HARVEST_SLOT_END_OF_DARK,
+        MAX_JOURNAL_ENTRIES_PER_RUN,
+    )
+    from custom_components.kraut_control.engine import (
+        GrowthPhase,
+        OperatingMode,
+        PersistentCounters,
+    )
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        RunJournalEntry,
+        RunMetadata,
+        StoredGrowboxState,
+    )
+    from custom_components.kraut_control.runs.lifecycle import (
+        apply_finish_run,
+        apply_start_new_run,
+        apply_update_run_metadata,
+        enrich_latest_run_with_drying,
+    )
+
+    entry = make_growbox_entry(name="Drying Guards Tent")
+    t0 = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+
+    # Empty history -> enrich_latest_run_with_drying returns None cleanly
+    empty_state = StoredGrowboxState()
+    assert enrich_latest_run_with_drying(empty_state, now=t0) is None
+
+    # Non-finite, negative, and -0.0 drying energy clamp to canonical +0.0
+    for bad_energy in (float("nan"), float("inf"), float("-inf"), -4.25, -0.0):
+        arch = LastRunSummary(
+            finished_at=t0 - timedelta(days=3),
+            total_days=60,
+            flower_days=40,
+            total_energy_kwh=100.0,
+            run_id="run-001",
+            run_number=1,
+        )
+        # run_counter=2 so current_already_archived is False (standalone call leaves active meta alone)
+        st = StoredGrowboxState(
+            run_counter=2,
+            current_run_metadata=RunMetadata(dry_yield_grams=None),
+            run_history=[arch],
+            counters=PersistentCounters(
+                phase_started_at=t0 - timedelta(days=3),
+                energy=EnergyCounters(energy_kwh_current_run=bad_energy),
+            ),
+        )
+        enriched = enrich_latest_run_with_drying(st, now=t0, dry_yield_grams=111.5)
+        assert enriched is not None
+        assert enriched.drying_energy_kwh == 0.0
+        assert math.copysign(1.0, enriched.drying_energy_kwh) == 1.0
+        assert enriched.metadata.dry_yield_grams == 111.5
+        assert st.current_run_metadata.dry_yield_grams is None
+
+    # Merging post-harvest journal entries beyond retention cap reports evicted entries
+    existing_entries = tuple(
+        RunJournalEntry(
+            entry_id=f"old-{i:04d}",
+            timestamp_utc=t0 - timedelta(days=20) + timedelta(minutes=i),
+            run_day=1,
+            phase="early_flower",
+            phase_day=1,
+            tags=("note",),
+            text=f"Old note {i}",
+        )
+        for i in range(MAX_JOURNAL_ENTRIES_PER_RUN)
+    )
+    arch_full = LastRunSummary(
+        finished_at=t0 - timedelta(days=2),
+        total_days=70,
+        flower_days=45,
+        total_energy_kwh=120.0,
+        run_id="run-001",
+        run_number=1,
+        journal=existing_entries,
+    )
+    extra_drying_entry = RunJournalEntry(
+        entry_id="dry-new-1",
+        timestamp_utc=t0,
+        run_day=2,
+        phase="drying",
+        phase_day=2,
+        tags=("note",),
+        text="Stem snap check",
+    )
+    st_evict = StoredGrowboxState(
+        active_phase=GrowthPhase.DRYING,
+        run_counter=1,
+        run_history=[arch_full],
+        current_run_journal=[extra_drying_entry],
+        counters=PersistentCounters(
+            phase_started_at=t0 - timedelta(days=2),
+            energy=EnergyCounters(energy_kwh_current_run=3.25),
+        ),
+    )
+    evicted: list[RunJournalEntry] = []
+    enriched_ev = enrich_latest_run_with_drying(
+        st_evict,
+        now=t0,
+        dry_yield_grams=150.0,
+        evicted_journal_entries=evicted,
+    )
+    assert enriched_ev is not None
+    assert len(evicted) == 1
+    assert evicted[0].entry_id == "old-0000"
+    assert st_evict.current_run_metadata.dry_yield_grams == 150.0
+
+    # Active metadata edit during Drying/Curing preserves yield recorded at finish_run
+    st_yield = StoredGrowboxState(
+        active_phase=GrowthPhase.LATE_FLOWER,
+        operating_mode=OperatingMode.MANUAL,
+        current_run_metadata=RunMetadata(run_name="Harvest Run"),
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=70),
+            phase_started_at=t0 - timedelta(days=20),
+            last_tick_utc=t0 - timedelta(minutes=1),
+            energy=EnergyCounters(energy_kwh_current_run=140.0),
+        ),
+    )
+    # Finishing from MANUAL -> DRYING resets operating mode to AUTOPILOT
+    finished_dry = apply_finish_run(
+        hass,
+        entry,
+        st_yield,
+        now=t0,
+        next_phase=GrowthPhase.DRYING,
+        dry_yield_grams=150.0,
+    )
+    assert finished_dry is not None
+    assert st_yield.operating_mode is OperatingMode.AUTOPILOT
+    assert st_yield.current_run_metadata.dry_yield_grams == 150.0
+
+    # Updating an unrelated active field + invalid slot pref + unchanged harvest_ready_marked
+    st_yield.harvest_slot_fired_at = t0
+    st_yield.harvest_slot_active_window_end = t0 + timedelta(hours=2)
+    is_act, rid, updated_meta, _ = apply_update_run_metadata(
+        entry,
+        st_yield,
+        breeder="Sensi",
+        harvest_slot_preference="invalid_pref",
+        harvest_ready_marked=False,
+    )
+    assert is_act is True and rid == "run-001"
+    assert updated_meta.breeder == "Sensi"
+    assert updated_meta.dry_yield_grams == 150.0
+    assert updated_meta.harvest_slot_preference == "any_time"
+    assert st_yield.harvest_slot_fired_at == t0
+    assert st_yield.last_run_summary is not None
+    assert st_yield.last_run_summary.metadata.dry_yield_grams == 150.0
+
+    # Valid harvest_slot_preference change clears one-shot trigger latch
+    apply_update_run_metadata(entry, st_yield, harvest_slot_preference=HARVEST_SLOT_END_OF_DARK)
+    assert st_yield.harvest_slot_fired_at is None
+    assert st_yield.harvest_slot_active_window_end is None
+
+    # Unarchived CURING run archives cleanly without subtracting drying days
+    st_unarch_curing = StoredGrowboxState(
+        active_phase=GrowthPhase.CURING,
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=40),
+            phase_started_at=t0 - timedelta(days=5),
+            last_tick_utc=t0 - timedelta(minutes=1),
+            energy=EnergyCounters(energy_kwh_current_run=65.0),
+        ),
+    )
+    curing_arch = apply_finish_run(
+        hass,
+        entry,
+        st_unarch_curing,
+        now=t0,
+        next_phase=GrowthPhase.CURING,
+    )
+    assert curing_arch is not None
+    assert curing_arch.total_days == 41
+    assert curing_arch.drying_days is None
+
+    # Starting a new run from untouched empty state skips archiving, keeps run_counter=1,
+    # respects keep_phase_plan=True, and honors explicit operating_mode
+    st_fresh = StoredGrowboxState(
+        run_counter=1,
+        current_run_phase_plan={"early_veg": 28},
+        counters=PersistentCounters(
+            run_started_at=t0,
+            energy=EnergyCounters(energy_kwh_current_run=float("inf")),
+        ),
+    )
+    archived_empty = apply_start_new_run(
+        hass,
+        entry,
+        st_fresh,
+        now=t0,
+        initial_phase=GrowthPhase.SEEDLING,
+        operating_mode=OperatingMode.MANUAL,
+        keep_phase_plan=True,
+    )
+    assert archived_empty is None
+    assert st_fresh.run_counter == 1
+    assert st_fresh.current_run_phase_plan == {"early_veg": 28}
+    assert st_fresh.operating_mode is OperatingMode.MANUAL
+
+
+def test_phase_change_and_phase_day_invariants_and_naive_timestamps() -> None:
+    """Verify flower anchor invariants, backdating clamps, eviction, and naive-timestamp safety."""
+    from custom_components.kraut_control.engine import GrowthPhase, PersistentCounters
+    from custom_components.kraut_control.persistence import (
+        MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
+        PhaseRecord,
+        RunJournalEntry,
+        StoredGrowboxState,
+    )
+    from custom_components.kraut_control.runs.lifecycle import (
+        apply_phase_change,
+        apply_set_phase_day,
+    )
+
+    t0 = datetime(2026, 9, 1, 12, 0, tzinfo=UTC)
+
+    # Leaving flower with anchor=None does not raise and clears flower_started_at
+    st_no_anchor = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        flower_started_at=None,
+        counters=PersistentCounters(run_started_at=None, phase_started_at=None),
+    )
+    apply_phase_change(st_no_anchor, now=datetime(2026, 9, 1, 12, 0), next_phase=GrowthPhase.DRYING)
+    assert st_no_anchor.completed_flower_days == 0
+    assert st_no_anchor.flower_started_at is None
+    assert st_no_anchor.counters.run_started_at == t0
+
+    # Backdating into a flower sub-phase clamps flower_started_at <= phase_started_at
+    st_backdate = StoredGrowboxState(
+        active_phase=GrowthPhase.STRETCH,
+        flower_started_at=datetime(2026, 8, 27, 12, 0),  # naive 5d ago
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=30),
+            phase_started_at=t0 - timedelta(days=5),
+        ),
+    )
+    apply_phase_change(
+        st_backdate,
+        now=t0,
+        next_phase=GrowthPhase.LATE_FLOWER,
+        phase_day=20,
+    )
+    assert st_backdate.counters.phase_started_at == t0 - timedelta(days=19)
+    assert st_backdate.flower_started_at == t0 - timedelta(days=19)
+
+    # Re-applying the exact same phase & recipe skips duplicate journal logging
+    journal_before = list(st_backdate.current_run_journal)
+    apply_phase_change(
+        st_backdate,
+        now=t0 + timedelta(hours=1),
+        next_phase=GrowthPhase.LATE_FLOWER,
+        phase_day=20,
+    )
+    assert st_backdate.current_run_journal == journal_before
+
+    # Exceeding MAX_PHASE_CHANGE_ENTRIES_PER_RUN collects evicted phase entries
+    st_many = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        counters=PersistentCounters(run_started_at=t0, phase_started_at=t0),
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id=f"pc-{i:03d}",
+                timestamp_utc=t0 + timedelta(minutes=i),
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("phase_change",),
+            )
+            for i in range(MAX_PHASE_CHANGE_ENTRIES_PER_RUN)
+        ],
+    )
+    evicted_phase: list[RunJournalEntry] = []
+    apply_phase_change(
+        st_many,
+        now=t0 + timedelta(hours=5),
+        next_phase=GrowthPhase.LATE_VEG,
+        evicted_journal_entries=evicted_phase,
+    )
+    assert len(evicted_phase) == 1
+    assert evicted_phase[0].entry_id == "pc-000"
+
+    # apply_set_phase_day: flower with flower_started_at=None, closed trailing history, and naive now
+    st_set_day = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_FLOWER,
+        flower_started_at=None,
+        counters=PersistentCounters(
+            run_started_at=datetime(2026, 8, 25, 12, 0),  # naive
+            phase_started_at=datetime(2026, 8, 28, 12, 0),  # naive
+        ),
+        current_run_phase_history=[
+            PhaseRecord(
+                phase="early_flower",
+                started_at=t0 - timedelta(days=4),
+                ended_at=t0 - timedelta(days=1),
+                duration_days=4,
+            )
+        ],
+    )
+    apply_set_phase_day(st_set_day, now=datetime(2026, 9, 1, 12, 0), phase_day=12)
+    assert st_set_day.flower_started_at == t0 - timedelta(days=11)
+    assert st_set_day.counters.phase_started_at == t0 - timedelta(days=11)
+    assert st_set_day.counters.run_started_at == t0 - timedelta(days=11)
+    # Closed trailing phase record is NOT mutated in place
+    assert st_set_day.current_run_phase_history[0].ended_at == t0 - timedelta(days=1)
+
+
+async def test_auto_export_timelapse_refresh_format_fallback_and_resilience(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify auto-export timelapse refresh, unchanged/disabled branches, format fallback, and error resilience."""
+    from unittest.mock import patch
+
+    from custom_components.kraut_control.const import (
+        CONF_AUTO_EXPORT_FORMAT,
+        CONF_CAMERA_TIMELAPSE_GIF,
+    )
+    from custom_components.kraut_control.persistence import (
+        JournalMedia,
+        LastRunSummary,
+        RunJournalEntry,
+        StoredGrowboxState,
+    )
+    from custom_components.kraut_control.runs.lifecycle import async_maybe_auto_export
+
+    hass.config.config_dir = str(tmp_path)
+    now = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+    two_cam_journal = (
+        RunJournalEntry(
+            entry_id="snap-1",
+            timestamp_utc=now - timedelta(days=2),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/tl_tent/run_001/f1.jpg",
+                    captured_at=now - timedelta(days=2),
+                    source="camera",
+                    camera_id="camera.tent_1",
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="snap-2",
+            timestamp_utc=now - timedelta(days=1),
+            run_day=2,
+            phase="early_veg",
+            phase_day=2,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path="snapshots/tl_tent/run_001/f2.jpg",
+                    captured_at=now - timedelta(days=1),
+                    source="camera",
+                    camera_id="camera.tent_1",
+                ),
+            ),
+        ),
+    )
+
+    def _make_summary(tl_paths: tuple[tuple[str, str], ...] = ()) -> LastRunSummary:
+        return LastRunSummary(
+            finished_at=now,
+            total_days=10,
+            flower_days=0,
+            total_energy_kwh=12.0,
+            run_id="run-001",
+            run_number=1,
+            timelapse_paths=tl_paths,
+            journal=two_cam_journal,
+        )
+
+    # 1) Invalid format falls back to default (markdown), timelapse updates archived summary
+    entry = make_growbox_entry(
+        name="TL Tent",
+        options={
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+            CONF_AUTO_EXPORT_FORMAT: "xml",
+        },
+    )
+    s1 = _make_summary()
+    st1 = StoredGrowboxState(run_history=[s1])
+    with patch(
+        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapses_by_camera",
+        new=AsyncMock(return_value={"camera.tent_1": "snapshots/tl_tent/run_001/timelapse.gif"}),
+    ):
+        saved1 = await async_maybe_auto_export(hass, entry, st1, s1, save_export=True, now=now)
+    assert saved1 is not None
+    assert saved1.endswith(".md")
+    assert st1.run_history[0].timelapse_paths == (
+        ("camera.tent_1", "snapshots/tl_tent/run_001/timelapse.gif"),
+    )
+    assert st1.run_history[0].export_path == saved1
+
+    # 2) Unchanged timelapse map skips redundant summary replacement; uppercase json normalizes
+    entry_json = make_growbox_entry(
+        name="TL Tent",
+        options={
+            CONF_CAMERA_TIMELAPSE_GIF: True,
+            CONF_AUTO_EXPORT_FORMAT: "  JSON ",
+        },
+    )
+    existing_tl = (("camera.tent_1", "snapshots/tl_tent/run_001/timelapse.gif"),)
+    s2 = _make_summary(tl_paths=existing_tl)
+    st2 = StoredGrowboxState(run_history=[s2])
+    with patch(
+        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapses_by_camera",
+        new=AsyncMock(return_value=dict(existing_tl)),
+    ):
+        saved2 = await async_maybe_auto_export(hass, entry_json, st2, s2, save_export=True, now=now)
+    assert saved2 is not None
+    assert saved2.endswith(".json")
+
+    # 3) Timelapse exception is logged and non-fatal: report export still succeeds!
+    s3 = _make_summary()
+    st3 = StoredGrowboxState(run_history=[s3])
+    with patch(
+        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapses_by_camera",
+        new=AsyncMock(side_effect=RuntimeError("timelapse boom")),
+    ):
+        saved3 = await async_maybe_auto_export(hass, entry, st3, s3, save_export=True, now=now)
+    assert saved3 is not None
+    assert st3.run_history[0].export_path == saved3
+    assert st3.run_history[0].timelapse_paths == ()
+
+    # 4) CONF_CAMERA_TIMELAPSE_GIF=False skips timelapse generation completely
+    entry_no_tl = make_growbox_entry(
+        name="TL Tent",
+        options={CONF_CAMERA_TIMELAPSE_GIF: False},
+    )
+    s4 = _make_summary()
+    st4 = StoredGrowboxState(run_history=[s4])
+    tl_mock = AsyncMock(return_value={"camera.tent_1": "should_not_run.gif"})
+    with patch(
+        "custom_components.kraut_control.runs.lifecycle.async_generate_run_timelapses_by_camera",
+        new=tl_mock,
+    ):
+        saved4 = await async_maybe_auto_export(
+            hass, entry_no_tl, st4, s4, save_export=True, now=now
+        )
+    assert saved4 is not None
+    tl_mock.assert_not_awaited()

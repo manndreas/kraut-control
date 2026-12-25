@@ -3,22 +3,33 @@
 from __future__ import annotations
 
 import logging
+import math
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime, time, tzinfo
-from typing import Any, Final, cast
+from typing import Final
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
-from ...coercion import iso_to_dt, safe_float, strict_finite_float
+from ...coercion import (
+    ensure_utc,
+    iso_to_dt,
+    opt_str,
+    safe_enum,
+    safe_float,
+    strict_finite_float,
+)
 from ...const import (
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_GENETICS_TYPE,
     CONF_LIGHTS_ON_TIME,
     CONF_PHOTOPERIOD_HOURS_ON,
-    CONF_RECIPE_NAME,
+    CONF_ZONE_NAME,
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_LIGHTS_ON_TIME,
     STATISTICS_RESOLUTION_DAY,
@@ -37,7 +48,7 @@ from ...engine.climate_series import (
     resolve_phase_photoperiod_hours,
 )
 from ...engine.models import GeneticsType, GrowthPhase
-from ...identifiers import entity_unique_id
+from ...identifiers import custom_recipe_label, entity_unique_id
 from ...models import KrautControlConfigEntry
 from ..export_schema import (
     ExportDailyStatRow,
@@ -51,7 +62,15 @@ from ..export_schema import (
 )
 from ..journal import parse_stat_start_utc
 
-_LOGGER = logging.getLogger(__name__)
+__all__ = [
+    "LUNG_STAT_KEYS",
+    "TENT_STAT_KEYS",
+    "build_run_phase_windows",
+    "build_statistics_warning",
+    "resolve_entry_lights_on_time",
+]
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 TENT_STAT_KEYS: Final[tuple[str, ...]] = (
     "canopy_temperature",
@@ -69,6 +88,82 @@ LUNG_STAT_KEYS: Final[tuple[str, ...]] = (
 )
 
 _LOW_COVERAGE_WARNING_THRESHOLD_PCT: Final = 50.0
+_DEFAULT_LIGHTS_ON_TIME: Final[time] = dt_util.parse_time(DEFAULT_LIGHTS_ON_TIME) or time(6, 0)
+
+
+def _safe_ensure_utc(value: datetime) -> datetime | None:
+    """Normalize ``value`` to UTC, returning ``None`` when conversion overflows bounds."""
+    try:
+        return ensure_utc(value)
+    except OverflowError, ValueError:
+        return None
+
+
+def _safe_iso_to_dt(value: object) -> datetime | None:
+    """Parse an ISO-8601 string to UTC, returning ``None`` on invalid or overflowing values."""
+    try:
+        return iso_to_dt(value)
+    except OverflowError, ValueError:
+        return None
+
+
+def _finite_mean(values: Sequence[float]) -> float:
+    """Return an overflow-free arithmetic mean for a non-empty sequence of finite floats."""
+    lo = min(values)
+    hi = max(values)
+    if lo == hi:
+        return lo
+    # Pre-scale each term by 2*n before fsum so partial sums never overflow IEEE-754 float.
+    half_denom = 2.0 * len(values)
+    est = 2.0 * math.fsum(val / half_denom for val in values)
+    return min(hi, max(lo, est))
+
+
+def _finite_sum(values: Sequence[float]) -> float | None:
+    """Return an accurate finite sum of finite ``values``, or ``None`` when empty or overflowing."""
+    if not values:
+        return None
+    try:
+        return math.fsum(values)
+    except OverflowError:
+        return None
+
+
+def _round_clean(value: float, decimals: int) -> float:
+    """Round finite ``value`` to ``decimals`` places and normalize ``-0.0`` to ``0.0``."""
+    return round(value, decimals) + 0.0
+
+
+def _irrigation_zone_slug(subentry: ConfigSubentry) -> str:
+    """Return a normalized slug for an irrigation zone, avoiding HA's ``"unknown"`` sentinel."""
+    raw_name = opt_str(subentry.data.get(CONF_ZONE_NAME)) or opt_str(subentry.title)
+    if raw_name is not None:
+        normalized = slugify(raw_name)
+        # HA slugify() returns "unknown" when no slug characters exist (e.g. emoji/punctuation);
+        # probe with a suffix so a literal "Unknown" zone keeps its slug while emoji fall back.
+        if normalized != "unknown" or slugify(f"{raw_name}_x") != "x":
+            return normalized
+    return subentry.subentry_id.lower()
+
+
+def _assign_irrigation_metric_keys(
+    metrics: dict[str, str],
+    irrigation_zones: Sequence[tuple[ConfigSubentry, str, str]],
+) -> None:
+    """Assign deterministic, collision-free ``soil_moisture_*`` metric keys to ``metrics``."""
+    slug_counts = Counter(zone_slug for _, _, zone_slug in irrigation_zones)
+    for sub, entity_id, zone_slug in irrigation_zones:
+        base_key = (
+            f"soil_moisture_{zone_slug}_{sub.subentry_id.lower()}"
+            if slug_counts[zone_slug] > 1
+            else f"soil_moisture_{zone_slug}"
+        )
+        metric_key = base_key
+        suffix = 2
+        while metric_key in metrics:
+            metric_key = f"{base_key}_{suffix}"
+            suffix += 1
+        metrics[metric_key] = entity_id
 
 
 def _discover_metric_entities(
@@ -85,6 +180,7 @@ def _discover_metric_entities(
         if uid in by_uid:
             metrics[key] = by_uid[uid]
 
+    irrigation_zones: list[tuple[ConfigSubentry, str, str]] = []
     for sub in entry.subentries.values():
         if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
             for key in LUNG_STAT_KEYS:
@@ -94,92 +190,125 @@ def _discover_metric_entities(
         elif sub.subentry_type == SUBENTRY_TYPE_IRRIGATION_ZONE:
             uid = entity_unique_id(entry.entry_id, "soil_moisture", subentry_id=sub.subentry_id)
             if uid in by_uid:
-                zone_slug = slugify(sub.title) or sub.subentry_id.lower()
-                metric_key = f"soil_moisture_{zone_slug}"
-                if metric_key in metrics:
-                    metric_key = f"soil_moisture_{zone_slug}_{sub.subentry_id.lower()}"
-                metrics[metric_key] = by_uid[uid]
+                irrigation_zones.append((sub, by_uid[uid], _irrigation_zone_slug(sub)))
 
+    _assign_irrigation_metric_keys(metrics, irrigation_zones)
     return metrics
 
 
 def resolve_entry_lights_on_time(entry: KrautControlConfigEntry) -> time:
     """Resolve the configured lights-on wall-clock time for a growbox entry."""
     raw = entry.data.get(CONF_LIGHTS_ON_TIME)
-    if isinstance(raw, str) and raw:
-        parsed = dt_util.parse_time(raw)
-        if parsed is not None:
-            return parsed
-    fallback = dt_util.parse_time(DEFAULT_LIGHTS_ON_TIME)
-    return fallback if fallback is not None else time(6, 0)
+    if isinstance(raw, time):
+        return raw.replace(tzinfo=None, fold=0)
+    if (cleaned := opt_str(raw)) is not None and (
+        parsed := dt_util.parse_time(cleaned)
+    ) is not None:
+        return parsed
+    return _DEFAULT_LIGHTS_ON_TIME
 
 
-def build_run_phase_windows(
-    entry: KrautControlConfigEntry,
-    run_dict: Mapping[str, Any],
-) -> tuple[list[PhasePhotoperiodWindow], float, bool]:
-    """Build per-phase photoperiod windows and fallback schedule for hourly day/night tagging."""
-    raw_gen = str(
-        run_dict.get("genetics_type") or entry.data.get(CONF_GENETICS_TYPE, "photoperiod")
-    )
-    genetics = (
-        GeneticsType.AUTOFLOWER
-        if raw_gen == GeneticsType.AUTOFLOWER.value
-        else GeneticsType.PHOTOPERIOD
-    )
-    auto_hours = safe_float(
-        entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
-        DEFAULT_AUTOFLOWER_HOURS_ON,
-    )
+def _recipe_photoperiod_hours(entry: KrautControlConfigEntry) -> dict[str, float]:
+    """Map custom phase-recipe labels to finite photoperiod hour overrides."""
     recipe_hours: dict[str, float] = {}
     for sub in entry.subentries.values():
         if sub.subentry_type != SUBENTRY_TYPE_PHASE_RECIPE:
             continue
-        if (hours_val := strict_finite_float(sub.data.get(CONF_PHOTOPERIOD_HOURS_ON))) is not None:
-            name = str(sub.data.get(CONF_RECIPE_NAME) or sub.title or "").strip()
-            if name:
-                recipe_hours[name] = hours_val
+        if (hours_val := strict_finite_float(sub.data.get(CONF_PHOTOPERIOD_HOURS_ON))) is None:
+            continue
+        recipe_hours[custom_recipe_label(sub)] = hours_val
+    return recipe_hours
+
+
+def _parse_phase_window(
+    raw_segment: object,
+    *,
+    genetics: GeneticsType,
+    auto_hours: float,
+    recipe_hours: Mapping[str, float],
+) -> PhasePhotoperiodWindow | None:
+    """Parse one serialized ``phase_history`` segment into a ``PhasePhotoperiodWindow``."""
+    if not isinstance(raw_segment, Mapping):
+        return None
+    started = _safe_iso_to_dt(raw_segment.get("started_at"))
+    if started is None:
+        return None
+    raw_phase = raw_segment.get("phase")
+    if not isinstance(raw_phase, str):
+        return None
+    try:
+        phase_enum = GrowthPhase(raw_phase)
+    except ValueError:
+        return None
+    rec_name = opt_str(raw_segment.get("custom_recipe_name"))
+    hours_override = recipe_hours.get(rec_name) if rec_name is not None else None
+    hours_on, lock_off = resolve_phase_photoperiod_hours(
+        phase_enum,
+        genetics=genetics,
+        autoflower_hours_on=auto_hours,
+        hours_on_override=hours_override,
+    )
+    return PhasePhotoperiodWindow(
+        phase=phase_enum,
+        started_at_utc=started,
+        ended_at_utc=_safe_iso_to_dt(raw_segment.get("ended_at")),
+        hours_on=hours_on,
+        lock_light_off=lock_off,
+    )
+
+
+def build_run_phase_windows(
+    entry: KrautControlConfigEntry,
+    run_dict: Mapping[str, object],
+) -> tuple[list[PhasePhotoperiodWindow], float, bool]:
+    """Build per-phase photoperiod windows and fallback schedule for hourly day/night tagging."""
+    entry_genetics = safe_enum(
+        GeneticsType,
+        entry.data.get(CONF_GENETICS_TYPE),
+        GeneticsType.PHOTOPERIOD,
+    )
+    genetics = safe_enum(GeneticsType, run_dict.get("genetics_type"), entry_genetics)
+    auto_hours = safe_float(
+        entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
+        DEFAULT_AUTOFLOWER_HOURS_ON,
+    )
+    recipe_hours = _recipe_photoperiod_hours(entry)
 
     windows: list[PhasePhotoperiodWindow] = []
-    for ph in run_dict.get("phase_history") or ():
-        if not isinstance(ph, Mapping):
-            continue
-        started = iso_to_dt(ph.get("started_at"))
-        if started is None:
-            continue
-        try:
-            phase_enum = GrowthPhase(str(ph.get("phase") or ""))
-        except ValueError:
-            continue
-        rec_name = str(ph.get("custom_recipe_name") or "").strip()
-        hours_override = recipe_hours.get(rec_name) if rec_name else None
-        hours_on, lock_off = resolve_phase_photoperiod_hours(
-            phase_enum,
-            genetics=genetics,
-            autoflower_hours_on=auto_hours,
-            hours_on_override=hours_override,
-        )
-        windows.append(
-            PhasePhotoperiodWindow(
-                phase=phase_enum,
-                started_at_utc=started,
-                ended_at_utc=iso_to_dt(ph.get("ended_at")),
-                hours_on=hours_on,
-                lock_light_off=lock_off,
-            )
-        )
+    raw_history = run_dict.get("phase_history")
+    if isinstance(raw_history, Sequence) and not isinstance(raw_history, (str, bytes)):
+        for segment in raw_history:
+            if (
+                window := _parse_phase_window(
+                    segment,
+                    genetics=genetics,
+                    auto_hours=auto_hours,
+                    recipe_hours=recipe_hours,
+                )
+            ) is not None:
+                windows.append(window)
 
-    fallback_phase_str = str(run_dict.get("active_phase") or GrowthPhase.EARLY_VEG.value)
-    try:
-        fallback_phase = GrowthPhase(fallback_phase_str)
-    except ValueError:
-        fallback_phase = GrowthPhase.EARLY_VEG
+    fallback_phase = safe_enum(
+        GrowthPhase,
+        run_dict.get("active_phase"),
+        GrowthPhase.EARLY_VEG,
+    )
     fb_hours, fb_lock = resolve_phase_photoperiod_hours(
         fallback_phase,
         genetics=genetics,
         autoflower_hours_on=auto_hours,
     )
     return windows, fb_hours, fb_lock
+
+
+def _average_coverage_pct(coverage_samples: Sequence[float]) -> float:
+    """Return clamped average finite coverage percentage, defaulting to 100.0 when empty."""
+    finite_samples = [
+        val for sample in coverage_samples if (val := strict_finite_float(sample)) is not None
+    ]
+    if not finite_samples:
+        return 100.0
+    return min(100.0, max(0.0, _finite_mean(finite_samples)))
 
 
 def build_statistics_warning(
@@ -189,7 +318,7 @@ def build_statistics_warning(
     recorder_queried: bool,
     recorder_ok: bool,
     statistics_available: bool,
-    observed_keys: set[str],
+    observed_keys: AbstractSet[str],
     coverage_samples: Sequence[float],
     resolution: ExportStatisticsResolution,
 ) -> str | None:
@@ -208,7 +337,7 @@ def build_statistics_warning(
             "run window (sensors may be excluded from Recorder or the run just started)."
         )
     missing = [key for key in metric_entities if key not in observed_keys]
-    avg_cov = sum(coverage_samples) / len(coverage_samples) if coverage_samples else 100.0
+    avg_cov = _average_coverage_pct(coverage_samples)
     low_cov = avg_cov < _LOW_COVERAGE_WARNING_THRESHOLD_PCT
     bucket_label = "hourly" if resolution == STATISTICS_RESOLUTION_HOUR else "daily"
     if missing and low_cov:
@@ -230,10 +359,12 @@ def build_statistics_warning(
 
 
 def _iter_lts_rows(
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[object],
 ) -> Iterator[tuple[datetime, float | None, float | None, float | None, float | None]]:
     """Yield non-empty Recorder LTS buckets as ``(start_utc, min, mean, max, change)``."""
     for row in rows:
+        if not isinstance(row, Mapping):
+            continue
         start_utc = parse_stat_start_utc(row.get("start"))
         if start_utc is None:
             continue
@@ -260,7 +391,7 @@ class _StatAccumulator:
 
     def record(
         self,
-        row: dict[str, Any],
+        row: ExportDailyStatRow | ExportHourlyStatRow,
         min_v: float | None,
         mean_v: float | None,
         max_v: float | None,
@@ -268,16 +399,16 @@ class _StatAccumulator:
     ) -> None:
         if min_v is not None:
             self.mins.append(min_v)
-            row["min"] = round(min_v, 3)
+            row["min"] = _round_clean(min_v, 3)
         if mean_v is not None:
             self.means.append(mean_v)
-            row["mean"] = round(mean_v, 3)
+            row["mean"] = _round_clean(mean_v, 3)
         if max_v is not None:
             self.maxs.append(max_v)
-            row["max"] = round(max_v, 3)
+            row["max"] = _round_clean(max_v, 3)
         if chg_v is not None:
             self.changes.append(chg_v)
-            row["change"] = round(chg_v, 3)
+            row["change"] = _round_clean(chg_v, 3)
 
     def summarize(
         self,
@@ -290,20 +421,28 @@ class _StatAccumulator:
         resolution: ExportStatisticsResolution,
         daily_rows: list[ExportDailyStatRow],
     ) -> ExportMetricStatistics:
+        total_change = _finite_sum(self.changes)
+        start_utc = _safe_ensure_utc(start_time)
+        end_utc = _safe_ensure_utc(end_time)
+        coverage_pct = (
+            compute_series_coverage_pct(
+                observed_samples=samples,
+                start_utc=start_utc,
+                end_utc=end_utc,
+                resolution=resolution,
+            )
+            if start_utc is not None and end_utc is not None
+            else 0.0
+        )
         return {
             "entity_id": entity_id,
             "unit": unit,
             "samples": samples,
-            "min": round(min(self.mins), 2) if self.mins else None,
-            "mean": round(sum(self.means) / len(self.means), 2) if self.means else None,
-            "max": round(max(self.maxs), 2) if self.maxs else None,
-            "total_change": round(sum(self.changes), 3) if self.changes else None,
-            "coverage_pct": compute_series_coverage_pct(
-                observed_samples=samples,
-                start_utc=start_time,
-                end_utc=end_time,
-                resolution=resolution,
-            ),
+            "min": _round_clean(min(self.mins), 2) if self.mins else None,
+            "mean": _round_clean(_finite_mean(self.means), 2) if self.means else None,
+            "max": _round_clean(max(self.maxs), 2) if self.maxs else None,
+            "total_change": _round_clean(total_change, 3) if total_change is not None else None,
+            "coverage_pct": coverage_pct,
             "daily": daily_rows,
         }
 
@@ -334,13 +473,13 @@ def _build_daily_rows_from_hourly(
         maxs = [s.max_val for s in bucket if s.max_val is not None]
         changes = [s.change_val for s in bucket if s.change_val is not None]
         if mins:
-            row["min"] = round(min(mins), 3)
+            row["min"] = _round_clean(min(mins), 3)
         if means:
-            row["mean"] = round(sum(means) / len(means), 3)
+            row["mean"] = _round_clean(_finite_mean(means), 3)
         if maxs:
-            row["max"] = round(max(maxs), 3)
-        if changes:
-            row["change"] = round(sum(changes), 3)
+            row["max"] = _round_clean(max(maxs), 3)
+        if (total_change := _finite_sum(changes)) is not None:
+            row["change"] = _round_clean(total_change, 3)
         daily_rows.append(row)
     return daily_rows
 
@@ -349,7 +488,7 @@ def _build_daily_metric_statistics(
     *,
     entity_id: str,
     unit: str | None,
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[object],
     start_time: datetime,
     end_time: datetime,
     local_tz: tzinfo = UTC,
@@ -357,8 +496,12 @@ def _build_daily_metric_statistics(
     acc = _StatAccumulator()
     daily_rows: list[ExportDailyStatRow] = []
     for start_utc, min_v, mean_v, max_v, chg_v in _iter_lts_rows(rows):
-        entry_row: ExportDailyStatRow = {"date": start_utc.astimezone(local_tz).date().isoformat()}
-        acc.record(cast(dict[str, Any], entry_row), min_v, mean_v, max_v, chg_v)
+        try:
+            local_date = start_utc.astimezone(local_tz).date().isoformat()
+        except OverflowError, ValueError:
+            continue
+        entry_row: ExportDailyStatRow = {"date": local_date}
+        acc.record(entry_row, min_v, mean_v, max_v, chg_v)
         daily_rows.append(entry_row)
     return acc.summarize(
         entity_id=entity_id,
@@ -375,7 +518,7 @@ def _build_hourly_metric_statistics(
     *,
     entity_id: str,
     unit: str | None,
-    rows: Sequence[Mapping[str, Any]],
+    rows: Sequence[object],
     start_time: datetime,
     end_time: datetime,
     lights_on_time: time,
@@ -389,17 +532,20 @@ def _build_hourly_metric_statistics(
     samples: list[HourlyMetricSample] = []
 
     for start_utc, min_v, mean_v, max_v, chg_v in _iter_lts_rows(rows):
-        period = classify_bucket_light_period(
-            start_utc,
-            lights_on_time=lights_on_time,
-            tz=local_tz,
-            phase_windows=phase_windows,
-            fallback_hours_on=fallback_hours_on,
-            fallback_lock_light_off=fallback_lock_light_off,
-        )
-        local_date = start_utc.astimezone(local_tz).date().isoformat()
+        try:
+            local_date = start_utc.astimezone(local_tz).date().isoformat()
+            period = classify_bucket_light_period(
+                start_utc,
+                lights_on_time=lights_on_time,
+                tz=local_tz,
+                phase_windows=phase_windows,
+                fallback_hours_on=fallback_hours_on,
+                fallback_lock_light_off=fallback_lock_light_off,
+            )
+        except OverflowError, ValueError:
+            continue
         h_row: ExportHourlyStatRow = {"t": start_utc.isoformat(), "period": period}
-        acc.record(cast(dict[str, Any], h_row), min_v, mean_v, max_v, chg_v)
+        acc.record(h_row, min_v, mean_v, max_v, chg_v)
         hourly_rows.append(h_row)
         samples.append(
             HourlyMetricSample(
@@ -422,6 +568,7 @@ def _build_hourly_metric_statistics(
             "night": _period_agg_to_export_dict(split.night),
         }
         for split in dn_splits
+        if split.day is not None or split.night is not None
     ]
     dn_summary_dict: ExportDayNightSummary = {
         "day_min": dn_summary.day_min,
@@ -451,20 +598,26 @@ def _build_hourly_metric_statistics(
     return metric
 
 
-async def _async_query_period_statistics(
+def _resolve_entity_unit(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Resolve a metric's unit of measurement from live state or entity registry."""
+    state_obj = hass.states.get(entity_id)
+    if state_obj is not None and (unit := opt_str(state_obj.attributes.get("unit_of_measurement"))):
+        return unit
+    reg_entry = er.async_get(hass).async_get(entity_id)
+    if reg_entry is not None and (reg_unit := opt_str(reg_entry.unit_of_measurement)):
+        return reg_unit
+    return None
+
+
+async def _async_fetch_raw_statistics(
     hass: HomeAssistant,
     *,
-    start_time: datetime,
-    end_time: datetime,
-    metric_entities: dict[str, str],
-    resolution: ExportStatisticsResolution = STATISTICS_RESOLUTION_DAY,
-    lights_on_time: time = time(6, 0),
-    local_tz: tzinfo = UTC,
-    phase_windows: Sequence[PhasePhotoperiodWindow] = (),
-    fallback_hours_on: float = 18.0,
-    fallback_lock_light_off: bool = False,
-) -> tuple[bool, ExportStatistics]:
-    """Query Home Assistant Recorder Long-Term Statistics without blocking the event loop."""
+    start_utc: datetime,
+    end_utc: datetime,
+    stat_ids: set[str],
+    resolution: ExportStatisticsResolution,
+) -> Mapping[str, object] | None:
+    """Query HA Recorder LTS in the recorder executor, returning ``None`` if unavailable."""
     try:
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import (
@@ -473,15 +626,16 @@ async def _async_query_period_statistics(
 
         recorder = get_instance(hass)
     except Exception:  # noqa: BLE001
-        return False, {}
+        return None
+    if recorder is None:
+        return None
 
-    stat_ids = set(metric_entities.values())
     try:
         raw_stats = await recorder.async_add_executor_job(
             statistics_during_period,
             hass,
-            start_time,
-            end_time,
+            start_utc,
+            end_utc,
             stat_ids,
             resolution,
             None,
@@ -489,26 +643,57 @@ async def _async_query_period_statistics(
         )
     except Exception as err:  # noqa: BLE001
         _LOGGER.debug("Recorder statistics query unavailable: %s", err)
+        return None
+
+    return raw_stats if isinstance(raw_stats, Mapping) else None
+
+
+async def _async_query_period_statistics(
+    hass: HomeAssistant,
+    *,
+    start_time: datetime,
+    end_time: datetime,
+    metric_entities: Mapping[str, str],
+    resolution: ExportStatisticsResolution = STATISTICS_RESOLUTION_DAY,
+    lights_on_time: time = _DEFAULT_LIGHTS_ON_TIME,
+    local_tz: tzinfo = UTC,
+    phase_windows: Sequence[PhasePhotoperiodWindow] = (),
+    fallback_hours_on: float = DEFAULT_AUTOFLOWER_HOURS_ON,
+    fallback_lock_light_off: bool = False,
+) -> tuple[bool, ExportStatistics]:
+    """Query Home Assistant Recorder Long-Term Statistics without blocking the event loop."""
+    start_utc = _safe_ensure_utc(start_time)
+    end_utc = _safe_ensure_utc(end_time)
+    if start_utc is None or end_utc is None or end_utc <= start_utc:
+        return True, {}
+
+    stat_ids = {eid for eid in metric_entities.values() if eid}
+    if not stat_ids:
+        return True, {}
+
+    raw_stats = await _async_fetch_raw_statistics(
+        hass,
+        start_utc=start_utc,
+        end_utc=end_utc,
+        stat_ids=stat_ids,
+        resolution=resolution,
+    )
+    if raw_stats is None:
         return False, {}
 
     result: ExportStatistics = {}
     for metric_key, entity_id in metric_entities.items():
         rows = raw_stats.get(entity_id)
-        if not rows:
+        if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)) or not rows:
             continue
-        state_obj = hass.states.get(entity_id)
-        unit = (
-            str(state_obj.attributes.get("unit_of_measurement"))
-            if state_obj is not None and state_obj.attributes.get("unit_of_measurement") is not None
-            else None
-        )
+        unit = _resolve_entity_unit(hass, entity_id)
         if resolution == STATISTICS_RESOLUTION_HOUR:
-            result[metric_key] = _build_hourly_metric_statistics(
+            metric = _build_hourly_metric_statistics(
                 entity_id=entity_id,
                 unit=unit,
                 rows=rows,
-                start_time=start_time,
-                end_time=end_time,
+                start_time=start_utc,
+                end_time=end_utc,
                 lights_on_time=lights_on_time,
                 local_tz=local_tz,
                 phase_windows=phase_windows,
@@ -516,13 +701,15 @@ async def _async_query_period_statistics(
                 fallback_lock_light_off=fallback_lock_light_off,
             )
         else:
-            result[metric_key] = _build_daily_metric_statistics(
+            metric = _build_daily_metric_statistics(
                 entity_id=entity_id,
                 unit=unit,
                 rows=rows,
-                start_time=start_time,
-                end_time=end_time,
+                start_time=start_utc,
+                end_time=end_utc,
                 local_tz=local_tz,
             )
+        if metric["samples"] > 0:
+            result[metric_key] = metric
 
     return True, result

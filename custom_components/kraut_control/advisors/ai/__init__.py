@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .context import (
-    _active_run_journal_entries,
     _render_energy_section,
     _render_irrigation_section,
     _render_lung_room_section,
@@ -17,7 +16,6 @@ from .history import (
     AI_CAMERA_SCOPE_PRIMARY,
     AI_CAMERA_SCOPES,
     AI_FOCUS_MAX_LENGTH,
-    AI_HISTORY_ROLES,
     AI_SECTION_CAMERA,
     AI_SECTION_ENERGY,
     AI_SECTION_HARDWARE,
@@ -47,7 +45,6 @@ __all__ = [
     "AI_CAMERA_SCOPE_ALL",
     "AI_CAMERA_SCOPE_PRIMARY",
     "AI_FOCUS_MAX_LENGTH",
-    "AI_HISTORY_ROLES",
     "AI_SECTION_CAMERA",
     "AI_SECTION_ENERGY",
     "AI_SECTION_HARDWARE",
@@ -65,7 +62,6 @@ __all__ = [
     "AI_UPLOAD_TTL_SECONDS",
     "ALL_AI_SECTIONS",
     "AiHistoryTurn",
-    "_active_run_journal_entries",
     "_render_energy_section",
     "_render_irrigation_section",
     "_render_lung_room_section",

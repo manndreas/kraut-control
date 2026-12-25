@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from ...adapters import resolve_tent_bindings
+from ...bindings import TentBindingsResolution
+from ...coercion import is_finite_number, is_strict_int
 from ...coercion import opt_str as _opt_str
 from ...const import (
     CONF_HUMIDITY_SENSORS,
@@ -40,6 +42,7 @@ from ...engine.models import (
     UnmetDemandCounters,
 )
 from ...identifiers import entry_display_name
+from ...runs.export_schema import ExportRecommendationPriority
 from ...telemetry import resolve_sensor_placement
 from ..capabilities import (
     TIER_NONE,
@@ -65,46 +68,115 @@ from .models import (
     SetupAdvisorReport,
 )
 
-_RECOMMENDATION_SUBSYSTEM: Final[dict[str, str]] = {
-    "add_leak_sensor": "safety_sensors",
-    "raise_exhaust_limit": "exhaust",
-    "raise_circulation_limit": "circulation",
-    "raise_light_limit": "light",
-    "raise_lung_ventilation_limit": "lung_room",
-    "add_dehumidifier": "dehumidification",
-    "dehumidifier_at_capacity": "dehumidification",
-    "add_dome_or_humidifier": "humidification",
-    "add_humidifier": "humidification",
-    "humidifier_at_capacity_or_heat_conflict": "humidification",
-    "add_heater": "heating",
-    "heater_at_capacity": "heating",
-    "exhaust_at_capacity": "exhaust",
-    "light_too_weak": "light",
-    "light_thermally_limited": "light",
-    "upgrade_dimmable_light": "light",
-    "upgrade_ec_exhaust": "exhaust",
-    "add_cooling_or_shading": "cooling",
-    "cooling_at_capacity": "cooling",
-    "add_lung_room_sensors": "lung_room",
-    "add_outdoor_humidity_sensor": "safety_sensors",
-    "ambiguous_device_binding": "circulation",
-    "no_canopy_probe_assigned": "safety_sensors",
-    "vertical_stratification_detected": "circulation",
-}
+__all__ = ["evaluate_setup_advisor"]
+
+_BOTTLENECK_PCT_THRESHOLD: Final = 10.0
+_COOLING_BOTTLENECK_PCT_THRESHOLD: Final = 8.0
+_USER_CAP_PRECEDENCE_PCT: Final = 5.0
+_FREQUENT_ACTION_HINTS_THRESHOLD: Final = 5
+_OVERSIZING_CYCLES_INDEX_SCALE: Final = 10.0
+_OVERSIZING_MAX_CYCLES_RATE: Final = 100.0 / _OVERSIZING_CYCLES_INDEX_SCALE
+_EMPTY_ROLE_LOAD: Final = RoleLoadCounters()
+
+_ACTIVE_TIERS: Final[frozenset[str]] = frozenset({TIER_ON_OFF, TIER_STEPPED, TIER_VARIABLE})
+_PRECISION_TIERS: Final[frozenset[str]] = frozenset({TIER_STEPPED, TIER_VARIABLE})
+
+_BINARY_APPLIANCE_SUBSYSTEMS: Final[tuple[tuple[ActuatorRole, str], ...]] = (
+    (ActuatorRole.DEHUMIDIFIER, "dehumidification"),
+    (ActuatorRole.HUMIDIFIER, "humidification"),
+    (ActuatorRole.HEATER, "heating"),
+    (ActuatorRole.COOLER, "cooling"),
+)
+
+_PRIORITY_ORDER: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "P0": 0,
+        "P1": 1,
+        "P2": 2,
+        "P3": 3,
+        "P4": 4,
+    }
+)
+
+# P4 info-only hints (oversized_*, frequent_manual_action_hints) are intentionally omitted
+# so calm efficiency tips never paint capability matrix rows as bottlenecks.
+_RECOMMENDATION_SUBSYSTEM: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "add_leak_sensor": "safety_sensors",
+        "raise_exhaust_limit": "exhaust",
+        "raise_circulation_limit": "circulation",
+        "raise_light_limit": "light",
+        "raise_lung_ventilation_limit": "lung_room",
+        "add_dehumidifier": "dehumidification",
+        "dehumidifier_at_capacity": "dehumidification",
+        "add_dome_or_humidifier": "humidification",
+        "add_humidifier": "humidification",
+        "humidifier_at_capacity_or_heat_conflict": "humidification",
+        "add_heater": "heating",
+        "heater_at_capacity": "heating",
+        "exhaust_at_capacity": "exhaust",
+        "light_too_weak": "light",
+        "light_thermally_limited": "light",
+        "upgrade_dimmable_light": "light",
+        "upgrade_ec_exhaust": "exhaust",
+        "add_cooling_or_shading": "cooling",
+        "cooling_at_capacity": "cooling",
+        "add_lung_room_sensors": "lung_room",
+        "add_outdoor_humidity_sensor": "safety_sensors",
+        "ambiguous_device_binding": "circulation",
+        "no_canopy_probe_assigned": "safety_sensors",
+        "vertical_stratification_detected": "circulation",
+    }
+)
 
 
-def _safe_nonneg(val: float) -> float:
-    return max(0.0, float(val)) if math.isfinite(val) else 0.0
-
-
-def _bounded_pct(hours: float, observed: float) -> float:
-    if not (math.isfinite(hours) and math.isfinite(observed) and observed > 0.0):
+def _safe_nonneg(val: object) -> float:
+    """Return finite non-negative float (normalizing ``-0.0`` and rejecting ``bool``)."""
+    if not is_finite_number(val):
         return 0.0
-    return min(100.0, max(0.0, round((hours / observed) * 100.0, 1)))
+    num = float(val)
+    return num if num > 0.0 else 0.0
+
+
+def _safe_nonneg_int(val: object) -> int:
+    """Return non-negative ``int`` within IEEE-754 float range, rejecting ``bool``/non-ints."""
+    return val if (is_strict_int(val) and is_finite_number(val) and val > 0) else 0
+
+
+def _safe_warmup_hours(val: object) -> float:
+    """Return finite non-negative warmup hours, failing closed to default on invalid input."""
+    if not is_finite_number(val):
+        return float(SETUP_ADVISOR_WARMUP_HOURS)
+    num = float(val)
+    if num < 0.0:
+        return float(SETUP_ADVISOR_WARMUP_HOURS)
+    return num + 0.0
+
+
+def _bounded_pct(hours: object, observed: object) -> float:
+    """Compute percentage ``hours / observed * 100`` clamped to ``[0.0, 100.0]`` without overflow."""
+    safe_hours = _safe_nonneg(hours)
+    safe_observed = _safe_nonneg(observed)
+    if safe_observed <= 0.0 or safe_hours <= 0.0:
+        return 0.0
+    # Guard before dividing so extreme magnitudes (e.g. 1e308 / 1e-10) never overflow to Inf.
+    if safe_hours >= safe_observed:
+        return 100.0
+    return min(100.0, max(0.0, round((safe_hours / safe_observed) * 100.0, 1)))
+
+
+def _extract_sensor_ids(raw: object) -> list[str]:
+    """Normalize a bare entity ID string or sequence into stripped non-empty IDs."""
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        return [cleaned] if cleaned else []
+    if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
+        return [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+    return []
 
 
 def _resolve_setup_stage(
-    cap_by_key: dict[str, CapabilityItem],
+    cap_by_key: Mapping[str, CapabilityItem],
     *,
     active_phase: GrowthPhase,
     has_p0_rec: bool,
@@ -116,23 +188,16 @@ def _resolve_setup_stage(
     dehum = cap_by_key["dehumidification"].tier
     lung = cap_by_key["lung_room"].tier
     active_climate_count = sum(
-        1
-        for key in ("dehumidification", "humidification", "heating", "cooling")
-        if cap_by_key[key].tier in (TIER_ON_OFF, TIER_STEPPED, TIER_VARIABLE)
+        1 for _, key in _BINARY_APPLIANCE_SUBSYSTEMS if cap_by_key[key].tier in _ACTIVE_TIERS
     )
-    has_irrigation = cap_by_key["irrigation"].tier in (TIER_ON_OFF, TIER_STEPPED, TIER_VARIABLE)
+    has_irrigation = cap_by_key["irrigation"].tier in _ACTIVE_TIERS
 
     if is_post_harvest:
         has_any_core = exh != TIER_NONE or dehum != TIER_NONE
-        has_precision_core = exh in (TIER_STEPPED, TIER_VARIABLE) and (
-            dehum != TIER_NONE or lung != TIER_NONE
-        )
+        has_precision_core = exh in _PRECISION_TIERS and (dehum != TIER_NONE or lung != TIER_NONE)
     else:
         has_any_core = light != TIER_NONE or exh != TIER_NONE
-        has_precision_core = light in (TIER_STEPPED, TIER_VARIABLE) and exh in (
-            TIER_STEPPED,
-            TIER_VARIABLE,
-        )
+        has_precision_core = light in _PRECISION_TIERS and exh in _PRECISION_TIERS
 
     if not has_any_core:
         return STAGE_MONITORING
@@ -148,7 +213,7 @@ def _resolve_setup_stage(
 class _ClimateContext:
     """Shared metrics and emission state for post-warmup climate recommendation rules."""
 
-    cap_by_key: dict[str, CapabilityItem]
+    cap_by_key: Mapping[str, CapabilityItem]
     role_load_map: Mapping[str, RoleLoadCounters]
     observed: float
     is_post_harvest: bool
@@ -174,7 +239,7 @@ class _ClimateContext:
     def emit(
         self,
         code: str,
-        priority: str,
+        priority: ExportRecommendationPriority,
         *,
         pct: float | None = None,
         suppress: tuple[str, ...] = (),
@@ -192,10 +257,10 @@ class _ClimateContext:
 
 def _append_cooling_recommendations(ctx: _ClimateContext) -> None:
     """Append cooling or exhaust-limit recommendations based on heat-stress telemetry."""
-    if ctx.cool_pct >= 8.0:
+    if ctx.cool_pct >= _COOLING_BOTTLENECK_PCT_THRESHOLD:
         # Suppress "room_ok" on cooling/lung_room even when the bottleneck routes to light/exhaust.
         ctx.suppressed_room_ok.update(("cooling", "lung_room"))
-        if ctx.exhaust_is_variable and ctx.cap_exh_pct >= 5.0:
+        if ctx.exhaust_is_variable and ctx.cap_exh_pct >= _USER_CAP_PRECEDENCE_PCT:
             if not ctx.exhaust_limit_recommended:
                 ctx.emit("raise_exhaust_limit", "P2", pct=ctx.cap_exh_pct)
             return
@@ -205,22 +270,25 @@ def _append_cooling_recommendations(ctx: _ClimateContext) -> None:
             ctx.emit("upgrade_ec_exhaust", "P2", pct=ctx.cool_pct)
         elif ctx.cap_by_key["cooling"].tier == TIER_NONE:
             ctx.emit("add_cooling_or_shading", "P3", pct=ctx.cool_pct)
-        elif ctx.sat_cool_pct >= 10.0:
+        elif ctx.sat_cool_pct >= _BOTTLENECK_PCT_THRESHOLD:
             ctx.emit("cooling_at_capacity", "P3", pct=ctx.sat_cool_pct)
         return
-    if ctx.cap_by_key["cooling"].tier != TIER_NONE and ctx.sat_cool_pct >= 10.0:
+    if (
+        ctx.cap_by_key["cooling"].tier != TIER_NONE
+        and ctx.sat_cool_pct >= _BOTTLENECK_PCT_THRESHOLD
+    ):
         ctx.emit("cooling_at_capacity", "P3", pct=ctx.sat_cool_pct, suppress=("lung_room",))
 
 
 def _append_user_cap_recommendations(ctx: _ClimateContext) -> None:
     """Append standalone P3 setting-adjustment recommendations when user caps bind >= 10%."""
-    if ctx.cap_exh_pct >= 10.0 and not ctx.exhaust_limit_recommended:
+    if ctx.cap_exh_pct >= _BOTTLENECK_PCT_THRESHOLD and not ctx.exhaust_limit_recommended:
         ctx.emit("raise_exhaust_limit", "P3", pct=ctx.cap_exh_pct, suppress=("lung_room",))
-    if ctx.cap_circ_pct >= 10.0:
+    if ctx.cap_circ_pct >= _BOTTLENECK_PCT_THRESHOLD:
         ctx.emit("raise_circulation_limit", "P3", pct=ctx.cap_circ_pct)
-    if not ctx.is_post_harvest and ctx.cap_light_pct >= 10.0:
+    if not ctx.is_post_harvest and ctx.cap_light_pct >= _BOTTLENECK_PCT_THRESHOLD:
         ctx.emit("raise_light_limit", "P3", pct=ctx.cap_light_pct)
-    if ctx.cap_lung_vent_pct >= 10.0:
+    if ctx.cap_lung_vent_pct >= _BOTTLENECK_PCT_THRESHOLD:
         ctx.emit(
             "raise_lung_ventilation_limit",
             "P3",
@@ -233,70 +301,105 @@ def _role_saturated_hours(
     role_load_map: Mapping[str, RoleLoadCounters],
     role: ActuatorRole,
 ) -> float:
-    """Return worst-case saturated hours across tent and dedicated Lung-Room appliances."""
-    tent_sat = role_load_map.get(role.value, RoleLoadCounters()).saturated_hours
-    room_sat = role_load_map.get(lung_room_role_load_key(role), RoleLoadCounters()).saturated_hours
+    """Return worst-case finite saturated hours across tent and dedicated Lung-Room appliances."""
+    tent_rl = role_load_map.get(role.value)
+    room_rl = role_load_map.get(lung_room_role_load_key(role))
+    # Sanitize each side before max() so a non-finite tent counter cannot mask room saturation.
+    tent_sat = _safe_nonneg(tent_rl.saturated_hours) if tent_rl is not None else 0.0
+    room_sat = _safe_nonneg(room_rl.saturated_hours) if room_rl is not None else 0.0
     return max(tent_sat, room_sat)
 
 
-def _append_capacity_and_oversizing_recommendations(ctx: _ClimateContext) -> None:
-    """Append per-role saturation and 7-day oversizing diagnostics."""
+def _sanitize_appliance_role_load(rl: RoleLoadCounters) -> RoleLoadCounters:
+    """Return a non-negative finite slice of ``rl`` for binary-appliance oversizing checks."""
+    return RoleLoadCounters(
+        demand_hours=_safe_nonneg(rl.demand_hours),
+        idle_overshoot_hours=_safe_nonneg(rl.idle_overshoot_hours),
+        cycles=_safe_nonneg_int(rl.cycles),
+        cycle_guard_hits=_safe_nonneg_int(rl.cycle_guard_hits),
+    )
+
+
+def _append_capacity_recommendations(ctx: _ClimateContext) -> None:
+    """Append per-role hardware saturation and thermal light-dimming recommendations."""
     sat_dehum_pct = _bounded_pct(
         _role_saturated_hours(ctx.role_load_map, ActuatorRole.DEHUMIDIFIER), ctx.observed
     )
-    if ctx.cap_by_key["dehumidification"].tier != TIER_NONE and sat_dehum_pct >= 10.0:
+    if (
+        ctx.cap_by_key["dehumidification"].tier != TIER_NONE
+        and sat_dehum_pct >= _BOTTLENECK_PCT_THRESHOLD
+    ):
         ctx.emit("dehumidifier_at_capacity", "P2", pct=sat_dehum_pct, suppress=("lung_room",))
 
     sat_heat_pct = _bounded_pct(
         _role_saturated_hours(ctx.role_load_map, ActuatorRole.HEATER), ctx.observed
     )
-    if ctx.cap_by_key["heating"].tier != TIER_NONE and sat_heat_pct >= 10.0:
+    if ctx.cap_by_key["heating"].tier != TIER_NONE and sat_heat_pct >= _BOTTLENECK_PCT_THRESHOLD:
         ctx.emit("heater_at_capacity", "P3", pct=sat_heat_pct, suppress=("lung_room",))
 
-    exh_rl = ctx.role_load_map.get(ActuatorRole.EXHAUST_FAN.value, RoleLoadCounters())
+    exh_rl = ctx.role_load_map.get(ActuatorRole.EXHAUST_FAN.value, _EMPTY_ROLE_LOAD)
     sat_exh_pct = _bounded_pct(exh_rl.saturated_hours, ctx.observed)
     if (
         ctx.cap_by_key["exhaust"].tier != TIER_NONE
-        and sat_exh_pct >= 10.0
+        and sat_exh_pct >= _BOTTLENECK_PCT_THRESHOLD
         and not ctx.exhaust_limit_recommended
-        and ctx.cap_exh_pct < 5.0
+        and ctx.cap_exh_pct < _USER_CAP_PRECEDENCE_PCT
     ):
         ctx.emit("exhaust_at_capacity", "P2", pct=sat_exh_pct, suppress=("lung_room",))
 
-    light_rl = ctx.role_load_map.get(ActuatorRole.GROW_LIGHT.value, RoleLoadCounters())
+    light_rl = ctx.role_load_map.get(ActuatorRole.GROW_LIGHT.value, _EMPTY_ROLE_LOAD)
     if not ctx.is_post_harvest and ctx.cap_by_key["light"].tier != TIER_NONE:
         sat_light_pct = _bounded_pct(light_rl.saturated_hours, ctx.observed)
-        if sat_light_pct >= 10.0 and ctx.cap_light_pct < 5.0:
+        if (
+            sat_light_pct >= _BOTTLENECK_PCT_THRESHOLD
+            and ctx.cap_light_pct < _USER_CAP_PRECEDENCE_PCT
+        ):
             ctx.emit("light_too_weak", "P3", pct=sat_light_pct)
         thermal_dim_pct = _bounded_pct(light_rl.thermal_dimming_hours, ctx.observed)
-        if thermal_dim_pct >= 10.0:
+        if thermal_dim_pct >= _BOTTLENECK_PCT_THRESHOLD:
             ctx.emit("light_thermally_limited", "P2", pct=thermal_dim_pct)
 
-    # Emit calm P4 info-only oversizing hints once >= 168 h (7 days) of telemetry accrue.
+
+def _append_oversizing_recommendations(ctx: _ClimateContext) -> None:
+    """Emit calm P4 info-only oversizing hints once >= 168 h (7 days) of telemetry accrue."""
     oversized_pct: float | None = None
-    for role in (
-        ActuatorRole.DEHUMIDIFIER,
-        ActuatorRole.HUMIDIFIER,
-        ActuatorRole.HEATER,
-        ActuatorRole.COOLER,
-    ):
+    for role, subsystem_key in _BINARY_APPLIANCE_SUBSYSTEMS:
+        if ctx.cap_by_key[subsystem_key].tier == TIER_NONE:
+            continue
         rl = ctx.role_load_map.get(role.value)
-        if rl is not None and is_appliance_oversized(rl, observed_hours=ctx.observed):
-            candidate_pct = max(
-                _bounded_pct(rl.idle_overshoot_hours, ctx.observed),
-                round(min(100.0, (rl.cycles / max(1.0, rl.demand_hours)) * 10.0), 1),
-            )
-            oversized_pct = (
-                candidate_pct if oversized_pct is None else max(oversized_pct, candidate_pct)
-            )
+        if rl is None:
+            continue
+        safe_rl = _sanitize_appliance_role_load(rl)
+        if not is_appliance_oversized(safe_rl, observed_hours=ctx.observed):
+            continue
+        cycles_rate = safe_rl.cycles / max(1.0, safe_rl.demand_hours)
+        cycles_index = (
+            100.0
+            if cycles_rate >= _OVERSIZING_MAX_CYCLES_RATE
+            else min(100.0, max(0.0, round(cycles_rate * _OVERSIZING_CYCLES_INDEX_SCALE, 1)))
+        )
+        candidate_pct = max(
+            _bounded_pct(safe_rl.idle_overshoot_hours, ctx.observed),
+            cycles_index,
+        )
+        oversized_pct = (
+            candidate_pct if oversized_pct is None else max(oversized_pct, candidate_pct)
+        )
     if oversized_pct is not None:
         ctx.emit("oversized_appliance_short_cycling", "P4", pct=oversized_pct)
 
-    if ctx.cap_by_key["exhaust"].tier in (TIER_STEPPED, TIER_VARIABLE) and is_exhaust_oversized(
-        exh_rl,
-        observed_hours=ctx.observed,
-        unmet_cool_pct=ctx.cool_pct,
-        unmet_dehum_pct=ctx.dehum_pct,
+    exh_rl = ctx.role_load_map.get(ActuatorRole.EXHAUST_FAN.value, _EMPTY_ROLE_LOAD)
+    if (
+        ctx.cap_by_key["exhaust"].tier in _PRECISION_TIERS
+        and is_finite_number(exh_rl.lights_on_hours)
+        and is_finite_number(exh_rl.lights_on_min_hours)
+        and is_finite_number(exh_rl.saturated_hours)
+        and is_exhaust_oversized(
+            exh_rl,
+            observed_hours=ctx.observed,
+            unmet_cool_pct=ctx.cool_pct,
+            unmet_dehum_pct=ctx.dehum_pct,
+        )
     ):
         pinned_pct = _bounded_pct(exh_rl.lights_on_min_hours, exh_rl.lights_on_hours)
         ctx.emit("oversized_exhaust_fan", "P4", pct=pinned_pct)
@@ -304,7 +407,7 @@ def _append_capacity_and_oversizing_recommendations(ctx: _ClimateContext) -> Non
 
 def _collect_climate_recommendations(
     entry: ConfigEntry[Any],
-    cap_by_key: dict[str, CapabilityItem],
+    cap_by_key: Mapping[str, CapabilityItem],
     *,
     unmet_demand: UnmetDemandCounters,
     role_load: Sequence[tuple[str, RoleLoadCounters]],
@@ -317,7 +420,7 @@ def _collect_climate_recommendations(
         role_load_map=role_load_map,
         observed=observed,
         is_post_harvest=active_phase in (GrowthPhase.DRYING, GrowthPhase.CURING),
-        exhaust_is_variable=cap_by_key["exhaust"].tier in (TIER_STEPPED, TIER_VARIABLE),
+        exhaust_is_variable=cap_by_key["exhaust"].tier in _PRECISION_TIERS,
         dehum_pct=_bounded_pct(unmet_demand.unmet_dehumidify_hours, observed),
         hum_pct=_bounded_pct(unmet_demand.unmet_humidify_hours, observed),
         heat_pct=_bounded_pct(unmet_demand.unmet_heating_hours, observed),
@@ -335,9 +438,12 @@ def _collect_climate_recommendations(
         cap_lung_vent_pct=_bounded_pct(unmet_demand.user_capped_lung_ventilation_hours, observed),
     )
 
-    if ctx.dehum_pct >= 10.0 and cap_by_key["dehumidification"].tier == TIER_NONE:
+    if (
+        ctx.dehum_pct >= _BOTTLENECK_PCT_THRESHOLD
+        and cap_by_key["dehumidification"].tier == TIER_NONE
+    ):
         # Suggest raising user exhaust limits before recommending dedicated dehumidifier hardware.
-        if ctx.exhaust_is_variable and ctx.cap_exh_pct >= 5.0:
+        if ctx.exhaust_is_variable and ctx.cap_exh_pct >= _USER_CAP_PRECEDENCE_PCT:
             ctx.emit(
                 "raise_exhaust_limit",
                 "P2",
@@ -346,7 +452,7 @@ def _collect_climate_recommendations(
             )
         else:
             ctx.emit("add_dehumidifier", "P1", pct=ctx.dehum_pct)
-    if ctx.hum_pct >= 10.0 and cap_by_key["humidification"].tier == TIER_NONE:
+    if ctx.hum_pct >= _BOTTLENECK_PCT_THRESHOLD and cap_by_key["humidification"].tier == TIER_NONE:
         hum_code = (
             "add_dome_or_humidifier"
             if active_phase is GrowthPhase.SEEDLING
@@ -356,25 +462,30 @@ def _collect_climate_recommendations(
         ctx.emit(hum_code, "P3", pct=ctx.hum_pct)
     elif cap_by_key["humidification"].tier != TIER_NONE:
         hum_bottleneck_pct = max(ctx.hum_pct, ctx.sat_hum_pct, ctx.conflict_pct)
-        if hum_bottleneck_pct >= 10.0:
+        if hum_bottleneck_pct >= _BOTTLENECK_PCT_THRESHOLD:
             ctx.emit(
                 "humidifier_at_capacity_or_heat_conflict",
                 "P3",
                 pct=hum_bottleneck_pct,
                 suppress=("lung_room",),
             )
-    if ctx.heat_pct >= 10.0 and cap_by_key["heating"].tier == TIER_NONE:
+    if ctx.heat_pct >= _BOTTLENECK_PCT_THRESHOLD and cap_by_key["heating"].tier == TIER_NONE:
         ctx.emit("add_heater", "P3", pct=ctx.heat_pct)
     # Heat stress uses a tighter 8% threshold and prefers cheaper fixes (raising user exhaust
     # limits, dimmable light, then EC exhaust) before recommending dedicated AC/shading hardware.
     _append_cooling_recommendations(ctx)
-    _append_capacity_and_oversizing_recommendations(ctx)
+    _append_capacity_recommendations(ctx)
+    _append_oversizing_recommendations(ctx)
     _append_user_cap_recommendations(ctx)
-    if max(ctx.dehum_pct, ctx.hum_pct, ctx.heat_pct, ctx.sat_hum_pct, ctx.conflict_pct) >= 10.0:
+    if (
+        max(ctx.dehum_pct, ctx.hum_pct, ctx.heat_pct, ctx.sat_hum_pct, ctx.conflict_pct)
+        >= _BOTTLENECK_PCT_THRESHOLD
+    ):
         ctx.suppressed_room_ok.add("lung_room")
     if (
         cap_by_key["lung_room"].tier == TIER_NONE
-        and max(ctx.dehum_pct, ctx.hum_pct, ctx.cool_pct, ctx.sat_hum_pct, ctx.conflict_pct) >= 10.0
+        and max(ctx.dehum_pct, ctx.hum_pct, ctx.cool_pct, ctx.sat_hum_pct, ctx.conflict_pct)
+        >= _BOTTLENECK_PCT_THRESHOLD
     ):
         ctx.emit("add_lung_room_sensors", "P3")
     strat_pct = _bounded_pct(unmet_demand.stratification_hours, observed)
@@ -390,11 +501,7 @@ def _is_missing_canopy_probe_assignment(entry: ConfigEntry[Any]) -> bool:
         return False
     has_climate_probes = False
     for list_key in (CONF_TEMP_SENSORS, CONF_HUMIDITY_SENSORS):
-        raw_list = entry.data.get(list_key, ())
-        valid_ids = [
-            eid.strip() for eid in (raw_list or ()) if isinstance(eid, str) and eid.strip()
-        ]
-        for idx, eid in enumerate(valid_ids):
+        for idx, eid in enumerate(_extract_sensor_ids(entry.data.get(list_key))):
             has_climate_probes = True
             if (
                 resolve_sensor_placement(eid, index=idx, sensor_placements=raw_placements)
@@ -404,35 +511,13 @@ def _is_missing_canopy_probe_assignment(entry: ConfigEntry[Any]) -> bool:
     return has_climate_probes
 
 
-def evaluate_setup_advisor(
-    hass: HomeAssistant,
+def _collect_immediate_recommendations(
     entry: ConfigEntry[Any],
-    *,
-    unmet_demand: UnmetDemandCounters,
-    active_phase: GrowthPhase,
-    role_load: Sequence[tuple[str, RoleLoadCounters]] = (),
-    action_hint_counts: Sequence[tuple[str, int]] = (),
-    warmup_hours: float = SETUP_ADVISOR_WARMUP_HOURS,
-    status_entity_id: str | None = None,
-) -> SetupAdvisorReport:
-    """Build capability matrix and evidence-based, brand-neutral hardware recommendations."""
-    binding_resolution = resolve_tent_bindings(
-        hass,
-        data=entry.data,
-        options=entry.options,
-        subentries=entry.subentries.values(),
-    )
-    capabilities = build_capability_matrix(
-        hass,
-        entry,
-        active_phase=active_phase,
-        binding_resolution=binding_resolution,
-    )
-    cap_by_key = {c.key: c for c in capabilities}
+    cap_by_key: Mapping[str, CapabilityItem],
+    binding_resolution: TentBindingsResolution,
+) -> list[HardwareRecommendation]:
+    """Collect safety and configuration recommendations that do not wait for 72 h warmup."""
     recs: list[HardwareRecommendation] = []
-    suppressed_room_ok: set[str] = set()
-
-    # Immediate P0 safety & configuration checks (never wait for 72 h climate warmup).
     if cap_by_key["irrigation"].tier != TIER_NONE and not _opt_str(
         entry.options.get(CONF_LEAK_SENSOR)
     ):
@@ -465,36 +550,33 @@ def evaluate_setup_advisor(
         and outdoor_hum_eid is None
     ):
         recs.append(HardwareRecommendation(code="add_outdoor_humidity_sensor", priority="P3"))
+    return recs
 
-    observed = _safe_nonneg(unmet_demand.observed_hours)
-    safe_warmup = _safe_nonneg(warmup_hours)
-    warmup_complete = observed > 0.0 and observed >= safe_warmup
-    if warmup_complete:
-        climate_recs, suppressed_room_ok = _collect_climate_recommendations(
-            entry,
-            cap_by_key,
-            unmet_demand=unmet_demand,
-            role_load=role_load,
-            active_phase=active_phase,
-            observed=observed,
-        )
-        recs.extend(climate_recs)
-        climate_hint_total = count_climate_action_hints(action_hint_counts)
-        if climate_hint_total >= 5 and not any(r.priority != "P4" for r in climate_recs):
-            recs.append(
-                HardwareRecommendation(
-                    code="frequent_manual_action_hints",
-                    priority="P4",
-                    observed_hours=observed,
-                    event_count=climate_hint_total,
-                )
-            )
 
+def _finalize_recommendations(
+    recs: Sequence[HardwareRecommendation],
+) -> tuple[HardwareRecommendation, ...]:
+    """Sort recommendations stably by urgency (P0–P4) and keep one entry per code."""
+    ordered = sorted(recs, key=lambda rec: _PRIORITY_ORDER.get(rec.priority, 99))
+    deduped: dict[str, HardwareRecommendation] = {}
+    for rec in ordered:
+        deduped.setdefault(rec.code, rec)
+    return tuple(deduped.values())
+
+
+def _annotate_capabilities(
+    capabilities: Sequence[CapabilityItem],
+    recommendations: Sequence[HardwareRecommendation],
+    *,
+    warmup_complete: bool,
+    suppressed_room_ok: set[str],
+) -> tuple[CapabilityItem, ...]:
+    """Attach bottleneck, room_ok, or not_needed advisor statuses to capability matrix rows."""
+    # Recommendations arrive priority-sorted so each subsystem links its most urgent bottleneck.
     rec_by_subsystem: dict[str, HardwareRecommendation] = {}
-    for rec in recs:
-        target_sub = _RECOMMENDATION_SUBSYSTEM.get(rec.code)
-        if target_sub and target_sub not in rec_by_subsystem:
-            rec_by_subsystem[target_sub] = rec
+    for rec in recommendations:
+        if (target_sub := _RECOMMENDATION_SUBSYSTEM.get(rec.code)) is not None:
+            rec_by_subsystem.setdefault(target_sub, rec)
 
     annotated_caps: list[CapabilityItem] = []
     for cap in capabilities:
@@ -524,17 +606,80 @@ def evaluate_setup_advisor(
                 recommendation_code=rec_code,
             )
         )
+    return tuple(annotated_caps)
 
+
+def evaluate_setup_advisor(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    unmet_demand: UnmetDemandCounters,
+    active_phase: GrowthPhase,
+    role_load: Sequence[tuple[str, RoleLoadCounters]] = (),
+    action_hint_counts: Sequence[tuple[str, int]] = (),
+    warmup_hours: float = SETUP_ADVISOR_WARMUP_HOURS,
+    status_entity_id: str | None = None,
+) -> SetupAdvisorReport:
+    """Build capability matrix and evidence-based, brand-neutral hardware recommendations."""
+    binding_resolution = resolve_tent_bindings(
+        hass,
+        data=entry.data,
+        options=entry.options,
+        subentries=entry.subentries.values(),
+    )
+    capabilities = build_capability_matrix(
+        hass,
+        entry,
+        active_phase=active_phase,
+        binding_resolution=binding_resolution,
+    )
+    cap_by_key = {c.key: c for c in capabilities}
+    recs = _collect_immediate_recommendations(entry, cap_by_key, binding_resolution)
+    suppressed_room_ok: set[str] = set()
+
+    observed = _safe_nonneg(unmet_demand.observed_hours)
+    safe_warmup = _safe_warmup_hours(warmup_hours)
+    warmup_complete = observed > 0.0 and observed >= safe_warmup
+    if warmup_complete:
+        climate_recs, suppressed_room_ok = _collect_climate_recommendations(
+            entry,
+            cap_by_key,
+            unmet_demand=unmet_demand,
+            role_load=role_load,
+            active_phase=active_phase,
+            observed=observed,
+        )
+        recs.extend(climate_recs)
+        climate_hint_total = count_climate_action_hints(action_hint_counts)
+        if climate_hint_total >= _FREQUENT_ACTION_HINTS_THRESHOLD and not any(
+            r.priority != "P4" for r in climate_recs
+        ):
+            recs.append(
+                HardwareRecommendation(
+                    code="frequent_manual_action_hints",
+                    priority="P4",
+                    observed_hours=observed,
+                    event_count=climate_hint_total,
+                )
+            )
+
+    final_recs = _finalize_recommendations(recs)
+    annotated_caps = _annotate_capabilities(
+        capabilities,
+        final_recs,
+        warmup_complete=warmup_complete,
+        suppressed_room_ok=suppressed_room_ok,
+    )
     setup_stage = _resolve_setup_stage(
         cap_by_key,
         active_phase=active_phase,
-        has_p0_rec=any(r.priority == "P0" for r in recs),
+        has_p0_rec=any(r.priority == "P0" for r in final_recs),
     )
     growbox_name = entry_display_name(entry)
     return SetupAdvisorReport(
         growbox_name=growbox_name,
-        capabilities=tuple(annotated_caps),
-        recommendations=tuple(recs),
+        capabilities=annotated_caps,
+        recommendations=final_recs,
         observed_hours=observed,
         warmup_hours=safe_warmup,
         setup_stage=setup_stage,

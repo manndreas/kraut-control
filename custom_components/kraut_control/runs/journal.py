@@ -1,11 +1,11 @@
-"""Grow journal timestamp validation, sorting, and HA Recorder climate backfill."""
+"""Grow journal timestamp validation, HA Recorder climate backfill, and export serialization."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -16,6 +16,7 @@ from ..coercion import ensure_utc, opt_float, strict_finite_float
 from ..const import DOMAIN
 from ..identifiers import entity_unique_id
 from ..persistence import RunJournalEntry
+from ..persistence.codec.primitives import finite_optional_round
 from ..persistence.codec.runs import (
     ai_metadata_to_dict,
     journal_media_to_dict,
@@ -30,34 +31,77 @@ from .export_schema import (
     ExportTrichomeReading,
 )
 
-_LOGGER = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from homeassistant.components.recorder import Recorder
 
-_CLIMATE_ENTITY_KEYS = ("canopy_temperature", "canopy_humidity", "leaf_vpd")
+__all__ = [
+    "async_backfill_climate_context",
+    "journal_entry_to_dict",
+    "parse_journal_timestamp",
+    "parse_stat_start_utc",
+    "validate_timestamp_in_run_bounds",
+]
+
+_LOGGER: Final = logging.getLogger(__name__)
+
+_CLIMATE_ENTITY_KEYS: Final[tuple[str, str, str]] = (
+    "canopy_temperature",
+    "canopy_humidity",
+    "leaf_vpd",
+)
 # Allows clock skew and minute-precision UI pickers near run start/end boundaries.
-_BOUND_GRACE_SECONDS = 60.0
+_BOUND_GRACE: Final[timedelta] = timedelta(seconds=60)
+_RAW_HISTORY_HALF_WINDOW: Final[timedelta] = timedelta(hours=1)
+_LTS_FALLBACK_WINDOWS: Final[tuple[tuple[Literal["hour", "day"], timedelta], ...]] = (
+    ("hour", timedelta(hours=2)),
+    ("day", timedelta(days=1)),
+)
+_UTC_MIN: Final[datetime] = datetime.min.replace(tzinfo=UTC)
+_UTC_MAX: Final[datetime] = datetime.max.replace(tzinfo=UTC)
 
 
-def parse_journal_timestamp(raw: datetime | str | None) -> datetime | None:
+def _local_datetime_to_utc(value: datetime) -> datetime:
+    """Normalize a user-supplied ``datetime`` (naive interpreted as HA local time) to UTC."""
+    try:
+        # Treat naive timestamps (including tzinfo with utcoffset() is None) as HA local time
+        # while preserving PEP 495 DST fold on naive datetimes.
+        if value.tzinfo is None or value.utcoffset() is None:
+            value = value.replace(tzinfo=dt_util.get_default_time_zone())
+        return dt_util.as_utc(value)
+    except (ValueError, OverflowError) as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_journal_timestamp",
+        ) from err
+
+
+def parse_journal_timestamp(raw: object) -> datetime | None:
     """Parse an optional ISO timestamp or ``datetime`` into an aware UTC ``datetime``."""
     if raw is None:
         return None
     if isinstance(raw, datetime):
-        # Treat naive user-supplied timestamps as HA local time before normalizing to UTC.
-        if raw.tzinfo is None:
-            return dt_util.as_utc(raw.replace(tzinfo=dt_util.get_default_time_zone()))
-        return dt_util.as_utc(raw)
-    text = str(raw).strip()
+        return _local_datetime_to_utc(raw)
+    if not isinstance(raw, str):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_journal_timestamp",
+        )
+    text = raw.strip()
     if not text:
         return None
-    parsed = dt_util.parse_datetime(text)
+    try:
+        parsed = dt_util.parse_datetime(text)
+    except (ValueError, OverflowError) as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_journal_timestamp",
+        ) from err
     if parsed is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="invalid_journal_timestamp",
         )
-    if parsed.tzinfo is None:
-        return dt_util.as_utc(parsed.replace(tzinfo=dt_util.get_default_time_zone()))
-    return dt_util.as_utc(parsed)
+    return _local_datetime_to_utc(parsed)
 
 
 def validate_timestamp_in_run_bounds(
@@ -67,68 +111,118 @@ def validate_timestamp_in_run_bounds(
     upper_utc: datetime,
 ) -> None:
     """Ensure ``target_utc`` lies within the targeted run's valid start/end window."""
-    grace = timedelta(seconds=_BOUND_GRACE_SECONDS)
-    if target_utc > upper_utc + grace or (lower_utc is not None and target_utc < lower_utc - grace):
+    try:
+        target = ensure_utc(target_utc)
+        upper = ensure_utc(upper_utc)
+        lower = ensure_utc(lower_utc) if lower_utc is not None else None
+    except (ValueError, OverflowError) as err:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="journal_timestamp_out_of_range",
+        ) from err
+    # Compare differences rather than shifting bounds to avoid datetime.min/max overflow.
+    if (
+        (lower is not None and lower > upper)
+        or (target - upper) > _BOUND_GRACE
+        or (lower is not None and (lower - target) > _BOUND_GRACE)
+    ):
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="journal_timestamp_out_of_range",
         )
 
 
-def _pick_closest_history_value(states: list[Any], target_utc: datetime) -> float | None:
+def _epoch_to_utc(epoch: float) -> datetime | None:
+    """Convert a finite POSIX epoch timestamp to UTC, or ``None`` if out of range."""
+    try:
+        return datetime.fromtimestamp(epoch, tz=UTC)
+    except OverflowError, OSError, ValueError:
+        return None
+
+
+def _safe_ensure_utc(value: datetime) -> datetime | None:
+    """Normalize ``value`` to UTC, returning ``None`` when conversion overflows bounds."""
+    try:
+        return ensure_utc(value)
+    except OverflowError, ValueError:
+        return None
+
+
+def _clamped_window(target_utc: datetime, half_window: timedelta) -> tuple[datetime, datetime]:
+    """Return ``(start, end)`` around ``target_utc`` clamped to Python's UTC datetime bounds."""
+    start = _UTC_MIN if (target_utc - _UTC_MIN) <= half_window else target_utc - half_window
+    end = _UTC_MAX if (_UTC_MAX - target_utc) <= half_window else target_utc + half_window
+    return start, end
+
+
+def parse_stat_start_utc(raw_start: object) -> datetime | None:
+    """Parse a Recorder Long-Term Statistics ``start`` timestamp (epoch or datetime) to UTC."""
+    if (epoch := strict_finite_float(raw_start)) is not None:
+        return _epoch_to_utc(epoch)
+    if isinstance(raw_start, datetime):
+        return _safe_ensure_utc(raw_start)
+    return None
+
+
+def _parse_history_timestamp(raw_ts: object) -> datetime | None:
+    """Parse a Recorder state ``last_updated`` value (datetime, epoch, or ISO string) to UTC."""
+    if (parsed := parse_stat_start_utc(raw_ts)) is not None:
+        return parsed
+    if isinstance(raw_ts, str):
+        text = raw_ts.strip()
+        if not text:
+            return None
+        try:
+            parsed_str = dt_util.parse_datetime(text)
+        except ValueError, OverflowError:
+            return None
+        return _safe_ensure_utc(parsed_str) if parsed_str is not None else None
+    return None
+
+
+def _pick_closest_history_value(
+    states: Sequence[object],
+    target_utc: datetime,
+) -> float | None:
     """Select the numeric state closest to ``target_utc`` (preferring samples at or before target)."""
+    target = ensure_utc(target_utc)
     best_before: tuple[float, float] | None = None
     best_after: tuple[float, float] | None = None
-    # Recorder returns State objects or dicts with datetime/epoch/ISO timestamps by HA version.
+    # Recorder returns State objects or mappings; state history is sample-and-hold, so the latest
+    # sample at or before target_utc was active at target_utc (future samples are fallback only).
     for st in states:
-        raw_val = getattr(st, "state", None) if not isinstance(st, dict) else st.get("state")
+        if isinstance(st, Mapping):
+            raw_val = st.get("state")
+            raw_ts = st.get("last_updated")
+        else:
+            raw_val = getattr(st, "state", None)
+            raw_ts = getattr(st, "last_updated", None)
         num = opt_float(raw_val)
         if num is None:
             continue
-        raw_ts = (
-            getattr(st, "last_updated", None)
-            if not isinstance(st, dict)
-            else st.get("last_updated")
-        )
-        if isinstance(raw_ts, datetime):
-            st_ts = ensure_utc(raw_ts)
-        elif (epoch := strict_finite_float(raw_ts)) is not None:
-            st_ts = datetime.fromtimestamp(epoch, tz=UTC)
-        elif isinstance(raw_ts, str):
-            parsed = dt_util.parse_datetime(raw_ts)
-            if parsed is None:
-                continue
-            st_ts = ensure_utc(parsed)
-        else:
+        st_ts = _parse_history_timestamp(raw_ts)
+        if st_ts is None:
             continue
-        delta = (st_ts - target_utc).total_seconds()
+        val = num + 0.0
+        delta = (st_ts - target).total_seconds()
         if delta <= 0.0:
             dist = abs(delta)
             if best_before is None or dist < best_before[0]:
-                best_before = (dist, num)
-        else:
-            if best_after is None or delta < best_after[0]:
-                best_after = (delta, num)
+                best_before = (dist, val)
+        elif best_after is None or delta < best_after[0]:
+            best_after = (delta, val)
     if best_before is not None:
         return best_before[1]
     return best_after[1] if best_after is not None else None
 
 
-def parse_stat_start_utc(raw_start: Any) -> datetime | None:
-    """Parse a Recorder Long-Term Statistics ``start`` timestamp (epoch or datetime) to UTC."""
-    if (epoch := strict_finite_float(raw_start)) is not None:
-        return datetime.fromtimestamp(epoch, tz=UTC)
-    if isinstance(raw_start, datetime):
-        return ensure_utc(raw_start)
-    return None
-
-
 def _pick_closest_stat_mean(
-    rows: Sequence[Mapping[str, Any]], target_utc: datetime
+    rows: Sequence[Mapping[str, object]],
+    target_utc: datetime,
 ) -> float | None:
     """Select the Long-Term Statistics ``mean`` value whose bucket is closest to ``target_utc``."""
-    best: tuple[float, float] | None = None
-    target_epoch = target_utc.timestamp()
+    target = ensure_utc(target_utc)
+    best: tuple[tuple[float, int], float] | None = None
     for row in rows:
         num = opt_float(row.get("mean"))
         if num is None:
@@ -136,15 +230,17 @@ def _pick_closest_stat_mean(
         start_utc = parse_stat_start_utc(row.get("start"))
         if start_utc is None:
             continue
-        dist = abs(start_utc.timestamp() - target_epoch)
-        if best is None or dist < best[0]:
-            best = (dist, num)
+        delta = (start_utc - target).total_seconds()
+        # Break equal-distance ties toward the bucket at or before target_utc (contains target).
+        rank = (abs(delta), 0 if delta <= 0.0 else 1)
+        if best is None or rank < best[0]:
+            best = (rank, num + 0.0)
     return best[1] if best is not None else None
 
 
 async def _async_backfill_from_statistics(
     hass: HomeAssistant,
-    recorder: Any,
+    recorder: Recorder,
     missing: dict[str, str],
     target_utc: datetime,
     found: dict[str, float],
@@ -152,25 +248,23 @@ async def _async_backfill_from_statistics(
     try:
         from homeassistant.components.recorder.statistics import statistics_during_period
 
-        for period, half_window in (
-            ("hour", timedelta(hours=2)),
-            ("day", timedelta(days=1)),
-        ):
+        for period, half_window in _LTS_FALLBACK_WINDOWS:
             if not missing:
                 break
+            start_utc, end_utc = _clamped_window(target_utc, half_window)
             raw_stats = await recorder.async_add_executor_job(
                 statistics_during_period,
                 hass,
-                target_utc - half_window,
-                target_utc + half_window,
+                start_utc,
+                end_utc,
                 set(missing.values()),
                 period,
                 None,
                 {"mean"},
             )
-            if isinstance(raw_stats, dict):
+            if isinstance(raw_stats, Mapping):
                 for key, eid in list(missing.items()):
-                    val = _pick_closest_stat_mean(raw_stats.get(eid) or [], target_utc)
+                    val = _pick_closest_stat_mean(raw_stats.get(eid) or (), target_utc)
                     if val is not None:
                         found[key] = val
                         missing.pop(key, None)
@@ -192,6 +286,8 @@ async def async_backfill_climate_context(
     """
     entity_reg = er.async_get(hass)
     entries = er.async_entries_for_config_entry(entity_reg, entry_id)
+    if not entries:
+        return None, None, None
     by_uid = {item.unique_id: item.entity_id for item in entries}
     metric_eids: dict[str, str] = {}
     for key in _CLIMATE_ENTITY_KEYS:
@@ -201,11 +297,17 @@ async def async_backfill_climate_context(
     if not metric_eids:
         return None, None, None
 
+    target = _safe_ensure_utc(target_utc)
+    if target is None:
+        return None, None, None
+
     try:
         from homeassistant.components.recorder import get_instance
 
         recorder = get_instance(hass)
     except Exception:  # noqa: BLE001
+        return None, None, None
+    if recorder is None:
         return None, None, None
 
     found: dict[str, float] = {}
@@ -214,21 +316,22 @@ async def async_backfill_climate_context(
     try:
         from homeassistant.components.recorder.history import get_significant_states
 
+        hist_start, hist_end = _clamped_window(target, _RAW_HISTORY_HALF_WINDOW)
         # include_start_time_state=True catches sensors unchanged inside the +-1h window.
         raw_hist = await recorder.async_add_executor_job(
             get_significant_states,
             hass,
-            target_utc - timedelta(hours=1),
-            target_utc + timedelta(hours=1),
+            hist_start,
+            hist_end,
             list(metric_eids.values()),
             None,
             True,
             False,
             False,
         )
-        if isinstance(raw_hist, dict):
+        if isinstance(raw_hist, Mapping):
             for key, eid in metric_eids.items():
-                val = _pick_closest_history_value(raw_hist.get(eid) or [], target_utc)
+                val = _pick_closest_history_value(raw_hist.get(eid) or (), target)
                 if val is not None:
                     found[key] = val
     except Exception as err:  # noqa: BLE001
@@ -237,11 +340,11 @@ async def async_backfill_climate_context(
     # 2) Long-Term Statistics fallback for metrics outside raw history retention
     missing = {k: eid for k, eid in metric_eids.items() if k not in found}
     if missing:
-        await _async_backfill_from_statistics(hass, recorder, missing, target_utc, found)
+        await _async_backfill_from_statistics(hass, recorder, missing, target, found)
 
-    temp_c = round(found["canopy_temperature"], 2) if "canopy_temperature" in found else None
-    rh_pct = round(found["canopy_humidity"], 1) if "canopy_humidity" in found else None
-    vpd_kpa = round(found["leaf_vpd"], 2) if "leaf_vpd" in found else None
+    temp_c = finite_optional_round(found.get("canopy_temperature"), 2)
+    rh_pct = finite_optional_round(found.get("canopy_humidity"), 1)
+    vpd_kpa = finite_optional_round(found.get("leaf_vpd"), 2)
     return temp_c, rh_pct, vpd_kpa
 
 
@@ -249,16 +352,16 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
     """Return the canonical public dict of one unified journal entry (export, services, widgets)."""
     result: ExportJournalEntry = {
         "entry_id": entry.entry_id,
-        "timestamp_utc": entry.timestamp_utc.isoformat(),
-        "run_day": entry.run_day,
+        "timestamp_utc": ensure_utc(entry.timestamp_utc).isoformat(),
+        "run_day": max(1, int(entry.run_day)),
         "phase": cast(ExportGrowthPhase, entry.phase),
-        "phase_day": entry.phase_day,
+        "phase_day": max(1, int(entry.phase_day)),
         "category": cast(ExportJournalCategory, entry.category),
         "tags": list(entry.tags),
         "text": entry.text,
-        "canopy_temp_c": entry.canopy_temp_c,
-        "canopy_rh_pct": entry.canopy_rh_pct,
-        "leaf_vpd_kpa": entry.leaf_vpd_kpa,
+        "canopy_temp_c": finite_optional_round(entry.canopy_temp_c, 2),
+        "canopy_rh_pct": finite_optional_round(entry.canopy_rh_pct, 1),
+        "leaf_vpd_kpa": finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_paths": list(entry.snapshot_paths),
     }
     if entry.starred:

@@ -52,6 +52,10 @@ from ..engine import (
     evaluate_irrigation_zone,
 )
 from ..entity_state import is_missing_or_unavailable
+from ..runs.entry_runs import (
+    cleared_irrigation_zone_state,
+    is_irrigation_lockout_condition_active,
+)
 from ..telemetry import (
     read_binary,
     read_numeric,
@@ -286,29 +290,14 @@ async def async_clear_zone_lockout(coord: KrautControlCoordinator, subentry_id: 
             subentry_id,
             IrrigationZonePersistentState(),
         )
-        if prev.locked_status is IrrigationZoneStatus.LOCKED_LEAK and coord.is_live_leak_detected():
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="irrigation_lockout_condition_active",
-                translation_placeholders={"growbox": growbox_name, "zone": zone_name},
-            )
-        res_eid = _opt_str(sub.data.get(CONF_RESERVOIR_EMPTY_SENSOR)) if sub is not None else None
-        if (
-            prev.locked_status is IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
-            and res_eid is not None
-            and read_binary(coord.hass, res_eid)
+        if is_irrigation_lockout_condition_active(
+            coord.hass, coord.entry, subentry_id, prev.locked_status
         ):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="irrigation_lockout_condition_active",
                 translation_placeholders={"growbox": growbox_name, "zone": zone_name},
             )
-        # Only zero daily runtime when clearing a daily-cap lockout (else it would re-trip
-        # immediately); preserve actual daily budget spent when clearing other lockouts.
-        reset_daily_cap = prev.locked_status is IrrigationZoneStatus.LOCKED_DAILY_CAP
-        coord.stored_state.irrigation_zones[subentry_id] = IrrigationZonePersistentState(
-            daily_runtime_seconds=0.0 if reset_daily_cap else prev.daily_runtime_seconds,
-            last_completed_watering_at=prev.last_completed_watering_at,
-        )
+        coord.stored_state.irrigation_zones[subentry_id] = cleared_irrigation_zone_state(prev)
         await coord.store.async_save(coord.stored_state)
     await coord.async_refresh()

@@ -18,10 +18,6 @@ from .models import (
     STAGE_PRECISION,
     STAGE_STARTER,
     TIER_CODES,
-    CapabilityItem,
-    DetailSpec,
-    HardwareRecommendation,
-    SetupAdvisorReport,
     serialize_setup_advisor_reports,
 )
 from .recommendations import evaluate_setup_advisor
@@ -41,10 +37,6 @@ __all__ = [
     "STAGE_PRECISION",
     "STAGE_STARTER",
     "TIER_CODES",
-    "CapabilityItem",
-    "DetailSpec",
-    "HardwareRecommendation",
-    "SetupAdvisorReport",
     "build_capability_matrix",
     "evaluate_setup_advisor",
     "serialize_setup_advisor_reports",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import typing
 import zipfile
@@ -37,23 +38,31 @@ from custom_components.kraut_control.const import (
     EXPORT_DIR_NAME,
     JOURNAL_PRESET_TAGS,
     SNAPSHOTS_SUBDIR_NAME,
+    STATISTICS_RESOLUTIONS,
+    STATISTICS_SOURCE_RECORDER_LTS,
 )
 from custom_components.kraut_control.docs_links import docs_git_ref, export_schema_url
+from custom_components.kraut_control.engine.climate_series import LightPeriod
 from custom_components.kraut_control.engine.models import (
     EnergyCounters,
     GeneticsType,
     GrowthPhase,
     OperatingMode,
+    PriorityTier,
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.frontend.export_zip_view import (
     _write_export_zip_to_tempfile,
 )
 from custom_components.kraut_control.persistence import (
+    AiJournalMetadata,
     JournalMedia,
     PhaseRecord,
     RunJournalEntry,
+    RunMetadata,
+    TrichomeReading,
 )
+from custom_components.kraut_control.runs import export_schema as export_schema_mod
 from custom_components.kraut_control.runs.export import (
     EXPORT_SCHEMA_VERSION,
     RUN_SELECTION_ALL,
@@ -66,26 +75,43 @@ from custom_components.kraut_control.runs.export.ai_view import (
     _AI_GROWBOX_KEYS,
     _AI_RUN_BASE_KEYS,
     _AI_RUN_ENERGY_KEYS,
+    _AI_STAT_METRIC_KEYS,
 )
 from custom_components.kraut_control.runs.export_schema import (
     AiExportGrowbox,
+    AiExportMetricStatistics,
+    AiExportPayload,
     AiExportRunBase,
     AiExportRunEnergy,
     ExportGeneticsType,
     ExportGrowbox,
     ExportGrowthPhase,
     ExportJournalCategory,
+    ExportJournalEntry,
+    ExportLightPeriod,
+    ExportMediaSource,
+    ExportMetricStatistics,
     ExportOperatingMode,
     ExportPayload,
+    ExportRecommendationPriority,
     ExportRun,
+    ExportRunStatus,
+    ExportSetupAdvisor,
     ExportSetupAdvisorStatus,
     ExportSetupImportance,
     ExportSetupStage,
     ExportSetupTier,
     ExportSetupTierCode,
+    ExportStatisticsResolution,
+    ExportStatisticsSource,
 )
 from tools import generate_export_schema as schema_gen
-from tools.generate_export_schema import OUTPUT_PATH, SCHEMA_DRAFT_URL, generate_schema_json
+from tools.generate_export_schema import (
+    OUTPUT_PATH,
+    SCHEMA_DRAFT_URL,
+    SCHEMA_SOURCE_PATH,
+    generate_schema_json,
+)
 
 from ._helpers import assert_matches_typeddict, create_tent
 
@@ -169,12 +195,15 @@ def _validate_scalar_constraints(
         assert instance in schema["enum"], f"{path}: {instance!r} not in enum {schema['enum']!r}"
     if isinstance(instance, str) and "format" in schema:
         _validate_format(instance, schema["format"], path)
-    if (
-        isinstance(instance, (int, float))
-        and not isinstance(instance, bool)
-        and "minimum" in schema
-    ):
-        assert instance >= schema["minimum"], f"{path}: {instance} < minimum {schema['minimum']}"
+    if isinstance(instance, (int, float)) and not isinstance(instance, bool):
+        if "minimum" in schema:
+            assert instance >= schema["minimum"], (
+                f"{path}: {instance} < minimum {schema['minimum']}"
+            )
+        if "maximum" in schema:
+            assert instance <= schema["maximum"], (
+                f"{path}: {instance} > maximum {schema['maximum']}"
+            )
 
 
 def _validate_against_schema(
@@ -286,14 +315,24 @@ def test_export_schema_enums_and_ai_allowlists_stay_in_sync() -> None:
         STAGE_PRECISION,
         STAGE_FULL,
     }
+    assert _literal_values(ExportRecommendationPriority) == {
+        f"P{int(tier)}" for tier in PriorityTier
+    }
+    assert _literal_values(ExportStatisticsResolution) == set(STATISTICS_RESOLUTIONS)
+    assert _literal_values(ExportStatisticsSource) == {STATISTICS_SOURCE_RECORDER_LTS}
+    assert _literal_values(ExportLightPeriod) == _literal_values(LightPeriod)
+    assert _literal_values(ExportMediaSource) == {"camera", "upload"}
+    assert _literal_values(ExportRunStatus) == {"active", "completed"}
 
     # AI allowlists are derived from export_schema.py TypedDicts and strictly subset Export*.
     assert _AI_GROWBOX_KEYS == tuple(AiExportGrowbox.__annotations__)
     assert _AI_RUN_BASE_KEYS == tuple(AiExportRunBase.__annotations__)
     assert _AI_RUN_ENERGY_KEYS == tuple(AiExportRunEnergy.__annotations__)
+    assert _AI_STAT_METRIC_KEYS == tuple(AiExportMetricStatistics.__annotations__)
     assert set(_AI_GROWBOX_KEYS) < set(ExportGrowbox.__annotations__)
     assert set(_AI_RUN_BASE_KEYS) < set(ExportRun.__annotations__)
     assert set(_AI_RUN_ENERGY_KEYS) < set(ExportRun.__annotations__)
+    assert set(_AI_STAT_METRIC_KEYS) < set(ExportMetricStatistics.__annotations__)
     assert not (set(_AI_RUN_BASE_KEYS) & set(_AI_RUN_ENERGY_KEYS))
     # Sensitive or local-only fields must never enter AI allowlists.
     assert "entry_id" not in _AI_GROWBOX_KEYS
@@ -303,10 +342,77 @@ def test_export_schema_enums_and_ai_allowlists_stay_in_sync() -> None:
         "notes",
         "journal",
         "snapshots",
-        "timelapse_path",
+        "timelapse_paths",
+        "role_energy_kwh",
     ):
         assert forbidden not in _AI_RUN_BASE_KEYS
         assert forbidden not in _AI_RUN_ENERGY_KEYS
+    for forbidden_stat in ("entity_id", "hourly", "day_night_daily"):
+        assert forbidden_stat not in _AI_STAT_METRIC_KEYS
+
+
+def test_export_schema_module_invariants_and_all_exports() -> None:
+    """``runs/export_schema.py`` stays HA-free, omits future annotations, and exports all types."""
+    tree = ast.parse(
+        SCHEMA_SOURCE_PATH.read_text(encoding="utf-8"),
+        filename=str(SCHEMA_SOURCE_PATH),
+    )
+    defined_types: list[str] = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Import):
+            raise AssertionError(f"Unexpected bare import in export_schema.py: {ast.dump(stmt)}")
+        if isinstance(stmt, ast.ImportFrom):
+            assert stmt.module == "typing", (
+                f"export_schema.py must only import from stdlib typing, found {stmt.module!r}"
+            )
+            imported = {alias.name for alias in stmt.names}
+            assert "Any" not in imported, "export_schema.py must not use Any"
+        elif isinstance(stmt, ast.TypeAlias) and isinstance(stmt.name, ast.Name):
+            defined_types.append(stmt.name.id)
+        elif isinstance(stmt, ast.ClassDef):
+            defined_types.append(stmt.name)
+        elif isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                if isinstance(target, ast.Name) and target.id != "__all__":
+                    defined_types.append(target.id)
+
+    assert export_schema_mod.__all__ == sorted(defined_types)
+
+    # Without ``from __future__ import annotations``, TypedDict.__optional_keys__ resolves
+    # NotRequired[...] accurately at runtime.
+    assert ExportPayload.__optional_keys__ == frozenset(
+        {
+            "$schema",
+            "statistics_source",
+            "statistics_resolution",
+            "statistics_warning",
+            "setup_advisor",
+        }
+    )
+    assert {
+        "active_phase",
+        "expected_harvest_day",
+        "role_energy_kwh",
+        "timelapse_paths",
+    } == ExportRun.__optional_keys__
+    assert {
+        "tags",
+        "body",
+        "starred",
+        "media",
+        "ai_metadata",
+        "trichome_reading",
+        "snapshot_paths",
+    } == ExportJournalEntry.__optional_keys__
+    assert {
+        "coverage_pct",
+        "hourly",
+        "day_night_daily",
+        "day_night_summary",
+    } == ExportMetricStatistics.__optional_keys__
+    assert ExportSetupAdvisor.__optional_keys__ == frozenset({"active_phase"})
+    assert AiExportPayload.__required_keys__ == frozenset({"exported_at", "growbox", "runs"})
+    assert AiExportPayload.__optional_keys__ == frozenset()
 
 
 async def test_real_exports_validate_against_schema_and_key_snapshot(
@@ -728,3 +834,96 @@ def test_markdown_coverage_pct_rejects_non_finite_and_bool() -> None:
     assert "| `temp_ok` | — | — | — | — | 98.5% | °C | 10 |" in rendered
     for bad_metric in ("temp_nan", "temp_inf", "temp_ninf", "temp_bool"):
         assert f"| `{bad_metric}` | — | — | — | — | — | °C | 1 |" in rendered
+
+
+async def test_rich_optional_export_fields_and_ai_view_match_schema_and_typeddicts(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Validate optional journal/run fields (AI metadata, trichomes, harvest day) & AiExportPayload."""
+    hass.config.config_dir = str(tmp_path)
+    schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+    entry = await create_tent(hass, "Rich Schema Tent")
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 8, 12, 12, 0, tzinfo=UTC)
+
+    coord.stored_state.current_run_metadata = RunMetadata(
+        run_name="Summer Harvest",
+        cultivar="Northern Kraut",
+        breeder="Test Breeder",
+        genetics_type="photoperiod",
+        plant_count=4,
+        substrate_note="Living soil",
+        dry_yield_grams=180.5,
+        expected_harvest_day=63,
+    )
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id="j-ai-trich",
+            timestamp_utc=now - timedelta(hours=1),
+            run_day=58,
+            phase=GrowthPhase.LATE_FLOWER.value,
+            phase_day=30,
+            tags=("ai_check", "trichome_check"),
+            text="AI check + trichome inspection",
+            body="Detailed multi-line AI analysis summary.",
+            starred=True,
+            media=(
+                JournalMedia(
+                    file_path="snapshots/rich_schema_tent/run_001/macro.jpg",
+                    captured_at=now - timedelta(hours=1),
+                    source="upload",
+                    camera_id=None,
+                    camera_label=None,
+                    slot_key="journal_upload",
+                    exclude_from_timelapse=True,
+                ),
+            ),
+            ai_metadata=AiJournalMetadata(
+                source="ai",
+                ai_task_entity="ai_task.grow_advisor",
+                language="en",
+                focus="ripeness",
+                included_sections=("live_climate", "statistics"),
+                camera_attached=True,
+                user_photos_attached=1,
+                turn_count=2,
+            ),
+            trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=75, amber_pct=15),
+            canopy_temp_c=23.2,
+            canopy_rh_pct=48.0,
+            leaf_vpd_kpa=1.31,
+        )
+    ]
+
+    payload = await async_build_growbox_export(
+        hass,
+        entry,
+        coord.stored_state,
+        run_selection=RUN_SELECTION_CURRENT,
+        include_statistics=False,
+        include_timelapse=False,
+        now_utc=now,
+    )
+    payload["runs"][0]["timelapse_paths"] = {
+        "primary": "snapshots/rich_schema_tent/run_001/timelapse.gif"
+    }
+
+    _validate_against_schema(payload, schema, root=schema)
+    _assert_payload_matches_typeddicts(payload)
+
+    ai_view = build_ai_export_view(
+        payload,
+        include_energy=True,
+        include_lung_room=False,
+        include_irrigation=False,
+    )
+    assert_matches_typeddict(ai_view, AiExportPayload, label="ai_export_payload")
+    assert "timelapse_paths" not in ai_view["runs"][0]
+    assert "expected_harvest_day" not in ai_view["runs"][0]
+
+    # Verify JSON Schema maximum bounds are enforced by the validator as well.
+    bad_trichome = json.loads(json.dumps(payload))
+    bad_trichome["runs"][0]["journal"][0]["trichome_reading"]["amber_pct"] = 105
+    with pytest.raises(AssertionError, match="> maximum 100"):
+        _validate_against_schema(bad_trichome, schema, root=schema)

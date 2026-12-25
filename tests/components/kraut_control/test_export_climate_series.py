@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import io
 import json
 import zipfile
@@ -1280,12 +1281,17 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
 
     with (
         patch(
+            "custom_components.kraut_control.runs.export.writer.os.link",
+            side_effect=OSError(errno.ENOTSUP, "hard links unsupported"),
+        ),
+        patch(
             "custom_components.kraut_control.runs.export.writer.os.replace",
             side_effect=OSError("boom"),
         ),
         pytest.raises(OSError, match="boom"),
     ):
         _write_unique_text_file(out_dir, "fail_atomic", "json", "{}")
+    assert not (out_dir / "fail_atomic.json").exists()
     assert [p.name for p in out_dir.iterdir() if p.name.startswith(".export_")] == []
 
     # build_timelapse_gif rejects path traversal & symlink frames via verified snapshot target helper.
