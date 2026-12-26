@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from types import MappingProxyType
 from typing import Final
+
+from homeassistant.config_entries import ConfigSubentry
 
 from ....advisors.capabilities import (
     has_dimmable_grow_light,
@@ -19,29 +22,22 @@ from ....bindings import (
     has_role_binding,
 )
 from ....cameras import camera_display_label, resolve_configured_cameras
-from ....coercion import opt_float, opt_str, safe_float
+from ....coercion import opt_float, opt_str, safe_enum, safe_float
 from ....const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTOFLOWER_HOURS_ON,
-    CONF_BASE_PHASE,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
-    CONF_DAY_TEMP_HIGH_C,
-    CONF_DAY_TEMP_LOW_C,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
-    CONF_NIGHT_TEMP_HIGH_C,
-    CONF_NIGHT_TEMP_LOW_C,
     CONF_NOMINAL_PPFD_UMOL,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PPFD_SENSOR,
     CONF_SENSOR_PLACEMENTS,
-    CONF_TARGET_RH_HIGH_PCT,
-    CONF_TARGET_RH_LOW_PCT,
     CONF_TEMP_SENSORS,
     CONF_TENT_DOOR_SENSOR,
     DEFAULT_AUTOFLOWER_HOURS_ON,
@@ -50,6 +46,7 @@ from ....const import (
     OPT_LIGHT_INTENSITY_MODE,
     OPT_MANUAL_TARGET_MODE,
 )
+from ....coordinator.config import profile_from_recipe_subentry
 from ....engine import (
     ActuatorRole,
     GeneticsType,
@@ -60,9 +57,10 @@ from ....engine import (
 )
 from ....i18n import format_band, t, t_or, t_section
 from ....identifiers import custom_recipe_label, entity_unique_id, friendly_entity_name
-from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec
+from ....settings_catalog import GROWBOX_GROUP_SPECS, SettingGroupSpec, get_setting_spec
 from ...schemas import (
     SettingsGroupPayload,
+    SettingsHintTone,
     SettingsInactiveGroup,
     SettingsRowItem,
 )
@@ -81,38 +79,130 @@ from .rows_live import (
     read_entity_id_list,
 )
 
-GROUP_SPEC_BY_KEY: Final[dict[str, SettingGroupSpec]] = {
-    spec.key: spec for spec in GROWBOX_GROUP_SPECS
-}
+__all__ = [
+    "GROUP_SPEC_BY_KEY",
+    "build_appliances_group",
+    "build_auxiliary_safety_group",
+    "build_camera_export_group",
+    "build_circulation_group",
+    "build_climate_vpd_group",
+    "build_exhaust_group",
+    "build_light_group",
+    "build_quiet_hours_group",
+    "build_sensors_group",
+]
+
+GROUP_SPEC_BY_KEY: Final[Mapping[str, SettingGroupSpec]] = MappingProxyType(
+    {spec.key: spec for spec in GROWBOX_GROUP_SPECS}
+)
+
+_APPLIANCE_ROLE_ROWS: Final[tuple[tuple[ActuatorRole, str], ...]] = (
+    (ActuatorRole.HUMIDIFIER, "humidifier"),
+    (ActuatorRole.DEHUMIDIFIER, "dehumidifier"),
+    (ActuatorRole.HEATER, "heater"),
+    (ActuatorRole.COOLER, "cooler"),
+)
+
+_OUTDOOR_OPTION_KEYS: Final[tuple[str, ...]] = (
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
+)
 
 
-def _binding_entity_ids(binding: DeviceBinding) -> list[str]:
-    return [
-        eid
-        for eid in (
+def _strict_bool(raw: object, default: bool) -> bool:
+    """Return ``raw`` when strictly a ``bool``, else ``default``."""
+    return raw if isinstance(raw, bool) else default
+
+
+def _build_bool_scalar_row(ctx: EntryHubCtx, key: str) -> SettingsRowItem:
+    """Build a boolean catalog scalar row with strict-bool option coercion."""
+    spec = get_setting_spec(key)
+    # Match coordinator/config.py strict-bool parsing so strings like "false" never render On.
+    val = _strict_bool(ctx.entry.options.get(spec.option_key), bool(spec.default))
+    return build_catalog_scalar_row(ctx, key, source_mapping={spec.option_key: val})
+
+
+def _build_strict_switch_row(
+    ctx: EntryHubCtx,
+    key: str,
+    *,
+    effective_hint: str | None = None,
+    effective_tone: SettingsHintTone | None = None,
+) -> SettingsRowItem:
+    """Build a live switch row with strict-bool option coercion."""
+    spec = get_setting_spec(key)
+    val = _strict_bool(ctx.entry.options.get(spec.option_key), bool(spec.default))
+    return build_live_switch_row(
+        ctx,
+        key,
+        source_mapping={spec.option_key: val},
+        effective_hint=effective_hint,
+        effective_tone=effective_tone,
+    )
+
+
+def _dedup_entity_ids(raw_ids: Iterable[object]) -> list[str]:
+    """Return stripped non-empty entity IDs deduplicated case-insensitively in order."""
+    ids: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_ids:
+        eid = opt_str(raw)
+        if eid is None or (norm := eid.lower()) in seen:
+            continue
+        seen.add(norm)
+        ids.append(eid)
+    return ids
+
+
+def _binding_entity_ids(
+    binding: DeviceBinding,
+    *,
+    extra_entity_id: object = None,
+) -> list[str]:
+    return _dedup_entity_ids(
+        (
             binding.control,
             binding.mode_select,
             binding.power_switch,
             binding.power_sensor,
+            extra_entity_id,
         )
-        if eid
-    ]
+    )
+
+
+def _summarize_sensor_placements(
+    ctx: EntryHubCtx,
+    raw_placements: object,
+) -> tuple[list[str], list[str]]:
+    """Collect non-canopy placement labels and valid entity-ID keywords."""
+    if not isinstance(raw_placements, Mapping):
+        return [], []
+    placement_labels: Mapping[str, str] = t_section(ctx.lang, "sensor_placements")
+    non_canopy: list[str] = []
+    keywords: list[str] = []
+    for raw_eid, raw_p in raw_placements.items():
+        eid = opt_str(raw_eid)
+        if eid is None:
+            continue
+        keywords.append(eid)
+        placement = opt_str(raw_p)
+        if placement is None:
+            continue
+        norm_p = placement.lower()
+        if norm_p != SensorPlacement.CANOPY.value:
+            p_label = placement_labels.get(norm_p, placement)
+            non_canopy.append(f"{friendly_entity_name(ctx.hass, eid)}: {p_label}")
+    return non_canopy, keywords
 
 
 def build_sensors_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Sensors & Placement Settings Hub group."""
     entry = ctx.entry
-    temp_ids = read_entity_id_list(entry.data.get(CONF_TEMP_SENSORS))
-    rh_ids = read_entity_id_list(entry.data.get(CONF_HUMIDITY_SENSORS))
-    placements_raw = entry.options.get(CONF_SENSOR_PLACEMENTS)
-    placements = placements_raw if isinstance(placements_raw, Mapping) else {}
-    placement_labels: Mapping[str, str] = t_section(ctx.lang, "sensor_placements")
-
-    non_canopy: list[str] = []
-    for eid, raw_p in placements.items():
-        if isinstance(raw_p, str) and raw_p != SensorPlacement.CANOPY.value:
-            p_label = placement_labels.get(raw_p, raw_p)
-            non_canopy.append(f"{friendly_entity_name(ctx.hass, str(eid))}: {p_label}")
+    temp_ids = _dedup_entity_ids(read_entity_id_list(entry.data.get(CONF_TEMP_SENSORS)))
+    rh_ids = _dedup_entity_ids(read_entity_id_list(entry.data.get(CONF_HUMIDITY_SENSORS)))
+    non_canopy, placement_keywords = _summarize_sensor_placements(
+        ctx, entry.options.get(CONF_SENSOR_PLACEMENTS)
+    )
 
     rows = [
         build_entity_ref_row(ctx, "temp_sensors", temp_ids, is_modified=False),
@@ -127,13 +217,36 @@ def build_sensors_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             ),
             default_display=str(ctx.hub["values"]["all_canopy"]),
             is_modified=bool(non_canopy),
-            extra_keywords=" ".join(str(k) for k in placements),
+            extra_keywords=" ".join(placement_keywords),
         ),
         build_catalog_scalar_row(ctx, "fusion_strategy"),
     ]
     return finalize_group(
         GROUP_SPEC_BY_KEY["sensors_placement"], hub=ctx.hub, configured=True, rows=rows
     )
+
+
+def _build_dimmable_light_rows(ctx: EntryHubCtx) -> list[SettingsRowItem]:
+    """Build live dimmer controls for a dimmable or stepped grow light."""
+    avail_modes = [
+        LightIntensityMode.MANUAL_PERCENT.value,
+        LightIntensityMode.PHASE_PRESET.value,
+    ]
+    if opt_str(ctx.entry.options.get(CONF_PPFD_SENSOR)) is not None:
+        avail_modes.append(LightIntensityMode.PPFD_TARGET.value)
+    mode_row, _ = build_live_select_row(
+        ctx,
+        "light_intensity_mode",
+        option_key=OPT_LIGHT_INTENSITY_MODE,
+        default_value=LightIntensityMode.MANUAL_PERCENT.value,
+        available_options=avail_modes,
+    )
+    return [
+        build_live_number_row(ctx, "max_light_intensity", decimals=0),
+        mode_row,
+        build_live_number_row(ctx, "sunrise_ramp_duration", decimals=0),
+        _build_strict_switch_row(ctx, "inspection_dim_enabled"),
+    ]
 
 
 def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
@@ -150,7 +263,11 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="light_photoperiod",
         )
 
-    genetics_raw = str(entry.data.get(CONF_GENETICS_TYPE, GeneticsType.PHOTOPERIOD.value))
+    genetics = safe_enum(
+        GeneticsType,
+        opt_str(entry.data.get(CONF_GENETICS_TYPE)),
+        GeneticsType.PHOTOPERIOD,
+    )
     gen_labels: Mapping[str, str] = ctx.hub["enums"]["genetics_type"]
 
     lights_on = fmt_hhmm_str(entry.data.get(CONF_LIGHTS_ON_TIME), DEFAULT_LIGHTS_ON_TIME)
@@ -174,9 +291,9 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             hub=ctx.hub,
             en_hub=ctx.en_hub,
             key="genetics_type",
-            value_display=gen_labels.get(genetics_raw, genetics_raw),
+            value_display=gen_labels.get(genetics.value, genetics.value),
             default_display=gen_labels.get(GeneticsType.PHOTOPERIOD.value, "Photoperiod"),
-            is_modified=genetics_raw != GeneticsType.PHOTOPERIOD.value,
+            is_modified=genetics is not GeneticsType.PHOTOPERIOD,
         ),
         make_row(
             ctx,
@@ -192,33 +309,10 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
 
     dimmable = has_dimmable_grow_light(coord)
     if dimmable:
-        avail_modes = [
-            LightIntensityMode.MANUAL_PERCENT.value,
-            LightIntensityMode.PHASE_PRESET.value,
-        ]
-        if entry.options.get(CONF_PPFD_SENSOR):
-            avail_modes.append(LightIntensityMode.PPFD_TARGET.value)
-        mode_row, _ = build_live_select_row(
-            ctx,
-            "light_intensity_mode",
-            option_key=OPT_LIGHT_INTENSITY_MODE,
-            default_value=LightIntensityMode.MANUAL_PERCENT.value,
-            available_options=avail_modes,
-        )
-        rows.extend(
-            (
-                build_live_number_row(ctx, "max_light_intensity", decimals=0),
-                mode_row,
-                build_live_number_row(ctx, "sunrise_ramp_duration", decimals=0),
-                build_live_switch_row(ctx, "inspection_dim_enabled"),
-            )
-        )
+        rows.extend(_build_dimmable_light_rows(ctx))
 
     auto_h = safe_float(entry.options.get(CONF_AUTOFLOWER_HOURS_ON), DEFAULT_AUTOFLOWER_HOURS_ON)
-    if (
-        genetics_raw == GeneticsType.AUTOFLOWER.value
-        or abs(auto_h - DEFAULT_AUTOFLOWER_HOURS_ON) > 1e-6
-    ):
+    if genetics is GeneticsType.AUTOFLOWER or abs(auto_h - DEFAULT_AUTOFLOWER_HOURS_ON) > 1e-6:
         rows.append(build_catalog_scalar_row(ctx, "autoflower_hours_on"))
 
     if dimmable:
@@ -244,7 +338,9 @@ def build_exhaust_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             add_hint_key="exhaust",
         )
 
-    akf = bool(entry.data.get(CONF_CARBON_FILTER_INSTALLED, DEFAULT_CARBON_FILTER_INSTALLED))
+    akf = _strict_bool(
+        entry.data.get(CONF_CARBON_FILTER_INSTALLED), DEFAULT_CARBON_FILTER_INSTALLED
+    )
     eff_targets = coord.build_effective_targets()
     akf_hint = str(ctx.hub["hints"]["akf_cap_active"]) if eff_targets.akf_rh_cap_active else None
 
@@ -290,17 +386,65 @@ def build_circulation_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             (
                 build_live_number_row(ctx, "min_circulation_speed", decimals=0),
                 build_live_number_row(ctx, "max_circulation_speed", decimals=0),
-                build_live_switch_row(ctx, "circulation_breeze_variation"),
+                _build_strict_switch_row(ctx, "circulation_breeze_variation"),
             )
         )
     return finalize_group(GROUP_SPEC_BY_KEY["circulation"], hub=ctx.hub, configured=True, rows=rows)
+
+
+def _manual_axis_hint(
+    *,
+    is_manual: bool,
+    axis_enabled: bool,
+    manual_inactive_hint: str | None,
+    axis_disabled_hint: str,
+) -> str | None:
+    if not is_manual:
+        return manual_inactive_hint
+    return None if axis_enabled else axis_disabled_hint
+
+
+def _build_phase_recipe_row(
+    ctx: EntryHubCtx,
+    rec_id: str,
+    sub: ConfigSubentry,
+    *,
+    active_recipe_id: str | None,
+    pct_suffix: str,
+) -> SettingsRowItem:
+    """Build one custom phase-recipe summary row using the controller's resolved bands."""
+    profile = profile_from_recipe_subentry(sub)
+    rec_name = custom_recipe_label(sub)
+    base_label = t_or(ctx.lang, f"phases.{profile.phase.value}", profile.phase.value)
+    day_band = format_band(profile.day_temp_c.low, profile.day_temp_c.high, ctx.lang, decimals=1)
+    night_band = format_band(
+        profile.night_temp_c.low, profile.night_temp_c.high, ctx.lang, decimals=1
+    )
+    rh_band = format_band(
+        profile.target_rh_pct.low, profile.target_rh_pct.high, ctx.lang, decimals=0
+    )
+    is_active = rec_id == active_recipe_id
+    return make_row(
+        ctx,
+        hub=ctx.hub,
+        en_hub=ctx.en_hub,
+        key="phase_recipe",
+        row_id=f"{ctx.entry.entry_id}:phase_recipe:{rec_id}",
+        label_override=rec_name,
+        value_display=f"{base_label} · {day_band} °C / {night_band} °C · {rh_band}{pct_suffix}",
+        is_modified=True,
+        effective_hint=str(ctx.hub["hints"]["recipe_active"]) if is_active else None,
+        effective_tone="ok" if is_active else None,
+        sub_block_id=rec_id,
+        sub_block_label=rec_name,
+    )
 
 
 def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Climate, Leaf-VPD & Custom Phase Recipes Settings Hub group."""
     entry = ctx.entry
     coord = entry.runtime_data.coordinator
-    has_ir = bool(opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR)))
+    has_ir = opt_str(entry.options.get(CONF_IR_LEAF_TEMP_SENSOR)) is not None
     ir_hint = str(ctx.hub["hints"]["ir_leaf_overrides_offset"]) if has_ir else None
     is_manual = coord.stored_state.operating_mode is OperatingMode.MANUAL
     manual_inactive_hint = (
@@ -324,20 +468,23 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         inactive_group=manual_inactive_group,
     )
     active_manual_mode = ManualTargetMode(mode_val)
-    temp_manual_hint = (
-        manual_inactive_hint
-        if not is_manual
-        else (None if active_manual_mode.controls_temperature else axis_disabled_hint)
+    temp_manual_hint = _manual_axis_hint(
+        is_manual=is_manual,
+        axis_enabled=active_manual_mode.controls_temperature,
+        manual_inactive_hint=manual_inactive_hint,
+        axis_disabled_hint=axis_disabled_hint,
     )
-    rh_manual_hint = (
-        manual_inactive_hint
-        if not is_manual
-        else (None if active_manual_mode.controls_rh else axis_disabled_hint)
+    rh_manual_hint = _manual_axis_hint(
+        is_manual=is_manual,
+        axis_enabled=active_manual_mode.controls_rh,
+        manual_inactive_hint=manual_inactive_hint,
+        axis_disabled_hint=axis_disabled_hint,
     )
-    vpd_manual_hint = (
-        manual_inactive_hint
-        if not is_manual
-        else (None if active_manual_mode.controls_vpd else axis_disabled_hint)
+    vpd_manual_hint = _manual_axis_hint(
+        is_manual=is_manual,
+        axis_enabled=active_manual_mode.controls_vpd,
+        manual_inactive_hint=manual_inactive_hint,
+        axis_disabled_hint=axis_disabled_hint,
     )
     # Only attach mode/axis hints to manual_night_temp_drop when enabled in registry so
     # the default-disabled entity keeps its "disabled in HA" guidance hint.
@@ -413,50 +560,19 @@ def build_climate_vpd_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             effective_hint=ir_hint,
             inactive_group=leaf_inactive_group,
         ),
-        build_catalog_scalar_row(ctx, "propagation_dome_used"),
+        _build_bool_scalar_row(ctx, "propagation_dome_used"),
     ]
 
     active_recipe_id = coord.stored_state.custom_recipe_subentry_id
     pct_suffix = f"{t(ctx.lang, 'format.percent_space')}%"
     for rec_id, sub in coord.custom_recipe_subentries.items():
-        d = sub.data
-        rec_name = custom_recipe_label(sub)
-        base_phase = str(d.get(CONF_BASE_PHASE, "early_flower"))
-        base_label = t_or(ctx.lang, f"phases.{base_phase}", base_phase)
-        day_band = format_band(
-            safe_float(d.get(CONF_DAY_TEMP_LOW_C), 22.0),
-            safe_float(d.get(CONF_DAY_TEMP_HIGH_C), 26.0),
-            ctx.lang,
-            decimals=1,
-        )
-        night_band = format_band(
-            safe_float(d.get(CONF_NIGHT_TEMP_LOW_C), 18.0),
-            safe_float(d.get(CONF_NIGHT_TEMP_HIGH_C), 21.0),
-            ctx.lang,
-            decimals=1,
-        )
-        rh_band = format_band(
-            safe_float(d.get(CONF_TARGET_RH_LOW_PCT), 45.0),
-            safe_float(d.get(CONF_TARGET_RH_HIGH_PCT), 55.0),
-            ctx.lang,
-            decimals=0,
-        )
         rows.append(
-            make_row(
+            _build_phase_recipe_row(
                 ctx,
-                hub=ctx.hub,
-                en_hub=ctx.en_hub,
-                key="phase_recipe",
-                row_id=f"{entry.entry_id}:phase_recipe:{rec_id}",
-                label_override=rec_name,
-                value_display=f"{base_label} · {day_band} °C / {night_band} °C · {rh_band}{pct_suffix}",
-                is_modified=True,
-                effective_hint=(
-                    str(ctx.hub["hints"]["recipe_active"]) if rec_id == active_recipe_id else None
-                ),
-                effective_tone="ok" if rec_id == active_recipe_id else None,
-                sub_block_id=rec_id,
-                sub_block_label=rec_name,
+                rec_id,
+                sub,
+                active_recipe_id=active_recipe_id,
+                pct_suffix=pct_suffix,
             )
         )
 
@@ -467,18 +583,14 @@ def build_appliances_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Tent Climate Appliances Settings Hub group."""
     entry = ctx.entry
     rows: list[SettingsRowItem] = []
-    for role, row_key in (
-        (ActuatorRole.HUMIDIFIER, "humidifier"),
-        (ActuatorRole.DEHUMIDIFIER, "dehumidifier"),
-        (ActuatorRole.HEATER, "heater"),
-        (ActuatorRole.COOLER, "cooler"),
-    ):
+    for role, row_key in _APPLIANCE_ROLE_ROWS:
         binding = get_role_binding(entry.data, role)
         if binding is None:
             continue
-        linked = [binding.control]
-        if (pw := get_role_power_sensor(entry.data, role, entry.options)) is not None:
-            linked.append(pw)
+        linked = _binding_entity_ids(
+            binding,
+            extra_entity_id=get_role_power_sensor(entry.data, role, entry.options),
+        )
         rows.append(build_entity_ref_row(ctx, row_key, linked, is_modified=False))
     if not rows:
         return finalize_group(
@@ -515,7 +627,7 @@ def build_quiet_hours_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     )
 
     rows: list[SettingsRowItem] = [
-        build_live_switch_row(
+        _build_strict_switch_row(
             ctx,
             "quiet_hours_enabled",
             effective_hint=q_hint,
@@ -531,51 +643,51 @@ def build_quiet_hours_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     return finalize_group(GROUP_SPEC_BY_KEY["quiet_hours"], hub=ctx.hub, configured=True, rows=rows)
 
 
+def _append_optional_entity_row(
+    ctx: EntryHubCtx,
+    rows: list[SettingsRowItem],
+    option_key: str,
+    row_key: str,
+) -> str | None:
+    """Append an entity-reference row when ``option_key`` holds a non-blank entity ID."""
+    eid = opt_str(ctx.entry.options.get(option_key))
+    if eid is not None:
+        rows.append(build_entity_ref_row(ctx, row_key, eid))
+    return eid
+
+
 def build_auxiliary_safety_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
     """Build the Auxiliary Sensors, Power, Tariff & Safety Settings Hub group."""
     opts = ctx.entry.options
     rows: list[SettingsRowItem] = []
 
-    if ir_eid := opt_str(opts.get(CONF_IR_LEAF_TEMP_SENSOR)):
-        rows.append(build_entity_ref_row(ctx, "ir_leaf_temp_sensor", ir_eid))
+    _append_optional_entity_row(ctx, rows, CONF_IR_LEAF_TEMP_SENSOR, "ir_leaf_temp_sensor")
 
-    if door_eid := opt_str(opts.get(CONF_TENT_DOOR_SENSOR)):
+    if _append_optional_entity_row(ctx, rows, CONF_TENT_DOOR_SENSOR, "tent_door_sensor"):
         rows.extend(
             (
-                build_entity_ref_row(ctx, "tent_door_sensor", door_eid),
-                build_live_switch_row(ctx, "auto_tending_enabled"),
+                _build_strict_switch_row(ctx, "auto_tending_enabled"),
                 build_catalog_scalar_row(ctx, "tent_door_open_delay_seconds"),
             )
         )
 
-    if leak_eid := opt_str(opts.get(CONF_LEAK_SENSOR)):
-        rows.append(build_entity_ref_row(ctx, "leak_sensor", leak_eid))
+    _append_optional_entity_row(ctx, rows, CONF_LEAK_SENSOR, "leak_sensor")
 
-    if ppfd_eid := opt_str(opts.get(CONF_PPFD_SENSOR)):
-        rows.extend(
-            (
-                build_entity_ref_row(ctx, "ppfd_sensor", ppfd_eid),
-                build_catalog_scalar_row(ctx, "lux_to_ppfd_factor"),
-            )
-        )
+    ppfd_eid = _append_optional_entity_row(ctx, rows, CONF_PPFD_SENSOR, "ppfd_sensor")
+    if ppfd_eid is not None:
+        rows.append(build_catalog_scalar_row(ctx, "lux_to_ppfd_factor"))
 
-    # Show nominal_ppfd_umol both alongside a PPFD sensor and when calibrated standalone without one.
-    if ppfd_eid is not None or opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL)) is not None:
+    # Show nominal_ppfd_umol alongside a PPFD sensor or when calibrated standalone (>0).
+    nominal_ppfd = opt_float(opts.get(CONF_NOMINAL_PPFD_UMOL))
+    if ppfd_eid is not None or (nominal_ppfd is not None and nominal_ppfd > 0.0):
         rows.append(build_catalog_scalar_row(ctx, "nominal_ppfd_umol"))
 
-    if co2_eid := opt_str(opts.get(CONF_CO2_SENSOR)):
-        rows.append(build_entity_ref_row(ctx, "co2_sensor", co2_eid))
+    _append_optional_entity_row(ctx, rows, CONF_CO2_SENSOR, "co2_sensor")
 
-    outdoor_eids = [
-        eid
-        for k in (CONF_OUTDOOR_WEATHER_ENTITY, CONF_OUTDOOR_HUMIDITY_SENSOR)
-        if (eid := opt_str(opts.get(k))) is not None
-    ]
-    if outdoor_eids:
+    if outdoor_eids := _dedup_entity_ids(opts.get(k) for k in _OUTDOOR_OPTION_KEYS):
         rows.append(build_entity_ref_row(ctx, "outdoor_sensors", outdoor_eids))
 
-    if ai_eid := opt_str(opts.get(CONF_AI_TASK_ENTITY)):
-        rows.append(build_entity_ref_row(ctx, "ai_task_entity", ai_eid))
+    _append_optional_entity_row(ctx, rows, CONF_AI_TASK_ENTITY, "ai_task_entity")
 
     if power_eids := collect_entry_power_sensors(ctx.entry):
         rows.append(build_entity_ref_row(ctx, "power_sensors", power_eids))
@@ -604,9 +716,11 @@ def build_camera_export_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
             )
         )
         cam_keywords = " ".join(
-            part
-            for cam, lbl in zip(cameras, cam_labels, strict=True)
-            for part in (cam.entity_id, lbl)
+            dict.fromkeys(
+                part
+                for cam, lbl in zip(cameras, cam_labels, strict=True)
+                for part in (cam.entity_id, lbl)
+            )
         )
         rows.extend(
             (
@@ -621,13 +735,13 @@ def build_camera_export_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
                 ),
                 build_catalog_scalar_row(ctx, "camera_view"),
                 build_catalog_scalar_row(ctx, "camera_snapshots_per_day"),
-                build_catalog_scalar_row(ctx, "camera_timelapse_gif"),
+                _build_bool_scalar_row(ctx, "camera_timelapse_gif"),
             )
         )
 
     rows.extend(
         (
-            build_catalog_scalar_row(ctx, "auto_export_on_finish"),
+            _build_bool_scalar_row(ctx, "auto_export_on_finish"),
             build_catalog_scalar_row(ctx, "auto_export_format"),
         )
     )

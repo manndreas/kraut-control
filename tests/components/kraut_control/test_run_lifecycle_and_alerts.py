@@ -98,6 +98,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     ws_handlers = hass.data["websocket_api"]
     ws_handler, _ = ws_handlers[WS_TYPE_DASHBOARD_CONFIG]
     mock_conn = MagicMock()
+    mock_conn.user.is_admin = True
     ws_handler(hass, mock_conn, {"id": 42, "type": WS_TYPE_DASHBOARD_CONFIG})
     ws_payload = mock_conn.send_result.call_args[0][1]
     assert len(ws_payload["views"]) == 9

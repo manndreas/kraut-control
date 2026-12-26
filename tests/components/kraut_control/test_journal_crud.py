@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
@@ -1675,20 +1676,14 @@ async def test_journal_snapshot_http_caching_zip_cleanup_and_timestamp_guards(
     symlink_path.unlink()
 
     # _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
-    orig_write = zipfile.ZipFile.write
+    orig_open = os.open
 
-    def _flaky_write(
-        self: zipfile.ZipFile,
-        filename: Any,
-        arcname: Any = None,
-        compress_type: Any = None,
-        compresslevel: Any = None,
-    ) -> None:
-        if str(filename).endswith("day012_s2.jpg"):
+    def _flaky_open(path: Any, flags: int, mode: int = 0o777) -> int:
+        if str(path).endswith("day012_s2.jpg"):
             raise FileNotFoundError("vanished during zip")
-        orig_write(self, filename, arcname, compress_type, compresslevel)
+        return orig_open(path, flags, mode)
 
-    with patch.object(zipfile.ZipFile, "write", new=_flaky_write):
+    with patch("custom_components.kraut_control.frontend.export_zip_view.os.open", new=_flaky_open):
         zip_tmp, zip_size = _write_export_zip_to_tempfile(
             export_dir=export_dir,
             growbox_name="R8 Sec Tent",

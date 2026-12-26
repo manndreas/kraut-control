@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers import issue_registry as ir
@@ -634,10 +634,15 @@ async def test_async_remove_entry_cleans_repairs_store_sidebar_and_notifies_fron
     )
 
     signals: list[tuple[str | None, str]] = []
+
+    @callback
+    def _on_frontend_update(eid: str | None, topic: str) -> None:
+        signals.append((eid, topic))
+
     unsub = async_dispatcher_connect(
         hass,
         SIGNAL_FRONTEND_UPDATE,
-        lambda eid, topic: signals.append((eid, topic)),
+        _on_frontend_update,
     )
     try:
         with patch(

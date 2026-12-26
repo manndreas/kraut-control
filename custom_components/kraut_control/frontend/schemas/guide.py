@@ -58,7 +58,6 @@ class TentZoneEntityRef(TypedDict):
     """Irrigation zone entity references for a tent."""
 
     name: str
-    label: NotRequired[str]
     substrate: str
     vwc: NotRequired[str | None]
     ec: NotRequired[str | None]
@@ -225,13 +224,14 @@ class SetupAdvisorReport(TypedDict):
     warmup_hours: NotRequired[float]
     warmup_complete: NotRequired[bool]
     i18n: NotRequired[dict[str, SetupAdvisorLocaleData]]
+    # Top-level fallbacks support single-locale/legacy configs when ``i18n`` is absent.
     capabilities: NotRequired[list[SetupCapabilityItem]]
     recommendations: NotRequired[list[SetupRecommendationItem]]
     setup_stage_label: NotRequired[str]
 
 
 class FieldGuideConfig(TypedDict):
-    """Payload for ``kraut_control/field_guide_config``."""
+    """Payload for ``kraut_control/field_guide_config`` and Lovelace card config."""
 
     type: NotRequired[str]
     language: NotRequired[str]
@@ -295,6 +295,7 @@ class StatusAlertConfigPayload(TypedDict):
     navigation_path: NotRequired[str]
     active_state: NotRequired[str]
     above: NotRequired[float]
+    error_above: NotRequired[float]
 
 
 class PhaseTipPayload(TypedDict):

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+import asyncio
+import logging
+from typing import Final
 
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -10,8 +12,10 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.typing import NoEventData
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import DOMAIN
@@ -71,44 +75,121 @@ __all__ = [
     "build_view_config",
 ]
 
-_WS_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_ws_registered")
-_LIFECYCLE_LISTENER_KEY: HassKey[bool] = HassKey("kraut_control_frontend_lifecycle_listener")
-_ER_SYNC_REGISTERED_KEY: HassKey[bool] = HassKey("kraut_control_frontend_er_sync_registered")
-_EXPORT_CLEANUP_DONE_KEY: HassKey[bool] = HassKey("kraut_control_frontend_export_cleanup_done")
+_LOGGER: Final = logging.getLogger(__name__)
+_WS_REGISTERED_KEY: Final[HassKey[bool]] = HassKey("kraut_control_frontend_ws_registered")
+_LIFECYCLE_LISTENER_KEY: Final[HassKey[bool]] = HassKey("kraut_control_frontend_lifecycle_listener")
+_ER_SYNC_REGISTERED_KEY: Final[HassKey[bool]] = HassKey("kraut_control_frontend_er_sync_registered")
+_EXPORT_CLEANUP_DONE_KEY: Final[HassKey[bool]] = HassKey(
+    "kraut_control_frontend_export_cleanup_done"
+)
+_EXPORT_CLEANUP_LOCK_KEY: Final[HassKey[asyncio.Lock]] = HassKey(
+    "kraut_control_frontend_export_cleanup_lock"
+)
+# Non-running config-entry states that can leave an orphaned sidebar panel behind.
 _UNLOADED_SYNC_STATES: Final[frozenset[ConfigEntryState]] = frozenset(
     {
         ConfigEntryState.NOT_LOADED,
         ConfigEntryState.SETUP_ERROR,
         ConfigEntryState.SETUP_RETRY,
         ConfigEntryState.FAILED_UNLOAD,
+        ConfigEntryState.MIGRATION_ERROR,
     }
 )
 
 
+def _bind_stop_cleanup(
+    hass: HomeAssistant,
+    key: HassKey[bool],
+    unsub: CALLBACK_TYPE,
+) -> None:
+    """Attach a one-time HA stop listener to ``unsub`` and mark ``key`` only after success."""
+
+    @callback
+    def _on_stop(_event: Event[NoEventData]) -> None:
+        hass.data.pop(key, None)
+        unsub()
+
+    try:
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_stop)
+    except BaseException:
+        unsub()
+        raise
+    hass.data[key] = True
+
+
+def _register_ws_commands_once(hass: HomeAssistant) -> None:
+    """Register KrautControl WebSocket commands once per HA instance."""
+    if hass.data.get(_WS_REGISTERED_KEY):
+        return
+    register_ws_commands(hass)
+    hass.data[_WS_REGISTERED_KEY] = True
+
+
+def _register_lifecycle_listener(hass: HomeAssistant) -> None:
+    """Sync the sidebar dashboard whenever a KrautControl entry enters a non-running state."""
+    if hass.data.get(_LIFECYCLE_LISTENER_KEY):
+        return
+
+    @callback
+    def _on_config_entry_changed[T](change: ConfigEntryChange, entry: ConfigEntry[T]) -> None:
+        if hass.is_stopping or entry.domain != DOMAIN:
+            return
+        if change is ConfigEntryChange.UPDATED and entry.state in _UNLOADED_SYNC_STATES:
+            hass.async_create_task(
+                async_sync_sidebar_dashboard(hass),
+                name=f"{DOMAIN}_sidebar_sync",
+            )
+
+    unsub = async_dispatcher_connect(
+        hass,
+        SIGNAL_CONFIG_ENTRY_CHANGED,
+        _on_config_entry_changed,
+    )
+    _bind_stop_cleanup(hass, _LIFECYCLE_LISTENER_KEY, unsub)
+
+
+def _register_entity_registry_sync_once(hass: HomeAssistant) -> None:
+    """Register entity-registry sidebar sync once with clean HA shutdown teardown."""
+    if hass.data.get(_ER_SYNC_REGISTERED_KEY):
+        return
+    unsub = register_entity_registry_sync(hass)
+    _bind_stop_cleanup(hass, _ER_SYNC_REGISTERED_KEY, unsub)
+
+
+def _get_export_cleanup_lock(hass: HomeAssistant) -> asyncio.Lock:
+    """Return the per-HA lock serializing startup stale export ZIP cleanup."""
+    lock = hass.data.get(_EXPORT_CLEANUP_LOCK_KEY)
+    if lock is None:
+        lock = asyncio.Lock()
+        hass.data[_EXPORT_CLEANUP_LOCK_KEY] = lock
+    return lock
+
+
+async def _async_cleanup_stale_exports_once(hass: HomeAssistant) -> None:
+    """Clean up stale export temp ZIPs once per HA instance without aborting setup."""
+    if hass.data.get(_EXPORT_CLEANUP_DONE_KEY) or hass.is_stopping:
+        return
+    # Serialize concurrent multi-tent setups so startup cleanup runs once without racing on .tmp/.
+    async with _get_export_cleanup_lock(hass):
+        if hass.data.get(_EXPORT_CLEANUP_DONE_KEY) or hass.is_stopping:
+            return
+        try:
+            await async_cleanup_stale_export_temp_files(hass)
+        except Exception:
+            _LOGGER.warning(
+                "Failed cleaning up stale export temp files during frontend setup",
+                exc_info=True,
+            )
+            return
+        hass.data[_EXPORT_CLEANUP_DONE_KEY] = True
+
+
 async def async_setup_frontend(hass: HomeAssistant) -> None:
     """Register WebSocket commands, static frontend assets, and lifecycle hooks idempotently."""
-    if not hass.data.get(_WS_REGISTERED_KEY):
-        register_ws_commands(hass)
-        hass.data[_WS_REGISTERED_KEY] = True
-
-    if not hass.data.get(_LIFECYCLE_LISTENER_KEY):
-
-        @callback
-        def _on_config_entry_changed(change: ConfigEntryChange, entry: ConfigEntry[Any]) -> None:
-            if entry.domain != DOMAIN:
-                return
-            if change is ConfigEntryChange.UPDATED and entry.state in _UNLOADED_SYNC_STATES:
-                hass.async_create_task(async_sync_sidebar_dashboard(hass))
-
-        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _on_config_entry_changed)
-        hass.data[_LIFECYCLE_LISTENER_KEY] = True
-
-    if not hass.data.get(_ER_SYNC_REGISTERED_KEY):
-        register_entity_registry_sync(hass)
-        hass.data[_ER_SYNC_REGISTERED_KEY] = True
-
+    if hass.is_stopping:
+        return
+    _register_ws_commands_once(hass)
+    _register_lifecycle_listener(hass)
+    _register_entity_registry_sync_once(hass)
     await async_register_static_assets(hass)
-
-    if not hass.data.get(_EXPORT_CLEANUP_DONE_KEY):
-        await async_cleanup_stale_export_temp_files(hass)
-        hass.data[_EXPORT_CLEANUP_DONE_KEY] = True
+    await _async_cleanup_stale_exports_once(hass)

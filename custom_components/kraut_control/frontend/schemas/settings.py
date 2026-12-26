@@ -37,8 +37,9 @@ class SettingsOptionControl(TypedDict):
     """Inline validated ``entry.options`` control metadata."""
 
     value_type: SettingsOptionValueType
-    raw_value: float | int | bool | str
-    default_value: float | int | bool | str
+    # PEP 484 treats int as float; omitting int avoids ``number | number`` in ws_types.ts.
+    raw_value: float | bool | str
+    default_value: float | bool | str
     min: NotRequired[float | None]
     max: NotRequired[float | None]
     step: NotRequired[float | None]
@@ -133,7 +134,7 @@ class SettingsUpdateResultPayload(TypedDict):
     ok: bool
     entry_id: str
     key: str
-    value: float | int | bool | str
+    value: float | bool | str
     reloaded: bool
 
 
@@ -145,8 +146,8 @@ class SettingsExportPayload(TypedDict):
     growbox: str
     entry_id: str
     diff_count: int
-    diff: dict[str, float | int | bool | str]
-    all_settings: dict[str, float | int | bool | str]
+    diff: dict[str, float | bool | str]
+    all_settings: dict[str, float | bool | str]
 
 
 class SettingsImportDiffItem(TypedDict):

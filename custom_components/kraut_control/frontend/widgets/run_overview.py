@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ...advisors.capabilities import compute_live_growbox_power_watts, has_energy_data
+from ...coercion import (
+    clamp_finite_float,
+    ensure_utc,
+    is_strict_int,
+    safe_float,
+    strict_finite_float,
+)
 from ...coercion import days_since as _days_since
 from ...coercion import opt_str as _opt_str
-from ...coercion import safe_float
 from ...const import (
+    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CONF_AUTOFLOWER_HOURS_ON,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_GENETICS_TYPE,
@@ -32,7 +41,6 @@ from ...engine import (
     ActuatorRole,
     GeneticsType,
     GrowthPhase,
-    PersistentCounters,
     carbon_filter_wear_multiplier,
     default_phase_plan_days,
     is_phase_plan_due,
@@ -40,14 +48,13 @@ from ...engine import (
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or
-from ...persistence import StoredGrowboxState
 from ...runs.metrics import resolve_run_display_name
 from ...runs.snapshots import unique_run_media
 from ..schemas import (
-    HarvestSlotPreference,
     RunCarbonFilterPayload,
     RunEnergyPayload,
     RunEnergyRoleItem,
+    RunForecastMethod,
     RunHarvestReadinessPayload,
     RunLatestTrichomeReading,
     RunLimitingFactor,
@@ -66,6 +73,79 @@ from .light_cycle import _serialize_lights_on_shift
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+    from ...engine import ControllerConfig, EffectivePhaseTargets, PersistentCounters
+    from ...engine.harvest import TrichomeTrend
+    from ...persistence import StoredGrowboxState
+
+__all__ = ["build_run_overview_response"]
+
+_TRICHOME_PCT_TOTAL: Final = 100
+
+
+def _optional_utc(value: datetime | None) -> datetime | None:
+    """Normalize an optional ``datetime`` to UTC."""
+    return ensure_utc(value) if value is not None else None
+
+
+def _format_utc_iso(value: datetime | None) -> str | None:
+    """Normalize an optional ``datetime`` to a UTC ISO-8601 string."""
+    utc = _optional_utc(value)
+    return utc.isoformat() if utc is not None else None
+
+
+def _non_negative_finite(value: object, default: float = 0.0) -> float:
+    """Return a finite non-negative float (normalizing ``-0.0``), else ``default``."""
+    parsed = strict_finite_float(value)
+    return parsed + 0.0 if parsed is not None and parsed >= 0.0 else default
+
+
+def _positive_finite(value: object, default: float) -> float:
+    """Return a finite strictly positive float, else ``default``."""
+    parsed = strict_finite_float(value)
+    return parsed + 0.0 if parsed is not None and parsed > 0.0 else default
+
+
+def _round_finite_opt(value: object, ndigits: int) -> float | None:
+    """Round a finite number to ``ndigits`` decimals (no ``-0.0``), else ``None``."""
+    parsed = strict_finite_float(value)
+    return round(parsed, ndigits) + 0.0 if parsed is not None else None
+
+
+def _round_non_negative_opt(value: object, ndigits: int) -> float | None:
+    """Round a finite non-negative number to ``ndigits`` decimals (no ``-0.0``), else ``None``."""
+    parsed = strict_finite_float(value)
+    if parsed is None or parsed < 0.0:
+        return None
+    return round(parsed, ndigits) + 0.0
+
+
+def _plausible_rh(value: object) -> float | None:
+    """Return finite RH percentage in ``[0.0, 100.0]`` (no ``-0.0``), else ``None``."""
+    parsed = strict_finite_float(value)
+    if parsed is None or not 0.0 <= parsed <= 100.0:
+        return None
+    return parsed + 0.0
+
+
+def _round_rh_opt(value: object) -> float | None:
+    """Round a plausible finite RH percentage to 1 decimal (no ``-0.0``), else ``None``."""
+    parsed = _plausible_rh(value)
+    return round(parsed, 1) + 0.0 if parsed is not None else None
+
+
+def _non_negative_int(value: object, default: int = 0) -> int:
+    """Return strict int ``>= 0``, falling back to ``default`` on invalid or bool values."""
+    return value if is_strict_int(value) and value >= 0 else default
+
+
+def _optional_positive_int(value: object) -> int | None:
+    """Return strict int ``>= 1``, else ``None``."""
+    return value if is_strict_int(value) and value >= 1 else None
+
+
+def _optional_non_negative_int(value: object) -> int | None:
+    """Return strict int ``>= 0``, else ``None``."""
+    return value if is_strict_int(value) and value >= 0 else None
 
 
 def _resolve_live_power(
@@ -79,22 +159,38 @@ def _resolve_live_power(
     live = compute_live_growbox_power_watts(
         hass, coord=coord, power_sensor_eid=power_sensor_eid, data=data
     )
-    watts = round(live.total_w, 0) if live.total_w is not None else None
-    return watts, live.clickable_entity_id, live.is_unavailable, live.configured_sensor_ids
+    configured_eids = [
+        eid for raw in live.configured_sensor_ids if (eid := _opt_str(raw)) is not None
+    ]
+    watts = None if live.is_unavailable else _round_non_negative_opt(live.total_w, 0)
+    is_unavailable = bool(live.is_unavailable) or (bool(configured_eids) and watts is None)
+    return watts, _opt_str(live.clickable_entity_id), is_unavailable, configured_eids
 
 
 def _build_role_energy_breakdown(
-    role_energy_kwh: tuple[tuple[str, float], ...],
+    role_energy_kwh: Sequence[tuple[str, float]],
     *,
     lang: str,
 ) -> list[RunEnergyRoleItem]:
     """Build sorted percentage breakdown of accumulated run energy by device role."""
-    positive = [(role, float(kwh)) for role, kwh in role_energy_kwh if role and kwh > 0.0]
-    total = sum(kwh for _, kwh in positive)
-    if total <= 0.0:
+    totals: dict[str, float] = {}
+    for raw_role, raw_kwh in role_energy_kwh:
+        cleaned_role = _opt_str(raw_role)
+        kwh = strict_finite_float(raw_kwh)
+        if cleaned_role is None or kwh is None or kwh <= 0.0:
+            continue
+        role_key = cleaned_role.lower()
+        totals[role_key] = totals.get(role_key, 0.0) + kwh
+
+    total = sum(totals.values())
+    if not math.isfinite(total) or total <= 0.0:
         return []
     # Drop sub-0.05% rounding dust so legends never display misleading "0%" entries.
-    meaningful = [(role, kwh) for role, kwh in positive if round((kwh / total) * 100.0, 1) > 0.0]
+    meaningful = [
+        (role, kwh) for role, kwh in totals.items() if round((kwh / total) * 100.0, 1) > 0.0
+    ]
+    if not meaningful:
+        return []
     meaningful_total = sum(kwh for _, kwh in meaningful)
     meaningful.sort(key=lambda item: (-item[1], item[0]))
     other_label = t_or(lang, "backend_widgets.run.role_other", "Other / shared")
@@ -106,8 +202,8 @@ def _build_role_energy_breakdown(
                 if role == "other"
                 else t_or(lang, f"logbook.roles.{role}", role.replace("_", " "))
             ),
-            "kwh": round(kwh, 2),
-            "pct": round((kwh / meaningful_total) * 100.0, 1),
+            "kwh": round(kwh, 2) + 0.0,
+            "pct": round((kwh / meaningful_total) * 100.0, 1) + 0.0,
         }
         for role, kwh in meaningful
     ]
@@ -120,6 +216,8 @@ def _build_energy_payload(
     now_utc: datetime,
     active_phase: GrowthPhase,
     genetics: GeneticsType,
+    targets: EffectivePhaseTargets,
+    custom_plan: Mapping[str, int] | None,
     data: GrowboxCoordinatorData | None,
 ) -> RunEnergyPayload:
     """Serialize run/lifetime energy, costs, live wattage, and transparent forecast."""
@@ -127,24 +225,31 @@ def _build_energy_payload(
     coord = ctx.coordinator
     entry = ctx.entry
     lang = ctx.language
-    price = max(
-        0.0,
-        safe_float(
-            entry.options.get(CONF_ELECTRICITY_PRICE_PER_KWH, DEFAULT_ELECTRICITY_PRICE_PER_KWH),
-            DEFAULT_ELECTRICITY_PRICE_PER_KWH,
-        ),
+    price = (
+        max(
+            0.0,
+            safe_float(
+                entry.options.get(
+                    CONF_ELECTRICITY_PRICE_PER_KWH,
+                    DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+                ),
+                DEFAULT_ELECTRICITY_PRICE_PER_KWH,
+            ),
+        )
+        + 0.0
     )
     autoflower_h = safe_float(
         entry.options.get(CONF_AUTOFLOWER_HOURS_ON, DEFAULT_AUTOFLOWER_HOURS_ON),
         DEFAULT_AUTOFLOWER_HOURS_ON,
     )
-    raw_run_kwh = max(0.0, counters.energy.energy_kwh_current_run)
-    run_kwh = round(raw_run_kwh, 2)
-    lifetime_kwh = round(max(run_kwh, counters.energy.lifetime_energy_kwh), 2)
+    raw_run_kwh = _non_negative_finite(counters.energy.energy_kwh_current_run)
+    run_kwh = round(raw_run_kwh, 2) + 0.0
+    raw_lifetime_kwh = _non_negative_finite(counters.energy.lifetime_energy_kwh)
+    lifetime_kwh = round(max(raw_run_kwh, raw_lifetime_kwh), 2) + 0.0
     # Match KrautControlRunCostSensor and project_run_electricity_cost by multiplying unrounded kWh.
-    run_cost = round(raw_run_kwh * price, 2)
+    raw_cost = raw_run_kwh * price
+    run_cost = round(raw_cost, 2) + 0.0 if math.isfinite(raw_cost) else 0.0
 
-    targets = coord.build_effective_targets()
     stored = coord.stored_state
     forecast = compute_run_energy_projection(
         counters=counters,
@@ -152,19 +257,38 @@ def _build_energy_payload(
         active_phase=active_phase,
         genetics=genetics,
         price_per_kwh=price,
-        phase_plan=stored.current_run_phase_plan,
+        phase_plan=custom_plan,
         autoflower_hours_on=autoflower_h,
-        active_hours_on=getattr(targets, "hours_on", None),
-        active_light_intensity_pct=getattr(targets, "default_light_intensity_pct", None),
+        active_hours_on=targets.hours_on,
+        active_light_intensity_pct=targets.default_light_intensity_pct,
         phase_history=stored.current_run_phase_history,
         run_history=stored.run_history,
         cache=coord.read_model_cache,
         state_revision=coord.state_revision,
     )
     projection = forecast.projection
-    remaining_days = forecast.assumed_remaining_days
-    warmup_complete = forecast.warmup_complete
-    warmup_remaining_h = forecast.warmup_remaining_hours
+    projected_cost = (
+        _round_non_negative_opt(projection.projected_total_cost, 2)
+        if projection is not None
+        else None
+    )
+    forecast_method: RunForecastMethod | None
+    if projection is not None and projected_cost is not None:
+        projected_cost_low = _round_non_negative_opt(projection.projected_total_cost_low, 2)
+        projected_cost_high = _round_non_negative_opt(projection.projected_total_cost_high, 2)
+        projected_total_kwh = _round_non_negative_opt(projection.projected_total_kwh, 2)
+        forecast_method = projection.forecast_method
+        avg_daily_cost = _round_non_negative_opt(projection.avg_daily_cost, 2)
+    else:
+        projected_cost_low = None
+        projected_cost_high = None
+        projected_total_kwh = None
+        forecast_method = None
+        avg_daily_cost = None
+
+    remaining_days = _non_negative_int(forecast.assumed_remaining_days)
+    warmup_complete = bool(forecast.warmup_complete) and projected_cost is not None
+    warmup_remaining_h = _non_negative_finite(forecast.warmup_remaining_hours)
 
     role_breakdown = _build_role_energy_breakdown(counters.energy.role_energy_kwh, lang=lang)
 
@@ -175,7 +299,7 @@ def _build_energy_payload(
         power_sensor_eid=power_sensor_eid,
         data=data,
     )
-    currency = str(getattr(hass.config, "currency", "EUR") or "EUR")
+    currency = _opt_str(getattr(getattr(hass, "config", None), "currency", None)) or "EUR"
 
     payload: RunEnergyPayload = {
         "live_power_w": live_power_w,
@@ -185,25 +309,21 @@ def _build_energy_payload(
         "run_energy_kwh": run_kwh,
         "lifetime_energy_kwh": lifetime_kwh,
         "run_cost": run_cost,
-        "projected_cost": projection.projected_total_cost if projection is not None else None,
-        "projected_cost_low": (
-            projection.projected_total_cost_low if projection is not None else None
-        ),
-        "projected_cost_high": (
-            projection.projected_total_cost_high if projection is not None else None
-        ),
-        "projected_total_kwh": projection.projected_total_kwh if projection is not None else None,
-        "forecast_method": projection.forecast_method if projection is not None else None,
-        "avg_daily_cost": projection.avg_daily_cost if projection is not None else None,
+        "projected_cost": projected_cost,
+        "projected_cost_low": projected_cost_low,
+        "projected_cost_high": projected_cost_high,
+        "projected_total_kwh": projected_total_kwh,
+        "forecast_method": forecast_method,
+        "avg_daily_cost": avg_daily_cost,
         "assumed_remaining_days": remaining_days,
         "warmup_complete": warmup_complete,
         "warmup_remaining_hours": warmup_remaining_h,
         "currency": currency,
-        "tariff_per_kwh": round(price, 4),
-        "run_energy_entity_id": ctx.entity_id("run_energy"),
-        "lifetime_energy_entity_id": ctx.entity_id("lifetime_energy"),
-        "run_cost_entity_id": ctx.entity_id("run_electricity_cost"),
-        "projected_cost_entity_id": ctx.entity_id("projected_run_electricity_cost"),
+        "tariff_per_kwh": round(price, 4) + 0.0,
+        "run_energy_entity_id": _opt_str(ctx.entity_id("run_energy")),
+        "lifetime_energy_entity_id": _opt_str(ctx.entity_id("lifetime_energy")),
+        "run_cost_entity_id": _opt_str(ctx.entity_id("run_electricity_cost")),
+        "projected_cost_entity_id": _opt_str(ctx.entity_id("projected_run_electricity_cost")),
     }
     if role_breakdown:
         payload["role_breakdown"] = role_breakdown
@@ -214,6 +334,7 @@ def _build_phase_plan_payload(
     ctx: WidgetContext,
     *,
     stored: StoredGrowboxState,
+    custom_plan: Mapping[str, int] | None,
     active_phase: GrowthPhase,
     phase_day: int,
     genetics: GeneticsType,
@@ -221,21 +342,25 @@ def _build_phase_plan_payload(
     """Serialize editable per-run phase-duration timeline and advisory due indicator."""
     lang = ctx.language
     defaults = default_phase_plan_days(genetics)
-    custom_map = stored.current_run_phase_plan
-    resolved = resolve_phase_plan_days(genetics, custom_map)
+    resolved = resolve_phase_plan_days(genetics, custom_plan)
     active_due, active_planned = is_phase_plan_due(
         active_phase=active_phase,
         phase_day=phase_day,
         genetics=genetics,
-        custom_plan=custom_map,
+        custom_plan=custom_plan,
     )
 
     completed_days_by_phase: dict[str, int] = {}
     for rec in stored.current_run_phase_history:
-        if rec.ended_at is not None and rec.duration_days is not None:
-            completed_days_by_phase[rec.phase] = completed_days_by_phase.get(rec.phase, 0) + max(
-                1, int(rec.duration_days)
-            )
+        if rec.ended_at is None or not is_strict_int(rec.duration_days):
+            continue
+        phase_key = _opt_str(rec.phase)
+        if phase_key is None:
+            continue
+        norm_key = phase_key.lower()
+        completed_days_by_phase[norm_key] = completed_days_by_phase.get(norm_key, 0) + max(
+            1, rec.duration_days
+        )
 
     active_idx = (
         PLAN_PHASES.index(active_phase) if active_phase in PLAN_PHASES else len(PLAN_PHASES)
@@ -273,8 +398,32 @@ def _build_phase_plan_payload(
         "is_custom": any(item["is_custom"] for item in items),
         "active_phase_due": active_due,
         "active_planned_days": active_planned,
-        "phase_plan_due_entity_id": ctx.entity_id("phase_plan_due"),
+        "phase_plan_due_entity_id": _opt_str(ctx.entity_id("phase_plan_due")),
     }
+
+
+def _serialize_latest_trichomes(tr: TrichomeTrend) -> RunLatestTrichomeReading | None:
+    """Serialize the latest structured trichome reading when all fields are valid."""
+    if (
+        is_strict_int(tr.latest_clear_pct)
+        and is_strict_int(tr.latest_cloudy_pct)
+        and is_strict_int(tr.latest_amber_pct)
+        and is_strict_int(tr.latest_run_day)
+        and tr.latest_timestamp_utc is not None
+        and 0 <= tr.latest_clear_pct <= _TRICHOME_PCT_TOTAL
+        and 0 <= tr.latest_cloudy_pct <= _TRICHOME_PCT_TOTAL
+        and 0 <= tr.latest_amber_pct <= _TRICHOME_PCT_TOTAL
+        and tr.latest_clear_pct + tr.latest_cloudy_pct + tr.latest_amber_pct == _TRICHOME_PCT_TOTAL
+        and tr.latest_run_day >= 1
+    ):
+        return {
+            "clear_pct": tr.latest_clear_pct,
+            "cloudy_pct": tr.latest_cloudy_pct,
+            "amber_pct": tr.latest_amber_pct,
+            "timestamp_utc": ensure_utc(tr.latest_timestamp_utc).isoformat(),
+            "run_day": tr.latest_run_day,
+        }
+    return None
 
 
 def _build_harvest_readiness_payload(
@@ -282,69 +431,46 @@ def _build_harvest_readiness_payload(
     *,
     counters: PersistentCounters,
     now_utc: datetime,
+    local_dt: datetime,
+    cfg: ControllerConfig,
+    targets: EffectivePhaseTargets,
 ) -> RunHarvestReadinessPayload | None:
     """Serialize advisory harvest readiness section during flowering (or when checks exist)."""
-    coord = ctx.coordinator
-    local_dt = dt_util.as_local(now_utc)
     ev = evaluate_coordinator_harvest_readiness(
-        coord,
+        ctx.coordinator,
         now_utc=now_utc,
         local_dt=local_dt,
-        cfg=coord.build_controller_config(),
-        targets=coord.build_effective_targets(),
+        cfg=cfg,
+        targets=targets,
         counters=counters,
     )
     if not ev.is_relevant:
         return None
     tr = ev.trichome_trend
-    latest: RunLatestTrichomeReading | None = None
-    if (
-        tr.latest_clear_pct is not None
-        and tr.latest_cloudy_pct is not None
-        and tr.latest_amber_pct is not None
-        and tr.latest_timestamp_utc is not None
-        and tr.latest_run_day is not None
-    ):
-        latest = {
-            "clear_pct": tr.latest_clear_pct,
-            "cloudy_pct": tr.latest_cloudy_pct,
-            "amber_pct": tr.latest_amber_pct,
-            "timestamp_utc": tr.latest_timestamp_utc.isoformat(),
-            "run_day": tr.latest_run_day,
-        }
-    slot_pref: HarvestSlotPreference = (
-        "end_of_dark_period" if ev.slot_window.preference == "end_of_dark_period" else "any_time"
-    )
+    slot = ev.slot_window
     return {
         "reference_basis": ev.reference_basis,
-        "current_day": ev.current_day,
-        "window_start_day": ev.window_start_day,
-        "window_end_day": ev.window_end_day,
-        "expected_harvest_day": ev.expected_harvest_day,
+        "current_day": _optional_positive_int(ev.current_day) or 1,
+        "window_start_day": _optional_positive_int(ev.window_start_day) or 1,
+        "window_end_day": _optional_positive_int(ev.window_end_day) or 1,
+        "expected_harvest_day": _optional_positive_int(ev.expected_harvest_day),
         "window_status": ev.window_status,
-        "progress_pct": ev.progress_pct,
-        "trichome_count": tr.sample_count,
-        "latest_trichomes": latest,
+        "progress_pct": round(clamp_finite_float(ev.progress_pct, minimum=0.0, maximum=100.0), 1)
+        + 0.0,
+        "trichome_count": _non_negative_int(tr.sample_count),
+        "latest_trichomes": _serialize_latest_trichomes(tr),
         "trichome_stage": tr.stage,
-        "estimated_days_to_target": tr.estimated_days_to_target,
-        "harvest_slot_preference": slot_pref,
-        "harvest_ready_marked": ev.harvest_ready_marked,
-        "slot_available": ev.slot_window.is_available,
-        "slot_open_now": ev.slot_window.is_open_now,
-        "slot_start_utc": (
-            ev.slot_window.window_start_utc.isoformat()
-            if ev.slot_window.window_start_utc is not None
-            else None
-        ),
-        "slot_end_utc": (
-            ev.slot_window.window_end_utc.isoformat()
-            if ev.slot_window.window_end_utc is not None
-            else None
-        ),
+        "estimated_days_to_target": _optional_non_negative_int(tr.estimated_days_to_target),
+        "harvest_slot_preference": slot.preference,
+        "harvest_ready_marked": bool(ev.harvest_ready_marked),
+        "slot_available": bool(slot.is_available),
+        "slot_open_now": bool(slot.is_open_now),
+        "slot_start_utc": _format_utc_iso(slot.window_start_utc),
+        "slot_end_utc": _format_utc_iso(slot.window_end_utc),
         "drying_readiness_status": ev.drying_readiness.status,
-        "drying_room_temp_c": ev.drying_readiness.temp_c,
-        "drying_room_rh_pct": ev.drying_readiness.rh_pct,
-        "harvest_slot_entity_id": ctx.entity_id("harvest_slot_open"),
+        "drying_room_temp_c": _round_finite_opt(ev.drying_readiness.temp_c, 1),
+        "drying_room_rh_pct": _round_rh_opt(ev.drying_readiness.rh_pct),
+        "harvest_slot_entity_id": _opt_str(ctx.entity_id("harvest_slot_open")),
     }
 
 
@@ -359,33 +485,28 @@ def _build_carbon_filter_payload(
     if wear is None:
         return None
 
-    wear_hours, max_hours, wear_pct, status = (
-        wear.wear_hours,
-        wear.max_hours,
-        wear.wear_pct,
-        wear.status,
-    )
     grow_metrics = data.result.growbox_metrics if data is not None else None
-    canopy_rh = round(grow_metrics.relative_humidity_pct, 1) if grow_metrics is not None else None
+    raw_rh = _plausible_rh(grow_metrics.relative_humidity_pct) if grow_metrics is not None else None
+    canopy_rh = round(raw_rh, 1) + 0.0 if raw_rh is not None else None
     # Wear only accumulates while exhaust runs; avoid warning of active high-RH wear in Standby/off.
     exhaust_on = data is not None and any(
         act.role is ActuatorRole.EXHAUST_FAN and act.is_on for act in data.snapshot.actuators
     )
     multiplier = (
-        round(carbon_filter_wear_multiplier(canopy_rh), 2)
-        if exhaust_on and canopy_rh is not None
+        round(carbon_filter_wear_multiplier(raw_rh), 2) + 0.0
+        if exhaust_on and raw_rh is not None
         else 1.0
     )
 
     return {
-        "wear_hours": wear_hours,
-        "max_hours": max_hours,
-        "wear_pct": wear_pct,
-        "status": status,
+        "wear_hours": _non_negative_finite(wear.wear_hours),
+        "max_hours": _positive_finite(wear.max_hours, float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)),
+        "wear_pct": _non_negative_finite(wear.wear_pct),
+        "status": wear.status,
         "severity": wear.severity,
         "current_multiplier": multiplier,
         "canopy_rh_pct": canopy_rh,
-        "entity_id": ctx.entity_id("carbon_filter_wear_hours"),
+        "entity_id": _opt_str(ctx.entity_id("carbon_filter_wear_hours")),
     }
 
 
@@ -413,24 +534,27 @@ def build_run_overview_response(
     data = coord.data
     active_phase = stored.active_phase
     # Use live wall-clock time so server_now_utc, day counters, harvest slots, and shifts agree.
-    now_utc = dt_util.utcnow()
+    now_utc = ensure_utc(dt_util.utcnow())
+    local_dt = dt_util.as_local(now_utc)
     counters = data.result.counters if data is not None else stored.counters
 
-    run_number = max(1, stored.run_counter)
-    raw_run_name = stored.current_run_metadata.run_name
+    run_number = _optional_positive_int(stored.run_counter) or 1
+    run_id = _opt_str(stored.current_run_id) or f"run-{run_number:03d}"
+    run_name = _opt_str(stored.current_run_metadata.run_name)
     display_name = resolve_run_display_name(
-        run_name=raw_run_name,
-        cultivar=stored.current_run_metadata.cultivar,
-        started_at=counters.run_started_at,
+        run_name=run_name,
+        cultivar=_opt_str(stored.current_run_metadata.cultivar),
+        started_at=_optional_utc(counters.run_started_at),
         run_number=run_number,
-        run_id=stored.current_run_id,
+        run_id=run_id,
         lang=resolved_lang,
     )
     phase_day = _days_since(counters.phase_started_at, now_utc)
     run_day = _days_since(counters.run_started_at, now_utc)
 
+    # Strip whitespace-only run metadata so blank strings never shadow config-entry genetics.
     genetics = entry_genetics(
-        stored.current_run_metadata.genetics_type or entry.data.get(CONF_GENETICS_TYPE)
+        _opt_str(stored.current_run_metadata.genetics_type) or entry.data.get(CONF_GENETICS_TYPE)
     )
 
     temp_unavail = is_present_but_unavailable(hass, ctx.entity_id("canopy_temperature"))
@@ -440,11 +564,18 @@ def build_run_overview_response(
         counters,
         climate_sensors_unavailable=temp_unavail and rh_unavail,
     )
-    raw_limiting = stability.limiting_factor or "optimal"
+    raw_limiting = _opt_str(stability.limiting_factor) or "optimal"
     limiting_factor: RunLimitingFactor = VALID_LIMITING_FACTORS.get(raw_limiting, "optimal")
-    stability_current = stability.current_pct
-    stability_level = stability.level
-    stability_run_avg = stability.run_avg_pct
+    stability_current = _round_non_negative_opt(stability.current_pct, 1)
+    stability_run_avg = _round_non_negative_opt(stability.run_avg_pct, 1)
+
+    cfg = coord.build_controller_config()
+    targets = coord.build_effective_targets()
+    custom_plan: Mapping[str, int] | None = (
+        stored.current_run_phase_plan
+        if isinstance(stored.current_run_phase_plan, Mapping)
+        else None
+    )
 
     energy_payload = (
         _build_energy_payload(
@@ -453,6 +584,8 @@ def build_run_overview_response(
             now_utc=now_utc,
             active_phase=active_phase,
             genetics=genetics,
+            targets=targets,
+            custom_plan=custom_plan,
             data=data,
         )
         if has_energy_data(coord, counters)
@@ -467,6 +600,7 @@ def build_run_overview_response(
     phase_plan_payload = _build_phase_plan_payload(
         ctx,
         stored=stored,
+        custom_plan=custom_plan,
         active_phase=active_phase,
         phase_day=phase_day,
         genetics=genetics,
@@ -475,9 +609,17 @@ def build_run_overview_response(
         ctx,
         counters=counters,
         now_utc=now_utc,
+        local_dt=local_dt,
+        cfg=cfg,
+        targets=targets,
     )
     active_shift = coord.resolve_effective_photoperiod(
-        now_utc, counters=counters, fresh_config=True
+        now_utc,
+        local_dt,
+        cfg=cfg,
+        targets=targets,
+        counters=counters,
+        fresh_config=True,
     ).active_shift
     lights_on_shift_payload = _serialize_lights_on_shift(active_shift)
     nav = ctx.nav_paths()
@@ -491,8 +633,8 @@ def build_run_overview_response(
         "language": resolved_lang,
         "entry_id": entry.entry_id,
         "growbox": ctx.growbox,
-        "run_id": stored.current_run_id,
-        "run_name": raw_run_name,
+        "run_id": run_id,
+        "run_name": run_name,
         "display_name": display_name,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),
@@ -501,7 +643,7 @@ def build_run_overview_response(
         "genetics_type": genetics.value,
         "stability_current_pct": stability_current,
         "stability_run_avg_pct": stability_run_avg,
-        "stability_level": stability_level,
+        "stability_level": stability.level,
         "limiting_factor": limiting_factor,
         "energy": energy_payload,
         "carbon_filter": carbon_filter_payload,
@@ -509,16 +651,16 @@ def build_run_overview_response(
         "harvest_readiness": harvest_readiness_payload,
         "lights_on_shift": lights_on_shift_payload,
         "entities": {
-            "status": ctx.entity_id("status"),
-            "growth_phase": ctx.entity_id("growth_phase"),
-            "phase_day": ctx.entity_id("phase_day"),
-            "run_day": ctx.entity_id("run_day"),
-            "stability_score": ctx.entity_id("stability_score"),
+            "status": _opt_str(ctx.entity_id("status")),
+            "growth_phase": _opt_str(ctx.entity_id("growth_phase")),
+            "phase_day": _opt_str(ctx.entity_id("phase_day")),
+            "run_day": _opt_str(ctx.entity_id("run_day")),
+            "stability_score": _opt_str(ctx.entity_id("stability_score")),
         },
         "journal_entry_count": journal_entry_count,
         "journal_photo_count": journal_photo_count,
-        "journal_path": nav.journal_path,
-        "devices_path": nav.devices_path,
-        "settings_path": nav.settings_path,
+        "journal_path": _opt_str(nav.journal_path),
+        "devices_path": _opt_str(nav.devices_path),
+        "settings_path": _opt_str(nav.settings_path),
         "server_now_utc": now_utc.isoformat(),
     }

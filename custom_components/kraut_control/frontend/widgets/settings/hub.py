@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, time
-from typing import Any, Final
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from ....coercion import ensure_utc, is_finite_number, opt_str
 from ....const import (
     CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_ROOM_NAME,
@@ -17,7 +19,8 @@ from ....const import (
     DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
     DEFAULT_SHOW_FIELD_GUIDE,
 )
-from ....engine import ActuatorRole
+from ....engine import ActuatorRole, LimitInfo
+from ....engine.models import LimitedActuatorSummary
 from ....i18n import format_number, t_or, t_section
 from ....identifiers import entity_unique_id, entry_display_name
 from ....lung_room_siblings import lung_room_key
@@ -67,12 +70,27 @@ from .groups_subentries import (
 )
 from .rows_live import (
     EntryHubCtx,
+    SettingsHubLocale,
     build_option_control,
     finalize_group,
     fmt_bool,
     make_row,
 )
 
+__all__ = ["build_settings_catalog_response"]
+
+_VALID_TOP_SCOPES: Final[frozenset[str]] = frozenset({"all", "global", "growbox"})
+
+_GLOBAL_TOGGLE_SPECS: Final[tuple[tuple[str, str, bool], ...]] = (
+    (
+        CONF_REGISTER_SIDEBAR_DASHBOARD,
+        "register_sidebar_dashboard",
+        DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
+    ),
+    (CONF_SHOW_FIELD_GUIDE, "show_field_guide", DEFAULT_SHOW_FIELD_GUIDE),
+)
+
+# Canonical topic-group order matching ``GROWBOX_GROUP_SPECS``.
 _GROUP_BUILDERS: Final[tuple[tuple[str, Callable[[EntryHubCtx], SettingsGroupPayload]], ...]] = (
     ("sensors_placement", build_sensors_group),
     ("light_photoperiod", build_light_group),
@@ -90,144 +108,281 @@ _GROUP_BUILDERS: Final[tuple[tuple[str, Callable[[EntryHubCtx], SettingsGroupPay
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _HubLocale:
+    """Resolved immutable i18n sections shared across one Settings Hub response build."""
+
+    lang: str
+    hub: SettingsHubLocale
+    en_hub: SettingsHubLocale
+    values: Mapping[str, str]
+    hints: Mapping[str, str]
+    operating_modes: Mapping[str, str]
+
+
+def _load_hub_locale(lang: str) -> _HubLocale:
+    """Load read-only Settings Hub locale mappings for ``lang`` once per request."""
+    return _HubLocale(
+        lang=lang,
+        hub=t_section(lang, "settings_hub"),
+        en_hub=t_section("en", "settings_hub"),
+        values=t_section(lang, "settings_hub.values"),
+        hints=t_section(lang, "settings_hub.hints"),
+        operating_modes=t_section(lang, "settings_hub.enums.operating_mode"),
+    )
+
+
+def _normalize_scope(scope: str | None) -> str:
+    """Normalize the requested catalog scope, defaulting unknown/blank values to ``"all"``."""
+    cleaned = opt_str(scope)
+    if cleaned is None:
+        return "all"
+    normalized = cleaned.lower().replace("-", "_")
+    if normalized in _VALID_TOP_SCOPES or normalized in VALID_GROUP_KEYS:
+        return normalized
+    return "all"
+
+
+def _read_bool_option(options: Mapping[str, object], key: str, default: bool) -> bool:
+    """Read a boolean option strictly, falling back to ``default`` on non-bool values."""
+    raw = options.get(key)
+    return raw if isinstance(raw, bool) else default
+
+
+def _format_limit_hint(
+    applied: float,
+    target: float,
+    *,
+    safety_capped: bool,
+    lang: str,
+    hints: Mapping[str, str],
+) -> tuple[str, SettingsHintTone] | None:
+    """Format a localized warn hint for a finite active actuator limit."""
+    if not (is_finite_number(applied) and is_finite_number(target)):
+        return None
+    tmpl = hints["limit_safety_purge"] if safety_capped is True else hints["limit_active"]
+    text = tmpl.format(
+        applied=format_number(round(applied), lang, decimals=0),
+        target=format_number(round(target), lang, decimals=0),
+    )
+    return (text, "warn")
+
+
+def _record_limit_hint(
+    out: dict[str, tuple[str, SettingsHintTone]],
+    role: ActuatorRole,
+    limit: LimitInfo | LimitedActuatorSummary,
+    locale: _HubLocale,
+) -> None:
+    """Resolve and record one active engine limit hint when mapped and finite."""
+    row_key = resolve_limit_setting_key(role, limit)
+    if row_key is None:
+        return
+    hint = _format_limit_hint(
+        limit.applied_pct,
+        limit.unconstrained_pct,
+        safety_capped=limit.safety_purge_capped,
+        lang=locale.lang,
+        hints=locale.hints,
+    )
+    if hint is not None:
+        out[row_key] = hint
+
+
 def _active_limit_hints(
     entry: KrautControlConfigEntry,
-    lang: str,
-    hub: Mapping[str, Any],
+    locale: _HubLocale,
 ) -> dict[str, tuple[str, SettingsHintTone]]:
     """Map active relevant engine limits to their governing Settings Hub row keys."""
-    coord = entry.runtime_data.coordinator
-    data = coord.data
+    data = entry.runtime_data.coordinator.data
     if data is None:
         return {}
 
-    hints_map: Mapping[str, str] = hub["hints"]
     out: dict[str, tuple[str, SettingsHintTone]] = {}
-
-    def _record(row_key: str, applied: float, target: float, safety_capped: bool) -> None:
-        tmpl = hints_map["limit_safety_purge"] if safety_capped else hints_map["limit_active"]
-        text = tmpl.format(
-            applied=format_number(round(applied), lang, decimals=0),
-            target=format_number(round(target), lang, decimals=0),
-        )
-        out[row_key] = (text, "warn")
-
     for lim in data.result.limited_actuators:
-        if not lim.relevant:
-            continue
-        if (key := resolve_limit_setting_key(lim.role, lim)) is not None:
-            _record(key, lim.applied_pct, lim.unconstrained_pct, lim.safety_purge_capped)
+        if lim.relevant is True:
+            _record_limit_hint(out, lim.role, lim, locale)
 
-    if data.room_arbitration is not None:
-        for cmd in data.room_arbitration.commands:
-            if cmd.role is not ActuatorRole.ROOM_VENTILATION or cmd.limit is None:
-                continue
-            lim_info = cmd.limit
-            if (row_k := resolve_limit_setting_key(cmd.role, lim_info)) is not None:
-                _record(
-                    row_k,
-                    lim_info.applied_pct,
-                    lim_info.unconstrained_pct,
-                    lim_info.safety_purge_capped,
-                )
+    room_commands = data.room_arbitration.commands if data.room_arbitration is not None else ()
+    for cmd in room_commands:
+        if cmd.role is ActuatorRole.ROOM_VENTILATION and cmd.limit is not None:
+            _record_limit_hint(out, cmd.role, cmd.limit, locale)
 
     return out
 
 
-def _build_global_group(
-    loaded: list[KrautControlConfigEntry],
+def _collect_shared_rooms(
+    loaded: Sequence[KrautControlConfigEntry],
+) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Group loaded growbox display names and room titles by normalized Lung-Room key."""
+    room_tents: dict[str, list[str]] = {}
+    room_titles: dict[str, str] = {}
+    for entry in loaded:
+        coord = entry.runtime_data.coordinator
+        lsub = coord.lung_room_subentry
+        if lsub is None:
+            continue
+        r_key = opt_str(coord.room_key) or lung_room_key(lsub)
+        room_tents.setdefault(r_key, []).append(entry_display_name(entry))
+        title = opt_str(lsub.data.get(CONF_ROOM_NAME)) or opt_str(lsub.title)
+        if r_key not in room_titles and title is not None:
+            room_titles[r_key] = title
+    return room_tents, room_titles
+
+
+def _build_global_toggle_row(
+    loaded: Sequence[KrautControlConfigEntry],
     *,
-    lang: str,
-    hub: Mapping[str, Any],
-    en_hub: Mapping[str, Any],
-    shared_room_tents: dict[str, list[str]],
-) -> SettingsGroupPayload:
-    rows: list[SettingsRowItem] = []
+    opt_key: str,
+    row_key: str,
+    default_val: bool,
+    locale: _HubLocale,
+) -> SettingsRowItem:
+    """Build one global boolean toggle row aggregated across all loaded growboxes."""
     total = len(loaded)
-    vals: Mapping[str, str] = hub["values"]
+    enabled_count = sum(
+        1 for entry in loaded if _read_bool_option(entry.options, opt_key, default_val)
+    )
+    if enabled_count in (0, total):
+        is_on = enabled_count > 0 if total > 0 else default_val
+        val_display = fmt_bool(is_on, locale.hub)
+        is_mod = is_on is not default_val
+        hint: str | None = None
+    else:
+        is_on = True
+        val_display = locale.values["mixed_ratio"].format(enabled=enabled_count, total=total)
+        is_mod = True
+        hint = locale.hints["global_mixed"]
+    return make_row(
+        None,
+        hub=locale.hub,
+        en_hub=locale.en_hub,
+        key=row_key,
+        value_display=val_display,
+        default_display=fmt_bool(default_val, locale.hub),
+        is_modified=is_mod,
+        effective_hint=hint,
+        effective_tone="info" if hint is not None else None,
+        option_control=build_option_control(row_key, is_on, hub=locale.hub),
+    )
 
-    for opt_key, row_key, default_val in (
-        (
-            CONF_REGISTER_SIDEBAR_DASHBOARD,
-            "register_sidebar_dashboard",
-            DEFAULT_REGISTER_SIDEBAR_DASHBOARD,
-        ),
-        (CONF_SHOW_FIELD_GUIDE, "show_field_guide", DEFAULT_SHOW_FIELD_GUIDE),
-    ):
-        enabled_count = sum(1 for e in loaded if bool(e.options.get(opt_key, default_val)))
-        if total == 1:
-            is_on = enabled_count == 1
-            val_display = fmt_bool(is_on, hub)
-            is_mod = is_on != default_val
-            hint = None
-        elif enabled_count == total:
-            is_on = True
-            val_display = fmt_bool(True, hub)
-            is_mod = not default_val
-            hint = None
-        elif enabled_count == 0:
-            is_on = False
-            val_display = fmt_bool(False, hub)
-            is_mod = default_val
-            hint = None
-        else:
-            is_on = enabled_count > 0
-            val_display = vals["mixed_ratio"].format(enabled=enabled_count, total=total)
-            is_mod = True
-            hint = str(hub["hints"]["global_mixed"])
-        rows.append(
-            make_row(
-                None,
-                hub=hub,
-                en_hub=en_hub,
-                key=row_key,
-                value_display=val_display,
-                default_display=fmt_bool(default_val, hub),
-                is_modified=is_mod,
-                effective_hint=hint,
-                effective_tone="info" if hint else None,
-                option_control=build_option_control(row_key, is_on, hub=hub),
-            )
+
+def _build_global_group(
+    loaded: Sequence[KrautControlConfigEntry],
+    *,
+    locale: _HubLocale,
+    shared_room_tents: Mapping[str, list[str]],
+    shared_room_titles: Mapping[str, str],
+) -> SettingsGroupPayload:
+    """Build the cross-growbox Global topic group."""
+    rows: list[SettingsRowItem] = [
+        _build_global_toggle_row(
+            loaded,
+            opt_key=opt_key,
+            row_key=row_key,
+            default_val=default_val,
+            locale=locale,
         )
+        for opt_key, row_key, default_val in _GLOBAL_TOGGLE_SPECS
+    ]
 
-    room_summaries: list[str] = []
-    any_shared = False
-    for room_key, tent_names in shared_room_tents.items():
-        room_title = room_key
-        for entry in loaded:
-            if (lsub := entry.runtime_data.coordinator.lung_room_subentry) is not None:
-                if (entry.runtime_data.coordinator.room_key or lung_room_key(lsub)) == room_key:
-                    room_title = str(lsub.data.get(CONF_ROOM_NAME, lsub.title))
-                    break
-        if len(tent_names) >= 2:
-            any_shared = True
-        room_summaries.append(f"{room_title} ({', '.join(tent_names)})")
+    room_summaries = [
+        f"{shared_room_titles.get(room_key, room_key)} ({', '.join(tent_names)})"
+        for room_key, tent_names in shared_room_tents.items()
+    ]
+    any_shared = any(len(tent_names) >= 2 for tent_names in shared_room_tents.values())
 
     rows.append(
         make_row(
             None,
-            hub=hub,
-            en_hub=en_hub,
+            hub=locale.hub,
+            en_hub=locale.en_hub,
             key="shared_lung_rooms",
-            value_display="; ".join(room_summaries) if room_summaries else vals["none_configured"],
+            value_display=(
+                "; ".join(room_summaries) if room_summaries else locale.values["none_configured"]
+            ),
             is_modified=bool(room_summaries),
-            effective_hint=str(hub["hints"]["shared_lung_rooms_active"]) if any_shared else None,
+            effective_hint=locale.hints["shared_lung_rooms_active"] if any_shared else None,
             effective_tone="info" if any_shared else None,
         )
     )
 
-    lang_name = t_or(lang, "format.language_name_native", lang.upper())
+    lang_name = t_or(locale.lang, "format.language_name_native", locale.lang.upper())
     rows.append(
         make_row(
             None,
-            hub=hub,
-            en_hub=en_hub,
+            hub=locale.hub,
+            en_hub=locale.en_hub,
             key="ui_language",
             value_display=lang_name,
             is_modified=False,
         )
     )
-    return finalize_group(GLOBAL_GROUP_SPEC, hub=hub, configured=True, rows=rows)
+    return finalize_group(GLOBAL_GROUP_SPEC, hub=locale.hub, configured=True, rows=rows)
+
+
+def _resolve_nav_path(raw_path: str | None, *, sidebar_enabled: bool) -> str | None:
+    """Resolve a standalone dashboard view slug to an absolute path or ``None``."""
+    cleaned = opt_str(raw_path)
+    if cleaned is None:
+        return None
+    return _resolve_dashboard_nav_path(
+        cleaned,
+        standalone=True,
+        sidebar_enabled=sidebar_enabled,
+    )
+
+
+def _resolve_entry_nav_paths(
+    entry_paths: Mapping[str, str],
+    entry_id: str,
+    *,
+    sidebar_enabled: bool,
+) -> tuple[str | None, str | None, str | None]:
+    """Resolve ``(view_path, devices_path, journal_path)`` for one growbox entry."""
+    raw_view = opt_str(entry_paths.get(entry_id))
+    if raw_view is None:
+        return None, None, None
+    raw_journal, raw_devices = _subview_paths_for(raw_view)
+    return (
+        _resolve_nav_path(raw_view, sidebar_enabled=sidebar_enabled),
+        _resolve_nav_path(raw_devices, sidebar_enabled=sidebar_enabled),
+        _resolve_nav_path(raw_journal, sidebar_enabled=sidebar_enabled),
+    )
+
+
+def _resolve_target_entries(
+    loaded: Sequence[KrautControlConfigEntry],
+    *,
+    raw_scope: str,
+    selected_entry: KrautControlConfigEntry | None,
+) -> list[KrautControlConfigEntry]:
+    """Select growbox entries to include for the normalized ``raw_scope`` and optional filter."""
+    if raw_scope == "global":
+        return []
+    if selected_entry is not None:
+        return [selected_entry]
+    if raw_scope == "growbox":
+        return [loaded[0]]
+    return list(loaded)
+
+
+def _empty_catalog_response(
+    *,
+    resolved_lang: str,
+    raw_scope: str,
+    growbox: str | None,
+) -> SettingsCatalogPayload:
+    """Build a typed ``found=False`` catalog response with localized empty/not-found banner."""
+    dash_labels: Mapping[str, str] = t_section(resolved_lang, "dashboard")
+    return {
+        "found": False,
+        "language": resolved_lang,
+        "scope": raw_scope,
+        "integration_url": INTEGRATION_SETTINGS_URL,
+        "growboxes": [],
+        "empty_message": _not_found_empty_message(growbox, dash_labels),
+    }
 
 
 def _build_growbox_payload(
@@ -235,18 +390,16 @@ def _build_growbox_payload(
     entity_reg: er.EntityRegistry,
     entry: KrautControlConfigEntry,
     *,
-    lang: str,
-    hub: Mapping[str, Any],
-    en_hub: Mapping[str, Any],
+    locale: _HubLocale,
     shared_room_tents: dict[str, list[str]],
     now_utc: datetime,
     local_now: time,
     group_filter: str | None,
-    view_path: str | None,
-    devices_path: str | None,
-    journal_path: str | None,
+    nav_paths: tuple[str | None, str | None, str | None],
 ) -> SettingsGrowboxPayload:
+    """Build all topic groups and metadata for one loaded growbox entry."""
     coord = entry.runtime_data.coordinator
+    # Keep disabled config entities in reg_by_uid so live rows report disabled_in_registry.
     reg_by_uid = {
         item.unique_id: item
         for item in er.async_entries_for_config_entry(entity_reg, entry.entry_id)
@@ -254,38 +407,44 @@ def _build_growbox_payload(
     ctx = EntryHubCtx(
         hass=hass,
         entity_reg=entity_reg,
-        lang=lang,
-        hub=hub,
-        en_hub=en_hub,
+        lang=locale.lang,
+        hub=locale.hub,
+        en_hub=locale.en_hub,
         entry=entry,
         reg_by_uid=reg_by_uid,
-        active_limits=_active_limit_hints(entry, lang, hub),
+        active_limits=_active_limit_hints(entry, locale),
         shared_room_tents=shared_room_tents,
         now_utc=now_utc,
         local_now=local_now,
     )
-    groups: list[SettingsGroupPayload] = []
-    for g_key, builder in _GROUP_BUILDERS:
-        if group_filter is not None and g_key != group_filter:
-            continue
-        groups.append(builder(ctx))
+    groups = [
+        builder(ctx)
+        for g_key, builder in _GROUP_BUILDERS
+        if group_filter is None or g_key == group_filter
+    ]
 
     phase = coord.stored_state.active_phase.value
     op_mode = coord.stored_state.operating_mode.value
-    op_labels: Mapping[str, str] = hub["enums"]["operating_mode"]
     status_reg = reg_by_uid.get(entity_unique_id(entry.entry_id, "status"))
+    # Omit disabled status entities so the card never targets a disabled sensor for actions.
+    status_eid = (
+        opt_str(status_reg.entity_id)
+        if status_reg is not None and status_reg.disabled_by is None
+        else None
+    )
     active_shift = _serialize_lights_on_shift(
         coord.resolve_effective_photoperiod(now_utc, fresh_config=True).active_shift
     )
+    view_path, devices_path, journal_path = nav_paths
 
     return {
         "entry_id": entry.entry_id,
         "name": entry_display_name(entry),
         "phase": phase,
-        "phase_label": t_or(lang, f"phases.{phase}", phase),
+        "phase_label": t_or(locale.lang, f"phases.{phase}", phase),
         "operating_mode": op_mode,
-        "operating_mode_label": op_labels.get(op_mode, op_mode),
-        "status_entity_id": status_reg.entity_id if status_reg is not None else None,
+        "operating_mode_label": locale.operating_modes.get(op_mode, op_mode),
+        "status_entity_id": status_eid,
         "active_lights_on_shift": active_shift,
         "view_path": view_path,
         "devices_path": devices_path,
@@ -304,109 +463,78 @@ def build_settings_catalog_response(
 ) -> SettingsCatalogPayload:
     """Build the admin-only Settings Hub catalog payload across global & growbox tiers."""
     resolved_lang = resolve_widget_language(hass, language)
-    hub = t_section(resolved_lang, "settings_hub")
-    en_hub = t_section("en", "settings_hub")
-    dash_labels = t_section(resolved_lang, "dashboard")
-
-    raw_scope = (scope or "all").strip().lower().replace("-", "_")
-    if raw_scope not in ("all", "global", "growbox") and raw_scope not in VALID_GROUP_KEYS:
-        raw_scope = "all"
+    raw_scope = _normalize_scope(scope)
+    clean_growbox = opt_str(growbox)
 
     loaded = _loaded_entries(hass)
     if not loaded:
-        return {
-            "found": False,
-            "language": resolved_lang,
-            "scope": raw_scope,
-            "integration_url": INTEGRATION_SETTINGS_URL,
-            "growboxes": [],
-            "empty_message": dash_labels["empty_plain"],
-        }
+        return _empty_catalog_response(
+            resolved_lang=resolved_lang,
+            raw_scope=raw_scope,
+            growbox=clean_growbox,
+        )
 
     selected_entry: KrautControlConfigEntry | None = None
-    if growbox and growbox.strip():
-        selected_entry = _resolve_entry_in_list(loaded, growbox=growbox)
+    if clean_growbox is not None:
+        selected_entry = _resolve_entry_in_list(loaded, growbox=clean_growbox)
         if selected_entry is None:
-            return {
-                "found": False,
-                "language": resolved_lang,
-                "scope": raw_scope,
-                "integration_url": INTEGRATION_SETTINGS_URL,
-                "growboxes": [],
-                "empty_message": _not_found_empty_message(growbox, dash_labels),
-            }
+            return _empty_catalog_response(
+                resolved_lang=resolved_lang,
+                raw_scope=raw_scope,
+                growbox=clean_growbox,
+            )
 
-    shared_room_tents: dict[str, list[str]] = {}
-    for entry in loaded:
-        if (lsub := entry.runtime_data.coordinator.lung_room_subentry) is not None:
-            r_key = entry.runtime_data.coordinator.room_key or lung_room_key(lsub)
-            shared_room_tents.setdefault(r_key, []).append(entry_display_name(entry))
-
+    locale = _load_hub_locale(resolved_lang)
+    shared_room_tents, shared_room_titles = _collect_shared_rooms(loaded)
     entity_reg = er.async_get(hass)
-    now_utc = dt_util.utcnow()
+    now_utc = ensure_utc(dt_util.utcnow())
     local_now = dt_util.as_local(now_utc).time()
 
-    global_group: SettingsGroupPayload | None = None
-    if raw_scope in ("all", "global"):
-        global_group = _build_global_group(
+    global_group = (
+        _build_global_group(
             loaded,
-            lang=resolved_lang,
-            hub=hub,
-            en_hub=en_hub,
+            locale=locale,
             shared_room_tents=shared_room_tents,
+            shared_room_titles=shared_room_titles,
         )
-
-    target_entries: list[KrautControlConfigEntry]
-    if raw_scope == "global":
-        target_entries = []
-    elif selected_entry is not None:
-        target_entries = [selected_entry]
-    elif raw_scope == "growbox":
-        target_entries = [loaded[0]]
-    else:
-        target_entries = list(loaded)
-
-    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
-    has_lung_rooms = bool(shared_room_tents)
-    lung_rooms_path = (
-        _resolve_dashboard_nav_path(
-            LUNG_ROOMS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
-        )
-        if has_lung_rooms
+        if raw_scope in ("all", "global")
         else None
     )
-    settings_path = _resolve_dashboard_nav_path(
-        SETTINGS_VIEW_PATH, standalone=True, sidebar_enabled=sidebar_enabled
+
+    target_entries = _resolve_target_entries(
+        loaded,
+        raw_scope=raw_scope,
+        selected_entry=selected_entry,
+    )
+    sidebar_enabled, _show_guide_tab, entry_paths = _resolve_entry_dashboard_paths(loaded)
+    lung_rooms_path = _resolve_nav_path(
+        LUNG_ROOMS_VIEW_PATH if shared_room_tents else None,
+        sidebar_enabled=sidebar_enabled,
+    )
+    settings_path = _resolve_nav_path(
+        SETTINGS_VIEW_PATH,
+        sidebar_enabled=sidebar_enabled,
     )
 
     group_filter = raw_scope if raw_scope in VALID_GROUP_KEYS else None
-    growboxes: list[SettingsGrowboxPayload] = []
-    for entry in target_entries:
-        raw_view = entry_paths[entry.entry_id]
-        raw_journal, raw_devices = _subview_paths_for(raw_view)
-        growboxes.append(
-            _build_growbox_payload(
-                hass,
-                entity_reg,
-                entry,
-                lang=resolved_lang,
-                hub=hub,
-                en_hub=en_hub,
-                shared_room_tents=shared_room_tents,
-                now_utc=now_utc,
-                local_now=local_now,
-                group_filter=group_filter,
-                view_path=_resolve_dashboard_nav_path(
-                    raw_view, standalone=True, sidebar_enabled=sidebar_enabled
-                ),
-                devices_path=_resolve_dashboard_nav_path(
-                    raw_devices, standalone=True, sidebar_enabled=sidebar_enabled
-                ),
-                journal_path=_resolve_dashboard_nav_path(
-                    raw_journal, standalone=True, sidebar_enabled=sidebar_enabled
-                ),
-            )
+    growboxes = [
+        _build_growbox_payload(
+            hass,
+            entity_reg,
+            entry,
+            locale=locale,
+            shared_room_tents=shared_room_tents,
+            now_utc=now_utc,
+            local_now=local_now,
+            group_filter=group_filter,
+            nav_paths=_resolve_entry_nav_paths(
+                entry_paths,
+                entry.entry_id,
+                sidebar_enabled=sidebar_enabled,
+            ),
         )
+        for entry in target_entries
+    ]
 
     return {
         "found": True,

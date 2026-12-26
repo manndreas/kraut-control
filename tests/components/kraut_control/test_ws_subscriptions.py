@@ -585,10 +585,13 @@ async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: Hom
     from unittest.mock import patch
 
     from custom_components.kraut_control.frontend.widgets import build_journal_response
-    from custom_components.kraut_control.frontend.ws_api import _build_with_active_timelapses
+    from custom_components.kraut_control.frontend.ws_api import (
+        _build_with_active_timelapses,
+        _TimelapseCache,
+    )
 
     entry = await create_tent(hass, "Epoch Tent")
-    tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
+    tl_cache: _TimelapseCache = {"epoch": 0, "cached_epoch": -1}
     stat_calls = 0
 
     def _racing_existing_files(export_root: Path, rel_paths: tuple[str, ...]) -> set[str]:
@@ -596,7 +599,7 @@ async def test_build_journal_async_tl_cache_epoch_prevents_toctou_race(hass: Hom
         stat_calls += 1
         if stat_calls == 1:
             # Simulate a concurrent journal/config signal bumping epoch while stat() runs
-            tl_cache["epoch"] += 1
+            tl_cache["epoch"] = tl_cache.get("epoch", 0) + 1
             return set()
         return set(rel_paths)
 
