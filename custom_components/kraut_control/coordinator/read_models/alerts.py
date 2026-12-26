@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from ...bindings import has_role_binding
-from ...coercion import safe_float
+from ...coercion import ensure_utc, is_finite_number, opt_str, safe_float, strict_finite_float
 from ...const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CONF_BURP_ALERT_RH_PCT,
@@ -21,6 +22,7 @@ from ...const import (
 from ...engine import (
     LIGHT_LEAK_EVENT_CODES,
     ActuatorRole,
+    ActuatorStateSnapshot,
     PersistentCounters,
     TickResult,
     compute_psychrometrics,
@@ -33,13 +35,85 @@ if TYPE_CHECKING:
     from .. import GrowboxCoordinatorData, KrautControlCoordinator
     from ..irrigation import IrrigationZoneRuntime
 
-STABILITY_GOOD_MIN = 85.0
-STABILITY_WARN_MIN = 70.0
-LIMITING_SENSOR_UNAVAILABLE = "sensor_unavailable"
+__all__ = [
+    "LIMITING_SENSOR_UNAVAILABLE",
+    "STABILITY_GOOD_MIN",
+    "STABILITY_WARN_MIN",
+    "CarbonFilterSeverity",
+    "CarbonFilterStatus",
+    "CarbonFilterWear",
+    "ClassifiedStabilityLevel",
+    "CuringBurpAlertJar",
+    "GrowboxAlertSnapshot",
+    "IrrigationLockoutAlert",
+    "IrrigationZoneAlertRef",
+    "MoldAssessment",
+    "OverrideSummary",
+    "StabilityLevel",
+    "StabilitySummary",
+    "_classify_akf_status",
+    "assess_growbox_mold",
+    "assess_lung_room_mold",
+    "classify_stability_level",
+    "collect_override_summary",
+    "compute_carbon_filter_wear",
+    "device_fault_active",
+    "evaluate_growbox_alerts",
+    "light_leak_codes",
+    "reservoir_drift_state",
+    "resolve_stability_summary",
+    "sensor_degraded_active",
+]
+
+STABILITY_GOOD_MIN: Final = 85.0
+STABILITY_WARN_MIN: Final = 70.0
+LIMITING_SENSOR_UNAVAILABLE: Final = "sensor_unavailable"
+
+_DEFAULT_STABILITY_FALLBACK: Final = 100.0
+_LIGHT_ON_LEAK_CODE: Final = "flowering_dark_period_light_on"
+_AKF_WARN_MIN_PCT: Final = 80.0
+_AKF_REPLACE_MIN_PCT: Final = 95.0
+_AKF_OVERDUE_MIN_PCT: Final = 100.0
+_AKF_THRESHOLD_BOUNDARIES: Final[tuple[float, ...]] = (
+    _AKF_WARN_MIN_PCT,
+    _AKF_REPLACE_MIN_PCT,
+    _AKF_OVERDUE_MIN_PCT,
+)
+
+type ClassifiedStabilityLevel = Literal["good", "warn", "poor"]
+type StabilityLevel = Literal["good", "warn", "poor", "unknown"]
+type CarbonFilterStatus = Literal["ok", "warning", "replace"]
+type CarbonFilterSeverity = Literal["ok", "warning", "error"]
 
 
-def classify_stability_level(score: float) -> Literal["good", "warn", "poor"]:
-    """Map a 0-100 stability score to ``good`` / ``warn`` / ``poor``."""
+def _finite_float(value: object) -> float | None:
+    """Return finite float with ``-0.0`` normalized to ``0.0``, rejecting ``bool``/non-finite."""
+    parsed = strict_finite_float(value)
+    return parsed + 0.0 if parsed is not None else None
+
+
+def _clamp_score(value: object, *, decimals: int) -> float | None:
+    """Clamp a finite numeric score to ``[0.0, 100.0]`` rounded to ``decimals``."""
+    raw = strict_finite_float(value)
+    if raw is None:
+        return None
+    return round(min(100.0, max(0.0, raw)), decimals) + 0.0
+
+
+def _resolve_run_avg_raw(counters: PersistentCounters) -> float | None:
+    """Return finite non-negative ``run_stability_sum_hours / run_stability_hours``."""
+    hours = strict_finite_float(counters.run_stability_hours)
+    sum_hours = strict_finite_float(counters.run_stability_sum_hours)
+    if hours is None or sum_hours is None or hours <= 0.0 or sum_hours < 0.0:
+        return None
+    ratio = sum_hours / hours
+    return ratio if math.isfinite(ratio) else None
+
+
+def classify_stability_level(score: float) -> ClassifiedStabilityLevel:
+    """Map a finite 0-100 stability score to ``good`` / ``warn`` / ``poor``."""
+    if not is_finite_number(score):
+        return "poor"
     if score >= STABILITY_GOOD_MIN:
         return "good"
     if score >= STABILITY_WARN_MIN:
@@ -53,12 +127,12 @@ class StabilitySummary:
 
     current_pct: float | None
     """EMA score (0-100, 1 decimal); ``None`` when no trustworthy value exists."""
-    level: Literal["good", "warn", "poor", "unknown"]
-    """``unknown`` (no tick yet), ``poor`` (sensors unavailable) or good/warn/poor."""
+    level: StabilityLevel
+    """``unknown`` (no tick/EMA yet), ``poor`` (sensors unavailable) or good/warn/poor."""
     run_avg_pct: float | None
     """Run average (0-100, 1 decimal); ``None`` before any stability hours."""
     run_avg_score: float
-    """Unclamped run average, 2 decimals, falling back to the EMA (sensor attributes)."""
+    """Clamped run average (0-100, 2 decimals), falling back to the EMA (sensor attributes)."""
     limiting_factor: str | None
     instant_score: float | None
     unavailable: bool
@@ -73,24 +147,30 @@ def resolve_stability_summary(
     """Resolve the one stability rule used by sensor, overview and run card.
 
     The EMA is hidden when there is no tick yet, no growbox metrics, the climate sensors are
-    unavailable, or the engine reports ``sensor_unavailable`` as limiting factor.
+    unavailable, the engine reports ``sensor_unavailable`` as limiting factor, or the persisted
+    EMA itself is non-finite.
     """
-    breakdown = result.stability_breakdown if result is not None else None
-    hours = counters.run_stability_hours
-    run_avg_raw = counters.run_stability_sum_hours / hours if hours > 0.0 else None
-    run_avg_pct = round(max(0.0, min(100.0, run_avg_raw)), 1) if run_avg_raw is not None else None
-    run_avg_score = round(
-        run_avg_raw if run_avg_raw is not None else counters.stability_score_ema, 2
-    )
-    limiting = breakdown.limiting_factor if breakdown is not None else None
-    instant = breakdown.instant_score if breakdown is not None else None
-    if breakdown is None:
+    run_avg_raw = _resolve_run_avg_raw(counters)
+    if run_avg_raw is not None:
+        clamped_avg = min(100.0, max(0.0, run_avg_raw))
+        run_avg_pct: float | None = round(clamped_avg, 1) + 0.0
+        run_avg_score = round(clamped_avg, 2) + 0.0
+    else:
+        run_avg_pct = None
+        ema_fallback = _clamp_score(counters.stability_score_ema, decimals=2)
+        # Match PersistentCounters and runs/metrics.py by defaulting corrupt EMA fallbacks to 100.0.
+        run_avg_score = ema_fallback if ema_fallback is not None else _DEFAULT_STABILITY_FALLBACK
+
+    if result is None or result.stability_breakdown is None:
         return StabilitySummary(
-            None, "unknown", run_avg_pct, run_avg_score, limiting, instant, unavailable=True
+            None, "unknown", run_avg_pct, run_avg_score, None, None, unavailable=True
         )
+
+    breakdown = result.stability_breakdown
+    limiting = breakdown.limiting_factor
+    instant = _clamp_score(breakdown.instant_score, decimals=2)
     unavailable = (
         climate_sensors_unavailable
-        or result is None
         or result.growbox_metrics is None
         or limiting == LIMITING_SENSOR_UNAVAILABLE
     )
@@ -104,7 +184,12 @@ def resolve_stability_summary(
             instant,
             unavailable=True,
         )
-    current = round(max(0.0, min(100.0, counters.stability_score_ema)), 1)
+
+    current = _clamp_score(counters.stability_score_ema, decimals=1)
+    if current is None:
+        return StabilitySummary(
+            None, "unknown", run_avg_pct, run_avg_score, limiting, instant, unavailable=True
+        )
     return StabilitySummary(
         current,
         classify_stability_level(current),
@@ -128,65 +213,108 @@ class MoldAssessment:
 
     @property
     def at_risk(self) -> bool:
-        """True on condensation risk or RH above the effective ceiling."""
-        return self.condensation_risk or self.rh_pct > self.max_rh_pct
+        """True on condensation risk or finite RH above the effective ceiling."""
+        return bool(self.condensation_risk) or (
+            is_finite_number(self.rh_pct)
+            and is_finite_number(self.max_rh_pct)
+            and self.rh_pct > self.max_rh_pct
+        )
+
+
+def _resolve_mold_leaf_temp(
+    mold_temp: float,
+    air_temp: float,
+    leaf_temp: float | None,
+) -> float:
+    """Project canopy leaf-air delta onto a cooler mold probe, falling back to ``mold_temp``."""
+    if leaf_temp is None:
+        return mold_temp
+    leaf_delta = leaf_temp - air_temp
+    if not math.isfinite(leaf_delta):
+        return mold_temp
+    projected = mold_temp + leaf_delta
+    if not math.isfinite(projected):
+        return mold_temp
+    return min(mold_temp, projected)
 
 
 def assess_growbox_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
-    """Return the tent mold assessment, or ``None`` without growbox metrics."""
+    """Return the tent mold assessment, or ``None`` without valid finite growbox metrics."""
     m = data.result.growbox_metrics
     if m is None:
         return None
     targets = data.snapshot.targets
+    base_rh = _finite_float(m.relative_humidity_pct)
+    air_temp = _finite_float(m.air_temp_c)
+    dew_point_spread_c = _finite_float(m.leaf_dew_point_spread_c)
+    max_rh = _finite_float(targets.effective_max_rh_pct)
+    min_spread = _finite_float(targets.min_dew_point_spread_c)
+    if (
+        base_rh is None
+        or air_temp is None
+        or dew_point_spread_c is None
+        or max_rh is None
+        or min_spread is None
+    ):
+        return None
+
     gb = data.snapshot.growbox
-    # Mirror the engine's conservative P1 mold channel across canopy + lower probes.
-    rh_pct = (
-        max(m.relative_humidity_pct, gb.mold_relative_humidity_pct)
-        if gb.mold_relative_humidity_pct is not None
-        else m.relative_humidity_pct
-    )
-    mold_temp = (
-        min(m.air_temp_c, gb.mold_temperature_c)
-        if gb.mold_temperature_c is not None
-        else m.air_temp_c
-    )
-    condensation_risk = m.condensation_risk
-    dew_point_spread_c = m.leaf_dew_point_spread_c
-    if rh_pct > m.relative_humidity_pct or mold_temp < m.air_temp_c:
-        leaf_delta = m.leaf_temp_c - m.air_temp_c
+    # Mirror the engine's conservative P1 mold channel across canopy + lower probes,
+    # ignoring non-finite or bool probe artifacts so they never mask or falsify risk.
+    probe_rh = _finite_float(gb.mold_relative_humidity_pct)
+    rh_pct = max(base_rh, probe_rh) if probe_rh is not None else base_rh
+    probe_temp = _finite_float(gb.mold_temperature_c)
+    mold_temp = min(air_temp, probe_temp) if probe_temp is not None else air_temp
+
+    condensation_risk = bool(m.condensation_risk)
+    if rh_pct > base_rh or mold_temp < air_temp:
+        leaf_temp = _finite_float(m.leaf_temp_c)
+        mold_leaf_temp = _resolve_mold_leaf_temp(mold_temp, air_temp, leaf_temp)
         mold_psych = compute_psychrometrics(
             mold_temp,
             rh_pct,
-            leaf_temp_c=min(mold_temp, mold_temp + leaf_delta),
-            min_dew_point_spread_c=targets.min_dew_point_spread_c,
+            leaf_temp_c=mold_leaf_temp,
+            min_dew_point_spread_c=min_spread,
         )
-        condensation_risk = condensation_risk or mold_psych.condensation_risk
-        dew_point_spread_c = min(dew_point_spread_c, mold_psych.leaf_dew_point_spread_c)
+        mold_spread = _finite_float(mold_psych.leaf_dew_point_spread_c)
+        if mold_spread is not None:
+            condensation_risk = condensation_risk or bool(mold_psych.condensation_risk)
+            dew_point_spread_c = min(dew_point_spread_c, mold_spread)
     return MoldAssessment(
         rh_pct=rh_pct,
-        max_rh_pct=targets.effective_max_rh_pct,
+        max_rh_pct=max_rh,
         condensation_risk=condensation_risk,
         dew_point_spread_c=dew_point_spread_c,
-        min_dew_point_spread_c=targets.min_dew_point_spread_c,
+        min_dew_point_spread_c=min_spread,
     )
 
 
 def assess_lung_room_mold(data: GrowboxCoordinatorData) -> MoldAssessment | None:
-    """Return the Lung Room mold assessment, or ``None`` without room metrics."""
+    """Return the Lung Room mold assessment, or ``None`` without valid finite room metrics."""
     m = data.result.lung_room_metrics
     if m is None:
         return None
-    max_rh = (
-        data.room_arbitration.effective_max_room_rh_pct
+    rh_pct = _finite_float(m.relative_humidity_pct)
+    dew_point_spread_c = _finite_float(m.leaf_dew_point_spread_c)
+    arb_max_rh = (
+        _finite_float(data.room_arbitration.effective_max_room_rh_pct)
         if data.room_arbitration is not None
-        else data.snapshot.config.lung_room_max_rh_pct
+        else None
     )
+    max_rh = (
+        arb_max_rh
+        if arb_max_rh is not None
+        else _finite_float(data.snapshot.config.lung_room_max_rh_pct)
+    )
+    min_spread = _finite_float(data.snapshot.targets.min_dew_point_spread_c)
+    if rh_pct is None or dew_point_spread_c is None or max_rh is None or min_spread is None:
+        return None
     return MoldAssessment(
-        rh_pct=m.relative_humidity_pct,
+        rh_pct=rh_pct,
         max_rh_pct=max_rh,
-        condensation_risk=m.condensation_risk,
-        dew_point_spread_c=m.leaf_dew_point_spread_c,
-        min_dew_point_spread_c=data.snapshot.targets.min_dew_point_spread_c,
+        condensation_risk=bool(m.condensation_risk),
+        dew_point_spread_c=dew_point_spread_c,
+        min_dew_point_spread_c=min_spread,
     )
 
 
@@ -199,35 +327,95 @@ class OverrideSummary:
     excluded_entity_ids: tuple[str, ...]
 
 
+def _is_tz_aware(dt: datetime) -> bool:
+    """Return True when ``dt`` carries a concrete UTC offset."""
+    return dt.tzinfo is not None and dt.utcoffset() is not None
+
+
+def _active_manual_hold_utc(act: ActuatorStateSnapshot, now: datetime) -> datetime | None:
+    """Return UTC-normalized manual-hold deadline for ``act`` when active at ``now``."""
+    until = act.manual_hold_until
+    if until is None:
+        return None
+    until_utc = ensure_utc(until)
+    if _is_tz_aware(until):
+        return until_utc if act.is_manual_hold_active(now) else None
+    return until_utc if until_utc > now else None
+
+
+def _is_actuator_excluded_active(act: ActuatorStateSnapshot, now: datetime) -> bool:
+    """Return True when ``act`` has an active exclusion at ``now`` (TZ-safe)."""
+    until = act.excluded_until
+    if until is None or _is_tz_aware(until):
+        return act.is_excluded_active(now)
+    return act.excluded and ensure_utc(until) > now
+
+
+def _iter_active_room_exclusion_ids(
+    room_exclusions: Mapping[str, datetime | None] | Iterable[str],
+    now: datetime,
+) -> list[str]:
+    """Return sorted active Lung-Room exclusion actuator IDs at ``now``."""
+    if isinstance(room_exclusions, Mapping):
+        return [
+            room_act_id
+            for room_act_id, room_until in sorted(room_exclusions.items())
+            if room_until is None or ensure_utc(room_until) > now
+        ]
+    # Back-compat for stubs/callers passing a bare set/iterable of entity IDs.
+    return sorted(room_exclusions)
+
+
+def _normalized_entity_id(actuator_id: str) -> str:
+    """Strip whitespace and any ``role:`` prefix from an actuator identifier."""
+    return strip_actuator_role_prefix(actuator_id.strip())
+
+
+def _record_unique_id(target: list[str], seen: set[str], entity_id: str) -> None:
+    """Append ``entity_id`` once while preserving insertion order."""
+    if entity_id not in seen:
+        seen.add(entity_id)
+        target.append(entity_id)
+
+
+def _max_datetime(current: datetime | None, candidate: datetime) -> datetime:
+    """Return the later of ``current`` and ``candidate``."""
+    return candidate if current is None or candidate > current else current
+
+
 def collect_override_summary(
     data: GrowboxCoordinatorData,
     now_utc: datetime,
 ) -> OverrideSummary:
     """Collect active manual holds and excluded actuators, deduplicated by entity id."""
+    now = ensure_utc(now_utc)
     latest_hold: datetime | None = None
     held_ids: list[str] = []
-    for act in data.snapshot.actuators:
-        if act.is_manual_hold_active(now_utc) and act.manual_hold_until is not None:
-            if latest_hold is None or act.manual_hold_until > latest_hold:
-                latest_hold = act.manual_hold_until
-            eid = strip_actuator_role_prefix(act.actuator_id)
-            if eid not in held_ids:
-                held_ids.append(eid)
-    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
-        if room_until > now_utc:
-            if latest_hold is None or room_until > latest_hold:
-                latest_hold = room_until
-            if room_act_id not in held_ids:
-                held_ids.append(room_act_id)
+    held_seen: set[str] = set()
     excluded_ids: list[str] = []
+    excluded_seen: set[str] = set()
+
     for act in data.snapshot.actuators:
-        if act.excluded:
-            eid = strip_actuator_role_prefix(act.actuator_id)
-            if eid not in excluded_ids:
-                excluded_ids.append(eid)
-    for room_act_id in sorted(data.room_exclusions):
-        if room_act_id not in excluded_ids:
-            excluded_ids.append(room_act_id)
+        if not (eid := _normalized_entity_id(act.actuator_id)):
+            continue
+        if (hold_until := _active_manual_hold_utc(act, now)) is not None:
+            latest_hold = _max_datetime(latest_hold, hold_until)
+            _record_unique_id(held_ids, held_seen, eid)
+        if _is_actuator_excluded_active(act, now):
+            _record_unique_id(excluded_ids, excluded_seen, eid)
+
+    for room_act_id, room_until in sorted(data.room_manual_holds.items()):
+        if not (eid := _normalized_entity_id(room_act_id)):
+            continue
+        room_until_utc = ensure_utc(room_until)
+        if room_until_utc > now:
+            latest_hold = _max_datetime(latest_hold, room_until_utc)
+            _record_unique_id(held_ids, held_seen, eid)
+
+    for room_act_id in _iter_active_room_exclusion_ids(data.room_exclusions, now):
+        if eid := _normalized_entity_id(room_act_id):
+            _record_unique_id(excluded_ids, excluded_seen, eid)
+
     return OverrideSummary(latest_hold, tuple(held_ids), tuple(excluded_ids))
 
 
@@ -238,16 +426,20 @@ def device_fault_active(data: GrowboxCoordinatorData) -> bool:
 
 def sensor_degraded_active(data: GrowboxCoordinatorData) -> bool:
     """True when sensors are degraded outside the startup grace window."""
-    return data.sensor_degraded and not data.in_startup_grace
+    return bool(data.sensor_degraded) and not data.in_startup_grace
 
 
 def reservoir_drift_state(runtime: IrrigationZoneRuntime) -> bool | None:
     """Return nutrient-drift state for one irrigation zone runtime.
 
-    ``None`` (unknown) when every configured reservoir sensor is offline.
+    ``None`` (unknown) when every configured reservoir sensor is offline or non-finite.
     """
     tel = runtime.telemetry
-    if tel.ec_ms_cm is None and tel.ph is None and tel.water_temp_c is None:
+    if (
+        strict_finite_float(tel.ec_ms_cm) is None
+        and strict_finite_float(tel.ph) is None
+        and strict_finite_float(tel.water_temp_c) is None
+    ):
         return None
     return bool(runtime.result.nutrient_drift_detected)
 
@@ -259,10 +451,6 @@ def light_leak_codes(data: GrowboxCoordinatorData | None) -> frozenset[str]:
     return frozenset(
         ev.code for ev in data.result.safety_events if ev.code in LIGHT_LEAK_EVENT_CODES
     )
-
-
-type CarbonFilterStatus = Literal["ok", "warning", "replace"]
-type CarbonFilterSeverity = Literal["ok", "warning", "error"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,35 +465,43 @@ class CarbonFilterWear:
     @property
     def display_pct(self) -> int:
         """Floored integer percentage matching frontend ``akfDisplayPercent``."""
-        if not math.isfinite(self.wear_pct):
+        if not is_finite_number(self.wear_pct):
             return 0
         return max(0, math.floor(self.wear_pct))
 
     @property
     def severity(self) -> CarbonFilterSeverity:
         """Unified AKF severity: ``error`` when overdue (>= 100%), ``warning`` at 80–99%."""
-        if self.wear_pct >= 100.0:
+        if not is_finite_number(self.wear_pct):
+            return "ok"
+        if self.wear_pct >= _AKF_OVERDUE_MIN_PCT:
             return "error"
-        if self.wear_pct >= 80.0:
+        if self.wear_pct >= _AKF_WARN_MIN_PCT:
             return "warning"
         return "ok"
 
     @property
     def alert_severity(self) -> Literal["warning", "error"]:
         """Tier-1 alert severity: ``warning`` (amber) at 95–99% and ``error`` (red) at >= 100%."""
-        return "error" if self.wear_pct >= 100.0 else "warning"
+        return (
+            "error"
+            if is_finite_number(self.wear_pct) and self.wear_pct >= _AKF_OVERDUE_MIN_PCT
+            else "warning"
+        )
 
 
 def _classify_akf_status(wear_pct: float) -> CarbonFilterStatus:
-    if wear_pct >= 95.0:
+    if not is_finite_number(wear_pct):
+        return "ok"
+    if wear_pct >= _AKF_REPLACE_MIN_PCT:
         return "replace"
-    if wear_pct >= 80.0:
+    if wear_pct >= _AKF_WARN_MIN_PCT:
         return "warning"
     return "ok"
 
 
 def compute_carbon_filter_wear(
-    entry: ConfigEntry[Any],
+    entry: ConfigEntry,
     counters: PersistentCounters,
 ) -> CarbonFilterWear | None:
     """Return wear summary when exhaust + activated-carbon filter are enabled."""
@@ -314,18 +510,14 @@ def compute_carbon_filter_wear(
     )
     if not has_akf:
         return None
-    raw_hours = (
-        counters.carbon_filter_wear_hours
-        if math.isfinite(counters.carbon_filter_wear_hours)
-        else 0.0
-    )
-    raw_hours = max(0.0, raw_hours)
+    raw_val = strict_finite_float(counters.carbon_filter_wear_hours)
+    raw_hours = raw_val if raw_val is not None and raw_val > 0.0 else 0.0
     max_hours = float(CARBON_FILTER_WEAR_RECOMMENDED_HOURS)
-    raw_pct = (raw_hours / max_hours) * 100.0 if max_hours > 0.0 else 0.0
-    wear_hours = round(raw_hours, 1)
-    wear_pct = round(raw_pct, 1)
+    raw_pct = (raw_hours / max_hours) * 100.0
+    wear_hours = round(raw_hours, 1) + 0.0
+    wear_pct = round(raw_pct, 1) + 0.0
     # Never let 1-decimal rounding push wear across the 80% / 95% / 100% thresholds early.
-    for boundary in (80.0, 95.0, 100.0):
+    for boundary in _AKF_THRESHOLD_BOUNDARIES:
         if raw_pct < boundary <= wear_pct:
             wear_pct = round(boundary - 0.1, 1)
             break
@@ -383,38 +575,27 @@ class GrowboxAlertSnapshot:
     @property
     def lamp_on_in_guarded_dark(self) -> bool:
         """True when the grow light itself is reported ON during a guarded dark period."""
-        return "flowering_dark_period_light_on" in self.light_leak_codes
+        return _LIGHT_ON_LEAK_CODE in self.light_leak_codes
 
 
-def evaluate_growbox_alerts(
+def _carbon_filter_replace_alert(
+    entry: ConfigEntry,
+    counters: PersistentCounters,
+) -> CarbonFilterWear | None:
+    """Return carbon-filter wear summary only when replacement threshold is reached."""
+    wear = compute_carbon_filter_wear(entry, counters)
+    return wear if wear is not None and wear.status == "replace" else None
+
+
+def _collect_irrigation_alerts(
     coord: KrautControlCoordinator,
-    data: GrowboxCoordinatorData | None,
-) -> GrowboxAlertSnapshot:
-    """Evaluate all growbox P0/P1/advisory alerts once as a domain read model."""
-    leaks = light_leak_codes(data)
-    if data is None:
-        stored = getattr(coord, "stored_state", None)
-        wear = (
-            compute_carbon_filter_wear(coord.entry, stored.counters) if stored is not None else None
-        )
-        filter_replace = wear if wear is not None and wear.status == "replace" else None
-        return GrowboxAlertSnapshot(
-            light_leak_codes=leaks,
-            carbon_filter_replace=filter_replace,
-        )
-
-    lung_sub = coord.lung_room_subentry
-    fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()
-
-    mold = assess_growbox_mold(data)
-    active_mold = mold if mold is not None and mold.at_risk else None
-
-    room_mold = assess_lung_room_mold(data) if lung_sub is not None else None
-    active_room_mold = room_mold if room_mold is not None and room_mold.at_risk else None
-    lung_sub_id = (
-        lung_sub.subentry_id if active_room_mold is not None and lung_sub is not None else None
-    )
-
+    data: GrowboxCoordinatorData,
+) -> tuple[
+    tuple[IrrigationLockoutAlert, ...],
+    tuple[IrrigationZoneAlertRef, ...],
+    tuple[IrrigationZoneAlertRef, ...],
+]:
+    """Collect active lockouts, offline leak sensors, and nutrient-drift zones."""
     lockouts: list[IrrigationLockoutAlert] = []
     leak_unavail: list[IrrigationZoneAlertRef] = []
     drift_zones: list[IrrigationZoneAlertRef] = []
@@ -423,7 +604,7 @@ def evaluate_growbox_alerts(
         rt = data.irrigation_zones.get(sid)
         if rt is None:
             continue
-        zone_name = str(irr_sub.data.get(CONF_ZONE_NAME, irr_sub.title)).strip()
+        zone_name = opt_str(irr_sub.data.get(CONF_ZONE_NAME)) or opt_str(irr_sub.title) or ""
         if rt.result.state.locked_status is not None:
             lockouts.append(
                 IrrigationLockoutAlert(
@@ -436,32 +617,72 @@ def evaluate_growbox_alerts(
             leak_unavail.append(IrrigationZoneAlertRef(subentry_id=sid, zone_name=zone_name))
         if reservoir_drift_state(rt):
             drift_zones.append(IrrigationZoneAlertRef(subentry_id=sid, zone_name=zone_name))
+    return tuple(lockouts), tuple(leak_unavail), tuple(drift_zones)
 
-    burp_jars: list[CuringBurpAlertJar] = []
+
+def _collect_curing_burp_alerts(
+    coord: KrautControlCoordinator,
+    data: GrowboxCoordinatorData,
+) -> tuple[CuringBurpAlertJar, ...]:
+    """Collect curing jars currently flagged for burping with finite RH readings."""
     burp_ids = set(data.result.curing_burp_container_ids)
-    if burp_ids:
-        jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
-        for jar_sub in coord.curing_container_subentries:
-            sid = jar_sub.subentry_id
-            if sid not in burp_ids:
-                continue
-            jar_name = str(jar_sub.data.get(CONF_CONTAINER_NAME, jar_sub.title)).strip()
-            jar_snap = jar_by_id.get(sid)
-            threshold = safe_float(
-                jar_sub.data.get(CONF_BURP_ALERT_RH_PCT, DEFAULT_CURING_JAR_BURP_RH_PCT),
-                DEFAULT_CURING_JAR_BURP_RH_PCT,
+    if not burp_ids:
+        return ()
+    jar_by_id = {jar.container_id: jar for jar in data.snapshot.curing_containers}
+    burp_jars: list[CuringBurpAlertJar] = []
+    for jar_sub in coord.curing_container_subentries:
+        sid = jar_sub.subentry_id
+        if sid not in burp_ids:
+            continue
+        jar_name = opt_str(jar_sub.data.get(CONF_CONTAINER_NAME)) or opt_str(jar_sub.title) or ""
+        jar_snap = jar_by_id.get(sid)
+        threshold = (
+            safe_float(jar_sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT)
+            + 0.0
+        )
+        burp_jars.append(
+            CuringBurpAlertJar(
+                subentry_id=sid,
+                jar_name=jar_name,
+                rh_pct=_finite_float(jar_snap.humidity_pct) if jar_snap is not None else None,
+                threshold_rh_pct=threshold,
             )
-            burp_jars.append(
-                CuringBurpAlertJar(
-                    subentry_id=sid,
-                    jar_name=jar_name,
-                    rh_pct=jar_snap.humidity_pct if jar_snap is not None else None,
-                    threshold_rh_pct=threshold,
-                )
-            )
+        )
+    return tuple(burp_jars)
 
-    wear = compute_carbon_filter_wear(coord.entry, data.result.counters)
-    filter_replace = wear if wear is not None and wear.status == "replace" else None
+
+def evaluate_growbox_alerts(
+    coord: KrautControlCoordinator,
+    data: GrowboxCoordinatorData | None,
+) -> GrowboxAlertSnapshot:
+    """Evaluate all growbox P0/P1/advisory alerts once as a domain read model."""
+    if data is None:
+        stored = getattr(coord, "stored_state", None)
+        filter_replace = (
+            _carbon_filter_replace_alert(coord.entry, stored.counters)
+            if stored is not None
+            else None
+        )
+        return GrowboxAlertSnapshot(carbon_filter_replace=filter_replace)
+
+    leaks = light_leak_codes(data)
+    fault_reasons = tuple(data.device_fault_reasons) if device_fault_active(data) else ()
+
+    mold = assess_growbox_mold(data)
+    active_mold = mold if mold is not None and mold.at_risk else None
+
+    lung_sub = coord.lung_room_subentry
+    active_room_mold: MoldAssessment | None = None
+    lung_sub_id: str | None = None
+    if lung_sub is not None:
+        room_mold = assess_lung_room_mold(data)
+        if room_mold is not None and room_mold.at_risk:
+            active_room_mold = room_mold
+            lung_sub_id = lung_sub.subentry_id
+
+    lockouts, leak_unavail, drift_zones = _collect_irrigation_alerts(coord, data)
+    burp_jars = _collect_curing_burp_alerts(coord, data)
+    filter_replace = _carbon_filter_replace_alert(coord.entry, data.result.counters)
 
     return GrowboxAlertSnapshot(
         light_leak_codes=leaks,
@@ -469,10 +690,10 @@ def evaluate_growbox_alerts(
         growbox_mold=active_mold,
         lung_room_mold=active_room_mold,
         lung_room_subentry_id=lung_sub_id,
-        irrigation_lockouts=tuple(lockouts),
-        leak_sensor_unavailable_zones=tuple(leak_unavail),
-        reservoir_drift_zones=tuple(drift_zones),
+        irrigation_lockouts=lockouts,
+        leak_sensor_unavailable_zones=leak_unavail,
+        reservoir_drift_zones=drift_zones,
         sensor_degraded=sensor_degraded_active(data),
-        curing_burp_jars=tuple(burp_jars),
+        curing_burp_jars=burp_jars,
         carbon_filter_replace=filter_replace,
     )

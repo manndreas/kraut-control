@@ -2834,11 +2834,11 @@ async def test_post_harvest_archived_routing_toctou_and_activity_detail(
         assert {arch_entry.entry_id, arch_no_ts.entry_id} <= arch_ids
         assert {dry_ts_entry.entry_id, dry_cur_entry.entry_id} == active_ids
 
-        # Body-only entry falls back to first trimmed body line; photo-only emits empty detail.
+        # Body-only entry falls back to first trimmed body line; photo-only omits blank detail.
         await hass.async_block_till_done()
         journal_evs = [ev for ev in activity_events if ev.get("kind") == "journal_entry"]
         assert any(ev.get("detail") == "## Harvest check" for ev in journal_evs)
-        assert any(ev.get("detail") == "" for ev in journal_evs)
+        assert any("detail" not in ev for ev in journal_evs)
 
         # update_run_metadata(run_id="run-001") during Drying edits ONLY archived run-001
         # and NEVER overwrites active entry.data[CONF_GENETICS_TYPE] or current_run_metadata!

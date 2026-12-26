@@ -1,23 +1,34 @@
-"""Logbook activity and Home Assistant service-context attribution helpers for the coordinator."""
+"""Coordinator Logbook lifecycle, safety, manual-hold, and action-hint activity helpers."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ..activity_log import (
     async_fire_activity_event,
     priority_code,
     resolve_device_and_status_entity,
 )
+from ..coercion import ensure_utc, opt_str
 from ..engine import PriorityTier, TickResult
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+    from ..engine.models import SafetyEvent
     from . import KrautControlCoordinator
     from .irrigation import IrrigationZoneRuntime
+
+__all__ = [
+    "emit_lifecycle_activity",
+    "emit_safety_and_hold_activities",
+]
+
+_GROWBOX_STATUS_KEY: Final = "status"
+_IRRIGATION_STATUS_KEY: Final = "irrigation_status"
 
 
 def emit_lifecycle_activity(
@@ -25,21 +36,25 @@ def emit_lifecycle_activity(
     *,
     kind: str,
     reason_key: str,
-    from_state: str | None = None,
-    to_state: str | None = None,
+    from_state: str | int | float | None = None,
+    to_state: str | int | float | None = None,
     detail: str | None = None,
 ) -> None:
     """Fire a lifecycle logbook activity event for this growbox."""
+    clean_kind = opt_str(kind)
+    if clean_kind is None:
+        return
+    clean_reason = opt_str(reason_key) or clean_kind
     device_id, status_eid = resolve_device_and_status_entity(
         coordinator.hass,
         entry_id=coordinator.entry.entry_id,
-        status_key="status",
+        status_key=_GROWBOX_STATUS_KEY,
     )
     async_fire_activity_event(
         coordinator.hass,
         name=coordinator.growbox_display_name(),
-        kind=kind,
-        reason_key=reason_key,
+        kind=clean_kind,
+        reason_key=clean_reason,
         entity_id=status_eid,
         device_id=device_id,
         from_state=from_state,
@@ -55,14 +70,15 @@ def emit_safety_and_hold_activities(
     *,
     now_utc: datetime,
 ) -> None:
-    """Emit rising-edge activity events for P0/P1 safety events and manual holds."""
+    """Emit rising-edge activity events for P0/P1 safety alerts, manual holds, and action hints."""
     hass = coordinator.hass
     tracker = coordinator.activity
+    now = ensure_utc(now_utc)
     name = coordinator.growbox_display_name()
     device_id, status_eid = resolve_device_and_status_entity(
         hass,
         entry_id=coordinator.entry.entry_id,
-        status_key="status",
+        status_key=_GROWBOX_STATUS_KEY,
     )
     tracker.logged_safety_codes = _emit_tent_safety_events(
         hass,
@@ -75,14 +91,22 @@ def emit_safety_and_hold_activities(
     tracker.logged_irrigation_safety_codes = _emit_irrigation_safety_events(
         hass,
         entry_id=coordinator.entry.entry_id,
+        growbox_name=name,
         irrigation_runtimes=irrigation_runtimes,
         logged_codes=tracker.logged_irrigation_safety_codes,
     )
+    # Emit against stored_state.manual_holds (pre-post_holds sync) so tick.py's post-dispatch
+    # retain_holds() remains the single sync point when P0/P1 clears a hold mid-tick.
+    active_holds = {
+        act_id: until
+        for act_id, until in coordinator.stored_state.manual_holds.items()
+        if act_id.strip()
+    }
     tracker.emit_new_manual_holds(
         hass,
-        active_holds=coordinator.stored_state.manual_holds,
+        active_holds=active_holds,
         adapters=coordinator.adapters,
-        now_utc=now_utc,
+        now_utc=now,
         name=name,
         status_eid=status_eid,
         device_id=device_id,
@@ -97,6 +121,24 @@ def emit_safety_and_hold_activities(
     )
 
 
+def _collect_high_priority_codes(
+    events: Iterable[SafetyEvent],
+) -> dict[str, PriorityTier]:
+    """Collect active P0/P1 safety codes in first-seen order, keeping highest urgency per code."""
+    active: dict[str, PriorityTier] = {}
+    for ev in events:
+        if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
+            continue
+        code = opt_str(ev.code)
+        if code is None:
+            continue
+        prev_priority = active.get(code)
+        # Keep the most urgent tier (lower IntEnum value) when duplicate codes appear in one tick.
+        if prev_priority is None or ev.priority < prev_priority:
+            active[code] = ev.priority
+    return active
+
+
 def _emit_tent_safety_events(
     hass: HomeAssistant,
     *,
@@ -104,56 +146,61 @@ def _emit_tent_safety_events(
     status_eid: str | None,
     device_id: str | None,
     result: TickResult,
-    logged_codes: set[str],
+    logged_codes: AbstractSet[str],
 ) -> set[str]:
-    active_high_codes: set[str] = set()
-    for ev in result.safety_events:
-        if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-            continue
-        active_high_codes.add(ev.code)
-        if ev.code not in logged_codes:
+    active_by_code = _collect_high_priority_codes(result.safety_events)
+    for code, priority in active_by_code.items():
+        if code not in logged_codes:
             async_fire_activity_event(
                 hass,
                 name=growbox_name,
                 kind="safety",
-                reason_key=ev.code,
+                reason_key=code,
                 entity_id=status_eid,
                 device_id=device_id,
-                priority=priority_code(ev.priority),
+                priority=priority_code(priority),
             )
-    return active_high_codes
+    return set(active_by_code)
 
 
 def _emit_irrigation_safety_events(
     hass: HomeAssistant,
     *,
     entry_id: str,
+    growbox_name: str,
     irrigation_runtimes: Mapping[str, IrrigationZoneRuntime],
-    logged_codes: set[tuple[str, str]],
+    logged_codes: AbstractSet[tuple[str, str]],
 ) -> set[tuple[str, str]]:
     active_irr_codes: set[tuple[str, str]] = set()
     for z_id, rt in irrigation_runtimes.items():
-        for ev in rt.result.safety_events:
-            if not ev.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
-                continue
-            irr_key = (z_id, ev.code)
-            active_irr_codes.add(irr_key)
-            if irr_key not in logged_codes:
-                z_dev_id, z_status_eid = resolve_device_and_status_entity(
-                    hass,
-                    entry_id=entry_id,
-                    status_key="irrigation_status",
-                    subentry_id=z_id,
-                )
-                async_fire_activity_event(
-                    hass,
-                    name=rt.config.name,
-                    kind="safety",
-                    reason_key=ev.code,
-                    entity_id=z_status_eid,
-                    device_id=z_dev_id,
-                    priority=priority_code(ev.priority),
-                )
+        if not z_id.strip():
+            continue
+        zone_active = _collect_high_priority_codes(rt.result.safety_events)
+        active_irr_codes.update((z_id, code) for code in zone_active)
+        new_events = [
+            (code, priority)
+            for code, priority in zone_active.items()
+            if (z_id, code) not in logged_codes
+        ]
+        if not new_events:
+            continue
+        z_dev_id, z_status_eid = resolve_device_and_status_entity(
+            hass,
+            entry_id=entry_id,
+            status_key=_IRRIGATION_STATUS_KEY,
+            subentry_id=z_id,
+        )
+        zone_name = opt_str(rt.config.name) or growbox_name
+        for code, priority in new_events:
+            async_fire_activity_event(
+                hass,
+                name=zone_name,
+                kind="safety",
+                reason_key=code,
+                entity_id=z_status_eid,
+                device_id=z_dev_id,
+                priority=priority_code(priority),
+            )
     return active_irr_codes
 
 
@@ -164,20 +211,26 @@ def _emit_action_hint_events(
     status_eid: str | None,
     device_id: str | None,
     result: TickResult,
-    logged_codes: set[str],
+    logged_codes: AbstractSet[str],
 ) -> set[str]:
     """Emit rising-edge debounced Logbook events for active live action hints."""
-    active_codes: set[str] = set()
+    active_by_code: dict[str, str | None] = {}
     for hint in result.action_hints:
-        active_codes.add(hint.code)
-        if hint.code not in logged_codes:
+        code = opt_str(hint.code)
+        if code is None:
+            continue
+        detail = opt_str(hint.detail_target)
+        if code not in active_by_code or (active_by_code[code] is None and detail is not None):
+            active_by_code[code] = detail
+    for code, detail in active_by_code.items():
+        if code not in logged_codes:
             async_fire_activity_event(
                 hass,
                 name=growbox_name,
                 kind="action_hint",
-                reason_key=hint.code,
+                reason_key=code,
                 entity_id=status_eid,
                 device_id=device_id,
-                detail=hint.detail_target,
+                detail=detail,
             )
-    return active_codes
+    return set(active_by_code)

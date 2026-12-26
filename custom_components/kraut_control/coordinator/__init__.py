@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, Never
 
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import (
     EventStateChangedData,
@@ -26,6 +27,7 @@ from ..adapters import (
     ManualOverrideTracker,
     StartupGraceTracker,
 )
+from ..coercion import ensure_utc, is_finite_number
 from ..coercion import opt_str as _opt_str
 from ..const import (
     CONF_GENETICS_TYPE,
@@ -115,6 +117,9 @@ from .read_models import ReadModelCache
 from .run_actions import CUSTOM_PHASE_PREFIX as _CUSTOM_PHASE_PREFIX
 from .tick import ScheduledSnapshotRequest, async_execute_tick
 
+if TYPE_CHECKING:
+    from ..models import KrautControlConfigEntry
+
 __all__ = [
     "GrowboxCoordinatorData",
     "IrrigationZoneRuntime",
@@ -123,7 +128,29 @@ __all__ = [
     "ResolvedPhotoperiod",
 ]
 
-_LOGGER = logging.getLogger(__name__)
+_LOGGER: Final = logging.getLogger(__name__)
+_EMPTY_MAPPING: Final[Mapping[str, Never]] = MappingProxyType({})
+
+
+def _iter_entity_ids(raw: object) -> tuple[str, ...]:
+    """Normalize a bare string or iterable of entity IDs into deduplicated non-empty strings."""
+    if isinstance(raw, str):
+        return (cleaned,) if (cleaned := _opt_str(raw)) is not None else ()
+    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
+        return ()
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if (cleaned := _opt_str(item)) is not None and (key := cleaned.lower()) not in seen:
+            seen.add(key)
+            out.append(cleaned)
+    return tuple(out)
+
+
+def _requires_sidebar_sync(key: str) -> bool:
+    """Return True when updating option ``key`` requires syncing the sidebar dashboard."""
+    defn = SETTING_DEFINITIONS_BY_OPTION_KEY.get(key)
+    return defn is not None and defn.value_spec is not None and defn.value_spec.sync_sidebar
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,8 +175,8 @@ class GrowboxCoordinatorData:
     irrigation_zones: dict[str, IrrigationZoneRuntime]
     sensor_degraded: bool
     in_startup_grace: bool
-    room_manual_holds: Mapping[str, datetime] = field(default_factory=dict)
-    room_exclusions: Mapping[str, datetime | None] = field(default_factory=dict)
+    room_manual_holds: Mapping[str, datetime] = _EMPTY_MAPPING
+    room_exclusions: Mapping[str, datetime | None] = _EMPTY_MAPPING
     device_fault_reasons: tuple[str, ...] = ()
     device_fault_entities: tuple[str, ...] = ()
     room_power_fault_entities: tuple[str, ...] = ()
@@ -162,7 +189,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self,
         hass: HomeAssistant,
         *,
-        entry: ConfigEntry[Any],
+        entry: KrautControlConfigEntry,
         store: KrautControlStore,
         state: StoredGrowboxState,
         startup_grace: StartupGraceTracker,
@@ -177,7 +204,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             name=f"{DOMAIN}_{entry.entry_id}",
             update_interval=timedelta(seconds=DEFAULT_TICK_INTERVAL_SECONDS),
         )
-        self.entry = entry
+        self.entry: KrautControlConfigEntry = entry
         self.store = store
         self.stored_state = state
         self.startup_grace = startup_grace
@@ -198,37 +225,57 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._immediate_refresh_task: asyncio.Task[None] | None = None
         self._state_revision: int = 0
         self._in_tick: bool = False
-        # Seed from persisted holds so HA restarts do not re-emit duplicate Logbook alerts.
-        self.activity = ActuatorActivityTracker(logged_manual_holds=state.manual_holds)
+        # Seed persisted holds and active action hints so HA restarts/reloads do not re-emit
+        # duplicate Logbook alerts.
+        self.activity = ActuatorActivityTracker(
+            logged_manual_holds=(act_id for act_id in state.manual_holds if act_id.strip())
+        )
+        self.activity.logged_action_hint_codes.update(
+            code
+            for raw_code, _since in state.counters.action_hints.active_since
+            if (code := _opt_str(raw_code)) is not None
+        )
         self.read_model_cache = ReadModelCache()
         self.store.set_on_save(self._on_store_saved)
+        self._register_initial_lung_room()
 
+    def _register_initial_lung_room(self) -> None:
+        """Register any configured Lung Room and reconcile persisted room exclusions."""
         lung_sub = self.lung_room_subentry
-        if lung_sub is not None:
-            self._room_key = self._domain_arbiter.register_growbox_room(
-                entry.entry_id,
-                lung_sub,
-                override_tracker,
+        if lung_sub is None:
+            return
+        self._room_key = self._domain_arbiter.register_growbox_room(
+            self.entry.entry_id,
+            lung_sub,
+            self.override_tracker,
+        )
+        now_init = ensure_utc(dt_util.utcnow())
+        # If a sibling already owns this room, adopt live arbiter exclusions and prune
+        # stale persisted ones; only seed the arbiter from disk on cold first registration.
+        if self._domain_arbiter.has_other_registered_entries(self._room_key, self.entry.entry_id):
+            room_ad_lower = {
+                aid.lower() for aid in self._domain_arbiter.room_adapters(self._room_key)
+            }
+            live_room_excl = self._domain_arbiter.active_room_exclusions(
+                self._room_key,
+                now_utc=now_init,
             )
-            now_init = dt_util.utcnow()
-            # If a sibling already owns this room, adopt live arbiter exclusions and prune
-            # stale persisted ones; only seed the arbiter from disk on cold first registration.
-            if self._domain_arbiter.has_other_registered_entries(self._room_key, entry.entry_id):
-                room_ad = self._domain_arbiter.room_adapters(self._room_key)
-                live_room_excl = self._domain_arbiter.active_room_exclusions(
-                    self._room_key,
-                    now_utc=now_init,
-                )
-                for aid in list(state.excluded_actuators):
-                    if aid in room_ad and aid not in live_room_excl:
-                        state.excluded_actuators.pop(aid, None)
-                state.excluded_actuators.update(live_room_excl)
-            else:
-                self._domain_arbiter.restore_room_exclusions(
-                    self._room_key,
-                    state.excluded_actuators,
-                    now_utc=now_init,
-                )
+            excluded = self.stored_state.excluded_actuators
+            for aid in list(excluded):
+                clean_aid = _opt_str(aid)
+                if (
+                    clean_aid is not None
+                    and clean_aid.lower() in room_ad_lower
+                    and aid not in live_room_excl
+                ):
+                    excluded.pop(aid, None)
+            excluded.update(live_room_excl)
+        else:
+            self._domain_arbiter.restore_room_exclusions(
+                self._room_key,
+                self.stored_state.excluded_actuators,
+                now_utc=now_init,
+            )
 
     @property
     def is_primary_room_entry(self) -> bool:
@@ -272,14 +319,19 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def last_snapshot_failure_for_camera(self, camera_entity_id: str) -> float | None:
         """Return monotonic timestamp of the last failed scheduled snapshot for one camera."""
-        return self._last_snapshot_failure_by_camera.get(camera_entity_id)
+        if (cam_id := _opt_str(camera_entity_id)) is None:
+            return None
+        return self._last_snapshot_failure_by_camera.get(cam_id.lower())
 
     def set_snapshot_failure_for_camera(self, camera_entity_id: str, value: float | None) -> None:
         """Record or clear the monotonic snapshot failure cooldown timestamp for one camera."""
+        if (cam_id := _opt_str(camera_entity_id)) is None:
+            return
+        key = cam_id.lower()
         if value is None:
-            self._last_snapshot_failure_by_camera.pop(camera_entity_id, None)
-        else:
-            self._last_snapshot_failure_by_camera[camera_entity_id] = value
+            self._last_snapshot_failure_by_camera.pop(key, None)
+        elif is_finite_number(value):
+            self._last_snapshot_failure_by_camera[key] = float(value) + 0.0
 
     @property
     def room_adapters(self) -> Mapping[str, HardwareAdapter]:
@@ -292,7 +344,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         now_utc: datetime | None = None,
     ) -> dict[str, datetime | None]:
         """Return active explicit exclusions on linked shared Lung-Room actuators."""
-        current = dt_util.utcnow() if now_utc is None else now_utc
+        current = ensure_utc(dt_util.utcnow() if now_utc is None else now_utc)
         return self._domain_arbiter.active_room_exclusions(self._room_key, now_utc=current)
 
     @property
@@ -355,6 +407,8 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     def async_start_listeners(self) -> None:
         """Subscribe to immediate critical binary sensors (door, leak, reservoir, windows)."""
         self.async_stop_listeners()
+        if self._unloading:
+            return
         watched: list[str] = []
         for key in (CONF_TENT_DOOR_SENSOR, CONF_LEAK_SENSOR):
             if (eid := _opt_str(self.entry.options.get(key))) is not None:
@@ -364,13 +418,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 watched.append(res_id)
         lung_sub = self.lung_room_subentry
         if lung_sub is not None:
-            for win_id in lung_sub.data.get(CONF_WINDOW_SENSORS, ()):
-                if isinstance(win_id, str) and win_id:
-                    watched.append(win_id)
-        if watched:
+            watched.extend(_iter_entity_ids(lung_sub.data.get(CONF_WINDOW_SENSORS)))
+        unique_watched = sorted(_iter_entity_ids(watched))
+        if unique_watched:
             self._unsub_critical = async_track_state_change_event(
                 self.hass,
-                sorted(set(watched)),
+                unique_watched,
                 self._async_on_critical_sensor_event,
             )
 
@@ -383,6 +436,21 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._unsub_pulse_timer()
             self._unsub_pulse_timer = None
 
+    async def _async_cancel_background_tasks(self) -> None:
+        """Cancel and await tracked background tasks before draining ``_tick_lock``."""
+        tasks = [
+            task
+            for task in (self._immediate_refresh_task, self._scheduled_snapshot_task)
+            if task is not None and not task.done()
+        ]
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._immediate_refresh_task = None
+        self._scheduled_snapshot_task = None
+
     async def async_shutdown_entry(self, *, persist_state: bool = False) -> None:
         """Cancel background tasks, drain in-flight ticks, and unregister on unload."""
         self._unloading = True
@@ -390,29 +458,50 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._pending_immediate_refresh = False
         self.async_stop_listeners()
         await self.async_shutdown()
-        for bg_task in (self._immediate_refresh_task, self._scheduled_snapshot_task):
-            if bg_task is not None and not bg_task.done():
-                bg_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await bg_task
-        self._immediate_refresh_task = None
-        self._scheduled_snapshot_task = None
+        await self._async_cancel_background_tasks()
         # Drain any in-flight tick under _tick_lock before final save and room unregistration.
         async with self._tick_lock:
             self.async_stop_listeners()
             await self.async_shutdown()
-            if persist_state:
-                now_utc = dt_util.utcnow()
-                self.stored_state.manual_holds = self.override_tracker.active_holds(now_utc=now_utc)
-                merged_exclusions = dict(self.override_tracker.active_exclusions(now_utc=now_utc))
-                merged_exclusions.update(self.active_room_exclusions(now_utc=now_utc))
-                self.stored_state.excluded_actuators = merged_exclusions
-                await self.store.async_save(self.stored_state)
-            await self._domain_arbiter.async_unregister_growbox(
-                self._room_key,
+            try:
+                if persist_state:
+                    now_utc = ensure_utc(dt_util.utcnow())
+                    self.stored_state.manual_holds = self.override_tracker.active_holds(
+                        now_utc=now_utc
+                    )
+                    merged_exclusions = dict(
+                        self.override_tracker.active_exclusions(now_utc=now_utc)
+                    )
+                    merged_exclusions.update(self.active_room_exclusions(now_utc=now_utc))
+                    self.stored_state.excluded_actuators = merged_exclusions
+                    await self.store.async_save(self.stored_state)
+            finally:
+                self.store.set_on_save(None)
+                await self._domain_arbiter.async_unregister_growbox(
+                    self._room_key,
+                    self.entry.entry_id,
+                    now_utc=ensure_utc(dt_util.utcnow()),
+                )
+
+    async def _async_run_immediate_refresh(self) -> None:
+        """Drain coalesced immediate refresh requests until idle or unloading."""
+        try:
+            while not self._unloading:
+                self._pending_immediate_refresh = False
+                await self.async_refresh()
+                if not self._pending_immediate_refresh:
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception(
+                "Unexpected error during immediate refresh for %s",
                 self.entry.entry_id,
-                now_utc=dt_util.utcnow(),
             )
+        finally:
+            if self._immediate_refresh_task is asyncio.current_task():
+                self._immediate_refresh_task = None
+                self._pending_immediate_refresh = False
 
     @callback
     def _request_immediate_refresh(self) -> None:
@@ -422,24 +511,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         if self._immediate_refresh_task is not None and not self._immediate_refresh_task.done():
             self._pending_immediate_refresh = True
             return
-
-        async def _runner() -> None:
-            try:
-                while not self._unloading:
-                    self._pending_immediate_refresh = False
-                    await self.async_refresh()
-                    if not self._pending_immediate_refresh:
-                        break
-            except asyncio.CancelledError:
-                raise
-            finally:
-                if self._immediate_refresh_task is asyncio.current_task():
-                    self._immediate_refresh_task = None
-
-        self._immediate_refresh_task = self.hass.async_create_task(
-            _runner(),
+        task = self.hass.async_create_task(
+            self._async_run_immediate_refresh(),
             name=f"{DOMAIN}_immediate_refresh_{self.entry.entry_id}",
         )
+        # HA runs tasks eagerly; avoid pinning an already-finished task when it completes inline.
+        self._immediate_refresh_task = None if task.done() else task
 
     @callback
     def _async_on_critical_sensor_event(self, _event: Event[EventStateChangedData]) -> None:
@@ -464,16 +541,17 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def apply_tent_actuator_exclusion(
         self,
-        matching_tent_ids: list[str],
+        matching_tent_ids: Iterable[str],
         *,
         excluded: bool,
         until_utc: datetime | None,
     ) -> None:
         """Update override tracker, stored state, and logbook debouncer for tent exclusions."""
-        for act_id in matching_tent_ids:
+        normalized_until = ensure_utc(until_utc) if (excluded and until_utc is not None) else None
+        for act_id in _iter_entity_ids(matching_tent_ids):
             if excluded:
-                self.override_tracker.set_exclusion(act_id, until_utc)
-                self.stored_state.excluded_actuators[act_id] = until_utc
+                self.override_tracker.set_exclusion(act_id, normalized_until)
+                self.stored_state.excluded_actuators[act_id] = normalized_until
                 self.stored_state.manual_holds.pop(act_id, None)
             else:
                 self.override_tracker.clear_exclusion(act_id)
@@ -482,19 +560,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
                 self.stored_state.manual_holds.pop(act_id, None)
             self.activity.forget_actuator(act_id)
 
-    def resolve_effective_photoperiod(
+    def _resolve_photoperiod_inputs(
         self,
-        now_utc: datetime | None = None,
-        local_dt: datetime | None = None,
         *,
-        cfg: ControllerConfig | None = None,
-        targets: EffectivePhaseTargets | None = None,
-        counters: PersistentCounters | None = None,
-        fresh_config: bool = False,
-    ) -> ResolvedPhotoperiod:
-        """Evaluate effective photoperiod state honoring any active gradual lights-on shift."""
-        resolved_now = dt_util.utcnow() if now_utc is None else now_utc
-        resolved_local = dt_util.as_local(resolved_now) if local_dt is None else local_dt
+        cfg: ControllerConfig | None,
+        targets: EffectivePhaseTargets | None,
+        counters: PersistentCounters | None,
+        fresh_config: bool,
+    ) -> tuple[ControllerConfig, EffectivePhaseTargets, LightsOnShiftState | None]:
+        """Resolve config, targets, and active shift state for photoperiod evaluation."""
         if cfg is not None:
             resolved_cfg = cfg
         elif fresh_config:
@@ -513,7 +587,27 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             raw_shift = self.stored_state.counters.lights_on_shift
         else:
             raw_shift = self.data.result.counters.lights_on_shift
+        return resolved_cfg, resolved_targets, raw_shift
 
+    def resolve_effective_photoperiod(
+        self,
+        now_utc: datetime | None = None,
+        local_dt: datetime | None = None,
+        *,
+        cfg: ControllerConfig | None = None,
+        targets: EffectivePhaseTargets | None = None,
+        counters: PersistentCounters | None = None,
+        fresh_config: bool = False,
+    ) -> ResolvedPhotoperiod:
+        """Evaluate effective photoperiod state honoring any active gradual lights-on shift."""
+        resolved_now = ensure_utc(dt_util.utcnow() if now_utc is None else now_utc)
+        resolved_local = dt_util.as_local(resolved_now) if local_dt is None else local_dt
+        resolved_cfg, resolved_targets, raw_shift = self._resolve_photoperiod_inputs(
+            cfg=cfg,
+            targets=targets,
+            counters=counters,
+            fresh_config=fresh_config,
+        )
         active_shift, completed_on = advance_lights_on_shift(
             raw_shift,
             now_utc=resolved_now,
@@ -524,9 +618,15 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         )
         # On the exact tick a shift finishes, snapshot.config still holds the pre-completion
         # lights_on_time while result.completed_lights_on_time carries the new target time.
+        # Scope this carry-over to snapshot.config so callers passing fresh configs are untouched.
         tick_completed_on = (
             self.data.result.completed_lights_on_time
-            if (self.data is not None and not fresh_config and active_shift is None)
+            if (
+                self.data is not None
+                and not fresh_config
+                and active_shift is None
+                and resolved_cfg is self.data.snapshot.config
+            )
             else None
         )
         effective_completed_on = completed_on or tick_completed_on
@@ -594,12 +694,16 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def _sync_active_entry_genetics(self, genetics_type: str) -> None:
         """Update ``entry.data[CONF_GENETICS_TYPE]`` in-place without triggering entry reload."""
-        if str(self.entry.data.get(CONF_GENETICS_TYPE, "")) == genetics_type:
+        clean_genetics = _opt_str(genetics_type)
+        if (
+            clean_genetics is None
+            or str(self.entry.data.get(CONF_GENETICS_TYPE, "")) == clean_genetics
+        ):
             return
         update_entry_in_place(
             self.hass,
             self.entry,
-            data={**self.entry.data, CONF_GENETICS_TYPE: genetics_type},
+            data={**self.entry.data, CONF_GENETICS_TYPE: clean_genetics},
             coordinator=self,
         )
 
@@ -615,39 +719,54 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             coordinator=self,
         )
 
+    async def _async_reset_manual_climate_loop_locked(self) -> None:
+        """Reset and persist manual PI state under ``_tick_lock``, rolling back on error."""
+        prev_counters = self.stored_state.counters
+        _run_actions._reset_climate_loop_for_target_switch(self)
+        try:
+            await self.store.async_save(self.stored_state)
+        except BaseException:
+            self.stored_state.counters = prev_counters
+            raise
+
     async def async_update_option_value(
         self,
         key: str,
-        value: Any,
+        value: object,
         *,
         unset: bool = False,
     ) -> None:
         """Persist a ``CONFIG`` number/switch adjustment into ``entry.options`` without reload."""
-        prev_val = self.entry.options.get(key)
-        if unset:
-            new_opts = dict(self.entry.options)
-            new_opts.pop(key, None)
-        else:
-            new_opts = compute_clamped_option_update(self.entry.options, key, value)
-        update_entry_in_place(
-            self.hass,
-            self.entry,
-            options=new_opts,
-            coordinator=self,
-        )
-        if (
-            key == OPT_MANUAL_TARGET_MODE
-            and str(prev_val) != str(new_opts.get(key))
-            and self.stored_state.operating_mode is OperatingMode.MANUAL
-        ):
-            # Switching regulated axes inside Manual mode invalidates prior thermal/moisture PI integral.
-            async with self.tick_lock:
-                _run_actions._reset_climate_loop_for_target_switch(self)
-                await self.store.async_save(self.stored_state)
+        if self._unloading:
+            return
+        async with self.tick_lock:
+            if self._unloading:
+                return
+            prev_val = self.entry.options.get(key)
+            if unset:
+                new_opts = dict(self.entry.options)
+                new_opts.pop(key, None)
+            else:
+                new_opts = compute_clamped_option_update(self.entry.options, key, value)
+            if (
+                key == OPT_MANUAL_TARGET_MODE
+                and prev_val != new_opts.get(key)
+                and self.stored_state.operating_mode is OperatingMode.MANUAL
+            ):
+                # Persist climate-loop PI reset before updating entry.options so failed saves
+                # roll back atomically without leaving entry.options diverged from counters.
+                await self._async_reset_manual_climate_loop_locked()
+            update_entry_in_place(
+                self.hass,
+                self.entry,
+                options=new_opts,
+                coordinator=self,
+            )
+        if self._unloading:
+            return
         await self.async_refresh()
         async_notify_frontend_update(self.hass, entry_id=self.entry.entry_id, topic="config")
-        defn = SETTING_DEFINITIONS_BY_OPTION_KEY.get(key)
-        if defn is not None and defn.value_spec is not None and defn.value_spec.sync_sidebar:
+        if _requires_sidebar_sync(key):
             await async_sync_sidebar_dashboard(self.hass)
 
     def find_archived_run(self, run_id: str) -> LastRunSummary | None:
@@ -694,7 +813,32 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     def queue_scheduled_snapshot(self, request: ScheduledSnapshotRequest) -> None:
         """Record a due scheduled snapshot to run as a tracked task after ``_tick_lock`` releases."""
-        self._pending_snapshot_request = request
+        if not self._unloading:
+            self._pending_snapshot_request = request
+
+    async def _async_run_scheduled_snapshot(self, request: ScheduledSnapshotRequest) -> None:
+        """Execute one deferred post-tick scheduled snapshot task safely."""
+        try:
+            await _async_maybe_capture_scheduled_snapshot_impl(
+                self,
+                now_utc=request.now_utc,
+                local_dt=request.local_dt,
+                photo_win=request.photo_win,
+                targets=request.targets,
+                cfg=request.cfg,
+                growbox_env=request.growbox_env,
+                result=request.result,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception(
+                "Unexpected error during scheduled snapshot capture for %s",
+                self.entry.entry_id,
+            )
+        finally:
+            if self._scheduled_snapshot_task is asyncio.current_task():
+                self._scheduled_snapshot_task = None
 
     def _start_scheduled_snapshot_task(self, request: ScheduledSnapshotRequest) -> None:
         """Launch at most one concurrent post-tick scheduled snapshot task per growbox."""
@@ -702,55 +846,35 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._scheduled_snapshot_task is not None and not self._scheduled_snapshot_task.done()
         ):
             return
-
-        async def _runner() -> None:
-            try:
-                await _async_maybe_capture_scheduled_snapshot_impl(
-                    self,
-                    now_utc=request.now_utc,
-                    local_dt=request.local_dt,
-                    photo_win=request.photo_win,
-                    targets=request.targets,
-                    cfg=request.cfg,
-                    growbox_env=request.growbox_env,
-                    result=request.result,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                _LOGGER.exception(
-                    "Unexpected error during scheduled snapshot capture for %s",
-                    self.entry.entry_id,
-                )
-            finally:
-                if self._scheduled_snapshot_task is asyncio.current_task():
-                    self._scheduled_snapshot_task = None
-
-        self._scheduled_snapshot_task = self.hass.async_create_task(
-            _runner(),
+        task = self.hass.async_create_task(
+            self._async_run_scheduled_snapshot(request),
             name=f"{DOMAIN}_scheduled_snapshot_{self.entry.entry_id}",
         )
+        # HA runs tasks eagerly; avoid pinning an already-finished task when it completes inline.
+        self._scheduled_snapshot_task = None if task.done() else task
+
+    def _unloading_data_or_raise(self) -> GrowboxCoordinatorData:
+        """Return cached tick data during unload or raise ``UpdateFailed`` when uninitialized."""
+        if self.data is not None:
+            return self.data
+        raise UpdateFailed("Coordinator is unloading")
 
     async def _async_update_data(self) -> GrowboxCoordinatorData:
         """Gather live HA states, execute pure ``evaluate_tick``, and apply commands."""
         if self._unloading:
-            if self.data is not None:
-                return self.data
-            raise UpdateFailed("Coordinator is unloading")
+            return self._unloading_data_or_raise()
         async with self._tick_lock:
             if self._unloading:
-                if self.data is not None:
-                    return self.data
-                raise UpdateFailed("Coordinator is unloading")
+                return self._unloading_data_or_raise()
             self._pending_snapshot_request = None
             self.bump_state_revision()
             self._in_tick = True
             try:
                 data = await async_execute_tick(self)
+                pending_snap = self._pending_snapshot_request
             finally:
                 self._in_tick = False
-            pending_snap = self._pending_snapshot_request
-            self._pending_snapshot_request = None
+                self._pending_snapshot_request = None
         # Start slow camera HTTP I/O only after _tick_lock is released so emergency interrupts,
         # command dispatch, and pulse-end cutoffs are never blocked by camera timeouts.
         if pending_snap is not None and not self._unloading:
@@ -775,11 +899,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self._request_immediate_refresh()
 
         # 500ms floor prevents tight zero-delay refresh loops if next_utc already passed.
-        min_fire = dt_util.utcnow() + timedelta(milliseconds=500)
+        target_utc = ensure_utc(next_utc)
+        min_fire = ensure_utc(dt_util.utcnow()) + timedelta(milliseconds=500)
         self._unsub_pulse_timer = async_track_point_in_utc_time(
             self.hass,
             _on_timer,
-            max(next_utc, min_fire),
+            max(target_utc, min_fire),
         )
 
     def effective_targets(self) -> EffectivePhaseTargets:

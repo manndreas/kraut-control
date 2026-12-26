@@ -5,7 +5,6 @@ Widgets must not re-derive domain rules; they ask these functions.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -16,14 +15,15 @@ from .alerts import (
     CarbonFilterSeverity,
     CarbonFilterStatus,
     CarbonFilterWear,
+    ClassifiedStabilityLevel,
     CuringBurpAlertJar,
     GrowboxAlertSnapshot,
     IrrigationLockoutAlert,
     IrrigationZoneAlertRef,
     MoldAssessment,
     OverrideSummary,
+    StabilityLevel,
     StabilitySummary,
-    _classify_akf_status,
     assess_growbox_mold,
     assess_lung_room_mold,
     classify_stability_level,
@@ -36,6 +36,9 @@ from .alerts import (
     resolve_stability_summary,
     sensor_degraded_active,
 )
+
+# Kept outside __all__ so star-imports stay public while preserving legacy caller imports.
+from .alerts import _classify_akf_status as _classify_akf_status
 from .energy import (
     RunEnergyProjection,
     collect_completed_phase_rates,
@@ -54,6 +57,8 @@ from .harvest import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from ...engine import HarvestReadinessEvaluation, PersistentCounters
     from ...persistence import PhaseRecord
 
@@ -80,6 +85,7 @@ __all__ = [
     "CarbonFilterSeverity",
     "CarbonFilterStatus",
     "CarbonFilterWear",
+    "ClassifiedStabilityLevel",
     "CuringBurpAlertJar",
     "DryingEquilibriumDisplay",
     "GrowboxAlertSnapshot",
@@ -90,8 +96,8 @@ __all__ = [
     "PhasePlanStatus",
     "ReadModelCache",
     "RunEnergyProjection",
+    "StabilityLevel",
     "StabilitySummary",
-    "_classify_akf_status",
     "assess_growbox_mold",
     "assess_lung_room_mold",
     "classify_stability_level",
