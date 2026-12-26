@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, Protocol
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
@@ -12,11 +15,10 @@ from ..bindings import (
     collect_referenced_sensor_entities,
     get_role_control,
 )
-from ..const import (
-    DOMAIN,
-)
+from ..coercion import opt_str
+from ..const import DOMAIN
 from ..engine import ActuatorRole, ControllerStatus
-from ..i18n import t, t_or
+from ..i18n import normalize_language, t, t_or
 from ..identifiers import (
     entry_display_name,
     friendly_entity_name,
@@ -24,76 +26,247 @@ from ..identifiers import (
 )
 
 if TYPE_CHECKING:
-    from ..coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+    from ..coordinator import GrowboxCoordinatorData
 
-ISSUE_MISSING_ENTITY_PREFIX = "missing_entity_"
-ISSUE_UIS_CONFLICT_PREFIX = "ac_infinity_mode_conflict_"
-ISSUE_IRRIGATION_LOCKOUT_PREFIX = "irrigation_lockout_"
-ISSUE_EMPTY_TANK_PREFIX = "empty_tank_"
-ISSUE_ACTUATOR_POWER_FAULT_PREFIX = "actuator_power_fault_"
+    class _RepairAdapterLike(Protocol):
+        @property
+        def role(self) -> ActuatorRole: ...
 
-CONF_REPLACEMENT_ENTITY = "replacement_entity"
-CONF_REMOVE_ENTITY = "remove_entity"
+        @property
+        def mode_entity_id(self) -> str | None: ...
+
+        def has_controller_mode_conflict(self) -> bool: ...
+
+    class _RepairCoordinatorLike[T](Protocol):
+        @property
+        def hass(self) -> HomeAssistant: ...
+
+        @property
+        def entry(self) -> ConfigEntry[T]: ...
+
+        @property
+        def is_unloading(self) -> bool: ...
+
+        @property
+        def is_primary_room_entry(self) -> bool: ...
+
+        @property
+        def adapters(self) -> Mapping[str, _RepairAdapterLike]: ...
+
+
+__all__ = (
+    "CONF_REMOVE_ENTITY",
+    "CONF_REPLACEMENT_ENTITY",
+    "ISSUE_ACTUATOR_POWER_FAULT_PREFIX",
+    "ISSUE_EMPTY_TANK_PREFIX",
+    "ISSUE_IRRIGATION_LOCKOUT_PREFIX",
+    "ISSUE_MISSING_ENTITY_PREFIX",
+    "ISSUE_UIS_CONFLICT_PREFIX",
+    "delete_entry_repair_issues",
+    "sync_coordinator_repairs",
+)
+
+ISSUE_MISSING_ENTITY_PREFIX: Final = "missing_entity_"
+ISSUE_UIS_CONFLICT_PREFIX: Final = "ac_infinity_mode_conflict_"
+ISSUE_IRRIGATION_LOCKOUT_PREFIX: Final = "irrigation_lockout_"
+ISSUE_EMPTY_TANK_PREFIX: Final = "empty_tank_"
+ISSUE_ACTUATOR_POWER_FAULT_PREFIX: Final = "actuator_power_fault_"
+
+CONF_REPLACEMENT_ENTITY: Final = "replacement_entity"
+CONF_REMOVE_ENTITY: Final = "remove_entity"
+
+_ENTRY_SCOPED_PREFIXES: Final[tuple[str, ...]] = (
+    ISSUE_MISSING_ENTITY_PREFIX,
+    ISSUE_UIS_CONFLICT_PREFIX,
+    ISSUE_IRRIGATION_LOCKOUT_PREFIX,
+    ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
+)
+
+# Growbox power-loss codes emitted by engine/power_faults.py; grow_light_no_power is handled
+# separately (lighting.py leaves target_id unset and falls back to entry data) while shared
+# lung-room power faults arrive via room_power_fault_entities gated on the primary room owner.
+_TARGETED_POWER_FAULT_CODES: Final[frozenset[str]] = frozenset(
+    {
+        "exhaust_fan_failure",
+        "circulation_fan_failure",
+        "heater_no_power",
+        "cooler_no_power",
+    }
+)
+
+_EMPTY_TANK_APPLIANCE_KEYS: Final[Mapping[tuple[bool, bool], str]] = MappingProxyType(
+    {
+        (True, True): "both",
+        (True, False): "humidifier",
+        (False, True): "dehumidifier",
+        (False, False): "generic",
+    }
+)
 
 
 def _belongs_to_entry(issue_id: str, entry_id: str) -> bool:
-    if issue_id == f"{ISSUE_EMPTY_TANK_PREFIX}{entry_id}":
+    """Return True when ``issue_id`` matches a managed repair prefix for ``entry_id``."""
+    clean_entry_id = entry_id.strip()
+    if not clean_entry_id:
+        return False
+    if issue_id == f"{ISSUE_EMPTY_TANK_PREFIX}{clean_entry_id}":
         return True
     return any(
-        issue_id.startswith(f"{prefix}{entry_id}_")
-        for prefix in (
-            ISSUE_MISSING_ENTITY_PREFIX,
-            ISSUE_UIS_CONFLICT_PREFIX,
-            ISSUE_IRRIGATION_LOCKOUT_PREFIX,
-            ISSUE_ACTUATOR_POWER_FAULT_PREFIX,
-        )
+        issue_id.startswith(f"{prefix}{clean_entry_id}_") for prefix in _ENTRY_SCOPED_PREFIXES
     )
 
 
-def delete_entry_repair_issues(hass: HomeAssistant, entry_id: str) -> None:
-    """Remove all Repair issues scoped to ``entry_id``."""
+def _issue_belongs_to_entry(issue_id: str, issue: ir.IssueEntry, entry_id: str) -> bool:
+    """Return True when ``issue`` is a managed repair issue owned by ``entry_id``."""
+    if not _belongs_to_entry(issue_id, entry_id):
+        return False
+    # Disambiguate entries whose IDs share an underscore-delimited prefix (e.g. "box" vs "box_1").
+    if issue.data is not None and (owner_id := opt_str(issue.data.get("entry_id"))) is not None:
+        return owner_id == entry_id.strip()
+    return True
+
+
+def _prune_entry_repair_issues(
+    hass: HomeAssistant,
+    entry_id: str,
+    *,
+    active_issue_ids: frozenset[str] | set[str] = frozenset(),
+) -> None:
+    """Delete managed Repair issues owned by ``entry_id`` not present in ``active_issue_ids``."""
+    clean_entry_id = entry_id.strip()
+    if not clean_entry_id:
+        return
     issue_reg = ir.async_get(hass)
     stale_ids = [
         issue_id
-        for (domain, issue_id) in list(issue_reg.issues)
-        if domain == DOMAIN and _belongs_to_entry(issue_id, entry_id)
+        for (domain, issue_id), issue in list(issue_reg.issues.items())
+        if domain == DOMAIN
+        and issue_id not in active_issue_ids
+        and _issue_belongs_to_entry(issue_id, issue, clean_entry_id)
     ]
     for issue_id in stale_ids:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
-def _collect_power_fault_entities(
-    coordinator: KrautControlCoordinator,
+def delete_entry_repair_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Remove all Repair issues scoped to ``entry_id``."""
+    _prune_entry_repair_issues(hass, entry_id)
+
+
+def _resolve_language(hass: HomeAssistant) -> str:
+    """Resolve a normalized locale code from ``hass.config.language``."""
+    config: object = getattr(hass, "config", None)
+    return normalize_language(opt_str(getattr(config, "language", None)))
+
+
+def _normalize_entity_id(raw: object) -> str | None:
+    """Trim whitespace, strip any ``role:`` prefix, and lowercase an entity ID."""
+    cleaned = opt_str(raw)
+    if cleaned is None:
+        return None
+    return strip_actuator_role_prefix(cleaned).lower()
+
+
+def _record_power_fault_entity(seen: dict[str, None], raw: object) -> None:
+    """Add normalized ``raw`` entity ID to ordered deduplication map ``seen``."""
+    normalized = _normalize_entity_id(raw)
+    if normalized is not None:
+        seen.setdefault(normalized, None)
+
+
+def _collect_power_fault_entities[T](
+    coordinator: _RepairCoordinatorLike[T],
     data: GrowboxCoordinatorData,
-) -> list[str]:
+) -> tuple[str, ...]:
+    """Collect normalized, deduplicated actuator entity IDs currently reporting power loss."""
     entry = coordinator.entry
-    power_fault_eids: list[str] = []
+    seen: dict[str, None] = {}
     for ev in data.result.safety_events:
         if ev.code == "grow_light_no_power":
-            light_eid = get_role_control(entry.data, ActuatorRole.GROW_LIGHT) or ""
-            if light_eid and light_eid not in power_fault_eids:
-                power_fault_eids.append(light_eid)
-            continue
-        resolved_target = strip_actuator_role_prefix(ev.target_id) if ev.target_id else ""
-        if (
-            ev.code
-            in (
-                "exhaust_fan_failure",
-                "circulation_fan_failure",
-                "heater_no_power",
-                "cooler_no_power",
+            target = _normalize_entity_id(ev.target_id) or get_role_control(
+                entry.data, ActuatorRole.GROW_LIGHT
             )
-            and resolved_target
-            and resolved_target not in power_fault_eids
-        ):
-            power_fault_eids.append(resolved_target)
+            _record_power_fault_entity(seen, target)
+        elif ev.code in _TARGETED_POWER_FAULT_CODES:
+            _record_power_fault_entity(seen, ev.target_id)
     # Scope shared lung-room faults to the primary entry to avoid duplicate Repair alerts.
     if coordinator.is_primary_room_entry:
         for room_eid in data.room_power_fault_entities:
-            resolved_room_eid = strip_actuator_role_prefix(room_eid)
-            if resolved_room_eid not in power_fault_eids:
-                power_fault_eids.append(resolved_room_eid)
-    return power_fault_eids
+            _record_power_fault_entity(seen, room_eid)
+    return tuple(seen)
+
+
+def _sync_missing_entity_repairs[T](
+    hass: HomeAssistant,
+    *,
+    entry: ConfigEntry[T],
+    entry_id: str,
+    growbox_name: str,
+    active_issue_ids: set[str],
+) -> None:
+    """Open fixable Repair issues for referenced sensor/actuator entities missing from HA."""
+    referenced_all = collect_referenced_sensor_entities(
+        entry
+    ) | collect_referenced_actuator_entities(entry)
+    for entity_id in sorted(referenced_all):
+        if hass.states.get(entity_id) is None:
+            issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry_id}_{entity_id}"
+            active_issue_ids.add(issue_id)
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=True,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="missing_source_entity",
+                translation_placeholders={
+                    "growbox": growbox_name,
+                    "entity_id": entity_id,
+                },
+                data={
+                    "entry_id": entry_id,
+                    "missing_entity_id": entity_id,
+                },
+            )
+
+
+def _sync_uis_conflict_repairs[T](
+    hass: HomeAssistant,
+    *,
+    coordinator: _RepairCoordinatorLike[T],
+    entry_id: str,
+    growbox_name: str,
+    active_issue_ids: set[str],
+) -> None:
+    """Open fixable Repair issues for AC Infinity UIS ports stuck in autonomous mode."""
+    for act_id, adapter in coordinator.adapters.items():
+        if not adapter.has_controller_mode_conflict():
+            continue
+        clean_act_id = act_id.strip()
+        if not clean_act_id:
+            continue
+        issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry_id}_{clean_act_id}"
+        active_issue_ids.add(issue_id)
+        mode_entity = opt_str(adapter.mode_entity_id) or ""
+        display_entity = mode_entity or strip_actuator_role_prefix(clean_act_id)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="ac_infinity_mode_conflict",
+            translation_placeholders={
+                "growbox": growbox_name,
+                "entity_id": display_entity,
+            },
+            data={
+                "entry_id": entry_id,
+                "mode_entity_id": mode_entity,
+                "actuator_id": clean_act_id,
+                "role": adapter.role.value,
+            },
+        )
 
 
 def _sync_empty_tank_repair(
@@ -101,9 +274,11 @@ def _sync_empty_tank_repair(
     *,
     entry_id: str,
     growbox_name: str,
+    language: str,
     data: GrowboxCoordinatorData,
     active_issue_ids: set[str],
 ) -> None:
+    """Create the auto-resolving Repair notice for empty humidifier/dehumidifier tanks."""
     empty_tank_codes = {
         ev.code for ev in data.result.safety_events if ev.code.endswith("_tank_empty_or_idle")
     }
@@ -111,18 +286,13 @@ def _sync_empty_tank_repair(
         return
     tank_issue_id = f"{ISSUE_EMPTY_TANK_PREFIX}{entry_id}"
     active_issue_ids.add(tank_issue_id)
-    has_hum = "humidifier_tank_empty_or_idle" in empty_tank_codes
-    has_dehum = "dehumidifier_tank_empty_or_idle" in empty_tank_codes
-    appliance_key = (
-        "both"
-        if (has_hum and has_dehum)
-        else "humidifier"
-        if has_hum
-        else "dehumidifier"
-        if has_dehum
-        else "generic"
-    )
-    appliance_label = t(hass.config.language, f"repairs.empty_tank_appliances.{appliance_key}")
+    appliance_key = _EMPTY_TANK_APPLIANCE_KEYS[
+        (
+            "humidifier_tank_empty_or_idle" in empty_tank_codes,
+            "dehumidifier_tank_empty_or_idle" in empty_tank_codes,
+        )
+    ]
+    appliance_label = t(language, f"repairs.empty_tank_appliances.{appliance_key}")
     ir.async_create_issue(
         hass,
         DOMAIN,
@@ -138,111 +308,61 @@ def _sync_empty_tank_repair(
     )
 
 
-def sync_coordinator_repairs(
-    coordinator: KrautControlCoordinator,
+def _sync_irrigation_lockout_repairs(
+    hass: HomeAssistant,
+    *,
+    entry_id: str,
+    growbox_name: str,
+    language: str,
     data: GrowboxCoordinatorData,
+    active_issue_ids: set[str],
 ) -> None:
-    """Create or auto-resolve Home Assistant Repair issues after a coordinator tick."""
-    # Skip during HA boot while external integrations are still restoring entity states.
-    if data.in_startup_grace:
-        return
-
-    hass = coordinator.hass
-    entry = coordinator.entry
-    growbox_name = entry_display_name(entry)
-    active_issue_ids: set[str] = set()
-
-    # 1) Missing / renamed source sensor or actuator entities
-    referenced_all = collect_referenced_sensor_entities(
-        entry
-    ) | collect_referenced_actuator_entities(entry)
-    for entity_id in sorted(referenced_all):
-        if hass.states.get(entity_id) is None:
-            issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry.entry_id}_{entity_id}"
-            active_issue_ids.add(issue_id)
-            ir.async_create_issue(
-                hass,
-                DOMAIN,
-                issue_id,
-                is_fixable=True,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="missing_source_entity",
-                translation_placeholders={
-                    "growbox": growbox_name,
-                    "entity_id": entity_id,
-                },
-                data={
-                    "entry_id": entry.entry_id,
-                    "missing_entity_id": entity_id,
-                },
-            )
-
-    # 2) AC Infinity UIS autonomous mode conflict (exhaust, circulation, or any UIS port)
-    for act_id, adapter in coordinator.adapters.items():
-        if adapter.has_controller_mode_conflict():
-            issue_id = f"{ISSUE_UIS_CONFLICT_PREFIX}{entry.entry_id}_{act_id}"
-            active_issue_ids.add(issue_id)
-            mode_entity = adapter.mode_entity_id or ""
-            ir.async_create_issue(
-                hass,
-                DOMAIN,
-                issue_id,
-                is_fixable=True,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="ac_infinity_mode_conflict",
-                translation_placeholders={
-                    "growbox": growbox_name,
-                    "entity_id": mode_entity or act_id,
-                },
-                data={
-                    "entry_id": entry.entry_id,
-                    "mode_entity_id": mode_entity,
-                    "actuator_id": act_id,
-                    "role": adapter.role.value,
-                },
-            )
-
-    # 3) Empty humidifier / dehumidifier tank detection (auto-clears once refilled)
-    _sync_empty_tank_repair(
-        hass,
-        entry_id=entry.entry_id,
-        growbox_name=growbox_name,
-        data=data,
-        active_issue_ids=active_issue_ids,
-    )
-
-    # 4) Latched Irrigation Zone safety lockouts
+    """Open fixable ERROR Repair issues for latched irrigation zone safety lockouts."""
     for zone_id, rt in data.irrigation_zones.items():
-        if rt.result.state.locked_status is not None:
-            lock_issue_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry.entry_id}_{zone_id}"
-            active_issue_ids.add(lock_issue_id)
-            raw_reason = rt.result.state.locked_status.value
-            reason_label = t_or(
-                hass.config.language, f"repairs.lockout_reasons.{raw_reason}", raw_reason
-            )
-            ir.async_create_issue(
-                hass,
-                DOMAIN,
-                lock_issue_id,
-                is_fixable=True,
-                severity=ir.IssueSeverity.ERROR,
-                translation_key="irrigation_zone_lockout",
-                translation_placeholders={
-                    "growbox": growbox_name,
-                    "zone": rt.config.name,
-                    "reason": reason_label,
-                },
-                data={
-                    "entry_id": entry.entry_id,
-                    "zone_id": zone_id,
-                    "zone": rt.config.name,
-                    "reason": reason_label,
-                },
-            )
+        locked_status = rt.result.state.locked_status
+        if locked_status is None:
+            continue
+        clean_zone_id = zone_id.strip()
+        if not clean_zone_id:
+            continue
+        lock_issue_id = f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}{entry_id}_{clean_zone_id}"
+        active_issue_ids.add(lock_issue_id)
+        zone_name = opt_str(rt.config.name) or clean_zone_id
+        raw_reason = locked_status.value
+        reason_label = t_or(language, f"repairs.lockout_reasons.{raw_reason}", raw_reason)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            lock_issue_id,
+            is_fixable=True,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="irrigation_zone_lockout",
+            translation_placeholders={
+                "growbox": growbox_name,
+                "zone": zone_name,
+                "reason": reason_label,
+            },
+            data={
+                "entry_id": entry_id,
+                "zone_id": clean_zone_id,
+                "zone": zone_name,
+                "reason": reason_label,
+            },
+        )
 
-    # 4b) Actuator power-loss faults (auto-clears once normal power draw resumes)
+
+def _sync_power_fault_repairs[T](
+    hass: HomeAssistant,
+    *,
+    coordinator: _RepairCoordinatorLike[T],
+    entry_id: str,
+    growbox_name: str,
+    data: GrowboxCoordinatorData,
+    active_issue_ids: set[str],
+) -> None:
+    """Create auto-resolving WARNING Repair notices for actuators drawing near-zero power."""
     for act_eid in _collect_power_fault_entities(coordinator, data):
-        pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry.entry_id}_{act_eid}"
+        pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_id}_{act_eid}"
         active_issue_ids.add(pf_issue_id)
         ir.async_create_issue(
             hass,
@@ -255,15 +375,65 @@ def sync_coordinator_repairs(
                 "growbox": growbox_name,
                 "actuator": friendly_entity_name(hass, act_eid),
             },
-            data={"entry_id": entry.entry_id, "entity_id": act_eid},
+            data={"entry_id": entry_id, "entity_id": act_eid},
         )
 
-    # 5) Auto-resolve cleared issues and sweep stale issues for rebound/deleted configs
-    issue_reg = ir.async_get(hass)
-    for domain, issue_id in list(issue_reg.issues):
-        if (
-            domain == DOMAIN
-            and _belongs_to_entry(issue_id, entry.entry_id)
-            and issue_id not in active_issue_ids
-        ):
-            ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+def sync_coordinator_repairs[T](
+    coordinator: _RepairCoordinatorLike[T],
+    data: GrowboxCoordinatorData,
+) -> None:
+    """Create or auto-resolve Home Assistant Repair issues after a coordinator tick."""
+    # Skip during teardown or HA boot while external integrations are still restoring states.
+    if coordinator.is_unloading or data.in_startup_grace:
+        return
+
+    entry = coordinator.entry
+    entry_id = entry.entry_id.strip()
+    if not entry_id:
+        return
+
+    hass = coordinator.hass
+    growbox_name = entry_display_name(entry)
+    language = _resolve_language(hass)
+    active_issue_ids: set[str] = set()
+
+    _sync_missing_entity_repairs(
+        hass,
+        entry=entry,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        active_issue_ids=active_issue_ids,
+    )
+    _sync_uis_conflict_repairs(
+        hass,
+        coordinator=coordinator,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        active_issue_ids=active_issue_ids,
+    )
+    _sync_empty_tank_repair(
+        hass,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        language=language,
+        data=data,
+        active_issue_ids=active_issue_ids,
+    )
+    _sync_irrigation_lockout_repairs(
+        hass,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        language=language,
+        data=data,
+        active_issue_ids=active_issue_ids,
+    )
+    _sync_power_fault_repairs(
+        hass,
+        coordinator=coordinator,
+        entry_id=entry_id,
+        growbox_name=growbox_name,
+        data=data,
+        active_issue_ids=active_issue_ids,
+    )
+    _prune_entry_repair_issues(hass, entry_id, active_issue_ids=active_issue_ids)
