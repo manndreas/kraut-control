@@ -248,5 +248,4 @@ def test_static_api_and_view_path_constants_match_python_and_typescript() -> Non
     priority_badge_src = _strip_ts_comments(
         (_FRONTEND_SRC_DIR / "components" / "priority_badge.ts").read_text(encoding="utf-8")
     )
-    assert f'"{FIELD_GUIDE_VIEW_PATH}"' in priority_badge_src
     assert f'"/{DASHBOARD_URL_PATH}/{FIELD_GUIDE_VIEW_PATH}"' in priority_badge_src

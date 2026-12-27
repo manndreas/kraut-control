@@ -43,13 +43,34 @@ export const KC_TOKENS = css`
     --kc-surface-recessed: color-mix(in srgb, var(--kc-surface-subtle) 50%, var(--kc-surface-card));
     --kc-surface-input: color-mix(in srgb, var(--kc-surface-subtle) 22%, var(--kc-surface-card));
     --kc-hover-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, transparent);
-    --kc-focus-ring: 2px solid var(--primary-color, #03a9f4);
-    /* WCAG 2.1 AA contrast-safe mixes across HA Light & Dark themes. */
-    --kc-warn-accent: color-mix(in srgb, var(--warning-color, #ffa600) 64%, var(--primary-text-color));
-    --kc-info-accent: color-mix(in srgb, var(--info-color, #039be5) 72%, var(--primary-text-color));
-    --kc-text-muted: color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color));
-    --kc-primary-icon: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--primary-text-color));
-    --kc-primary-text: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--primary-text-color));
+    /* WCAG 2.1 AA contrast-safe mixes across HA Light & Dark themes (with light fallbacks if unthemed). */
+    --kc-warn-accent: color-mix(
+      in srgb,
+      var(--warning-color, #ffa600) 64%,
+      var(--primary-text-color, #212121)
+    );
+    --kc-info-accent: color-mix(
+      in srgb,
+      var(--info-color, #039be5) 72%,
+      var(--primary-text-color, #212121)
+    );
+    --kc-text-muted: color-mix(
+      in srgb,
+      var(--secondary-text-color, #727272) 70%,
+      var(--primary-text-color, #212121)
+    );
+    --kc-primary-icon: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 68%,
+      var(--primary-text-color, #212121)
+    );
+    --kc-primary-text: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 60%,
+      var(--primary-text-color, #212121)
+    );
+    /* AA-mixed primary so focus rings clear >= 3:1 on Light (#fff/#e5e5e5), Dark, and media stages. */
+    --kc-focus-ring: 2px solid var(--kc-primary-icon);
     /* Shared sensor-placement palette (Climate History probes + Regulated Devices chips). */
     --kc-placement-canopy: #10b981;
     --kc-placement-upper: #ef4444;
@@ -96,6 +117,8 @@ export const KC_SELECT_STYLES = css`
     appearance: none;
     -webkit-appearance: none;
     box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
     min-height: 40px;
     height: 40px;
     padding-block: 0;
@@ -133,7 +156,7 @@ export const KC_SELECT_STYLES = css`
   }
 
   .kc-select:focus-visible {
-    outline: var(--kc-focus-ring, 2px solid var(--primary-color, #03a9f4));
+    outline: var(--kc-focus-ring, 2px solid var(--kc-primary-icon, #0d7db0));
     outline-offset: 2px;
     border-color: var(--primary-color, #03a9f4);
   }
@@ -163,6 +186,8 @@ export const KC_DIVIDER_LIST_STYLES = css`
   }
 
   .kc-divider-item {
+    box-sizing: border-box;
+    min-width: 0;
     padding: 10px 6px;
     border-top: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
     background: transparent;
@@ -206,6 +231,7 @@ export const KC_DIVIDER_LIST_STYLES = css`
  */
 export const KC_ALERT_STYLES = css`
   .kc-alert {
+    box-sizing: border-box;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -241,9 +267,16 @@ export const KC_ALERT_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  .kc-alert.is-ok {
+    border-color: color-mix(in srgb, var(--success-color, #43a047) 42%, transparent);
+    border-inline-start: 3px solid var(--success-color, #43a047);
+    background: color-mix(in srgb, var(--success-color, #43a047) 11%, transparent);
+    color: var(--primary-text-color);
+  }
+
   /* Single 3px accent stripe hierarchy: suppress inner 3px bar when ha-card::before is active. */
   ha-card:is(.tone-green, .tone-blue, .tone-amber, .tone-orange, .tone-red, .tone-cyan, .tone-grey):not(.is-chrome-state)
-    .kc-alert:is(.is-error, .is-warn, .is-info) {
+    .kc-alert:is(.is-error, .is-warn, .is-info, .is-ok) {
     border-inline-start-width: 1px;
   }
 
@@ -251,7 +284,9 @@ export const KC_ALERT_STYLES = css`
     display: inline-flex;
     align-items: flex-start;
     gap: 7px;
+    flex: 1 1 auto;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .kc-alert-body ha-icon {
@@ -272,6 +307,10 @@ export const KC_ALERT_STYLES = css`
     color: var(--kc-info-accent);
   }
 
+  .kc-alert.is-ok .kc-alert-body ha-icon {
+    color: color-mix(in srgb, var(--success-color, #43a047) 72%, var(--primary-text-color, #212121));
+  }
+
   .kc-alert-dismiss {
     appearance: none;
     display: inline-flex;
@@ -285,7 +324,8 @@ export const KC_ALERT_STYLES = css`
     font-size: 0.9rem;
     line-height: 1;
     padding: 4px;
-    margin: -4px -4px -4px 0;
+    margin-block: -4px;
+    margin-inline: 0 -4px;
     cursor: pointer;
     border-radius: var(--kc-radius-s, 6px);
     --mdc-icon-size: 16px;
@@ -318,9 +358,11 @@ export const KC_ALERT_BANNER_STYLES = css`
   }
 
   .kc-alert-banner {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     padding: 7px 10px;
     border-radius: var(--kc-radius-s, 6px);
     font-size: var(--kc-font-s);
@@ -330,6 +372,7 @@ export const KC_ALERT_BANNER_STYLES = css`
     border-inline-start-width: 3px;
     color: var(--primary-text-color);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
   .kc-alert-banner ha-icon {
@@ -364,7 +407,7 @@ export const KC_ALERT_BANNER_STYLES = css`
   }
 
   .kc-alert-banner.is-info ha-icon {
-    color: color-mix(in srgb, #00acc1 70%, var(--primary-text-color));
+    color: color-mix(in srgb, #00acc1 70%, var(--primary-text-color, #212121));
   }
 `;
 
@@ -380,6 +423,8 @@ export const KC_ALERT_ROW_STYLES = css`
   }
 
   .kc-alert-row {
+    box-sizing: border-box;
+    --kc-alert-color: var(--info-color, #039be5);
     border-radius: var(--kc-radius-s, 6px);
     border: 1px solid color-mix(in srgb, var(--kc-alert-color) 40%, transparent);
     background: color-mix(in srgb, var(--kc-alert-color) 11%, transparent);
@@ -433,8 +478,9 @@ export const KC_ALERT_ROW_STYLES = css`
 
   .kc-alert-row-affordance {
     --mdc-icon-size: 14px;
-    color: var(--secondary-text-color);
-    opacity: 0.65;
+    /* Match .kc-drill-icon resting contrast so chevrons clear >= 3:1 over tinted alert rows. */
+    color: var(--kc-text-muted);
+    opacity: 0.85;
     flex-shrink: 0;
     margin-top: 2px;
     transition: opacity 0.15s ease, color 0.15s ease;
@@ -491,6 +537,7 @@ export const KC_CARD_CHROME_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: var(--kc-stack-gap, 12px);
+    min-width: 0;
   }
 
   .kc-drill-icon {
@@ -507,6 +554,7 @@ export const KC_CARD_CHROME_STYLES = css`
     transition: opacity 0.15s ease, color 0.15s ease;
   }
 
+  .kc-drill-icon[icon="mdi:chevron-right"]:dir(rtl),
   :host(:dir(rtl)) .kc-drill-icon[icon="mdi:chevron-right"] {
     scale: -1 1;
   }
@@ -581,6 +629,7 @@ export const KC_CARD_CHROME_STYLES = css`
     color: var(--kc-text-muted);
     border: 1px solid var(--kc-divider);
     --mdc-icon-size: 14px;
+    max-width: 100%;
   }
 
   .kc-badge ha-icon {
@@ -643,9 +692,11 @@ export const KC_CARD_CHROME_STYLES = css`
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     font-size: var(--kc-font-m);
     line-height: var(--kc-lh-normal);
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .kc-empty-state ha-icon {
@@ -656,9 +707,11 @@ export const KC_CARD_CHROME_STYLES = css`
   }
 
   .kc-empty-box {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     min-height: 120px;
     padding: 16px 14px;
     border-radius: var(--kc-radius-m, 10px);
@@ -667,6 +720,7 @@ export const KC_CARD_CHROME_STYLES = css`
     font-size: var(--kc-font-s, 0.8125rem);
     color: var(--kc-text-muted);
     line-height: var(--kc-lh-normal, 1.45);
+    overflow-wrap: anywhere;
   }
 
   .kc-empty-box ha-icon {
@@ -675,6 +729,7 @@ export const KC_CARD_CHROME_STYLES = css`
   }
 
   .kc-error-box {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -713,9 +768,12 @@ export const KC_CARD_CHROME_STYLES = css`
 
   .kc-retry-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
+    margin: 0;
     padding: 6px 10px 4px;
     min-height: 30px;
     border-radius: var(--kc-radius-s, 6px);
@@ -728,17 +786,29 @@ export const KC_CARD_CHROME_STYLES = css`
     line-height: 1.2;
     cursor: pointer;
     flex-shrink: 0;
+    --mdc-icon-size: 14px;
     transition: border-color 0.15s ease, color 0.15s ease;
   }
 
   .kc-retry-btn ha-icon {
-    --mdc-icon-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 14px);
+    height: var(--mdc-icon-size, 14px);
+    line-height: 1;
     transform: translateY(-1px);
+    flex-shrink: 0;
   }
 
-  .kc-retry-btn:hover {
+  .kc-retry-btn:hover:where(:not(:disabled)) {
     border-color: var(--primary-color, #03a9f4);
     color: var(--kc-primary-text);
+  }
+
+  .kc-retry-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -779,6 +849,7 @@ export const KC_BUTTON_STYLES = css`
     line-height: 1.2;
     vertical-align: middle;
     cursor: pointer;
+    max-width: 100%;
     --mdc-icon-size: 17px;
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
@@ -804,7 +875,7 @@ export const KC_BUTTON_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
-  .kc-btn-tonal:hover:not(:disabled) {
+  .kc-btn-tonal:hover:where(:not(:disabled)) {
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent);
     border-color: var(--primary-color, #03a9f4);
   }
@@ -829,6 +900,7 @@ export const KC_BUTTON_STYLES = css`
     line-height: 1.2;
     vertical-align: middle;
     cursor: pointer;
+    max-width: 100%;
     --mdc-icon-size: 15px;
     transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
@@ -997,6 +1069,8 @@ export const KC_INPUT_STYLES = css`
   .kc-textarea {
     box-sizing: border-box;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding: 8px 12px;
     border-radius: var(--kc-radius-m, 10px);
     border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.36));
@@ -1038,7 +1112,7 @@ export const KC_INPUT_STYLES = css`
 
   .kc-input:focus-visible,
   .kc-textarea:focus-visible {
-    outline: var(--kc-focus-ring, 2px solid var(--primary-color, #03a9f4));
+    outline: var(--kc-focus-ring, 2px solid var(--kc-primary-icon, #0d7db0));
     outline-offset: 2px;
     border-color: var(--primary-color, #03a9f4);
   }
@@ -1064,6 +1138,7 @@ export const KC_INPUT_STYLES = css`
  */
 export const KC_CONFIRM_BAR_STYLES = css`
   .kc-confirm-bar {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1101,6 +1176,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
     gap: 7px;
     flex: 1 1 180px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .kc-confirm-text ha-icon {
@@ -1111,7 +1187,7 @@ export const KC_CONFIRM_BAR_STYLES = css`
   }
 
   .kc-confirm-bar.is-warn .kc-confirm-text ha-icon {
-    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 50%, var(--primary-text-color, #212121));
   }
 
   .kc-confirm-bar.is-danger .kc-confirm-text ha-icon {
@@ -1121,8 +1197,10 @@ export const KC_CONFIRM_BAR_STYLES = css`
   .kc-confirm-actions {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     flex-shrink: 0;
+    max-width: 100%;
     margin-inline-start: auto;
   }
 
@@ -1201,12 +1279,12 @@ export const KC_ICON_CIRCLE_STYLES = css`
 
   .kc-icon-circle.is-ok {
     background: color-mix(in srgb, var(--success-color, #10b981) 18%, transparent);
-    color: color-mix(in srgb, var(--success-color, #10b981) 66%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--success-color, #10b981) 66%, var(--primary-text-color, #212121));
   }
 
   .kc-icon-circle.is-info {
     background: color-mix(in srgb, var(--info-color, #0ea5e9) 18%, transparent);
-    color: color-mix(in srgb, var(--info-color, #0ea5e9) 66%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--info-color, #0ea5e9) 66%, var(--primary-text-color, #212121));
   }
 
   .kc-icon-circle.is-warn {
@@ -1284,6 +1362,7 @@ export const KC_X_AXIS_STYLES = css`
  */
 export const KC_MARKDOWN_STYLES = css`
   .kc-md {
+    min-width: 0;
     font-size: var(--kc-md-font-size, var(--kc-font-s));
     line-height: var(--kc-md-lh, 1.5);
     color: var(--primary-text-color);
@@ -1325,7 +1404,8 @@ export const KC_MARKDOWN_STYLES = css`
     margin: 8px 0;
     padding: 6px 10px;
     border-inline-start: 3px solid var(--kc-md-quote-accent, var(--kc-primary-icon));
-    border-radius: 0 var(--kc-radius-s) var(--kc-radius-s) 0;
+    border-start-end-radius: var(--kc-radius-s);
+    border-end-end-radius: var(--kc-radius-s);
     background: var(--kc-md-quote-bg, var(--kc-surface-card));
     color: var(--kc-text-muted);
     font-size: var(--kc-font-s);
@@ -1342,21 +1422,26 @@ export const KC_MARKDOWN_STYLES = css`
 
   .kc-md code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.875em;
+    /* Keep inline code at or above the 12px readability floor even inside compact prose/tables. */
+    font-size: max(var(--kc-font-xs), 0.875em);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     padding: 1px 4px;
     border-radius: 4px;
-    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color, #212121) 7%, transparent);
     overflow-wrap: anywhere;
   }
 
   .kc-md .ai-md-code {
+    box-sizing: border-box;
     margin: 8px 0;
     padding: 8px 10px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    background: var(--kc-md-code-bg, color-mix(in srgb, var(--primary-text-color) 6%, transparent));
+    background: var(
+      --kc-md-code-bg,
+      color-mix(in srgb, var(--primary-text-color, #212121) 6%, transparent)
+    );
     overflow-x: auto;
     max-width: 100%;
     font-size: var(--kc-font-xs);
@@ -1366,11 +1451,14 @@ export const KC_MARKDOWN_STYLES = css`
   .kc-md .ai-md-code code {
     padding: 0;
     background: transparent;
+    font-size: inherit;
     white-space: pre;
     overflow-wrap: normal;
   }
 
   .kc-md .ai-md-table-wrap {
+    box-sizing: border-box;
+    max-width: 100%;
     overflow-x: auto;
     margin: 8px 0;
     border-radius: var(--kc-radius-s);
@@ -1527,7 +1615,7 @@ export const KC_CHIP_STYLES = css`
   }
 
   .kc-chip.is-ok ha-icon {
-    color: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color, #212121));
   }
 
   .kc-chip.is-warn {
@@ -1554,7 +1642,7 @@ export const KC_CHIP_STYLES = css`
   }
 
   .kc-chip.is-info ha-icon {
-    color: color-mix(in srgb, var(--info-color, #3b82f6) 72%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 72%, var(--primary-text-color, #212121));
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1664,20 +1752,21 @@ export const KC_STATUS_TONE_STYLES = css`
   ha-card.tone-blue {
     --kc-status-accent: var(--info-color, #039be5);
   }
+  /* Mix bright amber/orange/cyan and replace disabled-grey so the 3px strip clears >= 3:1 on Light cards. */
   ha-card.tone-amber {
-    --kc-status-accent: var(--warning-color, #f59e0b);
+    --kc-status-accent: var(--kc-warn-accent);
   }
   ha-card.tone-orange {
-    --kc-status-accent: #fb8c00;
+    --kc-status-accent: color-mix(in srgb, #fb8c00 72%, var(--primary-text-color, #212121));
   }
   ha-card.tone-red {
     --kc-status-accent: var(--error-color, #e53935);
   }
   ha-card.tone-cyan {
-    --kc-status-accent: #00acc1;
+    --kc-status-accent: color-mix(in srgb, #00acc1 76%, var(--primary-text-color, #212121));
   }
   ha-card.tone-grey {
-    --kc-status-accent: var(--disabled-text-color, #9e9e9e);
+    --kc-status-accent: var(--secondary-text-color, #727272);
   }
 
   /* Keep the controller status icon circle truthful to the controller's own state tone
@@ -1701,6 +1790,6 @@ export const KC_STATUS_TONE_STYLES = css`
     --kc-state-accent: #00acc1;
   }
   ha-card.state-tone-grey {
-    --kc-state-accent: var(--disabled-text-color, #9e9e9e);
+    --kc-state-accent: var(--secondary-text-color, #727272);
   }
 `;

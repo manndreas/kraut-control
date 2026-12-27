@@ -50,40 +50,137 @@ export interface BulletGaugeOptions {
   } | null;
   /** Optional threshold tick markers (e.g. hard-max ceiling or burp threshold). */
   ticks?: readonly BulletGaugeTick[];
-  /** Current value position in `%` (`null` hides the needle). */
+  /** Current value position in `%` (`null` or non-finite hides the needle). */
   needlePct: number | null;
   /** Additional class(es) applied to `.kc-gauge-needle`. */
   needleClass?: string;
-  /** Decimal precision for `%` inline styles (default `2`). */
+  /** Decimal precision for `%` inline styles (default `2`, clamped to `0..6`). */
   decimals?: number;
 }
 
+const _DEFAULT_DECIMALS = 2;
+const _MAX_DECIMALS = 6;
+
+interface NormalizedZone {
+  className: string;
+  style: string | null;
+}
+
+interface NormalizedBand {
+  leftPct: number;
+  widthPct: number;
+  className: string;
+}
+
+interface NormalizedTick {
+  leftPct: number;
+  className: string;
+}
+
+// Guard `Number.prototype.toFixed()` against RangeError on out-of-range or non-finite precision.
+function _normalizeDecimals(decimals: number | undefined): number {
+  if (decimals === undefined || !Number.isFinite(decimals)) return _DEFAULT_DECIMALS;
+  return Math.min(_MAX_DECIMALS, Math.max(0, Math.trunc(decimals)));
+}
+
+// Clamp to `[0, 100]` and normalize `-0` to `+0` so CSS never emits negative zeros or overflow offsets.
+function _clampPct(val: number): number {
+  if (val <= 0) return 0;
+  if (val >= 100) return 100;
+  return val;
+}
+
 function _fmtPct(val: number, decimals: number): string {
-  return `${val.toFixed(decimals)}%`;
+  return `${_clampPct(val).toFixed(decimals)}%`;
+}
+
+function _joinClass(base: string, extra: string | undefined): string {
+  const trimmed = extra?.trim();
+  return trimmed ? `${base} ${trimmed}` : base;
+}
+
+// Clip intervals against `[0, 100]` so overflowing bands keep both inline borders visible inside the track.
+function _normalizeBand(band: BulletGaugeOptions["band"]): NormalizedBand | null {
+  if (!band || !Number.isFinite(band.leftPct) || !Number.isFinite(band.widthPct)) return null;
+  if (band.widthPct <= 0) return null;
+  const start = _clampPct(band.leftPct);
+  const widthPct = _clampPct(band.leftPct + band.widthPct) - start;
+  if (widthPct <= 0) return null;
+  return {
+    leftPct: start,
+    widthPct,
+    className: _joinClass("kc-gauge-band", band.className),
+  };
+}
+
+function _normalizeZone(zone: BulletGaugeZone, decimals: number): NormalizedZone | null {
+  const { leftPct, widthPct } = zone;
+  const className = zone.className.trim();
+  if (leftPct !== undefined && widthPct !== undefined) {
+    if (!Number.isFinite(leftPct) || !Number.isFinite(widthPct) || widthPct <= 0) return null;
+    const start = _clampPct(leftPct);
+    const width = _clampPct(leftPct + widthPct) - start;
+    if (width <= 0) return null;
+    return {
+      className,
+      style: `left:${_fmtPct(start, decimals)};width:${_fmtPct(width, decimals)}`,
+    };
+  }
+  if (leftPct !== undefined) {
+    if (!Number.isFinite(leftPct) || leftPct >= 100) return null;
+    return { className, style: `left:${_fmtPct(leftPct, decimals)}` };
+  }
+  if (widthPct !== undefined) {
+    if (!Number.isFinite(widthPct) || widthPct <= 0) return null;
+    return { className, style: `width:${_fmtPct(widthPct, decimals)}` };
+  }
+  return { className, style: null };
 }
 
 /** Render a shared horizontal target-band bullet gauge (read-only `<div>` or clickable `<button>`). */
 export function renderBulletGauge(opts: BulletGaugeOptions): TemplateResult {
-  const decimals = opts.decimals ?? 2;
-  const trackCls = opts.trackClass ? `kc-gauge-track ${opts.trackClass}` : "kc-gauge-track";
-  const needleCls = opts.needleClass ? `kc-gauge-needle ${opts.needleClass}` : "kc-gauge-needle";
-  const innerTicks = (opts.ticks ?? []).filter((t) => t.insideTrack);
-  const outerTicks = (opts.ticks ?? []).filter((t) => !t.insideTrack);
+  const decimals = _normalizeDecimals(opts.decimals);
+  const wrapperClass = opts.wrapperClass.trim();
+  const wrapperStyle = opts.wrapperStyle?.trim() || nothing;
+  const ariaLabel = opts.ariaLabel.trim();
+  const title = opts.title?.trim() || nothing;
+  const trackCls = _joinClass("kc-gauge-track", opts.trackClass);
+  const needleCls = _joinClass("kc-gauge-needle", opts.needleClass);
+  const band = _normalizeBand(opts.band);
+  const needlePct =
+    opts.needlePct !== null && Number.isFinite(opts.needlePct) ? _clampPct(opts.needlePct) : null;
 
+  const zones: NormalizedZone[] = [];
+  for (const zone of opts.zones ?? []) {
+    const normalized = _normalizeZone(zone, decimals);
+    if (normalized) zones.push(normalized);
+  }
+
+  const innerTicks: NormalizedTick[] = [];
+  const outerTicks: NormalizedTick[] = [];
+  for (const tick of opts.ticks ?? []) {
+    if (!Number.isFinite(tick.leftPct)) continue;
+    const normalized: NormalizedTick = {
+      leftPct: _clampPct(tick.leftPct),
+      className: tick.className.trim(),
+    };
+    if (tick.insideTrack) {
+      innerTicks.push(normalized);
+    } else {
+      outerTicks.push(normalized);
+    }
+  }
+
+  // Keep all sub-elements as `<span>` (valid HTML5 phrasing content inside `<button>`) and hide decorative layers from AT.
   const inner = html`
-    <span class=${trackCls}>
-      ${(opts.zones ?? []).map((z) => {
-        const parts: string[] = [];
-        if (z.leftPct !== undefined) parts.push(`left:${_fmtPct(z.leftPct, decimals)}`);
-        if (z.widthPct !== undefined) parts.push(`width:${_fmtPct(z.widthPct, decimals)}`);
-        return html`<span class=${z.className} style=${parts.join(";")}></span>`;
-      })}
+    <span class=${trackCls} aria-hidden="true">
+      ${zones.map((z) => html`<span class=${z.className} style=${z.style ?? nothing}></span>`)}
       ${
-        opts.band && opts.band.widthPct > 0
+        band
           ? html`
               <span
-                class=${opts.band.className ? `kc-gauge-band ${opts.band.className}` : "kc-gauge-band"}
-                style="left:${_fmtPct(opts.band.leftPct, decimals)};width:${_fmtPct(opts.band.widthPct, decimals)}"
+                class=${band.className}
+                style="left:${_fmtPct(band.leftPct, decimals)};width:${_fmtPct(band.widthPct, decimals)}"
               ></span>
             `
           : nothing
@@ -101,14 +198,15 @@ export function renderBulletGauge(opts: BulletGaugeOptions): TemplateResult {
         html`<span
           class=${tick.className}
           style="left:${_fmtPct(tick.leftPct, decimals)}"
+          aria-hidden="true"
         ></span>`,
     )}
     ${
-      opts.needlePct !== null
+      needlePct !== null
         ? html`
             <span
               class=${needleCls}
-              style="left:clamp(6px, ${_fmtPct(opts.needlePct, decimals)}, calc(100% - 6px))"
+              style="left:clamp(6px, ${_fmtPct(needlePct, decimals)}, calc(100% - 6px))"
               aria-hidden="true"
             ></span>
           `
@@ -120,10 +218,10 @@ export function renderBulletGauge(opts: BulletGaugeOptions): TemplateResult {
     return html`
       <button
         type="button"
-        class=${opts.wrapperClass}
-        style=${opts.wrapperStyle ?? nothing}
-        aria-label=${opts.ariaLabel}
-        title=${opts.title ?? nothing}
+        class=${wrapperClass}
+        style=${wrapperStyle}
+        aria-label=${ariaLabel || nothing}
+        title=${title}
         @click=${opts.onClick}
       >
         ${inner}
@@ -133,11 +231,12 @@ export function renderBulletGauge(opts: BulletGaugeOptions): TemplateResult {
 
   return html`
     <div
-      class=${opts.wrapperClass}
-      style=${opts.wrapperStyle ?? nothing}
-      role="img"
-      aria-label=${opts.ariaLabel}
-      title=${opts.title ?? nothing}
+      class=${wrapperClass}
+      style=${wrapperStyle}
+      role=${ariaLabel ? "img" : nothing}
+      aria-label=${ariaLabel || nothing}
+      aria-hidden=${ariaLabel ? nothing : "true"}
+      title=${title}
     >
       ${inner}
     </div>

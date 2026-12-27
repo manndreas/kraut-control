@@ -229,7 +229,8 @@ async def test_register_ws_commands_immutability_and_admin_guards(hass: HomeAssi
             schema({"id": msg_id, "type": ws_type, "language": "en", **extra}),
         )
     await hass.async_block_till_done(wait_background_tasks=True)
-    assert [mid for mid, _ in non_admin.results] == [20, 21, 22, 23, 24]
+    # Async handlers 23 and 24 run concurrently on the executor, so completion order can vary.
+    assert sorted(mid for mid, _ in non_admin.results) == [20, 21, 22, 23, 24]
     assert non_admin.errors == []
 
 

@@ -1,3 +1,9 @@
+export interface CliOptions {
+  check: boolean;
+  help: boolean;
+  unknownArgs: string[];
+}
+
 export interface DirectoryDiff {
   equal: boolean;
   expectedCount: number;
@@ -12,6 +18,7 @@ export interface RunBuildOptions {
 }
 
 export declare function minifyLitTemplates(source: string): string;
+export declare function parseCliArgs(argv: readonly string[]): CliOptions;
 export declare function compareDirectories(
   expectedDir: string,
   actualDir: string,

@@ -11,6 +11,70 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import { ref } from "lit/directives/ref.js";
 
+const _FORM_CONTROL_TAGS = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+const _FOCUSABLE_SELECTOR =
+  'a[href], area[href], button, input, select, textarea, details > summary:first-of-type, [contenteditable]:not([contenteditable="false"]), [tabindex]';
+
+// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
+// malformed URLs cannot forge javascript:/data: schemes or break out of attributes.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
+const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
+// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
+const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
+// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
+const _SAFE_RASTER_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
+
+// Track per-dialog pointer press origin so text selection drags ending on ::backdrop never dismiss.
+const _dialogPressOrigin = new WeakMap<HTMLDialogElement, "backdrop" | "inside">();
+
+function _resolveSafeMediaSrc(src: string): string | null {
+  if (_UNSAFE_MEDIA_SRC_RE.test(src)) return null;
+  if (src.startsWith("/") && !src.startsWith("//")) return src;
+  if (/^blob:/i.test(src) && src.length > 5) return src;
+  if (_ABSOLUTE_HTTP_URL_RE.test(src)) return src;
+  if (_SAFE_RASTER_DATA_URL_RE.test(src)) return src;
+  return null;
+}
+
+function _recordDialogPressStart(ev: Event): void {
+  const dialog = ev.currentTarget as HTMLDialogElement;
+  if (ev instanceof MouseEvent && ev.button !== 0) return;
+  _dialogPressOrigin.set(dialog, ev.target === dialog ? "backdrop" : "inside");
+}
+
+function _recordDialogPressEnd(ev: Event): void {
+  const dialog = ev.currentTarget as HTMLDialogElement;
+  if (ev.target !== dialog) {
+    _dialogPressOrigin.set(dialog, "inside");
+  }
+}
+
+function _isBackdropClick(ev: Event): boolean {
+  const dialog = ev.currentTarget as HTMLDialogElement;
+  const origin = _dialogPressOrigin.get(dialog);
+  _dialogPressOrigin.delete(dialog);
+  if (ev.target !== dialog || origin === "inside") {
+    return false;
+  }
+  // Ignore clicks inside the rendered dialog box (e.g. its 1px border) while keeping synthetic
+  // zero-coordinate dialog.click() calls working in tests.
+  if (ev instanceof MouseEvent && (ev.clientX !== 0 || ev.clientY !== 0)) {
+    const rect = dialog.getBoundingClientRect();
+    if (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      ev.clientX >= rect.left &&
+      ev.clientX <= rect.right &&
+      ev.clientY >= rect.top &&
+      ev.clientY <= rect.bottom
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function openDialogModal(dialog: HTMLDialogElement): void {
   if (dialog.open || !dialog.isConnected) return;
   try {
@@ -22,7 +86,7 @@ function openDialogModal(dialog: HTMLDialogElement): void {
 
 /** Open a mounted `<dialog>` in the top layer, falling back to `[open]` under jsdom. */
 export function syncNativeDialogModal(el: Element | undefined): void {
-  if (!el || !(el instanceof HTMLElement)) return;
+  if (!(el instanceof HTMLElement)) return;
   const dialog = el as HTMLDialogElement;
   if (typeof dialog.showModal === "function") {
     if (dialog.open) return;
@@ -37,43 +101,122 @@ export function syncNativeDialogModal(el: Element | undefined): void {
   }
 }
 
+function _isInDisabledFieldset(el: HTMLElement): boolean {
+  if (!_FORM_CONTROL_TAGS.has(el.tagName)) return false;
+  const fieldset = el.closest("fieldset[disabled]");
+  if (!fieldset) return false;
+  // Per HTML spec, form controls inside a disabled fieldset's first <legend> remain enabled.
+  const firstLegend = fieldset.querySelector(":scope > legend");
+  return !firstLegend?.contains(el);
+}
+
+function _isHiddenOrInert(el: HTMLElement, dialog: HTMLElement): boolean {
+  if (dialog.hasAttribute("hidden") || el.closest("[inert]")) return true;
+  // Stop strictly before `dialog` so synthetic unit tests with an un-opened `<dialog>` (UA display: none) keep working.
+  let cur: Element = el;
+  while (cur !== dialog) {
+    if (cur.hasAttribute("hidden")) return true;
+    const style = getComputedStyle(cur);
+    if (style.display === "none") return true;
+    if (cur === el && (style.visibility === "hidden" || style.visibility === "collapse")) {
+      return true;
+    }
+    cur = cur.parentElement as Element;
+  }
+  return false;
+}
+
+function _isFocusableInDialog(el: HTMLElement, dialog: HTMLElement): boolean {
+  if (typeof el.focus !== "function") return false;
+  if (el instanceof HTMLInputElement && el.type === "hidden") return false;
+  if (
+    el.hasAttribute("disabled") ||
+    (el as { disabled?: boolean }).disabled ||
+    _isInDisabledFieldset(el)
+  ) {
+    return false;
+  }
+  const rawTabIndex = el.getAttribute("tabindex");
+  if (rawTabIndex !== null) {
+    const parsed = Number.parseInt(rawTabIndex, 10);
+    if (Number.isNaN(parsed) ? el.tabIndex < 0 : parsed < 0) {
+      return false;
+    }
+  }
+  return !_isHiddenOrInert(el, dialog);
+}
+
+function _getActiveElement(shadowRoot: ShadowRoot | null, dialog: HTMLElement): HTMLElement | null {
+  try {
+    const root: Node = shadowRoot ?? dialog.getRootNode();
+    if ("activeElement" in root) {
+      return (root.activeElement as HTMLElement | null) ?? null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function _safeFocus(target: HTMLElement, fallback?: HTMLElement): void {
+  try {
+    target.focus();
+    return;
+  } catch {
+    // Fall through to dialog container focus when the target rejects programmatic focus.
+  }
+  if (fallback) {
+    try {
+      fallback.focus();
+    } catch {
+      // Ignore when neither target nor dialog container accepts programmatic focus.
+    }
+  }
+}
+
 /** Trap `Tab` / `Shift+Tab` inside a Shadow-DOM lightbox dialog (including single-button dialogs). */
 export function trapDialogFocus(
   shadowRoot: ShadowRoot | null,
   dialog: HTMLElement | null,
   ev: KeyboardEvent,
 ): void {
-  if (!dialog) return;
-  const focusables = Array.from(
-    dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
+  if (!dialog || ev.key !== "Tab") return;
+  const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(_FOCUSABLE_SELECTOR)).filter(
+    (el) => _isFocusableInDialog(el, dialog),
   );
   if (focusables.length === 0) {
     ev.preventDefault();
+    _safeFocus(dialog);
     return;
   }
   const first = focusables[0];
-  const last = focusables[focusables.length - 1];
   if (focusables.length === 1) {
     ev.preventDefault();
-    first.focus();
+    _safeFocus(first, dialog);
     return;
   }
-  let active: HTMLElement | null = null;
-  try {
-    active = (shadowRoot?.activeElement as HTMLElement | null) ?? null;
-  } catch {
-    active = null;
-  }
+  const last = focusables[focusables.length - 1];
+  const active = _getActiveElement(shadowRoot, dialog);
+  const insideDialog = Boolean(active && dialog.contains(active));
   if (ev.shiftKey) {
-    if (!active || active === first || !dialog.contains(active)) {
+    const atOrBeforeFirst =
+      !insideDialog ||
+      active === first ||
+      Boolean(first.compareDocumentPosition(active as Node) & Node.DOCUMENT_POSITION_PRECEDING);
+    if (atOrBeforeFirst) {
       ev.preventDefault();
-      last.focus();
+      _safeFocus(last, dialog);
     }
-  } else if (!active || active === last || !dialog.contains(active)) {
-    ev.preventDefault();
-    first.focus();
+  } else {
+    const atOrAfterLast =
+      !insideDialog ||
+      active === dialog ||
+      active === last ||
+      Boolean(last.compareDocumentPosition(active as Node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (atOrAfterLast) {
+      ev.preventDefault();
+      _safeFocus(first, dialog);
+    }
   }
 }
 
@@ -128,6 +271,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     width: min(920px, calc(100vw - 24px));
     max-width: calc(100vw - 24px);
     max-height: 92vh;
+    max-height: 92dvh;
     border-radius: var(--kc-radius-l, 12px);
     border: 1px solid var(--kc-border-strong, rgba(127, 127, 127, 0.36));
     background: var(--kc-surface-card);
@@ -135,6 +279,10 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
     overflow: hidden;
     box-sizing: border-box;
+  }
+
+  dialog.kc-lightbox-dialog:focus:not(:focus-visible) {
+    outline: none;
   }
 
   dialog.kc-lightbox-dialog[open] {
@@ -149,10 +297,13 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
   .kc-lightbox-surface {
     display: flex;
     flex-direction: column;
+    flex: 1 1 auto;
     width: 100%;
-    max-height: 92vh;
+    min-height: 0;
+    max-height: 100%;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
     box-sizing: border-box;
   }
 
@@ -165,6 +316,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     padding: 10px 14px;
     border-bottom: 1px solid var(--kc-divider);
     flex-shrink: 0;
+    min-width: 0;
   }
 
   .kc-lb-titles {
@@ -190,7 +342,7 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   .kc-lb-sub {
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, var(--secondary-text-color));
     overflow-wrap: anywhere;
   }
 
@@ -199,13 +351,17 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .kc-lb-stage {
     flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
     height: min(65vh, 520px);
-    min-height: 200px;
+    min-height: min(200px, 35vh);
     background: #0d1117;
     display: flex;
     align-items: center;
@@ -224,6 +380,8 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
 
   .kc-lb-error,
   .kc-lb-placeholder {
+    box-sizing: border-box;
+    max-width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -231,27 +389,33 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     gap: 10px;
     padding: 28px 16px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.84);
+    color: rgba(255, 255, 255, 0.88);
     font-size: var(--kc-font-s);
+    overflow-wrap: anywhere;
   }
 
   .kc-lb-error ha-icon,
   .kc-lb-placeholder ha-icon {
     --mdc-icon-size: 32px;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(255, 255, 255, 0.78);
   }
 
   /* Keep the retry control high-contrast over the always-dark #0d1117 stage in Light and Dark themes. */
   .kc-lb-error .kc-btn-secondary {
     background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.34);
+    border-color: rgba(255, 255, 255, 0.42);
     color: #fff;
   }
 
   .kc-lb-error .kc-btn-secondary:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.22);
-    border-color: rgba(255, 255, 255, 0.62);
+    border-color: rgba(255, 255, 255, 0.68);
     color: #fff;
+  }
+
+  .kc-lb-error .kc-btn-secondary:focus-visible {
+    outline: 2px solid #7dd3fc;
+    outline-offset: 2px;
   }
 
   .kc-lb-spin {
@@ -278,10 +442,17 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
     padding: 8px 14px;
     border-top: 1px solid var(--kc-divider);
     flex-shrink: 0;
+    min-width: 0;
+  }
+
+  .kc-lb-nav ha-icon:dir(rtl),
+  :host(:dir(rtl)) .kc-lb-nav ha-icon {
+    scale: -1 1;
   }
 
   @media (max-width: 520px) {
@@ -289,10 +460,16 @@ export const KC_MEDIA_LIGHTBOX_STYLES = css`
       width: calc(100vw - 16px);
       max-width: calc(100vw - 16px);
       max-height: 94vh;
+      max-height: 94dvh;
     }
 
     .kc-lb-head {
       padding: 8px 10px;
+    }
+
+    .kc-lb-stage {
+      height: min(56vh, 420px);
+      min-height: min(160px, 32vh);
     }
 
     .kc-lb-nav {
@@ -314,15 +491,33 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
     : "kc-lightbox-dialog";
   const stageCls = props.stageClass ? `kc-lb-stage ${props.stageClass}` : "kc-lb-stage";
   const subCls = props.subtitleClass ? `kc-lb-sub ${props.subtitleClass}` : "kc-lb-sub";
-  const navCls = props.nav?.navClass ? `kc-lb-nav ${props.nav.navClass}` : "kc-lb-nav";
+  const navTotalCount =
+    props.nav && Number.isFinite(props.nav.totalCount) ? Math.trunc(props.nav.totalCount) : 0;
+  const nav = navTotalCount > 0 ? props.nav : null;
+  const navCls = nav?.navClass ? `kc-lb-nav ${nav.navClass}` : "kc-lb-nav";
+  const navDisplayIndex = nav
+    ? Math.min(
+        Math.max(Number.isFinite(nav.currentIndex) ? Math.trunc(nav.currentIndex) : 0, 0),
+        navTotalCount - 1,
+      ) + 1
+    : 0;
+  const onRetryMedia = props.onRetryMedia;
+  const rawMediaSrc = props.mediaSrc?.trim() ?? "";
+  const safeMediaSrc = rawMediaSrc ? _resolveSafeMediaSrc(rawMediaSrc) : null;
+  const showMediaError = props.mediaFailed || (Boolean(rawMediaSrc) && !safeMediaSrc);
+  const titleText = props.title.trim();
+  const hasTitleId = Boolean(props.titleId.trim());
+  const useLabelledBy = hasTitleId && Boolean(titleText);
 
   return html`
     <dialog
       ${ref(syncNativeDialogModal)}
       class=${dialogCls}
       role="dialog"
+      tabindex="-1"
       aria-modal="true"
-      aria-labelledby=${props.titleId}
+      aria-labelledby=${useLabelledBy ? props.titleId : nothing}
+      aria-label=${useLabelledBy ? nothing : titleText || props.closeLabel}
       data-camera-lightbox=${props.cameraLightboxAttr ? "true" : nothing}
       @cancel=${(ev: Event) => {
         // Prevent browser default so the host controller handles confirm sub-states & focus restore.
@@ -330,9 +525,12 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
         ev.stopPropagation();
         props.onClose();
       }}
+      @pointerdown=${_recordDialogPressStart}
+      @mousedown=${_recordDialogPressStart}
+      @pointerup=${_recordDialogPressEnd}
+      @mouseup=${_recordDialogPressEnd}
       @click=${(ev: Event) => {
-        // Native ::backdrop clicks (and synthetic dialog.click() in tests) target the <dialog> itself.
-        if (ev.target === ev.currentTarget) {
+        if (_isBackdropClick(ev)) {
           props.onClose();
         }
       }}
@@ -340,7 +538,7 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
       <div class="kc-lightbox-surface">
         <div class="kc-lb-head">
           <div class="kc-lb-titles">
-            <h2 class="kc-lb-title" id=${props.titleId}>
+            <h2 class="kc-lb-title" id=${hasTitleId ? props.titleId : nothing}>
               <span>${props.title}</span>
               ${props.titleBadge ?? nothing}
             </h2>
@@ -352,6 +550,7 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
               type="button"
               class="kc-btn-secondary"
               data-close-lightbox="true"
+              aria-label=${props.closeLabel}
               @click=${props.onClose}
             >
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -364,17 +563,17 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
 
         <div class=${stageCls}>
           ${
-            props.mediaFailed
+            showMediaError
               ? html`<div class="kc-lb-error" role="alert" data-lightbox-error="true">
                   <ha-icon icon="mdi:image-broken-variant" aria-hidden="true"></ha-icon>
                   <span>${props.mediaErrorLabel}</span>
                   ${
-                    props.onRetryMedia
+                    onRetryMedia
                       ? html`<button
                           type="button"
                           class="kc-btn-secondary"
                           data-lightbox-retry="true"
-                          @click=${() => props.onRetryMedia?.(props.mediaPath)}
+                          @click=${() => onRetryMedia(props.mediaPath)}
                         >
                           <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
                           <span>${props.retryLabel}</span>
@@ -382,13 +581,19 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
                       : nothing
                   }
                 </div>`
-              : props.mediaSrc
+              : safeMediaSrc
                 ? html`<img
-                    src=${props.mediaSrc}
+                    src=${safeMediaSrc}
                     alt=${props.title}
+                    decoding="async"
                     @error=${() => props.onImageError(props.mediaPath)}
                   />`
-                : html`<div class="kc-lb-placeholder">
+                : html`<div
+                    class="kc-lb-placeholder"
+                    role="status"
+                    aria-live="polite"
+                    aria-busy=${props.placeholderSpin ? "true" : nothing}
+                  >
                     <ha-icon
                       class=${props.placeholderSpin ? "kc-lb-spin" : ""}
                       icon=${props.placeholderIcon || "mdi:camera-outline"}
@@ -402,27 +607,27 @@ export function renderMediaLightbox(props: MediaLightboxProps): TemplateResult {
         ${props.bottomSlot ?? nothing}
 
         ${
-          props.nav
+          nav
             ? html`<div class=${navCls}>
                 <button
                   type="button"
                   class="kc-btn-secondary"
                   data-lightbox-prev="true"
-                  @click=${() => props.nav!.onStep(-1)}
+                  @click=${() => nav.onStep(-1)}
                 >
                   <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
-                  <span>${props.nav.prevLabel}</span>
+                  <span>${nav.prevLabel}</span>
                 </button>
-                <span class=${`${subCls} kc-tabular`}>
-                  ${props.nav.currentIndex + 1} / ${props.nav.totalCount}
+                <span class=${`${subCls} kc-tabular`} aria-live="polite" aria-atomic="true">
+                  ${navDisplayIndex} / ${navTotalCount}
                 </span>
                 <button
                   type="button"
                   class="kc-btn-secondary"
                   data-lightbox-next="true"
-                  @click=${() => props.nav!.onStep(1)}
+                  @click=${() => nav.onStep(1)}
                 >
-                  <span>${props.nav.nextLabel}</span>
+                  <span>${nav.nextLabel}</span>
                   <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
                 </button>
               </div>`

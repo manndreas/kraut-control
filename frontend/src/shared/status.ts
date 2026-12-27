@@ -5,7 +5,12 @@
  */
 
 import type { StatusCardI18nKey } from "../generated/i18n/status_card.ts";
-import type { OverviewAlertKind, OverviewAlertSeverity } from "../types.ts";
+import type {
+  ClimateConflictKind,
+  OverviewAlertKind,
+  OverviewAlertSeverity,
+  OverviewTimerKind,
+} from "../types.ts";
 
 export type StatusTone = "green" | "blue" | "amber" | "orange" | "red" | "cyan" | "grey";
 
@@ -14,7 +19,8 @@ export interface StatusPresentation {
   icon: string;
 }
 
-export type StatusTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
+// Alias the generated WS schema union so timer kinds stay single-sourced across Status and Overview.
+export type StatusTimerKind = OverviewTimerKind;
 
 export type StatusLocaleStrings = Readonly<Record<StatusCardI18nKey, string>> & {
   readonly fallback_actuator?: string;
@@ -45,24 +51,60 @@ export interface ResolvedActionHintChip {
   count: number;
 }
 
-const _ACTION_HINT_ICONS: Readonly<Record<string, string>> = {
-  open_window_cool: "mdi:window-open-variant",
-  open_window_dry: "mdi:window-open-variant",
-  close_window_heat: "mdi:window-closed-variant",
-  refill_or_empty_appliance: "mdi:cup-off-outline",
-  check_filter: "mdi:air-filter",
-  raise_light: "mdi:arrow-up-bold-box-outline",
-  water_manually: "mdi:watering-can-outline",
-  open_tent_door_brief: "mdi:door-open",
-};
+type KnownActionHintCode =
+  | "open_window_cool"
+  | "open_window_dry"
+  | "close_window_heat"
+  | "refill_or_empty_appliance"
+  | "check_filter"
+  | "raise_light"
+  | "water_manually"
+  | "open_tent_door_brief";
 
-const _CONFLICT_ICONS: Readonly<Record<string, string>> = {
-  cooling_vs_humidifying: "mdi:scale-balance",
-  heating_vs_dehumidifying: "mdi:scale-balance",
-  dehumidifying_heat_trap: "mdi:thermometer-alert",
-  drying_vs_hot_intake: "mdi:scale-balance",
-  shared_lung_room_priority: "mdi:home-switch-outline",
-};
+// Keep null-prototype frozen lookup tables so untrusted WS/attribute keys cannot hit Object.prototype.
+const _ACTION_HINT_ICONS: Readonly<Record<KnownActionHintCode, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<KnownActionHintCode, string>, {
+    open_window_cool: "mdi:window-open-variant",
+    open_window_dry: "mdi:window-open-variant",
+    close_window_heat: "mdi:window-closed-variant",
+    refill_or_empty_appliance: "mdi:cup-off-outline",
+    check_filter: "mdi:air-filter",
+    raise_light: "mdi:arrow-up-bold-box-outline",
+    water_manually: "mdi:watering-can-outline",
+    open_tent_door_brief: "mdi:door-open",
+  } as const satisfies Readonly<Record<KnownActionHintCode, string>>),
+);
+
+const _CONFLICT_ICONS: Readonly<Record<ClimateConflictKind, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<ClimateConflictKind, string>, {
+    cooling_vs_humidifying: "mdi:scale-balance",
+    heating_vs_dehumidifying: "mdi:scale-balance",
+    dehumidifying_heat_trap: "mdi:thermometer-alert",
+    drying_vs_hot_intake: "mdi:scale-balance",
+    shared_lung_room_priority: "mdi:home-switch-outline",
+  } as const satisfies Readonly<Record<ClimateConflictKind, string>>),
+);
+
+function _lookupOwnLabel(labels: StatusLocaleStrings, key: string): string {
+  const dict = labels as Readonly<Record<string, unknown>>;
+  if (!Object.hasOwn(dict, key)) return "";
+  const val = dict[key];
+  return typeof val === "string" ? val : "";
+}
+
+// Reject null, booleans, and blank strings that JS Number() would silently coerce to 0 or 1.
+function _parseFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 /** Resolve localized label, detail tooltip, and icon for a discrete `climate_conflict` key. */
 export function resolveClimateConflictChip(
@@ -74,16 +116,18 @@ export function resolveClimateConflictChip(
   if (typeof rawConflict !== "string") return null;
   const kind = rawConflict.trim();
   if (!kind) return null;
-  const dict = labels as Readonly<Record<string, string>>;
   const label =
-    dict[`conflict_${kind}`] ||
+    _lookupOwnLabel(labels, `conflict_${kind}`) ||
     (typeof fallbackLabel === "string" && fallbackLabel.trim() ? fallbackLabel.trim() : kind);
   const detail =
-    dict[`conflict_${kind}_detail`] ||
+    _lookupOwnLabel(labels, `conflict_${kind}_detail`) ||
     (typeof fallbackDetail === "string" && fallbackDetail.trim() ? fallbackDetail.trim() : "");
+  const icon = Object.hasOwn(_CONFLICT_ICONS, kind)
+    ? _CONFLICT_ICONS[kind as ClimateConflictKind]
+    : "mdi:scale-balance";
   return {
     kind,
-    icon: _CONFLICT_ICONS[kind] ?? "mdi:scale-balance",
+    icon,
     label,
     detail,
   };
@@ -95,7 +139,6 @@ export function resolveLimitedSettingsChip(
   labels: StatusLocaleStrings,
 ): ResolvedLimitedSettingsChip | null {
   if (!Array.isArray(rawLimited) || rawLimited.length === 0) return null;
-  const dict = labels as Readonly<Record<string, string>>;
   const relevantItems: Array<{
     roleLabel: string;
     kind: string;
@@ -110,13 +153,13 @@ export function resolveLimitedSettingsChip(
     // Status sensor exposes all active limits with explicit `relevant`; overview WS pre-filters.
     if (rec.relevant === false) continue;
     const kind = typeof rec.kind === "string" ? rec.kind.trim() : "";
-    const unconstrained = Number(rec.unconstrained_pct);
-    const applied = Number(rec.applied_pct);
-    if (!kind || !Number.isFinite(unconstrained) || !Number.isFinite(applied)) continue;
+    const unconstrained = _parseFiniteNumber(rec.unconstrained_pct);
+    const applied = _parseFiniteNumber(rec.applied_pct);
+    if (!kind || unconstrained === null || applied === null) continue;
     const roleLabel =
       (typeof rec.role_label === "string" && rec.role_label.trim()) ||
       (typeof rec.role === "string" && rec.role.trim()) ||
-      labels.fallback_actuator ||
+      labels.fallback_actuator?.trim() ||
       "Actuator";
     relevantItems.push({
       roleLabel,
@@ -131,9 +174,10 @@ export function resolveLimitedSettingsChip(
   const isWarning = relevantItems.some((item) => item.safetyPurgeCapped);
   const label = isWarning ? labels.limited_safety_purge : labels.limited_by_settings;
   const detailParts = relevantItems.map((item) => {
-    const kindLabel = dict[`limited_kind_${item.kind}`] || item.kind;
+    const kindLabel = _lookupOwnLabel(labels, `limited_kind_${item.kind}`) || item.kind;
+    // Use a replacer callback so device names containing `$&` or `$1` are inserted literally.
     const base = labels.limited_item_detail
-      .replace("{role}", item.roleLabel)
+      .replace("{role}", () => item.roleLabel)
       .replace("{applied}", String(Math.round(item.applied)))
       .replace("{target}", String(Math.round(item.unconstrained)));
     return `${base} · ${kindLabel}`;
@@ -155,7 +199,7 @@ export function resolveActionHintChip(
   if (!Array.isArray(rawHints) || rawHints.length === 0) return null;
   const parsed: Array<{
     code: string;
-    severity: string;
+    isWarning: boolean;
     title: string;
     detail: string;
   }> = [];
@@ -166,9 +210,9 @@ export function resolveActionHintChip(
     const code = typeof rec.code === "string" ? rec.code.trim() : "";
     const title = typeof rec.title === "string" ? rec.title.trim() : "";
     if (!code || !title) continue;
-    const severity = rec.severity === "warning" ? "warning" : "info";
+    const isWarning = rec.severity === "warning";
     const detail = typeof rec.detail === "string" ? rec.detail.trim() : "";
-    parsed.push({ code, severity, title, detail });
+    parsed.push({ code, isWarning, title, detail });
   }
 
   if (parsed.length === 0) return null;
@@ -182,10 +226,13 @@ export function resolveActionHintChip(
   if (extraTitles.length > 0) {
     detailParts.push(extraTitles.join(" · "));
   }
+  const icon = Object.hasOwn(_ACTION_HINT_ICONS, top.code)
+    ? _ACTION_HINT_ICONS[top.code as KnownActionHintCode]
+    : "mdi:lightbulb-on-outline";
   return {
     code: top.code,
-    isWarning: top.severity === "warning",
-    icon: _ACTION_HINT_ICONS[top.code] ?? "mdi:lightbulb-on-outline",
+    isWarning: top.isWarning,
+    icon,
     label: top.title,
     moreLabel,
     detail: detailParts.join(" · "),
@@ -193,7 +240,7 @@ export function resolveActionHintChip(
   };
 }
 
-/** Map every `ControllerStatus` state value to its semantic accent tone and MDI icon. */
+/** Map every `ControllerStatus` and `LungRoomStatus` value to its semantic accent tone and MDI icon. */
 export function resolveStatusPresentation(state: string | null | undefined): StatusPresentation {
   switch (state) {
     case "optimal":
@@ -247,7 +294,7 @@ export function isRedundantSubtitle(title: string, subtitle: string): boolean {
   const norm = (s: string): string =>
     s
       .toLowerCase()
-      .replace(/[^a-z0-9äöüß]+/gi, " ")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
   const a = norm(title);
   const b = norm(subtitle);
@@ -256,42 +303,68 @@ export function isRedundantSubtitle(title: string, subtitle: string): boolean {
 
 /** Normalize raw `active_priority` attribute (e.g. `P2_CLIMATE` or `P2`) to `P0`..`P4`. */
 export function formatPriorityBadge(raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const match = /^P([0-4])/i.exec(raw.trim());
+  if (typeof raw !== "string") return null;
+  const match = /^P([0-4])(?:$|_)/i.exec(raw.trim());
   return match ? `P${match[1]}` : null;
 }
 
 const _CALM_TONES = new Set<StatusTone>(["green", "blue", "cyan", "grey"]);
 
-const _ALERT_META: Readonly<
-  Record<OverviewAlertKind, { severity: OverviewAlertSeverity; icon: string }>
-> = {
-  dark_period_light_leak: { severity: "error", icon: "mdi:lightbulb-alert-outline" },
-  device_fault: { severity: "error", icon: "mdi:alert-circle-outline" },
-  condensation_risk: { severity: "error", icon: "mdi:water-alert-outline" },
-  lung_room_mold_risk: { severity: "error", icon: "mdi:home-alert-outline" },
-  irrigation_lockout: { severity: "error", icon: "mdi:water-off-outline" },
-  leak_sensor_unavailable: { severity: "warning", icon: "mdi:pipe-disconnected" },
-  reservoir_nutrient_drift: { severity: "warning", icon: "mdi:flask-outline" },
-  curing_burp_needed: { severity: "warning", icon: "mdi:bottle-tonic-outline" },
-  carbon_filter_replace: { severity: "warning", icon: "mdi:air-filter" },
-  sensor_degraded: { severity: "warning", icon: "mdi:thermometer-alert" },
-};
+interface AlertMeta {
+  readonly severity: OverviewAlertSeverity;
+  readonly icon: string;
+}
 
-const _TIMER_META: Readonly<
-  Record<StatusTimerKind, { icon: string; labelKey: StatusCardI18nKey }>
-> = {
-  maintenance_pause: { icon: "mdi:pause-circle-outline", labelKey: "timer_maintenance_pause" },
-  manual_hold: { icon: "mdi:hand-back-left-outline", labelKey: "timer_manual_hold" },
-  inspection_light: { icon: "mdi:flashlight", labelKey: "timer_inspection_light" },
-};
+const _ALERT_META: Readonly<Record<OverviewAlertKind, AlertMeta>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<OverviewAlertKind, AlertMeta>, {
+    dark_period_light_leak: Object.freeze({
+      severity: "error",
+      icon: "mdi:lightbulb-alert-outline",
+    }),
+    device_fault: Object.freeze({ severity: "error", icon: "mdi:alert-circle-outline" }),
+    condensation_risk: Object.freeze({ severity: "error", icon: "mdi:water-alert-outline" }),
+    lung_room_mold_risk: Object.freeze({ severity: "error", icon: "mdi:home-alert-outline" }),
+    irrigation_lockout: Object.freeze({ severity: "error", icon: "mdi:water-off-outline" }),
+    leak_sensor_unavailable: Object.freeze({ severity: "warning", icon: "mdi:pipe-disconnected" }),
+    reservoir_nutrient_drift: Object.freeze({ severity: "warning", icon: "mdi:flask-outline" }),
+    curing_burp_needed: Object.freeze({ severity: "warning", icon: "mdi:bottle-tonic-outline" }),
+    carbon_filter_replace: Object.freeze({ severity: "warning", icon: "mdi:air-filter" }),
+    sensor_degraded: Object.freeze({ severity: "warning", icon: "mdi:thermometer-alert" }),
+  } as const satisfies Readonly<Record<OverviewAlertKind, AlertMeta>>),
+);
+
+interface TimerMetaSpec {
+  readonly icon: string;
+  readonly labelKey: StatusCardI18nKey;
+}
+
+const _TIMER_META: Readonly<Record<StatusTimerKind, TimerMetaSpec>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<StatusTimerKind, TimerMetaSpec>, {
+    maintenance_pause: Object.freeze({
+      icon: "mdi:pause-circle-outline",
+      labelKey: "timer_maintenance_pause",
+    }),
+    manual_hold: Object.freeze({
+      icon: "mdi:hand-back-left-outline",
+      labelKey: "timer_manual_hold",
+    }),
+    inspection_light: Object.freeze({
+      icon: "mdi:flashlight",
+      labelKey: "timer_inspection_light",
+    }),
+  } as const satisfies Readonly<Record<StatusTimerKind, TimerMetaSpec>>),
+);
 
 /** Return default severity and MDI icon for a known KrautControl problem alert kind. */
 export function resolveAlertMeta(kind: OverviewAlertKind | undefined): {
   severity: OverviewAlertSeverity;
   icon: string;
 } {
-  return (kind && _ALERT_META[kind]) || { severity: "warning", icon: "mdi:alert-outline" };
+  if (typeof kind === "string" && Object.hasOwn(_ALERT_META, kind)) {
+    const meta = _ALERT_META[kind];
+    return { severity: meta.severity, icon: meta.icon };
+  }
+  return { severity: "warning", icon: "mdi:alert-outline" };
 }
 
 /** Escalate the outer status/overview card accent bar when higher-severity alerts are active. */
@@ -314,8 +387,12 @@ export function resolveStatusTimerMeta(
   kind: StatusTimerKind,
   labels: StatusLocaleStrings,
 ): { icon: string; label: string } {
-  const spec = _TIMER_META[kind];
-  return { icon: spec.icon, label: labels[spec.labelKey] };
+  if (typeof kind === "string" && Object.hasOwn(_TIMER_META, kind)) {
+    const spec = _TIMER_META[kind];
+    return { icon: spec.icon, label: labels[spec.labelKey] };
+  }
+  const fallbackLabel = typeof kind === "string" ? kind.trim() : "";
+  return { icon: "mdi:timer-outline", label: fallbackLabel };
 }
 
 export interface ResolveStatusSubtitleOptions {
@@ -340,7 +417,9 @@ export function resolveStatusSubtitle(opts: ResolveStatusSubtitleOptions): strin
     primary = String(opts.advisorRecommendation ?? "").trim();
   }
   if (!primary && state === "manual_override") {
-    const names = (opts.manualOverrideNames ?? []).map((v) => String(v)).filter(Boolean);
+    const names = (opts.manualOverrideNames ?? [])
+      .map((v) => String(v ?? "").trim())
+      .filter(Boolean);
     if (names.length > 0) {
       primary = `${labels.held_prefix} ${names.join(", ")}`;
     }
@@ -363,6 +442,7 @@ export function formatRemainingCountdown(
   nowMs: number,
   labels: StatusLocaleStrings,
 ): string | null {
+  if (typeof endsAtMs !== "number" || typeof nowMs !== "number") return null;
   const diffMs = endsAtMs - nowMs;
   if (!Number.isFinite(diffMs) || diffMs <= 0) return null;
   if (diffMs < 60_000) return labels.less_than_minute;

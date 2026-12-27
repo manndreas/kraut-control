@@ -9,6 +9,15 @@
  * test process exit.
  */
 export function unrefTimer(timer: unknown): void {
-  const handle = timer as { unref?: () => void } | null;
-  handle?.unref?.();
+  if (typeof timer !== "object" || timer === null) {
+    return;
+  }
+  try {
+    const unref: unknown = Reflect.get(timer, "unref");
+    if (typeof unref === "function") {
+      Reflect.apply(unref, timer, []);
+    }
+  } catch {
+    // Best-effort Node timer hint; never disrupt browser timers, downloads, or toasts.
+  }
 }

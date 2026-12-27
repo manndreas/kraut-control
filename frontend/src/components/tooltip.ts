@@ -2,10 +2,10 @@
  * Lightweight, Shadow-DOM-local accessible Tooltip component (`<kc-tooltip>`).
  *
  * Features:
- * - Shadow-DOM-local `aria-describedby` linking trigger and tooltip bubble
- * - Desktop hover (WCAG 1.4.13 Hoverable) + keyboard focus
+ * - Shadow-DOM-local `aria-describedby` (plain) and `aria-controls` / `role="region"` (rich)
+ * - Desktop hover (WCAG 1.4.13 Hoverable) + keyboard focus with `Escape` focus return
  * - Touch/mobile tap toggle on `?` info button with `Escape`, `Tab`, and outside-tap dismiss
- * - Viewport horizontal clamping, vertical flip, and passive resize recalculation
+ * - Viewport horizontal clamping, smart vertical flip, and passive resize/scroll recalculation
  * - Respects `prefers-reduced-motion`
  */
 
@@ -13,6 +13,13 @@ import { css, html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { defineElementOnce } from "../registry.ts";
 import { KC_TOKENS } from "../styles/tokens.ts";
+
+function _isFiniteRect(rect: DOMRect | null | undefined): rect is DOMRect {
+  return (
+    rect != null &&
+    [rect.left, rect.right, rect.top, rect.bottom, rect.width].every(Number.isFinite)
+  );
+}
 
 export class KrautControlTooltip extends LitElement {
   static override styles = [
@@ -39,12 +46,14 @@ export class KrautControlTooltip extends LitElement {
         box-sizing: border-box;
         min-width: var(--kc-tip-size, 18px);
         height: var(--kc-tip-size, 18px);
+        margin: 0;
         padding: 0 3px;
         margin-inline-start: var(--kc-tip-gap, 3px);
         border-radius: var(--kc-radius-pill);
         border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.42));
         background: var(--secondary-background-color, rgba(127, 127, 127, 0.14));
-        color: var(--secondary-text-color, #666);
+        /* Use AA-mixed muted text over --secondary-background-color (>= 4.5:1 Light & Dark). */
+        color: var(--kc-text-muted);
         font-family: inherit;
         font-size: var(--kc-tip-font-size, 11px);
         font-weight: 700;
@@ -63,7 +72,7 @@ export class KrautControlTooltip extends LitElement {
 
       .kc-tip-btn:hover,
       .kc-tip-btn[aria-expanded="true"] {
-        border-color: var(--primary-color, #03a9f4);
+        border-color: var(--kc-primary-icon);
         color: var(--kc-primary-text);
         background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
       }
@@ -77,13 +86,14 @@ export class KrautControlTooltip extends LitElement {
         position: absolute;
         left: calc(50% + var(--kc-tip-shift, 0px));
         z-index: 40;
+        box-sizing: border-box;
         width: max-content;
-        max-width: min(260px, 78vw);
+        max-width: min(260px, 78vw, calc(100vw - 16px));
         padding: 8px 10px;
         border-radius: 8px;
         border: 1px solid var(--kc-border-strong);
         background: var(--kc-surface-card);
-        color: var(--primary-text-color);
+        color: var(--primary-text-color, #212121);
         box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
         font-size: var(--kc-font-xs);
         font-weight: 400;
@@ -134,12 +144,15 @@ export class KrautControlTooltip extends LitElement {
       }
 
       .kc-tip-bubble.is-rich {
-        max-width: min(300px, 84vw);
+        max-width: min(300px, 84vw, calc(100vw - 16px));
         padding: 10px 12px;
       }
 
       @media (prefers-reduced-motion: reduce) {
         .kc-tip-bubble,
+        .kc-tip-bubble.is-top,
+        .kc-tip-bubble.is-bottom,
+        .kc-tip-bubble.is-open,
         .kc-tip-btn {
           transition: none;
         }
@@ -162,7 +175,9 @@ export class KrautControlTooltip extends LitElement {
   declare private _open: boolean;
 
   private _pinned = false;
-  private _outsideListening = false;
+  private _suppressNextFocusOpen = false;
+  private _listenDoc: Document | null = null;
+  private _listenWin: Window | null = null;
 
   constructor() {
     super();
@@ -174,7 +189,7 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _hasContent(): boolean {
-    return this.rich || Boolean(this.text);
+    return this.rich || (typeof this.text === "string" && this.text.trim().length > 0);
   }
 
   override disconnectedCallback(): void {
@@ -206,29 +221,49 @@ export class KrautControlTooltip extends LitElement {
     bubble.classList.toggle("is-top", basePos === "top");
     bubble.classList.toggle("is-bottom", basePos === "bottom");
     bubble.style.setProperty("--kc-tip-shift", "0px");
-    if (!this._open || typeof window === "undefined" || !window.innerWidth) return;
+    const win = this.ownerDocument.defaultView;
+    if (!this._open || !win) return;
+    const vw = win.innerWidth;
+    if (!Number.isFinite(vw) || vw <= 0) return;
     const rect = bubble.getBoundingClientRect();
-    if (!rect || rect.width <= 0) return;
-    const margin = 8;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight || 0;
-    if (basePos === "top" && rect.top < margin) {
+    if (!_isFiniteRect(rect) || rect.width <= 0) return;
+    const margin = vw >= 32 ? 8 : 0;
+    const rawVh = win.innerHeight;
+    const vh = Number.isFinite(rawVh) && rawVh > 0 ? rawVh : 0;
+    const hostRect = this.getBoundingClientRect();
+    // Only flip vertically when the opposite edge actually offers more viewport space.
+    const hasHostSpace = vh > 0 && _isFiniteRect(hostRect) && hostRect.bottom > hostRect.top;
+    const spaceAbove = hostRect.top - margin;
+    const spaceBelow = vh - hostRect.bottom - margin;
+
+    if (basePos === "top" && rect.top < margin && (!hasHostSpace || spaceBelow > spaceAbove)) {
       bubble.classList.remove("is-top");
       bubble.classList.add("is-bottom");
-    } else if (basePos === "bottom" && vh > 0 && rect.bottom > vh - margin) {
+    } else if (
+      basePos === "bottom" &&
+      vh > 0 &&
+      rect.bottom > vh - margin &&
+      (!hasHostSpace || spaceAbove > spaceBelow)
+    ) {
       bubble.classList.remove("is-bottom");
       bubble.classList.add("is-top");
     }
+
     let shift = 0;
     if (rect.right > vw - margin) {
-      shift = vw - margin - rect.right;
+      shift = Math.floor(vw - margin - rect.right);
     }
     if (rect.left + shift < margin) {
-      shift = margin - rect.left;
+      shift = Math.ceil(margin - rect.left);
     }
     if (shift !== 0) {
-      bubble.style.setProperty("--kc-tip-shift", `${Math.round(shift)}px`);
+      bubble.style.setProperty("--kc-tip-shift", `${shift}px`);
     }
+  }
+
+  private _hasFocusInSlottedContent(): boolean {
+    const active = (this.getRootNode() as Document | ShadowRoot).activeElement;
+    return active !== null && active !== this && this.contains(active);
   }
 
   // Use `composedPath()` because `ev.target` is retargeted across Shadow DOM boundaries.
@@ -240,42 +275,65 @@ export class KrautControlTooltip extends LitElement {
   };
 
   private readonly _onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape" && this._open) {
-      ev.stopPropagation();
-      this._close();
+    if (ev.key !== "Escape" || ev.defaultPrevented || ev.isComposing) return;
+    // Consume Escape so enclosing native <dialog>s, confirm bars, or HA modals stay open.
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    const restoreFocus = this._hasFocusInSlottedContent();
+    this._close();
+    if (restoreFocus) {
+      this._suppressNextFocusOpen = true;
+      try {
+        this.shadowRoot?.querySelector<HTMLButtonElement>("button.kc-tip-btn")?.focus();
+      } finally {
+        this._suppressNextFocusOpen = false;
+      }
     }
   };
 
-  private readonly _onWindowResize = (): void => {
-    if (this._open) {
-      this._syncViewportShift();
-    }
+  private readonly _onViewportChange = (): void => {
+    this._syncViewportShift();
   };
 
   private _addGlobalListeners(): void {
-    if (this._outsideListening || typeof document === "undefined") return;
-    this._outsideListening = true;
+    if (this._listenDoc) return;
+    const doc = this.ownerDocument;
+    this._listenDoc = doc;
     // Capture phase catches outside clicks even if inner controls stop propagation,
     // and lets Escape dismiss this tooltip before an enclosing HA dialog closes.
-    document.addEventListener("pointerdown", this._onDocPointerDown, true);
-    document.addEventListener("keydown", this._onKeyDown, true);
-    if (typeof window !== "undefined") {
-      window.addEventListener("resize", this._onWindowResize, { passive: true });
+    doc.addEventListener("pointerdown", this._onDocPointerDown, true);
+    doc.addEventListener("keydown", this._onKeyDown, true);
+    const win = doc.defaultView;
+    if (win) {
+      this._listenWin = win;
+      win.addEventListener("resize", this._onViewportChange, { passive: true });
+      // Capture-phase scroll tracks both window scrolling and scrollable ancestor containers.
+      win.addEventListener("scroll", this._onViewportChange, { passive: true, capture: true });
     }
   }
 
   private _removeGlobalListeners(): void {
-    if (!this._outsideListening || typeof document === "undefined") return;
-    this._outsideListening = false;
-    document.removeEventListener("pointerdown", this._onDocPointerDown, true);
-    document.removeEventListener("keydown", this._onKeyDown, true);
-    if (typeof window !== "undefined") {
-      window.removeEventListener("resize", this._onWindowResize);
+    const doc = this._listenDoc;
+    if (!doc) return;
+    this._listenDoc = null;
+    doc.removeEventListener("pointerdown", this._onDocPointerDown, true);
+    doc.removeEventListener("keydown", this._onKeyDown, true);
+    const win = this._listenWin;
+    if (win) {
+      this._listenWin = null;
+      win.removeEventListener("resize", this._onViewportChange);
+      win.removeEventListener("scroll", this._onViewportChange, true);
     }
   }
 
-  private _openTip(): void {
-    if (!this._hasContent()) return;
+  private _openTip(pin = false): void {
+    if (!this.isConnected || !this._hasContent()) {
+      this._close();
+      return;
+    }
+    if (pin) {
+      this._pinned = true;
+    }
     this._open = true;
     this._addGlobalListeners();
   }
@@ -291,8 +349,15 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _isInsideTooltip(node: EventTarget | null): boolean {
-    if (!(node instanceof Node)) return false;
-    return this.contains(node) || Boolean(this.shadowRoot?.contains(node));
+    let current: Node | null = node instanceof Node ? node : null;
+    while (current) {
+      if (this.contains(current) || this.shadowRoot?.contains(current)) {
+        return true;
+      }
+      const root = current.getRootNode();
+      current = root instanceof ShadowRoot ? root.host : null;
+    }
+    return false;
   }
 
   private _onMouseEnter(): void {
@@ -306,28 +371,25 @@ export class KrautControlTooltip extends LitElement {
   }
 
   private _onFocus(): void {
+    if (this._suppressNextFocusOpen) return;
     this._openTip();
   }
 
   private _onBlur(ev: FocusEvent): void {
     if (this._isInsideTooltip(ev.relatedTarget)) return;
-    if (!this._pinned) {
-      this._close();
-      return;
-    }
-    if (!this.rich && ev.relatedTarget) {
+    if (!this._pinned || ev.relatedTarget) {
       this._close();
     }
   }
 
   private _onToggleClick(ev: Event): void {
     // Prevent tooltip toggles inside clickable rows or `<summary>` headers from triggering them.
+    ev.preventDefault();
     ev.stopPropagation();
     if (this._pinned && this._open) {
       this._close();
     } else {
-      this._pinned = true;
-      this._openTip();
+      this._openTip(true);
     }
   }
 
@@ -348,13 +410,14 @@ export class KrautControlTooltip extends LitElement {
   protected override render(): TemplateResult | typeof nothing {
     if (!this._hasContent()) return nothing;
     const pos = this.position === "bottom" ? "bottom" : "top";
-    const tipLabel = this.label || "Info";
+    const tipLabel = (typeof this.label === "string" ? this.label.trim() : "") || "Info";
     return html`
       <button
         type="button"
         class="kc-tip-btn"
         aria-label=${tipLabel}
         aria-expanded=${this._open ? "true" : "false"}
+        aria-controls=${this._open && this.rich ? "kc-tip-bubble" : nothing}
         aria-describedby=${this._open && !this.rich ? "kc-tip-bubble" : nothing}
         @mouseenter=${this._onMouseEnter}
         @mouseleave=${this._onMouseLeave}
