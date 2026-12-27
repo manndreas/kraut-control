@@ -11,7 +11,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#52`; *next free ID: `#53`*) so
+- **IDs are permanent and monotonic** (`#2..#53`; *next free ID: `#54`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -49,6 +49,7 @@ and post-`v1.0` subsystems.
 | **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` |
 | **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` |
 | **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` |
+| **P3** | **#53** | Frontend / UX | Align dashboard look more closely with Home Assistant (hover states, paddings/margins, text and icon sizes, other styling levers); applies to both repos | `M` | `Medium` | Related: `TD-40` (HA version targets); meltem-ha `TODO-35` |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -673,3 +674,61 @@ and post-`v1.0` subsystems.
   - Icons only, icon + number, or number + word?
   - What happens when there are no entries/photos (nothing, or `0` badges)?
   - Which name size is meant (the same token as the other card titles)?
+
+### 53. Align the Dashboard Look More Closely with Home Assistant (both repos)
+
+- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Medium`
+- **User wish (2026-12-27, both repos):** The look of the dashboards should lean a
+  bit more on Home Assistant itself, e.g. hover states, paddings/margins, text and
+  icon sizes, and many other adjustment points.
+- **Current state (static code analysis of `frontend/src`; no side-by-side
+  screenshot comparison with native HA cards made yet):**
+  - Colors already come mostly from HA theme variables (`--primary-text-color`
+    425×, `--secondary-text-color`, `--primary-color`, `--error-color`,
+    `--warning-color`, `--divider-color` via `--kc-divider`, `--ha-card-background`
+    via `--kc-surface-card`). So theming works; the differences are in
+    geometry and behavior, not in colors.
+  - Own design tokens in `styles/tokens.ts` (`--kc-*`; meltem-ha `--mv-*`) that
+    partly pin HA values: `--kc-font-xs: max(12px, var(--ha-font-size-s, …))` and
+    `--kc-font-s: max(12.5px, …)` set a floor above the HA size; radii are fixed
+    `6px` / `10px` / `12px` instead of HA radius variables
+    (`--ha-card-border-radius` is used in 4 places only); `--kc-hover-bg` is a 7 %
+    primary-color tint.
+  - Hover: 179 `:hover` rules in kraut-control (57 in meltem-ha), mostly a tinted
+    `--kc-hover-bg` background (50×) plus `opacity`, `transform`, `box-shadow` and
+    hard-coded `rgba(127,127,127,.16)` variants. Native HA controls use a ripple /
+    state-layer effect instead. The code uses no HA controls other than
+    `<ha-card>` (73) and `<ha-icon>` (505); buttons, switches, sliders, chips and
+    tabs are all custom-built.
+  - Sizes and spacing: 13 distinct `font-size` values (partly fixed `9px`, `9.5px`,
+    `10px`, `0.96rem`, `1.0625rem`, …) beside the tokens; `gap`/`padding` values are
+    mixed (`2/4/5/6/7/8/10px`, no consistent step); no use of HA spacing variables
+    (`--ha-space-*`, if present in the targeted HA frontend). Transitions are
+    uniformly `0.15s ease`, whereas native HA uses its own durations/easing.
+  - 1 224 color literals in kraut-control (407 in meltem-ha) include fallback
+    values inside `var(--x, #fff)`; I did not separate those from real hard-coded
+    colors.
+  - Whether HA's current frontend actually offers all of the variables named above
+    (`--ha-space-*`, `--ha-border-radius-*`, font-size variables) depends on the
+    HA version; not verified against the current frontend source.
+- **Assessment (score `B`):**
+  - Pros: the cards feel native next to other HA cards; fewer surprises with
+    third-party themes; both repos share the same token structure, which makes a
+    broad change tractable; fits `TD-40` (HA version targets) and the planned
+    dashboard UX review in meltem-ha.
+  - Cons / risks: wide-reaching (every card, hundreds of rules) and easy to
+    regress layouts; HA's own look changes between releases, so "like HA" is a
+    moving target and needs a defined reference (which card/view); some current
+    deviations are deliberate (12px text floor for readability; custom controls
+    such as the airflow slider, pills and charts have no HA equivalent); tying
+    sizes to HA variables makes the layout depend on the user's HA font-size
+    setting and theme; screenshots and tests that pin pixel values need to be
+    regenerated.
+- **Open questions:**
+  - Which HA surface is the reference (default dashboard cards, tile card, HA
+    settings pages, the more-info dialog)?
+  - Is the minimum readable text size (12px floor) more important than matching HA
+    sizes?
+  - Which items from the wish are felt most (hover, spacing, sizes, or others you
+    noticed)? Concrete examples would help scoping.
+  - Should this be one cross-repo effort, or per card as part of other reviews?
