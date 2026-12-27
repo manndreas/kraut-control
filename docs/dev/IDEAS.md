@@ -45,10 +45,10 @@ and post-`v1.0` subsystems.
 | **P3** | **#45** | Cockpit / UX | Merge identical actuator pills in the Status card | `S` | `Low` | Must never hide faults or per-device state |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
 | **P3** | **#48** | Settings Hub / UX | Genetics type (and similar non-hardware setup values) editable inline in the Settings Hub; policy for what belongs inline vs. in HA flows | `S` | `Low`–`Medium` | `ADR-13`; two sources of truth for genetics (`entry.data` and run metadata) |
-| **P4** | **#49** | Journal / UX | Journal entry: timestamp in the same line as the climate readout (temp/RH/VPD), before it; mobile behavior to be decided | `S` | `Low` |
-| **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` |
-| **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` |
-| **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` |
+| **P4** | **#49** | Journal / UX | Journal entry: timestamp in the same line as the climate readout (temp/RH/VPD), before it; mobile behavior to be decided | `S` | `Low` | — |
+| **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` | — |
+| **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
+| **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` | — |
 | **P3** | **#53** | Frontend / UX | Align dashboard look more closely with Home Assistant (hover states, paddings/margins, text and icon sizes, other styling levers); applies to both repos | `M` | `Medium` | Related: `TD-40` (HA version targets); meltem-ha `TODO-35` |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
