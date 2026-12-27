@@ -45,6 +45,7 @@ start_new_run:
           min: 1
           max: 500
           step: 1
+          mode: box
     substrate_note:
       required: false
       selector:
@@ -57,6 +58,7 @@ start_new_run:
           min: 1
           max: 365
           step: 1
+          mode: box
     operating_mode:
       required: false
       selector:
@@ -86,6 +88,7 @@ set_phase_day:
           min: 1
           max: 365
           step: 1
+          mode: box
 
 finish_run:
   target:
@@ -109,6 +112,7 @@ finish_run:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+          mode: box
     notes:
       required: false
       selector:
@@ -155,6 +159,7 @@ update_run_metadata:
           min: 0
           max: 500
           step: 1
+          mode: box
     substrate_note:
       required: false
       selector:
@@ -167,6 +172,7 @@ update_run_metadata:
           max: 10000
           step: 0.1
           unit_of_measurement: g
+          mode: box
     expected_harvest_day:
       required: false
       selector:
@@ -175,6 +181,7 @@ update_run_metadata:
           max: 240
           step: 1
           unit_of_measurement: d
+          mode: box
     harvest_slot_preference:
       required: false
       selector:
@@ -368,6 +375,7 @@ set_actuator_exclusion:
           max: 43200
           step: 1
           unit_of_measurement: min
+          mode: box
     extend:
       required: false
       default: false
@@ -628,6 +636,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     early_veg:
       required: false
       selector:
@@ -636,6 +645,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     late_veg:
       required: false
       selector:
@@ -644,6 +654,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     stretch:
       required: false
       selector:
@@ -652,6 +663,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     early_flower:
       required: false
       selector:
@@ -660,6 +672,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     late_flower:
       required: false
       selector:
@@ -668,6 +681,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     drying:
       required: false
       selector:
@@ -676,6 +690,7 @@ set_phase_plan:
           max: 365
           step: 1
           unit_of_measurement: d
+          mode: box
     reset_to_defaults:
       required: false
       default: false

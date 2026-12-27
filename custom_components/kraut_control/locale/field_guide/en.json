@@ -518,7 +518,7 @@
             "Lift the pot or check soil moisture VWC trend (is dryback occurring?).",
             "Check drainage holes and pot elevation."
           ],
-          "action": "Pause watering until VWC drops cleanly into the lower band; widen soak/dryback window in Irrigation zone.",
+          "action": "Pause watering until VWC drops cleanly into the lower band; widen the interval or dryback/VWC band in the Irrigation zone.",
           "confused": "Underwatering (feather-light pot & thin papery leaves) or Pythium root rot (sudden daytime wilting + foul brown roots).",
           "chapter": "04-substrates-and-root-zone.md"
         },
@@ -1366,7 +1366,7 @@
       "source": "live_control",
       "path": "Growbox device · Cockpit & Run & maintenance card (genetics in Reconfigure 1/3)",
       "examples": "Autopilot / Manual / Advisor / Standby, active phase, custom phase plan, maintenance pause & inspection light",
-      "keywords": "operating mode modus phase tag day run durchgang genetics genetik autopilot manual manuell advisor standby pause wartung maintenance inspection inspektionslicht plan phasenplan",
+      "keywords": "operating mode betriebsmodus modus phase tag day run durchgang genetics genetik autopilot manual manuell advisor standby pause wartung maintenance inspection inspektionslicht plan phasenplan",
       "effect": "Live: immediate · Reconfigure: reloads"
     },
     {
@@ -1375,8 +1375,8 @@
       "source": "settings_hub",
       "path": "Settings Hub → Climate & Leaf VPD · Live controls on Growbox device · Configure → Control, quiet hours, expert offsets & dashboard (custom targets via Custom phase recipe sub-entry)",
       "examples": "Day/night temperature & Leaf VPD offsets, manual targets (temp / RH / VPD / night drop), Climate entity, propagation dome, leaf-temp offsets",
-      "keywords": "climate klima temp temperatur humidity luftfeuchte rh rf vpd leaf blatt blatttemperatur offset target ziel zielwerte sollwert manual manuell dome haube recipe rezept settings hub",
-      "effect": "Live: immediate · Options: reloads"
+      "keywords": "climate klima temp temperatur humidity luftfeuchte rh rf vpd leaf blatt blatttemperatur offset target ziel zielwerte sollwert manual manuell dome haube recipe rezept settings hub einstellungs-hub",
+      "effect": "Live & Hub: immediate · Options / Sub-entry: reloads"
     },
     {
       "id": "exhaust_akf",
@@ -1393,7 +1393,7 @@
       "source": "live_control",
       "path": "Settings Hub → Circulation · Live controls on Growbox device (fan entities in Reconfigure 2/3)",
       "examples": "Min/max circulation speed, opt-in canopy breeze variation switch (variable/stepped fans)",
-      "keywords": "circulation umluft clip fan ventilator luefter min max breeze wind variation boeen gust stratification",
+      "keywords": "circulation umluft clip fan ventilator luefter min max breeze wind variation boeen gust stratification schichtung",
       "effect": "Live: immediate · Reconfigure: reloads"
     },
     {
@@ -1402,8 +1402,8 @@
       "source": "reconfigure",
       "path": "Settings Hub → Light & photoperiod · Reconfigure (2/3) · Safe shift via shift_lights_on_time",
       "examples": "Grow light entity, lights-on time, max intensity, intensity mode, sunrise ramp, tending dim, autoflower hours, min dim & heat-dim cap",
-      "keywords": "light licht lamp lampe led dimmer photoperiod lights_on_time lichtzeit sunrise sunset sonnenaufgang sonnenuntergang ramp ppfd dli autoflower 12/12 18/6 min_dim heat_limited",
-      "effect": "Live & shift: immediate · Reconfigure: reloads"
+      "keywords": "light licht lamp lampe led dimmer photoperiod photoperiode lights_on_time lichtzeit sunrise sunset sonnenaufgang sonnenuntergang ramp rampe ppfd dli autoflower 12/12 18/6 min_dim heat_limited hitze",
+      "effect": "Live, Hub & shift: immediate · Min dim / Reconfigure: reloads"
     },
     {
       "id": "sensors_placement",
@@ -1412,7 +1412,7 @@
       "path": "Settings Hub → Sensors & placement · Reconfigure (1/3) · Configure → Sensor placement (canopy / upper / lower / monitor)",
       "examples": "Temperature & humidity probes, Canopy / Upper / Lower / Controller probe / Monitor only roles, multi-sensor fusion strategy",
       "keywords": "sensor sonde probe temp temperatur humidity luftfeuchte feuchte rh rf placement position canopy blaetterdach upper oben lower unten controller monitor_only fusion median stratification schichtung",
-      "effect": "Reloads entry"
+      "effect": "Fusion (Hub): immediate · Probes / Placement: reloads"
     },
     {
       "id": "quiet_hours",
@@ -1420,7 +1420,7 @@
       "source": "settings_hub",
       "path": "Settings Hub → Quiet hours · Live arm switch on device · Room schedule in Lung Room sub-entry",
       "examples": "Tent start/end window, quiet max exhaust & circulation, live arm/disarm switch; room quiet window, max ventilation & appliance pause",
-      "keywords": "quiet hours nachtruhe schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling settings hub",
+      "keywords": "quiet hours nachtruhe schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling deckel settings hub einstellungs-hub",
       "effect": "Settings Hub / switch: immediate · Sub-entry / Options: reloads"
     },
     {
@@ -1429,7 +1429,7 @@
       "source": "reconfigure",
       "path": "Reconfigure (3/3) · Per-appliance tank/power sensors in Sub-entries → Device wiring",
       "examples": "Tent humidifier, dehumidifier, heater/heat mat, cooler/AC, plus humidifier & dehumidifier power sensors for empty/full tank alerts",
-      "keywords": "humidifier luftbefeuchter befeuchter dehumidifier luftentfeuchter entfeuchter heater heizung heizmatte cooler kuehlung klima klimageraete appliances ac tank plug schaltsteckdose watt",
+      "keywords": "humidifier luftbefeuchter befeuchter dehumidifier luftentfeuchter entfeuchter heater heizung heizmatte cooler kuehlung klima klimageraete appliances ac tank plug stecker schaltsteckdose watt",
       "effect": "Reloads entry"
     },
     {
@@ -1438,8 +1438,8 @@
       "source": "settings_hub",
       "path": "Settings Hub → Auxiliary & safety · Configure → Auxiliary sensors, power monitoring & AI check (entity pickers)",
       "examples": "IR leaf sensor, tent door contact + debounce + live auto-tending switch, leak sensor, PPFD/Lux + calibrated 100% PPFD, CO₂, outdoor weather/RH, ai_task entity, grow-light/tent power sensor, kWh price & manual hold",
-      "keywords": "auxiliary zusatz sensor ir door tuer kontakt auto tending pflegemodus leak wasserleck leck wasser water ppfd lux dli co2 outdoor aussen wetter ai ki task ollama power energy energie electricity strompreis strom tarif tariff preis kwh manual hold haltezeit settings hub",
-      "effect": "Settings Hub: immediate · Options: reloads"
+      "keywords": "auxiliary zusatz sensor ir door tuer kontakt auto tending pflegemodus leak wasserleck leck wasser water ppfd lux dli co2 outdoor aussen wetter ai ki task ollama power leistung energy energie electricity strompreis strom tarif tariff preis kwh manual hold haltezeit settings hub einstellungs-hub",
+      "effect": "Settings Hub: immediate · Manual hold / Options: reloads"
     },
     {
       "id": "lung_room",
@@ -1447,7 +1447,7 @@
       "source": "subentry",
       "path": "Settings Hub → Lung Room (live limits) · Sub-entries → Lung Room (1-click sharing & hardware)",
       "examples": "Room sensors, HRV/ERV ventilation, extract fan, odor negative pressure, window contacts, room appliances/covers, standby policy, mold RH ceiling, comfort temps & room quiet hours",
-      "keywords": "lung room aufstellraum raum hrv erv kwl wrg lueftung raumlueftung ventilation bypass sommerbypass fenster window shading beschattung rollo rollladen jalousie mold schimmel comfort komfort odor geruch unterdruck standby",
+      "keywords": "lung room aufstellraum raum hrv erv kwl wrg lueftung raumlueftung ventilation bypass sommerbypass fenster window shading beschattung verschattung rollo rollladen jalousie mold schimmel comfort komfort odor geruch unterdruck standby",
       "effect": "Live limits: immediate · Sub-entry: reloads"
     },
     {
@@ -1456,7 +1456,7 @@
       "source": "subentry",
       "path": "Sub-entries → Irrigation zone · Water now & Reset lockout on Zone device / Irrigation card",
       "examples": "Valve/pump entity, substrate preset, interval vs. moisture autopilot, soil VWC probe, optional custom VWC band, pulse/soak/daily watchdogs, reservoir float/pump/EC/pH/water-temp probes",
-      "keywords": "irrigation bewaesserung giessen zone pumpe pump ventil valve substrate substrat erde living soil coco kokos rockwool steinwolle vwc bodenfeuchte moisture feuchte dryback custom interval intervall pulse soak watchdog lockout sperre ec ph tank reservoir",
+      "keywords": "irrigation bewaesserung giessen zone pumpe pump ventil valve substrate substrat erde living soil coco kokos rockwool steinwolle vwc bodenfeuchte moisture feuchte dryback custom eigenes interval intervall pulse puls soak watchdog lockout sperre ec ph tank reservoir",
       "effect": "Buttons: immediate · Sub-entry: reloads"
     },
     {
@@ -1483,7 +1483,7 @@
       "source": "settings_hub",
       "path": "Settings Hub → Camera, timelapse & export · Configure → Camera & timelapse (entity pickers) · Snapshot on Tent camera & Grow journal cards",
       "examples": "Up to 4 tent camera/image entities, Auto vs. Live WebRTC/go2rtc view, daily lights-on JPEG snapshots (never during dark periods), timelapse GIF generation",
-      "keywords": "camera kamera zeltkamera live stream webrtc go2rtc rtsp snapshot foto photo bild image timelapse zeitraffer gif dark dunkelphase journal tagebuch settings hub",
+      "keywords": "camera kamera zeltkamera live stream webrtc go2rtc rtsp snapshot foto photo bild image timelapse zeitraffer gif dark dunkelphase journal tagebuch settings hub einstellungs-hub",
       "effect": "Settings Hub: immediate · Camera entities: reloads"
     },
     {
@@ -1492,7 +1492,7 @@
       "source": "dashboard",
       "path": "Settings Hub → Global (Dashboard) & Camera, timelapse & export (auto-export) · Run & maintenance, Grow journal & Regulated devices cards",
       "examples": "Sidebar dashboard visibility, Field Guide tips toggle, automatic post-harvest export & format, finish/start run, dry yield, actuator pause/exclude",
-      "keywords": "dashboard sidebar seitenleiste field guide kraut praxis export report bericht markdown json zip run durchgang journal tagebuch ernte harvest yield ertrag pause exclude exkludieren settings hub",
+      "keywords": "dashboard sidebar seitenleiste field guide kraut praxis export report bericht markdown json zip run durchgang journal tagebuch ernte harvest yield ertrag pause pausieren exclude exkludieren settings hub einstellungs-hub",
       "effect": "Dashboard & Hub: immediate · Options: reloads"
     }
   ]

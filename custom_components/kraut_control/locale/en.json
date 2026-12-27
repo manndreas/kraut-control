@@ -271,14 +271,10 @@
     "confirm_change_growth_phase": "Change growth phase for {name}? Switching phases immediately updates climate, VPD, and lighting targets.",
     "tile_pause": "Pause (30 min)",
     "tile_inspect": "Inspect (10 min)",
-    "tile_temp": "Temperature",
-    "tile_humidity": "Humidity",
     "tile_min_exhaust": "Min exhaust",
     "tile_max_exhaust": "Max exhaust",
     "tile_min_circ": "Min circ.",
     "tile_max_circ": "Max circ.",
-    "tile_moisture_delta": "Δ moisture",
-    "tile_abs_humidity": "Abs. humidity",
     "tile_run_energy": "Run energy",
     "tile_total_energy": "Total energy",
     "tile_run_cost": "Run cost",
@@ -1945,7 +1941,7 @@
       },
       "lights_on_time": {
         "label": "Lights-on time",
-        "desc": "Daily start of the photoperiod day window (shift gently mid-run via action or Run card)."
+        "desc": "Daily start of the photoperiod day window (shift gently mid-run right here or via action)."
       },
       "max_light_intensity": {
         "label": "Max light intensity",
@@ -1972,7 +1968,7 @@
         "desc": "Lowest stable dimming percentage supported by your LED driver before switching off."
       },
       "heat_limited_light_max_cut_pct": {
-        "label": "Heat-limited light cut",
+        "label": "Heat-limited light cut (P3)",
         "desc": "Optional P3 light dimming budget when cooling is saturated before reaching P0/P1 thermal thresholds."
       },
       "exhaust_fan": {

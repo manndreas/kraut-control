@@ -1,7 +1,10 @@
 condensation_risk:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -17,8 +20,11 @@ condensation_risk:
 
 dark_period_light_leak:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -34,8 +40,11 @@ dark_period_light_leak:
 
 device_fault:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -51,8 +60,10 @@ device_fault:
 
 irrigation_lockout:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
   fields:
     behavior:
       required: true
@@ -68,8 +79,10 @@ irrigation_lockout:
 
 curing_burp_needed:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
   fields:
     behavior:
       required: true
@@ -85,8 +98,10 @@ curing_burp_needed:
 
 drying_equilibrium_ready:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -102,8 +117,11 @@ drying_equilibrium_ready:
 
 device_at_capacity:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+        device_class: problem
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -119,8 +137,10 @@ device_at_capacity:
 
 action_hint_active:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -136,8 +156,10 @@ action_hint_active:
 
 phase_plan_due:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+    primary_entities_only: false
   fields:
     behavior:
       required: true
@@ -153,8 +175,10 @@ phase_plan_due:
 
 harvest_slot_open:
   target:
-    device:
+    entity:
       - integration: kraut_control
+        domain: binary_sensor
+    primary_entities_only: false
   fields:
     behavior:
       required: true

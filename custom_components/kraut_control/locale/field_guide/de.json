@@ -183,7 +183,7 @@
     "setup_status_ok": "Abgedeckt",
     "setup_empty": "Noch keine Setup-Analyse verfügbar.",
     "setup_recipes_link": "Markenneutrale Hardware-Rezepte",
-    "setup_ch00_link": "Kapitel 00 – Planung & Setup-Grundlagen",
+    "setup_ch00_link": "Kapitel 00 – Planung & Setup-Basics",
     "setup_where_title": "Wo ist welche Einstellung?",
     "setup_where_intro": "Schnellübersicht über den Einstellungs-Hub (Optionen & Live-Steuerungen), Neu konfigurieren, Untereinträge und Dashboard-Karten.",
     "setup_where_search_placeholder": "Einstellungen suchen (z. B. Nachtruhe, Abluft, VPD, Licht-an, Bewässerung)…",
@@ -518,7 +518,7 @@
             "Topf anheben oder VWC-Verlauf prüfen (findet überhaupt Dryback statt?).",
             "Drainagelöcher und Untersetzer auf Staunässe kontrollieren."
           ],
-          "action": "Gießen pausieren, bis VWC sauber ins untere Band fällt; Einweichpause-/Dryback-Fenster in der Bewässerungszone erweitern.",
+          "action": "Gießen pausieren, bis VWC sauber ins untere Band fällt; Intervall oder Dryback-/VWC-Band in der Bewässerungszone erweitern.",
           "confused": "Unterwässerung (federleichter Topf & papierdünne Blätter) oder Pythium-Wurzelfäule (plötzliches Welken + faulige Wurzeln).",
           "chapter": "04-substrate-und-wurzelzone.md"
         },
@@ -645,8 +645,8 @@
           "tag": "Bestäubungsrisiko",
           "why": "Unterbrochene Dunkelphasen (Kamera-IR-LEDs, Lichtlecks, Steckerleisten-LEDs), starker Hitze-/Trockenstress oder instabile Genetik lösen männliche Pollensäcke aus.",
           "check": [
-            "In der Dunkelphase auf Störlicht prüfen (Kamera-IR, Status-LEDs, Reißverschluss, KrautControl-Warnung „Störlicht in Blüte-Dunkelphase“).",
-            "Echte Pollensäcke (glatte Kügelchen an kleinem Stiel ohne weiße Härchen) sauber von geschwollenen weiblichen Brakteen unterscheiden."
+            "In der Dunkelphase auf Störlicht prüfen (Kamera-IR, Status-LEDs, Reißverschluss, KrautControl-Warnung „Störlicht (Blüte-Dunkelphase)“).",
+            "Echte Pollensäcke (glatte Kügelchen an kleinem Stiel ohne weiße Härchen) sauber von geschwollenen weiblichen Brakteen (tropfenförmig mit 2 Härchen) unterscheiden."
           ],
           "action": "Störlicht sofort abdichten. Einzelne späte „Bananen“ mit feuchter Pinzette entfernen; bei frühem, starkem Befall Pflanze aus dem Zelt nehmen, um die übrigen Pflanzen vor Samenbildung zu schützen.",
           "confused": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen – völlig normal).",
@@ -732,7 +732,7 @@
           "tag": "Saugschädling",
           "why": "Blattläuse vermehren sich auf weichen, stickstoffreichen Trieben explosionsartig und scheiden klebrigen Honigtau aus, der Rußtau begünstigt.",
           "check": [
-            "Zarte Triebspitzen, Stängelgabelungen und Blattunterseiten auf grüne/schwarze Kolonien und weiße Häutungsreste prüfen."
+            "Zarte Triebspitzen, Stängelgabelungen und Blattunterseiten auf grüne, schwarze oder helle Kolonien und weiße Häutungsreste prüfen."
           ],
           "action": "Kolonien mechanisch abstreifen/abspülen, überschüssigen Stickstoff reduzieren, Florfliegenlarven (Chrysoperla carnea) einsetzen oder Kaliseife nur in der Vegi nutzen.",
           "confused": "Larven der Weißen Fliege (flache durchscheinende Schilde + auffliegende weiße Motten) oder Trauermücken.",
@@ -1366,7 +1366,7 @@
       "source": "live_control",
       "path": "Growbox-Gerät · Cockpit & Karte „Durchgang & Wartung“ (Genetik unter Neu konfigurieren 1/3)",
       "examples": "Autopilot / Manuell / Advisor / Standby, aktive Phase, eigener Phasenplan, Wartungspause & Inspektionslicht",
-      "keywords": "betriebsmodus mode phase tag day durchgang run genetik genetics autopilot manuell manual advisor standby pause wartung maintenance inspektionslicht inspection plan phasenplan",
+      "keywords": "betriebsmodus operating mode modus phase tag day durchgang run genetik genetics autopilot manuell manual advisor standby pause wartung maintenance inspektionslicht inspection plan phasenplan",
       "effect": "Live: sofort · Neu konfig.: lädt neu"
     },
     {
@@ -1376,7 +1376,7 @@
       "path": "Einstellungs-Hub → Klima & Blatt-VPD · Live-Steuerungen am Growbox-Gerät · Konfigurieren → Regelung, Nachtruhe, Experten-Offsets & Dashboard (eigene Zielwerte über Untereintrag „Eigenes Phasen-Rezept“)",
       "examples": "Tag-/Nachttemperatur- & Blatt-VPD-Offset, manuelle Zielwerte (Temp. / rF / VPD / Nachtabsenkung), Klima-Entität, Anzuchthaube, Blatttemperatur-Offsets",
       "keywords": "klima climate temp temperatur luftfeuchte humidity rf rh vpd blatt leaf blatttemperatur offset ziel zielwerte target sollwert manuell manual haube dome rezept recipe einstellungs-hub settings hub",
-      "effect": "Live: sofort · Optionen / Untereintrag: lädt neu"
+      "effect": "Live & Hub: sofort · Optionen / Untereintrag: lädt neu"
     },
     {
       "id": "exhaust_akf",
@@ -1384,7 +1384,7 @@
       "source": "live_control",
       "path": "Einstellungs-Hub → Abluft & Aktivkohlefilter · Live-Steuerungen am Growbox-Gerät (Hardware & AKF-Schalter unter Neu konfigurieren 2/3)",
       "examples": "Min./Max.-Abluftstufe, Aktivkohlefilter verbaut, Filter-Verschleiß-Reset auf der Karte „Durchgang & Wartung“",
-      "keywords": "abluft exhaust ventilator luefter fan min max drehzahl akf aktivkohlefilter kohlefilter carbon filter verschleiss wear reset geruch odor unterdruck",
+      "keywords": "abluft exhaust ventilator luefter fan min max speed drehzahl akf aktivkohlefilter kohlefilter carbon filter verschleiss wear reset geruch odor unterdruck",
       "effect": "Live: sofort · Neu konfig.: lädt neu"
     },
     {
@@ -1393,7 +1393,7 @@
       "source": "live_control",
       "path": "Einstellungs-Hub → Umluft · Live-Steuerungen am Growbox-Gerät (Umluft-Entitäten unter Neu konfigurieren 2/3)",
       "examples": "Min./Max.-Umluftstufe, optionale Umluft-Windvariation (stufenlose/mehrstufige Ventilatoren)",
-      "keywords": "umluft circulation clip ventilator luefter fan min max wind breeze variation boeen schichtung",
+      "keywords": "umluft circulation clip ventilator luefter fan min max wind breeze variation boeen gust stratification schichtung",
       "effect": "Live: sofort · Neu konfig.: lädt neu"
     },
     {
@@ -1402,8 +1402,8 @@
       "source": "reconfigure",
       "path": "Einstellungs-Hub → Licht & Photoperiode · Neu konfigurieren (2/3) · Sanfte Verschiebung per shift_lights_on_time",
       "examples": "Grow-Lampe, Licht-an-Zeit, Max.-Intensität, Lichtmodus, Sonnenaufgangsrampe, Pflege-Dimmen, Autoflower-Stunden, Mindestdimmwert & Hitze-Dimmung",
-      "keywords": "licht light lampe lamp led dimmer photoperiode lichtzeit lights_on_time sonnenaufgang sonnenuntergang sunrise sunset rampe ppfd dli autoflower 12/12 18/6 min_dim hitze",
-      "effect": "Live & Verschiebung: sofort · Neu konfig.: lädt neu"
+      "keywords": "licht light lampe lamp led dimmer photoperiode photoperiod lichtzeit lights_on_time sonnenaufgang sonnenuntergang sunrise sunset rampe ramp ppfd dli autoflower 12/12 18/6 min_dim heat_limited hitze",
+      "effect": "Live, Hub & Verschiebung: sofort · Mindestdimmwert / Neu konfig.: lädt neu"
     },
     {
       "id": "sensors_placement",
@@ -1412,7 +1412,7 @@
       "path": "Einstellungs-Hub → Sensoren & Platzierung · Neu konfigurieren (1/3) · Konfigurieren → Sensorpositionierung (Blätterdach / Oben / Unten / Monitor)",
       "examples": "Temperatur- & Feuchtesonden, Rollen Blätterdach / Oben / Unten / Controller-Sonde / Nur Überwachung, Fusionsstrategie",
       "keywords": "sensor sonde probe temperatur temp luftfeuchte feuchte humidity rf rh position placement blaetterdach canopy oben upper unten lower controller monitor_only fusion median schichtung stratification",
-      "effect": "Lädt Eintrag neu"
+      "effect": "Fusion (Hub): sofort · Sonden / Position: lädt neu"
     },
     {
       "id": "quiet_hours",
@@ -1420,8 +1420,8 @@
       "source": "settings_hub",
       "path": "Einstellungs-Hub → Nachtruhe · Live-Schalter am Gerät · Raum-Zeitplan im Lung-Room-Untereintrag",
       "examples": "Zelt-Start-/Endzeit, Max. Abluft & Umluft (Nachtruhe), Live-Schalter; Raum-Zeitfenster, Max. Raumlüftung & Geräte-Pause",
-      "keywords": "nachtruhe quiet hours schlafzimmer bedroom leise lautstaerke zeitplan schedule deckel einstellungs-hub settings hub",
-      "effect": "Einstellungs-Hub: sofort · Untereintrag / Optionen: lädt neu"
+      "keywords": "nachtruhe quiet hours schlafzimmer bedroom noise leise lautstaerke zeitplan schedule cap ceiling deckel einstellungs-hub settings hub",
+      "effect": "Einstellungs-Hub / Schalter: sofort · Untereintrag / Optionen: lädt neu"
     },
     {
       "id": "appliances",
@@ -1429,7 +1429,7 @@
       "source": "reconfigure",
       "path": "Neu konfigurieren (3/3) · Geräte-Leistungssensoren (Tank-Warnung) unter Untereinträge → Geräte-Verknüpfung",
       "examples": "Zelt-Luftbefeuchter, Luftentfeuchter, Heizung/Heizmatte, Kühlung/Klima sowie Luftbefeuchter-/Luftentfeuchter-Leistungssensoren für Leer-/Volltank-Warnungen",
-      "keywords": "luftbefeuchter befeuchter humidifier luftentfeuchter entfeuchter dehumidifier heizung heizmatte heater kuehlung cooler klima klimageraete appliances ac tank schaltsteckdose stecker watt",
+      "keywords": "luftbefeuchter befeuchter humidifier luftentfeuchter entfeuchter dehumidifier heizung heizmatte heater kuehlung cooler klima klimageraete appliances ac tank plug schaltsteckdose stecker watt",
       "effect": "Lädt Eintrag neu"
     },
     {
@@ -1438,8 +1438,8 @@
       "source": "settings_hub",
       "path": "Einstellungs-Hub → Zusatzsensoren & Sicherheit · Konfigurieren → Zusatzsensoren, Leistungsmessung & KI-Check (Entitäts-Auswahl)",
       "examples": "IR-Blattsensor, Türkontakt + Entprellzeit + Live-Pflegemodus-Schalter, Lecksensor, PPFD/Lux + kalibrierter 100-%-PPFD, CO₂, Außenwetter/-rF, ai_task-Entität, Lampen-/Zelt-Leistungssensor, kWh-Preis & manuelle Haltezeit",
-      "keywords": "zusatz auxiliary sensor ir tuer door kontakt pflegemodus tending wasserleck leck leak wasser water ppfd lux dli co2 aussen outdoor wetter ki ai task ollama leistung power energie energy strompreis strom tarif tariff preis kwh haltezeit manual hold einstellungs-hub settings hub",
-      "effect": "Einstellungs-Hub: sofort · Optionen: lädt neu"
+      "keywords": "zusatz auxiliary sensor ir tuer door kontakt auto pflegemodus tending wasserleck leck leak wasser water ppfd lux dli co2 aussen outdoor wetter ki ai task ollama leistung power energie energy electricity strompreis strom tarif tariff preis kwh haltezeit manual hold einstellungs-hub settings hub",
+      "effect": "Einstellungs-Hub: sofort · Haltezeit / Optionen: lädt neu"
     },
     {
       "id": "lung_room",
@@ -1447,7 +1447,7 @@
       "source": "subentry",
       "path": "Einstellungs-Hub → Lung Room (Live-Grenzen) · Untereinträge → Lung Room (1-Klick-Teilen & Hardware)",
       "examples": "Raumsensoren, KWL/WRG/ERV, zweiter Abluftventilator, Geruchsschutz-Unterdruck, Fensterkontakte, Raumklimageräte/Beschattung, Standby-Verhalten, Raum-Schimmelgrenze, Komforttemperaturen & Raum-Nachtruhe",
-      "keywords": "lung room aufstellraum raum kwl wrg erv hrv lueftung raumlueftung ventilation sommerbypass bypass fenster window verschattung beschattung rollo rollladen jalousie schimmel mold komfort comfort geruch unterdruck standby",
+      "keywords": "lung room aufstellraum raum kwl wrg erv hrv lueftung raumlueftung ventilation sommerbypass bypass fenster window shading verschattung beschattung rollo rollladen jalousie schimmel mold komfort comfort odor geruch unterdruck standby",
       "effect": "Live-Grenzen: sofort · Untereintrag: lädt neu"
     },
     {
@@ -1456,7 +1456,7 @@
       "source": "subentry",
       "path": "Untereinträge → Bewässerungszone · Jetzt gießen & Sperre aufheben am Zonen-Gerät / auf der Bewässerungskarte",
       "examples": "Ventil/Pumpe, Substrat-Profil, Intervall vs. Bodenfeuchte-Autopilot, Boden-VWC-Sonde, eigenes VWC-Band, Puls-/Soak-/Tages-Watchdogs, Tank-/Pumpen-/EC-/pH-/Wassertemp.-Sonden",
-      "keywords": "bewaesserung irrigation giessen zone pumpe pump ventil valve substrat substrate erde living soil coco kokos steinwolle rockwool vwc bodenfeuchte feuchte moisture dryback eigenes custom intervall interval puls soak watchdog sperre lockout ec ph tank reservoir",
+      "keywords": "bewaesserung irrigation giessen zone pumpe pump ventil valve substrat substrate erde living soil coco kokos steinwolle rockwool vwc bodenfeuchte feuchte moisture dryback eigenes custom intervall interval pulse puls soak watchdog sperre lockout ec ph tank reservoir",
       "effect": "Aktionen: sofort · Untereintrag: lädt neu"
     },
     {
@@ -1474,7 +1474,7 @@
       "source": "subentry",
       "path": "Untereinträge → Geräte-Verknüpfung (Entitäten desselben Geräts gruppieren sich automatisch)",
       "examples": "Separate Schaltsteckdose (Netzschalter), externe Controller-Modus-Auswahl, externen Leistungssensor oder Anzeigenamen mit einem Aktor verknüpfen",
-      "keywords": "geraete verknuepfung verknuepfen kopplung device wiring binding aktor actuator power switch schaltsteckdose steckdose stecker netzschalter mode select ac infinity uis smart plug relais leistungssensor watt tank",
+      "keywords": "geraete verknuepfung verknuepfen kopplung device wiring binding aktor actuator power switch schaltsteckdose steckdose stecker netzschalter mode select ac infinity uis smart plug relay relais power sensor leistungssensor watt tank",
       "effect": "Lädt Eintrag neu"
     },
     {

@@ -1,4 +1,36 @@
 {
+  "conditions": {
+    "action_hint_active": {
+      "condition": "mdi:lightbulb-on-outline"
+    },
+    "condensation_risk": {
+      "condition": "mdi:water-alert"
+    },
+    "curing_burp_needed": {
+      "condition": "mdi:bottle-tonic-outline"
+    },
+    "dark_period_light_leak": {
+      "condition": "mdi:lightbulb-alert-outline"
+    },
+    "device_at_capacity": {
+      "condition": "mdi:gauge-full"
+    },
+    "device_fault": {
+      "condition": "mdi:alert-circle-outline"
+    },
+    "drying_equilibrium_ready": {
+      "condition": "mdi:check-decagram"
+    },
+    "harvest_slot_open": {
+      "condition": "mdi:weather-sunset-up"
+    },
+    "irrigation_lockout": {
+      "condition": "mdi:water-off"
+    },
+    "phase_plan_due": {
+      "condition": "mdi:calendar-check-outline"
+    }
+  },
   "entity": {
     "binary_sensor": {
       "action_hint_active": {
@@ -38,7 +70,7 @@
         "default": "mdi:flask-outline"
       },
       "sensor_degraded": {
-        "default": "mdi:sensor-off"
+        "default": "mdi:thermometer-alert"
       }
     },
     "button": {
@@ -70,12 +102,6 @@
       "day_temp_offset": {
         "default": "mdi:white-balance-sunny"
       },
-      "max_circulation_speed": {
-        "default": "mdi:fan-chevron-up"
-      },
-      "max_exhaust_speed": {
-        "default": "mdi:fan-plus"
-      },
       "lung_room_max_rh": {
         "default": "mdi:water-alert-outline"
       },
@@ -106,6 +132,12 @@
       "manual_target_vpd": {
         "default": "mdi:leaf-circle-outline"
       },
+      "max_circulation_speed": {
+        "default": "mdi:fan-chevron-up"
+      },
+      "max_exhaust_speed": {
+        "default": "mdi:fan-plus"
+      },
       "max_light_intensity": {
         "default": "mdi:brightness-percent"
       },
@@ -130,7 +162,7 @@
     },
     "select": {
       "growth_phase": {
-        "default": "mdi:sprout",
+        "default": "mdi:sprout-outline",
         "state": {
           "curing": "mdi:bottle-tonic",
           "drying": "mdi:weather-windy",
@@ -161,7 +193,7 @@
         }
       },
       "operating_mode": {
-        "default": "mdi:robot-outline",
+        "default": "mdi:cog-outline",
         "state": {
           "advisor": "mdi:eye-check-outline",
           "autopilot": "mdi:robot-outline",
@@ -387,6 +419,38 @@
     },
     "update_run_metadata": {
       "service": "mdi:tag-edit-outline"
+    }
+  },
+  "triggers": {
+    "action_hint_active": {
+      "trigger": "mdi:lightbulb-on-outline"
+    },
+    "condensation_risk": {
+      "trigger": "mdi:water-alert"
+    },
+    "curing_burp_needed": {
+      "trigger": "mdi:bottle-tonic-outline"
+    },
+    "dark_period_light_leak": {
+      "trigger": "mdi:lightbulb-alert-outline"
+    },
+    "device_at_capacity": {
+      "trigger": "mdi:gauge-full"
+    },
+    "device_fault": {
+      "trigger": "mdi:alert-circle-outline"
+    },
+    "drying_equilibrium_ready": {
+      "trigger": "mdi:check-decagram"
+    },
+    "harvest_slot_open": {
+      "trigger": "mdi:weather-sunset-up"
+    },
+    "irrigation_lockout": {
+      "trigger": "mdi:water-off"
+    },
+    "phase_plan_due": {
+      "trigger": "mdi:calendar-check-outline"
     }
   }
 }

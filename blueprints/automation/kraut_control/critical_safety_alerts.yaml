@@ -2,11 +2,12 @@ blueprint:
   name: "KrautControl: Critical Safety & Outage Alerts"
   description: >-
     Monitor one or more KrautControl devices (Growbox, Coupled Lung Room, or
-    Irrigation Zone) and send alerts on sensor/device outages, condensation or
-    mold risk, irrigation safety lockouts, flowering dark-period light leaks,
-    and optional manual action hints. Supports Home Assistant notify.* entities,
-    persistent sidebar notifications, and custom actions such as
-    notify.mobile_app_*.
+    Irrigation Zone) and send alerts on P0 emergency cutoffs (critical thermal
+    light shutoff and growbox floor water leaks), sensor/device outages,
+    condensation or mold risk, irrigation safety lockouts, flowering
+    dark-period light leaks, and optional manual action hints. Supports Home
+    Assistant notify.* entities, persistent sidebar notifications, and custom
+    actions such as notify.mobile_app_*.
   domain: automation
   source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/critical_safety_alerts.yaml
   author: KrautControl
@@ -20,7 +21,8 @@ blueprint:
         Irrigation Zone).
       selector:
         device:
-          integration: kraut_control
+          filter:
+            integration: kraut_control
           multiple: true
     notify_entities:
       name: Notify entities (notify.*)
@@ -48,6 +50,15 @@ blueprint:
       description: >-
         Creates a persistent notification in the Home Assistant UI whenever an
         alert triggers.
+      default: true
+      selector:
+        boolean: {}
+    include_emergency_cutoffs:
+      name: Alert on P0 emergency cutoffs (overheat & floor leak)
+      description: >-
+        Immediately notify when a growbox triggers a P0 emergency thermal light
+        cutoff (>= 43 °C) or a growbox floor water-leak lockout (even without an
+        irrigation zone configured).
       default: true
       selector:
         boolean: {}
@@ -119,9 +130,21 @@ blueprint:
         boolean: {}
 
 mode: queued
-max: 10
+max: 50
 
 triggers:
+  - id: emergency_thermal_cutoff
+    trigger: event
+    event_type: kraut_control_activity
+    event_data:
+      kind: safety
+      reason_key: critical_over_temperature
+  - id: emergency_leak_lockout
+    trigger: event
+    event_type: kraut_control_activity
+    event_data:
+      kind: safety
+      reason_key: water_leak_detected
   - id: device_fault
     trigger: kraut_control.device_fault
     target:
@@ -159,6 +182,8 @@ triggers:
       for: "00:00:00"
 
 variables:
+  monitored_devices: !input monitored_devices
+  include_emergency_cutoffs: !input include_emergency_cutoffs
   include_device_fault: !input include_device_fault
   include_mold_risk: !input include_mold_risk
   include_irrigation_lockout: !input include_irrigation_lockout
@@ -166,93 +191,179 @@ variables:
   include_action_hints: !input include_action_hints
   notify_entities: !input notify_entities
   create_persistent_notification: !input create_persistent_notification
-  trigger_entity: "{{ trigger.entity_id | default('') }}"
+  monitored_device_ids: >-
+    {{ ([monitored_devices | trim] if monitored_devices | trim else [])
+       if monitored_devices is string
+       else (monitored_devices | select('string') | map('trim') | reject('eq', '') | list
+             if (monitored_devices is iterable and monitored_devices is not mapping)
+             else []) }}
+  resolved_notify_entities: >-
+    {{ ([notify_entities | trim] if notify_entities | trim else [])
+       if notify_entities is string
+       else (notify_entities | select('string') | map('trim') | reject('eq', '') | list
+             if (notify_entities is iterable and notify_entities is not mapping)
+             else []) }}
+  trigger_event_data: >-
+    {{ trigger.event.data
+       if (trigger is defined and trigger is mapping
+           and trigger.get('event') is not none
+           and trigger.event.data is mapping)
+       else {} }}
+  trigger_to_attrs: >-
+    {{ trigger.to_state.attributes
+       if (trigger is defined and trigger is mapping
+           and trigger.get('to_state') is not none
+           and trigger.to_state.attributes is mapping)
+       else {} }}
+  trigger_entity: >-
+    {{ ((trigger.get('entity_id') if (trigger is defined and trigger is mapping) else none)
+        or trigger_event_data.get('entity_id')
+        or '') | string | trim }}
+  trigger_device_id: >-
+    {{ (trigger_event_data.get('device_id')
+        or (device_id(trigger_entity) if trigger_entity else none)
+        or '') | string | trim }}
+  live_state_active: "{{ trigger_entity != '' and is_state(trigger_entity, 'on') }}"
   device_name: >-
-    {{ device_attr(trigger_entity, 'name_by_user')
-       or device_attr(trigger_entity, 'name')
-       or state_attr(trigger_entity, 'friendly_name')
-       or 'KrautControl' }}
-  fault_reasons: "{{ state_attr(trigger_entity, 'fault_reasons') or [] }}"
-  fault_summary: "{{ (state_attr(trigger_entity, 'fault_summary') or '') | trim }}"
-  affected_entities: "{{ state_attr(trigger_entity, 'affected_entities') or [] }}"
-  mold_detail: "{{ (state_attr(trigger_entity, 'detail') or '') | trim }}"
-  active_hints: "{{ state_attr(trigger_entity, 'active_hints') or [] }}"
-  alert_kind: "{{ trigger.id }}"
+    {{ (((device_attr(trigger_device_id, 'name_by_user') if trigger_device_id else none) or '') | string | trim)
+       or (((device_attr(trigger_device_id, 'name') if trigger_device_id else none) or '') | string | trim)
+       or (((state_attr(trigger_entity, 'friendly_name') if trigger_entity else none) or '') | string | trim)
+       or ((trigger_event_data.get('name') or '') | string | trim)
+       or 'Growbox' }}
+  raw_fault_reasons: >-
+    {{ state_attr(trigger_entity, 'fault_reasons')
+       if live_state_active
+       else trigger_to_attrs.get('fault_reasons') }}
+  fault_reasons: >-
+    {{ raw_fault_reasons | select('string') | map('trim') | reject('eq', '') | list
+       if (raw_fault_reasons is iterable and raw_fault_reasons is not string and raw_fault_reasons is not mapping)
+       else [] }}
+  fault_summary: >-
+    {{ ((state_attr(trigger_entity, 'fault_summary')
+         if live_state_active
+         else trigger_to_attrs.get('fault_summary')) or '') | string | trim }}
+  raw_affected_entities: >-
+    {{ state_attr(trigger_entity, 'affected_entities')
+       if live_state_active
+       else trigger_to_attrs.get('affected_entities') }}
+  affected_entities: >-
+    {{ raw_affected_entities | select('string') | map('trim') | reject('eq', '') | list
+       if (raw_affected_entities is iterable and raw_affected_entities is not string and raw_affected_entities is not mapping)
+       else [] }}
+  mold_detail: >-
+    {{ ((state_attr(trigger_entity, 'detail')
+         if live_state_active
+         else trigger_to_attrs.get('detail')) or '') | string | trim }}
+  raw_active_hints: >-
+    {{ state_attr(trigger_entity, 'active_hints')
+       if live_state_active
+       else trigger_to_attrs.get('active_hints') }}
+  active_hints: >-
+    {{ raw_active_hints | select('mapping') | list
+       if (raw_active_hints is iterable and raw_active_hints is not string and raw_active_hints is not mapping)
+       else [] }}
+  alert_kind: >-
+    {{ ((trigger.get('id') if (trigger is defined and trigger is mapping) else '')
+        or 'manual_test') | string | trim }}
   alert_title: >-
-    {%- if trigger.id == 'device_fault' -%}
+    {%- if alert_kind == 'emergency_thermal_cutoff' -%}
+      KrautControl · {{ device_name }}: Emergency thermal light cutoff
+    {%- elif alert_kind == 'emergency_leak_lockout' -%}
+      KrautControl · {{ device_name }}: Emergency water-leak lockout
+    {%- elif alert_kind == 'device_fault' -%}
       KrautControl · {{ device_name }}: Device or sensor fault
-    {%- elif trigger.id == 'mold_risk' -%}
+    {%- elif alert_kind == 'mold_risk' -%}
       KrautControl · {{ device_name }}: Condensation / mold risk
-    {%- elif trigger.id == 'dark_period_light_leak' -%}
+    {%- elif alert_kind == 'irrigation_lockout' -%}
+      KrautControl · {{ device_name }}: Irrigation safety lockout
+    {%- elif alert_kind == 'dark_period_light_leak' -%}
       KrautControl · {{ device_name }}: Flowering dark-period light leak
-    {%- elif trigger.id == 'action_hint_active' -%}
+    {%- elif alert_kind == 'action_hint_active' -%}
       {%- if active_hints | length > 1 -%}
-        KrautControl · {{ device_name }}: {{ active_hints[0].title }} (+{{ active_hints | length - 1 }} more)
+        {%- set first_title = ((active_hints[0].get('title') or '') | string | trim) or ((active_hints[0].get('code') or '') | string | trim) or 'Manual action hint' -%}
+        KrautControl · {{ device_name }}: {{ first_title }} (+{{ active_hints | length - 1 }} more)
       {%- elif active_hints | length == 1 -%}
-        KrautControl · {{ device_name }}: {{ active_hints[0].title }}
+        {%- set first_title = ((active_hints[0].get('title') or '') | string | trim) or ((active_hints[0].get('code') or '') | string | trim) or 'Manual action hint' -%}
+        KrautControl · {{ device_name }}: {{ first_title }}
       {%- else -%}
         KrautControl · {{ device_name }}: Manual action hint
       {%- endif -%}
     {%- else -%}
-      KrautControl · {{ device_name }}: Irrigation safety lockout
+      KrautControl · {{ device_name }}: Safety alert test
     {%- endif -%}
   alert_message: >-
-    {%- if trigger.id == 'device_fault' -%}
+    {%- if alert_kind == 'emergency_thermal_cutoff' -%}
+      Critical canopy over-temperature detected on {{ device_name }}. KrautControl shut off the grow light and ramped exhaust to maximum. Inspect cooling, airflow, and heaters immediately.
+    {%- elif alert_kind == 'emergency_leak_lockout' -%}
+      Water leak detected on {{ device_name }}. KrautControl locked out irrigation and cut off wet-floor hazards. Inspect the tent floor, plumbing, and reservoir immediately.
+    {%- elif alert_kind == 'device_fault' -%}
       Device or sensor outage detected on {{ device_name }}.
       {%- if fault_summary %} Reasons: {{ fault_summary }}.
       {%- elif fault_reasons | length > 0 %} Reasons: {{ fault_reasons | join(', ') }}.{% endif -%}
       {%- if affected_entities | length > 0 %} Affected: {{ affected_entities | join(', ') }}.{% endif -%}
-    {%- elif trigger.id == 'mold_risk' -%}
+    {%- elif alert_kind == 'mold_risk' -%}
       {%- if mold_detail -%}
         Condensation or mold risk on {{ device_name }}: {{ mold_detail }}. Check airflow, exhaust, and dehumidification.
       {%- else -%}
         High humidity or low dew-point spread detected on {{ device_name }}. Check airflow, exhaust, and dehumidification.
       {%- endif -%}
-    {%- elif trigger.id == 'dark_period_light_leak' -%}
+    {%- elif alert_kind == 'irrigation_lockout' -%}
+      Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect the reservoir, leak sensor, and moisture sensor, then clear the lockout via the repair issue or the Reset irrigation lockout button.
+    {%- elif alert_kind == 'dark_period_light_leak' -%}
       Light leak detected during photoperiod flowering dark period on {{ device_name }} (tent door open or grow light on). Close the tent and verify all lights are off immediately to prevent light-stress hermaphroditism or reveg.
-    {%- elif trigger.id == 'action_hint_active' -%}
+    {%- elif alert_kind == 'action_hint_active' -%}
       {%- if active_hints | length > 1 -%}
         {%- for hint in active_hints -%}
-          - {{ hint.title }}{% if hint.detail %}: {{ hint.detail }}{% endif %}{% if not loop.last %}{{ '\n' }}{% endif %}
+          {%- set hint_title = ((hint.get('title') or '') | string | trim) or ((hint.get('code') or '') | string | trim) or 'Manual action hint' -%}
+          {%- set hint_detail = (hint.get('detail') or '') | string | trim -%}
+          - {{ hint_title }}{% if hint_detail %}: {{ hint_detail }}{% endif %}{% if not loop.last %}{{ '\n' }}{% endif %}
         {%- endfor -%}
       {%- elif active_hints | length == 1 -%}
-        {{ active_hints[0].detail or active_hints[0].title }}
+        {{ ((active_hints[0].get('detail') or '') | string | trim) or ((active_hints[0].get('title') or '') | string | trim) or ((active_hints[0].get('code') or '') | string | trim) or ('Manual intervention suggested on ' ~ device_name ~ '.') }}
       {%- else -%}
         Manual intervention suggested on {{ device_name }}.
       {%- endif -%}
     {%- else -%}
-      Irrigation safety watchdog locked out watering on {{ device_name }}. Inspect the reservoir, leak sensor, and moisture sensor, then clear the lockout via the repair issue or the Reset irrigation lockout button.
+      Test notification from KrautControl Critical Safety & Outage Alerts.
     {%- endif -%}
 
 conditions:
   - condition: template
     value_template: >-
       {{
-        (trigger.id == 'device_fault' and include_device_fault)
-        or (trigger.id == 'mold_risk' and include_mold_risk)
-        or (trigger.id == 'irrigation_lockout' and include_irrigation_lockout)
-        or (trigger.id == 'dark_period_light_leak' and include_light_leak)
-        or (trigger.id == 'action_hint_active' and include_action_hints)
+        (
+          alert_kind in ['emergency_thermal_cutoff', 'emergency_leak_lockout']
+          and (include_emergency_cutoffs | bool(false))
+          and trigger_device_id != ''
+          and trigger_device_id in monitored_device_ids
+        )
+        or (alert_kind == 'device_fault' and (include_device_fault | bool(false)))
+        or (alert_kind == 'mold_risk' and (include_mold_risk | bool(false)))
+        or (alert_kind == 'irrigation_lockout' and (include_irrigation_lockout | bool(false)))
+        or (alert_kind == 'dark_period_light_leak' and (include_light_leak | bool(false)))
+        or (alert_kind == 'action_hint_active' and (include_action_hints | bool(false)))
       }}
 
 actions:
   - if:
       - condition: template
-        value_template: "{{ create_persistent_notification }}"
+        value_template: "{{ create_persistent_notification | bool(false) }}"
     then:
       - action: persistent_notification.create
+        continue_on_error: true
         data:
           title: "{{ alert_title }}"
           message: "{{ alert_message }}"
           notification_id: >-
-            kraut_control_alert_{{ trigger.id }}_{{ device_id(trigger_entity) or trigger_entity }}
+            kraut_control_alert_{{ alert_kind }}_{{ trigger_device_id or trigger_entity or 'global' }}
   - if:
       - condition: template
-        value_template: "{{ notify_entities | length > 0 }}"
+        value_template: "{{ resolved_notify_entities | length > 0 }}"
     then:
       - action: notify.send_message
+        continue_on_error: true
         target:
-          entity_id: "{{ notify_entities }}"
+          entity_id: "{{ resolved_notify_entities }}"
         data:
           title: "{{ alert_title }}"
           message: "{{ alert_message }}"

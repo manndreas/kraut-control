@@ -271,14 +271,10 @@
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30 Min.)",
     "tile_inspect": "Inspektion (10 Min.)",
-    "tile_temp": "Temperatur",
-    "tile_humidity": "Luftfeuchte",
     "tile_min_exhaust": "Min. Abluft",
     "tile_max_exhaust": "Max. Abluft",
     "tile_min_circ": "Min. Umluft",
     "tile_max_circ": "Max. Umluft",
-    "tile_moisture_delta": "Δ Feuchte",
-    "tile_abs_humidity": "Abs. Feuchte",
     "tile_run_energy": "Durchgangsenergie",
     "tile_total_energy": "Gesamtenergie",
     "tile_run_cost": "Durchgangskosten",
@@ -769,7 +765,7 @@
         "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} Std. auf Minimalstufe bei stabilem Zielklima – der Abluftventilator hat reichlich Reserve; prüfen, ob die Minimalstufe noch sicheren Unterdruck am Aktivkohlefilter hält."
       },
       "upgrade_dimmable_light": {
-        "title": "Dimmbare Grow-LED (0–10 V / PWM)",
+        "title": "Dimmbare Grow-LED (0–10 V / PWM)",
         "reason": "Die Kühlung war {pct} % von {observed} Std. am Limit oder das Blätterdach überhitzte – eine dimmbare LED schaltet automatisches thermisches Dimmen frei."
       },
       "upgrade_ec_exhaust": {
@@ -929,13 +925,13 @@
     },
     "phase_guidance": {
       "seedling": [
-        "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
+        "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
         "Junge Wurzeln nicht ertränken – erst gießen, wenn das Substrat spürbar leichter wird.",
         "Wurzeltemperatur bei `21–24 °C` halten und nur sehr mild düngen (`0,3–0,6 mS/cm`; in vorgedüngter Erde nur Wasser).",
         "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage)."
       ],
       "early_veg": [
-        "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
+        "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
         "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress-Training (LST) für ein ebenes Blätterdach starten.",
         "Ausgewogene Vegi-Versorgung (`N` + `Ca/Mg`) beginnen und pH sauber im Substrat-Fenster prüfen.",
         "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald Seitentriebe kräftig zulegen und ~50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
@@ -953,7 +949,7 @@
         "**Wann weiter:** Auf *Frühe / mittlere Blüte* wechseln, sobald der Höhenschub abklingt und klare Blütenansätze stehen (~Blütewoche 2–3)."
       ],
       "early_flower": [
-        "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
+        "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
         "Stickstoff nach dem Stretch leicht senken, `Ca`, `Mg` und `K` stabil halten – extreme PK-Überdosen vermeiden.",
         "Ab jetzt keinerlei Blattspritzungen mehr; bei Schädlingen nur Nützlinge und Klima einsetzen.",
         "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Blütenfäden nachkommen und die Brakteen (Blütenkelche) anschwellen (~2–3 Wochen vor der Ernte)."
@@ -1945,7 +1941,7 @@
       },
       "lights_on_time": {
         "label": "Licht-an-Zeit",
-        "desc": "Täglicher Beginn der Tagphase (im laufenden Durchgang sanft per Aktion oder Durchgangs-Karte verschiebbar)."
+        "desc": "Täglicher Beginn der Tagphase (im laufenden Durchgang sanft direkt hier oder per Aktion verschiebbar)."
       },
       "max_light_intensity": {
         "label": "Max. Lichtintensität",
