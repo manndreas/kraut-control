@@ -11,7 +11,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#55`; *next free ID: `#56`*) so
+- **IDs are permanent and monotonic** (`#2..#61`; *next free ID: `#62`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -38,6 +38,8 @@ and post-`v1.0` subsystems.
 | **P1** | **#7** | Release | Home Assistant Marketplace Default Repository submission | `S` | `Low` | Biggest reach lever for `v1.0` (after live burn-in) |
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) + optional per-binding `energy_sensor` (`kWh`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P2** | **#47** | Release / DX | Release checklist for maintainers and agents (idea only, not yet written) | `S` | `Low` | Related: `TD-41` (screenshots), `TD-42` (release scripts), `#7` (Marketplace submission) |
+| **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
+| **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#40** | Settings Hub / UX | Hardware wiring overview in the Settings Hub (read-only; editing stays in native HA flows) | `S` | `Low` | `ADR-12`, `ADR-13` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -52,6 +54,10 @@ and post-`v1.0` subsystems.
 | **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Plan: `plans/2026-12-28_UI_REDESIGN_MATERIAL3.md`; prerequisites `TD-41`, `TD-43`; meltem-ha `#15` (pilot) |
 | **P3** | **#54** | Cockpit / UX | Priority badge tooltip: show the explanation of the inactive `P0`–`P4` tiers on hover/focus/tap | `S` | `Low` | `kc-priority-badge` (status, actuators, overview cards); Stage 2 per-tier live state `M` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 04/05, EC calculator, run metadata; related `#3` |
+| **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
+| **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
+| **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
+| **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -845,3 +851,113 @@ and post-`v1.0` subsystems.
   - Which brands, substrates (soil, coco, hydro), and regions first?
   - Brand soil presets with "weeks until first feed", or only pre-fertilization
     classes?
+
+### 56. Compare Past Runs Side by Side
+
+- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
+- **Idea:** A run comparison view (subview of the run card or a Field Guide
+  tab) that puts archived runs next to each other: strain/genetics, phase
+  lengths, yield (g, g/m², g/W), energy (kWh, kWh/g, cost), climate
+  stability score, time in VPD/temperature band, notable events, and the
+  main photo per phase.
+- **Current state:** archived runs with summaries already exist
+  (`archived_runs_count`, `find_archived_run()`, `LastRunSummary`, run
+  history in the energy read model), but there is no comparison UI.
+- **Assessment (score `A-`):**
+  - Pros: high value for intermediate and advanced growers ("what did I do
+    differently in my best run?"); mostly a read model and a card on top of
+    existing data; strong argument for long-term use of the integration.
+  - Cons / risks: older runs may lack fields (show gaps honestly); yield
+    entry is manual, so g/W is only as good as the input; needs a compact
+    layout on mobile.
+- **Open questions:** Which metrics first? Compare two runs or a table of
+  all runs? Export as CSV (reuse the export pipeline)?
+
+### 57. Calendar Entity for the Run Plan
+
+- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
+- **Idea:** Provide a Home Assistant `calendar` entity per growbox with the
+  phase plan (planned phase starts, flip to flower, expected harvest window
+  from the harvest readiness assistant) and, later, planned tasks
+  (defoliation, feeding, photo, filter change).
+- **Assessment (score `B`):**
+  - Pros: appears in the native HA calendar, calendar cards, and calendar
+    triggers (notifications "flip tomorrow"), and can sync to external
+    calendars; small surface on top of existing phase data.
+  - Cons / risks: planned dates change when phases are extended (events must
+    update cleanly); task events need a data model if they go beyond derived
+    dates; avoid duplicating the journal.
+- **Open questions:** Derived events only, or editable tasks (`create_event`)?
+
+### 58. Device-Level Fail-Safe (Auto-Off Heartbeat)
+
+- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Medium` · **Status:** open (proposal 2026-12-28; follow-up of `TD-49`)
+- **Idea:** For risky actuators (heater, humidifier, irrigation pump,
+  possibly the grow light in the dark period), the integration arms a
+  device-side auto-off timer on supported plugs (e.g. Shelly "auto off after
+  N minutes") and renews it on every tick while the actuator should stay on.
+  If Home Assistant, the integration, or the network fails, the device
+  switches itself off after the timeout.
+- **Assessment (score `B+`):**
+  - Pros: closes the biggest remaining safety gap (actuators keep their last
+    state while HA is down) with a real hardware guarantee instead of
+    documentation only.
+  - Cons / risks: only works with plugs that expose a configurable auto-off
+    (vendor-specific services/entities); extra writes on every renewal
+    (radio load, flash wear on some devices); wrong configuration could turn
+    devices off during normal operation (timeout must exceed the tick and
+    retry interval); safety claims must stay modest ("additional layer").
+- **Next step:** finish the `TD-49` inventory, then list supported device
+  families and their auto-off mechanisms; decide between active renewal and
+  a documented static setting (e.g. maximum on-time configured on the plug).
+
+### 59. Daily Grow Digest Blueprint
+
+- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
+- **Idea:** A blueprint next to `critical_safety_alerts` and `ai_grow_check`
+  that sends one morning notification per growbox: phase and day, climate
+  stability of the last 24 h, notable events (faults, overrides, limits),
+  and to-dos (watering due, photo/journal entry, harvest window, filter).
+- **Assessment (score `B`):**
+  - Pros: low effort, high daily value; uses existing entities and
+    attributes; reduces the need to open the dashboard.
+  - Cons / risks: the message must stay short and not duplicate critical
+    alerts; some to-dos need data that is not exposed as entities yet
+    (possibly a small summary attribute or service response).
+- **Open questions:** Template-only blueprint or a service that returns a
+  ready-made, localized digest text?
+
+### 60. Plant Measurements in the Journal
+
+- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
+- **Idea:** Optional structured fields in journal entries: plant height,
+  canopy-to-lamp distance, optionally canopy width. Derived views: height
+  and stretch chart (especially the first weeks after the flip), and a hint
+  on lamp distance or dimming in relation to the configured PPFD/DLI.
+- **Assessment (score `B-`):**
+  - Pros: stretch is a key metric for photoperiod growers and for comparing
+    runs (`#56`); lamp distance links the journal with the light model.
+  - Cons / risks: manual input (must be quick on mobile); the PPFD hint
+    depends on the lamp model and is only an estimate; touches the journal
+    entry model, which `#50` plans to rework (coordinate both).
+- **Open questions:** Which fields? Combine with `#50`?
+
+### 61. Fit into the Home Assistant Ecosystem (Tile Features, Assist, Bridges)
+
+- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#20`, `#22`, `#25`)
+- **Idea:**
+  - **Tile card features:** operating mode, pause/inspection, and key climate
+    readouts directly in HA's native tile card.
+  - **Assist:** status questions ("Wie geht's dem Zelt?", "Wie hoch ist der
+    VPD?") and simple commands (pause, inspection mode) by voice.
+  - **Bridges:** check how the growbox entities appear in HomeKit Bridge and
+    Google/Alexa, and document what to expose.
+- **Assessment (score `B-`):**
+  - Pros: makes KrautControl usable outside the custom dashboard; matches the
+    "fits perfectly into HA" goal of `#53`.
+  - Cons / risks: tile-feature API changes between HA releases (`TD-40`);
+    integration-provided Assist sentences are limited for custom integrations;
+    must never expose safety-relevant actuators in a way that bypasses the
+    `P0`–`P4` hierarchy.
+- **Next step:** decide during the `#53` design phase which parts belong to
+  the redesign scope.
