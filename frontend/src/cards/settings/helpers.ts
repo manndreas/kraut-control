@@ -70,23 +70,25 @@ export interface RailBucketSpec {
   readonly groupKeys: readonly string[];
 }
 
-const RAIL_BUCKETS: readonly RailBucketSpec[] = [
-  {
-    id: "control",
-    labelKey: "nav_section_control",
-    groupKeys: ["light_photoperiod", "exhaust", "circulation", "climate_vpd", "quiet_hours"],
-  },
-  {
-    id: "modules",
-    labelKey: "nav_section_modules",
-    groupKeys: ["lung_room", "irrigation", "curing", "appliances"],
-  },
-  {
-    id: "system",
-    labelKey: "nav_section_system",
-    groupKeys: ["sensors_placement", "auxiliary_safety", "camera_export", "device_wiring"],
-  },
-];
+const _CONTROL_BUCKET: RailBucketSpec = {
+  id: "control",
+  labelKey: "nav_section_control",
+  groupKeys: ["light_photoperiod", "exhaust", "circulation", "climate_vpd", "quiet_hours"],
+};
+
+const _MODULES_BUCKET: RailBucketSpec = {
+  id: "modules",
+  labelKey: "nav_section_modules",
+  groupKeys: ["lung_room", "irrigation", "curing", "appliances"],
+};
+
+const _SYSTEM_BUCKET: RailBucketSpec = {
+  id: "system",
+  labelKey: "nav_section_system",
+  groupKeys: ["sensors_placement", "auxiliary_safety", "camera_export", "device_wiring"],
+};
+
+const RAIL_BUCKETS: readonly RailBucketSpec[] = [_CONTROL_BUCKET, _MODULES_BUCKET, _SYSTEM_BUCKET];
 
 export interface SettingPairSpec {
   readonly id: string;
@@ -140,8 +142,16 @@ const SETTING_PAIR_SPECS: readonly SettingPairSpec[] = [
   },
 ];
 
-const _PAIR_BY_FIRST_KEY: ReadonlyMap<string, SettingPairSpec> = new Map(
-  SETTING_PAIR_SPECS.map((spec) => [spec.firstKey, spec]),
+interface _PairRoleLookup {
+  readonly spec: SettingPairSpec;
+  readonly role: "first" | "second";
+}
+
+const _PAIR_BY_KEY: ReadonlyMap<string, _PairRoleLookup> = new Map(
+  SETTING_PAIR_SPECS.flatMap((spec): [string, _PairRoleLookup][] => [
+    [spec.firstKey, { spec, role: "first" }],
+    [spec.secondKey, { spec, role: "second" }],
+  ]),
 );
 
 export type SettingsRenderEntry =
@@ -179,7 +189,7 @@ export function isAdminAccessBlocked(
   hass: HomeAssistant | null | undefined,
   errorMessage: string | null | undefined,
 ): boolean {
-  if (hass?.user !== undefined && hass.user.is_admin === false) {
+  if (hass?.user?.is_admin === false) {
     return true;
   }
   if (errorMessage) {
@@ -204,7 +214,8 @@ export function isRowActiveLimit(row: SettingsRowItem): boolean {
 
 /**
  * Return true when a row is tucked behind the opt-in Expert toggle by default.
- * Modified rows stay visible so user customizations are never hidden.
+ * Modified rows and active controller limits stay visible so user customizations
+ * and active actuator caps are never hidden.
  */
 export function isHiddenByExpertMode(row: SettingsRowItem): boolean {
   if (row.is_modified || row.is_active_limit) return false;
@@ -229,6 +240,14 @@ export function filterRowsByExpertVisibility(
   return rows.filter((row) => !isHiddenByExpertMode(row));
 }
 
+function _firstNonEmptySubBlockLabel(rows: readonly SettingsRowItem[]): string {
+  for (const row of rows) {
+    const label = row.sub_block_label?.trim();
+    if (label) return label;
+  }
+  return "";
+}
+
 /** Extract deduplicated shared Lung Room scopes when 2+ growboxes share a room. */
 export function extractSharedLungRooms(
   growboxes: readonly SettingsGrowboxPayload[],
@@ -237,20 +256,23 @@ export function extractSharedLungRooms(
   const byRoomKey = new Map<string, SharedLungRoomScope>();
   for (const box of growboxes) {
     const lrGroup = box.groups.find((g) => g.key === "lung_room" && g.configured);
-    if (!lrGroup?.room_key || !lrGroup.shared_tents || lrGroup.shared_tents.length < 2) {
+    const roomKey = lrGroup?.room_key?.trim();
+    const sharedTents = (lrGroup?.shared_tents ?? []).map((tent) => tent.trim()).filter(Boolean);
+    if (!lrGroup || !roomKey || sharedTents.length < 2) {
       continue;
     }
-    if (byRoomKey.has(lrGroup.room_key)) continue;
+    if (byRoomKey.has(roomKey)) continue;
     const identityRow = lrGroup.rows.find((r) => r.key === "lung_room_identity");
     const roomName =
-      identityRow?.value_display ||
-      lrGroup.rows.find((r) => r.sub_block_label)?.sub_block_label ||
-      lrGroup.title;
-    byRoomKey.set(lrGroup.room_key, {
-      scopeId: `lung_room:${lrGroup.room_key}`,
-      roomKey: lrGroup.room_key,
+      identityRow?.value_display.trim() ||
+      _firstNonEmptySubBlockLabel(lrGroup.rows) ||
+      lrGroup.title.trim() ||
+      roomKey;
+    byRoomKey.set(roomKey, {
+      scopeId: `lung_room:${roomKey}`,
+      roomKey,
       name: roomName,
-      sharedTents: [...lrGroup.shared_tents],
+      sharedTents,
       primaryEntryId: box.entry_id,
       group: lrGroup,
     });
@@ -258,13 +280,15 @@ export function extractSharedLungRooms(
   return [...byRoomKey.values()];
 }
 
-/** Return true when a growbox's `lung_room` group is elevated into a deduplicated shared scope. */
+/** Return the matching deduplicated shared Lung Room scope for a configured `lung_room` group. */
 export function findSharedLungRoomForGroup(
   group: SettingsGroupPayload,
   sharedLungRooms: readonly SharedLungRoomScope[],
 ): SharedLungRoomScope | null {
-  if (group.key !== "lung_room" || !group.room_key) return null;
-  return sharedLungRooms.find((r) => r.roomKey === group.room_key) ?? null;
+  if (group.key !== "lung_room" || !group.configured) return null;
+  const roomKey = group.room_key?.trim();
+  if (!roomKey) return null;
+  return sharedLungRooms.find((r) => r.roomKey === roomKey) ?? null;
 }
 
 /** Return all rows belonging to a growbox, excluding deduplicated shared Lung Room groups. */
@@ -281,6 +305,19 @@ function growboxOwnRows(
   return rows;
 }
 
+function _countRowHighlights(rows: readonly SettingsRowItem[]): {
+  modifiedCount: number;
+  activeLimitCount: number;
+} {
+  let modifiedCount = 0;
+  let activeLimitCount = 0;
+  for (const row of rows) {
+    if (row.is_modified) modifiedCount += 1;
+    if (isRowActiveLimit(row)) activeLimitCount += 1;
+  }
+  return { modifiedCount, activeLimitCount };
+}
+
 /** Build ordered top-level scope options for `scope === "all"` (growboxes, shared rooms, global). */
 export function buildScopeOptions(
   data: SettingsCatalogPayload,
@@ -290,35 +327,34 @@ export function buildScopeOptions(
 ): SettingsScopeOption[] {
   const options: SettingsScopeOption[] = [];
   for (const box of data.growboxes) {
-    const ownRows = growboxOwnRows(box, sharedLungRooms);
+    const counts = _countRowHighlights(growboxOwnRows(box, sharedLungRooms));
     options.push({
       id: box.entry_id,
       kind: "growbox",
       label: box.name,
       entryId: box.entry_id,
-      modifiedCount: ownRows.filter((r) => r.is_modified).length,
-      activeLimitCount: ownRows.filter((r) => isRowActiveLimit(r)).length,
+      ...counts,
     });
   }
   for (const lr of sharedLungRooms) {
+    const counts = _countRowHighlights(lr.group.rows);
     options.push({
       id: lr.scopeId,
       kind: "lung_room",
       label: lungRoomLabel(lr.name),
       roomKey: lr.roomKey,
       roomName: lr.name,
-      sharedTents: lr.sharedTents,
-      modifiedCount: lr.group.rows.filter((r) => r.is_modified).length,
-      activeLimitCount: lr.group.rows.filter((r) => isRowActiveLimit(r)).length,
+      sharedTents: [...lr.sharedTents],
+      ...counts,
     });
   }
   if (data.global_group) {
+    const counts = _countRowHighlights(data.global_group.rows);
     options.push({
       id: "global",
       kind: "global",
       label: globalLabel,
-      modifiedCount: data.global_group.rows.filter((r) => r.is_modified).length,
-      activeLimitCount: data.global_group.rows.filter((r) => isRowActiveLimit(r)).length,
+      ...counts,
     });
   }
   return options;
@@ -347,14 +383,14 @@ export function orderGroupsIntoBuckets(
       result.push({ bucket, groups: matched });
     }
   }
-  // Never drop an unrecognized future group key: append to the System bucket.
-  const extras = groups.filter((g) => g.configured && !placed.has(g.key));
+  // Never drop an unrecognized future group key: append deduplicated extras to the System bucket.
+  const extras = [...configuredByKey.values()].filter((g) => !placed.has(g.key));
   if (extras.length > 0) {
     const sys = result.find((b) => b.bucket.id === "system");
     if (sys) {
       sys.groups.push(...extras);
     } else {
-      result.push({ bucket: RAIL_BUCKETS[2], groups: extras });
+      result.push({ bucket: _SYSTEM_BUCKET, groups: extras });
     }
   }
   return result;
@@ -375,6 +411,11 @@ export function resolveDefaultGrowboxCategory(
   return "changed";
 }
 
+function _normalizeSubBlockId(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
 /** Return true when a row can participate in a compact Min/Max or Start/End range pair. */
 function isRowPairable(row: SettingsRowItem): boolean {
   if (row.inactive_group) return false;
@@ -382,34 +423,52 @@ function isRowPairable(row: SettingsRowItem): boolean {
     return !row.entity_control.disabled_in_registry && row.entity_control.domain === "number";
   }
   if (row.option_control) {
-    return row.option_control.value_type === "time" || row.option_control.value_type === "number";
+    const vt = row.option_control.value_type;
+    return vt === "time" || vt === "number" || vt === "int";
   }
   return false;
 }
 
 /** Combine eligible Min/Max and Start/End rows into compact range-pair render entries. */
 export function pairRenderableRows(rows: readonly SettingsRowItem[]): SettingsRenderEntry[] {
-  const byKey = new Map<string, number>();
+  // Index pairable rows by normalized sub-block then setting key so multiple sub-blocks
+  // and reversed Min/Max ordering pair cleanly without colliding.
+  const bySubBlock = new Map<string | null, Map<string, number[]>>();
   for (let i = 0; i < rows.length; i += 1) {
-    byKey.set(rows[i].key, i);
+    const row = rows[i];
+    if (!isRowPairable(row) || !_PAIR_BY_KEY.has(row.key)) continue;
+    const subId = _normalizeSubBlockId(row.sub_block_id);
+    let keyMap = bySubBlock.get(subId);
+    if (!keyMap) {
+      keyMap = new Map<string, number[]>();
+      bySubBlock.set(subId, keyMap);
+    }
+    let indices = keyMap.get(row.key);
+    if (!indices) {
+      indices = [];
+      keyMap.set(row.key, indices);
+    }
+    indices.push(i);
   }
+
   const consumed = new Set<number>();
   const entries: SettingsRenderEntry[] = [];
   for (let i = 0; i < rows.length; i += 1) {
     if (consumed.has(i)) continue;
     const row = rows[i];
-    const spec = _PAIR_BY_FIRST_KEY.get(row.key);
-    if (spec && isRowPairable(row)) {
-      const partnerIdx = byKey.get(spec.secondKey);
-      if (
-        partnerIdx !== undefined &&
-        !consumed.has(partnerIdx) &&
-        isRowPairable(rows[partnerIdx]) &&
-        row.sub_block_id === rows[partnerIdx].sub_block_id
-      ) {
+    const lookup = _PAIR_BY_KEY.get(row.key);
+    if (lookup && isRowPairable(row)) {
+      const partnerKey = lookup.role === "first" ? lookup.spec.secondKey : lookup.spec.firstKey;
+      const partnerIndices = bySubBlock
+        .get(_normalizeSubBlockId(row.sub_block_id))
+        ?.get(partnerKey);
+      const partnerIdx = partnerIndices?.find((idx) => idx !== i && !consumed.has(idx));
+      if (partnerIdx !== undefined) {
         consumed.add(i);
         consumed.add(partnerIdx);
-        entries.push({ kind: "pair", spec, first: row, second: rows[partnerIdx] });
+        const first = lookup.role === "first" ? row : rows[partnerIdx];
+        const second = lookup.role === "first" ? rows[partnerIdx] : row;
+        entries.push({ kind: "pair", spec: lookup.spec, first, second });
         continue;
       }
     }
@@ -450,7 +509,7 @@ export function partitionGroupRows(
   for (const row of rows) {
     // Preserve named sub-entry blocks inside mixed groups (e.g. custom phase recipes in climate_vpd),
     // but treat Lung Room rows as flat since the Lung Room header already carries the room name.
-    if (row.sub_block_id && groupKey !== "lung_room") {
+    if (_normalizeSubBlockId(row.sub_block_id) && groupKey !== "lung_room") {
       subBlockRows.push(row);
       continue;
     }
@@ -492,8 +551,10 @@ export function iterScopeGroups(
   globalLabel: string,
   lungRoomLabel: (name: string) => string,
 ): ScopedGroupEntry[] {
+  if (!data.found) return [];
   const entries: ScopedGroupEntry[] = [];
   const includeAll = activeScopeId === null;
+  const effectiveShared = data.scope === "all" ? sharedLungRooms : [];
 
   if (data.global_group && (includeAll || activeScopeId === "global")) {
     entries.push({
@@ -509,7 +570,7 @@ export function iterScopeGroups(
     if (!includeAll && box.entry_id !== activeScopeId) continue;
     for (const grp of box.groups) {
       if (!grp.configured) continue;
-      if (data.scope === "all" && findSharedLungRoomForGroup(grp, sharedLungRooms)) continue;
+      if (findSharedLungRoomForGroup(grp, effectiveShared)) continue;
       entries.push({
         scopeId: box.entry_id,
         scopeLabel: box.name,
@@ -520,7 +581,7 @@ export function iterScopeGroups(
     if (!includeAll) return entries;
   }
 
-  for (const lr of sharedLungRooms) {
+  for (const lr of effectiveShared) {
     if (!includeAll && lr.scopeId !== activeScopeId) continue;
     const label = lungRoomLabel(lr.name);
     entries.push({
@@ -535,15 +596,22 @@ export function iterScopeGroups(
   return entries;
 }
 
-/** Find a row by its unique catalog ID across global and growbox groups. */
+/** Find a row by its unique catalog ID across global and configured growbox groups. */
 export function findCatalogRow(
   data: SettingsCatalogPayload | null,
   rowId: string,
 ): SettingsRowItem | null {
   if (!data?.found) return null;
-  for (const { group } of iterScopeGroups(data, [], null, "", (n) => n)) {
-    const match = group.rows.find((row) => row.id === rowId);
-    if (match) return match;
+  if (data.global_group) {
+    const globalHit = data.global_group.rows.find((row) => row.id === rowId);
+    if (globalHit) return globalHit;
+  }
+  for (const box of data.growboxes) {
+    for (const grp of box.groups) {
+      if (!grp.configured) continue;
+      const match = grp.rows.find((row) => row.id === rowId);
+      if (match) return match;
+    }
   }
   return null;
 }
@@ -583,10 +651,9 @@ export function searchCatalogAcrossScopes(
   lungRoomLabel: (name: string) => string,
 ): SearchGroupMatch[] {
   const matches: SearchGroupMatch[] = [];
-  const effectiveShared = data.scope === "all" ? sharedLungRooms : [];
   for (const { scopeId, scopeLabel, searchContext, group } of iterScopeGroups(
     data,
-    effectiveShared,
+    sharedLungRooms,
     null,
     globalLabel,
     lungRoomLabel,
@@ -599,11 +666,10 @@ export function searchCatalogAcrossScopes(
   return matches;
 }
 
-/** Return true when `row` matches the multi-token search query. */
-function rowMatchesSearch(row: SettingsRowItem, query: string, tierContext = ""): boolean {
-  if (!query.trim()) return true;
-
+/** Return true when `row` matches the non-empty multi-token search query. */
+function rowMatchesSearch(row: SettingsRowItem, query: string, tierContext: string): boolean {
   const haystack = [
+    row.key,
     row.label,
     row.description,
     row.keywords,
@@ -612,6 +678,7 @@ function rowMatchesSearch(row: SettingsRowItem, query: string, tierContext = "")
     row.source_label,
     row.effective_hint || "",
     row.sub_block_label || "",
+    row.entity_control?.entity_id || "",
     tierContext,
   ].join(" ");
   return matchesSearchTokens(haystack, query);
@@ -623,6 +690,7 @@ export function filterGroupRows(
   query: string,
   tierContext = "",
 ): SettingsRowItem[] {
+  if (!query.trim()) return [...group.rows];
   const ctx = `${tierContext} ${group.title}`.trim();
   return group.rows.filter((row) => rowMatchesSearch(row, query, ctx));
 }
@@ -631,16 +699,94 @@ export function filterGroupRows(
 export function groupRowsBySubBlock(rows: readonly SettingsRowItem[]): SettingsSubBlock[] {
   const blocks: SettingsSubBlock[] = [];
   for (const row of rows) {
-    const id = row.sub_block_id ?? null;
-    const label = row.sub_block_label ?? null;
+    const id = _normalizeSubBlockId(row.sub_block_id);
+    const label = row.sub_block_label?.trim() || null;
     const prev = blocks[blocks.length - 1];
     if (prev && prev.id === id) {
       prev.rows.push(row);
+      if (!prev.label && label) {
+        prev.label = label;
+      }
     } else {
       blocks.push({ id, label, rows: [row] });
     }
   }
   return blocks;
+}
+
+const _DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const _THOUSANDS_LEAD_RE = /^-?[1-9]\d{0,2}$/;
+
+function _readHassEntityState(
+  hass: HomeAssistant | null | undefined,
+  entityId: string,
+): string | undefined {
+  const states = hass?.states;
+  if (!states || !Object.hasOwn(states, entityId)) return undefined;
+  const state = states[entityId]?.state;
+  return typeof state === "string" ? state : undefined;
+}
+
+function _isWithinBounds(
+  value: number,
+  min: number | null | undefined,
+  max: number | null | undefined,
+): boolean {
+  if (typeof min === "number" && Number.isFinite(min) && value < min) return false;
+  if (typeof max === "number" && Number.isFinite(max) && value > max) return false;
+  return true;
+}
+
+function _prefersThousandsInterpretation(
+  thousandsVal: number,
+  decimalVal: number,
+  ctrl: SettingsEntityControl,
+): boolean {
+  if (!_isWithinBounds(thousandsVal, ctrl.min, ctrl.max)) return false;
+  if (!_isWithinBounds(decimalVal, ctrl.min, ctrl.max)) return true;
+  const hasBounds =
+    (typeof ctrl.min === "number" && Number.isFinite(ctrl.min)) ||
+    (typeof ctrl.max === "number" && Number.isFinite(ctrl.max));
+  return (
+    hasBounds && typeof ctrl.step === "number" && Number.isInteger(ctrl.step) && ctrl.step >= 1
+  );
+}
+
+function _parseLocalizedNumericToken(token: string, ctrl: SettingsEntityControl): number | null {
+  const lastDot = token.lastIndexOf(".");
+  const lastComma = token.lastIndexOf(",");
+  let canonical: string;
+  if (lastDot !== -1 && lastComma !== -1) {
+    // Whichever separator appears last is the decimal mark; the other is thousands grouping.
+    canonical =
+      lastComma > lastDot ? token.replaceAll(".", "").replace(",", ".") : token.replaceAll(",", "");
+  } else if (lastDot !== -1 || lastComma !== -1) {
+    const sep = lastComma !== -1 ? "," : ".";
+    const parts = token.split(sep);
+    if (parts.length > 2) {
+      canonical =
+        _THOUSANDS_LEAD_RE.test(parts[0]) && parts.slice(1).every((p) => p.length === 3)
+          ? parts.join("")
+          : token;
+    } else if (
+      _THOUSANDS_LEAD_RE.test(parts[0]) &&
+      parts[1].length === 3 &&
+      _prefersThousandsInterpretation(
+        Number(`${parts[0]}${parts[1]}`),
+        Number(`${parts[0]}.${parts[1]}`),
+        ctrl,
+      )
+    ) {
+      canonical = `${parts[0]}${parts[1]}`;
+    } else {
+      canonical = `${parts[0]}.${parts[1]}`;
+    }
+  } else {
+    canonical = token;
+  }
+  const parsed = Number(canonical);
+  if (!Number.isFinite(parsed)) return null;
+  return parsed === 0 ? 0 : parsed;
 }
 
 /** Parse a live `number.*` entity value from `hass.states`, falling back to `value_display`. */
@@ -649,25 +795,21 @@ export function readLiveNumberValue(
   ctrl: SettingsEntityControl,
   fallbackDisplay: string,
 ): number | null {
-  const rawState = hass?.states?.[ctrl.entity_id]?.state;
-  if (rawState !== undefined && rawState !== "unavailable" && rawState !== "unknown") {
-    const parsed = Number(rawState);
-    if (Number.isFinite(parsed)) {
-      return parsed;
+  const rawState = _readHassEntityState(hass, ctrl.entity_id);
+  if (rawState !== undefined) {
+    const trimmedState = rawState.trim();
+    // Guard empty/non-decimal states so Number("") === 0 never clobbers fallback display values.
+    if (trimmedState !== "" && _DECIMAL_NUMBER_RE.test(trimmedState)) {
+      const parsed = Number(trimmedState);
+      if (Number.isFinite(parsed)) {
+        return parsed === 0 ? 0 : parsed;
+      }
     }
   }
-  const normalized =
-    fallbackDisplay.includes(".") && fallbackDisplay.includes(",")
-      ? fallbackDisplay.replaceAll(".", "").replace(",", ".")
-      : fallbackDisplay.replace(",", ".");
-  const match = normalized.match(/-?\d+(?:\.\d+)?/);
-  if (match) {
-    const parsed = Number(match[0]);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
+  // Backend formatters emit typographic minus (U+2212) for negative offsets; normalize before matching.
+  const match = fallbackDisplay.replaceAll("\u2212", "-").match(/-?\d+(?:[.,]\d+)*/);
+  if (!match) return null;
+  return _parseLocalizedNumericToken(match[0], ctrl);
 }
 
 /** Read a live `switch.*` boolean state from `hass.states`, falling back to `value_display`. */
@@ -676,7 +818,7 @@ export function readLiveSwitchState(
   ctrl: SettingsEntityControl,
   fallbackDisplay: string,
 ): boolean {
-  const rawState = hass?.states?.[ctrl.entity_id]?.state;
+  const rawState = _readHassEntityState(hass, ctrl.entity_id)?.trim().toLowerCase();
   if (rawState === "on") return true;
   if (rawState === "off") return false;
   const lower = fallbackDisplay.trim().toLowerCase();
@@ -689,19 +831,45 @@ export function readLiveSelectValue(
   ctrl: SettingsEntityControl,
   fallbackDisplay: string,
 ): string {
-  const rawState = hass?.states?.[ctrl.entity_id]?.state;
+  const rawState = _readHassEntityState(hass, ctrl.entity_id)?.trim();
   const options = ctrl.options ?? [];
-  if (
-    rawState &&
-    rawState !== "unavailable" &&
-    rawState !== "unknown" &&
-    options.some((o) => o.value === rawState)
-  ) {
-    return rawState;
+  if (rawState) {
+    const lowerState = rawState.toLowerCase();
+    if (
+      lowerState !== "unavailable" &&
+      lowerState !== "unknown" &&
+      options.some((o) => o.value === rawState)
+    ) {
+      return rawState;
+    }
   }
-  const byLabel = options.find((o) => o.label === fallbackDisplay);
+  const trimmedFallback = fallbackDisplay.trim();
+  const byLabel = options.find(
+    (o) => o.label === fallbackDisplay || o.label.trim() === trimmedFallback,
+  );
   if (byLabel) return byLabel.value;
+  const byValue = options.find((o) => o.value === trimmedFallback);
+  if (byValue) return byValue.value;
+  if (
+    typeof ctrl.default_value === "string" &&
+    options.some((o) => o.value === ctrl.default_value)
+  ) {
+    return ctrl.default_value;
+  }
   return options[0]?.value ?? "";
+}
+
+/**
+ * Compute decimal precision for a numeric step matching backend `settings_catalog/validation.py`
+ * (using fixed-10 formatting so scientific-notation steps like `1e-7` work identically, and
+ * preserving 4 decimals for fine steps such as `lux_to_ppfd_factor`).
+ */
+function _stepPrecision(step: number | null | undefined): number {
+  const stepNum = typeof step === "number" && Number.isFinite(step) && step > 0 ? step : 1;
+  const fixed = stepNum.toFixed(10).replace(/0+$/, "");
+  const dotIdx = fixed.indexOf(".");
+  const stepDecimals = dotIdx === -1 ? 0 : fixed.length - dotIdx - 1;
+  return stepDecimals >= 3 ? Math.max(stepDecimals, 4) : stepDecimals;
 }
 
 /** Clamp and step a numeric value while preserving backend precision parity (e.g. 4-decimal lux factors). */
@@ -711,17 +879,21 @@ export function clampAndRoundNumber(
   max: number | null | undefined,
   step: number | null | undefined,
 ): number {
+  if (Number.isNaN(value)) return Number.NaN;
   let next = value;
-  if (typeof min === "number" && Number.isFinite(min)) {
-    next = Math.max(min, next);
+  const hasMin = typeof min === "number" && Number.isFinite(min);
+  const hasMax = typeof max === "number" && Number.isFinite(max);
+  if (hasMin && hasMax && min > max) {
+    next = Math.min(min, Math.max(max, next));
+  } else {
+    if (hasMin) next = Math.max(min, next);
+    if (hasMax) next = Math.min(max, next);
   }
-  if (typeof max === "number" && Number.isFinite(max)) {
-    next = Math.min(max, next);
-  }
-  const stepNum = typeof step === "number" && step > 0 ? step : 1;
-  const stepDecimals = Math.max(0, (String(stepNum).split(".")[1] || "").length);
-  const decimals = stepDecimals >= 3 ? Math.max(stepDecimals, 4) : stepDecimals;
-  return Number(next.toFixed(decimals));
+  if (!Number.isFinite(next)) return next;
+  const decimals = _stepPrecision(step);
+  const rounded = Number(next.toFixed(decimals));
+  // Canonicalize IEEE-754 negative zero (-0 -> 0) to match backend validation.py.
+  return rounded === 0 ? 0 : rounded;
 }
 
 /** Return true when editing or resetting this row must show an inline confirmation bar. */
@@ -729,16 +901,29 @@ export function rowNeedsConfirmation(row: SettingsRowItem): boolean {
   return Boolean(row.requires_reload || row.option_control?.mid_run_risky);
 }
 
-const _DE_SETTING_UNITS: Readonly<Record<string, string>> = {
-  h: "Std.",
-  min: "Min.",
-  d: "T.",
-  s: "s",
-};
+const _DE_SETTING_UNITS: ReadonlyMap<string, string> = new Map([
+  ["h", "Std."],
+  ["min", "Min."],
+  ["d", "T."],
+  ["s", "s"],
+  ["min/d", "Min./T."],
+  ["s/d", "s/T."],
+]);
 
 /** Localize a settings-catalog unit token for German DIN 5008 display (`h` → `Std.`, `min` → `Min.`, `d` → `T.`). */
 export function localizeSettingUnit(unit: string, lang?: string): string {
-  return isGermanLang(lang) ? (_DE_SETTING_UNITS[unit] ?? unit) : unit;
+  return isGermanLang(lang) ? (_DE_SETTING_UNITS.get(unit) ?? unit) : unit;
+}
+
+function _parseStrictFiniteNumber(value: number | boolean | string): number | null {
+  if (typeof value === "boolean") return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || !_DECIMAL_NUMBER_RE.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? (parsed === 0 ? 0 : parsed) : null;
+  }
+  return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
 }
 
 /** Format a candidate option value for confirmation previews (`current → next`). */
@@ -750,48 +935,54 @@ export function formatOptionCandidateDisplay(
   lang?: string,
 ): string {
   if (ctrl.value_type === "bool") {
-    return value ? onLabel : offLabel;
+    return value === true ? onLabel : offLabel;
   }
   if (ctrl.value_type === "select") {
-    const matched = ctrl.options?.find((opt) => opt.value === String(value));
-    return matched ? matched.label : String(value);
+    const strVal = String(value);
+    const matched = ctrl.options?.find((opt) => opt.value === strVal);
+    return matched ? matched.label : strVal;
   }
   if (ctrl.value_type === "time") {
-    return String(value).slice(0, 5);
+    return String(value).trim().slice(0, 5);
   }
-  const numVal = Number(value);
-  const hasStep = typeof ctrl.step === "number" && ctrl.step > 0;
-  const stepDecimals = hasStep ? Math.max(0, (String(ctrl.step).split(".")[1] || "").length) : 0;
-  const maxDecimals = hasStep ? (stepDecimals >= 3 ? Math.max(stepDecimals, 4) : stepDecimals) : 4;
-  const formatted = Number.isFinite(numVal)
-    ? formatCompactDecimal(numVal, maxDecimals, lang || "en")
-    : String(value);
-  if (ctrl.unit) {
-    if (ctrl.unit === "%") {
+  const numVal = _parseStrictFiniteNumber(value);
+  if (numVal === null) {
+    return "—";
+  }
+  const maxDecimals =
+    ctrl.value_type === "int"
+      ? 0
+      : typeof ctrl.step === "number" && Number.isFinite(ctrl.step) && ctrl.step > 0
+        ? _stepPrecision(ctrl.step)
+        : 4;
+  const formatted = formatCompactDecimal(numVal, maxDecimals, lang || "en");
+  const unit = ctrl.unit?.trim();
+  if (unit) {
+    if (unit === "%") {
       return isGermanLang(lang) ? `${formatted}\u00a0%` : `${formatted}%`;
     }
-    const unitLabel = localizeSettingUnit(ctrl.unit, lang);
+    const unitLabel = localizeSettingUnit(unit, lang);
     return isGermanLang(lang) ? `${formatted}\u00a0${unitLabel}` : `${formatted} ${unitLabel}`;
   }
   return formatted;
 }
 
-const _IMPORT_VALIDATION_CODE_KEYS: Readonly<Record<string, SettingsCardI18nKey>> = {
-  invalid_type: "import_err_invalid_type",
-  out_of_range: "import_err_out_of_range",
-  invalid_time: "import_err_invalid_time",
-  invalid_option: "import_err_invalid_option",
-  min_exceeds_max: "import_err_min_exceeds_max",
-  camera_required_for_snapshots: "import_err_camera_required",
-  ppfd_sensor_required: "import_err_ppfd_required",
-};
+const _IMPORT_VALIDATION_CODE_KEYS: ReadonlyMap<string, SettingsCardI18nKey> = new Map([
+  ["invalid_type", "import_err_invalid_type"],
+  ["out_of_range", "import_err_out_of_range"],
+  ["invalid_time", "import_err_invalid_time"],
+  ["invalid_option", "import_err_invalid_option"],
+  ["min_exceeds_max", "import_err_min_exceeds_max"],
+  ["camera_required_for_snapshots", "import_err_camera_required"],
+  ["ppfd_sensor_required", "import_err_ppfd_required"],
+]);
 
 /** Translate a backend `invalid_keys` validation error code into localized prose. */
 export function formatImportValidationCode(
   code: string,
   t: (key: SettingsCardI18nKey) => string,
 ): string {
-  const key = _IMPORT_VALIDATION_CODE_KEYS[code];
+  const key = _IMPORT_VALIDATION_CODE_KEYS.get(code);
   return key ? t(key) : code;
 }
 
@@ -809,6 +1000,9 @@ export interface LightsOnShiftValidation {
 }
 
 const _HHMM_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const _HHMM_OPT_SECONDS_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
+const _STRICT_DIGITS_RE = /^\d+$/;
+const _HORIZONTAL_TRIM_RE = /^[ \t]+|[ \t]+$/g;
 
 /**
  * Validate gradual lights-on shift form inputs against the backend service bounds
@@ -819,20 +1013,25 @@ export function validateLightsOnShiftInput(
   stepMinutesRaw: string,
   effectiveCurrentTime: string,
 ): LightsOnShiftValidation {
-  const trimmedTime = targetTime.trim();
+  // Strip only horizontal spaces/tabs so trailing newlines are rejected like backend validation.py.
+  const trimmedTime = targetTime.replace(_HORIZONTAL_TRIM_RE, "");
   const timeValid = _HHMM_TIME_RE.test(trimmedTime);
   const normalizedTarget = timeValid ? trimmedTime : "";
 
-  const trimmedStep = stepMinutesRaw.trim();
-  const parsedStep = trimmedStep === "" ? Number.NaN : Number(trimmedStep);
+  const trimmedStep = stepMinutesRaw.replace(_HORIZONTAL_TRIM_RE, "");
+  const parsedStep = _STRICT_DIGITS_RE.test(trimmedStep)
+    ? Number.parseInt(trimmedStep, 10)
+    : Number.NaN;
   const stepValid =
-    trimmedStep !== "" &&
     Number.isInteger(parsedStep) &&
     parsedStep >= MIN_LIGHTS_ON_SHIFT_STEP_MINUTES &&
     parsedStep <= MAX_LIGHTS_ON_SHIFT_STEP_MINUTES;
   const stepMinutes = stepValid ? parsedStep : null;
 
-  const currentClean = effectiveCurrentTime.trim().slice(0, 5);
+  const currentMatch = _HHMM_OPT_SECONDS_RE.exec(
+    effectiveCurrentTime.replace(_HORIZONTAL_TRIM_RE, ""),
+  );
+  const currentClean = currentMatch ? `${currentMatch[1]}:${currentMatch[2]}` : "";
   const sameAsCurrent = timeValid && currentClean !== "" && normalizedTarget === currentClean;
 
   return {

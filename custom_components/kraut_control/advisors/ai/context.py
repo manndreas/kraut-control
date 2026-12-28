@@ -447,7 +447,7 @@ def _format_curing_container_item(container: CuringContainerSnapshot) -> str:
     if rh_pct is None:
         return f"{name}: unavailable"
     burp_txt = _fmt_finite_unit(container.burp_alert_rh_pct, "z.0f", "%")
-    return f"{name}: {rh_pct:z.1f}% RH (burp > {burp_txt})"
+    return f"{name}: {rh_pct:z.1f}% RH (burp >= {burp_txt})"
 
 
 def _render_live_climate_section(hass: HomeAssistant, coord: KrautControlCoordinator) -> list[str]:

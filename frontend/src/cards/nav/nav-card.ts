@@ -14,8 +14,9 @@ import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { NAV_CARD_I18N, type NavCardI18nKey } from "../../generated/i18n/nav_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { akfDisplayPercent } from "../../shared/format.ts";
+import { rememberActiveGrowbox } from "../../shared/nav_handoff.ts";
 import { KC_CARD_CHROME_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
-import type { HomeAssistant, NavSummaryPayload } from "../../types.ts";
+import type { HassEntityState, HomeAssistant, NavSummaryPayload } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -24,6 +25,7 @@ import {
   renderCardErrorBox,
   resolveCardLabels,
   resolveCardLang,
+  resolveNavigationPath,
   tCard,
 } from "../shared.ts";
 
@@ -38,18 +40,176 @@ export interface NavCardConfig {
   show_devices?: boolean;
 }
 
+interface CurrentLocationSnapshot {
+  readonly pathname: string;
+  readonly search: string;
+}
+
 // Fallback poll interval for photo/note counts (not HA entity states) when WS push is absent;
-// becomes a no-op whenever `_wsSub` holds an active subscription.
+// becomes a no-op whenever `_widget.isSubscribed` holds an active subscription.
 const _BG_REFRESH_MS = 60_000;
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
 function _safeNonNegInt(raw: unknown, fallback = 0): number {
-  const num = Number(raw);
-  return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : fallback;
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : fallback;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return fallback;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : fallback;
+  }
+  return fallback;
+}
+
+function _resolvePreferredLang(lang?: string, fallback?: string): string | undefined {
+  const explicit = typeof lang === "string" ? lang.trim() : "";
+  if (explicit) return explicit;
+  return typeof fallback === "string" && fallback.trim() ? fallback.trim() : undefined;
+}
+
+function _hasUnsafeNavigationChars(value: string): boolean {
+  if (/\s/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validate and trim a Lovelace navigation path, returning `""` for unsafe or blank inputs.
+ * Mirrors `navigateToLovelacePath` guards so unsafe paths fail closed before rendering buttons.
+ */
+export function sanitizeNavPath(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    _URI_SCHEME_RE.test(trimmed) ||
+    _hasUnsafeNavigationChars(trimmed)
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+function _normalizeRoutePathname(pathname: string): string {
+  const trimmed = pathname.trim();
+  if (!trimmed) return "/";
+  const withLead = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  const stripped = withLead.replace(/\/+$/, "");
+  return stripped || "/";
+}
+
+/** Return true when `targetPath` resolves to the active browser route (`aria-current="page"`). */
+export function isCurrentNavigationPath(
+  currentPathname: string,
+  targetPath: string,
+  currentSearch = "",
+): boolean {
+  const safeTarget = sanitizeNavPath(targetPath);
+  if (!safeTarget) return false;
+  const resolved = resolveNavigationPath(currentPathname, safeTarget);
+  const hashIdx = resolved.indexOf("#");
+  const withoutHash = hashIdx >= 0 ? resolved.slice(0, hashIdx) : resolved;
+  const queryIdx = withoutHash.indexOf("?");
+  const targetPathname = queryIdx >= 0 ? withoutHash.slice(0, queryIdx) : withoutHash;
+  const targetSearch = queryIdx >= 0 ? withoutHash.slice(queryIdx) : "";
+  if (_normalizeRoutePathname(targetPathname) !== _normalizeRoutePathname(currentPathname)) {
+    return false;
+  }
+  return !targetSearch || targetSearch === currentSearch;
+}
+
+function _readCurrentLocation(): CurrentLocationSnapshot {
+  if (typeof window === "undefined" || !window.location) {
+    return { pathname: "/", search: "" };
+  }
+  return {
+    pathname: typeof window.location.pathname === "string" ? window.location.pathname : "/",
+    search: typeof window.location.search === "string" ? window.location.search : "",
+  };
+}
+
+function _ownTrimmedString(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
+): string | undefined {
+  if (!Object.hasOwn(rec, key)) return undefined;
+  const val = rec[key];
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  return trimmed || undefined;
+}
+
+function _ownBoolean(rec: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
+  if (!Object.hasOwn(rec, key)) return undefined;
+  const val = rec[key];
+  return typeof val === "boolean" ? val : undefined;
+}
+
+function _normalizeNavConfig(raw: unknown): NavCardConfig {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const rec = raw as Readonly<Record<string, unknown>>;
+  const normalized: NavCardConfig = {};
+  const type = _ownTrimmedString(rec, "type");
+  if (type !== undefined) normalized.type = type;
+  const growbox = _ownTrimmedString(rec, "growbox");
+  if (growbox !== undefined) normalized.growbox = growbox;
+  const entity = _ownTrimmedString(rec, "entity");
+  if (entity !== undefined) normalized.entity = entity;
+  const language = _ownTrimmedString(rec, "language");
+  if (language !== undefined) normalized.language = language;
+  const journalPath = _ownTrimmedString(rec, "journal_path");
+  if (journalPath !== undefined) normalized.journal_path = journalPath;
+  const devicesPath = _ownTrimmedString(rec, "devices_path");
+  if (devicesPath !== undefined) normalized.devices_path = devicesPath;
+  const showJournal = _ownBoolean(rec, "show_journal");
+  if (showJournal !== undefined) normalized.show_journal = showJournal;
+  const showDevices = _ownBoolean(rec, "show_devices");
+  if (showDevices !== undefined) normalized.show_devices = showDevices;
+  return normalized;
+}
+
+function _lookupOwnState(
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  entityId: string,
+): HassEntityState | undefined {
+  return entityId && states && Object.hasOwn(states, entityId) ? states[entityId] : undefined;
+}
+
+function _ownAttrString(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
+  if (!attrs || !Object.hasOwn(attrs, key)) return "";
+  const val = attrs[key];
+  return val === null || val === undefined ? "" : String(val);
+}
+
+function _resolveRowPath(
+  allowed: boolean,
+  configPath: string | undefined,
+  payloadPath: unknown,
+): { path: string; canHydrate: boolean } {
+  if (!allowed) {
+    return { path: "", canHydrate: false };
+  }
+  if (configPath) {
+    // Explicit non-blank config paths fail closed when unsafe rather than silently redirecting.
+    return { path: sanitizeNavPath(configPath), canHydrate: false };
+  }
+  return { path: sanitizeNavPath(payloadPath), canHydrate: true };
 }
 
 /** Format the live subtitle for the Journal & History navigation row. */
 export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string): string {
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
+  const labels = resolveCardLabels(NAV_CARD_I18N, _resolvePreferredLang(lang, data.language));
   const day = Math.max(1, _safeNonNegInt(data.run_day, 1));
   const photos = _safeNonNegInt(data.snapshot_count, 0);
   const notes = _safeNonNegInt(data.journal_count, 0);
@@ -72,13 +232,17 @@ export function formatJournalNavSubtitle(data: NavSummaryPayload, lang?: string)
  * count is preserved cleanly in the subtitle.
  */
 export function formatDevicesNavSubtitle(data: NavSummaryPayload, lang?: string): string {
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data.language);
+  const labels = resolveCardLabels(NAV_CARD_I18N, _resolvePreferredLang(lang, data.language));
   const total = _safeNonNegInt(data.devices_total, 0);
   const active = Math.min(total, _safeNonNegInt(data.devices_active, 0));
   const paused = _safeNonNegInt(data.devices_paused, 0);
   const faults = _safeNonNegInt(data.devices_fault, 0);
   if (total === 0) {
-    if (typeof data.sensors_total === "number" && _safeNonNegInt(data.sensors_total, 0) === 0) {
+    if (
+      typeof data.sensors_total === "number" &&
+      Number.isFinite(data.sensors_total) &&
+      Math.floor(data.sensors_total) <= 0
+    ) {
       return labels.no_devices_or_sensors;
     }
     return labels.no_devices;
@@ -99,9 +263,9 @@ export function formatFaultBadgeLabel(
   data: NavSummaryPayload | null,
   lang?: string,
 ): string {
-  const num = Number(count);
-  const safeCount = Number.isFinite(num) ? Math.max(1, Math.round(num)) : 1;
-  const labels = resolveCardLabels(NAV_CARD_I18N, lang ?? data?.language);
+  const safeCount =
+    typeof count === "number" && Number.isFinite(count) ? Math.max(1, Math.round(count)) : 1;
+  const labels = resolveCardLabels(NAV_CARD_I18N, _resolvePreferredLang(lang, data?.language));
   const tpl = safeCount === 1 ? labels.fault_badge_singular : labels.fault_badge_plural;
   return tpl.replace("{count}", String(safeCount));
 }
@@ -113,7 +277,18 @@ export class KrautControlNavCard extends LitElement {
     KC_CHIP_STYLES,
     css`
       :host {
-        --nav-journal-accent: color-mix(in srgb, #26a69a 72%, var(--primary-text-color));
+        /* Fallback clears >= 3:1 against tinted journal circles in both Light & Dark themes. */
+        --nav-journal-accent: #288b81;
+      }
+
+      @supports (color: color-mix(in srgb, red 50%, blue)) {
+        :host {
+          --nav-journal-accent: color-mix(
+            in srgb,
+            #26a69a 72%,
+            var(--primary-text-color, #212121)
+          );
+        }
       }
 
       ha-card {
@@ -126,28 +301,39 @@ export class KrautControlNavCard extends LitElement {
         flex-direction: column;
       }
 
-      /* Exact native HA hui-tile-card baseline: 10px left + 36px icon + 10px gap = 56px text X-edge. */
+      /* Exact native HA hui-tile-card baseline: 10px start + 36px icon + 10px gap = 56px text edge. */
       .nav-row {
         appearance: none;
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         gap: 10px;
         width: 100%;
         min-height: 56px;
-        padding: 10px 12px 10px 10px;
+        padding-block: 10px;
+        padding-inline: 10px 12px;
         margin: 0;
         border: none;
-        border-bottom: 1px solid var(--kc-divider);
+        border-block-end: 1px solid var(--kc-divider);
         background: transparent;
         color: inherit;
         font: inherit;
-        text-align: left;
+        text-align: start;
         cursor: pointer;
         transition: background-color 0.14s ease;
       }
 
       .nav-row:last-child {
-        border-bottom: none;
+        border-block-end: none;
+      }
+
+      .nav-row[aria-current="page"] {
+        background: rgba(3, 169, 244, 0.08);
+        background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
+      }
+
+      .nav-row[aria-current="page"] .nav-title {
+        font-weight: 600;
       }
 
       .nav-row:hover {
@@ -155,9 +341,11 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-row:active {
+        background: rgba(3, 169, 244, 0.12);
         background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
       }
 
+      .nav-row[aria-current="page"] .nav-sub,
       .nav-row:hover .nav-sub,
       .nav-row:active .nav-sub {
         color: var(--kc-text-muted);
@@ -166,22 +354,22 @@ export class KrautControlNavCard extends LitElement {
       /* Use valid inset box-shadow inside overflow:hidden ha-card so the AA ring never clips. */
       .nav-row:focus-visible {
         outline: none;
-        box-shadow: inset 0 0 0 2px var(--kc-primary-icon);
+        box-shadow: inset 0 0 0 2px var(--kc-primary-icon, #0d7db0);
       }
 
       .nav-row:first-child:focus-visible {
-        border-top-left-radius: var(--ha-card-border-radius, 12px);
-        border-top-right-radius: var(--ha-card-border-radius, 12px);
+        border-start-start-radius: var(--ha-card-border-radius, 12px);
+        border-start-end-radius: var(--ha-card-border-radius, 12px);
       }
 
       .nav-row:last-child:focus-visible {
-        border-bottom-left-radius: var(--ha-card-border-radius, 12px);
-        border-bottom-right-radius: var(--ha-card-border-radius, 12px);
+        border-end-start-radius: var(--ha-card-border-radius, 12px);
+        border-end-end-radius: var(--ha-card-border-radius, 12px);
       }
 
       .nav-list.has-footer .nav-row:last-child:focus-visible {
-        border-bottom-left-radius: 0;
-        border-bottom-right-radius: 0;
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
       }
 
       .nav-icon-wrap {
@@ -192,20 +380,23 @@ export class KrautControlNavCard extends LitElement {
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        background: rgba(3, 169, 244, 0.16);
         background: color-mix(
           in srgb,
           var(--primary-color, #03a9f4) 16%,
           transparent
         );
-        color: var(--kc-primary-icon);
+        color: var(--kc-primary-icon, #0d7db0);
       }
 
       .nav-icon-wrap.is-journal {
+        background: rgba(38, 166, 154, 0.16);
         background: color-mix(in srgb, #26a69a 16%, transparent);
         color: var(--nav-journal-accent);
       }
 
       .nav-icon-wrap.is-warn {
+        background: rgba(245, 158, 11, 0.18);
         background: color-mix(
           in srgb,
           var(--warning-color, #f59e0b) 18%,
@@ -215,6 +406,7 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-icon-wrap.is-danger {
+        background: rgba(229, 57, 53, 0.18);
         background: color-mix(
           in srgb,
           var(--error-color, #e53935) 18%,
@@ -261,16 +453,18 @@ export class KrautControlNavCard extends LitElement {
 
       /* Exact 56px standalone skeleton rows (10+10 pad + 20px title + 16px subtitle = 56px). */
       .nav-skel-row {
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         gap: 10px;
         min-height: 56px;
-        padding: 10px 12px 10px 10px;
-        border-bottom: 1px solid var(--kc-divider);
+        padding-block: 10px;
+        padding-inline: 10px 12px;
+        border-block-end: 1px solid var(--kc-divider);
       }
 
       .nav-skel-row:last-child {
-        border-bottom: none;
+        border-block-end: none;
       }
 
       .nav-skel-title {
@@ -278,7 +472,7 @@ export class KrautControlNavCard extends LitElement {
         height: 14px;
         width: 124px;
         max-width: 58%;
-        margin: 3px 0;
+        margin-block: 3px;
         border-radius: 4px;
       }
 
@@ -288,7 +482,7 @@ export class KrautControlNavCard extends LitElement {
         height: 12px;
         width: 148px;
         max-width: 72%;
-        margin: 2px 0;
+        margin-block: 2px;
         border-radius: 4px;
       }
 
@@ -307,33 +501,42 @@ export class KrautControlNavCard extends LitElement {
 
       .nav-chevron {
         --mdc-icon-size: 20px;
-        color: var(--secondary-text-color);
+        color: var(--kc-text-muted);
         opacity: 0.85;
         transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
       }
 
+      .nav-chevron:dir(rtl),
       :host(:dir(rtl)) .nav-chevron {
         transform: scaleX(-1);
       }
 
       .nav-row:hover .nav-chevron {
         opacity: 1;
-        color: var(--kc-primary-icon);
+        color: var(--kc-primary-icon, #0d7db0);
         transform: translateX(2px);
       }
 
+      .nav-row:hover .nav-chevron:dir(rtl),
+      :host(:dir(rtl)) .nav-row:hover .nav-chevron {
+        transform: translateX(-2px) scaleX(-1);
+      }
+
       .nav-err-wrap {
-        padding: 10px 12px;
+        padding-block: 10px;
+        padding-inline: 12px;
       }
 
       .nav-counter-fallback {
+        box-sizing: border-box;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
         flex-wrap: wrap;
-        padding: 7px 12px 7px 14px;
-        border-top: 1px solid var(--kc-divider);
+        padding-block: 7px;
+        padding-inline: 14px 12px;
+        border-block-start: 1px solid var(--kc-divider);
         background: var(--kc-surface-subtle);
         font-size: var(--kc-font-xs);
         line-height: 1.3;
@@ -358,13 +561,22 @@ export class KrautControlNavCard extends LitElement {
       }
 
       .nav-empty-wrap {
-        padding: 12px 14px;
+        padding-block: 12px;
+        padding-inline: 14px;
       }
 
       @container (max-width: 340px) {
         .nav-badge {
           padding-inline: 7px;
           gap: 3px;
+        }
+      }
+
+      @media (forced-colors: active) {
+        /* Forced Colors strips box-shadow, so provide an inset system outline fallback. */
+        .nav-row:focus-visible {
+          outline: 2px solid Highlight;
+          outline-offset: -2px;
         }
       }
 
@@ -376,12 +588,17 @@ export class KrautControlNavCard extends LitElement {
         .nav-row:hover .nav-chevron {
           transform: none;
         }
+        .nav-row:hover .nav-chevron:dir(rtl),
+        :host(:dir(rtl)) .nav-row:hover .nav-chevron {
+          transform: scaleX(-1);
+        }
       }
     `,
   ];
 
   static override properties = {
     _config: { state: true },
+    _currentLocation: { state: true },
   };
 
   static getStubConfig(): NavCardConfig {
@@ -396,12 +613,15 @@ export class KrautControlNavCard extends LitElement {
   private readonly _widget: WidgetDataController<NavSummaryPayload>;
   private _hasConfig = false;
   private _restoreFocusAfterRetry = false;
+  private _locationListenersAttached = false;
 
   declare private _config: NavCardConfig;
+  declare private _currentLocation: CurrentLocationSnapshot;
 
   constructor() {
     super();
     this._config = {};
+    this._currentLocation = _readCurrentLocation();
     this._widget = new WidgetDataController<NavSummaryPayload>(this, {
       subscribeType: "kraut_control/subscribe_nav_summary",
       fallbackType: "kraut_control/nav_summary",
@@ -411,8 +631,40 @@ export class KrautControlNavCard extends LitElement {
     });
   }
 
+  private readonly _handleLocationChange = (): void => {
+    const next = _readCurrentLocation();
+    if (
+      next.pathname !== this._currentLocation.pathname ||
+      next.search !== this._currentLocation.search
+    ) {
+      this._currentLocation = next;
+    }
+  };
+
+  private _attachLocationListeners(): void {
+    if (
+      this._locationListenersAttached ||
+      typeof window === "undefined" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
+    window.addEventListener("location-changed", this._handleLocationChange);
+    window.addEventListener("popstate", this._handleLocationChange);
+    this._locationListenersAttached = true;
+  }
+
+  private _detachLocationListeners(): void {
+    if (!this._locationListenersAttached) return;
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("location-changed", this._handleLocationChange);
+      window.removeEventListener("popstate", this._handleLocationChange);
+    }
+    this._locationListenersAttached = false;
+  }
+
   private readonly _triggerBackgroundRefresh = (): void => {
-    if (this._widget.isSubscribed) return;
+    if (this._widget.isSubscribed || this._widget.isInFlight) return;
     this._widget.invalidateWatchKey();
     if (this._widget.hass && Date.now() >= this._widget.retryAfterMs) {
       void this._widget.refresh();
@@ -437,32 +689,35 @@ export class KrautControlNavCard extends LitElement {
     this._widget.retry();
   };
 
+  private _navigateTo(path: string): void {
+    const data = this._widget.data;
+    if (data?.found && data.entry_id) {
+      rememberActiveGrowbox(data.entry_id, data.growbox);
+    }
+    navigateToLovelacePath(path);
+  }
+
   override connectedCallback(): void {
     super.connectedCallback();
+    this._currentLocation = _readCurrentLocation();
+    this._attachLocationListeners();
     this._syncPoll();
   }
 
   protected override updated(): void {
     this._syncPoll();
-    if (this._restoreFocusAfterRetry && !this._widget.loading) {
-      if (!this._widget.error) {
-        if (this._widget.data || this.shadowRoot?.querySelector("button.nav-row")) {
-          this._restoreFocusAfterRetry = false;
-          if (!this.shadowRoot?.activeElement) {
-            this.shadowRoot?.querySelector<HTMLButtonElement>("button.nav-row")?.focus();
-          }
-        }
-      } else {
-        this._restoreFocusAfterRetry = false;
-        if (!this.shadowRoot?.activeElement) {
-          this.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn")?.focus();
-        }
+    if (this._restoreFocusAfterRetry && !this._widget.loading && !this._widget.isInFlight) {
+      this._restoreFocusAfterRetry = false;
+      if (!this.shadowRoot?.activeElement) {
+        const selector = this._widget.error ? ".kc-retry-btn" : "button.nav-row";
+        this.shadowRoot?.querySelector<HTMLButtonElement>(selector)?.focus();
       }
     }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._detachLocationListeners();
     this._restoreFocusAfterRetry = false;
   }
 
@@ -471,7 +726,7 @@ export class KrautControlNavCard extends LitElement {
     const prevEntity = this._config.entity;
     const prevLang = this._config.language;
     this._hasConfig = true;
-    this._config = config || {};
+    this._config = _normalizeNavConfig(config);
     const targetChanged =
       this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
     const langChanged = this._config.language !== prevLang;
@@ -485,6 +740,9 @@ export class KrautControlNavCard extends LitElement {
 
   set hass(hass: HomeAssistant | null) {
     this._widget.setHass(hass);
+    if (!hass) {
+      this._poll.stop();
+    }
   }
 
   get hass(): HomeAssistant | null {
@@ -496,27 +754,39 @@ export class KrautControlNavCard extends LitElement {
     devicesPath: string;
     showJournal: boolean;
     showDevices: boolean;
+    journalCanHydrate: boolean;
+    devicesCanHydrate: boolean;
     showInitialSkeleton: boolean;
   } {
     const d = data?.found ? data : null;
-    const cfgJournal =
-      typeof this._config.journal_path === "string" ? this._config.journal_path.trim() : "";
-    const cfgDevices =
-      typeof this._config.devices_path === "string" ? this._config.devices_path.trim() : "";
-    const journalAllowed = this._config.show_journal !== false;
-    const devicesAllowed = this._config.show_devices !== false;
-    const journalPath = journalAllowed ? cfgJournal || d?.journal_path?.trim() || "" : "";
-    const devicesPath = devicesAllowed ? cfgDevices || d?.devices_path?.trim() || "" : "";
-    const showJournal = Boolean(journalPath);
-    const showDevices = Boolean(devicesPath);
+    const journal = _resolveRowPath(
+      this._config.show_journal !== false,
+      this._config.journal_path,
+      d?.journal_path,
+    );
+    const devices = _resolveRowPath(
+      this._config.show_devices !== false,
+      this._config.devices_path,
+      d?.devices_path,
+    );
+    const showJournal = Boolean(journal.path);
+    const showDevices = Boolean(devices.path);
     const showInitialSkeleton =
       !showJournal &&
       !showDevices &&
       !data &&
       !this._widget.error &&
       this._widget.loading &&
-      (journalAllowed || devicesAllowed);
-    return { journalPath, devicesPath, showJournal, showDevices, showInitialSkeleton };
+      (journal.canHydrate || devices.canHydrate);
+    return {
+      journalPath: journal.path,
+      devicesPath: devices.path,
+      showJournal,
+      showDevices,
+      journalCanHydrate: journal.canHydrate,
+      devicesCanHydrate: devices.canHydrate,
+      showInitialSkeleton,
+    };
   }
 
   getCardSize(): number {
@@ -524,18 +794,19 @@ export class KrautControlNavCard extends LitElement {
       return cardMeta("kraut-control-nav-card").cardSize;
     }
     const data = this._widget.data;
-    const error = this._widget.error;
+    const error = this._widget.error?.trim() || null;
     if (data && !data.found && !error) {
       return 1;
     }
-    const { showJournal, showDevices, showInitialSkeleton } = this._resolveEffectiveRows(data);
-    if (showInitialSkeleton) {
-      const skelRows =
-        (this._config.show_journal !== false ? 1 : 0) +
-        (this._config.show_devices !== false ? 1 : 0);
-      return Math.max(1, skelRows);
-    }
+    const { showJournal, showDevices, journalCanHydrate, devicesCanHydrate } =
+      this._resolveEffectiveRows(data);
     const rowCount = (showJournal ? 1 : 0) + (showDevices ? 1 : 0);
+    if (!data && !error && rowCount === 0) {
+      const pendingRows = (journalCanHydrate ? 1 : 0) + (devicesCanHydrate ? 1 : 0);
+      return pendingRows === 2
+        ? cardMeta("kraut-control-nav-card").cardSize
+        : Math.max(1, pendingRows);
+    }
     if (rowCount === 0) {
       return 1;
     }
@@ -557,23 +828,24 @@ export class KrautControlNavCard extends LitElement {
   // Gates fallback `callWS` polling against unrelated HA state ticks when WS push is absent.
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
-    const growbox = this._config.growbox || "";
-    const cfgEntity = this._config.entity || "";
+    const growbox = this._config.growbox ?? "";
+    const cfgEntity = this._config.entity ?? "";
     const states = this._widget.hass?.states;
     const data = this._widget.data;
     const statusEid = data?.status_entity_id || cfgEntity;
     const runDayEid = data?.run_day_entity_id || "";
     const phaseEid = data?.phase_entity_id || "";
     const akfEid = data?.carbon_filter_entity_id || "";
-    const statusObj = statusEid && states ? states[statusEid] : undefined;
+    const statusObj = _lookupOwnState(states, statusEid);
     const statusSig = statusObj
-      ? `${statusObj.state}|${String(statusObj.attributes?.excluded_actuators_count ?? "")}|${String(statusObj.attributes?.manual_override_active ?? "")}|${statusObj.last_updated ?? ""}`
+      ? `${statusObj.state}|${_ownAttrString(statusObj.attributes, "excluded_actuators_count")}|${_ownAttrString(statusObj.attributes, "manual_override_active")}|${statusObj.last_updated ?? ""}`
       : "";
-    const runDayState = runDayEid && states ? (states[runDayEid]?.state ?? "") : "";
-    const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
-    const akfState = akfEid && states ? (states[akfEid]?.state ?? "") : "";
-    const actSigs = (data?.actuator_entity_ids ?? [])
-      .map((eid) => (states ? (states[eid]?.state ?? "") : ""))
+    const runDayState = _lookupOwnState(states, runDayEid)?.state ?? "";
+    const phaseState = _lookupOwnState(states, phaseEid)?.state ?? "";
+    const akfState = _lookupOwnState(states, akfEid)?.state ?? "";
+    const actIds = Array.isArray(data?.actuator_entity_ids) ? data.actuator_entity_ids : [];
+    const actSigs = actIds
+      .map((eid) => (typeof eid === "string" ? (_lookupOwnState(states, eid)?.state ?? "") : ""))
       .join(",");
     return `${lang}|${growbox}|${cfgEntity}|${statusSig}|${runDayState}|${phaseState}|${akfState}|${actSigs}`;
   }
@@ -592,9 +864,7 @@ export class KrautControlNavCard extends LitElement {
     return html`<span class="nav-sub-skel kc-skel-box" aria-busy="true"></span>`;
   }
 
-  private _renderStandaloneSkeleton(): TemplateResult {
-    const count =
-      (this._config.show_journal !== false ? 1 : 0) + (this._config.show_devices !== false ? 1 : 0);
+  private _renderStandaloneSkeleton(count: number): TemplateResult {
     const rows = Array.from({ length: Math.max(1, count) });
     return html`
       <ha-card>
@@ -620,16 +890,68 @@ export class KrautControlNavCard extends LitElement {
     `;
   }
 
+  private _renderAkfBadge(
+    akfStatus: NavSummaryPayload["carbon_filter_status"] | null,
+    akfWearPct: number | null,
+  ): TemplateResult | typeof nothing {
+    if (akfStatus === "replace") {
+      return html`
+        <span class="kc-chip is-compact is-error nav-badge is-danger" data-nav-akf="replace">
+          <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+          <span>${this._lbl("akf_replace_badge")}</span>
+        </span>
+      `;
+    }
+    if (akfStatus === "warning" && akfWearPct !== null) {
+      return html`
+        <span class="kc-chip is-compact is-warn nav-badge" data-nav-akf="warning">
+          <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
+          <span>${this._lbl("akf_warning_badge", { pct: akfWearPct })}</span>
+        </span>
+      `;
+    }
+    return nothing;
+  }
+
+  private _renderDevicesBadge(
+    faults: number,
+    paused: number,
+    data: NavSummaryPayload | null,
+    lang: string,
+  ): TemplateResult | typeof nothing {
+    if (faults > 0) {
+      return html`
+        <span class="kc-chip is-compact is-error nav-badge is-danger">
+          <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+          <span>${formatFaultBadgeLabel(faults, data, lang)}</span>
+        </span>
+      `;
+    }
+    if (paused > 0) {
+      return html`
+        <span class="kc-chip is-compact is-warn nav-badge">
+          <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+          <span>${this._lbl("paused_badge", { count: paused })}</span>
+        </span>
+      `;
+    }
+    return nothing;
+  }
+
   protected override render(): TemplateResult {
     const data = this._widget.data;
-    const error = this._widget.error;
+    const error = this._widget.error?.trim() || null;
     if (data && !data.found && !error) {
+      const emptyMsg =
+        typeof data.empty_message === "string" && data.empty_message.trim()
+          ? data.empty_message.trim()
+          : this._lbl("empty_growbox");
       return html`
         <ha-card>
           <div class="nav-empty-wrap">
             ${renderCardEmptyState({
               icon: "mdi:sprout-outline",
-              message: data.empty_message || this._lbl("empty_growbox"),
+              message: emptyMsg,
             })}
           </div>
         </ha-card>
@@ -638,11 +960,20 @@ export class KrautControlNavCard extends LitElement {
 
     const d = data?.found ? data : null;
     const lang = this._resolvedLang();
-    const { journalPath, devicesPath, showJournal, showDevices, showInitialSkeleton } =
-      this._resolveEffectiveRows(data);
+    const {
+      journalPath,
+      devicesPath,
+      showJournal,
+      showDevices,
+      journalCanHydrate,
+      devicesCanHydrate,
+      showInitialSkeleton,
+    } = this._resolveEffectiveRows(data);
 
     if (showInitialSkeleton) {
-      return this._renderStandaloneSkeleton();
+      return this._renderStandaloneSkeleton(
+        (journalCanHydrate ? 1 : 0) + (devicesCanHydrate ? 1 : 0),
+      );
     }
 
     const hasRows = showJournal || showDevices;
@@ -672,6 +1003,10 @@ export class KrautControlNavCard extends LitElement {
     const devicesSub = d ? formatDevicesNavSubtitle(d, lang) : null;
     const journalIconCls = akfStatus === "replace" ? "is-danger" : "is-journal";
     const devicesIconCls = faults > 0 ? "is-danger" : paused > 0 ? "is-warn" : "";
+
+    const { pathname, search } = this._currentLocation;
+    const isJournalCurrent = showJournal && isCurrentNavigationPath(pathname, journalPath, search);
+    const isDevicesCurrent = showDevices && isCurrentNavigationPath(pathname, devicesPath, search);
 
     const hasFooter = Boolean(error && hasRows);
 
@@ -704,11 +1039,12 @@ export class KrautControlNavCard extends LitElement {
                         type="button"
                         class="nav-row"
                         data-nav="journal"
+                        aria-current=${isJournalCurrent ? "page" : nothing}
                         aria-busy=${journalSub === null && !error ? "true" : nothing}
-                        @click=${() => navigateToLovelacePath(journalPath)}
+                        @click=${() => this._navigateTo(journalPath)}
                       >
                         <span class="nav-icon-wrap ${journalIconCls}" aria-hidden="true">
-                          <ha-icon icon="mdi:notebook-edit-outline"></ha-icon>
+                          <ha-icon icon="mdi:notebook-edit-outline" aria-hidden="true"></ha-icon>
                         </span>
                         <span class="nav-text">
                           <span class="nav-title">
@@ -717,23 +1053,7 @@ export class KrautControlNavCard extends LitElement {
                           ${this._renderSubtitle(journalSub)}
                         </span>
                         <span class="nav-right">
-                          ${
-                            akfStatus === "replace"
-                              ? html`
-                                <span class="kc-chip is-compact is-error nav-badge is-danger" data-nav-akf="replace">
-                                  <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
-                                  <span>${this._lbl("akf_replace_badge")}</span>
-                                </span>
-                              `
-                              : akfStatus === "warning" && akfWearPct !== null
-                                ? html`
-                                  <span class="kc-chip is-compact is-warn nav-badge" data-nav-akf="warning">
-                                    <ha-icon icon="mdi:air-filter" aria-hidden="true"></ha-icon>
-                                    <span>${this._lbl("akf_warning_badge", { pct: akfWearPct })}</span>
-                                  </span>
-                                `
-                                : nothing
-                          }
+                          ${this._renderAkfBadge(akfStatus, akfWearPct)}
                           <ha-icon
                             class="nav-chevron"
                             icon="mdi:chevron-right"
@@ -751,14 +1071,15 @@ export class KrautControlNavCard extends LitElement {
                         type="button"
                         class="nav-row"
                         data-nav="devices"
+                        aria-current=${isDevicesCurrent ? "page" : nothing}
                         aria-busy=${devicesSub === null && !error ? "true" : nothing}
-                        @click=${() => navigateToLovelacePath(devicesPath)}
+                        @click=${() => this._navigateTo(devicesPath)}
                       >
                         <span
                           class="nav-icon-wrap ${devicesIconCls}"
                           aria-hidden="true"
                         >
-                          <ha-icon icon="mdi:devices"></ha-icon>
+                          <ha-icon icon="mdi:devices" aria-hidden="true"></ha-icon>
                         </span>
                         <span class="nav-text">
                           <span class="nav-title">
@@ -767,29 +1088,7 @@ export class KrautControlNavCard extends LitElement {
                           ${this._renderSubtitle(devicesSub)}
                         </span>
                         <span class="nav-right">
-                          ${
-                            faults > 0
-                              ? html`
-                                <span class="kc-chip is-compact is-error nav-badge is-danger">
-                                  <ha-icon
-                                    icon="mdi:alert-circle-outline"
-                                    aria-hidden="true"
-                                  ></ha-icon>
-                                  <span>${formatFaultBadgeLabel(faults, d, lang)}</span>
-                                </span>
-                              `
-                              : paused > 0
-                                ? html`
-                                  <span class="kc-chip is-compact is-warn nav-badge">
-                                    <ha-icon
-                                      icon="mdi:pause-circle-outline"
-                                      aria-hidden="true"
-                                    ></ha-icon>
-                                    <span>${this._lbl("paused_badge", { count: paused })}</span>
-                                  </span>
-                                `
-                                : nothing
-                          }
+                          ${this._renderDevicesBadge(faults, paused, d, lang)}
                           <ha-icon
                             class="nav-chevron"
                             icon="mdi:chevron-right"
@@ -812,7 +1111,7 @@ export class KrautControlNavCard extends LitElement {
                   class="nav-counter-msg"
                   role="status"
                   aria-live="polite"
-                  title=${error || nothing}
+                  title=${error}
                 >
                   <ha-icon icon="mdi:sync-off" aria-hidden="true"></ha-icon>
                   <span>${this._lbl("counters_unavailable")}</span>

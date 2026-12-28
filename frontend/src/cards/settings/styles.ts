@@ -12,15 +12,29 @@ import { css } from "lit";
 
 export const SETTINGS_CARD_STYLES = css`
   :host {
+    /* Define container on :host so @container kc-settings can adjust ha-card padding itself. */
+    container-type: inline-size;
+    container-name: kc-settings;
     /* Settings-local semantic mixes (primary & muted mixes live in KC_TOKENS). */
-    --sh-info-icon: color-mix(in srgb, var(--info-color, #039be5) 68%, var(--primary-text-color));
-    --sh-ok-icon: color-mix(in srgb, var(--success-color, #43a047) 72%, var(--primary-text-color));
-    --sh-switch-on-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 74%, var(--primary-text-color));
+    --sh-info-icon: color-mix(
+      in srgb,
+      var(--info-color, #039be5) 68%,
+      var(--primary-text-color, #212121)
+    );
+    --sh-ok-icon: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 72%,
+      var(--primary-text-color, #212121)
+    );
+    --sh-switch-on-bg: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 74%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   ha-card {
-    container-type: inline-size;
-    container-name: kc-settings;
+    container-type: normal;
     overflow: visible;
     padding: 18px 20px;
   }
@@ -65,6 +79,7 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-scope-select {
     min-height: 36px;
     height: 36px;
+    margin: 0;
     padding-inline: 14px 34px;
     background-position: right 11px center;
     border-radius: var(--kc-radius-pill);
@@ -75,6 +90,7 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: 0;
   }
 
+  .sh-scope-select:dir(rtl),
   :host(:dir(rtl)) .sh-scope-select {
     background-position: left 11px center;
   }
@@ -155,11 +171,16 @@ export const SETTINGS_CARD_STYLES = css`
     margin-top: 1px;
   }
 
+  .sh-admin-notice > div {
+    min-width: 0;
+  }
+
   .sh-admin-title {
     font-size: var(--kc-font-m);
     font-weight: 500;
     line-height: 1.3;
     margin-bottom: 3px;
+    overflow-wrap: anywhere;
   }
 
   .sh-admin-body {
@@ -167,6 +188,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 400;
     color: var(--kc-text-muted);
     line-height: 1.45;
+    overflow-wrap: anywhere;
   }
 
   /* Global search & opt-in Expert toggle bar */
@@ -201,7 +223,7 @@ export const SETTINGS_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     pointer-events: none;
     --mdc-icon-size: 17px;
   }
@@ -210,12 +232,19 @@ export const SETTINGS_CARD_STYLES = css`
     width: 100%;
     min-height: 36px;
     height: 36px;
+    margin: 0;
     border-radius: var(--kc-radius-m);
     padding-block: 0;
     padding-inline-start: 35px;
     padding-inline-end: 12px;
     font-size: var(--kc-font-s);
     font-weight: 400;
+  }
+
+  /* Suppress WebKit/Chromium native clear glyph so only .sh-search-clear renders. */
+  .sh-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
   }
 
   .sh-search-input.has-clear {
@@ -225,28 +254,32 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-search-clear {
     position: absolute;
     inset-inline-end: 4px;
+    box-sizing: border-box;
     appearance: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 28px;
     height: 28px;
+    margin: 0;
+    padding: 0;
     border: none;
     border-radius: 999px;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    font: inherit;
     cursor: pointer;
     --mdc-icon-size: 16px;
   }
 
-  .sh-search-clear:hover {
+  .sh-search-clear:hover:not(:disabled) {
     background: var(--kc-hover-bg);
     color: var(--primary-text-color);
   }
 
-  .sh-expert-toggle {
+  /* Match .kc-chip.is-filter / .is-active specificity so padding-inline, min-height, and AA border take effect. */
+  .kc-chip.sh-expert-toggle {
     min-height: 36px;
-    height: 36px;
     padding-inline: 14px;
     border-radius: var(--kc-radius-pill);
     background: transparent;
@@ -256,9 +289,10 @@ export const SETTINGS_CARD_STYLES = css`
     --mdc-icon-size: 15px;
   }
 
-  .sh-expert-toggle.is-active {
+  .kc-chip.sh-expert-toggle.is-active {
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, var(--kc-surface-card));
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
+    color: var(--primary-text-color);
     font-weight: 500;
   }
 
@@ -266,19 +300,21 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.2;
     padding-inline-start: 2px;
     white-space: nowrap;
   }
 
   /* Tier-1 Active Limits Banner (0 px when absent) */
-  .sh-limits-banner {
+  .kc-alert.sh-limits-banner {
     margin-top: 0;
     padding: 10px 14px;
+    border-inline-start-color: var(--kc-warn-accent);
   }
 
   .sh-limits-body {
+    box-sizing: border-box;
     width: 100%;
     min-width: 0;
   }
@@ -296,6 +332,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 600;
     color: var(--primary-text-color);
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .sh-limits-chips {
@@ -311,6 +348,8 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     gap: 4px;
     max-width: 100%;
+    text-align: start;
+    overflow-wrap: anywhere;
   }
 
   /* Master-Detail Workspace (Desktop >= 740px) */
@@ -323,6 +362,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-rail {
+    box-sizing: border-box;
     position: sticky;
     top: 12px;
     display: flex;
@@ -345,7 +385,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     padding: 14px 10px 4px;
     line-height: 1.2;
   }
@@ -363,12 +403,13 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 10px;
     width: 100%;
     min-height: 36px;
+    margin: 0;
     padding: 6px 10px;
     border-radius: var(--kc-radius-s);
     border: 1px solid transparent;
     background: transparent;
     color: var(--primary-text-color);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-s);
     font-weight: 400;
     line-height: 1.3;
@@ -385,12 +426,12 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 17px;
     height: 17px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     flex-shrink: 0;
   }
 
-  .sh-rail-item:hover,
-  .sh-rail-jump:hover {
+  .sh-rail-item:hover:not(:disabled),
+  .sh-rail-jump:hover:not(:disabled) {
     background: var(--kc-hover-bg);
   }
 
@@ -448,6 +489,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 100%;
     min-height: 36px;
     height: 36px;
+    margin: 0;
     border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
     font-weight: 500;
@@ -495,7 +537,7 @@ export const SETTINGS_CARD_STYLES = css`
     gap: 6px;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.25;
     --mdc-icon-size: 15px;
     min-width: 0;
@@ -520,12 +562,13 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-context-nav-btn {
     min-height: 28px;
-    height: 28px;
     margin-inline-start: auto;
     padding-inline: 10px;
     padding-block: 5px 3px;
     font-size: var(--kc-font-xs);
     gap: 4px;
+    text-align: start;
+    overflow-wrap: anywhere;
     --mdc-icon-size: 14px;
   }
 
@@ -581,8 +624,9 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-group-breadcrumb {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.2;
+    overflow-wrap: anywhere;
   }
 
   .sh-group-title {
@@ -590,6 +634,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     color: var(--primary-text-color);
     line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .sh-group-head-right {
@@ -608,8 +653,8 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-hardware-head .sh-link-btn,
   .sh-unconfigured-item .sh-link-btn {
     min-height: 32px;
-    height: 32px;
-    padding: 0 10px;
+    padding-block: 6px 4px;
+    padding-inline: 10px;
     font-size: var(--kc-font-xs);
     --mdc-icon-size: 14px;
   }
@@ -627,6 +672,8 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-s);
     font-weight: 400;
     color: var(--kc-text-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .sh-subblocks-wrap {
@@ -696,7 +743,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 17px;
     height: 17px;
     --mdc-icon-size: 17px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     flex-shrink: 0;
     transition: transform 0.16s ease;
   }
@@ -719,6 +766,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     line-height: 1.3;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .sh-inactive-reason {
@@ -726,6 +774,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 400;
     line-height: 1.3;
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .sh-inactive-body {
@@ -761,7 +810,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 15px;
   }
 
@@ -797,11 +846,11 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-row.is-modified::before {
-    background: var(--primary-color, #03a9f4);
+    background: var(--kc-primary-icon);
   }
 
   .sh-row.is-limited::before {
-    background: var(--warning-color, #ffa600);
+    background: var(--kc-warn-accent);
   }
 
   .sh-row.is-highlighted,
@@ -812,7 +861,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-row.is-highlighted::before {
-    background: var(--primary-color, #03a9f4);
+    background: var(--kc-primary-icon);
   }
 
   .sh-row-info {
@@ -938,7 +987,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-hint.is-warn {
     background: color-mix(in srgb, var(--warning-color, #ffa600) 13%, var(--kc-surface-card));
-    border-inline-start: 3px solid var(--warning-color, #ffa600);
+    border-inline-start: 3px solid var(--kc-warn-accent);
   }
 
   .sh-hint.is-warn ha-icon {
@@ -947,7 +996,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-hint.is-ok {
     background: color-mix(in srgb, var(--success-color, #43a047) 11%, var(--kc-surface-card));
-    border-inline-start: 3px solid var(--success-color, #43a047);
+    border-inline-start: 3px solid var(--sh-ok-icon);
   }
 
   .sh-hint.is-ok ha-icon {
@@ -956,16 +1005,17 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-hint.is-info {
     background: color-mix(in srgb, var(--info-color, #039be5) 10%, var(--kc-surface-card));
-    border-inline-start: 3px solid var(--info-color, #039be5);
+    border-inline-start: 3px solid var(--sh-info-icon);
   }
 
   .sh-hint.is-info ha-icon {
     color: var(--sh-info-icon);
   }
 
-  /* Avoid parallel 3px vertical accent bars when a modified/limited row also shows a hint. */
+  /* Avoid parallel 3px vertical accent bars when a modified/limited/highlighted row also shows a hint. */
   .sh-row.is-modified .sh-hint,
   .sh-row.is-limited .sh-hint,
+  .sh-row.is-highlighted .sh-hint,
   .sh-pair-row.is-modified .sh-hint,
   .sh-pair-row.is-limited .sh-hint {
     border: 1px solid var(--kc-divider);
@@ -973,6 +1023,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-row.is-modified .sh-hint.is-warn,
   .sh-row.is-limited .sh-hint.is-warn,
+  .sh-row.is-highlighted .sh-hint.is-warn,
   .sh-pair-row.is-modified .sh-hint.is-warn,
   .sh-pair-row.is-limited .sh-hint.is-warn {
     border-color: color-mix(in srgb, var(--warning-color, #ffa600) 42%, var(--kc-divider));
@@ -980,9 +1031,18 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-row.is-modified .sh-hint.is-ok,
   .sh-row.is-limited .sh-hint.is-ok,
+  .sh-row.is-highlighted .sh-hint.is-ok,
   .sh-pair-row.is-modified .sh-hint.is-ok,
   .sh-pair-row.is-limited .sh-hint.is-ok {
     border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));
+  }
+
+  .sh-row.is-modified .sh-hint.is-info,
+  .sh-row.is-limited .sh-hint.is-info,
+  .sh-row.is-highlighted .sh-hint.is-info,
+  .sh-pair-row.is-modified .sh-hint.is-info,
+  .sh-pair-row.is-limited .sh-hint.is-info {
+    border-color: color-mix(in srgb, var(--info-color, #039be5) 40%, var(--kc-divider));
   }
 
   /* Paired Min/Max & Start/End range row */
@@ -1012,11 +1072,11 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-pair-row.is-modified::before {
-    background: var(--primary-color, #03a9f4);
+    background: var(--kc-primary-icon);
   }
 
   .sh-pair-row.is-limited::before {
-    background: var(--warning-color, #ffa600);
+    background: var(--kc-warn-accent);
   }
 
   .sh-pair-head {
@@ -1025,12 +1085,14 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 4px 12px;
+    min-width: 0;
   }
 
   .sh-pair-summary {
     font-size: var(--kc-font-xs);
     font-weight: 400;
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .sh-pair-grid {
@@ -1041,6 +1103,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-pair-slot {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -1071,6 +1134,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 500;
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .sh-pair-slot-desc {
@@ -1167,6 +1231,7 @@ export const SETTINGS_CARD_STYLES = css`
     color: var(--kc-text-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
+    overflow-wrap: anywhere;
   }
 
   /* Clickable compact Hardware & Integration row value link */
@@ -1215,6 +1280,8 @@ export const SETTINGS_CARD_STYLES = css`
     justify-content: center;
     width: 34px;
     height: 36px;
+    margin: 0;
+    padding: 0;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-border-strong);
     background: var(--kc-surface-input);
@@ -1229,7 +1296,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-step-btn:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
     background: var(--kc-hover-bg);
   }
 
@@ -1242,6 +1309,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 68px;
     min-height: 36px;
     height: 36px;
+    margin: 0;
     padding: 0 6px;
     border-radius: var(--kc-radius-m);
     text-align: center;
@@ -1277,10 +1345,12 @@ export const SETTINGS_CARD_STYLES = css`
     align-items: center;
     width: 46px;
     height: 26px;
+    margin: 0;
     padding: 3px;
     border-radius: 999px;
-    border: 1.5px solid var(--secondary-text-color);
+    border: 1.5px solid var(--kc-text-muted);
     background: var(--kc-surface-recessed);
+    font: inherit;
     cursor: pointer;
     flex-shrink: 0;
     transition: background-color 0.16s ease, border-color 0.16s ease;
@@ -1300,7 +1370,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 17px;
     height: 17px;
     border-radius: 999px;
-    background: var(--secondary-text-color);
+    background: var(--kc-text-muted);
     transform: translateX(0);
     transition: transform 0.16s ease, background-color 0.16s ease;
   }
@@ -1311,14 +1381,17 @@ export const SETTINGS_CARD_STYLES = css`
     transform: translateX(20px);
   }
 
+  .sh-switch-btn.is-on:dir(rtl) .sh-switch-thumb,
   :host(:dir(rtl)) .sh-switch-btn.is-on .sh-switch-thumb {
     transform: translateX(-20px);
   }
 
+  .sh-inactive-chevron:dir(rtl),
   :host(:dir(rtl)) .sh-inactive-chevron {
     transform: rotate(180deg);
   }
 
+  .sh-inactive-block[open]:dir(rtl) .sh-inactive-chevron,
   :host(:dir(rtl)) .sh-inactive-block[open] .sh-inactive-chevron {
     transform: rotate(90deg);
   }
@@ -1327,6 +1400,7 @@ export const SETTINGS_CARD_STYLES = css`
     max-width: 210px;
     min-height: 36px;
     height: 36px;
+    margin: 0;
     border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
     font-weight: 400;
@@ -1336,6 +1410,7 @@ export const SETTINGS_CARD_STYLES = css`
     width: 112px;
     min-height: 36px;
     height: 36px;
+    margin: 0;
     padding: 0 8px;
     border-radius: var(--kc-radius-m);
     font-size: var(--kc-font-s);
@@ -1347,6 +1422,7 @@ export const SETTINGS_CARD_STYLES = css`
     border-radius: var(--kc-radius-m);
     background: transparent;
     color: var(--kc-text-muted);
+    font: inherit;
     --mdc-icon-size: 16px;
   }
 
@@ -1373,6 +1449,7 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-shift-active {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1395,6 +1472,7 @@ export const SETTINGS_CARD_STYLES = css`
     line-height: 1.35;
     --mdc-icon-size: 16px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .sh-shift-active-text ha-icon {
@@ -1418,11 +1496,12 @@ export const SETTINGS_CARD_STYLES = css`
   }
 
   .sh-shift-toggle-btn.is-active {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
     background: var(--kc-hover-bg);
   }
 
   .sh-shift-panel {
+    box-sizing: border-box;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -1445,6 +1524,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.45;
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .sh-shift-inputs {
@@ -1467,13 +1547,19 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     color: var(--kc-text-muted);
     line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .sh-shift-error {
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.35;
-    color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color));
+    color: color-mix(
+      in srgb,
+      var(--error-color, #e53935) 74%,
+      var(--primary-text-color, #212121)
+    );
+    overflow-wrap: anywhere;
   }
 
   .sh-shift-actions {
@@ -1516,6 +1602,7 @@ export const SETTINGS_CARD_STYLES = css`
 
   /* Export / Import drawer (0 px when collapsed) */
   .sh-drawer {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -1546,6 +1633,8 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     color: var(--primary-text-color);
     --mdc-icon-size: 16px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .sh-drawer-hint {
@@ -1567,10 +1656,12 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-import-textarea {
     width: 100%;
     min-height: 92px;
+    height: auto;
+    margin: 0;
     padding: 8px 10px;
     box-sizing: border-box;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 12px;
+    font-size: var(--kc-font-xs);
     line-height: 1.4;
     resize: vertical;
   }
@@ -1586,10 +1677,11 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-file-label:focus-within {
     outline: var(--kc-focus-ring);
     outline-offset: 2px;
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
   }
 
   .sh-diff-table-wrap {
+    box-sizing: border-box;
     width: 100%;
     overflow-x: auto;
     min-width: 0;
@@ -1632,28 +1724,33 @@ export const SETTINGS_CARD_STYLES = css`
     margin: 4px 0 0;
     padding-inline-start: 18px;
     font-size: var(--kc-font-xs);
+    overflow-wrap: anywhere;
   }
 
   .sh-link-btn {
     gap: 6px;
     min-height: 36px;
-    height: 36px;
-    padding: 0 14px;
+    padding-block: 7px 5px;
+    padding-inline: 14px;
     border-radius: var(--kc-radius-pill);
     text-decoration: none;
     font-size: var(--kc-font-s);
     font-weight: 500;
-    line-height: 1;
+    line-height: 1.2;
     white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
     flex-shrink: 0;
   }
 
-  .sh-link-btn ha-icon {
-    transform: none;
+  .sh-link-btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .sh-link-btn.is-active {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
     background: var(--kc-hover-bg);
   }
 
@@ -1678,7 +1775,7 @@ export const SETTINGS_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 400;
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 17px;
   }
 
@@ -1762,17 +1859,18 @@ export const SETTINGS_CARD_STYLES = css`
     font-weight: 500;
     color: var(--primary-text-color);
     --mdc-icon-size: 15px;
+    overflow-wrap: anywhere;
   }
 
   .sh-unconfigured-title ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     flex-shrink: 0;
   }
 
   .sh-unconfigured-hint {
     font-size: var(--kc-font-xs);
     font-weight: 400;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1877,17 +1975,62 @@ export const SETTINGS_CARD_STYLES = css`
     .sh-step-btn,
     .sh-switch-btn,
     .sh-switch-thumb,
-    .sh-icon-btn,
-    .sh-link-btn,
-    .sh-context-nav-btn,
     .sh-hw-link,
-    .sh-row,
     .sh-row.is-highlighted,
-    .sh-pair-slot,
     .sh-pair-slot.is-highlighted,
     .sh-inactive-chevron,
     .sh-unconfigured-chevron {
       transition: none;
+    }
+  }
+
+  /* Keep custom switch thumbs and gutter indicators visible in Forced Colors (High Contrast) mode. */
+  @media (forced-colors: active) {
+    .sh-switch-btn {
+      border-color: ButtonText;
+    }
+
+    .sh-switch-thumb {
+      box-sizing: border-box;
+      background: ButtonText;
+      border: 2px solid ButtonText;
+    }
+
+    .sh-switch-btn.is-on {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .sh-switch-btn.is-on .sh-switch-thumb {
+      background: HighlightText;
+      border-color: HighlightText;
+    }
+
+    .sh-switch-btn:disabled {
+      border-color: GrayText;
+    }
+
+    .sh-switch-btn:disabled .sh-switch-thumb {
+      background: GrayText;
+      border-color: GrayText;
+    }
+
+    .sh-switch-btn.is-on:disabled {
+      background: GrayText;
+      border-color: GrayText;
+    }
+
+    .sh-switch-btn.is-on:disabled .sh-switch-thumb {
+      background: Canvas;
+      border-color: Canvas;
+    }
+
+    .sh-row.is-modified::before,
+    .sh-row.is-limited::before,
+    .sh-row.is-highlighted::before,
+    .sh-pair-row.is-modified::before,
+    .sh-pair-row.is-limited::before {
+      border-inline-start: 3px solid Highlight;
     }
   }
 `;

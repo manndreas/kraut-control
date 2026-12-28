@@ -3,8 +3,9 @@
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md` (`KC_TOKENS`, `KC_CARD_CHROME_STYLES`,
  * `KC_BUTTON_STYLES`, `KC_ALERT_STYLES`, MDI-only icons, WCAG 2.1 AA contrast
- * in Light & Dark themes, `>= 12px` typography floor, `>= 28px` touch targets,
- * `prefers-reduced-motion`, and zero-overflow responsiveness down to `360px`).
+ * in Light & Dark themes, `>= 12px` typography floor, `>= 24px` touch targets,
+ * RTL logical layout, `prefers-reduced-motion`, `forced-colors`, and
+ * zero-overflow responsiveness down to `360px`).
  */
 
 import { css } from "lit";
@@ -46,7 +47,6 @@ export const CURING_CARD_STYLES = css`
     margin-top: 0;
     align-items: center;
     justify-content: flex-start;
-    gap: 8px;
   }
 
   .cur-burp-banner ha-icon {
@@ -58,7 +58,7 @@ export const CURING_CARD_STYLES = css`
   .cur-burp-banner-text {
     font-weight: 500;
     min-width: 0;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   /* ── Drying 60/60 Equilibrium & Curing Context Blocks ──────────────────── */
@@ -86,18 +86,23 @@ export const CURING_CARD_STYLES = css`
 
   .cur-drying-ident {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
+    max-width: 100%;
     min-height: 28px;
-    padding: 2px 6px 2px 0;
-    margin: -2px 0;
+    padding-block: 2px;
+    padding-inline: 0 6px;
+    margin-block: -2px;
+    margin-inline: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
     color: inherit;
-    font-family: inherit;
-    text-align: left;
+    font: inherit;
+    text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
@@ -124,10 +129,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-drying-title {
+    min-width: 0;
     font-size: var(--kc-font-subhead);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .cur-drying-sub {
@@ -135,7 +142,7 @@ export const CURING_CARD_STYLES = css`
     line-height: 1.38;
     min-height: 1.38em;
     color: var(--secondary-text-color);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   .cur-day-meta {
@@ -144,7 +151,7 @@ export const CURING_CARD_STYLES = css`
     align-items: flex-end;
     gap: 2px;
     flex-shrink: 0;
-    text-align: right;
+    text-align: end;
     padding-top: 2px;
   }
 
@@ -171,6 +178,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-track {
+    box-sizing: border-box;
     flex: 1 1 0%;
     min-width: 60px;
     height: 8px;
@@ -183,7 +191,11 @@ export const CURING_CARD_STYLES = css`
   .cur-eq-fill {
     height: 100%;
     border-radius: var(--kc-radius-pill);
-    background: color-mix(in srgb, var(--info-color, #0ea5e9) 76%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--info-color, #0ea5e9) 76%,
+      var(--primary-text-color, #212121)
+    );
     transition: width 0.25s ease;
   }
 
@@ -192,15 +204,19 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-fill.is-ok {
-    background: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 74%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-eq-fill.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 64%, var(--primary-text-color));
+    background: var(--kc-warn-accent);
   }
 
   .cur-eq-fill.is-muted {
-    background: var(--secondary-text-color);
+    background: var(--kc-text-muted);
   }
 
   .cur-eq-hours {
@@ -223,7 +239,12 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-eq-hours.is-ok ha-icon {
-    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+    color: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 62%,
+      var(--primary-text-color, #212121)
+    );
+    flex-shrink: 0;
   }
 
   /* ── 60/60 Target Check Chips ──────────────────────────────────────────── */
@@ -235,28 +256,30 @@ export const CURING_CARD_STYLES = css`
 
   .cur-check-chip {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
     min-width: 0;
     min-height: 44px;
+    margin: 0;
     padding: 6px 10px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-xs);
     line-height: 1.3;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease, border-color 0.15s ease;
   }
 
   .cur-check-chip:hover:not(:disabled) {
     background: var(--kc-hover-bg);
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
   }
 
   .cur-check-chip:disabled {
@@ -322,19 +345,23 @@ export const CURING_CARD_STYLES = css`
   .cur-check-icon {
     --mdc-icon-size: 16px;
     flex-shrink: 0;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .cur-check-chip.is-ok .cur-check-icon {
-    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+    color: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 62%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-check-chip.is-low .cur-check-icon {
-    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color, #212121));
   }
 
   .cur-check-chip.is-high .cur-check-icon {
-    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .cur-next-step {
@@ -392,6 +419,7 @@ export const CURING_CARD_STYLES = css`
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     color: var(--secondary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .cur-add-jar-btn {
@@ -406,6 +434,7 @@ export const CURING_CARD_STYLES = css`
   .cur-jars {
     display: flex;
     flex-direction: column;
+    min-width: 0;
   }
 
   /* Identical padding & zero vertical margin across normal and burp-needed states prevent RH-threshold CLS. */
@@ -413,6 +442,7 @@ export const CURING_CARD_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
     padding: 10px 8px;
     margin-inline: -8px;
     border-radius: var(--kc-radius-s);
@@ -460,7 +490,7 @@ export const CURING_CARD_STYLES = css`
   .cur-jar-icon {
     --mdc-icon-size: 18px;
     flex-shrink: 0;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .cur-jar-icon.is-error {
@@ -468,29 +498,33 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-icon.is-ok {
-    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+    color: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 62%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-jar-icon.is-warn {
-    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
   }
 
   .cur-jar-icon.is-info {
-    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color, #212121));
   }
 
   .cur-jar-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Pill text stays in --primary-text-color for > 10:1 WCAG AA contrast (tints from KC_CHIP_STYLES). */
+  /* Pill text stays in --primary-text-color for > 10:1 WCAG AA contrast (tints & optical block padding from KC_CHIP_STYLES). */
   .cur-status-pill {
     gap: 4px;
     min-height: 28px;
-    padding: 5px 10px 3px;
-    line-height: 1.2;
+    padding-inline: 10px;
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -502,6 +536,7 @@ export const CURING_CARD_STYLES = css`
     justify-content: space-between;
     flex-wrap: nowrap;
     gap: 6px 10px;
+    min-width: 0;
   }
 
   .cur-jar-left {
@@ -509,20 +544,24 @@ export const CURING_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .cur-jar-rh-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-width: 28px;
     min-height: 30px;
     padding: 2px 6px;
-    margin-left: -6px;
+    margin: 0;
+    margin-inline-start: -6px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-l);
     font-weight: 700;
     line-height: 1.2;
@@ -547,25 +586,30 @@ export const CURING_CARD_STYLES = css`
 
   /* 55% error mix ensures >= 6.2:1 Dark and >= 7.4:1 Light WCAG AA contrast. */
   .cur-jar-rh-btn.is-error {
-    color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--error-color, #e53935) 55%, var(--primary-text-color, #212121));
   }
 
   .cur-jar-rh-btn.is-muted {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .cur-jar-temp-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     min-height: 28px;
+    max-width: 100%;
+    margin: 0;
+    /* +1px top / -1px bottom optical offset matches .kc-chip Roboto cap-height centering. */
     padding: 4px 10px 2px;
     border-radius: var(--kc-radius-pill);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.2;
@@ -575,7 +619,14 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-temp-btn ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 14px);
+    height: var(--mdc-icon-size, 14px);
+    line-height: 1;
     transform: translateY(-1px);
+    flex-shrink: 0;
   }
 
   .cur-jar-temp-btn ha-icon:not(.cur-drill-icon) {
@@ -589,7 +640,7 @@ export const CURING_CARD_STYLES = css`
 
   .cur-jar-temp-btn:hover:not(:disabled) {
     background: var(--kc-hover-bg);
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
   }
 
   .cur-jar-temp-btn:disabled {
@@ -602,7 +653,7 @@ export const CURING_CARD_STYLES = css`
     flex-wrap: nowrap;
     gap: 4px;
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     line-height: 1.3;
     margin-inline-start: auto;
     white-space: nowrap;
@@ -617,7 +668,7 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-jar-target-burp.is-alert {
-    color: color-mix(in srgb, #d97706 42%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--warning-color, #d97706) 42%, var(--primary-text-color, #212121));
   }
 
   /* ── Curing RH Bullet-Gauge (55% stall + 58–62% sweet spot + Burp marker) */
@@ -632,11 +683,15 @@ export const CURING_CARD_STYLES = css`
 
   button.cur-gauge {
     appearance: none;
+    box-sizing: border-box;
     height: auto;
     min-height: 24px;
+    margin: 0;
     padding: 0;
     border: none;
     background: transparent;
+    color: inherit;
+    font: inherit;
     border-radius: var(--kc-radius-pill);
   }
 
@@ -644,6 +699,7 @@ export const CURING_CARD_STYLES = css`
     cursor: pointer;
   }
 
+  /* Physical left/right match bullet_gauge.ts LTR percentage coordinates. */
   .cur-gauge-too-dry {
     position: absolute;
     top: 0;
@@ -667,25 +723,47 @@ export const CURING_CARD_STYLES = css`
     height: 14px;
     transform: translate(-50%, -50%);
     border-radius: 1px;
-    background: color-mix(in srgb, var(--error-color, #e53935) 86%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--error-color, #e53935) 86%,
+      var(--primary-text-color, #212121)
+    );
+    box-shadow: 0 0 0 1px var(--kc-surface-card);
     pointer-events: none;
     z-index: 1;
   }
 
+  .cur-gauge-needle {
+    background: var(--kc-text-muted);
+  }
+
+  /* Deepen mixes so needles clear >= 3:1 even directly over tinted optimal/danger/too-dry gauge zones. */
   .cur-gauge-needle.is-ok {
-    background: color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 62%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-gauge-needle.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 86%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--error-color, #e53935) 86%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-gauge-needle.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 64%, var(--primary-text-color));
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #f59e0b) 52%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .cur-gauge-needle.is-info {
-    background: color-mix(in srgb, var(--info-color, #3b82f6) 76%, var(--primary-text-color));
+    background: color-mix(in srgb, var(--info-color, #3b82f6) 66%, var(--primary-text-color, #212121));
   }
 
   /* Flat unbordered legend row documenting every color drawn in the RH bullet gauge. */
@@ -722,9 +800,11 @@ export const CURING_CARD_STYLES = css`
 
   .cur-legend-swatch.is-optimal {
     background: color-mix(in srgb, var(--success-color, #10b981) 42%, transparent);
-    border: 1px solid var(--success-color, #10b981);
+    border: 1px solid
+      color-mix(in srgb, var(--success-color, #10b981) 74%, var(--primary-text-color, #212121));
   }
 
+  /* Physical border-left mirrors the burp tick on the left edge of the LTR danger zone. */
   .cur-legend-swatch.is-burp {
     background: color-mix(in srgb, var(--error-color, #e53935) 30%, transparent);
     border-left: 2px solid var(--error-color, #e53935);
@@ -736,7 +816,7 @@ export const CURING_CARD_STYLES = css`
     gap: 5px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .cur-jar-meta ha-icon {
@@ -748,26 +828,36 @@ export const CURING_CARD_STYLES = css`
     display: flex;
     align-items: flex-start;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.38;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .cur-jar-hint ha-icon {
     --mdc-icon-size: 15px;
-    color: color-mix(in srgb, #d97706 60%, var(--primary-text-color));
+    color: var(--kc-warn-accent);
     flex-shrink: 0;
     margin-top: 1px;
   }
 
   /* ── Inline Burp Selection & Confirmation Panel ────────────────────────── */
   .cur-burp-panel {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
+    max-width: 100%;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 38%, var(--kc-divider));
+    border: 1px solid
+      color-mix(
+        in srgb,
+        var(--primary-color, #03a9f4) 38%,
+        var(--kc-divider, rgba(127, 127, 127, 0.24))
+      );
     background: var(--kc-surface-recessed);
   }
 
@@ -783,19 +873,42 @@ export const CURING_CARD_STYLES = css`
     gap: 6px;
   }
 
-  .cur-burp-pick-chip {
+  /* Match .kc-chip.is-filter specificity (0,2,0) so 32px target height is not clobbered by tokens.ts. */
+  .kc-chip.cur-burp-pick-chip {
     min-height: 32px;
     border-color: var(--kc-border-strong);
     background: var(--kc-surface-card);
     --mdc-icon-size: 15px;
   }
 
-  .cur-burp-pick-chip:hover:not(:disabled) {
-    background: var(--kc-surface-card);
+  .kc-chip.cur-burp-pick-chip > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .cur-burp-pick-chip[aria-pressed="true"] ha-icon {
+  .kc-chip.cur-burp-pick-chip:hover:not(:disabled) {
+    border-color: var(--kc-primary-icon);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, var(--kc-surface-card, #fff));
+  }
+
+  .kc-chip.cur-burp-pick-chip[aria-pressed="true"] {
+    border-color: var(--kc-primary-icon);
+  }
+
+  .kc-chip.cur-burp-pick-chip[aria-pressed="true"]:hover:not(:disabled) {
+    border-color: var(--kc-primary-icon);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, var(--kc-surface-card, #fff));
+  }
+
+  .kc-chip.cur-burp-pick-chip[aria-pressed="true"] ha-icon {
     color: var(--kc-primary-icon);
+  }
+
+  .kc-chip.cur-burp-pick-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .cur-burp-warn {
@@ -807,7 +920,7 @@ export const CURING_CARD_STYLES = css`
     line-height: 1.4;
     min-height: 1.4em;
     color: var(--kc-text-muted);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   .cur-burp-panel-actions {
@@ -841,13 +954,17 @@ export const CURING_CARD_STYLES = css`
   }
 
   .cur-footer-hint ha-icon {
-    color: color-mix(in srgb, var(--success-color, #10b981) 62%, var(--primary-text-color));
+    color: color-mix(
+      in srgb,
+      var(--success-color, #10b981) 62%,
+      var(--primary-text-color, #212121)
+    );
     flex-shrink: 0;
   }
 
   /* Match 36px height across kc-btn-secondary (idle) and kc-btn-tonal (burp due) for 0px CLS. */
   .cur-burp-log-btn {
-    margin-left: auto;
+    margin-inline-start: auto;
     min-height: 36px;
     gap: 6px;
     white-space: nowrap;
@@ -904,7 +1021,7 @@ export const CURING_CARD_STYLES = css`
 
     .cur-burp-log-btn {
       width: 100%;
-      margin-left: 0;
+      margin-inline-start: 0;
       justify-content: center;
     }
 
@@ -914,6 +1031,25 @@ export const CURING_CARD_STYLES = css`
 
     .cur-burp-panel-actions > button {
       flex: 1 1 auto;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .cur-eq-track {
+      border: 1px solid CanvasText;
+    }
+
+    .cur-eq-fill {
+      background: Highlight;
+    }
+
+    .cur-gauge-burp-tick {
+      background: CanvasText;
+    }
+
+    .cur-gauge-needle {
+      background: Highlight;
+      border-color: Canvas;
     }
   }
 

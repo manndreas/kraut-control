@@ -101,7 +101,7 @@ export const CURING_CARD_I18N = {
     "burp_banner_multi": "Lüften nötig ({count}): {names}",
     "drying_title": "60/60-Gleichgewicht",
     "drying_tooltip_label": "Über das 60/60-Gleichgewicht",
-    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high} % rF (aktives Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15 Min. oder sofort über {limit} % rF auf 0 Std. zurück.",
+    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high} % rF (aktives Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15 Min. oder sofort über {limit} % rF auf 0 Std. zurück.",
     "drying_day": "Tag {day}",
     "drying_day_target": "{min}–{max} Tage",
     "eq_hours_progress": "{hours} / {target} Std.",

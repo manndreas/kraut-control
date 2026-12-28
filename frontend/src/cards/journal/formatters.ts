@@ -3,7 +3,7 @@
  * `custom:kraut-control-journal-card`.
  */
 
-import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import {
   formatClimateContext,
   formatDecimal,
@@ -16,6 +16,7 @@ import {
 } from "../../shared/trichome.ts";
 import type {
   JournalCameraMeta,
+  JournalMediaSource,
   JournalRunSummary,
   JournalTagMeta,
   JournalTimelineItem,
@@ -44,13 +45,26 @@ export const MAX_JOURNAL_TAGS = 8;
 const MAX_JOURNAL_TAG_LENGTH = 32;
 export const PHOTO_PICKER_PAGE_SIZE = 24;
 
+export type JournalPresetTagId =
+  | "note"
+  | "watering_feeding"
+  | "training"
+  | "defoliation"
+  | "transplant"
+  | "ipm"
+  | "milestone"
+  | "trichome_check"
+  | "ai_check"
+  | "snapshot"
+  | "phase_change";
+
 export type LightboxPhotoRemovalMode = "unlink_shared" | "delete_keep_entry" | "delete_permanent";
 
 export interface LightboxMedia {
   path: string;
   entryId: string | null;
   filePath: string | null;
-  source?: "camera" | "upload";
+  source?: JournalMediaSource;
   title: string;
   subtitle: string;
   snapshotIndex: number | null;
@@ -94,6 +108,19 @@ export interface EntryEditDraft extends JournalEntryDraft {
   mediaTimelapseExclusions: Record<string, boolean>;
 }
 
+const _DEFAULT_TAG_COLOR = "#607d8b";
+const _MEDIA_TAG_COLOR = "#00acc1";
+const _DEFAULT_TAG_ICON = "mdi:tag-outline";
+
+function _trimStr(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _safeNonNegativeInt(value: number | null | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.trunc(value);
+}
+
 /** Return a clean initial draft for the New Entry composer. */
 export function createDefaultComposerDraft(): JournalEntryDraft {
   return {
@@ -123,14 +150,10 @@ export function entryDraftHasContent(opts: {
   trichomesProvided?: boolean;
   tags?: readonly string[] | null;
 }): boolean {
-  return Boolean(
-    opts.text?.trim() ||
-      opts.body?.trim() ||
-      (opts.snapshotCount ?? 0) > 0 ||
-      opts.attachLivePhoto ||
-      opts.trichomesProvided ||
-      opts.tags?.includes("phase_change"),
-  );
+  if (_trimStr(opts.text) || _trimStr(opts.body)) return true;
+  if (_safeNonNegativeInt(opts.snapshotCount) > 0) return true;
+  if (opts.attachLivePhoto || opts.trichomesProvided) return true;
+  return Boolean(opts.tags?.some((tag) => _trimStr(tag).toLowerCase() === "phase_change"));
 }
 
 /**
@@ -138,27 +161,52 @@ export function entryDraftHasContent(opts: {
  * neutral (note), botanical green (plant care / phase), water blue (feeding),
  * warm amber (milestones / checks / IPM), cyan (media), and violet (AI).
  */
-export const TAG_COLORS: Readonly<Record<string, string>> = {
-  note: "#607d8b",
-  watering_feeding: "#039be5",
-  training: "#43a047",
-  defoliation: "#43a047",
-  transplant: "#43a047",
-  ipm: "#d97706",
-  milestone: "#d97706",
-  trichome_check: "#d97706",
-  ai_check: "#7e57c2",
-  snapshot: "#00acc1",
-  phase_change: "#10b981",
-};
+// Null-prototype frozen map blocks Object.prototype leaks and runtime mutation.
+export const TAG_COLORS: Readonly<Record<JournalPresetTagId, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<JournalPresetTagId, string>, {
+    note: "#607d8b",
+    watering_feeding: "#039be5",
+    training: "#43a047",
+    defoliation: "#43a047",
+    transplant: "#43a047",
+    ipm: "#d97706",
+    milestone: "#d97706",
+    trichome_check: "#d97706",
+    ai_check: "#7e57c2",
+    snapshot: "#00acc1",
+    phase_change: "#10b981",
+  } as const satisfies Readonly<Record<JournalPresetTagId, string>>),
+);
 
-const PRIMARY_QUICK_TAG_IDS: ReadonlySet<string> = new Set([
+const _PRIMARY_QUICK_TAG_IDS: ReadonlySet<string> = new Set<JournalPresetTagId>([
   "note",
   "watering_feeding",
   "training",
   "defoliation",
   "trichome_check",
 ]);
+const _PRIMARY_QUICK_TAG_LIMIT = _PRIMARY_QUICK_TAG_IDS.size;
+
+// Keep keys and MDI icons aligned with Python `_JOURNAL_TAG_ICONS` in `widgets/journal.py`.
+const _TAG_ICONS: Readonly<Record<JournalPresetTagId, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<JournalPresetTagId, string>, {
+    note: "mdi:note-text-outline",
+    watering_feeding: "mdi:watering-can-outline",
+    training: "mdi:content-cut",
+    defoliation: "mdi:leaf-off",
+    transplant: "mdi:pot-outline",
+    ipm: "mdi:shield-bug-outline",
+    milestone: "mdi:flag-variant-outline",
+    trichome_check: "mdi:magnify",
+    ai_check: "mdi:creation",
+    snapshot: "mdi:camera-outline",
+    phase_change: "mdi:sprout-outline",
+  } as const satisfies Readonly<Record<JournalPresetTagId, string>>),
+);
+
+function _isPresetTagId(key: string): key is JournalPresetTagId {
+  return Object.hasOwn(TAG_COLORS, key);
+}
 
 /** Partition preset tags into always-visible quick tags vs. collapsed overflow tags. */
 export function partitionPresetTags(
@@ -166,15 +214,19 @@ export function partitionPresetTags(
   selectedTags: readonly string[],
   expanded: boolean,
 ): { visiblePresets: JournalTagMeta[]; hiddenCount: number } {
-  if (expanded || presetTags.length <= 5) {
+  if (expanded || presetTags.length <= _PRIMARY_QUICK_TAG_LIMIT) {
     return { visiblePresets: [...presetTags], hiddenCount: 0 };
   }
-  const selectedLower = new Set(selectedTags.map((t) => t.toLowerCase()));
+  const selectedLower = new Set<string>();
+  for (const tag of selectedTags) {
+    const clean = normalizeTagInput(tag).toLowerCase();
+    if (clean) selectedLower.add(clean);
+  }
   const visiblePresets: JournalTagMeta[] = [];
   let hiddenCount = 0;
   for (const tag of presetTags) {
-    const idLower = tag.id.toLowerCase();
-    if (PRIMARY_QUICK_TAG_IDS.has(idLower) || selectedLower.has(idLower)) {
+    const idLower = normalizeTagInput(tag.id).toLowerCase();
+    if (_PRIMARY_QUICK_TAG_IDS.has(idLower) || selectedLower.has(idLower)) {
       visiblePresets.push(tag);
     } else {
       hiddenCount += 1;
@@ -183,39 +235,26 @@ export function partitionPresetTags(
   // Fallback when custom/sparse preset lists contain none of the default quick tag IDs.
   if (visiblePresets.length === 0) {
     return {
-      visiblePresets: presetTags.slice(0, 5),
-      hiddenCount: Math.max(0, presetTags.length - 5),
+      visiblePresets: presetTags.slice(0, _PRIMARY_QUICK_TAG_LIMIT),
+      hiddenCount: presetTags.length - _PRIMARY_QUICK_TAG_LIMIT,
     };
   }
   return { visiblePresets, hiddenCount };
 }
 
-const TAG_ICONS: Readonly<Record<string, string>> = {
-  note: "mdi:note-text-outline",
-  watering_feeding: "mdi:watering-can-outline",
-  training: "mdi:content-cut",
-  defoliation: "mdi:leaf-off",
-  transplant: "mdi:pot-outline",
-  ipm: "mdi:shield-bug-outline",
-  milestone: "mdi:flag-variant-outline",
-  trichome_check: "mdi:magnify",
-  ai_check: "mdi:creation",
-  snapshot: "mdi:camera-outline",
-  phase_change: "mdi:sprout-outline",
-};
-
 /** Resolve the semantic MDI icon for a preset or custom journal tag. */
 export function tagIcon(tag: string | null | undefined, explicit?: string | null): string {
-  const trimmed = explicit?.trim();
+  const trimmed = _trimStr(explicit);
   if (trimmed) return trimmed;
-  if (!tag) return "mdi:tag-outline";
-  return Object.hasOwn(TAG_ICONS, tag) ? TAG_ICONS[tag] : "mdi:tag-outline";
+  const key = _trimStr(tag).toLowerCase();
+  return _isPresetTagId(key) ? _TAG_ICONS[key] : _DEFAULT_TAG_ICON;
 }
 
 /** Resolve the accent color for a preset or custom journal tag. */
 export function tagColor(tag: string | null | undefined, hasMedia = false): string {
-  if (tag && Object.hasOwn(TAG_COLORS, tag)) return TAG_COLORS[tag];
-  return hasMedia ? "#00acc1" : "#607d8b";
+  const key = _trimStr(tag).toLowerCase();
+  if (_isPresetTagId(key)) return TAG_COLORS[key];
+  return hasMedia ? _MEDIA_TAG_COLOR : _DEFAULT_TAG_COLOR;
 }
 
 /** Classify whether removing `filePath` from `entryId` unlinks a shared reference or deletes the file. */
@@ -224,20 +263,28 @@ export function classifyPhotoRemoval(
   entryId: string | null | undefined,
   filePath: string | null | undefined,
 ): LightboxPhotoRemovalMode {
-  if (!entryId || !filePath) return "delete_permanent";
+  const cleanEntryId = _trimStr(entryId);
+  const cleanFilePath = _trimStr(filePath);
+  if (!cleanEntryId || !cleanFilePath) return "delete_permanent";
   const otherRefs = timeline.some(
-    (e) => e.entry_id !== entryId && e.media?.some((m) => m.file_path === filePath),
+    (entry) =>
+      _trimStr(entry.entry_id) !== cleanEntryId &&
+      Boolean(entry.media?.some((media) => _trimStr(media.file_path) === cleanFilePath)),
   );
   if (otherRefs) return "unlink_shared";
-  const entry = timeline.find((e) => e.entry_id === entryId);
+  const entry = timeline.find((item) => _trimStr(item.entry_id) === cleanEntryId);
   if (!entry) return "delete_permanent";
-  const remainingPaths = (entry.media || [])
-    .map((m) => m.file_path)
-    .filter((fp) => fp !== filePath);
+  let remainingPhotoCount = 0;
+  for (const media of entry.media ?? []) {
+    const mediaPath = _trimStr(media.file_path);
+    if (mediaPath && mediaPath !== cleanFilePath) {
+      remainingPhotoCount += 1;
+    }
+  }
   const hasOtherContent = entryDraftHasContent({
     text: entry.text,
     body: entry.body,
-    snapshotCount: remainingPaths.length,
+    snapshotCount: remainingPhotoCount,
     trichomesProvided: Boolean(entry.trichome_reading),
     tags: entry.tags,
   });
@@ -246,7 +293,14 @@ export function classifyPhotoRemoval(
 
 /** Normalize one user-entered tag string, collapsing whitespace and bounding length. */
 export function normalizeTagInput(raw: string): string {
-  return raw.trim().replace(/\s+/g, " ").slice(0, MAX_JOURNAL_TAG_LENGTH).trim();
+  const collapsed = _trimStr(raw).replace(/\s+/g, " ");
+  let bounded = collapsed.slice(0, MAX_JOURNAL_TAG_LENGTH);
+  // Drop a trailing unpaired UTF-16 high surrogate when a multi-byte glyph straddles the cap.
+  const lastCode = bounded.charCodeAt(bounded.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    bounded = bounded.slice(0, -1);
+  }
+  return bounded.trim();
 }
 
 /** Toggle a tag in a tag list (case-insensitively), enforcing `MAX_JOURNAL_TAGS`. */
@@ -254,11 +308,13 @@ export function toggleTagInList(tags: readonly string[], targetTag: string): str
   const clean = normalizeTagInput(targetTag);
   if (!clean) return [...tags];
   const targetLower = clean.toLowerCase();
-  if (tags.some((t) => t.toLowerCase() === targetLower)) {
-    return tags.filter((t) => t.toLowerCase() !== targetLower);
+  if (tags.some((t) => normalizeTagInput(t).toLowerCase() === targetLower)) {
+    return tags.filter((t) => normalizeTagInput(t).toLowerCase() !== targetLower);
   }
   if (tags.length >= MAX_JOURNAL_TAGS) return [...tags];
-  return [...tags, clean];
+  // Canonicalize preset tag IDs to lowercase to stay in sync with backend tag normalization.
+  const canonical = _isPresetTagId(targetLower) ? targetLower : clean;
+  return [...tags, canonical];
 }
 
 /** Append one or more comma-separated tags (deduplicated case-insensitively) up to the cap. */
@@ -267,18 +323,31 @@ export function addTagsToList(
   rawInput: string,
   presetTags?: readonly JournalTagMeta[],
 ): string[] {
+  const next = [...tags];
+  if (!_trimStr(rawInput)) return next;
   const presetByLower = new Map<string, string>();
-  for (const p of presetTags || []) {
-    presetByLower.set(p.id.toLowerCase(), p.id);
+  for (const id of Object.keys(_TAG_ICONS)) {
+    presetByLower.set(id, id);
   }
-  for (const p of presetTags || []) {
-    const labelKey = normalizeTagInput(p.label || "").toLowerCase();
-    if (labelKey && !presetByLower.has(labelKey)) {
-      presetByLower.set(labelKey, p.id);
+  const safePresets = presetTags ?? [];
+  for (const p of safePresets) {
+    const id = normalizeTagInput(p.id);
+    if (id) {
+      presetByLower.set(id.toLowerCase(), id);
     }
   }
-  const next = [...tags];
-  const seen = new Set(next.map((t) => t.toLowerCase()));
+  for (const p of safePresets) {
+    const id = normalizeTagInput(p.id);
+    const labelKey = normalizeTagInput(p.label).toLowerCase();
+    if (id && labelKey && !presetByLower.has(labelKey)) {
+      presetByLower.set(labelKey, id);
+    }
+  }
+  const seen = new Set<string>();
+  for (const existing of next) {
+    const key = normalizeTagInput(existing).toLowerCase();
+    if (key) seen.add(key);
+  }
   for (const part of rawInput.split(",")) {
     const clean = normalizeTagInput(part);
     if (!clean) continue;
@@ -292,22 +361,31 @@ export function addTagsToList(
   return next;
 }
 
+/** Format a daily climate min/avg/max range using locale decimals and typographic minus. */
 export function formatRangeStat(
-  min: number | null,
-  avg: number | null,
-  max: number | null,
+  min: number | null | undefined,
+  avg: number | null | undefined,
+  max: number | null | undefined,
   decimals: number,
   unit: string,
-  lang = "en",
+  lang: string | null | undefined = "en",
 ): string | null {
-  if (avg === null) return null;
-  const fmt = (v: number) =>
-    decimals === 0 ? String(Math.round(v)) : formatDecimal(v, decimals, lang);
-  if (min !== null && max !== null && fmt(min) !== fmt(max)) {
-    const avgPrefix = isGermanLang(lang) ? "Ø" : "avg";
-    return `${fmt(min)}–${fmt(max)}${unit} (${avgPrefix} ${fmt(avg)}${unit})`;
+  if (typeof avg !== "number" || !Number.isFinite(avg)) return null;
+  const avgText = formatDecimal(avg, decimals, lang);
+  if (
+    typeof min === "number" &&
+    Number.isFinite(min) &&
+    typeof max === "number" &&
+    Number.isFinite(max)
+  ) {
+    const minText = formatDecimal(Math.min(min, max), decimals, lang);
+    const maxText = formatDecimal(Math.max(min, max), decimals, lang);
+    if (minText !== maxText) {
+      const avgPrefix = isGermanLang(lang) ? "Ø" : "avg";
+      return `${minText}–${maxText}${unit} (${avgPrefix} ${avgText}${unit})`;
+    }
   }
-  return `${fmt(avg)}${unit}`;
+  return `${avgText}${unit}`;
 }
 
 /** Return the canonical human-readable run label, keeping raw `run_id` as last-resort fallback. */
@@ -316,11 +394,27 @@ export function runDisplayLabel(run: {
   run_name?: string | null;
   run_id: string;
 }): string {
-  const dn = run.display_name?.trim();
-  if (dn) return dn;
-  const rn = run.run_name?.trim();
-  if (rn) return rn;
-  return run.run_id;
+  return _trimStr(run.display_name) || _trimStr(run.run_name) || _trimStr(run.run_id);
+}
+
+function _isSameRun(a: JournalRunSummary, b: JournalRunSummary): boolean {
+  if (a === b) return true;
+  const aSel = _trimStr(a.selector);
+  const bSel = _trimStr(b.selector);
+  if (aSel && bSel) return aSel === bSel;
+  const aId = _trimStr(a.run_id);
+  const bId = _trimStr(b.run_id);
+  return Boolean(aId && bId && aId === bId && a.status === b.status);
+}
+
+function _hasTimelapseMedia(media: {
+  has_timelapse?: boolean;
+  timelapse_url?: string | null;
+  timelapse_generate_url?: string | null;
+}): boolean {
+  return Boolean(
+    media.has_timelapse || _trimStr(media.timelapse_url) || _trimStr(media.timelapse_generate_url),
+  );
 }
 
 /** Build the truthful, scope-aware ZIP bundle summary for the export `<kc-tooltip>`. */
@@ -331,7 +425,7 @@ export function formatZipContentsSummary(opts: {
   scope: ExportScope;
   timelapseEnabled: boolean;
   includeHourly?: boolean;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  labels: JournalCardLabels;
 }): string {
   const {
     runs,
@@ -343,19 +437,17 @@ export function formatZipContentsSummary(opts: {
     labels: L,
   } = opts;
   const targets = scope === "all" && runs.length > 1 ? runs : [selectedRun];
-  const photoCount = targets.reduce((acc, r) => acc + Math.max(0, r.snapshot_count || 0), 0);
-  const hasRunTimelapse = (r: JournalRunSummary): boolean => {
-    if (r.has_timelapse || r.timelapse_generate_url) return true;
-    if (
-      r === selectedRun &&
-      selectedRunCameras?.some((cam) => Boolean(cam.has_timelapse || cam.timelapse_generate_url))
-    ) {
+  const photoCount = targets.reduce((acc, run) => acc + _safeNonNegativeInt(run.snapshot_count), 0);
+  const hasRunTimelapse = (run: JournalRunSummary): boolean => {
+    if (_hasTimelapseMedia(run)) return true;
+    // Match by selector/identity too because JSON WS payloads clone `selected_run` from `runs[]`.
+    if (_isSameRun(run, selectedRun) && selectedRunCameras?.some(_hasTimelapseMedia)) {
       return true;
     }
     // Backend explicitly sets `timelapse_generate_url: null` when < 2 eligible snapshots exist;
     // only fall back to `snapshot_count >= 2` when the field is absent on sparse payloads.
-    if (r.timelapse_generate_url === null) return false;
-    return (r.snapshot_count || 0) >= 2;
+    if (run.timelapse_generate_url !== undefined) return false;
+    return _safeNonNegativeInt(run.snapshot_count) >= 2;
   };
   const willIncludeTimelapse = timelapseEnabled && targets.some(hasRunTimelapse);
 
@@ -363,25 +455,24 @@ export function formatZipContentsSummary(opts: {
     photoCount === 1
       ? L.export_zip_photos_one
       : photoCount > 1
-        ? L.export_zip_photos_many.replace("{count}", String(photoCount))
+        ? L.export_zip_photos_many.replaceAll("{count}", String(photoCount))
         : "";
   const photosSep = photosLabel ? `, ${photosLabel}` : "";
   const csvSep = includeHourly ? ", climate.csv" : "";
 
   if (willIncludeTimelapse) {
+    const resolvedPhotos =
+      photosLabel || L.export_zip_photos_many.replaceAll("{count}", String(photoCount));
     return L.export_zip_with_timelapse
-      .replace("{csv_sep}", csvSep)
-      .replace(
-        "{photos}",
-        photosLabel || L.export_zip_photos_many.replace("{count}", String(photoCount)),
-      );
+      .replaceAll("{csv_sep}", () => csvSep)
+      .replaceAll("{photos}", () => resolvedPhotos);
   }
   if (!timelapseEnabled) {
     return L.export_zip_no_timelapse_disabled
-      .replace("{csv_sep}", csvSep)
-      .replace("{photos_sep}", photosSep);
+      .replaceAll("{csv_sep}", () => csvSep)
+      .replaceAll("{photos_sep}", () => photosSep);
   }
   return L.export_zip_no_timelapse_photos
-    .replace("{csv_sep}", csvSep)
-    .replace("{photos_sep}", photosSep);
+    .replaceAll("{csv_sep}", () => csvSep)
+    .replaceAll("{photos_sep}", () => photosSep);
 }

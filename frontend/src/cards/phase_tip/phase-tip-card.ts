@@ -11,7 +11,10 @@
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 
 import { WidgetDataController } from "../../controllers/widget_data.ts";
-import { PHASE_TIP_CARD_I18N } from "../../generated/i18n/phase_tip_card.ts";
+import {
+  PHASE_TIP_CARD_I18N,
+  type PhaseTipCardLabels,
+} from "../../generated/i18n/phase_tip_card.ts";
 import { isSafeHttpUrl } from "../../markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep, splitTrailingWordForWrap } from "../../shared/format.ts";
@@ -23,7 +26,12 @@ import {
   KC_KPI_TILE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
-import type { HomeAssistant, PhaseTipPayload, PhaseTipTarget } from "../../types.ts";
+import type {
+  HassEntityState,
+  HomeAssistant,
+  PhaseTipPayload,
+  PhaseTipTarget,
+} from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -33,13 +41,14 @@ import {
   renderCardEmptyState,
   renderCardErrorBox,
   renderCardHeader,
+  resolveCardLabels,
   resolveCardLang,
   resolveFieldGuidePath,
-  tCard,
 } from "../shared.ts";
 import {
   getPhaseVisualMeta,
   getTargetMetricIcon,
+  type PhaseVisualMeta,
   parseInlineMarkdown,
   splitAdvanceTip,
   stripRecipeFromPhaseTitle,
@@ -55,14 +64,217 @@ export interface PhaseTipCardConfig {
   language?: string;
 }
 
-function extractChapterNum(
-  chapterUrl: string | undefined,
-  chapterLabel: string | undefined,
+interface NormalizedTarget {
+  readonly key: PhaseTipTarget["key"] | undefined;
+  readonly label: string;
+  readonly value: string;
+  readonly detail: string;
+}
+
+interface NormalizedDeviation {
+  readonly label: string;
+  readonly configured: string;
+  readonly recommended: string;
+  readonly source: string;
+}
+
+interface NormalizedSubstrateTip {
+  readonly name: string;
+  readonly vwcBand: string;
+  readonly tip: string;
+}
+
+interface ResolvedFooterMeta {
+  readonly guidePath: string;
+  readonly chapterLabel: string;
+  readonly chapterNum: string | undefined;
+  readonly safeChapterUrl: string;
+  readonly hasInAppChapter: boolean;
+  readonly hasExternalChapter: boolean;
+  readonly showFooter: boolean;
+}
+
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const _CHAPTER_SEGMENT_NUM_RE = /^(\d{2})-.+$/;
+const _CHAPTER_LABEL_NUM_RE = /\b(\d{2})\b/;
+const _VALID_TARGET_KEYS: ReadonlySet<string> = new Set<PhaseTipTarget["key"]>([
+  "temp",
+  "rh",
+  "vpd",
+  "dli",
+]);
+
+function _isRecord(raw: unknown): raw is Readonly<Record<string, unknown>> {
+  return Boolean(raw) && typeof raw === "object" && !Array.isArray(raw);
+}
+
+function _optTrimmedString(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+function _ownTrimmedString(
+  rec: Readonly<Record<string, unknown>>,
+  key: string,
 ): string | undefined {
-  const urlMatch = chapterUrl ? /\/(\d{2})-[^/]+(?:\.md)?(?:[#?].*)?$/i.exec(chapterUrl) : null;
-  if (urlMatch) return urlMatch[1];
-  const labelMatch = chapterLabel ? /\b(\d{2})\b/.exec(chapterLabel) : null;
-  return labelMatch ? labelMatch[1] : undefined;
+  if (!Object.hasOwn(rec, key)) return undefined;
+  const val = _optTrimmedString(rec[key]);
+  return val || undefined;
+}
+
+function _ownBoolean(rec: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
+  if (!Object.hasOwn(rec, key)) return undefined;
+  return typeof rec[key] === "boolean" ? rec[key] : undefined;
+}
+
+function _hasUnsafeNavigationChars(value: string): boolean {
+  if (/\s/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validate and trim an in-app Lovelace Field Guide path, returning `""` for unsafe or blank inputs.
+ * Mirrors `navigateToLovelacePath` guards so unsafe paths fail closed before rendering buttons or
+ * queueing `sessionStorage` deep-link handoffs.
+ */
+export function sanitizeGuidePath(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    _URI_SCHEME_RE.test(trimmed) ||
+    _hasUnsafeNavigationChars(trimmed)
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+function _sanitizeHttpUrl(raw: unknown): string {
+  if (typeof raw !== "string" || !isSafeHttpUrl(raw)) {
+    return "";
+  }
+  return raw.trim();
+}
+
+/**
+ * Extract a two-digit Field Guide chapter number from a verified HTTP(S) chapter URL's
+ * filename segment (preferred) or localized chapter label.
+ */
+export function extractChapterNum(
+  chapterUrl: string | null | undefined,
+  chapterLabel: string | null | undefined,
+): string | undefined {
+  const safeUrl = _sanitizeHttpUrl(chapterUrl);
+  if (safeUrl) {
+    const pathname = new URL(safeUrl).pathname;
+    const segment = pathname.slice(pathname.lastIndexOf("/") + 1);
+    const urlMatch = _CHAPTER_SEGMENT_NUM_RE.exec(segment);
+    if (urlMatch) return urlMatch[1];
+  }
+  if (typeof chapterLabel === "string") {
+    const labelMatch = _CHAPTER_LABEL_NUM_RE.exec(chapterLabel);
+    if (labelMatch) return labelMatch[1];
+  }
+  return undefined;
+}
+
+function _normalizePhaseTipConfig(raw: unknown): PhaseTipCardConfig {
+  if (!_isRecord(raw)) {
+    return {};
+  }
+  const normalized: PhaseTipCardConfig = {};
+  const type = _ownTrimmedString(raw, "type");
+  if (type !== undefined) normalized.type = type;
+  const growbox = _ownTrimmedString(raw, "growbox");
+  if (growbox !== undefined) normalized.growbox = growbox;
+  const entity = _ownTrimmedString(raw, "entity");
+  if (entity !== undefined) normalized.entity = entity;
+  const language = _ownTrimmedString(raw, "language");
+  if (language !== undefined) normalized.language = language;
+  const showHeader = _ownBoolean(raw, "show_header");
+  if (showHeader !== undefined) normalized.show_header = showHeader;
+  // Preserve explicit `null` / blank overrides so card config can suppress in-app Field Guide links.
+  if (Object.hasOwn(raw, "field_guide_path") && raw.field_guide_path !== undefined) {
+    normalized.field_guide_path =
+      typeof raw.field_guide_path === "string" ? raw.field_guide_path.trim() || null : null;
+  }
+  return normalized;
+}
+
+function _lookupOwnState(
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  entityId: string,
+): HassEntityState | undefined {
+  return entityId && states && Object.hasOwn(states, entityId) ? states[entityId] : undefined;
+}
+
+function _ownAttrString(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
+  if (!_isRecord(attrs) || !Object.hasOwn(attrs, key)) return "";
+  const val = attrs[key];
+  if (typeof val === "string") return val;
+  if (typeof val === "number") return Number.isFinite(val) ? String(val) : "";
+  if (typeof val === "boolean") return String(val);
+  return "";
+}
+
+function _normalizeTargets(raw: unknown): NormalizedTarget[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedTarget[] = [];
+  for (const item of raw) {
+    if (!_isRecord(item)) continue;
+    const label = _ownTrimmedString(item, "label") ?? "";
+    const value = _ownTrimmedString(item, "value") ?? "";
+    if (!label && !value) continue;
+    const rawKey = Object.hasOwn(item, "key") ? item.key : undefined;
+    const key =
+      typeof rawKey === "string" && _VALID_TARGET_KEYS.has(rawKey)
+        ? (rawKey as PhaseTipTarget["key"])
+        : undefined;
+    out.push({
+      key,
+      label,
+      value,
+      detail: _ownTrimmedString(item, "detail") ?? "",
+    });
+  }
+  return out;
+}
+
+function _normalizeDeviations(raw: unknown): NormalizedDeviation[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedDeviation[] = [];
+  for (const item of raw) {
+    if (!_isRecord(item)) continue;
+    const label = _ownTrimmedString(item, "label") ?? "";
+    const configured = _ownTrimmedString(item, "configured") ?? "";
+    const recommended = _ownTrimmedString(item, "recommended") ?? "";
+    const source = _ownTrimmedString(item, "source") ?? "";
+    if (!label && !configured && !recommended && !source) continue;
+    out.push({ label, configured, recommended, source });
+  }
+  return out;
+}
+
+function _normalizeSubstrateTips(raw: unknown): NormalizedSubstrateTip[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedSubstrateTip[] = [];
+  for (const item of raw) {
+    if (!_isRecord(item)) continue;
+    const name = _ownTrimmedString(item, "name") ?? "";
+    const vwcBand = (_ownTrimmedString(item, "vwc_band") ?? "").replace(/\s*%+$/, "");
+    const tip = _ownTrimmedString(item, "tip") ?? "";
+    if (!name && !vwcBand && !tip) continue;
+    out.push({ name, vwcBand, tip });
+  }
+  return out;
 }
 
 function renderInlineMd(raw: string): Array<TemplateResult | string> {
@@ -103,6 +315,7 @@ export class KrautControlPhaseTipCard extends LitElement {
   }
 
   private readonly _widget: WidgetDataController<PhaseTipPayload>;
+  private _restoreFocusAfterRetry = false;
 
   declare private _config: PhaseTipCardConfig;
 
@@ -116,26 +329,72 @@ export class KrautControlPhaseTipCard extends LitElement {
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeWatchKey(),
       onData: (payload) => {
-        if (payload.found && payload.entry_id) {
-          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        if (_isRecord(payload) && payload.found) {
+          const entryId = _ownTrimmedString(payload, "entry_id");
+          if (entryId) {
+            rememberActiveGrowbox(entryId, _ownTrimmedString(payload, "growbox"));
+          }
         }
       },
     });
   }
 
+  private readonly _handleRetry = (): void => {
+    this._restoreFocusAfterRetry = true;
+    this._widget.retry();
+  };
+
+  protected override updated(): void {
+    if (!this._restoreFocusAfterRetry || this._widget.loading || this._widget.isInFlight) {
+      return;
+    }
+    this._restoreFocusAfterRetry = false;
+    const doc = this.ownerDocument;
+    const activeDocEl = doc.activeElement;
+    if (activeDocEl && activeDocEl !== doc.body && activeDocEl !== this) {
+      return;
+    }
+    const root = this.shadowRoot;
+    if (!root || root.activeElement) {
+      return;
+    }
+    const selectors = this._resolvedError()
+      ? [".kc-retry-btn"]
+      : [".pt-phase-btn", ".pt-guide-btn", ".pt-chapter-link"];
+    for (const selector of selectors) {
+      const el = root.querySelector<HTMLElement>(selector);
+      if (el) {
+        el.focus();
+        return;
+      }
+    }
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._restoreFocusAfterRetry = false;
+  }
+
   setConfig(config: PhaseTipCardConfig): void {
-    const prev = this._config;
-    const next = config || {};
-    const targetChanged =
-      (prev.growbox || "") !== (next.growbox || "") || (prev.entity || "") !== (next.entity || "");
-    const langChanged = (prev.language || "") !== (next.language || "");
+    const prevGrowbox = this._config.growbox;
+    const prevEntity = this._config.entity;
+    const prevLang = this._config.language;
+    const next = _normalizePhaseTipConfig(config);
+    const targetChanged = next.growbox !== prevGrowbox || next.entity !== prevEntity;
+    const langChanged = next.language !== prevLang;
     this._config = next;
+    if (targetChanged) {
+      this._restoreFocusAfterRetry = false;
+    }
     this._widget.resetForConfig(targetChanged, false, {
       resync: targetChanged || langChanged,
     });
   }
 
   set hass(hass: HomeAssistant | null) {
+    if (!hass) {
+      this._restoreFocusAfterRetry = false;
+    }
     this._widget.setHass(hass);
   }
 
@@ -143,41 +402,69 @@ export class KrautControlPhaseTipCard extends LitElement {
     return this._widget.hass;
   }
 
+  private _validData(): PhaseTipPayload | null {
+    const raw = this._widget.data;
+    return _isRecord(raw) ? raw : null;
+  }
+
+  private _resolvedError(): string | null {
+    return _optTrimmedString(this._widget.error) || null;
+  }
+
   getCardSize(): number {
-    const data = this._widget.data;
-    if (this._widget.error && !data?.found) {
+    const data = this._validData();
+    const error = this._resolvedError();
+    if (error && !data?.found) {
       return 2;
     }
     if (!data) {
-      return 4;
+      return cardMeta("kraut-control-phase-tip-card").cardSize;
     }
     if (!data.found) {
       return 2;
     }
     let units = 1;
     if (this._config.show_header !== false) units += 0.6;
-    if (Array.isArray(data.deviations) && data.deviations.length > 0) {
-      units += 0.8 + Math.min(3, data.deviations.length) * 0.35;
+    if (error) units += 1;
+    const deviations = _normalizeDeviations(data.deviations);
+    if (deviations.length > 0) {
+      units += 0.8 + Math.min(3, deviations.length) * 0.35;
     }
-    const targetCount = Array.isArray(data.targets) ? data.targets.length : 0;
-    if (targetCount > 0) units += targetCount > 2 ? 1.8 : 1;
-    const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(data.tips) ? data.tips : []);
+    const targets = _normalizeTargets(data.targets);
+    if (targets.length > 0) units += targets.length > 2 ? 1.8 : 1;
+    const { guidance, advanceTip } = splitAdvanceTip(data.tips);
     if (guidance.length > 0) units += Math.min(2.5, guidance.length * 0.65);
     if (advanceTip) units += 0.9;
-    if (Array.isArray(data.substrate_tips) && data.substrate_tips.length > 0) {
-      units += Math.min(2.5, data.substrate_tips.length * 1.1);
+    const subTips = _normalizeSubstrateTips(data.substrate_tips);
+    if (subTips.length > 0) {
+      units += Math.min(2.5, subTips.length * 1.1);
     }
-    if (
-      this._effectiveGuidePath(data) ||
-      (Boolean(data.chapter_label) && isSafeHttpUrl(data.chapter_url))
-    ) {
+    if (this._resolveFooterMeta(data).showFooter) {
       units += 0.8;
     }
     return Math.max(2, Math.min(9, Math.round(units)));
   }
 
   private _effectiveGuidePath(d: PhaseTipPayload): string {
-    return resolveFieldGuidePath(this._config, d) ?? "";
+    return sanitizeGuidePath(resolveFieldGuidePath(this._config, d));
+  }
+
+  private _resolveFooterMeta(d: PhaseTipPayload): ResolvedFooterMeta {
+    const guidePath = this._effectiveGuidePath(d);
+    const chapterLabel = _optTrimmedString(d.chapter_label);
+    const safeChapterUrl = _sanitizeHttpUrl(d.chapter_url);
+    const chapterNum = extractChapterNum(safeChapterUrl, chapterLabel);
+    const hasInAppChapter = Boolean(guidePath && chapterLabel && (chapterNum || safeChapterUrl));
+    const hasExternalChapter = !guidePath && Boolean(chapterLabel && safeChapterUrl);
+    return {
+      guidePath,
+      chapterLabel,
+      chapterNum,
+      safeChapterUrl,
+      hasInAppChapter,
+      hasExternalChapter,
+      showFooter: Boolean(guidePath) || hasInAppChapter || hasExternalChapter,
+    };
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -196,39 +483,181 @@ export class KrautControlPhaseTipCard extends LitElement {
   // refreshes on phase changes while ignoring unrelated `hass` ticks.
   private _computeWatchKey(): string {
     const lang = this._resolvedLang();
-    const growbox = this._config.growbox || "";
-    const cfgEntity = this._config.entity || "";
+    const growbox = this._config.growbox ?? "";
+    const cfgEntity = this._config.entity ?? "";
     const states = this._widget.hass?.states;
-    const data = this._widget.data;
-    const phaseEid = data?.phase_entity_id || cfgEntity;
-    const statusEid = data?.status_entity_id || "";
-    const phaseState = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
-    const statusPhase =
-      statusEid && states ? String(states[statusEid]?.attributes?.phase ?? "") : "";
-    return `${lang}|${growbox}|${cfgEntity}|${phaseState}|${statusPhase}`;
+    const data = this._validData();
+    const phaseEid = _optTrimmedString(data?.phase_entity_id) || cfgEntity;
+    const statusEid = _optTrimmedString(data?.status_entity_id);
+    const phaseObj = _lookupOwnState(states, phaseEid);
+    const phaseState = typeof phaseObj?.state === "string" ? phaseObj.state : "";
+    const statusPhase = _ownAttrString(_lookupOwnState(states, statusEid)?.attributes, "phase");
+    return `${lang}\0${growbox}\0${cfgEntity}\0${phaseState}\0${statusPhase}`;
   }
 
-  private _renderTargets(d: PhaseTipPayload): TemplateResult | typeof nothing {
-    const targets: PhaseTipTarget[] = Array.isArray(d.targets) ? d.targets : [];
+  private _openFieldGuideLink(
+    guidePath: string,
+    d: PhaseTipPayload,
+    tab: "targets" | "chapters",
+    chapterNum?: string,
+  ): void {
+    const entryId = _optTrimmedString(d.entry_id);
+    const growbox = _optTrimmedString(d.growbox);
+    if (entryId) {
+      rememberActiveGrowbox(entryId, growbox || undefined);
+    }
+    requestFieldGuideDeepLink({
+      tab,
+      ...(tab === "chapters" ? { handbookMode: "chapters" as const } : {}),
+      ...(chapterNum ? { chapterNum } : {}),
+      ...(entryId ? { entryId } : {}),
+      ...(growbox ? { growbox } : {}),
+    });
+    navigateToLovelacePath(guidePath);
+  }
+
+  private _renderPhaseRow(
+    phaseMeta: PhaseVisualMeta,
+    displayPhaseTitle: string,
+    recipeName: string,
+    phaseEid: string,
+    lang: string,
+    labels: PhaseTipCardLabels,
+  ): TemplateResult | typeof nothing {
+    if (!displayPhaseTitle && !recipeName) {
+      return nothing;
+    }
+    const phaseActionLabel = labels.open_phase_details;
+    return html`
+      <div class="pt-phase-row">
+        ${
+          phaseEid
+            ? html`
+              <button
+                type="button"
+                class="pt-phase-btn"
+                aria-label="${displayPhaseTitle}${formatDashSep(lang)}${phaseActionLabel}"
+                title=${phaseActionLabel}
+                @click=${() => dispatchMoreInfo(this, phaseEid)}
+              >
+                <ha-icon
+                  class="pt-phase-icon is-${phaseMeta.tone}"
+                  icon=${phaseMeta.icon}
+                  aria-hidden="true"
+                ></ha-icon>
+                <span class="pt-phase-title">${displayPhaseTitle}</span>
+                <ha-icon
+                  class="kc-drill-icon pt-phase-drill"
+                  icon="mdi:open-in-new"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : displayPhaseTitle
+              ? html`
+                <div class="pt-phase-identity">
+                  <ha-icon
+                    class="pt-phase-icon is-${phaseMeta.tone}"
+                    icon=${phaseMeta.icon}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span class="pt-phase-title">${displayPhaseTitle}</span>
+                </div>
+              `
+              : nothing
+        }
+        ${
+          recipeName
+            ? html`
+              <span class="kc-chip pt-recipe-badge">
+                <ha-icon icon="mdi:flask-outline" aria-hidden="true"></ha-icon>
+                <span>${recipeName}</span>
+              </span>
+            `
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  private _renderDeviations(
+    deviations: readonly NormalizedDeviation[],
+    deviatesLabel: string,
+    recShort: string,
+  ): TemplateResult | typeof nothing {
+    if (deviations.length === 0) {
+      return nothing;
+    }
+    return html`
+      <div
+        class="pt-deviations"
+        role="note"
+        aria-label=${deviatesLabel || nothing}
+      >
+        ${
+          deviatesLabel
+            ? html`
+              <div class="pt-dev-header">
+                <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
+                <span>${deviatesLabel}</span>
+              </div>
+            `
+            : nothing
+        }
+        <div class="pt-dev-list">
+          ${deviations.map((dev) => {
+            const recText = dev.recommended
+              ? recShort
+                ? `${recShort} ${dev.recommended}`
+                : dev.recommended
+              : "";
+            const metaText = [recText, dev.source].filter(Boolean).join(" · ");
+            return html`
+              <div class="pt-dev-row">
+                ${
+                  dev.label || dev.configured
+                    ? html`
+                      <span class="pt-dev-main">
+                        ${dev.label ? html`<span class="pt-dev-label">${dev.label}</span>` : nothing}
+                        ${dev.configured ? html`<span class="pt-dev-val">${dev.configured}</span>` : nothing}
+                      </span>
+                    `
+                    : nothing
+                }
+                ${metaText ? html`<span class="pt-dev-meta">${metaText}</span>` : nothing}
+              </div>
+            `;
+          })}
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderTargets(
+    targets: readonly NormalizedTarget[],
+    targetsLabel: string,
+  ): TemplateResult | typeof nothing {
     if (targets.length === 0) {
       return nothing;
     }
     const colClass = targets.length === 2 ? "is-cols-2" : targets.length === 3 ? "is-cols-3" : "";
-    const targetsLabel = typeof d.targets_label === "string" ? d.targets_label.trim() : "";
     return html`
       <div
-        class="pt-targets-grid ${colClass}"
+        class=${colClass ? `pt-targets-grid ${colClass}` : "pt-targets-grid"}
         role="list"
         aria-label=${targetsLabel || nothing}
       >
         ${targets.map(
           (item) => html`
-            <div class="kc-kpi-tile pt-target-tile is-${item.key}" role="listitem">
+            <div
+              class=${item.key ? `kc-kpi-tile pt-target-tile is-${item.key}` : "kc-kpi-tile pt-target-tile"}
+              role="listitem"
+            >
               <div class="pt-target-head">
                 <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
-                <span>${item.label}</span>
+                ${item.label ? html`<span>${item.label}</span>` : nothing}
               </div>
-              <div class="kc-kpi-val pt-target-val">${item.value}</div>
+              ${item.value ? html`<div class="kc-kpi-val pt-target-val">${item.value}</div>` : nothing}
               ${item.detail ? html`<div class="pt-target-detail">${item.detail}</div>` : nothing}
             </div>
           `,
@@ -237,10 +666,151 @@ export class KrautControlPhaseTipCard extends LitElement {
     `;
   }
 
+  private _renderTipsAndAdvance(
+    guidance: readonly string[],
+    advanceTip: string | null,
+    labels: PhaseTipCardLabels,
+  ): TemplateResult {
+    return html`
+      ${
+        guidance.length > 0
+          ? html`
+            <ul class="pt-tips-list" role="list">
+              ${guidance.map(
+                (tip) => html`
+                  <li class="pt-tip-item">
+                    <span class="pt-tip-bullet" aria-hidden="true"></span>
+                    <span class="pt-tip-body">${renderInlineMd(tip)}</span>
+                  </li>
+                `,
+              )}
+            </ul>
+          `
+          : nothing
+      }
+      ${
+        advanceTip
+          ? html`
+            <div class="pt-advance">
+              <ha-icon icon="mdi:arrow-right-circle-outline" aria-hidden="true"></ha-icon>
+              <div class="pt-advance-body">
+                <span class="pt-advance-label">${labels.advance_heading}:</span>
+                ${renderInlineMd(advanceTip)}
+              </div>
+            </div>
+          `
+          : nothing
+      }
+    `;
+  }
+
+  private _renderSubstrates(
+    subTips: readonly NormalizedSubstrateTip[],
+    lang: string,
+  ): TemplateResult | typeof nothing {
+    if (subTips.length === 0) {
+      return nothing;
+    }
+    const pctSuffix = isGermanLang(lang) ? "\u00a0%" : "%";
+    return html`
+      <div class="pt-substrates">
+        ${subTips.map((sub) => {
+          const vwcText = sub.vwcBand ? `VWC ${sub.vwcBand}${pctSuffix}` : "";
+          return html`
+            <div class="pt-sub-item">
+              ${
+                sub.name || vwcText
+                  ? html`
+                    <div class="pt-sub-head">
+                      <ha-icon icon="mdi:water-percent" aria-hidden="true"></ha-icon>
+                      ${sub.name ? html`<span class="pt-sub-name">${sub.name}</span>` : nothing}
+                      ${
+                        vwcText
+                          ? html`<span class="kc-chip is-compact is-info pt-sub-vwc">${vwcText}</span>`
+                          : nothing
+                      }
+                    </div>
+                  `
+                  : nothing
+              }
+              ${sub.tip ? html`<p class="pt-sub-tip">${renderInlineMd(sub.tip)}</p>` : nothing}
+            </div>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  private _renderChapterLink(
+    d: PhaseTipPayload,
+    footer: ResolvedFooterMeta,
+    labels: PhaseTipCardLabels,
+  ): TemplateResult | typeof nothing {
+    if (!footer.hasInAppChapter && !footer.hasExternalChapter) {
+      return nothing;
+    }
+    const chapterParts = splitTrailingWordForWrap(footer.chapterLabel);
+    if (footer.hasInAppChapter) {
+      return html`
+        <button
+          type="button"
+          class="pt-chapter-link"
+          data-action="open-handbook-chapter"
+          @click=${() =>
+            this._openFieldGuideLink(footer.guidePath, d, "chapters", footer.chapterNum)}
+        >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon></span></button>
+      `;
+    }
+    return html`
+      <a
+        class="pt-chapter-link"
+        href=${footer.safeChapterUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="${footer.chapterLabel} (${labels.opens_in_new_tab})"
+      >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
+    `;
+  }
+
+  private _renderFooter(
+    d: PhaseTipPayload,
+    footer: ResolvedFooterMeta,
+    labels: PhaseTipCardLabels,
+  ): TemplateResult | typeof nothing {
+    if (!footer.showFooter) {
+      return nothing;
+    }
+    return html`
+      <div class="kc-card-footer pt-footer">
+        ${
+          footer.guidePath
+            ? html`
+              <button
+                type="button"
+                class="kc-btn-secondary pt-guide-btn"
+                @click=${() => this._openFieldGuideLink(footer.guidePath, d, "targets")}
+              >
+                <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
+                <span>${labels.open_field_guide}</span>
+                <ha-icon
+                  class="kc-drill-icon pt-guide-chev"
+                  icon="mdi:chevron-right"
+                  aria-hidden="true"
+                ></ha-icon>
+              </button>
+            `
+            : nothing
+        }
+        ${this._renderChapterLink(d, footer, labels)}
+      </div>
+    `;
+  }
+
   protected override render(): TemplateResult {
     const lang = this._resolvedLang();
-    const data = this._widget.data;
-    const error = this._widget.error;
+    const labels = resolveCardLabels(PHASE_TIP_CARD_I18N, lang);
+    const data = this._validData();
+    const error = this._resolvedError();
     const loading = this._widget.loading;
 
     if (error && !data?.found) {
@@ -248,8 +818,8 @@ export class KrautControlPhaseTipCard extends LitElement {
         <ha-card>
           ${renderCardErrorBox({
             message: error,
-            retryLabel: tCard(PHASE_TIP_CARD_I18N, lang, "retry"),
-            onRetry: this._widget.retry,
+            retryLabel: labels.retry,
+            onRetry: this._handleRetry,
           })}
         </ha-card>
       `;
@@ -257,7 +827,6 @@ export class KrautControlPhaseTipCard extends LitElement {
 
     if (!data) {
       if (loading) {
-        const loadingLabel = tCard(PHASE_TIP_CARD_I18N, lang, "loading");
         const showHeader = this._config.show_header !== false;
         return html`
           <ha-card>
@@ -265,24 +834,24 @@ export class KrautControlPhaseTipCard extends LitElement {
               showHeader
                 ? renderCardHeader({
                     icon: "mdi:book-open-page-variant-outline",
-                    title: tCard(PHASE_TIP_CARD_I18N, lang, "heading_fallback"),
+                    title: labels.heading_fallback,
                   })
                 : nothing
             }
-            <div class="kc-skeleton" aria-busy="true" aria-label=${loadingLabel}>
-              <div class="kc-skel-row">
+            <div class="kc-skeleton" role="status" aria-busy="true" aria-label=${labels.loading}>
+              <div class="kc-skel-row" aria-hidden="true">
                 <div class="kc-skel-box" style="width: 44%"></div>
                 <div class="kc-skel-box" style="width: 22%"></div>
               </div>
-              <div class="pt-skel-grid">
+              <div class="pt-skel-grid" aria-hidden="true">
                 <div class="kc-skel-box pt-skel-tile"></div>
                 <div class="kc-skel-box pt-skel-tile"></div>
                 <div class="kc-skel-box pt-skel-tile"></div>
                 <div class="kc-skel-box pt-skel-tile"></div>
               </div>
-              <div class="kc-skel-box" style="width: 94%"></div>
-              <div class="kc-skel-box" style="width: 82%"></div>
-              <div class="kc-skel-box" style="width: 68%"></div>
+              <div class="kc-skel-box" style="width: 94%" aria-hidden="true"></div>
+              <div class="kc-skel-box" style="width: 82%" aria-hidden="true"></div>
+              <div class="kc-skel-box" style="width: 68%" aria-hidden="true"></div>
             </div>
           </ha-card>
         `;
@@ -291,7 +860,7 @@ export class KrautControlPhaseTipCard extends LitElement {
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:sprout-outline",
-            message: tCard(PHASE_TIP_CARD_I18N, lang, "waiting"),
+            message: labels.waiting,
           })}
         </ha-card>
       `;
@@ -302,7 +871,7 @@ export class KrautControlPhaseTipCard extends LitElement {
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:sprout-outline",
-            message: data.empty_message || tCard(PHASE_TIP_CARD_I18N, lang, "empty_growbox"),
+            message: _optTrimmedString(data.empty_message) || labels.empty_growbox,
           })}
         </ha-card>
       `;
@@ -311,28 +880,16 @@ export class KrautControlPhaseTipCard extends LitElement {
     const d = data;
     const showHeader = this._config.show_header !== false;
     const phaseMeta = getPhaseVisualMeta(d.phase);
-    const recipeName = typeof d.custom_recipe_name === "string" ? d.custom_recipe_name.trim() : "";
-    const phaseTitle = stripRecipeFromPhaseTitle(d.phase_title || "", recipeName);
-    const phaseEid = typeof d.phase_entity_id === "string" ? d.phase_entity_id.trim() : "";
-    const deviations = Array.isArray(d.deviations) ? d.deviations : [];
-    const { guidance, advanceTip } = splitAdvanceTip(Array.isArray(d.tips) ? d.tips : []);
-    const subTips = Array.isArray(d.substrate_tips) ? d.substrate_tips : [];
-    const guidePath = this._effectiveGuidePath(d);
-    const chapterNum = extractChapterNum(d.chapter_url, d.chapter_label);
-    const hasInAppChapter = Boolean(
-      guidePath && d.chapter_label && (chapterNum || isSafeHttpUrl(d.chapter_url)),
-    );
-    const hasExternalChapter =
-      !guidePath && Boolean(d.chapter_label) && isSafeHttpUrl(d.chapter_url);
-    const hasChapterLink = hasInAppChapter || hasExternalChapter;
-    const chapterParts = hasChapterLink ? splitTrailingWordForWrap(d.chapter_label || "") : null;
-    const showFooter = Boolean(guidePath) || hasChapterLink;
-    const displayPhaseTitle =
-      phaseTitle || (phaseEid ? tCard(PHASE_TIP_CARD_I18N, lang, "change_phase") : "");
-    const phaseActionLabel = tCard(PHASE_TIP_CARD_I18N, lang, "open_phase_details");
-    const headingText =
-      (typeof d.heading === "string" && d.heading.trim()) ||
-      tCard(PHASE_TIP_CARD_I18N, lang, "heading_fallback");
+    const recipeName = _optTrimmedString(d.custom_recipe_name);
+    const phaseTitle = stripRecipeFromPhaseTitle(d.phase_title, recipeName);
+    const phaseEid = _optTrimmedString(d.phase_entity_id);
+    const deviations = _normalizeDeviations(d.deviations);
+    const targets = _normalizeTargets(d.targets);
+    const { guidance, advanceTip } = splitAdvanceTip(d.tips);
+    const subTips = _normalizeSubstrateTips(d.substrate_tips);
+    const footer = this._resolveFooterMeta(d);
+    const displayPhaseTitle = phaseTitle || (phaseEid ? labels.change_phase : "");
+    const headingText = _optTrimmedString(d.heading) || labels.heading_fallback;
 
     return html`
       <ha-card>
@@ -341,7 +898,7 @@ export class KrautControlPhaseTipCard extends LitElement {
             ? renderCardHeader({
                 icon: "mdi:book-open-page-variant-outline",
                 title: headingText,
-                growboxBadge: d.growbox,
+                growboxBadge: _optTrimmedString(d.growbox) || undefined,
               })
             : nothing
         }
@@ -350,221 +907,28 @@ export class KrautControlPhaseTipCard extends LitElement {
           error
             ? renderCardErrorBox({
                 message: error,
-                retryLabel: tCard(PHASE_TIP_CARD_I18N, lang, "retry"),
-                onRetry: this._widget.retry,
+                retryLabel: labels.retry,
+                onRetry: this._handleRetry,
                 extraClass: "pt-refresh-error",
               })
             : nothing
         }
 
-        ${
-          displayPhaseTitle || recipeName
-            ? html`
-              <div class="pt-phase-row">
-                ${
-                  phaseEid
-                    ? html`
-                      <button
-                        type="button"
-                        class="pt-phase-btn"
-                        aria-label="${displayPhaseTitle}${formatDashSep(lang)}${phaseActionLabel}"
-                        title=${phaseActionLabel}
-                        @click=${() => dispatchMoreInfo(this, phaseEid)}
-                      >
-                        <ha-icon
-                          class="pt-phase-icon is-${phaseMeta.tone}"
-                          icon=${phaseMeta.icon}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span class="pt-phase-title">${displayPhaseTitle}</span>
-                        <ha-icon
-                          class="kc-drill-icon pt-phase-drill"
-                          icon="mdi:open-in-new"
-                          aria-hidden="true"
-                        ></ha-icon>
-                      </button>
-                    `
-                    : displayPhaseTitle
-                      ? html`
-                        <div class="pt-phase-identity">
-                          <ha-icon
-                            class="pt-phase-icon is-${phaseMeta.tone}"
-                            icon=${phaseMeta.icon}
-                            aria-hidden="true"
-                          ></ha-icon>
-                          <span class="pt-phase-title">${displayPhaseTitle}</span>
-                        </div>
-                      `
-                      : nothing
-                }
-                ${
-                  recipeName
-                    ? html`
-                      <span class="kc-chip pt-recipe-badge">
-                        <ha-icon icon="mdi:flask-outline" aria-hidden="true"></ha-icon>
-                        <span>${recipeName}</span>
-                      </span>
-                    `
-                    : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
+        ${this._renderPhaseRow(phaseMeta, displayPhaseTitle, recipeName, phaseEid, lang, labels)}
 
-        ${
-          deviations.length > 0
-            ? html`
-              <div
-                class="pt-deviations"
-                role="note"
-                aria-label=${d.deviates_label || nothing}
-              >
-                <div class="pt-dev-header">
-                  <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
-                  <span>${d.deviates_label}</span>
-                </div>
-                <div class="pt-dev-list">
-                  ${deviations.map(
-                    (dev) => html`
-                      <div class="pt-dev-row">
-                        <span class="pt-dev-main">
-                          <span class="pt-dev-label">${dev.label}</span>
-                          <span class="pt-dev-val">${dev.configured}</span>
-                        </span>
-                        <span class="pt-dev-meta">
-                          ${d.rec_short} ${dev.recommended} · ${dev.source}
-                        </span>
-                      </div>
-                    `,
-                  )}
-                </div>
-              </div>
-            `
-            : nothing
-        }
+        ${this._renderDeviations(
+          deviations,
+          _optTrimmedString(d.deviates_label),
+          _optTrimmedString(d.rec_short),
+        )}
 
-        ${this._renderTargets(d)}
+        ${this._renderTargets(targets, _optTrimmedString(d.targets_label))}
 
-        ${
-          guidance.length > 0
-            ? html`
-              <ul class="pt-tips-list" role="list">
-                ${guidance.map(
-                  (tip) => html`
-                    <li class="pt-tip-item">
-                      <span class="pt-tip-bullet" aria-hidden="true"></span>
-                      <span class="pt-tip-body">${renderInlineMd(tip)}</span>
-                    </li>
-                  `,
-                )}
-              </ul>
-            `
-            : nothing
-        }
+        ${this._renderTipsAndAdvance(guidance, advanceTip, labels)}
 
-        ${
-          advanceTip
-            ? html`
-              <div class="pt-advance">
-                <ha-icon icon="mdi:arrow-right-circle-outline" aria-hidden="true"></ha-icon>
-                <div class="pt-advance-body">
-                  <span class="pt-advance-label">
-                    ${tCard(PHASE_TIP_CARD_I18N, lang, "advance_heading")}:
-                  </span>
-                  ${renderInlineMd(advanceTip)}
-                </div>
-              </div>
-            `
-            : nothing
-        }
+        ${this._renderSubstrates(subTips, lang)}
 
-        ${
-          subTips.length > 0
-            ? html`
-              <div class="pt-substrates">
-                ${subTips.map(
-                  (sub) => html`
-                    <div class="pt-sub-item">
-                      <div class="pt-sub-head">
-                        <ha-icon icon="mdi:water-percent" aria-hidden="true"></ha-icon>
-                        <span class="pt-sub-name">${sub.name}</span>
-                        <span class="kc-chip is-compact is-info pt-sub-vwc">VWC ${sub.vwc_band}${isGermanLang(lang) ? "\u00a0%" : "%"}</span>
-                      </div>
-                      <p class="pt-sub-tip">${renderInlineMd(sub.tip)}</p>
-                    </div>
-                  `,
-                )}
-              </div>
-            `
-            : nothing
-        }
-
-        ${
-          showFooter
-            ? html`
-              <div class="kc-card-footer pt-footer">
-                ${
-                  guidePath
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-btn-secondary pt-guide-btn"
-                        @click=${() => {
-                          requestFieldGuideDeepLink({
-                            tab: "targets",
-                            ...(d.entry_id ? { entryId: d.entry_id } : {}),
-                            ...(d.growbox ? { growbox: d.growbox } : {}),
-                          });
-                          navigateToLovelacePath(guidePath);
-                        }}
-                      >
-                        <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
-                        <span>${tCard(PHASE_TIP_CARD_I18N, lang, "open_field_guide")}</span>
-                        <ha-icon
-                          class="kc-drill-icon pt-guide-chev"
-                          icon="mdi:chevron-right"
-                          aria-hidden="true"
-                        ></ha-icon>
-                      </button>
-                    `
-                    : nothing
-                }
-                ${
-                  hasInAppChapter && chapterParts
-                    ? html`
-                      <button
-                        type="button"
-                        class="pt-chapter-link"
-                        data-action="open-handbook-chapter"
-                        @click=${() => {
-                          requestFieldGuideDeepLink({
-                            tab: "chapters",
-                            handbookMode: "chapters",
-                            ...(chapterNum ? { chapterNum } : {}),
-                            ...(d.entry_id ? { entryId: d.entry_id } : {}),
-                            ...(d.growbox ? { growbox: d.growbox } : {}),
-                          });
-                          navigateToLovelacePath(guidePath);
-                        }}
-                      >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon></span></button>
-                    `
-                    : hasExternalChapter && chapterParts
-                      ? html`
-                        <a
-                          class="pt-chapter-link"
-                          href=${d.chapter_url!}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label="${d.chapter_label} (${tCard(PHASE_TIP_CARD_I18N, lang, "opens_in_new_tab")})"
-                        >${chapterParts.prefix}<span class="pt-chapter-tail">${chapterParts.tail}<ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon></span></a>
-                      `
-                      : nothing
-                }
-              </div>
-            `
-            : nothing
-        }
+        ${this._renderFooter(d, footer, labels)}
       </ha-card>
     `;
   }

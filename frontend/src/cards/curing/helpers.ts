@@ -3,7 +3,7 @@
  * `custom:kraut-control-curing-card`.
  */
 
-import type { CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
+import type { CuringCardI18nKey, CuringCardLabels } from "../../generated/i18n/curing_card.ts";
 import {
   formatCompactDecimal,
   formatDecimal,
@@ -31,7 +31,27 @@ export interface CuringCardConfig {
 
 export type CuringTone = "ok" | "active" | "info" | "warn" | "error" | "muted";
 
-const CURING_TOO_DRY_RH_PCT = 55;
+export type CuringRelativeAgeLabels = Readonly<
+  Pick<CuringCardLabels, "age_just_now" | "age_minutes" | "age_hours" | "age_days">
+>;
+
+export type CuringBurpNoteLabels = Readonly<
+  Pick<CuringCardLabels, "log_burp_note_prefix" | "log_burp_note_single" | "check_rh_label">
+>;
+
+// Mirrors backend DEFAULT_CURING_JAR_MIN_RH_PCT / DEFAULT_CURING_JAR_BURP_RH_PCT / CURING target_rh_pct.
+const _CURING_TOO_DRY_RH_PCT = 55;
+const _DEFAULT_TARGET_LOW_RH_PCT = 58;
+const _DEFAULT_TARGET_HIGH_RH_PCT = 62;
+const _DEFAULT_BURP_RH_PCT = 64;
+const _DEFAULT_SCALE_MIN_RH_PCT = 45;
+const _DEFAULT_SCALE_MAX_RH_PCT = 75;
+const _SCALE_TARGET_LOW_PAD_RH = 10;
+const _SCALE_UPPER_PAD_RH = 6;
+const _SCALE_LIVE_PAD_RH = 3;
+const _MIN_BAND_WIDTH_PCT = 4;
+const _MIN_CLIPPED_BAND_WIDTH_PCT = 2;
+
 export const EQUILIBRIUM_RESET_RH_MARGIN_PCT = 2;
 
 export interface JarGaugeScale {
@@ -54,6 +74,169 @@ export interface JarGaugeGeometry {
   status: CuringJarRhStatus;
 }
 
+interface EquilibriumPresentation {
+  readonly icon: string;
+  readonly tone: CuringTone;
+}
+
+interface JarStatusPresentation {
+  readonly icon: string;
+  readonly tone: CuringTone;
+  readonly labelKey: CuringCardI18nKey;
+}
+
+// Keep null-prototype frozen lookup maps so untrusted WS keys never hit Object.prototype
+// and TypeScript enforces exhaustiveness when backend enum schemas evolve.
+const _EQUILIBRIUM_META: Readonly<Record<CuringEquilibriumState, EquilibriumPresentation>> =
+  Object.freeze(
+    Object.assign(Object.create(null) as Record<CuringEquilibriumState, EquilibriumPresentation>, {
+      ready: Object.freeze({ icon: "mdi:check-decagram-outline", tone: "ok" }),
+      holding: Object.freeze({ icon: "mdi:timer-sand", tone: "info" }),
+      paused_intervention: Object.freeze({ icon: "mdi:pause-circle-outline", tone: "warn" }),
+      reset_high_rh: Object.freeze({ icon: "mdi:restart-alert", tone: "warn" }),
+      waiting_rh: Object.freeze({ icon: "mdi:water-sync", tone: "warn" }),
+      unavailable: Object.freeze({ icon: "mdi:help-circle-outline", tone: "muted" }),
+    } as const satisfies Readonly<Record<CuringEquilibriumState, EquilibriumPresentation>>),
+  );
+
+const _JAR_STATUS_META: Readonly<Record<CuringJarRhStatus, JarStatusPresentation>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<CuringJarRhStatus, JarStatusPresentation>, {
+    burp_needed: Object.freeze({
+      icon: "mdi:alert-outline",
+      tone: "warn",
+      labelKey: "status_burp_needed",
+    }),
+    elevated: Object.freeze({
+      icon: "mdi:water-alert-outline",
+      tone: "warn",
+      labelKey: "status_elevated",
+    }),
+    in_band: Object.freeze({
+      icon: "mdi:check-circle-outline",
+      tone: "ok",
+      labelKey: "status_in_band",
+    }),
+    dry: Object.freeze({
+      icon: "mdi:arrow-down-circle-outline",
+      tone: "info",
+      labelKey: "status_dry",
+    }),
+    too_dry: Object.freeze({
+      icon: "mdi:water-off-outline",
+      tone: "warn",
+      labelKey: "status_too_dry",
+    }),
+    unavailable: Object.freeze({
+      icon: "mdi:help-circle-outline",
+      tone: "muted",
+      labelKey: "status_unavailable",
+    }),
+  } as const satisfies Readonly<Record<CuringJarRhStatus, JarStatusPresentation>>),
+);
+
+// Clamp to `[0, 100]` and normalize `-0` to `+0`.
+function _clampPercent(value: number): number {
+  if (value <= 0) return 0;
+  if (value >= 100) return 100;
+  return value;
+}
+
+function _hasLiveHumidity(
+  humidityPct: number | null | undefined,
+  status: CuringJarRhStatus,
+): humidityPct is number {
+  return status !== "unavailable" && Number.isFinite(humidityPct);
+}
+
+// Mirror backend `_normalize_band`: fall back as a pair on non-finite bounds and swap inverted bands.
+function _normalizeJarThresholds(
+  targetBand: NumberBand | null | undefined,
+  burpAlertRhPct: number,
+): { targetLow: number; targetHigh: number; burpThreshold: number } {
+  let targetLow = _DEFAULT_TARGET_LOW_RH_PCT;
+  let targetHigh = _DEFAULT_TARGET_HIGH_RH_PCT;
+  if (
+    Array.isArray(targetBand) &&
+    Number.isFinite(targetBand[0]) &&
+    Number.isFinite(targetBand[1])
+  ) {
+    const low = _clampPercent(targetBand[0]);
+    const high = _clampPercent(targetBand[1]);
+    if (low <= high) {
+      targetLow = low;
+      targetHigh = high;
+    } else {
+      targetLow = high;
+      targetHigh = low;
+    }
+  }
+  const burpThreshold = Number.isFinite(burpAlertRhPct)
+    ? _clampPercent(burpAlertRhPct)
+    : _DEFAULT_BURP_RH_PCT;
+  return { targetLow, targetHigh, burpThreshold };
+}
+
+function _resolveGaugeScale(
+  sharedScale: JarGaugeScale | undefined,
+  targetLow: number,
+  targetHigh: number,
+  burpThreshold: number,
+): JarGaugeScale {
+  if (
+    sharedScale &&
+    Number.isFinite(sharedScale.scaleMin) &&
+    Number.isFinite(sharedScale.scaleMax)
+  ) {
+    const min = _clampPercent(sharedScale.scaleMin);
+    const max = _clampPercent(sharedScale.scaleMax);
+    return min <= max ? { scaleMin: min, scaleMax: max } : { scaleMin: max, scaleMax: min };
+  }
+  return {
+    scaleMin: Math.min(
+      _DEFAULT_SCALE_MIN_RH_PCT,
+      _clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH),
+    ),
+    scaleMax: Math.max(
+      _DEFAULT_SCALE_MAX_RH_PCT,
+      _clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
+    ),
+  };
+}
+
+function _isValidTimestamp(iso: unknown): iso is string {
+  return typeof iso === "string" && iso.trim().length > 0 && Number.isFinite(Date.parse(iso));
+}
+
+function _equilibriumMeta(state: CuringEquilibriumState): EquilibriumPresentation {
+  return typeof state === "string" && Object.hasOwn(_EQUILIBRIUM_META, state)
+    ? _EQUILIBRIUM_META[state]
+    : _EQUILIBRIUM_META.unavailable;
+}
+
+function _jarStatusMeta(status: CuringJarRhStatus): JarStatusPresentation {
+  return typeof status === "string" && Object.hasOwn(_JAR_STATUS_META, status)
+    ? _JAR_STATUS_META[status]
+    : _JAR_STATUS_META.unavailable;
+}
+
+function _uniqueIds(containers: readonly CuringContainerPayload[]): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const jar of containers) {
+    if (!seen.has(jar.container_id)) {
+      seen.add(jar.container_id);
+      ids.push(jar.container_id);
+    }
+  }
+  return ids;
+}
+
+function _displayContainerName(jar: CuringContainerPayload): string {
+  const name = typeof jar.name === "string" ? jar.name.trim() : "";
+  if (name) return name;
+  return typeof jar.container_id === "string" ? jar.container_id.trim() : "";
+}
+
 /**
  * Compute one shared RH scale window across all containers in a card so
  * `58–62%` target bands and burp ticks stay vertically aligned across rows.
@@ -61,28 +244,21 @@ export interface JarGaugeGeometry {
 export function computeSharedJarScale(
   containers: readonly CuringContainerPayload[],
 ): JarGaugeScale {
-  let scaleMin = 45;
-  let scaleMax = 75;
+  let scaleMin = _DEFAULT_SCALE_MIN_RH_PCT;
+  let scaleMax = _DEFAULT_SCALE_MAX_RH_PCT;
   for (const jar of containers) {
-    const rawLow =
-      jar.target_rh_band && Number.isFinite(jar.target_rh_band[0]) ? jar.target_rh_band[0] : 58;
-    const rawHigh =
-      jar.target_rh_band && Number.isFinite(jar.target_rh_band[1]) ? jar.target_rh_band[1] : 62;
-    const targetLow = Math.max(0, Math.min(100, rawLow));
-    const targetHigh = Math.max(targetLow, Math.min(100, rawHigh));
-    const burp = Math.max(
-      0,
-      Math.min(100, Number.isFinite(jar.burp_alert_rh_pct) ? jar.burp_alert_rh_pct : 64),
+    const { targetLow, targetHigh, burpThreshold } = _normalizeJarThresholds(
+      jar.target_rh_band,
+      jar.burp_alert_rh_pct,
     );
-    scaleMin = Math.min(scaleMin, Math.max(0, targetLow - 10));
-    scaleMax = Math.max(scaleMax, Math.min(100, Math.max(burp, targetHigh) + 6));
-    if (
-      jar.rh_status !== "unavailable" &&
-      jar.humidity_pct !== null &&
-      Number.isFinite(jar.humidity_pct)
-    ) {
-      scaleMin = Math.max(0, Math.min(scaleMin, jar.humidity_pct - 3));
-      scaleMax = Math.min(100, Math.max(scaleMax, jar.humidity_pct + 3));
+    scaleMin = Math.min(scaleMin, _clampPercent(targetLow - _SCALE_TARGET_LOW_PAD_RH));
+    scaleMax = Math.max(
+      scaleMax,
+      _clampPercent(Math.max(burpThreshold, targetHigh) + _SCALE_UPPER_PAD_RH),
+    );
+    if (_hasLiveHumidity(jar.humidity_pct, jar.rh_status)) {
+      scaleMin = _clampPercent(Math.min(scaleMin, jar.humidity_pct - _SCALE_LIVE_PAD_RH));
+      scaleMax = _clampPercent(Math.max(scaleMax, jar.humidity_pct + _SCALE_LIVE_PAD_RH));
     }
   }
   return { scaleMin, scaleMax };
@@ -99,31 +275,32 @@ export function computeJarGauge(
   status: CuringJarRhStatus,
   sharedScale?: JarGaugeScale,
 ): JarGaugeGeometry {
-  const rawLow = targetBand && Number.isFinite(targetBand[0]) ? targetBand[0] : 58;
-  const rawHigh = targetBand && Number.isFinite(targetBand[1]) ? targetBand[1] : 62;
-  const targetLow = Math.max(0, Math.min(100, rawLow));
-  const targetHigh = Math.max(targetLow, Math.min(100, rawHigh));
-  const burpThreshold = Math.max(
-    0,
-    Math.min(100, Number.isFinite(burpAlertRhPct) ? burpAlertRhPct : 64),
+  const { targetLow, targetHigh, burpThreshold } = _normalizeJarThresholds(
+    targetBand,
+    burpAlertRhPct,
   );
+  const hasLive = _hasLiveHumidity(humidityPct, status);
 
-  const hasLive = status !== "unavailable" && humidityPct !== null && Number.isFinite(humidityPct);
-
-  let scaleMin = sharedScale ? sharedScale.scaleMin : Math.min(45, Math.max(0, targetLow - 10));
-  let scaleMax = sharedScale
-    ? sharedScale.scaleMax
-    : Math.max(75, Math.min(100, Math.max(burpThreshold, targetHigh) + 6));
+  let { scaleMin, scaleMax } = _resolveGaugeScale(
+    sharedScale,
+    targetLow,
+    targetHigh,
+    burpThreshold,
+  );
   if (hasLive) {
-    scaleMin = Math.max(0, Math.min(scaleMin, humidityPct - 3));
-    scaleMax = Math.min(100, Math.max(scaleMax, humidityPct + 3));
+    scaleMin = _clampPercent(Math.min(scaleMin, humidityPct - _SCALE_LIVE_PAD_RH));
+    scaleMax = _clampPercent(Math.max(scaleMax, humidityPct + _SCALE_LIVE_PAD_RH));
   }
 
   const span = Math.max(1, scaleMax - scaleMin);
-  const pctOf = (val: number): number =>
-    Math.max(0, Math.min(100, ((val - scaleMin) / span) * 100));
+  const pctOf = (val: number): number => {
+    if (val <= scaleMin) return 0;
+    if (val >= scaleMin + span) return 100;
+    // Multiply before dividing so integer percentage scales (e.g. 0–100) avoid 0.55 * 100 drift.
+    return _clampPercent(((val - scaleMin) * 100) / span);
+  };
 
-  const tooDryPct = pctOf(CURING_TOO_DRY_RH_PCT);
+  const tooDryPct = pctOf(_CURING_TOO_DRY_RH_PCT);
   const lowPct = pctOf(targetLow);
   const burpPct = pctOf(burpThreshold);
   // Clip the green target band at the burp threshold so custom thresholds never overlap red.
@@ -134,8 +311,8 @@ export function computeJarGauge(
     visualHigh <= targetLow
       ? 0
       : burpThreshold > targetHigh
-        ? Math.max(4, highPct - lowPct)
-        : Math.max(2, highPct - lowPct);
+        ? Math.max(_MIN_BAND_WIDTH_PCT, highPct - lowPct)
+        : Math.max(_MIN_CLIPPED_BAND_WIDTH_PCT, highPct - lowPct);
   const widthPct = Math.min(maxNonOverlappingWidth, rawWidthPct);
   const needlePct = hasLive ? pctOf(humidityPct) : null;
 
@@ -159,102 +336,45 @@ export function computeJarGauge(
 export function hasRelativeBurpTimestamp(
   containers: readonly CuringContainerPayload[],
   recentBurpedAt: Readonly<Record<string, string>>,
-  lastLoggedAt: string | null,
+  lastLoggedAt: string | null | undefined,
 ): boolean {
-  if (lastLoggedAt && Number.isFinite(Date.parse(lastLoggedAt))) return true;
+  if (_isValidTimestamp(lastLoggedAt)) return true;
   for (const jar of containers) {
-    const serverIso = jar.last_burped_at;
-    if (serverIso && Number.isFinite(Date.parse(serverIso))) return true;
-    const localIso = recentBurpedAt[jar.container_id];
-    if (localIso && Number.isFinite(Date.parse(localIso))) return true;
+    if (_isValidTimestamp(jar.last_burped_at)) return true;
+    // Guard with Object.hasOwn so container IDs matching Object.prototype keys never leak.
+    if (
+      Object.hasOwn(recentBurpedAt, jar.container_id) &&
+      _isValidTimestamp(recentBurpedAt[jar.container_id])
+    ) {
+      return true;
+    }
   }
   return false;
 }
 
 /** Map a drying equilibrium state to its MDI icon. */
 export function equilibriumIcon(state: CuringEquilibriumState): string {
-  switch (state) {
-    case "ready":
-      return "mdi:check-decagram-outline";
-    case "holding":
-      return "mdi:timer-sand";
-    case "paused_intervention":
-      return "mdi:pause-circle-outline";
-    case "reset_high_rh":
-      return "mdi:restart-alert";
-    case "waiting_rh":
-      return "mdi:water-sync";
-    default:
-      return "mdi:help-circle-outline";
-  }
+  return _equilibriumMeta(state).icon;
 }
 
 /** Map a drying equilibrium state to its visual tone. */
 export function equilibriumTone(state: CuringEquilibriumState): CuringTone {
-  switch (state) {
-    case "ready":
-      return "ok";
-    case "holding":
-      return "info";
-    case "paused_intervention":
-    case "reset_high_rh":
-    case "waiting_rh":
-      return "warn";
-    default:
-      return "muted";
-  }
+  return _equilibriumMeta(state).tone;
 }
 
 /** Map a curing jar RH status to its MDI icon. */
 export function jarStatusIcon(status: CuringJarRhStatus): string {
-  switch (status) {
-    case "burp_needed":
-      return "mdi:alert-outline";
-    case "elevated":
-      return "mdi:water-alert-outline";
-    case "in_band":
-      return "mdi:check-circle-outline";
-    case "dry":
-      return "mdi:arrow-down-circle-outline";
-    case "too_dry":
-      return "mdi:water-off-outline";
-    default:
-      return "mdi:help-circle-outline";
-  }
+  return _jarStatusMeta(status).icon;
 }
 
 /** Map a curing jar RH status to its semantic visual tone. */
 export function jarStatusTone(status: CuringJarRhStatus): CuringTone {
-  switch (status) {
-    case "burp_needed":
-    case "elevated":
-    case "too_dry":
-      return "warn";
-    case "in_band":
-      return "ok";
-    case "dry":
-      return "info";
-    default:
-      return "muted";
-  }
+  return _jarStatusMeta(status).tone;
 }
 
 /** Map a curing jar RH status to its i18n label key. */
 export function jarStatusLabelKey(status: CuringJarRhStatus): CuringCardI18nKey {
-  switch (status) {
-    case "burp_needed":
-      return "status_burp_needed";
-    case "elevated":
-      return "status_elevated";
-    case "in_band":
-      return "status_in_band";
-    case "dry":
-      return "status_dry";
-    case "too_dry":
-      return "status_too_dry";
-    default:
-      return "status_unavailable";
-  }
+  return _jarStatusMeta(status).labelKey;
 }
 
 /** Compute 1-indexed curing week from `phase_day`. */
@@ -267,12 +387,12 @@ export function computeCuringWeek(phaseDay: number | null | undefined): number {
 }
 
 /** Format a compact number trimming trailing `.0` for clean target labels. */
-export function formatCompactNum(value: number, lang: string): string {
+export function formatCompactNum(value: number, lang?: string | null): string {
   return formatCompactDecimal(value, 1, lang);
 }
 
 /** Format a Celsius temperature readout (`19.2 °C` EN, `19,2 °C` DE). */
-export function formatTemp(value: number, lang: string): string {
+export function formatTemp(value: number, lang?: string | null): string {
   if (!Number.isFinite(value)) return "—";
   return `${formatDecimal(value, 1, lang)} °C`;
 }
@@ -281,13 +401,9 @@ export function formatTemp(value: number, lang: string): string {
 export function formatRelativeBurpAge(
   iso: string | null | undefined,
   nowMs: number,
-  labels: Readonly<
-    Pick<
-      Record<CuringCardI18nKey, string>,
-      "age_just_now" | "age_minutes" | "age_hours" | "age_days"
-    >
-  >,
+  labels: CuringRelativeAgeLabels,
 ): string | null {
+  if (!_isValidTimestamp(iso)) return null;
   return formatRelativeAge(iso, nowMs, {
     justNow: labels.age_just_now,
     minutes: labels.age_minutes,
@@ -303,13 +419,14 @@ export function formatRelativeBurpAge(
  *   unintended logging of stalled jars), falling back to all containers.
  */
 export function defaultBurpSelectionIds(containers: readonly CuringContainerPayload[]): string[] {
-  const due = containers.filter((c) => c.burp_needed).map((c) => c.container_id);
-  if (due.length > 0) return due;
-  if (containers.length <= 1) return containers.map((c) => c.container_id);
-  const candidates = containers
-    .filter((c) => c.rh_status !== "too_dry" && c.rh_status !== "unavailable")
-    .map((c) => c.container_id);
-  return candidates.length > 0 ? candidates : containers.map((c) => c.container_id);
+  const due = containers.filter((c) => c.burp_needed);
+  if (due.length > 0) return _uniqueIds(due);
+  const allIds = _uniqueIds(containers);
+  if (allIds.length <= 1) return allIds;
+  const candidates = containers.filter(
+    (c) => c.rh_status !== "too_dry" && c.rh_status !== "unavailable",
+  );
+  return candidates.length > 0 ? _uniqueIds(candidates) : allIds;
 }
 
 /**
@@ -320,38 +437,35 @@ export function defaultBurpSelectionIds(containers: readonly CuringContainerPayl
  */
 export function buildBurpJournalNote(
   containers: readonly CuringContainerPayload[],
-  lang: string,
-  labels: Readonly<
-    Pick<
-      Record<CuringCardI18nKey, string>,
-      "log_burp_note_prefix" | "log_burp_note_single" | "check_rh_label"
-    >
-  >,
+  lang: string | null | undefined,
+  labels: CuringBurpNoteLabels,
   selectedIds?: ReadonlySet<string> | readonly string[],
 ): string {
   let targets: readonly CuringContainerPayload[];
   if (selectedIds !== undefined) {
-    const idSet = selectedIds instanceof Set ? selectedIds : new Set(selectedIds);
+    const idSet = "has" in selectedIds ? selectedIds : new Set(selectedIds);
     targets = containers.filter((c) => idSet.has(c.container_id));
   } else {
     const due = containers.filter((c) => c.burp_needed);
     targets = due.length > 0 ? due : containers;
   }
-  const rhSuffix = labels.check_rh_label;
+  const rhSuffix = labels.check_rh_label.trim();
 
-  const fmtReading = (c: CuringContainerPayload): string =>
-    c.humidity_pct !== null && Number.isFinite(c.humidity_pct)
-      ? `${formatPercent(c.humidity_pct, 1, lang)} ${rhSuffix}`
-      : "—";
+  const fmtReading = (c: CuringContainerPayload): string => {
+    if (!_hasLiveHumidity(c.humidity_pct, c.rh_status)) return "—";
+    const pct = formatPercent(c.humidity_pct, 1, lang);
+    return rhSuffix ? `${pct} ${rhSuffix}` : pct;
+  };
 
   if (targets.length === 1) {
     const only = targets[0];
-    // Use a replacer callback so `$` characters in container names are treated literally.
-    const head = labels.log_burp_note_single.replace("{name}", () => only.name);
+    const name = _displayContainerName(only);
+    // Use a replacer callback so `$` sequences in container names are treated literally.
+    const head = labels.log_burp_note_single.replaceAll("{name}", () => name);
     return `${head} (${fmtReading(only)})`;
   }
 
-  const parts = targets.map((c) => `${c.name}: ${fmtReading(c)}`);
+  const parts = targets.map((c) => `${_displayContainerName(c)}: ${fmtReading(c)}`);
   return parts.length > 0
     ? `${labels.log_burp_note_prefix} (${parts.join(", ")})`
     : labels.log_burp_note_prefix;

@@ -627,7 +627,7 @@ def test_lifecycle_journal_shift_and_unknown_kinds() -> None:
             },
             language="de",
         )
-        == "Sanfte Lichtstart-Verschiebung gestartet: 06:00 → 08:00 (30\u00a0Min./T.)"
+        == "Schrittweise Verschiebung der Einschaltzeit gestartet: 06:00 → 08:00 (30\u00a0Min./T.)"
     )
     assert (
         format_activity_message(
@@ -660,7 +660,7 @@ def test_lifecycle_journal_shift_and_unknown_kinds() -> None:
             {"kind": "lights_on_shift_cancelled", "from_state": None, "to_state": []},
             language="de",
         )
-        == "Sanfte Lichtstart-Verschiebung abgebrochen (bei — belassen statt —)"
+        == "Schrittweise Verschiebung der Einschaltzeit abgebrochen (bei — belassen statt —)"
     )
 
     # Harvest slot open & unknown kinds (including colon-prefixed keys)

@@ -149,7 +149,7 @@ DEFAULT_BREEZE_VARIATION_PERIOD_SECONDS: Final = 360.0
 DEFAULT_BREEZE_VARIATION_STEP_PCT: Final = 5.0
 DEFAULT_MAX_LIGHT_INTENSITY_PCT: Final = 100.0
 DEFAULT_LIGHT_SLEW_PCT_PER_TICK: Final = 2.0
-# ~3500K-4000K full-spectrum white LED approximation (umol/m2/s per lux)
+# Full-spectrum white + 660 nm red grow LED approximation (umol/m2/s per lux; pure 3500K-4000K white is ~0.015)
 DEFAULT_LUX_TO_PPFD_FACTOR: Final = 0.0185
 DEFAULT_MIN_CYCLE_ON_SECONDS: Final = 180.0
 DEFAULT_MIN_CYCLE_OFF_SECONDS: Final = 180.0

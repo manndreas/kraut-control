@@ -394,7 +394,7 @@
   <!-- Autoflower Schedule Bar -->
   <text x="20" y="326" font-size="12" font-weight="700" fill="#1a2d1f">Autoflower (age-triggered bloom · constant light schedule across flowering)</text>
   <rect x="20" y="336" width="598" height="28" rx="6" fill="#e8f5e9" stroke="#257a40" stroke-width="1.3"/>
-  <text x="319" y="354" text-anchor="middle" font-size="11" font-weight="700" fill="#257a40">Constant 18/6 or 20/4 from Seedling through Late Flower (~10–12 weeks total)</text>
+  <text x="319" y="354" text-anchor="middle" font-size="11" font-weight="700" fill="#257a40">Constant 18/6 or 20/4 from Seedling through Late Flower (~10–13 weeks total)</text>
   <rect x="626" y="336" width="194" height="28" rx="6" fill="#dce5ec" stroke="#8aa0b0" stroke-width="1.2"/>
   <text x="723" y="354" text-anchor="middle" font-size="11" font-weight="700" fill="#2e414f">0h / 24h Dark</text>
   

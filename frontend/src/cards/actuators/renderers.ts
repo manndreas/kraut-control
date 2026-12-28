@@ -14,9 +14,9 @@ import type {
   ActuatorLimitKind,
   ActuatorOverviewDevice,
   ActuatorOverviewSensor,
+  SensorPlacementKind,
 } from "../../types.ts";
 import {
-  type DeviceStatusDisplay,
   type DivergenceKind,
   formatDeviceStatusDisplay,
   formatRemainingUntil,
@@ -61,64 +61,136 @@ export interface ActuatorRowRenderContext {
   onCancelMenu: () => void;
 }
 
-const _LIMIT_LABEL_KEYS: Readonly<Record<ActuatorLimitKind, ActuatorsCardI18nKey>> = {
-  user_max: "limit_user_max",
-  user_min: "limit_user_min",
-  quiet_hours: "limit_quiet_hours",
-  drying_cap: "limit_drying_cap",
-  lung_room_cap: "limit_lung_room_cap",
-  light_max: "limit_light_max",
-  light_min_dim: "limit_light_min_dim",
-};
+interface DivergenceMeta {
+  readonly icon: string | null;
+  readonly prefixKey: ActuatorsCardI18nKey;
+  readonly tipKey: ActuatorsCardI18nKey;
+}
 
-const _DIVERGENCE_META: Readonly<
-  Record<
-    Exclude<DivergenceKind, "none">,
-    {
-      icon: string | null;
-      prefixKey: ActuatorsCardI18nKey;
-      tipKey: ActuatorsCardI18nKey;
-    }
-  >
-> = {
-  held: {
-    icon: "mdi:hand-back-left-outline",
-    prefixKey: "status_held_prefix",
-    tipKey: "status_held_tip",
-  },
-  advisory: {
-    icon: "mdi:eye-outline",
-    prefixKey: "status_advisory_prefix",
-    tipKey: "status_advisory_tip",
-  },
-  fault: {
-    icon: "mdi:alert-outline",
-    prefixKey: "status_target_prefix",
-    tipKey: "status_fault_tip",
-  },
-  ramping: {
-    icon: null,
-    prefixKey: "status_target_prefix",
-    tipKey: "status_ramping_tip",
-  },
-};
+interface DurationPreset {
+  readonly minutes: number | undefined;
+  readonly allowExtend: boolean;
+  readonly pauseKey: ActuatorsCardI18nKey;
+  readonly extendKey: ActuatorsCardI18nKey;
+}
 
-const _DURATION_PRESETS: readonly {
-  minutes: number | undefined;
-  allowExtend: boolean;
-  pauseKey: ActuatorsCardI18nKey;
-  extendKey: ActuatorsCardI18nKey;
-}[] = [
-  { minutes: 30, allowExtend: true, pauseKey: "opt_30m", extendKey: "opt_plus_30m" },
-  { minutes: 120, allowExtend: true, pauseKey: "opt_2h", extendKey: "opt_plus_2h" },
-  { minutes: 1440, allowExtend: true, pauseKey: "opt_24h", extendKey: "opt_plus_24h" },
-  {
+const _DEFAULT_ACTUATOR_ICON = "mdi:cog-outline";
+
+// Keep null-prototype frozen lookup tables so untrusted WS keys cannot hit Object.prototype.
+const _LIMIT_LABEL_KEYS: Readonly<Record<ActuatorLimitKind, ActuatorsCardI18nKey>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<ActuatorLimitKind, ActuatorsCardI18nKey>, {
+    user_max: "limit_user_max",
+    user_min: "limit_user_min",
+    quiet_hours: "limit_quiet_hours",
+    drying_cap: "limit_drying_cap",
+    lung_room_cap: "limit_lung_room_cap",
+    light_max: "limit_light_max",
+    light_min_dim: "limit_light_min_dim",
+  } as const satisfies Readonly<Record<ActuatorLimitKind, ActuatorsCardI18nKey>>),
+);
+
+const _DIVERGENCE_META: Readonly<Record<Exclude<DivergenceKind, "none">, DivergenceMeta>> =
+  Object.freeze(
+    Object.assign(Object.create(null) as Record<Exclude<DivergenceKind, "none">, DivergenceMeta>, {
+      held: Object.freeze({
+        icon: "mdi:hand-back-left-outline",
+        prefixKey: "status_held_prefix",
+        tipKey: "status_held_tip",
+      }),
+      advisory: Object.freeze({
+        icon: "mdi:eye-outline",
+        prefixKey: "status_advisory_prefix",
+        tipKey: "status_advisory_tip",
+      }),
+      fault: Object.freeze({
+        icon: "mdi:alert-outline",
+        prefixKey: "status_target_prefix",
+        tipKey: "status_fault_tip",
+      }),
+      ramping: Object.freeze({
+        icon: null,
+        prefixKey: "status_target_prefix",
+        tipKey: "status_ramping_tip",
+      }),
+    } as const satisfies Readonly<Record<Exclude<DivergenceKind, "none">, DivergenceMeta>>),
+  );
+
+const _KNOWN_PLACEMENTS: ReadonlySet<string> = new Set<SensorPlacementKind>([
+  "canopy",
+  "upper",
+  "lower",
+  "controller_probe",
+  "monitor_only",
+]);
+
+const _DURATION_PRESETS: readonly DurationPreset[] = Object.freeze([
+  Object.freeze({ minutes: 30, allowExtend: true, pauseKey: "opt_30m", extendKey: "opt_plus_30m" }),
+  Object.freeze({ minutes: 120, allowExtend: true, pauseKey: "opt_2h", extendKey: "opt_plus_2h" }),
+  Object.freeze({
+    minutes: 1440,
+    allowExtend: true,
+    pauseKey: "opt_24h",
+    extendKey: "opt_plus_24h",
+  }),
+  Object.freeze({
     minutes: undefined,
     allowExtend: false,
     pauseKey: "opt_indefinite",
     extendKey: "opt_indefinite",
-  },
-];
+  }),
+]);
+
+function _trimOrEmpty(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _isExcludedDevice(dev: ActuatorOverviewDevice): boolean {
+  return dev.excluded === true || dev.control_state === "excluded";
+}
+
+function _clampRoundedPct(value: number): number {
+  // Clamp to [0, 100] and normalize -0 to 0 to match backend limit serialization.
+  return Math.round(Math.min(100, Math.max(0, value))) + 0;
+}
+
+function _lookupLimitLabelKey(kind: string): ActuatorsCardI18nKey {
+  return Object.hasOwn(_LIMIT_LABEL_KEYS, kind)
+    ? _LIMIT_LABEL_KEYS[kind as ActuatorLimitKind]
+    : "limit_user_max";
+}
+
+function _lookupDivergenceMeta(kind: DivergenceKind): DivergenceMeta | null {
+  return Object.hasOwn(_DIVERGENCE_META, kind)
+    ? _DIVERGENCE_META[kind as Exclude<DivergenceKind, "none">]
+    : null;
+}
+
+function _buildMenuId(rawId: string): string {
+  // Hex-encode non-alphanumeric chars (including `_`) so distinct IDs like `fan.a` and `fan:a` never collide.
+  return `ac-menu-${rawId.replace(/[^a-zA-Z0-9-]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}_`)}`;
+}
+
+function _formatEntityTitle(prefix: string, entityId: string): string {
+  const cleanPrefix = _trimOrEmpty(prefix);
+  return cleanPrefix ? `${cleanPrefix} · ${entityId}` : entityId;
+}
+
+function _scopedControlLabel(actionLabel: string, itemName: string): string {
+  const cleanAction = _trimOrEmpty(actionLabel);
+  const cleanItem = _trimOrEmpty(itemName);
+  if (cleanAction && cleanItem) return `${cleanAction}: ${cleanItem}`;
+  return cleanAction || cleanItem;
+}
+
+function _disambiguatedButtonLabel(
+  visibleLabel: string,
+  itemName: string,
+): string | typeof nothing {
+  const cleanVisible = _trimOrEmpty(visibleLabel);
+  const cleanItem = _trimOrEmpty(itemName);
+  // Prefix with the exact visible label (WCAG 2.5.3) only when item context disambiguates repeated rows.
+  return cleanVisible && cleanItem ? `${cleanVisible}: ${cleanItem}` : nothing;
+}
 
 function _iconStateClass(isFault: boolean, isPausedOrHold: boolean, isOff: boolean): string {
   if (isFault) return "is-error is-fault";
@@ -143,35 +215,36 @@ function _renderPriorityBadge(
   `;
 }
 
-function _divergenceSummary(status: DeviceStatusDisplay, lbl: ActuatorsLabelFn): string {
-  if (!status.diverging || !status.target || status.divergenceKind === "none") return "";
-  const meta = _DIVERGENCE_META[status.divergenceKind];
-  return lbl(meta.tipKey, { actual: status.primary, target: status.target });
-}
-
 function _renderLimitChip(
   dev: ActuatorOverviewDevice,
+  deviceName: string,
   ctx: ActuatorRowRenderContext,
 ): TemplateResult | typeof nothing {
   const lim = dev.limit;
-  if (!lim) return nothing;
+  if (!lim || !Number.isFinite(lim.applied_pct) || !Number.isFinite(lim.unconstrained_pct)) {
+    return nothing;
+  }
   const isWarn = lim.safety_purge_capped === true;
-  const applied = Math.round(lim.applied_pct);
-  const target = Math.round(lim.unconstrained_pct);
-  const labelKey = _LIMIT_LABEL_KEYS[lim.kind] ?? "limit_user_max";
+  const applied = _clampRoundedPct(lim.applied_pct);
+  const target = _clampRoundedPct(lim.unconstrained_pct);
+  const rawKind = _trimOrEmpty(lim.kind);
+  const labelKey = _lookupLimitLabelKey(rawKind);
   const chipLabel = ctx.lbl(labelKey, { pct: applied });
+  const scopedLabel = _scopedControlLabel(chipLabel, deviceName);
+  const buttonAriaLabel = _disambiguatedButtonLabel(chipLabel, deviceName);
   const tipText = ctx.lbl(isWarn ? "limit_safety_purge_tooltip" : "limit_tooltip", {
     target,
     applied,
   });
   const icon = isWarn ? "mdi:alert-circle-outline" : "mdi:tune-variant";
-  const settingEid = lim.setting_entity_id ?? null;
+  const settingEid = _trimOrEmpty(lim.setting_entity_id);
   const toneCls = isWarn ? "is-warn is-warning" : "is-info";
+  const settingsBtnTitle = _trimOrEmpty(ctx.lbl("open_settings_title")) || nothing;
 
   return html`
     <span
       class="ac-limit-wrap ${isWarn ? "is-warning" : ""}"
-      data-limit-kind=${lim.kind}
+      data-limit-kind=${rawKind || nothing}
       data-limit-warning=${isWarn ? "true" : "false"}
     >
       ${
@@ -180,7 +253,8 @@ function _renderLimitChip(
             <button
               type="button"
               class="kc-chip ac-limit-chip is-interactive ${toneCls}"
-              title="${ctx.lbl("limit_open_setting")} · ${settingEid}"
+              aria-label=${buttonAriaLabel}
+              title=${_formatEntityTitle(ctx.lbl("limit_open_setting"), settingEid)}
               @click=${() => ctx.onOpenMoreInfo(settingEid)}
             >
               <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -198,7 +272,8 @@ function _renderLimitChip(
                 type="button"
                 class="kc-chip ac-limit-chip is-interactive ${toneCls}"
                 data-limit-settings="true"
-                title=${ctx.lbl("open_settings_title")}
+                aria-label=${buttonAriaLabel}
+                title=${settingsBtnTitle}
                 @click=${ctx.onOpenLimitedSettings}
               >
                 <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -217,13 +292,14 @@ function _renderLimitChip(
               </span>
             `
       }
-      <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
+      <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${scopedLabel}></kc-tooltip>
     </span>
   `;
 }
 
 function _renderCapacityChip(
   dev: ActuatorOverviewDevice,
+  deviceName: string,
   ctx: ActuatorRowRenderContext,
 ): TemplateResult | typeof nothing {
   const cap = dev.capacity_state;
@@ -231,10 +307,13 @@ function _renderCapacityChip(
   if (cap !== "at_capacity" && cap !== "idle_overshoot") return nothing;
   const isWarn = cap === "at_capacity";
   const chipLabel = ctx.lbl(isWarn ? "capacity_at_capacity" : "capacity_idle_overshoot");
+  const scopedLabel = _scopedControlLabel(chipLabel, deviceName);
+  const buttonAriaLabel = _disambiguatedButtonLabel(chipLabel, deviceName);
   const tipText = ctx.lbl(
     isWarn ? "capacity_at_capacity_tooltip" : "capacity_idle_overshoot_tooltip",
   );
   const icon = isWarn ? "mdi:gauge-full" : "mdi:chart-bell-curve";
+  const guideTitle = _trimOrEmpty(ctx.lbl("capacity_open_guide")) || nothing;
 
   return html`
     <span
@@ -248,7 +327,8 @@ function _renderCapacityChip(
               type="button"
               class="kc-chip ac-limit-chip is-interactive is-warn is-warning"
               data-capacity-guide="true"
-              title=${ctx.lbl("capacity_open_guide")}
+              aria-label=${buttonAriaLabel}
+              title=${guideTitle}
               @click=${ctx.onOpenSetupGuide}
             >
               <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -267,21 +347,70 @@ function _renderCapacityChip(
             </span>
           `
       }
-      <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${chipLabel}></kc-tooltip>
+      <kc-tooltip class="ac-val-tip" .text=${tipText} .label=${scopedLabel}></kc-tooltip>
     </span>
   `;
 }
 
+function _renderOverridePill(
+  dev: ActuatorOverviewDevice,
+  isExcluded: boolean,
+  isHold: boolean,
+  excludedUntil: string,
+  hasValidExcludedUntil: boolean,
+  ctx: ActuatorRowRenderContext,
+): TemplateResult | typeof nothing {
+  const lessThanMin = ctx.lbl("less_than_minute");
+  if (isExcluded) {
+    const rem = hasValidExcludedUntil
+      ? formatRemainingUntil(excludedUntil, ctx.serverNowMs, ctx.lang, lessThanMin)
+      : null;
+    // Keep timed pauses labeled as expiring (< 1 min) rather than misreporting as indefinite.
+    const text = hasValidExcludedUntil
+      ? ctx.lbl("paused_remaining", { duration: rem ?? lessThanMin })
+      : ctx.lbl("paused_indefinite");
+    return html`
+      <span class="kc-chip is-compact is-warn ac-ctrl-pill">
+        <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+        <span>${text}</span>
+      </span>
+    `;
+  }
+  if (isHold) {
+    const holdUntil = _trimOrEmpty(dev.manual_hold_until);
+    const hasValidHoldUntil = Boolean(holdUntil && Number.isFinite(Date.parse(holdUntil)));
+    const rem = hasValidHoldUntil
+      ? formatRemainingUntil(holdUntil, ctx.serverNowMs, ctx.lang, lessThanMin)
+      : null;
+    const text = hasValidHoldUntil
+      ? ctx.lbl("hold_remaining", { duration: rem ?? lessThanMin })
+      : _trimOrEmpty(dev.control_state_label) || dev.control_state;
+    return html`
+      <span class="kc-chip is-compact is-warn ac-ctrl-pill">
+        <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
+        <span>${text}</span>
+      </span>
+    `;
+  }
+  return nothing;
+}
+
 function _renderDurationMenu(
   dev: ActuatorOverviewDevice,
+  deviceName: string,
+  menuTargetId: string,
   mode: "pause" | "extend",
   disabled: boolean,
+  busy: boolean,
   menuId: string,
   ctx: ActuatorRowRenderContext,
 ): TemplateResult {
   const isExtend = mode === "extend";
-  const menuTitle = `${isExtend ? ctx.lbl("extend_btn") : ctx.lbl("pause_btn")}: ${dev.name}`;
-  const actionOpts = { showExtendedToast: isExtend, restoreFocusRowId: dev.actuator_id };
+  const menuTitle = _scopedControlLabel(
+    isExtend ? ctx.lbl("extend_btn") : ctx.lbl("pause_btn"),
+    deviceName,
+  );
+  const actionOpts = { showExtendedToast: isExtend, restoreFocusRowId: menuTargetId };
   return html`
     <div
       id=${menuId}
@@ -299,6 +428,7 @@ function _renderDurationMenu(
             type="button"
             class="kc-btn-secondary ac-menu-btn"
             ?disabled=${disabled}
+            aria-busy=${busy ? "true" : nothing}
             @click=${() =>
               ctx.onSetExclusion(
                 dev,
@@ -323,6 +453,82 @@ function _renderDurationMenu(
   `;
 }
 
+function _renderRowActions(
+  dev: ActuatorOverviewDevice,
+  deviceName: string,
+  menuTargetId: string,
+  state: {
+    readonly isPausedOrHold: boolean;
+    readonly canExtend: boolean;
+    readonly actionDisabled: boolean;
+    readonly busy: boolean;
+    readonly pauseMenuOpen: boolean;
+    readonly extendMenuOpen: boolean;
+    readonly menuId: string;
+  },
+  ctx: ActuatorRowRenderContext,
+): TemplateResult {
+  const pauseLabel = _trimOrEmpty(ctx.lbl("pause_btn"));
+  const resumeLabel = _trimOrEmpty(ctx.lbl("resume_btn"));
+  const extendLabel = _trimOrEmpty(ctx.lbl("extend_btn"));
+  const ariaBusy = state.busy ? "true" : nothing;
+
+  return html`
+    <div class="ac-actions">
+      ${
+        state.isPausedOrHold
+          ? html`
+            ${
+              state.canExtend
+                ? html`
+                  <button
+                    type="button"
+                    class="kc-icon-btn ac-icon-btn ac-extend-btn"
+                    ?disabled=${state.actionDisabled}
+                    aria-busy=${ariaBusy}
+                    aria-label=${_scopedControlLabel(extendLabel, deviceName) || nothing}
+                    title=${extendLabel || nothing}
+                    aria-expanded=${state.extendMenuOpen ? "true" : "false"}
+                    aria-controls=${state.extendMenuOpen ? state.menuId : nothing}
+                    @click=${() => ctx.onToggleMenu(menuTargetId, "extend")}
+                  >
+                    <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
+                  </button>
+                `
+                : nothing
+            }
+            <button
+              type="button"
+              class="kc-icon-btn ac-icon-btn is-resume ac-resume-btn"
+              ?disabled=${state.actionDisabled}
+              aria-busy=${ariaBusy}
+              aria-label=${_scopedControlLabel(resumeLabel, deviceName) || nothing}
+              title=${resumeLabel || nothing}
+              @click=${() => ctx.onSetExclusion(dev, false)}
+            >
+              <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+            </button>
+          `
+          : html`
+            <button
+              type="button"
+              class="kc-icon-btn ac-icon-btn ac-pause-btn"
+              ?disabled=${state.actionDisabled}
+              aria-busy=${ariaBusy}
+              aria-label=${_scopedControlLabel(pauseLabel, deviceName) || nothing}
+              title=${pauseLabel || nothing}
+              aria-expanded=${state.pauseMenuOpen ? "true" : "false"}
+              aria-controls=${state.pauseMenuOpen ? state.menuId : nothing}
+              @click=${() => ctx.onToggleMenu(menuTargetId, "pause")}
+            >
+              <ha-icon icon="mdi:pause" aria-hidden="true"></ha-icon>
+            </button>
+          `
+      }
+    </div>
+  `;
+}
+
 /** Render a single actuator row (standalone or grouped subrow). */
 export function renderActuatorDeviceRow(
   dev: ActuatorOverviewDevice,
@@ -334,12 +540,22 @@ export function renderActuatorDeviceRow(
   },
 ): TemplateResult {
   const isSubrow = Boolean(opts?.isSubrow);
-  const isExcluded = dev.excluded;
+  const isExcluded = _isExcludedDevice(dev);
   const isHold = dev.control_state === "manual_hold";
   const isFault = isFaultDevice(dev);
   const isPausedOrHold = isExcluded || isHold;
-  const canExtend = isPausedOrHold && !(isExcluded && !dev.excluded_until);
+  const excludedUntil = _trimOrEmpty(dev.excluded_until);
+  const hasValidExcludedUntil = Boolean(
+    excludedUntil && Number.isFinite(Date.parse(excludedUntil)),
+  );
+  // Only timed exclusions (or manual holds) can be extended; indefinite exclusions hide Extend (+).
+  const canExtend = isPausedOrHold && (!isExcluded || hasValidExcludedUntil);
   const entityId = resolveDeviceEntityId(dev);
+  const hasEntityId = Boolean(entityId);
+  const menuTargetId = _trimOrEmpty(dev.actuator_id) || entityId;
+  const deviceName = _trimOrEmpty(dev.name) || entityId;
+  const roleLabel = _trimOrEmpty(dev.role_label);
+  const deviceIcon = _trimOrEmpty(dev.icon) || _DEFAULT_ACTUATOR_ICON;
 
   const rowClasses = ["ac-row"];
   if (isSubrow) rowClasses.push("is-subrow");
@@ -347,103 +563,91 @@ export function renderActuatorDeviceRow(
   else if (isExcluded) rowClasses.push("is-excluded");
   else if (isHold) rowClasses.push("is-hold");
 
-  const busy = ctx.busyIds.has(entityId) || ctx.resumingAll;
-  const actionDisabled = busy || !ctx.canControl;
-  const menuOpen = ctx.pendingMenu?.id === dev.actuator_id;
-  const pauseMenuOpen = menuOpen && ctx.pendingMenu?.mode === "pause";
-  const extendMenuOpen = menuOpen && ctx.pendingMenu?.mode === "extend";
-  const menuId = `ac-menu-${dev.actuator_id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  const busy = (hasEntityId && ctx.busyIds.has(entityId)) || ctx.resumingAll;
+  const actionDisabled = busy || !ctx.canControl || !hasEntityId;
+  const menuMatchesRow = Boolean(menuTargetId) && ctx.pendingMenu?.id === menuTargetId;
+  // Mount the inline duration menu only when its matching trigger button is rendered.
+  const pauseMenuOpen = !isPausedOrHold && menuMatchesRow && ctx.pendingMenu?.mode === "pause";
+  const extendMenuOpen = canExtend && menuMatchesRow && ctx.pendingMenu?.mode === "extend";
+  const activeMenuMode: "pause" | "extend" | null = pauseMenuOpen
+    ? "pause"
+    : extendMenuOpen
+      ? "extend"
+      : null;
+  const menuId = _buildMenuId(menuTargetId);
 
-  const iconStateClass = _iconStateClass(isFault, isPausedOrHold, !dev.actual_is_on);
+  const isActualOn = dev.actual_is_on === true;
+  const iconStateClass = _iconStateClass(isFault, isPausedOrHold, !isActualOn);
 
   const dotClasses = ["ac-dot"];
   if (isFault) dotClasses.push("is-fault");
   else if (isPausedOrHold) dotClasses.push("is-paused");
-  else if (dev.actual_is_on) {
+  else if (isActualOn) {
     dotClasses.push("is-on");
     if (dev.control_state === "active") {
       dotClasses.push("is-pulse");
     }
   }
 
-  const lessThanMin = ctx.lbl("less_than_minute");
-  let ctrlPill: TemplateResult | typeof nothing = nothing;
-  if (isExcluded) {
-    const hasValidUntil = Boolean(
-      dev.excluded_until && Number.isFinite(Date.parse(dev.excluded_until)),
-    );
-    const rem = hasValidUntil
-      ? formatRemainingUntil(dev.excluded_until, ctx.serverNowMs, ctx.lang, lessThanMin)
-      : null;
-    // Keep timed pauses labeled as expiring (< 1 min) rather than misreporting as indefinite.
-    const text = hasValidUntil
-      ? ctx.lbl("paused_remaining", { duration: rem ?? lessThanMin })
-      : ctx.lbl("paused_indefinite");
-    ctrlPill = html`
-      <span class="kc-chip is-compact is-warn ac-ctrl-pill">
-        <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-        <span>${text}</span>
-      </span>
-    `;
-  } else if (isHold) {
-    const hasValidUntil = Boolean(
-      dev.manual_hold_until && Number.isFinite(Date.parse(dev.manual_hold_until)),
-    );
-    const rem = hasValidUntil
-      ? formatRemainingUntil(dev.manual_hold_until, ctx.serverNowMs, ctx.lang, lessThanMin)
-      : null;
-    const text = hasValidUntil
-      ? ctx.lbl("hold_remaining", { duration: rem ?? lessThanMin })
-      : dev.control_state_label;
-    ctrlPill = html`
-      <span class="kc-chip is-compact is-warn ac-ctrl-pill">
-        <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
-        <span>${text}</span>
-      </span>
-    `;
-  }
-
+  const ctrlPill = _renderOverridePill(
+    dev,
+    isExcluded,
+    isHold,
+    excludedUntil,
+    hasValidExcludedUntil,
+    ctx,
+  );
   const status = formatDeviceStatusDisplay(dev);
-  const divergenceTip = _divergenceSummary(status, ctx.lbl);
-  const divMeta = status.divergenceKind !== "none" ? _DIVERGENCE_META[status.divergenceKind] : null;
-  const hasPower = typeof dev.power_w === "number";
+  const divMeta = _lookupDivergenceMeta(status.divergenceKind);
+  const divergenceTip =
+    divMeta && status.target
+      ? _trimOrEmpty(ctx.lbl(divMeta.tipKey, { actual: status.primary, target: status.target }))
+      : "";
+  const powerW =
+    typeof dev.power_w === "number" && Number.isFinite(dev.power_w) ? dev.power_w : null;
+  const reasonLabel = _trimOrEmpty(dev.reason_label);
   // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
-  const showReason = !opts?.hideSharedReason || isPausedOrHold || isFault;
+  const showReason = Boolean(reasonLabel) && (!opts?.hideSharedReason || isPausedOrHold || isFault);
   const showPrio = shouldShowPriorityBadge(dev) && (!opts?.hideSharedPrio || isFault);
   const hidePrioPlaceholder = Boolean(opts?.hideSharedPrio && !isFault);
-
-  const pauseLabel = ctx.lbl("pause_btn");
-  const resumeLabel = ctx.lbl("resume_btn");
-  const extendLabel = ctx.lbl("extend_btn");
   const openDetailsLabel = ctx.lbl("open_details");
 
   return html`
     <div
       class="${rowClasses.join(" ")}"
-      data-actuator-id="${dev.actuator_id}"
+      data-actuator-id=${menuTargetId || nothing}
       style="--ac-icon-color: ${roleAccentColor(dev.role)};"
     >
       <button
         type="button"
         class="ac-ident"
+        ?disabled=${!hasEntityId}
         @click=${() => ctx.onOpenMoreInfo(entityId)}
-        title="${openDetailsLabel} · ${entityId}"
+        title=${hasEntityId ? _formatEntityTitle(openDetailsLabel, entityId) : nothing}
       >
         ${
           !isSubrow
             ? html`
               <span class="kc-icon-circle ac-icon-wrap ${iconStateClass}" aria-hidden="true">
-                <ha-icon icon="${dev.icon}" aria-hidden="true"></ha-icon>
+                <ha-icon icon="${deviceIcon}" aria-hidden="true"></ha-icon>
               </span>
             `
             : nothing
         }
         <span class="ac-ident-text">
           <span class="ac-name-line">
-            <span class="ac-name">${dev.name}</span>
-            <ha-icon class="kc-drill-icon ac-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+            <span class="ac-name">${deviceName}</span>
+            ${
+              hasEntityId
+                ? html`<ha-icon
+                    class="kc-drill-icon ac-drill-icon"
+                    icon="mdi:open-in-new"
+                    aria-hidden="true"
+                  ></ha-icon>`
+                : nothing
+            }
           </span>
-          ${!isSubrow ? html`<span class="ac-sub">${dev.role_label}</span>` : nothing}
+          ${!isSubrow && roleLabel ? html`<span class="ac-sub">${roleLabel}</span>` : nothing}
         </span>
       </button>
 
@@ -452,12 +656,12 @@ export function renderActuatorDeviceRow(
           <div class="ac-status-cell">
             <span class="${dotClasses.join(" ")}" aria-hidden="true"></span>
             ${
-              status.diverging && status.target && divMeta
+              divMeta && status.target
                 ? html`
                   <span
                     class="ac-status-pair is-${status.divergenceKind}"
                     role="group"
-                    aria-label=${divergenceTip}
+                    aria-label=${divergenceTip || nothing}
                     data-divergence=${status.divergenceKind}
                   >
                     <span class="ac-val-actual">${status.primary}</span>
@@ -478,7 +682,7 @@ export function renderActuatorDeviceRow(
                     <kc-tooltip
                       class="ac-val-tip"
                       .text=${divergenceTip}
-                      .label=${ctx.lbl("status_value_tip_label")}
+                      .label=${_scopedControlLabel(ctx.lbl("status_value_tip_label"), deviceName)}
                     ></kc-tooltip>
                   </span>
                 `
@@ -488,8 +692,8 @@ export function renderActuatorDeviceRow(
           </div>
 
           <div class="ac-telemetry-right">
-            <div class="ac-power-cell ${hasPower ? "" : "is-empty"}">
-              ${hasPower ? `${formatCompactDecimal(dev.power_w!, 1, ctx.lang)} W` : "—"}
+            <div class="ac-power-cell ${powerW !== null ? "" : "is-empty"}">
+              ${powerW !== null ? `${formatCompactDecimal(powerW, 1, ctx.lang)} W` : "—"}
             </div>
 
             <div class="ac-prio-cell ${showPrio ? "" : "is-empty"}">
@@ -505,63 +709,38 @@ export function renderActuatorDeviceRow(
         </div>
 
         <div class="ac-reason-cell">
-          ${ctrlPill}${_renderLimitChip(dev, ctx)}${_renderCapacityChip(dev, ctx)}${showReason ? html`<span>${dev.reason_label}</span>` : nothing}
+          ${ctrlPill}${_renderLimitChip(dev, deviceName, ctx)}${_renderCapacityChip(dev, deviceName, ctx)}${showReason ? html`<span>${reasonLabel}</span>` : nothing}
         </div>
       </div>
 
-      <div class="ac-actions">
-        ${
-          isPausedOrHold
-            ? html`
-              ${
-                canExtend
-                  ? html`
-                    <button
-                      type="button"
-                      class="kc-icon-btn ac-icon-btn ac-extend-btn"
-                      ?disabled=${actionDisabled}
-                      aria-label="${extendLabel}: ${dev.name}"
-                      title="${extendLabel}"
-                      aria-expanded=${extendMenuOpen ? "true" : "false"}
-                      aria-controls=${extendMenuOpen ? menuId : nothing}
-                      @click=${() => ctx.onToggleMenu(dev.actuator_id, "extend")}
-                    >
-                      <ha-icon icon="mdi:plus" aria-hidden="true"></ha-icon>
-                    </button>
-                  `
-                  : nothing
-              }
-              <button
-                type="button"
-                class="kc-icon-btn ac-icon-btn is-resume ac-resume-btn"
-                ?disabled=${actionDisabled}
-                aria-label="${resumeLabel}: ${dev.name}"
-                title="${resumeLabel}"
-                @click=${() => ctx.onSetExclusion(dev, false)}
-              >
-                <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
-              </button>
-            `
-            : html`
-              <button
-                type="button"
-                class="kc-icon-btn ac-icon-btn ac-pause-btn"
-                ?disabled=${actionDisabled}
-                aria-label="${pauseLabel}: ${dev.name}"
-                title="${pauseLabel}"
-                aria-expanded=${pauseMenuOpen ? "true" : "false"}
-                aria-controls=${pauseMenuOpen ? menuId : nothing}
-                @click=${() => ctx.onToggleMenu(dev.actuator_id, "pause")}
-              >
-                <ha-icon icon="mdi:pause" aria-hidden="true"></ha-icon>
-              </button>
-            `
-        }
-      </div>
+      ${_renderRowActions(
+        dev,
+        deviceName,
+        menuTargetId,
+        {
+          isPausedOrHold,
+          canExtend,
+          actionDisabled,
+          busy,
+          pauseMenuOpen,
+          extendMenuOpen,
+          menuId,
+        },
+        ctx,
+      )}
 
       ${
-        menuOpen && ctx.pendingMenu
-          ? _renderDurationMenu(dev, ctx.pendingMenu.mode, actionDisabled, menuId, ctx)
+        activeMenuMode !== null
+          ? _renderDurationMenu(
+              dev,
+              deviceName,
+              menuTargetId,
+              activeMenuMode,
+              actionDisabled,
+              busy,
+              menuId,
+              ctx,
+            )
           : nothing
       }
     </div>
@@ -573,39 +752,37 @@ export function renderActuatorRoleGroup(
   group: RoleGroupItem,
   ctx: ActuatorRowRenderContext,
 ): TemplateResult {
-  const anyOn = group.devices.some((d) => d.actual_is_on);
+  const anyOn = group.devices.some((d) => d.actual_is_on === true);
   const anyFault = group.devices.some((d) => isFaultDevice(d));
-  const allPaused = group.devices.every((d) => d.excluded || d.control_state === "manual_hold");
+  const allPaused =
+    group.devices.length > 0 &&
+    group.devices.every((d) => _isExcludedDevice(d) || d.control_state === "manual_hold");
   const iconStateClass = _iconStateClass(anyFault, allPaused, !anyOn);
+  const groupRole = _trimOrEmpty(group.role);
+  const groupRoleLabel = _trimOrEmpty(group.roleLabel) || groupRole;
+  const groupIcon = _trimOrEmpty(group.icon) || _DEFAULT_ACTUATOR_ICON;
+  const sharedReason = _trimOrEmpty(group.sharedReason);
+  const sharedPriority = _trimOrEmpty(group.sharedPriority);
 
   return html`
-    <div class="ac-group" data-role-group="${group.role}">
+    <div class="ac-group" data-role-group=${groupRole || nothing}>
       <div
         class="ac-group-head"
-        style="--ac-icon-color: ${roleAccentColor(group.role)};"
+        style="--ac-icon-color: ${roleAccentColor(groupRole)};"
       >
         <div class="ac-group-ident">
           <span class="kc-icon-circle ac-icon-wrap ${iconStateClass}" aria-hidden="true">
-            <ha-icon icon="${group.icon}" aria-hidden="true"></ha-icon>
+            <ha-icon icon="${groupIcon}" aria-hidden="true"></ha-icon>
           </span>
-          <span class="ac-group-title">${group.roleLabel}</span>
+          <span class="ac-group-title">${groupRoleLabel}</span>
           <span class="kc-chip is-compact is-muted">${group.devices.length}</span>
         </div>
+        ${sharedReason ? html`<div class="ac-group-reason">${sharedReason}</div>` : nothing}
         ${
-          group.sharedReason
-            ? html`<div class="ac-group-reason">${group.sharedReason}</div>`
-            : nothing
-        }
-        ${
-          group.sharedPriority
+          sharedPriority
             ? html`
               <div class="ac-group-prio">
-                ${_renderPriorityBadge(
-                  group.sharedPriority,
-                  ctx.lang,
-                  ctx.fieldGuidePath,
-                  ctx.entryId,
-                )}
+                ${_renderPriorityBadge(sharedPriority, ctx.lang, ctx.fieldGuidePath, ctx.entryId)}
               </div>
             `
             : nothing
@@ -614,8 +791,8 @@ export function renderActuatorRoleGroup(
       ${group.devices.map((dev) =>
         renderActuatorDeviceRow(dev, ctx, {
           isSubrow: true,
-          hideSharedReason: Boolean(group.sharedReason),
-          hideSharedPrio: Boolean(group.sharedPriority),
+          hideSharedReason: Boolean(sharedReason),
+          hideSharedPrio: Boolean(sharedPriority),
         }),
       )}
     </div>
@@ -640,42 +817,61 @@ export function renderActuatorSensorsSection(
         ${sensors.map((sensor) => {
           const icon = sensor.metric === "temp" ? "mdi:thermometer" : "mdi:water-percent";
           const accent = sensor.metric === "temp" ? "#f59e0b" : "#3b82f6";
-          const isSensorFault = Boolean(sensor.is_unavailable || sensor.is_stale);
-          const stateCls = _iconStateClass(isSensorFault, false, !sensor.is_control);
+          const isSensorFault = sensor.is_unavailable === true || sensor.is_stale === true;
+          const isControl = sensor.is_control === true;
+          const stateCls = _iconStateClass(isSensorFault, false, !isControl);
+          const sensorEid = _trimOrEmpty(sensor.entity_id);
+          const hasSensorEid = Boolean(sensorEid);
+          const sensorName = _trimOrEmpty(sensor.name) || sensorEid;
+          const placement = _trimOrEmpty(sensor.placement);
+          const placementMod = _KNOWN_PLACEMENTS.has(placement) ? `is-${placement}` : "";
+          const placementLabel = _trimOrEmpty(sensor.placement_label) || placement;
+          const valueLabel = _trimOrEmpty(sensor.value_label) || "—";
           return html`
             <div
-              class="ac-sensor-row ${sensor.is_control ? "" : "is-monitor"}"
-              data-sensor-id=${sensor.entity_id}
-              data-placement=${sensor.placement}
+              class="ac-sensor-row ${isControl ? "" : "is-monitor"}"
+              data-sensor-id=${sensorEid || nothing}
+              data-placement=${placement || nothing}
               style="--ac-icon-color:${accent};"
             >
               <div class="ac-sensor-ident">
                 <button
                   type="button"
                   class="ac-name-btn"
-                  title="${openDetailsLabel} · ${sensor.entity_id}"
-                  @click=${() => onOpenMoreInfo(sensor.entity_id)}
+                  ?disabled=${!hasSensorEid}
+                  title=${hasSensorEid ? _formatEntityTitle(openDetailsLabel, sensorEid) : nothing}
+                  @click=${() => onOpenMoreInfo(sensorEid)}
                 >
                   <span class="kc-icon-circle ac-icon-wrap ${stateCls}" aria-hidden="true">
                     <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
                   </span>
                   <span class="ac-name-line">
-                    <span class="ac-name">${sensor.name}</span>
-                    <ha-icon
-                      class="kc-drill-icon ac-drill-icon"
-                      icon="mdi:open-in-new"
-                      aria-hidden="true"
-                    ></ha-icon>
+                    <span class="ac-name">${sensorName}</span>
+                    ${
+                      hasSensorEid
+                        ? html`<ha-icon
+                            class="kc-drill-icon ac-drill-icon"
+                            icon="mdi:open-in-new"
+                            aria-hidden="true"
+                          ></ha-icon>`
+                        : nothing
+                    }
                   </span>
                 </button>
               </div>
               <div class="ac-sensor-meta">
                 <span class="ac-sensor-placement">
-                  <span class="kc-chip ac-placement-chip is-${sensor.placement}">
-                    ${sensor.placement_label}
-                  </span>
                   ${
-                    !sensor.is_control
+                    placementLabel
+                      ? html`
+                        <span class="kc-chip ac-placement-chip ${placementMod}">
+                          ${placementLabel}
+                        </span>
+                      `
+                      : nothing
+                  }
+                  ${
+                    !isControl
                       ? html`<span class="ac-sensor-ui-note">${lbl("sensor_monitor_only_note")}</span>`
                       : nothing
                   }
@@ -686,7 +882,7 @@ export function renderActuatorSensorsSection(
                       ? html`<ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>`
                       : nothing
                   }
-                  <span>${sensor.value_label}</span>
+                  <span>${valueLabel}</span>
                 </span>
               </div>
             </div>
@@ -703,13 +899,19 @@ export function renderActuatorsSkeleton(
   options?: { showHeader?: boolean; header?: TemplateResult | typeof nothing },
 ): TemplateResult {
   const showHeader = options?.showHeader !== false;
+  const cleanLabel = _trimOrEmpty(loadingLabel);
   return html`
-    <ha-card class=${showHeader ? "" : "no-header"}>
+    <ha-card class=${showHeader ? nothing : "no-header"}>
       ${showHeader && options?.header ? options.header : nothing}
-      <div class="kc-skeleton" aria-busy="true" aria-label="${loadingLabel}">
+      <div
+        class="kc-skeleton"
+        role="status"
+        aria-busy="true"
+        aria-label=${cleanLabel || nothing}
+      >
         ${[0, 1, 2].map(
           (i) => html`
-            <div class="ac-skel-row">
+            <div class="ac-skel-row" aria-hidden="true">
               <div class="kc-skel-box kc-skel-circle ac-skel-circle"></div>
               <div class="kc-skel-lines">
                 <div class="kc-skel-box" style="width: ${i === 1 ? "46%" : "58%"}; height: 14px;"></div>

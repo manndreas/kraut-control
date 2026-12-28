@@ -1091,6 +1091,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       phase_label: "Ultra Long Custom Hydroponic Late Flower Ripening Recipe Name",
       is_lights_on: false,
       dark_period_light_leak_guard: false,
+      can_capture_snapshot_now: false,
       capture_block_reason: "dark_period",
       timelapse_enabled: false,
       cameras: [
@@ -1112,7 +1113,8 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
     card.setConfig({ growbox: "Camera Tent", journal_path: "camera_tent-journal", language: "en" });
     const { cleanup } = mountInWrapper(360, card);
     try {
-      card.hass = createMockHass({
+      const mock = createMockHass({
+        subscribe: true,
         payload,
         states: {
           "camera.cam_top": {
@@ -1121,7 +1123,8 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },
-      }).hass;
+      });
+      card.hass = mock.hass;
 
       const optInBtn = await waitForShadow<HTMLButtonElement>(
         card,
@@ -1139,6 +1142,14 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       await nextFrame(card);
       expect(hideBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
 
+      // Lights resume: capture unlocks and clicking snapshot renders the journal link toast.
+      mock.pushEvent({
+        ...payload,
+        is_lights_on: true,
+        can_capture_snapshot_now: true,
+        capture_block_reason: null,
+      });
+      await nextFrame(card);
       card
         .shadowRoot!.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')!
         .click();

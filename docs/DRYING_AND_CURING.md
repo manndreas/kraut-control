@@ -1,18 +1,33 @@
 # Connoisseur Drying (`60/60`) & Curing Guide
 
-Post-harvest drying and curing make or break terpene preservation and smoothness.
-KrautControl includes dedicated physics guards for both stages.
+Post-harvest drying and curing determine a large share of final aroma,
+smoothness, and shelf life. KrautControl includes dedicated physics guards for
+both stages.
+
+For trichome maturity evaluation, wet vs. dry trimming, and a step-by-step
+harvest workflow, see Field Guide
+[08 — Harvest, Drying & Curing](./guide/en/08-harvest-drying-and-curing.md).
 
 > **Why is it called `60/60`?** The term comes from the classic US slow-drying
-> rule of thumb: **`60 °F` (`~15.5 °C`) and `60%` relative humidity**. Because
-> `15.5 °C` is rarely achievable in normal living spaces without dedicated AC
-> and raises cold-surface condensation risk, KrautControl's built-in **Drying
-> (`60/60`)** profile targets a practical indoor corridor of **`18–20 °C`** and
-> **`55–60% RH`** (`0.75–1.05 kPa` surface VPD) over `10–14 days`.
+> rule of thumb: **`60 °F` (`≈ 15.6 °C`) and `60%` relative humidity** (drying
+> VPD `≈ 0.71 kPa`). Because `15.6 °C` is rarely achievable in normal living
+> spaces without dedicated chillers and raises cold-surface condensation risk,
+> KrautControl's built-in **Drying (`60/60`)** profile targets a practical
+> indoor corridor of **`18.0–20.0 °C`** and **`55–60% RH`** (`62% RH` hard
+> ceiling, `0.75–1.05 kPa` air/surface VPD, dew-point spread `≥ 3.0 °C`) over
+> `10–14 days`.
 
 ## Starting Post-Harvest Drying
 
-You can enter post-harvest drying in two ways:
+During Early and Late Flower, the optional **Harvest Readiness Assistant** on
+the **Run & Maintenance** card tracks your reference harvest window, logs
+structured trichome checks (`Clear / Cloudy / Amber`), verifies whether your
+coupled Lung Room sits inside the `60/60` drying-readiness band
+(`16.0–20.5 °C`, `50–62% RH`), and can surface a one-shot pre-lights-on
+advisory slot (`harvest_slot_open`) — without ever touching lights or
+auto-switching phases.
+
+When you are ready to harvest, enter post-harvest drying in two ways:
 
 1. **Dashboard button (recommended):** Press **Finish run (Drying)** in the
    **Run & Maintenance** card (`custom:kraut-control-run-card`) in the growbox's
@@ -31,50 +46,119 @@ cultivation metrics.
 ### Automatic `60/60` Drying Protections
 
 1. **Hard Light Lockout (`0/24`):**
-   Grow lights are locked off regardless of genetics mode (`Photoperiod` or
-   `Autoflower`) so UV/blue light cannot degrade THC into CBN. Need to inspect
-   trichomes or stems? Press **Inspection light (10 min)** for a bounded `15%`
-   low-intensity window that shuts off automatically.
+   Grow lights are locked off across all operating and genetics modes
+   (`Autopilot`, `Manual`, `Photoperiod`, and `Autoflower`) so light cannot
+   photochemically degrade `Δ⁹-THC` into `CBN` or strip volatile terpenes
+   (Zamengo et al., 2019). Need to inspect trichomes or stems? Press
+   **Inspection light (10 min)** for a bounded `15%` low-intensity window that
+   shuts off automatically.
 2. **Anti-Case-Hardening Circulation Lock:**
-   During Veg and Flower, KrautControl boosts canopy fans on humidity spikes. In
-   **Drying**, circulation humidity boost is **strictly disabled** and capped at
-   a gentle indirect ceiling (`25%`, further bounded by **Maximum circulation
-   speed** and **Quiet hours** unless `P1` mold protection requires higher
-   airflow) so outer bracts never dry crispy while inner stems remain wet.
+   During Veg and Flower, KrautControl boosts canopy fans on humidity, heat, or
+   stratification spikes and supports optional breeze variation. In **Drying**,
+   all circulation boosts and breeze variation are **strictly disabled** and
+   airflow is capped at a gentle indirect ceiling (`25%`, further bounded by
+   **Maximum circulation speed** and **Quiet hours**). If `P1` mold risk
+   triggers during drying, KrautControl bypasses quiet hours and enforces at
+   least the `20%` anti-stagnation floor without exceeding the `25%` drying
+   cap — preventing rapid outer-bract **case hardening** that halts enzymatic
+   chlorophyll breakdown prematurely (Hörtensteiner & Kräutler, 2011) while
+   trapping moisture inside dense cores.
 3. **Odor Negative-Pressure Floor:**
-   Exhaust modulation stays active above your minimum negative-pressure speed so
-   harvest aromas never escape the carbon filter.
+   Exhaust modulation stays active above your minimum negative-pressure speed
+   (`min_exhaust_pct`, default `25%`) — and optional Lung-Room odor
+   negative-pressure extract surplus (`+5..+20%`) remains active during Drying
+   — so harvest aromas stay contained inside the carbon filter.
 4. **Dehumidifier Heat-Trap Prevention:**
    In-tent compressor dehumidifiers release sensible + latent condensation heat
-   that can push a small drying tent past `23 °C` and volatilize monoterpenes
-   (myrcene, limonene). KrautControl suppresses in-zone dehumidifier activation
-   near the `20 °C` ceiling unless `P1` *Botrytis* dew-point/mold risk requires
-   emergency intervention, preferring passive Lung-Room air exchange first.
+   that can push a small drying tent past `21–23 °C` and rapidly volatilize
+   monoterpenes such as myrcene, limonene, and pinene while cannabinoids remain
+   comparatively stable (Loreto & Schnitzler, 2010; Chen et al., 2021; Addo et
+   al., 2024). KrautControl suppresses non-mold in-tent dehumidifier activation
+   whenever projected waste heat would breach the drying ceiling
+   (`T_tent + 1.5 °C > 20.8 °C`, i.e., above `19.3 °C`, unless mitigated by
+   heating demand or cool intake exhaust running `< 65%` of its effective cap)
+   and delegates drying to passive Lung-Room exchange or a configured tent
+   cooler (`active_cooling_dehumidify` while `T_tent ≥ 18.5 °C`), allowing
+   emergency in-tent dehumidification only on `P1` *Botrytis* dew-point/mold
+   risk.
 5. **24-Hour Drying Equilibrium Detector:**
-   Once tent humidity holds steady inside `55–62% RH` for 24 continuous hours
+   Once tent humidity holds steady inside `55–62% RH` for `24` continuous hours
    without active humidification, dehumidification, or elevated passive drying
-   exhaust (allowing a 15-minute soft pause for brief interventions before
-   resetting, while `> 64% RH` resets immediately), the **Drying equilibrium
-   reached** binary sensor (`drying_equilibrium_ready`) turns `on` — signaling
-   that buds are ready for final trim and jarring (into sealed curing jars
-   targeting `58–62% RH`).
+   exhaust (`desired_exhaust > min_exhaust + 10%` or `pi_integral > 2.0` while
+   drying) — pausing accumulation for up to `15 min` (`900 s`, decaying linearly
+   at `1×` on calm ticks) during brief interventions before resetting, while
+   `> 64% RH` triggers an immediate reset — the **Drying equilibrium reached**
+   binary sensor (`drying_equilibrium_ready`) turns `on`. This signals that
+   flowers are ready for final dry-trim and jarring into sealed containers
+   targeting `58–62% RH`.
 
 ---
 
-## Curing Jars & Grove Bags (`curing_container` Subentries)
+## Curing Jars, Water Activity (`a_w`) & Storage (`curing_container` Subentries)
 
-Drop inexpensive wireless/BLE hygrometers (such as Govee, Xiaomi/BTHome, or
-SwitchBot probes) into your curing jars or Grove Bags and add a **Curing
-container** subentry per container:
+### Water Activity (`a_w`) vs. Bulk Moisture Content
 
-- Creates a dedicated child device with live **Humidity** (`%`) and **Burp
-  needed** (`binary_sensor`). An optional temperature probe
-  (`container_temp_sensor`) can also be linked for diagnostics and
-  missing-sensor health checks.
-- Whenever container humidity reaches or exceeds your **Burp alert threshold**
-  (default `64.0% RH`), **Burp needed** turns `on` and fires the
-  `kraut_control.curing_burp_needed` automation trigger so you can vent moisture
-  before mold or ammonia notes develop.
+Post-harvest mold safety is governed by **water activity (`a_w`)** — the ratio
+of free, unbound water vapor pressure above the flower to pure water at the same
+temperature — rather than total **moisture content (% by weight)** (`~10–12%`
+in finished dry flower; Das et al., 2022). Two cultivars at the same `11%`
+moisture weight can sit at very different `a_w` levels depending on their
+moisture sorption isotherm. Common storage molds (*Aspergillus*, *Penicillium*,
+*Eurotium*) generally require `a_w ≥ 0.70–0.75`, rare xerophilic molds and
+yeasts can grow slowly down to `a_w 0.61–0.65`, and microbial proliferation
+stops completely below `a_w 0.60` (Fontana, 2007). Industry standard
+**`ASTM D8197-22`** therefore specifies **`a_w 0.55–0.65`** (`55–65% RH` at
+equilibrium inside a sealed jar) as the safe dry-flower corridor to prevent
+storage molds and mycotoxins without over-drying trichomes (ASTM International,
+2022; Gwinn et al., 2023). KrautControl's golden curing zone of
+**`58–62% RH`** (`a_w 0.58–0.62`, at `17–21 °C` in darkness) sits squarely
+inside that specification.
+
+### Monitoring Jars & Grove Bags
+
+Drop pre-verified wireless/BLE hygrometers (such as Govee, Xiaomi/BTHome, or
+SwitchBot probes; tolerating up to `2 h` between sleepy BLE broadcasts before
+flagging stale) into your curing jars (`70–75%` full) or breathable curing bags
+and add a **Curing container** subentry per container:
+
+- **Allow `12–24 h` for jar equilibration:** After jarring freshly trimmed
+  flowers, wait **`12–24 h`** for core moisture and jar air to equalize before
+  trusting the reading — early `2–6 h` checks frequently under-read true bud
+  moisture by several percentage points. If RH climbs above `68–70% RH`, spread
+  flowers back out on a tray for `2–6 h` before re-jarring rather than relying
+  on burping or humidity packs.
+- **Dedicated container device & entities:** Creates a child device with live
+  **Humidity** (`%`), optional **Temperature** (`°C`, `container_temp_sensor`),
+  and **Burp needed** (`binary_sensor`). See
+  [Controls & Entities → Curing Container Entities](./CONTROLS.md#curing-container-entities-curing_container-subentry-device).
+- **`P1` burp alerts & `P3` over-dry stall hints:** Whenever container humidity
+  reaches or exceeds your configurable **Burp alert threshold** (`55.0–75.0%`,
+  default `64.0% RH`), **Burp needed** turns `on` (`P1`) and fires the
+  `kraut_control.curing_burp_needed` automation trigger so you can vent
+  moisture before mold or ammonia notes develop. If container humidity drops
+  below **`55.0% RH`** (`a_w < 0.55`), KrautControl emits a `P3`
+  `curing_jar_too_dry` hint so you stop burping before enzymatic curing stalls.
+- **Curing phase climate behavior:** In **Autopilot** and **Advisor** modes,
+  **Curing** runs passive standby monitoring (with grow lights locked off). If
+  you want active tent or Lung-Room climate conditioning for a dedicated curing
+  cabinet (`17.0–21.0 °C`), switch **Operating mode** to **Manual** — grow
+  lights remain locked off.
+
+### Long-Term Storage & Cold Condensation Warning
+
+Once curing finishes (`4–8 weeks`), store flowers **whole** (ground flowers
+oxidize and lose monoterpenes markedly faster than intact buds; Milay et al.,
+2020), in airtight dark glass with minimal headspace at a stable
+**`15–20 °C`** (`58–62% RH`). Light and elevated storage temperatures
+(`22–25 °C`) steadily accelerate `Δ⁹-THC` oxidation into `CBN` and monoterpene
+depletion (Zamengo et al., 2019; Milay et al., 2020).
+
+> **Cold-Storage Condensation Warning:** Although steady cold storage (`4 °C`
+> or `−20 °C`) slows chemical decay in laboratory studies (Milay et al., 2020;
+> Zamengo et al., 2019), opening a cold jar directly in warm room air causes
+> immediate **dew-point condensation** on chilled flowers and glass walls (mold
+> risk). If storing cold, keep containers tightly sealed and allow them to warm
+> completely to room temperature *before* opening.
 
 ---
 
@@ -101,3 +185,50 @@ drying tents without a grow light):
   inline **Log burp** container picker writing straight into the Grow Journal.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.webp"></picture>
+
+## Scientific References
+
+- Hörtensteiner, S., & Kräutler, B. (2011). *Chlorophyll breakdown in higher
+  plants*. Biochimica et Biophysica Acta (BBA) — Bioenergetics, 1807(8),
+  977–988.
+  DOI: [10.1016/j.bbabio.2010.12.007](https://doi.org/10.1016/j.bbabio.2010.12.007).
+- Loreto, F., & Schnitzler, J.-P. (2010). *Abiotic stresses and induced BVOCs*.
+  Trends in Plant Science, 15(3), 154–166.
+  DOI: [10.1016/j.tplants.2009.12.006](https://doi.org/10.1016/j.tplants.2009.12.006).
+- Chen, C., Wongso, I., Putnam, D. H., Khir, R., & Pan, Z.-L. (2021). *Effect of
+  hot air and infrared drying on the retention of cannabidiol and terpenes in
+  industrial hemp (Ca…is sativa L.)*. Industrial Crops and Products, 172,
+  114051.
+  DOI: [10.1016/j.indcrop.2021.114051](https://doi.org/10.1016/j.indcrop.2021.114051).
+- Addo, P. W., Gariepy, Y., Shearer, M., Taylor, N., MacPherson, S., Raghavan,
+  V., Orsat, V., & Lefsrud, M. (2024). *Microwave-assisted hot air drying of
+  Ca…is sativa: Effect of vacuum and pre-freezing on drying kinetics and
+  quality*. Industrial Crops and Products, 218, 119015.
+  DOI: [10.1016/j.indcrop.2024.119015](https://doi.org/10.1016/j.indcrop.2024.119015).
+- Das, P. C., Vista, A. R., Tabil, L. G., & Baik, O.-D. (2022). *Postharvest
+  Operations of Ca…is and Their Effect on Cannabinoid Content: A Review*.
+  Bioengineering, 9(8), 364.
+  DOI: [10.3390/bioengineering9080364](https://doi.org/10.3390/bioengineering9080364).
+- Fontana, A. J., Jr. (2007). *Minimum Water Activity Limits for Growth of
+  Microorganisms*. In G. V. Barbosa-Cánovas et al. (Eds.), *Water Activity in
+  Foods: Fundamentals and Applications* (pp. 405–407). Blackwell Publishing /
+  IFT Press.
+  DOI: [10.1002/9780470376454.app4](https://doi.org/10.1002/9780470376454.app4).
+- ASTM International (2022). *ASTM D8197-22: Standard Specification for
+  Maintaining Acceptable Water Activity (aw) Range (0.55 to 0.65) for Dry Ca…is
+  Flower Intended for Human/Animal Use*.
+  DOI: [10.1520/D8197-22](https://doi.org/10.1520/D8197-22).
+- Gwinn, K. D., Leung, M. C. K., Stephens, A. B., & Punja, Z. K. (2023). *Fungal
+  and mycotoxin contaminants in Ca…is and hemp flowers: implications for
+  consumer health and directions for further research*. Frontiers in
+  Microbiology, 14, 1278189.
+  DOI: [10.3389/fmicb.2023.1278189](https://doi.org/10.3389/fmicb.2023.1278189).
+- Milay, L., Berman, P., Shapira, A., Guberman, O., & Meiri, D. (2020).
+  *Metabolic Profiling of Ca…is Secondary Metabolites for Evaluation of Optimal
+  Postharvest Storage Conditions*. Frontiers in Plant Science, 11, 583605.
+  DOI: [10.3389/fpls.2020.583605](https://doi.org/10.3389/fpls.2020.583605).
+- Zamengo, L., Bettin, C., Badocco, D., Di Marco, V., Miolo, G., & Frison, G.
+  (2019). *The role of time and storage conditions on the composition of hashish
+  and marijuana samples: A four-year study*. Forensic Science International,
+  298, 131–137.
+  DOI: [10.1016/j.forsciint.2019.02.058](https://doi.org/10.1016/j.forsciint.2019.02.058).

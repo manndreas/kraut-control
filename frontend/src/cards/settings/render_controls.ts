@@ -11,6 +11,7 @@ import type {
   HomeAssistant,
   LightsOnShiftPayload,
   SettingsEntityControl,
+  SettingsHintTone,
   SettingsOptionControl,
   SettingsRowItem,
 } from "../../types.ts";
@@ -104,12 +105,193 @@ interface RenderRowOptions {
   reserveMoreInfoSlot?: boolean;
 }
 
-function buildRowTooltipText(row: SettingsRowItem, t: SettingsTranslate): string {
-  const entitySuffix = row.entity_control?.entity_id ? ` (${row.entity_control.entity_id})` : "";
-  if (row.menu_path) {
-    return `${t("tooltip_source_prefix")} ${row.menu_path}${entitySuffix}`;
+interface NormalizedNumericBounds {
+  min: number | undefined;
+  max: number | undefined;
+  step: number;
+}
+
+interface RowHintData {
+  id: string;
+  text: string;
+  tone: SettingsHintTone;
+}
+
+interface RowTextSlot {
+  id: string;
+  text: string;
+}
+
+interface RowAriaMeta {
+  rowToken: string;
+  desc: RowTextSlot | null;
+  hint: RowHintData | null;
+  defaultCaption: RowTextSlot | null;
+  describedBy: string | undefined;
+}
+
+// Match backend `settings_catalog/validation.py` float equality tolerance.
+const _FLOAT_EQUALITY_TOLERANCE = 1e-6;
+const _DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const _HHMM_OPT_SECONDS_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
+const _HORIZONTAL_TRIM_RE = /^[ \t]+|[ \t]+$/g;
+const _SAFE_DOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+const _HINT_TONE_ICONS: Readonly<Record<SettingsHintTone, string>> = {
+  info: "mdi:information-outline",
+  warn: "mdi:alert-outline",
+  ok: "mdi:check-circle-outline",
+};
+
+function _domIdToken(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "empty";
+  if (_SAFE_DOM_ID_RE.test(trimmed)) return trimmed;
+  const slug = trimmed.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "id";
+  // Deterministic FNV-1a suffix keeps distinct raw IDs collision-free after sanitization.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    hash ^= trimmed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
   }
-  return row.description;
+  return `${slug}-${(hash >>> 0).toString(36)}`;
+}
+
+function _joinAriaIds(...ids: Array<string | undefined>): string | undefined {
+  const present = ids.filter((id): id is string => Boolean(id));
+  return present.length > 0 ? present.join(" ") : undefined;
+}
+
+function _finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value === 0
+      ? 0
+      : value
+    : undefined;
+}
+
+function _parseStrictFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed || !_DECIMAL_NUMBER_RE.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? (parsed === 0 ? 0 : parsed) : null;
+  }
+  return null;
+}
+
+function _resolveNumericBounds(
+  ctrl: { min?: number | null; max?: number | null; step?: number | null },
+  integerOnly = false,
+): NormalizedNumericBounds {
+  let min = _finiteNumber(ctrl.min);
+  let max = _finiteNumber(ctrl.max);
+  if (min !== undefined && max !== undefined && min > max) {
+    [min, max] = [max, min];
+  }
+  const rawStep = _finiteNumber(ctrl.step);
+  let step = rawStep !== undefined && rawStep > 0 ? rawStep : 1;
+  if (integerOnly) {
+    step = Math.max(1, Math.round(step));
+  }
+  return { min, max, step };
+}
+
+function _normalizeTimeHHMM(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  // Strip horizontal spaces/tabs only so trailing newlines fail validation like validation.py.
+  const match = _HHMM_OPT_SECONDS_RE.exec(raw.replace(_HORIZONTAL_TRIM_RE, ""));
+  return match ? `${match[1]}:${match[2]}` : null;
+}
+
+function _resolveShiftStepMinutes(raw: unknown): number {
+  return typeof raw === "number" &&
+    Number.isInteger(raw) &&
+    raw >= MIN_LIGHTS_ON_SHIFT_STEP_MINUTES &&
+    raw <= MAX_LIGHTS_ON_SHIFT_STEP_MINUTES
+    ? raw
+    : DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES;
+}
+
+function _finiteNonNegativeInt(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+}
+
+function _stringifyOptionValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+  return "";
+}
+
+function _safeDeepLinkHref(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("//") || _URI_SCHEME_RE.test(trimmed) || /\s/.test(trimmed)) {
+    return null;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
+function _resolveHintTone(raw: string | null | undefined): SettingsHintTone {
+  return typeof raw === "string" && Object.hasOwn(_HINT_TONE_ICONS, raw)
+    ? (raw as SettingsHintTone)
+    : "info";
+}
+
+function _resolveRowHint(
+  row: SettingsRowItem,
+  rowToken: string,
+  suppressInactiveInfoHint: boolean,
+  hideDuplicateShiftHint: boolean,
+): RowHintData | null {
+  if (hideDuplicateShiftHint) return null;
+  const text = row.effective_hint?.trim() ?? "";
+  if (!text) return null;
+  const tone = _resolveHintTone(row.effective_tone);
+  if (suppressInactiveInfoHint && tone === "info" && !row.entity_control?.disabled_in_registry) {
+    return null;
+  }
+  return { id: `sh-hint-${rowToken}`, text, tone };
+}
+
+function _prepareRowAria(
+  row: SettingsRowItem,
+  suppressInactiveInfoHint: boolean,
+  hideDuplicateShiftHint: boolean,
+): RowAriaMeta {
+  const rowToken = _domIdToken(row.id || row.key);
+  const descText = row.description.trim();
+  const desc = descText ? { id: `sh-desc-${rowToken}`, text: descText } : null;
+  const hint = _resolveRowHint(row, rowToken, suppressInactiveInfoHint, hideDuplicateShiftHint);
+  const defaultText = row.is_modified ? (row.default_display?.trim() ?? "") : "";
+  const defaultCaption = defaultText ? { id: `sh-def-${rowToken}`, text: defaultText } : null;
+  return {
+    rowToken,
+    desc,
+    hint,
+    defaultCaption,
+    describedBy: _joinAriaIds(desc?.id, hint?.id, defaultCaption?.id),
+  };
+}
+
+function buildRowTooltipText(row: SettingsRowItem, t: SettingsTranslate): string {
+  const entityId = row.entity_control?.entity_id.trim() ?? "";
+  const entitySuffix = entityId ? ` (${entityId})` : "";
+  const menuPath = row.menu_path.trim();
+  if (menuPath) {
+    return `${t("tooltip_source_prefix")} ${menuPath}${entitySuffix}`;
+  }
+  return row.description.trim();
 }
 
 function renderRowTooltip(
@@ -122,11 +304,11 @@ function renderRowTooltip(
 }
 
 function renderRowDescription(
-  row: SettingsRowItem,
-  className = "sh-row-desc",
+  desc: RowTextSlot | null,
+  className: string,
 ): TemplateResult | typeof nothing {
-  if (!row.description) return nothing;
-  return html`<div class=${className} data-row-desc>${row.description}</div>`;
+  if (!desc) return nothing;
+  return html`<div id=${desc.id} class=${className} data-row-desc>${desc.text}</div>`;
 }
 
 function renderResetButton(
@@ -136,8 +318,9 @@ function renderResetButton(
 ): TemplateResult | typeof nothing {
   if (!row.can_reset) return nothing;
   const busy = ctx.busyIds.has(row.id);
-  const resetLabel = row.default_display
-    ? ctx.t("reset_to_default_value", { label: row.label, value: row.default_display })
+  const defaultDisplay = row.default_display?.trim() ?? "";
+  const resetLabel = defaultDisplay
+    ? ctx.t("reset_to_default_value", { label: row.label, value: defaultDisplay })
     : ctx.t("reset_to_default", { label: row.label });
   return html`
     <button
@@ -148,7 +331,7 @@ function renderResetButton(
       aria-busy=${busy ? "true" : nothing}
       ?disabled=${busy}
       data-reset-row=${row.key}
-      @click=${onClick}
+      @click=${busy ? nothing : onClick}
     >
       <ha-icon icon="mdi:restore" aria-hidden="true"></ha-icon>
     </button>
@@ -177,28 +360,42 @@ function renderMoreInfoButton(
 
 function renderModifiedDefaultCaption(
   ctx: SettingsRowRenderContext,
-  row: SettingsRowItem,
+  defaultCaption: RowTextSlot | null,
 ): TemplateResult | typeof nothing {
-  if (!row.is_modified || !row.default_display) return nothing;
+  if (!defaultCaption) return nothing;
   return html`
-    <span class="sh-default-text" data-default-caption>
-      ${ctx.t("default_prefix", { value: row.default_display })}
+    <span id=${defaultCaption.id} class="sh-default-text" data-default-caption>
+      ${ctx.t("default_prefix", { value: defaultCaption.text })}
     </span>
   `;
 }
 
-function renderHardwareLink(ctx: SettingsRowRenderContext, row: SettingsRowItem): TemplateResult {
+function renderHardwareLink(
+  ctx: SettingsRowRenderContext,
+  row: SettingsRowItem,
+  aria: RowAriaMeta,
+): TemplateResult {
+  const safeHref = _safeDeepLinkHref(row.deep_link);
+  if (!safeHref) {
+    return html`
+      <div class="sh-value-stack">
+        <span class="sh-value-text">${row.value_display}</span>
+        ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
+      </div>
+    `;
+  }
   return html`
     <a
       class="sh-hw-link"
-      href=${row.deep_link}
+      href=${safeHref}
       aria-label=${ctx.t("open_integration_for", { label: row.label })}
+      aria-describedby=${aria.describedBy ?? nothing}
       data-deep-link=${row.key}
-      @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, row.deep_link)}
+      @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, safeHref)}
     >
       <span class="sh-hw-val-wrap">
         <span class="sh-value-text">${row.value_display}</span>
-        ${renderModifiedDefaultCaption(ctx, row)}
+        ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
       </span>
       <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
     </a>
@@ -212,11 +409,13 @@ function renderSwitchControl(opts: {
   dataKey: string;
   isOn: boolean;
   busy: boolean;
+  describedBy?: string;
+  defaultCaption: RowTextSlot | null;
   leading?: TemplateResult | typeof nothing;
   trailing: TemplateResult | typeof nothing;
   onToggle: () => void;
 }): TemplateResult {
-  const { ctx, row, mode, dataKey, isOn, busy } = opts;
+  const { ctx, row, mode, dataKey, isOn, busy, describedBy, defaultCaption } = opts;
   return html`
     <div class="sh-ctrl-col">
       <div class="sh-ctrl-line">
@@ -227,17 +426,19 @@ function renderSwitchControl(opts: {
           class="sh-switch-btn ${isOn ? "is-on" : ""}"
           aria-checked=${isOn ? "true" : "false"}
           aria-label=${ctx.t("toggle_label", { label: row.label })}
+          aria-describedby=${describedBy ?? nothing}
           aria-busy=${busy ? "true" : nothing}
+          aria-disabled=${busy ? "true" : nothing}
           ?disabled=${busy}
           data-inline-switch=${mode === "inline" ? dataKey : nothing}
           data-option-switch=${mode === "option" ? dataKey : nothing}
-          @click=${opts.onToggle}
+          @click=${busy ? nothing : opts.onToggle}
         >
           <span class="sh-switch-thumb" aria-hidden="true"></span>
         </button>
         ${opts.trailing}
       </div>
-      ${renderModifiedDefaultCaption(ctx, row)}
+      ${renderModifiedDefaultCaption(ctx, defaultCaption)}
     </div>
   `;
 }
@@ -250,22 +451,36 @@ function renderSelectControl(opts: {
   displayVal: string;
   options: readonly { value: string; label: string }[];
   busy: boolean;
+  describedBy?: string;
+  defaultCaption: RowTextSlot | null;
   trailing: TemplateResult | typeof nothing;
   onChange: (nextVal: string) => void;
 }): TemplateResult {
-  const { ctx, row, mode, dataKey, displayVal, options, busy } = opts;
+  const { ctx, row, mode, dataKey, displayVal, options, busy, describedBy, defaultCaption } = opts;
+  const allowedValues = new Set(options.map((opt) => opt.value));
+  const hasOptions = allowedValues.size > 0;
+  const isInvalid = !hasOptions || !allowedValues.has(displayVal);
   return html`
     <div class="sh-ctrl-col">
       <div class="sh-ctrl-line">
         <select
           class="kc-select sh-select"
           aria-label=${ctx.t("select_label", { label: row.label })}
+          aria-describedby=${describedBy ?? nothing}
+          aria-invalid=${isInvalid ? "true" : nothing}
           aria-busy=${busy ? "true" : nothing}
-          ?disabled=${busy}
+          ?disabled=${busy || !hasOptions}
           data-inline-select=${mode === "inline" ? dataKey : nothing}
           data-option-select=${mode === "option" ? dataKey : nothing}
           .value=${live(displayVal)}
-          @change=${(ev: Event) => opts.onChange((ev.target as HTMLSelectElement).value)}
+          @change=${(ev: Event) => {
+            const select = ev.target as HTMLSelectElement;
+            if (busy || !allowedValues.has(select.value)) {
+              select.value = displayVal;
+              return;
+            }
+            opts.onChange(select.value);
+          }}
         >
           ${options.map(
             (opt) => html`
@@ -277,7 +492,7 @@ function renderSelectControl(opts: {
         </select>
         ${opts.trailing}
       </div>
-      ${renderModifiedDefaultCaption(ctx, row)}
+      ${renderModifiedDefaultCaption(ctx, defaultCaption)}
     </div>
   `;
 }
@@ -294,14 +509,52 @@ function renderNumberStepperControl(opts: {
   step: number;
   unit?: string | null;
   busy: boolean;
+  invalidValue?: boolean;
   allowCommitSameAsCurrent?: boolean;
+  describedBy?: string;
+  defaultCaption: RowTextSlot | null;
   trailing: TemplateResult | typeof nothing;
   onCommit: (clamped: number) => void;
 }): TemplateResult {
-  const { ctx, row, mode, dataKey, currentNum, displayNum, min, max, step, unit, busy } = opts;
+  const {
+    ctx,
+    row,
+    mode,
+    dataKey,
+    currentNum,
+    displayNum,
+    min,
+    max,
+    step,
+    busy,
+    describedBy,
+    defaultCaption,
+  } = opts;
+  const unit = opts.unit?.trim() ?? "";
   const baseNum = displayNum ?? currentNum;
-  const atMin = baseNum !== null && min !== undefined && baseNum <= min;
-  const atMax = baseNum !== null && max !== undefined && baseNum >= max;
+  const atMin = baseNum !== null && min !== undefined && baseNum <= min + _FLOAT_EQUALITY_TOLERANCE;
+  const atMax = baseNum !== null && max !== undefined && baseNum >= max - _FLOAT_EQUALITY_TOLERANCE;
+  const isOutOfRange =
+    displayNum !== null &&
+    ((min !== undefined && displayNum < min - _FLOAT_EQUALITY_TOLERANCE) ||
+      (max !== undefined && displayNum > max + _FLOAT_EQUALITY_TOLERANCE));
+  const isInvalid = Boolean(opts.invalidValue || isOutOfRange);
+
+  const canStep = !busy && baseNum !== null;
+  const commitStep = canStep
+    ? (delta: number): void => {
+        const next = clampAndRoundNumber(baseNum + delta, min, max, step);
+        if (
+          !Number.isFinite(next) ||
+          (!opts.allowCommitSameAsCurrent &&
+            currentNum !== null &&
+            Math.abs(next - currentNum) <= _FLOAT_EQUALITY_TOLERANCE)
+        ) {
+          return;
+        }
+        opts.onCommit(next);
+      }
+    : null;
 
   return html`
     <div class="sh-ctrl-col">
@@ -312,21 +565,21 @@ function renderNumberStepperControl(opts: {
             class="sh-step-btn"
             aria-label=${ctx.t("decrease_value", { label: row.label })}
             aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || baseNum === null || atMin}
+            ?disabled=${!canStep || atMin}
             data-step-dec=${mode === "inline" ? dataKey : nothing}
             data-option-dec=${mode === "option" ? dataKey : nothing}
-            @click=${() => {
-              if (baseNum !== null) {
-                opts.onCommit(clampAndRoundNumber(baseNum - step, min, max, step));
-              }
-            }}
+            @click=${commitStep ? () => commitStep(-step) : nothing}
           >
             −
           </button>
           <input
             type="number"
+            dir="ltr"
+            inputmode=${Number.isInteger(step) ? "numeric" : "decimal"}
             class="kc-input sh-num-input"
             aria-label=${row.label}
+            aria-describedby=${describedBy ?? nothing}
+            aria-invalid=${isInvalid ? "true" : nothing}
             aria-busy=${busy ? "true" : nothing}
             min=${min ?? nothing}
             max=${max ?? nothing}
@@ -337,15 +590,14 @@ function renderNumberStepperControl(opts: {
             .value=${live(displayNum !== null ? String(displayNum) : "")}
             @change=${(ev: Event) => {
               const input = ev.target as HTMLInputElement;
-              const raw = input.value.trim();
               const snapStr = displayNum !== null ? String(displayNum) : "";
-              // Guard empty strings: Number("") === 0 would silently clobber live/option controls.
-              if (!raw) {
+              if (busy) {
                 input.value = snapStr;
                 return;
               }
-              const parsed = Number(raw);
-              if (!Number.isFinite(parsed)) {
+              // Reject empty/non-decimal values so Number("") === 0 never clobbers live or option controls.
+              const parsed = _parseStrictFiniteNumber(input.value);
+              if (parsed === null) {
                 input.value = snapStr;
                 return;
               }
@@ -353,7 +605,7 @@ function renderNumberStepperControl(opts: {
               if (
                 !opts.allowCommitSameAsCurrent &&
                 currentNum !== null &&
-                Math.abs(clamped - currentNum) <= 1e-9
+                Math.abs(clamped - currentNum) <= _FLOAT_EQUALITY_TOLERANCE
               ) {
                 input.value = String(currentNum);
                 return;
@@ -367,14 +619,10 @@ function renderNumberStepperControl(opts: {
             class="sh-step-btn"
             aria-label=${ctx.t("increase_value", { label: row.label })}
             aria-busy=${busy ? "true" : nothing}
-            ?disabled=${busy || baseNum === null || atMax}
+            ?disabled=${!canStep || atMax}
             data-step-inc=${mode === "inline" ? dataKey : nothing}
             data-option-inc=${mode === "option" ? dataKey : nothing}
-            @click=${() => {
-              if (baseNum !== null) {
-                opts.onCommit(clampAndRoundNumber(baseNum + step, min, max, step));
-              }
-            }}
+            @click=${commitStep ? () => commitStep(step) : nothing}
           >
             +
           </button>
@@ -382,7 +630,7 @@ function renderNumberStepperControl(opts: {
         </div>
         ${opts.trailing}
       </div>
-      ${renderModifiedDefaultCaption(ctx, row)}
+      ${renderModifiedDefaultCaption(ctx, defaultCaption)}
     </div>
   `;
 }
@@ -391,21 +639,24 @@ function renderInlineControl(
   ctx: SettingsRowRenderContext,
   row: SettingsRowItem,
   ctrl: SettingsEntityControl,
+  aria: RowAriaMeta,
 ): TemplateResult {
   const { t } = ctx;
   const busy = ctx.busyIds.has(row.id);
+  const entityId = ctrl.entity_id.trim();
   if (ctrl.disabled_in_registry) {
     return html`
       <div class="sh-value-stack">
         <span class="sh-value-text">${row.value_display}</span>
-        ${renderModifiedDefaultCaption(ctx, row)}
+        ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
       </div>
       <button
         type="button"
         class="kc-btn-secondary sh-link-btn"
         aria-label=${t("disabled_entity_cta_for", { label: row.label })}
-        data-open-entity=${ctrl.entity_id}
-        @click=${() => ctx.onOpenMoreInfo(ctrl.entity_id)}
+        aria-describedby=${aria.describedBy ?? nothing}
+        data-open-entity=${entityId}
+        @click=${() => ctx.onOpenMoreInfo(entityId)}
       >
         <ha-icon icon="mdi:tune-variant" aria-hidden="true"></ha-icon>
         <span>${t("disabled_entity_cta")}</span>
@@ -415,7 +666,7 @@ function renderInlineControl(
 
   const trailing = html`
     ${renderResetButton(ctx, row, () => ctx.onResetEntityRow(row))}
-    ${renderMoreInfoButton(ctx, row, ctrl.entity_id)}
+    ${renderMoreInfoButton(ctx, row, entityId)}
   `;
 
   if (ctrl.domain === "switch") {
@@ -424,9 +675,11 @@ function renderInlineControl(
       ctx,
       row,
       mode: "inline",
-      dataKey: ctrl.entity_id,
+      dataKey: entityId,
       isOn,
       busy,
+      describedBy: aria.describedBy,
+      defaultCaption: aria.defaultCaption,
       trailing,
       onToggle: () => ctx.onCallEntityControl(row, "switch", isOn ? "turn_off" : "turn_on", {}),
     });
@@ -438,10 +691,12 @@ function renderInlineControl(
       ctx,
       row,
       mode: "inline",
-      dataKey: ctrl.entity_id,
+      dataKey: entityId,
       displayVal: currentVal,
       options: ctrl.options ?? [],
       busy,
+      describedBy: aria.describedBy,
+      defaultCaption: aria.defaultCaption,
       trailing,
       onChange: (val) => {
         if (val !== currentVal) {
@@ -451,28 +706,36 @@ function renderInlineControl(
     });
   }
 
-  const currentNum = readLiveNumberValue(ctx.hass, ctrl, row.value_display);
-  return renderNumberStepperControl({
-    ctx,
-    row,
-    mode: "inline",
-    dataKey: ctrl.entity_id,
-    currentNum,
-    displayNum: currentNum,
-    min: typeof ctrl.min === "number" ? ctrl.min : undefined,
-    max: typeof ctrl.max === "number" ? ctrl.max : undefined,
-    step: typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1,
-    unit: ctrl.unit,
-    busy,
-    trailing,
-    onCommit: (clamped) => ctx.onCommitNumber(row, clamped),
-  });
+  if (ctrl.domain === "number") {
+    const currentNum = readLiveNumberValue(ctx.hass, ctrl, row.value_display);
+    const { min, max, step } = _resolveNumericBounds(ctrl);
+    return renderNumberStepperControl({
+      ctx,
+      row,
+      mode: "inline",
+      dataKey: entityId,
+      currentNum,
+      displayNum: currentNum,
+      min,
+      max,
+      step,
+      unit: ctrl.unit,
+      busy,
+      describedBy: aria.describedBy,
+      defaultCaption: aria.defaultCaption,
+      trailing,
+      onCommit: (clamped) => ctx.onCommitNumber(row, clamped),
+    });
+  }
+
+  return renderHardwareLink(ctx, row, aria);
 }
 
 function renderOptionControl(
   ctx: SettingsRowRenderContext,
   row: SettingsRowItem,
   ctrl: SettingsOptionControl,
+  aria: RowAriaMeta,
   reserveMoreInfoSlot = false,
 ): TemplateResult {
   const { t } = ctx;
@@ -490,12 +753,15 @@ function renderOptionControl(
     : resetBtn;
 
   if (ctrl.value_type === "bool") {
-    const isOn = pendingEdit ? Boolean(pendingEdit.nextValue) : Boolean(ctrl.raw_value);
+    // Match helpers.ts / validation.py strict boolean check so strings like "false" never render ON.
+    const isOn = pendingEdit ? pendingEdit.nextValue === true : ctrl.raw_value === true;
+    const trimmedDisplay = row.value_display.trim();
     const showMixedRatio =
       ctrl.scope === "global" &&
-      Boolean(row.value_display) &&
-      row.value_display !== t("state_on") &&
-      row.value_display !== t("state_off");
+      trimmedDisplay !== "" &&
+      trimmedDisplay !== t("state_on") &&
+      trimmedDisplay !== t("state_off");
+    const mixedId = showMixedRatio ? `sh-mixed-${aria.rowToken}` : undefined;
     return renderSwitchControl({
       ctx,
       row,
@@ -503,8 +769,10 @@ function renderOptionControl(
       dataKey: row.key,
       isOn,
       busy,
-      leading: showMixedRatio
-        ? html`<span class="sh-mixed-value" data-mixed-value>${row.value_display}</span>`
+      describedBy: _joinAriaIds(mixedId, aria.describedBy),
+      defaultCaption: aria.defaultCaption,
+      leading: mixedId
+        ? html`<span id=${mixedId} class="sh-mixed-value" data-mixed-value>${trimmedDisplay}</span>`
         : nothing,
       trailing,
       onToggle: () => ctx.onRequestOptionChange(row, ctrl, !isOn, false),
@@ -512,8 +780,8 @@ function renderOptionControl(
   }
 
   if (ctrl.value_type === "select") {
-    const currentVal = String(ctrl.raw_value);
-    const displayVal = pendingEdit ? String(pendingEdit.nextValue) : currentVal;
+    const currentVal = _stringifyOptionValue(ctrl.raw_value);
+    const displayVal = pendingEdit ? _stringifyOptionValue(pendingEdit.nextValue) : currentVal;
     return renderSelectControl({
       ctx,
       row,
@@ -522,6 +790,8 @@ function renderOptionControl(
       displayVal,
       options: ctrl.options ?? [],
       busy,
+      describedBy: aria.describedBy,
+      defaultCaption: aria.defaultCaption,
       trailing,
       onChange: (val) => {
         if (!pendingEdit && val === currentVal) return;
@@ -531,60 +801,90 @@ function renderOptionControl(
   }
 
   if (ctrl.value_type === "time") {
-    const timeVal = String(ctrl.raw_value).slice(0, 5);
-    const displayTime = pendingEdit ? String(pendingEdit.nextValue).slice(0, 5) : timeVal;
+    const timeVal = _normalizeTimeHHMM(ctrl.raw_value) ?? "";
+    const displayTime = pendingEdit ? (_normalizeTimeHHMM(pendingEdit.nextValue) ?? "") : timeVal;
+    const isInvalidTime = displayTime === "";
     return html`
       <div class="sh-ctrl-col">
         <div class="sh-ctrl-line">
           <input
             type="time"
+            dir="ltr"
             class="kc-input sh-time-input"
             aria-label=${t("time_label", { label: row.label })}
+            aria-describedby=${aria.describedBy ?? nothing}
+            aria-invalid=${isInvalidTime ? "true" : nothing}
             aria-busy=${busy ? "true" : nothing}
             ?disabled=${busy}
             data-option-time=${row.key}
             .value=${live(displayTime)}
             @change=${(ev: Event) => {
               const input = ev.target as HTMLInputElement;
-              const nextVal = input.value.trim();
-              if (!nextVal) {
+              if (busy) {
                 input.value = displayTime;
                 return;
               }
-              if (!pendingEdit && nextVal === timeVal) {
+              const normalized = _normalizeTimeHHMM(input.value);
+              if (normalized === null) {
+                input.value = displayTime;
+                return;
+              }
+              if (!pendingEdit && normalized === timeVal) {
                 input.value = timeVal;
                 return;
               }
-              ctx.onRequestOptionChange(row, ctrl, nextVal, false);
+              input.value = normalized;
+              ctx.onRequestOptionChange(row, ctrl, normalized, false);
             }}
           />
           ${trailing}
         </div>
-        ${renderModifiedDefaultCaption(ctx, row)}
+        ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
       </div>
     `;
   }
 
-  const rawNum = Number(ctrl.raw_value);
-  const currentNum = Number.isFinite(rawNum) ? rawNum : null;
-  const rawDisplay = pendingEdit ? Number(pendingEdit.nextValue) : rawNum;
-  const displayNum = Number.isFinite(rawDisplay) ? rawDisplay : null;
-  return renderNumberStepperControl({
-    ctx,
-    row,
-    mode: "option",
-    dataKey: row.key,
-    currentNum,
-    displayNum,
-    min: typeof ctrl.min === "number" ? ctrl.min : undefined,
-    max: typeof ctrl.max === "number" ? ctrl.max : undefined,
-    step: typeof ctrl.step === "number" && ctrl.step > 0 ? ctrl.step : 1,
-    unit: ctrl.unit,
-    busy,
-    allowCommitSameAsCurrent: Boolean(pendingEdit),
-    trailing,
-    onCommit: (clamped) => ctx.onRequestOptionChange(row, ctrl, clamped, false),
-  });
+  if (ctrl.value_type === "number" || ctrl.value_type === "int") {
+    const currentNum = _parseStrictFiniteNumber(ctrl.raw_value);
+    const displayNum = pendingEdit ? _parseStrictFiniteNumber(pendingEdit.nextValue) : currentNum;
+    const { min, max, step } = _resolveNumericBounds(ctrl, ctrl.value_type === "int");
+    return renderNumberStepperControl({
+      ctx,
+      row,
+      mode: "option",
+      dataKey: row.key,
+      currentNum,
+      displayNum,
+      min,
+      max,
+      step,
+      unit: ctrl.unit,
+      busy,
+      invalidValue: displayNum === null,
+      allowCommitSameAsCurrent: Boolean(pendingEdit),
+      describedBy: aria.describedBy,
+      defaultCaption: aria.defaultCaption,
+      trailing,
+      onCommit: (clamped) => ctx.onRequestOptionChange(row, ctrl, clamped, false),
+    });
+  }
+
+  return renderHardwareLink(ctx, row, aria);
+}
+
+function renderRowControl(
+  ctx: SettingsRowRenderContext,
+  row: SettingsRowItem,
+  aria: RowAriaMeta,
+  reserveMoreInfoSlot = false,
+): TemplateResult {
+  if (row.entity_control) {
+    return renderInlineControl(ctx, row, row.entity_control, aria);
+  }
+  if (row.option_control) {
+    return renderOptionControl(ctx, row, row.option_control, aria, reserveMoreInfoSlot);
+  }
+  return renderHardwareLink(ctx, row, aria);
 }
 
 function renderOptionConfirmBar(
@@ -593,7 +893,11 @@ function renderOptionConfirmBar(
 ): TemplateResult {
   const { t } = ctx;
   const busy = ctx.busyIds.has(pending.rowId);
-  const titleId = `sh-confirm-title-${pending.key}`;
+  const confirmToken = _domIdToken(pending.rowId || pending.key);
+  const titleId = `sh-confirm-title-${confirmToken}`;
+  const midRunNoteId = pending.midRunRisky ? `sh-confirm-midrun-${confirmToken}` : undefined;
+  const reloadNoteId = pending.requiresReload ? `sh-confirm-reload-${confirmToken}` : undefined;
+  const describedBy = _joinAriaIds(midRunNoteId, reloadNoteId);
   const title = pending.reset
     ? t("confirm_reset_title", { label: pending.label, next: pending.nextDisplay })
     : t("confirm_change_title", {
@@ -607,18 +911,19 @@ function renderOptionConfirmBar(
       role="alertdialog"
       aria-modal="false"
       aria-labelledby=${titleId}
+      aria-describedby=${describedBy ?? nothing}
       data-confirm-bar=${pending.key}
     >
       <div class="sh-confirm-text">
         <span id=${titleId} class="sh-confirm-title">${title}</span>
         ${
-          pending.midRunRisky
-            ? html`<span class="sh-confirm-note">${t("confirm_mid_run_note")}</span>`
+          midRunNoteId
+            ? html`<span id=${midRunNoteId} class="sh-confirm-note">${t("confirm_mid_run_note")}</span>`
             : nothing
         }
         ${
-          pending.requiresReload
-            ? html`<span class="sh-confirm-note">${t("confirm_reload_note")}</span>`
+          reloadNoteId
+            ? html`<span id=${reloadNoteId} class="sh-confirm-note">${t("confirm_reload_note")}</span>`
             : nothing
         }
       </div>
@@ -629,7 +934,7 @@ function renderOptionConfirmBar(
           aria-busy=${busy ? "true" : nothing}
           ?disabled=${busy}
           data-confirm-apply
-          @click=${() => ctx.onApplyConfirmed(pending)}
+          @click=${busy ? nothing : () => ctx.onApplyConfirmed(pending)}
         >
           ${t("confirm_apply")}
         </button>
@@ -638,7 +943,7 @@ function renderOptionConfirmBar(
           class="kc-btn-secondary"
           ?disabled=${busy}
           data-confirm-cancel
-          @click=${ctx.onCancelConfirm}
+          @click=${busy ? nothing : ctx.onCancelConfirm}
         >
           ${t("confirm_cancel")}
         </button>
@@ -647,30 +952,23 @@ function renderOptionConfirmBar(
   `;
 }
 
-function renderRowHint(
-  row: SettingsRowItem,
-  suppressInactiveInfoHint = false,
-): TemplateResult | typeof nothing {
-  if (!row.effective_hint) return nothing;
-  const tone = row.effective_tone || "info";
-  if (suppressInactiveInfoHint && tone === "info" && !row.entity_control?.disabled_in_registry) {
-    return nothing;
-  }
+function renderRowHint(hint: RowHintData | null): TemplateResult | typeof nothing {
+  if (!hint) return nothing;
+  const icon = _HINT_TONE_ICONS[hint.tone];
   // Reserve colored accent boxes for active warnings/limits and active schedules/recipes;
   // render passive info notes calmly inline so inactive rows never shout over active ones.
-  if (tone === "info") {
+  if (hint.tone === "info") {
     return html`
-      <div class="sh-note-info" data-effective-hint>
-        <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
-        <span>${row.effective_hint}</span>
+      <div id=${hint.id} class="sh-note-info" data-effective-hint>
+        <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+        <span>${hint.text}</span>
       </div>
     `;
   }
-  const hintIcon = tone === "warn" ? "mdi:alert-outline" : "mdi:check-circle-outline";
   return html`
-    <div class="sh-hint is-${tone}" data-effective-hint>
-      <ha-icon icon=${hintIcon} aria-hidden="true"></ha-icon>
-      <span>${row.effective_hint}</span>
+    <div id=${hint.id} class="sh-hint is-${hint.tone}" data-effective-hint>
+      <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+      <span>${hint.text}</span>
     </div>
   `;
 }
@@ -732,32 +1030,50 @@ function renderLightsOnShiftSection(
 
   const { t } = ctx;
   const active = shiftCtx.activeShift;
-  const effectiveCurrent =
-    active?.current_time ||
-    (row.value_display && /^\d{2}:\d{2}/.test(row.value_display.trim())
-      ? row.value_display.trim().slice(0, 5)
-      : "06:00");
-  const defaultTarget = active?.target_time || effectiveCurrent;
-  const defaultStep = active?.max_minutes_per_day ?? DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES;
+  const activeCurrent = _normalizeTimeHHMM(active?.current_time);
+  const activeTarget = _normalizeTimeHHMM(active?.target_time);
+  const effectiveCurrent = activeCurrent ?? _normalizeTimeHHMM(row.value_display) ?? "06:00";
+  const defaultTarget = activeTarget ?? effectiveCurrent;
+  const defaultStep = _resolveShiftStepMinutes(active?.max_minutes_per_day);
   const validation = validateLightsOnShiftInput(
     shiftCtx.targetTime,
     shiftCtx.stepMinutes,
     effectiveCurrent,
   );
+  const confirmedStepMinutes =
+    shiftCtx.confirming && validation.valid ? validation.stepMinutes : null;
   const showTimeErr = !validation.timeValid;
   const showStepErr = !validation.stepValid;
   const showSameTimeNote = validation.timeValid && validation.stepValid && validation.sameAsCurrent;
-  const confirmTitleId = "sh-shift-confirm-title";
-  const cancelConfirmTitleId = "sh-shift-cancel-confirm-title";
+  const entryToken = _domIdToken(shiftCtx.entryId || row.id);
+  const panelId = `sh-lights-shift-panel-${entryToken}`;
+  const targetTimeId = `sh-shift-target-time-${entryToken}`;
+  const stepMinutesId = `sh-shift-step-minutes-${entryToken}`;
+  const confirmTitleId = `sh-shift-confirm-title-${entryToken}`;
+  const confirmDescId = `sh-shift-confirm-desc-${entryToken}`;
+  const cancelConfirmBarId = `sh-shift-cancel-confirm-${entryToken}`;
+  const cancelConfirmTitleId = `sh-shift-cancel-confirm-title-${entryToken}`;
+  const cancelConfirmDescId = `sh-shift-cancel-confirm-desc-${entryToken}`;
+  // Preserve stable live-region IDs for shift validation feedback (at most one shift panel opens per card).
+  const timeErrId = "sh-shift-time-err";
+  const stepErrId = "sh-shift-step-err";
+  const sameTimeNoteId = "sh-shift-same-time-note";
   const activeSummary = active
     ? t("lights_on_shift_active_summary", {
-        current: active.current_time,
-        target: active.target_time,
-        done: active.completed_steps,
-        total: active.total_steps,
-        step: active.max_minutes_per_day,
+        current: activeCurrent ?? effectiveCurrent,
+        target: activeTarget ?? defaultTarget,
+        done: _finiteNonNegativeInt(active.completed_steps),
+        total: _finiteNonNegativeInt(active.total_steps),
+        step: defaultStep,
       })
     : "";
+
+  const handleTargetTimeEvent = (ev: Event): void => {
+    shiftCtx.onTargetTimeChange((ev.target as HTMLInputElement).value);
+  };
+  const handleStepMinutesEvent = (ev: Event): void => {
+    shiftCtx.onStepMinutesChange((ev.target as HTMLInputElement).value);
+  };
 
   return html`
     <div
@@ -778,6 +1094,7 @@ function renderLightsOnShiftSection(
                   class="kc-btn-secondary sh-shift-cancel-btn"
                   data-settings-cancel-shift="true"
                   aria-expanded=${shiftCtx.cancelConfirming ? "true" : "false"}
+                  aria-controls=${shiftCtx.cancelConfirming ? cancelConfirmBarId : nothing}
                   aria-busy=${shiftCtx.busy ? "true" : nothing}
                   ?disabled=${shiftCtx.busy}
                   @click=${shiftCtx.onRequestCancelActiveShift}
@@ -790,17 +1107,21 @@ function renderLightsOnShiftSection(
                 shiftCtx.cancelConfirming
                   ? html`
                       <div
+                        id=${cancelConfirmBarId}
                         class="kc-confirm-bar is-warn sh-confirm-bar"
                         role="alertdialog"
                         aria-modal="false"
                         aria-labelledby=${cancelConfirmTitleId}
+                        aria-describedby=${cancelConfirmDescId}
                         data-shift-cancel-confirm-bar="true"
                       >
                         <div class="sh-confirm-text">
                           <span id=${cancelConfirmTitleId} class="sh-confirm-title">
                             ${t("lights_on_shift_cancel_btn")}?
                           </span>
-                          <span class="sh-confirm-note">${activeSummary}</span>
+                          <span id=${cancelConfirmDescId} class="sh-confirm-note">
+                            ${activeSummary}
+                          </span>
                         </div>
                         <div class="kc-confirm-actions">
                           <button
@@ -837,7 +1158,8 @@ function renderLightsOnShiftSection(
           class="kc-btn-secondary sh-shift-toggle-btn ${shiftCtx.open ? "is-active" : ""}"
           data-settings-shift-toggle="true"
           aria-expanded=${shiftCtx.open ? "true" : "false"}
-          aria-controls=${shiftCtx.open ? "sh-lights-shift-panel" : nothing}
+          aria-controls=${shiftCtx.open ? panelId : nothing}
+          aria-busy=${shiftCtx.busy ? "true" : nothing}
           ?disabled=${shiftCtx.busy}
           @click=${() => shiftCtx.onToggleOpen(defaultTarget, defaultStep)}
         >
@@ -853,57 +1175,54 @@ function renderLightsOnShiftSection(
         shiftCtx.open
           ? html`
               <div
-                id="sh-lights-shift-panel"
+                id=${panelId}
                 class="sh-shift-panel"
                 data-settings-shift-panel="true"
               >
                 <p class="sh-shift-hint">${t("lights_on_shift_hint")}</p>
                 <div class="sh-shift-inputs">
                   <div class="sh-shift-field">
-                    <label class="sh-shift-field-lbl" for="sh-shift-target-time">
+                    <label class="sh-shift-field-lbl" for=${targetTimeId}>
                       ${t("lights_on_shift_target_label")}
                     </label>
                     <input
-                      id="sh-shift-target-time"
+                      id=${targetTimeId}
                       type="time"
+                      dir="ltr"
                       class="kc-input sh-time-input"
                       data-shift-target-time="true"
+                      aria-busy=${shiftCtx.busy ? "true" : nothing}
                       ?disabled=${shiftCtx.busy}
                       aria-invalid=${showTimeErr ? "true" : "false"}
                       aria-describedby=${
-                        showTimeErr
-                          ? "sh-shift-time-err"
-                          : showSameTimeNote
-                            ? "sh-shift-same-time-note"
-                            : nothing
+                        showTimeErr ? timeErrId : showSameTimeNote ? sameTimeNoteId : nothing
                       }
                       .value=${live(shiftCtx.targetTime)}
-                      @input=${(ev: Event) =>
-                        shiftCtx.onTargetTimeChange((ev.target as HTMLInputElement).value)}
-                      @change=${(ev: Event) =>
-                        shiftCtx.onTargetTimeChange((ev.target as HTMLInputElement).value)}
+                      @input=${handleTargetTimeEvent}
+                      @change=${handleTargetTimeEvent}
                     />
                   </div>
                   <div class="sh-shift-field">
-                    <label class="sh-shift-field-lbl" for="sh-shift-step-minutes">
+                    <label class="sh-shift-field-lbl" for=${stepMinutesId}>
                       ${t("lights_on_shift_step_label")}
                     </label>
                     <input
-                      id="sh-shift-step-minutes"
+                      id=${stepMinutesId}
                       type="number"
+                      dir="ltr"
+                      inputmode="numeric"
                       class="kc-input sh-num-input"
                       min=${MIN_LIGHTS_ON_SHIFT_STEP_MINUTES}
                       max=${MAX_LIGHTS_ON_SHIFT_STEP_MINUTES}
                       step="1"
                       data-shift-step-minutes="true"
+                      aria-busy=${shiftCtx.busy ? "true" : nothing}
                       ?disabled=${shiftCtx.busy}
                       aria-invalid=${showStepErr ? "true" : "false"}
-                      aria-describedby=${showStepErr ? "sh-shift-step-err" : nothing}
+                      aria-describedby=${showStepErr ? stepErrId : nothing}
                       .value=${live(shiftCtx.stepMinutes)}
-                      @input=${(ev: Event) =>
-                        shiftCtx.onStepMinutesChange((ev.target as HTMLInputElement).value)}
-                      @change=${(ev: Event) =>
-                        shiftCtx.onStepMinutesChange((ev.target as HTMLInputElement).value)}
+                      @input=${handleStepMinutesEvent}
+                      @change=${handleStepMinutesEvent}
                     />
                   </div>
                 </div>
@@ -918,7 +1237,7 @@ function renderLightsOnShiftSection(
                     showTimeErr
                       ? html`
                           <span
-                            id="sh-shift-time-err"
+                            id=${timeErrId}
                             class="sh-shift-error"
                             data-shift-error="true"
                             data-shift-time-error="true"
@@ -932,7 +1251,7 @@ function renderLightsOnShiftSection(
                     showStepErr
                       ? html`
                           <span
-                            id="sh-shift-step-err"
+                            id=${stepErrId}
                             class="sh-shift-error"
                             data-shift-error="true"
                             data-shift-step-error="true"
@@ -945,7 +1264,7 @@ function renderLightsOnShiftSection(
                 </div>
 
                 <div
-                  id="sh-shift-same-time-note"
+                  id=${sameTimeNoteId}
                   class="kc-live-region ${showSameTimeNote ? "" : "is-empty"}"
                   role="status"
                   aria-live="polite"
@@ -963,13 +1282,14 @@ function renderLightsOnShiftSection(
                 </div>
 
                 ${
-                  shiftCtx.confirming && validation.valid && validation.stepMinutes !== null
+                  confirmedStepMinutes !== null
                     ? html`
                         <div
                           class="kc-confirm-bar is-warn sh-confirm-bar"
                           role="alertdialog"
                           aria-modal="false"
                           aria-labelledby=${confirmTitleId}
+                          aria-describedby=${confirmDescId}
                           data-shift-confirm-bar="true"
                         >
                           <div class="sh-confirm-text">
@@ -977,10 +1297,12 @@ function renderLightsOnShiftSection(
                               ${t("lights_on_shift_confirm_title", {
                                 current: effectiveCurrent,
                                 target: validation.normalizedTarget,
-                                step: validation.stepMinutes,
+                                step: confirmedStepMinutes,
                               })}
                             </span>
-                            <span class="sh-confirm-note">${t("lights_on_shift_hint")}</span>
+                            <span id=${confirmDescId} class="sh-confirm-note">
+                              ${t("lights_on_shift_hint")}
+                            </span>
                           </div>
                           <div class="kc-confirm-actions">
                             <button
@@ -1001,7 +1323,7 @@ function renderLightsOnShiftSection(
                               @click=${() =>
                                 shiftCtx.onConfirmShift(
                                   validation.normalizedTarget,
-                                  validation.stepMinutes!,
+                                  confirmedStepMinutes,
                                   effectiveCurrent,
                                 )}
                             >
@@ -1016,6 +1338,7 @@ function renderLightsOnShiftSection(
                             type="button"
                             class="kc-btn-tonal"
                             data-shift-schedule-btn="true"
+                            aria-busy=${shiftCtx.busy ? "true" : nothing}
                             ?disabled=${!validation.valid || shiftCtx.busy}
                             @click=${shiftCtx.onRequestConfirm}
                           >
@@ -1046,6 +1369,7 @@ export function renderSettingsRow(
   const rowShiftCtx = resolveRowShiftContext(ctx, row);
   const lightsOnShiftTpl = renderLightsOnShiftSection(ctx, row, rowShiftCtx);
   const hideDuplicateShiftHint = row.key === "lights_on_time" && Boolean(rowShiftCtx?.activeShift);
+  const aria = _prepareRowAria(row, Boolean(opts.suppressInactiveInfoHint), hideDuplicateShiftHint);
 
   if (opts.compactHardware && !row.entity_control && !row.option_control) {
     return html`
@@ -1065,11 +1389,11 @@ export function renderSettingsRow(
                 : nothing
             }
           </div>
-          ${renderRowDescription(row)}
-          ${hideDuplicateShiftHint ? nothing : renderRowHint(row, opts.suppressInactiveInfoHint)}
+          ${renderRowDescription(aria.desc, "sh-row-desc")}
+          ${renderRowHint(aria.hint)}
         </div>
         <div class="sh-row-control">
-          ${renderHardwareLink(ctx, row)}
+          ${renderHardwareLink(ctx, row, aria)}
         </div>
         ${lightsOnShiftTpl}
       </div>
@@ -1087,17 +1411,11 @@ export function renderSettingsRow(
           ${renderRowTooltip(row, t)}
           ${renderExceptionBadges(ctx, row)}
         </div>
-        ${renderRowDescription(row)}
-        ${hideDuplicateShiftHint ? nothing : renderRowHint(row, opts.suppressInactiveInfoHint)}
+        ${renderRowDescription(aria.desc, "sh-row-desc")}
+        ${renderRowHint(aria.hint)}
       </div>
       <div class="sh-row-control">
-        ${
-          row.entity_control
-            ? renderInlineControl(ctx, row, row.entity_control)
-            : row.option_control
-              ? renderOptionControl(ctx, row, row.option_control, opts.reserveMoreInfoSlot)
-              : renderHardwareLink(ctx, row)
-        }
+        ${renderRowControl(ctx, row, aria, opts.reserveMoreInfoSlot)}
       </div>
       ${pendingForRow ? renderOptionConfirmBar(ctx, pendingForRow) : nothing}
       ${lightsOnShiftTpl}
@@ -1113,6 +1431,7 @@ function renderPairedBoundSlot(
   const pendingForRow =
     ctx.pendingConfirm && ctx.pendingConfirm.rowId === row.id ? ctx.pendingConfirm : null;
   const isHighlighted = ctx.highlightedRowKey === row.key;
+  const aria = _prepareRowAria(row, false, false);
   return html`
     <div
       class="sh-pair-slot ${row.is_modified ? "is-modified" : ""} ${isRowActiveLimit(row) ? "is-limited" : ""} ${isHighlighted ? "is-highlighted" : ""}"
@@ -1123,17 +1442,11 @@ function renderPairedBoundSlot(
         ${renderRowTooltip(row, ctx.t)}
         ${renderExceptionBadges(ctx, row)}
       </div>
-      ${renderRowDescription(row, "sh-pair-slot-desc")}
+      ${renderRowDescription(aria.desc, "sh-pair-slot-desc")}
       <div class="sh-pair-slot-ctrl">
-        ${
-          row.entity_control
-            ? renderInlineControl(ctx, row, row.entity_control)
-            : row.option_control
-              ? renderOptionControl(ctx, row, row.option_control)
-              : nothing
-        }
+        ${renderRowControl(ctx, row, aria)}
       </div>
-      ${renderRowHint(row)}
+      ${renderRowHint(aria.hint)}
       ${pendingForRow ? renderOptionConfirmBar(ctx, pendingForRow) : nothing}
     </div>
   `;
@@ -1157,7 +1470,7 @@ export function renderPairedSettingsRow(
       <div class="sh-pair-head">
         <span class="sh-row-label">${t(spec.titleKey)}</span>
         <span class="sh-pair-summary kc-tabular">
-          ${first.value_display} – ${second.value_display}
+          <bdi>${first.value_display}</bdi> – <bdi>${second.value_display}</bdi>
         </span>
       </div>
       <div class="sh-pair-grid">

@@ -72,7 +72,8 @@ _POSITIVE_INT_FIELDS = frozenset(
     {"run_number", "run_day", "phase_day", "duration_days", "plant_count", "turn_count"}
 )
 _BOUNDED_INT_FIELDS: dict[str, tuple[int, int]] = {
-    "expected_harvest_day": (1, 365),
+    # Matches MIN_EXPECTED_HARVEST_DAY..MAX_EXPECTED_HARVEST_DAY in const.py (stdlib-only codegen).
+    "expected_harvest_day": (21, 240),
     "clear_pct": (0, 100),
     "cloudy_pct": (0, 100),
     "amber_pct": (0, 100),

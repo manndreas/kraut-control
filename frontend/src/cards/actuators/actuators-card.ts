@@ -61,6 +61,8 @@ import { showToast } from "../../toast.ts";
 import type {
   ActuatorOverviewDevice,
   ActuatorOverviewPayload,
+  ActuatorOverviewSensor,
+  HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
@@ -85,6 +87,121 @@ import {
 // Throttle power-only fallback refetches; core state changes still refresh immediately.
 const _POWER_REFRESH_THROTTLE_MS = 2500;
 const _PERIODIC_REFRESH_MS = 30000;
+const _TIMER_EXPIRY_GRACE_MS = 2000;
+const _BOUNDARY_REFRESH_COOLDOWN_MS = 60_000;
+// Matches backend `services/climate.py` duration_minutes bounds (1 min to 30 days).
+const _MIN_EXCLUSION_DURATION_MIN = 1;
+const _MAX_EXCLUSION_DURATION_MIN = 43_200;
+
+// Require ISO-8601 date+time because V8 Date.parse accepts bare numbers ("42", "3000") as years.
+const _ISO_TIMESTAMP_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
+
+const _PRIMARY_LEVEL_ATTRS: readonly string[] = Object.freeze([
+  "percentage",
+  "brightness",
+  "humidity",
+  "current_position",
+]);
+const _MODE_ACTION_ATTRS: readonly string[] = Object.freeze(["hvac_action", "preset_mode"]);
+const _TEMPERATURE_ATTRS: readonly string[] = Object.freeze(["temperature"]);
+const _PERCENTAGE_ATTRS: readonly string[] = Object.freeze(["percentage"]);
+
+function _trimOrEmpty(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _nonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
+function _parseValidTimestampMs(raw: unknown): number | null {
+  const trimmed = _trimOrEmpty(raw);
+  const match = _ISO_TIMESTAMP_RE.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  // Reject calendar rollovers (e.g. Feb 30 -> Mar 2) and 2-digit year coercion.
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1) {
+    return null;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function _normalizeDurationMinutes(durationMinutes: number | undefined): number | null | undefined {
+  if (durationMinutes === undefined) return undefined;
+  if (
+    typeof durationMinutes !== "number" ||
+    !Number.isFinite(durationMinutes) ||
+    durationMinutes <= 0
+  ) {
+    return null;
+  }
+  return Math.min(
+    _MAX_EXCLUSION_DURATION_MIN,
+    Math.max(_MIN_EXCLUSION_DURATION_MIN, durationMinutes),
+  );
+}
+
+function _isExcludedDevice(dev: ActuatorOverviewDevice): boolean {
+  return dev.excluded === true || dev.control_state === "excluded";
+}
+
+function _isHeldDevice(dev: ActuatorOverviewDevice): boolean {
+  return dev.control_state === "manual_hold";
+}
+
+function _isPausedOrHeldDevice(dev: ActuatorOverviewDevice): boolean {
+  return _isExcludedDevice(dev) || _isHeldDevice(dev);
+}
+
+function _activeTimerUntil(dev: ActuatorOverviewDevice): string {
+  if (_isExcludedDevice(dev)) return _trimOrEmpty(dev.excluded_until);
+  if (_isHeldDevice(dev)) return _trimOrEmpty(dev.manual_hold_until);
+  return "";
+}
+
+function _resolveRowId(dev: ActuatorOverviewDevice): string {
+  return _trimOrEmpty(dev.actuator_id) || resolveDeviceEntityId(dev);
+}
+
+function _lookupEntityState(
+  states: HomeAssistant["states"],
+  entityId: string,
+): HassEntityState | undefined {
+  if (!states || !entityId || !Object.hasOwn(states, entityId)) {
+    return undefined;
+  }
+  return states[entityId];
+}
+
+function _watchAttrValue(
+  attrs: Readonly<Record<string, unknown>> | undefined,
+  keys: readonly string[],
+): string {
+  if (!attrs) return "";
+  for (const key of keys) {
+    if (Object.hasOwn(attrs, key)) {
+      const val = attrs[key];
+      if (val !== undefined && val !== null) {
+        return String(val);
+      }
+    }
+  }
+  return "";
+}
+
+function _menuTriggerSelector(escapedId: string, mode: PendingActuatorMenu["mode"]): string {
+  return mode === "extend"
+    ? `[data-actuator-id="${escapedId}"] .ac-extend-btn`
+    : `[data-actuator-id="${escapedId}"] .ac-pause-btn`;
+}
 
 export class KrautControlActuatorsCard extends LitElement {
   static override styles = [
@@ -118,6 +235,7 @@ export class KrautControlActuatorsCard extends LitElement {
   private _lastPowerWatchKey = "";
   private _lastPowerRefreshMs = 0;
   private _powerDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private _outsideClickDoc: Document | null = null;
   private readonly _poll = new IntervalController(this);
   private readonly _menu: ConfirmActionController<PendingActuatorMenu>;
   private readonly _widget: WidgetDataController<ActuatorOverviewPayload>;
@@ -128,6 +246,21 @@ export class KrautControlActuatorsCard extends LitElement {
   declare private _resumingAll: boolean;
   declare private _nowMs: number;
 
+  private readonly _onDocClick = (ev: MouseEvent): void => {
+    const pending = this._menu.pending;
+    if (!pending || this._isRowBusy(pending.id)) {
+      return;
+    }
+    const path = ev.composedPath();
+    const escaped = escapeAttrValue(pending.id);
+    const menuEl = this.renderRoot.querySelector(`[data-actuator-id="${escaped}"] .ac-menu`);
+    const triggerEl = this.renderRoot.querySelector(_menuTriggerSelector(escaped, pending.mode));
+    if ((menuEl && path.includes(menuEl)) || (triggerEl && path.includes(triggerEl))) {
+      return;
+    }
+    this._menu.close(false);
+  };
+
   constructor() {
     super();
     this._config = {};
@@ -135,13 +268,12 @@ export class KrautControlActuatorsCard extends LitElement {
     this._busyIds = new Set();
     this._resumingAll = false;
     this._nowMs = Date.now();
-    this._menu = new ConfirmActionController<{ id: string; mode: "pause" | "extend" }>(this, {
+    this._menu = new ConfirmActionController<PendingActuatorMenu>(this, {
       isEqual: (a, b) => a.id === b.id && a.mode === b.mode,
-      isBusy: (m) => {
-        if (this._resumingAll) return true;
-        const dev = this._widget.data?.devices?.find((d) => d.actuator_id === m.id);
-        const entityId = dev ? resolveDeviceEntityId(dev) : stripActuatorRolePrefix(m.id);
-        return this._busyIds.has(entityId);
+      restoreFocusOnToggle: true,
+      isBusy: (m) => this._isRowBusy(m.id),
+      onClose: () => {
+        this._syncOutsideClickListener();
       },
     });
     this._widget = new WidgetDataController<ActuatorOverviewPayload>(this, {
@@ -151,8 +283,9 @@ export class KrautControlActuatorsCard extends LitElement {
       getParams: () => this._wsParams(),
       getWatchKey: () => this._computeCoreWatchKey(),
       onData: (payload, receivedAtMs) => {
-        if (payload.found && payload.entry_id && this._config.scope !== "lung_room") {
-          rememberActiveGrowbox(payload.entry_id, payload.growbox);
+        const entryId = _trimOrEmpty(payload.entry_id);
+        if (payload.found && entryId && _trimOrEmpty(this._config.scope) !== "lung_room") {
+          rememberActiveGrowbox(entryId, payload.growbox);
         }
         this._nowMs = receivedAtMs;
         this._reconcileOpenMenu();
@@ -168,7 +301,7 @@ export class KrautControlActuatorsCard extends LitElement {
         if (!coreChanged && !powerChanged) {
           return true;
         }
-        if (!coreChanged && powerChanged && this._widget.data !== null) {
+        if (!coreChanged && powerChanged) {
           const now = Date.now();
           // Snapshot immediately so a failed refresh cannot spin on unrelated hass ticks.
           this._lastPowerWatchKey = nextPowerKey;
@@ -176,12 +309,16 @@ export class KrautControlActuatorsCard extends LitElement {
             return true;
           }
           const elapsed = now - this._lastPowerRefreshMs;
-          if (elapsed < _POWER_REFRESH_THROTTLE_MS) {
+          if (elapsed >= 0 && elapsed < _POWER_REFRESH_THROTTLE_MS) {
             if (this._powerDebounceTimer === null) {
               this._powerDebounceTimer = setTimeout(() => {
                 this._powerDebounceTimer = null;
-                this._lastPowerRefreshMs = Date.now();
+                const firedAt = Date.now();
                 this._lastPowerWatchKey = this._computePowerWatchKey();
+                if (this._widget.error !== null && firedAt < this._widget.retryAfterMs) {
+                  return;
+                }
+                this._lastPowerRefreshMs = firedAt;
                 void this._widget.refresh();
               }, _POWER_REFRESH_THROTTLE_MS - elapsed);
               unrefTimer(this._powerDebounceTimer);
@@ -190,10 +327,7 @@ export class KrautControlActuatorsCard extends LitElement {
           }
           this._lastPowerRefreshMs = now;
         }
-        if (this._powerDebounceTimer !== null) {
-          clearTimeout(this._powerDebounceTimer);
-          this._powerDebounceTimer = null;
-        }
+        this._clearPowerDebounce();
         this._lastCoreWatchKey = nextCoreKey;
         this._lastPowerWatchKey = nextPowerKey;
         void this._widget.refresh();
@@ -202,35 +336,93 @@ export class KrautControlActuatorsCard extends LitElement {
     });
   }
 
+  private _devices(): readonly ActuatorOverviewDevice[] {
+    const devices = this._widget.data?.devices;
+    return Array.isArray(devices) ? devices : [];
+  }
+
+  private _sensors(): readonly ActuatorOverviewSensor[] {
+    const sensors = this._widget.data?.sensors;
+    return Array.isArray(sensors) ? sensors : [];
+  }
+
+  private _statusEntityId(): string {
+    return _trimOrEmpty(this._widget.data?.status_entity_id) || _trimOrEmpty(this._config.entity);
+  }
+
+  private _findDeviceByRowId(cleanId: string): ActuatorOverviewDevice | undefined {
+    return this._devices().find((d) => _resolveRowId(d) === cleanId);
+  }
+
+  private _isRowBusy(rowId: string): boolean {
+    if (this._resumingAll) return true;
+    const cleanId = _trimOrEmpty(rowId);
+    if (!cleanId) return false;
+    const dev = this._findDeviceByRowId(cleanId);
+    const entityId = dev ? resolveDeviceEntityId(dev) : stripActuatorRolePrefix(cleanId);
+    return Boolean(entityId) && this._busyIds.has(entityId);
+  }
+
+  private _canRestoreFocus(): boolean {
+    if (this._menu.isOpen || this.shadowRoot?.activeElement) {
+      return false;
+    }
+    const doc = this.ownerDocument;
+    const active = doc.activeElement;
+    return !active || active === doc.body || active === doc.documentElement;
+  }
+
+  private _syncOutsideClickListener(): void {
+    const shouldAttach = this.isConnected && this._menu.isOpen;
+    if (shouldAttach && this._outsideClickDoc === null) {
+      const doc = this.ownerDocument;
+      // Capture phase catches outside clicks even when inner controls stop propagation,
+      // and runs after pointerup so closing the inline menu cannot shift click targets.
+      doc.addEventListener("click", this._onDocClick, true);
+      this._outsideClickDoc = doc;
+    } else if (!shouldAttach && this._outsideClickDoc !== null) {
+      this._detachOutsideClickListener();
+    }
+  }
+
+  private _detachOutsideClickListener(): void {
+    if (this._outsideClickDoc !== null) {
+      this._outsideClickDoc.removeEventListener("click", this._onDocClick, true);
+      this._outsideClickDoc = null;
+    }
+  }
+
   private _hasExpiringTimers(): boolean {
-    return Boolean(
-      this._widget.data?.devices?.some((d) => Boolean(d.excluded_until || d.manual_hold_until)),
-    );
+    return this._devices().some((dev) => _parseValidTimestampMs(_activeTimerUntil(dev)) !== null);
   }
 
   private _expiredTimerKey(serverNowMs: number): string | null {
-    const devices = this._widget.data?.devices;
-    if (!devices) return null;
+    if (!Number.isFinite(serverNowMs)) return null;
     const expired: string[] = [];
-    for (const dev of devices) {
-      const until = dev.excluded ? dev.excluded_until : dev.manual_hold_until;
-      if (!until) continue;
-      const targetMs = Date.parse(until);
-      if (Number.isFinite(targetMs) && serverNowMs >= targetMs + 2000) {
-        expired.push(`${dev.actuator_id}@${until}`);
+    for (const dev of this._devices()) {
+      const until = _activeTimerUntil(dev);
+      const targetMs = _parseValidTimestampMs(until);
+      if (targetMs !== null && serverNowMs >= targetMs + _TIMER_EXPIRY_GRACE_MS) {
+        const rowId = _resolveRowId(dev);
+        if (rowId) {
+          expired.push(`${rowId}@${until}`);
+        }
       }
     }
     return expired.length > 0 ? expired.join(",") : null;
   }
 
-  // Close the duration menu if an external update flipped the row's pause/hold state.
+  // Close the duration menu if an external update flipped the row's pause/hold or control state.
   private _reconcileOpenMenu(): void {
     this._menu.reconcile((pending) => {
-      const dev = this._widget.data?.devices?.find((d) => d.actuator_id === pending.id);
-      if (!dev) return false;
-      const isPausedOrHold = dev.excluded || dev.control_state === "manual_hold";
+      if (!this._statusEntityId()) return false;
+      const dev = this._findDeviceByRowId(pending.id);
+      if (!dev || !resolveDeviceEntityId(dev)) return false;
+      const isExcluded = _isExcludedDevice(dev);
+      const isPausedOrHold = isExcluded || _isHeldDevice(dev);
       if (pending.mode === "extend") {
-        return isPausedOrHold && !(dev.excluded && !dev.excluded_until);
+        const hasValidExcludedUntil = _parseValidTimestampMs(dev.excluded_until) !== null;
+        return isPausedOrHold && (!isExcluded || hasValidExcludedUntil);
       }
       return !isPausedOrHold;
     });
@@ -251,22 +443,16 @@ export class KrautControlActuatorsCard extends LitElement {
         if (this._hasExpiringTimers()) {
           this._nowMs = now;
         }
-        const hass = this._widget.hass;
-        if (
-          !hass ||
-          this._widget.loading ||
-          now < this._widget.retryAfterMs ||
-          (typeof document !== "undefined" && document.hidden)
-        ) {
+        if (this._widget.loading || now < this._widget.retryAfterMs) {
           return;
         }
         if (this._widget.isSubscribed) {
           // Trigger one boundary refresh once a timed pause/hold expires (+2s backend grace).
           const expKey = this._expiredTimerKey(this._widget.serverNowMs(now));
-          this._widget.refreshIfBoundaryExpired(expKey, 60_000, now);
+          this._widget.refreshIfBoundaryExpired(expKey, _BOUNDARY_REFRESH_COOLDOWN_MS, now);
           return;
         }
-        if (hass.connection?.subscribeMessage) {
+        if (typeof this._widget.hass?.connection?.subscribeMessage === "function") {
           this._widget.sync(false);
         } else {
           void this._widget.refresh();
@@ -287,7 +473,9 @@ export class KrautControlActuatorsCard extends LitElement {
     if (this._resumingAll) {
       this._resumingAll = false;
     }
+    this._nowMs = Date.now();
     this._syncPoll();
+    this._syncOutsideClickListener();
   }
 
   protected override updated(): void {
@@ -298,6 +486,8 @@ export class KrautControlActuatorsCard extends LitElement {
     super.disconnectedCallback();
     this._actionGen += 1;
     this._clearPowerDebounce();
+    this._menu.close(false);
+    this._detachOutsideClickListener();
   }
 
   private _clearPowerDebounce(): void {
@@ -308,24 +498,24 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   setConfig(config: ActuatorsCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevScope = this._config.scope;
-    const prevLang = this._config.language;
-    this._config = config || {};
+    const prevGrowbox = _trimOrEmpty(this._config.growbox);
+    const prevEntity = _trimOrEmpty(this._config.entity);
+    const prevScope = _trimOrEmpty(this._config.scope);
+    const prevLang = _trimOrEmpty(this._config.language);
+    this._config = config && typeof config === "object" ? { ...config } : {};
     const targetChanged =
-      this._config.growbox !== prevGrowbox ||
-      this._config.entity !== prevEntity ||
-      this._config.scope !== prevScope;
-    const langChanged = this._config.language !== prevLang;
+      _trimOrEmpty(this._config.growbox) !== prevGrowbox ||
+      _trimOrEmpty(this._config.entity) !== prevEntity ||
+      _trimOrEmpty(this._config.scope) !== prevScope;
+    const langChanged = _trimOrEmpty(this._config.language) !== prevLang;
     if (targetChanged || langChanged) {
       this._lastCoreWatchKey = "";
       this._lastPowerWatchKey = "";
       this._clearPowerDebounce();
+      this._actionError = null;
     }
     if (targetChanged) {
       this._actionGen += 1;
-      this._actionError = null;
       this._busyIds = new Set();
       this._resumingAll = false;
       this._menu.close(false);
@@ -334,6 +524,18 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   set hass(hass: HomeAssistant | null) {
+    if (!hass) {
+      this._actionGen += 1;
+      this._clearPowerDebounce();
+      this._poll.stop();
+      if (this._busyIds.size > 0) {
+        this._busyIds = new Set();
+      }
+      if (this._resumingAll) {
+        this._resumingAll = false;
+      }
+      this._menu.close(false);
+    }
     this._widget.setHass(hass);
   }
 
@@ -342,8 +544,9 @@ export class KrautControlActuatorsCard extends LitElement {
   }
 
   getCardSize(): number {
-    const devCount = this._widget.data?.devices?.length ?? 2;
-    const sensorCount = this._widget.data?.sensors?.length ?? 0;
+    const data = this._widget.data;
+    const devCount = Array.isArray(data?.devices) ? data.devices.length : 2;
+    const sensorCount = Array.isArray(data?.sensors) ? data.sensors.length : 0;
     const effective = devCount + Math.ceil(sensorCount * 0.6);
     return Math.max(3, Math.min(8, 1 + Math.ceil(effective * 0.7)));
   }
@@ -358,62 +561,72 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _wsParams(): Record<string, unknown> {
     const params = buildStandardWsParams(this._resolvedLang(), this._config);
-    if (this._config.scope) params.scope = this._config.scope;
+    const scope = _trimOrEmpty(this._config.scope);
+    if (scope) params.scope = scope;
     return params;
   }
 
   private _computeCoreWatchKey(): string {
     const lang = this._resolvedLang();
-    const growbox = this._config.growbox || "";
-    const cfgEntity = this._config.entity || "";
-    const scope = this._config.scope || "all";
+    const growbox = _trimOrEmpty(this._config.growbox);
+    const cfgEntity = _trimOrEmpty(this._config.entity);
+    const scope = _trimOrEmpty(this._config.scope) || "all";
     const states = this._widget.hass?.states;
     const data = this._widget.data;
-    const statusEid = data?.status_entity_id || cfgEntity;
-    const roomEid = data?.lung_room_status_entity_id || "";
+    const statusEid = this._statusEntityId();
+    const roomEid = _trimOrEmpty(data?.lung_room_status_entity_id);
     const parts: string[] = [lang, growbox, cfgEntity, scope];
-    if (statusEid && states?.[statusEid]) {
-      const s = states[statusEid];
+    const statusState = _lookupEntityState(states, statusEid);
+    if (statusState) {
       parts.push(
-        s?.state ?? "",
-        String(s?.last_updated ?? ""),
-        String(s?.attributes?.reason_key ?? ""),
-        String(s?.attributes?.excluded_actuators_count ?? ""),
-        String(s?.attributes?.manual_override_active ?? ""),
+        statusState.state,
+        String(statusState.last_updated ?? ""),
+        _watchAttrValue(statusState.attributes, ["reason_key"]),
+        _watchAttrValue(statusState.attributes, ["excluded_actuators_count"]),
+        _watchAttrValue(statusState.attributes, ["manual_override_active"]),
       );
     }
-    if (roomEid && states?.[roomEid]) {
-      const rs = states[roomEid];
-      parts.push(rs?.state ?? "", String(rs?.last_updated ?? ""));
+    const roomState = _lookupEntityState(states, roomEid);
+    if (roomState) {
+      parts.push(roomState.state, String(roomState.last_updated ?? ""));
     }
-    if (data?.devices && states) {
+    const devices = this._devices();
+    if (devices.length > 0 && states) {
       const seenEntityIds = new Set<string>();
-      for (const dev of data.devices) {
+      const seenExtractIds = new Set<string>();
+      for (const dev of devices) {
         const entityId = resolveDeviceEntityId(dev);
         if (entityId && !seenEntityIds.has(entityId)) {
           seenEntityIds.add(entityId);
-          const ds = states[entityId];
+          const ds = _lookupEntityState(states, entityId);
           if (ds) {
             parts.push(
-              `${entityId}=${ds.state}:${String(ds.attributes?.percentage ?? ds.attributes?.brightness ?? ds.attributes?.humidity ?? ds.attributes?.current_position ?? "")}:${String(ds.attributes?.hvac_action ?? ds.attributes?.preset_mode ?? "")}:${String(ds.attributes?.temperature ?? "")}`,
+              `${entityId}=${ds.state}:${_watchAttrValue(ds.attributes, _PRIMARY_LEVEL_ATTRS)}:${_watchAttrValue(ds.attributes, _MODE_ACTION_ATTRS)}:${_watchAttrValue(ds.attributes, _TEMPERATURE_ATTRS)}`,
             );
           }
         }
-        if (dev.extract_entity_id) {
-          const es = states[dev.extract_entity_id];
+        const extractEid = _trimOrEmpty(dev.extract_entity_id);
+        if (extractEid && !seenExtractIds.has(extractEid)) {
+          seenExtractIds.add(extractEid);
+          const es = _lookupEntityState(states, extractEid);
           if (es) {
             parts.push(
-              `${dev.extract_entity_id}=${es.state}:${String(es.attributes?.percentage ?? "")}`,
+              `${extractEid}=${es.state}:${_watchAttrValue(es.attributes, _PERCENTAGE_ATTRS)}`,
             );
           }
         }
       }
     }
-    if (data?.sensors && states) {
-      for (const s of data.sensors) {
-        const ss = states[s.entity_id];
+    const sensors = this._sensors();
+    if (sensors.length > 0 && states) {
+      const seenSensorIds = new Set<string>();
+      for (const s of sensors) {
+        const sensorEid = _trimOrEmpty(s.entity_id);
+        if (!sensorEid || seenSensorIds.has(sensorEid)) continue;
+        seenSensorIds.add(sensorEid);
+        const ss = _lookupEntityState(states, sensorEid);
         if (ss) {
-          parts.push(`${s.entity_id}=${quantizeSensorState(ss.state, s.metric)}`);
+          parts.push(`${sensorEid}=${quantizeSensorState(ss.state, s.metric)}`);
         }
       }
     }
@@ -422,15 +635,15 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _computePowerWatchKey(): string {
     const states = this._widget.hass?.states;
-    const data = this._widget.data;
-    if (!data?.devices || !states) return "";
+    const devices = this._devices();
+    if (devices.length === 0 || !states) return "";
     const parts: string[] = [];
     const seen = new Set<string>();
-    for (const dev of data.devices) {
-      const pid = dev.power_sensor_entity_id;
+    for (const dev of devices) {
+      const pid = _trimOrEmpty(dev.power_sensor_entity_id);
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
-      const ps = states[pid];
+      const ps = _lookupEntityState(states, pid);
       if (ps) {
         parts.push(`${pid}=${quantizePowerState(ps.state)}`);
       }
@@ -447,12 +660,27 @@ export class KrautControlActuatorsCard extends LitElement {
     dispatchMoreInfo(this, entityId);
   };
 
+  private _openSettings(entryId: string, settingsPath: string, openLimits: boolean): void {
+    const isLungRoom = _trimOrEmpty(this._config.scope) === "lung_room";
+    requestSettingsHandoff({
+      ...(entryId ? { scopeId: entryId } : {}),
+      ...(isLungRoom ? { groupKey: "lung_room" } : openLimits ? { openLimits: true } : {}),
+    });
+    navigateToLovelacePath(settingsPath);
+  }
+
+  private _dismissActionError = (): void => {
+    this._actionError = null;
+    focusFirstAvailable(this, [".ac-resume-all-btn", ".ac-ident", "button"], () =>
+      this._canRestoreFocus(),
+    );
+  };
+
   private async _callExclusionService(
+    hass: HomeAssistant,
     statusEid: string,
     serviceData: Record<string, unknown>,
   ): Promise<void> {
-    const hass = this._widget.hass;
-    if (!hass) return;
     await callHaService(hass, "kraut_control", "set_actuator_exclusion", serviceData, {
       entity_id: statusEid,
     });
@@ -466,9 +694,20 @@ export class KrautControlActuatorsCard extends LitElement {
     opts?: { showExtendedToast?: boolean; restoreFocusRowId?: string },
   ): Promise<void> {
     const hass = this._widget.hass;
-    const statusEid = this._widget.data?.status_entity_id || this._config.entity;
+    const statusEid = this._statusEntityId();
     const entityId = resolveDeviceEntityId(dev);
-    if (!hass || !statusEid || !entityId || this._resumingAll || this._busyIds.has(entityId)) {
+    if (
+      !this.isConnected ||
+      !hass ||
+      !statusEid ||
+      !entityId ||
+      this._resumingAll ||
+      this._busyIds.has(entityId)
+    ) {
+      return;
+    }
+    const normalizedDuration = excluded ? _normalizeDurationMinutes(durationMinutes) : undefined;
+    if (normalizedDuration === null) {
       return;
     }
     const gen = this._actionGen;
@@ -482,14 +721,15 @@ export class KrautControlActuatorsCard extends LitElement {
       actuator_entity_id: entityId,
       excluded,
     };
-    if (excluded && typeof durationMinutes === "number") {
-      serviceData.duration_minutes = durationMinutes;
+    if (normalizedDuration !== undefined) {
+      serviceData.duration_minutes = normalizedDuration;
       if (extend) {
         serviceData.extend = true;
       }
     }
+    const restoreFocusRowId = _trimOrEmpty(opts?.restoreFocusRowId);
     try {
-      await this._callExclusionService(statusEid, serviceData);
+      await this._callExclusionService(hass, statusEid, serviceData);
       if (!this.isConnected || gen !== this._actionGen) return;
       if (excluded && (extend || opts?.showExtendedToast)) {
         showToast(this._lbl("extended_toast"), {
@@ -499,7 +739,6 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
-        if (!this.isConnected || gen !== this._actionGen) return;
       }
     } catch (err) {
       if (!this.isConnected || gen !== this._actionGen) return;
@@ -509,15 +748,15 @@ export class KrautControlActuatorsCard extends LitElement {
         const doneBusy = new Set(this._busyIds);
         doneBusy.delete(entityId);
         this._busyIds = doneBusy;
-        if (opts?.restoreFocusRowId) {
-          const escaped = escapeAttrValue(opts.restoreFocusRowId);
+        if (restoreFocusRowId) {
+          const escaped = escapeAttrValue(restoreFocusRowId);
           focusFirstAvailable(
             this,
             [
               `[data-actuator-id="${escaped}"] .ac-resume-btn`,
               `[data-actuator-id="${escaped}"] .ac-pause-btn`,
             ],
-            () => !this._menu.isOpen && !this.shadowRoot?.activeElement,
+            () => this._canRestoreFocus(),
           );
         }
       }
@@ -527,13 +766,15 @@ export class KrautControlActuatorsCard extends LitElement {
   /** Scope-isolated Resume All: resumes ONLY paused/held actuators in this card's scope. */
   private async _resumeAllInScope(): Promise<void> {
     const hass = this._widget.hass;
-    const statusEid = this._widget.data?.status_entity_id || this._config.entity;
-    const devices = this._widget.data?.devices ?? [];
-    if (!hass || !statusEid || this._resumingAll || this._busyIds.size > 0) return;
+    const statusEid = this._statusEntityId();
+    const devices = this._devices();
+    if (!this.isConnected || !hass || !statusEid || this._resumingAll || this._busyIds.size > 0) {
+      return;
+    }
     const seen = new Set<string>();
     const pausedEntityIds: string[] = [];
     for (const dev of devices) {
-      if (!dev.excluded && dev.control_state !== "manual_hold") continue;
+      if (!_isPausedOrHeldDevice(dev)) continue;
       const eid = resolveDeviceEntityId(dev);
       if (!eid || seen.has(eid)) continue;
       seen.add(eid);
@@ -542,6 +783,7 @@ export class KrautControlActuatorsCard extends LitElement {
     if (pausedEntityIds.length === 0) return;
 
     const gen = this._actionGen;
+    const hadFocus = Boolean(this.shadowRoot?.activeElement);
     this._resumingAll = true;
     this._actionError = null;
     this._menu.close(false);
@@ -553,9 +795,8 @@ export class KrautControlActuatorsCard extends LitElement {
     let firstErr: unknown = null;
     try {
       for (const actEntityId of pausedEntityIds) {
-        if (!this.isConnected || gen !== this._actionGen) return;
         try {
-          await this._callExclusionService(statusEid, {
+          await this._callExclusionService(hass, statusEid, {
             actuator_entity_id: actEntityId,
             excluded: false,
           });
@@ -566,7 +807,6 @@ export class KrautControlActuatorsCard extends LitElement {
           firstErr ??= err;
         }
       }
-      if (!this.isConnected || gen !== this._actionGen) return;
       if (resumed > 0) {
         showToast(
           this._lbl(resumed === 1 ? "resumed_all_singular" : "resumed_all_plural", {
@@ -583,7 +823,6 @@ export class KrautControlActuatorsCard extends LitElement {
       }
       if (resumed > 0 && !this._widget.isSubscribed) {
         await this._widget.refresh();
-        if (!this.isConnected || gen !== this._actionGen) return;
       }
     } finally {
       if (this.isConnected && gen === this._actionGen) {
@@ -591,24 +830,34 @@ export class KrautControlActuatorsCard extends LitElement {
         for (const id of pausedEntityIds) doneBusy.delete(id);
         this._busyIds = doneBusy;
         this._resumingAll = false;
+        if (hadFocus && resumed > 0) {
+          focusFirstAvailable(this, [".ac-resume-all-btn", ".ac-ident", "button"], () =>
+            this._canRestoreFocus(),
+          );
+        }
       }
     }
   }
 
-  private _toggleMenu = (actuatorId: string, mode: "pause" | "extend"): void => {
-    const escaped = escapeAttrValue(actuatorId);
-    const triggerSel =
-      mode === "extend"
-        ? `[data-actuator-id="${escaped}"] .ac-extend-btn`
-        : `[data-actuator-id="${escaped}"] .ac-pause-btn`;
+  private _handleResumeAll = (): void => {
+    void this._resumeAllInScope();
+  };
+
+  private _toggleMenu = (actuatorId: string, mode: PendingActuatorMenu["mode"]): void => {
+    const cleanId = _trimOrEmpty(actuatorId);
+    if (!cleanId || !this._statusEntityId() || this._isRowBusy(cleanId)) {
+      return;
+    }
+    const escaped = escapeAttrValue(cleanId);
     this._menu.open(
-      { id: actuatorId, mode },
+      { id: cleanId, mode },
       {
         open: `[data-actuator-id="${escaped}"] .ac-menu .ac-menu-btn`,
-        returnPrimary: triggerSel,
+        returnPrimary: _menuTriggerSelector(escaped, mode),
         returnFallback: `[data-actuator-id="${escaped}"] .ac-resume-btn`,
       },
     );
+    this._syncOutsideClickListener();
   };
 
   private _handleSetExclusion = (
@@ -620,6 +869,187 @@ export class KrautControlActuatorsCard extends LitElement {
   ): void => {
     void this._setExclusion(dev, excluded, durationMinutes, extend, opts);
   };
+
+  private _renderTier1(params: {
+    faultCount: number;
+    excludedCount: number;
+    holdCount: number;
+    pausedOrHeldCount: number;
+    operatingMode: string;
+    isAdvisorMode: boolean;
+    isStandbyMode: boolean;
+    canControl: boolean;
+  }): TemplateResult {
+    const {
+      faultCount,
+      excludedCount,
+      holdCount,
+      pausedOrHeldCount,
+      operatingMode,
+      isAdvisorMode,
+      isStandbyMode,
+      canControl,
+    } = params;
+    const showTier1 = faultCount > 0 || pausedOrHeldCount > 0 || isAdvisorMode || isStandbyMode;
+    const resumeAllBusy = this._resumingAll || this._busyIds.size > 0;
+
+    return html`
+      <div
+        class="kc-live-region ${showTier1 ? "" : "is-empty"}"
+        role="status"
+        aria-live="polite"
+      >
+        ${
+          showTier1
+            ? html`
+              <div class="ac-tier1">
+                <div class="ac-summary-bar">
+                  <div class="ac-summary-chips">
+                    ${
+                      faultCount > 0
+                        ? html`
+                          <span class="kc-chip is-error ac-status-chip is-fault">
+                            <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                            <span>
+                              ${this._lbl(
+                                faultCount === 1
+                                  ? "summary_fault_singular"
+                                  : "summary_fault_plural",
+                                { count: faultCount },
+                              )}
+                            </span>
+                          </span>
+                        `
+                        : nothing
+                    }
+                    ${
+                      excludedCount > 0
+                        ? html`
+                          <span class="kc-chip is-warn ac-status-chip is-amber">
+                            <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+                            <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
+                          </span>
+                        `
+                        : nothing
+                    }
+                    ${
+                      isAdvisorMode || isStandbyMode
+                        ? html`
+                          <span
+                            class="kc-chip is-info ac-status-chip is-mode"
+                            data-operating-mode=${operatingMode}
+                          >
+                            <ha-icon
+                              icon=${isAdvisorMode ? "mdi:eye-outline" : "mdi:power-standby"}
+                              aria-hidden="true"
+                            ></ha-icon>
+                            <span>
+                              ${this._lbl(isAdvisorMode ? "mode_advisor" : "mode_standby")}
+                            </span>
+                          </span>
+                        `
+                        : nothing
+                    }
+                    ${
+                      holdCount > 0
+                        ? html`
+                          <span class="kc-chip is-warn ac-status-chip is-amber">
+                            <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
+                            <span>
+                              ${this._lbl(
+                                holdCount === 1 ? "summary_hold_singular" : "summary_hold_plural",
+                                { count: holdCount },
+                              )}
+                            </span>
+                          </span>
+                        `
+                        : nothing
+                    }
+                  </div>
+                  ${
+                    pausedOrHeldCount > 0
+                      ? html`
+                        <button
+                          type="button"
+                          class="kc-btn-secondary ac-resume-all-btn"
+                          ?disabled=${resumeAllBusy || !canControl}
+                          aria-busy=${resumeAllBusy ? "true" : nothing}
+                          @click=${this._handleResumeAll}
+                        >
+                          <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
+                          <span>${this._lbl("resume_all_btn")}</span>
+                        </button>
+                      `
+                      : nothing
+                  }
+                </div>
+                ${
+                  excludedCount > 0
+                    ? html`
+                      <div class="ac-safety-note">
+                        <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
+                        <span>${this._lbl("p0_safety_note")}</span>
+                      </div>
+                    `
+                    : nothing
+                }
+              </div>
+            `
+            : nothing
+        }
+      </div>
+    `;
+  }
+
+  private _renderDevicesSection(
+    devices: readonly ActuatorOverviewDevice[],
+    sensors: readonly ActuatorOverviewSensor[],
+    rowCtx: ActuatorRowRenderContext,
+  ): TemplateResult | typeof nothing {
+    if (devices.length === 0 && sensors.length === 0) {
+      return renderCardEmptyState({ icon: "mdi:devices", message: this._lbl("empty") });
+    }
+    if (devices.length === 0) {
+      return nothing;
+    }
+    const sections = groupActuatorDevices(devices);
+    return html`
+      <div class="ac-table-head">
+        <div>${this._lbl("col_device")}</div>
+        <div class="ac-th-status">
+          <span>${this._lbl("col_status")}</span>
+          <kc-tooltip
+            .text=${this._lbl("col_status_tip")}
+            .label=${this._lbl("col_status")}
+            position="bottom"
+          ></kc-tooltip>
+        </div>
+        <div class="ac-th-power">${this._lbl("col_power")}</div>
+        <div>${this._lbl("col_reason")}</div>
+        <div class="ac-th-prio">${this._lbl("col_priority")}</div>
+        <div class="ac-th-action">${this._lbl("col_action")}</div>
+      </div>
+
+      ${sections.map(
+        (sec) => html`
+          <div class="ac-scope-section" data-scope="${sec.scope}">
+            ${
+              sec.showHeading
+                ? html`<div class="ac-scope-heading">${sec.scopeLabel}</div>`
+                : nothing
+            }
+            <div class="ac-list">
+              ${sec.items.map((item) =>
+                item.kind === "group"
+                  ? renderActuatorRoleGroup(item, rowCtx)
+                  : renderActuatorDeviceRow(item.device, rowCtx),
+              )}
+            </div>
+          </div>
+        `,
+      )}
+    `;
+  }
 
   protected override render(): TemplateResult {
     const data = this._widget.data;
@@ -659,7 +1089,7 @@ export class KrautControlActuatorsCard extends LitElement {
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:devices",
-            message: data.empty_message || this._lbl("empty_growbox"),
+            message: _trimOrEmpty(data.empty_message) || this._lbl("empty_growbox"),
           })}
         </ha-card>
       `;
@@ -667,19 +1097,19 @@ export class KrautControlActuatorsCard extends LitElement {
 
     const d = data;
     const showHeader = this._config.show_header !== false;
-    const devices = Array.isArray(d.devices) ? d.devices : [];
-    const sensors = Array.isArray(d.sensors) ? d.sensors : [];
-    const excludedCount = d.excluded_count ?? 0;
-    const holdCount = d.manual_hold_count ?? 0;
+    const devices = this._devices();
+    const sensors = this._sensors();
+    const excludedCount = _nonNegativeInt(d.excluded_count);
+    const holdCount = _nonNegativeInt(d.manual_hold_count);
     const pausedOrHeldCount = excludedCount + holdCount;
     const faultCount = devices.filter(isFaultDevice).length;
-    const isAdvisorMode = d.operating_mode === "advisor";
-    const isStandbyMode = d.operating_mode === "standby";
-    const showTier1 = faultCount > 0 || pausedOrHeldCount > 0 || isAdvisorMode || isStandbyMode;
-    const canControl = Boolean(d.status_entity_id || this._config.entity);
-    const sections = groupActuatorDevices(devices);
+    const operatingMode = _trimOrEmpty(d.operating_mode);
+    const isAdvisorMode = operatingMode === "advisor";
+    const isStandbyMode = operatingMode === "standby";
+    const canControl = Boolean(this._statusEntityId());
+    const entryId = _trimOrEmpty(d.entry_id);
     const isAdmin = this._widget.hass?.user?.is_admin !== false;
-    const settingsPath = (d.settings_path ?? "").trim();
+    const settingsPath = _trimOrEmpty(d.settings_path);
     const canOpenSettings = isAdmin && Boolean(settingsPath);
     const fieldGuidePath = resolveFieldGuidePath(this._config, d);
     const rowCtx: ActuatorRowRenderContext = {
@@ -689,31 +1119,18 @@ export class KrautControlActuatorsCard extends LitElement {
       resumingAll: this._resumingAll,
       busyIds: this._busyIds,
       pendingMenu: this._menu.pending,
-      entryId: d.entry_id,
+      entryId: entryId || undefined,
       fieldGuidePath,
       lbl: this._lbl,
       onOpenMoreInfo: this._openMoreInfo,
       onOpenLimitedSettings: canOpenSettings
-        ? () => {
-            requestSettingsHandoff(
-              this._config.scope === "lung_room"
-                ? {
-                    ...(d.entry_id ? { scopeId: d.entry_id } : {}),
-                    groupKey: "lung_room",
-                  }
-                : {
-                    ...(d.entry_id ? { scopeId: d.entry_id } : {}),
-                    openLimits: true,
-                  },
-            );
-            navigateToLovelacePath(settingsPath);
-          }
+        ? () => this._openSettings(entryId, settingsPath, true)
         : undefined,
       onOpenSetupGuide: fieldGuidePath
         ? () => {
             requestFieldGuideDeepLink({
               tab: "setup",
-              ...(d.entry_id ? { entryId: d.entry_id } : {}),
+              ...(entryId ? { entryId } : {}),
             });
             navigateToLovelacePath(fieldGuidePath);
           }
@@ -724,7 +1141,7 @@ export class KrautControlActuatorsCard extends LitElement {
     };
 
     return html`
-      <ha-card class=${showHeader ? "" : "no-header"} @keydown=${this._menu.handleKeydown}>
+      <ha-card class=${showHeader ? nothing : "no-header"} @keydown=${this._menu.handleKeydown}>
         <div class="ac-wrap">
           ${
             showHeader
@@ -747,111 +1164,16 @@ export class KrautControlActuatorsCard extends LitElement {
               : nothing
           }
 
-          <div
-            class="kc-live-region ${showTier1 ? "" : "is-empty"}"
-            role="status"
-            aria-live="polite"
-          >
-            ${
-              showTier1
-                ? html`
-                  <div class="ac-tier1">
-                    <div class="ac-summary-bar">
-                      <div class="ac-summary-chips">
-                        ${
-                          faultCount > 0
-                            ? html`
-                              <span class="kc-chip is-error ac-status-chip is-fault">
-                                <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
-                                <span>
-                                  ${this._lbl(
-                                    faultCount === 1
-                                      ? "summary_fault_singular"
-                                      : "summary_fault_plural",
-                                    { count: faultCount },
-                                  )}
-                                </span>
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${
-                          excludedCount > 0
-                            ? html`
-                              <span class="kc-chip is-warn ac-status-chip is-amber">
-                                <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                                <span>${this._lbl("summary_excluded", { count: excludedCount })}</span>
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${
-                          isAdvisorMode || isStandbyMode
-                            ? html`
-                              <span
-                                class="kc-chip is-info ac-status-chip is-mode"
-                                data-operating-mode=${d.operating_mode ?? ""}
-                              >
-                                <ha-icon
-                                  icon=${isAdvisorMode ? "mdi:eye-outline" : "mdi:power-standby"}
-                                  aria-hidden="true"
-                                ></ha-icon>
-                                <span>
-                                  ${this._lbl(isAdvisorMode ? "mode_advisor" : "mode_standby")}
-                                </span>
-                              </span>
-                            `
-                            : nothing
-                        }
-                        ${
-                          holdCount > 0
-                            ? html`
-                              <span class="kc-chip is-warn ac-status-chip is-amber">
-                                <ha-icon icon="mdi:hand-back-left-outline" aria-hidden="true"></ha-icon>
-                                <span>
-                                  ${this._lbl(
-                                    holdCount === 1
-                                      ? "summary_hold_singular"
-                                      : "summary_hold_plural",
-                                    { count: holdCount },
-                                  )}
-                                </span>
-                              </span>
-                            `
-                            : nothing
-                        }
-                      </div>
-                      ${
-                        pausedOrHeldCount > 0
-                          ? html`
-                            <button
-                              type="button"
-                              class="kc-btn-secondary ac-resume-all-btn"
-                              ?disabled=${this._resumingAll || this._busyIds.size > 0 || !canControl}
-                              @click=${() => this._resumeAllInScope()}
-                            >
-                              <ha-icon icon="mdi:play" aria-hidden="true"></ha-icon>
-                              <span>${this._lbl("resume_all_btn")}</span>
-                            </button>
-                          `
-                          : nothing
-                      }
-                    </div>
-                    ${
-                      excludedCount > 0
-                        ? html`
-                          <div class="ac-safety-note">
-                            <ha-icon icon="mdi:shield-check-outline" aria-hidden="true"></ha-icon>
-                            <span>${this._lbl("p0_safety_note")}</span>
-                          </div>
-                        `
-                        : nothing
-                    }
-                  </div>
-                `
-                : nothing
-            }
-          </div>
+          ${this._renderTier1({
+            faultCount,
+            excludedCount,
+            holdCount,
+            pausedOrHeldCount,
+            operatingMode,
+            isAdvisorMode,
+            isStandbyMode,
+            canControl,
+          })}
 
           ${
             this._actionError
@@ -860,66 +1182,13 @@ export class KrautControlActuatorsCard extends LitElement {
                   dismissLabel: this._lbl("dismiss_btn"),
                   dismissTitle: this._lbl("dismiss_btn"),
                   extraClass: "ac-action-alert",
-                  onDismiss: () => {
-                    this._actionError = null;
-                  },
+                  onDismiss: this._dismissActionError,
                 })
               : nothing
           }
 
-          ${
-            devices.length === 0 && sensors.length === 0
-              ? renderCardEmptyState({ icon: "mdi:devices", message: this._lbl("empty") })
-              : devices.length > 0
-                ? html`
-                  <div class="ac-table-head">
-                    <div>${this._lbl("col_device")}</div>
-                    <div class="ac-th-status">
-                      <span>${this._lbl("col_status")}</span>
-                      <kc-tooltip
-                        .text=${this._lbl("col_status_tip")}
-                        .label=${this._lbl("col_status")}
-                        position="bottom"
-                      ></kc-tooltip>
-                    </div>
-                    <div class="ac-th-power">
-                      ${this._lbl("col_power")}
-                    </div>
-                    <div>${this._lbl("col_reason")}</div>
-                    <div class="ac-th-prio">
-                      ${this._lbl("col_priority")}
-                    </div>
-                    <div class="ac-th-action">
-                      ${this._lbl("col_action")}
-                    </div>
-                  </div>
+          ${this._renderDevicesSection(devices, sensors, rowCtx)}
 
-                  ${sections.map(
-                    (sec) => html`
-                      <div
-                        class="ac-scope-section"
-                        data-scope="${sec.scope}"
-                      >
-                        ${
-                          sec.showHeading
-                            ? html`<div class="ac-scope-heading">
-                              ${sec.scopeLabel}
-                            </div>`
-                            : nothing
-                        }
-                        <div class="ac-list">
-                          ${sec.items.map((item) =>
-                            item.kind === "group"
-                              ? renderActuatorRoleGroup(item, rowCtx)
-                              : renderActuatorDeviceRow(item.device, rowCtx),
-                          )}
-                        </div>
-                      </div>
-                    `,
-                  )}
-                `
-                : nothing
-          }
           ${
             sensors.length > 0
               ? renderActuatorSensorsSection(
@@ -939,19 +1208,7 @@ export class KrautControlActuatorsCard extends LitElement {
                     class="kc-btn-secondary ac-settings-btn"
                     data-action="open-settings"
                     title=${this._lbl("open_settings_title")}
-                    @click=${() => {
-                      requestSettingsHandoff(
-                        this._config.scope === "lung_room"
-                          ? {
-                              ...(d.entry_id ? { scopeId: d.entry_id } : {}),
-                              groupKey: "lung_room",
-                            }
-                          : {
-                              ...(d.entry_id ? { scopeId: d.entry_id } : {}),
-                            },
-                      );
-                      navigateToLovelacePath(settingsPath);
-                    }}
+                    @click=${() => this._openSettings(entryId, settingsPath, false)}
                   >
                     <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
                     <span>${this._lbl("open_settings")}</span>

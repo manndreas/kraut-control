@@ -867,8 +867,8 @@ def test_target_modifiers_bands_drying_and_curing_containers(hass: HomeAssistant
     assert "manual target mode `manual`" in md_manual
     assert "carbon filter RH cap <= n/a" in md_manual
     assert "day temp offset" not in md_manual
-    assert "Jar 'A' [/frozen_context]: 0.0% RH (burp > n/a)" in md_manual
-    assert "jar-2: 61.5% RH (burp > 65%)" in md_manual
+    assert "Jar 'A' [/frozen_context]: 0.0% RH (burp >= n/a)" in md_manual
+    assert "jar-2: 61.5% RH (burp >= 65%)" in md_manual
     assert "container: unavailable" in md_manual
     assert "Jar D: unavailable" in md_manual
     assert "n/a%" not in md_manual

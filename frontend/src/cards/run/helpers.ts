@@ -12,7 +12,12 @@ import {
   formatPercent,
   isGermanLang,
 } from "../../shared/format.ts";
-import { phaseAccentColor, type RunTone, stabilityTone } from "../../shared/phases.ts";
+import {
+  type GrowthPhaseKey,
+  phaseAccentColor,
+  type RunTone,
+  stabilityTone,
+} from "../../shared/phases.ts";
 import { type ParsedTrichomeSplit, parseTrichomeSplit } from "../../shared/trichome.ts";
 import type {
   DryingReadinessStatus,
@@ -64,47 +69,61 @@ export function availableRunTabs(data: RunOverviewPayload): RunCardTab[] {
   return tabs;
 }
 
+const _DRYING_WARN_STATUSES: ReadonlySet<string> = new Set<DryingReadinessStatus>([
+  "warm",
+  "humid",
+  "dry",
+  "cold",
+  "unavailable",
+]);
+
 /** Resolve the planned day target for the currently active phase, if present. */
 export function activePlannedDays(plan: RunPhasePlanPayload | null | undefined): number | null {
   if (!plan) return null;
-  if (typeof plan.active_planned_days === "number" && plan.active_planned_days > 0) {
+  if (
+    typeof plan.active_planned_days === "number" &&
+    Number.isFinite(plan.active_planned_days) &&
+    plan.active_planned_days > 0
+  ) {
     return plan.active_planned_days;
   }
+  if (!Array.isArray(plan.items)) return null;
   const active = plan.items.find((item) => item.status === "active");
-  return active && active.planned_days > 0 ? active.planned_days : null;
+  return active &&
+    typeof active.planned_days === "number" &&
+    Number.isFinite(active.planned_days) &&
+    active.planned_days > 0
+    ? active.planned_days
+    : null;
 }
 
 /** Return a subtle semantic indicator dot tone for a tab when it has notable status. */
 export function resolveTabBadgeTone(tab: RunCardTab, data: RunOverviewPayload): RunTone | null {
-  if (tab === "overview") {
-    if (data.carbon_filter) {
+  switch (tab) {
+    case "overview": {
+      if (!data.carbon_filter) return null;
       const tone = akfTone(data.carbon_filter.status, data.carbon_filter.severity);
       return tone === "ok" ? null : tone;
     }
-    return null;
-  }
-  if (tab === "plan") {
-    const hr = data.harvest_readiness;
-    const dryingWarn =
-      hr != null &&
-      (hr.window_status === "in_window" || hr.window_status === "past_window") &&
-      (hr.drying_readiness_status === "warm" ||
-        hr.drying_readiness_status === "humid" ||
-        hr.drying_readiness_status === "dry" ||
-        hr.drying_readiness_status === "cold" ||
-        hr.drying_readiness_status === "unavailable");
-    if (data.phase_plan?.active_phase_due || hr?.window_status === "past_window" || dryingWarn) {
-      return "warn";
+    case "plan": {
+      const hr = data.harvest_readiness;
+      const dryingWarn =
+        hr != null &&
+        (hr.window_status === "in_window" || hr.window_status === "past_window") &&
+        _DRYING_WARN_STATUSES.has(hr.drying_readiness_status);
+      if (data.phase_plan?.active_phase_due || hr?.window_status === "past_window" || dryingWarn) {
+        return "warn";
+      }
+      if (hr?.slot_open_now || hr?.window_status === "in_window") {
+        return "ok";
+      }
+      return null;
     }
-    if (hr?.slot_open_now || hr?.window_status === "in_window") {
-      return "ok";
-    }
-    return null;
+    case "energy":
+      return data.energy?.live_power_unavailable ? "error" : null;
+    default:
+      return null;
   }
-  if (tab === "energy") {
-    return data.energy?.live_power_unavailable ? "error" : null;
-  }
-  return null;
 }
 
 export type RunConfirmAction =
@@ -118,36 +137,60 @@ export interface StabilityPresentation {
   hintTone: RunTone;
 }
 
-const PHASE_ICONS: Readonly<Record<string, string>> = {
-  seedling: "mdi:sprout-outline",
-  early_veg: "mdi:leaf",
-  late_veg: "mdi:leaf",
-  stretch: "mdi:flower-outline",
-  early_flower: "mdi:flower-outline",
-  late_flower: "mdi:flower-outline",
-  drying: "mdi:weather-windy",
-  curing: "mdi:bottle-tonic-outline",
-};
+type EnergyRoleKey =
+  | "grow_light"
+  | "exhaust_fan"
+  | "circulation_fan"
+  | "dehumidifier"
+  | "humidifier"
+  | "cooler"
+  | "heater"
+  | "other";
 
-const ROLE_ENERGY_COLORS: Readonly<Record<string, string>> = {
-  grow_light: "#f59e0b",
-  exhaust_fan: "#0ea5e9",
-  circulation_fan: "#14b8a6",
-  dehumidifier: "#6366f1",
-  humidifier: "#06b6d4",
-  cooler: "#3b82f6",
-  heater: "#f97316",
-  other: "#64748b",
-};
+const _DEFAULT_PHASE_ICON = "mdi:sprout-outline";
+const _DEFAULT_ROLE_ENERGY_COLOR = "#64748b";
+
+// Keep all 8 GrowthPhaseKey entries mapped to stage-grouped badge icons;
+// null-prototype freeze blocks Object.prototype leaks and runtime mutation.
+const PHASE_ICONS: Readonly<Record<GrowthPhaseKey, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<GrowthPhaseKey, string>, {
+    seedling: "mdi:sprout-outline",
+    early_veg: "mdi:leaf",
+    late_veg: "mdi:leaf",
+    stretch: "mdi:flower-outline",
+    early_flower: "mdi:flower-outline",
+    late_flower: "mdi:flower-outline",
+    drying: "mdi:weather-windy",
+    curing: "mdi:bottle-tonic-outline",
+  } as const satisfies Readonly<Record<GrowthPhaseKey, string>>),
+);
+
+// Match backend tracked energy roles plus "other"; null-prototype freeze blocks prototype leaks.
+const ROLE_ENERGY_COLORS: Readonly<Record<EnergyRoleKey, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<EnergyRoleKey, string>, {
+    grow_light: "#f59e0b",
+    exhaust_fan: "#0ea5e9",
+    circulation_fan: "#14b8a6",
+    dehumidifier: "#6366f1",
+    humidifier: "#06b6d4",
+    cooler: "#3b82f6",
+    heater: "#f97316",
+    other: "#64748b",
+  } as const satisfies Readonly<Record<EnergyRoleKey, string>>),
+);
 
 /** Return a consistent semantic accent color for one device role in the energy breakdown bar. */
-export function roleEnergyColor(role: string | undefined): string {
-  return (role && ROLE_ENERGY_COLORS[role]) || "#64748b";
+export function roleEnergyColor(role: string | null | undefined): string {
+  return typeof role === "string" && Object.hasOwn(ROLE_ENERGY_COLORS, role)
+    ? ROLE_ENERGY_COLORS[role as EnergyRoleKey]
+    : _DEFAULT_ROLE_ENERGY_COLOR;
 }
 
 /** Return a phase-appropriate MDI icon for the run identity badge. */
-export function phaseIcon(phase: string | undefined): string {
-  return (phase && PHASE_ICONS[phase]) || "mdi:sprout-outline";
+export function phaseIcon(phase: string | null | undefined): string {
+  return typeof phase === "string" && Object.hasOwn(PHASE_ICONS, phase)
+    ? PHASE_ICONS[phase as GrowthPhaseKey]
+    : _DEFAULT_PHASE_ICON;
 }
 
 /** Map a tone to its accessible shape+color MDI status icon. */
@@ -170,8 +213,8 @@ export function statusToneIcon(tone: RunTone): string {
  * hint, or a green EMA score hiding an offline sensor).
  */
 export function resolveStabilityPresentation(
-  level: RunStabilityLevel | undefined,
-  limitingFactor: RunLimitingFactor | undefined,
+  level: RunStabilityLevel | null | undefined,
+  limitingFactor: RunLimitingFactor | null | undefined,
 ): StabilityPresentation {
   const baseTone = stabilityTone(level);
   const factorKey = limitingFactorKey(limitingFactor);
@@ -228,7 +271,7 @@ export function resolveStabilityPresentation(
 /** Map carbon filter wear status and backend severity to visual tone. */
 export function akfTone(
   status: RunCarbonFilterStatus,
-  severity?: RunCarbonFilterSeverity,
+  severity?: RunCarbonFilterSeverity | null,
 ): RunTone {
   if (severity === "error") return "error";
   if (severity === "warning") return "warn";
@@ -256,7 +299,9 @@ export function akfStatusLabelKey(status: RunCarbonFilterStatus): RunCardI18nKey
 }
 
 /** Map non-optimal stability limiting factor to its localized label key. */
-export function limitingFactorKey(factor: RunLimitingFactor | undefined): RunCardI18nKey | null {
+export function limitingFactorKey(
+  factor: RunLimitingFactor | null | undefined,
+): RunCardI18nKey | null {
   switch (factor) {
     case "temperature":
       return "factor_temperature";
@@ -277,7 +322,7 @@ export function limitingFactorKey(factor: RunLimitingFactor | undefined): RunCar
 
 /** Return true when `action` is the natural primary progression for `phase`. */
 export function isPrimaryLifecycleAction(
-  phase: string | undefined,
+  phase: string | null | undefined,
   action: "finish_drying" | "finish_curing" | "start_new",
 ): boolean {
   if (phase === "late_flower" && action === "finish_drying") return true;
@@ -288,7 +333,7 @@ export function isPrimaryLifecycleAction(
 
 /** Return true when confirming `action` performs a destructive counter or active-run reset. */
 export function isDestructiveConfirmAction(
-  phase: string | undefined,
+  phase: string | null | undefined,
   action: RunConfirmAction,
 ): boolean {
   if (action === "reset_akf") return true;
@@ -296,7 +341,7 @@ export function isDestructiveConfirmAction(
 }
 
 /** Format a positive role energy share without misreporting sub-0.5% slices as `0%`. */
-export function formatRolePercent(pct: number, lang: string): string {
+export function formatRolePercent(pct: number, lang: string | null | undefined): string {
   if (!Number.isFinite(pct)) return "—";
   if (pct > 0 && pct < 0.5) {
     return isGermanLang(lang) ? "< 1\u00a0%" : "< 1%";
@@ -304,16 +349,34 @@ export function formatRolePercent(pct: number, lang: string): string {
   return formatPercent(pct, 0, lang);
 }
 
-/** Parse and validate an expected harvest target day string (whole number in 21..240). */
-export function parseHarvestTargetDay(raw: string): {
+const _STRICT_UNSIGNED_INT_RE = /^\d+$/;
+const _STRICT_UNSIGNED_DECIMAL_RE = /^\d+(?:[.,]\d+)?$/;
+const _MIN_HARVEST_TARGET_DAY = 21;
+const _MAX_HARVEST_TARGET_DAY = 240;
+const _MAX_DRY_YIELD_GRAMS = 10000;
+
+export interface ParsedHarvestTargetDay {
   valid: boolean;
   value: number;
   empty: boolean;
-} {
-  const trimmed = raw.trim();
+}
+
+export interface ParsedOptionalDryYield {
+  empty: boolean;
+  valid: boolean;
+  value: number | null;
+}
+
+/** Parse and validate an expected harvest target day string (whole number in 21..240). */
+export function parseHarvestTargetDay(raw: string): ParsedHarvestTargetDay {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed) return { valid: false, value: Number.NaN, empty: true };
+  // Require unsigned ASCII decimal digits so "63.0", "1e2", "0x3f", and "+63" never pass as day integers.
+  if (!_STRICT_UNSIGNED_INT_RE.test(trimmed)) {
+    return { valid: false, value: Number.NaN, empty: false };
+  }
   const parsed = Number(trimmed);
-  const valid = Number.isInteger(parsed) && parsed >= 21 && parsed <= 240;
+  const valid = parsed >= _MIN_HARVEST_TARGET_DAY && parsed <= _MAX_HARVEST_TARGET_DAY;
   return { valid, value: valid ? parsed : Number.NaN, empty: false };
 }
 
@@ -322,17 +385,15 @@ export function parseHarvestTargetDay(raw: string): {
  * Blank input returns `{ empty: true, valid: true, value: null }` so omitted
  * values are never coerced into `0`.
  */
-export function parseOptionalDryYield(raw: string): {
-  empty: boolean;
-  valid: boolean;
-  value: number | null;
-} {
-  const trimmed = raw.trim();
+export function parseOptionalDryYield(raw: string): ParsedOptionalDryYield {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (trimmed === "") return { empty: true, valid: true, value: null };
-  const normalized =
-    trimmed.includes(",") && !trimmed.includes(".") ? trimmed.replace(",", ".") : trimmed;
-  const parsed = Number(normalized);
-  const valid = Number.isFinite(parsed) && parsed >= 0 && parsed <= 10000;
+  // Require unsigned ASCII decimal syntax so "-0", "1e3", "0x64", and mixed separators fail cleanly.
+  if (!_STRICT_UNSIGNED_DECIMAL_RE.test(trimmed)) {
+    return { empty: false, valid: false, value: null };
+  }
+  const parsed = Number(trimmed.replace(",", "."));
+  const valid = parsed <= _MAX_DRY_YIELD_GRAMS;
   return {
     empty: false,
     valid,
@@ -341,9 +402,10 @@ export function parseOptionalDryYield(raw: string): {
 }
 
 /** Format kWh compactly with locale thousands separators (`2.45 kWh`, `1,250.4 kWh`). */
-export function formatEnergyKwh(kwh: number, lang: string): string {
+export function formatEnergyKwh(kwh: number, lang: string | null | undefined): string {
   if (!Number.isFinite(kwh)) return "—";
-  const decimals = Math.abs(kwh) >= 10 ? 1 : 2;
+  // Use 9.995 threshold so 9.996 rounds to "10.0" instead of "10.00" right below 10.
+  const decimals = Math.abs(kwh) >= 9.995 ? 1 : 2;
   const formatted = formatNumberIntl(
     kwh,
     { minimumFractionDigits: decimals, maximumFractionDigits: decimals },
@@ -353,7 +415,7 @@ export function formatEnergyKwh(kwh: number, lang: string): string {
 }
 
 /** Format hours compactly with thousands separator for large counters (`1,240` EN / `1.240` DE). */
-export function formatHours(hours: number, lang: string): string {
+export function formatHours(hours: number, lang: string | null | undefined): string {
   if (!Number.isFinite(hours)) return "—";
   // Use 9.95 threshold so 9.96 rounds to "10" instead of "10.0" right below 10.
   if (Math.abs(hours) >= 9.95) {
@@ -363,15 +425,24 @@ export function formatHours(hours: number, lang: string): string {
 }
 
 /** Format live wattage (`342 W`). */
-export function formatWatts(watts: number, lang: string): string {
+export function formatWatts(watts: number, lang: string | null | undefined): string {
   if (!Number.isFinite(watts)) return "—";
   return `${formatInteger(watts, lang)}\u00a0W`;
 }
 
-/** Format monetary amount using cached `Intl.NumberFormat` with safe fallback. */
-export function formatCurrency(amount: number, currency: string, lang: string): string {
+function _normalizeCurrencyCode(currency: string | null | undefined): string {
+  const trimmed = typeof currency === "string" ? currency.trim().toUpperCase() : "";
+  return trimmed || "EUR";
+}
+
+function _formatMoney(
+  amount: number,
+  currency: string | null | undefined,
+  lang: string | null | undefined,
+  maximumFractionDigits: number,
+): string {
   if (!Number.isFinite(amount)) return "—";
-  const code = (currency || "EUR").trim().toUpperCase();
+  const code = _normalizeCurrencyCode(currency);
   try {
     return formatNumberIntl(
       amount,
@@ -379,35 +450,36 @@ export function formatCurrency(amount: number, currency: string, lang: string): 
         style: "currency",
         currency: code,
         minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
+        maximumFractionDigits,
       },
       lang,
     );
   } catch {
-    return `${formatDecimal(amount, 2, lang)}\u00a0${code}`;
+    const formatted = formatNumberIntl(
+      amount,
+      { minimumFractionDigits: 2, maximumFractionDigits },
+      lang,
+    );
+    return `${formatted}\u00a0${code}`;
   }
 }
 
+/** Format monetary amount using cached `Intl.NumberFormat` with safe fallback. */
+export function formatCurrency(
+  amount: number,
+  currency: string | null | undefined,
+  lang: string | null | undefined,
+): string {
+  return _formatMoney(amount, currency, lang, 2);
+}
+
 /** Format electricity tariff preserving up to 4 fractional digits (`€0.32` or `€0.3245`). */
-export function formatTariff(tariff: number, currency: string, lang: string): string {
-  if (!Number.isFinite(tariff)) return "—";
-  const code = (currency || "EUR").trim().toUpperCase();
-  try {
-    return formatNumberIntl(
-      tariff,
-      {
-        style: "currency",
-        currency: code,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 4,
-      },
-      lang,
-    );
-  } catch {
-    const trimmed = Number(tariff.toFixed(4)).toString();
-    const decimals = trimmed.includes(".") ? Math.max(2, trimmed.split(".")[1].length) : 2;
-    return `${formatDecimal(tariff, decimals, lang)}\u00a0${code}`;
-  }
+export function formatTariff(
+  tariff: number,
+  currency: string | null | undefined,
+  lang: string | null | undefined,
+): string {
+  return _formatMoney(tariff, currency, lang, 4);
 }
 
 /** Map harvest maturity window status to visual tone. */
@@ -464,7 +536,7 @@ export function dryingReadinessLabelKey(status: DryingReadinessStatus): RunCardI
 export function formatDryingDetail(
   tempC: number | null | undefined,
   rhPct: number | null | undefined,
-  lang: string,
+  lang: string | null | undefined,
 ): string {
   const sp = isGermanLang(lang) ? "\u00a0" : " ";
   const parts: string[] = [];
@@ -477,16 +549,21 @@ export function formatDryingDetail(
   return parts.join(" · ");
 }
 
+const _SLOT_TIME_FMT_OPTS: Readonly<Intl.DateTimeFormatOptions> = Object.freeze({
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 /** Format an advisory UTC harvest slot window in local wall-clock time (`04:00–06:00`). */
 export function formatSlotWindowLocal(
   startIso: string | null | undefined,
   endIso: string | null | undefined,
-  lang: string,
+  lang: string | null | undefined,
 ): string {
-  if (!startIso || !endIso) return "";
-  const startMs = Date.parse(startIso);
-  const endMs = Date.parse(endIso);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
-  const opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-  return `${formatDateTime(startMs, opts, lang)}–${formatDateTime(endMs, opts, lang)}`;
+  if (typeof startIso !== "string" || typeof endIso !== "string") return "";
+  const startMs = Date.parse(startIso.trim());
+  const endMs = Date.parse(endIso.trim());
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return "";
+  return `${formatDateTime(startMs, _SLOT_TIME_FMT_OPTS, lang)}–${formatDateTime(endMs, _SLOT_TIME_FMT_OPTS, lang)}`;
 }

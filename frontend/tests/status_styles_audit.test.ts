@@ -1,0 +1,662 @@
+/**
+ * Design-system, accessibility, contrast, RTL, and container-query regression
+ * tests for `frontend/src/cards/status/styles.ts`.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { roleAccentColor } from "../src/cards/actuators/helpers.ts";
+import { STATUS_CARD_STYLES } from "../src/cards/status/styles.ts";
+import { KC_STATUS_TONE_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
+
+type Rgb = [number, number, number];
+type Rgba = [number, number, number, number];
+
+interface ThemeFixture {
+  name: string;
+  cardBg: Rgb;
+  vars: Record<string, string>;
+}
+
+const THEMES: readonly ThemeFixture[] = [
+  {
+    name: "HA Light (#f0f0f0)",
+    cardBg: [255, 255, 255],
+    vars: {
+      "--ha-card-background": "#ffffff",
+      "--card-background-color": "#ffffff",
+      "--secondary-background-color": "#f0f0f0",
+      "--primary-text-color": "#212121",
+      "--secondary-text-color": "#727272",
+      "--divider-color": "rgba(0, 0, 0, 0.12)",
+      "--primary-color": "#03a9f4",
+      "--info-color": "#039be5",
+      "--warning-color": "#ffa600",
+      "--error-color": "#db4437",
+      "--success-color": "#43a047",
+    },
+  },
+  {
+    name: "HA Core Light (#e5e5e5)",
+    cardBg: [255, 255, 255],
+    vars: {
+      "--ha-card-background": "#ffffff",
+      "--card-background-color": "#ffffff",
+      "--secondary-background-color": "#e5e5e5",
+      "--primary-text-color": "#212121",
+      "--secondary-text-color": "#727272",
+      "--divider-color": "rgba(0, 0, 0, 0.12)",
+      "--primary-color": "#03a9f4",
+      "--info-color": "#039be5",
+      "--warning-color": "#ffa600",
+      "--error-color": "#db4437",
+      "--success-color": "#43a047",
+    },
+  },
+  {
+    name: "HA Dark (#282828)",
+    cardBg: [28, 28, 28],
+    vars: {
+      "--ha-card-background": "#1c1c1c",
+      "--card-background-color": "#1c1c1c",
+      "--secondary-background-color": "#282828",
+      "--primary-text-color": "#e1e1e1",
+      "--secondary-text-color": "#9b9b9b",
+      "--divider-color": "rgba(225, 225, 225, 0.14)",
+      "--primary-color": "#03a9f4",
+      "--info-color": "#039be5",
+      "--warning-color": "#ffa600",
+      "--error-color": "#db4437",
+      "--success-color": "#43a047",
+    },
+  },
+  {
+    name: "Unthemed fallback",
+    cardBg: [255, 255, 255],
+    vars: {},
+  },
+];
+
+function stripCssComments(cssText: string): string {
+  return cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+function getRuleBody(cssText: string, selector: string): string {
+  const clean = stripCssComments(cssText);
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:^|[}\\n])\\s*${escaped}\\s*\\{([^}]*)\\}`, "m");
+  const match = re.exec(clean);
+  expect(match, `Missing CSS rule for selector "${selector}"`).not.toBeNull();
+  return match![1];
+}
+
+function getPropertyValue(ruleBody: string, prop: string): string {
+  const escaped = prop.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(?:^|;)\\s*${escaped}\\s*:\\s*([^;]+)`, "m");
+  const match = re.exec(ruleBody);
+  expect(match, `Missing property "${prop}" in rule`).not.toBeNull();
+  return match![1].trim().replace(/\s+/g, " ");
+}
+
+function splitTopLevelCommas(input: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    else if (ch === "," && depth === 0) {
+      parts.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(input.slice(start).trim());
+  return parts;
+}
+
+function extractBalancedCalls(cssText: string, fnName: string): string[] {
+  const results: string[] = [];
+  const token = `${fnName}(`;
+  let cursor = 0;
+  while (cursor < cssText.length) {
+    const idx = cssText.indexOf(token, cursor);
+    if (idx === -1) break;
+    let depth = 0;
+    let end = -1;
+    for (let i = idx + fnName.length; i < cssText.length; i += 1) {
+      if (cssText[i] === "(") depth += 1;
+      else if (cssText[i] === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    expect(end, `Unclosed ${fnName}() call`).toBeGreaterThan(idx);
+    results.push(cssText.slice(idx, end + 1));
+    cursor = end + 1;
+  }
+  return results;
+}
+
+function parseHex(hex: string): Rgba {
+  const raw = hex.slice(1);
+  const full =
+    raw.length === 3
+      ? raw
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : raw;
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+    1,
+  ];
+}
+
+function resolveVarRefs(expr: string, env: Record<string, string>, depth = 0): string {
+  expect(depth, `Cyclic CSS var() resolution in "${expr}"`).toBeLessThan(12);
+  let out = expr;
+  while (out.includes("var(")) {
+    const idx = out.indexOf("var(");
+    let paren = 0;
+    let end = -1;
+    for (let i = idx + 3; i < out.length; i += 1) {
+      if (out[i] === "(") paren += 1;
+      else if (out[i] === ")") {
+        paren -= 1;
+        if (paren === 0) {
+          end = i;
+          break;
+        }
+      }
+    }
+    expect(end, `Unclosed var() in "${expr}"`).toBeGreaterThan(idx);
+    const parts = splitTopLevelCommas(out.slice(idx + 4, end));
+    const varName = parts[0];
+    const fallback = parts.slice(1).join(", ");
+    const resolved =
+      varName in env
+        ? resolveVarRefs(env[varName], env, depth + 1)
+        : resolveVarRefs(fallback, env, depth + 1);
+    expect(
+      resolved.length,
+      `Unresolved CSS custom property "${varName}" in "${expr}"`,
+    ).toBeGreaterThan(0);
+    out = `${out.slice(0, idx)}${resolved}${out.slice(end + 1)}`;
+  }
+  return out.trim();
+}
+
+function evalCssColor(expr: string, env: Record<string, string>): Rgba {
+  const resolved = resolveVarRefs(expr, env).trim();
+  if (resolved === "transparent") return [0, 0, 0, 0];
+  if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(resolved)) return parseHex(resolved);
+  const rgbaMatch =
+    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(resolved);
+  if (rgbaMatch) {
+    return [
+      Number.parseFloat(rgbaMatch[1]),
+      Number.parseFloat(rgbaMatch[2]),
+      Number.parseFloat(rgbaMatch[3]),
+      rgbaMatch[4] === undefined ? 1 : Number.parseFloat(rgbaMatch[4]),
+    ];
+  }
+  if (resolved.startsWith("color-mix(") && resolved.endsWith(")")) {
+    const args = splitTopLevelCommas(resolved.slice("color-mix(".length, -1));
+    expect(args[0]).toBe("in srgb");
+    expect(args.length).toBe(3);
+
+    const parseMixArg = (raw: string): { color: Rgba; pct: number | null } => {
+      const m = /^(.*?)\s+([\d.]+)%$/.exec(raw);
+      if (m) return { color: evalCssColor(m[1], env), pct: Number.parseFloat(m[2]) / 100 };
+      return { color: evalCssColor(raw, env), pct: null };
+    };
+
+    const a = parseMixArg(args[1]);
+    const b = parseMixArg(args[2]);
+    const p1 = a.pct ?? (b.pct !== null ? 1 - b.pct : 0.5);
+    const p2 = b.pct ?? 1 - p1;
+    const sum = p1 + p2;
+    const w1 = p1 / sum;
+    const w2 = p2 / sum;
+    const alpha = a.color[3] * w1 + b.color[3] * w2;
+    if (alpha <= 0) return [0, 0, 0, 0];
+    return [
+      (a.color[0] * a.color[3] * w1 + b.color[0] * b.color[3] * w2) / alpha,
+      (a.color[1] * a.color[3] * w1 + b.color[1] * b.color[3] * w2) / alpha,
+      (a.color[2] * a.color[3] * w1 + b.color[2] * b.color[3] * w2) / alpha,
+      alpha,
+    ];
+  }
+  throw new Error(`Unsupported CSS color expression: "${resolved}" (from "${expr}")`);
+}
+
+function compositeOver(fg: Rgba, bg: Rgb): Rgb {
+  const a = Math.max(0, Math.min(1, fg[3]));
+  return [
+    Math.round(fg[0] * a + bg[0] * (1 - a)),
+    Math.round(fg[1] * a + bg[1] * (1 - a)),
+    Math.round(fg[2] * a + bg[2] * (1 - a)),
+  ];
+}
+
+function relativeLuminance([r, g, b]: Rgb): number {
+  const lin = [r, g, b].map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function contrastRatio(a: Rgb, b: Rgb): number {
+  const l1 = relativeLuminance(a);
+  const l2 = relativeLuminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function extractHostTokens(): Record<string, string> {
+  const hostBody = getRuleBody(KC_TOKENS.cssText, ":host");
+  const out: Record<string, string> = {};
+  for (const m of hostBody.matchAll(/(--kc-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
+    out[m[1]] = m[2].trim().replace(/\s+/g, " ");
+  }
+  return out;
+}
+
+function extractAtBlocks(
+  cssText: string,
+  headerRe: RegExp,
+): { blocks: string[]; remainder: string } {
+  const blocks: string[] = [];
+  let remainder = "";
+  let cursor = 0;
+  for (const match of cssText.matchAll(headerRe)) {
+    const start = match.index ?? 0;
+    const openBrace = start + match[0].length - 1;
+    let depth = 0;
+    let closeBrace = -1;
+    for (let i = openBrace; i < cssText.length; i += 1) {
+      if (cssText[i] === "{") depth += 1;
+      else if (cssText[i] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          closeBrace = i;
+          break;
+        }
+      }
+    }
+    expect(closeBrace, `Unclosed at-rule block starting at ${start}`).toBeGreaterThan(openBrace);
+    remainder += cssText.slice(cursor, start);
+    blocks.push(cssText.slice(openBrace + 1, closeBrace));
+    cursor = closeBrace + 1;
+  }
+  remainder += cssText.slice(cursor);
+  return { blocks, remainder };
+}
+
+describe("status/styles.ts structural, Modern Web Guidance, and reduced-motion integrity", () => {
+  const cleanCss = stripCssComments(STATUS_CARD_STYLES.cssText);
+
+  it("maintains balanced braces/parentheses, zero :host-context(), and valid focus-ring usage", () => {
+    let braces = 0;
+    let parens = 0;
+    for (const ch of cleanCss) {
+      if (ch === "{") braces += 1;
+      else if (ch === "}") braces -= 1;
+      else if (ch === "(") parens += 1;
+      else if (ch === ")") parens -= 1;
+      expect(braces).toBeGreaterThanOrEqual(0);
+      expect(parens).toBeGreaterThanOrEqual(0);
+    }
+    expect(braces).toBe(0);
+    expect(parens).toBe(0);
+    expect(cleanCss).not.toContain(":host-context");
+    expect(cleanCss).not.toMatch(/outline\s*:\s*[^;]*\bsolid\s+var\(--kc-focus-ring/);
+    expect(cleanCss).not.toMatch(/box-shadow\s*:[^;]*var\(--kc-focus-ring/);
+  });
+
+  it("provides concrete fallbacks on every color-mix() call so unthemed rendering never drops colors", () => {
+    const hostTokens = extractHostTokens();
+    const mixes = extractBalancedCalls(cleanCss, "color-mix");
+    expect(mixes.length).toBeGreaterThanOrEqual(15);
+
+    for (const rawMix of mixes) {
+      const mix = rawMix.replace(/\s+/g, " ");
+      expect(mix.startsWith("color-mix( in srgb,") || mix.startsWith("color-mix(in srgb,")).toBe(
+        true,
+      );
+      // Every color-mix() must resolve cleanly even when zero HA theme variables are defined.
+      const resolved = evalCssColor(mix, hostTokens);
+      expect(resolved.every(Number.isFinite)).toBe(true);
+      // Every var() inside color-mix() must carry an explicit fallback value.
+      for (const varCall of extractBalancedCalls(mix, "var")) {
+        const parts = splitTopLevelCommas(varCall.slice(4, -1));
+        expect(
+          parts.length,
+          `${varCall} inside ${mix} is missing a fallback value`,
+        ).toBeGreaterThanOrEqual(2);
+      }
+    }
+  });
+
+  it("matches @media (prefers-reduced-motion: reduce) 1:1 with transitioned/animated selectors", () => {
+    const { blocks, remainder } = extractAtBlocks(
+      cleanCss,
+      /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/g,
+    );
+    expect(blocks.length).toBe(1);
+
+    const reducedSelectors = new Set<string>();
+    for (const inner of blocks) {
+      for (const rm of inner.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+        if (/\b(?:transition|animation)\s*:\s*none\b/.test(rm[2])) {
+          for (const s of rm[1].split(",")) {
+            reducedSelectors.add(s.trim().replace(/\s+/g, " "));
+          }
+        }
+      }
+    }
+
+    const animatedSelectors = new Set<string>();
+    for (const m of remainder.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+      if (!/\b(?:transition|animation)\s*:/.test(m[2])) continue;
+      for (const rawSel of m[1].split(",")) {
+        animatedSelectors.add(rawSel.trim().replace(/\s+/g, " "));
+      }
+    }
+
+    expect([...reducedSelectors].sort()).toEqual([...animatedSelectors].sort());
+  });
+});
+
+describe("status/styles.ts tile-adjacent geometry, container queries, typography, and RTL", () => {
+  const rawCss = STATUS_CARD_STYLES.cssText;
+  const cleanCss = stripCssComments(rawCss);
+
+  it("defines container-type: inline-size on :host so @container (max-width: 400px) applies to ha-card", () => {
+    const hostBody = getRuleBody(rawCss, ":host");
+    expect(getPropertyValue(hostBody, "container-type")).toBe("inline-size");
+
+    const cardBody = getRuleBody(rawCss, "ha-card");
+    expect(getPropertyValue(cardBody, "container-type")).toBe("normal");
+    expect(getPropertyValue(cardBody, "min-height")).toBe("56px");
+    expect(getPropertyValue(cardBody, "padding-block")).toBe("10px");
+    expect(getPropertyValue(cardBody, "padding-inline")).toBe("10px 12px");
+
+    const emptyBody = getRuleBody(rawCss, ".kc-empty-state");
+    expect(getPropertyValue(emptyBody, "min-height")).toBe("36px");
+
+    const { blocks } = extractAtBlocks(
+      cleanCss,
+      /@container\s*\(\s*max-width\s*:\s*400px\s*\)\s*\{/g,
+    );
+    expect(blocks.length).toBe(1);
+    const narrowCard = getRuleBody(blocks[0], "ha-card");
+    expect(getPropertyValue(narrowCard, "padding-inline")).toBe("10px");
+    const narrowMain = getRuleBody(blocks[0], ".st-main");
+    expect(getPropertyValue(narrowMain, "gap")).toBe("6px");
+  });
+
+  it("sets font: inherit on native button controls, preserves optical padding, and keeps >= 12px text", () => {
+    for (const sel of [".st-alert-item", ".st-primary-btn", ".st-lung-row"]) {
+      const body = getRuleBody(rawCss, sel);
+      expect(getPropertyValue(body, "font"), `${sel}: missing font: inherit`).toBe("inherit");
+      expect(getPropertyValue(body, "box-sizing"), `${sel}: missing border-box`).toBe("border-box");
+    }
+
+    const retryBtn = getRuleBody(rawCss, ".st-telemetry-error .kc-retry-btn");
+    expect(getPropertyValue(retryBtn, "min-height")).toBe("26px");
+    expect(getPropertyValue(retryBtn, "padding-block")).toBe("4px 2px");
+    expect(getPropertyValue(retryBtn, "padding-inline")).toBe("9px");
+
+    // Verify no text font-size rule drops below 12px (custom --kc-tip-font-size is an icon glyph).
+    for (const m of cleanCss.matchAll(/(?<![a-z0-9-])font-size\s*:\s*([^;]+);/g)) {
+      const val = m[1].trim();
+      const pxMatch = /^([\d.]+)px$/i.exec(val);
+      if (pxMatch) {
+        expect(Number.parseFloat(pxMatch[1])).toBeGreaterThanOrEqual(12);
+      }
+      const remMatch = /^([\d.]+)rem$/i.exec(val);
+      if (remMatch) {
+        expect(Number.parseFloat(remMatch[1])).toBeGreaterThanOrEqual(0.75);
+      }
+    }
+  });
+
+  it("uses logical CSS properties exclusively, mirrors RTL chevrons, and avoids double 3px bars", () => {
+    expect(cleanCss).not.toMatch(/\b(?:margin|padding|border)-(?:top|bottom|left|right)\s*:/);
+    expect(cleanCss).not.toMatch(/\btext-align\s*:\s*(?:left|right)\b/);
+    expect(cleanCss).toContain('.st-alert-affordance[icon="mdi:chevron-right"]:dir(rtl)');
+    expect(cleanCss).toContain(':host(:dir(rtl)) .st-alert-affordance[icon="mdi:chevron-right"]');
+    expect(cleanCss).toContain('.st-lung-chevron[icon="mdi:chevron-right"]:dir(rtl)');
+    expect(cleanCss).toContain(':host(:dir(rtl)) .st-lung-chevron[icon="mdi:chevron-right"]');
+
+    // Single 3px accent stripe hierarchy is enforced centrally by KC_ALERT_STYLES without unscoped overrides.
+    expect(cleanCss).not.toMatch(/(?:^|[}\n])\s*\.kc-alert\.is-error\s*\{/);
+
+    // Inline title-tail drill margin must stay scoped to .st-primary-btn so flex chips never double-gap.
+    const baseDrill = getRuleBody(rawCss, ".st-drill-icon");
+    expect(baseDrill).not.toContain("margin-inline-start");
+    const titleDrill = getRuleBody(rawCss, ".st-primary-btn .st-drill-icon");
+    expect(getPropertyValue(titleDrill, "margin-inline-start")).toBe("5px");
+  });
+
+  it("restores clickable calm metric-chip hover without clobbering warn/error states and guards 360px wrapping", () => {
+    expect(cleanCss).toContain(
+      "button.kc-chip.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled))",
+    );
+    expect(cleanCss).toContain(
+      "button.kc-chip.st-metric-chip.is-warn:hover:where(:not(:disabled))",
+    );
+    expect(cleanCss).toContain(
+      "button.kc-chip.st-metric-chip.is-error:hover:where(:not(:disabled))",
+    );
+
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-main"), "min-width")).toBe("0");
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-state-title"), "overflow-wrap")).toBe(
+      "anywhere",
+    );
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-reason"), "overflow-wrap")).toBe("anywhere");
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-lung-vals"), "overflow-wrap")).toBe(
+      "anywhere",
+    );
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-telemetry-error-msg"), "overflow-wrap")).toBe(
+      "anywhere",
+    );
+    expect(getPropertyValue(getRuleBody(rawCss, ".st-lung-wrap"), "gap")).toBe("8px");
+  });
+});
+
+describe("status/styles.ts WCAG 2.1 AA contrast across Light, HA Core Light, Dark, and unthemed", () => {
+  const rawCss = STATUS_CARD_STYLES.cssText;
+  const hostTokens = extractHostTokens();
+
+  it("clears >= 4.5:1 on .st-reason both at rest and over .st-primary-btn:hover", () => {
+    const reasonColorExpr = getPropertyValue(getRuleBody(rawCss, ".st-reason"), "color");
+    const hoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".st-primary-btn:hover:where(:not(:disabled))"),
+      "background",
+    );
+
+    for (const theme of THEMES) {
+      const env = { ...theme.vars, ...hostTokens };
+      const hoverBg = compositeOver(evalCssColor(hoverBgExpr, env), theme.cardBg);
+      const fgAtRest = compositeOver(evalCssColor(reasonColorExpr, env), theme.cardBg);
+      const fgOnHover = compositeOver(evalCssColor(reasonColorExpr, env), hoverBg);
+
+      expect(
+        contrastRatio(fgAtRest, theme.cardBg),
+        `${theme.name}: .st-reason at rest`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(fgOnHover, hoverBg),
+        `${theme.name}: .st-reason on .st-primary-btn:hover`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("clears >= 3.0:1 on .st-icon-wrap across all 7 state tones at rest and on hover", () => {
+    const tones = ["green", "blue", "amber", "orange", "red", "cyan", "grey"] as const;
+    const iconWrapBody = getRuleBody(rawCss, ".st-icon-wrap");
+    const baseIconColorExpr = getPropertyValue(iconWrapBody, "color");
+    const iconBgExpr = getPropertyValue(iconWrapBody, "background");
+    const amberIconColorExpr = getPropertyValue(
+      getRuleBody(rawCss, "ha-card.state-tone-amber .st-icon-wrap"),
+      "color",
+    );
+
+    for (const theme of THEMES) {
+      const env = { ...theme.vars, ...hostTokens };
+      const hoverBg = compositeOver(evalCssColor("var(--kc-hover-bg)", env), theme.cardBg);
+
+      for (const tone of tones) {
+        const stateAccent = getPropertyValue(
+          getRuleBody(KC_STATUS_TONE_STYLES.cssText, `ha-card.state-tone-${tone}`),
+          "--kc-state-accent",
+        );
+        const toneEnv = { ...env, "--kc-state-accent": stateAccent };
+        const colorExpr = tone === "amber" ? amberIconColorExpr : baseIconColorExpr;
+
+        for (const [surfaceName, baseBg] of [
+          ["rest", theme.cardBg],
+          ["hover", hoverBg],
+        ] as const) {
+          const circleBg = compositeOver(evalCssColor(iconBgExpr, toneEnv), baseBg);
+          const iconFg = compositeOver(evalCssColor(colorExpr, toneEnv), circleBg);
+          expect(
+            contrastRatio(iconFg, circleBg),
+            `${theme.name}: .st-icon-wrap state-tone-${tone} (${surfaceName})`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
+      }
+    }
+  });
+
+  it("clears >= 3.0:1 on .st-lung-chevron and .st-context-link-btn hover border", () => {
+    const chevBody = getRuleBody(rawCss, ".st-lung-chevron");
+    const chevColorExpr = getPropertyValue(chevBody, "color");
+    const chevOpacity = Number.parseFloat(getPropertyValue(chevBody, "opacity"));
+    const linkHoverBorderExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.kc-chip.st-context-link-btn:hover:where(:not(:disabled))"),
+      "border-color",
+    );
+
+    for (const theme of THEMES) {
+      const env = { ...theme.vars, ...hostTokens };
+      const hoverBg = compositeOver(evalCssColor("var(--kc-hover-bg)", env), theme.cardBg);
+      const rawChev = evalCssColor(chevColorExpr, env);
+
+      const chevRest = compositeOver(
+        [rawChev[0], rawChev[1], rawChev[2], rawChev[3] * chevOpacity],
+        theme.cardBg,
+      );
+      const chevHover = compositeOver(
+        [rawChev[0], rawChev[1], rawChev[2], rawChev[3] * chevOpacity],
+        hoverBg,
+      );
+      expect(
+        contrastRatio(chevRest, theme.cardBg),
+        `${theme.name}: .st-lung-chevron rest`,
+      ).toBeGreaterThanOrEqual(3.0);
+      expect(
+        contrastRatio(chevHover, hoverBg),
+        `${theme.name}: .st-lung-chevron hover`,
+      ).toBeGreaterThanOrEqual(3.0);
+
+      const borderRgb = compositeOver(evalCssColor(linkHoverBorderExpr, env), theme.cardBg);
+      expect(
+        contrastRatio(borderRgb, theme.cardBg),
+        `${theme.name}: .st-context-link-btn:hover border`,
+      ).toBeGreaterThanOrEqual(3.0);
+    }
+  });
+
+  it("clears >= 3.0:1 icon and >= 4.5:1 text contrast on all active actuator roles (rest & hover)", () => {
+    const roles = [
+      "grow_light",
+      "exhaust_fan",
+      "humidifier",
+      "heater",
+      "cooler",
+      "shading_cover",
+      "unknown_role",
+    ] as const;
+
+    const restBgExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-active"),
+      "background",
+    );
+    const hoverBgExpr = getPropertyValue(
+      getRuleBody(rawCss, "button.kc-chip.st-act-chip.tone-active:hover:where(:not(:disabled))"),
+      "background",
+    );
+    const iconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-active > ha-icon"),
+      "color",
+    );
+
+    for (const theme of THEMES) {
+      const env = { ...theme.vars, ...hostTokens };
+      for (const role of roles) {
+        const roleEnv = { ...env, "--st-act-accent": roleAccentColor(role) };
+        for (const [label, bgExpr] of [
+          ["rest", restBgExpr],
+          ["hover", hoverBgExpr],
+        ] as const) {
+          const bg = compositeOver(evalCssColor(bgExpr, roleEnv), theme.cardBg);
+          const icon = compositeOver(evalCssColor(iconExpr, roleEnv), bg);
+          const text = compositeOver(
+            evalCssColor("var(--primary-text-color, #212121)", roleEnv),
+            bg,
+          );
+          expect(
+            contrastRatio(icon, bg),
+            `${theme.name}: actuator ${role} (${label}) icon`,
+          ).toBeGreaterThanOrEqual(3.0);
+          expect(
+            contrastRatio(text, bg),
+            `${theme.name}: actuator ${role} (${label}) text`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("clears >= 4.5:1 text and >= 3.0:1 icon contrast on metric chips and idle/warn/info/error actuator chips", () => {
+    const okIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon)"),
+      "color",
+    );
+    const quietIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon)"),
+      "color",
+    );
+    const idleIconExpr = getPropertyValue(
+      getRuleBody(rawCss, ".kc-chip.st-act-chip.tone-idle > ha-icon"),
+      "color",
+    );
+
+    for (const theme of THEMES) {
+      const env = { ...theme.vars, ...hostTokens };
+      const recessed = compositeOver(evalCssColor("var(--kc-surface-recessed)", env), theme.cardBg);
+      for (const [name, expr] of [
+        ["metric is-ok icon", okIconExpr],
+        ["metric is-quiet icon", quietIconExpr],
+        ["act tone-idle icon", idleIconExpr],
+      ] as const) {
+        const fg = compositeOver(evalCssColor(expr, env), recessed);
+        expect(contrastRatio(fg, recessed), `${theme.name}: ${name}`).toBeGreaterThanOrEqual(3.0);
+      }
+      const mutedFg = compositeOver(evalCssColor("var(--kc-text-muted)", env), recessed);
+      expect(
+        contrastRatio(mutedFg, recessed),
+        `${theme.name}: recessed --kc-text-muted`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

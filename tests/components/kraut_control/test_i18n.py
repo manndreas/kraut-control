@@ -420,8 +420,10 @@ def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
     component_dir = _LOCALE_DIR.parent
     allowed_acronyms = frozenset(
         {
+            "ASTM",
             "PPFD",
             "SCROG",
+            "THCA",
             "HVAC",
             "JPEG",
             "JSON",

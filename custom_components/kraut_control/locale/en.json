@@ -880,7 +880,7 @@
         "file": "05-nutrients-ph-and-ec.md"
       },
       "training": {
-        "title": "Training & Canopy",
+        "title": "Training & Canopy Management",
         "file": "06-training-and-canopy.md"
       },
       "diagnostics": {
@@ -920,7 +920,7 @@
         "ph_range": "5.6–6.2",
         "ec_veg": "1.0–1.8",
         "ec_flower": "1.6–2.4",
-        "tip": "Feed balanced nutrients + Cal-Mag at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup."
+        "tip": "Feed balanced nutrients (plus Cal-Mag with soft/RO water) at `pH 5.6–6.2` (`10–20%` runoff) and watch runoff EC so dryback never triggers salt buildup."
       }
     },
     "phase_guidance": {
@@ -944,7 +944,7 @@
       ],
       "stretch": [
         "Expect `1.5×–2.5×` vertical stretch over 2–3 weeks; keep LED height calibrated as tops rise.",
-        "Keep day/night temperatures close (`~2 °C` DIF) — likely limits excessive internode elongation and prevents night RH spikes.",
+        "Keep day/night temperatures close (`~2 °C` DIF) to prevent night RH spikes and keep stretch manageable without flower-yield penalties.",
         "Plan final lower-canopy lollipopping around flowering day `18–21` and add a support net before colas get heavy.",
         "**When to advance:** Switch to *Early / mid flower* once vertical stretch slows and distinct bud clusters form (~flower week 2–3)."
       ],
@@ -961,15 +961,15 @@
         "**When to advance:** Press **Finish run (Drying)** once bract trichomes are mostly cloudy with `10–30%` amber."
       ],
       "drying": [
-        "Target slow `60/60` drying (named after the US `60 °F ≈ 15.5 °C` / `60% RH` rule; tuned for home rooms to `18–20 °C`, `55–60% RH`, `0/24` darkness) over `10–14 days` for clean chlorophyll breakdown.",
+        "Target slow `60/60` drying (named after the US `60 °F ≈ 15.6 °C` / `60% RH` rule; tuned for home rooms to `18–20 °C`, `55–60% RH`, `0/24` darkness) over `10–14 days` for clean chlorophyll breakdown.",
         "Never aim fans directly at hanging branches — gentle indirect airflow prevents crispy outsides with damp stems (case hardening).",
         "Watch **Drying equilibrium reached** (`55–62% RH` steady for `24 h`) and test clean snap on small stems before jarring.",
         "**When to advance:** Press **Finish drying (Curing)** once small stems snap cleanly and **Drying equilibrium reached** turns on."
       ],
       "curing": [
-        "Fill airtight jars `70–75%` full and keep in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",
-        "Burp jars for `10–15 min` whenever container RH hits `≥ 64%` (spread out briefly if any jar spikes above `68%`).",
-        "Flavor and smoothness peak after `2–4 weeks` of stable curing.",
+        "Fill airtight jars `70–75%` full, let hygrometers equilibrate `12–24 h`, and cure in darkness at `17–21 °C` inside the golden `58–62% RH` (`aw 0.58–0.62`) zone.",
+        "Burp jars for `10–15 min` whenever container RH hits `≥ 64% RH` (spread out briefly if any jar spikes above `68% RH`).",
+        "Flavor and smoothness peak after `2–4 weeks` of stable curing (stop burping if any jar drops below `55% RH`).",
         "**When to advance:** Keep jars sealed at `58–62% RH` for long-term storage, or press **New run** when starting your next cycle."
       ]
     },
@@ -2157,7 +2157,7 @@
       },
       "curing_container_burp": {
         "label": "Burp alert threshold",
-        "desc": "Relative humidity threshold above which a burping alert is raised."
+        "desc": "Relative humidity threshold at or above which a burping alert is raised."
       },
       "device_binding_row": {
         "label": "Cross-device binding",

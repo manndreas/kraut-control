@@ -122,7 +122,7 @@ def test_mold_alert_detail_locales_and_combinations() -> None:
             dew_point_spread_c=-0.5,
             min_dew_point_spread_c=2.5,
         )
-        == "Taupunkt-Abstand −0,5\u00a0°C < 2,5\u00a0°C"
+        == "Taupunktabstand −0,5\u00a0°C < 2,5\u00a0°C"
     )
 
     # Combined RH ceiling + dew-point spread
@@ -146,7 +146,7 @@ def test_mold_alert_detail_locales_and_combinations() -> None:
             dew_point_spread_c=1.8,
             min_dew_point_spread_c=2.5,
         )
-        == "56,2\u00a0% rF > max.\u00a052\u00a0% · Taupunkt-Abstand 1,8\u00a0°C < 2,5\u00a0°C"
+        == "56,2\u00a0% rF > max.\u00a052\u00a0% · Taupunktabstand 1,8\u00a0°C < 2,5\u00a0°C"
     )
 
     # Neither condition active (including exact ceiling equality)
@@ -174,7 +174,7 @@ def test_mold_alert_detail_negative_zero_and_language_normalization() -> None:
             dew_point_spread_c=-0.0,
             min_dew_point_spread_c=2.5,
         )
-        == "55,0\u00a0% rF > max.\u00a00\u00a0% · Taupunkt-Abstand 0,0\u00a0°C < 2,5\u00a0°C"
+        == "55,0\u00a0% rF > max.\u00a00\u00a0% · Taupunktabstand 0,0\u00a0°C < 2,5\u00a0°C"
     )
     assert (
         format_mold_alert_detail(
@@ -185,7 +185,7 @@ def test_mold_alert_detail_negative_zero_and_language_normalization() -> None:
             dew_point_spread_c=-0.04,
             min_dew_point_spread_c=-0.0,
         )
-        == "Taupunkt-Abstand 0,0\u00a0°C < 0,0\u00a0°C"
+        == "Taupunktabstand 0,0\u00a0°C < 0,0\u00a0°C"
     )
     for fallback_lang in (None, "", "   ", "fr", "en-GB"):
         assert (

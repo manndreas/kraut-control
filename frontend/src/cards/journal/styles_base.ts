@@ -49,14 +49,21 @@ export const JOURNAL_BASE_STYLES = css`
     align-items: center;
     gap: 8px;
     flex-wrap: nowrap;
+    min-width: 0;
+    max-width: 100%;
     margin-inline-start: auto;
   }
 
   .jr-toolbar-actions .kc-btn-tonal {
+    min-width: 0;
     min-height: 40px;
-    height: 40px;
-    padding: 7px 14px 5px;
     white-space: nowrap;
+  }
+
+  .jr-toolbar-actions .kc-btn-tonal > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .jr-toolbar-actions .kc-icon-btn {
@@ -67,7 +74,9 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-toolbar-actions .kc-icon-btn.is-active,
   .jr-view-controls .kc-icon-btn.is-active,
   .jr-meta-edit-btn.is-active {
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
+    /* AA-mixed primary border clears >= 3:1 in Light & Dark while keeping (0,2,0) hover precedence. */
+    border-color: var(--kc-primary-icon);
+    background: var(--kc-surface-subtle);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
     color: var(--kc-primary-icon);
   }
@@ -88,10 +97,8 @@ export const JOURNAL_BASE_STYLES = css`
   /* Mobile-only quick jump to the sibling Run & Maintenance card stacked below on narrow viewports. */
   .jr-jump-run-btn {
     display: none;
-    min-height: 32px;
+    min-width: 0;
     padding-inline: 10px;
-    font-size: var(--kc-font-xs);
-    gap: 5px;
     white-space: nowrap;
   }
 
@@ -121,6 +128,7 @@ export const JOURNAL_BASE_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
 
   .jr-run-identity {
@@ -154,8 +162,11 @@ export const JOURNAL_BASE_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
     font-weight: 600;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .jr-status-dot {
@@ -172,8 +183,12 @@ export const JOURNAL_BASE_STYLES = css`
 
   .jr-meta-inline {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .jr-meta-inline strong {
@@ -182,12 +197,14 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-genetics-inline {
-    color: color-mix(in srgb, #10b981 50%, var(--primary-text-color));
+    color: var(--primary-text-color, #212121);
+    color: color-mix(in srgb, #10b981 50%, var(--primary-text-color, #212121));
     font-weight: 500;
   }
 
   .jr-genetics-inline.is-auto {
-    color: color-mix(in srgb, #8b5cf6 62%, var(--primary-text-color));
+    color: var(--primary-text-color, #212121);
+    color: color-mix(in srgb, #8b5cf6 62%, var(--primary-text-color, #212121));
   }
 
   .jr-run-facts {
@@ -195,6 +212,7 @@ export const JOURNAL_BASE_STYLES = css`
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 6px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     color: var(--secondary-text-color);
@@ -203,11 +221,14 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-fact {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .jr-fact.is-efficiency {
     font-weight: 600;
-    color: color-mix(in srgb, var(--success-color, #43a047) 52%, var(--primary-text-color));
+    color: var(--primary-text-color, #212121);
+    color: color-mix(in srgb, var(--success-color, #43a047) 52%, var(--primary-text-color, #212121));
   }
 
   /* Sleek Pill-Segmented Phase Progress Bar inside Run Overview */
@@ -224,12 +245,20 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-macro-seg {
+    appearance: none;
+    box-sizing: border-box;
     position: relative;
+    margin: 0;
+    min-width: 0;
     border: none;
     padding: 0;
     height: 8px;
     border-radius: var(--kc-radius-pill);
+    font: inherit;
     cursor: pointer;
+    /* Frame bright Light-mode phase fills (#84cc16/#22c55e/#f59e0b) with a subtle contrast hairline. */
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
     transition: filter 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
   }
 
@@ -245,16 +274,45 @@ export const JOURNAL_BASE_STYLES = css`
     transform: scaleY(1.22);
   }
 
+  /* Elevate focused segment above adjacent .is-selected (z-index: 1) halos so focus ring never clips. */
+  .jr-macro-seg:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: 3px;
+    z-index: 2;
+  }
+
   .jr-macro-seg.is-dimmed {
     opacity: 0.28;
   }
 
+  .jr-macro-seg.is-dimmed:hover,
+  .jr-macro-seg.is-dimmed:focus-visible {
+    opacity: 0.72;
+  }
+
   .jr-macro-seg.is-selected {
     transform: scaleY(1.3);
-    box-shadow: 0 0 0 2px var(--kc-surface-card), 0 0 0 3.5px var(--primary-color, #03a9f4);
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+      0 0 0 2px var(--kc-surface-card),
+      0 0 0 3.5px var(--kc-primary-icon);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent),
+      0 0 0 2px var(--kc-surface-card),
+      0 0 0 3.5px var(--kc-primary-icon);
     z-index: 1;
   }
 
+  /* Forced Colors Mode strips background fills and box-shadow halos; preserve segment geometry & state. */
+  @media (forced-colors: active) {
+    .jr-macro-seg {
+      border: 1px solid CanvasText;
+    }
+    .jr-macro-seg.is-selected {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
 
   /* Feedback Alert & Closing Notes (alert body uses KC_ALERT_STYLES .kc-alert-body) */
   .jr-feedback {
@@ -263,17 +321,19 @@ export const JOURNAL_BASE_STYLES = css`
   }
 
   .jr-run-notes {
+    box-sizing: border-box;
+    min-width: 0;
     padding: 8px 12px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
-    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+    border-inline-start: 3px solid var(--kc-primary-icon);
     background: var(--kc-surface-recessed);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     margin-bottom: 12px;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
-
 
   /* Resilient Empty / Skeleton States */
   .jr-empty-block {
@@ -287,7 +347,6 @@ export const JOURNAL_BASE_STYLES = css`
 
   .jr-empty-block > ha-icon {
     --mdc-icon-size: 28px;
-    opacity: 0.65;
   }
 
   .jr-empty-block > span {
@@ -298,6 +357,7 @@ export const JOURNAL_BASE_STYLES = css`
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
 
   .jr-skel-rows {
@@ -338,6 +398,7 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     }
     .jr-new-entry-btn {
       flex: 1 1 auto;
+      min-width: 0;
     }
     .jr-tabs {
       flex: 1 0 100%;
@@ -345,25 +406,27 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .jr-tabs .kc-seg-btn {
+      min-width: 0;
+      overflow: hidden;
       padding-inline: 5px;
       gap: 5px;
     }
     .jr-view-controls {
       width: 100%;
+      flex-wrap: wrap;
       margin-inline-start: 0;
       justify-content: flex-end;
     }
     .jr-export-actions {
       width: 100%;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
     }
     .jr-export-actions > button {
       flex: 1 1 0;
     }
     .jr-export-actions > .jr-zip-wrap {
       flex: 1 1 auto;
+      min-width: 0;
+      max-width: 100%;
     }
     .jr-export-actions > .jr-zip-wrap > button {
       flex: 1 1 auto;
@@ -443,6 +506,10 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
     .jr-row-menu-btn,
     .jr-row-menu-item {
       transition: none;
+    }
+    .jr-macro-seg:hover:not(.is-selected),
+    .jr-photo-card:hover .jr-photo-img {
+      transform: none;
     }
   }
 `;

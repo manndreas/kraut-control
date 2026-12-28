@@ -344,7 +344,7 @@
             },
             "data_description": {
               "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
-              "show_field_guide": "Adds contextual phase and substrate tips to this growbox cockpit and includes the interactive Field Guide tab in the built-in dashboard.",
+              "show_field_guide": "Adds contextual phase and substrate tips to each growbox's Run & journal subview and includes the interactive Field Guide tab in the built-in dashboard.",
               "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
               "auto_export_format": "File format used for automatic grow-run backup exports."
             }
@@ -387,7 +387,7 @@
             },
             "data_description": {
               "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption. Per-appliance smart-plug power sensors (humidifier, dehumidifier, heater, fans) are configured via Device wiring sub-entries.",
-              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
+              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches full-spectrum white + 660 nm red LEDs (pure 3,500–4,000 K white ≈ 0.015).",
               "nominal_ppfd_umol": "Leave empty unless you measured your light's 100% PPFD at canopy height (e.g. with a PAR meter or Photone app). Enables an estimated DLI sensor without a dedicated PPFD/Lux sensor."
             }
           }
@@ -1704,8 +1704,8 @@
           "description": "Attach up to 8 existing photos from the targeted run by their relative paths."
         },
         "exclude_from_timelapse": {
-          "name": "Exclude captured photo from timelapse",
-          "description": "Skip a newly captured live camera photo when compiling timelapse GIFs."
+          "name": "Exclude attached photos from timelapse",
+          "description": "Skip photos attached to this entry (live capture, latest snapshot, or linked paths) when compiling timelapse GIFs."
         },
         "camera_entity_id": {
           "name": "Camera entity for live capture (optional)",
@@ -1913,7 +1913,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing jar burp needed",
-      "description": "Triggers when a monitored curing container exceeds its burp humidity threshold.",
+      "description": "Triggers when a monitored curing container reaches or exceeds its burp humidity threshold.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -2035,7 +2035,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing jar burp needed",
-      "description": "Checks whether a curing container currently exceeds its burp humidity threshold.",
+      "description": "Checks whether a curing container currently reaches or exceeds its burp humidity threshold.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"

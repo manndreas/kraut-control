@@ -386,7 +386,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
             assert "(Custom Kush)" in tip_auto_payload["phase_title"]
             assert any(advance_marker in tip for tip in tip_photo_payload["tips"])
             if phase is GrowthPhase.DRYING:
-                assert any("60 °F" in tip for tip in tip_photo_payload["tips"])
+                expected_60f = "60\u00a0°F" if lang == "de" else "60 °F"
+                assert any(expected_60f in tip for tip in tip_photo_payload["tips"])
 
     card_minimal = build_field_guide_card_config(language="en")
     assert card_minimal["type"] == "custom:kraut-control-field-guide-card"
@@ -694,7 +695,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     fg_locale_dir = _REPO_ROOT / "custom_components/kraut_control/locale/field_guide"
     en_fg_text = (fg_locale_dir / "en.json").read_text(encoding="utf-8")
     de_fg_text = (fg_locale_dir / "de.json").read_text(encoding="utf-8")
-    assert "60 °F" in en_fg_text and "60 °F" in de_fg_text
+    assert "60 °F" in en_fg_text and "60\u00a0°F" in de_fg_text
     assert "drying_checklist_title" in targets_ts
     assert "deviations_title" in targets_ts
     assert "10-physics-formulas-and-control-theory.md" in en_fg_text

@@ -433,7 +433,7 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
   const el = await mountCard(KrautControlLightCycleCard);
   assert.ok(el.shadowRoot!.textContent!.includes("Waiting for KrautControl"));
   assert.equal(el.hass, null);
-  assert.equal(el.getCardSize(), 2);
+  assert.equal(el.getCardSize(), 6);
 
   // Null hass and callWS-less hass do not crash
   el.hass = { language: "en", states: {} } as unknown as HomeAssistant;
@@ -483,6 +483,7 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
   pushCb!({ found: false, language: "en", empty_message: "Custom no growbox." });
   await settle(el);
   assert.ok(el.shadowRoot!.textContent!.includes("Custom no growbox."));
+  assert.equal(el.getCardSize(), 2);
 
   pushCb!({ found: false, language: "en" });
   await settle(el);
@@ -506,6 +507,18 @@ test("Lit Light Cycle card handles push subscriptions, error fallback, layout AP
     el.shadowRoot!.querySelector(".lc-error")?.textContent?.includes("Light cycle push failed"),
   );
   assert.ok(unsubCount >= 1);
+
+  // Cold-start error (no hydrated payload yet) collapses card size to compact 2 rows.
+  const errEl = await mountCard(KrautControlLightCycleCard);
+  errEl.hass = {
+    language: "en",
+    states: {},
+    callWS: async () => {
+      throw { code: "unknown_error", message: "Initial load failed" };
+    },
+  };
+  await settle(errEl);
+  assert.equal(errEl.getCardSize(), 2);
 });
 
 test("Lit Light Cycle card renders all status badges, asymmetric ramps, dim suffix, and watch entity refreshes", async () => {

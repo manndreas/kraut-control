@@ -344,7 +344,7 @@
             },
             "data_description": {
               "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Growboxen in allen deaktivieren, um es auszublenden).",
-              "show_field_guide": "Zeigt phasen- und substratbezogene Tipps im Growbox-Cockpit und blendet den interaktiven Tab Kraut-Guide im integrierten Dashboard ein.",
+              "show_field_guide": "Zeigt phasen- und substratbezogene Tipps in der Unteransicht „Durchgang & Tagebuch“ jeder Growbox und blendet den interaktiven Tab „Kraut-Guide“ im integrierten Dashboard ein.",
               "auto_export_on_finish": "Speichert bei jedem Abschluss eines Durchgangs automatisch einen Grow-Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
               "auto_export_format": "Dateiformat für automatische Durchgangs-Backups."
             }
@@ -387,7 +387,7 @@
             },
             "data_description": {
               "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und erfasst den Stromverbrauch (kWh) pro Durchgang. Gerätespezifische Leistungssensoren von Schaltsteckdosen (Luftbefeuchter, Luftentfeuchter, Heizung, Ventilatoren) werden über Untereinträge vom Typ „Geräte-Verknüpfung“ konfiguriert.",
-              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
+              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht Vollspektrum-Weiß-LEDs mit 660-nm-Rot (reine 3.500–4.000-K-Weiß-LEDs ≈ 0,015).",
               "nominal_ppfd_umol": "Leer lassen, sofern der 100-%-PPFD auf Blätterdachhöhe nicht selbst gemessen wurde (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
           }
@@ -1704,8 +1704,8 @@
           "description": "Verknüpft bis zu 8 bereits vorhandene Fotos des Ziel-Durchgangs über ihre relativen Pfade."
         },
         "exclude_from_timelapse": {
-          "name": "Aufgenommenes Foto vom Zeitraffer ausschließen",
-          "description": "Überspringt ein neu aufgenommenes Live-Kamera-Foto beim Erstellen von Zeitraffer-GIFs."
+          "name": "Angehängte Fotos vom Zeitraffer ausschließen",
+          "description": "Überspringt die mit diesem Eintrag verknüpften Fotos (Live-Aufnahme, letztes Foto oder verknüpfte Pfade) beim Erstellen von Zeitraffer-GIFs."
         },
         "camera_entity_id": {
           "name": "Kamera-Entität für Live-Foto (optional)",
@@ -1913,7 +1913,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing-Glas lüften erforderlich",
-      "description": "Löst aus, wenn ein überwachter Curing-Behälter seine Luftfeuchteschwelle zum Lüften überschreitet.",
+      "description": "Löst aus, wenn ein überwachter Curing-Behälter seine Luftfeuchteschwelle zum Lüften erreicht oder überschreitet.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"
@@ -1925,7 +1925,7 @@
     },
     "drying_equilibrium_ready": {
       "name": "Trocknungs-Gleichgewicht erreicht",
-      "description": "Löst aus, wenn ein Zelt in der Trocknung über 24 Stunden stabil im Curing-Glas-Zielbereich bleibt.",
+      "description": "Löst aus, wenn ein Zelt in der Trocknung über 24 Stunden passiv stabil im Trocknungs-Gleichgewichtsfenster (55–62 % rF) bleibt.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"
@@ -2035,7 +2035,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing-Glas lüften erforderlich",
-      "description": "Prüft, ob ein Curing-Behälter aktuell seine Luftfeuchteschwelle zum Lüften überschreitet.",
+      "description": "Prüft, ob ein Curing-Behälter aktuell seine Luftfeuchteschwelle zum Lüften erreicht oder überschreitet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt, wenn"
@@ -2047,7 +2047,7 @@
     },
     "drying_equilibrium_ready": {
       "name": "Trocknungs-Gleichgewicht erreicht",
-      "description": "Prüft, ob ein Zelt in der Trocknung aktuell über 24 Stunden stabil im Curing-Glas-Zielbereich liegt.",
+      "description": "Prüft, ob ein Zelt in der Trocknung aktuell über 24 Stunden passiv stabil im Trocknungs-Gleichgewichtsfenster (55–62 % rF) liegt.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt, wenn"

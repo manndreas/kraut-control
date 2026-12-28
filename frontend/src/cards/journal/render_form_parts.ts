@@ -5,36 +5,216 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import type { JournalSnapshotItem, JournalTagMeta } from "../../types.ts";
 import {
   type JournalEntryDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
+  normalizeTagInput,
   type OptionalTrichomeDraftState,
+  PHOTO_PICKER_PAGE_SIZE,
+  parseOptionalTrichomeDraft,
   partitionPresetTags,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
 
-interface TagPickerOptions {
-  /** Empty string for composer mode; entry ID for inline-edit mode. */
+export type TrichomeFieldKey = "trichomeClear" | "trichomeCloudy" | "trichomeAmber";
+
+export interface TagPickerOptions {
+  /** `null` (or blank) for composer mode; entry ID for inline-edit mode. */
   entryId: string | null;
   draft: JournalEntryDraft;
   presetTags: readonly JournalTagMeta[];
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
+  labels: JournalCardLabels;
   onToggleTag: (tagId: string) => void;
   onToggleMoreTags: () => void;
   onCustomTagInput: (value: string) => void;
   onCommitCustomTag: () => void;
 }
 
+export interface BodyFieldOptions {
+  entryId: string | null;
+  value: string;
+  labels: JournalCardLabels;
+  onInput: (value: string) => void;
+}
+
+export interface TrichomeFieldsOptions {
+  entryId: string | null;
+  draft: JournalEntryDraft;
+  triState: OptionalTrichomeDraftState;
+  invalid: boolean;
+  showSumHint?: boolean;
+  labels: JournalCardLabels;
+  onChange: (field: TrichomeFieldKey, value: string) => void;
+}
+
+export interface PickedPhotosOptions {
+  entryId: string | null;
+  snapshotPaths: readonly string[];
+  snapshots: readonly JournalSnapshotItem[];
+  mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
+  labels: JournalCardLabels;
+  mediaTimelapseExclusions?: Readonly<Record<string, boolean>>;
+  onToggleTimelapse?: (filePath: string) => void;
+  onRemove: (filePath: string) => void;
+}
+
+export interface PhotoPickerOptions {
+  entryId: string | null;
+  open: boolean;
+  snapshots: readonly JournalSnapshotItem[];
+  selectedPaths: readonly string[];
+  visibleCount: number;
+  mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
+  labels: JournalCardLabels;
+  onTogglePhoto: (filePath: string) => void;
+  onLoadMore: () => void;
+}
+
+// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
+// malformed URLs cannot forge javascript:/data: schemes or break out of attributes.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
+const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
+// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
+const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
+// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
+const _SAFE_RASTER_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
+// Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-describedby`.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
+const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
+
+function _resolveEditEntryId(entryId: string | null): string | null {
+  if (typeof entryId !== "string") return null;
+  const trimmed = entryId.trim();
+  return trimmed || null;
+}
+
+function _toDomIdSuffix(entryId: string): string {
+  return entryId.replace(
+    _UNSAFE_DOM_ID_CHAR_RE,
+    (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
+}
+
+function _nonEmptyAttr(value: string): string | typeof nothing {
+  const trimmed = value.trim();
+  return trimmed || nothing;
+}
+
+function _nonBlankString(value: string | null | undefined): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function _hasOwnKey(map: Readonly<Record<string, boolean>> | undefined, key: string): boolean {
+  // Use Object.hasOwn so prototype keys like "toString"/"constructor" never match.
+  return Boolean(map && Object.hasOwn(map, key));
+}
+
+function _getOwnBoolean(map: Readonly<Record<string, boolean>> | undefined, key: string): boolean {
+  return Boolean(map && Object.hasOwn(map, key) && map[key]);
+}
+
+function _resolveSafeMediaPath(raw: string | null): string | null {
+  if (!raw?.startsWith("/") || raw.startsWith("//") || _UNSAFE_MEDIA_SRC_RE.test(raw)) {
+    return null;
+  }
+  return raw;
+}
+
+function _resolveSafeMediaSrc(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw || _UNSAFE_MEDIA_SRC_RE.test(raw)) {
+    return null;
+  }
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  if (/^blob:/i.test(raw) && raw.length > 5) return raw;
+  if (_ABSOLUTE_HTTP_URL_RE.test(raw)) return raw;
+  if (_SAFE_RASTER_DATA_URL_RE.test(raw)) return raw;
+  return null;
+}
+
+interface ResolvedThumbState {
+  safeMediaPath: string | null;
+  thumbUrl: string | null;
+  failed: boolean;
+}
+
+function _resolveThumbState(
+  mediaUrls: Readonly<Record<string, string>>,
+  rawImageUrl: string | null | undefined,
+  isMediaFailed?: (path: string | null | undefined) => boolean,
+): ResolvedThumbState {
+  const imageUrl = _nonBlankString(rawImageUrl);
+  const safeMediaPath = _resolveSafeMediaPath(imageUrl);
+  let thumbUrl: string | null = null;
+  let rejected = false;
+  // Use Object.hasOwn so prototype keys never resolve as image URLs.
+  if (imageUrl && Object.hasOwn(mediaUrls, imageUrl)) {
+    thumbUrl = _resolveSafeMediaSrc(mediaUrls[imageUrl]);
+    rejected = thumbUrl === null;
+  }
+  const failed =
+    rejected || Boolean(imageUrl && !safeMediaPath) || Boolean(isMediaFailed?.(imageUrl));
+  return { safeMediaPath, thumbUrl, failed };
+}
+
+function _formatFallbackFileName(filePath: string): string {
+  const parts = filePath.split("/").filter((part) => part.trim().length > 0);
+  const last = parts.at(-1);
+  return last ? last.trim() : filePath.trim();
+}
+
+function _formatSnapshotLabel(snap: JournalSnapshotItem, labels: JournalCardLabels): string {
+  const cameraLabel = snap.camera_label?.trim() ?? "";
+  const dayPart =
+    Number.isFinite(snap.run_day) && snap.run_day >= 0
+      ? `${labels.day_prefix} ${Math.trunc(snap.run_day)}`
+      : "";
+  if (dayPart && cameraLabel) return `${dayPart} · ${cameraLabel}`;
+  if (dayPart) return dayPart;
+  if (cameraLabel) return cameraLabel;
+  return _formatFallbackFileName(snap.file_path) || labels.filter_photos;
+}
+
+function _normalizeVisibleCount(visibleCount: number, total: number): number {
+  if (visibleCount === Number.POSITIVE_INFINITY) return total;
+  if (!Number.isFinite(visibleCount) || visibleCount < 1) {
+    return Math.min(PHOTO_PICKER_PAGE_SIZE, total);
+  }
+  return Math.min(Math.floor(visibleCount), total);
+}
+
 /** Render preset tag pills, removable custom tags, "+ More tags" toggle, and custom-tag input. */
 export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
-  const { entryId, draft, presetTags, labels: L } = opts;
-  const isEdit = entryId !== null;
-  const presetLowerSet = new Set(presetTags.map((t) => t.id.toLowerCase()));
-  const customTags = draft.tags.filter((t) => !presetLowerSet.has(t.toLowerCase()));
+  const { draft, presetTags, labels: L } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
+  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+
+  const presetLowerSet = new Set<string>();
+  for (const tag of presetTags) {
+    const normalizedId = normalizeTagInput(tag.id).toLowerCase();
+    if (normalizedId) presetLowerSet.add(normalizedId);
+  }
+  const selectedLowerSet = new Set<string>();
+  const customTags: string[] = [];
+  const seenCustomLower = new Set<string>();
+  for (const rawTag of draft.tags) {
+    const cleanTag = normalizeTagInput(rawTag);
+    if (!cleanTag) continue;
+    const lower = cleanTag.toLowerCase();
+    selectedLowerSet.add(lower);
+    if (!presetLowerSet.has(lower) && !seenCustomLower.has(lower)) {
+      seenCustomLower.add(lower);
+      customTags.push(cleanTag);
+    }
+  }
+
   const maxTagsReached = draft.tags.length >= MAX_JOURNAL_TAGS;
   const { visiblePresets, hiddenCount } = partitionPresetTags(
     presetTags,
@@ -42,14 +222,15 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
     draft.showMoreTags,
   );
   const showMoreToggle = hiddenCount > 0 || !maxTagsReached || draft.showMoreTags;
-  const customTagInputId = isEdit ? `jr-edit-tag-in-${entryId}` : "jr-composer-custom-tag";
+  const customTagInputId = isEdit ? `jr-edit-tag-in-${domId}` : "jr-composer-custom-tag";
 
   return html`
     <div class="jr-cat-pills" role="group" aria-label=${L.tags_label}>
       ${visiblePresets.map((tag) => {
         const color = tagColor(tag.id);
         const icon = tagIcon(tag.id, tag.icon);
-        const selected = draft.tags.some((t) => t.toLowerCase() === tag.id.toLowerCase());
+        const selected = selectedLowerSet.has(normalizeTagInput(tag.id).toLowerCase());
+        const tagLabel = tag.label.trim() || tag.id;
         return html`
           <button
             type="button"
@@ -62,12 +243,13 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
             @click=${() => opts.onToggleTag(tag.id)}
           >
             <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
-            <span class="kc-chip-truncate">${tag.label}</span>
+            <span class="kc-chip-truncate">${tagLabel}</span>
           </button>
         `;
       })}
-      ${customTags.map(
-        (tag) => html`
+      ${customTags.map((tag) => {
+        const removeTagLabel = `${L.remove_tag_btn}: ${tag}`;
+        return html`
           <button
             type="button"
             class="kc-chip is-filter jr-cat-pill is-selected"
@@ -75,16 +257,16 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
             data-journal-tag=${!isEdit ? tag : nothing}
             data-edit-tag=${isEdit ? tag : nothing}
             aria-pressed="true"
-            aria-label=${`${L.remove_tag_btn}: ${tag}`}
-            title=${`${L.remove_tag_btn}: ${tag}`}
+            aria-label=${removeTagLabel}
+            title=${_nonEmptyAttr(removeTagLabel)}
             @click=${() => opts.onToggleTag(tag)}
           >
             <ha-icon icon="mdi:tag-outline" aria-hidden="true"></ha-icon>
             <span class="kc-chip-truncate">${tag}</span>
             <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
           </button>
-        `,
-      )}
+        `;
+      })}
       ${
         showMoreToggle
           ? html`
@@ -92,7 +274,7 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
               type="button"
               class="kc-chip is-filter jr-more-tags-btn"
               data-toggle-composer-more-tags=${!isEdit ? "true" : nothing}
-              data-edit-more-tags=${isEdit ? entryId : nothing}
+              data-edit-more-tags=${isEdit ? editEntryId : nothing}
               aria-expanded=${draft.showMoreTags ? "true" : "false"}
               @click=${opts.onToggleMoreTags}
             >
@@ -116,17 +298,26 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
               class="kc-input jr-custom-tag-input"
               type="text"
               maxlength="32"
+              autocomplete="off"
+              enterkeyhint="done"
               data-composer-custom-tag=${!isEdit ? "true" : nothing}
-              data-edit-custom-tag=${isEdit ? entryId : nothing}
+              data-edit-custom-tag=${isEdit ? editEntryId : nothing}
               aria-label=${L.custom_tag_placeholder}
               placeholder=${L.custom_tag_placeholder}
               .value=${draft.customTagInput}
               @input=${(ev: Event) =>
-                opts.onCustomTagInput((ev.target as HTMLInputElement)?.value || "")}
+                opts.onCustomTagInput((ev.currentTarget as HTMLInputElement).value)}
               @keydown=${(ev: KeyboardEvent) => {
+                // Respect IME composition and OS/browser shortcut chords before intercepting Enter/comma.
+                if (ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
                 if (ev.key === "Enter" || ev.key === ",") {
                   ev.preventDefault();
-                  opts.onCommitCustomTag();
+                  if (
+                    (ev.currentTarget as HTMLInputElement).value.trim() ||
+                    draft.customTagInput.trim()
+                  ) {
+                    opts.onCommitCustomTag();
+                  }
                 }
               }}
             />
@@ -134,7 +325,7 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
               type="button"
               class="kc-btn-secondary"
               data-composer-add-tag=${!isEdit ? "true" : nothing}
-              data-edit-add-tag=${isEdit ? entryId : nothing}
+              data-edit-add-tag=${isEdit ? editEntryId : nothing}
               ?disabled=${!draft.customTagInput.trim()}
               @click=${opts.onCommitCustomTag}
             >
@@ -149,15 +340,11 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
 }
 
 /** Render the optional extended Markdown body textarea. */
-export function renderBodyField(opts: {
-  entryId: string | null;
-  value: string;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  onInput: (value: string) => void;
-}): TemplateResult {
-  const { entryId, value, labels: L } = opts;
-  const isEdit = entryId !== null;
-  const fieldId = isEdit ? `jr-edit-body-${entryId}` : "jr-composer-body";
+export function renderBodyField(opts: BodyFieldOptions): TemplateResult {
+  const { value, labels: L } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
+  const fieldId = isEdit ? `jr-edit-body-${_toDomIdSuffix(editEntryId)}` : "jr-composer-body";
   return html`
     <div class="jr-field">
       <label class="kc-field-label" for=${fieldId}>${L.body_label}</label>
@@ -165,32 +352,40 @@ export function renderBodyField(opts: {
         id=${fieldId}
         class="kc-textarea jr-body-textarea"
         data-composer-body=${!isEdit ? "true" : nothing}
-        data-edit-body=${isEdit ? entryId : nothing}
+        data-edit-body=${isEdit ? editEntryId : nothing}
         maxlength="8000"
         placeholder=${L.body_placeholder}
         .value=${value}
-        @input=${(ev: Event) => opts.onInput((ev.target as HTMLTextAreaElement)?.value || "")}
+        @input=${(ev: Event) => opts.onInput((ev.currentTarget as HTMLTextAreaElement).value)}
       ></textarea>
     </div>
   `;
 }
 
 /** Render the 3-column Clear / Cloudy / Amber trichome split inputs with validation feedback. */
-export function renderTrichomeFields(opts: {
-  entryId: string | null;
-  draft: JournalEntryDraft;
-  triState: OptionalTrichomeDraftState;
-  invalid: boolean;
-  showSumHint?: boolean;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  onChange: (field: "trichomeClear" | "trichomeCloudy" | "trichomeAmber", value: string) => void;
-}): TemplateResult {
-  const { entryId, draft, triState, invalid, labels: L } = opts;
-  const isEdit = entryId !== null;
-  const errId = isEdit ? `jr-edit-tri-err-${entryId}` : "jr-composer-tri-err";
+export function renderTrichomeFields(opts: TrichomeFieldsOptions): TemplateResult {
+  const { draft, triState, invalid, labels: L } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
+  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const errId = isEdit ? `jr-edit-tri-err-${domId}` : "jr-composer-tri-err";
+  const hintId = isEdit ? `jr-edit-tri-sum-${domId}` : "jr-composer-tri-sum";
+
+  // Re-validate raw draft strings and guard non-finite sums so stale callers never display NaN% or hide errors.
+  const parsedTri = parseOptionalTrichomeDraft(
+    draft.trichomeClear,
+    draft.trichomeCloudy,
+    draft.trichomeAmber,
+  );
+  const triSumFinite = Number.isFinite(triState.sum) && triState.sum >= 0;
+  const triStateInvalid =
+    !triSumFinite || (triState.provided && (!triState.valid || triState.sum !== 100));
+  const isInvalid = invalid || triStateInvalid || (parsedTri.provided && !parsedTri.valid);
+  const describedBy = isInvalid ? errId : opts.showSumHint ? hintId : nothing;
+
   const fields: ReadonlyArray<{
     key: "clear" | "cloudy" | "amber";
-    draftKey: "trichomeClear" | "trichomeCloudy" | "trichomeAmber";
+    draftKey: TrichomeFieldKey;
     id: string;
     label: string;
     value: string;
@@ -198,21 +393,21 @@ export function renderTrichomeFields(opts: {
     {
       key: "clear",
       draftKey: "trichomeClear",
-      id: isEdit ? `jr-edit-tri-clear-${entryId}` : "jr-tri-clear",
+      id: isEdit ? `jr-edit-tri-clear-${domId}` : "jr-tri-clear",
       label: `${L.trichome_clear} (%)`,
       value: draft.trichomeClear,
     },
     {
       key: "cloudy",
       draftKey: "trichomeCloudy",
-      id: isEdit ? `jr-edit-tri-cloudy-${entryId}` : "jr-tri-cloudy",
+      id: isEdit ? `jr-edit-tri-cloudy-${domId}` : "jr-tri-cloudy",
       label: `${L.trichome_cloudy} (%)`,
       value: draft.trichomeCloudy,
     },
     {
       key: "amber",
       draftKey: "trichomeAmber",
-      id: isEdit ? `jr-edit-tri-amber-${entryId}` : "jr-tri-amber",
+      id: isEdit ? `jr-edit-tri-amber-${domId}` : "jr-tri-amber",
       label: `${L.trichome_amber} (%)`,
       value: draft.trichomeAmber,
     },
@@ -221,8 +416,10 @@ export function renderTrichomeFields(opts: {
   return html`
     <div
       class="jr-trichome-box"
+      role="group"
+      aria-label=${L.trichome_toggle_add}
       data-composer-trichomes=${!isEdit ? "true" : nothing}
-      data-edit-trichomes=${isEdit ? entryId : nothing}
+      data-edit-trichomes=${isEdit ? editEntryId : nothing}
     >
       <div class="jr-trichome-grid">
         ${fields.map(
@@ -233,31 +430,36 @@ export function renderTrichomeFields(opts: {
                 id=${f.id}
                 class="kc-input kc-tabular"
                 type="number"
+                inputmode="numeric"
                 min="0"
                 max="100"
                 step="1"
                 data-composer-tri=${!isEdit ? f.key : nothing}
                 data-edit-tri=${isEdit ? f.key : nothing}
-                aria-invalid=${invalid ? "true" : nothing}
-                aria-describedby=${invalid ? errId : nothing}
+                aria-invalid=${isInvalid ? "true" : "false"}
+                aria-describedby=${describedBy}
                 .value=${f.value}
                 @input=${(ev: Event) =>
-                  opts.onChange(f.draftKey, (ev.target as HTMLInputElement).value)}
+                  opts.onChange(f.draftKey, (ev.currentTarget as HTMLInputElement).value)}
               />
             </div>
           `,
         )}
       </div>
       ${
-        invalid
+        isInvalid
           ? html`<span
             id=${errId}
             class="jr-trichome-err"
             role="alert"
             data-composer-tri-err=${!isEdit ? "true" : nothing}
+            data-edit-tri-err=${isEdit ? editEntryId : nothing}
           >${L.trichome_sum_hint}</span>`
           : opts.showSumHint
-            ? html`<span class="jr-field-hint kc-tabular">${L.trichome_sum_label.replace("{sum}", String(triState.sum))}</span>`
+            ? html`<span id=${hintId} class="jr-field-hint kc-tabular">${L.trichome_sum_label.replaceAll(
+                "{sum}",
+                () => String(parsedTri.provided ? parsedTri.sum : Math.trunc(triState.sum)),
+              )}</span>`
             : nothing
       }
     </div>
@@ -265,63 +467,79 @@ export function renderTrichomeFields(opts: {
 }
 
 /** Render the chip strip of snapshots currently linked to the entry draft. */
-export function renderPickedPhotos(opts: {
-  entryId: string | null;
-  snapshotPaths: readonly string[];
-  snapshots: readonly JournalSnapshotItem[];
-  mediaUrls: Record<string, string>;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  mediaTimelapseExclusions?: Readonly<Record<string, boolean>>;
-  onToggleTimelapse?: (filePath: string) => void;
-  onRemove: (filePath: string) => void;
-}): TemplateResult | typeof nothing {
-  if (opts.snapshotPaths.length === 0) return nothing;
-  const { entryId, snapshots, mediaUrls, labels: L, mediaTimelapseExclusions } = opts;
-  const isEdit = entryId !== null;
+export function renderPickedPhotos(opts: PickedPhotosOptions): TemplateResult | typeof nothing {
+  const uniquePaths: string[] = [];
+  const seenPaths = new Set<string>();
+  for (const fp of opts.snapshotPaths) {
+    if (fp.trim() && !seenPaths.has(fp)) {
+      seenPaths.add(fp);
+      uniquePaths.push(fp);
+    }
+  }
+  if (uniquePaths.length === 0) return nothing;
+
+  const { snapshots, mediaUrls, labels: L, mediaTimelapseExclusions, onToggleTimelapse } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
   const snapByPath = new Map(snapshots.map((s) => [s.file_path, s]));
 
   return html`
     <div
       class="jr-picked-strip"
+      role="group"
+      aria-label=${L.filter_photos}
       data-picked-photos=${!isEdit ? "true" : nothing}
-      data-edit-media-strip=${isEdit ? entryId : nothing}
+      data-edit-media-strip=${isEdit ? editEntryId : nothing}
     >
-      ${opts.snapshotPaths.map((fp) => {
+      ${uniquePaths.map((fp) => {
         const snap = snapByPath.get(fp);
-        const thumbUrl = snap?.image_url ? mediaUrls[snap.image_url] : null;
-        const label = snap
-          ? `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`
-          : fp.split("/").pop() || fp;
+        const { safeMediaPath, thumbUrl, failed } = _resolveThumbState(
+          mediaUrls,
+          snap?.image_url,
+          opts.isMediaFailed,
+        );
+        const label = snap ? _formatSnapshotLabel(snap, L) : _formatFallbackFileName(fp);
         const isCamera =
-          isEdit &&
-          (snap
-            ? snap.source === "camera"
-            : Boolean(mediaTimelapseExclusions && fp in mediaTimelapseExclusions));
-        const isExcluded = Boolean(mediaTimelapseExclusions?.[fp]);
+          isEdit && (snap ? snap.source === "camera" : _hasOwnKey(mediaTimelapseExclusions, fp));
+        const isExcluded = _getOwnBoolean(mediaTimelapseExclusions, fp);
+        // Keep aria-label anchored to the pressed state so aria-pressed="true" never contradicts it.
+        const timelapseAriaLabel = `${L.exclude_timelapse}: ${label}`;
+        const timelapseTitle = isExcluded ? L.include_timelapse : L.exclude_timelapse;
+        const removeLabel = `${L.remove_photo_link}: ${label}`;
+
+        // Adjacent .jr-picked-label already names the photo; empty alt avoids duplicate readout.
         return html`
           <span
             class="kc-chip jr-picked-chip"
             data-picked-path=${!isEdit ? fp : nothing}
             data-edit-media-path=${isEdit ? fp : nothing}
-            data-media-path=${snap?.image_url || nothing}
+            data-media-path=${safeMediaPath ?? nothing}
           >
             ${
               thumbUrl
-                ? html`<img class="jr-picked-thumb" src=${thumbUrl} alt=${label} />`
-                : html`<ha-icon icon="mdi:image-outline" aria-hidden="true"></ha-icon>`
+                ? html`<img
+                  class="jr-picked-thumb"
+                  src=${thumbUrl}
+                  alt=""
+                  decoding="async"
+                />`
+                : html`<ha-icon
+                  icon=${failed ? "mdi:image-broken-variant" : "mdi:image-outline"}
+                  aria-hidden="true"
+                ></ha-icon>`
             }
             <span class="jr-picked-label">${label}</span>
             ${
-              isCamera && opts.onToggleTimelapse
+              isCamera && onToggleTimelapse
                 ? html`
                   <button
                     type="button"
                     class="jr-picked-remove ${isExcluded ? "is-excluded" : ""}"
                     data-edit-toggle-timelapse=${fp}
                     aria-pressed=${isExcluded ? "true" : "false"}
-                    aria-label=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                    title=${isExcluded ? L.include_timelapse : L.exclude_timelapse}
-                    @click=${() => opts.onToggleTimelapse!(fp)}
+                    aria-label=${timelapseAriaLabel}
+                    title=${_nonEmptyAttr(timelapseTitle)}
+                    @click=${() => onToggleTimelapse(fp)}
                   >
                     <ha-icon
                       icon=${isExcluded ? "mdi:movie-off-outline" : "mdi:movie-open-outline"}
@@ -336,7 +554,8 @@ export function renderPickedPhotos(opts: {
               class="jr-picked-remove"
               data-remove-picked-photo=${!isEdit ? fp : nothing}
               data-edit-remove-photo=${isEdit ? fp : nothing}
-              aria-label=${L.remove_photo_link}
+              aria-label=${removeLabel}
+              title=${_nonEmptyAttr(removeLabel)}
               @click=${() => opts.onRemove(fp)}
             >
               <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -349,73 +568,77 @@ export function renderPickedPhotos(opts: {
 }
 
 /** Render the reversed paginated run-snapshot picker grid. */
-export function renderPhotoPicker(opts: {
-  entryId: string | null;
-  open: boolean;
-  snapshots: readonly JournalSnapshotItem[];
-  selectedPaths: readonly string[];
-  visibleCount: number;
-  mediaUrls: Record<string, string>;
-  isMediaFailed?: (path: string | null | undefined) => boolean;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  onTogglePhoto: (filePath: string) => void;
-  onLoadMore: () => void;
-}): TemplateResult | typeof nothing {
+export function renderPhotoPicker(opts: PhotoPickerOptions): TemplateResult | typeof nothing {
   if (!opts.open || opts.snapshots.length === 0) return nothing;
-  const { entryId, snapshots, selectedPaths, visibleCount, mediaUrls, labels: L } = opts;
-  const isEdit = entryId !== null;
-  const selectedSet = new Set(selectedPaths);
-  const maxReached = selectedPaths.length >= MAX_JOURNAL_SNAPSHOT_PATHS;
+  const { snapshots, selectedPaths, visibleCount, mediaUrls, labels: L } = opts;
+  const editEntryId = _resolveEditEntryId(opts.entryId);
+  const isEdit = editEntryId !== null;
+  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const hintId = isEdit ? `jr-edit-photo-hint-${domId}` : "jr-composer-photo-hint";
+
+  const selectedSet = new Set<string>();
+  for (const fp of selectedPaths) {
+    if (fp.trim()) selectedSet.add(fp);
+  }
+  const maxReached = selectedSet.size >= MAX_JOURNAL_SNAPSHOT_PATHS;
   const reversed = [...snapshots].reverse();
-  const visible = reversed.slice(0, visibleCount);
+  const safeVisibleCount = _normalizeVisibleCount(visibleCount, reversed.length);
+  const visible = reversed.slice(0, safeVisibleCount);
   const hasMore = reversed.length > visible.length;
 
   return html`
     <div
       class="jr-photo-picker"
       data-photo-picker=${!isEdit ? "true" : nothing}
-      data-edit-photo-picker=${isEdit ? entryId : nothing}
+      data-edit-photo-picker=${isEdit ? editEntryId : nothing}
     >
-      <div class="jr-photo-picker-hint">
+      <div id=${hintId} class="jr-photo-picker-hint" aria-live="polite">
         ${
           maxReached
-            ? L.photo_picker_max_reached.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
-            : L.photo_picker_hint.replace("{max}", String(MAX_JOURNAL_SNAPSHOT_PATHS))
+            ? L.photo_picker_max_reached.replaceAll("{max}", () =>
+                String(MAX_JOURNAL_SNAPSHOT_PATHS),
+              )
+            : L.photo_picker_hint.replaceAll("{max}", () => String(MAX_JOURNAL_SNAPSHOT_PATHS))
         }
       </div>
-      <div class="jr-photo-picker-grid">
+      <div
+        class="jr-photo-picker-grid"
+        role="group"
+        aria-label=${L.pick_photos_btn}
+        aria-describedby=${hintId}
+      >
         ${visible.map((snap) => {
           const isSel = selectedSet.has(snap.file_path);
-          const thumb = snap.image_url ? mediaUrls[snap.image_url] : null;
-          const lbl = `${L.day_prefix} ${snap.run_day}${snap.camera_label ? ` · ${snap.camera_label}` : ""}`;
+          const { safeMediaPath, thumbUrl, failed } = _resolveThumbState(
+            mediaUrls,
+            snap.image_url,
+            opts.isMediaFailed,
+          );
+          const lbl = _formatSnapshotLabel(snap, L);
           return html`
             <button
               type="button"
               class="jr-picker-tile ${isSel ? "is-selected" : ""}"
               data-pick-snapshot=${!isEdit ? snap.file_path : nothing}
               data-edit-pick-snapshot=${isEdit ? snap.file_path : nothing}
-              data-media-path=${snap.image_url || nothing}
+              data-media-path=${safeMediaPath ?? nothing}
               aria-pressed=${isSel ? "true" : "false"}
               ?disabled=${!isSel && maxReached}
               @click=${() => opts.onTogglePhoto(snap.file_path)}
             >
               <span class="jr-picker-media">
                 ${
-                  thumb
-                    ? html`<img src=${thumb} alt=${lbl} />`
+                  thumbUrl
+                    ? html`<img src=${thumbUrl} alt="" decoding="async" />`
                     : html`<ha-icon
-                      icon=${
-                        opts.isMediaFailed?.(snap.image_url)
-                          ? "mdi:image-broken-variant"
-                          : "mdi:camera-outline"
-                      }
+                      icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
                       aria-hidden="true"
                     ></ha-icon>`
                 }
                 ${
                   isSel
                     ? html`<span class="jr-picker-check" aria-hidden="true">
-                      <ha-icon icon="mdi:check"></ha-icon>
+                      <ha-icon icon="mdi:check" aria-hidden="true"></ha-icon>
                     </span>`
                     : nothing
                 }
@@ -431,14 +654,14 @@ export function renderPhotoPicker(opts: {
             <div class="jr-picker-more">
               <span class="kc-tabular">
                 ${L.showing_count
-                  .replace("{shown}", String(visible.length))
-                  .replace("{total}", String(reversed.length))}
+                  .replaceAll("{shown}", () => String(visible.length))
+                  .replaceAll("{total}", () => String(reversed.length))}
               </span>
               <button
                 type="button"
                 class="kc-btn-secondary"
                 data-picker-load-more=${!isEdit ? "true" : nothing}
-                data-edit-picker-load-more=${isEdit ? entryId : nothing}
+                data-edit-picker-load-more=${isEdit ? editEntryId : nothing}
                 @click=${opts.onLoadMore}
               >
                 ${L.load_more}

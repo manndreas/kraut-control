@@ -528,15 +528,17 @@ async def test_utc_timestamp_normalization_and_phase_day_clamping(hass: HomeAssi
     jar1_sid = coord.curing_container_subentries[0].subentry_id
     jar2_sid = coord.curing_container_subentries[1].subentry_id
 
-    # Non-UTC aware snapshot clock (+02:00) + naive and offset last_burped_at + future phase_started_at
+    # Non-UTC aware wall clock (+02:00) ahead of stale snapshot clock + naive/offset last_burped_at
+    # + future phase_started_at: server_now_utc must reflect live wall clock normalized to UTC.
     local_plus_two = datetime(2026, 7, 1, 14, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    stale_snapshot_clock = local_plus_two - timedelta(minutes=5)
     coord.stored_state.curing_last_burped[jar1_sid] = datetime(2026, 7, 1, 10, 0, 0)
     coord.stored_state.curing_last_burped[jar2_sid] = datetime(
         2026, 7, 1, 13, 0, 0, tzinfo=timezone(timedelta(hours=2))
     )
     coord.data = replace(
         orig_data,
-        snapshot=replace(orig_data.snapshot, now_utc=local_plus_two),
+        snapshot=replace(orig_data.snapshot, now_utc=stale_snapshot_clock),
         result=replace(
             orig_data.result,
             counters=replace(
@@ -545,7 +547,11 @@ async def test_utc_timestamp_normalization_and_phase_day_clamping(hass: HomeAssi
             ),
         ),
     )
-    res = build_curing_overview_response(hass, growbox="UTC Tent", language="en")
+    with patch(
+        "custom_components.kraut_control.frontend.widgets.curing.dt_util.utcnow",
+        return_value=local_plus_two,
+    ):
+        res = build_curing_overview_response(hass, growbox="UTC Tent", language="en")
     assert res["server_now_utc"] == "2026-07-01T12:00:00+00:00"
     assert res["phase_day"] == 1
     assert res["drying"] is not None and res["drying"]["drying_day"] == 1

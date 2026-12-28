@@ -366,12 +366,9 @@ def build_curing_overview_response(
     data = coord.data
     active_phase = stored.active_phase
     operating_mode = stored.operating_mode
-    if data is not None:
-        now_utc = _ensure_utc(data.snapshot.now_utc)
-        counters = data.result.counters
-    else:
-        now_utc = _ensure_utc(dt_util.utcnow())
-        counters = stored.counters
+    # Use live wall-clock time so server_now_utc, jar staleness, and phase_day never lag behind ticks.
+    now_utc = _ensure_utc(dt_util.utcnow())
+    counters = data.result.counters if data is not None else stored.counters
     phase_day = _days_since(counters.phase_started_at, now_utc)
 
     eff_targets = _resolve_effective_targets(

@@ -5,6 +5,21 @@
 import { css } from "lit";
 
 export const AI_CHECK_TAB_STYLES = css`
+  :host {
+    /* WCAG 2.1 AA contrast-safe AI tab accents across HA Light, Core Light, Dark, and unthemed cards. */
+    --ai-link: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 52%,
+      var(--primary-text-color, #212121)
+    );
+    --ai-ok-accent: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 72%,
+      var(--primary-text-color, #212121)
+    );
+    --ai-night-accent: color-mix(in srgb, #5c6bc0 72%, var(--primary-text-color, #212121));
+    --ai-gen-accent: color-mix(in srgb, #7e57c2 72%, var(--primary-text-color, #212121));
+  }
   .ai-workspace {
     display: flex;
     flex-direction: column;
@@ -12,9 +27,11 @@ export const AI_CHECK_TAB_STYLES = css`
     min-width: 0;
   }
   .ai-empty-box {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    min-width: 0;
     padding: 14px 16px;
     border-radius: var(--kc-radius-l);
     border: 1px solid var(--kc-divider);
@@ -27,19 +44,22 @@ export const AI_CHECK_TAB_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
   }
   .ai-empty-title {
     display: inline-flex;
     align-items: center;
     gap: 7px;
+    min-width: 0;
     font-size: var(--kc-font-subhead);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
     --mdc-icon-size: 18px;
   }
   .ai-empty-title ha-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
   }
   .ai-empty-body {
@@ -60,18 +80,23 @@ export const AI_CHECK_TAB_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 10px;
+    min-width: 0;
   }
   .ai-context-label {
+    min-width: 0;
     font-size: var(--kc-font-s);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
   .ai-context-right {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
   }
   .ai-hdr-btn {
     min-height: 30px;
@@ -79,51 +104,65 @@ export const AI_CHECK_TAB_STYLES = css`
     font-size: var(--kc-font-xs);
   }
   .ai-last-saved-bar {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 10px;
+    min-width: 0;
     padding: 7px 11px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-recessed);
     font-size: var(--kc-font-xs);
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
   }
   .ai-last-saved-text {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
     --mdc-icon-size: 15px;
   }
   .ai-last-saved-text ha-icon {
-    color: var(--fg-ok-accent);
+    color: var(--ai-ok-accent);
     flex-shrink: 0;
   }
   .ai-link-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     min-height: 28px;
-    padding: 3px 8px;
+    margin: 0;
+    padding: 4px 8px 2px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--fg-link);
-    font-family: inherit;
+    color: var(--ai-link);
+    font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
+    line-height: 1.2;
+    text-align: start;
     cursor: pointer;
     --mdc-icon-size: 14px;
+    transition: background-color 0.15s ease;
   }
-  .ai-link-btn:hover {
+  .ai-link-btn:hover:not(:disabled) {
     background: var(--kc-hover-bg);
+  }
+  .ai-link-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .ai-link-btn .kc-drill-icon {
     --mdc-icon-size: 14px;
     color: currentColor;
+    transform: translateY(-1px);
   }
   .ai-thread {
     display: flex;
@@ -138,6 +177,7 @@ export const AI_CHECK_TAB_STYLES = css`
     background: transparent;
   }
   .ai-bubble {
+    box-sizing: border-box;
     padding: 12px 14px;
     border-radius: var(--kc-radius-l);
     border: 1px solid var(--kc-divider);
@@ -154,7 +194,9 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
     margin-bottom: 6px;
   }
   .ai-bubble-role {
@@ -162,24 +204,55 @@ export const AI_CHECK_TAB_STYLES = css`
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 15px;
   }
   .ai-bubble.is-assistant .ai-bubble-role ha-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon);
   }
   .ai-bubble-time {
     font-size: var(--kc-font-xs);
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
+    flex-shrink: 0;
   }
   .ai-user-text {
     font-size: var(--kc-font-m);
     line-height: 1.45;
     color: var(--primary-text-color);
     white-space: pre-wrap;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  /* Standalone pill geometry (white-space: normal cancels inherited pre-wrap indentation). */
+  .ai-general-pill {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    max-width: 100%;
+    padding: 4px 10px 2px;
+    border-radius: var(--kc-radius-pill);
+    border: 1px solid transparent;
+    font-size: var(--kc-font-xs);
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--primary-text-color);
+    white-space: normal;
+    --mdc-icon-size: 14px;
+  }
+  .ai-general-pill ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 14px);
+    height: var(--mdc-icon-size, 14px);
+    line-height: 1;
+    transform: translateY(-1px);
+    color: var(--ai-gen-accent);
+    flex-shrink: 0;
   }
   .ai-general-pill,
   .ai-gen-pill {
@@ -190,9 +263,11 @@ export const AI_CHECK_TAB_STYLES = css`
     margin-top: 8px;
   }
   .ai-save-panel {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 10px;
+    min-width: 0;
     padding: 12px 14px;
     border-radius: var(--kc-radius-l);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 35%, var(--kc-divider));
@@ -203,52 +278,62 @@ export const AI_CHECK_TAB_STYLES = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
   .ai-save-title {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-m);
     font-weight: 600;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
     --mdc-icon-size: 17px;
   }
   .ai-save-title ha-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon);
+    flex-shrink: 0;
   }
   .ai-save-field {
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
   .ai-save-check {
+    box-sizing: border-box;
     display: flex;
     align-items: flex-start;
     gap: 8px;
+    min-width: 0;
+    min-height: 28px;
+    padding-block: 3px;
     font-size: var(--kc-font-s);
+    line-height: 1.35;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
     cursor: pointer;
-  }
-  .ai-save-check.is-disabled {
-    opacity: 0.65;
-    cursor: not-allowed;
   }
   .ai-save-check input[type="checkbox"] {
     width: 16px;
     height: 16px;
-    margin: 2px 0 0;
-    accent-color: var(--primary-color, #03a9f4);
+    margin: 1px 0 0;
+    accent-color: var(--kc-primary-icon);
     flex-shrink: 0;
+    cursor: pointer;
   }
   .ai-save-upload-opt {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
   }
   .ai-save-hint {
     font-size: var(--kc-font-xs);
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .ai-save-actions {
     display: flex;
@@ -261,33 +346,40 @@ export const AI_CHECK_TAB_STYLES = css`
     animation: fg-spin 1s linear infinite;
   }
   @keyframes fg-spin {
+    from {
+      transform: translateY(-1px) rotate(0deg);
+    }
     to {
-      transform: rotate(360deg);
+      transform: translateY(-1px) rotate(360deg);
     }
   }
   .ai-cancel-btn {
-    margin-left: auto;
+    margin-inline-start: auto;
     min-height: 28px;
-    padding: 3px 10px 1px;
+    padding: 4px 10px 2px;
     font-size: var(--kc-font-xs);
   }
   .ai-limit-banner {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-recessed);
     font-size: var(--kc-font-s);
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
   .ai-followup-composer {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
     margin: 0;
     padding-top: 4px;
   }
@@ -295,6 +387,7 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     align-items: flex-end;
     gap: 8px;
+    min-width: 0;
   }
   .ai-followup-input {
     flex: 1 1 auto;
@@ -307,44 +400,73 @@ export const AI_CHECK_TAB_STYLES = css`
     flex-shrink: 0;
     min-height: 40px;
   }
+  .ai-followup-send ha-icon[icon="mdi:send"]:dir(rtl),
+  :host(:dir(rtl)) .ai-followup-send ha-icon[icon="mdi:send"] {
+    scale: -1 1;
+  }
   .ai-followup-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 12px;
+    min-width: 0;
   }
   .ai-refresh-toggle {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 28px;
+    padding-block: 2px;
     font-size: var(--kc-font-xs);
     font-weight: 500;
+    line-height: 1.3;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
     cursor: pointer;
-    flex-shrink: 0;
   }
   .ai-refresh-toggle input[type="checkbox"] {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
     margin: 0;
-    accent-color: var(--primary-color, #03a9f4);
+    accent-color: var(--kc-primary-icon);
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  /* Mute disabled checkbox labels via color (not opacity) so dark-period safety hints stay >= 4.5:1. */
+  .ai-save-check.is-disabled,
+  .ai-save-check:has(input:disabled),
+  .ai-refresh-toggle:has(input:disabled),
+  .ai-source-option:has(input:disabled) {
+    color: var(--kc-text-muted);
+    cursor: not-allowed;
+  }
+  .ai-save-check input[type="checkbox"]:disabled,
+  .ai-refresh-toggle input[type="checkbox"]:disabled,
+  .ai-source-option input[type="checkbox"]:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
   .ai-privacy-note {
     display: inline-flex;
     align-items: flex-start;
     gap: 5px;
+    min-width: 0;
     margin: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
     --mdc-icon-size: 14px;
   }
   .ai-privacy-note ha-icon {
     flex-shrink: 0;
     margin-top: 1px;
   }
-  .ai-readonly-pill {
+  .kc-chip.is-muted.ai-readonly-pill {
     font-weight: 600;
   }
   .ai-readonly-pill kc-tooltip {
@@ -354,36 +476,60 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
-  /* Crisp card-surface interactive chips (distinct from disabled/recessed fills in Light Mode). */
-  .ai-chip {
+  /* Crisp card-surface interactive chips (specificity beats .kc-chip.is-filter and button.kc-chip:disabled). */
+  .kc-chip.is-filter.ai-chip {
     min-height: 30px;
-    border-color: color-mix(in srgb, var(--primary-text-color) 22%, var(--kc-divider));
+    border-color: color-mix(in srgb, var(--primary-text-color, #212121) 45%, var(--kc-divider));
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
+    text-align: start;
+    overflow-wrap: anywhere;
   }
-  .ai-chip.is-symptom ha-icon {
-    color: var(--fg-accent);
+  .kc-chip.is-filter.ai-chip.is-symptom ha-icon {
+    color: var(--kc-primary-icon);
   }
-  .ai-chip.active {
-    border-color: var(--primary-color, #03a9f4);
+  .kc-chip.is-filter.ai-chip:hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
+    background: var(--kc-hover-bg);
+    color: var(--primary-text-color);
+  }
+  .kc-chip.is-filter.ai-chip:is(.active, [aria-pressed="true"]) {
+    border-color: var(--kc-primary-icon);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, var(--kc-surface-card));
     color: var(--primary-text-color);
     font-weight: 600;
   }
-  .ai-chip:disabled {
+  .kc-chip.is-filter.ai-chip:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+  /* Upgrade shared .kc-* interactive hover/focus borders inside the AI tab to WCAG 1.4.11 >= 3:1. */
+  .ai-workspace :is(.kc-btn-secondary:not(.is-open), .kc-retry-btn):hover:where(:not(:disabled)),
+  .ai-empty-box .kc-btn-secondary:hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
+    color: var(--ai-link);
+  }
+  .ai-workspace .kc-btn-tonal:hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
+  }
+  .ai-workspace :is(.kc-input, .kc-textarea):hover:where(:not(:disabled)),
+  .ai-workspace :is(.kc-input, .kc-textarea):focus-visible {
+    border-color: var(--kc-primary-icon);
   }
   .ai-composer {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
     margin: 0;
   }
   .ai-textarea-wrap {
+    box-sizing: border-box;
     position: relative;
     width: 100%;
+    min-width: 0;
   }
   .ai-focus-input {
     display: block;
@@ -392,30 +538,37 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 9px 12px;
   }
   .ai-focus-input.has-clear {
-    padding-right: 36px;
+    padding-inline-end: 36px;
   }
   .ai-focus-clear {
     appearance: none;
+    box-sizing: border-box;
     position: absolute;
     top: 6px;
-    right: 6px;
+    inset-inline-end: 6px;
     width: 28px;
     height: 28px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    margin: 0;
     padding: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    font: inherit;
     cursor: pointer;
     --mdc-icon-size: 16px;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .ai-focus-clear:hover {
+  .ai-focus-clear:hover:not(:disabled) {
     background: rgba(127, 127, 127, 0.16);
     color: var(--primary-text-color);
+  }
+  .ai-focus-clear:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   .ai-action-bar {
     display: flex;
@@ -423,6 +576,7 @@ export const AI_CHECK_TAB_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
   }
   .ai-tools-group {
     order: 1;
@@ -437,30 +591,33 @@ export const AI_CHECK_TAB_STYLES = css`
     padding: 6px 11px 4px;
     font-variant-numeric: tabular-nums;
   }
-  .ai-tool-btn.is-open {
-    border-color: var(--primary-color, #03a9f4);
+  .kc-btn-secondary.ai-tool-btn.is-open {
+    border-color: var(--kc-primary-icon);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, var(--kc-surface-card));
     color: var(--primary-text-color);
   }
   .ai-tool-btn .ai-chevron {
     --mdc-icon-size: 16px;
-    margin-left: -2px;
+    margin-inline-start: -2px;
     transition: transform 0.15s ease;
   }
   .ai-tool-btn.is-open .ai-chevron {
-    transform: rotate(180deg);
+    transform: translateY(-1px) rotate(180deg);
   }
   .ai-run-btn {
     order: 2;
     min-width: 148px;
+    max-width: 100%;
     flex-shrink: 0;
   }
   .ai-camera-scope-row {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
     padding: 6px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
@@ -470,9 +627,11 @@ export const AI_CHECK_TAB_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
     --mdc-icon-size: 15px;
   }
   .ai-camera-scope-seg {
@@ -485,6 +644,7 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
@@ -494,16 +654,20 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
     padding-bottom: 6px;
     border-bottom: 1px solid var(--kc-divider);
   }
   .ai-sources-drawer-title {
+    min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
   .ai-sources-drawer-actions {
     display: inline-flex;
@@ -513,42 +677,57 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-sources-reset {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
-    min-height: 26px;
+    min-height: 28px;
+    margin: 0;
+    padding: 4px 8px 2px;
     border: none;
+    border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--fg-link);
-    font-family: inherit;
+    color: var(--ai-link);
+    font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    padding: 3px 8px;
-    border-radius: var(--kc-radius-s);
+    line-height: 1.2;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
-  .ai-sources-reset:hover {
+  .ai-sources-reset:hover:not(:disabled) {
     background: var(--kc-hover-bg);
+  }
+  .ai-sources-reset:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   .ai-sources-close {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
     padding: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    font: inherit;
     cursor: pointer;
+    flex-shrink: 0;
     --mdc-icon-size: 16px;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .ai-sources-close:hover {
+  .ai-sources-close:hover:not(:disabled) {
     background: rgba(127, 127, 127, 0.16);
     color: var(--primary-text-color);
+  }
+  .ai-sources-close:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   .ai-sources-grid {
     display: grid;
@@ -556,28 +735,32 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 2px 12px;
   }
   .ai-source-option {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     min-height: 32px;
     padding: 3px 6px;
     border-radius: var(--kc-radius-s);
     font-size: var(--kc-font-m);
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: background-color 0.12s ease;
   }
-  .ai-source-option:hover {
+  .ai-source-option:hover:not(:has(input:disabled)) {
     background: var(--kc-hover-bg);
   }
   .ai-source-option input[type="checkbox"] {
     width: 16px;
     height: 16px;
     margin: 0;
-    accent-color: var(--primary-color, #03a9f4);
+    accent-color: var(--kc-primary-icon);
     flex-shrink: 0;
     cursor: pointer;
   }
+  /* Hidden native file input triggered via #btn-ai-photo (display: none keeps it out of tab order). */
   .ai-file-input {
     display: none;
   }
@@ -585,6 +768,7 @@ export const AI_CHECK_TAB_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
   }
   .ai-photo-strip {
     display: flex;
@@ -592,6 +776,7 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 8px;
   }
   .ai-photo-thumb {
+    box-sizing: border-box;
     position: relative;
     width: 64px;
     height: 64px;
@@ -599,6 +784,7 @@ export const AI_CHECK_TAB_STYLES = css`
     overflow: hidden;
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-subtle);
+    flex-shrink: 0;
   }
   .ai-photo-thumb img {
     width: 100%;
@@ -608,25 +794,34 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-photo-remove {
     appearance: none;
+    box-sizing: border-box;
     position: absolute;
     top: 2px;
-    right: 2px;
+    inset-inline-end: 2px;
     width: 24px;
     height: 24px;
+    margin: 0;
+    padding: 0;
     border: none;
     border-radius: 999px;
     background: rgba(0, 0, 0, 0.78);
     color: #fff;
+    font: inherit;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0;
     --mdc-icon-size: 14px;
     transition: background-color 0.15s ease;
   }
   .ai-photo-remove:hover:not(:disabled) {
     background: var(--error-color, #db4437);
+  }
+  /* Keep focus ring inside .ai-photo-thumb's 2px inset (unclipped by overflow: hidden) with inner white contrast. */
+  .ai-photo-remove:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: 0;
+    box-shadow: inset 0 0 0 2px #fff;
   }
   .ai-photo-remove:disabled {
     opacity: 0.5;
@@ -636,19 +831,22 @@ export const AI_CHECK_TAB_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
     --mdc-icon-size: 14px;
   }
   .ai-photo-privacy ha-icon {
-    color: var(--fg-ok-accent);
+    color: var(--ai-ok-accent);
     flex-shrink: 0;
   }
   .ai-error-box {
     margin-top: 2px;
   }
   .ai-result-box {
+    box-sizing: border-box;
     margin-top: 2px;
     padding: 14px 16px;
     border-radius: var(--kc-radius-l);
@@ -664,14 +862,16 @@ export const AI_CHECK_TAB_STYLES = css`
   .ai-loading-head {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 7px;
+    min-width: 0;
     font-size: var(--kc-font-m);
     font-weight: 600;
     color: var(--primary-text-color);
     --mdc-icon-size: 17px;
   }
   .ai-loading-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon);
     flex-shrink: 0;
     animation: kc-pulse 1.5s ease-in-out infinite;
   }
@@ -679,19 +879,22 @@ export const AI_CHECK_TAB_STYLES = css`
     gap: 8px;
   }
   .ai-loading-skel .kc-skel-box {
-    background: color-mix(in srgb, var(--primary-text-color) 10%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color, #212121) 10%, transparent);
   }
   .ai-loading-hint {
     margin: 0;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-normal);
-    color: var(--fg-muted);
+    color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
   .ai-result-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
+    min-width: 0;
     padding-bottom: 10px;
     margin-bottom: 10px;
     border-bottom: 1px solid var(--kc-divider);
@@ -709,21 +912,21 @@ export const AI_CHECK_TAB_STYLES = css`
     font-weight: 500;
   }
   .ai-meta-chip ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
   .ai-meta-chip.is-ok {
     border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, var(--kc-divider));
     background: color-mix(in srgb, var(--success-color, #43a047) 10%, var(--kc-surface-card));
   }
   .ai-meta-chip.is-ok ha-icon {
-    color: var(--fg-ok-accent);
+    color: var(--ai-ok-accent);
   }
   .ai-meta-chip.is-night {
     border-color: color-mix(in srgb, #5c6bc0 42%, var(--kc-divider));
     background: color-mix(in srgb, #5c6bc0 10%, var(--kc-surface-card));
   }
   .ai-meta-chip.is-night ha-icon {
-    color: #5c6bc0;
+    color: var(--ai-night-accent);
   }
   .ai-result-actions {
     display: inline-flex;
@@ -733,32 +936,63 @@ export const AI_CHECK_TAB_STYLES = css`
   }
   .ai-result-action-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 30px;
     height: 30px;
+    margin: 0;
     padding: 0;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-card);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    font: inherit;
     cursor: pointer;
     --mdc-icon-size: 16px;
     transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
   }
-  .ai-result-action-btn:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
+  .ai-result-action-btn:hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
     color: var(--primary-text-color);
     background: var(--kc-hover-bg);
   }
   .ai-result-action-btn.is-copied {
-    border-color: var(--success-color, #43a047);
-    color: var(--success-color, #43a047);
+    border-color: var(--ai-ok-accent);
+    color: var(--ai-ok-accent);
   }
   .ai-result-action-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+  }
+  /* Layer Field Guide typography/accent tokens over shared KC_MARKDOWN_STYLES (.kc-md). */
+  .ai-md {
+    --kc-md-font-size: var(--kc-font-m);
+    --kc-md-lh: 1.55;
+    --kc-md-quote-accent: var(--kc-primary-icon);
+    --kc-md-quote-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, var(--kc-surface-card));
+    --kc-md-link: var(--ai-link);
+    --kc-md-code-bg: var(--kc-surface-card);
+  }
+  .ai-md h3 {
+    margin: 14px 0 6px;
+    font-size: var(--kc-font-subhead);
+  }
+  .ai-md .ai-md-code,
+  .ai-md .ai-md-table-wrap {
+    overscroll-behavior-x: contain;
+  }
+  .ai-md table {
+    font-size: var(--kc-font-s);
+  }
+  .ai-md th {
+    padding: 7px 10px;
+  }
+  .ai-md td {
+    padding: 6px 10px;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
   @container (max-width: 520px) {
     .ai-focus-input {
@@ -782,11 +1016,12 @@ export const AI_CHECK_TAB_STYLES = css`
     .ai-run-btn {
       order: 3;
       width: 100%;
+      min-width: 0;
     }
     .ai-sources-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
-    .ai-result-box,
+    .ai-result-box:not(.ai-thread),
     .ai-empty-box,
     .ai-bubble,
     .ai-save-panel {
@@ -800,27 +1035,76 @@ export const AI_CHECK_TAB_STYLES = css`
       width: 100%;
     }
   }
-  /* Layer Field Guide typography/accent tokens over shared KC_MARKDOWN_STYLES (.kc-md). */
-  .ai-md {
-    --kc-md-font-size: var(--kc-font-m);
-    --kc-md-lh: 1.55;
-    --kc-md-quote-accent: var(--fg-accent);
-    --kc-md-quote-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 6%, var(--kc-surface-card));
-    --kc-md-link: var(--fg-link);
-    --kc-md-code-bg: var(--kc-surface-card);
+  @media (forced-colors: active) {
+    .ai-bubble.is-user,
+    .ai-save-panel {
+      border-color: Highlight;
+    }
+    .kc-chip.is-filter.ai-chip:is(.active, [aria-pressed="true"]),
+    .kc-btn-secondary.ai-tool-btn.is-open {
+      background: Highlight;
+      border-color: Highlight;
+      color: HighlightText;
+    }
+    .kc-chip.is-filter.ai-chip:is(.active, [aria-pressed="true"]) ha-icon,
+    .kc-btn-secondary.ai-tool-btn.is-open ha-icon {
+      color: HighlightText;
+    }
+    .ai-result-action-btn.is-copied {
+      border-color: Highlight;
+      color: Highlight;
+    }
+    .ai-photo-remove {
+      background: Canvas;
+      color: ButtonText;
+      border: 1px solid ButtonText;
+    }
+    .ai-photo-remove:hover:not(:disabled) {
+      border-color: Highlight;
+      color: Highlight;
+    }
+    .ai-photo-remove:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 0;
+      box-shadow: none;
+    }
+    .ai-loading-skel .kc-skel-box {
+      border: 1px solid CanvasText;
+    }
+    .ai-md :not(pre) > code {
+      border: 1px solid CanvasText;
+    }
+    .kc-chip.is-filter.ai-chip:disabled,
+    .ai-photo-remove:disabled,
+    .ai-result-action-btn:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+    .ai-link-btn:disabled,
+    .ai-focus-clear:disabled,
+    .ai-sources-reset:disabled,
+    .ai-sources-close:disabled,
+    .ai-save-check.is-disabled,
+    .ai-save-check:has(input:disabled),
+    .ai-refresh-toggle:has(input:disabled),
+    .ai-source-option:has(input:disabled) {
+      color: GrayText;
+    }
   }
-  .ai-md h3 {
-    margin: 14px 0 6px;
-    font-size: var(--kc-font-subhead);
-  }
-  .ai-md table {
-    font-size: var(--kc-font-s);
-  }
-  .ai-md th {
-    padding: 7px 10px;
-  }
-  .ai-md td {
-    padding: 6px 10px;
-    white-space: normal;
+  @media (prefers-reduced-motion: reduce) {
+    .ai-save-spin,
+    .ai-loading-icon {
+      animation: none;
+    }
+    .ai-link-btn,
+    .ai-focus-clear,
+    .ai-tool-btn .ai-chevron,
+    .ai-sources-reset,
+    .ai-sources-close,
+    .ai-source-option,
+    .ai-photo-remove,
+    .ai-result-action-btn {
+      transition: none;
+    }
   }
 `;

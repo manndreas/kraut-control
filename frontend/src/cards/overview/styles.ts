@@ -24,10 +24,14 @@ export const OVERVIEW_CARD_STYLES = css`
     --ov-text-secondary: var(--kc-text-muted);
     --ov-surface-kpi: var(--kc-surface-recessed);
     --ov-accent-primary: var(--kc-primary-icon);
-    --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color));
-    --ov-accent-info: color-mix(in srgb, var(--info-color, #039be5) 78%, var(--primary-text-color));
+    --ov-accent-ok: color-mix(in srgb, #10b981 72%, var(--primary-text-color, #212121));
+    --ov-accent-info: var(--kc-info-accent);
     --ov-accent-warn: var(--kc-warn-accent);
-    --ov-accent-error: color-mix(in srgb, var(--error-color, #db4437) 85%, var(--primary-text-color));
+    --ov-accent-error: color-mix(
+      in srgb,
+      var(--error-color, #db4437) 85%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   .ov-stack {
@@ -55,13 +59,14 @@ export const OVERVIEW_CARD_STYLES = css`
     width: calc(100% + 8px);
     min-height: 44px;
     padding: 4px;
-    margin: -4px -4px -3px -4px;
+    margin-block: -4px -3px;
+    margin-inline: -4px;
     border: none;
     border-radius: var(--kc-radius-m);
     background: transparent;
     color: var(--primary-text-color);
-    font-family: inherit;
-    text-align: left;
+    font: inherit;
+    text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
@@ -109,7 +114,7 @@ export const OVERVIEW_CARD_STYLES = css`
     --mdc-icon-size: 20px;
     color: var(--ov-text-secondary);
     flex-shrink: 0;
-    transition: transform 0.15s ease, color 0.15s ease;
+    transition: translate 0.15s ease, color 0.15s ease;
   }
 
   .ov-chevron.is-more-info {
@@ -118,11 +123,15 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-head-btn:hover:not(:disabled) .ov-chevron {
     color: var(--ov-accent-primary);
-    transform: translateX(2px);
   }
 
-  .ov-head-btn:hover:not(:disabled) .ov-chevron.is-more-info {
-    transform: none;
+  /* Use individual translate so RTL scale: -1 1 mirroring composes cleanly on hover and reduced motion. */
+  .ov-head-btn:hover:not(:disabled) .ov-chevron:not(.is-more-info) {
+    translate: 2px 0;
+  }
+
+  :host(:dir(rtl)) .ov-head-btn:hover:not(:disabled) .ov-chevron:not(.is-more-info) {
+    translate: -2px 0;
   }
 
   .ov-context-row {
@@ -136,7 +145,7 @@ export const OVERVIEW_CARD_STYLES = css`
   .ov-phase-pill,
   .ov-mode-pill {
     gap: 5px;
-    border-color: color-mix(in srgb, var(--kc-divider) 65%, transparent);
+    border-color: color-mix(in srgb, var(--kc-divider, rgba(127, 127, 127, 0.24)) 65%, transparent);
     background: var(--ov-surface-kpi);
     font-weight: 500;
     min-width: 0;
@@ -147,7 +156,7 @@ export const OVERVIEW_CARD_STYLES = css`
     height: 7px;
     border-radius: 50%;
     background: var(--ov-phase-color, #10b981);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
     transform: translateY(-1px);
     flex-shrink: 0;
   }
@@ -170,32 +179,33 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-mode-pill.mode-autopilot ha-icon {
-    color: color-mix(in srgb, #009688 78%, var(--primary-text-color));
+    color: color-mix(in srgb, #009688 78%, var(--primary-text-color, #212121));
   }
 
   .ov-mode-pill.mode-manual ha-icon {
-    color: color-mix(in srgb, #f57c00 82%, var(--primary-text-color));
+    color: color-mix(in srgb, #f57c00 72%, var(--primary-text-color, #212121));
   }
 
   .ov-mode-pill.mode-advisor ha-icon {
-    color: color-mix(in srgb, #00acc1 78%, var(--primary-text-color));
+    color: color-mix(in srgb, #00acc1 72%, var(--primary-text-color, #212121));
   }
 
   .ov-mode-pill.mode-standby ha-icon {
     color: var(--ov-text-secondary);
   }
 
-  /* ── Tier 1: Compact Expandable Alert Strip (builds on KC_ALERT_STYLES .kc-alert-stack / .kc-alert-row) ── */
+  /* ── Tier 1: Compact Expandable Alert Strip (builds on KC_ALERT_ROW_STYLES .kc-alert-stack / .kc-alert-row) ── */
   .ov-alert-wrap {
     display: flex;
     align-items: stretch;
     gap: 0;
     padding: 0;
+    min-width: 0;
   }
 
   .ov-alert-wrap:has(.ov-alert-main:hover:not(:disabled)) {
-    background: color-mix(in srgb, var(--kc-alert-color) 17%, transparent);
-    border-color: color-mix(in srgb, var(--kc-alert-color) 54%, transparent);
+    background: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 17%, transparent);
+    border-color: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 54%, transparent);
   }
 
   .ov-alert-wrap.sev-error {
@@ -216,6 +226,7 @@ export const OVERVIEW_CARD_STYLES = css`
     flex: 1 1 auto;
     min-width: 0;
     min-height: 32px;
+    margin: 0;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -224,8 +235,8 @@ export const OVERVIEW_CARD_STYLES = css`
     border-radius: var(--kc-radius-s);
     background: transparent;
     color: var(--primary-text-color);
-    font-family: inherit;
-    text-align: left;
+    font: inherit;
+    text-align: start;
     cursor: pointer;
   }
 
@@ -243,14 +254,13 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-alert-affordance {
-    color: var(--ov-text-secondary);
-    opacity: 0.8;
     align-self: flex-start;
   }
 
   :host(:dir(rtl)) .ov-alert-affordance[icon="mdi:chevron-right"],
-  :host(:dir(rtl)) .ov-chevron:not(.is-more-info) {
-    transform: scaleX(-1);
+  :host(:dir(rtl)) .ov-chevron:not(.is-more-info),
+  :host(:dir(rtl)) .ov-camera-badge ha-icon[icon="mdi:chevron-right"] {
+    scale: -1 1;
   }
 
   .ov-alert-main:hover:not(:disabled) .ov-alert-affordance {
@@ -258,25 +268,31 @@ export const OVERVIEW_CARD_STYLES = css`
     color: var(--ov-accent-primary);
   }
 
-  .ov-alert-more {
+  /* Match .kc-chip.is-filter (0,2,0) specificity so primary text color and weight win. */
+  .kc-chip.ov-alert-more {
     align-self: center;
     flex-shrink: 0;
     margin-block: 4px;
     margin-inline: 0 9px;
-    border-color: color-mix(in srgb, var(--kc-alert-color) 46%, transparent);
+    border-color: color-mix(in srgb, var(--kc-alert-color, var(--info-color, #039be5)) 46%, transparent);
     background: var(--kc-surface-card);
     color: var(--primary-text-color);
     font-weight: 600;
     white-space: nowrap;
   }
 
-  .ov-alert-more.has-error {
+  .kc-chip.ov-alert-more.has-error {
     border-color: color-mix(in srgb, var(--error-color, #e53935) 56%, transparent);
   }
 
-  .ov-alert-more:hover:not(:disabled) {
-    border-color: var(--kc-alert-color);
-    background: color-mix(in srgb, var(--kc-alert-color) 14%, var(--kc-surface-card));
+  .kc-chip.ov-alert-more:hover:not(:disabled) {
+    border-color: var(--kc-alert-icon-color, var(--kc-alert-color, var(--info-color, #039be5)));
+    background: color-mix(
+      in srgb,
+      var(--kc-alert-color, var(--info-color, #039be5)) 14%,
+      var(--kc-surface-card, #fff)
+    );
+    color: var(--primary-text-color);
   }
 
   /* ── Tier 2: Compact Controller Status Row + Override Chips ────────────── */
@@ -294,19 +310,23 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-status-btn {
     appearance: none;
+    box-sizing: border-box;
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 36px;
     display: flex;
     align-items: flex-start;
     gap: 9px;
-    padding: 2px 6px 2px 0;
-    margin: -2px 0;
+    padding-block: 2px;
+    padding-inline: 0 6px;
+    margin-block: -2px;
+    margin-inline: 0;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
     color: inherit;
-    font-family: inherit;
-    text-align: left;
+    font: inherit;
+    text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
@@ -327,14 +347,15 @@ export const OVERVIEW_CARD_STYLES = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    /* 72% mix keeps every state-tone icon >= 3.0:1 over its 16% tinted circle in Light & Dark. */
     color: color-mix(
       in srgb,
-      var(--kc-state-accent, var(--kc-status-accent)) 78%,
-      var(--primary-text-color)
+      var(--kc-state-accent, var(--kc-status-accent, var(--kc-text-muted, #595959))) 72%,
+      var(--primary-text-color, #212121)
     );
     background: color-mix(
       in srgb,
-      var(--kc-state-accent, var(--kc-status-accent)) 16%,
+      var(--kc-state-accent, var(--kc-status-accent, var(--kc-text-muted, #595959))) 16%,
       transparent
     );
     --mdc-icon-size: 19px;
@@ -378,18 +399,16 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-drill-icon {
     --mdc-icon-size: 11px;
-    color: var(--ov-text-secondary);
-    opacity: 0.78;
   }
 
   .ov-status-btn .ov-drill-icon {
-    margin-left: 5px;
+    margin-inline-start: 5px;
     vertical-align: -1px;
   }
 
   .ov-status-btn:hover:not(:disabled) .ov-drill-icon,
   .ov-meta-btn:hover:not(:disabled) .ov-drill-icon,
-  button.ov-chip:hover .ov-drill-icon {
+  button.ov-chip:hover:not(:disabled) .ov-drill-icon {
     opacity: 1;
     color: var(--ov-accent-primary);
   }
@@ -407,7 +426,8 @@ export const OVERVIEW_CARD_STYLES = css`
 
   button.ov-chip {
     min-height: 28px;
-    padding: 5px 10px 3px;
+    padding-block: 5px 3px;
+    padding-inline: 10px;
   }
 
   /* ── Tier 3: Target-Band Colored Climate KPI Grid (builds on KC_KPI_TILE_STYLES) ── */
@@ -497,7 +517,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-kpi.is-above_ceiling .ov-kpi-target {
-    color: color-mix(in srgb, var(--error-color, #db4437) 68%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--error-color, #db4437) 68%, var(--primary-text-color, #212121));
     font-weight: 600;
   }
 
@@ -509,6 +529,7 @@ export const OVERVIEW_CARD_STYLES = css`
     row-gap: 8px;
     column-gap: 10px;
     flex-wrap: nowrap;
+    min-width: 0;
     min-height: 28px;
     padding-top: 9px;
     border-top: 1px solid var(--kc-divider);
@@ -523,12 +544,13 @@ export const OVERVIEW_CARD_STYLES = css`
     min-width: 0;
     min-height: 28px;
     padding: 4px 6px;
-    margin: -2px -4px;
+    margin-block: -2px;
+    margin-inline: -4px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
     color: var(--ov-text-secondary);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 500;
     line-height: 1.3;
@@ -562,7 +584,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-meta-light.is-dark ha-icon:not(.ov-drill-icon) {
-    color: color-mix(in srgb, #5c6bc0 82%, var(--primary-text-color));
+    color: color-mix(in srgb, #5c6bc0 82%, var(--primary-text-color, #212121));
   }
 
   .ov-meta-light.is-unavail ha-icon:not(.ov-drill-icon) {
@@ -574,7 +596,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-meta-drying.is-holding ha-icon:not(.ov-drill-icon) {
-    color: color-mix(in srgb, #8b5cf6 82%, var(--primary-text-color));
+    color: color-mix(in srgb, #8b5cf6 82%, var(--primary-text-color, #212121));
   }
 
   .ov-meta-curing.is-burp ha-icon:not(.ov-drill-icon) {
@@ -590,7 +612,7 @@ export const OVERVIEW_CARD_STYLES = css`
   }
 
   .ov-meta-stability {
-    margin-left: auto;
+    margin-inline-start: auto;
     flex-shrink: 0;
   }
 
@@ -626,22 +648,26 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-camera-btn {
     appearance: none;
+    box-sizing: border-box;
     position: relative;
     display: block;
     width: 100%;
     aspect-ratio: 16 / 9;
     max-height: 260px;
+    margin: 0;
     padding: 0;
     border-radius: var(--kc-radius-m);
     border: 1px solid var(--kc-divider);
-    background: var(--ov-surface-kpi);
+    background: #11161c;
+    color: inherit;
+    font: inherit;
     overflow: hidden;
     cursor: pointer;
     transition: border-color 0.15s ease;
   }
 
   .ov-camera-btn:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--ov-accent-primary);
   }
 
   .ov-camera-btn:disabled {
@@ -665,28 +691,43 @@ export const OVERVIEW_CARD_STYLES = css`
     transform: scale(1.02);
   }
 
+  /* Explicit dark-stage scrim keeps white overlay copy legible over bright and dark frames alike. */
   .ov-camera-pill {
     position: absolute;
     inset-inline-start: 8px;
     bottom: 8px;
-    border-color: transparent;
-    background: rgba(18, 22, 28, 0.72);
+    max-width: calc(100% - 16px);
+    border-color: rgba(255, 255, 255, 0.22);
+    background: rgba(10, 14, 20, 0.82);
     color: #fff;
     font-weight: 500;
     pointer-events: none;
   }
 
+  .ov-camera-btn:has(.ov-camera-badge) .ov-camera-pill {
+    max-width: calc(100% - 48px);
+  }
+
+  .ov-camera-pill > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .ov-camera-badge {
+    box-sizing: border-box;
     position: absolute;
-    right: 8px;
+    inset-inline-end: 8px;
     bottom: 8px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 26px;
     height: 26px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
     border-radius: 50%;
-    background: rgba(18, 22, 28, 0.72);
+    background: rgba(10, 14, 20, 0.82);
     color: #fff;
     --mdc-icon-size: 15px;
     pointer-events: none;
@@ -694,26 +735,36 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-camera-unavail {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     width: 100%;
+    min-width: 0;
     min-height: 52px;
+    margin: 0;
     padding: 8px 10px;
     border-radius: var(--kc-radius-m);
     border: 1px dashed var(--kc-divider);
     background: var(--ov-surface-kpi);
     color: var(--ov-text-secondary);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-xs);
+    line-height: var(--kc-lh-tight);
+    text-align: center;
+    overflow-wrap: break-word;
     --mdc-icon-size: 16px;
     cursor: pointer;
     transition: border-color 0.15s ease, color 0.15s ease;
   }
 
+  .ov-camera-unavail ha-icon {
+    flex-shrink: 0;
+  }
+
   .ov-camera-unavail:hover:not(:disabled) {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--ov-accent-primary);
     color: var(--primary-text-color);
   }
 
@@ -723,7 +774,6 @@ export const OVERVIEW_CARD_STYLES = css`
 
   .ov-camera-dark-placeholder ha-icon {
     color: var(--ov-accent-info);
-    flex-shrink: 0;
   }
 
   /* ── Narrow Container Polish (1-col HA Sections & 360px Mobile) ────────── */
@@ -741,7 +791,7 @@ export const OVERVIEW_CARD_STYLES = css`
     }
 
     .ov-kpi-grid {
-      gap: 6px;
+      --kc-kpi-gap: 6px;
     }
 
     .ov-kpi {
@@ -761,7 +811,6 @@ export const OVERVIEW_CARD_STYLES = css`
   @media (prefers-reduced-motion: reduce) {
     .ov-head-btn,
     .ov-chevron,
-    .ov-alert-more,
     .ov-status-btn,
     .ov-meta-btn,
     .ov-camera-btn,
@@ -770,8 +819,12 @@ export const OVERVIEW_CARD_STYLES = css`
       transition: none;
     }
 
-    .ov-head-btn:hover .ov-chevron,
-    .ov-camera-btn:hover .ov-camera-img {
+    .ov-head-btn:hover:not(:disabled) .ov-chevron:not(.is-more-info),
+    :host(:dir(rtl)) .ov-head-btn:hover:not(:disabled) .ov-chevron:not(.is-more-info) {
+      translate: none;
+    }
+
+    .ov-camera-btn:hover:not(:disabled) .ov-camera-img {
       transform: none;
     }
   }

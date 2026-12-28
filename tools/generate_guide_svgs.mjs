@@ -595,7 +595,7 @@ function buildCh01Lifecycle() {
   <!-- Autoflower Schedule Bar -->
   <text x="${startX}" y="326" font-size="12" font-weight="700" fill="${C.ink}">Autoflower (age-triggered bloom · constant light schedule across flowering)</text>
   <rect x="${startX}" y="336" width="${vegW + colGap + flwW}" height="28" rx="6" fill="#e8f5e9" stroke="${C.green}" stroke-width="1.3"/>
-  <text x="${startX + (vegW + colGap + flwW) / 2}" y="354" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Constant 18/6 or 20/4 from Seedling through Late Flower (~10–12 weeks total)</text>
+  <text x="${startX + (vegW + colGap + flwW) / 2}" y="354" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Constant 18/6 or 20/4 from Seedling through Late Flower (~10–13 weeks total)</text>
   <rect x="${dryX}" y="336" width="${dryW}" height="28" rx="6" fill="#dce5ec" stroke="#8aa0b0" stroke-width="1.2"/>
   <text x="${dryX + dryW / 2}" y="354" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="#2e414f">0h / 24h Dark</text>
   `;
@@ -674,7 +674,7 @@ function buildCh02PpfdDli() {
   ${gridCells}
 
   <text x="182" y="348" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">Flat canopy + calibrated 100% PPFD or PAR sensor</text>
-  <text x="182" y="363" text-anchor="middle" font-size="${TYPE.body}" font-weight="600" fill="${C.green}">KrautControl auto-dims at ≥ 31 °C (P1 thermal guard)</text>
+  <text x="182" y="363" text-anchor="middle" font-size="${TYPE.body}" font-weight="600" fill="${C.green}">KrautControl auto-dims above 31 °C (P1 thermal guard)</text>
 
   <!-- Right Panel: DLI vs PPFD Chart -->
   ${panelCard({ x: 360, y: 76, width: 460, height: 300, fill: "#ffffff", title: "DLI = PPFD × Hours × 0.0036" })}
@@ -1276,7 +1276,7 @@ function buildCh08TrichomesDrying() {
     {
       x: 283,
       label: "10–30% Amber",
-      sub: "Relaxing / ripe",
+      sub: "Balanced / full ripeness",
       headFill: "url(#tr-amber)",
       headStroke: "#85420b",
       stalkFill: "url(#tr-stalk-amber)",
@@ -1340,7 +1340,7 @@ function buildCh08TrichomesDrying() {
   <text x="609" y="168" text-anchor="middle" font-size="9" fill="${C.green}">60/60 Dry (Cure 58–62%)</text>
 
   <rect x="682" y="138" width="120" height="38" rx="6" fill="${C.redSoft}" stroke="#e09898"/>
-  <text x="742" y="154" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.red}">&gt; 64% RH !</text>
+  <text x="742" y="154" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.red}">≥ 64% RH !</text>
   <text x="742" y="168" text-anchor="middle" font-size="9" fill="${C.red}">Burp / Mold Risk</text>
 
   <!-- Drying Milestones (proper hanging bullet indentation) -->
@@ -1357,7 +1357,7 @@ function buildCh08TrichomesDrying() {
   <text x="460" y="319" font-size="${TYPE.body}" fill="${C.muted}">•</text>
   <text x="470" y="319" font-size="${TYPE.body}" fill="${C.muted}">Target jar RH: 58–62% (water activity a_w ≈ 0.58–0.62)</text>
   <text x="460" y="335" font-size="${TYPE.body}" fill="${C.muted}">•</text>
-  <text x="470" y="335" font-size="${TYPE.body}" fill="${C.muted}">Automatic Burp Alert fires above 64% RH</text>
+  <text x="470" y="335" font-size="${TYPE.body}" fill="${C.muted}">Automatic Burp Alert fires at ≥ 64% RH</text>
   <text x="460" y="351" font-size="${TYPE.body}" fill="${C.muted}">•</text>
   <text x="470" y="351" font-size="${TYPE.body}" fill="${C.muted}">3–8 weeks cool &amp; dark preserves terpenes cleanly</text>
   `;
@@ -1513,14 +1513,14 @@ function buildCh10ControlTheory() {
     {
       code: "P1",
       name: "Crop & Mold Guard",
-      ex: "Flowering dark guard · dew-point & carbon/room RH cap",
+      ex: "Flowering dark guard · dew-point/mold & ΔVWC guard",
       col: "#cc5a16",
       bg: "#feede2",
     },
     {
       code: "P2",
       name: "Equipment & Filter Guard",
-      ex: "Compressor min-cycle · empty tank · ΔVWC guard",
+      ex: "Compressor min-cycle · empty tank · dry-run guard",
       col: "#b5810e",
       bg: "#fef5dd",
     },
