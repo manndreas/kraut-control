@@ -189,7 +189,7 @@ export const JOURNAL_CARD_I18N = {
   "de": {
     "title": "Grow-Tagebuch & Verlauf",
     "loading": "Grow-Tagebuch wird geladen…",
-    "empty_no_growbox": "Keine geladene KrautControl-Growbox gefunden.",
+    "empty_no_growbox": "Keine aktive KrautControl-Growbox geladen.",
     "empty_timeline": "Für diesen Durchgang liegen noch keine Tagebuch-Einträge oder Meilensteine vor.",
     "run_switcher_label": "Durchgang auswählen",
     "status_active": "Aktiv",

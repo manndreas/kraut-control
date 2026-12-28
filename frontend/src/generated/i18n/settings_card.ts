@@ -241,7 +241,7 @@ export const SETTINGS_CARD_I18N = {
     "import_file_error": "Datei konnte nicht gelesen werden:",
     "import_file_too_large": "Datei ist zu groß (max. 256 KB).",
     "import_textarea_label": "Einstellungs-JSON",
-    "import_err_invalid_type": "Ungültiger Werttyp.",
+    "import_err_invalid_type": "Ungültiger Datentyp.",
     "import_err_out_of_range": "Wert liegt außerhalb des erlaubten Bereichs.",
     "import_err_invalid_time": "Ungültiges Zeitformat (HH:MM erwartet).",
     "import_err_invalid_option": "Option ist nicht zulässig.",
