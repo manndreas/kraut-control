@@ -6,6 +6,7 @@ import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import AsyncMock, patch
 
@@ -1191,8 +1192,8 @@ async def test_scheduled_snapshot_cadence_guards_non_finite_and_recheck_abort(
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            return_value=1_000.0,
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: 1_000.0),
         ),
         patch_camera_fetch(new=_fetch_mid_fails),
     ):
@@ -1231,8 +1232,8 @@ async def test_scheduled_snapshot_cadence_guards_non_finite_and_recheck_abort(
         notify_mock as mock_notify,
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            return_value=1_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 10.0,
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: 1_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 10.0),
         ),
         patch_camera_fetch(make_jpeg_bytes()),
         patch.object(coord.store, "async_save", side_effect=_fail_second_save),
@@ -1259,8 +1260,8 @@ async def test_scheduled_snapshot_cadence_guards_non_finite_and_recheck_abort(
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            return_value=1_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 5.0,
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: 1_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 5.0),
         ),
     ):
         due = list(

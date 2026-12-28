@@ -1678,10 +1678,10 @@ async def test_journal_snapshot_http_caching_zip_cleanup_and_timestamp_guards(
     # _write_export_zip_to_tempfile skips vanished/unreadable files gracefully
     orig_open = os.open
 
-    def _flaky_open(path: Any, flags: int, mode: int = 0o777) -> int:
+    def _flaky_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
         if str(path).endswith("day012_s2.jpg"):
             raise FileNotFoundError("vanished during zip")
-        return orig_open(path, flags, mode)
+        return orig_open(path, flags, *args, **kwargs)
 
     with patch("custom_components.kraut_control.frontend.export_zip_view.os.open", new=_flaky_open):
         zip_tmp, zip_size = _write_export_zip_to_tempfile(
