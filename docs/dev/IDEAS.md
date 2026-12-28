@@ -11,7 +11,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#53`; *next free ID: `#54`*) so
+- **IDs are permanent and monotonic** (`#2..#55`; *next free ID: `#56`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -49,7 +49,9 @@ and post-`v1.0` subsystems.
 | **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` | — |
 | **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
 | **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` | — |
-| **P3** | **#53** | Frontend / UX | Align dashboard look more closely with Home Assistant (hover states, paddings/margins, text and icon sizes, other styling levers); applies to both repos | `M` | `Medium` | Related: `TD-40` (HA version targets); meltem-ha `TODO-35` |
+| **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Plan: `plans/2026-12-28_UI_REDESIGN_MATERIAL3.md`; prerequisites `TD-41`, `TD-43`; meltem-ha `#15` (pilot) |
+| **P3** | **#54** | Cockpit / UX | Priority badge tooltip: show the explanation of the inactive `P0`–`P4` tiers on hover/focus/tap | `S` | `Low` | `kc-priority-badge` (status, actuators, overview cards); Stage 2 per-tier live state `M` |
+| **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 04/05, EC calculator, run metadata; related `#3` |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -677,7 +679,30 @@ and post-`v1.0` subsystems.
 
 ### 53. Align the Dashboard Look More Closely with Home Assistant (both repos)
 
-- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Medium`
+- **Priority:** `P1` · **Effort:** `L` · **Risk:** `Medium` · **Status:** prepared, design plan in [plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md); next step Phase 0/1 (reference screenshots + interactive prototype)
+- **Update 2026-12-28 (user request, Material 3 redesign, same as meltem-ha `#15`):**
+  - Scope widened to a general design update: fewer borders, tonal surfaces,
+    modern Material 3 / HA tile-card look that still blends in seamlessly with
+    HA, combined with the open UX fine-tuning items. Three inspiration mockups
+    (Lung Room view, Field Guide diagnosis, cockpit overview) are stored in
+    [plans/ui-redesign/](plans/ui-redesign/).
+  - Process (as in meltem-ha): baseline + native HA references (needs `TD-41`
+    mobile viewports and `TD-43` equipment-level fixtures) → interactive
+    prototype with switchable variants → joint review → exact style
+    guide/token update → foundation slice (tokens, primitives, tooltip,
+    priority badge) → parallel per-card agents (7 slices) → parallel review
+    by angle.
+  - Recommendation: decide the design language **once for both repos** (joint
+    prototype, shared token values); implement meltem-ha first as the smaller
+    pilot, then kraut-control.
+  - Absorbs the visual items `UX-12`, `UX-13`, `UX-14`, `UX-17`, `UX-20`,
+    `UX-21`, `UX-22`, `UX-23`, `UX-24`, `UX-26`, `UX-28`, `UX-31` and the ideas
+    `#43`, `#44`, `#45`, `#49`, `#52`, `#54`; functional `UX` items stay
+    separate (list in the plan).
+  - Overall assessment (score `B+`): high benefit (visible quality, HA-native
+    feel, clears a large part of the open UX list), `L` effort (kraut-control has
+    by far the larger UI surface), medium risk (every card, contrast tokens,
+    screenshots/snapshots).
 - **User wish (2026-12-27, both repos):** The look of the dashboards should lean a
   bit more on Home Assistant itself, e.g. hover states, paddings/margins, text and
   icon sizes, and many other adjustment points.
@@ -732,3 +757,91 @@ and post-`v1.0` subsystems.
   - Which items from the wish are felt most (hover, spacing, sizes, or others you
     noticed)? Concrete examples would help scoping.
   - Should this be one cross-repo effort, or per card as part of other reviews?
+
+### 54. Priority Badge Tooltip: Explain the Inactive `P0`–`P4` Tiers on Hover
+
+- **Priority:** `P3` · **Effort:** `S` (Stage 2: `M`) · **Risk:** `Low`
+- **User wish (2026-12-28):** In the `P0`–`P5` tooltip, show a hover explanation
+  for the other, inactive tiers too. *(Note: the stack has five tiers,
+  `P0`–`P4`; the header reads "Priority {rank} of 5".)*
+- **Current state (code, 2026-12-28):**
+  - `frontend/src/components/priority_badge.ts` (`<kc-priority-badge>`, used in
+    the status, actuators, and overview cards) renders a rich `<kc-tooltip>`
+    with the header, a list of all five tiers (dot, code, short label
+    `prio_pX_short`), **only the active tier's** long text (`prio_pX` or the
+    `detail` property), and the field guide link (chapter 10).
+  - The inactive rows are plain `<li>` elements without interaction; their
+    explanations (`prio_p0`..`prio_p4`) already exist in
+    `generated/i18n/status_card.ts` (EN/DE), so no new texts are needed.
+  - `<kc-tooltip rich>` is already hoverable (WCAG 1.4.13: stays open while the
+    pointer is over the bubble) and allows interactive content (link button),
+    so rows can become interactive inside it.
+- **Proposal:**
+  - **Stage 1 (`S`):** hover, keyboard focus, or tap on a stack row shows that
+    tier's long text in the existing detail area (with a small label "active"
+    vs. "preview"); leaving the row or closing the tooltip falls back to the
+    active tier. Rows become focusable (`button` or `tabindex`, arrow-key
+    navigation), with `aria-controls`/`aria-live="polite"` on the detail area.
+    The tooltip height should stay stable (reserve the height of the longest
+    text or let it grow only once) so the bubble does not jump or flip while
+    the pointer moves.
+  - **Stage 2 (optional, `M`):** per-tier live status in the rows (e.g.
+    "P0: no alarm", "P2: compressor guard, 3 min remaining"). Needs a WS payload
+    extension (`schemas/` → `ws_types.ts`) and is more valuable for
+    understanding *why* a lower tier is not acting.
+- **Assessment (score `B`):**
+  - Pros: makes the non-negotiable `P0`–`P4` hierarchy understandable without
+    leaving the cockpit; reuses existing texts and component; small, local
+    change in one shared component (all three cards benefit).
+  - Cons / risks: hover does not exist on touch devices (tap must work, and
+    nested interaction inside a tooltip needs careful focus/Escape handling);
+    the tooltip gets busier, so keep the active tier visually dominant; changing
+    height can make the bubble jump or flip; browser tests for keyboard/touch
+    and `css_parity` need updates.
+- **Open questions:**
+  - Detail area swaps on hover (recommended), or show all five explanations
+    as an accordion?
+  - Is Stage 2 (live per-tier status) wanted?
+
+### 55. Brand Feeding Schedules, Soil Pre-Fertilization, and Dosing Tips
+
+- **Priority:** `P3` · **Effort:** `L` (staged; a docs-only first step `S`–`M`) · **Risk:** `Medium` (advice accuracy, data upkeep) · **Status:** idea only, no plan yet (user wish 2026-12-28)
+- **User wish:** Add feeding schedules (base nutrients, Cal-Mag, others) of common
+  brands (BioBizz, Canna, Plagron, …) to the guide. Possibly combine them with
+  the selected soil (unfertilized, lightly, normally pre-fertilized, or even a
+  branded soil product) and give feeding tips and dosages when soil and
+  fertilizer are known. Allow combining products from different
+  manufacturers.
+- **Current state (2026-12-28):**
+  - Guide chapter 05 (*Nutrients, pH & EC*) is deliberately brand-neutral and
+    anti-marketing; it recommends starting at `50–70 %` of the manufacturer
+    schedule, since many charts assume `1,000+ µmol/m²/s` with CO₂. Chapter 04
+    covers substrates and the built-in substrate profiles.
+  - The field guide has an EC calculator; irrigation zones have a
+    `substrate_type`, runs only a free-text `substrate_note`; tank EC/pH are
+    read-only telemetry. No product, schedule, or feeding-log data model exists.
+- **Initial assessment (score `B`, worth it if staged):**
+  - Pros: high everyday value, especially for beginners ("what and how much to
+    feed this week?"); KrautControl already knows phase, phase day, substrate,
+    and light (DLI), so it can put a schedule in context; journal/export could
+    record feedings.
+  - Key design hint: do not copy brand charts as the core. Model products by
+    their **declared label analysis** (N-P-K, Ca, Mg, form, mineral vs.
+    organic) and optional published EC per ml/L. Then any brand combination can
+    be computed (resulting ppm/EC for mineral products) and checked against the
+    guide's evidence-based target ranges and antagonism rules; manufacturer
+    charts only appear as a sourced reference. Organic liquids and pre-fertilized
+    soils need their own rules (EC not meaningful; "weeks covered" by the soil).
+  - Cons / risks: brands change products and charts often (regional variants,
+    discontinued lines), so the catalog needs versioning, source URLs, retrieval
+    dates, and a contribution path; wrong dosing can cost a harvest, so
+    disclaimers and the `50–70 %` start factor are mandatory; trademarks may only
+    be used nominatively (no logos), and chart tables should be linked rather
+    than copied; it can conflict with the guide's neutral tone if it turns into a
+    brand database. Automatic dosing stays out of scope (`#3`, `P0` safety plan).
+- **Open questions:**
+  - Guide content only, an interactive calculator, or full run integration
+    (feeding plan per run, "today's feed" hint, journal entry)?
+  - Which brands, substrates (soil, coco, hydro), and regions first?
+  - Brand soil presets with "weeks until first feed", or only pre-fertilization
+    classes?
