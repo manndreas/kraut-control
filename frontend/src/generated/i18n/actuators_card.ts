@@ -137,7 +137,7 @@ export const ACTUATORS_CARD_I18N = {
     "limit_drying_cap": "Begrenzt: Trocknung {pct} %",
     "limit_lung_room_cap": "Begrenzt: Raum {pct} %",
     "limit_light_max": "Begrenzt: max. {pct} %",
-    "limit_light_min_dim": "Begrenzt: Min.-Dim {pct} %",
+    "limit_light_min_dim": "Begrenzt: Min.-Dimmung {pct} %",
     "limit_tooltip": "Unbegrenztes Ziel: {target} % (durch aktives Limit auf {applied} % begrenzt)",
     "limit_safety_purge_tooltip": "Sicherheits-Lüftung durch das eingestellte Maximum auf {applied} % statt {target} % begrenzt",
     "limit_open_setting": "Einstellung öffnen",

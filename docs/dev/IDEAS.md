@@ -11,13 +11,13 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#65`; *next free ID: `#66`*) so
+- **IDs are permanent and monotonic** (`#2..#72`; *next free ID: `#73`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
 - **Promoting an idea:** Compact `S`/`M` slices can be built directly on a
   feature branch (`feat/<topic>`). Larger multi-slice subsystems — and **all**
-  `P0` safety features (`#3`, `#5` Stage 3, `#8` Stage 2) — require a dedicated
+  `P0` safety features (`#3`, `#5` Stage 3, `#8` Stage 2, `#66`) — require a dedicated
   vertical-slice plan under [plans/](./plans/README.md) first.
 - **Closing an idea:** Once shipped, add a user-facing entry to
   [CHANGELOG.md](../../CHANGELOG.md), record any durable design decision in
@@ -41,6 +41,9 @@ and post-`v1.0` subsystems.
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
 | **P2** | **#63** | Support / DX | "Report a problem" button: prefilled GitHub issue with versions and a redacted diagnostics summary | `S` | `Low` | cross-repo; meltem-ha `#27` |
+| **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
+| **P2** | **#67** | Sensing | Temperature/RH calibration offsets per sensor with a guided salt test (NaCl ≈ 75 % RH, MgCl₂ ≈ 33 % RH) | `S`–`M` | `Medium` | proposal 2026-12-28; today only nominal PPFD can be calibrated |
+| **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#40** | Settings Hub / UX | Hardware wiring overview in the Settings Hub (read-only; editing stays in native HA flows) | `S` | `Low` | `ADR-12`, `ADR-13` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -62,6 +65,10 @@ and post-`v1.0` subsystems.
 | **P3** | **#62** | Frontend / Cross-repo | Shared design tokens and primitives after the redesign (shared package or synced copies with a parity check) | `L` | `Medium` | decide in joint `#53` phases 0–3; meltem-ha `#26` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
+| **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
+| **P3** | **#69** | Phases / Workflow | Mother plants and clones: rooting/propagation phase (humidity dome) and a mother-plant mode (permanent veg, no run end) | `M`–`L` | `Medium` | proposal 2026-12-28; `GrowthPhase` starts at seedling |
+| **P3** | **#70** | Planning / Climate | Weather-forecast planning: recommend shifting the light period to night or pre-cooling before a heat wave | `M` | `Low` | proposal 2026-12-28; builds on archived `#37` (manual night shift) |
+| **P3** | **#72** | Maintenance | Persistent maintenance history (carbon filter replacements with hours at change, plus optional tasks such as humidifier/fan cleaning, probe calibration, tent cleaning) with optional reminders | `S`–`M` | `Low` | proposal 2026-12-28; meltem-ha `#34`; today only a logbook activity |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -1037,3 +1044,171 @@ and post-`v1.0` subsystems.
     source (no duplicated content); developer docs stay out.
 - **Next step:** inventory existing user docs, define a shared navigation,
   prototype with one repo.
+
+### 66. Smoke and Heat Detector Coupling (`P0` Fire Shutdown)
+
+- **Priority:** `P2` · **Effort:** `M` · **Risk:** `High` (`P0` safety) · **Status:** open (proposal 2026-12-28); **requires a dedicated `P0` safety plan** under [plans/](./plans/README.md) before implementation; counterpart: meltem-ha `#35` (all ventilation units off on alarm)
+- **Idea:**
+  - Optional binding of one or more HA smoke, heat, or fire detector entities
+    (`binary_sensor` with device class `smoke`/`heat`, or a temperature probe
+    with a hard fire threshold) per growbox and Lung Room.
+  - On alarm: immediate `P0` shutdown of heat and ignition sources (heater,
+    grow light, humidifier, irrigation pump), a decision on the exhaust (off to
+    avoid feeding the fire vs. on to clear smoke; default and rationale go
+    into the plan), a latched fault that needs manual acknowledgement, and a
+    critical notification (extend the `critical_safety_alerts` blueprint).
+- **Current state:** the engine has a `critical_over_temperature` shutdown for
+  climate control, but no detector binding; "smoke" only appears in the guide
+  (chapter 00). Grow lights, heaters, and power strips in a closed tent are a
+  real fire risk.
+- **Assessment (score `B+`):**
+  - Pros: highest-severity risk covered with hardware many users already have
+    in HA; complements `TD-49` (HA down) and `#58` (device-level fail-safe).
+  - Cons / risks: false alarms (steam, dust) must not cause damage (latched
+    shutdown is safe, but plants may suffer in the dark/cold, so the
+    acknowledgement flow must be clear); the integration only works while HA
+    runs, so it must be framed as an **additional** layer, never a substitute
+    for proper detectors, wiring, and fuses; test coverage for every
+    actuator role.
+- **Open questions:** Exhaust on or off on alarm? Also react to the HA core
+  `binary_sensor` of a generic smoke detector group? Auto-recovery or
+  manual-only?
+
+### 67. Temperature and Humidity Calibration Offsets with a Guided Salt Test
+
+- **Priority:** `P2` · **Effort:** `S`–`M` · **Risk:** `Medium` (affects all climate control) · **Status:** open (proposal 2026-12-28)
+- **Idea:**
+  - Per bound sensor (canopy, lower probe, Lung Room, leaf temperature) an
+    optional offset for temperature and relative humidity, applied before the
+    engine sees the value; shown transparently ("raw 62 %, corrected 58 %").
+  - A guided salt test in the Field Guide / Settings Hub: put the sensor with
+    saturated NaCl solution in a sealed container (≈ 75 % RH, MgCl₂ ≈ 33 %
+    for a second point), wait for equilibrium, and let KrautControl compute
+    and store the offset; remind yearly.
+- **Current state:** only the nominal PPFD can be calibrated
+  (`_calibrated_nominal_ppfd`); the existing day/night/VPD offsets shift
+  **targets**, not sensor readings. Users can build template sensors in HA,
+  which most do not.
+- **Assessment (score `B+`):**
+  - Pros: cheap hygrometers are often off by ±3–5 % RH, which shifts VPD by
+    about 0.1–0.2 kPa and moves the whole control loop; one calibration
+    improves every downstream number (VPD, dew point, mold rules).
+  - Cons / risks: a wrong offset silently degrades control (hence limits,
+    visibility, and an audit entry); offsets must apply consistently in
+    engine, charts, exports, and AI context; the salt test needs a stable
+    temperature and patience (hours).
+- **Open questions:** Single-point offset only, or two-point (offset + slope)?
+  Store per entity or per binding?
+
+### 68. Battery and Signal Warnings for Bound Wireless Sensors
+
+- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
+- **Idea:**
+  - For every bound sensor, look up battery (and, where available, signal)
+    entities of the same HA device and raise an early warning (e.g. below
+    20 % battery) before the sensor goes stale.
+  - Show it in the existing device/sensor fault area and in the critical
+    alerts blueprint as a non-critical item.
+- **Current state:** stale detection only fires after a sensor stopped
+  reporting; there is no battery handling.
+- **Assessment (score `B`):**
+  - Pros: turns a sudden control degradation into a planned battery swap;
+    small effort via the device registry.
+  - Cons / risks: battery entities differ per integration (Zigbee2MQTT, ZHA,
+    BLE) and some report only `low`/`ok`; signal quality is rarely
+    comparable across stacks, so keep it optional.
+
+### 69. Mother Plants and Clones
+
+- **Priority:** `P3` · **Effort:** `M`–`L` · **Risk:** `Medium` (store/engine) · **Status:** open (proposal 2026-12-28)
+- **Idea:**
+  - A **propagation/rooting** phase for clones (high RH under a dome, mild
+    light, warm root zone) before seedling/veg targets apply.
+  - A **mother-plant mode** for a growbox: permanent vegetative targets and
+    18/6 light without a planned run end or harvest, with journal and
+    cutting-log support ("12 cuttings taken").
+  - Optional link between a mother box and the runs started from its
+    cuttings (genetics lineage).
+- **Current state:** `GrowthPhase` covers seedling → early/late veg → stretch
+  → early/late flower → drying → curing; clones and mothers only appear in
+  guide texts.
+- **Assessment (score `B-`):**
+  - Pros: important for advanced and perpetual-harvest growers; reuses most
+    of the engine (targets per phase).
+  - Cons / risks: new phase affects phase plan, energy forecast, harvest
+    assistant, exports, and stores (migration); mother mode breaks the
+    "run has an end" assumption; high-RH propagation conflicts with mold
+    rules (needs phase-aware thresholds, see `CG-29`).
+- **Open questions:** New phase vs. a run type? Lineage tracking needed?
+
+### 70. Weather-Forecast Planning (Heat Waves)
+
+- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` (recommendations only) · **Status:** open (proposal 2026-12-28)
+- **Idea:**
+  - Read the forecast of a configured HA `weather` entity
+    (`weather.get_forecasts`) and warn a few days ahead when outdoor or room
+    temperatures will likely exceed what the cooling capacity can handle
+    (capacity diagnostics already exist).
+  - Recommend actions: shift the light period into the night (using the
+    existing gradual night-shift from archived `#37`), dim the lamp, pre-cool
+    the Lung Room, or plan the flip/harvest around the heat.
+- **Current state:** an outdoor weather entity is only an optional auxiliary
+  input; the gradual light shift exists but is manual and not
+  forecast-driven.
+- **Assessment (score `B-`):**
+  - Pros: summer heat is one of the most common indoor problems; acting days
+    ahead avoids stress during sensitive phases.
+  - Cons / risks: forecast quality varies; indoor temperature depends on the
+    building, so recommendations must be conservative; never shift the light
+    automatically in flower without explicit consent (dark-period guard).
+- **Open questions:** Recommendation only, or an opt-in automatic gradual
+  shift in veg?
+
+### 71. Actuator Check (Self-Test per Device)
+
+- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Medium` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#33`)
+- **Idea:**
+  - An opt-in "check devices" action (Settings Hub or setup advisor) that
+    pauses the controller (inspection-like state), then switches each bound
+    actuator briefly on/off (or to a test level) one after another and
+    verifies: (a) the HA entity state follows, (b) the bound power/energy
+    sensor shows a plausible draw (where available), (c) optionally a
+    qualitative climate response (e.g. exhaust → RH/temperature trend,
+    heater → temperature rise) over a short window.
+  - Report per device (OK / no state feedback / no power draw / no effect)
+    in the dashboard and diagnostics; restore the previous state and resume
+    control afterwards.
+- **Assessment (score `B+`):**
+  - Pros: catches wrong bindings, dead plugs, swapped entities, and
+    undersized devices right after setup or after hardware changes; useful
+    for support (attach to issues, `#63`); complements the capacity
+    diagnostics.
+  - Cons / risks: real switching, so `P0` guards must stay authoritative (no
+    grow light in the flowering dark period, no irrigation pulse without the
+    flood-safety rules, no heater test above limits); climate responses are
+    slow and noisy (keep them optional and qualitative); power checks depend
+    on bound power sensors (`#2`).
+- **Next step:** define the test sequence and per-role safety rules; prototype
+  with the demo fixtures.
+
+### 72. Persistent Maintenance History
+
+- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#34`)
+- **Idea:**
+  - Store maintenance events persistently in the integration store instead of
+    only as a logbook activity: carbon filter replacements (date and weighted
+    hours at the time of change, from `reset_carbon_filter_wear`) and
+    optional user tasks such as humidifier cleaning, fan cleaning, pH/EC probe
+    calibration, or tent cleaning between runs.
+  - Show "last done on …" and a short history (e.g. in the Settings Hub or
+    the run card), optionally with interval reminders (triggers/alerts).
+- **Assessment (score `B`):**
+  - Pros: today the carbon filter replacement only emits a
+    `carbon_filter_replaced` activity, which disappears with the recorder
+    retention; a history shows real filter lifetimes (useful to tune the
+    `8,000 h` expectation) and builds good maintenance habits.
+  - Cons / risks: store schema change (migration); keep the task list short
+    and optional to avoid nagging; reminders must not mix with `P0`/`P1`
+    alerts.
+- **Open questions:** Which tasks by default? Reminders as alerts, triggers,
+  or both?

@@ -85,12 +85,12 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   );
   assert.deepEqual(terms, sortedCopy);
 
-  // Hyphen/space-normalized search: "Pre-Dark-Purge" finds "Pre-Dark Purge"
+  // Hyphen/space-normalized search: "Pre-Dark Purge" finds "Pre-Dark-Purge"
   const searchInput = mustEl<HTMLInputElement>(root.getElementById("in-search"), "#in-search");
-  searchInput.value = "Pre-Dark-Purge";
+  searchInput.value = "Pre-Dark Purge";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
-  assert.ok(root.querySelector('[data-glossary-term="Pre-Dark Purge"]'));
+  assert.ok(root.querySelector('[data-glossary-term="Pre-Dark-Purge"]'));
 
   // Umlaut-tolerant search: "Naehrstoffbrand" finds "Nährstoffbrand (Blattspitzen)"
   searchInput.value = "Naehrstoffbrand";

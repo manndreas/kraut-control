@@ -2068,7 +2068,7 @@
                           dict({
                             'code': 'add_leak_sensor',
                             'priority': 'P0',
-                            'reason': 'Aktive Bewässerung ist ohne verknüpften Wasserlecksensor konfiguriert – ein günstiger Boden-Lecksensor schaltet sofortigen P0-Pumpen-/Ventilstopp frei.',
+                            'reason': 'Die automatische Bewässerung ist ohne verknüpften Wasserlecksensor eingerichtet – ein günstiger Boden-Lecksensor ermöglicht den sofortigen P0-Notstopp für Pumpen und Ventile.',
                             'title': 'Boden-Wasserlecksensor (P0-Flutschutz)',
                           }),
                         ]),

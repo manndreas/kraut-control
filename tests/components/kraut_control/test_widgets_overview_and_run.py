@@ -1095,7 +1095,7 @@ async def test_growbox_overview_irrigation_warnings_dark_leak_and_missing_light(
         assert frac_res["metrics"]["rh"]["status"] == "above_ceiling"
         cond_alert = next(a for a in frac_res["alerts"] if a["kind"] == "condensation_risk")
         assert "52,5\u00a0%" in cond_alert["detail"]
-        assert "Taupunkt-Abstand" in cond_alert["detail"]
+        assert "Taupunktabstand" in cond_alert["detail"]
 
         # Missing light adapter reports unavailable=True & is_on=False (never substitutes schedule)
         saved_adapters = dict(coord.adapters)
