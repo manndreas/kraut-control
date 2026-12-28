@@ -11,7 +11,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#61`; *next free ID: `#62`*) so
+- **IDs are permanent and monotonic** (`#2..#65`; *next free ID: `#66`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -40,6 +40,7 @@ and post-`v1.0` subsystems.
 | **P2** | **#47** | Release / DX | Release checklist for maintainers and agents (idea only, not yet written) | `S` | `Low` | Related: `TD-41` (screenshots), `TD-42` (release scripts), `#7` (Marketplace submission) |
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
+| **P2** | **#63** | Support / DX | "Report a problem" button: prefilled GitHub issue with versions and a redacted diagnostics summary | `S` | `Low` | cross-repo; meltem-ha `#27` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#40** | Settings Hub / UX | Hardware wiring overview in the Settings Hub (read-only; editing stays in native HA flows) | `S` | `Low` | `ADR-12`, `ADR-13` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -58,6 +59,9 @@ and post-`v1.0` subsystems.
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
 | **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
+| **P3** | **#62** | Frontend / Cross-repo | Shared design tokens and primitives after the redesign (shared package or synced copies with a parity check) | `L` | `Medium` | decide in joint `#53` phases 0–3; meltem-ha `#26` |
+| **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
+| **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -961,3 +965,75 @@ and post-`v1.0` subsystems.
     `P0`–`P4` hierarchy.
 - **Next step:** decide during the `#53` design phase which parts belong to
   the redesign scope.
+
+### 62. Shared Design Tokens and Primitives After the Redesign
+
+- **Priority:** `P3` · **Effort:** `L` · **Risk:** `Medium` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#26`)
+- **Idea:**
+  - After (or during) the joint `#53` / meltem-ha `#15` redesign, keep design
+    tokens (colors, spacing, radii, typography, motion) and common
+    primitives (chips, segmented buttons, sliders, chart frame, tooltips,
+    section headers) in one place instead of building and maintaining them
+    twice.
+  - Options: (a) a small shared npm package consumed by both bundles, (b)
+    synchronized copies with a CI parity check (similar to the existing
+    `css_parity` tests), (c) shared tokens only, primitives per repo.
+- **Assessment (score `B`):**
+  - Pros: the redesign is done once; both integrations stay visually
+    consistent; primitive fixes land in both.
+  - Cons / risks: coupling of release cycles; versioning and publishing
+    overhead for a package; repo-specific components (Field Guide, journal,
+    camera) must not leak into the shared layer.
+- **Next step:** decide the option in the joint redesign phases 0–3; start
+  with tokens (low risk), then primitives.
+
+### 63. "Report a Problem" Button with a Prefilled GitHub Issue
+
+- **Priority:** `P2` · **Effort:** `S` · **Risk:** `Low` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#27`)
+- **Idea:**
+  - A button (Settings Hub, diagnostics area, or repairs) that opens a new
+    GitHub issue with a prefilled template: integration version, HA version,
+    installation type, configured modules (growbox, Lung Room, irrigation,
+    camera, AI), active faults and repairs.
+  - Points the user to the full diagnostics download for attaching.
+- **Assessment (score `B+`):**
+  - Pros: fewer round trips on issues; small effort; reuses diagnostics data.
+  - Cons / risks: must never include personal or sensitive data in the URL
+    (no API keys, camera URLs, entity or room names unless opted in); URL
+    length limits (short summary, diagnostics attached separately).
+- **Open questions:** Where to place it? Include names (opt-in)?
+
+### 64. "What's New" Hint After Updates
+
+- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#28`)
+- **Idea:**
+  - After an update, show a small dismissible hint in the dashboard with the
+    two or three user-facing highlights of the new version and a link to the
+    full changelog. Remember the last seen version per user.
+- **Assessment (score `B-`):**
+  - Pros: new features are actually noticed, especially with silent HACS
+    updates; can link to the matching Field Guide chapter.
+  - Cons / risks: must not nag (one hint per version, easy to dismiss,
+    option to disable); highlights need curating per release (part of the
+    release checklist `#47`) and translation.
+- **Open questions:** Per-user or per-installation? Source of highlights: a
+  short section in `CHANGELOG.md` or a separate file?
+
+### 65. User Documentation Website
+
+- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#29`)
+- **Idea:**
+  - Publish the user documentation (installation, configuration, dashboard,
+    automations/blueprints, FAQ, troubleshooting) as a website, e.g. MkDocs
+    Material on GitHub Pages, built from the existing `docs/` in CI, German
+    and English, with search and screenshots.
+  - Same structure and look in both repos. The Field Guide stays in the
+    dashboard; the site may link to or mirror its chapters from
+    `docs/guide/`.
+- **Assessment (score `B-`):**
+  - Pros: easier to read and search than README and loose Markdown files;
+    good target for help links, repairs, and "Report a problem".
+  - Cons / risks: extra build and link checks; docs must stay the single
+    source (no duplicated content); developer docs stay out.
+- **Next step:** inventory existing user docs, define a shared navigation,
+  prototype with one repo.
