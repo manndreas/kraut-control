@@ -11,7 +11,7 @@ and post-`v1.0` subsystems.
 
 ## How to Use This Backlog
 
-- **IDs are permanent and monotonic** (`#2..#70`; *next free ID: `#71`*) so
+- **IDs are permanent and monotonic** (`#2..#72`; *next free ID: `#73`*) so
   cross-references in [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md),
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md), and git history stay
   valid.
@@ -43,6 +43,7 @@ and post-`v1.0` subsystems.
 | **P2** | **#63** | Support / DX | "Report a problem" button: prefilled GitHub issue with versions and a redacted diagnostics summary | `S` | `Low` | cross-repo; meltem-ha `#27` |
 | **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
 | **P2** | **#67** | Sensing | Temperature/RH calibration offsets per sensor with a guided salt test (NaCl ≈ 75 % RH, MgCl₂ ≈ 33 % RH) | `S`–`M` | `Medium` | proposal 2026-12-28; today only nominal PPFD can be calibrated |
+| **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#40** | Settings Hub / UX | Hardware wiring overview in the Settings Hub (read-only; editing stays in native HA flows) | `S` | `Low` | `ADR-12`, `ADR-13` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -67,6 +68,7 @@ and post-`v1.0` subsystems.
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
 | **P3** | **#69** | Phases / Workflow | Mother plants and clones: rooting/propagation phase (humidity dome) and a mother-plant mode (permanent veg, no run end) | `M`–`L` | `Medium` | proposal 2026-12-28; `GrowthPhase` starts at seedling |
 | **P3** | **#70** | Planning / Climate | Weather-forecast planning: recommend shifting the light period to night or pre-cooling before a heat wave | `M` | `Low` | proposal 2026-12-28; builds on archived `#37` (manual night shift) |
+| **P3** | **#72** | Maintenance | Persistent maintenance history (carbon filter replacements with hours at change, plus optional tasks such as humidifier/fan cleaning, probe calibration, tent cleaning) with optional reminders | `S`–`M` | `Low` | proposal 2026-12-28; meltem-ha `#34`; today only a logbook activity |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
 | **P4** | **#5 (Stage 3)** | Irrigation | Multi-plant irrigation: shared `master_pump` & sequential zone queue | `L` | `High` | Stages 1–2 shipped; requires dedicated `P0` flood-safety plan |
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
@@ -1161,3 +1163,52 @@ and post-`v1.0` subsystems.
     automatically in flower without explicit consent (dark-period guard).
 - **Open questions:** Recommendation only, or an opt-in automatic gradual
   shift in veg?
+
+### 71. Actuator Check (Self-Test per Device)
+
+- **Priority:** `P2` · **Effort:** `M` · **Risk:** `Medium` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#33`)
+- **Idea:**
+  - An opt-in "check devices" action (Settings Hub or setup advisor) that
+    pauses the controller (inspection-like state), then switches each bound
+    actuator briefly on/off (or to a test level) one after another and
+    verifies: (a) the HA entity state follows, (b) the bound power/energy
+    sensor shows a plausible draw (where available), (c) optionally a
+    qualitative climate response (e.g. exhaust → RH/temperature trend,
+    heater → temperature rise) over a short window.
+  - Report per device (OK / no state feedback / no power draw / no effect)
+    in the dashboard and diagnostics; restore the previous state and resume
+    control afterwards.
+- **Assessment (score `B+`):**
+  - Pros: catches wrong bindings, dead plugs, swapped entities, and
+    undersized devices right after setup or after hardware changes; useful
+    for support (attach to issues, `#63`); complements the capacity
+    diagnostics.
+  - Cons / risks: real switching, so `P0` guards must stay authoritative (no
+    grow light in the flowering dark period, no irrigation pulse without the
+    flood-safety rules, no heater test above limits); climate responses are
+    slow and noisy (keep them optional and qualitative); power checks depend
+    on bound power sensors (`#2`).
+- **Next step:** define the test sequence and per-role safety rules; prototype
+  with the demo fixtures.
+
+### 72. Persistent Maintenance History
+
+- **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28; counterpart: meltem-ha `#34`)
+- **Idea:**
+  - Store maintenance events persistently in the integration store instead of
+    only as a logbook activity: carbon filter replacements (date and weighted
+    hours at the time of change, from `reset_carbon_filter_wear`) and
+    optional user tasks such as humidifier cleaning, fan cleaning, pH/EC probe
+    calibration, or tent cleaning between runs.
+  - Show "last done on …" and a short history (e.g. in the Settings Hub or
+    the run card), optionally with interval reminders (triggers/alerts).
+- **Assessment (score `B`):**
+  - Pros: today the carbon filter replacement only emits a
+    `carbon_filter_replaced` activity, which disappears with the recorder
+    retention; a history shows real filter lifetimes (useful to tune the
+    `8,000 h` expectation) and builds good maintenance habits.
+  - Cons / risks: store schema change (migration); keep the task list short
+    and optional to avoid nagging; reminders must not mix with `P0`/`P1`
+    alerts.
+- **Open questions:** Which tasks by default? Reminders as alerts, triggers,
+  or both?
