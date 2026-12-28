@@ -722,7 +722,7 @@
       },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
-        "reason": "Die Luftfeuchte am Blätterdach lag {pct} % der letzten {observed} Std. über dem Zielband oder die Entfeuchtung über die Abluft war ausgelastet – ohne aktiven Luftentfeuchter."
+        "reason": "Die Luftfeuchte am Blätterdach lag {pct} % der letzten {observed} Std. über dem Zielband oder die Entfeuchtung über die Abluft war ausgelastet – ohne aktiven Luftentfeuchter."
       },
       "dehumidifier_at_capacity": {
         "title": "Luftentfeuchter am Kapazitätslimit",
@@ -2342,7 +2342,7 @@
     },
     "status": {
       "alert_detail_rh_ceiling": "{rh} % rF > max. {max} %",
-      "alert_detail_dew_spread": "Taupunktabstand {spread} °C < {min} °C",
+      "alert_detail_dew_spread": "Taupunktabstand {spread} °C < {min} °C",
       "lung_room_pre_cooling_detail": "Kühlt Lung Room zur Zelt-Unterstützung vor ({from_temp} → {target_temp} °C)",
       "lung_room_pre_cooling_target": "Kühlt Lung Room zur Zelt-Unterstützung vor ({target_temp} °C)"
     },

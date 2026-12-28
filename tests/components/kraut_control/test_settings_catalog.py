@@ -2409,7 +2409,7 @@ async def test_localized_validation_and_settings_action_errors_de(
             language="de",
         )
     assert err_no_loaded.value.code == "growbox_not_found"
-    assert err_no_loaded.value.message == "Keine geladene KrautControl-Growbox."
+    assert err_no_loaded.value.message == "Keine aktive KrautControl-Growbox geladen."
 
     with pytest.raises(SettingValidationError) as err_not_found:
         await async_update_setting_action(
