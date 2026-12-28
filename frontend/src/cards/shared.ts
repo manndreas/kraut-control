@@ -21,21 +21,29 @@ import type { HomeAssistant } from "../types.ts";
 export { isGermanLang, unrefTimer };
 
 const _SUPPORTED_LOCALE_SET: ReadonlySet<string> = new Set<string>(SUPPORTED_CARD_LOCALES);
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+function _cleanLangTag(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : "";
+}
 
 /** Resolve effective UI language from card config, HA locale, or fallback `"en"`. */
 export function resolveCardLang(
   hass: HomeAssistant | null | undefined,
-  configLanguage?: string,
+  configLanguage?: string | null,
 ): string {
-  return configLanguage || hass?.locale?.language || hass?.language || "en";
+  return (
+    _cleanLangTag(configLanguage) ||
+    _cleanLangTag(hass?.locale?.language) ||
+    _cleanLangTag(hass?.language) ||
+    "en"
+  );
 }
 
 /** Normalize an arbitrary language tag (`de-AT`, `en_US`) to a supported `CardLocale`. */
 export function normalizeCardLocale(lang: string | null | undefined): CardLocale {
-  const base = String(lang || "")
-    .trim()
-    .toLowerCase()
-    .split(/[-_]/)[0];
+  if (typeof lang !== "string") return "en";
+  const base = lang.trim().toLowerCase().split(/[-_]/)[0];
   return _SUPPORTED_LOCALE_SET.has(base) ? (base as CardLocale) : "en";
 }
 
@@ -49,13 +57,12 @@ export function tCard<K extends string>(
   key: K,
   params?: Readonly<Record<string, string | number>>,
 ): string {
-  let text = catalog[normalizeCardLocale(lang)][key];
-  if (params) {
-    for (const [paramKey, paramVal] of Object.entries(params)) {
-      text = text.replaceAll(`{${paramKey}}`, String(paramVal));
-    }
-  }
-  return text;
+  const text = catalog[normalizeCardLocale(lang)][key];
+  if (!params) return text;
+  // Single-pass callback replacement avoids `$&`/`$$` substitution quirks and nested `{token}` expansion.
+  return text.replace(/\{([^{}]+)\}/g, (match, paramKey: string) =>
+    Object.hasOwn(params, paramKey) ? String(params[paramKey]) : match,
+  );
 }
 
 /**
@@ -75,9 +82,17 @@ export function buildStandardWsParams(
   config: { growbox?: string; entity?: string },
 ): Record<string, unknown> {
   const params: Record<string, unknown> = { language: lang };
-  if (config.growbox) params.growbox = config.growbox;
-  if (config.entity) params.entity_id = config.entity;
+  const growbox = config.growbox?.trim();
+  const entity = config.entity?.trim();
+  if (growbox) params.growbox = growbox;
+  if (entity) params.entity_id = entity;
   return params;
+}
+
+function _normalizeGuidePathValue(raw: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed || null;
 }
 
 /**
@@ -88,16 +103,17 @@ export function resolveFieldGuidePath(
   config: { field_guide_path?: string | null },
   fallbackSource?: { field_guide_path?: string | null } | string | null,
 ): string | null | undefined {
-  if ("field_guide_path" in config) {
-    const raw = config.field_guide_path;
-    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  if (config.field_guide_path !== undefined) {
+    return _normalizeGuidePathValue(config.field_guide_path);
   }
   if (fallbackSource && typeof fallbackSource === "object") {
-    if ("field_guide_path" in fallbackSource) {
-      const raw = fallbackSource.field_guide_path;
-      return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    if (fallbackSource.field_guide_path !== undefined) {
+      return _normalizeGuidePathValue(fallbackSource.field_guide_path);
     }
     return undefined;
+  }
+  if (typeof fallbackSource === "string") {
+    return _normalizeGuidePathValue(fallbackSource);
   }
   return fallbackSource;
 }
@@ -108,19 +124,28 @@ export function resolveFieldGuidePath(
  */
 export function quantizePowerState(rawState: string | undefined): string {
   if (rawState === undefined) return "";
-  const num = Number(rawState);
-  if (Number.isFinite(num)) {
-    return String(Math.round(num * 2) / 2);
+  const trimmed = rawState.trim();
+  if (!trimmed) return "";
+  const quantized = Math.round(Number(trimmed) * 2) / 2;
+  if (Number.isFinite(quantized)) {
+    return String(quantized);
   }
   return rawState;
 }
 
 /** Open Home Assistant's native more-info dialog for an entity from a card host. */
 export function dispatchMoreInfo(host: EventTarget, entityId: string | null | undefined): void {
-  if (!entityId) return;
+  const cleanEntityId = typeof entityId === "string" ? entityId.trim() : "";
+  if (
+    !cleanEntityId ||
+    typeof CustomEvent !== "function" ||
+    typeof host?.dispatchEvent !== "function"
+  ) {
+    return;
+  }
   host.dispatchEvent(
     new CustomEvent("hass-more-info", {
-      detail: { entityId },
+      detail: { entityId: cleanEntityId },
       bubbles: true,
       // Must be composed so the event crosses Shadow DOM up to HA's root listener.
       composed: true,
@@ -128,18 +153,45 @@ export function dispatchMoreInfo(host: EventTarget, entityId: string | null | un
   );
 }
 
+function _hasUnsafeNavigationChars(value: string): boolean {
+  if (/\s/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _isUnsafeNavigationTarget(cleanTarget: string): boolean {
+  return _hasUnsafeNavigationChars(cleanTarget) || _URI_SCHEME_RE.test(cleanTarget);
+}
+
+function _safeFallbackPathname(currentPathname: string): string {
+  const raw = typeof currentPathname === "string" ? currentPathname.trim() : "";
+  if (!raw || _isUnsafeNavigationTarget(raw)) {
+    return "/";
+  }
+  return raw.startsWith("/") ? `/${raw.replace(/^\/+/, "")}` : `/${raw}`;
+}
+
 /**
  * Resolve a relative Lovelace view path (e.g. `field-guide` or `growbox-andi-journal`)
  * against the active dashboard URL (`/kraut-control/growbox-andi` -> `/kraut-control/field-guide`).
  */
 export function resolveNavigationPath(currentPathname: string, targetPath: string): string {
-  const cleanTarget = targetPath.trim();
-  if (!cleanTarget) return currentPathname || "/";
+  const safeCurrent = _safeFallbackPathname(currentPathname);
+  const cleanTarget = typeof targetPath === "string" ? targetPath.trim() : "";
+  if (!cleanTarget || _isUnsafeNavigationTarget(cleanTarget)) {
+    return safeCurrent;
+  }
   if (cleanTarget.startsWith("/")) {
-    // Collapse leading `//...` so protocol-relative paths never trigger pushState SecurityError
+    // Collapse leading `//...` so protocol-relative paths never trigger pushState SecurityError.
     return `/${cleanTarget.replace(/^\/+/, "")}`;
   }
-  const trimmed = (currentPathname || "").replace(/\/+$/, "");
+  const trimmed = safeCurrent.replace(/\/+$/, "");
   const segments = trimmed.split("/").filter(Boolean);
   // Lovelace view URLs are `/<dashboard>/<view>` (replace view) or `/<dashboard>` (append view).
   if (segments.length >= 2) {
@@ -152,14 +204,23 @@ export function resolveNavigationPath(currentPathname: string, targetPath: strin
 }
 
 /** Trigger Home Assistant's client-side SPA router without a full page reload. */
-export function navigateToLovelacePath(targetPath: string | undefined): void {
-  if (!targetPath) return;
-  if (typeof window === "undefined") return;
-  const resolved = resolveNavigationPath(window.location?.pathname ?? "", targetPath);
-  if (window.history && typeof window.history.pushState === "function") {
-    window.history.pushState(null, "", resolved);
+export function navigateToLovelacePath(targetPath: string | null | undefined): void {
+  const cleanTarget = typeof targetPath === "string" ? targetPath.trim() : "";
+  if (!cleanTarget || cleanTarget.startsWith("//") || _isUnsafeNavigationTarget(cleanTarget)) {
+    return;
   }
-  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  if (typeof window === "undefined") return;
+  const resolved = resolveNavigationPath(window.location?.pathname ?? "", cleanTarget);
+  try {
+    if (window.history && typeof window.history.pushState === "function") {
+      window.history.pushState(null, "", resolved);
+    }
+  } catch {
+    return;
+  }
+  if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
 }
 
 /**
@@ -173,7 +234,7 @@ export async function callHaService(
   serviceData: Record<string, unknown> = {},
   target?: Record<string, unknown>,
 ): Promise<void> {
-  if (typeof hass.callService === "function") {
+  if (typeof hass?.callService === "function") {
     if (target) {
       await hass.callService(domain, service, serviceData, target);
     } else {
@@ -181,7 +242,7 @@ export async function callHaService(
     }
     return;
   }
-  if (typeof hass.callWS === "function") {
+  if (typeof hass?.callWS === "function") {
     const msg: Record<string, unknown> = {
       type: "call_service",
       domain,
@@ -206,7 +267,13 @@ export function escapeAttrValue(value: string): string {
   if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
     return CSS.escape(value);
   }
-  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  // Escape backslashes, quotes, and CSS string-breaking line breaks (`\n`/`\r`/`\f`).
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll('"', '\\"')
+    .replaceAll("\n", "\\a ")
+    .replaceAll("\r", "\\d ")
+    .replaceAll("\f", "\\c ");
 }
 
 export type FocusHost = ReactiveControllerHost & {
@@ -216,10 +283,18 @@ export type FocusHost = ReactiveControllerHost & {
 
 /** Schedule focus onto the first matching element in `host.shadowRoot` after `updateComplete`. */
 export function focusAfterUpdate(host: FocusHost, selector: string, guard?: () => boolean): void {
-  void host.updateComplete.then(() => {
-    if (!host.isConnected || (guard && !guard())) return;
-    host.shadowRoot?.querySelector<HTMLElement>(selector)?.focus?.();
-  });
+  void host.updateComplete.then(
+    () => {
+      if (!host.isConnected || (guard && !guard())) return;
+      const el = host.shadowRoot?.querySelector<HTMLElement>(selector);
+      if (el && typeof el.focus === "function") {
+        el.focus();
+      }
+    },
+    () => {
+      // Ignore rejected Lit update cycles so post-render focus never leaks unhandled rejections.
+    },
+  );
 }
 
 /**
@@ -231,18 +306,25 @@ export function focusFirstAvailable(
   selectors: readonly string[],
   guard?: () => boolean,
 ): void {
-  void host.updateComplete.then(() => {
-    if (!host.isConnected || (guard && !guard())) return;
-    const root = host.shadowRoot;
-    if (!root) return;
-    for (const sel of selectors) {
-      const el = root.querySelector<HTMLElement & { disabled?: boolean }>(sel);
-      if (el && !el.disabled) {
-        el.focus?.();
-        return;
+  void host.updateComplete.then(
+    () => {
+      if (!host.isConnected || (guard && !guard())) return;
+      const root = host.shadowRoot;
+      if (!root) return;
+      for (const sel of selectors) {
+        const el = root.querySelector<HTMLElement & { disabled?: boolean }>(sel);
+        if (el && !el.disabled) {
+          if (typeof el.focus === "function") {
+            el.focus();
+          }
+          return;
+        }
       }
-    }
-  });
+    },
+    () => {
+      // Ignore rejected Lit update cycles so post-render focus never leaks unhandled rejections.
+    },
+  );
 }
 
 export type RovingOrientation = "horizontal" | "vertical" | "both";
@@ -259,7 +341,7 @@ export function resolveNextTabIndex(
   orientation: RovingOrientation = "horizontal",
   rtl = false,
 ): number | null {
-  if (count <= 0) return null;
+  if (!Number.isInteger(count) || count <= 0) return null;
   const allowHoriz = orientation === "horizontal" || orientation === "both";
   const allowVert = orientation === "vertical" || orientation === "both";
   const nextHorizKey = rtl ? "ArrowLeft" : "ArrowRight";
@@ -276,21 +358,18 @@ export function resolveNextTabIndex(
 }
 
 function _isRtlTarget(target: EventTarget | null): boolean {
-  const el = target instanceof Element ? target : null;
+  const el = typeof Element !== "undefined" && target instanceof Element ? target : null;
   if (el && typeof getComputedStyle === "function" && getComputedStyle(el).direction === "rtl") {
     return true;
   }
-  const dirAttr = el?.closest?.("[dir]")?.getAttribute("dir");
+  const dirAttr = (el?.closest("[dir]")?.getAttribute("dir") ?? "").trim().toLowerCase();
   if (dirAttr) {
-    return dirAttr.toLowerCase() === "rtl";
+    return dirAttr === "rtl";
   }
-  return (
-    typeof document !== "undefined" &&
-    (document.documentElement?.dir?.toLowerCase() === "rtl" ||
-      (typeof getComputedStyle === "function" &&
-        Boolean(document.documentElement) &&
-        getComputedStyle(document.documentElement).direction === "rtl"))
-  );
+  const docEl = typeof document !== "undefined" ? document.documentElement : null;
+  if (!docEl) return false;
+  if (docEl.dir.trim().toLowerCase() === "rtl") return true;
+  return typeof getComputedStyle === "function" && getComputedStyle(docEl).direction === "rtl";
 }
 
 /**
@@ -327,8 +406,9 @@ export interface CardHeaderOptions {
 
 /** Render the standard `.kc-card-header` bar with icon, title, and optional badges. */
 export function renderCardHeader(opts: CardHeaderOptions): TemplateResult {
-  const hasBadges =
-    (opts.badges !== undefined && opts.badges !== nothing) || Boolean(opts.growboxBadge);
+  const hasCustomBadges = opts.badges !== undefined && opts.badges !== nothing;
+  const growboxBadge = opts.growboxBadge?.trim() || "";
+  const hasBadges = hasCustomBadges || Boolean(growboxBadge);
   return html`
     <div class="kc-card-header">
       <div class="kc-card-title">
@@ -339,7 +419,7 @@ export function renderCardHeader(opts: CardHeaderOptions): TemplateResult {
         hasBadges
           ? html`
             <div class="kc-card-header-badges">
-              ${opts.badges ?? html`<span class="kc-badge">${opts.growboxBadge}</span>`}
+              ${hasCustomBadges ? opts.badges : html`<span class="kc-badge">${growboxBadge}</span>`}
             </div>
           `
           : nothing
@@ -370,9 +450,9 @@ export interface DismissibleAlertOptions {
 /** Render the standard dismissible `.kc-alert` feedback banner. */
 export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateResult {
   const tone = opts.tone ?? "error";
-  const cls = ["kc-alert", `is-${tone}`, opts.extraClass].filter(Boolean).join(" ");
+  const cls = ["kc-alert", `is-${tone}`, opts.extraClass?.trim()].filter(Boolean).join(" ");
   const icon =
-    opts.icon ??
+    opts.icon?.trim() ||
     (tone === "error"
       ? "mdi:alert-circle-outline"
       : tone === "warn"
@@ -381,6 +461,8 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
           ? "mdi:check-circle-outline"
           : "mdi:information-outline");
   const role = tone === "error" ? "alert" : "status";
+  const extraActions = opts.extraActions ?? nothing;
+  const actionsClass = opts.actionsClass?.trim();
   const dismissBtn = html`
     <button
       type="button"
@@ -388,7 +470,7 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
       data-dismiss-action-error=${opts.dismissActionError ? "true" : nothing}
       data-dismiss-lightbox-error=${opts.dismissLightboxError ? "true" : nothing}
       aria-label=${opts.dismissLabel}
-      title=${opts.dismissTitle ?? nothing}
+      title=${opts.dismissTitle || nothing}
       @click=${opts.onDismiss}
     >
       <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
@@ -399,7 +481,7 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
       class=${cls}
       role=${role}
       data-action-error=${opts.dataActionError ? "" : nothing}
-      data-action-error-scope=${opts.dataActionErrorScope ?? nothing}
+      data-action-error-scope=${opts.dataActionErrorScope || nothing}
       data-lightbox-action-error=${opts.dataLightboxError ? "true" : nothing}
       data-camera-toast=${opts.dataCameraToast ?? nothing}
     >
@@ -408,9 +490,9 @@ export function renderDismissibleAlert(opts: DismissibleAlertOptions): TemplateR
         <span>${opts.message}</span>
       </span>
       ${
-        opts.actionsClass
-          ? html`<span class=${opts.actionsClass}>${opts.extraActions ?? nothing}${dismissBtn}</span>`
-          : html`${opts.extraActions ?? nothing}${dismissBtn}`
+        actionsClass
+          ? html`<span class=${actionsClass}>${extraActions}${dismissBtn}</span>`
+          : html`${extraActions}${dismissBtn}`
       }
     </div>
   `;
@@ -426,7 +508,8 @@ export interface CardErrorBoxOptions {
 
 /** Render the standard `.kc-error-box` alert banner with an explicit Retry button. */
 export function renderCardErrorBox(opts: CardErrorBoxOptions): TemplateResult {
-  const cls = opts.extraClass ? `kc-error-box ${opts.extraClass}` : "kc-error-box";
+  const extraClass = opts.extraClass?.trim();
+  const cls = extraClass ? `kc-error-box ${extraClass}` : "kc-error-box";
   return html`
     <div class=${cls} role="alert">
       <span class="kc-error-msg">
@@ -437,7 +520,7 @@ export function renderCardErrorBox(opts: CardErrorBoxOptions): TemplateResult {
         type="button"
         class="kc-retry-btn"
         data-retry="true"
-        data-action=${opts.retryAction ?? nothing}
+        data-action=${opts.retryAction || nothing}
         @click=${opts.onRetry}
       >
         <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
@@ -458,9 +541,10 @@ export interface CardEmptyStateOptions {
 /** Render the standard calm `.kc-empty-state` (or dashed `.kc-empty-box`) message. */
 export function renderCardEmptyState(opts: CardEmptyStateOptions): TemplateResult {
   const base = opts.boxed ? "kc-empty-box" : "kc-empty-state";
-  const cls = opts.extraClass ? `${base} ${opts.extraClass}` : base;
+  const extraClass = opts.extraClass?.trim();
+  const cls = extraClass ? `${base} ${extraClass}` : base;
   return html`
-    <div class=${cls} data-state=${opts.dataState ?? nothing}>
+    <div class=${cls} data-state=${opts.dataState || nothing}>
       <ha-icon icon=${opts.icon} aria-hidden="true"></ha-icon>
       <span>${opts.message}</span>
     </div>

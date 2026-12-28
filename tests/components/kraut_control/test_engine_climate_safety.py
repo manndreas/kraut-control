@@ -1586,3 +1586,411 @@ def test_empty_tank_uses_appliance_settle_time_and_guards_non_finite_power() -> 
         reason_key="passive_exhaust_cooling",
     )
     assert evaluate_actuator_power_faults((bad_fan,), (fan_cmd,), now) == ()
+
+
+def test_advisor_read_only_curing_inspection_and_command_deduplication() -> None:
+    """Advisor suppresses non-P0 commands in Curing and preserves P0 cutoffs on combo units."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    settled = now - timedelta(minutes=10)
+    curing = resolve_effective_targets(GrowthPhase.CURING)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Read-only Advisor + Curing with active or expired inspection_light_until must never
+    #    emit non-P0 grow-light commands, yet still enforces P0 leak valve lockout.
+    curing_acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
+        ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
+    )
+    adv_curing_active = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=curing,
+            temp_c=19.0,
+            rh_pct=60.0,
+            actuators=curing_acts,
+            inspection_light_until=now + timedelta(minutes=8),
+        )
+    )
+    assert adv_curing_active.status is ControllerStatus.STANDBY
+    assert adv_curing_active.commands == ()
+    assert adv_curing_active.planned_commands == ()
+
+    adv_curing_expired = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=curing,
+            temp_c=19.0,
+            rh_pct=60.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=now - timedelta(seconds=1),
+        )
+    )
+    assert adv_curing_expired.status is ControllerStatus.STANDBY
+    assert adv_curing_expired.commands == ()
+
+    adv_curing_leak = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=curing,
+            temp_c=19.0,
+            rh_pct=60.0,
+            leak_detected=True,
+            actuators=curing_acts,
+            inspection_light_until=now + timedelta(minutes=8),
+        )
+    )
+    assert adv_curing_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert len(adv_curing_leak.commands) == 1
+    assert adv_curing_leak.commands[0].role is ActuatorRole.IRRIGATION_VALVE
+    assert adv_curing_leak.commands[0].turn_on is False
+    assert adv_curing_leak.commands[0].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # 2) Advisor + active growth with lingering inspection_light_until keeps real schedule
+    #    advice and does not blind grow-light wattage fault monitoring.
+    adv_flower = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=settled,
+                ),
+            ),
+            inspection_light_until=now + timedelta(minutes=8),
+        )
+    )
+    assert adv_flower.status is ControllerStatus.ADVISOR_OBSERVING
+    assert adv_flower.commands == ()
+    assert adv_flower.advisor_recommendation is not None
+    assert "inspection_light" not in adv_flower.advisor_recommendation
+    assert any(ev.code == "grow_light_no_power" for ev in adv_flower.safety_events)
+
+    # 3) Shared combo HVAC actuator (same actuator_id for HEATER + COOLER):
+    #    - Autopilot deduplicates to one winning COOLER ON command.
+    #    - Advisor at P0 thermal shutoff (44 °C) shows COOLER ON in planned_commands yet STILL
+    #      dispatches the P0 HEATER OFF cutoff (never COOLER ON).
+    combo_acts = (
+        ActuatorStateSnapshot("climate.combo", ActuatorRole.HEATER, True, last_changed_at=settled),
+        ActuatorStateSnapshot("climate.combo", ActuatorRole.COOLER, False, last_changed_at=settled),
+    )
+    auto_combo = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=29.0,
+            rh_pct=50.0,
+            lung_temp_c=29.0,
+            lung_rh_pct=50.0,
+            actuators=combo_acts,
+        )
+    )
+    combo_cmds = [c for c in auto_combo.commands if c.actuator_id == "climate.combo"]
+    assert len(combo_cmds) == 1
+    assert combo_cmds[0].role is ActuatorRole.COOLER
+    assert combo_cmds[0].turn_on is True
+
+    adv_combo_p0 = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=44.0,
+            rh_pct=50.0,
+            actuators=combo_acts,
+        )
+    )
+    assert adv_combo_p0.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    planned_combo = [c for c in adv_combo_p0.planned_commands if c.actuator_id == "climate.combo"]
+    assert len(planned_combo) == 1
+    assert planned_combo[0].role is ActuatorRole.COOLER
+    assert planned_combo[0].turn_on is True
+    dispatched_combo = [c for c in adv_combo_p0.commands if c.actuator_id == "climate.combo"]
+    assert len(dispatched_combo) == 1
+    assert dispatched_combo[0].role is ActuatorRole.HEATER
+    assert dispatched_combo[0].turn_on is False
+    assert dispatched_combo[0].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+
+def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> None:
+    """Non-finite thermal, climate, light, PPFD, and debounce inputs fail safe without crashing."""
+    import math
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) NaN thermal_temperature_c must fall back to finite temperature_c (44 °C -> P0 shutoff).
+    nan_thermal = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=44.0,
+                relative_humidity_pct=50.0,
+                thermal_temperature_c=math.nan,
+            ),
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),),
+        )
+    )
+    assert nan_thermal.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert next(c for c in nan_thermal.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is (
+        False
+    )
+    assert any(ev.code == "critical_over_temperature" for ev in nan_thermal.safety_events)
+
+    # 2) Non-finite growbox temp/RH degrades cleanly to sensor_degraded instead of crashing;
+    #    non-finite lung_room RH degrades lung_room_metrics to None (no fake 1% RH room).
+    nan_grow_and_lung = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=math.nan,
+                relative_humidity_pct=50.0,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM,
+                temperature_c=21.0,
+                relative_humidity_pct=math.nan,
+                contact_open=True,
+                contact_open_since_utc=now - timedelta(seconds=5),
+            ),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
+            config=ControllerConfig(
+                window_open_delay_seconds=math.nan,
+                tent_door_open_delay_seconds=math.inf,
+                auto_tending_enabled=True,
+                auto_tending_linger_seconds=math.nan,
+            ),
+        )
+    )
+    assert nan_grow_and_lung.growbox_metrics is None
+    assert nan_grow_and_lung.lung_room_metrics is None
+    assert nan_grow_and_lung.status is ControllerStatus.OUT_OF_RANGE
+    assert nan_grow_and_lung.reason_key == "sensor_degraded"
+    assert nan_grow_and_lung.lung_room_demand is not None
+    assert nan_grow_and_lung.lung_room_demand.window_open is True
+
+    # 3) _observed_light_level_pct: non-dimmable relay (level_pct=None -> 100%), NaN skipped when
+    #    another finite ON lamp exists, and all-NaN ON lamp returns None instead of NaN.
+    relay_adv = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.relay", ActuatorRole.GROW_LIGHT, True, None),),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=0.0,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+        )
+    )
+    assert relay_adv.counters.accumulated_dli_mol_m2_d == pytest.approx(0.6, abs=1e-4)
+
+    mixed_nan_adv = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot("light.bad", ActuatorRole.GROW_LIGHT, True, math.nan),
+                ActuatorStateSnapshot("light.good", ActuatorRole.GROW_LIGHT, True, 50.0),
+            ),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=0.0,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+        )
+    )
+    assert mixed_nan_adv.counters.accumulated_dli_mol_m2_d == pytest.approx(0.3, abs=1e-4)
+
+    # 4) Standby with infinite PPFD does not integrate phantom DLI.
+    stby_inf_ppfd = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            ppfd_umol=math.inf,
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=2.0,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+        )
+    )
+    assert stby_inf_ppfd.counters.accumulated_dli_mol_m2_d == pytest.approx(2.0)
+
+
+def test_controller_tz_safety_subtick_wakeups_and_standby_p0_emergencies() -> None:
+    """Verify TZ-safe naive/offset timestamps, sub-tick wakeups, and Standby P0 inspection cutoffs."""
+    from datetime import timezone
+
+    from custom_components.kraut_control.engine import LightsOnShiftState
+
+    cet = timezone(timedelta(hours=2))
+    now_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # 1) Mixed naive / non-UTC timestamps never raise TypeError and pull next_wakeup to shift step.
+    shift_step_naive = datetime(2026, 6, 15, 12, 0, 12)
+    mixed_tz_res = evaluate_tick(
+        make_tick(
+            now_utc,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=50.0,
+                contact_open=True,
+                contact_open_since_utc=datetime(2026, 6, 15, 11, 59, 58),
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM,
+                temperature_c=21.0,
+                relative_humidity_pct=45.0,
+                contact_open=True,
+                contact_open_since_utc=datetime(2026, 6, 15, 13, 59, 50, tzinfo=cet),
+            ),
+            actuators=(
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+                ActuatorStateSnapshot(
+                    "dehum.tent",
+                    ActuatorRole.DEHUMIDIFIER,
+                    True,
+                    manual_hold_until=datetime(2026, 6, 15, 12, 5, 0),
+                ),
+            ),
+            counters=PersistentCounters(
+                last_tick_utc=datetime(2026, 6, 15, 11, 59, 30),
+                last_door_open_utc=datetime(2026, 6, 15, 11, 59, 0),
+                phase_started_at=datetime(2026, 6, 15, 11, 59, 45),
+                lights_on_shift=LightsOnShiftState(
+                    start_time=time(6, 0),
+                    current_time=time(6, 0),
+                    target_time=time(7, 0),
+                    step_direction=1,
+                    next_step_at_utc=shift_step_naive,
+                ),
+            ),
+            config=ControllerConfig(
+                auto_tending_enabled=True,
+                tent_door_open_delay_seconds=20.0,
+                window_open_delay_seconds=25.0,
+            ),
+        )
+    )
+    assert mixed_tz_res.next_wakeup_utc == datetime(2026, 6, 15, 12, 0, 12, tzinfo=UTC)
+    assert mixed_tz_res.active_moisture_intervention is True
+
+    # A lights-on shift step beyond the 30s tick interval leaves next_wakeup_utc at default +30s.
+    far_shift_res = evaluate_tick(
+        make_tick(
+            now_utc,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            counters=PersistentCounters(
+                lights_on_shift=LightsOnShiftState(
+                    start_time=time(6, 0),
+                    current_time=time(6, 0),
+                    target_time=time(7, 0),
+                    step_direction=1,
+                    next_step_at_utc=now_utc + timedelta(hours=2),
+                ),
+            ),
+        )
+    )
+    assert far_shift_res.next_wakeup_utc == now_utc + timedelta(seconds=30)
+
+    # 2) Maintenance pause expiring within 30s pulls next_wakeup_utc to exact expiry.
+    maint_exp = now_utc + timedelta(seconds=10)
+    maint_res = evaluate_tick(
+        make_tick(
+            now_utc,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            maintenance_pause_until=maint_exp,
+        )
+    )
+    assert maint_res.status is ControllerStatus.PAUSED_MAINTENANCE
+    assert maint_res.next_wakeup_utc == maint_exp
+
+    # 3) Tending inspection dim near guarded flowering lights-off schedules exact lights-off wakeup.
+    pre_dark = datetime(2026, 6, 15, 17, 59, 45, tzinfo=UTC)
+    tending_pre_dark = evaluate_tick(
+        make_tick(
+            pre_dark,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            maintenance_pause_until=pre_dark + timedelta(minutes=10),
+        )
+    )
+    assert tending_pre_dark.next_wakeup_utc == datetime(2026, 6, 15, 18, 0, 0, tzinfo=UTC)
+
+    # 4) Standby P0 leak lockout cancels active inspection light with P0 priority;
+    #    Standby P0 thermal over-temp (>= 43 °C) cuts active inspection light with P0 status.
+    stby_acts = (
+        ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),
+        ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
+    )
+    stby_leak_insp = evaluate_tick(
+        make_tick(
+            now_utc,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            leak_detected=True,
+            actuators=stby_acts,
+            inspection_light_until=now_utc + timedelta(minutes=5),
+        )
+    )
+    assert stby_leak_insp.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert stby_leak_insp.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    by_role_leak = {c.role: c for c in stby_leak_insp.commands}
+    assert by_role_leak[ActuatorRole.IRRIGATION_VALVE].turn_on is False
+    assert by_role_leak[ActuatorRole.GROW_LIGHT].turn_on is False
+    assert by_role_leak[ActuatorRole.GROW_LIGHT].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert by_role_leak[ActuatorRole.GROW_LIGHT].reason_key == "emergency_leak_lockout"
+
+    stby_thermal_insp = evaluate_tick(
+        make_tick(
+            now_utc,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=44.0,
+            rh_pct=50.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=now_utc + timedelta(minutes=5),
+        )
+    )
+    assert stby_thermal_insp.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert stby_thermal_insp.reason_key == "critical_over_temperature"
+    assert stby_thermal_insp.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert len(stby_thermal_insp.commands) == 1
+    assert stby_thermal_insp.commands[0].turn_on is False
+    assert stby_thermal_insp.commands[0].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY

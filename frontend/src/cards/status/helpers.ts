@@ -5,7 +5,7 @@
  */
 
 import { formatDashSep, formatDecimal, formatPercent, isGermanLang } from "../../shared/format.ts";
-import { stabilityTone } from "../../shared/phases.ts";
+import { type RunTone, stabilityTone } from "../../shared/phases.ts";
 import {
   formatRemainingCountdown,
   resolveAlertMeta,
@@ -67,7 +67,7 @@ export interface StatusTimerConfig {
   manual_hold_ends_entity?: string;
 }
 
-const _RESUMABLE_STATES = new Set([
+const _RESUMABLE_STATES: ReadonlySet<string> = new Set([
   "paused_maintenance",
   "paused_door_open",
   "paused_window_open",
@@ -75,22 +75,146 @@ const _RESUMABLE_STATES = new Set([
   "inspection_light",
 ]);
 
-const _SEVERITY_ORDER: Readonly<Record<StatusAlertSeverity, number>> = {
-  error: 0,
-  warning: 1,
-  info: 2,
-};
+const _UNKNOWN_SEVERITY_RANK = 99;
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+// Require ISO-8601 date+time because V8 Date.parse accepts bare numbers ("42", "3000") as future years.
+const _ISO_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/i;
+
+// Null-prototype frozen map blocks Object.prototype hits on untrusted severity values.
+const _SEVERITY_ORDER: Readonly<Record<StatusAlertSeverity, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<StatusAlertSeverity, number>, {
+    error: 0,
+    warning: 1,
+    info: 2,
+  } as const satisfies Readonly<Record<StatusAlertSeverity, number>>),
+);
+
+function _isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+// Reject null, booleans, and blank strings that JS Number() silently coerces to 0 or 1.
+function _parseFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function _lookupOwnLabel(labels: StatusLocaleStrings, key: string): string {
+  const dict = labels as Readonly<Record<string, unknown>>;
+  if (!Object.hasOwn(dict, key)) return "";
+  const val = dict[key];
+  return typeof val === "string" ? val : "";
+}
+
+function _lookupOwnState(
+  states: Readonly<Record<string, HassEntityState | undefined>>,
+  entityId: string,
+): HassEntityState | undefined {
+  return Object.hasOwn(states, entityId) ? states[entityId] : undefined;
+}
+
+function _formatOwnAttributeDetail(attrs: Readonly<Record<string, unknown>>, key: string): string {
+  if (!Object.hasOwn(attrs, key)) return "";
+  const val = attrs[key];
+  if (typeof val === "string") return val.trim();
+  if (typeof val === "number") return Number.isFinite(val) ? String(val) : "";
+  if (typeof val === "boolean") return String(val);
+  return "";
+}
+
+function _hasUnsafeNavigationChars(value: string): boolean {
+  if (/\s/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _sanitizeNavPath(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    _URI_SCHEME_RE.test(trimmed) ||
+    _hasUnsafeNavigationChars(trimmed)
+  ) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+function _normalizeAlertKind(raw: unknown): StatusAlertKind | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed ? (trimmed as StatusAlertKind) : undefined;
+}
+
+function _severityRank(severity: unknown): number {
+  return typeof severity === "string" && Object.hasOwn(_SEVERITY_ORDER, severity)
+    ? _SEVERITY_ORDER[severity as StatusAlertSeverity]
+    : _UNKNOWN_SEVERITY_RANK;
+}
+
+function _normalizeSeverity(raw: unknown, fallback: StatusAlertSeverity): StatusAlertSeverity {
+  return typeof raw === "string" && Object.hasOwn(_SEVERITY_ORDER, raw)
+    ? (raw as StatusAlertSeverity)
+    : fallback;
+}
+
+function _compareAlertsBySeverity(a: ResolvedStatusAlert, b: ResolvedStatusAlert): number {
+  return _severityRank(a.severity) - _severityRank(b.severity);
+}
+
+function _dedupeAndSortAlerts(alerts: readonly ResolvedStatusAlert[]): ResolvedStatusAlert[] {
+  const deduped: ResolvedStatusAlert[] = [];
+  const indexByKey = new Map<string, number>();
+  for (const alert of alerts) {
+    const key = `${alert.kind ?? ""}\u0000${alert.entity}\u0000${alert.title}\u0000${alert.detail}`;
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx === undefined) {
+      indexByKey.set(key, deduped.length);
+      deduped.push(alert);
+      continue;
+    }
+    const existing = deduped[existingIdx];
+    // Keep the higher-severity duplicate so P0/P1 alerts are never shadowed by a lower tier.
+    if (_severityRank(alert.severity) < _severityRank(existing.severity)) {
+      deduped[existingIdx] =
+        alert.navigationPath || !existing.navigationPath
+          ? alert
+          : { ...alert, navigationPath: existing.navigationPath };
+    } else if (!existing.navigationPath && alert.navigationPath) {
+      deduped[existingIdx] = { ...existing, navigationPath: alert.navigationPath };
+    }
+  }
+  return deduped.sort(_compareAlertsBySeverity);
+}
 
 /** Return true when the status card should offer a direct "Resume Autopilot" action. */
 export function shouldShowResumeAction(
   stateObj: HassEntityState | undefined,
   resumeEntity: string | null | undefined,
 ): boolean {
-  if (!resumeEntity || !stateObj) return false;
+  if (typeof resumeEntity !== "string" || !resumeEntity.trim() || !stateObj) return false;
   if (_RESUMABLE_STATES.has(stateObj.state)) return true;
   // Also check attributes because higher-priority states (e.g. active cooling) can mask
   // concurrent pauses, manual holds, or per-device exclusions.
-  const attrs = stateObj.attributes ?? {};
+  const attrs = stateObj.attributes;
+  if (!attrs) return false;
   if (
     attrs.maintenance_pause_active === true ||
     attrs.inspection_light_active === true ||
@@ -98,21 +222,21 @@ export function shouldShowResumeAction(
   ) {
     return true;
   }
-  const excludedCount = Number(attrs.excluded_actuators_count ?? 0);
-  return Number.isFinite(excludedCount) && excludedCount > 0;
+  const excludedCount = _parseFiniteNumber(attrs.excluded_actuators_count);
+  return excludedCount !== null && Math.floor(excludedCount) > 0;
 }
 
 function _isAlertStateActive(state: string, cfg: StatusAlertConfig): boolean {
-  if (typeof cfg.active_state === "string" && cfg.active_state) {
-    return state === cfg.active_state;
+  const activeState = typeof cfg.active_state === "string" ? cfg.active_state.trim() : "";
+  if (activeState) {
+    return state === activeState;
   }
-  if (typeof cfg.above === "number" && Number.isFinite(cfg.above)) {
-    const num = Number(state);
-    return Number.isFinite(num) && num >= cfg.above;
-  }
-  if (typeof cfg.error_above === "number" && Number.isFinite(cfg.error_above)) {
-    const num = Number(state);
-    return Number.isFinite(num) && num >= cfg.error_above;
+  const above = _isFiniteNumber(cfg.above) ? cfg.above : null;
+  const errorAbove = _isFiniteNumber(cfg.error_above) ? cfg.error_above : null;
+  if (above !== null || errorAbove !== null) {
+    const num = _parseFiniteNumber(state);
+    if (num === null) return false;
+    return (above !== null && num >= above) || (errorAbove !== null && num >= errorAbove);
   }
   return state === "on";
 }
@@ -123,53 +247,53 @@ export function collectActiveAlerts(
   states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
   labels: StatusLocaleStrings,
 ): ResolvedStatusAlert[] {
-  if (!alertsConfig || alertsConfig.length === 0 || !states) return [];
+  if (!Array.isArray(alertsConfig) || alertsConfig.length === 0 || !states) return [];
 
   const active: ResolvedStatusAlert[] = [];
   for (const cfg of alertsConfig) {
-    if (!cfg?.entity) continue;
-    const st = states[cfg.entity];
-    if (!st || !_isAlertStateActive(st.state, cfg)) continue;
+    const entity = typeof cfg?.entity === "string" ? cfg.entity.trim() : "";
+    if (!entity) continue;
+    const st = _lookupOwnState(states, entity);
+    if (!st || typeof st.state !== "string" || !_isAlertStateActive(st.state, cfg)) continue;
 
-    const defaults = resolveAlertMeta(cfg.kind);
-    let severity: StatusAlertSeverity = cfg.severity ?? defaults.severity;
-    if (typeof cfg.error_above === "number" && Number.isFinite(cfg.error_above)) {
-      const num = Number(st.state);
-      if (Number.isFinite(num) && num >= cfg.error_above) {
+    const kind = _normalizeAlertKind(cfg.kind);
+    const defaults = resolveAlertMeta(kind);
+    let severity: StatusAlertSeverity = _normalizeSeverity(cfg.severity, defaults.severity);
+    if (_isFiniteNumber(cfg.error_above)) {
+      const num = _parseFiniteNumber(st.state);
+      if (num !== null && num >= cfg.error_above) {
         severity = "error";
       }
     }
-    const icon = cfg.icon || defaults.icon;
+    const icon = (typeof cfg.icon === "string" ? cfg.icon.trim() : "") || defaults.icon;
     const attrs = st.attributes ?? {};
 
-    const kindLabel = cfg.kind
-      ? (labels as Readonly<Record<string, string>>)[`alert_${cfg.kind}`]
-      : "";
+    const kindLabel = kind ? _lookupOwnLabel(labels, `alert_${kind}`) : "";
     const friendly =
       typeof attrs.friendly_name === "string" && attrs.friendly_name.trim()
         ? attrs.friendly_name.trim()
         : "";
-    const baseTitle = cfg.name?.trim() || kindLabel || friendly || cfg.entity;
-    const ctx = cfg.context?.trim();
+    const customName = typeof cfg.name === "string" ? cfg.name.trim() : "";
+    const baseTitle = customName || kindLabel || friendly || entity;
+    const ctx = typeof cfg.context === "string" ? cfg.context.trim() : "";
     const title = ctx ? `${baseTitle} · ${ctx}` : baseTitle;
 
-    const detail =
-      cfg.detail_attribute && attrs[cfg.detail_attribute] != null
-        ? String(attrs[cfg.detail_attribute]).trim()
-        : "";
+    const detailAttr = typeof cfg.detail_attribute === "string" ? cfg.detail_attribute.trim() : "";
+    const detail = detailAttr ? _formatOwnAttributeDetail(attrs, detailAttr) : "";
+    const navPath = _sanitizeNavPath(cfg.navigation_path);
 
     active.push({
-      entity: cfg.entity,
-      kind: cfg.kind,
+      entity,
+      ...(kind ? { kind } : {}),
       severity,
       icon,
       title,
       detail,
-      navigationPath: cfg.navigation_path?.trim() || undefined,
+      ...(navPath ? { navigationPath: navPath } : {}),
     });
   }
 
-  return active.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+  return _dedupeAndSortAlerts(active);
 }
 
 export interface StatusContextLink {
@@ -184,8 +308,9 @@ export function normalizeContextLinks(raw: unknown): StatusContextLink[] {
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
-    const label = typeof rec.label === "string" ? rec.label.trim() : "";
-    const path = typeof rec.path === "string" ? rec.path.trim() : "";
+    const label =
+      Object.hasOwn(rec, "label") && typeof rec.label === "string" ? rec.label.trim() : "";
+    const path = Object.hasOwn(rec, "path") ? _sanitizeNavPath(rec.path) : undefined;
     if (!label || !path) continue;
     links.push({ label, path });
   }
@@ -202,13 +327,12 @@ function _resolvePathOverride(
   opts: TelemetryAlertPathOverrides | undefined,
   key: keyof TelemetryAlertPathOverrides,
 ): { has: boolean; path?: string } {
-  if (opts === undefined || !(key in opts) || opts[key] === undefined) {
+  if (opts === undefined || !Object.hasOwn(opts, key) || opts[key] === undefined) {
     return { has: false };
   }
-  const raw = opts[key];
   return {
     has: true,
-    path: typeof raw === "string" ? raw.trim() || undefined : undefined,
+    path: _sanitizeNavPath(opts[key]),
   };
 }
 
@@ -217,33 +341,41 @@ export function resolveTelemetryAlerts(
   alerts: readonly OverviewAlertItem[],
   opts?: TelemetryAlertPathOverrides,
 ): ResolvedStatusAlert[] {
+  if (!Array.isArray(alerts) || alerts.length === 0) return [];
   const lungRoom = _resolvePathOverride(opts, "lungRoomPathOverride");
   const devices = _resolvePathOverride(opts, "devicesPathOverride");
   const journal = _resolvePathOverride(opts, "journalPathOverride");
 
-  const resolved: ResolvedStatusAlert[] = alerts.map((item) => {
-    const defaults = resolveAlertMeta(item.kind);
+  const resolved: ResolvedStatusAlert[] = [];
+  for (const item of alerts) {
+    if (!item || typeof item !== "object") continue;
+    const kind = _normalizeAlertKind(item.kind);
+    const defaults = resolveAlertMeta(kind);
+    const entity = typeof item.entity_id === "string" ? item.entity_id.trim() : "";
+    const title = (typeof item.title === "string" ? item.title.trim() : "") || entity || kind || "";
+    if (!title) continue;
+
     let navPath: string | undefined;
-    if (item.kind === "lung_room_mold_risk" && lungRoom.has) {
+    if (kind === "lung_room_mold_risk" && lungRoom.has) {
       navPath = lungRoom.path;
-    } else if ((item.kind === "device_fault" || item.kind === "sensor_degraded") && devices.has) {
+    } else if ((kind === "device_fault" || kind === "sensor_degraded") && devices.has) {
       navPath = devices.path;
-    } else if (item.kind === "carbon_filter_replace" && journal.has) {
+    } else if (kind === "carbon_filter_replace" && journal.has) {
       navPath = journal.path;
     } else {
-      navPath = item.navigation_path?.trim() || undefined;
+      navPath = _sanitizeNavPath(item.navigation_path);
     }
-    return {
-      entity: item.entity_id?.trim() || "",
-      kind: item.kind,
-      severity: item.severity ?? defaults.severity,
+    resolved.push({
+      entity,
+      ...(kind ? { kind } : {}),
+      severity: _normalizeSeverity(item.severity, defaults.severity),
       icon: defaults.icon,
-      title: item.title,
-      detail: item.detail?.trim() || "",
+      title,
+      detail: typeof item.detail === "string" ? item.detail.trim() : "",
       ...(navPath ? { navigationPath: navPath } : {}),
-    };
-  });
-  return resolved.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+    });
+  }
+  return _dedupeAndSortAlerts(resolved);
 }
 
 /**
@@ -259,23 +391,24 @@ export function mergeTelemetryCarbonFilterAlert(
   fallbackJournalPath?: string | null,
   opts?: Pick<TelemetryAlertPathOverrides, "journalPathOverride">,
 ): ResolvedStatusAlert[] {
-  if (!telemetryAlert) return [...entityAlerts];
-  const filtered = entityAlerts.filter((a) => a.kind !== "carbon_filter_replace");
+  const base = Array.isArray(entityAlerts) ? entityAlerts.map((a) => ({ ...a })) : [];
+  if (!telemetryAlert) return _dedupeAndSortAlerts(base);
+  const filtered = base.filter((a) => a.kind !== "carbon_filter_replace");
   const defaults = resolveAlertMeta("carbon_filter_replace");
   const journal = _resolvePathOverride(opts, "journalPathOverride");
   const navPath = journal.has
     ? journal.path
-    : telemetryAlert.navigation_path?.trim() || fallbackJournalPath?.trim() || undefined;
+    : (_sanitizeNavPath(telemetryAlert.navigation_path) ?? _sanitizeNavPath(fallbackJournalPath));
   filtered.push({
-    entity: telemetryAlert.entity_id?.trim() || "",
+    entity: typeof telemetryAlert.entity_id === "string" ? telemetryAlert.entity_id.trim() : "",
     kind: "carbon_filter_replace",
-    severity: telemetryAlert.severity ?? defaults.severity,
+    severity: _normalizeSeverity(telemetryAlert.severity, defaults.severity),
     icon: defaults.icon,
     title: labels.alert_carbon_filter_replace,
-    detail: telemetryAlert.detail?.trim() || "",
+    detail: typeof telemetryAlert.detail === "string" ? telemetryAlert.detail.trim() : "",
     ...(navPath ? { navigationPath: navPath } : {}),
   });
-  return filtered.sort((a, b) => _SEVERITY_ORDER[a.severity] - _SEVERITY_ORDER[b.severity]);
+  return _dedupeAndSortAlerts(filtered);
 }
 
 export interface ActionHintNavTarget {
@@ -294,17 +427,21 @@ export function resolveActionHintTarget(
   },
   labels: StatusLocaleStrings,
 ): ActionHintNavTarget | null {
-  if (code === "check_filter") {
-    const p = paths.journalPath?.trim();
-    return p ? { kind: "akf", path: p, title: labels.open_journal } : null;
+  const cleanCode = typeof code === "string" ? code.trim() : "";
+  if (cleanCode === "check_filter") {
+    const path = _sanitizeNavPath(paths.journalPath);
+    return path ? { kind: "akf", path, title: labels.open_journal } : null;
   }
-  if (code.startsWith("open_window_") || code === "close_window_heat") {
-    const p = paths.lungRoomPath?.trim();
-    return p ? { kind: "lung_room", path: p, title: labels.open_lung_rooms } : null;
+  if (
+    (cleanCode.startsWith("open_window_") && cleanCode.length > "open_window_".length) ||
+    cleanCode === "close_window_heat"
+  ) {
+    const path = _sanitizeNavPath(paths.lungRoomPath);
+    return path ? { kind: "lung_room", path, title: labels.open_lung_rooms } : null;
   }
-  if (code === "raise_light" || code === "refill_or_empty_appliance") {
-    const p = paths.devicesPath?.trim();
-    return p ? { kind: "devices", path: p, title: labels.open_devices } : null;
+  if (cleanCode === "raise_light" || cleanCode === "refill_or_empty_appliance") {
+    const path = _sanitizeNavPath(paths.devicesPath);
+    return path ? { kind: "devices", path, title: labels.open_devices } : null;
   }
   return null;
 }
@@ -312,7 +449,7 @@ export function resolveActionHintTarget(
 function _parseFutureTimestampMs(raw: unknown, nowMs: number): number | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed === "unknown" || trimmed === "unavailable") return null;
+  if (!_ISO_TIMESTAMP_RE.test(trimmed)) return null;
   const parsed = Date.parse(trimmed);
   if (!Number.isFinite(parsed) || parsed <= nowMs) return null;
   return parsed;
@@ -349,22 +486,49 @@ export function collectActiveTimers(
   nowMs: number,
   labels: StatusLocaleStrings,
 ): ResolvedStatusTimer[] {
+  if (!Number.isFinite(nowMs)) return [];
   const timers: ResolvedStatusTimer[] = [];
 
-  if (config.maintenance_pause_ends_entity && states) {
-    const eid = config.maintenance_pause_ends_entity;
-    _appendTimerIfFuture(timers, "maintenance_pause", states[eid]?.state, nowMs, labels, eid);
+  const maintEid =
+    typeof config?.maintenance_pause_ends_entity === "string"
+      ? config.maintenance_pause_ends_entity.trim()
+      : "";
+  if (maintEid && states) {
+    _appendTimerIfFuture(
+      timers,
+      "maintenance_pause",
+      _lookupOwnState(states, maintEid)?.state,
+      nowMs,
+      labels,
+      maintEid,
+    );
   }
-  if (config.manual_hold_ends_entity && states) {
-    const eid = config.manual_hold_ends_entity;
-    _appendTimerIfFuture(timers, "manual_hold", states[eid]?.state, nowMs, labels, eid);
+  const holdEid =
+    typeof config?.manual_hold_ends_entity === "string"
+      ? config.manual_hold_ends_entity.trim()
+      : "";
+  if (holdEid && states) {
+    _appendTimerIfFuture(
+      timers,
+      "manual_hold",
+      _lookupOwnState(states, holdEid)?.state,
+      nowMs,
+      labels,
+      holdEid,
+    );
   }
 
-  const attrs = statusStateObj?.attributes ?? {};
+  const attrs = statusStateObj?.attributes;
   const inspActive =
-    attrs.inspection_light_active === true || statusStateObj?.state === "inspection_light";
+    attrs?.inspection_light_active === true || statusStateObj?.state === "inspection_light";
   if (inspActive) {
-    _appendTimerIfFuture(timers, "inspection_light", attrs.inspection_light_ends_at, nowMs, labels);
+    _appendTimerIfFuture(
+      timers,
+      "inspection_light",
+      attrs?.inspection_light_ends_at,
+      nowMs,
+      labels,
+    );
   }
 
   return timers;
@@ -375,7 +539,7 @@ export function resolveAlertTooltip(
   alert: ResolvedStatusAlert,
   labels: StatusLocaleStrings,
 ): string {
-  if (!alert.navigationPath) {
+  if (!_sanitizeNavPath(alert.navigationPath)) {
     return labels.open_details;
   }
   if (alert.kind === "lung_room_mold_risk") {
@@ -390,13 +554,13 @@ export function resolveAlertTooltip(
 export type ActuatorChipTone = "active" | "idle" | "warn" | "info" | "error";
 
 export interface StatusStabilityPresentation {
-  tone: "ok" | "warn" | "error" | "muted";
+  tone: RunTone;
   icon: string;
   tooltip: string;
 }
 
 /** Return the semantic icon for a stability level. */
-export function resolveStabilityIcon(level: RunStabilityLevel | undefined): string {
+export function resolveStabilityIcon(level: RunStabilityLevel | null | undefined): string {
   const tone = stabilityTone(level);
   if (tone === "ok") return "mdi:check-circle";
   if (tone === "warn") return "mdi:alert-circle";
@@ -406,20 +570,21 @@ export function resolveStabilityIcon(level: RunStabilityLevel | undefined): stri
 
 /** Resolve localized tooltip copy explaining the active stability limiting factor. */
 export function resolveStabilityTooltip(
-  factor: RunLimitingFactor | undefined,
+  factor: RunLimitingFactor | null | undefined,
   labels: StatusLocaleStrings,
-  level?: RunStabilityLevel,
+  level?: RunStabilityLevel | null,
 ): string {
-  if (!factor || factor === "optimal") {
+  const cleanFactor = typeof factor === "string" ? factor.trim() : "";
+  if (!cleanFactor || cleanFactor === "optimal") {
     const baseTone = stabilityTone(level);
     if (baseTone === "warn" || baseTone === "error") {
       return labels.stability_tooltip_recovering;
     }
     return labels.stability_tooltip_optimal;
   }
-  const dict = labels as Readonly<Record<string, string>>;
-  const factorLabel = dict[`factor_${factor}`] || factor;
-  return labels.stability_tooltip_limiting.replace("{factor}", factorLabel);
+  const factorLabel = _lookupOwnLabel(labels, `factor_${cleanFactor}`) || cleanFactor;
+  // Use a replacer callback so factor strings containing `$&` or `$1` are inserted literally.
+  return labels.stability_tooltip_limiting.replace("{factor}", () => factorLabel);
 }
 
 /**
@@ -428,20 +593,20 @@ export function resolveStabilityTooltip(
  * "inside the active target band", or a missing sensor hiding offline status).
  */
 export function resolveStatusStabilityPresentation(
-  level: RunStabilityLevel | undefined,
-  factor: RunLimitingFactor | undefined,
+  level: RunStabilityLevel | null | undefined,
+  factor: RunLimitingFactor | null | undefined,
   labels: StatusLocaleStrings,
 ): StatusStabilityPresentation {
-  if (factor === "sensor_unavailable") {
+  const cleanFactor = typeof factor === "string" ? factor.trim() : "";
+  if (cleanFactor === "sensor_unavailable") {
     return {
       tone: "error",
       icon: "mdi:alert-octagon",
-      tooltip: resolveStabilityTooltip(factor, labels, level),
+      tooltip: resolveStabilityTooltip("sensor_unavailable", labels, level),
     };
   }
-  const baseTone = stabilityTone(level);
   return {
-    tone: baseTone,
+    tone: stabilityTone(level),
     icon: resolveStabilityIcon(level),
     tooltip: resolveStabilityTooltip(factor, labels, level),
   };
@@ -464,19 +629,23 @@ export function resolveLungRoomFeasibilityHint(
 }
 
 /** Format compact Lung-Room climate values (`20.8 °C · 47.0% · Δ +1.0 g/m³`). */
-export function formatLungRoomSummary(room: StatusLungRoomContext, lang: string): string {
+export function formatLungRoomSummary(
+  room: StatusLungRoomContext,
+  lang: string | null | undefined,
+): string {
   const sp = isGermanLang(lang) ? "\u00a0" : " ";
   const parts: string[] = [];
-  if (typeof room.temp_c === "number" && Number.isFinite(room.temp_c)) {
+  if (_isFiniteNumber(room.temp_c)) {
     parts.push(`${formatDecimal(room.temp_c, 1, lang)}${sp}°C`);
   }
-  if (typeof room.rh_pct === "number" && Number.isFinite(room.rh_pct)) {
+  if (_isFiniteNumber(room.rh_pct)) {
     parts.push(formatPercent(room.rh_pct, 1, lang));
   }
-  if (typeof room.moisture_delta_g_m3 === "number" && Number.isFinite(room.moisture_delta_g_m3)) {
-    const rounded = Math.round(room.moisture_delta_g_m3 * 10) / 10;
-    const sign = rounded > 0 ? "+" : "";
-    parts.push(`Δ ${sign}${formatDecimal(rounded, 1, lang)}${sp}g/m³`);
+  if (_isFiniteNumber(room.moisture_delta_g_m3)) {
+    const delta = room.moisture_delta_g_m3;
+    // Derive sign from toFixed(1) to match formatDecimal's zero-rounding and avoid x*10 overflow.
+    const sign = Number(delta.toFixed(1)) > 0 ? "+" : "";
+    parts.push(`Δ ${sign}${formatDecimal(delta, 1, lang)}${sp}g/m³`);
   }
   return parts.join(" · ");
 }
@@ -510,7 +679,12 @@ export function resolveActuatorChipLabel(
   roleCounts: ReadonlyMap<string, number>,
 ): string {
   const count = roleCounts.get(chip.role) ?? 1;
-  return count > 1 && chip.name.trim() ? chip.name.trim() : chip.role_label;
+  const name = chip.name.trim();
+  const roleLabel = chip.role_label.trim();
+  if (Number.isFinite(count) && count > 1 && name) {
+    return name;
+  }
+  return roleLabel || name || chip.role.trim();
 }
 
 /** Return localized non-nominal status tag for screen readers and tooltips (empty when nominal). */
@@ -567,31 +741,36 @@ export function resolveActuatorChipStatusIcon(chip: StatusActuatorChip): string 
 export function resolveActuatorChipTooltip(
   chip: StatusActuatorChip,
   labels: StatusLocaleStrings,
-  lang: string,
+  lang: string | null | undefined,
 ): string {
   const sep = formatDashSep(lang);
   const statusTag = resolveActuatorChipStatusTag(chip, labels);
-  const base = chip.reason_label ? `${chip.name}${sep}${chip.reason_label}` : chip.name;
+  const name = chip.name.trim() || chip.role_label.trim();
+  const reason = typeof chip.reason_label === "string" ? chip.reason_label.trim() : "";
+  const base = name && reason ? `${name}${sep}${reason}` : name || reason;
   if (!statusTag) return base;
   // Avoid redundant "(Unavailable)" suffix when reason_label already states unavailability.
-  if (chip.reason_label?.toLowerCase().includes(statusTag.toLowerCase())) {
+  if (reason.toLowerCase().includes(statusTag.toLowerCase())) {
     return base;
   }
-  return `${base} (${statusTag})`;
+  return base ? `${base} (${statusTag})` : statusTag;
 }
 
 /** Return true when a telemetry payload has at least one visible cockpit detail block. */
-export function hasTelemetryContent(data: StatusTelemetryPayload | null | undefined): boolean {
+export function hasTelemetryContent(
+  data: StatusTelemetryPayload | null | undefined,
+  statusState?: string,
+): boolean {
   if (!data?.found) return false;
   return Boolean(
-    data.stability_current_pct != null ||
+    _isFiniteNumber(data.stability_current_pct) ||
       data.limiting_factor === "sensor_unavailable" ||
-      data.co2_ppm != null ||
+      _isFiniteNumber(data.co2_ppm) ||
       data.co2_unavailable ||
-      data.live_power_w != null ||
+      _isFiniteNumber(data.live_power_w) ||
       data.live_power_unavailable ||
       data.quiet_hours_active ||
-      data.door_open ||
+      (data.door_open && statusState !== "paused_door_open") ||
       data.lung_room ||
       (Array.isArray(data.actuators) && data.actuators.length > 0),
   );

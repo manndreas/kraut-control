@@ -129,8 +129,8 @@ blueprint:
     additional_actions:
       name: Additional actions (Mobile App, Telegram, etc.)
       description: >-
-        Optional custom actions. You can reference {{ ai_title }} and
-        {{ ai_report }} in templates.
+        Optional custom actions. You can reference {{ ai_title }},
+        {{ ai_report }}, and {{ ai_response }} in templates.
       default: []
       selector:
         action: {}
@@ -143,7 +143,7 @@ triggers:
 
 conditions:
   - condition: template
-    value_template: "{{ enable_scheduled_check }}"
+    value_template: "{{ enable_scheduled_check | bool(false) }}"
 
 variables:
   growbox_entity: !input growbox_entity
@@ -154,50 +154,77 @@ variables:
   custom_focus: !input custom_focus
   create_persistent_notification: !input create_persistent_notification
   notify_entities: !input notify_entities
+  growbox_device_id: >-
+    {{ device_attr(growbox_entity, 'via_device_id') or device_id(growbox_entity) or '' }}
   growbox_name: >-
-    {{ device_attr(growbox_entity, 'name_by_user')
-       or device_attr(growbox_entity, 'name')
+    {{ (device_attr(growbox_device_id, 'name_by_user') if growbox_device_id else none)
+       or (device_attr(growbox_device_id, 'name') if growbox_device_id else none)
        or state_attr(growbox_entity, 'friendly_name')
        or 'Growbox' }}
   ai_title: "KrautControl · {{ growbox_name }} — AI Grow Check"
   ai_sections: >-
-    {{ include_sections
-       if (include_sections is iterable and include_sections is not string and include_sections is not mapping)
-       else ['live_climate', 'statistics', 'hardware', 'lung_room', 'irrigation', 'energy', 'camera', 'journal'] }}
+    {%- set defaults = ['live_climate', 'statistics', 'hardware', 'lung_room', 'irrigation', 'energy', 'camera', 'journal'] -%}
+    {%- if include_sections is string -%}
+      {%- set cleaned = include_sections | trim | lower -%}
+      {{ [cleaned] if cleaned else defaults }}
+    {%- elif include_sections is iterable and include_sections is not mapping -%}
+      {{ include_sections | select('string') | map('trim') | map('lower') | reject('eq', '') | unique | list }}
+    {%- else -%}
+      {{ defaults }}
+    {%- endif -%}
   resolved_camera_scope: >-
-    {{ camera_scope if camera_scope in ['primary', 'all'] else 'primary' }}
+    {%- set scope = camera_scope | default('', true) | string | trim | lower -%}
+    {{ scope if scope in ['primary', 'all'] else 'primary' }}
+  resolved_notify_entities: >-
+    {%- if notify_entities is string -%}
+      {{ [notify_entities | trim] if (notify_entities | trim) else [] }}
+    {%- elif notify_entities is iterable and notify_entities is not mapping -%}
+      {{ notify_entities | select('string') | map('trim') | reject('eq', '') | unique | list }}
+    {%- else -%}
+      []
+    {%- endif -%}
 
 actions:
   - action: kraut_control.analyze_growbox
     target:
       entity_id: "{{ growbox_entity }}"
     data:
-      ai_task_entity: "{{ ai_task_entity | default('', true) | trim }}"
-      focus: "{{ custom_focus | default('', true) | trim }}"
+      ai_task_entity: "{{ ai_task_entity | default('', true) | string | trim }}"
+      focus: "{{ custom_focus | default('', true) | string | trim }}"
       camera_scope: "{{ resolved_camera_scope }}"
       include_sections: "{{ ai_sections }}"
     response_variable: ai_response
 
   - variables:
-      ai_report: "{{ ai_response.analysis | default('No AI response returned.', true) }}"
+      growbox_name: >-
+        {{ (device_attr(growbox_device_id, 'name_by_user') if growbox_device_id else none)
+           or ((ai_response.growbox if ai_response is mapping else '') | default('', true) | string | trim)
+           or growbox_name
+           or 'Growbox' }}
+      ai_title: "KrautControl · {{ growbox_name }} — AI Grow Check"
+      ai_report: >-
+        {%- set raw = ai_response.analysis if ai_response is mapping else '' -%}
+        {{ (raw | default('', true) | string | trim) or 'No AI response returned.' }}
 
   - if:
       - condition: template
-        value_template: "{{ create_persistent_notification }}"
+        value_template: "{{ create_persistent_notification | bool(false) }}"
     then:
       - action: persistent_notification.create
+        continue_on_error: true
         data:
           title: "{{ ai_title }}"
           message: "{{ ai_report }}"
-          notification_id: "kraut_control_ai_check_{{ device_id(growbox_entity) or growbox_entity }}"
+          notification_id: "kraut_control_ai_check_{{ growbox_device_id or growbox_entity }}"
 
   - if:
       - condition: template
-        value_template: "{{ notify_entities | length > 0 }}"
+        value_template: "{{ resolved_notify_entities | length > 0 }}"
     then:
       - action: notify.send_message
+        continue_on_error: true
         target:
-          entity_id: "{{ notify_entities }}"
+          entity_id: "{{ resolved_notify_entities }}"
         data:
           title: "{{ ai_title }}"
           message: "{{ ai_report }}"

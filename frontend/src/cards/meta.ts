@@ -24,12 +24,14 @@ import type { StatusCardConfig } from "./status/status-card.ts";
 
 const _DASHBOARD_DOC_URL = "https://github.com/manndreas/kraut-control/blob/main/docs/DASHBOARD.md";
 
-function _isGermanTag(lang: string | null | undefined): boolean {
-  const base = String(lang || "")
-    .trim()
-    .toLowerCase()
-    .replaceAll("_", "-")
-    .split("-")[0];
+function _trimmedNonEmpty(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+function _isGermanTag(lang: string): boolean {
+  const base = lang.toLowerCase().replaceAll("_", "-").split("-")[0];
   return base === "de";
 }
 
@@ -41,23 +43,24 @@ function _isGermanTag(lang: string | null | undefined): boolean {
 export function isDocumentGerman(): boolean {
   if (typeof document !== "undefined") {
     const haEl = document.querySelector("home-assistant") as {
-      hass?: { locale?: { language?: string }; language?: string };
+      hass?: { locale?: { language?: unknown }; language?: unknown };
     } | null;
-    const shellLang = haEl?.hass?.locale?.language || haEl?.hass?.language;
-    if (typeof shellLang === "string" && shellLang.trim()) {
+    // Trim each source independently so a blank locale.language falls back to hass.language.
+    const shellLang =
+      _trimmedNonEmpty(haEl?.hass?.locale?.language) ?? _trimmedNonEmpty(haEl?.hass?.language);
+    if (shellLang) {
       return _isGermanTag(shellLang);
     }
-    const docLang = document.documentElement?.lang;
-    if (typeof docLang === "string" && docLang.trim()) {
+    const docLang = _trimmedNonEmpty(document.documentElement?.lang);
+    if (docLang) {
       return _isGermanTag(docLang);
     }
   }
-  if (
-    typeof navigator !== "undefined" &&
-    typeof navigator.language === "string" &&
-    navigator.language.trim()
-  ) {
-    return _isGermanTag(navigator.language);
+  if (typeof navigator !== "undefined") {
+    const navLang = _trimmedNonEmpty(navigator.language);
+    if (navLang) {
+      return _isGermanTag(navLang);
+    }
   }
   return false;
 }
@@ -68,10 +71,11 @@ function _localizedLabel(
   de: Readonly<Record<string, string>>,
 ): string {
   const table = isDocumentGerman() ? de : en;
-  return table[name] ?? name;
+  // Own-property check prevents prototype keys (e.g. "constructor", "toString") from leaking functions.
+  return Object.hasOwn(table, name) ? table[name] : name;
 }
 
-const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
+const _COMMON_LABELS_EN: Readonly<Record<string, string>> = Object.freeze({
   growbox: "Growbox name (optional)",
   name: "Card title (optional)",
   show_header: "Show card header",
@@ -85,9 +89,9 @@ const _COMMON_LABELS_EN: Readonly<Record<string, string>> = {
   default_range: "Default time range",
   initial_tab: "Initial tab",
   scope: "Scope",
-};
+});
 
-const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
+const _COMMON_LABELS_DE: Readonly<Record<string, string>> = Object.freeze({
   growbox: "Growbox-Name (optional)",
   name: "Kartentitel (optional)",
   show_header: "Kartenkopf anzeigen",
@@ -101,7 +105,7 @@ const _COMMON_LABELS_DE: Readonly<Record<string, string>> = {
   default_range: "Standard-Zeitraum",
   initial_tab: "Start-Tab",
   scope: "Bereich",
-};
+});
 
 interface ConfigFormField {
   name: string;
@@ -112,7 +116,15 @@ function selectField(
   name: string,
   options: readonly { value: string; label: string }[],
 ): ConfigFormField {
-  return { name, selector: { select: { mode: "dropdown", options } } };
+  return {
+    name,
+    selector: {
+      select: {
+        mode: "dropdown",
+        options: options.map((option) => ({ value: option.value, label: option.label })),
+      },
+    },
+  };
 }
 
 interface StandardConfigFormOptions {
@@ -174,18 +186,18 @@ export interface CardConfigByTag {
 export type CardTagName = keyof CardConfigByTag;
 
 export interface CardMeta<TConfig extends object = Record<string, unknown>> {
-  tagName: CardTagName;
-  card: CustomCardRegistration;
-  stubConfig: () => TConfig;
-  configForm: () => Record<string, unknown>;
-  cardSize: number;
-  gridOptions: Record<string, unknown>;
+  readonly tagName: CardTagName;
+  readonly card: CustomCardRegistration;
+  readonly stubConfig: () => TConfig;
+  readonly configForm: () => Record<string, unknown>;
+  readonly cardSize: number;
+  readonly gridOptions: Readonly<Record<string, unknown>>;
 }
 
 interface CardMetaSpec<TConfig extends object> {
   name: string;
   description: string;
-  stubDefaults?: Partial<TConfig>;
+  stubDefaults?: Omit<Partial<TConfig>, "type">;
   configForm?: () => Record<string, unknown>;
   cardSize: number;
   minColumns?: number;
@@ -195,313 +207,325 @@ function defineCardMeta<K extends CardTagName>(
   tagName: K,
   spec: CardMetaSpec<CardConfigByTag[K]>,
 ): CardMeta<CardConfigByTag[K]> {
-  return {
+  const card: CustomCardRegistration = Object.freeze({
+    type: tagName,
+    name: spec.name,
+    description: spec.description,
+    preview: true,
+    documentationURL: _DASHBOARD_DOC_URL,
+  });
+  const gridOptions: Readonly<Record<string, unknown>> = Object.freeze(
+    spec.minColumns !== undefined
+      ? { columns: "full", rows: "auto", min_columns: spec.minColumns }
+      : { columns: "full", rows: "auto" },
+  );
+  const stubDefaults = spec.stubDefaults ? Object.freeze({ ...spec.stubDefaults }) : undefined;
+  return Object.freeze({
     tagName,
-    card: {
-      type: tagName,
-      name: spec.name,
-      description: spec.description,
-      preview: true,
-      documentationURL: _DASHBOARD_DOC_URL,
-    },
+    card,
+    // Always return a fresh mutable object because HA's visual editor mutates stub configs in place.
     stubConfig: () =>
       ({
         type: `custom:${tagName}`,
-        ...spec.stubDefaults,
+        ...stubDefaults,
       }) as CardConfigByTag[K],
     configForm: spec.configForm ?? (() => buildStandardConfigForm()),
     cardSize: spec.cardSize,
-    gridOptions:
-      spec.minColumns !== undefined
-        ? { columns: "full", rows: "auto", min_columns: spec.minColumns }
-        : { columns: "full", rows: "auto" },
-  };
+    gridOptions,
+  });
 }
 
-const _CARD_META_BY_TAG: { [K in CardTagName]: CardMeta<CardConfigByTag[K]> } = {
-  "kraut-control-status-card": defineCardMeta("kraut-control-status-card", {
-    name: "KrautControl Controller Status",
-    description:
-      "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, optional live telemetry & climate actuators, and direct Resume Autopilot action.",
-    configForm: () =>
-      buildStandardConfigForm({
-        includeShowHeader: false,
-        beforeEntity: [
-          { name: "name", selector: { text: {} } },
-          { name: "show_telemetry", selector: { boolean: {} } },
-          { name: "lung_room_path", selector: { text: {} } },
-        ],
-        extraLabelsEn: {
-          show_telemetry: "Show live telemetry & active control",
-          lung_room_path: "Lung Room navigation path (optional)",
-        },
-        extraLabelsDe: {
-          show_telemetry: "Live-Telemetrie & aktive Regelung anzeigen",
-          lung_room_path: "Lung-Room-Navigationspfad (optional)",
-        },
-      }),
-    cardSize: 2,
-  }),
-  "kraut-control-nav-card": defineCardMeta("kraut-control-nav-card", {
-    name: "KrautControl Subview Navigation",
-    description:
-      "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
-    configForm: () =>
-      buildStandardConfigForm({
-        includeShowHeader: false,
-        beforeEntity: [
-          { name: "journal_path", selector: { text: {} } },
-          { name: "devices_path", selector: { text: {} } },
-          { name: "show_journal", selector: { boolean: {} } },
-          { name: "show_devices", selector: { boolean: {} } },
-        ],
-        extraLabelsEn: {
-          show_journal: "Show Run & Journal row",
-          show_devices: "Show Devices & Control row",
-        },
-        extraLabelsDe: {
-          show_journal: "Zeile „Durchgang & Tagebuch“ anzeigen",
-          show_devices: "Zeile „Geräte & Regelung“ anzeigen",
-        },
-      }),
-    cardSize: 2,
-  }),
-  "kraut-control-climate-chart-card": defineCardMeta("kraut-control-climate-chart-card", {
-    name: "KrautControl Climate History",
-    description:
-      "Interactive Leaf VPD, temperature, and humidity trend chart with horizontal target bullet gauge, green target bands, and dark-period shading.",
-    stubDefaults: { default_metric: "vpd", default_range: "24h", show_header: true },
-    configForm: () => {
-      const de = isDocumentGerman();
-      return buildStandardConfigForm({
-        beforeEntity: [
-          selectField("default_metric", [
-            { value: "vpd", label: de ? "Blatt-VPD" : "Leaf VPD" },
-            { value: "temp", label: de ? "Temperatur" : "Temperature" },
-            { value: "rh", label: de ? "Luftfeuchte" : "Humidity" },
-          ]),
-          selectField("default_range", [
-            { value: "6h", label: de ? "6\u00a0Std." : "6 h" },
-            { value: "24h", label: de ? "24\u00a0Std." : "24 h" },
-            { value: "7d", label: de ? "7\u00a0Tage" : "7 d" },
-          ]),
-        ],
-      });
-    },
-    cardSize: 7,
-  }),
-  "kraut-control-field-guide-card": defineCardMeta("kraut-control-field-guide-card", {
-    name: "KrautControl Field Guide",
-    description:
-      "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
-    stubDefaults: { initial_tab: "diagnostics" },
-    configForm: () => {
-      const de = isDocumentGerman();
-      return buildStandardConfigForm({
-        includeShowHeader: false,
-        includeEntity: false,
-        beforeEntity: [
-          selectField("initial_tab", [
-            { value: "diagnostics", label: de ? "Diagnose" : "Diagnostics" },
-            { value: "ai_check", label: de ? "KI-Check" : "AI Check" },
-            { value: "calculators", label: de ? "Rechner" : "Calculators" },
-            { value: "targets", label: de ? "Zielwerte & Substrate" : "Targets & Substrates" },
-            { value: "chapters", label: de ? "Handbuch & Glossar" : "Handbook & Glossary" },
-            { value: "setup", label: de ? "Mein Setup" : "My Setup" },
-          ]),
-        ],
-      });
-    },
-    cardSize: 7,
-    minColumns: 6,
-  }),
-  "kraut-control-phase-tip-card": defineCardMeta("kraut-control-phase-tip-card", {
-    name: "KrautControl Phase Tip",
-    description:
-      "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
-    stubDefaults: { show_header: true },
-    configForm: () =>
-      buildStandardConfigForm({
-        beforeEntity: [{ name: "field_guide_path", selector: { text: {} } }],
-      }),
-    cardSize: 4,
-  }),
-  "kraut-control-light-cycle-card": defineCardMeta("kraut-control-light-cycle-card", {
-    name: "KrautControl 24h Light Cycle",
-    description:
-      "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
-    stubDefaults: { show_header: true },
-    cardSize: 6,
-  }),
-  "kraut-control-actuators-card": defineCardMeta("kraut-control-actuators-card", {
-    name: "KrautControl Regulated Devices",
-    description:
-      "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
-    stubDefaults: { show_header: true },
-    configForm: () =>
-      buildStandardConfigForm({
-        beforeEntity: [
-          selectField("scope", [
-            { value: "all", label: isDocumentGerman() ? "Alle" : "All" },
-            { value: "tent", label: "Growbox" },
-            { value: "lung_room", label: "Lung Room" },
-          ]),
-        ],
-      }),
-    cardSize: 3,
-  }),
-  "kraut-control-journal-card": defineCardMeta("kraut-control-journal-card", {
-    name: "KrautControl Grow Journal & Photo Timeline",
-    description:
-      "Run switcher, editable run metadata, backdatable grow notes with icon categories & automatic climate context, phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
-    cardSize: 6,
-    minColumns: 6,
-  }),
-  "kraut-control-irrigation-card": defineCardMeta("kraut-control-irrigation-card", {
-    name: "KrautControl Irrigation & Root Zone",
-    description:
-      "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
-    stubDefaults: { show_header: true },
-    cardSize: 3,
-  }),
-  "kraut-control-curing-card": defineCardMeta("kraut-control-curing-card", {
-    name: "KrautControl Drying & Curing",
-    description:
-      "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
-    stubDefaults: { show_header: true },
-    configForm: () =>
-      buildStandardConfigForm({
-        beforeEntity: [{ name: "journal_path", selector: { text: {} } }],
-      }),
-    cardSize: 3,
-  }),
-  "kraut-control-run-card": defineCardMeta("kraut-control-run-card", {
-    name: "KrautControl Run, Energy & Maintenance",
-    description:
-      "Tabbed run, harvest, energy & maintenance workspace (with optional compact read-only summary mode) featuring top-first alerts, stability, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
-    stubDefaults: { show_header: true },
-    configForm: () => {
-      const de = isDocumentGerman();
-      return buildStandardConfigForm({
-        beforeEntity: [
-          { name: "compact", selector: { boolean: {} } },
-          { name: "navigation_path", selector: { text: {} } },
-          selectField("initial_tab", [
-            { value: "overview", label: de ? "Übersicht" : "Overview" },
-            { value: "plan", label: de ? "Plan & Ernte" : "Plan & Harvest" },
-            { value: "energy", label: de ? "Energie" : "Energy" },
-          ]),
-        ],
-        extraLabelsEn: {
-          compact: "Compact summary mode (read-only)",
-          navigation_path: "Navigation path in compact mode (optional)",
-        },
-        extraLabelsDe: {
-          compact: "Kompaktmodus (nur Übersicht)",
-          navigation_path: "Navigationspfad im Kompaktmodus (optional)",
-        },
-      });
-    },
-    cardSize: 4,
-  }),
-  "kraut-control-overview-card": defineCardMeta("kraut-control-overview-card", {
-    name: "KrautControl Growbox Overview",
-    description:
-      "Compact growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
-    stubDefaults: { show_camera: true },
-    configForm: () =>
-      buildStandardConfigForm({
-        includeShowHeader: false,
-        beforeEntity: [
-          { name: "show_camera", selector: { boolean: {} } },
-          { name: "navigation_path", selector: { text: {} } },
-        ],
-      }),
-    cardSize: 5,
-  }),
-  "kraut-control-camera-card": defineCardMeta("kraut-control-camera-card", {
-    name: "KrautControl Tent Camera",
-    description:
-      "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7-day comparison, and timelapse playback.",
-    stubDefaults: { show_header: true },
-    configForm: () =>
-      buildStandardConfigForm({
-        beforeEntity: [{ name: "journal_path", selector: { text: {} } }],
-      }),
-    cardSize: 5,
-  }),
-  "kraut-control-settings-card": defineCardMeta("kraut-control-settings-card", {
-    name: "KrautControl Settings Hub",
-    description:
-      "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and integration deep links.",
-    stubDefaults: { scope: "all", show_header: true },
-    configForm: () => {
-      const de = isDocumentGerman();
-      return buildStandardConfigForm({
-        includeGrowbox: false,
-        includeShowHeader: false,
-        includeEntity: false,
-        beforeEntity: [
-          selectField("scope", [
-            {
-              value: "all",
-              label: de ? "Alle (Global + Growboxen)" : "All (Global + Growboxes)",
-            },
-            { value: "global", label: de ? "Nur global" : "Global only" },
-            { value: "growbox", label: de ? "Einzelne Growbox" : "Single Growbox" },
-            {
-              value: "sensors_placement",
-              label: de ? "Sensoren & Platzierung" : "Sensors & Placement",
-            },
-            {
-              value: "light_photoperiod",
-              label: de ? "Licht & Photoperiode" : "Light & Photoperiod",
-            },
-            {
-              value: "exhaust",
-              label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter",
-            },
-            { value: "circulation", label: de ? "Umluft" : "Circulation" },
-            { value: "climate_vpd", label: de ? "Klima & Blatt-VPD" : "Climate & Leaf VPD" },
-            { value: "appliances", label: de ? "Klimageräte" : "Climate Appliances" },
-            { value: "quiet_hours", label: de ? "Nachtruhe" : "Quiet Hours" },
-            { value: "lung_room", label: "Lung Room" },
-            { value: "irrigation", label: de ? "Bewässerungszonen" : "Irrigation Zones" },
-            { value: "curing", label: de ? "Curing-Behälter" : "Curing Containers" },
-            { value: "device_wiring", label: de ? "Geräte-Verknüpfung" : "Device Wiring" },
-            {
-              value: "auxiliary_safety",
-              label: de
-                ? "Zusatzsensoren, Energie & Sicherheit"
-                : "Auxiliary Sensors, Energy & Safety",
-            },
-            {
-              value: "camera_export",
-              label: de ? "Kamera, Zeitraffer & Export" : "Camera, Timelapse & Export",
-            },
-          ]),
-          { name: "growbox", selector: { text: {} } },
-          { name: "show_header", selector: { boolean: {} } },
-        ],
-      });
-    },
-    cardSize: 6,
-    minColumns: 6,
-  }),
-};
+const _CARD_META_BY_TAG: Readonly<{ [K in CardTagName]: CardMeta<CardConfigByTag[K]> }> =
+  Object.freeze({
+    "kraut-control-status-card": defineCardMeta("kraut-control-status-card", {
+      name: "KrautControl Controller Status",
+      description:
+        "Multi-line growbox controller status card with integrated active problem alerts, live pause/hold timers, P0–P4 priority context, optional live telemetry & climate actuators, and direct Resume Autopilot action.",
+      configForm: () =>
+        buildStandardConfigForm({
+          includeShowHeader: false,
+          beforeEntity: [
+            { name: "name", selector: { text: {} } },
+            { name: "show_telemetry", selector: { boolean: {} } },
+            { name: "lung_room_path", selector: { text: {} } },
+          ],
+          extraLabelsEn: {
+            show_telemetry: "Show live telemetry & active control",
+            lung_room_path: "Lung Room navigation path (optional)",
+          },
+          extraLabelsDe: {
+            show_telemetry: "Live-Telemetrie & aktive Regelung anzeigen",
+            lung_room_path: "Lung-Room-Navigationspfad (optional)",
+          },
+        }),
+      cardSize: 2,
+    }),
+    "kraut-control-nav-card": defineCardMeta("kraut-control-nav-card", {
+      name: "KrautControl Subview Navigation",
+      description:
+        "Reactive live navigation rows linking to a growbox's Run & Journal and Devices & Control subviews with live photo, note, filter wear, pause, and fault counters.",
+      stubDefaults: { show_journal: true, show_devices: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          includeShowHeader: false,
+          beforeEntity: [
+            { name: "journal_path", selector: { text: {} } },
+            { name: "devices_path", selector: { text: {} } },
+            { name: "show_journal", selector: { boolean: {} } },
+            { name: "show_devices", selector: { boolean: {} } },
+          ],
+          extraLabelsEn: {
+            show_journal: "Show Run & Journal row",
+            show_devices: "Show Devices & Control row",
+          },
+          extraLabelsDe: {
+            show_journal: "Zeile „Durchgang & Tagebuch“ anzeigen",
+            show_devices: "Zeile „Geräte & Regelung“ anzeigen",
+          },
+        }),
+      cardSize: 2,
+    }),
+    "kraut-control-climate-chart-card": defineCardMeta("kraut-control-climate-chart-card", {
+      name: "KrautControl Climate History",
+      description:
+        "Interactive Leaf VPD, temperature, and humidity trend chart with horizontal target bullet gauge, green target bands, and dark-period shading.",
+      stubDefaults: { default_metric: "vpd", default_range: "24h", show_header: true },
+      configForm: () => {
+        const de = isDocumentGerman();
+        return buildStandardConfigForm({
+          beforeEntity: [
+            selectField("default_metric", [
+              { value: "vpd", label: de ? "Blatt-VPD" : "Leaf VPD" },
+              { value: "temp", label: de ? "Temperatur" : "Temperature" },
+              { value: "rh", label: de ? "Luftfeuchte" : "Humidity" },
+            ]),
+            selectField("default_range", [
+              { value: "6h", label: de ? "6\u00a0Std." : "6 h" },
+              { value: "24h", label: de ? "24\u00a0Std." : "24 h" },
+              { value: "7d", label: de ? "7\u00a0Tage" : "7 d" },
+            ]),
+          ],
+        });
+      },
+      cardSize: 7,
+    }),
+    "kraut-control-field-guide-card": defineCardMeta("kraut-control-field-guide-card", {
+      name: "KrautControl Field Guide",
+      description:
+        "Bilingual (EN/DE) interactive leaf-symptom triage, auto-live PPFD/DLI & Leaf-VPD calculators, setup advisor, and growing reference.",
+      stubDefaults: { initial_tab: "diagnostics" },
+      configForm: () => {
+        const de = isDocumentGerman();
+        return buildStandardConfigForm({
+          includeShowHeader: false,
+          includeEntity: false,
+          beforeEntity: [
+            selectField("initial_tab", [
+              { value: "diagnostics", label: de ? "Diagnose" : "Diagnostics" },
+              { value: "ai_check", label: de ? "KI-Check" : "AI Check" },
+              { value: "calculators", label: de ? "Rechner" : "Calculators" },
+              { value: "targets", label: de ? "Zielwerte & Substrate" : "Targets & Substrates" },
+              { value: "chapters", label: de ? "Handbuch & Glossar" : "Handbook & Glossary" },
+              { value: "setup", label: de ? "Mein Setup" : "My Setup" },
+            ]),
+          ],
+        });
+      },
+      cardSize: 7,
+      minColumns: 6,
+    }),
+    "kraut-control-phase-tip-card": defineCardMeta("kraut-control-phase-tip-card", {
+      name: "KrautControl Phase Tip",
+      description:
+        "Live contextual phase targets, custom-recipe deviations, and substrate tips that update automatically on phase changes.",
+      stubDefaults: { show_header: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          beforeEntity: [{ name: "field_guide_path", selector: { text: {} } }],
+        }),
+      cardSize: 4,
+    }),
+    "kraut-control-light-cycle-card": defineCardMeta("kraut-control-light-cycle-card", {
+      name: "KrautControl 24h Light Cycle",
+      description:
+        "Graphical 24-hour photoperiod bar with live halo marker, interactive scrubbing, dedicated purge & quiet-hours sub-tracks, schedule mismatch alerts, and DST-safe next switch countdown.",
+      stubDefaults: { show_header: true },
+      cardSize: 6,
+    }),
+    "kraut-control-actuators-card": defineCardMeta("kraut-control-actuators-card", {
+      name: "KrautControl Regulated Devices",
+      description:
+        "Live overview of all regulated growbox, irrigation, and Lung-Room actuators with capability-honest actual/target state, reason, P0–P4 priority, role grouping, and 1-click pause/extend controls.",
+      stubDefaults: { scope: "all", show_header: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          beforeEntity: [
+            selectField("scope", [
+              { value: "all", label: isDocumentGerman() ? "Alle" : "All" },
+              { value: "tent", label: "Growbox" },
+              { value: "lung_room", label: "Lung Room" },
+            ]),
+          ],
+        }),
+      cardSize: 3,
+    }),
+    "kraut-control-journal-card": defineCardMeta("kraut-control-journal-card", {
+      name: "KrautControl Grow Journal & Photo Timeline",
+      description:
+        "Run switcher, editable run metadata, backdatable grow notes with icon categories & automatic climate context, phase progress bar & calendar, responsive photo gallery, search/category filter, and MD/JSON/ZIP export.",
+      stubDefaults: { show_header: true },
+      cardSize: 6,
+      minColumns: 6,
+    }),
+    "kraut-control-irrigation-card": defineCardMeta("kraut-control-irrigation-card", {
+      name: "KrautControl Irrigation & Root Zone",
+      description:
+        "Multi-zone irrigation card with substrate-aware VWC target-band gauge, live pulse/soak countdowns, daily budget progress, EC/pH/water-temperature drift chips, and inline-confirmed Water Now & lockout reset.",
+      stubDefaults: { show_header: true },
+      cardSize: 3,
+    }),
+    "kraut-control-curing-card": defineCardMeta("kraut-control-curing-card", {
+      name: "KrautControl Drying & Curing",
+      description:
+        "Drying 60/60 equilibrium readiness progress, live target-band checks, curing jar 58–62% RH gauges with burp-threshold alerts, and interactive Grow Journal burp logging.",
+      stubDefaults: { show_header: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          beforeEntity: [{ name: "journal_path", selector: { text: {} } }],
+        }),
+      cardSize: 3,
+    }),
+    "kraut-control-run-card": defineCardMeta("kraut-control-run-card", {
+      name: "KrautControl Run, Energy & Maintenance",
+      description:
+        "Tabbed run, harvest, energy & maintenance workspace (with optional compact read-only summary mode) featuring top-first alerts, stability, proportional phase plan, advisory trichome & 60/60 harvest readiness, paired energy/cost forecast & role breakdown, carbon filter wear bar, and guarded lifecycle actions.",
+      stubDefaults: { show_header: true, initial_tab: "overview" },
+      configForm: () => {
+        const de = isDocumentGerman();
+        return buildStandardConfigForm({
+          beforeEntity: [
+            { name: "compact", selector: { boolean: {} } },
+            { name: "navigation_path", selector: { text: {} } },
+            selectField("initial_tab", [
+              { value: "overview", label: de ? "Übersicht" : "Overview" },
+              { value: "plan", label: de ? "Plan & Ernte" : "Plan & Harvest" },
+              { value: "energy", label: de ? "Energie" : "Energy" },
+            ]),
+          ],
+          extraLabelsEn: {
+            compact: "Compact summary mode (read-only)",
+            navigation_path: "Navigation path in compact mode (optional)",
+          },
+          extraLabelsDe: {
+            compact: "Kompaktmodus (nur Übersicht)",
+            navigation_path: "Navigationspfad im Kompaktmodus (optional)",
+          },
+        });
+      },
+      cardSize: 4,
+    }),
+    "kraut-control-overview-card": defineCardMeta("kraut-control-overview-card", {
+      name: "KrautControl Growbox Overview",
+      description:
+        "Compact growbox summary with 1-tap navigation, read-only phase & mode context, integrated P0/P1 alerts, target-band colored climate KPIs, light/stability footer, and optional camera preview.",
+      stubDefaults: { show_camera: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          includeShowHeader: false,
+          beforeEntity: [
+            { name: "show_camera", selector: { boolean: {} } },
+            { name: "navigation_path", selector: { text: {} } },
+          ],
+        }),
+      cardSize: 5,
+    }),
+    "kraut-control-camera-card": defineCardMeta("kraut-control-camera-card", {
+      name: "KrautControl Tent Camera",
+      description:
+        "Dedicated tent camera card with flowering dark-period protection, guard-aware snapshot capture with cooldown, multi-camera tabs, recent photo strip with Lightbox & starring, Today vs. 7-day comparison, and timelapse playback.",
+      stubDefaults: { show_header: true },
+      configForm: () =>
+        buildStandardConfigForm({
+          beforeEntity: [{ name: "journal_path", selector: { text: {} } }],
+        }),
+      cardSize: 5,
+    }),
+    "kraut-control-settings-card": defineCardMeta("kraut-control-settings-card", {
+      name: "KrautControl Settings Hub",
+      description:
+        "Admin-only searchable Settings Hub grouping global, growbox, and sub-entry configuration with inline live-control editing, changed-from-default badges, active-limit hints, and integration deep links.",
+      stubDefaults: { scope: "all", show_header: true },
+      configForm: () => {
+        const de = isDocumentGerman();
+        return buildStandardConfigForm({
+          includeGrowbox: false,
+          includeShowHeader: false,
+          includeEntity: false,
+          beforeEntity: [
+            selectField("scope", [
+              {
+                value: "all",
+                label: de ? "Alle (Global + Growboxen)" : "All (Global + Growboxes)",
+              },
+              { value: "global", label: de ? "Nur global" : "Global only" },
+              { value: "growbox", label: de ? "Einzelne Growbox" : "Single Growbox" },
+              {
+                value: "sensors_placement",
+                label: de ? "Sensoren & Platzierung" : "Sensors & Placement",
+              },
+              {
+                value: "light_photoperiod",
+                label: de ? "Licht & Photoperiode" : "Light & Photoperiod",
+              },
+              {
+                value: "exhaust",
+                label: de ? "Abluft & Aktivkohlefilter" : "Exhaust & Carbon Filter",
+              },
+              { value: "circulation", label: de ? "Umluft" : "Circulation" },
+              { value: "climate_vpd", label: de ? "Klima & Blatt-VPD" : "Climate & Leaf VPD" },
+              { value: "appliances", label: de ? "Klimageräte" : "Climate Appliances" },
+              { value: "quiet_hours", label: de ? "Nachtruhe" : "Quiet Hours" },
+              { value: "lung_room", label: "Lung Room" },
+              { value: "irrigation", label: de ? "Bewässerungszonen" : "Irrigation Zones" },
+              { value: "curing", label: de ? "Curing-Behälter" : "Curing Containers" },
+              { value: "device_wiring", label: de ? "Geräte-Verknüpfung" : "Device Wiring" },
+              {
+                value: "auxiliary_safety",
+                label: de
+                  ? "Zusatzsensoren, Energie & Sicherheit"
+                  : "Auxiliary Sensors, Energy & Safety",
+              },
+              {
+                value: "camera_export",
+                label: de ? "Kamera, Zeitraffer & Export" : "Camera, Timelapse & Export",
+              },
+            ]),
+            { name: "growbox", selector: { text: {} } },
+            { name: "show_header", selector: { boolean: {} } },
+          ],
+        });
+      },
+      cardSize: 6,
+      minColumns: 6,
+    }),
+  });
 
-export const CARD_METAS: readonly CardMeta<object>[] = Object.values(_CARD_META_BY_TAG);
+export const CARD_METAS: readonly CardMeta<object>[] = Object.freeze(
+  Object.values(_CARD_META_BY_TAG),
+);
 
-/** Return typed metadata for `tagName`; throws on a typo so drift fails loudly in tests. */
+/** Return typed metadata for `tagName`; throws on unknown or prototype keys so drift fails loudly. */
 export function cardMeta<K extends CardTagName>(tagName: K): CardMeta<CardConfigByTag[K]>;
 export function cardMeta(tagName: string): CardMeta<Record<string, unknown>>;
 export function cardMeta(tagName: string): CardMeta<object> {
-  const meta = (_CARD_META_BY_TAG as Record<string, CardMeta<object> | undefined>)[tagName];
-  if (!meta) throw new Error(`Unknown KrautControl card tag: ${tagName}`);
-  return meta;
+  // Own-property check prevents prototype keys (e.g. "constructor", "toString") from resolving.
+  if (!Object.hasOwn(_CARD_META_BY_TAG, tagName)) {
+    throw new Error(`Unknown KrautControl card tag: ${tagName}`);
+  }
+  return _CARD_META_BY_TAG[tagName as CardTagName];
 }
 
-/** Return the config-form factory for `tagName`. */
+/** Build a fresh Lovelace config-form definition for `tagName`. */
 export function cardConfigForm(tagName: CardTagName): Record<string, unknown> {
   return cardMeta(tagName).configForm();
 }

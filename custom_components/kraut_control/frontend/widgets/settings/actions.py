@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
-from typing import Any
+from typing import Final
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from ....cameras import resolve_configured_cameras
-from ....coercion import safe_float
-from ....const import CONF_PPFD_SENSOR
+from ....coercion import ensure_utc, opt_str, safe_float, safe_int, strict_finite_float
+from ....const import CONF_PPFD_SENSOR, OPT_MANUAL_TARGET_MODE
 from ....coordinator.config import update_entry_in_place
-from ....engine import LightIntensityMode
+from ....engine import LightIntensityMode, OperatingMode
 from ....i18n import format_unit, t, t_section
 from ....identifiers import entry_display_name
 from ....models import KrautControlConfigEntry
@@ -38,10 +39,34 @@ from ...schemas import (
 from ...subscriptions import async_notify_frontend_update
 from ..common import _loaded_entries, _resolve_entry_for_widget, resolve_widget_language
 
-_COUPLED_MIN_MAX_PAIRS: tuple[tuple[str, str], ...] = (
+type _ValidatedUpdate = tuple[SettingDefinition, SettingValueSpec, SettingScalarValue]
+
+_COUPLED_MIN_MAX_PAIRS: Final[tuple[tuple[str, str], ...]] = (
     ("min_exhaust_speed", "max_exhaust_speed"),
     ("min_circulation_speed", "max_circulation_speed"),
 )
+_EXPORTABLE_SETTING_KEY_SET: Final[frozenset[str]] = frozenset(EXPORTABLE_SETTING_KEYS)
+_DEFAULT_CURRENCY: Final = "EUR"
+
+
+def _require_value_spec(key: str) -> tuple[SettingDefinition, SettingValueSpec]:
+    """Return ``(defn, spec)`` for a scalar setting key or raise ``KeyError``."""
+    defn = SETTING_DEFINITIONS_BY_KEY[key]
+    if defn.value_spec is None:
+        raise KeyError(f"Setting '{key}' has no scalar value_spec")
+    return defn, defn.value_spec
+
+
+def _hub_submap(mapping: Mapping[str, object], key: str) -> Mapping[str, object]:
+    """Return a nested mapping from an i18n hub section, or an empty mapping if absent."""
+    raw = mapping.get(key)
+    return raw if isinstance(raw, Mapping) else {}
+
+
+def _hub_text(mapping: Mapping[str, object], key: str, fallback: str = "") -> str:
+    """Return a localized string entry from an i18n mapping, falling back safely."""
+    raw = mapping.get(key)
+    return raw if isinstance(raw, str) else fallback
 
 
 def resolve_target_entry(
@@ -51,32 +76,55 @@ def resolve_target_entry(
     growbox: str | None = None,
 ) -> KrautControlConfigEntry | None:
     """Resolve a loaded growbox ConfigEntry by explicit ``entry_id`` or growbox name."""
-    return _resolve_entry_for_widget(hass, entry_id=entry_id or None, growbox=growbox)
+    return _resolve_entry_for_widget(hass, entry_id=opt_str(entry_id), growbox=opt_str(growbox))
+
+
+def _read_int_select_option(raw: object, spec: SettingValueSpec) -> int:
+    """Coerce a stored integer-select option strictly, falling back to ``spec.default``."""
+    default_int = int(spec.default)
+    if isinstance(raw, bool):
+        return default_int
+    # Compare as Python ints so huge integers never hit int_max_str_digits via str().
+    allowed = {int(opt) for opt in spec.options}
+    if isinstance(raw, str):
+        stripped = raw.strip(" \t")
+        if not (stripped.isascii() and stripped.isdigit()):
+            return default_int
+        candidate = int(stripped.lstrip("0") or "0")
+    elif isinstance(raw, int):
+        candidate = int(raw)
+    elif (val_f := strict_finite_float(raw)) is not None and val_f.is_integer():
+        candidate = int(val_f)
+    else:
+        return default_int
+    return candidate if candidate in allowed else default_int
 
 
 def read_current_option_scalar(
-    options: Mapping[str, Any],
+    options: Mapping[str, object],
     spec: SettingValueSpec,
 ) -> SettingScalarValue:
     """Read and coerce a scalar setting value from ``entry.options`` with catalog defaults."""
     raw = options.get(spec.option_key)
     if spec.value_type == "bool":
-        return bool(spec.default if raw is None else raw)
+        return raw if isinstance(raw, bool) else bool(spec.default)
     if spec.value_type == "time":
-        raw_str = str(raw) if isinstance(raw, str) and raw.strip() else str(spec.default)
-        try:
-            return normalize_time_str(raw_str)
-        except SettingValidationError:
-            return normalize_time_str(str(spec.default))
+        if isinstance(raw, str):
+            try:
+                return normalize_time_str(raw)
+            except SettingValidationError:
+                pass
+        return normalize_time_str(str(spec.default))
     if spec.value_type == "select":
         if spec.store_as_int:
-            val_int = int(round(safe_float(raw, float(spec.default))))
-            return val_int if str(val_int) in spec.options else int(spec.default)
+            return _read_int_select_option(raw, spec)
         val_str = str(raw) if isinstance(raw, str) else str(spec.default)
         return val_str if val_str in spec.options else str(spec.default)
+    # Canonicalize IEEE-754 negative zero (-0.0 -> 0.0) for clean exports and UI controls.
+    parsed = safe_float(raw, float(spec.default)) + 0.0
     if spec.value_type == "int":
-        return int(round(safe_float(raw, float(spec.default))))
-    return safe_float(raw, float(spec.default))
+        return int(round(parsed))
+    return parsed
 
 
 def format_scalar_value_display(
@@ -84,28 +132,32 @@ def format_scalar_value_display(
     value: SettingScalarValue,
     *,
     lang: str,
-    hub: Mapping[str, Any],
-    currency: str = "EUR",
+    hub: Mapping[str, object],
+    currency: str = _DEFAULT_CURRENCY,
 ) -> str:
     """Format a validated scalar setting value for human display in import diffs & rows."""
-    defn = SETTING_DEFINITIONS_BY_KEY[key]
-    spec = defn.value_spec
-    assert spec is not None
-    vals: Mapping[str, str] = hub["values"]
+    defn, spec = _require_value_spec(key)
+    vals = _hub_submap(hub, "values")
     if spec.value_type == "bool":
-        return vals["on"] if bool(value) else vals["off"]
+        return _hub_text(vals, "on") if value is True else _hub_text(vals, "off")
     if spec.value_type == "time":
         return normalize_time_str(str(value))[:5]
     if spec.value_type == "select":
         if key == "camera_snapshots_per_day":
-            count = int(value)
-            return vals["snapshots_per_day"].format(count=count) if count > 0 else vals["off"]
+            count = safe_int(value, 0)
+            return (
+                _hub_text(vals, "snapshots_per_day").format(count=count)
+                if count > 0
+                else _hub_text(vals, "off")
+            )
         enum_section = defn.enum_section or key
-        enum_map: Mapping[str, str] = hub["enums"][enum_section]
-        return enum_map.get(str(value), str(value))
+        enum_map = _hub_submap(_hub_submap(hub, "enums"), enum_section)
+        text_val = str(value)
+        return _hub_text(enum_map, text_val, text_val)
     decimals = defn.decimals or 0
-    unit = f"{currency}/kWh" if key == "electricity_price_per_kwh" else defn.unit
-    return format_unit(float(value), unit, lang, decimals=decimals)
+    resolved_currency = opt_str(currency) or _DEFAULT_CURRENCY
+    unit = f"{resolved_currency}/kWh" if key == "electricity_price_per_kwh" else defn.unit
+    return format_unit(safe_float(value, math.nan), unit, lang, decimals=decimals)
 
 
 def _check_entry_preconditions(
@@ -118,7 +170,7 @@ def _check_entry_preconditions(
     """Enforce cross-field hardware preconditions shared with OptionsFlow."""
     if (
         key == "camera_snapshots_per_day"
-        and int(value) > 0
+        and safe_int(value, 0) > 0
         and not resolve_configured_cameras(entry.options)
     ):
         raise SettingValidationError(
@@ -128,7 +180,7 @@ def _check_entry_preconditions(
     if (
         key == "light_intensity_mode"
         and str(value) == LightIntensityMode.PPFD_TARGET.value
-        and not str(entry.options.get(CONF_PPFD_SENSOR) or "").strip()
+        and opt_str(entry.options.get(CONF_PPFD_SENSOR)) is None
     ):
         raise SettingValidationError(
             "ppfd_sensor_required",
@@ -139,16 +191,126 @@ def _check_entry_preconditions(
 def _serialize_export_value(
     spec: SettingValueSpec, value: SettingScalarValue
 ) -> SettingScalarValue:
+    """Serialize a validated scalar value for export and WS action responses."""
     if spec.value_type == "time":
         return normalize_time_str(str(value))[:5]
+    if type(value) is float and value == 0.0:
+        return 0.0
     return value
+
+
+async def _async_update_global_setting(
+    hass: HomeAssistant,
+    *,
+    key: str,
+    spec: SettingValueSpec,
+    validated: SettingScalarValue,
+    lang: str,
+) -> SettingsUpdateResultPayload:
+    """Persist a global-scoped scalar setting across all active loaded growboxes."""
+    loaded = _loaded_entries(hass)
+    if not loaded:
+        raise SettingValidationError(
+            "growbox_not_found",
+            t(lang, "backend_widgets.errors.no_loaded_growbox"),
+        )
+    for item in loaded:
+        update_entry_in_place(
+            hass,
+            item,
+            options={**item.options, spec.option_key: validated},
+            coordinator=item.runtime_data.coordinator,
+        )
+    if spec.sync_sidebar:
+        await async_sync_sidebar_dashboard(hass)
+    async_notify_frontend_update(hass, topic="config")
+    return {
+        "ok": True,
+        "entry_id": "global",
+        "key": key,
+        "value": _serialize_export_value(spec, validated),
+        "reloaded": False,
+    }
+
+
+async def _async_update_lung_room_setting_action(
+    entry: KrautControlConfigEntry,
+    *,
+    key: str,
+    spec: SettingValueSpec,
+    validated: SettingScalarValue,
+    lang: str,
+) -> SettingsUpdateResultPayload:
+    """Persist a Lung-Room scoped scalar setting via the coordinator's shared-room writer."""
+    coord = entry.runtime_data.coordinator
+    if coord.lung_room_subentry is None:
+        raise SettingValidationError(
+            "lung_room_not_configured",
+            t(lang, "backend_widgets.errors.lung_room_not_configured"),
+        )
+    lr_val: float | bool = validated if isinstance(validated, bool) else float(validated)
+    # async_update_lung_room_setting already refreshes and emits topic="config" for target + siblings.
+    await coord.async_update_lung_room_setting(spec.option_key, lr_val)
+    return {
+        "ok": True,
+        "entry_id": entry.entry_id,
+        "key": key,
+        "value": _serialize_export_value(spec, validated),
+        "reloaded": False,
+    }
+
+
+async def _async_update_growbox_setting(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+    *,
+    key: str,
+    defn: SettingDefinition,
+    spec: SettingValueSpec,
+    validated: SettingScalarValue,
+    reset: bool,
+    lang: str,
+) -> SettingsUpdateResultPayload:
+    """Persist a growbox-scoped scalar option with precondition checks and reload handling."""
+    _check_entry_preconditions(entry, key, validated, lang=lang)
+    unset_key = spec.unset_on_default and (reset or is_setting_equal(spec, validated, spec.default))
+
+    if defn.requires_reload:
+        new_opts: dict[str, object] = dict(entry.options)
+        if unset_key:
+            new_opts.pop(spec.option_key, None)
+        else:
+            new_opts[spec.option_key] = validated
+        changed = hass.config_entries.async_update_entry(entry, options=new_opts)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
+        return {
+            "ok": True,
+            "entry_id": entry.entry_id,
+            "key": key,
+            "value": _serialize_export_value(spec, validated),
+            "reloaded": bool(changed and entry.update_listeners),
+        }
+
+    # async_update_option_value handles tick_lock, PI reset, refresh, notify, and sidebar sync.
+    await entry.runtime_data.coordinator.async_update_option_value(
+        spec.option_key,
+        validated,
+        unset=unset_key,
+    )
+    return {
+        "ok": True,
+        "entry_id": entry.entry_id,
+        "key": key,
+        "value": _serialize_export_value(spec, validated),
+        "reloaded": False,
+    }
 
 
 async def async_update_setting_action(
     hass: HomeAssistant,
     *,
     key: str,
-    value: Any = None,
+    value: object = None,
     reset: bool = False,
     entry_id: str | None = None,
     growbox: str | None = None,
@@ -173,29 +335,13 @@ async def async_update_setting_action(
     )
 
     if spec.scope == "global":
-        loaded = _loaded_entries(hass)
-        if not loaded:
-            raise SettingValidationError(
-                "growbox_not_found",
-                t(resolved_lang, "backend_widgets.errors.no_loaded_growbox"),
-            )
-        for item in loaded:
-            update_entry_in_place(
-                hass,
-                item,
-                options={**item.options, spec.option_key: validated},
-                coordinator=item.runtime_data.coordinator,
-            )
-        if spec.sync_sidebar:
-            await async_sync_sidebar_dashboard(hass)
-        async_notify_frontend_update(hass, topic="config")
-        return {
-            "ok": True,
-            "entry_id": "global",
-            "key": key,
-            "value": validated,
-            "reloaded": False,
-        }
+        return await _async_update_global_setting(
+            hass,
+            key=key,
+            spec=spec,
+            validated=validated,
+            lang=resolved_lang,
+        )
 
     entry = resolve_target_entry(hass, entry_id=entry_id, growbox=growbox)
     if entry is None:
@@ -204,51 +350,25 @@ async def async_update_setting_action(
             t(resolved_lang, "backend_widgets.errors.growbox_not_found"),
         )
 
-    coord = entry.runtime_data.coordinator
     if spec.scope == "lung_room":
-        if coord.lung_room_subentry is None:
-            raise SettingValidationError(
-                "lung_room_not_configured",
-                t(resolved_lang, "backend_widgets.errors.lung_room_not_configured"),
-            )
-        lr_val: float | bool = validated if isinstance(validated, bool) else float(validated)
-        await coord.async_update_lung_room_setting(spec.option_key, lr_val)
-        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
-        return {
-            "ok": True,
-            "entry_id": entry.entry_id,
-            "key": key,
-            "value": validated,
-            "reloaded": False,
-        }
+        return await _async_update_lung_room_setting_action(
+            entry,
+            key=key,
+            spec=spec,
+            validated=validated,
+            lang=resolved_lang,
+        )
 
-    _check_entry_preconditions(entry, key, validated, lang=resolved_lang)
-    unset_key = spec.unset_on_default and (reset or is_setting_equal(spec, validated, spec.default))
-
-    if defn.requires_reload:
-        new_opts = dict(entry.options)
-        if unset_key:
-            new_opts.pop(spec.option_key, None)
-        else:
-            new_opts[spec.option_key] = validated
-        changed = hass.config_entries.async_update_entry(entry, options=new_opts)
-        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
-        return {
-            "ok": True,
-            "entry_id": entry.entry_id,
-            "key": key,
-            "value": _serialize_export_value(spec, validated),
-            "reloaded": bool(changed and entry.update_listeners),
-        }
-
-    await coord.async_update_option_value(spec.option_key, validated, unset=unset_key)
-    return {
-        "ok": True,
-        "entry_id": entry.entry_id,
-        "key": key,
-        "value": _serialize_export_value(spec, validated),
-        "reloaded": False,
-    }
+    return await _async_update_growbox_setting(
+        hass,
+        entry,
+        key=key,
+        defn=defn,
+        spec=spec,
+        validated=validated,
+        reset=reset,
+        lang=resolved_lang,
+    )
 
 
 def build_export_settings_response(
@@ -267,12 +387,10 @@ def build_export_settings_response(
             t(resolved_lang, "backend_widgets.errors.growbox_not_found"),
         )
 
-    diff: dict[str, SettingScalarValue] = {}
-    all_settings: dict[str, SettingScalarValue] = {}
+    diff: dict[str, float | bool | str] = {}
+    all_settings: dict[str, float | bool | str] = {}
     for key in EXPORTABLE_SETTING_KEYS:
-        defn = SETTING_DEFINITIONS_BY_KEY[key]
-        spec = defn.value_spec
-        assert spec is not None
+        _defn, spec = _require_value_spec(key)
         cur = read_current_option_scalar(entry.options, spec)
         serialized = _serialize_export_value(spec, cur)
         all_settings[key] = serialized
@@ -281,7 +399,7 @@ def build_export_settings_response(
 
     return {
         "schema_version": SETTINGS_EXPORT_SCHEMA_VERSION,
-        "exported_at_utc": dt_util.utcnow().isoformat(),
+        "exported_at_utc": ensure_utc(dt_util.utcnow()).isoformat(),
         "growbox": entry_display_name(entry),
         "entry_id": entry.entry_id,
         "diff_count": len(diff),
@@ -290,47 +408,81 @@ def build_export_settings_response(
     }
 
 
-def _extract_import_mapping(raw_settings: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Accept either a flat ``{key: value}`` map or a full KrautControl export envelope."""
+def _extract_import_items(
+    raw_settings: Mapping[str, object],
+) -> tuple[tuple[object, object], ...]:
+    """Extract ``(key, value)`` pairs from a flat map or KrautControl export envelope.
+
+    Preserves exact key objects without stringifying so non-string keys in envelopes
+    are consistently rejected by the ``isinstance(key, str)`` guard.
+    """
     all_section = raw_settings.get("all_settings")
     if isinstance(all_section, Mapping):
-        return {str(k): v for k, v in all_section.items()}
+        return tuple(all_section.items())
     diff_section = raw_settings.get("diff")
     if isinstance(diff_section, Mapping):
-        return {str(k): v for k, v in diff_section.items()}
-    return raw_settings
+        return tuple(diff_section.items())
+    return tuple(raw_settings.items())
+
+
+def _effective_bound_value(
+    entry: KrautControlConfigEntry,
+    key: str,
+    validated_updates: Mapping[str, _ValidatedUpdate],
+) -> float:
+    """Return the effective post-import numeric bound for one side of a coupled pair."""
+    if key in validated_updates:
+        return float(validated_updates[key][2])
+    _defn, spec = _require_value_spec(key)
+    return float(read_current_option_scalar(entry.options, spec))
+
+
+def _validate_coupled_min_max_pairs(
+    entry: KrautControlConfigEntry,
+    validated_updates: dict[str, _ValidatedUpdate],
+    invalid_keys: dict[str, str],
+) -> None:
+    """Reject contradictory min > max pairs (including single-sided imports vs stored state)."""
+    # Dry-run previews must match applied options 100% without silent partner clamping.
+    for min_key, max_key in _COUPLED_MIN_MAX_PAIRS:
+        if min_key in invalid_keys or max_key in invalid_keys:
+            continue
+        updated_pair = [k for k in (min_key, max_key) if k in validated_updates]
+        if not updated_pair:
+            continue
+        eff_min = _effective_bound_value(entry, min_key, validated_updates)
+        eff_max = _effective_bound_value(entry, max_key, validated_updates)
+        if eff_min > eff_max:
+            for bad_key in updated_pair:
+                invalid_keys[bad_key] = "min_exceeds_max"
+                validated_updates.pop(bad_key, None)
 
 
 def _plan_import_changes(
     entry: KrautControlConfigEntry,
-    raw_settings: Mapping[str, Any],
+    raw_settings: Mapping[str, object],
     *,
     lang: str,
-    hub: Mapping[str, Any],
+    hub: Mapping[str, object],
     currency: str,
 ) -> tuple[
-    dict[str, tuple[SettingDefinition, SettingValueSpec, SettingScalarValue]],
+    dict[str, _ValidatedUpdate],
     list[SettingsImportDiffItem],
     list[str],
     dict[str, str],
 ]:
     """Validate an import payload against growbox-scoped scalar specs and compute diffs."""
-    items_i18n: Mapping[str, Mapping[str, str]] = hub["items"]
-    exportable_set = set(EXPORTABLE_SETTING_KEYS)
-    validated_updates: dict[
-        str, tuple[SettingDefinition, SettingValueSpec, SettingScalarValue]
-    ] = {}
+    items_i18n = _hub_submap(hub, "items")
+    validated_updates: dict[str, _ValidatedUpdate] = {}
     changes: list[SettingsImportDiffItem] = []
     skipped_keys: list[str] = []
     invalid_keys: dict[str, str] = {}
 
-    for key, raw_val in _extract_import_mapping(raw_settings).items():
-        if not isinstance(key, str) or key not in exportable_set:
+    for key, raw_val in _extract_import_items(raw_settings):
+        if not isinstance(key, str) or key not in _EXPORTABLE_SETTING_KEY_SET:
             skipped_keys.append(str(key))
             continue
-        defn = SETTING_DEFINITIONS_BY_KEY[key]
-        spec = defn.value_spec
-        assert spec is not None
+        defn, spec = _require_value_spec(key)
         try:
             validated = validate_setting_value(key, raw_val, language=lang)
             _check_entry_preconditions(entry, key, validated, lang=lang)
@@ -346,7 +498,7 @@ def _plan_import_changes(
         changes.append(
             {
                 "key": key,
-                "label": items_i18n[key]["label"],
+                "label": _hub_text(_hub_submap(items_i18n, key), "label", key),
                 "current_display": format_scalar_value_display(
                     key, cur, lang=lang, hub=hub, currency=currency
                 ),
@@ -357,46 +509,79 @@ def _plan_import_changes(
                 "requires_reload": defn.requires_reload,
             }
         )
-    # Validate coupled min <= max bounds (including single-sided imports against stored state)
-    # so dry-run previews match applied options 100% without silent partner clamping.
-    for min_key, max_key in _COUPLED_MIN_MAX_PAIRS:
-        if min_key in invalid_keys or max_key in invalid_keys:
-            continue
-        min_in_updates = min_key in validated_updates
-        max_in_updates = max_key in validated_updates
-        if not min_in_updates and not max_in_updates:
-            continue
-        min_spec = SETTING_DEFINITIONS_BY_KEY[min_key].value_spec
-        max_spec = SETTING_DEFINITIONS_BY_KEY[max_key].value_spec
-        assert min_spec is not None and max_spec is not None
-        eff_min = float(
-            validated_updates[min_key][2]
-            if min_in_updates
-            else read_current_option_scalar(entry.options, min_spec)
-        )
-        eff_max = float(
-            validated_updates[max_key][2]
-            if max_in_updates
-            else read_current_option_scalar(entry.options, max_spec)
-        )
-        if eff_min > eff_max:
-            if min_in_updates:
-                invalid_keys[min_key] = "min_exceeds_max"
-                validated_updates.pop(min_key, None)
-            if max_in_updates:
-                invalid_keys[max_key] = "min_exceeds_max"
-                validated_updates.pop(max_key, None)
 
+    _validate_coupled_min_max_pairs(entry, validated_updates, invalid_keys)
     if invalid_keys:
         changes = [item for item in changes if item["key"] not in invalid_keys]
 
     return validated_updates, changes, skipped_keys, invalid_keys
 
 
+def _build_updated_options(
+    base_options: Mapping[str, object],
+    validated_updates: Mapping[str, _ValidatedUpdate],
+) -> tuple[dict[str, object], bool]:
+    """Merge validated scalar updates into ``base_options`` and report sidebar sync need."""
+    new_opts: dict[str, object] = dict(base_options)
+    needs_sidebar_sync = False
+    for _defn, spec, validated in validated_updates.values():
+        if spec.unset_on_default and is_setting_equal(spec, validated, spec.default):
+            new_opts.pop(spec.option_key, None)
+        else:
+            new_opts[spec.option_key] = validated
+        if spec.sync_sidebar:
+            needs_sidebar_sync = True
+    return new_opts, needs_sidebar_sync
+
+
+async def _async_apply_import_updates(
+    hass: HomeAssistant,
+    entry: KrautControlConfigEntry,
+    validated_updates: Mapping[str, _ValidatedUpdate],
+    *,
+    requires_reload: bool,
+    lang: str,
+) -> None:
+    """Persist validated import updates atomically, honoring reload and PI-reset invariants."""
+    coord = entry.runtime_data.coordinator
+    async with coord.tick_lock:
+        if coord.is_unloading:
+            raise SettingValidationError(
+                "growbox_not_found",
+                t(lang, "backend_widgets.errors.growbox_not_found"),
+            )
+        new_opts, needs_sidebar_sync = _build_updated_options(entry.options, validated_updates)
+        if (
+            entry.options.get(OPT_MANUAL_TARGET_MODE) != new_opts.get(OPT_MANUAL_TARGET_MODE)
+            and coord.stored_state.operating_mode is OperatingMode.MANUAL
+        ):
+            # Persist climate-loop PI reset before updating entry.options so failed saves
+            # roll back atomically without leaving entry.options diverged from counters.
+            await coord._async_reset_manual_climate_loop_locked()
+        if not requires_reload:
+            update_entry_in_place(
+                hass,
+                entry,
+                options=new_opts,
+                coordinator=coord,
+            )
+
+    if requires_reload:
+        hass.config_entries.async_update_entry(entry, options=new_opts)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
+        return
+    if coord.is_unloading:
+        return
+    await coord.async_refresh()
+    if needs_sidebar_sync:
+        await async_sync_sidebar_dashboard(hass)
+    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
+
+
 async def async_import_settings_action(
     hass: HomeAssistant,
     *,
-    settings: Mapping[str, Any],
+    settings: Mapping[str, object],
     dry_run: bool = True,
     entry_id: str | None = None,
     growbox: str | None = None,
@@ -412,7 +597,7 @@ async def async_import_settings_action(
         )
 
     hub = t_section(resolved_lang, "settings_hub")
-    currency = str(getattr(hass.config, "currency", None) or "EUR")
+    currency = opt_str(getattr(hass.config, "currency", None)) or _DEFAULT_CURRENCY
 
     validated_updates, changes, skipped_keys, invalid_keys = _plan_import_changes(
         entry,
@@ -437,30 +622,13 @@ async def async_import_settings_action(
             "has_mid_run_risky": has_mid_run_risky,
         }
 
-    new_opts: dict[str, Any] = dict(entry.options)
-    needs_sidebar_sync = False
-    for _key, (_defn, spec, validated) in validated_updates.items():
-        if spec.unset_on_default and is_setting_equal(spec, validated, spec.default):
-            new_opts.pop(spec.option_key, None)
-        else:
-            new_opts[spec.option_key] = validated
-        if spec.sync_sidebar:
-            needs_sidebar_sync = True
-
-    if requires_reload:
-        hass.config_entries.async_update_entry(entry, options=new_opts)
-    else:
-        update_entry_in_place(
-            hass,
-            entry,
-            options=new_opts,
-            coordinator=entry.runtime_data.coordinator,
-        )
-        await entry.runtime_data.coordinator.async_refresh()
-        if needs_sidebar_sync:
-            await async_sync_sidebar_dashboard(hass)
-
-    async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
+    await _async_apply_import_updates(
+        hass,
+        entry,
+        validated_updates,
+        requires_reload=requires_reload,
+        lang=resolved_lang,
+    )
     return {
         "ok": True,
         "dry_run": False,

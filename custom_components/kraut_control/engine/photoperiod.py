@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Final, TypeIs
 
 from ..coercion import ensure_utc
@@ -42,7 +42,7 @@ def is_manual_inspection_light_active(
     """
     return (
         inspection_until is not None
-        and inspection_until > now_utc
+        and ensure_utc(inspection_until) > ensure_utc(now_utc)
         and operating_mode is not OperatingMode.ADVISOR
         and not (dark_period_guard and not photo_is_lights_on)
         and status
@@ -86,35 +86,58 @@ def is_time_in_window(current: time, start: time, end: time) -> bool:
     return cur_m >= start_m or cur_m < end_m
 
 
+def _is_tz_aware(dt: datetime | None) -> TypeIs[datetime]:
+    """Return True when ``dt`` is timezone-aware with a valid UTC offset."""
+    return dt is not None and dt.tzinfo is not None and dt.utcoffset() is not None
+
+
+def _local_wall_to_utc(local_date: date, wall_time: time, tz: tzinfo) -> datetime:
+    """Resolve a local wall date/time in ``tz`` to UTC with PEP-495 ``fold=0``."""
+    clean_time = (
+        wall_time.replace(tzinfo=None, fold=0)
+        if wall_time.fold or wall_time.tzinfo is not None
+        else wall_time
+    )
+    return datetime.combine(local_date, clean_time, tzinfo=tz).astimezone(UTC)
+
+
 def resolve_local_cycle_anchors(
     local_dt: datetime,
     lights_on_time: time,
 ) -> tuple[datetime, datetime, datetime, str]:
-    """Return ``(now_utc, anchor_utc, next_on_utc, cycle_start_date)`` for a tz-aware ``local_dt``."""
-    tz = local_dt.tzinfo
-    now_utc = local_dt.astimezone(UTC)
-    today_on_utc = datetime.combine(local_dt.date(), lights_on_time, tzinfo=tz).astimezone(UTC)
+    """Return ``(now_utc, anchor_utc, next_on_utc, cycle_start_date)`` bracketing ``local_dt``.
+
+    Always satisfies ``anchor_utc <= now_utc < next_on_utc`` (including pre-midnight DST
+    spring-forward gaps) and treats naive ``local_dt`` deterministically as UTC.
+    """
+    ref_local = local_dt if _is_tz_aware(local_dt) else ensure_utc(local_dt)
+    tz = ref_local.tzinfo
+    assert tz is not None
+    now_utc = ref_local.astimezone(UTC)
+    today = ref_local.date()
+    today_on_utc = _local_wall_to_utc(today, lights_on_time, tz)
     if now_utc >= today_on_utc:
         anchor_utc = today_on_utc
-        next_on_utc = datetime.combine(
-            local_dt.date() + timedelta(days=1),
-            lights_on_time,
-            tzinfo=tz,
-        ).astimezone(UTC)
+        next_on_utc = _local_wall_to_utc(today + timedelta(days=1), lights_on_time, tz)
     else:
-        anchor_utc = datetime.combine(
-            local_dt.date() - timedelta(days=1),
-            lights_on_time,
-            tzinfo=tz,
-        ).astimezone(UTC)
-        next_on_utc = today_on_utc
+        prev_on_utc = _local_wall_to_utc(today - timedelta(days=1), lights_on_time, tz)
+        if now_utc >= prev_on_utc:
+            anchor_utc = prev_on_utc
+            next_on_utc = today_on_utc
+        else:
+            # A pre-midnight DST spring-forward gap (e.g. America/Nuuk 23:00->00:00) can
+            # push yesterday's nonexistent wall time past now_utc into today.
+            anchor_utc = _local_wall_to_utc(today - timedelta(days=2), lights_on_time, tz)
+            next_on_utc = prev_on_utc
     cycle_start_date = anchor_utc.astimezone(tz).date().isoformat()
     return now_utc, anchor_utc, next_on_utc, cycle_start_date
 
 
-def _is_tz_aware(dt: datetime | None) -> TypeIs[datetime]:
-    """Return True when ``dt`` is timezone-aware with a valid UTC offset."""
-    return dt is not None and dt.tzinfo is not None and dt.utcoffset() is not None
+def _sanitize_purge_minutes(pre_dark_purge_minutes: float) -> float:
+    """Clamp ``pre_dark_purge_minutes`` to finite ``[0, 1440]`` so NaN/Inf cannot poison timers."""
+    if not math.isfinite(pre_dark_purge_minutes) or pre_dark_purge_minutes <= 0.0:
+        return 0.0
+    return min(pre_dark_purge_minutes, _MINUTES_PER_DAY)
 
 
 def _min_lit_minutes(on_minutes: float) -> float:
@@ -158,6 +181,7 @@ def _evaluate_photoperiod_with_transition(
 
     on_duration_m = hours_on * 60.0
     dark_duration_m = _MINUTES_PER_DAY - on_duration_m
+    safe_purge_m = _sanitize_purge_minutes(pre_dark_purge_minutes)
 
     if _is_tz_aware(local_dt):
         cur_utc, anchor_utc, next_on_utc, cycle_start_date = resolve_local_cycle_anchors(
@@ -166,25 +190,16 @@ def _evaluate_photoperiod_with_transition(
         elapsed_since_on = max(0.0, (cur_utc - anchor_utc).total_seconds() / 60.0)
         # Add on_duration in UTC from local anchor so DST transitions preserve exact light hours.
         off_utc = anchor_utc + timedelta(minutes=on_duration_m)
-        if off_utc >= next_on_utc:
-            # On a 23h DST spring-forward day with hours_on > 23h, lights stay on into the
+        if off_utc >= next_on_utc or elapsed_since_on < on_duration_m:
+            # On a 23h DST spring-forward day with hours_on >= 23h, lights stay on into the
             # next cycle without turning off at next_on_utc.
-            effective_off_utc = next_on_utc + timedelta(minutes=on_duration_m)
-            until_off = max(0.0, (effective_off_utc - cur_utc).total_seconds() / 60.0)
-            in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
-            return (
-                PhotoperiodWindow(
-                    is_lights_on=True,
-                    minutes_into_period=round(elapsed_since_on, 3),
-                    minutes_until_transition=round(until_off, 3),
-                    in_pre_dark_purge=in_purge,
-                    cycle_start_date=cycle_start_date,
-                ),
-                effective_off_utc if now_utc is not None else None,
+            target_off_utc = (
+                next_on_utc + timedelta(minutes=on_duration_m)
+                if off_utc >= next_on_utc
+                else off_utc
             )
-        if elapsed_since_on < on_duration_m:
-            until_off = on_duration_m - elapsed_since_on
-            in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
+            until_off = max(0.0, (target_off_utc - cur_utc).total_seconds() / 60.0)
+            in_purge = safe_purge_m > 0.0 and until_off <= safe_purge_m
             return (
                 PhotoperiodWindow(
                     is_lights_on=True,
@@ -193,7 +208,7 @@ def _evaluate_photoperiod_with_transition(
                     in_pre_dark_purge=in_purge,
                     cycle_start_date=cycle_start_date,
                 ),
-                off_utc if now_utc is not None else None,
+                target_off_utc if now_utc is not None else None,
             )
         into_dark = elapsed_since_on - on_duration_m
         until_on = max(0.0, (next_on_utc - cur_utc).total_seconds() / 60.0)
@@ -212,25 +227,26 @@ def _evaluate_photoperiod_with_transition(
         _MINUTES_PER_DAY
     )
     if elapsed_since_on < on_duration_m:
-        until_off = on_duration_m - elapsed_since_on
-        in_purge = pre_dark_purge_minutes > 0.0 and until_off <= pre_dark_purge_minutes
+        until_transition = on_duration_m - elapsed_since_on
+        in_purge = safe_purge_m > 0.0 and until_transition <= safe_purge_m
         window = PhotoperiodWindow(
             is_lights_on=True,
             minutes_into_period=round(elapsed_since_on, 3),
-            minutes_until_transition=round(until_off, 3),
+            minutes_until_transition=round(until_transition, 3),
             in_pre_dark_purge=in_purge,
         )
     else:
         into_dark = elapsed_since_on - on_duration_m
-        until_on = dark_duration_m - into_dark
+        until_transition = dark_duration_m - into_dark
         window = PhotoperiodWindow(
             is_lights_on=False,
             minutes_into_period=round(into_dark, 3),
-            minutes_until_transition=round(until_on, 3),
+            minutes_until_transition=round(until_transition, 3),
             in_pre_dark_purge=False,
         )
+    # Add unrounded until_transition so rounding minutes to 3 decimals cannot truncate 1s early.
     next_transition = (
-        (now_utc + timedelta(minutes=window.minutes_until_transition)).replace(microsecond=0)
+        (ensure_utc(now_utc) + timedelta(minutes=until_transition)).replace(microsecond=0)
         if now_utc is not None
         else None
     )
@@ -340,11 +356,8 @@ def _cycle_anchors_for_shift(
     local_dt: datetime | None,
 ) -> tuple[datetime, datetime, datetime]:
     """Return ``(cur_utc, anchor_utc, next_on_utc)`` using local tz when available, else UTC."""
-    if _is_tz_aware(local_dt):
-        cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(local_dt, current_time)
-        return cur_utc, anchor_utc, next_on_utc
-    utc_ref = ensure_utc(now_utc)
-    cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(utc_ref, current_time)
+    ref_dt = local_dt if _is_tz_aware(local_dt) else ensure_utc(now_utc)
+    cur_utc, anchor_utc, next_on_utc, _ = resolve_local_cycle_anchors(ref_dt, current_time)
     return cur_utc, anchor_utc, next_on_utc
 
 
@@ -380,7 +393,7 @@ def _compute_next_shift_step_at_utc(
     # would leave less than pre_dark_purge_minutes for a clean ramp/purge.
     on_m = hours_on * 60.0
     short_on_m = max(_min_lit_minutes(on_m), on_m - float(step_minutes))
-    guard_margin = timedelta(minutes=max(1.0, pre_dark_purge_minutes))
+    guard_margin = timedelta(minutes=max(1.0, _sanitize_purge_minutes(pre_dark_purge_minutes)))
     curr_short_off_utc = anchor_utc + timedelta(minutes=short_on_m)
     if curr_short_off_utc > cur_utc + guard_margin:
         return curr_short_off_utc.replace(microsecond=0)
@@ -454,6 +467,7 @@ def advance_lights_on_shift(
     remaining = signed_shortest_minutes_delta(shift.current_time, shift.target_time)
     if remaining == 0:
         return None, shift.target_time
+    safe_now_utc = ensure_utc(now_utc)
     direction = 1 if shift.step_direction >= 0 else -1
     step_mag = _effective_shift_step_minutes(
         remaining_abs_minutes=abs(remaining),
@@ -467,7 +481,7 @@ def advance_lights_on_shift(
         cur_time: time,
         step_m: int,
         *,
-        ref_utc: datetime = now_utc,
+        ref_utc: datetime = safe_now_utc,
         ref_local: datetime | None = local_dt,
     ) -> datetime:
         return _compute_next_shift_step_at_utc(
@@ -483,19 +497,20 @@ def advance_lights_on_shift(
 
     if shift.next_step_at_utc is None:
         return replace(shift, next_step_at_utc=_next_step_at(shift.current_time, step_mag)), None
-    if now_utc < shift.next_step_at_utc:
+    next_step_utc = ensure_utc(shift.next_step_at_utc)
+    if safe_now_utc < next_step_utc:
         return shift, None
 
     if direction < 0 and not lock_light_off and math.isfinite(hours_on) and 0.0 < hours_on < 24.0:
         cur_utc, cur_anchor_utc, _ = _cycle_anchors_for_shift(
             current_time=shift.current_time,
-            now_utc=now_utc,
+            now_utc=safe_now_utc,
             local_dt=local_dt,
         )
         cur_off_utc = cur_anchor_utc + timedelta(minutes=hours_on * 60.0)
         # Never apply a missed earlier-shift step during darkness or past the shortened-off
         # grace window; defer to the next shortened lights-off so darkness never shrinks.
-        if cur_utc >= cur_off_utc or cur_utc > shift.next_step_at_utc + _EARLIER_SHIFT_FIRE_GRACE:
+        if cur_utc >= cur_off_utc or cur_utc > next_step_utc + _EARLIER_SHIFT_FIRE_GRACE:
             return (
                 replace(shift, next_step_at_utc=_next_step_at(shift.current_time, step_mag)),
                 None,
@@ -520,14 +535,14 @@ def advance_lights_on_shift(
     # multi-day outages landing right before today's new_current. Project from UTC so DST
     # transitions never suffer PEP-495 wall-clock drift.
     probe_offset = timedelta(minutes=step_mag, seconds=1) if direction > 0 else timedelta(seconds=1)
-    probe_now = now_utc + probe_offset
+    probe_now = safe_now_utc + probe_offset
     next_at = _next_step_at(
         new_current,
         next_step_mag,
         ref_utc=probe_now,
         ref_local=_to_local_tz(probe_now, local_dt),
     )
-    if direction > 0 and (next_at - now_utc) < timedelta(hours=12):
+    if direction > 0 and (next_at - safe_now_utc) < timedelta(hours=12):
         skip_now = next_at + timedelta(seconds=1)
         next_at = _next_step_at(
             new_current,
@@ -548,6 +563,28 @@ def advance_lights_on_shift(
     )
 
 
+def _project_later_shift_transition_utc(
+    next_transition: datetime,
+    *,
+    current_time: time,
+    extra_minutes: int,
+    local_dt: datetime | None,
+) -> datetime:
+    """Project a later-shifted lights-on UTC instant, honoring DST when ``local_dt`` is aware."""
+    if not _is_tz_aware(local_dt):
+        return next_transition + timedelta(minutes=extra_minutes)
+    stepped_time = add_minutes_to_time(current_time, extra_minutes)
+    t_utc, _, stepped_next_on_utc, _ = resolve_local_cycle_anchors(
+        next_transition.astimezone(local_dt.tzinfo),
+        stepped_time,
+    )
+    # If the unshifted wall time sprang forward to or past the stepped wall time, lights turn on
+    # at next_transition rather than waiting ~24h for tomorrow's cycle.
+    if (stepped_next_on_utc - t_utc) > timedelta(hours=12):
+        return next_transition
+    return stepped_next_on_utc
+
+
 def evaluate_effective_photoperiod(
     *,
     local_time: time,
@@ -565,11 +602,16 @@ def evaluate_effective_photoperiod(
     """
     effective_on = shift.current_time if shift is not None else base_lights_on_time
     effective_hours_on = hours_on
+    shift_step_utc = (
+        ensure_utc(shift.next_step_at_utc)
+        if shift is not None and shift.next_step_at_utc is not None
+        else None
+    )
 
     if (
         shift is not None
         and shift.step_direction < 0
-        and shift.next_step_at_utc is not None
+        and shift_step_utc is not None
         and not lock_light_off
         and 0.0 < hours_on < 24.0
         and now_utc is not None
@@ -582,10 +624,11 @@ def evaluate_effective_photoperiod(
         normal_off_utc = anchor_utc + timedelta(hours=hours_on)
         # When this cycle owns the upcoming earlier-shift lights-off, shorten hours_on so
         # sunset ramp and P2 pre-dark purge automatically align to the earlier cutoff.
-        if anchor_utc < shift.next_step_at_utc <= normal_off_utc:
+        if anchor_utc < shift_step_utc <= normal_off_utc:
+            min_hours_on = _min_lit_minutes(hours_on * 60.0) / 60.0
             effective_hours_on = max(
-                0.5,
-                (shift.next_step_at_utc - anchor_utc).total_seconds() / 3600.0,
+                min_hours_on,
+                (shift_step_utc - anchor_utc).total_seconds() / 3600.0,
             )
 
     window, next_transition = _evaluate_photoperiod_with_transition(
@@ -603,24 +646,32 @@ def evaluate_effective_photoperiod(
     if (
         shift is not None
         and shift.step_direction > 0
-        and shift.next_step_at_utc is not None
+        and shift_step_utc is not None
         and not window.is_lights_on
         and next_transition is not None
-        and abs((next_transition - shift.next_step_at_utc).total_seconds()) <= 60.0
+        and abs((next_transition - shift_step_utc).total_seconds()) <= 60.0
     ):
         rem = abs(signed_shortest_minutes_delta(shift.current_time, shift.target_time))
-        extra_m = _effective_shift_step_minutes(
-            remaining_abs_minutes=rem,
-            max_minutes_per_day=shift.max_minutes_per_day,
-            hours_on=hours_on,
-            step_direction=1,
-            lock_light_off=lock_light_off,
-        )
-        next_transition = next_transition + timedelta(minutes=extra_m)
-        window = replace(
-            window,
-            minutes_until_transition=round(window.minutes_until_transition + extra_m, 3),
-        )
+        if rem > 0:
+            extra_m = _effective_shift_step_minutes(
+                remaining_abs_minutes=rem,
+                max_minutes_per_day=shift.max_minutes_per_day,
+                hours_on=hours_on,
+                step_direction=1,
+                lock_light_off=lock_light_off,
+            )
+            projected_transition = _project_later_shift_transition_utc(
+                next_transition,
+                current_time=shift.current_time,
+                extra_minutes=extra_m,
+                local_dt=local_dt,
+            )
+            added_m = max(0.0, (projected_transition - next_transition).total_seconds() / 60.0)
+            next_transition = projected_transition
+            window = replace(
+                window,
+                minutes_until_transition=round(window.minutes_until_transition + added_m, 3),
+            )
 
     return window, next_transition, effective_on, effective_hours_on
 
@@ -653,13 +704,16 @@ def integrate_dli_step(
         and nominal_ppfd_umol > 0.0
     ):
         # None means a non-dimmable relay at 100% nominal output; non-finite input fails to 0.
-        if dim_level_pct is None or not math.isfinite(dim_level_pct):
-            scale = 1.0 if dim_level_pct is None else 0.0
+        if dim_level_pct is None:
+            scale = 1.0
+        elif not math.isfinite(dim_level_pct):
+            scale = 0.0
         else:
             scale = min(1.0, max(0.0, dim_level_pct / 100.0))
         effective_ppfd = nominal_ppfd_umol * scale
     else:
         return round(safe_acc, 4)
 
-    delta_mol = (effective_ppfd * dt_seconds) / _UMOL_PER_MOL
-    return round(safe_acc + delta_mol, 4)
+    delta_mol = (effective_ppfd / _UMOL_PER_MOL) * dt_seconds
+    total = safe_acc + delta_mol
+    return round(total, 4) if math.isfinite(total) else round(safe_acc, 4)

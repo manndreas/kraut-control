@@ -1625,3 +1625,409 @@ def test_lighting_module_exports_light_leak_codes_and_guard_helper() -> None:
 
     assert PUBLIC_CODES is LIGHT_LEAK_EVENT_CODES
     assert callable(append_light_power_and_dark_guards)
+
+
+def test_photoperiod_dst_anchors_naive_inputs_purge_bounds_and_dli_edges() -> None:
+    """Verify DST gap/fold anchors, naive UTC normalization, purge sanitization, and DLI edges."""
+    from zoneinfo import ZoneInfo
+
+    from custom_components.kraut_control.engine.photoperiod import resolve_local_cycle_anchors
+
+    # 1) Pre-midnight DST spring-forward gap (America/Nuuk 2026-03-28 23:00 -> 2026-03-29 00:00):
+    #    at 2026-03-29 00:00-01:00 with lights_on=23:30, yesterday's nonexistent 23:30 springs to
+    #    00:30-01:00 (30 min in the future); anchors must preserve anchor_utc <= now_utc < next_on_utc.
+    nuuk = ZoneInfo("America/Nuuk")
+    nuuk_before = datetime(2026, 3, 29, 0, 0, tzinfo=nuuk)
+    now_u, anchor_u, next_u, csd = resolve_local_cycle_anchors(nuuk_before, time(23, 30))
+    assert anchor_u <= now_u < next_u
+    assert next_u == datetime(2026, 3, 29, 1, 30, tzinfo=UTC)
+    assert csd == "2026-03-27"
+    win_nuuk = evaluate_photoperiod_window(
+        nuuk_before.time(), lights_on_time=time(23, 30), hours_on=12.0, local_dt=nuuk_before
+    )
+    assert win_nuuk.is_lights_on is False
+    assert win_nuuk.minutes_until_transition == pytest.approx(30.0)
+
+    # 2) Fall-back ambiguous hour (Europe/Berlin 2026-10-25 repeats 02:00-03:00):
+    #    lights_on=02:30 starts on fold=0 and advances monotonically through fold=1; a fold=1 or
+    #    tz-tagged lights_on_time is normalized to fold=0 so it never delays lights-on by 1h.
+    berlin = ZoneInfo("Europe/Berlin")
+    fall_fold0 = datetime(2026, 10, 25, 2, 45, fold=0, tzinfo=berlin)
+    fall_fold1 = datetime(2026, 10, 25, 2, 30, fold=1, tzinfo=berlin)
+    win_f0 = evaluate_photoperiod_window(
+        fall_fold0.time(),
+        lights_on_time=time(2, 30, fold=1, tzinfo=UTC),
+        hours_on=12.0,
+        local_dt=fall_fold0,
+    )
+    win_f1 = evaluate_photoperiod_window(
+        fall_fold1.time(),
+        lights_on_time=time(2, 30),
+        hours_on=12.0,
+        local_dt=fall_fold1,
+    )
+    assert win_f0.is_lights_on is True
+    assert win_f0.minutes_into_period == pytest.approx(15.0)
+    assert win_f1.is_lights_on is True
+    assert win_f1.minutes_into_period == pytest.approx(60.0)
+
+    # 3) Naive local_dt in resolve_local_cycle_anchors resolves deterministically as UTC,
+    #    and naive vs aware timestamps in is_manual_inspection_light_active never raise TypeError.
+    n_now, n_anchor, n_next, n_csd = resolve_local_cycle_anchors(
+        datetime(2026, 6, 1, 12, 0), time(6, 0)
+    )
+    assert n_now == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert n_anchor == datetime(2026, 6, 1, 6, 0, tzinfo=UTC)
+    assert n_next == datetime(2026, 6, 2, 6, 0, tzinfo=UTC)
+    assert n_csd == "2026-06-01"
+    assert (
+        is_manual_inspection_light_active(
+            inspection_until=datetime(2026, 6, 1, 12, 5),
+            now_utc=datetime(2026, 6, 1, 12, 0, tzinfo=UTC),
+            operating_mode=OperatingMode.AUTOPILOT,
+            dark_period_guard=False,
+            photo_is_lights_on=True,
+            status=ControllerStatus.OPTIMAL,
+        )
+        is True
+    )
+
+    # 4) Fallback next_transition (local_dt=None) does not truncate 1s early from 3-decimal
+    #    rounding, and normalizes naive now_utc to UTC.
+    for sec in (1, 10, 31):
+        naive_now = datetime(2026, 5, 10, 12, 0, sec)
+        nxt = compute_next_light_transition_utc(
+            now_utc=naive_now,
+            local_time=naive_now.time(),
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            local_dt=None,
+        )
+        assert nxt == datetime(2026, 5, 10, 18, 0, 0, tzinfo=UTC)
+
+    # 5) Non-finite or negative pre_dark_purge_minutes never falsely latches in_pre_dark_purge.
+    for bad_purge in (math.nan, math.inf, -10.0):
+        win_purge = evaluate_photoperiod_window(
+            time(12, 0),
+            lights_on_time=time(6, 0),
+            hours_on=12.0,
+            pre_dark_purge_minutes=bad_purge,
+        )
+        assert win_purge.in_pre_dark_purge is False
+
+    # 6) DLI integration: non-dimmable relay (dim=None), non-finite dim/dt/acc, and overflow guard.
+    assert integrate_dli_step(
+        1.0,
+        dt_seconds=3600.0,
+        is_lights_on=True,
+        measured_ppfd_umol=None,
+        nominal_ppfd_umol=500.0,
+        dim_level_pct=None,
+    ) == pytest.approx(2.8)
+    assert integrate_dli_step(
+        1.0,
+        dt_seconds=3600.0,
+        is_lights_on=True,
+        measured_ppfd_umol=None,
+        nominal_ppfd_umol=500.0,
+        dim_level_pct=math.nan,
+    ) == pytest.approx(1.0)
+    assert integrate_dli_step(
+        math.nan,
+        dt_seconds=-5.0,
+        is_lights_on=True,
+        measured_ppfd_umol=500.0,
+        nominal_ppfd_umol=None,
+        dim_level_pct=100.0,
+    ) == pytest.approx(0.0)
+    assert integrate_dli_step(
+        2.5,
+        dt_seconds=1e20,
+        is_lights_on=True,
+        measured_ppfd_umol=1e308,
+        nominal_ppfd_umol=None,
+        dim_level_pct=100.0,
+    ) == pytest.approx(2.5)
+
+
+def test_lighting_sanitizes_non_finite_caps_ramps_bounds_and_ppfd_state() -> None:
+    """Non-finite light caps, ramps, bounds, and PPFD state never weaken P1 or jump to 100%."""
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
+    win_dark = evaluate_photoperiod_window(time(22, 0), lights_on_time=time(6, 0), hours_on=12.0)
+    veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
+
+    # 1) Non-finite missing_temp_light_cap_pct falls back to default 70% P1 derating.
+    for bad_cap in (math.nan, math.inf, -math.inf):
+        dec_cap = evaluate_light_schedule(
+            win_mid,
+            LightScheduleParams(
+                hours_on=12.0,
+                canopy_temp_c=None,
+                missing_temp_light_cap_pct=bad_cap,
+            ),
+        )
+        assert dec_cap.turn_on is True
+        assert dec_cap.level_pct == pytest.approx(70.0)
+        assert dec_cap.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+        assert dec_cap.missing_temp_derating_active is True
+        assert dec_cap.reason_key == "missing_temp_light_derating"
+
+    # 2) Non-finite ppfd_target_dim_pct / current_light_pct fall back to phase_default_pct (not 100%).
+    for bad_pct in (math.nan, math.inf, -math.inf):
+        dec_ppfd = evaluate_light_schedule(
+            win_mid,
+            LightScheduleParams(
+                hours_on=12.0,
+                intensity_mode=LightIntensityMode.PPFD_TARGET,
+                phase_default_pct=45.0,
+                measured_ppfd_umol=None,
+                target_ppfd_band=veg.target_ppfd_umol,
+                current_light_pct=bad_pct,
+                ppfd_target_dim_pct=bad_pct,
+            ),
+        )
+        assert dec_ppfd.level_pct == pytest.approx(45.0)
+        assert dec_ppfd.ppfd_target_dim_pct == pytest.approx(45.0)
+
+        dec_dark_ppfd = evaluate_light_schedule(
+            win_dark,
+            LightScheduleParams(
+                hours_on=12.0,
+                intensity_mode=LightIntensityMode.PPFD_TARGET,
+                ppfd_target_dim_pct=bad_pct,
+            ),
+        )
+        assert dec_dark_ppfd.ppfd_target_dim_pct is None
+
+    # 3) Infinite ramp minutes, non-finite dim bounds, and infinite phase preset sanitize safely.
+    dec_sanitized = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=12.0,
+            min_dim_percent=math.inf,
+            max_dim_percent=math.nan,
+            sunrise_ramp_minutes=math.inf,
+            sunset_ramp_minutes=math.inf,
+        ),
+    )
+    assert dec_sanitized.turn_on is True
+    assert dec_sanitized.level_pct == pytest.approx(100.0)
+    assert dec_sanitized.reason_key == "photoperiod_day"
+
+    dec_inf_preset = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=12.0,
+            intensity_mode=LightIntensityMode.PHASE_PRESET,
+            phase_default_pct=math.inf,
+            max_dim_percent=70.0,
+        ),
+    )
+    assert dec_inf_preset.level_pct == pytest.approx(70.0)
+    assert dec_inf_preset.limit is not None
+    assert dec_inf_preset.limit.kind == "light_max"
+    assert dec_inf_preset.limit.unconstrained_pct == pytest.approx(100.0)
+
+    # 4) Guarded dark inspection refuses turn-on even with hours_on=0 and an inconsistent window.
+    refused_inconsistent = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=0.0,
+            inspection_dim_pct=25.0,
+            dark_period_light_leak_guard=True,
+        ),
+    )
+    assert refused_inconsistent.turn_on is False
+    assert refused_inconsistent.reason_key == "dark_period"
+
+
+def test_inverted_dim_bounds_ramp_overlap_preset_min_dim_and_thermal_below_ramp() -> None:
+    """Verify min_dim > max_dim handling, equal-bound ramp overlap, preset min_dim, and ramp<cap."""
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+
+    # 1) Inverted min_dim > max_dim clamps hard_ceiling to floor and still selects sunset_ramp
+    #    on overlapping short-day ramps when closer to lights-off.
+    short_win = evaluate_photoperiod_window(time(6, 20), lights_on_time=time(6, 0), hours_on=0.5)
+    dec_inv = evaluate_light_schedule(
+        short_win,
+        LightScheduleParams(
+            hours_on=0.5,
+            min_dim_percent=45.0,
+            max_dim_percent=20.0,
+            sunrise_ramp_minutes=25.0,
+            sunset_ramp_minutes=25.0,
+        ),
+    )
+    assert dec_inv.turn_on is True
+    assert dec_inv.level_pct == pytest.approx(45.0)
+    assert dec_inv.reason_key == "sunset_ramp"
+    assert dec_inv.limit is not None
+    assert dec_inv.limit.kind == "light_min_dim"
+    assert dec_inv.limit.unconstrained_pct == pytest.approx(18.0)
+
+    # 2) PHASE_PRESET lifted by min_dim_percent reports light_min_dim and ppfd_out_of_band accurately.
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
+    dec_preset_min = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PHASE_PRESET,
+            phase_default_pct=35.0,
+            min_dim_percent=50.0,
+            measured_ppfd_umol=500.0,
+            target_ppfd_band=seedling.target_ppfd_umol,
+        ),
+    )
+    assert dec_preset_min.level_pct == pytest.approx(50.0)
+    assert dec_preset_min.limit is not None
+    assert dec_preset_min.limit.kind == "light_min_dim"
+    assert dec_preset_min.limit.unconstrained_pct == pytest.approx(35.0)
+    assert dec_preset_min.ppfd_out_of_band is True
+
+    # 3) Mild overheating during early sunrise ramp: thermal cap (92.5%) never raises ramp (28%).
+    win_early = evaluate_photoperiod_window(time(6, 4), lights_on_time=time(6, 0), hours_on=12.0)
+    dec_ramp_under_cap = evaluate_light_schedule(
+        win_early,
+        LightScheduleParams(
+            hours_on=12.0,
+            canopy_temp_c=32.0,
+            min_dim_percent=10.0,
+            sunrise_ramp_minutes=20.0,
+        ),
+    )
+    assert dec_ramp_under_cap.turn_on is True
+    assert dec_ramp_under_cap.level_pct == pytest.approx(28.0)
+    assert dec_ramp_under_cap.reason_key == "sunrise_ramp"
+    assert dec_ramp_under_cap.thermal_dimming_active is False
+
+
+def test_light_power_and_dark_guards_fail_closed_and_handle_thermal_transitions() -> None:
+    """Verify non-finite guard inputs, welded relay under thermal latch, recovery, and clock skew."""
+    # 1) Non-finite or negative minutes_into_period fails closed and emits light-leak alert.
+    for bad_mins in (math.nan, -math.inf, -1.0):
+        evs = evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=None,
+            dark_period_light_leak_guard=True,
+            tent_door_open=False,
+            in_dark_period=True,
+            observed_light_on=True,
+            minutes_into_period=bad_mins,
+        )
+        assert [ev.code for ev in evs] == ["flowering_dark_period_light_on"]
+
+    # 2) Non-finite wattage thresholds fall back to defaults rather than disabling power watchdogs.
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=0.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+            lamp_fault_min_watts=math.nan,
+        )
+    ] == ["grow_light_no_power"]
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=120.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+            ghost_power_max_watts=math.nan,
+        )
+    ] == ["grow_light_stuck_on"]
+
+    # 3) Thermal shutoff lifecycle: trip suppresses false stuck-on, sustained welded relay while
+    #    latched catches grow_light_stuck_on, and recovery suppresses false grow_light_no_power.
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    settled = now - timedelta(minutes=10)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
+
+    trip_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=44.0,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=280.0,
+                    last_changed_at=settled,
+                ),
+            ),
+        )
+    )
+    assert trip_res.counters.thermal_shutoff_latched is True
+    assert not any(ev.code == "grow_light_stuck_on" for ev in trip_res.safety_events)
+
+    welded_res = evaluate_tick(
+        make_tick(
+            now + timedelta(minutes=2),
+            targets=flower,
+            temp_c=44.0,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=280.0,
+                    last_changed_at=settled,
+                ),
+            ),
+            counters=trip_res.counters,
+        )
+    )
+    assert any(ev.code == "grow_light_stuck_on" for ev in welded_res.safety_events)
+
+    recover_res = evaluate_tick(
+        make_tick(
+            now + timedelta(minutes=15),
+            targets=flower,
+            temp_c=39.0,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    0.0,
+                    power_w=0.0,
+                    last_changed_at=now,
+                ),
+            ),
+            counters=trip_res.counters,
+        )
+    )
+    assert recover_res.counters.thermal_shutoff_latched is False
+    assert not any(ev.code == "grow_light_no_power" for ev in recover_res.safety_events)
+
+    # 4) Backward clock step (future naive last_changed_at) never silences stuck-relay detection
+    #    or raises TypeError against UTC-aware now_utc.
+    naive_future = datetime(2026, 6, 15, 22, 0, 30)
+    skew_res = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 22, 0, 0, tzinfo=UTC),
+            local_time=time(22, 0),
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    0.0,
+                    power_w=180.0,
+                    last_changed_at=naive_future,
+                ),
+            ),
+        )
+    )
+    assert any(ev.code == "grow_light_stuck_on" for ev in skew_res.safety_events)

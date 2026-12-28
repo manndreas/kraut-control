@@ -19,15 +19,21 @@ import {
   formatAxisTime,
   formatNum,
   isTimestampDark,
+  type LightDarkSegment,
   PLACEMENT_COLORS,
   PLACEMENT_DASH,
   PLOT_H,
   PLOT_W,
+  type ProbeSpreadPoint,
   resolveDarkIntervals,
   resolveYTickDecimals,
   splitLightAndDarkSegments,
   type YDomain,
 } from "./series.ts";
+
+const DEFAULT_PROBE_COLOR = "#9ca3af";
+const PROBE_TAIL_EXTEND_THRESHOLD_MS = 15_000;
+const MIN_Y_SPAN = 0.0001;
 
 export interface PlotTargetRect {
   x: number;
@@ -60,6 +66,18 @@ export interface PlotHoverModel {
   tooltipOnLeft: boolean;
 }
 
+export interface PlotScales {
+  hasValid: boolean;
+  hasValidX: boolean;
+  hasValidY: boolean;
+  startMs: number;
+  endMs: number;
+  spanMs: number;
+  ySpan: number;
+  xOf: (t: number) => number;
+  yOf: (v: number) => number;
+}
+
 export interface ClimatePlotModel {
   domain: YDomain;
   ySpan: number;
@@ -88,42 +106,427 @@ export interface ClimatePlotModel {
 export interface BuildClimatePlotModelArgs {
   meta: ClimateTargetsPayload;
   points: readonly ClimateChartPoint[];
+  /**
+   * Optional contiguous valid segments split across `unavailable`/`unknown` outages
+   * (e.g. from `parseHistorySegments`). When provided, paths break cleanly across gaps.
+   */
+  segments?: readonly (readonly ClimateChartPoint[])[];
   plotMetric: ClimateChartMetric;
   plotRange: ClimateChartRange;
   startMs: number;
   endMs: number;
   lang: string;
   plotProbes: readonly ClimateProbeInfo[];
-  probeSeries: Readonly<Record<string, ClimateChartPoint[]>>;
+  probeSeries: Readonly<Record<string, readonly ClimateChartPoint[]>>;
+  /**
+   * Optional per-probe contiguous valid segments keyed by `probe.entity_id`.
+   * When present for a probe, its overlay path breaks cleanly across outages.
+   */
+  probeSegments?: Readonly<Record<string, readonly (readonly ClimateChartPoint[])[]>>;
   showSensors: boolean;
   isStale: boolean;
   hoverIdx: number | null;
 }
 
-function buildPolylinePath(
-  pts: readonly { t: number; v: number }[],
+interface FormattedCoord {
+  x: string;
+  y: string;
+}
+
+interface InternalProbeData {
+  entry: PlotProbeEntry;
+  segments: ClimateChartPoint[][];
+}
+
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
+function isFinitePoint(pt: { t: number; v: number } | null | undefined): pt is {
+  t: number;
+  v: number;
+} {
+  return pt != null && Number.isFinite(pt.t) && Number.isFinite(pt.v);
+}
+
+function isValidBand(band: NumberBand | null | undefined): band is NumberBand {
+  return (
+    Array.isArray(band) &&
+    band.length >= 2 &&
+    Number.isFinite(band[0]) &&
+    Number.isFinite(band[1]) &&
+    band[1] >= band[0]
+  );
+}
+
+function isValidTimeWindow(startMs: number, endMs: number): boolean {
+  const span = endMs - startMs;
+  return Number.isFinite(startMs) && Number.isFinite(endMs) && Number.isFinite(span) && span > 0;
+}
+
+function clampCoord(raw: number, max: number): number {
+  if (!Number.isFinite(raw)) {
+    return raw === Number.POSITIVE_INFINITY ? max : 0;
+  }
+  return normalizeZero(Math.max(0, Math.min(max, raw)));
+}
+
+function toFiniteCoord(value: number): number | null {
+  return Number.isFinite(value) ? normalizeZero(value) : null;
+}
+
+function fmtCoord(value: number): string {
+  const fixed = value.toFixed(1);
+  return fixed === "-0.0" ? "0.0" : fixed;
+}
+
+/**
+ * Create clamped, `-0`-safe X/Y SVG projection scales guarded against non-finite,
+ * inverted, overflowing, or zero-span time windows and Y domains.
+ */
+export function createPlotScales(
+  startMs: number,
+  endMs: number,
+  domainMin: number,
+  domainMax: number,
+): PlotScales {
+  const hasValidX = isValidTimeWindow(startMs, endMs);
+  const safeStart = hasValidX ? normalizeZero(startMs) : 0;
+  const safeEnd = hasValidX ? normalizeZero(endMs) : 0;
+  const spanMs = hasValidX ? safeEnd - safeStart : 1;
+
+  const rawYSpan = domainMax - domainMin;
+  const hasValidY =
+    Number.isFinite(domainMin) &&
+    Number.isFinite(domainMax) &&
+    Number.isFinite(rawYSpan) &&
+    rawYSpan > 0;
+  const safeMin = hasValidY ? normalizeZero(domainMin) : 0;
+  const ySpan = hasValidY ? Math.max(MIN_Y_SPAN, rawYSpan) : 1;
+
+  const xOf = (t: number): number =>
+    hasValidX ? clampCoord(((t - safeStart) / spanMs) * PLOT_W, PLOT_W) : 0;
+  const yOf = (v: number): number =>
+    hasValidY ? clampCoord(PLOT_H - ((v - safeMin) / ySpan) * PLOT_H, PLOT_H) : PLOT_H;
+
+  return {
+    hasValid: hasValidX && hasValidY,
+    hasValidX,
+    hasValidY,
+    startMs: safeStart,
+    endMs: safeEnd,
+    spanMs,
+    ySpan,
+    xOf,
+    yOf,
+  };
+}
+
+function splitFiniteSegments<T extends { t: number; v: number }>(pts: readonly T[]): T[][] {
+  const segments: T[][] = [];
+  let current: T[] = [];
+  for (const pt of pts) {
+    if (isFinitePoint(pt)) {
+      current.push(pt);
+    } else if (current.length > 0) {
+      segments.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) {
+    segments.push(current);
+  }
+  return segments;
+}
+
+function sanitizeSegments<T extends { t: number; v: number }>(
+  segments: readonly (readonly T[])[],
+): T[][] {
+  const out: T[][] = [];
+  for (const seg of segments) {
+    if (!Array.isArray(seg) || seg.length === 0) continue;
+    for (const clean of splitFiniteSegments(seg)) {
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function collectCoordRuns(
+  segments: readonly (readonly { t: number; v: number }[])[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+): FormattedCoord[][] {
+  const runs: FormattedCoord[][] = [];
+  for (const seg of segments) {
+    if (!Array.isArray(seg) || seg.length === 0) continue;
+    let current: FormattedCoord[] = [];
+    for (const pt of seg) {
+      const finitePt = isFinitePoint(pt);
+      const x = finitePt ? toFiniteCoord(xOf(pt.t)) : null;
+      const y = finitePt ? toFiniteCoord(yOf(pt.v)) : null;
+      if (x === null || y === null) {
+        if (current.length > 0) {
+          runs.push(current);
+          current = [];
+        }
+        continue;
+      }
+      current.push({ x: fmtCoord(x), y: fmtCoord(y) });
+    }
+    if (current.length > 0) {
+      runs.push(current);
+    }
+  }
+  return runs;
+}
+
+/**
+ * Build an SVG path `d` string with disjoint `M...` subpaths across segments so
+ * polylines break cleanly across `unavailable`/`unknown` sensor outages.
+ */
+export function buildSegmentedPolylinePath(
+  segments: readonly (readonly { t: number; v: number }[])[],
   xOf: (t: number) => number,
   yOf: (v: number) => number,
 ): string {
-  return pts
-    .map((pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(pt.v).toFixed(1)}`)
-    .join(" ");
+  const subpaths: string[] = [];
+  for (const run of collectCoordRuns(segments, xOf, yOf)) {
+    if (run.length === 1) {
+      // Zero-length L lets stroke-linecap="round" paint an isolated sample instead of vanishing.
+      subpaths.push(`M${run[0].x},${run[0].y} L${run[0].x},${run[0].y}`);
+    } else {
+      subpaths.push(run.map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x},${c.y}`).join(" "));
+    }
+  }
+  return subpaths.join(" ");
+}
+
+/**
+ * Build a closed SVG area-fill `d` string with disjoint `M...Z` subpaths so
+ * shaded fills never bridge across `unavailable`/`unknown` sensor outages.
+ */
+export function buildSegmentedAreaPath(
+  segments: readonly (readonly { t: number; v: number }[])[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+  baselineY: number = PLOT_H,
+): string {
+  const safeBaseline = toFiniteCoord(baselineY);
+  if (safeBaseline === null) return "";
+  const baseStr = fmtCoord(safeBaseline);
+  const subpaths: string[] = [];
+  for (const run of collectCoordRuns(segments, xOf, yOf)) {
+    if (run.length < 2) continue;
+    const top = run.map((c, idx) => `${idx === 0 ? "M" : "L"}${c.x},${c.y}`).join(" ");
+    subpaths.push(`${top} L${run[run.length - 1].x},${baseStr} L${run[0].x},${baseStr} Z`);
+  }
+  return subpaths.join(" ");
 }
 
 function buildEnvelopePath<T extends { t: number }>(
-  pts: readonly T[],
+  segments: readonly (readonly T[])[],
   xOf: (t: number) => number,
   yOf: (v: number) => number,
-  getMin: (pt: T) => number,
-  getMax: (pt: T) => number,
+  getBounds: (pt: T) => readonly [number, number],
 ): string {
-  const upper = pts.map(
-    (pt, idx) => `${idx === 0 ? "M" : "L"}${xOf(pt.t).toFixed(1)},${yOf(getMax(pt)).toFixed(1)}`,
-  );
-  const lower = [...pts]
-    .reverse()
-    .map((pt) => `L${xOf(pt.t).toFixed(1)},${yOf(getMin(pt)).toFixed(1)}`);
-  return `${upper.join(" ")} ${lower.join(" ")} Z`;
+  const subpaths: string[] = [];
+  for (const seg of segments) {
+    if (seg.length < 2) continue;
+    const upper = seg.map((pt, idx) => {
+      const [, hi] = getBounds(pt);
+      return `${idx === 0 ? "M" : "L"}${fmtCoord(xOf(pt.t))},${fmtCoord(yOf(hi))}`;
+    });
+    const lower: string[] = [];
+    for (let i = seg.length - 1; i >= 0; i--) {
+      const [lo] = getBounds(seg[i]);
+      lower.push(`L${fmtCoord(xOf(seg[i].t))},${fmtCoord(yOf(lo))}`);
+    }
+    subpaths.push(`${upper.join(" ")} ${lower.join(" ")} Z`);
+  }
+  return subpaths.join(" ");
+}
+
+function resolvePointMinMax(pt: ClimateChartPoint): readonly [number, number] {
+  const loRaw = typeof pt.min === "number" && Number.isFinite(pt.min) ? pt.min : pt.v;
+  const hiRaw = typeof pt.max === "number" && Number.isFinite(pt.max) ? pt.max : pt.v;
+  return loRaw <= hiRaw ? [loRaw, hiRaw] : [hiRaw, loRaw];
+}
+
+function readOwnProbePoints(
+  probeSeries: Readonly<Record<string, readonly ClimateChartPoint[]>> | null | undefined,
+  entityId: string,
+): readonly ClimateChartPoint[] {
+  if (!probeSeries || typeof probeSeries !== "object" || !Object.hasOwn(probeSeries, entityId)) {
+    return [];
+  }
+  const raw = probeSeries[entityId];
+  return Array.isArray(raw) ? raw : [];
+}
+
+function readOwnProbeSegments(
+  probeSegments:
+    | Readonly<Record<string, readonly (readonly ClimateChartPoint[])[]>>
+    | null
+    | undefined,
+  entityId: string,
+): readonly (readonly ClimateChartPoint[])[] | null {
+  if (
+    !probeSegments ||
+    typeof probeSegments !== "object" ||
+    !Object.hasOwn(probeSegments, entityId)
+  ) {
+    return null;
+  }
+  const raw = probeSegments[entityId];
+  return Array.isArray(raw) ? raw : null;
+}
+
+function resolvePlacementColor(placement: string): string {
+  return Object.hasOwn(PLACEMENT_COLORS, placement)
+    ? PLACEMENT_COLORS[placement as keyof typeof PLACEMENT_COLORS]
+    : DEFAULT_PROBE_COLOR;
+}
+
+function resolvePlacementDash(placement: string): string {
+  return Object.hasOwn(PLACEMENT_DASH, placement)
+    ? PLACEMENT_DASH[placement as keyof typeof PLACEMENT_DASH]
+    : "";
+}
+
+function buildProbeData(
+  plotProbes: readonly ClimateProbeInfo[],
+  probeSeries: Readonly<Record<string, readonly ClimateChartPoint[]>>,
+  probeSegments: Readonly<Record<string, readonly (readonly ClimateChartPoint[])[]>> | undefined,
+  endMs: number,
+  canExtendTail: boolean,
+): InternalProbeData[] {
+  if (plotProbes.length < 2) return [];
+  const safeEnd = normalizeZero(endMs);
+  const results: InternalProbeData[] = [];
+  for (const probe of plotProbes) {
+    const rawSegs = readOwnProbeSegments(probeSegments, probe.entity_id);
+    const cleanSegs =
+      rawSegs !== null
+        ? sanitizeSegments(rawSegs)
+        : splitFiniteSegments(readOwnProbePoints(probeSeries, probe.entity_id));
+    if (cleanSegs.length === 0) continue;
+    const lastSeg = cleanSegs[cleanSegs.length - 1];
+    const last = lastSeg[lastSeg.length - 1];
+    // Extend available probes to endMs so overlay lines stay right-aligned with the fused curve.
+    if (canExtendTail && !probe.unavailable && safeEnd - last.t > PROBE_TAIL_EXTEND_THRESHOLD_MS) {
+      const tailVal =
+        typeof probe.value === "number" && Number.isFinite(probe.value) ? probe.value : last.v;
+      lastSeg.push({ t: safeEnd, v: normalizeZero(tailVal) });
+    }
+    results.push({
+      entry: { probe, pts: cleanSegs.flat() },
+      segments: cleanSegs,
+    });
+  }
+  return results;
+}
+
+function resolveTargetBand(
+  plotMetric: ClimateChartMetric,
+  targets: NonNullable<ClimateTargetsPayload["targets"]>,
+  isDark: boolean,
+): NumberBand | null {
+  const band =
+    plotMetric === "vpd"
+      ? targets.vpd_kpa
+      : plotMetric === "rh"
+        ? targets.rh_pct
+        : isDark
+          ? targets.night_temp_c
+          : targets.day_temp_c;
+  return isValidBand(band) ? band : null;
+}
+
+function buildTargetRects(
+  plotMetric: ClimateChartMetric,
+  targets: ClimateTargetsPayload["targets"],
+  lightDarkSegs: readonly LightDarkSegment[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+): PlotTargetRect[] {
+  if (!targets) return [];
+  const rects: PlotTargetRect[] = [];
+  if (plotMetric === "temp") {
+    for (const seg of lightDarkSegs) {
+      const band = resolveTargetBand("temp", targets, seg.isDark);
+      if (!band) continue;
+      const x1 = xOf(seg.startMs);
+      const x2 = xOf(seg.endMs);
+      const yTop = yOf(band[1]);
+      const yBot = yOf(band[0]);
+      if (x2 > x1 && yBot > yTop) {
+        rects.push({ x: x1, w: x2 - x1, yTop, h: yBot - yTop, isNight: seg.isDark });
+      }
+    }
+    return rects;
+  }
+  const band = resolveTargetBand(plotMetric, targets, false);
+  if (!band) return rects;
+  const yTop = yOf(band[1]);
+  const yBot = yOf(band[0]);
+  if (yBot > yTop) {
+    rects.push({ x: 0, w: PLOT_W, yTop, h: yBot - yTop, isNight: false });
+  }
+  return rects;
+}
+
+function buildHoverModel(
+  points: readonly ClimateChartPoint[],
+  hoverIdx: number | null,
+  isStale: boolean,
+  plotMetric: ClimateChartMetric,
+  targets: ClimateTargetsPayload["targets"],
+  darkIntervals: readonly ClimateTimeInterval[],
+  xOf: (t: number) => number,
+  yOf: (v: number) => number,
+): PlotHoverModel | null {
+  if (
+    isStale ||
+    hoverIdx === null ||
+    !Number.isInteger(hoverIdx) ||
+    hoverIdx < 0 ||
+    hoverIdx >= points.length
+  ) {
+    return null;
+  }
+  const hoverPt = points[hoverIdx];
+  if (!isFinitePoint(hoverPt)) return null;
+  const hoverX = xOf(hoverPt.t);
+  const hoverY = yOf(hoverPt.v);
+  const isDark = isTimestampDark(hoverPt.t, darkIntervals);
+  return {
+    pt: hoverPt,
+    x: hoverX,
+    y: hoverY,
+    isDark,
+    targetBand: targets ? resolveTargetBand(plotMetric, targets, isDark) : null,
+    tooltipOnLeft: hoverX > PLOT_W * 0.55,
+  };
+}
+
+function buildXTicks(
+  startMs: number,
+  endMs: number,
+  spanMs: number,
+  plotRange: ClimateChartRange,
+  lang: string,
+): PlotXTick[] {
+  const xTicks: PlotXTick[] = [];
+  const xCount = 5;
+  for (let i = 0; i < xCount; i++) {
+    const pct = (i / (xCount - 1)) * 100;
+    // Pin the final tick to endMs so float division never drifts a minute early.
+    const ts = i === xCount - 1 ? endMs : startMs + (spanMs / (xCount - 1)) * i;
+    const align = i === 0 ? "start" : i === xCount - 1 ? "end" : "mid";
+    xTicks.push({ pct, label: formatAxisTime(ts, plotRange, lang), align });
+  }
+  return xTicks;
 }
 
 /** Compute the complete SVG path, tick, band, and hover model for the climate plot. */
@@ -131,6 +534,7 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
   const {
     meta,
     points,
+    segments,
     plotMetric,
     plotRange,
     startMs,
@@ -138,32 +542,20 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
     lang,
     plotProbes,
     probeSeries,
+    probeSegments,
     showSensors,
     isStale,
     hoverIdx,
   } = args;
 
-  const spanMs = Math.max(1, endMs - startMs);
-  const probeEntries: PlotProbeEntry[] =
-    plotProbes.length >= 2
-      ? plotProbes
-          .map((probe) => {
-            const rawPts = probeSeries[probe.entity_id] ?? [];
-            if (rawPts.length === 0) return { probe, pts: rawPts };
-            const pts = [...rawPts];
-            const last = pts[pts.length - 1];
-            // Extend available probes to endMs so overlay lines stay right-aligned with the fused curve.
-            if (!probe.unavailable && endMs - last.t > 15_000) {
-              const tailVal =
-                typeof probe.value === "number" && Number.isFinite(probe.value)
-                  ? probe.value
-                  : last.v;
-              pts.push({ t: endMs, v: tailVal });
-            }
-            return { probe, pts };
-          })
-          .filter((entry) => entry.pts.length > 0)
-      : [];
+  const plotSegments =
+    segments !== undefined ? sanitizeSegments(segments) : splitFiniteSegments(points);
+  // Feed only sanitized plotted points into domain scaling so corrupt/null samples cannot skew or crash it.
+  const domainPrimaryPoints = plotSegments.flat();
+
+  const hasValidWindow = isValidTimeWindow(startMs, endMs);
+  const probeData = buildProbeData(plotProbes, probeSeries, probeSegments, endMs, hasValidWindow);
+  const probeEntries = probeData.map((item) => item.entry);
   const controlProbeSeries = probeEntries
     .filter((entry) => entry.probe.is_control)
     .map((entry) => entry.pts);
@@ -174,142 +566,90 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
         ? controlProbeSeries
         : undefined;
 
-  const domain = computeYDomain(plotMetric, points, meta.targets, extraDomainSeries);
-  const ySpan = Math.max(0.0001, domain.max - domain.min);
+  const domain = computeYDomain(plotMetric, domainPrimaryPoints, meta.targets, extraDomainSeries);
+  const scales = createPlotScales(startMs, endMs, domain.min, domain.max);
+  const { xOf, yOf, ySpan } = scales;
 
-  const xOf = (t: number): number =>
-    Math.max(0, Math.min(PLOT_W, ((t - startMs) / spanMs) * PLOT_W));
-  const yOf = (v: number): number =>
-    Math.max(0, Math.min(PLOT_H, PLOT_H - ((v - domain.min) / ySpan) * PLOT_H));
+  const darkIntervals = scales.hasValid
+    ? resolveDarkIntervals(scales.startMs, scales.endMs, meta)
+    : [];
+  const lightDarkSegs = scales.hasValid
+    ? splitLightAndDarkSegments(scales.startMs, scales.endMs, darkIntervals)
+    : [];
 
-  const darkIntervals = resolveDarkIntervals(startMs, endMs, meta);
-  const lightDarkSegs = splitLightAndDarkSegments(startMs, endMs, darkIntervals);
-
-  // Temp targets differ between day and night, so split bands along dark intervals.
-  const targetRects: PlotTargetRect[] = [];
   const targets = meta.targets;
-  if (targets) {
-    if (plotMetric === "temp") {
-      for (const seg of lightDarkSegs) {
-        const band = seg.isDark ? targets.night_temp_c : targets.day_temp_c;
-        if (!band) continue;
-        const x1 = xOf(seg.startMs);
-        const x2 = xOf(seg.endMs);
-        const yTop = yOf(band[1]);
-        const yBot = yOf(band[0]);
-        if (x2 > x1 && yBot > yTop) {
-          targetRects.push({
-            x: x1,
-            w: x2 - x1,
-            yTop,
-            h: yBot - yTop,
-            isNight: seg.isDark,
-          });
-        }
-      }
-    } else {
-      const band = plotMetric === "vpd" ? targets.vpd_kpa : targets.rh_pct;
-      if (band) {
-        const yTop = yOf(band[1]);
-        const yBot = yOf(band[0]);
-        if (yBot > yTop) {
-          targetRects.push({
-            x: 0,
-            w: PLOT_W,
-            yTop,
-            h: yBot - yTop,
-            isNight: false,
-          });
-        }
-      }
-    }
+  // Temp targets differ between day and night, so split bands along dark intervals.
+  const targetRects = scales.hasValid
+    ? buildTargetRects(plotMetric, targets, lightDarkSegs, xOf, yOf)
+    : [];
+
+  const linePath = scales.hasValid ? buildSegmentedPolylinePath(plotSegments, xOf, yOf) : "";
+  const areaPath = scales.hasValid ? buildSegmentedAreaPath(plotSegments, xOf, yOf) : "";
+
+  let lastXNum = 0;
+  let lastYNum = PLOT_H;
+  if (scales.hasValid && plotSegments.length > 0) {
+    const lastSeg = plotSegments[plotSegments.length - 1];
+    const lastPt = lastSeg[lastSeg.length - 1];
+    lastXNum = xOf(lastPt.t);
+    lastYNum = yOf(lastPt.v);
   }
 
-  const linePath = buildPolylinePath(points, xOf, yOf);
-  const firstX = xOf(points[0].t).toFixed(1);
-  const lastPt = points[points.length - 1];
-  const lastXNum = xOf(lastPt.t);
-  const lastYNum = yOf(lastPt.v);
-  const lastX = lastXNum.toFixed(1);
-  const areaPath = `${linePath} L${lastX},${PLOT_H} L${firstX},${PLOT_H} Z`;
+  const hasFiniteMinMax =
+    plotRange === "7d" &&
+    plotSegments.some((seg) =>
+      seg.some(
+        (pt) =>
+          typeof pt.min === "number" &&
+          Number.isFinite(pt.min) &&
+          typeof pt.max === "number" &&
+          Number.isFinite(pt.max),
+      ),
+    );
+  const minMaxPath =
+    scales.hasValid && hasFiniteMinMax
+      ? buildEnvelopePath(plotSegments, xOf, yOf, resolvePointMinMax)
+      : "";
+  const hasMinMax = minMaxPath.length > 0;
 
-  const hasMinMax =
-    plotRange === "7d" && points.some((pt) => pt.min !== undefined && pt.max !== undefined);
-  const minMaxPath = hasMinMax
-    ? buildEnvelopePath(
-        points,
-        xOf,
-        yOf,
-        (pt) => pt.min ?? pt.v,
-        (pt) => pt.max ?? pt.v,
-      )
-    : "";
-
-  const spreadBandPts =
-    controlProbeSeries.length >= 2 ? computeControlSpreadBand(points, controlProbeSeries) : [];
+  const spreadSegments: ProbeSpreadPoint[][] =
+    scales.hasValid && controlProbeSeries.length >= 2
+      ? plotSegments
+          .map((seg) => computeControlSpreadBand(seg, controlProbeSeries))
+          .filter((band) => band.length >= 2)
+      : [];
   const controlSpreadPath =
-    spreadBandPts.length >= 2
-      ? buildEnvelopePath(
-          spreadBandPts,
-          xOf,
-          yOf,
-          (pt) => pt.min,
-          (pt) => pt.max,
-        )
+    spreadSegments.length > 0
+      ? buildEnvelopePath(spreadSegments, xOf, yOf, (pt) => [pt.min, pt.max])
       : "";
 
   const probeLinePaths: PlotProbeLinePath[] =
-    showSensors && probeEntries.length > 0
-      ? probeEntries.map((entry) => ({
-          probe: entry.probe,
-          color: PLACEMENT_COLORS[entry.probe.placement] ?? "#9ca3af",
-          dash: PLACEMENT_DASH[entry.probe.placement] ?? "",
-          d: buildPolylinePath(entry.pts, xOf, yOf),
+    scales.hasValid && showSensors && probeData.length > 0
+      ? probeData.map((item) => ({
+          probe: item.entry.probe,
+          color: resolvePlacementColor(item.entry.probe.placement),
+          dash: resolvePlacementDash(item.entry.probe.placement),
+          d: buildSegmentedPolylinePath(item.segments, xOf, yOf),
         }))
       : [];
 
-  const hardMaxRh = plotMetric === "rh" && targets ? targets.hard_max_rh_pct : null;
+  const rawHardMaxRh = plotMetric === "rh" && targets ? targets.hard_max_rh_pct : null;
+  const hardMaxRh =
+    typeof rawHardMaxRh === "number" && Number.isFinite(rawHardMaxRh)
+      ? normalizeZero(rawHardMaxRh)
+      : null;
   const hardMaxY =
-    hardMaxRh !== null && hardMaxRh >= domain.min && hardMaxRh <= domain.max
+    scales.hasValid && hardMaxRh !== null && hardMaxRh >= domain.min && hardMaxRh <= domain.max
       ? yOf(hardMaxRh)
       : null;
 
-  const hoverPt =
-    !isStale && hoverIdx !== null && hoverIdx >= 0 && hoverIdx < points.length
-      ? points[hoverIdx]
-      : null;
-  let hover: PlotHoverModel | null = null;
-  if (hoverPt) {
-    const hoverX = xOf(hoverPt.t);
-    const hoverY = yOf(hoverPt.v);
-    const isDark = isTimestampDark(hoverPt.t, darkIntervals);
-    const targetBand: NumberBand | null = !targets
-      ? null
-      : plotMetric === "vpd"
-        ? targets.vpd_kpa
-        : plotMetric === "rh"
-          ? targets.rh_pct
-          : isDark
-            ? targets.night_temp_c
-            : targets.day_temp_c;
-    hover = {
-      pt: hoverPt,
-      x: hoverX,
-      y: hoverY,
-      isDark,
-      targetBand,
-      tooltipOnLeft: hoverX > PLOT_W * 0.55,
-    };
-  }
+  const hover = scales.hasValid
+    ? buildHoverModel(points, hoverIdx, isStale, plotMetric, targets, darkIntervals, xOf, yOf)
+    : null;
 
-  const xTicks: PlotXTick[] = [];
-  const xCount = 5;
-  for (let i = 0; i < xCount; i++) {
-    const pct = (i / (xCount - 1)) * 100;
-    const ts = startMs + (spanMs * i) / (xCount - 1);
-    const align = i === 0 ? "start" : i === xCount - 1 ? "end" : "mid";
-    xTicks.push({ pct, label: formatAxisTime(ts, plotRange, lang), align });
-  }
+  const xTicks = scales.hasValid
+    ? buildXTicks(scales.startMs, scales.endMs, scales.spanMs, plotRange, lang)
+    : [];
 
   const yDecimals = resolveYTickDecimals(plotMetric, domain.ticks);
   const yTickLabels = domain.ticks.map((tick) => formatNum(tick, lang, yDecimals));
@@ -318,8 +658,8 @@ export function buildClimatePlotModel(args: BuildClimatePlotModelArgs): ClimateP
   const showDayNightLegend = Boolean(
     plotMetric === "temp" &&
       targets &&
-      targets.day_temp_c &&
-      targets.night_temp_c &&
+      isValidBand(targets.day_temp_c) &&
+      isValidBand(targets.night_temp_c) &&
       (targets.day_temp_c[0] !== targets.night_temp_c[0] ||
         targets.day_temp_c[1] !== targets.night_temp_c[1]),
   );

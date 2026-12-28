@@ -113,7 +113,7 @@
     <path d="M47.5 63.5 Q57 68.2 66.5 63.5" stroke="#ffe2a8" stroke-width="1.3" stroke-linecap="round" fill="none" opacity="0.62"/>
 
     <text x="57" y="151" text-anchor="middle" font-size="11" font-weight="700" fill="#1a2d1f">10–30% Amber</text>
-    <text x="57" y="166" text-anchor="middle" font-size="9.5" fill="#4d6352">Relaxing / ripe</text>
+    <text x="57" y="166" text-anchor="middle" font-size="9.5" fill="#4d6352">Balanced / full ripeness</text>
   </g>
   <rect x="35" y="298" width="362" height="64" rx="8" fill="#fef4de" stroke="#e3bc68" stroke-width="1.1"/>
   <g transform="translate(72, 315)">
@@ -140,7 +140,7 @@
   <text x="609" y="168" text-anchor="middle" font-size="9" fill="#257a40">60/60 Dry (Cure 58–62%)</text>
 
   <rect x="682" y="138" width="120" height="38" rx="6" fill="#fce7e7" stroke="#e09898"/>
-  <text x="742" y="154" text-anchor="middle" font-size="10" font-weight="700" fill="#c23b3b">&gt; 64% RH !</text>
+  <text x="742" y="154" text-anchor="middle" font-size="10" font-weight="700" fill="#c23b3b">≥ 64% RH !</text>
   <text x="742" y="168" text-anchor="middle" font-size="9" fill="#c23b3b">Burp / Mold Risk</text>
 
   <!-- Drying Milestones (proper hanging bullet indentation) -->
@@ -157,7 +157,7 @@
   <text x="460" y="319" font-size="10" fill="#4d6352">•</text>
   <text x="470" y="319" font-size="10" fill="#4d6352">Target jar RH: 58–62% (water activity a_w ≈ 0.58–0.62)</text>
   <text x="460" y="335" font-size="10" fill="#4d6352">•</text>
-  <text x="470" y="335" font-size="10" fill="#4d6352">Automatic Burp Alert fires above 64% RH</text>
+  <text x="470" y="335" font-size="10" fill="#4d6352">Automatic Burp Alert fires at ≥ 64% RH</text>
   <text x="460" y="351" font-size="10" fill="#4d6352">•</text>
   <text x="470" y="351" font-size="10" fill="#4d6352">3–8 weeks cool &amp; dark preserves terpenes cleanly</text>
   

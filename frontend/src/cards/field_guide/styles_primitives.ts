@@ -1,8 +1,8 @@
 /**
  * Shared CSS primitives for the KrautControl Field Guide card:
- * search boxes, horizontal scroll strips, wrap-safe external links,
- * live telemetry chips, chart containers/legends, and Shadow-DOM-scoped
- * `prefers-reduced-motion` handling.
+ * search boxes, horizontal scroll strips, wrap-safe external/internal links,
+ * chart containers/legends, live telemetry chips, collapsible disclosures,
+ * touch/Forced-Colors adaptations, and Shadow-DOM-scoped `prefers-reduced-motion`.
  */
 
 import { css } from "lit";
@@ -22,21 +22,22 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   }
   .fg-search-icon {
     position: absolute;
-    left: 11px;
+    inset-inline-start: 11px;
     top: 50%;
     transform: translateY(-50%);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
     pointer-events: none;
     --mdc-icon-size: 18px;
   }
   .fg-search-input {
     width: 100%;
+    min-height: 40px;
+    height: auto;
     box-sizing: border-box;
-    padding-left: 36px;
-    padding-right: 12px;
+    padding-inline: 36px 12px;
   }
   .fg-search-input.has-clear {
-    padding-right: 36px;
+    padding-inline-end: 36px;
   }
   .fg-search-input::-webkit-search-decoration,
   .fg-search-input::-webkit-search-cancel-button,
@@ -48,7 +49,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-search-clear {
     appearance: none;
     position: absolute;
-    right: 5px;
+    inset-inline-end: 5px;
     top: 50%;
     transform: translateY(-50%);
     display: inline-flex;
@@ -56,26 +57,32 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     justify-content: center;
     width: 28px;
     height: 28px;
+    margin: 0;
     padding: 0;
     border: none;
-    border-radius: var(--kc-radius-s);
+    border-radius: var(--kc-radius-s, 6px);
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
+    font: inherit;
     cursor: pointer;
     --mdc-icon-size: 16px;
     transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .fg-search-clear:hover {
-    color: var(--primary-text-color);
-    background: var(--kc-hover-bg);
+  .fg-search-clear:hover:not(:disabled) {
+    color: var(--primary-text-color, #212121);
+    background: var(--kc-hover-bg, rgba(3, 169, 244, 0.08));
+  }
+  .fg-search-clear:focus-visible {
+    outline: var(--kc-focus-ring, 2px solid var(--kc-primary-icon, #0d7db0));
+    outline-offset: -2px;
   }
   .fg-search-count {
     min-width: 5.5ch;
     text-align: end;
-    font-size: var(--kc-font-xs);
+    font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -83,6 +90,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   /* Shared horizontal scroll-strip fade + chevron buttons */
   .fg-scroll-strip {
     position: relative;
+    min-width: 0;
+    max-width: 100%;
   }
   .fg-scroll-strip-btn {
     appearance: none;
@@ -94,47 +103,63 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     align-items: center;
     justify-content: center;
     width: 28px;
+    margin: 0;
     padding: 0;
     border: none;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
+    font: inherit;
     cursor: pointer;
     opacity: 0;
     pointer-events: none;
     --mdc-icon-size: 18px;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
+  /* Keep physical left/right anchoring, padding, alignment, and fade gradients because
+     scrollBy(-1/+1) and mdi:chevron-left/right operate in physical horizontal directions. */
   .fg-scroll-strip-btn-left {
     left: 0;
-    justify-content: flex-start;
+    justify-content: left;
     padding-left: 2px;
-    background: linear-gradient(to right, var(--kc-surface-card) 64%, transparent);
+    background: linear-gradient(to right, var(--kc-surface-card, #fff) 64%, transparent);
   }
   .fg-scroll-strip-btn-right {
     right: 0;
-    justify-content: flex-end;
+    justify-content: right;
     padding-right: 2px;
-    background: linear-gradient(to left, var(--kc-surface-card) 64%, transparent);
+    background: linear-gradient(to left, var(--kc-surface-card, #fff) 64%, transparent);
   }
   .fg-scroll-strip.can-scroll-left .fg-scroll-strip-btn-left,
   .fg-scroll-strip.can-scroll-right .fg-scroll-strip-btn-right {
     opacity: 1;
     pointer-events: auto;
   }
-  .fg-scroll-strip-btn:hover {
-    color: var(--primary-text-color);
+  .fg-scroll-strip-btn:hover:not(:disabled) {
+    color: var(--primary-text-color, #212121);
   }
-  .fg-scroll-strip-mobile-only .fg-scroll-strip-btn {
+  .fg-scroll-strip-btn:focus-visible {
+    outline: var(--kc-focus-ring, 2px solid var(--kc-primary-icon, #0d7db0));
+    outline-offset: -2px;
+  }
+  /* Keep (0,1,0) specificity via :where() so mobile tab rules (.diag-sym-scroll, .hb-cat-scroll)
+     can restore display: inline-flex inside @container queries without escalating selectors. */
+  :where(.fg-scroll-strip-mobile-only) .fg-scroll-strip-btn {
     display: none;
   }
 
   /* Shared wrap-safe external link (glues last word + open-in-new icon) */
   .fg-ext-link {
     display: inline;
-    color: var(--fg-link);
-    font-size: var(--kc-font-s);
+    color: #0d7db0;
+    color: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 52%,
+      var(--primary-text-color, #212121)
+    );
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
     line-height: 1.45;
     text-decoration: none;
+    overflow-wrap: break-word;
     --mdc-icon-size: 15px;
     transition: color 0.15s ease;
   }
@@ -153,9 +178,10 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     --mdc-icon-size: 12px;
     vertical-align: -1.5px;
     margin-inline-start: 3px;
-    opacity: 0.78;
+    opacity: 0.85;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
+  .fg-ext-icon[icon="mdi:chevron-right"]:dir(rtl),
   :host(:dir(rtl)) .fg-ext-icon[icon="mdi:chevron-right"] {
     scale: -1 1;
   }
@@ -165,6 +191,9 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-internal-link {
     appearance: none;
     display: inline-block;
+    max-width: 100%;
+    min-height: 24px;
+    margin: 0;
     padding-block: 3px;
     padding-inline: 0;
     border: none;
@@ -176,11 +205,14 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
 
   /* Shared chart containers & legend swatches */
   .chart-box {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
     margin: 8px 0 12px;
     padding: 10px 10px 8px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-card);
+    border-radius: var(--kc-radius-m, 10px);
+    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+    background: var(--kc-surface-card, #fff);
   }
   .chart-box-compact {
     margin: 0;
@@ -190,25 +222,27 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 2px 8px;
     margin-bottom: 6px;
   }
   .calc-chart-title {
-    font-size: var(--kc-font-xs);
+    min-width: 0;
+    font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
   }
   .calc-chart-val {
-    font-size: var(--kc-font-s);
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--primary-text-color);
+    color: var(--primary-text-color, #212121);
     white-space: nowrap;
   }
   .calc-night-chart-heads {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
     text-align: center;
     margin-bottom: 4px;
@@ -228,10 +262,10 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     box-sizing: border-box;
     margin-top: 8px;
     padding-top: 7px;
-    border-top: 1px solid var(--kc-divider);
-    font-size: var(--kc-font-xs);
+    border-top: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+    font-size: var(--kc-font-xs, 0.78rem);
     font-variant-numeric: tabular-nums;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
     justify-content: center;
   }
   @container (max-width: 680px) {
@@ -243,6 +277,8 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
+    overflow-wrap: break-word;
   }
   .chart-swatch {
     display: inline-block;
@@ -251,6 +287,11 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     border-radius: 3px;
     background: var(--swatch);
     flex-shrink: 0;
+  }
+  .chart-swatch:not(.chart-swatch-ring, .chart-swatch-outline, .chart-swatch-dashed) {
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
   }
   .chart-swatch-dot {
     border-radius: 999px;
@@ -282,6 +323,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
   .fg-live-chip {
     appearance: none;
@@ -291,16 +333,19 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     flex-wrap: wrap;
     gap: 3px 6px;
     max-width: 100%;
+    min-width: 0;
     min-height: 30px;
+    margin: 0;
     padding: 5px 10px 3px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-card);
-    color: var(--primary-text-color);
+    border-radius: var(--kc-radius-pill, 999px);
+    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+    background: var(--kc-surface-card, #fff);
+    color: var(--primary-text-color, #212121);
     font-family: inherit;
-    font-size: var(--kc-font-xs);
+    font-size: var(--kc-font-xs, 0.78rem);
     line-height: 1.2;
-    text-align: left;
+    vertical-align: middle;
+    text-align: start;
     --mdc-icon-size: 11px;
   }
   .fg-live-chip-compact {
@@ -315,26 +360,72 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   }
   .fg-live-chip.is-clickable {
     cursor: pointer;
+    border-color: #767676;
+    border-color: color-mix(
+      in srgb,
+      var(--primary-text-color, #212121) 52%,
+      var(--kc-surface-card, #fff)
+    );
     transition: border-color 0.15s ease, background-color 0.15s ease;
   }
-  .fg-live-chip.is-clickable:hover {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, var(--kc-surface-card));
-  }
   .fg-live-chip.is-ok {
-    border-color: color-mix(in srgb, var(--success-color, #43a047) 42%, var(--kc-divider));
-    background: color-mix(in srgb, var(--success-color, #43a047) 12%, var(--kc-surface-card));
+    border-color: #3c8a40;
+    border-color: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 78%,
+      var(--primary-text-color, #212121)
+    );
+    background: rgba(67, 160, 71, 0.14);
+    background: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 12%,
+      var(--kc-surface-card, #fff)
+    );
   }
   .fg-live-chip.is-warn {
-    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 48%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #ffa600) 11%, var(--kc-surface-card));
+    border-color: #b37400;
+    border-color: color-mix(
+      in srgb,
+      var(--warning-color, #ffa600) 64%,
+      var(--primary-text-color, #212121)
+    );
+    background: rgba(255, 166, 0, 0.14);
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #ffa600) 11%,
+      var(--kc-surface-card, #fff)
+    );
   }
   .fg-live-chip.is-danger {
-    border-color: color-mix(in srgb, var(--error-color, #db4437) 48%, transparent);
-    background: color-mix(in srgb, var(--error-color, #db4437) 11%, var(--kc-surface-card));
+    border-color: var(--error-color, #db4437);
+    border-color: color-mix(
+      in srgb,
+      var(--error-color, #db4437) 82%,
+      var(--primary-text-color, #212121)
+    );
+    background: rgba(219, 68, 55, 0.14);
+    background: color-mix(
+      in srgb,
+      var(--error-color, #db4437) 11%,
+      var(--kc-surface-card, #fff)
+    );
   }
   .fg-live-chip-compact.is-soft {
-    background: var(--kc-surface-recessed);
+    background: var(--kc-surface-recessed, #f7f7f7);
+  }
+  .fg-live-chip.is-clickable:hover:not(:disabled) {
+    border-color: #0d7db0;
+    border-color: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 68%,
+      var(--primary-text-color, #212121)
+    );
+    background: rgba(3, 169, 244, 0.1);
+    background: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 8%,
+      var(--kc-surface-card, #fff)
+    );
   }
   /* Match 11px width of .fg-live-status-icon via margin-inline so ok↔warn never widens live chips. */
   .fg-live-dot {
@@ -344,45 +435,71 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     border-radius: 999px;
     flex-shrink: 0;
     transform: translateY(-1px);
-    background: var(--secondary-text-color);
-    opacity: 0.5;
+    background: var(--secondary-text-color, #727272);
   }
   .fg-live-chip-compact .fg-live-dot {
     width: 6px;
     height: 6px;
     margin-inline: 2.5px;
-    opacity: 0.55;
   }
   .fg-live-chip.is-ok .fg-live-dot {
-    background: var(--success-color, #43a047);
-    opacity: 1;
+    background: #3c8a40;
+    background: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 78%,
+      var(--primary-text-color, #212121)
+    );
   }
   .fg-live-status-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 11px);
+    height: var(--mdc-icon-size, 11px);
+    line-height: 1;
+    transform: translateY(-1px);
     flex-shrink: 0;
   }
   .fg-live-chip.is-ok .fg-live-status-icon {
-    color: var(--fg-ok-accent);
+    color: #3c8a40;
+    color: color-mix(
+      in srgb,
+      var(--success-color, #43a047) 78%,
+      var(--primary-text-color, #212121)
+    );
   }
   .fg-live-chip.is-warn .fg-live-status-icon {
-    color: var(--kc-warn-accent);
+    color: var(--kc-warn-accent, #b37400);
   }
   .fg-live-chip.is-danger .fg-live-status-icon {
     color: var(--error-color, #db4437);
+    color: color-mix(
+      in srgb,
+      var(--error-color, #db4437) 82%,
+      var(--primary-text-color, #212121)
+    );
   }
   .fg-live-label {
-    color: var(--fg-muted);
+    color: var(--kc-text-muted, #5a5a5a);
     font-weight: 500;
+    overflow-wrap: break-word;
   }
   .fg-live-val {
-    color: var(--primary-text-color);
+    color: var(--primary-text-color, #212121);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
   .fg-live-ext {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mdc-icon-size, 12px);
+    height: var(--mdc-icon-size, 12px);
+    line-height: 1;
     --mdc-icon-size: 12px;
-    color: var(--fg-muted);
-    opacity: 0.78;
+    color: var(--kc-text-muted, #5a5a5a);
+    opacity: 0.85;
     transform: translateY(-1px);
     flex-shrink: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
@@ -390,45 +507,51 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   .fg-live-chip-compact .fg-live-ext {
     --mdc-icon-size: 11px;
   }
-  .fg-live-chip.is-clickable:hover .fg-live-ext {
+  .fg-live-chip.is-clickable:hover:not(:disabled) .fg-live-ext {
     opacity: 1;
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon, #0d7db0);
   }
 
   /* Shared live-telemetry strip container (Diagnostics & Targets extra live bar) */
   .fg-live-strip {
+    box-sizing: border-box;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 7px;
     padding: 8px 10px;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border-radius: var(--kc-radius-m, 10px);
+    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+    background: var(--kc-surface-recessed, #f7f7f7);
   }
   .fg-live-strip-head {
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: var(--kc-font-xs);
+    font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--fg-muted);
+    color: var(--kc-text-muted, #5a5a5a);
     --mdc-icon-size: 15px;
   }
   .fg-live-strip-head ha-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon, #0d7db0);
     flex-shrink: 0;
   }
 
   /* Shared collapsible <details> disclosure box (Targets 60/60 checklist & Setup Settings Finder) */
   .fg-disclosure {
+    box-sizing: border-box;
+    min-width: 0;
     padding: 0;
-    border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border-radius: var(--kc-radius-m, 10px);
+    border: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+    background: var(--kc-surface-recessed, #f7f7f7);
     overflow: hidden;
   }
   .fg-disclosure-summary {
+    box-sizing: border-box;
+    min-height: 40px;
     list-style: none;
     display: flex;
     align-items: center;
@@ -437,16 +560,17 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     padding: 10px 12px;
     cursor: pointer;
     user-select: none;
-    color: var(--primary-text-color);
+    color: var(--primary-text-color, #212121);
     transition: background-color 0.15s ease;
   }
   .fg-disclosure-summary::-webkit-details-marker {
     display: none;
   }
   .fg-disclosure-summary:hover {
-    background: var(--kc-hover-bg);
+    background: var(--kc-hover-bg, rgba(3, 169, 244, 0.08));
   }
   .fg-disclosure-summary:focus-visible {
+    outline: var(--kc-focus-ring, 2px solid var(--kc-primary-icon, #0d7db0));
     outline-offset: -2px;
   }
   .fg-disclosure-head {
@@ -458,27 +582,110 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     --mdc-icon-size: 18px;
   }
   .fg-disclosure-icon {
-    color: var(--fg-accent);
+    color: var(--kc-primary-icon, #0d7db0);
     flex-shrink: 0;
   }
   .fg-disclosure-title {
-    font-size: var(--kc-font-s);
+    min-width: 0;
+    overflow-wrap: break-word;
+    font-size: var(--kc-font-s, 0.8125rem);
     font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
+    line-height: var(--kc-lh-tight, 1.28);
+    color: var(--primary-text-color, #212121);
   }
   .fg-disclosure-chevron {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted, #5a5a5a);
     flex-shrink: 0;
     --mdc-icon-size: 20px;
     transition: transform 0.15s ease;
   }
-  .fg-disclosure[open] .fg-disclosure-chevron {
+  .fg-disclosure[open] > .fg-disclosure-summary .fg-disclosure-chevron {
     transform: rotate(180deg);
   }
   .fg-disclosure-body {
+    box-sizing: border-box;
+    min-width: 0;
     padding: 10px 12px 12px;
-    border-top: 1px solid var(--kc-divider);
+    border-top: 1px solid var(--kc-divider, rgba(127, 127, 127, 0.24));
+  }
+
+  /* Expand interactive hit targets for coarse touch pointers while preserving compact desktop metrics. */
+  @media (pointer: coarse) {
+    .fg-search-clear {
+      width: 34px;
+      height: 34px;
+      inset-inline-end: 3px;
+    }
+    .fg-search-input.has-clear {
+      padding-inline-end: 40px;
+    }
+    .fg-scroll-strip-btn {
+      width: 32px;
+    }
+    .fg-internal-link {
+      min-height: 32px;
+      padding-block: 6px;
+    }
+    .fg-live-chip.is-clickable {
+      min-height: 36px;
+    }
+    .fg-live-chip-compact.is-clickable {
+      min-height: 32px;
+    }
+    .fg-disclosure-summary {
+      min-height: 44px;
+    }
+  }
+
+  /* Forced Colors Mode: restore opaque scroll controls, visible status dots, and chart color keys. */
+  @media (forced-colors: active) {
+    .fg-scroll-strip-btn {
+      background: Canvas;
+      color: ButtonText;
+      border: 1px solid ButtonBorder;
+    }
+    .fg-scroll-strip-btn:hover:not(:disabled) {
+      color: Highlight;
+      border-color: Highlight;
+    }
+    .fg-search-clear {
+      color: ButtonText;
+    }
+    .fg-search-clear:hover:not(:disabled) {
+      outline: 1px solid Highlight;
+      color: Highlight;
+    }
+    .fg-live-chip.is-clickable {
+      border-color: ButtonBorder;
+      color: ButtonText;
+    }
+    .fg-live-chip.is-clickable:hover:not(:disabled) {
+      border-color: Highlight;
+      color: Highlight;
+    }
+    .fg-live-dot {
+      box-sizing: border-box;
+      background: CanvasText;
+      border: 1px solid CanvasText;
+    }
+    .fg-live-chip.is-ok .fg-live-dot {
+      background: Highlight;
+      border-color: Highlight;
+    }
+    .chart-swatch {
+      forced-color-adjust: none;
+    }
+    .chart-swatch:not(.chart-swatch-ring, .chart-swatch-outline, .chart-swatch-dashed) {
+      box-sizing: border-box;
+      border: 1px solid CanvasText;
+    }
+    .fg-disclosure-summary:hover {
+      color: Highlight;
+    }
+    .fg-disclosure-summary:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   /* Shadow-DOM-scoped reduced motion covers the shell and all lazy-loaded tabs without cross-file coupling. */

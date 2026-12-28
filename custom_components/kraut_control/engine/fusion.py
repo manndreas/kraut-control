@@ -35,6 +35,9 @@ from .models import (
 )
 from .psychrometrics import effective_leaf_temperature_c
 
+type _PlausibleSample = tuple[SensorSample, float]
+type _IndexedSample = tuple[int, SensorSample, float]
+
 _CANOPY_PRIORITY_WEIGHTS: Final[Mapping[SensorPlacement, float]] = MappingProxyType(
     {
         SensorPlacement.CANOPY: 3.0,
@@ -51,37 +54,61 @@ _THERMAL_FALLBACK_ORDER: Final[tuple[SensorPlacement, ...]] = (
     SensorPlacement.CONTROLLER_PROBE,
     SensorPlacement.LOWER,
 )
+_THERMAL_FALLBACK_RANK: Final[Mapping[SensorPlacement, int]] = MappingProxyType(
+    {placement: rank for rank, placement in enumerate(_THERMAL_FALLBACK_ORDER)}
+)
 
 # Mold/dew-point risk concentrates in dense canopy foliage and cooler lower/substrate air.
 _MOLD_PRIMARY_PLACEMENTS: Final[frozenset[SensorPlacement]] = frozenset(
     {SensorPlacement.CANOPY, SensorPlacement.LOWER}
 )
 
+_CROSS_STRATUM_DEVIATION_FACTOR: Final = 2.5
+# Tolerance for binary float subtraction at inclusive thresholds (e.g. 19.1 - 15.1 > 4.0).
+_DEVIATION_EPS: Final = 1e-9
 
-def _compute_thermal_channel(surviving: Sequence[tuple[SensorSample, float]]) -> float | None:
+
+def _round_clean(value: float, ndigits: int = 3) -> float:
+    """Round ``value`` and normalize ``-0.0`` to canonical ``0.0``."""
+    return round(value, ndigits) + 0.0
+
+
+def _sanitize_non_negative(value: float | None) -> float | None:
+    """Return ``value`` if finite and ``>= 0.0``, otherwise ``None``."""
+    if value is None or not math.isfinite(value) or value < 0.0:
+        return None
+    return value
+
+
+def _compute_thermal_channel(surviving: Sequence[_PlausibleSample]) -> float:
     """Resolve P1/P0 thermal protection temperature using canopy first, then deterministic fallback."""
-    for placement in _THERMAL_FALLBACK_ORDER:
-        vals = [val for sample, val in surviving if sample.placement is placement]
-        if vals:
-            return round(max(vals), 3)
-    return None
+    fallback_rank = len(_THERMAL_FALLBACK_ORDER)
+    best_rank = min(
+        _THERMAL_FALLBACK_RANK.get(sample.placement, fallback_rank) for sample, _ in surviving
+    )
+    return _round_clean(
+        max(
+            val
+            for sample, val in surviving
+            if _THERMAL_FALLBACK_RANK.get(sample.placement, fallback_rank) == best_rank
+        ),
+        3,
+    )
 
 
 def _compute_mold_channel(
-    surviving: Sequence[tuple[SensorSample, float]],
+    surviving: Sequence[_PlausibleSample],
     *,
     worst_case_high: bool,
-) -> float | None:
+) -> float:
     """Resolve P1 mold/dew-point value across canopy+lower probes (fallback to remaining control)."""
     primary = [val for sample, val in surviving if sample.placement in _MOLD_PRIMARY_PLACEMENTS]
-    pool = primary if primary else [val for _, val in surviving]
-    if not pool:
-        return None
-    return round(max(pool) if worst_case_high else min(pool), 3)
+    pool = primary or [val for _, val in surviving]
+    return _round_clean(max(pool) if worst_case_high else min(pool), 3)
 
 
 def _compute_vertical_stratification(
-    surviving: Sequence[tuple[SensorSample, float]],
+    surviving: Sequence[_PlausibleSample],
 ) -> tuple[float | None, float | None, float | None]:
     """Return ``(top_value, bottom_value, top - bottom)`` across vertical sensor placements."""
     upper_vals = [val for s, val in surviving if s.placement is SensorPlacement.UPPER]
@@ -99,7 +126,11 @@ def _compute_vertical_stratification(
 
     top_mean = sum(top_vals) / len(top_vals)
     bottom_mean = sum(bottom_vals) / len(bottom_vals)
-    return round(top_mean, 3), round(bottom_mean, 3), round(top_mean - bottom_mean, 2)
+    return (
+        _round_clean(top_mean, 3),
+        _round_clean(bottom_mean, 3),
+        _round_clean(top_mean - bottom_mean, 2),
+    )
 
 
 def is_zone_stratified(
@@ -111,15 +142,17 @@ def is_zone_stratified(
     """Return True when vertical top-vs-bottom gradient exceeds stratification thresholds."""
     return (
         env.stratification_temp_delta_c is not None
+        and math.isfinite(env.stratification_temp_delta_c)
         and abs(env.stratification_temp_delta_c) > temp_threshold_c
     ) or (
         env.stratification_rh_delta_pct is not None
+        and math.isfinite(env.stratification_rh_delta_pct)
         and abs(env.stratification_rh_delta_pct) > rh_threshold_pct
     )
 
 
 def _compute_fused_value(
-    surviving: Sequence[tuple[SensorSample, float]],
+    surviving: Sequence[_PlausibleSample],
     *,
     strategy: FusionStrategy,
     worst_case_high: bool,
@@ -132,55 +165,63 @@ def _compute_fused_value(
         weighted_sum = 0.0
         total_weight = 0.0
         for sample, val in surviving:
-            weight = _CANOPY_PRIORITY_WEIGHTS[sample.placement]
+            weight = _CANOPY_PRIORITY_WEIGHTS.get(sample.placement, 1.0)
             weighted_sum += val * weight
             total_weight += weight
         return weighted_sum / total_weight
     return sum(values) / len(values)
 
 
-_CROSS_STRATUM_DEVIATION_FACTOR: Final = 2.5
-
-
 def _filter_outlier_group(
-    items: Sequence[tuple[int, SensorSample, float]],
+    items: Sequence[_IndexedSample],
     max_dev: float,
-) -> tuple[list[tuple[int, SensorSample, float]], list[str], bool]:
-    """Reject median outliers for N >= 3 or flag wide spread for N == 2."""
+) -> tuple[list[_IndexedSample], list[tuple[int, str]], bool]:
+    """Reject median outliers for N >= 3, or flag wide/bimodal disagreement without blinding."""
+    limit = max_dev + _DEVIATION_EPS
     if len(items) >= 3:
         med = median(val for _, _, val in items)
-        inliers = [item for item in items if abs(item[2] - med) <= max_dev]
+        inliers: list[_IndexedSample] = []
+        rejected: list[tuple[int, str]] = []
+        for item in items:
+            if abs(item[2] - med) <= limit:
+                inliers.append(item)
+            else:
+                rejected.append((item[0], item[1].sensor_id))
         if inliers:
-            rejected = [item[1].sensor_id for item in items if abs(item[2] - med) > max_dev]
             return inliers, rejected, False
-        return list(items), [], False
-    spread = len(items) == 2 and abs(items[0][2] - items[1][2]) > max_dev
+        # Even bimodal split (all probes > max_dev from median): keep all rather than blinding,
+        # but flag spread so diagnostics surface sensor_probe_spread / sensor_degraded.
+        return list(items), [], True
+    spread = len(items) == 2 and abs(items[0][2] - items[1][2]) > limit
     return list(items), [], spread
 
 
 def _reject_placement_aware_outliers(
-    plausible: Sequence[tuple[SensorSample, float]],
+    plausible: Sequence[_PlausibleSample],
     *,
     max_outlier_deviation: float,
     cross_placement_max_outlier_deviation: float | None,
-) -> tuple[list[tuple[SensorSample, float]], list[str], bool]:
+) -> tuple[list[_PlausibleSample], list[str], bool]:
     """Filter outliers tightly within co-located placements and coarsely across vertical strata."""
-    by_placement: dict[SensorPlacement, list[tuple[int, SensorSample, float]]] = {}
+    by_placement: dict[SensorPlacement, list[_IndexedSample]] = {}
     for idx, (sample, val) in enumerate(plausible):
         by_placement.setdefault(sample.placement, []).append((idx, sample, val))
 
-    rejected_ids: list[str] = []
-    probe_spread_detected = False
-    stage1_indexed: list[tuple[int, SensorSample, float]] = []
+    rejected_indexed: list[tuple[int, str]] = []
+    stage1_spread_placements: set[SensorPlacement] = set()
+    stage1_indexed: list[_IndexedSample] = []
 
     # Tight co-located rejection/spread checks preserve genuine vertical canopy/lower gradients.
-    for group in by_placement.values():
+    for placement, group in by_placement.items():
         kept, rej, spread = _filter_outlier_group(group, max_outlier_deviation)
         stage1_indexed.extend(kept)
-        rejected_ids.extend(rej)
-        probe_spread_detected = probe_spread_detected or spread
+        rejected_indexed.extend(rej)
+        if spread:
+            stage1_spread_placements.add(placement)
 
     stage1_indexed.sort(key=lambda item: item[0])
+    stage1_spread = bool(stage1_spread_placements)
+    spread_cross = False
 
     # Across distinct vertical strata, reject only gross plausibility outliers (e.g. probe on LED).
     distinct_placements = {sample.placement for _, sample, _ in stage1_indexed}
@@ -189,15 +230,31 @@ def _reject_placement_aware_outliers(
             cross_placement_max_outlier_deviation
             if (
                 cross_placement_max_outlier_deviation is not None
+                and math.isfinite(cross_placement_max_outlier_deviation)
                 and cross_placement_max_outlier_deviation > 0.0
             )
             else max_outlier_deviation * _CROSS_STRATUM_DEVIATION_FACTOR
         )
         stage1_indexed, rej_cross, spread_cross = _filter_outlier_group(stage1_indexed, cross_dev)
-        rejected_ids.extend(rej_cross)
-        probe_spread_detected = probe_spread_detected or spread_cross
+        rejected_indexed.extend(rej_cross)
+        # If the cross-stratum pass evicted a faulty probe from a co-located spread group,
+        # re-check whether any co-located disagreement remains so healthy survivors are not blamed.
+        if rej_cross and stage1_spread_placements:
+            stage1_spread = False
+            for placement in stage1_spread_placements:
+                rem = [item for item in stage1_indexed if item[1].placement is placement]
+                _, rem_rej, rem_spread = _filter_outlier_group(rem, max_outlier_deviation)
+                if rem_spread or rem_rej:
+                    stage1_spread = True
+                    break
 
-    return [(sample, val) for _, sample, val in stage1_indexed], rejected_ids, probe_spread_detected
+    rejected_indexed.sort(key=lambda item: item[0])
+    probe_spread_detected = stage1_spread or spread_cross
+    return (
+        [(sample, val) for _, sample, val in stage1_indexed],
+        [sensor_id for _, sensor_id in rejected_indexed],
+        probe_spread_detected,
+    )
 
 
 def fuse_sensor_samples(
@@ -212,33 +269,17 @@ def fuse_sensor_samples(
     mold_worst_case_high: bool = True,
 ) -> FusedChannelResult:
     """Fuse 1..N sensor samples with bounds checking, outlier rejection, and fallback."""
-    if not samples:
-        return FusedChannelResult(value=None, degraded=True)
-
-    # Strictly isolate monitor_only probes before fusion, outlier rejection, and fault checks.
     monitor_only_ids: list[str] = []
-    control_samples: list[SensorSample] = []
-    for sample in samples:
-        if sample.placement is SensorPlacement.MONITOR_ONLY:
-            monitor_only_ids.append(sample.sensor_id)
-        else:
-            control_samples.append(sample)
-
-    if not control_samples:
-        return FusedChannelResult(
-            value=None,
-            monitor_only_sensor_ids=tuple(monitor_only_ids),
-            degraded=True,
-        )
-
-    had_configured_canopy = any(s.placement is SensorPlacement.CANOPY for s in control_samples)
-
     unavailable_ids: list[str] = []
     stale_ids: list[str] = []
     outlier_ids: list[str] = []
-    plausible: list[tuple[SensorSample, float]] = []
+    plausible: list[_PlausibleSample] = []
 
-    for sample in control_samples:
+    for sample in samples:
+        if sample.placement is SensorPlacement.MONITOR_ONLY:
+            # Strictly isolate monitor_only probes before fusion, outlier rejection, and fault checks.
+            monitor_only_ids.append(sample.sensor_id)
+            continue
         if sample.is_stale:
             stale_ids.append(sample.sensor_id)
             continue
@@ -246,7 +287,7 @@ def fuse_sensor_samples(
         if not sample.is_available or val is None or not math.isfinite(val):
             unavailable_ids.append(sample.sensor_id)
             continue
-        if val < min_valid or val > max_valid:
+        if not (min_valid <= val <= max_valid):
             outlier_ids.append(sample.sensor_id)
             continue
         plausible.append((sample, val))
@@ -263,7 +304,11 @@ def fuse_sensor_samples(
 
     surviving = plausible
     probe_spread_detected = False
-    if max_outlier_deviation is not None and max_outlier_deviation > 0.0:
+    if (
+        max_outlier_deviation is not None
+        and math.isfinite(max_outlier_deviation)
+        and max_outlier_deviation > 0.0
+    ):
         surviving, rejected_in_pass, probe_spread_detected = _reject_placement_aware_outliers(
             plausible,
             max_outlier_deviation=max_outlier_deviation,
@@ -273,32 +318,24 @@ def fuse_sensor_samples(
 
     values = [val for _, val in surviving]
     fused_val = _compute_fused_value(surviving, strategy=strategy, worst_case_high=worst_case_high)
-
-    canopy_surviving = any(s.placement is SensorPlacement.CANOPY for s, _ in surviving)
-    canopy_fallback_active = had_configured_canopy and not canopy_surviving
     top_val, bottom_val, strat_delta = _compute_vertical_stratification(surviving)
     thermal_val = _compute_thermal_channel(surviving)
     mold_val = _compute_mold_channel(surviving, worst_case_high=mold_worst_case_high)
 
-    active_ids = tuple(s.sensor_id for s, _ in surviving)
-    degraded = bool(
-        unavailable_ids
-        or stale_ids
-        or outlier_ids
-        or probe_spread_detected
-        or canopy_fallback_active
-    )
+    # Note: losing any configured canopy probe also populates unavailable/stale/outlier_ids,
+    # so degraded is automatically True whenever thermal/control falls back off canopy.
+    degraded = bool(unavailable_ids or stale_ids or outlier_ids or probe_spread_detected)
     return FusedChannelResult(
-        value=round(fused_val, 3),
-        active_sensor_ids=active_ids,
+        value=_round_clean(fused_val, 3),
+        active_sensor_ids=tuple(s.sensor_id for s, _ in surviving),
         rejected_outlier_ids=tuple(outlier_ids),
         unavailable_sensor_ids=tuple(unavailable_ids),
         stale_sensor_ids=tuple(stale_ids),
         monitor_only_sensor_ids=tuple(monitor_only_ids),
         probe_spread_detected=probe_spread_detected,
         degraded=degraded,
-        min_value=round(min(values), 3),
-        max_value=round(max(values), 3),
+        min_value=_round_clean(min(values), 3),
+        max_value=_round_clean(max(values), 3),
         top_value=top_val,
         bottom_value=bottom_val,
         stratification_delta=strat_delta,
@@ -365,7 +402,7 @@ def fuse_zone_environment(
             )
             ir_fused = ir_result.value
 
-        leaf_temp_c = round(
+        leaf_temp_c = _round_clean(
             effective_leaf_temperature_c(
                 temp_result.value,
                 is_lights_on=is_lights_on,
@@ -384,8 +421,8 @@ def fuse_zone_environment(
         temperature_c=temp_result.value,
         relative_humidity_pct=rh_result.value,
         leaf_temperature_c=leaf_temp_c,
-        co2_ppm=co2_ppm,
-        ppfd_umol=ppfd_umol,
+        co2_ppm=_sanitize_non_negative(co2_ppm),
+        ppfd_umol=_sanitize_non_negative(ppfd_umol),
         contact_open=contact_open,
         contact_open_since_utc=contact_open_since_utc if contact_open else None,
         contact_configured=contact_configured,

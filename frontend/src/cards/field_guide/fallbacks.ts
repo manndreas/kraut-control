@@ -4,11 +4,48 @@
  * Kept in sync with Python PHASE_PROFILES / SUBSTRATE_PROFILES (verified by test_field_guide.py).
  */
 
-import type { PhaseReference, SubstrateReference } from "../../types.ts";
+import type { GrowthPhaseKey } from "../../shared/phases.ts";
+import type {
+  NumberBand,
+  PhaseReference,
+  SubstrateLocaleFields,
+  SubstrateReference,
+} from "../../types.ts";
+
+export type FallbackLocaleMap = Readonly<Record<string, string>> & {
+  readonly en: string;
+  readonly de: string;
+};
+
+export interface FallbackPhaseReference extends Readonly<PhaseReference> {
+  readonly phase: GrowthPhaseKey;
+  readonly names: FallbackLocaleMap;
+  readonly autoflower_h: number;
+  readonly unclipped_rh_pct: NumberBand;
+  readonly akf_rh_cap_active: boolean;
+  readonly ppfd_auto: NumberBand | null;
+}
+
+export type FallbackSubstrateKey = "standard_soil" | "living_soil" | "coco_rockwool";
+
+export interface FallbackSubstrateLocaleFields extends Readonly<SubstrateLocaleFields> {
+  readonly ph_range: string;
+  readonly ec_veg: string;
+  readonly ec_flower: string;
+}
+
+export interface FallbackSubstrateReference extends Readonly<SubstrateReference> {
+  readonly substrate: FallbackSubstrateKey;
+  readonly names: FallbackLocaleMap;
+  readonly i18n: Readonly<Record<string, FallbackSubstrateLocaleFields>> & {
+    readonly en: FallbackSubstrateLocaleFields;
+    readonly de: FallbackSubstrateLocaleFields;
+  };
+}
 
 // Keep this array literal strict JSON (no inline comments): test_field_guide.py parses it.
 // Seedling target_rh_pct caps at 68% (unclipped 72%) to protect carbon filters above ~70% RH.
-export const FALLBACK_PHASES: readonly PhaseReference[] = [
+export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
   {
     phase: "seedling",
     names: {
@@ -187,7 +224,8 @@ export const FALLBACK_PHASES: readonly PhaseReference[] = [
   },
 ];
 
-export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
+// Keep this array literal strict JSON (no inline comments): test_field_guide.py parses it.
+export const FALLBACK_SUBSTRATES: readonly FallbackSubstrateReference[] = [
   {
     substrate: "standard_soil",
     names: {
@@ -267,8 +305,9 @@ export const FALLBACK_SUBSTRATES: readonly SubstrateReference[] = [
 
 export type SymptomLiveGroup = "light_heat" | "nutrients_vpd" | "mold" | "roots" | "pests";
 
-// Keys match triage_zones[].symptoms[].id in locale JSONs (unmapped IDs fall back to light_heat).
-export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup>> = {
+// Keep this plain object literal intact for test_field_guide_locale_audit.py's static parser;
+// keys match triage_zones[].symptoms[].id in locale JSONs (unmapped IDs fall back to light_heat).
+export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup | undefined>> = {
   light_stress: "light_heat",
   foxtailing: "light_heat",
   ca_def: "nutrients_vpd",
@@ -297,3 +336,26 @@ export const SYMPTOM_LIVE_GROUPS: Readonly<Record<string, SymptomLiveGroup>> = {
   hermie: "light_heat",
   hlvd: "roots",
 };
+
+function _deepFreeze(value: unknown): void {
+  if (value === null || typeof value !== "object") return;
+  Object.freeze(value);
+  for (const child of Object.values(value)) {
+    _deepFreeze(child);
+  }
+}
+
+// Strip Object.prototype from dynamic lookup maps (names[lang], i18n[lang], SYMPTOM_LIVE_GROUPS[id])
+// before freezing so prototype keys never leak functions and card instances cannot mutate singletons.
+for (const phase of FALLBACK_PHASES) {
+  Object.setPrototypeOf(phase.names, null);
+}
+for (const substrate of FALLBACK_SUBSTRATES) {
+  Object.setPrototypeOf(substrate.names, null);
+  Object.setPrototypeOf(substrate.i18n, null);
+}
+Object.setPrototypeOf(SYMPTOM_LIVE_GROUPS, null);
+
+_deepFreeze(FALLBACK_PHASES);
+_deepFreeze(FALLBACK_SUBSTRATES);
+Object.freeze(SYMPTOM_LIVE_GROUPS);

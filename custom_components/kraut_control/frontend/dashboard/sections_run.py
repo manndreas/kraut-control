@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Final
 
+from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import collect_entry_power_sensors
+from ...coercion import is_strict_int, opt_str
+from ...const import (
+    CONF_SHOW_FIELD_GUIDE,
+    DEFAULT_NAME,
+    DEFAULT_SHOW_FIELD_GUIDE,
+)
+from ...engine.models import GrowthPhase
+from ...i18n import normalize_language
 from ...identifiers import entry_display_name
 from ...lung_room_siblings import lung_room_key
-from ...models import KrautControlConfigEntry
+from ...models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
@@ -19,7 +28,159 @@ from .common import (
     _resolve_field_guide_nav_path,
     _tile_if_present,
 )
-from .guide_context import _show_field_guide_for_entry
+
+if TYPE_CHECKING:
+    from ...coordinator import KrautControlCoordinator
+
+_POST_HARVEST_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
+    {GrowthPhase.DRYING, GrowthPhase.CURING}
+)
+_LOGBOOK_HOURS_TO_SHOW: Final = 24
+_ENERGY_TILE_PAIRS: Final[tuple[tuple[tuple[str, str], tuple[str, str]], ...]] = (
+    (("run_energy", "tile_run_energy"), ("lifetime_energy", "tile_total_energy")),
+    (
+        ("run_electricity_cost", "tile_run_cost"),
+        ("projected_run_electricity_cost", "tile_projected_cost"),
+    ),
+)
+
+
+def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
+    """Return the active coordinator for ``entry``, or ``None`` if unloaded or unloading."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    runtime_data: object = getattr(entry, "runtime_data", None)
+    # HA leaves entry.state as LOADED during async_unload_entry teardown.
+    if (
+        not isinstance(runtime_data, KrautControlRuntimeData)
+        or runtime_data.coordinator.is_unloading is True
+    ):
+        return None
+    return runtime_data.coordinator
+
+
+def _has_valid_subentries(subentries: Sequence[ConfigSubentry]) -> bool:
+    """Return True when at least one subentry carries a non-empty identifier."""
+    return any(opt_str(sub.subentry_id) is not None for sub in subentries)
+
+
+def _show_field_guide(entry: KrautControlConfigEntry) -> bool:
+    """Return True when the Field Guide option is enabled for ``entry``."""
+    raw = entry.options.get(CONF_SHOW_FIELD_GUIDE)
+    return raw if isinstance(raw, bool) else DEFAULT_SHOW_FIELD_GUIDE
+
+
+def _is_enabled_in_registry(entity_reg: er.EntityRegistry, entity_id: str) -> bool:
+    """Return False only when ``entity_id`` exists in ``entity_reg`` and is disabled."""
+    reg_entry = entity_reg.async_get(entity_id)
+    return reg_entry is None or reg_entry.disabled_by is None
+
+
+def _heading_card(
+    heading: str,
+    icon: str,
+    *,
+    tap_action: dict[str, object] | None = None,
+    badges: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    """Build a fresh Lovelace title heading card without shared nested dicts."""
+    card: dict[str, object] = {
+        "type": "heading",
+        "heading": heading,
+        "heading_style": "title",
+        "icon": icon,
+    }
+    if tap_action is not None:
+        card["tap_action"] = tap_action
+    if badges:
+        card["badges"] = badges
+    return card
+
+
+def _full_width_custom_card(
+    card_type: str,
+    *,
+    growbox: str,
+    language: str,
+) -> dict[str, object]:
+    """Build a fresh full-width, headerless custom KrautControl Lovelace card config."""
+    # Allocate a fresh grid_options dict per card so YAML export never emits anchors/aliases.
+    return {
+        "type": card_type,
+        "growbox": growbox,
+        "language": normalize_language(language),
+        "show_header": False,
+        "grid_options": {"columns": "full", "rows": "auto"},
+    }
+
+
+def _grid_section(
+    cards: Sequence[dict[str, object]],
+    *,
+    column_span: int | None = None,
+) -> dict[str, Any]:
+    """Build a Lovelace ``grid`` section with optional positive integer ``column_span``."""
+    section: dict[str, Any] = {
+        "type": "grid",
+        "cards": list(cards),
+    }
+    if is_strict_int(column_span) and column_span > 0:
+        section["column_span"] = column_span
+    return section
+
+
+def _append_logbook_entity(
+    entities: list[str],
+    seen: set[str],
+    entity_reg: er.EntityRegistry,
+    raw_entity_id: object,
+) -> None:
+    """Append a non-empty, enabled, case-insensitively deduplicated entity ID."""
+    entity_id = opt_str(raw_entity_id)
+    if entity_id is None:
+        return
+    key = entity_id.lower()
+    if key in seen or not _is_enabled_in_registry(entity_reg, entity_id):
+        return
+    seen.add(key)
+    entities.append(entity_id)
+
+
+def _collect_logbook_entities(
+    entity_reg: er.EntityRegistry,
+    entry: KrautControlConfigEntry,
+    coord: KrautControlCoordinator,
+    shared_room_status_eids: Mapping[str, Sequence[str]],
+) -> list[str]:
+    """Collect deduplicated, enabled logbook entity IDs for one growbox."""
+    entities: list[str] = []
+    seen: set[str] = set()
+    _append_logbook_entity(
+        entities,
+        seen,
+        entity_reg,
+        _lookup_entity_id(entity_reg, entry.entry_id, "status"),
+    )
+    if (lung_sub := coord.lung_room_subentry) is not None and (
+        room_key := opt_str(coord.room_key) or opt_str(lung_room_key(lung_sub))
+    ) is not None:
+        for room_eid in shared_room_status_eids.get(room_key, ()):
+            _append_logbook_entity(entities, seen, entity_reg, room_eid)
+    for irr_sub in coord.irrigation_zone_subentries:
+        if opt_str(irr_sub.subentry_id) is None:
+            continue
+        _append_logbook_entity(
+            entities,
+            seen,
+            entity_reg,
+            _lookup_entity_id(
+                entity_reg,
+                entry.entry_id,
+                "irrigation_status",
+                subentry_id=irr_sub.subentry_id,
+            ),
+        )
+    return entities
 
 
 def _build_irrigation_section(
@@ -31,30 +192,22 @@ def _build_irrigation_section(
     suppress_redundant_alerts: bool = False,
 ) -> dict[str, Any] | None:
     """Build Modular Irrigation Zones section when configured."""
-    zones = entry.runtime_data.coordinator.irrigation_zone_subentries
-    if not zones:
+    coord = _active_coordinator(entry)
+    if coord is None or not _has_valid_subentries(coord.irrigation_zone_subentries):
         return None
-    card: dict[str, Any] = {
-        "type": "custom:kraut-control-irrigation-card",
-        "growbox": name,
-        "language": language,
-        "show_header": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-    if suppress_redundant_alerts:
+    card = _full_width_custom_card(
+        "custom:kraut-control-irrigation-card",
+        growbox=opt_str(name) or entry_display_name(entry),
+        language=language,
+    )
+    if suppress_redundant_alerts is True:
         card["suppress_redundant_alerts"] = True
-    return {
-        "type": "grid",
-        "cards": [
-            {
-                "type": "heading",
-                "heading": labels["irrigation"],
-                "heading_style": "title",
-                "icon": "mdi:watering-can-outline",
-            },
+    return _grid_section(
+        [
+            _heading_card(labels["irrigation"], "mdi:watering-can-outline"),
             card,
-        ],
-    }
+        ]
+    )
 
 
 def _build_drying_and_curing_section(
@@ -67,33 +220,29 @@ def _build_drying_and_curing_section(
     suppress_redundant_alerts: bool = False,
 ) -> dict[str, Any] | None:
     """Build Drying & Curing section when jars exist or phase is drying/curing."""
-    coord = entry.runtime_data.coordinator
-    jars = coord.curing_container_subentries
-    if not jars and coord.stored_state.active_phase.value not in ("drying", "curing"):
+    coord = _active_coordinator(entry)
+    if coord is None:
         return None
-    curing_card: dict[str, Any] = {
-        "type": "custom:kraut-control-curing-card",
-        "growbox": name,
-        "language": language,
-        "show_header": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-    if suppress_redundant_alerts:
+    if (
+        not _has_valid_subentries(coord.curing_container_subentries)
+        and coord.stored_state.active_phase not in _POST_HARVEST_PHASES
+    ):
+        return None
+    curing_card = _full_width_custom_card(
+        "custom:kraut-control-curing-card",
+        growbox=opt_str(name) or entry_display_name(entry),
+        language=language,
+    )
+    if suppress_redundant_alerts is True:
         curing_card["suppress_redundant_alerts"] = True
-    if journal_path is not None:
-        curing_card["journal_path"] = journal_path
-    return {
-        "type": "grid",
-        "cards": [
-            {
-                "type": "heading",
-                "heading": labels["drying_curing"],
-                "heading_style": "title",
-                "icon": "mdi:bottle-tonic-outline",
-            },
+    if (clean_journal_path := opt_str(journal_path)) is not None:
+        curing_card["journal_path"] = clean_journal_path
+    return _grid_section(
+        [
+            _heading_card(labels["drying_curing"], "mdi:bottle-tonic-outline"),
             curing_card,
-        ],
-    }
+        ]
+    )
 
 
 def _build_run_lifecycle_section(
@@ -103,24 +252,16 @@ def _build_run_lifecycle_section(
     language: str,
 ) -> dict[str, Any]:
     """Build consolidated Run, Energy & Maintenance section."""
-    return {
-        "type": "grid",
-        "cards": [
-            {
-                "type": "heading",
-                "heading": labels["run_lifecycle"],
-                "heading_style": "title",
-                "icon": "mdi:chart-box-outline",
-            },
-            {
-                "type": "custom:kraut-control-run-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
-        ],
-    }
+    return _grid_section(
+        [
+            _heading_card(labels["run_lifecycle"], "mdi:chart-box-outline"),
+            _full_width_custom_card(
+                "custom:kraut-control-run-card",
+                growbox=opt_str(name) or DEFAULT_NAME,
+                language=language,
+            ),
+        ]
+    )
 
 
 def _build_energy_section(
@@ -130,58 +271,38 @@ def _build_energy_section(
     labels: Mapping[str, str],
 ) -> dict[str, Any] | None:
     """Build dedicated Energy & Cost section with projected run cost."""
-    energy_cards: list[dict[str, Any]] = []
-    energy_cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "run_energy",
-                    label_override=labels["tile_run_energy"],
-                ),
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "lifetime_energy",
-                    label_override=labels["tile_total_energy"],
-                ),
-            ]
-        )
-    )
-    energy_cards.extend(
-        _pack_tile_pair(
-            [
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "run_electricity_cost",
-                    label_override=labels["tile_run_cost"],
-                ),
-                *_tile_if_present(
-                    entity_reg,
-                    entry.entry_id,
-                    "projected_run_electricity_cost",
-                    label_override=labels["tile_projected_cost"],
-                ),
-            ]
-        )
-    )
+    if opt_str(entry.entry_id) is None:
+        return None
+    energy_cards: list[dict[str, object]] = []
+    for left, right in _ENERGY_TILE_PAIRS:
+        pair = [
+            *_tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                left[0],
+                label_override=labels[left[1]],
+            ),
+            *_tile_if_present(
+                entity_reg,
+                entry.entry_id,
+                right[0],
+                label_override=labels[right[1]],
+            ),
+        ]
+        energy_cards.extend(_pack_tile_pair(pair))
     if not energy_cards:
         return None
-    heading: dict[str, Any] = {
-        "type": "heading",
-        "heading": labels["energy"],
-        "heading_style": "title",
-        "icon": "mdi:lightning-bolt-outline",
-    }
-    power_sensors = collect_entry_power_sensors(entry)
-    if power_sensors:
-        heading["badges"] = [{"type": "entity", "entity": eid} for eid in power_sensors]
-    return {
-        "type": "grid",
-        "cards": [heading, *energy_cards],
-    }
+    power_badges: list[dict[str, object]] = [
+        {"type": "entity", "entity": eid}
+        for eid in collect_entry_power_sensors(entry)
+        if _is_enabled_in_registry(entity_reg, eid)
+    ]
+    heading = _heading_card(
+        labels["energy"],
+        "mdi:lightning-bolt-outline",
+        badges=power_badges,
+    )
+    return _grid_section([heading, *energy_cards])
 
 
 def _build_journal_section(
@@ -192,27 +313,17 @@ def _build_journal_section(
     column_span: int | None = None,
 ) -> dict[str, Any]:
     """Build Grow Journal & Photo Timeline section."""
-    section: dict[str, Any] = {
-        "type": "grid",
-        "cards": [
-            {
-                "type": "heading",
-                "heading": labels["journal"],
-                "heading_style": "title",
-                "icon": "mdi:notebook-edit-outline",
-            },
-            {
-                "type": "custom:kraut-control-journal-card",
-                "growbox": name,
-                "language": language,
-                "show_header": False,
-                "grid_options": {"columns": "full", "rows": "auto"},
-            },
+    return _grid_section(
+        [
+            _heading_card(labels["journal"], "mdi:notebook-edit-outline"),
+            _full_width_custom_card(
+                "custom:kraut-control-journal-card",
+                growbox=opt_str(name) or DEFAULT_NAME,
+                language=language,
+            ),
         ],
-    }
-    if column_span is not None:
-        section["column_span"] = column_span
-    return section
+        column_span=column_span,
+    )
 
 
 def _build_field_guide_tip_section(
@@ -225,41 +336,32 @@ def _build_field_guide_tip_section(
     show_guide_tab: bool = True,
 ) -> dict[str, Any] | None:
     """Build contextual live Field Guide Phase Tip section when enabled or requested."""
-    if not force and not _show_field_guide_for_entry(entry):
+    if force is not True and not _show_field_guide(entry):
         return None
-    name = entry_display_name(entry)
-    heading: dict[str, Any] = {
-        "type": "heading",
-        "heading": cockpit_guide_heading(language),
-        "heading_style": "title",
-        "icon": "mdi:book-open-page-variant-outline",
-    }
-    guide_nav = _resolve_field_guide_nav_path(
-        show_guide_tab=show_guide_tab,
-        standalone=standalone,
-        sidebar_enabled=sidebar_enabled,
+    resolved_lang = normalize_language(language)
+    guide_nav = opt_str(
+        _resolve_field_guide_nav_path(
+            show_guide_tab=show_guide_tab is True,
+            standalone=standalone is True,
+            sidebar_enabled=sidebar_enabled is True,
+        )
+    )
+    tap_action: dict[str, object] | None = (
+        {"action": "navigate", "navigation_path": guide_nav} if guide_nav is not None else None
+    )
+    heading = _heading_card(
+        cockpit_guide_heading(resolved_lang),
+        "mdi:book-open-page-variant-outline",
+        tap_action=tap_action,
+    )
+    tip_card = _full_width_custom_card(
+        "custom:kraut-control-phase-tip-card",
+        growbox=entry_display_name(entry),
+        language=resolved_lang,
     )
     if guide_nav is not None:
-        heading["tap_action"] = {
-            "action": "navigate",
-            "navigation_path": guide_nav,
-        }
-    tip_card: dict[str, Any] = {
-        "type": "custom:kraut-control-phase-tip-card",
-        "growbox": name,
-        "language": language,
-        "show_header": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-    if guide_nav is not None:
         tip_card["field_guide_path"] = guide_nav
-    return {
-        "type": "grid",
-        "cards": [
-            heading,
-            tip_card,
-        ],
-    }
+    return _grid_section([heading, tip_card])
 
 
 def _build_activity_log_section(
@@ -267,46 +369,29 @@ def _build_activity_log_section(
     entry: KrautControlConfigEntry,
     *,
     labels: Mapping[str, str],
-    shared_room_status_eids: dict[str, list[str]],
+    shared_room_status_eids: Mapping[str, Sequence[str]],
     column_span: int | None = None,
 ) -> dict[str, Any] | None:
     """Build native Home Assistant 24-hour Activity Log section."""
-    coord = entry.runtime_data.coordinator
-    logbook_entities: list[str] = []
-    if (status_eid := _lookup_entity_id(entity_reg, entry.entry_id, "status")) is not None:
-        logbook_entities.append(status_eid)
-    if (lung_sub := coord.lung_room_subentry) is not None:
-        room_key = coord.room_key or lung_room_key(lung_sub)
-        logbook_entities.extend(shared_room_status_eids.get(room_key, ()))
-    for irr_sub in coord.irrigation_zone_subentries:
-        if (
-            irr_status_eid := _lookup_entity_id(
-                entity_reg,
-                entry.entry_id,
-                "irrigation_status",
-                subentry_id=irr_sub.subentry_id,
-            )
-        ) is not None:
-            logbook_entities.append(irr_status_eid)
+    if opt_str(entry.entry_id) is None or (coord := _active_coordinator(entry)) is None:
+        return None
+    logbook_entities = _collect_logbook_entities(
+        entity_reg,
+        entry,
+        coord,
+        shared_room_status_eids,
+    )
     if not logbook_entities:
         return None
-    section: dict[str, Any] = {
-        "type": "grid",
-        "cards": [
-            {
-                "type": "heading",
-                "heading": labels["activity"],
-                "heading_style": "title",
-                "icon": "mdi:history",
-            },
+    return _grid_section(
+        [
+            _heading_card(labels["activity"], "mdi:history"),
             {
                 "type": "logbook",
                 "entities": logbook_entities,
-                "hours_to_show": 24,
+                "hours_to_show": _LOGBOOK_HOURS_TO_SHOW,
                 "grid_options": {"columns": "full", "rows": _LOGBOOK_ROWS},
             },
         ],
-    }
-    if column_span is not None:
-        section["column_span"] = column_span
-    return section
+        column_span=column_span,
+    )

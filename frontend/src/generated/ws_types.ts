@@ -118,7 +118,6 @@ export interface SubstrateReference {
 
 export interface TentZoneEntityRef {
   name: string;
-  label?: string;
   substrate: string;
   vwc?: string | null;
   ec?: string | null;
@@ -319,6 +318,7 @@ export interface StatusAlertConfigPayload {
   navigation_path?: string;
   active_state?: string;
   above?: number;
+  error_above?: number;
 }
 
 export interface PhaseTipPayload {
@@ -1275,8 +1275,8 @@ export interface SettingsEntityControl {
 
 export interface SettingsOptionControl {
   value_type: SettingsOptionValueType;
-  raw_value: number | number | boolean | string;
-  default_value: number | number | boolean | string;
+  raw_value: number | boolean | string;
+  default_value: number | boolean | string;
   min?: number | null;
   max?: number | null;
   step?: number | null;
@@ -1361,7 +1361,7 @@ export interface SettingsUpdateResultPayload {
   ok: boolean;
   entry_id: string;
   key: string;
-  value: number | number | boolean | string;
+  value: number | boolean | string;
   reloaded: boolean;
 }
 
@@ -1371,8 +1371,8 @@ export interface SettingsExportPayload {
   growbox: string;
   entry_id: string;
   diff_count: number;
-  diff: Record<string, number | number | boolean | string>;
-  all_settings: Record<string, number | number | boolean | string>;
+  diff: Record<string, number | boolean | string>;
+  all_settings: Record<string, number | boolean | string>;
 }
 
 export interface SettingsImportDiffItem {

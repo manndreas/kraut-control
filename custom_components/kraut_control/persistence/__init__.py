@@ -18,7 +18,6 @@ from .store import (
     compute_yield_grams_per_kwh,
     normalize_journal_tags,
     partition_bounded_journal,
-    primary_journal_tag,
     seed_initial_run_state,
     sort_dedup_journal,
 )
@@ -39,7 +38,6 @@ __all__ = [
     "compute_yield_grams_per_kwh",
     "normalize_journal_tags",
     "partition_bounded_journal",
-    "primary_journal_tag",
     "seed_initial_run_state",
     "sort_dedup_journal",
 ]

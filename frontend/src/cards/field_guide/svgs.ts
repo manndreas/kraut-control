@@ -1,9 +1,56 @@
 /**
  * Botanical vector SVG illustrations for the KrautControl Field Guide.
  *
- * Single Source of Truth shared by the Lit Lovelace card and
+ * Single Source of Truth shared by the Lit Lovelace card (via `unsafeSVG`) and
  * tools/generate_guide_svgs.mjs (overview sheets for Ch. 05 & Ch. 07).
  */
+
+import { escapeHtml } from "../../markdown.ts";
+
+export type TriageZoneId = "lower" | "upper" | "flowers" | "whole" | "pests";
+
+export interface BotanicalLeafEmblemOptions {
+  readonly idPrefix: string;
+  readonly topColor: string;
+  readonly midColor: string;
+  readonly botColor: string;
+  readonly stroke: string;
+  readonly veinColor: string;
+  readonly petioleColor?: string;
+}
+
+// Keep first-seen base IDs bare so static handbook sheets stay deterministic, and disambiguate
+// repeat renders (e.g. search-hit + zone-list thumbnails in one ShadowRoot) with `--<seq>`.
+const _MAX_TRACKED_SVG_IDS = 128;
+const _issuedBaseIds = new Set<string>();
+let _svgInstanceSeq = 0;
+
+function _sanitizeIdToken(raw: string): string {
+  // Collapse consecutive hyphens so caller tokens can never collide with the `--<seq>` suffix.
+  return String(raw || "")
+    .replace(/[^a-z0-9_-]/gi, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function _normalizeEmblemPrefix(raw: string): string {
+  const token = _sanitizeIdToken(raw);
+  if (!token) return "emblem";
+  return /^[a-z_]/i.test(token) ? token : `emblem-${token}`;
+}
+
+function _createNullProtoMap<T>(entries: Readonly<Record<string, T>>): Readonly<Record<string, T>> {
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, T>, entries));
+}
+
+function _allocateSvgIdPrefix(base: string): string {
+  if (!_issuedBaseIds.has(base) && _issuedBaseIds.size < _MAX_TRACKED_SVG_IDS) {
+    _issuedBaseIds.add(base);
+    return base;
+  }
+  _svgInstanceSeq += 1;
+  return `${base}--${_svgInstanceSeq}`;
+}
 
 interface LeafletSpec {
   ox: number;
@@ -38,13 +85,10 @@ function _buildLeaflet(spec: LeafletSpec, isBasal: boolean): LeafletGeometry {
   const sinA = Math.sin(rad);
   const cosA = Math.cos(rad);
 
-  // Peak of t^1.12 * (1 - t)^1.42 lies at t = 1.12 / 2.54 ≈ 0.441
+  // Peak of t^1.12 * (1 - t)^1.42 lies at t = 1.12 / 2.54 ≈ 0.441; callers sample strictly inside (0, 1).
   const peakT = 1.12 / 2.54;
   const peakVal = peakT ** 1.12 * (1 - peakT) ** 1.42;
-  const env = (t: number): number => {
-    if (t <= 0 || t >= 1) return 0;
-    return (halfW * (t ** 1.12 * (1 - t) ** 1.42)) / peakVal;
-  };
+  const env = (t: number): number => (halfW * (t ** 1.12 * (1 - t) ** 1.42)) / peakVal;
   const midU = (t: number): number => bend * t ** 1.7;
 
   const pt = (u: number, t: number): string => {
@@ -91,13 +135,11 @@ function _buildLeaflet(spec: LeafletSpec, isBasal: boolean): LeafletGeometry {
     const vtTip = tTip - dt * 0.08;
     const vuMid = env((vtBase + vtTip) * 0.5) * 0.36;
     const vuEnd = Math.min(env(vtTip) * 0.72, uIn * 0.86);
-    if (vuEnd > 0.65) {
-      const vtMid = (vtBase + vtTip) * 0.52;
-      laterals.push(
-        `M${pt(0, vtBase)} Q${pt(vuMid, vtMid)} ${pt(vuEnd, vtTip)}`,
-        `M${pt(0, vtBase)} Q${pt(-vuMid, vtMid)} ${pt(-vuEnd, vtTip)}`,
-      );
-    }
+    const vtMid = (vtBase + vtTip) * 0.52;
+    laterals.push(
+      `M${pt(0, vtBase)} Q${pt(vuMid, vtMid)} ${pt(vuEnd, vtTip)}`,
+      `M${pt(0, vtBase)} Q${pt(-vuMid, vtMid)} ${pt(-vuEnd, vtTip)}`,
+    );
   }
 
   const tipRightCtrl = pt(env(0.93) * 0.95, 0.93);
@@ -146,21 +188,23 @@ function _buildLeaflet(spec: LeafletSpec, isBasal: boolean): LeafletGeometry {
 }
 
 /** 7-leaflet botanical palmate kraut leaf precomputed once at module load. */
-const _BOTANICAL_LEAFLETS: readonly LeafletGeometry[] = (
-  [
-    // Basal pair (behind)
-    { ox: 58.5, oy: 73.4, len: 21, halfW: 3.3, angleDeg: -116, teeth: 2, bend: -1.4 },
-    { ox: 61.5, oy: 73.4, len: 21, halfW: 3.3, angleDeg: 116, teeth: 2, bend: 1.4 },
-    // Lower pair
-    { ox: 58.6, oy: 72.4, len: 43.5, halfW: 6.4, angleDeg: -75, teeth: 4, bend: -2.0 },
-    { ox: 61.4, oy: 72.4, len: 43.5, halfW: 6.4, angleDeg: 75, teeth: 4, bend: 2.0 },
-    // Upper pair
-    { ox: 59.2, oy: 71.8, len: 55.5, halfW: 7.9, angleDeg: -37.5, teeth: 5, bend: -1.5 },
-    { ox: 60.8, oy: 71.8, len: 55.5, halfW: 7.9, angleDeg: 37.5, teeth: 5, bend: 1.5 },
-    // Center apical leaflet (topmost)
-    { ox: 60, oy: 71.5, len: 63.5, halfW: 9.0, angleDeg: 0, teeth: 6, bend: 0 },
-  ] as const satisfies readonly LeafletSpec[]
-).map((spec, idx) => _buildLeaflet(spec, idx < 2));
+const _BOTANICAL_LEAFLETS: readonly LeafletGeometry[] = Object.freeze(
+  (
+    [
+      // Basal pair (behind)
+      { ox: 58.5, oy: 73.4, len: 21, halfW: 3.3, angleDeg: -116, teeth: 2, bend: -1.4 },
+      { ox: 61.5, oy: 73.4, len: 21, halfW: 3.3, angleDeg: 116, teeth: 2, bend: 1.4 },
+      // Lower pair
+      { ox: 58.6, oy: 72.4, len: 43.5, halfW: 6.4, angleDeg: -75, teeth: 4, bend: -2.0 },
+      { ox: 61.4, oy: 72.4, len: 43.5, halfW: 6.4, angleDeg: 75, teeth: 4, bend: 2.0 },
+      // Upper pair
+      { ox: 59.2, oy: 71.8, len: 55.5, halfW: 7.9, angleDeg: -37.5, teeth: 5, bend: -1.5 },
+      { ox: 60.8, oy: 71.8, len: 55.5, halfW: 7.9, angleDeg: 37.5, teeth: 5, bend: 1.5 },
+      // Center apical leaflet (topmost)
+      { ox: 60, oy: 71.5, len: 63.5, halfW: 9.0, angleDeg: 0, teeth: 6, bend: 0 },
+    ] as const satisfies readonly LeafletSpec[]
+  ).map((spec, idx) => Object.freeze(_buildLeaflet(spec, idx < 2))),
+);
 
 interface LeafStyleOptions {
   g: string;
@@ -182,8 +226,7 @@ interface LeafStyleOptions {
     halo: string;
     scorch: string;
   };
-  defs?: string;
-  underlay?: string;
+  defs: string;
   clippedExtra?: string;
   extra?: string;
 }
@@ -202,7 +245,7 @@ function _leafBotanicalSvg(opts: LeafStyleOptions): string {
   const wholeClip = opts.clippedExtra
     ? `<clipPath id="${g}-all">${_BOTANICAL_LEAFLETS.map((lf) => `<path d="${lf.bladePath}"/>`).join("")}</clipPath>`
     : "";
-  const defs = `<defs>${clipDefs}${wholeClip}${opts.defs ?? ""}</defs>`;
+  const defs = `<defs>${clipDefs}${wholeClip}${opts.defs}</defs>`;
 
   const leaflets = _BOTANICAL_LEAFLETS
     .map((lf, idx) => {
@@ -223,7 +266,7 @@ function _leafBotanicalSvg(opts: LeafStyleOptions): string {
     : "";
   const petiolePath = `<path d="M58.7 71.5 Q59.6 80.5 58.6 89.8 L60.6 89.8 Q61.2 80.5 61.3 71.5 Z" fill="${petiole}"/>`;
 
-  return `${defs}${opts.underlay ?? ""}${petiolePath}${leaflets}${clippedExtra}${opts.extra ?? ""}`;
+  return `${defs}${petiolePath}${leaflets}${clippedExtra}${opts.extra ?? ""}`;
 }
 
 function _sugarLeafPath(
@@ -319,26 +362,20 @@ function _nestedBractColaSvg(
  * (viewBox coordinate center roughly x=60, y=50; bounding box x=14..106, y=8..90)
  * for README diagrams and emblem badges.
  */
-export function renderBotanicalLeafEmblem(opts: {
-  idPrefix: string;
-  topColor: string;
-  midColor: string;
-  botColor: string;
-  stroke: string;
-  veinColor: string;
-  petioleColor?: string;
-}): string {
+export function renderBotanicalLeafEmblem(opts: BotanicalLeafEmblemOptions): string {
+  const g = _allocateSvgIdPrefix(_normalizeEmblemPrefix(opts.idPrefix));
+  const stroke = escapeHtml(opts.stroke);
   return _leafBotanicalSvg({
-    g: opts.idPrefix,
-    defs: `<linearGradient id="${opts.idPrefix}-bg" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="${opts.topColor}"/>
-      <stop offset="55%" stop-color="${opts.midColor}"/>
-      <stop offset="100%" stop-color="${opts.botColor}"/>
+    g,
+    defs: `<linearGradient id="${g}-bg" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="${escapeHtml(opts.topColor)}"/>
+      <stop offset="55%" stop-color="${escapeHtml(opts.midColor)}"/>
+      <stop offset="100%" stop-color="${escapeHtml(opts.botColor)}"/>
     </linearGradient>`,
-    fill: `url(#${opts.idPrefix}-bg)`,
-    stroke: opts.stroke,
-    veinColor: opts.veinColor,
-    petioleColor: opts.petioleColor ?? opts.stroke,
+    fill: `url(#${g}-bg)`,
+    stroke,
+    veinColor: escapeHtml(opts.veinColor),
+    petioleColor: opts.petioleColor ? escapeHtml(opts.petioleColor) : undefined,
     veinWidth: 1.15,
     lateralWidth: 0.6,
     lateralOpacity: 0.65,
@@ -346,41 +383,91 @@ export function renderBotanicalLeafEmblem(opts: {
   });
 }
 
+// Theme-coupled tokens with WCAG >= 3:1 fallbacks across Light, Dark, and unthemed contexts.
+const _ZONE_HI = "var(--fg-ok-accent, #2d9c58)";
+const _ZONE_BUD = "var(--kc-warn-accent, #b87c14)";
+const _ZONE_PEST = "var(--fg-err-text, #d94f4b)";
+const _ZONE_DIM = "var(--secondary-text-color, #788b7f)";
+
+interface ZoneHighlightSpec {
+  readonly lower: boolean;
+  readonly upper: boolean;
+  readonly bud: boolean;
+  readonly stem: boolean;
+  readonly aura: string;
+  readonly overlay: string;
+}
+
+const _DEFAULT_ZONE_HIGHLIGHT: ZoneHighlightSpec = Object.freeze({
+  lower: false,
+  upper: false,
+  bud: false,
+  stem: false,
+  aura: "",
+  overlay: "",
+});
+
+const _ZONE_HIGHLIGHTS = _createNullProtoMap<ZoneHighlightSpec>({
+  lower: Object.freeze({
+    lower: true,
+    upper: false,
+    bud: false,
+    stem: false,
+    aura: `<ellipse cx="24" cy="39.5" rx="20.5" ry="7.8" fill="${_ZONE_HI}" fill-opacity="0.22"/>`,
+    overlay: "",
+  }),
+  upper: Object.freeze({
+    lower: false,
+    upper: true,
+    bud: false,
+    stem: false,
+    aura: `<ellipse cx="24" cy="24.5" rx="18" ry="7.2" fill="${_ZONE_HI}" fill-opacity="0.22"/>`,
+    overlay: "",
+  }),
+  flowers: Object.freeze({
+    lower: false,
+    upper: false,
+    bud: true,
+    stem: false,
+    aura: `<ellipse cx="24" cy="11.5" rx="9.5" ry="9.5" fill="${_ZONE_BUD}" fill-opacity="0.24"/>`,
+    overlay: "",
+  }),
+  whole: Object.freeze({
+    lower: true,
+    upper: true,
+    bud: true,
+    stem: true,
+    aura: `<ellipse cx="24" cy="28.5" rx="20.5" ry="22" fill="${_ZONE_HI}" fill-opacity="0.22"/>`,
+    overlay: "",
+  }),
+  pests: Object.freeze({
+    lower: false,
+    upper: false,
+    bud: false,
+    stem: false,
+    aura: "",
+    overlay: `<circle cx="32.5" cy="33.5" r="9.2" fill="${_ZONE_PEST}" fill-opacity="0.14" stroke="${_ZONE_PEST}" stroke-width="1.5"/>
+         <circle cx="32.5" cy="33.5" r="7.1" fill="none" stroke="${_ZONE_PEST}" stroke-opacity="0.35" stroke-width="0.7" stroke-dasharray="1.8 1.4"/>
+         <line x1="39.2" y1="40.2" x2="44.8" y2="45.8" stroke="${_ZONE_PEST}" stroke-width="2.2" stroke-linecap="round"/>
+         <circle cx="30.5" cy="31.8" r="1.35" fill="${_ZONE_PEST}"/>
+         <circle cx="35.0" cy="35.4" r="1.15" fill="${_ZONE_PEST}"/>
+         <circle cx="29.8" cy="36.6" r="0.95" fill="${_ZONE_PEST}"/>`,
+  }),
+});
+
 export function renderZoneSilhouetteSvg(zoneId: string): string {
-  const hi = "#2d9c58";
-  const hiSoft = "rgba(45, 156, 88, 0.22)";
-  const dim = "#788b7f";
-  const lowerC = zoneId === "lower" || zoneId === "whole" ? hi : dim;
-  const upperC = zoneId === "upper" || zoneId === "whole" ? hi : dim;
-  const budC = zoneId === "flowers" || zoneId === "whole" ? "#d99824" : dim;
-  const stemC = zoneId === "whole" ? hi : dim;
+  const spec = Object.hasOwn(_ZONE_HIGHLIGHTS, zoneId)
+    ? _ZONE_HIGHLIGHTS[zoneId]
+    : _DEFAULT_ZONE_HIGHLIGHT;
+  const lowerC = spec.lower ? _ZONE_HI : _ZONE_DIM;
+  const upperC = spec.upper ? _ZONE_HI : _ZONE_DIM;
+  const budC = spec.bud ? _ZONE_BUD : _ZONE_DIM;
+  const stemC = spec.stem ? _ZONE_HI : _ZONE_DIM;
 
-  let aura = "";
-  if (zoneId === "lower") {
-    aura = `<ellipse cx="24" cy="39.5" rx="20.5" ry="7.8" fill="${hiSoft}"/>`;
-  } else if (zoneId === "upper") {
-    aura = `<ellipse cx="24" cy="24.5" rx="18" ry="7.2" fill="${hiSoft}"/>`;
-  } else if (zoneId === "flowers") {
-    aura = `<ellipse cx="24" cy="11.5" rx="9.5" ry="9.5" fill="rgba(217, 152, 36, 0.24)"/>`;
-  } else if (zoneId === "whole") {
-    aura = `<ellipse cx="24" cy="28.5" rx="20.5" ry="22" fill="${hiSoft}"/>`;
-  }
-
-  const pestOverlay =
-    zoneId === "pests"
-      ? `<circle cx="32.5" cy="33.5" r="9.2" fill="rgba(217, 79, 75, 0.14)" stroke="#d94f4b" stroke-width="1.5"/>
-         <circle cx="32.5" cy="33.5" r="7.1" fill="none" stroke="rgba(217, 79, 75, 0.35)" stroke-width="0.7" stroke-dasharray="1.8 1.4"/>
-         <line x1="39.2" y1="40.2" x2="44.8" y2="45.8" stroke="#d94f4b" stroke-width="2.2" stroke-linecap="round"/>
-         <circle cx="30.5" cy="31.8" r="1.35" fill="#d94f4b"/>
-         <circle cx="35.0" cy="35.4" r="1.15" fill="#d94f4b"/>
-         <circle cx="29.8" cy="36.6" r="0.95" fill="#d94f4b"/>`
-      : "";
-
-  return `
-    <svg class="zone-svg" viewBox="0 0 48 64" width="44" height="58" aria-hidden="true">
-      ${aura}
-      <path d="M14 51.5 L16.2 60.5 Q16.5 61.5 17.5 61.5 H30.5 Q31.5 61.5 31.8 60.5 L34 51.5 Z" fill="none" stroke="${dim}" stroke-width="1.45" stroke-linejoin="round"/>
-      <path d="M12.2 49.8 H35.8 Q36.6 49.8 36.6 50.8 Q36.6 51.8 35.8 51.8 H12.2 Q11.4 51.8 11.4 50.8 Q11.4 49.8 12.2 49.8 Z" fill="none" stroke="${dim}" stroke-width="1.35" stroke-linejoin="round"/>
+  return `<svg class="zone-svg" viewBox="0 0 48 64" width="44" height="58" aria-hidden="true" focusable="false">
+      ${spec.aura}
+      <path d="M14 51.5 L16.2 60.5 Q16.5 61.5 17.5 61.5 H30.5 Q31.5 61.5 31.8 60.5 L34 51.5 Z" fill="none" stroke="${_ZONE_DIM}" stroke-width="1.45" stroke-linejoin="round"/>
+      <path d="M12.2 49.8 H35.8 Q36.6 49.8 36.6 50.8 Q36.6 51.8 35.8 51.8 H12.2 Q11.4 51.8 11.4 50.8 Q11.4 49.8 12.2 49.8 Z" fill="none" stroke="${_ZONE_DIM}" stroke-width="1.35" stroke-linejoin="round"/>
       <path d="M24 49.8 V15.5" stroke="${stemC}" stroke-width="1.9" stroke-linecap="round"/>
       <path d="M24 39.5 L16 36 M24 39.5 L32 36 M24 25.5 L17 22.5 M24 25.5 L31 22.5" stroke="${stemC}" stroke-width="1.1" stroke-linecap="round"/>
       <path d="M21 15.2 C18.5 14.8 17 13.4 16.4 11.8 C18.5 12 20 12.8 21.4 14 Z M27 15.2 C29.5 14.8 31 13.4 31.6 11.8 C29.5 12 28 12.8 26.6 14 Z" fill="${budC}" opacity="0.82"/>
@@ -390,9 +477,8 @@ export function renderZoneSilhouetteSvg(zoneId: string): string {
       <path d="M25.2 25 C30.5 21 36.2 20.4 40.6 23.2 C37.6 24.4 36.2 24.6 35.4 25.0 C38.4 26.0 39.2 27.4 36.8 28.0 C32.8 28.2 28.6 27.2 25.2 25 Z" fill="${upperC}"/>
       <path d="M22.8 39.2 C16.2 34.4 9.5 34.8 4.4 39.2 C7.8 40.2 9.4 40.4 10.6 40.8 C7.4 42.2 6.8 44.0 9.8 44.4 C14.6 44.6 19.2 42.6 22.8 39.2 Z" fill="${lowerC}"/>
       <path d="M25.2 39.2 C31.8 34.4 38.5 34.8 43.6 39.2 C40.2 40.2 38.6 40.4 37.4 40.8 C40.6 42.2 41.2 44.0 38.2 44.4 C33.4 44.6 28.8 42.6 25.2 39.2 Z" fill="${lowerC}"/>
-      ${pestOverlay}
-    </svg>
-  `;
+      ${spec.overlay}
+    </svg>`;
 }
 
 function _healthyLeafSvg(
@@ -406,7 +492,7 @@ function _healthyLeafSvg(
     clippedExtra?: string;
     extra?: string;
     tipBurn?: LeafStyleOptions["tipBurn"];
-  } = {},
+  },
 ): string {
   const stops = opts.stops ?? ["#50a059", "#367c41"];
   const stopMarkup =
@@ -455,7 +541,9 @@ function _gnatSprite(x: number, y: number, opts: { scale?: number; legs?: boolea
         </g>`;
 }
 
-const _SYMPTOM_RENDERERS: Readonly<Record<string, (g: string) => string>> = {
+// Null-prototype frozen map so inherited Object.prototype keys never resolve as renderers.
+// Keep `id: (g) =>` key syntax intact (verified by tests/components/kraut_control/test_field_guide.py).
+const _SYMPTOM_RENDERERS = _createNullProtoMap<(g: string) => string>({
   n_def: (g) =>
     _leafBotanicalSvg({
       g,
@@ -1047,18 +1135,18 @@ const _SYMPTOM_RENDERERS: Readonly<Record<string, (g: string) => string>> = {
         ${_gnatSprite(55, 25)}
         ${_gnatSprite(46, 48, { scale: 0.85, legs: false })}
       </g>`,
-};
+});
 
 export function renderSymptomSvg(symptomId: string, idSuffix = ""): string {
-  // Sanitize and scope <defs> gradient IDs per symptom (and optional instance suffix)
-  // so unsafeSVG stays injection-safe and thumbnails/detail views never collide on IDs.
-  const safeId = String(symptomId || "").replace(/[^a-z0-9_-]/gi, "");
-  const safeSuffix = String(idSuffix || "").replace(/[^a-z0-9_-]/gi, "");
-  const g = safeSuffix ? `fg-${safeId}-${safeSuffix}` : `fg-${safeId}`;
-  const renderer = _SYMPTOM_RENDERERS[symptomId];
-  const inner = renderer
-    ? renderer(g)
+  // Sanitize and allocate unique <defs> IDs per instance so unsafeSVG stays injection-safe
+  // and repeated thumbnails/detail cards never collide inside the same ShadowRoot.
+  const safeId = _sanitizeIdToken(symptomId) || "fallback";
+  const safeSuffix = _sanitizeIdToken(idSuffix);
+  const base = safeSuffix ? `fg-${safeId}-${safeSuffix}` : `fg-${safeId}`;
+  const g = _allocateSvgIdPrefix(base);
+  const inner = Object.hasOwn(_SYMPTOM_RENDERERS, symptomId)
+    ? _SYMPTOM_RENDERERS[symptomId](g)
     : _healthyLeafSvg(g, { stops: ["#56a85f", "#489451", "#32753b"] });
 
-  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--kc-surface-recessed, rgba(127,127,127,0.06))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
+  return `<svg class="symptom-svg" viewBox="0 0 120 96" width="120" height="96" aria-hidden="true" focusable="false"><rect x="2" y="2" width="116" height="92" rx="10" fill="var(--kc-surface-recessed, rgba(127,127,127,0.06))" stroke="var(--divider-color, rgba(127,127,127,0.28))" stroke-width="1.2"/>${inner}</svg>`;
 }

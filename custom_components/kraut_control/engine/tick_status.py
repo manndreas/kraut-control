@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Final
 
+from ..coercion import ensure_utc, is_finite_number
 from ..const import (
+    DEFAULT_CURING_JAR_BURP_RH_PCT,
+    DEFAULT_CURING_JAR_MIN_RH_PCT,
+    DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C,
+    DEFAULT_THERMAL_DIM_START_TEMP_C,
     DEFAULT_TRANSITION_WINDOW_MINUTES,
     STABILITY_MOLD_PENALTY_PER_RH,
     STABILITY_TEMP_PENALTY_PER_C,
@@ -35,6 +41,23 @@ from .photoperiod import PhotoperiodWindow, evaluate_effective_photoperiod
 from .psychrometrics import compute_psychrometrics, effective_leaf_temperature_c
 
 _MAX_INTEGRATION_DT_SECONDS: Final = 600.0
+_STABILITY_MOLD_CEILING_PENALTY_PER_RH: Final = 5.0
+_STABILITY_CONDENSATION_PENALTY: Final = 35.0
+_STABILITY_SECONDARY_PENALTY_WEIGHT: Final = 0.35
+_STABILITY_TERTIARY_PENALTY_WEIGHT: Final = 0.25
+_TEMP_SETPOINT_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {ActuatorRole.HEATER, ActuatorRole.COOLER}
+)
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    """Return ``float(value)`` when finite, otherwise ``None``."""
+    return float(value) if is_finite_number(value) else None
+
+
+def _finite_or_default(value: float, default: float) -> float:
+    """Return ``float(value)`` when finite, otherwise ``default``."""
+    return float(value) if is_finite_number(value) else default
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +144,7 @@ def compute_raw_dt_seconds(now_utc: datetime, last_tick_utc: datetime | None) ->
     """Return non-negative elapsed seconds since ``last_tick_utc``."""
     if last_tick_utc is None:
         return 0.0
-    return max(0.0, (now_utc - last_tick_utc).total_seconds())
+    return max(0.0, (ensure_utc(now_utc) - ensure_utc(last_tick_utc)).total_seconds())
 
 
 def capped_tick_dt_seconds(snapshot: TickSnapshot) -> float:
@@ -136,7 +159,11 @@ def resolve_result_temp_band(snapshot: TickSnapshot, result: TickResult) -> Rang
     """Resolve the active (possibly transition-ramped) temperature band for ``result``."""
     cfg = snapshot.config
     targets = snapshot.targets
-    base_lights_on = result.completed_lights_on_time or cfg.lights_on_time
+    base_lights_on = (
+        result.completed_lights_on_time
+        if result.completed_lights_on_time is not None
+        else cfg.lights_on_time
+    )
     photo_win, _, _, effective_hours_on = evaluate_effective_photoperiod(
         local_time=snapshot.local_time,
         base_lights_on_time=base_lights_on,
@@ -174,31 +201,34 @@ def compute_climate_errors(
     """
     cfg = snapshot.config
     targets = snapshot.targets
-    air_temp_c = (
+    air_temp_c = _finite_or_none(
         grow_metrics.air_temp_c
         if grow_metrics is not None
         else (snapshot.growbox.temperature_c if use_raw_growbox_fallback else None)
     )
-    rh_pct = (
+    rh_pct = _finite_or_none(
         grow_metrics.relative_humidity_pct
         if grow_metrics is not None
         else (snapshot.growbox.relative_humidity_pct if use_raw_growbox_fallback else None)
     )
     # Under vertical stratification, canopy thermal_temperature_c can breach P1/P0 while fused
     # air_temp_c remains in band; evaluate P1 thermal override from the canopy thermal channel.
+    raw_thermal_c = _finite_or_none(snapshot.growbox.thermal_temperature_c)
     thermal_temp_c = (
-        snapshot.growbox.thermal_temperature_c
-        if (
-            (use_raw_growbox_fallback or grow_metrics is not None)
-            and snapshot.growbox.thermal_temperature_c is not None
-        )
+        raw_thermal_c
+        if ((use_raw_growbox_fallback or grow_metrics is not None) and raw_thermal_c is not None)
         else air_temp_c
+    )
+    # Match lighting.py defaults on corrupt config thresholds so P1 protection never blinds.
+    dim_start_c = _finite_or_default(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    shutoff_c = _finite_or_default(
+        cfg.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
     )
     high_temp_override = thermal_dimming_active or (
         thermal_temp_c is not None
         and not thermal_shutoff_active
-        and thermal_temp_c > cfg.thermal_dim_start_c
-        and cfg.thermal_critical_shutoff_c > cfg.thermal_dim_start_c
+        and thermal_temp_c > dim_start_c
+        and shutoff_c > dim_start_c
     )
     thermal_emergency = high_temp_override or thermal_shutoff_active
 
@@ -208,9 +238,7 @@ def compute_climate_errors(
         else 0.0
     )
     if thermal_emergency:
-        thermal_ref_high = (
-            temp_band.high if targets.control_temperature else cfg.thermal_dim_start_c
-        )
+        thermal_ref_high = temp_band.high if targets.control_temperature else dim_start_c
         thermal_over_band = (
             max(0.0, thermal_temp_c - thermal_ref_high) if thermal_temp_c is not None else 0.0
         )
@@ -219,9 +247,15 @@ def compute_climate_errors(
         temp_err = base_temp_err
 
     rh_upper_ref = (
-        targets.target_rh_pct.high if targets.control_rh else targets.effective_max_rh_pct
+        targets.target_rh_pct.high
+        if targets.control_rh
+        else _finite_or_none(targets.effective_max_rh_pct)
     )
-    rh_excess = max(0.0, rh_pct - rh_upper_ref) if rh_pct is not None else 0.0
+    rh_excess = (
+        max(0.0, rh_pct - rh_upper_ref)
+        if (rh_pct is not None and rh_upper_ref is not None)
+        else 0.0
+    )
     rh_deficit = (
         max(0.0, targets.target_rh_pct.low - rh_pct)
         if (rh_pct is not None and targets.control_rh)
@@ -233,9 +267,10 @@ def compute_climate_errors(
         target_vpd=targets.target_leaf_vpd_kpa,
         vpd_control_24h=targets.vpd_control_24h,
     )
+    leaf_vpd = _finite_or_none(grow_metrics.leaf_vpd_kpa) if grow_metrics is not None else None
     vpd_err = (
-        targets.target_leaf_vpd_kpa.signed_error(grow_metrics.leaf_vpd_kpa)
-        if (grow_metrics is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
+        targets.target_leaf_vpd_kpa.signed_error(leaf_vpd)
+        if (leaf_vpd is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
         else 0.0
     )
     return ClimateErrorSummary(
@@ -265,9 +300,14 @@ def resolve_transition_temp_band(
         if effective_hours_on is None
         else (not targets.lock_light_off and 0.0 < effective_hours_on < 24.0)
     )
-    if not has_split or minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES:
+    if (
+        not has_split
+        or not is_finite_number(minutes_into_period)
+        or minutes_into_period < 0.0
+        or minutes_into_period >= DEFAULT_TRANSITION_WINDOW_MINUTES
+    ):
         return steady_band
-    alpha = max(0.0, min(1.0, minutes_into_period / DEFAULT_TRANSITION_WINDOW_MINUTES))
+    alpha = min(1.0, float(minutes_into_period) / DEFAULT_TRANSITION_WINDOW_MINUTES)
     start_band = targets.night_temp_c if is_lights_on else targets.day_temp_c
     low = start_band.low + alpha * (steady_band.low - start_band.low)
     high = start_band.high + alpha * (steady_band.high - start_band.high)
@@ -291,11 +331,23 @@ def debounced_contact_open(
     """Return ``(is_sustained_open, wakeup_deadline_utc)`` for a door/window contact."""
     if zone is None or not zone.contact_open:
         return False, None
-    # Fail-safe: missing open timestamp treats an open contact as immediately sustained.
-    if delay_seconds <= 0.0 or zone.contact_open_since_utc is None:
+    # Fail-safe: missing open timestamp or invalid/non-positive delay treats open as sustained.
+    if (
+        not is_finite_number(delay_seconds)
+        or delay_seconds <= 0.0
+        or zone.contact_open_since_utc is None
+    ):
         return True, None
-    deadline = zone.contact_open_since_utc + timedelta(seconds=delay_seconds)
-    if now_utc >= deadline:
+    now = ensure_utc(now_utc)
+    opened_at = ensure_utc(zone.contact_open_since_utc)
+    # Fail-safe on backward clock skew (future open timestamp) so an open contact never stalls.
+    if opened_at > now:
+        return True, None
+    try:
+        deadline = opened_at + timedelta(seconds=float(delay_seconds))
+    except OverflowError:
+        return True, None
+    if now >= deadline:
         return True, None
     return False, deadline
 
@@ -307,23 +359,30 @@ def zone_metrics(
     minutes_into_period: float,
 ) -> PsychrometricMetrics | None:
     """Compute growbox psychrometrics with effective leaf temperature."""
-    if snapshot.growbox.temperature_c is None or snapshot.growbox.relative_humidity_pct is None:
+    temp_c = _finite_or_none(snapshot.growbox.temperature_c)
+    rh_pct = _finite_or_none(snapshot.growbox.relative_humidity_pct)
+    if temp_c is None or rh_pct is None:
         return None
+    raw_leaf_t = _finite_or_none(snapshot.growbox.leaf_temperature_c)
     leaf_t = (
-        snapshot.growbox.leaf_temperature_c
-        if snapshot.growbox.leaf_temperature_c is not None
+        raw_leaf_t
+        if raw_leaf_t is not None
         else effective_leaf_temperature_c(
-            snapshot.growbox.temperature_c,
+            temp_c,
             is_lights_on=is_lights_on,
             minutes_since_light_transition=minutes_into_period,
         )
     )
-    return compute_psychrometrics(
-        snapshot.growbox.temperature_c,
-        snapshot.growbox.relative_humidity_pct,
+    metrics = compute_psychrometrics(
+        temp_c,
+        rh_pct,
         leaf_temp_c=leaf_t,
         min_dew_point_spread_c=snapshot.targets.min_dew_point_spread_c,
     )
+    # Fail closed if temperature falls at/below the Magnus pole (-243.04 °C) yielding NaN VPD.
+    if not math.isfinite(metrics.leaf_vpd_kpa):
+        return None
+    return metrics
 
 
 def evaluate_curing_containers(
@@ -333,9 +392,12 @@ def evaluate_curing_containers(
     """Emit P1 high-RH burp alerts and P3 low-RH over-dry hints for curing containers."""
     burp: list[str] = []
     for jar in containers:
-        if jar.humidity_pct is None:
+        rh = _finite_or_none(jar.humidity_pct)
+        if rh is None:
             continue
-        if jar.humidity_pct >= jar.burp_alert_rh_pct:
+        burp_rh = _finite_or_default(jar.burp_alert_rh_pct, DEFAULT_CURING_JAR_BURP_RH_PCT)
+        dry_rh = _finite_or_default(jar.dry_alert_rh_pct, DEFAULT_CURING_JAR_MIN_RH_PCT)
+        if rh >= burp_rh:
             burp.append(jar.container_id)
             safety_events.append(
                 SafetyEvent(
@@ -345,7 +407,7 @@ def evaluate_curing_containers(
                     target_id=jar.container_id,
                 )
             )
-        elif jar.humidity_pct < jar.dry_alert_rh_pct:
+        elif rh < dry_rh:
             safety_events.append(
                 SafetyEvent(
                     code="curing_jar_too_dry",
@@ -361,7 +423,11 @@ def resolve_headline_status(
     s: HeadlineSignals,
 ) -> tuple[ControllerStatus, str, PriorityTier]:
     """Resolve the single highest-priority headline status, reason key, and tier."""
-    has_manual_hold = any(a.is_manual_hold_active(s.snapshot.now_utc) for a in s.snapshot.actuators)
+    now_utc = ensure_utc(s.snapshot.now_utc)
+    has_manual_hold = any(
+        a.manual_hold_until is not None and ensure_utc(a.manual_hold_until) > now_utc
+        for a in s.snapshot.actuators
+    )
     # Strict first-match precedence: P0 emergencies -> P1 mold/failsafe -> P2 faults/holds/
     # inspection/pre-dark purge -> P3 active/passive climate actions -> window pause -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (
@@ -515,7 +581,11 @@ def compute_stability_breakdown(
     grow_metrics: PsychrometricMetrics | None,
 ) -> StabilityBreakdown:
     """Decompose the current tick's climate optimality into temperature, VPD/RH, and mold terms."""
-    if grow_metrics is None:
+    if grow_metrics is None or not (
+        is_finite_number(grow_metrics.air_temp_c)
+        and is_finite_number(grow_metrics.relative_humidity_pct)
+        and is_finite_number(grow_metrics.leaf_vpd_kpa)
+    ):
         return StabilityBreakdown(
             instant_score=None,
             temp_penalty=0.0,
@@ -546,13 +616,20 @@ def compute_stability_breakdown(
     else:
         vpd_penalty = 0.0
 
-    rh_excess = max(0.0, grow_metrics.relative_humidity_pct - targets.effective_max_rh_pct)
-    mold_penalty = rh_excess * 5.0 + (35.0 if grow_metrics.condensation_risk else 0.0)
+    max_rh = _finite_or_none(targets.effective_max_rh_pct)
+    rh_excess = max(0.0, grow_metrics.relative_humidity_pct - max_rh) if max_rh is not None else 0.0
+    mold_penalty = rh_excess * _STABILITY_MOLD_CEILING_PENALTY_PER_RH + (
+        _STABILITY_CONDENSATION_PENALTY if grow_metrics.condensation_risk else 0.0
+    )
 
     # Discount secondary/tertiary penalties because temp, VPD, and mold risk are psychrometrically
     # coupled; summing them raw would double-penalize a single root cause.
     penalties = sorted((temp_penalty, vpd_penalty, mold_penalty), reverse=True)
-    combined_penalty = penalties[0] + 0.35 * penalties[1] + 0.25 * penalties[2]
+    combined_penalty = (
+        penalties[0]
+        + _STABILITY_SECONDARY_PENALTY_WEIGHT * penalties[1]
+        + _STABILITY_TERTIARY_PENALTY_WEIGHT * penalties[2]
+    )
     instant_score = round(max(0.0, 100.0 - combined_penalty), 2)
 
     if combined_penalty == 0.0:
@@ -581,10 +658,10 @@ def format_advisor_summary(
     """Format a compact read-only recommendation string for Advisor mode."""
     parts = [f"{status.value} ({reason_key})"]
     for cmd in commands:
-        state_txt = (
-            f"{cmd.level_pct:.0f}%"
-            if (cmd.turn_on and cmd.level_pct is not None)
-            else ("on" if cmd.turn_on else "off")
-        )
+        if cmd.turn_on and is_finite_number(cmd.level_pct):
+            level = float(cmd.level_pct) + 0.0
+            state_txt = f"{level:.1f}°C" if cmd.role in _TEMP_SETPOINT_ROLES else f"{level:.0f}%"
+        else:
+            state_txt = "on" if cmd.turn_on else "off"
         parts.append(f"{cmd.role.value}={state_txt}")
     return " · ".join(parts)

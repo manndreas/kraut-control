@@ -4,7 +4,7 @@
  * and busy/toast/error feedback).
  */
 
-import type { ReactiveController, ReactiveControllerHost } from "lit";
+import type { ReactiveController } from "lit";
 
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
@@ -12,7 +12,7 @@ import {
   downloadGrowZip,
   type ExportErrorMessages,
 } from "../../export_client.ts";
-import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import { showToast } from "../../toast.ts";
 import type {
   HomeAssistant,
@@ -20,17 +20,95 @@ import type {
   ReportFormat,
   StatisticsResolution,
 } from "../../types.ts";
-import { focusAfterUpdate } from "../shared.ts";
-import { runDisplayLabel } from "./formatters.ts";
+import { type FocusHost, focusAfterUpdate, resolveCardLang } from "../shared.ts";
+import { type ExportScope, runDisplayLabel } from "./formatters.ts";
 
-export type ExportScope = "run" | "all";
+export type { ExportScope };
+export type JournalExportFormat = ReportFormat | "zip";
+export type JournalExportHost = FocusHost & EventTarget;
+
+const _EXPORT_ZIP_PREFIX = "/api/kraut_control/export_zip/";
+// Reject C0/DEL/C1 control chars, whitespace, backslashes, fragments, and HTML-breaking chars.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional control-character rejection
+const _UNSAFE_ZIP_URL_CHARS_RE = /[\s\\#<>'"`\u0000-\u001f\u007f-\u009f]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII/C1 control chars
+const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/;
+
+function _trimStr(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _isSafeZipPathSegment(segment: string): boolean {
+  if (!segment) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+  const clean = decoded.trim();
+  return (
+    Boolean(clean) &&
+    clean !== "." &&
+    !decoded.includes("..") &&
+    !decoded.includes("/") &&
+    !decoded.includes("\\") &&
+    !_CONTROL_CHARS_RE.test(decoded)
+  );
+}
+
+/**
+ * Validate and trim a backend ZIP export URL, restricting authenticated fetches
+ * to KrautControl's `/api/kraut_control/export_zip/{entry_id}/{run_selection}` route.
+ */
+export function normalizeExportZipUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || _CONTROL_CHARS_RE.test(raw)) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith(_EXPORT_ZIP_PREFIX) || _UNSAFE_ZIP_URL_CHARS_RE.test(trimmed)) {
+    return null;
+  }
+  const queryIdx = trimmed.indexOf("?");
+  const rawPath = queryIdx === -1 ? trimmed : trimmed.slice(0, queryIdx);
+  const segments = rawPath.slice(_EXPORT_ZIP_PREFIX.length).split("/");
+  if (segments.length !== 2 || !segments.every(_isSafeZipPathSegment)) {
+    return null;
+  }
+  return trimmed;
+}
+
+function _buildExportErrorMessages(labels: JournalCardLabels): ExportErrorMessages {
+  return {
+    export_browser_unavailable: labels.export_browser_unavailable,
+    export_fetch_unavailable: labels.export_fetch_unavailable,
+    export_missing_url: labels.export_missing_url,
+    export_ws_unavailable: labels.export_ws_unavailable,
+    export_missing_entity: labels.export_missing_entity,
+  };
+}
+
+interface _DownloadBase {
+  readonly hass: HomeAssistant;
+  readonly runSelector: string;
+  readonly actionGen: number | undefined;
+  readonly lang: string;
+  readonly labels: JournalCardLabels;
+  readonly errorMessages: ExportErrorMessages;
+  readonly growboxName: string;
+  readonly runSelection: string;
+  readonly filenameLabel: string;
+  readonly statisticsResolution: StatisticsResolution;
+}
+
+type _ResolvedDownload =
+  | (_DownloadBase & { readonly format: "zip"; readonly zipUrl: string })
+  | (_DownloadBase & { readonly format: ReportFormat; readonly entityId: string });
 
 export interface JournalExportOptions {
   getHass: () => HomeAssistant | null;
   getPayload: () => JournalPayload | null;
   getFallbackEntity: () => string | undefined;
   getLang?: () => string;
-  getLabels: () => Readonly<Record<JournalCardI18nKey, string>>;
+  getLabels: () => JournalCardLabels;
   getActionGen?: () => number;
   isActiveMutationTarget?: (runSelector: string, actionGen?: number) => boolean;
   onOpen?: () => void;
@@ -38,30 +116,123 @@ export interface JournalExportOptions {
 }
 
 export class JournalExportController implements ReactiveController {
-  private readonly _host: ReactiveControllerHost & HTMLElement;
+  private readonly _host: JournalExportHost;
   private readonly _options: JournalExportOptions;
   private _open = false;
   private _scope: ExportScope = "run";
   private _includeHourly = true;
   private _downloading = false;
-  private _downloadingFormat: ReportFormat | "zip" | null = null;
-  private _resetGen = 0;
+  private _downloadingFormat: JournalExportFormat | null = null;
+  private _downloadSeq = 0;
+  private _focusSeq = 0;
+  private _needsReconnectUpdate = false;
 
-  constructor(host: ReactiveControllerHost & HTMLElement, options: JournalExportOptions) {
+  constructor(host: JournalExportHost, options: JournalExportOptions) {
     this._host = host;
     this._options = options;
     host.addController(this);
   }
 
-  private _isCurrentGen(actionGen: number | undefined, resetGen: number): boolean {
-    if (resetGen !== this._resetGen) return false;
-    if (actionGen === undefined || this._options.getActionGen === undefined) return true;
-    return actionGen === this._options.getActionGen();
+  private _isCurrentActionGen(actionGen: number | undefined): boolean {
+    const getActionGen = this._options.getActionGen;
+    if (!getActionGen) return true;
+    // Object.is handles NaN actionGen values consistently instead of failing self-equality.
+    return Object.is(actionGen, getActionGen());
   }
 
-  hostConnected(): void {}
+  private _isActiveDownload(
+    runSelector: string,
+    actionGen: number | undefined,
+    downloadSeq: number,
+  ): boolean {
+    if (!this._host.isConnected || downloadSeq !== this._downloadSeq) return false;
+    if (!this._isCurrentActionGen(actionGen)) return false;
+    if (
+      this._options.isActiveMutationTarget &&
+      !this._options.isActiveMutationTarget(runSelector, actionGen)
+    ) {
+      return false;
+    }
+    return true;
+  }
 
-  hostDisconnected(): void {}
+  private _resolveDownload(format: JournalExportFormat): _ResolvedDownload | null {
+    const hass = this._options.getHass();
+    const payload = this._options.getPayload();
+    const run = payload && typeof payload === "object" ? payload.selected_run : null;
+    if (!hass || !payload || !run || typeof run !== "object") return null;
+
+    const isAll = this._scope === "all" && Array.isArray(payload.runs) && payload.runs.length > 1;
+    const cleanRunId = _trimStr(run.run_id);
+    const runSelector = _trimStr(run.selector) || cleanRunId;
+    const actionGen = this._options.getActionGen?.();
+    if (
+      this._options.isActiveMutationTarget &&
+      !this._options.isActiveMutationTarget(runSelector, actionGen)
+    ) {
+      return null;
+    }
+
+    const labels = this._options.getLabels();
+    const lang = resolveCardLang(hass, this._options.getLang?.());
+    const errorMessages = _buildExportErrorMessages(labels);
+    const growboxName = _trimStr(payload.growbox) || "Growbox";
+    const filenameLabel = isAll ? "all" : runDisplayLabel(run);
+    const statisticsResolution: StatisticsResolution = this._includeHourly ? "hour" : "day";
+    // "all" only applies with multiple runs; backend expects "current" for an active single run.
+    const runSelection = isAll
+      ? "all"
+      : run.status === "active"
+        ? "current"
+        : cleanRunId || runSelector;
+
+    const base: _DownloadBase = {
+      hass,
+      runSelector,
+      actionGen,
+      lang,
+      labels,
+      errorMessages,
+      growboxName,
+      runSelection: runSelection || "run",
+      filenameLabel,
+      statisticsResolution,
+    };
+
+    if (format === "zip") {
+      const zipUrl = normalizeExportZipUrl(isAll ? payload.export_zip_all_url : run.export_zip_url);
+      if (!zipUrl) {
+        const detail =
+          _trimStr(labels.export_missing_url) || extractHaErrorMessage(null, undefined, lang);
+        this._options.setFeedback(`${labels.download_error} ${detail}`, "is-error");
+        return null;
+      }
+      return { ...base, format: "zip", zipUrl };
+    }
+
+    const entityId =
+      _trimStr(payload.status_entity_id) || _trimStr(this._options.getFallbackEntity());
+    if (!entityId || !runSelection) return null;
+    return { ...base, format, runSelection, entityId };
+  }
+
+  hostConnected(): void {
+    if (this._needsReconnectUpdate) {
+      this._needsReconnectUpdate = false;
+      this._host.requestUpdate();
+    }
+  }
+
+  hostDisconnected(): void {
+    // Invalidate in-flight downloads and queued focus restoration across DOM detachment.
+    this._downloadSeq += 1;
+    this._focusSeq += 1;
+    if (this._downloading) {
+      this._downloading = false;
+      this._downloadingFormat = null;
+      this._needsReconnectUpdate = true;
+    }
+  }
 
   get open(): boolean {
     return this._open;
@@ -79,115 +250,105 @@ export class JournalExportController implements ReactiveController {
     return this._downloading;
   }
 
-  get downloadingFormat(): ReportFormat | "zip" | null {
+  get downloadingFormat(): JournalExportFormat | null {
     return this._downloadingFormat;
   }
 
   toggle(): void {
     this._open = !this._open;
-    if (this._open) {
-      this._options.onOpen?.();
+    this._focusSeq += 1;
+    try {
+      if (this._open) {
+        this._options.onOpen?.();
+      }
+    } finally {
+      this._host.requestUpdate();
     }
-    this._host.requestUpdate();
   }
 
   close(restoreFocus = false): void {
     if (!this._open) return;
     this._open = false;
+    const focusSeq = ++this._focusSeq;
     this._host.requestUpdate();
     if (restoreFocus) {
-      focusAfterUpdate(this._host, '[data-toggle-export="true"]');
+      focusAfterUpdate(
+        this._host,
+        '[data-toggle-export="true"]',
+        () => !this._open && focusSeq === this._focusSeq,
+      );
     }
   }
 
   setScope(scope: ExportScope): void {
+    if (this._downloading || (scope !== "run" && scope !== "all") || scope === this._scope) {
+      return;
+    }
     this._scope = scope;
     this._host.requestUpdate();
   }
 
   setIncludeHourly(includeHourly: boolean): void {
-    this._includeHourly = includeHourly;
+    const next = Boolean(includeHourly);
+    if (this._downloading || next === this._includeHourly) return;
+    this._includeHourly = next;
     this._host.requestUpdate();
   }
 
   reset(): void {
-    this._resetGen += 1;
+    this._downloadSeq += 1;
+    this._focusSeq += 1;
+    this._needsReconnectUpdate = false;
     this._open = false;
     this._downloading = false;
     this._downloadingFormat = null;
     this._host.requestUpdate();
   }
 
-  async download(format: ReportFormat | "zip"): Promise<void> {
-    const hass = this._options.getHass();
-    const payload = this._options.getPayload();
-    const entityId = payload?.status_entity_id || this._options.getFallbackEntity();
-    const run = payload?.selected_run;
-    const L = this._options.getLabels();
-    if (!hass || !run || this._downloading) return;
-    const lang = this._options.getLang?.() ?? hass.locale?.language ?? hass.language;
-    const errorMessages = L as ExportErrorMessages;
+  async download(format: JournalExportFormat): Promise<void> {
+    if (format !== "markdown" && format !== "json" && format !== "zip") return;
+    if (!this._host.isConnected || this._downloading) return;
 
-    const actionGen = this._options.getActionGen?.();
-    const resetGen = this._resetGen;
+    const req = this._resolveDownload(format);
+    if (!req) return;
+
+    const seq = ++this._downloadSeq;
     this._downloading = true;
-    this._downloadingFormat = format;
-    this._options.setFeedback("", "");
-    this._host.requestUpdate();
+    this._downloadingFormat = req.format;
+    let filename = "";
     try {
-      // "all" only applies with multiple runs; backend expects "current" for an active single run.
-      const isAll = this._scope === "all" && (payload?.runs?.length ?? 0) > 1;
-      const scope = isAll ? "all" : run.status === "active" ? "current" : run.run_id;
-      const filenameLabel = isAll ? "all" : runDisplayLabel(run);
-      const statisticsResolution: StatisticsResolution = this._includeHourly ? "hour" : "day";
-      let filename: string;
-      if (format === "zip") {
-        const zipUrl = isAll ? payload?.export_zip_all_url || "" : run.export_zip_url || "";
-        const res = await downloadGrowZip(hass, {
-          url: zipUrl,
-          growboxName: payload.growbox || "Growbox",
-          runSelection: scope,
-          filenameLabel,
-          statisticsResolution,
-          lang,
-          errorMessages,
-        });
-        filename = res.filename;
-      } else {
-        if (!entityId) return;
-        const res = await downloadGrowReport(hass, {
-          entityId,
-          growboxName: payload.growbox || "Growbox",
-          runSelection: scope,
-          filenameLabel,
-          format,
-          statisticsResolution,
-          lang,
-          errorMessages,
-        });
-        filename = res.filename;
-      }
-      if (!this._host.isConnected) return;
-      if (
-        this._options.isActiveMutationTarget &&
-        !this._options.isActiveMutationTarget(run.selector, actionGen)
-      ) {
-        return;
-      }
-      const doneMsg = L.downloaded.replace("{filename}", filename);
-      showToast(doneMsg, { host: this._host, kind: "success" });
+      this._options.setFeedback("", "");
+      this._host.requestUpdate();
+      if (!this._isActiveDownload(req.runSelector, req.actionGen, seq)) return;
+      const res =
+        req.format === "zip"
+          ? await downloadGrowZip(req.hass, {
+              url: req.zipUrl,
+              growboxName: req.growboxName,
+              runSelection: req.runSelection,
+              filenameLabel: req.filenameLabel,
+              statisticsResolution: req.statisticsResolution,
+              lang: req.lang,
+              errorMessages: req.errorMessages,
+            })
+          : await downloadGrowReport(req.hass, {
+              entityId: req.entityId,
+              growboxName: req.growboxName,
+              runSelection: req.runSelection,
+              filenameLabel: req.filenameLabel,
+              format: req.format,
+              statisticsResolution: req.statisticsResolution,
+              lang: req.lang,
+              errorMessages: req.errorMessages,
+            });
+      filename = res.filename;
     } catch (err) {
-      if (!this._host.isConnected) return;
-      if (
-        this._options.isActiveMutationTarget &&
-        !this._options.isActiveMutationTarget(run.selector, actionGen)
-      ) {
-        return;
-      }
-      const msg = extractHaErrorMessage(err, undefined, lang);
-      this._options.setFeedback(`${L.download_error} ${msg}`, "is-error");
+      if (!this._isActiveDownload(req.runSelector, req.actionGen, seq)) return;
+      const msg = extractHaErrorMessage(err, undefined, req.lang);
+      this._options.setFeedback(`${req.labels.download_error} ${msg}`, "is-error");
+      return;
     } finally {
-      if (this._isCurrentGen(actionGen, resetGen)) {
+      if (seq === this._downloadSeq) {
         this._downloading = false;
         this._downloadingFormat = null;
         if (this._host.isConnected) {
@@ -195,5 +356,9 @@ export class JournalExportController implements ReactiveController {
         }
       }
     }
+    if (!this._isActiveDownload(req.runSelector, req.actionGen, seq)) return;
+    // Callback replacer avoids `$&`/`$$` substitution quirks in arbitrary filenames.
+    const doneMsg = req.labels.downloaded.replaceAll("{filename}", () => filename);
+    showToast(doneMsg, { host: this._host, kind: "success" });
   }
 }

@@ -9,133 +9,139 @@ import type { HandbookMode } from "../../shared/field_guide_links.ts";
 
 export type { FieldGuideUiStrings, HandbookMode };
 
-export type CalculatorKey = "dli" | "vpd" | "night" | "ec";
+export type CalculatorKey = keyof FieldGuideUiStrings["calc_tabs"];
 export type GeneticsMode = "photoperiod" | "autoflower";
 export type PhaseChartMetric = "vpd" | "temp" | "rh" | "dli";
 export type DliCalcMode = "ppfd_to_dli" | "dli_to_ppfd";
 export type AiCameraScope = "primary" | "all";
+export type AiChatRole = "user" | "assistant";
+export type BadgeToneClass =
+  "badge-ok" | "badge-info" | "badge-warn" | "badge-danger" | "badge-soft";
 
+// Locale JSON payloads are cached in a module-level singleton shared across all
+// Field Guide card instances, so scalar fields are readonly; top-level arrays checked
+// via `Array.isArray()` stay `T[]` so TS lib narrowing preserves element types.
 export interface TriageSymptom {
-  id: string;
-  label: string;
-  cause: string;
-  tag: string;
-  why: string;
-  check: string[];
-  action: string;
-  confused?: string;
-  chapter: string;
+  readonly id: string;
+  readonly label: string;
+  readonly cause: string;
+  readonly tag: string;
+  readonly why: string;
+  readonly check: readonly string[];
+  readonly action: string;
+  readonly confused?: string;
+  readonly chapter: string;
 }
 
 export interface TriageZone {
-  id: string;
-  label: string;
-  symptoms: TriageSymptom[];
+  readonly id: string;
+  readonly label: string;
+  readonly symptoms: TriageSymptom[];
 }
 
 export interface HandbookChapter {
-  num: string;
-  title: string;
-  file: string;
-  keywords?: string;
-  points?: string[];
+  readonly num: string;
+  readonly title: string;
+  readonly file: string;
+  readonly keywords?: string;
+  readonly points?: readonly string[];
 }
 
 export interface GlossaryItem {
-  term: string;
-  cat: string;
-  def: string;
-  file: string;
+  readonly term: string;
+  readonly cat: string;
+  readonly def: string;
+  readonly file: string;
 }
 
 export type SettingsFinderSource = keyof FieldGuideUiStrings["setup_where_sources"];
 
 export interface SettingsFinderItem {
-  id: string;
-  topic: string;
-  source: SettingsFinderSource;
-  path: string;
-  examples: string;
-  keywords?: string;
-  effect: string;
+  readonly id: string;
+  readonly topic: string;
+  readonly source: SettingsFinderSource;
+  readonly path: string;
+  readonly examples: string;
+  readonly keywords?: string;
+  readonly effect: string;
 }
 
 export interface FieldGuideLocale {
-  docs_lang?: string;
-  decimal_sep?: string;
-  number_locale?: string;
-  glossary_file?: string;
-  ui: FieldGuideUiStrings;
-  triage_zones: TriageZone[];
-  chapters: HandbookChapter[];
-  glossary: GlossaryItem[];
-  settings_map?: SettingsFinderItem[];
+  readonly docs_lang?: string;
+  readonly decimal_sep?: string;
+  readonly number_locale?: string;
+  readonly glossary_file?: string;
+  readonly ui: FieldGuideUiStrings;
+  readonly triage_zones: TriageZone[];
+  readonly chapters: HandbookChapter[];
+  readonly glossary: GlossaryItem[];
+  readonly settings_map?: SettingsFinderItem[];
 }
 
 export interface LiveZoneReading {
-  name: string;
-  label?: string;
-  substrate: string;
-  vwc: number | null;
-  ec: number | null;
-  ph: number | null;
-  waterTemp: number | null;
+  readonly name: string;
+  readonly label?: string;
+  readonly substrate: string;
+  readonly vwc: number | null;
+  readonly ec: number | null;
+  readonly ph: number | null;
+  readonly waterTemp: number | null;
 }
 
 export interface LiveJarReading {
-  name: string;
-  rh: number | null;
-  burpThreshold: number;
+  readonly name: string;
+  readonly rh: number | null;
+  readonly burpThreshold: number;
 }
 
 export interface LiveTentReading {
-  temp: number | null;
-  rh: number | null;
-  vpd: number | null;
-  dpSpread: number | null;
-  condRisk: boolean | null;
-  dli: number | null;
-  ppfd: number | null;
-  dryingEq: boolean | null;
-  roomTemp: number | null;
-  roomRh: number | null;
-  isLightsOn: boolean;
-  statusState?: string | null;
-  leafOffset: number;
-  hoursOn: number | null;
-  zones: LiveZoneReading[];
-  jars: LiveJarReading[];
-  tentName?: string;
+  readonly temp: number | null;
+  readonly rh: number | null;
+  readonly vpd: number | null;
+  readonly dpSpread: number | null;
+  readonly condRisk: boolean | null;
+  readonly dli: number | null;
+  readonly ppfd: number | null;
+  readonly dryingEq: boolean | null;
+  readonly roomTemp: number | null;
+  readonly roomRh: number | null;
+  readonly isLightsOn: boolean;
+  readonly statusState?: string | null;
+  readonly leafOffset: number;
+  readonly hoursOn: number | null;
+  readonly zones: readonly LiveZoneReading[];
+  readonly jars: readonly LiveJarReading[];
+  readonly tentName?: string;
 }
 
 export interface LiveEntryChartPoint {
-  name: string;
-  phase?: string;
-  live: LiveTentReading | null;
+  readonly name: string;
+  readonly phase?: string;
+  readonly live: LiveTentReading | null;
 }
 
 export interface AiAnalysisResult {
-  growbox?: string;
-  ai_task_entity?: string;
-  language?: string;
-  focus?: string;
-  generated_at?: string;
-  turn_number?: number;
-  max_turns?: number;
-  context_refreshed?: boolean;
-  context_markdown?: string;
-  camera_attached?: boolean;
-  camera_count_attached?: number;
-  camera_scope?: AiCameraScope;
-  camera_skipped_reason?: string;
-  user_photos_attached?: number;
-  included_sections?: string[];
-  analysis?: string;
+  readonly growbox?: string;
+  readonly ai_task_entity?: string;
+  readonly language?: string;
+  readonly focus?: string;
+  readonly generated_at?: string;
+  readonly turn_number?: number;
+  readonly max_turns?: number;
+  readonly context_refreshed?: boolean;
+  readonly context_markdown?: string;
+  readonly camera_attached?: boolean;
+  readonly camera_count_attached?: number;
+  readonly camera_scope?: AiCameraScope;
+  readonly camera_skipped_reason?: string;
+  readonly user_photos_attached?: number;
+  readonly included_sections?: string[];
+  readonly analysis?: string;
 }
 
 export interface AiChatMessage {
   id: string;
-  role: "user" | "assistant";
+  role: AiChatRole;
   content: string;
   timestamp: string;
   isGeneralCheck?: boolean;
@@ -152,13 +158,14 @@ export interface AiChatMessage {
 export type AiSaveMode = "latest" | "thread";
 
 export interface AiPhotoDraft {
-  id: string;
-  name: string;
-  previewUrl: string;
-  base64: string;
-  mimeType: string;
+  readonly id: string;
+  readonly name: string;
+  readonly previewUrl: string;
+  readonly base64: string;
+  readonly mimeType: string;
 }
 
+// Mutable per-tent controller state bag owned by `FieldGuideAiController`.
 export interface TentAiState {
   focus: string;
   followupText: string;
@@ -188,23 +195,23 @@ export interface TentAiState {
 }
 
 export interface CalculatorInputs {
-  dliMode: DliCalcMode;
-  ppfd: number;
-  targetDli: number;
-  hours: number;
-  airTemp: number;
-  rh: number;
-  leafOffset: number;
-  nightTemp: number;
-  roomTemp: number;
-  roomRh: number;
-  ecVal: number;
-  tapEc: number;
-  baseEc: number;
-  mixLiters: number;
+  readonly dliMode: DliCalcMode;
+  readonly ppfd: number;
+  readonly targetDli: number;
+  readonly hours: number;
+  readonly airTemp: number;
+  readonly rh: number;
+  readonly leafOffset: number;
+  readonly nightTemp: number;
+  readonly roomTemp: number;
+  readonly roomRh: number;
+  readonly ecVal: number;
+  readonly tapEc: number;
+  readonly baseEc: number;
+  readonly mixLiters: number;
 }
 
 export interface BadgeState {
-  cls: string;
-  text: string;
+  readonly cls: BadgeToneClass;
+  readonly text: string;
 }

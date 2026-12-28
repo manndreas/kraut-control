@@ -8,6 +8,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final
 
+from ..coercion import (
+    clamp_finite_float,
+    ensure_utc,
+    is_finite_number,
+    is_strict_int,
+    strict_finite_float,
+)
 from ..const import (
     CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
     CLIMATE_RH_EXCESS_TRIGGER_PCT,
@@ -29,12 +36,15 @@ from .models import (
     ActionHintCode,
     ActionHintSeverity,
     ActionHintState,
+    ActuatorCommand,
     ActuatorRole,
+    ActuatorStateSnapshot,
     CapacityState,
     ControllerStatus,
     GrowthPhase,
     IrrigationHintZone,
     PersistentCounters,
+    PriorityTier,
     TickResult,
     TickSnapshot,
     VentilationFeasibility,
@@ -42,7 +52,7 @@ from .models import (
     advance_hysteresis_timer,
     is_standby_tick,
 )
-from .photoperiod import is_time_in_window
+from .photoperiod import evaluate_effective_photoperiod, is_time_in_window
 from .psychrometrics import evaluate_ventilation_feasibility
 from .tick_status import (
     capped_tick_dt_seconds,
@@ -63,7 +73,7 @@ ACTION_HINT_CODES: Final[tuple[ActionHintCode, ...]] = (
 
 ACTION_HINT_CODE_SET: Final[frozenset[str]] = frozenset(ACTION_HINT_CODES)
 
-_CLIMATE_ACTION_HINT_CODES: Final[frozenset[str]] = frozenset(
+_CLIMATE_ACTION_HINT_CODES: Final[frozenset[ActionHintCode]] = frozenset(
     {
         "open_window_dry",
         "open_window_cool",
@@ -72,7 +82,9 @@ _CLIMATE_ACTION_HINT_CODES: Final[frozenset[str]] = frozenset(
     }
 )
 
-_PRIORITY_RANK: Final[dict[str, int]] = {code: idx for idx, code in enumerate(ACTION_HINT_CODES)}
+_PRIORITY_RANK: Final[dict[ActionHintCode, int]] = {
+    code: idx for idx, code in enumerate(ACTION_HINT_CODES)
+}
 
 _TEMP_ERR_URGENT_C: Final = 2.0
 _DOOR_TEMP_ERR_TRIGGER_C: Final = 1.5
@@ -80,6 +92,13 @@ _DOOR_RH_EXCESS_TRIGGER_PCT: Final = 8.0
 _IMPROVE_TEMP_C: Final = 0.25
 _IMPROVE_RH_PCT: Final = 2.0
 _IMPROVE_VWC_PCT: Final = 1.0
+_FILTER_REPLACE_HANDOFF_RATIO: Final = 0.95
+_MAX_SNOOZE_HORIZON: Final = timedelta(
+    seconds=max(
+        DEFAULT_ACTION_HINT_MAX_SNOOZE_MINUTES * 60.0,
+        DEFAULT_ACTION_HINT_INEFFECTIVE_COOLDOWN_SECONDS,
+    )
+)
 
 _EXHAUST_DRYING_REASONS: Final[frozenset[str]] = frozenset(
     {
@@ -166,6 +185,109 @@ def _hint_sort_key(hint: ActionHint) -> tuple[int, int]:
     return (0 if hint.severity == "warning" else 1, _PRIORITY_RANK.get(hint.code, 99))
 
 
+def _safe_tick_dt_seconds(snapshot: TickSnapshot) -> float:
+    """Return capped non-negative tick duration safely across naive and aware timestamps."""
+    last_tick = snapshot.counters.last_tick_utc
+    if last_tick is None:
+        return 0.0
+    if snapshot.now_utc.tzinfo is last_tick.tzinfo:
+        return capped_tick_dt_seconds(snapshot)
+    normalized = replace(
+        snapshot,
+        now_utc=ensure_utc(snapshot.now_utc),
+        counters=replace(snapshot.counters, last_tick_utc=ensure_utc(last_tick)),
+    )
+    return capped_tick_dt_seconds(normalized)
+
+
+def _normalize_snooze_until(until: datetime, *, now_u: datetime) -> datetime | None:
+    """Return active UTC snooze deadline, clamped against backward clock jumps."""
+    until_u = ensure_utc(until)
+    if until_u <= now_u:
+        return None
+    max_until = now_u + _MAX_SNOOZE_HORIZON
+    return max_until if until_u > max_until else until_u
+
+
+def _sanitize_snooze_minutes(raw_minutes: object) -> int:
+    """Clamp snooze duration into configured bounds, falling back on bool/non-finite inputs."""
+    if is_strict_int(raw_minutes):
+        minutes = raw_minutes
+    elif is_finite_number(raw_minutes):
+        minutes = int(raw_minutes)
+    else:
+        minutes = DEFAULT_ACTION_HINT_SNOOZE_MINUTES
+    return max(
+        DEFAULT_ACTION_HINT_MIN_SNOOZE_MINUTES,
+        min(DEFAULT_ACTION_HINT_MAX_SNOOZE_MINUTES, minutes),
+    )
+
+
+def _is_actuator_excluded(act: ActuatorStateSnapshot, now_u: datetime) -> bool:
+    """Return True when ``act`` has an active (unexpired) exclusion at UTC ``now_u``."""
+    return act.excluded and (act.excluded_until is None or ensure_utc(act.excluded_until) > now_u)
+
+
+def _is_actuator_held(act: ActuatorStateSnapshot, now_u: datetime) -> bool:
+    """Return True when ``act`` has an active manual user hold at UTC ``now_u``."""
+    return act.manual_hold_until is not None and ensure_utc(act.manual_hold_until) > now_u
+
+
+def _lookup_actuator(
+    cmd: ActuatorCommand,
+    *,
+    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot],
+    act_by_id: Mapping[str, ActuatorStateSnapshot],
+) -> ActuatorStateSnapshot | None:
+    """Resolve the snapshot for ``cmd``, preferring exact ``(actuator_id, role)`` matches."""
+    return act_by_key.get((cmd.actuator_id, cmd.role)) or act_by_id.get(cmd.actuator_id)
+
+
+def _effective_command_state(
+    cmd: ActuatorCommand,
+    act: ActuatorStateSnapshot | None,
+    now_u: datetime,
+) -> tuple[bool, float | None]:
+    """Return ``(is_active_on, effective_level_pct)`` accounting for exclusions and manual holds."""
+    if not cmd.turn_on:
+        return False, None
+    if act is None:
+        return True, cmd.level_pct
+    if _is_actuator_excluded(act, now_u):
+        return False, None
+    if not cmd.priority.outranks_or_equals(
+        PriorityTier.P1_CROP_AND_MOLD_GUARD
+    ) and _is_actuator_held(act, now_u):
+        # Under a P2-P4 manual hold the adapter skips cmd, so physical actuator state governs.
+        return act.is_on, (act.level_pct if act.is_on else None)
+    return True, cmd.level_pct
+
+
+def _is_exhaust_actively_mitigating(
+    cmds: Sequence[ActuatorCommand],
+    *,
+    exhaust_reasons: frozenset[str],
+    min_exhaust_pct: float,
+    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot],
+    act_by_id: Mapping[str, ActuatorStateSnapshot],
+    now_u: datetime,
+) -> bool:
+    """Return True when an unblocked exhaust command runs above baseline for ``exhaust_reasons``."""
+    for cmd in cmds:
+        if cmd.role is not ActuatorRole.EXHAUST_FAN or cmd.reason_key not in exhaust_reasons:
+            continue
+        active_on, level_pct = _effective_command_state(
+            cmd,
+            _lookup_actuator(cmd, act_by_key=act_by_key, act_by_id=act_by_id),
+            now_u,
+        )
+        if not active_on:
+            continue
+        if level_pct is None or (math.isfinite(level_pct) and level_pct > min_exhaust_pct + 0.5):
+            return True
+    return False
+
+
 def _is_axis_unhandled(
     result: TickResult,
     *,
@@ -177,14 +299,23 @@ def _is_axis_unhandled(
     capacity_map: Mapping[str, CapacityState],
     room_assist_active_roles: frozenset[ActuatorRole],
     room_vent_boost_axis: str | None,
+    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot],
+    act_by_id: Mapping[str, ActuatorStateSnapshot],
+    now_u: datetime,
 ) -> bool:
     """Return True when automation is not actively holding an axis without saturation."""
     # Check dispatched commands only so Monitor-Only (Advisor) mode still gets manual hints.
     cmds = result.commands
-    tent_ok = (
-        any(c.role is role and c.turn_on for c in cmds)
-        and capacity_map.get(role.value) != "at_capacity"
+    tent_cmd_active = any(
+        c.role is role
+        and _effective_command_state(
+            c,
+            _lookup_actuator(c, act_by_key=act_by_key, act_by_id=act_by_id),
+            now_u,
+        )[0]
+        for c in cmds
     )
+    tent_ok = tent_cmd_active and capacity_map.get(role.value) != "at_capacity"
     room_ok = (
         role in room_assist_active_roles
         and capacity_map.get(lung_room_role_load_key(role)) != "at_capacity"
@@ -194,19 +325,21 @@ def _is_axis_unhandled(
     ) not in ("at_capacity", "user_limited")
     # Inspect dispatched exhaust commands directly so concurrent cooling/heating/inspection
     # headline statuses never mask active passive exhaust on this axis.
-    exhaust_cmd_active = any(
-        c.role is ActuatorRole.EXHAUST_FAN
-        and c.turn_on
-        and c.reason_key in exhaust_reasons
-        and (c.level_pct is None or c.level_pct > min_exhaust_pct + 0.5)
-        for c in cmds
+    exhaust_cmd_active = _is_exhaust_actively_mitigating(
+        cmds,
+        exhaust_reasons=exhaust_reasons,
+        min_exhaust_pct=min_exhaust_pct,
+        act_by_key=act_by_key,
+        act_by_id=act_by_id,
+        now_u=now_u,
     )
+    exhaust_sat_s = result.counters.climate_loop.exhaust_saturated_seconds
     exhaust_ok = (
         not p1_override
         and exhaust_cmd_active
         and capacity_map.get(ActuatorRole.EXHAUST_FAN.value) not in ("at_capacity", "user_limited")
-        and result.counters.climate_loop.exhaust_saturated_seconds
-        < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
+        and math.isfinite(exhaust_sat_s)
+        and exhaust_sat_s < DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
     )
     return not (tent_ok or room_ok or room_vent_ok or exhaust_ok)
 
@@ -216,8 +349,11 @@ class _ClimateHintContext:
     """Derived thermal, moisture, window, and outdoor feasibility signals for hints."""
 
     air_temp_c: float
+    relative_humidity_pct: float
     temp_err: float
     rh_excess: float
+    mold_rh_excess: float
+    room_rh_excess: float
     vpd_active: bool
     vpd_err: float
     mold_risk: bool
@@ -226,12 +362,15 @@ class _ClimateHintContext:
     window_open: bool
     window_contact_known: bool
     room_quiet: bool
-    ref_temp: float | None
+    ref_temp: float
     outdoor_temp: float | None
     outdoor_feas: VentilationFeasibility | None
     target_window_zone: ZoneKind
     drying_unhandled: bool
     cooling_unhandled: bool
+    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot]
+    act_by_id: Mapping[str, ActuatorStateSnapshot]
+    now_u: datetime
 
 
 def _build_climate_hint_context(
@@ -244,22 +383,55 @@ def _build_climate_hint_context(
 ) -> _ClimateHintContext | None:
     """Derive shared climate, outdoor feasibility, and unhandled-demand signals."""
     gm = result.growbox_metrics
-    if gm is None:
+    if gm is None or not (
+        math.isfinite(gm.air_temp_c)
+        and math.isfinite(gm.relative_humidity_pct)
+        and math.isfinite(gm.leaf_vpd_kpa)
+    ):
         return None
 
     cfg = snapshot.config
     targets = snapshot.targets
-    temp_band = resolve_result_temp_band(snapshot, result)
+    now_u = ensure_utc(snapshot.now_utc)
+    # Strip non-finite canopy thermal telemetry before computing errors so Inf cannot poison
+    # temp_err and NaN cannot mask air_temp_c on P1 thermal overrides.
+    eval_snapshot = (
+        replace(snapshot, growbox=replace(snapshot.growbox, thermal_temperature_c=None))
+        if (
+            snapshot.growbox.thermal_temperature_c is not None
+            and not math.isfinite(snapshot.growbox.thermal_temperature_c)
+        )
+        else snapshot
+    )
+    temp_band = resolve_result_temp_band(eval_snapshot, result)
     errors = compute_climate_errors(
-        snapshot,
+        eval_snapshot,
         gm,
         is_lights_on=result.is_lights_on,
         temp_band=temp_band,
     )
-    mold_risk = gm.condensation_risk or gm.relative_humidity_pct > targets.effective_max_rh_pct
+    mold_rh = strict_finite_float(snapshot.growbox.mold_relative_humidity_pct)
+    mold_rh_excess = (
+        max(0.0, mold_rh - targets.effective_max_rh_pct) if mold_rh is not None else 0.0
+    )
+    mold_risk = (
+        gm.condensation_risk
+        or gm.relative_humidity_pct > targets.effective_max_rh_pct
+        or mold_rh_excess > 0.0
+        or result.reason_key == "mold_ceiling_guard"
+        or any(ev.code == "botrytis_mold_ceiling" for ev in result.safety_events)
+    )
     room_mold_breach = bool(result.lung_room_demand and result.lung_room_demand.room_mold_breach)
 
     lung = snapshot.lung_room
+    lung_temp = strict_finite_float(lung.temperature_c) if lung is not None else None
+    lung_rh = strict_finite_float(lung.relative_humidity_pct) if lung is not None else None
+    max_room_rh = strict_finite_float(cfg.lung_room_max_rh_pct)
+    room_rh_excess = (
+        max(0.0, lung_rh - max_room_rh)
+        if (room_mold_breach and lung_rh is not None and max_room_rh is not None)
+        else 0.0
+    )
     window_open = bool(
         (lung is not None and lung.contact_open)
         or (result.lung_room_demand is not None and result.lung_room_demand.window_open)
@@ -271,21 +443,9 @@ def _build_climate_hint_context(
         cfg.lung_room_quiet_hours_end,
     )
 
-    ref_zone = (
-        ZoneKind.LUNG_ROOM
-        if (lung is not None and lung.temperature_c is not None)
-        else ZoneKind.GROWBOX
-    )
-    ref_temp = (
-        lung.temperature_c
-        if (lung is not None and lung.temperature_c is not None)
-        else gm.air_temp_c
-    )
-    ref_rh = (
-        lung.relative_humidity_pct
-        if (lung is not None and lung.temperature_c is not None)
-        else gm.relative_humidity_pct
-    )
+    ref_zone = ZoneKind.LUNG_ROOM if lung_temp is not None else ZoneKind.GROWBOX
+    ref_temp = lung_temp if lung_temp is not None else gm.air_temp_c
+    ref_rh = lung_rh if lung_temp is not None else gm.relative_humidity_pct
     outdoor_feas = _compute_outdoor_feasibility(
         snapshot,
         ref_zone=ref_zone,
@@ -293,7 +453,13 @@ def _build_climate_hint_context(
         ref_rh_pct=ref_rh,
     )
 
-    min_exhaust_pct = cfg.min_exhaust_pct if targets.enforce_odor_negative_pressure else 0.0
+    act_by_key = {(act.actuator_id, act.role): act for act in snapshot.actuators}
+    act_by_id = {act.actuator_id: act for act in snapshot.actuators}
+    min_exhaust_pct = (
+        clamp_finite_float(cfg.min_exhaust_pct, minimum=0.0, maximum=100.0)
+        if targets.enforce_odor_negative_pressure
+        else 0.0
+    )
     drying_unhandled = _is_axis_unhandled(
         result,
         role=ActuatorRole.DEHUMIDIFIER,
@@ -304,6 +470,9 @@ def _build_climate_hint_context(
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
+        act_by_key=act_by_key,
+        act_by_id=act_by_id,
+        now_u=now_u,
     )
     cooling_unhandled = _is_axis_unhandled(
         result,
@@ -315,11 +484,22 @@ def _build_climate_hint_context(
         capacity_map=capacity_map,
         room_assist_active_roles=room_assist_active_roles,
         room_vent_boost_axis=room_vent_boost_axis,
+        act_by_key=act_by_key,
+        act_by_id=act_by_id,
+        now_u=now_u,
+    )
+    outdoor_temp = (
+        strict_finite_float(snapshot.outdoor.temperature_c)
+        if snapshot.outdoor is not None
+        else None
     )
     return _ClimateHintContext(
         air_temp_c=gm.air_temp_c,
+        relative_humidity_pct=gm.relative_humidity_pct,
         temp_err=errors.temp_err,
         rh_excess=errors.rh_excess,
+        mold_rh_excess=mold_rh_excess,
+        room_rh_excess=room_rh_excess,
         vpd_active=errors.vpd_active,
         vpd_err=errors.vpd_err,
         mold_risk=mold_risk,
@@ -329,11 +509,14 @@ def _build_climate_hint_context(
         window_contact_known=window_contact_known,
         room_quiet=room_quiet,
         ref_temp=ref_temp,
-        outdoor_temp=snapshot.outdoor.temperature_c if snapshot.outdoor is not None else None,
+        outdoor_temp=outdoor_temp,
         outdoor_feas=outdoor_feas,
         target_window_zone=ZoneKind.LUNG_ROOM if lung is not None else ZoneKind.GROWBOX,
         drying_unhandled=drying_unhandled,
         cooling_unhandled=cooling_unhandled,
+        act_by_key=act_by_key,
+        act_by_id=act_by_id,
+        now_u=now_u,
     )
 
 
@@ -365,7 +548,12 @@ def _maybe_open_window_dry_candidate(hctx: _ClimateHintContext) -> _CandidateHin
     ):
         return None
     ah_delta = round(abs(hctx.outdoor_feas.absolute_humidity_delta_g_m3), 1)
-    dry_metric = max(hctx.rh_excess, abs(hctx.vpd_err) * 20.0 if hctx.vpd_err < 0.0 else 0.0)
+    dry_metric = max(
+        hctx.rh_excess,
+        hctx.mold_rh_excess,
+        hctx.room_rh_excess,
+        abs(hctx.vpd_err) * 20.0 if hctx.vpd_err < 0.0 else 0.0,
+    )
     return _CandidateHint(
         code="open_window_dry",
         severity="warning" if (hctx.mold_risk or hctx.room_mold_breach) else "info",
@@ -373,7 +561,7 @@ def _maybe_open_window_dry_candidate(hctx: _ClimateHintContext) -> _CandidateHin
         expected_benefit_key="outdoor_ah_delta_g_m3" if ah_delta > 0.0 else None,
         expected_delta=ah_delta if ah_delta > 0.0 else None,
         window_contact_known=hctx.window_contact_known,
-        error_metric=dry_metric,
+        error_metric=dry_metric if dry_metric > 0.0 else None,
         improvement_threshold=_IMPROVE_RH_PCT,
     )
 
@@ -410,25 +598,20 @@ def _maybe_close_window_heat_candidate(hctx: _ClimateHintContext) -> _CandidateH
     if not (
         hctx.window_open
         and hctx.temp_err <= -CLIMATE_TEMP_ERR_TRIGGER_C
-        and (
-            hctx.outdoor_temp is None or hctx.ref_temp is None or hctx.outdoor_temp < hctx.ref_temp
-        )
+        and (hctx.outdoor_temp is None or hctx.outdoor_temp < hctx.ref_temp)
     ):
         return None
-    cold_delta = (
+    raw_delta = (
         round(hctx.ref_temp - hctx.outdoor_temp, 1)
-        if (
-            hctx.outdoor_temp is not None
-            and hctx.ref_temp is not None
-            and hctx.ref_temp > hctx.outdoor_temp
-        )
-        else None
+        if (hctx.outdoor_temp is not None and hctx.ref_temp > hctx.outdoor_temp)
+        else 0.0
     )
+    cold_delta = raw_delta if raw_delta > 0.0 else None
     return _CandidateHint(
         code="close_window_heat",
         severity="warning" if hctx.temp_err <= -_TEMP_ERR_URGENT_C else "info",
         target_zone=hctx.target_window_zone,
-        expected_benefit_key="outdoor_temp_delta_c" if cold_delta else None,
+        expected_benefit_key="outdoor_temp_delta_c" if cold_delta is not None else None,
         expected_delta=cold_delta,
         window_contact_known=True,
         error_metric=abs(hctx.temp_err),
@@ -492,13 +675,32 @@ def _evaluate_window_and_climate_candidates(
         candidates,
         snapshot=snapshot,
         result=result,
+        hctx=hctx,
         capacity_map=capacity_map,
-        temp_err=hctx.temp_err,
-        rh_excess=hctx.rh_excess,
-        cooling_unhandled=hctx.cooling_unhandled,
-        drying_unhandled=hctx.drying_unhandled,
     )
     return candidates
+
+
+def _is_tent_door_dark_blocked(snapshot: TickSnapshot, result: TickResult) -> bool:
+    """Return True when flowering dark-period guard forbids opening the tent door."""
+    targets = snapshot.targets
+    if not targets.dark_period_light_leak_guard:
+        return False
+    if not result.is_lights_on or result.status is ControllerStatus.PRE_DARK_PURGE:
+        return True
+    # Also block during pre-dark purge when Advisor mode or a P1/P2 status masks PRE_DARK_PURGE.
+    cfg = snapshot.config
+    photo_win, _, _, _ = evaluate_effective_photoperiod(
+        local_time=snapshot.local_time,
+        base_lights_on_time=result.completed_lights_on_time or cfg.lights_on_time,
+        shift=result.counters.lights_on_shift,
+        hours_on=targets.hours_on,
+        lock_light_off=targets.lock_light_off,
+        pre_dark_purge_minutes=cfg.pre_dark_purge_minutes,
+        local_dt=snapshot.local_dt,
+        now_utc=snapshot.now_utc,
+    )
+    return photo_win.is_lights_on == result.is_lights_on and photo_win.in_pre_dark_purge
 
 
 def _maybe_add_tent_door_candidate(
@@ -506,17 +708,12 @@ def _maybe_add_tent_door_candidate(
     *,
     snapshot: TickSnapshot,
     result: TickResult,
+    hctx: _ClimateHintContext,
     capacity_map: Mapping[str, CapacityState],
-    temp_err: float,
-    rh_excess: float,
-    cooling_unhandled: bool,
-    drying_unhandled: bool,
 ) -> None:
     """Add low-priority open-tent-door hint when room air helps and dark guard is inactive."""
     # Never suggest opening the tent door during guarded flowering dark periods or pre-dark purge.
-    if snapshot.targets.dark_period_light_leak_guard and (
-        not result.is_lights_on or result.status is ControllerStatus.PRE_DARK_PURGE
-    ):
+    if _is_tent_door_dark_blocked(snapshot, result):
         return
     if (
         snapshot.growbox.contact_open
@@ -524,17 +721,27 @@ def _maybe_add_tent_door_candidate(
         or "open_window_dry" in candidates
         or snapshot.lung_room is None
         or snapshot.lung_room.temperature_c is None
-        or result.growbox_metrics is None
     ):
         return
 
     cmds = result.planned_commands or result.commands
-    has_exhaust = any(c.role is ActuatorRole.EXHAUST_FAN for c in cmds)
+    has_exhaust = any(
+        c.role is ActuatorRole.EXHAUST_FAN
+        and not (
+            (act := _lookup_actuator(c, act_by_key=hctx.act_by_key, act_by_id=hctx.act_by_id))
+            is not None
+            and _is_actuator_excluded(act, hctx.now_u)
+        )
+        for c in cmds
+    )
+    exhaust_sat_s = result.counters.climate_loop.exhaust_saturated_seconds
     exhaust_constrained = (
         not has_exhaust
         or capacity_map.get(ActuatorRole.EXHAUST_FAN.value) in ("at_capacity", "user_limited")
-        or result.counters.climate_loop.exhaust_saturated_seconds
-        >= DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
+        or (
+            math.isfinite(exhaust_sat_s)
+            and exhaust_sat_s >= DEFAULT_EXHAUST_SATURATION_DEBOUNCE_SECONDS
+        )
     )
     if not exhaust_constrained:
         return
@@ -544,12 +751,12 @@ def _maybe_add_tent_door_candidate(
         source_temp_c=snapshot.lung_room.temperature_c,
         source_rh_pct=snapshot.lung_room.relative_humidity_pct,
         target_zone=ZoneKind.GROWBOX,
-        target_temp_c=result.growbox_metrics.air_temp_c,
-        target_rh_pct=result.growbox_metrics.relative_humidity_pct,
+        target_temp_c=hctx.air_temp_c,
+        target_rh_pct=hctx.relative_humidity_pct,
     )
     if (
-        temp_err >= _DOOR_TEMP_ERR_TRIGGER_C
-        and cooling_unhandled
+        hctx.temp_err >= _DOOR_TEMP_ERR_TRIGGER_C
+        and hctx.cooling_unhandled
         and room_feas.temp_axis_known
         and room_feas.can_cool_target
     ):
@@ -560,12 +767,12 @@ def _maybe_add_tent_door_candidate(
             target_zone=ZoneKind.GROWBOX,
             expected_benefit_key="room_temp_delta_c" if temp_delta > 0.0 else None,
             expected_delta=temp_delta if temp_delta > 0.0 else None,
-            error_metric=temp_err,
+            error_metric=hctx.temp_err,
             improvement_threshold=_IMPROVE_TEMP_C,
         )
     elif (
-        rh_excess >= _DOOR_RH_EXCESS_TRIGGER_PCT
-        and drying_unhandled
+        hctx.rh_excess >= _DOOR_RH_EXCESS_TRIGGER_PCT
+        and hctx.drying_unhandled
         and room_feas.humidity_axis_known
         and room_feas.can_dehumidify_target
     ):
@@ -576,7 +783,7 @@ def _maybe_add_tent_door_candidate(
             target_zone=ZoneKind.GROWBOX,
             expected_benefit_key="room_ah_delta_g_m3" if ah_delta > 0.0 else None,
             expected_delta=ah_delta if ah_delta > 0.0 else None,
-            error_metric=rh_excess,
+            error_metric=hctx.rh_excess,
             improvement_threshold=_IMPROVE_RH_PCT,
         )
 
@@ -611,7 +818,7 @@ def _evaluate_equipment_candidates(
             )
 
     wear_threshold = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * DEFAULT_ACTION_HINT_FILTER_WEAR_RATIO
-    replace_threshold = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * 0.95
+    replace_threshold = CARBON_FILTER_WEAR_RECOMMENDED_HOURS * _FILTER_REPLACE_HANDOFF_RATIO
     wear_hours = result.counters.carbon_filter_wear_hours
     # Hand off to the Tier-1 carbon_filter_replace alert at >= 95% wear to avoid duplication.
     if (
@@ -643,54 +850,112 @@ def _evaluate_irrigation_candidate(
     dry_zones = [z for z in irrigation_zones if z.needs_manual_watering]
     if not dry_zones:
         return None
-    names = ", ".join(z.name for z in dry_zones if z.name) or None
-    max_deficit = max(0.0, max(z.vwc_deficit_pct for z in dry_zones))
+    names = ", ".join(stripped for z in dry_zones if (stripped := z.name.strip())) or None
+    deficits = [
+        z.vwc_deficit_pct
+        for z in dry_zones
+        if math.isfinite(z.vwc_deficit_pct) and z.vwc_deficit_pct > 0.0
+    ]
+    max_deficit = max(deficits, default=0.0)
+    rounded_deficit = round(max_deficit, 1)
     return _CandidateHint(
         code="water_manually",
         severity="warning" if any(z.locked for z in dry_zones) else "info",
         target_zone=ZoneKind.GROWBOX,
-        expected_benefit_key="vwc_deficit_pct" if max_deficit > 0.0 else None,
-        expected_delta=round(max_deficit, 1) if max_deficit > 0.0 else None,
+        expected_benefit_key="vwc_deficit_pct" if rounded_deficit > 0.0 else None,
+        expected_delta=rounded_deficit if rounded_deficit > 0.0 else None,
         detail_target=names,
         error_metric=max_deficit if max_deficit > 0.0 else None,
         improvement_threshold=_IMPROVE_VWC_PCT,
     )
 
 
+@dataclass(slots=True)
+class _HintStateMaps:
+    """Mutable working maps assembled while reconciling ``ActionHintState``."""
+
+    pending: dict[str, float]
+    snooze: dict[str, datetime]
+    dismissed: set[str]
+    active_since: dict[str, datetime]
+    baseline: dict[str, float]
+    counts: dict[str, int]
+
+
+def _init_unmanaged_state_maps(
+    target_hints: ActionHintState,
+    *,
+    managed_set: frozenset[str],
+    now_u: datetime,
+) -> _HintStateMaps:
+    """Copy and sanitize state for hint codes outside ``managed_set``."""
+    snooze: dict[str, datetime] = {}
+    for code, until in target_hints.snoozed_until:
+        if (
+            code not in managed_set
+            and (norm := _normalize_snooze_until(until, now_u=now_u)) is not None
+        ):
+            snooze[code] = norm
+    return _HintStateMaps(
+        pending={
+            k: v
+            for k, v in target_hints.pending_seconds
+            if k not in managed_set and math.isfinite(v) and v > 0.0
+        },
+        snooze=snooze,
+        dismissed={k for k in target_hints.dismissed_codes if k not in managed_set},
+        active_since={
+            k: ensure_utc(v) for k, v in target_hints.active_since if k not in managed_set
+        },
+        baseline={
+            k: v
+            for k, v in target_hints.baseline_error
+            if k not in managed_set and math.isfinite(v)
+        },
+        counts={
+            k: v
+            for k, v in target_hints.counts
+            if k not in managed_set and is_strict_int(v) and v > 0
+        },
+    )
+
+
 def _evaluate_active_hint_window(
     cand: _CandidateHint,
     *,
-    now_utc: datetime,
+    now_u: datetime,
     was_active_since: datetime | None,
     prev_baseline: float | None,
-) -> tuple[bool, datetime, float | None, datetime | None]:
-    """Return ``(keep_active, next_since, next_baseline, cooldown_until)`` for effectiveness checks."""
+) -> tuple[datetime, float | None, datetime | None]:
+    """Return ``(next_since, next_baseline, cooldown_until)`` for effectiveness checks."""
+    error_metric = strict_finite_float(cand.error_metric)
+    rounded_error = round(error_metric, 3) if error_metric is not None else None
     if was_active_since is None:
-        return (
-            True,
-            now_utc,
-            (round(cand.error_metric, 3) if cand.error_metric is not None else None),
-            None,
-        )
-    elapsed_active = (now_utc - was_active_since).total_seconds()
+        return now_u, rounded_error, None
+
+    prev_since_u = ensure_utc(was_active_since)
+    baseline = strict_finite_float(prev_baseline)
+    elapsed_active = (now_u - prev_since_u).total_seconds()
+    # Re-anchor on backward clock steps or when an error metric first becomes available
+    # so the 30-min effectiveness window always measures a genuine forward interval.
+    if elapsed_active < 0.0:
+        return now_u, (baseline if baseline is not None else rounded_error), None
+    if baseline is None:
+        if rounded_error is not None:
+            return now_u, rounded_error, None
+        return prev_since_u, None, None
     if (
-        cand.error_metric is not None
-        and prev_baseline is not None
+        error_metric is not None
         and elapsed_active >= DEFAULT_ACTION_HINT_EFFECTIVENESS_WINDOW_SECONDS
     ):
-        if (prev_baseline - cand.error_metric) < cand.improvement_threshold:
-            cooldown_until = now_utc + timedelta(
+        if (baseline - error_metric) < cand.improvement_threshold:
+            cooldown_until = now_u + timedelta(
                 seconds=DEFAULT_ACTION_HINT_INEFFECTIVE_COOLDOWN_SECONDS
             )
-            return False, was_active_since, None, cooldown_until
+            return prev_since_u, None, cooldown_until
         # Making progress: roll baseline window forward for the next 30-min check.
-        return True, now_utc, round(cand.error_metric, 3), None
-    next_baseline = (
-        prev_baseline
-        if prev_baseline is not None
-        else (round(cand.error_metric, 3) if cand.error_metric is not None else None)
-    )
-    return True, was_active_since, next_baseline, None
+        return now_u, rounded_error, None
+    return prev_since_u, baseline, None
 
 
 def _reconcile_missing_candidate(
@@ -699,18 +964,23 @@ def _reconcile_missing_candidate(
     suppressed: bool,
     prev_dismissed: set[str],
     prev_pending_sec: float,
+    prev_active_since: datetime | None,
+    prev_baseline: float | None,
     safe_dt: float,
-    dismissed_set: set[str],
-    pending_map: dict[str, float],
+    state: _HintStateMaps,
 ) -> None:
     """Handle one managed hint code whose candidate is absent on this tick."""
     if suppressed:
         # Underlying fault remains active while masked by a higher-level status banner:
-        # preserve prior dismissal and freeze pending timer so toggling back won't re-emit.
+        # preserve prior dismissal, pending timer, and active baseline across banner toggles.
         if code in prev_dismissed:
-            dismissed_set.add(code)
-        if prev_pending_sec > 0.0:
-            pending_map[code] = prev_pending_sec
+            state.dismissed.add(code)
+        if math.isfinite(prev_pending_sec) and prev_pending_sec > 0.0:
+            state.pending[code] = min(prev_pending_sec, DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS)
+        if prev_active_since is not None:
+            state.active_since[code] = ensure_utc(prev_active_since)
+        if prev_baseline is not None and math.isfinite(prev_baseline):
+            state.baseline[code] = prev_baseline
         return
     # Condition cleared: decay timer at 2x speed and re-arm any prior dismissal.
     decayed, _ = advance_hysteresis_timer(
@@ -718,9 +988,96 @@ def _reconcile_missing_candidate(
         active=False,
         dt_seconds=safe_dt,
         threshold_seconds=DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
+        cap_seconds=DEFAULT_ACTION_HINT_PERSISTENCE_SECONDS,
     )
     if decayed > 0.0:
-        pending_map[code] = decayed
+        state.pending[code] = decayed
+
+
+def _reconcile_managed_code(
+    code: ActionHintCode,
+    *,
+    cand: _CandidateHint | None,
+    suppressed: bool,
+    prev_pending_sec: float,
+    prev_snooze_until: datetime | None,
+    prev_dismissed: set[str],
+    prev_active_since: datetime | None,
+    prev_baseline: float | None,
+    prev_count: int,
+    safe_dt: float,
+    now_u: datetime,
+    state: _HintStateMaps,
+) -> ActionHint | None:
+    """Reconcile timers, snoozes, dismissals, and effectiveness for one managed hint code."""
+    if is_strict_int(prev_count) and prev_count > 0:
+        state.counts[code] = prev_count
+    active_snooze = (
+        _normalize_snooze_until(prev_snooze_until, now_u=now_u)
+        if prev_snooze_until is not None
+        else None
+    )
+    if active_snooze is not None:
+        state.snooze[code] = active_snooze
+
+    if cand is None:
+        _reconcile_missing_candidate(
+            code,
+            suppressed=suppressed,
+            prev_dismissed=prev_dismissed,
+            prev_pending_sec=prev_pending_sec,
+            prev_active_since=prev_active_since,
+            prev_baseline=prev_baseline,
+            safe_dt=safe_dt,
+            state=state,
+        )
+        return None
+
+    if code in prev_dismissed:
+        state.dismissed.add(code)
+        return None
+    if active_snooze is not None:
+        return None
+
+    next_sec, reached = advance_hysteresis_timer(
+        prev_pending_sec,
+        active=True,
+        dt_seconds=safe_dt,
+        threshold_seconds=cand.persistence_seconds,
+        cap_seconds=cand.persistence_seconds,
+    )
+    if next_sec > 0.0:
+        state.pending[code] = next_sec
+    if not reached:
+        return None
+
+    since, next_baseline, cooldown_until = _evaluate_active_hint_window(
+        cand,
+        now_u=now_u,
+        was_active_since=prev_active_since,
+        prev_baseline=prev_baseline,
+    )
+    if cooldown_until is not None:
+        state.snooze[code] = cooldown_until
+        state.pending.pop(code, None)
+        return None
+
+    if prev_active_since is None:
+        state.counts[code] = state.counts.get(code, 0) + 1
+    state.active_since[code] = since
+    if next_baseline is not None:
+        state.baseline[code] = next_baseline
+
+    return ActionHint(
+        code=cand.code,
+        severity=cand.severity,
+        target_zone=cand.target_zone,
+        since_utc=since,
+        expected_benefit_key=cand.expected_benefit_key,
+        expected_delta=cand.expected_delta,
+        window_contact_known=cand.window_contact_known,
+        detail_target=cand.detail_target,
+    )
 
 
 def _reconcile_hint_codes(
@@ -734,20 +1091,17 @@ def _reconcile_hint_codes(
     dt_seconds: float,
 ) -> tuple[list[ActionHint], PersistentCounters]:
     """Advance hysteresis timers, dismissals, snoozes, and effectiveness cooldown checks."""
-    safe_dt = max(0.0, dt_seconds)
+    now_u = ensure_utc(now_utc)
+    safe_dt = clamp_finite_float(dt_seconds, minimum=0.0)
     managed_set = frozenset(managed_codes)
 
     # Preserve state for codes outside managed_set (taken from target_counters so staged
     # irrigation merge preserves climate codes updated earlier in the same tick).
-    target_hints = target_counters.action_hints
-    pending_map = {k: v for k, v in target_hints.pending_seconds if k not in managed_set}
-    snooze_map = {
-        k: v for k, v in target_hints.snoozed_until if k not in managed_set and v > now_utc
-    }
-    dismissed_set = {k for k in target_hints.dismissed_codes if k not in managed_set}
-    active_since_map = {k: v for k, v in target_hints.active_since if k not in managed_set}
-    baseline_map = {k: v for k, v in target_hints.baseline_error if k not in managed_set}
-    counts_map = {k: v for k, v in target_hints.counts if k not in managed_set}
+    state = _init_unmanaged_state_maps(
+        target_counters.action_hints,
+        managed_set=managed_set,
+        now_u=now_u,
+    )
 
     # Always read previous tick's baseline for managed_codes from snapshot.counters so
     # post-arbitration re-evaluation within the same tick never double-advances dt_seconds.
@@ -760,87 +1114,33 @@ def _reconcile_hint_codes(
     prev_counts = dict(prev_hints.counts)
 
     emitted: list[ActionHint] = []
-
     for code in managed_codes:
-        if (cnt := prev_counts.get(code, 0)) > 0:
-            counts_map[code] = cnt
-        snooze_until = prev_snooze.get(code)
-        snooze_active = snooze_until is not None and snooze_until > now_utc
-        if snooze_active and snooze_until is not None:
-            snooze_map[code] = snooze_until
-
-        cand = candidates.get(code)
-        if cand is None:
-            _reconcile_missing_candidate(
-                code,
-                suppressed=code in suppressed_codes,
-                prev_dismissed=prev_dismissed,
-                prev_pending_sec=prev_pending.get(code, 0.0),
-                safe_dt=safe_dt,
-                dismissed_set=dismissed_set,
-                pending_map=pending_map,
-            )
-            continue
-
-        if code in prev_dismissed:
-            dismissed_set.add(code)
-            continue
-        if snooze_active:
-            continue
-
-        next_sec, reached = advance_hysteresis_timer(
-            prev_pending.get(code, 0.0),
-            active=True,
-            dt_seconds=safe_dt,
-            threshold_seconds=cand.persistence_seconds,
-            cap_seconds=cand.persistence_seconds,
-        )
-        if next_sec > 0.0:
-            pending_map[code] = next_sec
-
-        was_active_since = prev_active_since.get(code)
-        if not reached:
-            continue
-
-        keep_active, since, next_baseline, cooldown_until = _evaluate_active_hint_window(
-            cand,
-            now_utc=now_utc,
-            was_active_since=was_active_since,
+        hint = _reconcile_managed_code(
+            code,
+            cand=candidates.get(code),
+            suppressed=code in suppressed_codes,
+            prev_pending_sec=prev_pending.get(code, 0.0),
+            prev_snooze_until=prev_snooze.get(code),
+            prev_dismissed=prev_dismissed,
+            prev_active_since=prev_active_since.get(code),
             prev_baseline=prev_baseline.get(code),
+            prev_count=prev_counts.get(code, 0),
+            safe_dt=safe_dt,
+            now_u=now_u,
+            state=state,
         )
-        if not keep_active and cooldown_until is not None:
-            snooze_map[code] = cooldown_until
-            pending_map.pop(code, None)
-            continue
-
-        if was_active_since is None:
-            counts_map[code] = counts_map.get(code, 0) + 1
-        active_since_map[code] = since
-        if next_baseline is not None:
-            baseline_map[code] = next_baseline
-
-        emitted.append(
-            ActionHint(
-                code=cand.code,
-                severity=cand.severity,
-                target_zone=cand.target_zone,
-                since_utc=since,
-                expected_benefit_key=cand.expected_benefit_key,
-                expected_delta=cand.expected_delta,
-                window_contact_known=cand.window_contact_known,
-                detail_target=cand.detail_target,
-            )
-        )
+        if hint is not None:
+            emitted.append(hint)
 
     updated = replace(
         target_counters,
         action_hints=ActionHintState(
-            pending_seconds=tuple(sorted((k, v) for k, v in pending_map.items() if v > 0.0)),
-            snoozed_until=tuple(sorted(snooze_map.items())),
-            dismissed_codes=tuple(sorted(dismissed_set)),
-            active_since=tuple(sorted(active_since_map.items())),
-            baseline_error=tuple(sorted(baseline_map.items())),
-            counts=tuple(sorted((k, v) for k, v in counts_map.items() if v > 0)),
+            pending_seconds=tuple(sorted((k, v) for k, v in state.pending.items() if v > 0.0)),
+            snoozed_until=tuple(sorted(state.snooze.items())),
+            dismissed_codes=tuple(sorted(state.dismissed)),
+            active_since=tuple(sorted(state.active_since.items())),
+            baseline_error=tuple(sorted(state.baseline.items())),
+            counts=tuple(sorted((k, v) for k, v in state.counts.items() if v > 0)),
         ),
     )
     return emitted, updated
@@ -854,7 +1154,7 @@ def compute_action_hints(
     room_vent_boost_axis: str | None = None,
 ) -> tuple[tuple[ActionHint, ...], PersistentCounters]:
     """Compute advisory live action hints and updated hint persistence counters."""
-    dt_seconds = capped_tick_dt_seconds(snapshot)
+    dt_seconds = _safe_tick_dt_seconds(snapshot)
     if _is_mode_or_phase_suppressed(snapshot):
         _, updated_counters = _reconcile_hint_codes(
             managed_codes=ACTION_HINT_CODES,
@@ -910,7 +1210,7 @@ def apply_irrigation_action_hints(
             return result
         return replace(result, action_hints=stripped, counters=frozen_counters)
 
-    dt_seconds = capped_tick_dt_seconds(snapshot)
+    dt_seconds = _safe_tick_dt_seconds(snapshot)
     candidates: dict[ActionHintCode, _CandidateHint] = {}
     if not _is_mode_or_phase_suppressed(snapshot):
         if (irr_cand := _evaluate_irrigation_candidate(snapshot, irrigation_zones)) is not None:
@@ -946,22 +1246,25 @@ def apply_action_hint_snooze(
         msg = f"Unknown action hint code '{code}'"
         raise ValueError(msg)
 
+    now_u = ensure_utc(now_utc)
     hints = counters.action_hints
-    pending_map = {k: v for k, v in hints.pending_seconds if k != code}
-    active_since_map = {k: v for k, v in hints.active_since if k != code}
-    baseline_map = {k: v for k, v in hints.baseline_error if k != code}
-    snooze_map = {k: v for k, v in hints.snoozed_until if v > now_utc}
+    pending_map = {
+        k: v for k, v in hints.pending_seconds if k != code and math.isfinite(v) and v > 0.0
+    }
+    active_since_map = {k: ensure_utc(v) for k, v in hints.active_since if k != code}
+    baseline_map = {k: v for k, v in hints.baseline_error if k != code and math.isfinite(v)}
+    snooze_map: dict[str, datetime] = {}
+    for k, v in hints.snoozed_until:
+        if (norm := _normalize_snooze_until(v, now_u=now_u)) is not None:
+            snooze_map[k] = norm
     dismissed_set = set(hints.dismissed_codes)
 
     if dismiss:
         dismissed_set.add(code)
         snooze_map.pop(code, None)
     else:
-        clamped_min = max(
-            DEFAULT_ACTION_HINT_MIN_SNOOZE_MINUTES,
-            min(DEFAULT_ACTION_HINT_MAX_SNOOZE_MINUTES, int(snooze_minutes)),
-        )
-        snooze_map[code] = now_utc + timedelta(minutes=clamped_min)
+        clamped_min = _sanitize_snooze_minutes(snooze_minutes)
+        snooze_map[code] = now_u + timedelta(minutes=clamped_min)
         dismissed_set.discard(code)
 
     return replace(
@@ -979,8 +1282,12 @@ def apply_action_hint_snooze(
 
 def count_climate_action_hints(action_hint_counts: Sequence[tuple[str, int]]) -> int:
     """Return total per-run trigger count of manual climate window/door action hints."""
-    return sum(
-        max(0, int(count))
-        for code, count in action_hint_counts
-        if code in _CLIMATE_ACTION_HINT_CODES
-    )
+    total = 0
+    for code, count in action_hint_counts:
+        if code not in _CLIMATE_ACTION_HINT_CODES:
+            continue
+        if is_strict_int(count):
+            total += max(0, count)
+        elif is_finite_number(count):
+            total += max(0, int(count))
+    return total

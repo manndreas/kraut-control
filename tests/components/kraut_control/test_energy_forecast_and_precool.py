@@ -1068,3 +1068,252 @@ def test_energy_forecast_edge_cases_dim_curve_linear_fit_and_drying_fallback() -
     assert proj_dry is not None
     assert proj_dry.assumed_remaining_days == 14
     assert proj_dry.phase_breakdown[0].projected_daily_kwh > 0.0
+
+
+def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hours() -> None:
+    """Non-finite autoflower hours fall back to 18 h; overrides clamp cleanly without -0.0."""
+    from custom_components.kraut_control.engine.energy_forecast import phase_light_schedule
+
+    # Non-finite autoflower hours fall back to DEFAULT_AUTOFLOWER_HOURS_ON (18.0 h)
+    for bad_hours in (math.nan, math.inf, -math.inf):
+        hours, intensity = phase_light_schedule(
+            GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.AUTOFLOWER,
+            autoflower_hours_on=bad_hours,
+        )
+        assert hours == 18.0
+        assert intensity == 100.0
+
+    # Non-finite overrides fall back to genetics / profile defaults
+    assert phase_light_schedule(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=20.0,
+        hours_on_override=math.nan,
+        intensity_override_pct=math.inf,
+    ) == (20.0, 100.0)
+
+    # Finite overrides clamp to [0, 24] / [0, 100] and normalize -0.0 to +0.0
+    h_neg_zero, i_neg_zero = phase_light_schedule(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        hours_on_override=-0.0,
+        intensity_override_pct=-0.0,
+    )
+    assert h_neg_zero == 0.0 and math.copysign(1.0, h_neg_zero) == 1.0
+    assert i_neg_zero == 0.0 and math.copysign(1.0, i_neg_zero) == 1.0
+    assert phase_light_schedule(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        hours_on_override=30.0,
+        intensity_override_pct=150.0,
+    ) == (24.0, 100.0)
+    assert phase_light_schedule(
+        GrowthPhase.DRYING,
+        genetics=GeneticsType.AUTOFLOWER,
+        hours_on_override=18.0,
+        intensity_override_pct=80.0,
+    ) == (0.0, 0.0)
+
+
+def test_dim_curve_inferred_baseline_uncertainty_sigma_and_flat_ols_fallback() -> None:
+    """Cover dim-curve baseline inference, role-split sigma, flat OLS var_x, and invalid curves."""
+    # Invalid-only dim curve returns None even at 0% intensity; bool entries are ignored
+    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 0.0) is None
+    assert interpolate_dim_curve_watts({True: 100.0, 50: True}, 50.0) is None
+    assert interpolate_dim_curve_watts(((50, 140.0), (100, 300.0)), 75.0) == pytest.approx(220.0)
+    zero_w = interpolate_dim_curve_watts({50: 140.0}, -0.0)
+    assert zero_w == 0.0 and math.copysign(1.0, zero_w) == 1.0
+    assert interpolate_dim_curve_watts({1: 1e308}, 100.0) is None
+
+    # Dim curve WITHOUT role_energy_kwh infers dim_baseline from cur_daily_kwh - lamp kWh
+    proj_dim_inferred = project_run_electricity_cost(
+        current_energy_kwh=12.0,
+        elapsed_hours=72.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        light_dim_curve=((30, 90.0), (100, 300.0)),
+    )
+    assert proj_dim_inferred is not None
+    assert proj_dim_inferred.forecast_method == "dim_curve"
+    assert any(seg.source == "dim_curve" for seg in proj_dim_inferred.phase_breakdown)
+
+    # Light-index method with measured role split uses narrower +-15% uncertainty than +-20%
+    proj_uncalibrated = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    proj_role_split = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        role_energy_kwh=(
+            ("grow_light", 15.0),
+            ("exhaust_fan", 5.0),
+            ("", 9.0),
+            ("other", -1.0),
+            ("heater", math.nan),
+        ),
+    )
+    assert proj_uncalibrated is not None and proj_role_split is not None
+    assert proj_role_split.forecast_method == "light_index"
+    band_uncal = (
+        proj_uncalibrated.projected_total_cost_high - proj_uncalibrated.projected_total_cost
+    )
+    band_role = proj_role_split.projected_total_cost_high - proj_role_split.projected_total_cost
+    assert band_role < band_uncal
+
+    # >= 2 OLS points with identical light index (var_x == 0 < 0.5) fall back to light-share split
+    proj_flat_two_points = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=120.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        phase_energy_kwh=12.0,
+        phase_energy_hours=48.0,
+        completed_phase_rates={"early_veg": 6.0},
+    )
+    assert proj_flat_two_points is not None
+    assert proj_flat_two_points.forecast_method == "phase_history"
+    assert proj_flat_two_points.projected_total_kwh >= 30.0
+
+    # Zero / negative tariff stays finite with 0.0 projected cost; CURING >= 1h computes avg daily
+    proj_free = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=-0.0,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    assert proj_free is not None
+    assert proj_free.projected_total_cost == 0.0
+    assert math.copysign(1.0, proj_free.projected_total_cost) == 1.0
+    assert proj_free.projected_total_kwh > 20.0
+
+    proj_curing_24h = project_run_electricity_cost(
+        current_energy_kwh=24.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    assert proj_curing_24h is not None
+    assert proj_curing_24h.avg_daily_kwh == 12.0
+    assert proj_curing_24h.avg_daily_cost == 3.6
+
+
+def test_energy_forecast_overflow_and_non_finite_guards() -> None:
+    """Extreme finite inputs must never leak inf or NaN through forecast outputs."""
+    # CURING cost overflow -> None
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=1e308,
+            elapsed_hours=48.0,
+            price_per_kwh=10.0,
+            phase=GrowthPhase.CURING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+
+    # Active run_avg_daily_kwh overflow (1e308 over 1h) -> None
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=1e308,
+            elapsed_hours=1.0,
+            min_warmup_hours=1.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+
+    # Segment / total overflow (including price == 0.0 where inf * 0.0 would be NaN) -> None
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=10.0,
+            elapsed_hours=48.0,
+            price_per_kwh=0.0,
+            phase=GrowthPhase.SEEDLING,
+            genetics=GeneticsType.PHOTOPERIOD,
+            prior_phase_rates={"early_flower": 1e308},
+        )
+        is None
+    )
+
+    # OLS cov_xy / slope overflow falls back cleanly to light-share split
+    proj_ols_overflow = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        completed_phase_rates={"seedling": 1e307, "early_veg": 1e308},
+    )
+    assert proj_ols_overflow is not None
+    assert math.isfinite(proj_ols_overflow.projected_total_kwh)
+    assert math.isfinite(proj_ols_overflow.projected_total_cost)
+
+    # Huge daily kWh with tiny light index triggers light-share slope overflow fallback safely
+    proj_slope_overflow = project_run_electricity_cost(
+        current_energy_kwh=1e307,
+        elapsed_hours=24.0,
+        price_per_kwh=0.0,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=14,
+        phase_plan={"drying": 14},
+    )
+    assert proj_slope_overflow is not None
+    assert math.isfinite(proj_slope_overflow.projected_total_kwh)
+
+    proj_tiny_li_slope = project_run_electricity_cost(
+        current_energy_kwh=1e305,
+        elapsed_hours=24.0,
+        price_per_kwh=0.0,
+        phase=GrowthPhase.LATE_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=7,
+        phase_plan={"late_flower": 7, "drying": 1},
+        active_hours_on=0.01,
+        active_light_intensity_pct=1.0,  # cur_light_index = 0.0001 -> slope overflows to inf
+        role_energy_kwh=(("grow_light", 1e308), ("exhaust_fan", 1e308)),
+    )
+    assert proj_tiny_li_slope is not None
+    assert math.isfinite(proj_tiny_li_slope.projected_total_kwh)
+
+    # Dim-curve upward extrapolation overflow falls back cleanly without inf
+    proj_dim_overflow = project_run_electricity_cost(
+        current_energy_kwh=10.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.SEEDLING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        light_dim_curve={1: 1e308},
+    )
+    assert proj_dim_overflow is not None
+    assert proj_dim_overflow.forecast_method == "light_index"
+    assert math.isfinite(proj_dim_overflow.projected_total_cost)
+
+    # Overflowing direct phase rate falls back cleanly to run average
+    proj_direct_overflow = project_run_electricity_cost(
+        current_energy_kwh=10.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=1e308,
+        phase_energy_hours=12.0,
+    )
+    assert proj_direct_overflow is not None
+    assert math.isfinite(proj_direct_overflow.projected_total_kwh)

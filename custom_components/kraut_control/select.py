@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Final
 
+from homeassistant.components.select import DOMAIN as SELECT_DOMAIN
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -12,6 +14,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .advisors.capabilities import has_dimmable_grow_light
+from .coercion import opt_str
 from .const import CONF_PPFD_SENSOR, DOMAIN
 from .coordinator import KrautControlCoordinator
 from .engine import LightIntensityMode, OperatingMode
@@ -19,7 +22,79 @@ from .entity import KrautControlEntity, KrautControlOptionEntity
 from .models import KrautControlConfigEntry
 from .settings_catalog import get_setting_spec
 
-PARALLEL_UPDATES = 0
+__all__ = [
+    "PARALLEL_UPDATES",
+    "SELECT_DESCRIPTIONS",
+    "KrautControlConfigSelect",
+    "KrautControlGrowthPhaseSelect",
+    "KrautControlOperatingModeSelect",
+    "KrautControlSelectDescription",
+    "async_setup_entry",
+]
+
+PARALLEL_UPDATES: Final = 0
+
+_LIGHT_INTENSITY_OPTIONS: Final[tuple[str, ...]] = get_setting_spec("light_intensity_mode").options
+_LIGHT_INTENSITY_OPTIONS_WITHOUT_PPFD: Final[tuple[str, ...]] = tuple(
+    opt for opt in _LIGHT_INTENSITY_OPTIONS if opt != LightIntensityMode.PPFD_TARGET.value
+)
+
+
+def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
+    """Default capability predicate for unconditionally available select entities."""
+    return True
+
+
+def _canonical_str(value: object) -> str | None:
+    """Return a plain ``str`` for ``str``/``StrEnum`` values, or ``None`` for non-strings."""
+    # Use str.__str__ so legacy (str, Enum) subclasses yield their value instead of "Cls.MEMBER".
+    return str.__str__(value) if isinstance(value, str) else None
+
+
+def _parse_operating_mode(option: object) -> OperatingMode | None:
+    """Parse ``option`` into an ``OperatingMode``, returning ``None`` on invalid input."""
+    raw = _canonical_str(option)
+    if raw is None:
+        return None
+    try:
+        return OperatingMode(raw)
+    except ValueError:
+        return None
+
+
+def _invalid_option_error(
+    coordinator: KrautControlCoordinator,
+    *,
+    translation_key: str,
+    option: object,
+) -> ServiceValidationError:
+    """Build a translated ``ServiceValidationError`` for an unsupported select option."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=translation_key,
+        translation_placeholders={
+            "growbox": coordinator.growbox_display_name(),
+            "option": str(option),
+        },
+    )
+
+
+def _invalid_growth_phase_error(
+    entity: KrautControlGrowthPhaseSelect,
+    *,
+    option: object,
+    valid_options: list[str],
+) -> ServiceValidationError:
+    """Build a core-select validation error matching ``SelectEntity._valid_option_or_raise``."""
+    return ServiceValidationError(
+        translation_domain=SELECT_DOMAIN,
+        translation_key="not_valid_option",
+        translation_placeholders={
+            "entity_id": entity.entity_id or entity.coordinator.growbox_display_name(),
+            "option": str(option),
+            "options": ", ".join(valid_options),
+        },
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -30,15 +105,14 @@ class KrautControlSelectDescription(SelectEntityDescription):
     default_value: str
     error_translation_key: str
     options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None
-    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
 
 
 def _light_intensity_options(coordinator: KrautControlCoordinator) -> list[str]:
     """Return available light intensity modes (unlocks PPFD mode when sensor exists)."""
-    opts = list(get_setting_spec("light_intensity_mode").options)
-    if not coordinator.entry.options.get(CONF_PPFD_SENSOR):
-        return [opt for opt in opts if opt != LightIntensityMode.PPFD_TARGET.value]
-    return opts
+    if opt_str(coordinator.entry.options.get(CONF_PPFD_SENSOR)) is None:
+        return list(_LIGHT_INTENSITY_OPTIONS_WITHOUT_PPFD)
+    return list(_LIGHT_INTENSITY_OPTIONS)
 
 
 def _catalog_select(
@@ -46,7 +120,7 @@ def _catalog_select(
     *,
     error_translation_key: str,
     options_fn: Callable[[KrautControlCoordinator], list[str]] | None = None,
-    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported,
 ) -> KrautControlSelectDescription:
     """Build a select description deriving option key, options, and default from the catalog."""
     spec = get_setting_spec(key)
@@ -63,7 +137,7 @@ def _catalog_select(
     )
 
 
-SELECT_DESCRIPTIONS: tuple[KrautControlSelectDescription, ...] = (
+SELECT_DESCRIPTIONS: Final[tuple[KrautControlSelectDescription, ...]] = (
     _catalog_select(
         "manual_target_mode",
         error_translation_key="invalid_manual_target_mode",
@@ -72,6 +146,7 @@ SELECT_DESCRIPTIONS: tuple[KrautControlSelectDescription, ...] = (
         "light_intensity_mode",
         error_translation_key="invalid_light_intensity_mode",
         options_fn=_light_intensity_options,
+        # Keep direct reference to has_dimmable_grow_light; entity_cleanup matches it by identity.
         capability_fn=has_dimmable_grow_light,
     ),
 )
@@ -98,7 +173,7 @@ async def async_setup_entry(
 
 
 class KrautControlOperatingModeSelect(KrautControlEntity, SelectEntity):
-    """Primary selector switching between Autopilot, Advisor (Shadow), and Standby."""
+    """Primary selector switching between Autopilot, Manual, Advisor (Shadow), and Standby."""
 
     _attr_translation_key = "operating_mode"
 
@@ -113,17 +188,13 @@ class KrautControlOperatingModeSelect(KrautControlEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Change the growbox operating mode."""
-        try:
-            mode = OperatingMode(option)
-        except ValueError as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
+        mode = _parse_operating_mode(option)
+        if mode is None:
+            raise _invalid_option_error(
+                self.coordinator,
                 translation_key="invalid_operating_mode",
-                translation_placeholders={
-                    "growbox": self.coordinator.growbox_display_name(),
-                    "option": str(option),
-                },
-            ) from err
+                option=option,
+            )
         await self.coordinator.async_set_operating_mode(mode)
 
 
@@ -147,7 +218,23 @@ class KrautControlGrowthPhaseSelect(KrautControlEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Activate the selected lifecycle phase or custom recipe."""
-        await self.coordinator.async_select_phase_option(option)
+        valid_options = self.options
+        value = _canonical_str(option)
+        if value is None or value not in valid_options:
+            raise _invalid_growth_phase_error(
+                self,
+                option=option,
+                valid_options=valid_options,
+            )
+        try:
+            await self.coordinator.async_select_phase_option(value)
+        except ValueError as err:
+            # Handle TOCTOU removal of a custom recipe between options check and tick_lock.
+            raise _invalid_growth_phase_error(
+                self,
+                option=option,
+                valid_options=self.options,
+            ) from err
 
 
 class KrautControlConfigSelect(KrautControlOptionEntity, SelectEntity):
@@ -172,26 +259,26 @@ class KrautControlConfigSelect(KrautControlOptionEntity, SelectEntity):
     def options(self) -> list[str]:
         """Return available options (honoring optional dynamic capability filters)."""
         if self.entity_description.options_fn is not None:
-            return self.entity_description.options_fn(self.coordinator)
+            return list(self.entity_description.options_fn(self.coordinator))
         return list(self.entity_description.options or ())
 
     @property
-    def current_option(self) -> str:
-        """Return the stored option, falling back to default if its backing sensor vanished."""
-        raw = str(self._read_raw_value())
-        if raw in self.options:
+    def current_option(self) -> str | None:
+        """Return the active option, falling back to default when stored data is invalid/stale."""
+        options = self.options
+        raw = _canonical_str(self._read_raw_value())
+        if raw is not None and raw in options:
             return raw
-        return self.entity_description.default_value
+        default = self.entity_description.default_value
+        return default if default in options else None
 
     async def async_select_option(self, option: str) -> None:
         """Persist the selected option without reloading the entry."""
-        if option not in self.options:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
+        value = _canonical_str(option)
+        if value is None or value not in self.options:
+            raise _invalid_option_error(
+                self.coordinator,
                 translation_key=self.entity_description.error_translation_key,
-                translation_placeholders={
-                    "growbox": self.coordinator.growbox_display_name(),
-                    "option": str(option),
-                },
+                option=option,
             )
-        await self._async_write_value(option)
+        await self._async_write_value(value)

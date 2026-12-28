@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Final
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -18,15 +18,20 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .bindings import has_role_binding
+from .coercion import dt_to_iso, ensure_utc, opt_str, strict_finite_float
 from .const import (
     CONF_EC_SENSOR,
     CONF_PH_SENSOR,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .coordinator.formatting import format_action_hint, format_mold_alert_detail
 from .coordinator.read_models import (
+    MoldAssessment,
     assess_growbox_mold,
     assess_lung_room_mold,
     device_fault_active,
@@ -36,20 +41,78 @@ from .coordinator.read_models import (
     reservoir_drift_state,
     sensor_degraded_active,
 )
-from .engine import ActuatorRole
+from .engine import ActuatorRole, HarvestReadinessEvaluation
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
 
-PARALLEL_UPDATES = 0
+__all__ = (
+    "CURING_BURP_DESCRIPTION",
+    "GROWBOX_BINARY_SENSOR_DESCRIPTIONS",
+    "IRRIGATION_LOCKOUT_DESCRIPTION",
+    "IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION",
+    "KrautControlBinarySensor",
+    "KrautControlBinarySensorDescription",
+    "KrautControlSubentryBinarySensor",
+    "KrautControlSubentryBinarySensorDescription",
+    "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
+    "PARALLEL_UPDATES",
+    "async_setup_entry",
+)
+
+PARALLEL_UPDATES: Final = 0
+
+_AT_CAPACITY_STATE: Final = "at_capacity"
+_LUNG_ROOM_MODEL: Final = "Coupled Lung Room"
+_CURING_CONTAINER_MODEL: Final = "Curing Container Monitor"
+_IRRIGATION_ZONE_MODEL: Final = "Modular Irrigation Zone"
+_RESERVOIR_SENSOR_KEYS: Final[tuple[str, ...]] = (
+    CONF_EC_SENSOR,
+    CONF_PH_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
+)
 
 
-def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    mold = assess_growbox_mold(coord.data)
+def _always_supported(_coord: KrautControlCoordinator) -> bool:
+    """Default capability gate for unconditionally created growbox binary sensors."""
+    return True
+
+
+def _coordinator_language(coord: KrautControlCoordinator) -> str:
+    """Resolve the normalized Home Assistant UI language for ``coord``."""
+    return normalize_language(opt_str(getattr(coord.hass.config, "language", None)))
+
+
+def _round_finite(value: object, *, decimals: int = 1) -> float | None:
+    """Round a finite numeric value and canonicalize ``-0.0``, or return ``None``."""
+    parsed = strict_finite_float(value)
+    if parsed is None:
+        return None
+    return round(parsed, decimals) + 0.0
+
+
+def _has_dark_period_light_leak_capability(coord: KrautControlCoordinator) -> bool:
+    """Return True when a door sensor or grow-light binding can report dark-period leaks."""
+    return opt_str(coord.entry.options.get(CONF_TENT_DOOR_SENSOR)) is not None or has_role_binding(
+        coord.entry.data, ActuatorRole.GROW_LIGHT
+    )
+
+
+def _has_reservoir_sensor(subentry_data: Mapping[str, object]) -> bool:
+    """Return True when an irrigation zone configures at least one reservoir sensor."""
+    return any(opt_str(subentry_data.get(key)) is not None for key in _RESERVOIR_SENSOR_KEYS)
+
+
+def _mold_risk_attributes(
+    mold: MoldAssessment | None,
+    *,
+    lang: str,
+    include_dew_point_spread: bool,
+) -> dict[str, object]:
+    """Build localized mold/condensation diagnostic attributes with finite rounding."""
     if mold is None:
         return {}
-    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
-    return {
+    attrs: dict[str, object] = {
         "detail": format_mold_alert_detail(
             lang=lang,
             rh_pct=mold.rh_pct,
@@ -58,15 +121,41 @@ def _condensation_risk_attributes(coord: KrautControlCoordinator) -> Mapping[str
             dew_point_spread_c=mold.dew_point_spread_c,
             min_dew_point_spread_c=mold.min_dew_point_spread_c,
         ),
-        "relative_humidity_pct": round(mold.rh_pct, 1),
-        "max_rh_pct": round(mold.max_rh_pct, 1),
-        "dew_point_spread_c": round(mold.dew_point_spread_c, 1),
+        "relative_humidity_pct": _round_finite(mold.rh_pct),
+        "max_rh_pct": _round_finite(mold.max_rh_pct),
     }
+    if include_dew_point_spread:
+        attrs["dew_point_spread_c"] = _round_finite(mold.dew_point_spread_c)
+    return attrs
 
 
-def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    data = coord.data
-    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
+def _condensation_risk_is_on(data: GrowboxCoordinatorData) -> bool | None:
+    """Return True when tent mold/condensation risk is active, or None without metrics."""
+    mold = assess_growbox_mold(data)
+    return mold.at_risk if mold is not None else None
+
+
+def _condensation_risk_attributes(coord: KrautControlCoordinator) -> dict[str, object]:
+    """Build localized tent mold/condensation diagnostic attributes."""
+    if (data := coord.data) is None:
+        return {}
+    return _mold_risk_attributes(
+        assess_growbox_mold(data),
+        lang=_coordinator_language(coord),
+        include_dew_point_spread=True,
+    )
+
+
+def _dark_period_light_leak_is_on(data: GrowboxCoordinatorData) -> bool:
+    """Return True when dark-period light-leak safety events are active."""
+    return bool(light_leak_codes(data))
+
+
+def _device_fault_attributes(coord: KrautControlCoordinator) -> dict[str, object] | None:
+    """Build localized device/sensor fault diagnostic attributes."""
+    if (data := coord.data) is None:
+        return None
+    lang = _coordinator_language(coord)
     reasons = list(data.device_fault_reasons)
     summary = ", ".join(t_or(lang, f"logbook.reasons.{reason}", reason) for reason in reasons)
     return {
@@ -76,24 +165,61 @@ def _device_fault_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any
     }
 
 
-def _actuator_at_capacity_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    states = dict(coord.data.result.capacity_states)
+def _drying_equilibrium_ready_is_on(data: GrowboxCoordinatorData) -> bool:
+    """Return True when the drying equilibrium readiness gate has been reached."""
+    return bool(data.result.drying_equilibrium_reached)
+
+
+def _actuator_at_capacity_is_on(data: GrowboxCoordinatorData) -> bool:
+    """Return True when any tracked actuator role is currently saturated at capacity."""
+    return any(state == _AT_CAPACITY_STATE for _, state in data.result.capacity_states)
+
+
+def _actuator_at_capacity_attributes(
+    coord: KrautControlCoordinator,
+) -> dict[str, object] | None:
+    """Build capacity-state breakdown attributes across tracked actuator roles."""
+    if (data := coord.data) is None:
+        return None
+    states = dict(data.result.capacity_states)
     return {
-        "at_capacity_roles": [role for role, state in states.items() if state == "at_capacity"],
+        "at_capacity_roles": [
+            role for role, state in states.items() if state == _AT_CAPACITY_STATE
+        ],
         "capacity_states": states,
     }
 
 
-def _action_hint_active_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
-    hints = [format_action_hint(hint, lang=lang) for hint in coord.data.result.action_hints]
+def _action_hint_active_is_on(data: GrowboxCoordinatorData) -> bool:
+    """Return True when at least one engine action hint is currently active."""
+    return bool(data.result.action_hints)
+
+
+def _action_hint_active_attributes(
+    coord: KrautControlCoordinator,
+) -> dict[str, object] | None:
+    """Build localized active action-hint list and code summary attributes."""
+    if (data := coord.data) is None:
+        return None
+    lang = _coordinator_language(coord)
+    hints = [format_action_hint(hint, lang=lang) for hint in data.result.action_hints]
     return {
-        "hint_codes": [h["code"] for h in hints],
+        "hint_codes": [hint["code"] for hint in hints],
         "active_hints": hints,
     }
 
 
-def _phase_plan_due_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
+def _phase_plan_due_is_on(coord: KrautControlCoordinator) -> bool | None:
+    """Return True when the active phase has exceeded its planned duration."""
+    if coord.data is None:
+        return None
+    return evaluate_phase_plan_status(coord).due
+
+
+def _phase_plan_due_attributes(coord: KrautControlCoordinator) -> dict[str, object] | None:
+    """Build phase-plan progress and overdue-day diagnostic attributes."""
+    if coord.data is None:
+        return None
     plan_status = evaluate_phase_plan_status(coord)
     return {
         "active_phase": coord.stored_state.active_phase.value,
@@ -104,30 +230,36 @@ def _phase_plan_due_attributes(coord: KrautControlCoordinator) -> Mapping[str, A
     }
 
 
-def _harvest_slot_open_state(coord: KrautControlCoordinator) -> bool:
-    now_utc = coord.data.snapshot.now_utc
-    local_dt = coord.data.snapshot.local_dt or dt_util.as_local(now_utc)
-    is_open, _ = is_harvest_slot_open_one_shot(coord, now_utc=now_utc, local_dt=local_dt)
-    return is_open
+def _evaluate_harvest_slot(
+    coord: KrautControlCoordinator,
+) -> tuple[bool, HarvestReadinessEvaluation] | None:
+    """Evaluate the one-shot harvest slot window using the latest snapshot timestamps."""
+    if (data := coord.data) is None:
+        return None
+    now_utc = ensure_utc(data.snapshot.now_utc)
+    local_dt = data.snapshot.local_dt or dt_util.as_local(now_utc)
+    return is_harvest_slot_open_one_shot(coord, now_utc=now_utc, local_dt=local_dt)
 
 
-def _harvest_slot_open_attributes(coord: KrautControlCoordinator) -> Mapping[str, Any]:
-    now_utc = coord.data.snapshot.now_utc
-    local_dt = coord.data.snapshot.local_dt or dt_util.as_local(now_utc)
-    _, ev = is_harvest_slot_open_one_shot(coord, now_utc=now_utc, local_dt=local_dt)
+def _harvest_slot_open_state(coord: KrautControlCoordinator) -> bool | None:
+    """Return True while the latched one-shot advisory harvest slot window is open."""
+    evaluated = _evaluate_harvest_slot(coord)
+    return evaluated[0] if evaluated is not None else None
+
+
+def _harvest_slot_open_attributes(
+    coord: KrautControlCoordinator,
+) -> dict[str, object] | None:
+    """Build advisory harvest-slot window and target-day diagnostic attributes."""
+    evaluated = _evaluate_harvest_slot(coord)
+    if evaluated is None:
+        return None
+    _, ev = evaluated
     return {
         "harvest_ready_marked": ev.harvest_ready_marked,
         "harvest_slot_preference": ev.slot_window.preference,
-        "slot_start_utc": (
-            ev.slot_window.window_start_utc.isoformat()
-            if ev.slot_window.window_start_utc is not None
-            else None
-        ),
-        "slot_end_utc": (
-            ev.slot_window.window_end_utc.isoformat()
-            if ev.slot_window.window_end_utc is not None
-            else None
-        ),
+        "slot_start_utc": dt_to_iso(ev.slot_window.window_start_utc),
+        "slot_end_utc": dt_to_iso(ev.slot_window.window_end_utc),
         "reference_basis": ev.reference_basis,
         "current_day": ev.current_day,
         "window_start_day": ev.window_start_day,
@@ -137,36 +269,31 @@ def _harvest_slot_open_attributes(coord: KrautControlCoordinator) -> Mapping[str
 
 
 def _lung_room_mold_risk_attributes(
-    coord: KrautControlCoordinator, _subentry_id: str
-) -> Mapping[str, Any]:
-    mold = assess_lung_room_mold(coord.data)
-    if mold is None:
+    coord: KrautControlCoordinator,
+    _subentry_id: str,
+) -> dict[str, object]:
+    """Build localized Lung-Room mold/condensation diagnostic attributes."""
+    if (data := coord.data) is None:
         return {}
-    lang = normalize_language(getattr(coord.hass.config, "language", "en"))
-    return {
-        "detail": format_mold_alert_detail(
-            lang=lang,
-            rh_pct=mold.rh_pct,
-            max_rh_pct=mold.max_rh_pct,
-            condensation_risk=mold.condensation_risk,
-            dew_point_spread_c=mold.dew_point_spread_c,
-            min_dew_point_spread_c=mold.min_dew_point_spread_c,
-        ),
-        "relative_humidity_pct": round(mold.rh_pct, 1),
-        "max_rh_pct": round(mold.max_rh_pct, 1),
-    }
+    return _mold_risk_attributes(
+        assess_lung_room_mold(data),
+        lang=_coordinator_language(coord),
+        include_dew_point_spread=False,
+    )
 
 
 def _curing_burp_is_on(data: GrowboxCoordinatorData, subentry_id: str) -> bool | None:
+    """Return True when the curing jar exceeds its burp threshold, or None without valid RH."""
     for jar in data.snapshot.curing_containers:
         if jar.container_id == subentry_id:
-            if jar.humidity_pct is None:
+            if strict_finite_float(jar.humidity_pct) is None:
                 return None
             return subentry_id in data.result.curing_burp_container_ids
     return None
 
 
 def _irrigation_lockout_is_on(data: GrowboxCoordinatorData, subentry_id: str) -> bool | None:
+    """Return True when the irrigation zone has a latched safety lockout."""
     rt = data.irrigation_zones.get(subentry_id)
     if rt is None:
         return None
@@ -174,6 +301,7 @@ def _irrigation_lockout_is_on(data: GrowboxCoordinatorData, subentry_id: str) ->
 
 
 def _irrigation_drift_is_on(data: GrowboxCoordinatorData, subentry_id: str) -> bool | None:
+    """Return True when reservoir EC/pH/water-temp drift is active, or None if offline."""
     rt = data.irrigation_zones.get(subentry_id)
     if rt is None:
         return None
@@ -181,18 +309,28 @@ def _irrigation_drift_is_on(data: GrowboxCoordinatorData, subentry_id: str) -> b
 
 
 def _lung_room_mold_is_on(data: GrowboxCoordinatorData, _subentry_id: str) -> bool | None:
+    """Return True when Lung-Room mold/condensation risk is active, or None without metrics."""
     mold = assess_lung_room_mold(data)
     return mold.at_risk if mold is not None else None
 
 
 @dataclass(frozen=True, kw_only=True)
 class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
-    """Declarative binary sensor description."""
+    """Declarative growbox binary sensor description."""
 
-    is_on_fn: Callable[[GrowboxCoordinatorData], bool | None]
+    is_on_fn: Callable[[GrowboxCoordinatorData], bool | None] | None = None
     coord_is_on_fn: Callable[[KrautControlCoordinator], bool | None] | None = None
-    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
-    extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, Any]] | None = None
+    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
+    extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, object] | None] | None = None
+
+    def __post_init__(self) -> None:
+        """Require exactly one of ``is_on_fn`` or ``coord_is_on_fn``."""
+        if (self.is_on_fn is None) == (self.coord_is_on_fn is None):
+            msg = (
+                f"Binary sensor description {self.key!r} must set exactly one of "
+                "is_on_fn or coord_is_on_fn"
+            )
+            raise ValueError(msg)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -201,18 +339,21 @@ class KrautControlSubentryBinarySensorDescription(BinarySensorEntityDescription)
 
     subentry_model: str
     is_on_fn: Callable[[GrowboxCoordinatorData, str], bool | None]
-    extra_attrs_fn: Callable[[KrautControlCoordinator, str], Mapping[str, Any]] | None = None
+    subentry_type: str | None = None
+    extra_attrs_fn: Callable[[KrautControlCoordinator, str], Mapping[str, object] | None] | None = (
+        None
+    )
 
 
-# Entity keys are matched by unique_id suffix in trigger.py/condition.py, and capability gates
+# Entity keys are matched by unique_id suffix in automation.py, and capability gates
 # drive entity_cleanup.cleanup_orphaned_capability_entities (derived from these descriptions).
-GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, ...] = (
+GROWBOX_BINARY_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlBinarySensorDescription, ...]] = (
     KrautControlBinarySensorDescription(
         key="condensation_risk",
         translation_key="condensation_risk",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: m.at_risk if (m := assess_growbox_mold(d)) is not None else None,
+        is_on_fn=_condensation_risk_is_on,
         extra_attrs_fn=_condensation_risk_attributes,
     ),
     KrautControlBinarySensorDescription(
@@ -220,11 +361,8 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         translation_key="dark_period_light_leak",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        capability_fn=lambda c: bool(
-            c.entry.options.get(CONF_TENT_DOOR_SENSOR)
-            or has_role_binding(c.entry.data, ActuatorRole.GROW_LIGHT)
-        ),
-        is_on_fn=lambda d: bool(light_leak_codes(d)),
+        capability_fn=_has_dark_period_light_leak_capability,
+        is_on_fn=_dark_period_light_leak_is_on,
     ),
     KrautControlBinarySensorDescription(
         key="sensor_degraded",
@@ -245,74 +383,93 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: tuple[KrautControlBinarySensorDescription, .
         key="drying_equilibrium_ready",
         translation_key="drying_equilibrium_ready",
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: d.result.drying_equilibrium_reached,
+        is_on_fn=_drying_equilibrium_ready_is_on,
     ),
     KrautControlBinarySensorDescription(
         key="actuator_at_capacity",
         translation_key="actuator_at_capacity",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: any(state == "at_capacity" for _, state in d.result.capacity_states),
+        is_on_fn=_actuator_at_capacity_is_on,
         extra_attrs_fn=_actuator_at_capacity_attributes,
     ),
     KrautControlBinarySensorDescription(
         key="action_hint_active",
         translation_key="action_hint_active",
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda d: bool(d.result.action_hints),
+        is_on_fn=_action_hint_active_is_on,
         extra_attrs_fn=_action_hint_active_attributes,
     ),
     KrautControlBinarySensorDescription(
         key="phase_plan_due",
         translation_key="phase_plan_due",
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda _d: False,
-        coord_is_on_fn=lambda c: evaluate_phase_plan_status(c).due,
+        coord_is_on_fn=_phase_plan_due_is_on,
         extra_attrs_fn=_phase_plan_due_attributes,
     ),
     KrautControlBinarySensorDescription(
         key="harvest_slot_open",
         translation_key="harvest_slot_open",
         entity_category=EntityCategory.DIAGNOSTIC,
-        is_on_fn=lambda _d: False,
         coord_is_on_fn=_harvest_slot_open_state,
         extra_attrs_fn=_harvest_slot_open_attributes,
     ),
 )
 
-LUNG_ROOM_MOLD_RISK_DESCRIPTION = KrautControlSubentryBinarySensorDescription(
+LUNG_ROOM_MOLD_RISK_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
     key="lung_room_mold_risk",
     translation_key="lung_room_mold_risk",
     device_class=BinarySensorDeviceClass.PROBLEM,
-    subentry_model="Coupled Lung Room",
+    subentry_model=_LUNG_ROOM_MODEL,
+    subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
     is_on_fn=_lung_room_mold_is_on,
     extra_attrs_fn=_lung_room_mold_risk_attributes,
 )
 
-CURING_BURP_DESCRIPTION = KrautControlSubentryBinarySensorDescription(
+CURING_BURP_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
     key="curing_burp_needed",
     translation_key="curing_burp_needed",
     device_class=BinarySensorDeviceClass.PROBLEM,
-    subentry_model="Curing Container Monitor",
+    subentry_model=_CURING_CONTAINER_MODEL,
+    subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
     is_on_fn=_curing_burp_is_on,
 )
 
-IRRIGATION_LOCKOUT_DESCRIPTION = KrautControlSubentryBinarySensorDescription(
+IRRIGATION_LOCKOUT_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
     key="irrigation_lockout",
     translation_key="irrigation_lockout",
     device_class=BinarySensorDeviceClass.PROBLEM,
-    subentry_model="Modular Irrigation Zone",
+    subentry_model=_IRRIGATION_ZONE_MODEL,
+    subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     is_on_fn=_irrigation_lockout_is_on,
 )
 
-IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION = KrautControlSubentryBinarySensorDescription(
+IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
     key="reservoir_nutrient_drift",
     translation_key="reservoir_nutrient_drift",
     device_class=BinarySensorDeviceClass.PROBLEM,
     entity_category=EntityCategory.DIAGNOSTIC,
-    subentry_model="Modular Irrigation Zone",
+    subentry_model=_IRRIGATION_ZONE_MODEL,
+    subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
     is_on_fn=_irrigation_drift_is_on,
 )
+
+
+def _build_irrigation_zone_binary_sensors(
+    coordinator: KrautControlCoordinator,
+    subentry: ConfigSubentry,
+) -> list[KrautControlSubentryBinarySensor]:
+    """Build safety and capability-gated diagnostic binary sensors for one irrigation zone."""
+    sensors = [
+        KrautControlSubentryBinarySensor(coordinator, IRRIGATION_LOCKOUT_DESCRIPTION, subentry)
+    ]
+    if _has_reservoir_sensor(subentry.data):
+        sensors.append(
+            KrautControlSubentryBinarySensor(
+                coordinator, IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION, subentry
+            )
+        )
+    return sensors
 
 
 async def async_setup_entry(
@@ -348,18 +505,10 @@ async def async_setup_entry(
         )
 
     for irr_sub in coordinator.irrigation_zone_subentries:
-        zone_bins: list[BinarySensorEntity] = [
-            KrautControlSubentryBinarySensor(coordinator, IRRIGATION_LOCKOUT_DESCRIPTION, irr_sub)
-        ]
-        if any(
-            irr_sub.data.get(k) for k in (CONF_EC_SENSOR, CONF_PH_SENSOR, CONF_WATER_TEMP_SENSOR)
-        ):
-            zone_bins.append(
-                KrautControlSubentryBinarySensor(
-                    coordinator, IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION, irr_sub
-                )
-            )
-        async_add_entities(zone_bins, config_subentry_id=irr_sub.subentry_id)
+        async_add_entities(
+            _build_irrigation_zone_binary_sensors(coordinator, irr_sub),
+            config_subentry_id=irr_sub.subentry_id,
+        )
 
 
 class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
@@ -374,20 +523,29 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
         coordinator: KrautControlCoordinator,
         description: KrautControlBinarySensorDescription,
     ) -> None:
+        """Bind a growbox binary sensor to its coordinator."""
         super().__init__(coordinator, description.key)
         self.entity_description = description
 
     @property
-    def is_on(self) -> bool | None:
-        """Return True when the diagnostic condition is active, or None if unknown."""
-        if self.entity_description.coord_is_on_fn is not None:
-            return self.entity_description.coord_is_on_fn(self.coordinator)
-        return self.entity_description.is_on_fn(self.coordinator.data)
+    def available(self) -> bool:
+        """Return True when the coordinator is healthy and not unloading."""
+        return not self.coordinator.is_unloading and super().available
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, Any] | None:
-        """Return optional diagnostic attributes."""
-        if self.entity_description.extra_attrs_fn is None:
+    def is_on(self) -> bool | None:
+        """Return True when the diagnostic condition is active, or None if unknown."""
+        if (data := self.coordinator.data) is None:
+            return None
+        if (coord_fn := self.entity_description.coord_is_on_fn) is not None:
+            return coord_fn(self.coordinator)
+        assert self.entity_description.is_on_fn is not None
+        return self.entity_description.is_on_fn(data)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, object] | None:
+        """Return optional diagnostic attributes, or None before initial tick data."""
+        if self.entity_description.extra_attrs_fn is None or self.coordinator.data is None:
             return None
         return self.entity_description.extra_attrs_fn(self.coordinator)
 
@@ -405,6 +563,16 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
         description: KrautControlSubentryBinarySensorDescription,
         subentry: ConfigSubentry,
     ) -> None:
+        """Bind a subentry-scoped binary sensor to its immutable subentry device."""
+        if (
+            description.subentry_type is not None
+            and subentry.subentry_type != description.subentry_type
+        ):
+            msg = (
+                f"Binary sensor {description.key!r} requires a {description.subentry_type!r} "
+                f"subentry, got {subentry.subentry_type!r}"
+            )
+            raise ValueError(msg)
         super().__init__(
             coordinator,
             description.key,
@@ -413,15 +581,38 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
         )
         self.entity_description = description
         self._subentry_id = subentry.subentry_id
+        self._subentry_type = subentry.subentry_type
+
+    def _active_subentry(self) -> ConfigSubentry | None:
+        """Return the backing subentry if it is still attached with the same type."""
+        sub = self.coordinator.entry.subentries.get(self._subentry_id)
+        if sub is None or sub.subentry_type != self._subentry_type:
+            return None
+        return sub
+
+    @property
+    def available(self) -> bool:
+        """Return True when loaded, healthy, and the backing subentry is still attached."""
+        return (
+            not self.coordinator.is_unloading
+            and super().available
+            and self._active_subentry() is not None
+        )
 
     @property
     def is_on(self) -> bool | None:
-        """Return True when the subentry condition is active, or None if unknown."""
-        return self.entity_description.is_on_fn(self.coordinator.data, self._subentry_id)
+        """Return True when the subentry condition is active, or None if unknown/detached."""
+        if (data := self.coordinator.data) is None or self._active_subentry() is None:
+            return None
+        return self.entity_description.is_on_fn(data, self._subentry_id)
 
     @property
-    def extra_state_attributes(self) -> Mapping[str, Any] | None:
-        """Return optional subentry diagnostic attributes."""
-        if self.entity_description.extra_attrs_fn is None:
+    def extra_state_attributes(self) -> Mapping[str, object] | None:
+        """Return optional subentry diagnostic attributes, or None if unavailable/detached."""
+        if (
+            self.entity_description.extra_attrs_fn is None
+            or self.coordinator.data is None
+            or self._active_subentry() is None
+        ):
             return None
         return self.entity_description.extra_attrs_fn(self.coordinator, self._subentry_id)

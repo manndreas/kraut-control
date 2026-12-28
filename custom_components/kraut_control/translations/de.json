@@ -257,7 +257,7 @@
     "error": {
       "invalid_name": "Bitte einen gültigen Namen eingeben.",
       "sensors_required": "Bitte mindestens einen Sensor auswählen.",
-      "actuator_already_assigned": "Dieser Aktor ist bereits einem anderen Slot dieser Growbox zugewiesen. Bitte pro Aktor-Rolle eine eigene Entität verwenden, damit es nicht zu Regelkonflikten kommt."
+      "actuator_already_assigned": "Dieser Aktor ist bereits einem anderen Slot dieser Growbox oder einer Bewässerungszone zugewiesen. Bitte pro Aktor-Rolle eine eigene Entität verwenden, damit es nicht zu Regelkonflikten kommt."
     },
     "abort": {
       "already_configured": "Eine Growbox mit diesem Namen ist bereits eingerichtet.",
@@ -344,7 +344,7 @@
             },
             "data_description": {
               "register_sidebar_dashboard": "Blendet das automatisch aktualisierte KrautControl-Dashboard direkt links in Home Assistant ein (bei mehreren Growboxen in allen deaktivieren, um es auszublenden).",
-              "show_field_guide": "Zeigt phasen- und substratbezogene Tipps im Growbox-Cockpit und blendet den interaktiven Tab Kraut-Guide im integrierten Dashboard ein.",
+              "show_field_guide": "Zeigt phasen- und substratbezogene Tipps in der Unteransicht „Durchgang & Tagebuch“ jeder Growbox und blendet den interaktiven Tab „Kraut-Guide“ im integrierten Dashboard ein.",
               "auto_export_on_finish": "Speichert bei jedem Abschluss eines Durchgangs automatisch einen Grow-Bericht (inkl. Home-Assistant-Langzeitstatistiken) unter config/kraut_control_exports/.",
               "auto_export_format": "Dateiformat für automatische Durchgangs-Backups."
             }
@@ -387,7 +387,7 @@
             },
             "data_description": {
               "power_sensor": "Prüft die Leistungsaufnahme der Lampe auf Plausibilität und erfasst den Stromverbrauch (kWh) pro Durchgang. Gerätespezifische Leistungssensoren von Schaltsteckdosen (Luftbefeuchter, Luftentfeuchter, Heizung, Ventilatoren) werden über Untereinträge vom Typ „Geräte-Verknüpfung“ konfiguriert.",
-              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht weißen Vollspektrum-LEDs.",
+              "lux_to_ppfd_factor": "Wird nur bei Lux-Sensoren (lx) angewendet; ~0,0185 entspricht Vollspektrum-Weiß-LEDs mit 660-nm-Rot (reine 3.500–4.000-K-Weiß-LEDs ≈ 0,015).",
               "nominal_ppfd_umol": "Leer lassen, sofern der 100-%-PPFD auf Blätterdachhöhe nicht selbst gemessen wurde (z. B. per PAR-Meter oder Photone-App). Aktiviert einen geschätzten DLI-Sensor ohne eigenen PPFD-/Lux-Sensor."
             }
           }
@@ -435,7 +435,13 @@
       }
     },
     "error": {
-      "camera_required_for_snapshots": "Bitte zuerst eine Zeltkamera auswählen, bevor tägliche Berichts-Snapshots aktiviert werden."
+      "camera_required_for_snapshots": "Bitte zuerst eine Zeltkamera auswählen, bevor tägliche Berichts-Snapshots aktiviert werden.",
+      "invalid_time": "Bitte eine gültige Uhrzeit im Format HH:MM oder HH:MM:SS eingeben.",
+      "invalid_type": "Bitte einen gültigen Wert im erwarteten Format eingeben.",
+      "invalid_option": "Bitte eine der zulässigen Optionen auswählen.",
+      "out_of_range": "Der Wert liegt außerhalb des zulässigen Bereichs.",
+      "unknown_setting": "Unbekannte Einstellung.",
+      "not_editable": "Diese Einstellung kann hier nicht bearbeitet werden."
     }
   },
   "config_subentries": {
@@ -664,7 +670,7 @@
         "invalid_range": "Die minimale Raumtemperatur muss unter der maximalen Raumtemperatur liegen.",
         "invalid_ventilation_range": "Die minimale Raumlüftung darf die maximale Raumlüftung nicht überschreiten.",
         "extract_fan_required": "Geruchsschutz-Unterdruck erfordert sowohl eine primäre Raumlüftung als auch einen getrennten zweiten Abluftventilator.",
-        "actuator_already_assigned": "Einer der gewählten Raum-Aktoren ist bereits einem anderen Slot dieser Growbox oder dieses Lung Rooms zugewiesen. Bitte pro Rolle eine eigene Entität verwenden (Ausnahme: Split-Klimagerät als Klimagerät + Luftentfeuchter).",
+        "actuator_already_assigned": "Einer der gewählten Raum-Aktoren ist bereits einem anderen Slot einer Growbox, eines Lung Rooms oder einer Bewässerungszone zugewiesen. Bitte pro Rolle eine eigene Entität verwenden (Ausnahme: Split-Klimagerät als Klimagerät + Luftentfeuchter).",
         "invalid_preset": "Bitte ein gültiges Standby-Lüftungs-Preset auswählen oder eingeben."
       },
       "abort": {
@@ -1557,13 +1563,13 @@
           "name": "Statistik-Auflösung",
           "description": "Tägliche Aggregate (kompakter Standard) oder stündliche Langzeitstatistiken mit Tag-/Nacht-Aufteilung auswählen."
         },
-        "save_to_file": {
-          "name": "Als Datei speichern",
-          "description": "Schreibt den exportierten Bericht unter config/kraut_control_exports/ und gibt den Dateipfad zurück."
-        },
         "include_timelapse": {
           "name": "Zeitraffer-GIF erstellen",
           "description": "Erstellt ein animiertes Zeitraffer-GIF aus den erfassten JPEG-Snapshots, sofern „Als Datei speichern“ aktiviert ist und mindestens zwei Fotos vorliegen."
+        },
+        "save_to_file": {
+          "name": "Als Datei speichern",
+          "description": "Schreibt den exportierten Bericht unter config/kraut_control_exports/ und gibt den bzw. die gespeicherten Dateipfade zurück."
         }
       }
     },
@@ -1698,8 +1704,8 @@
           "description": "Verknüpft bis zu 8 bereits vorhandene Fotos des Ziel-Durchgangs über ihre relativen Pfade."
         },
         "exclude_from_timelapse": {
-          "name": "Aufgenommenes Foto vom Zeitraffer ausschließen",
-          "description": "Überspringt ein neu aufgenommenes Live-Kamera-Foto beim Erstellen von Zeitraffer-GIFs."
+          "name": "Angehängte Fotos vom Zeitraffer ausschließen",
+          "description": "Überspringt die mit diesem Eintrag verknüpften Fotos (Live-Aufnahme, letztes Foto oder verknüpfte Pfade) beim Erstellen von Zeitraffer-GIFs."
         },
         "camera_entity_id": {
           "name": "Kamera-Entität für Live-Foto (optional)",
@@ -1733,7 +1739,7 @@
         },
         "text": {
           "name": "Tagebuch-Notiz",
-          "description": "Aktualisierter Notiztext (bis 1.000 Zeichen; darf leer sein, solange Fotos, Details oder Trichom-Werte vorhanden sind)."
+          "description": "Aktualisierter Notiztext (bis 1.000 Zeichen; darf leer sein, solange Fotos, Details, Trichom-Werte oder gelüftete Behälter-IDs vorhanden sind)."
         },
         "body": {
           "name": "Erweiterter Markdown-Text",
@@ -1907,7 +1913,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing-Glas lüften erforderlich",
-      "description": "Löst aus, wenn ein überwachter Curing-Behälter seine Luftfeuchteschwelle zum Lüften überschreitet.",
+      "description": "Löst aus, wenn ein überwachter Curing-Behälter seine Luftfeuchteschwelle zum Lüften erreicht oder überschreitet.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"
@@ -1919,7 +1925,7 @@
     },
     "drying_equilibrium_ready": {
       "name": "Trocknungs-Gleichgewicht erreicht",
-      "description": "Löst aus, wenn ein Zelt in der Trocknung über 24 Stunden stabil im Curing-Glas-Zielbereich bleibt.",
+      "description": "Löst aus, wenn ein Zelt in der Trocknung über 24 Stunden passiv stabil im Trocknungs-Gleichgewichtsfenster (55–62 % rF) bleibt.",
       "fields": {
         "behavior": {
           "name": "Auslösen, wenn"
@@ -2029,7 +2035,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing-Glas lüften erforderlich",
-      "description": "Prüft, ob ein Curing-Behälter aktuell seine Luftfeuchteschwelle zum Lüften überschreitet.",
+      "description": "Prüft, ob ein Curing-Behälter aktuell seine Luftfeuchteschwelle zum Lüften erreicht oder überschreitet.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt, wenn"
@@ -2041,7 +2047,7 @@
     },
     "drying_equilibrium_ready": {
       "name": "Trocknungs-Gleichgewicht erreicht",
-      "description": "Prüft, ob ein Zelt in der Trocknung aktuell über 24 Stunden stabil im Curing-Glas-Zielbereich liegt.",
+      "description": "Prüft, ob ein Zelt in der Trocknung aktuell über 24 Stunden passiv stabil im Trocknungs-Gleichgewichtsfenster (55–62 % rF) liegt.",
       "fields": {
         "behavior": {
           "name": "Bedingung erfüllt, wenn"
@@ -2134,12 +2140,12 @@
         "step": {
           "init": {
             "title": "Controller-Port auf manuelle HA-Steuerung stellen",
-            "description": "`{entity_id}` läuft aktuell in einem internen Automatikmodus (Auto/VPD/Schedule). Bestätigen, um auf `On` umzuschalten, damit KrautControl konfliktfrei regeln kann."
+            "description": "`{entity_id}` läuft aktuell in einem internen Automatikmodus (Auto/VPD/Schedule). Bestätigen, um auf den manuellen Modus `On` umzuschalten (bei einer Grow-Lampe während einer geschützten Blüte-Dunkelphase auf `Off`), damit KrautControl konfliktfrei regeln kann."
           }
         },
         "error": {
           "mode_switch_failed": "Der Controller-Port konnte nicht umgeschaltet werden. Bitte prüfen, ob der Controller erreichbar ist, und erneut versuchen.",
-          "dark_period_light_blocked": "Der Controller-Port der Grow-Lampe kann während einer geschützten Blüte-Dunkelphase nicht auf „On“ geschaltet werden. Bitte bis zur Lichtphase warten oder den Port manuell auf „Off“ stellen."
+          "dark_period_light_blocked": "Der Controller-Port der Grow-Lampe kann während einer geschützten Blüte-Dunkelphase (oder bei nicht geladener Growbox) nicht auf „On“ geschaltet werden. Bitte bis zur Lichtphase warten oder den Port manuell auf „Off“ stellen."
         },
         "abort": {
           "entry_not_found": "Der Growbox-Konfigurationseintrag wurde nicht gefunden."
@@ -2174,7 +2180,7 @@
   },
   "exceptions": {
     "no_target_growbox_found": {
-      "message": "Keine geladene KrautControl-Growbox passt zum angegebenen Bereich, Gerät oder zur Entität."
+      "message": "Keine geladene KrautControl-Growbox passt zur angegebenen Etage, zum Bereich, Label, Gerät oder zur Entität."
     },
     "run_not_found": {
       "message": "Für die gewählte Growbox wurde kein Grow-Durchgang mit der ID {run_id} gefunden."

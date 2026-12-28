@@ -1472,8 +1472,8 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(side_effect=_fetch_top_fails),
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            side_effect=lambda: mono_clock[0],
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: mono_clock[0]),
         ),
     ):
         did_capture = await async_maybe_capture_scheduled_snapshot(
@@ -1502,8 +1502,8 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(valid_jpeg_a) as mock_fetch_cd,
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            side_effect=lambda: mono_clock[0],
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: mono_clock[0]),
         ),
     ):
         mono_clock[0] = 10_060.0
@@ -2728,8 +2728,8 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch(
-            "custom_components.kraut_control.runs.snapshot_service.time.monotonic",
-            side_effect=lambda: mono_clock[0],
+            "custom_components.kraut_control.runs.snapshot_service.time",
+            SimpleNamespace(monotonic=lambda: mono_clock[0]),
         ),
     ):
         # 1) Both cameras fail at monotonic t=5000.0; stored timestamps are floats.

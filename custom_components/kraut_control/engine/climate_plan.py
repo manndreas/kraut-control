@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
+from types import MappingProxyType
 from typing import Final
 
+from ..coercion import ensure_utc, is_finite_number
+from ..const import (
+    DEFAULT_DRYING_CIRCULATION_PCT,
+    DEFAULT_LIMIT_RELEVANCE_SECONDS,
+    DEFAULT_MAX_EXHAUST_PCT,
+    DEFAULT_MIN_CIRCULATION_PCT,
+    DEFAULT_MIN_ODOR_EXHAUST_PCT,
+    DEFAULT_QUIET_MAX_FAN_PCT,
+)
 from .appliances import (
     apply_heat_limited_light_dimming,
     compute_heat_limited_light_cut,
@@ -28,6 +40,7 @@ from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung
 from .models import (
     ActuatorCommand,
     ActuatorRole,
+    ActuatorStateSnapshot,
     CapacityState,
     ClimateConflict,
     ClimateLoopState,
@@ -40,6 +53,7 @@ from .models import (
     PriorityTier,
     RoleLoadCounters,
     SafetyEvent,
+    TickSnapshot,
     UnmetDemandFlags,
 )
 from .photoperiod import is_time_in_window
@@ -47,6 +61,21 @@ from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline
 
 _DRYING_PASSIVE_EXHAUST_MARGIN_PCT: Final = 10.0
 _DRYING_PASSIVE_PI_INTEGRAL_LIMIT: Final = 2.0
+_TENDING_PAUSED_ROLES: Final[tuple[ActuatorRole, ...]] = (
+    ActuatorRole.HUMIDIFIER,
+    ActuatorRole.DEHUMIDIFIER,
+    ActuatorRole.HEATER,
+    ActuatorRole.COOLER,
+)
+_MOISTURE_APPLIANCE_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER}
+)
+_EMPTY_TANK_REASONS: Final[Mapping[ActuatorRole, str]] = MappingProxyType(
+    {
+        ActuatorRole.HUMIDIFIER: "humidifier_tank_empty_or_idle",
+        ActuatorRole.DEHUMIDIFIER: "dehumidifier_tank_empty_or_idle",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +100,82 @@ class ClimatePlanResult:
     capacity_states: tuple[tuple[str, CapacityState], ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class _PlanDiagnostics:
+    """Bundled limit-relevance timers, capacity diagnostics, and user-cap flags."""
+
+    limited_actuators: tuple[LimitedActuatorSummary, ...]
+    limit_binding_seconds: tuple[tuple[str, float], ...]
+    role_load: tuple[tuple[str, RoleLoadCounters], ...]
+    saturation_active_seconds: tuple[tuple[str, float], ...]
+    capacity_states: tuple[tuple[str, CapacityState], ...]
+    exhaust_user_capped: bool
+    light_limit_oob: bool
+
+
+def _clamp_pct(value: float, *, default: float) -> float:
+    """Clamp finite percentage to ``[0.0, 100.0]``, falling back to ``default`` on NaN/Inf."""
+    if not is_finite_number(value):
+        return default
+    return min(100.0, max(0.0, float(value)))
+
+
+def _is_excluded_active(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
+    """Return True when ``act`` has an active (unexpired) exclusion at ``now_utc``."""
+    return act.excluded and (
+        act.excluded_until is None or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
+    )
+
+
+def _has_active_role(
+    actuators: tuple[ActuatorStateSnapshot, ...],
+    role: ActuatorRole,
+    now_utc: datetime,
+) -> bool:
+    """Return True when at least one actuator of ``role`` is not actively excluded."""
+    return any(not _is_excluded_active(a, now_utc) for a in by_role(actuators, role))
+
+
+def _preserve_positive_timers(
+    pairs: Sequence[tuple[str, float]],
+    *,
+    prefix: str | None = None,
+    cap_seconds: float | None = None,
+) -> tuple[tuple[str, float], ...]:
+    """Return sorted finite positive timer pairs, optionally prefix-filtered and capped."""
+    cleaned: dict[str, float] = {}
+    for key, value in pairs:
+        if not key or (prefix is not None and not key.startswith(prefix)):
+            continue
+        if not is_finite_number(value) or value <= 0.0:
+            continue
+        clamped = min(cap_seconds, float(value)) if cap_seconds is not None else float(value)
+        cleaned[key] = round(clamped, 2) + 0.0
+    return tuple(sorted(cleaned.items()))
+
+
+def _resolve_exhaust_bounds(snapshot: TickSnapshot) -> tuple[float, float, float, bool]:
+    """Normalize exhaust bounds into ``[0, 100]`` and resolve active quiet-hours state."""
+    cfg = snapshot.config
+    min_exhaust = (
+        _clamp_pct(cfg.min_exhaust_pct, default=DEFAULT_MIN_ODOR_EXHAUST_PCT)
+        if snapshot.targets.enforce_odor_negative_pressure
+        else 0.0
+    )
+    max_exhaust = max(
+        min_exhaust,
+        _clamp_pct(cfg.max_exhaust_pct, default=DEFAULT_MAX_EXHAUST_PCT),
+    )
+    in_quiet = cfg.quiet_hours_enabled and is_time_in_window(
+        snapshot.local_time,
+        cfg.quiet_hours_start,
+        cfg.quiet_hours_end,
+    )
+    quiet_cap = _clamp_pct(cfg.quiet_max_fan_pct, default=DEFAULT_QUIET_MAX_FAN_PCT)
+    comfort_max_exhaust = max(min_exhaust, min(max_exhaust, quiet_cap)) if in_quiet else max_exhaust
+    return min_exhaust, max_exhaust, comfort_max_exhaust, in_quiet
+
+
 def _build_tending_plan(
     ctx: TickContext,
     *,
@@ -80,21 +185,30 @@ def _build_tending_plan(
     """Build gentle odor-safe exhaust/breeze and paused-appliance plan during tending."""
     snapshot = ctx.snapshot
     cfg = snapshot.config
+    targets = snapshot.targets
     now = snapshot.now_utc
     commands = list(base_commands)
+    tending_exhaust = round(min_exhaust, 1)
     for exh in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN):
         commands.append(
             ActuatorCommand(
                 actuator_id=exh.actuator_id,
                 role=ActuatorRole.EXHAUST_FAN,
-                turn_on=min_exhaust > 0.0,
-                level_pct=min_exhaust,
+                turn_on=tending_exhaust > 0.0,
+                level_pct=tending_exhaust,
                 priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                 reason_key="tending_gentle_exhaust",
             )
         )
+    raw_min_circ = _clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
+    if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
+        raw_drying_cap = _clamp_pct(
+            cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT
+        )
+        tending_circ = round(min(raw_min_circ, raw_drying_cap), 1)
+    else:
+        tending_circ = round(raw_min_circ, 1)
     for circ in by_role(snapshot.actuators, ActuatorRole.CIRCULATION_FAN):
-        tending_circ = round(min(100.0, max(0.0, cfg.min_circulation_pct)), 1)
         commands.append(
             ActuatorCommand(
                 actuator_id=circ.actuator_id,
@@ -105,15 +219,21 @@ def _build_tending_plan(
                 reason_key="tending_gentle_breeze",
             )
         )
-    for role in (
-        ActuatorRole.HUMIDIFIER,
-        ActuatorRole.DEHUMIDIFIER,
-        ActuatorRole.HEATER,
-        ActuatorRole.COOLER,
-    ):
+    tending_moisture_active = False
+    for role in _TENDING_PAUSED_ROLES:
+        empty_reason = _EMPTY_TANK_REASONS.get(role)
         for act in by_role(snapshot.actuators, role):
-            commands.append(
-                guarded_binary_command(
+            if empty_reason is not None and act.actuator_id in ctx.empty_tank_actuator_ids:
+                # Bypass min-on cycle guard on empty-tank faults to stop dry-running elements.
+                cmd = ActuatorCommand(
+                    actuator_id=act.actuator_id,
+                    role=role,
+                    turn_on=False,
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    reason_key=empty_reason,
+                )
+            else:
+                cmd = guarded_binary_command(
                     act,
                     desired_on=False,
                     now_utc=now,
@@ -122,7 +242,13 @@ def _build_tending_plan(
                     priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
                     reason_key="paused_tending",
                 )
-            )
+            commands.append(cmd)
+            if (
+                cmd.turn_on
+                and role in _MOISTURE_APPLIANCE_ROLES
+                and not _is_excluded_active(act, now)
+            ):
+                tending_moisture_active = True
     prev_loop = snapshot.counters.climate_loop
     return ClimatePlanResult(
         commands=tuple(commands),
@@ -137,11 +263,11 @@ def _build_tending_plan(
         active_priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
         lung_demand=standby_lung_demand(
             ctx.growbox_id,
-            snapshot.targets.phase,
+            targets.phase,
             cfg.lung_room_max_rh_pct,
             window_open=ctx.debounced_lung_window_open,
         ),
-        active_moisture_intervention=False,
+        active_moisture_intervention=tending_moisture_active,
         unmet_flags=UnmetDemandFlags(),
         climate_loop=ClimateLoopState(
             lung_cool_setpoint_offset_c=prev_loop.lung_cool_setpoint_offset_c,
@@ -149,12 +275,14 @@ def _build_tending_plan(
             lung_cool_no_benefit=prev_loop.lung_cool_no_benefit,
             heat_limited_light_cut_pct=prev_loop.heat_limited_light_cut_pct,
         ),
-        saturation_active_seconds=tuple(
-            sorted(
-                (k, v)
-                for k, v in snapshot.counters.saturation_active_seconds
-                if k.startswith(ROOM_ASSIST_SATURATION_PREFIX) and v > 0.0
-            )
+        # Freeze limit-binding timers (including room_ventilation) across temporary tending pauses.
+        limit_binding_seconds=_preserve_positive_timers(
+            snapshot.counters.limit_binding_seconds,
+            cap_seconds=DEFAULT_LIMIT_RELEVANCE_SECONDS,
+        ),
+        saturation_active_seconds=_preserve_positive_timers(
+            snapshot.counters.saturation_active_seconds,
+            prefix=ROOM_ASSIST_SATURATION_PREFIX,
         ),
         role_load=snapshot.counters.role_load,
     )
@@ -171,15 +299,7 @@ def _evaluate_plan_diagnostics(
     circ_limit_oob: bool,
     effective_light_level_pct: float,
     climate_conflict: ClimateConflict | None,
-) -> tuple[
-    tuple[LimitedActuatorSummary, ...],
-    tuple[tuple[str, float], ...],
-    tuple[tuple[str, RoleLoadCounters], ...],
-    tuple[tuple[str, float], ...],
-    tuple[tuple[str, CapacityState], ...],
-    bool,
-    bool,
-]:
+) -> _PlanDiagnostics:
     """Evaluate per-role limit relevance timers and capacity/oversizing diagnostics."""
     snapshot = ctx.snapshot
     cfg = snapshot.config
@@ -190,6 +310,7 @@ def _evaluate_plan_diagnostics(
         or needs.need_drying
         or needs.mold_risk
         or needs.high_temp_override
+        or needs.passive_heat_allowed
         or ctx.light_decision.thermal_shutoff_active
     )
     exhaust_lower_oob = needs.need_heating or needs.need_humidifying
@@ -251,14 +372,14 @@ def _evaluate_plan_diagnostics(
     )
     if snapshot.operating_mode is OperatingMode.ADVISOR:
         # Advisor never dispatches planned commands; skip command-based capacity/cycle counting.
-        return (
-            limited_actuators,
-            limit_binding_seconds,
-            snapshot.counters.role_load,
-            snapshot.counters.saturation_active_seconds,
-            (),
-            exhaust_user_capped,
-            light_limit_oob,
+        return _PlanDiagnostics(
+            limited_actuators=limited_actuators,
+            limit_binding_seconds=limit_binding_seconds,
+            role_load=snapshot.counters.role_load,
+            saturation_active_seconds=snapshot.counters.saturation_active_seconds,
+            capacity_states=(),
+            exhaust_user_capped=exhaust_user_capped,
+            light_limit_oob=light_limit_oob,
         )
 
     capacity_outcome = evaluate_capacity_diagnostics(
@@ -296,16 +417,17 @@ def _evaluate_plan_diagnostics(
             ),
             tending_active=ctx.tending_active,
             dt_seconds=ctx.dt_seconds,
+            now_utc=snapshot.now_utc,
         ),
     )
-    return (
-        limited_actuators,
-        limit_binding_seconds,
-        capacity_outcome.role_load,
-        capacity_outcome.saturation_active_seconds,
-        capacity_outcome.capacity_states,
-        exhaust_user_capped,
-        light_limit_oob,
+    return _PlanDiagnostics(
+        limited_actuators=limited_actuators,
+        limit_binding_seconds=limit_binding_seconds,
+        role_load=capacity_outcome.role_load,
+        saturation_active_seconds=capacity_outcome.saturation_active_seconds,
+        capacity_states=capacity_outcome.capacity_states,
+        exhaust_user_capped=exhaust_user_capped,
+        light_limit_oob=light_limit_oob,
     )
 
 
@@ -340,6 +462,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     snapshot = ctx.snapshot
     cfg = snapshot.config
     targets = snapshot.targets
+    now = snapshot.now_utc
     commands: list[ActuatorCommand] = [
         ActuatorCommand(
             actuator_id=light.actuator_id,
@@ -366,16 +489,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             for valve in by_role(snapshot.actuators, ActuatorRole.IRRIGATION_VALVE)
         )
 
-    min_exhaust = cfg.min_exhaust_pct if targets.enforce_odor_negative_pressure else 0.0
-    max_exhaust = max(min_exhaust, cfg.max_exhaust_pct)
-    in_quiet = cfg.quiet_hours_enabled and is_time_in_window(
-        snapshot.local_time,
-        cfg.quiet_hours_start,
-        cfg.quiet_hours_end,
-    )
-    comfort_max_exhaust = (
-        max(min_exhaust, min(max_exhaust, cfg.quiet_max_fan_pct)) if in_quiet else max_exhaust
-    )
+    min_exhaust, max_exhaust, comfort_max_exhaust, in_quiet = _resolve_exhaust_bounds(snapshot)
 
     # P0 emergencies override tending pauses so leak lockouts and thermal purges stay active.
     if (
@@ -385,11 +499,11 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     ):
         return _build_tending_plan(ctx, base_commands=commands, min_exhaust=min_exhaust)
 
-    has_exhaust = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN))
-    has_cooler = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.COOLER))
-    has_heater = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HEATER))
-    has_dehum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER))
-    has_hum = any(not a.excluded for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER))
+    has_exhaust = _has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
+    has_cooler = _has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
+    has_heater = _has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
+    has_dehum = _has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
+    has_hum = _has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
     has_heating_or_dehum = has_heater or has_dehum or cfg.lung_room_has_heater
 
     plan_safety_events: list[SafetyEvent] = []
@@ -412,8 +526,9 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     pi_integral = exhaust_plan.pi_integral
     commands.extend(exhaust_plan.commands)
 
-    # Do not report passive cooling/drying when exhaust is held at baseline to retain heat/RH.
+    # Do not report passive cooling/heating/drying when exhaust is held at baseline or capped to 0%.
     exhaust_retaining = exhaust_plan.exhaust_reason == "retain_heat_or_moisture"
+    exhaust_can_move_air = not exhaust_retaining and effective_fan_cap > 0.0
     exhaust_saturated_seconds, exhaust_fan_saturated = update_exhaust_saturation(
         snapshot.counters.climate_loop.exhaust_saturated_seconds,
         has_exhaust=has_exhaust,
@@ -430,12 +545,14 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         or needs.high_temp_override
         or ctx.light_decision.thermal_shutoff_active
         or exhaust_fan_saturated
+        or effective_fan_cap <= 0.0
         or (exhaust_plan.hold_constrained and needs.can_vent_cool)
     )
     drying_authority_used_up = needs.need_drying and (
         needs.drying_gradient_exhausted
         or needs.mold_risk
         or exhaust_fan_saturated
+        or effective_fan_cap <= 0.0
         or (exhaust_plan.hold_constrained and needs.can_vent_dry)
     )
 
@@ -521,7 +638,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
         targets.phase is GrowthPhase.DRYING
         and needs.need_drying
         and needs.can_vent_dry
-        and not exhaust_retaining
+        and exhaust_can_move_air
         and (
             desired_exhaust > min_exhaust + _DRYING_PASSIVE_EXHAUST_MARGIN_PCT
             or pi_integral > _DRYING_PASSIVE_PI_INTEGRAL_LIMIT
@@ -539,13 +656,13 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             in_pre_dark_purge=needs.pre_dark_purge_active,
             want_cooler=has_cooler and (app_plan.want_cooler or app_plan.actual_cooler_on),
             need_cooling=needs.need_cooling,
-            can_vent_cool=needs.can_vent_cool and not exhaust_retaining,
+            can_vent_cool=needs.can_vent_cool and exhaust_can_move_air,
             want_heater=has_heater and (app_plan.want_heater or app_plan.actual_heater_on),
             need_heating=needs.need_heating,
-            can_vent_heat_sufficient=needs.passive_heat_sufficient and not exhaust_retaining,
+            can_vent_heat_sufficient=needs.passive_heat_sufficient and exhaust_can_move_air,
             want_dehum=has_dehum and (app_plan.want_dehum or app_plan.actual_dehum_on),
             need_drying=needs.need_drying,
-            can_vent_dry=needs.can_vent_dry and not exhaust_retaining,
+            can_vent_dry=needs.can_vent_dry and exhaust_can_move_air,
             mold_risk=needs.mold_risk,
             want_hum=has_hum and (app_plan.want_hum or app_plan.actual_hum_on),
             need_humidifying=needs.need_humidifying,
@@ -555,15 +672,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     )
 
     final_commands = tuple(commands)
-    (
-        limited_actuators,
-        limit_binding_seconds,
-        cap_role_load,
-        cap_sat_sec,
-        cap_states,
-        exhaust_user_capped,
-        light_limit_oob,
-    ) = _evaluate_plan_diagnostics(
+    diagnostics = _evaluate_plan_diagnostics(
         ctx,
         needs,
         commands=final_commands,
@@ -613,7 +722,7 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
             heat=(
                 needs.need_heating
                 and not app_plan.actual_heater_on
-                and not (needs.passive_heat_sufficient and not exhaust_retaining)
+                and not (needs.passive_heat_sufficient and exhaust_can_move_air)
             ),
             cool=(
                 (cooling_authority_used_up and not app_plan.actual_cooler_on)
@@ -621,16 +730,16 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
                 or ctx.light_decision.thermal_shutoff_active
             ),
             heat_humidity_conflict=climate_conflict == "cooling_vs_humidifying",
-            user_capped_exhaust=exhaust_user_capped,
+            user_capped_exhaust=diagnostics.exhaust_user_capped,
             user_capped_circulation=circ_limit_oob,
-            user_capped_light=light_limit_oob,
+            user_capped_light=diagnostics.light_limit_oob,
             stratified=stratified_now,
         ),
         safety_events=tuple(plan_safety_events),
         climate_conflict=climate_conflict,
-        limited_actuators=limited_actuators,
-        limit_binding_seconds=limit_binding_seconds,
-        saturation_active_seconds=cap_sat_sec,
-        role_load=cap_role_load,
-        capacity_states=cap_states,
+        limited_actuators=diagnostics.limited_actuators,
+        limit_binding_seconds=diagnostics.limit_binding_seconds,
+        saturation_active_seconds=diagnostics.saturation_active_seconds,
+        role_load=diagnostics.role_load,
+        capacity_states=diagnostics.capacity_states,
     )

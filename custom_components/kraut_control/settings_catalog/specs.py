@@ -7,9 +7,12 @@ and bilingual search keywords.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import math
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Final, Literal, NamedTuple
+from types import MappingProxyType
+from typing import Final, Literal, NamedTuple, TypeGuard
 
 from ..const import (
     CAMERA_SNAPSHOTS_PER_DAY_OPTIONS,
@@ -114,6 +117,91 @@ type SettingValueType = Literal["number", "int", "bool", "select", "time"]
 type SettingScopeKind = Literal["growbox", "global", "lung_room"]
 type SettingScalarValue = float | int | bool | str
 
+_TIME_DEFAULT_RE: Final = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$")
+
+
+def _is_finite_number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _validate_numeric_spec(spec: SettingValueSpec) -> None:
+    if spec.options or spec.store_as_int:
+        raise ValueError(f"Numeric setting '{spec.option_key}' cannot define select options")
+    if (
+        not _is_finite_number(spec.min_value)
+        or not _is_finite_number(spec.max_value)
+        or not _is_finite_number(spec.step)
+    ):
+        raise ValueError(
+            f"Numeric setting '{spec.option_key}' requires finite min_value, max_value, and step"
+        )
+    if spec.min_value >= spec.max_value:
+        raise ValueError(
+            f"Setting '{spec.option_key}' min_value ({spec.min_value}) must be < "
+            f"max_value ({spec.max_value})"
+        )
+    if spec.step <= 0:
+        raise ValueError(f"Setting '{spec.option_key}' step ({spec.step}) must be > 0")
+    if spec.value_type == "int":
+        if type(spec.default) is not int:
+            raise ValueError(f"Int setting '{spec.option_key}' requires an int default")
+        default_num = float(spec.default)
+    else:
+        if not _is_finite_number(spec.default):
+            raise ValueError(
+                f"Number setting '{spec.option_key}' requires a finite numeric default"
+            )
+        default_num = float(spec.default)
+    if not (spec.min_value <= default_num <= spec.max_value):
+        raise ValueError(
+            f"Setting '{spec.option_key}' default {spec.default!r} is outside "
+            f"[{spec.min_value}, {spec.max_value}]"
+        )
+
+
+def _validate_select_spec(spec: SettingValueSpec) -> None:
+    if spec.min_value is not None or spec.max_value is not None or spec.step is not None:
+        raise ValueError(f"Select setting '{spec.option_key}' cannot define numeric bounds")
+    if not spec.options or len(spec.options) != len(set(spec.options)):
+        raise ValueError(f"Select setting '{spec.option_key}' requires non-empty unique options")
+    if spec.store_as_int:
+        if any(
+            not (opt.isascii() and opt.isdigit() and str(int(opt)) == opt) for opt in spec.options
+        ):
+            raise ValueError(
+                f"Integer select setting '{spec.option_key}' options must be canonical digit strings"
+            )
+        if type(spec.default) is not int or str(spec.default) not in spec.options:
+            raise ValueError(
+                f"Integer select setting '{spec.option_key}' default {spec.default!r} "
+                "must be an int present in options"
+            )
+    elif not isinstance(spec.default, str) or spec.default not in spec.options:
+        raise ValueError(
+            f"Select setting '{spec.option_key}' default {spec.default!r} must be in options"
+        )
+
+
+def _validate_bool_or_time_spec(spec: SettingValueSpec) -> None:
+    if (
+        spec.min_value is not None
+        or spec.max_value is not None
+        or spec.step is not None
+        or spec.options
+        or spec.store_as_int
+    ):
+        raise ValueError(
+            f"{spec.value_type.capitalize()} setting '{spec.option_key}' "
+            "cannot define bounds or select options"
+        )
+    if spec.value_type == "bool":
+        if not isinstance(spec.default, bool):
+            raise ValueError(f"Bool setting '{spec.option_key}' requires a bool default")
+    elif not isinstance(spec.default, str) or _TIME_DEFAULT_RE.match(spec.default) is None:
+        raise ValueError(
+            f"Time setting '{spec.option_key}' default {spec.default!r} must be HH:MM[:SS]"
+        )
+
 
 class TuningBound(NamedTuple):
     """Inclusive numeric range shared by flow selectors, number entities, and clamping."""
@@ -148,6 +236,17 @@ class SettingValueSpec:
     sync_sidebar: bool = False
     unset_on_default: bool = False
 
+    def __post_init__(self) -> None:
+        """Fail fast on invalid bounds, options, or defaults when defining catalog specs."""
+        if not self.option_key.strip():
+            raise ValueError("SettingValueSpec.option_key must be non-empty")
+        if self.value_type in ("number", "int"):
+            _validate_numeric_spec(self)
+        elif self.value_type == "select":
+            _validate_select_spec(self)
+        else:
+            _validate_bool_or_time_spec(self)
+
 
 @dataclass(frozen=True, slots=True)
 class SettingDefinition:
@@ -164,6 +263,19 @@ class SettingDefinition:
     decimals: int | None = None
     enum_section: str | None = None
     value_spec: SettingValueSpec | None = None
+
+    def __post_init__(self) -> None:
+        """Reject malformed keys, negative decimals, or misplaced enum sections."""
+        if not self.key.strip():
+            raise ValueError("SettingDefinition.key must be non-empty")
+        if self.decimals is not None and self.decimals < 0:
+            raise ValueError(f"Setting '{self.key}' decimals ({self.decimals}) must be >= 0")
+        if self.enum_section is not None and (
+            self.value_spec is None or self.value_spec.value_type != "select"
+        ):
+            raise ValueError(
+                f"Setting '{self.key}' defines enum_section without a select value_spec"
+            )
 
 
 GLOBAL_GROUP_SPEC: Final = SettingGroupSpec(
@@ -203,7 +315,7 @@ def _live_setting(
     max_value: float | None = None,
     step: float | None = None,
     options: tuple[str, ...] = (),
-    scope: SettingScopeKind = "growbox",
+    scope: Literal["growbox", "lung_room"] = "growbox",
     sync_sidebar: bool = False,
     is_expert: bool = False,
     unit: str | None = None,
@@ -250,7 +362,7 @@ def _option_setting(
     options: tuple[str, ...] = (),
     store_as_int: bool = False,
     mid_run_risky: bool = False,
-    scope: SettingScopeKind = "growbox",
+    scope: Literal["growbox", "global"] = "growbox",
     sync_sidebar: bool = False,
     unset_on_default: bool = False,
     is_expert: bool = False,
@@ -357,7 +469,7 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
     _option_setting(
         "show_field_guide",
         "global",
-        "field guide praxis guide tab handbuch show_field_guide",
+        "field guide praxis tab handbuch show_field_guide",
         option_key=CONF_SHOW_FIELD_GUIDE,
         value_type="bool",
         default=DEFAULT_SHOW_FIELD_GUIDE,
@@ -429,7 +541,7 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
     _live_setting(
         "max_light_intensity",
         "light_photoperiod",
-        "max light intensity dim helligkeit lichtleistung max_light_intensity",
+        "max light intensity dim helligkeit lichtleistung max_light_intensity_pct",
         option_key=OPT_MAX_LIGHT_INTENSITY_PCT,
         value_type="number",
         default=DEFAULT_MAX_LIGHT_INTENSITY_PCT,
@@ -1171,13 +1283,30 @@ SETTING_DEFINITIONS: Final[tuple[SettingDefinition, ...]] = (
     ),
 )
 
-SETTING_DEFINITIONS_BY_KEY: Final[dict[str, SettingDefinition]] = {
-    defn.key: defn for defn in SETTING_DEFINITIONS
-}
 
-SETTING_DEFINITIONS_BY_OPTION_KEY: Final[dict[str, SettingDefinition]] = {
-    defn.value_spec.option_key: defn for defn in SETTING_DEFINITIONS if defn.value_spec is not None
-}
+def _index_unique[T](pairs: Iterable[tuple[str, T]], *, label: str) -> Mapping[str, T]:
+    """Build an immutable lookup mapping, failing fast on duplicate keys."""
+    index: dict[str, T] = {}
+    for key, value in pairs:
+        if key in index:
+            raise ValueError(f"Duplicate {label}: {key!r}")
+        index[key] = value
+    return MappingProxyType(index)
+
+
+SETTING_DEFINITIONS_BY_KEY: Final[Mapping[str, SettingDefinition]] = _index_unique(
+    ((defn.key, defn) for defn in SETTING_DEFINITIONS),
+    label="setting key",
+)
+
+SETTING_DEFINITIONS_BY_OPTION_KEY: Final[Mapping[str, SettingDefinition]] = _index_unique(
+    (
+        (defn.value_spec.option_key, defn)
+        for defn in SETTING_DEFINITIONS
+        if defn.value_spec is not None
+    ),
+    label="option key",
+)
 
 EXPORTABLE_SETTING_KEYS: Final[tuple[str, ...]] = tuple(
     defn.key
@@ -1186,13 +1315,16 @@ EXPORTABLE_SETTING_KEYS: Final[tuple[str, ...]] = tuple(
 )
 
 # Derived directly from SETTING_DEFINITIONS so clamping, entities, and flows never drift.
-TUNING_BOUNDS: Final[Mapping[str, TuningBound]] = {
-    defn.value_spec.option_key: TuningBound(
-        defn.value_spec.min_value,
-        defn.value_spec.max_value,
-    )
-    for defn in SETTING_DEFINITIONS
-    if defn.value_spec is not None
-    and defn.value_spec.min_value is not None
-    and defn.value_spec.max_value is not None
-}
+TUNING_BOUNDS: Final[Mapping[str, TuningBound]] = _index_unique(
+    (
+        (
+            defn.value_spec.option_key,
+            TuningBound(defn.value_spec.min_value, defn.value_spec.max_value),
+        )
+        for defn in SETTING_DEFINITIONS
+        if defn.value_spec is not None
+        and defn.value_spec.min_value is not None
+        and defn.value_spec.max_value is not None
+    ),
+    label="tuning bound",
+)

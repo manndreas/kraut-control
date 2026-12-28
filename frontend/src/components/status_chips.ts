@@ -60,36 +60,36 @@ export const KC_STATUS_CHIPS_STYLES = css`
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .kc-ctx-chip {
+    /* Default icon accent uses AA-safe --kc-warn-accent so even fallback timer kinds clear >= 3:1 on hover. */
+    --kc-ctx-accent: var(--warning-color, #f59e0b);
+    --kc-ctx-icon: var(--kc-warn-accent);
     border-radius: 16px;
-    background: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 10%, transparent);
-    border-color: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 32%, transparent);
+    background: color-mix(in srgb, var(--kc-ctx-accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--kc-ctx-accent) 32%, transparent);
+    min-width: 0;
     max-width: 100%;
     white-space: nowrap;
   }
 
-  .kc-ctx-chip > ha-icon:not(.kc-drill-icon) {
-    color: color-mix(
-      in srgb,
-      var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 72%,
-      var(--primary-text-color)
-    );
+  .kc-ctx-chip > ha-icon:not(.kc-drill-icon),
+  .kc-ctx-hint-link > ha-icon:not(.kc-drill-icon) {
+    color: var(--kc-ctx-icon);
   }
 
   .kc-ctx-chip.kind-maintenance_pause,
   .kc-ctx-chip.kind-paused {
     --kc-ctx-accent: var(--warning-color, #f59e0b);
-  }
-
-  .kc-ctx-chip.kind-maintenance_pause > ha-icon:not(.kc-drill-icon),
-  .kc-ctx-chip.kind-paused > ha-icon:not(.kc-drill-icon) {
-    color: var(--kc-warn-accent);
+    --kc-ctx-icon: var(--kc-warn-accent);
   }
 
   .kc-ctx-chip.kind-manual_hold {
     --kc-ctx-accent: #fb8c00;
+    --kc-ctx-icon: color-mix(in srgb, #fb8c00 72%, var(--primary-text-color, #212121));
   }
 
   .kc-ctx-chip.kind-inspection_light,
@@ -97,27 +97,24 @@ export const KC_STATUS_CHIPS_STYLES = css`
   .kc-ctx-chip.kind-limited_info,
   .kc-ctx-chip.kind-action_hint_info {
     --kc-ctx-accent: var(--info-color, #039be5);
+    --kc-ctx-icon: var(--kc-info-accent);
   }
 
   .kc-ctx-chip.kind-limited_warning,
   .kc-ctx-chip.kind-action_hint_warning {
     --kc-ctx-accent: var(--warning-color, #f59e0b);
+    --kc-ctx-icon: var(--kc-warn-accent);
     background: color-mix(in srgb, var(--kc-ctx-accent) 13%, transparent);
     border-color: color-mix(in srgb, var(--kc-ctx-accent) 44%, transparent);
   }
 
-  .kc-ctx-chip.kind-limited_warning > ha-icon:not(.kc-drill-icon),
-  .kc-ctx-chip.kind-action_hint_warning > ha-icon:not(.kc-drill-icon) {
-    color: var(--kc-warn-accent);
-  }
-
   button.kc-ctx-chip {
-    border-color: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 42%, transparent);
+    border-color: color-mix(in srgb, var(--kc-ctx-accent) 42%, transparent);
   }
 
   button.kc-ctx-chip:hover {
-    background: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 18%, transparent);
-    border-color: color-mix(in srgb, var(--kc-ctx-accent, var(--warning-color, #f59e0b)) 58%, transparent);
+    background: color-mix(in srgb, var(--kc-ctx-accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--kc-ctx-accent) 58%, transparent);
   }
 
   button.kc-ctx-chip:hover .kc-drill-icon {
@@ -129,7 +126,18 @@ export const KC_STATUS_CHIPS_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     max-width: 100%;
+  }
+
+  .kc-ctx-chip-wrap > .kc-ctx-chip {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .kc-ctx-chip > kc-tooltip,
+  .kc-ctx-chip-wrap > kc-tooltip {
+    flex-shrink: 0;
   }
 
   .kc-ctx-chip-wrap > kc-tooltip {
@@ -145,6 +153,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    flex: 0 1 auto;
     min-width: 0;
     min-height: 24px;
     padding: 0;
@@ -166,18 +175,6 @@ export const KC_STATUS_CHIPS_STYLES = css`
     --kc-tip-gap: 3px;
   }
 
-  .kc-ctx-hint-link > ha-icon:not(.kc-drill-icon) {
-    color: color-mix(
-      in srgb,
-      var(--kc-ctx-accent, var(--info-color, #039be5)) 72%,
-      var(--primary-text-color)
-    );
-  }
-
-  .kc-ctx-chip.kind-action_hint_warning .kc-ctx-hint-link > ha-icon:not(.kc-drill-icon) {
-    color: var(--kc-warn-accent);
-  }
-
   .kc-ctx-hint-link:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -190,6 +187,11 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-chip-sep {
     opacity: 0.55;
+    flex-shrink: 0;
+  }
+
+  .kc-ctx-timer-rem {
+    flex-shrink: 0;
   }
 
   .kc-ctx-hint-label {
@@ -205,7 +207,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
     font-weight: 600;
     padding: 0 5px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--kc-ctx-accent, var(--info-color, #039be5)) 18%, transparent);
+    background: color-mix(in srgb, var(--kc-ctx-accent) 18%, transparent);
     color: var(--primary-text-color);
   }
 
@@ -247,7 +249,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
   }
 
   .kc-ctx-hint-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--primary-text-color) 10%, transparent);
+    background: color-mix(in srgb, var(--primary-text-color, #212121) 10%, transparent);
     color: var(--primary-text-color);
   }
 
@@ -262,6 +264,80 @@ export const KC_STATUS_CHIPS_STYLES = css`
     }
   }
 `;
+
+interface NormalizedTimerItem {
+  kind: string;
+  kindCls: string;
+  icon: string;
+  label: string;
+  remainingLabel: string;
+  entityId: string | null;
+}
+
+const _SAFE_CLASS_TOKEN_RE = /^[a-z0-9_-]+$/i;
+
+function _normalizeConflict(chip: ResolvedClimateConflict | null): ResolvedClimateConflict | null {
+  if (!chip) return null;
+  const kind = chip.kind.trim();
+  const label = chip.label.trim();
+  if (!kind || !label) return null;
+  return {
+    kind,
+    icon: chip.icon.trim() || "mdi:scale-balance",
+    label,
+    detail: chip.detail.trim(),
+  };
+}
+
+function _normalizeLimited(
+  chip: ResolvedLimitedSettingsChip | null,
+): ResolvedLimitedSettingsChip | null {
+  if (!chip) return null;
+  const label = chip.label.trim();
+  if (!label) return null;
+  return {
+    ...chip,
+    icon: chip.icon.trim() || (chip.isWarning ? "mdi:alert-circle-outline" : "mdi:tune-variant"),
+    label,
+    detail: chip.detail.trim(),
+  };
+}
+
+function _normalizeActionHint(chip: ResolvedActionHintChip | null): ResolvedActionHintChip | null {
+  if (!chip) return null;
+  const code = chip.code.trim();
+  const label = chip.label.trim();
+  if (!code || !label) return null;
+  return {
+    ...chip,
+    code,
+    icon: chip.icon.trim() || "mdi:lightbulb-on-outline",
+    label,
+    moreLabel: chip.moreLabel?.trim() || null,
+    detail: chip.detail.trim(),
+  };
+}
+
+function _normalizeTimers(timers: readonly StatusContextTimerItem[]): NormalizedTimerItem[] {
+  const out: NormalizedTimerItem[] = [];
+  for (const timer of timers) {
+    const kind = timer.kind.trim();
+    const label = timer.label.trim();
+    const remainingLabel = timer.remainingLabel.trim();
+    if (!kind || !label || !remainingLabel) continue;
+    const entityId = timer.entityId?.trim() || null;
+    out.push({
+      kind,
+      // Guard dynamic CSS class tokens so unexpected runtime values cannot inject extra classes.
+      kindCls: _SAFE_CLASS_TOKEN_RE.test(kind) ? ` kind-${kind}` : "",
+      icon: timer.icon.trim() || "mdi:timer-outline",
+      label,
+      remainingLabel,
+      entityId,
+    });
+  }
+  return out;
+}
 
 /** Render the shared status context chips bar (or `nothing` when no context items are active). */
 export function renderStatusContextChips(
@@ -284,168 +360,213 @@ export function renderStatusContextChips(
     hintActions,
   } = opts;
 
-  const hasExcluded = excludedCount > 0;
-  if (!conflictChip && !limitedChip && !actionHintChip && timers.length === 0 && !hasExcluded) {
+  const conflict = _normalizeConflict(conflictChip);
+  const limited = _normalizeLimited(limitedChip);
+  const actionHint = _normalizeActionHint(actionHintChip);
+  const activeTimers = _normalizeTimers(timers);
+  // Reject NaN/Infinity and fractional noise before rendering a paused-devices badge.
+  const safeExcludedCount = Number.isFinite(excludedCount) ? Math.floor(excludedCount) : 0;
+  const hasExcluded = safeExcludedCount > 0;
+
+  if (!conflict && !limited && !actionHint && activeTimers.length === 0 && !hasExcluded) {
     return nothing;
   }
 
   const isStatus = variant === "status";
   const baseChip = isStatus ? "kc-chip kc-ctx-chip" : "kc-chip kc-ctx-chip ov-chip";
   const drillCls = isStatus ? "kc-drill-icon st-drill-icon" : "kc-drill-icon ov-drill-icon";
+  const detailsTitle = openDetailsTitle.trim();
+
+  const conflictTpl = conflict
+    ? html`
+        <span
+          class="${baseChip} kind-climate_conflict"
+          data-climate-conflict=${conflict.kind}
+        >
+          <ha-icon icon=${conflict.icon} aria-hidden="true"></ha-icon>
+          <span class="kc-chip-truncate">${conflict.label}</span>
+          ${
+            conflict.detail
+              ? html`<kc-tooltip
+                  label=${conflict.label}
+                  text=${conflict.detail}
+                ></kc-tooltip>`
+              : nothing
+          }
+        </span>
+      `
+    : nothing;
+
+  let limitedTpl: TemplateResult | typeof nothing = nothing;
+  if (limited) {
+    const toneCls = limited.isWarning ? "is-warning kind-limited_warning" : "kind-limited_info";
+    const severity = limited.isWarning ? "warning" : "info";
+    const limitedTip = limited.detail
+      ? html`<kc-tooltip label=${limited.label} text=${limited.detail}></kc-tooltip>`
+      : nothing;
+    if (onOpenLimitedSettings) {
+      const limitedTitle = [limited.detail, labels.open_settings.trim()]
+        .filter(Boolean)
+        .join(" · ");
+      limitedTpl = html`
+        <span class="kc-ctx-chip-wrap">
+          <button
+            type="button"
+            class="${baseChip} ${toneCls}"
+            data-limited-settings=${severity}
+            title=${limitedTitle || nothing}
+            @click=${onOpenLimitedSettings}
+          >
+            <ha-icon icon=${limited.icon} aria-hidden="true"></ha-icon>
+            <span class="kc-chip-truncate">${limited.label}</span>
+            <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+          </button>
+          ${limitedTip}
+        </span>
+      `;
+    } else {
+      limitedTpl = html`
+        <span class="${baseChip} ${toneCls}" data-limited-settings=${severity}>
+          <ha-icon icon=${limited.icon} aria-hidden="true"></ha-icon>
+          <span class="kc-chip-truncate">${limited.label}</span>
+          ${limitedTip}
+        </span>
+      `;
+    }
+  }
+
+  let actionHintTpl: TemplateResult | typeof nothing = nothing;
+  if (actionHint) {
+    const hintToneCls = actionHint.isWarning
+      ? "is-warning kind-action_hint_warning"
+      : "kind-action_hint_info";
+    const hintBody = html`
+      <ha-icon icon=${actionHint.icon} aria-hidden="true"></ha-icon>
+      <span class="kc-ctx-hint-label">${actionHint.label}</span>
+      ${
+        actionHint.moreLabel
+          ? html`<span class="kc-ctx-hint-more kc-tabular">${actionHint.moreLabel}</span>`
+          : nothing
+      }
+    `;
+    let hintActionsTpl: TemplateResult | typeof nothing = nothing;
+    if (hintActions) {
+      const snoozeTitle = labels.action_hint_snooze.trim();
+      const dismissTitle = labels.action_hint_dismiss.trim();
+      hintActionsTpl = html`
+        <span class="kc-ctx-hint-actions">
+          <button
+            type="button"
+            class="kc-ctx-hint-btn"
+            data-action="snooze-hint"
+            title=${snoozeTitle || nothing}
+            aria-label=${snoozeTitle ? `${snoozeTitle}: ${actionHint.label}` : actionHint.label}
+            aria-busy=${hintActions.busy ? "true" : nothing}
+            ?disabled=${hintActions.busy}
+            @click=${(ev: Event) => hintActions.onAction(ev, actionHint.code, false)}
+          >
+            <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
+          </button>
+          <button
+            type="button"
+            class="kc-ctx-hint-btn"
+            data-action="dismiss-hint"
+            title=${dismissTitle || nothing}
+            aria-label=${dismissTitle ? `${dismissTitle}: ${actionHint.label}` : actionHint.label}
+            aria-busy=${hintActions.busy ? "true" : nothing}
+            ?disabled=${hintActions.busy}
+            @click=${(ev: Event) => hintActions.onAction(ev, actionHint.code, true)}
+          >
+            <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
+          </button>
+        </span>
+      `;
+    }
+    actionHintTpl = html`
+      <span class="${baseChip} ${hintToneCls}" data-action-hint=${actionHint.code}>
+        ${
+          actionHintNav
+            ? html`
+                <button
+                  type="button"
+                  class="kc-ctx-hint-link"
+                  data-action="navigate-hint"
+                  title=${actionHintNav.title.trim() || nothing}
+                  @click=${actionHintNav.onNavigate}
+                >
+                  ${hintBody}
+                  <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+                </button>
+              `
+            : hintBody
+        }
+        ${
+          actionHint.detail
+            ? html`<kc-tooltip
+                label=${actionHint.label}
+                text=${actionHint.detail}
+              ></kc-tooltip>`
+            : nothing
+        }
+        ${hintActionsTpl}
+      </span>
+    `;
+  }
+
+  let pausedTpl: TemplateResult | typeof nothing = nothing;
+  if (hasExcluded) {
+    const countStr = String(safeExcludedCount);
+    const pausedLabel = labels.paused_devices.replace("{count}", countStr).trim() || countStr;
+    const excludedSummary = excludedNames
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .join(", ");
+    const pausedTip = excludedSummary
+      ? html`<kc-tooltip
+          label=${labels.paused_devices_label.trim() || pausedLabel}
+          text=${excludedSummary}
+        ></kc-tooltip>`
+      : nothing;
+    if (onOpenPausedDevices) {
+      const pausedTitle = [excludedSummary, labels.open_devices.trim()].filter(Boolean).join(" · ");
+      pausedTpl = html`
+        <span class="kc-ctx-chip-wrap">
+          <button
+            type="button"
+            class="${baseChip} kind-paused"
+            data-paused-count=${countStr}
+            title=${pausedTitle || nothing}
+            @click=${onOpenPausedDevices}
+          >
+            <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+            <span class="kc-chip-truncate">${pausedLabel}</span>
+            <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+          </button>
+          ${pausedTip}
+        </span>
+      `;
+    } else {
+      pausedTpl = html`
+        <span class="${baseChip} kind-paused" data-paused-count=${countStr}>
+          <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+          <span class="kc-chip-truncate">${pausedLabel}</span>
+          ${pausedTip}
+        </span>
+      `;
+    }
+  }
 
   return html`
     <div class="kc-ctx-chips">
-      ${
-        conflictChip
-          ? html`
-            <span
-              class="${baseChip} kind-climate_conflict"
-              data-climate-conflict=${conflictChip.kind}
-            >
-              <ha-icon icon=${conflictChip.icon} aria-hidden="true"></ha-icon>
-              <span>${conflictChip.label}</span>
-              ${
-                conflictChip.detail
-                  ? html`<kc-tooltip
-                      label=${conflictChip.label}
-                      text=${conflictChip.detail}
-                    ></kc-tooltip>`
-                  : nothing
-              }
-            </span>
-          `
-          : nothing
-      }
-      ${
-        limitedChip
-          ? onOpenLimitedSettings
-            ? html`
-              <span class="kc-ctx-chip-wrap">
-                <button
-                  type="button"
-                  class="${baseChip} ${limitedChip.isWarning ? "is-warning kind-limited_warning" : "kind-limited_info"}"
-                  data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
-                  title=${limitedChip.detail ? `${limitedChip.detail} · ${labels.open_settings}` : labels.open_settings}
-                  @click=${onOpenLimitedSettings}
-                >
-                  <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
-                  <span>${limitedChip.label}</span>
-                  <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-                </button>
-                ${
-                  limitedChip.detail
-                    ? html`<kc-tooltip
-                        label=${limitedChip.label}
-                        text=${limitedChip.detail}
-                      ></kc-tooltip>`
-                    : nothing
-                }
-              </span>
-            `
-            : html`
-              <span
-                class="${baseChip} ${limitedChip.isWarning ? "is-warning kind-limited_warning" : "kind-limited_info"}"
-                data-limited-settings=${limitedChip.isWarning ? "warning" : "info"}
-              >
-                <ha-icon icon=${limitedChip.icon} aria-hidden="true"></ha-icon>
-                <span>${limitedChip.label}</span>
-                ${
-                  limitedChip.detail
-                    ? html`<kc-tooltip
-                        label=${limitedChip.label}
-                        text=${limitedChip.detail}
-                      ></kc-tooltip>`
-                    : nothing
-                }
-              </span>
-            `
-          : nothing
-      }
-      ${
-        actionHintChip
-          ? html`
-            <span
-              class="${baseChip} ${actionHintChip.isWarning ? "is-warning kind-action_hint_warning" : "kind-action_hint_info"}"
-              data-action-hint=${actionHintChip.code}
-            >
-              ${
-                actionHintNav
-                  ? html`
-                    <button
-                      type="button"
-                      class="kc-ctx-hint-link"
-                      data-action="navigate-hint"
-                      title=${actionHintNav.title}
-                      @click=${actionHintNav.onNavigate}
-                    >
-                      <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
-                      <span class="kc-ctx-hint-label">${actionHintChip.label}</span>
-                      ${
-                        actionHintChip.moreLabel
-                          ? html`<span class="kc-ctx-hint-more kc-tabular">${actionHintChip.moreLabel}</span>`
-                          : nothing
-                      }
-                      <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-                    </button>
-                  `
-                  : html`
-                    <ha-icon icon=${actionHintChip.icon} aria-hidden="true"></ha-icon>
-                    <span class="kc-ctx-hint-label">${actionHintChip.label}</span>
-                    ${
-                      actionHintChip.moreLabel
-                        ? html`<span class="kc-ctx-hint-more kc-tabular">${actionHintChip.moreLabel}</span>`
-                        : nothing
-                    }
-                  `
-              }
-              ${
-                actionHintChip.detail
-                  ? html`<kc-tooltip
-                      label=${actionHintChip.label}
-                      text=${actionHintChip.detail}
-                    ></kc-tooltip>`
-                  : nothing
-              }
-              ${
-                hintActions
-                  ? html`
-                    <span class="kc-ctx-hint-actions">
-                      <button
-                        type="button"
-                        class="kc-ctx-hint-btn"
-                        data-action="snooze-hint"
-                        title=${labels.action_hint_snooze}
-                        aria-label=${`${labels.action_hint_snooze}: ${actionHintChip.label}`}
-                        ?disabled=${hintActions.busy}
-                        @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, false)}
-                      >
-                        <ha-icon icon="mdi:clock-outline" aria-hidden="true"></ha-icon>
-                      </button>
-                      <button
-                        type="button"
-                        class="kc-ctx-hint-btn"
-                        data-action="dismiss-hint"
-                        title=${labels.action_hint_dismiss}
-                        aria-label=${`${labels.action_hint_dismiss}: ${actionHintChip.label}`}
-                        ?disabled=${hintActions.busy}
-                        @click=${(ev: Event) => hintActions.onAction(ev, actionHintChip.code, true)}
-                      >
-                        <ha-icon icon="mdi:close" aria-hidden="true"></ha-icon>
-                      </button>
-                    </span>
-                  `
-                  : nothing
-              }
-            </span>
-          `
-          : nothing
-      }
-      ${timers.map((timer) => {
-        const timerCls = `${baseChip} kind-${timer.kind}`;
+      ${conflictTpl}
+      ${limitedTpl}
+      ${actionHintTpl}
+      ${activeTimers.map((timer) => {
+        const timerCls = `${baseChip}${timer.kindCls}`;
         const labelHtml = html`
-          <span>${timer.label}</span>
+          <span class="kc-chip-truncate">${timer.label}</span>
           <span class="kc-ctx-chip-sep" aria-hidden="true">·</span>
-          <span>${timer.remainingLabel}</span>
+          <span class="kc-ctx-timer-rem">${timer.remainingLabel}</span>
         `;
         if (timer.entityId) {
           const eid = timer.entityId;
@@ -454,7 +575,7 @@ export function renderStatusContextChips(
               type="button"
               class=${timerCls}
               data-timer-kind=${timer.kind}
-              title=${openDetailsTitle}
+              title=${detailsTitle || nothing}
               @click=${() => onOpenEntity(eid)}
             >
               <ha-icon icon=${timer.icon} aria-hidden="true"></ha-icon>
@@ -474,51 +595,7 @@ export function renderStatusContextChips(
           </span>
         `;
       })}
-      ${
-        hasExcluded
-          ? onOpenPausedDevices
-            ? html`
-              <span class="kc-ctx-chip-wrap">
-                <button
-                  type="button"
-                  class="${baseChip} kind-paused"
-                  data-paused-count=${String(excludedCount)}
-                  title=${excludedNames.length > 0 ? `${excludedNames.join(", ")} · ${labels.open_devices}` : labels.open_devices}
-                  @click=${onOpenPausedDevices}
-                >
-                  <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                  <span>${labels.paused_devices.replace("{count}", String(excludedCount))}</span>
-                  <ha-icon class=${drillCls} icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-                </button>
-                ${
-                  excludedNames.length > 0
-                    ? html`<kc-tooltip
-                        label=${labels.paused_devices_label}
-                        text=${excludedNames.join(", ")}
-                      ></kc-tooltip>`
-                    : nothing
-                }
-              </span>
-            `
-            : html`
-              <span
-                class="${baseChip} kind-paused"
-                data-paused-count=${String(excludedCount)}
-              >
-                <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-                <span>${labels.paused_devices.replace("{count}", String(excludedCount))}</span>
-                ${
-                  excludedNames.length > 0
-                    ? html`<kc-tooltip
-                        label=${labels.paused_devices_label}
-                        text=${excludedNames.join(", ")}
-                      ></kc-tooltip>`
-                    : nothing
-                }
-              </span>
-            `
-          : nothing
-      }
+      ${pausedTpl}
     </div>
   `;
 }

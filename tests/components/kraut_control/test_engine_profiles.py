@@ -400,3 +400,119 @@ def test_non_finite_guards_and_immutable_fault_policy_table() -> None:
         is None
     )
     assert isinstance(_ACTUATOR_POWER_FAULT_POLICIES, MappingProxyType)
+
+
+def test_profile_tables_immutability_and_edge_case_sanitization() -> None:
+    """Verify read-only exhaustive tables and safe fallbacks for non-finite/custom profile inputs."""
+    import math
+    from types import MappingProxyType
+
+    from custom_components.kraut_control.engine import ManualTargetMode, resolve_manual_targets
+    from custom_components.kraut_control.engine.profiles import (
+        PHASE_PROFILES,
+        PLAN_PHASES,
+        SUBSTRATE_PROFILES,
+    )
+
+    # Built-in tables must be read-only and cover every enum member.
+    assert isinstance(PHASE_PROFILES, MappingProxyType)
+    assert isinstance(SUBSTRATE_PROFILES, MappingProxyType)
+    assert set(PHASE_PROFILES) == set(GrowthPhase)
+    assert set(SUBSTRATE_PROFILES) == set(SubstrateType)
+    assert set(PLAN_PHASES) == set(GrowthPhase) - {GrowthPhase.CURING}
+
+    # Non-finite overrides, offsets, and AKF caps must never crash, blank lights, or bypass AKF.
+    safe_auto = resolve_effective_targets(
+        GrowthPhase.SEEDLING,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=math.nan,
+        hours_on_override=math.inf,
+        carbon_filter_installed=True,
+        akf_max_rh_pct=math.nan,
+        day_temp_offset_c=math.nan,
+        night_temp_offset_c=math.inf,
+        vpd_offset_kpa=math.nan,
+    )
+    assert safe_auto.hours_on == 18.0
+    assert safe_auto.hours_off == 6.0
+    assert safe_auto.day_temp_c == PHASE_PROFILES[GrowthPhase.SEEDLING].day_temp_c
+    assert safe_auto.night_temp_c == PHASE_PROFILES[GrowthPhase.SEEDLING].night_temp_c
+    assert safe_auto.target_leaf_vpd_kpa == PHASE_PROFILES[GrowthPhase.SEEDLING].target_leaf_vpd_kpa
+    assert safe_auto.akf_rh_cap_active is True
+    assert safe_auto.effective_max_rh_pct == 68.0
+    assert safe_auto.target_rh_pct == RangeBand(65.0, 68.0)
+
+    # Custom profile sanitization: out-of-range photoperiod, inverted RH vs ceiling, weakened
+    # dew-point spread, and out-of-range light intensity are clamped/restored safely.
+    bad_custom_flower = replace(
+        get_phase_profile(GrowthPhase.LATE_FLOWER),
+        photoperiod_hours_on=30.0,
+        target_rh_pct=RangeBand(50.0, 62.0),
+        hard_max_rh_pct=52.0,
+        min_dew_point_spread_c=0.5,
+        default_light_intensity_pct=140.0,
+    )
+    resolved_flower = resolve_effective_targets(
+        bad_custom_flower,
+        carbon_filter_installed=False,
+    )
+    assert resolved_flower.hours_on == 24.0
+    assert resolved_flower.hours_off == 0.0
+    assert resolved_flower.target_rh_pct == RangeBand(50.0, 52.0)
+    assert resolved_flower.effective_max_rh_pct == 52.0
+    assert resolved_flower.min_dew_point_spread_c == 3.5
+    assert resolved_flower.default_light_intensity_pct == 100.0
+
+    # Non-finite custom profile fields fall back to calibrated phase defaults.
+    nan_custom_flower = replace(
+        get_phase_profile(GrowthPhase.LATE_FLOWER),
+        photoperiod_hours_on=math.nan,
+        hard_max_rh_pct=math.nan,
+        min_dew_point_spread_c=math.nan,
+        default_light_intensity_pct=math.nan,
+    )
+    resolved_nan_flower = resolve_effective_targets(
+        nan_custom_flower,
+        carbon_filter_installed=False,
+    )
+    assert resolved_nan_flower.hours_on == 12.0
+    assert resolved_nan_flower.effective_max_rh_pct == 52.0
+    assert resolved_nan_flower.min_dew_point_spread_c == 3.5
+    assert resolved_nan_flower.default_light_intensity_pct == 95.0
+
+    # Custom DRYING recipe with non-zero light intensity / DLI still forces lights & DLI off.
+    custom_drying = replace(
+        get_phase_profile(GrowthPhase.DRYING),
+        target_dli_mol_m2_d=RangeBand(10.0, 20.0),
+        default_light_intensity_pct=100.0,
+    )
+    resolved_drying = resolve_effective_targets(custom_drying)
+    assert resolved_drying.lock_light_off is True
+    assert resolved_drying.hours_on == 0.0
+    assert resolved_drying.target_dli_mol_m2_d is None
+    assert resolved_drying.target_ppfd_umol is None
+    assert resolved_drying.default_light_intensity_pct == 0.0
+
+    # Manual targets: minimum temp slider (12.0 °C) keeps day/night lows >= 12.0 °C without
+    # night rising above day, and non-finite AKF/base ceilings never bypass the 68% AKF cap.
+    base_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    cold_manual = resolve_manual_targets(
+        base_flower,
+        target_mode=ManualTargetMode.TEMP_VPD,
+        target_temp_c=12.0,
+        night_temp_drop_c=0.0,
+        carbon_filter_installed=True,
+        akf_max_rh_pct=math.inf,
+    )
+    assert cold_manual.day_temp_c == RangeBand(12.0, 13.0)
+    assert cold_manual.night_temp_c == RangeBand(12.0, 13.0)
+    assert cold_manual.night_temp_c.high <= cold_manual.day_temp_c.high
+    assert cold_manual.akf_rh_cap_active is True
+    assert cold_manual.effective_max_rh_pct == 68.0
+
+    nan_base_manual = resolve_manual_targets(
+        replace(base_flower, effective_max_rh_pct=math.nan),
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        carbon_filter_installed=False,
+    )
+    assert nan_base_manual.effective_max_rh_pct == 52.0

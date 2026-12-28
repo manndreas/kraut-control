@@ -36,26 +36,32 @@ export const PHASE_TIP_STYLES = css`
   .pt-phase-identity {
     display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
     gap: 7px;
     min-width: 0;
+    max-width: 100%;
   }
 
   .pt-phase-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
     min-height: 32px;
-    padding: 4px 8px 4px 6px;
+    margin: 0;
+    /* Compensate start padding so the clickable phase icon aligns flush with card content. */
+    margin-inline-start: -6px;
+    padding-block: 4px;
+    padding-inline: 6px 8px;
     border: none;
     border-radius: var(--kc-radius-m, 10px);
     background: transparent;
     color: inherit;
-    font-family: inherit;
-    text-align: left;
+    font: inherit;
+    text-align: start;
     cursor: pointer;
-    min-width: 0;
     transition: background-color 0.15s ease;
   }
 
@@ -69,29 +75,27 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-phase-icon.is-veg {
-    color: color-mix(in srgb, var(--success-color, #43a047) 82%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--success-color, #43a047) 82%, var(--primary-text-color, #212121));
   }
 
   .pt-phase-icon.is-flower {
-    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
+    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
   }
 
   .pt-phase-icon.is-post {
-    color: color-mix(in srgb, var(--info-color, #039be5) 76%, var(--primary-text-color));
+    color: var(--kc-info-accent);
   }
 
   .pt-phase-title {
+    min-width: 0;
     font-size: var(--kc-font-subhead, 0.9375rem);
     font-weight: 600;
     line-height: var(--kc-lh-tight);
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
-  .pt-phase-drill {
-    /* Inherit .kc-drill-icon resting opacity (0.85) so Light & Dark contrast stay >= 3.0:1. */
-    transition: opacity 0.15s ease, color 0.15s ease;
-  }
-
+  /* Resting opacity (0.85) & reduced-motion-safe transition come from .kc-drill-icon. */
   .pt-phase-btn:hover .pt-phase-drill {
     opacity: 1;
     color: var(--kc-primary-icon);
@@ -103,18 +107,25 @@ export const PHASE_TIP_STYLES = css`
     border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
   }
 
+  .pt-recipe-badge span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .pt-recipe-badge ha-icon {
     --mdc-icon-size: 13px;
-    color: color-mix(in srgb, #8b5cf6 72%, var(--primary-text-color));
+    color: color-mix(in srgb, #8b5cf6 72%, var(--primary-text-color, #212121));
   }
 
   /* ── Tier 2: Active Deviations Callout ─────────────────────────────────── */
   .pt-deviations {
+    box-sizing: border-box;
     margin: 0 0 11px;
     padding: 8px 10px;
     border-radius: var(--kc-radius-s, 6px);
     border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
-    border-inline-start: 3px solid var(--warning-color, #f59e0b);
+    /* AA-mixed amber clears >= 3:1 on Light cards (raw --warning-color sits at 1.96:1). */
+    border-inline-start: 3px solid var(--kc-warn-accent);
     background: color-mix(in srgb, var(--warning-color, #f59e0b) 10%, transparent);
     color: var(--primary-text-color);
   }
@@ -123,11 +134,17 @@ export const PHASE_TIP_STYLES = css`
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.3;
     margin-bottom: 6px;
     color: var(--primary-text-color);
+  }
+
+  .pt-dev-header span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .pt-dev-header ha-icon {
@@ -140,6 +157,7 @@ export const PHASE_TIP_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
   .pt-dev-row {
@@ -148,6 +166,7 @@ export const PHASE_TIP_STYLES = css`
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 2px 10px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.4;
     font-variant-numeric: tabular-nums;
@@ -158,23 +177,33 @@ export const PHASE_TIP_STYLES = css`
     align-items: baseline;
     flex-wrap: wrap;
     gap: 5px;
+    min-width: 0;
+    max-width: 100%;
     color: var(--primary-text-color);
   }
 
   .pt-dev-label {
+    min-width: 0;
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .pt-dev-val {
+    max-width: 100%;
     padding: 0 5px;
     border-radius: 4px;
-    background: color-mix(in srgb, var(--ha-card-background, #fff) 65%, transparent);
+    /* Use --kc-surface-card so Dark themes defining only --card-background-color never fall back to #fff. */
+    background: color-mix(in srgb, var(--kc-surface-card, #fff) 65%, transparent);
     border: 1px solid var(--kc-divider);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .pt-dev-meta {
+    min-width: 0;
+    max-width: 100%;
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   @container (max-width: 440px) {
@@ -212,10 +241,16 @@ export const PHASE_TIP_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 600;
     line-height: 1.25;
     color: var(--kc-text-muted);
+  }
+
+  .pt-target-head span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .pt-target-head ha-icon {
@@ -224,19 +259,19 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-target-tile.is-temp .pt-target-head ha-icon {
-    color: color-mix(in srgb, #ef6c00 76%, var(--primary-text-color));
+    color: color-mix(in srgb, #ef6c00 76%, var(--primary-text-color, #212121));
   }
 
   .pt-target-tile.is-rh .pt-target-head ha-icon {
-    color: color-mix(in srgb, var(--info-color, #039be5) 70%, var(--primary-text-color));
+    color: var(--kc-info-accent);
   }
 
   .pt-target-tile.is-vpd .pt-target-head ha-icon {
-    color: color-mix(in srgb, var(--success-color, #43a047) 76%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--success-color, #43a047) 76%, var(--primary-text-color, #212121));
   }
 
   .pt-target-tile.is-dli .pt-target-head ha-icon {
-    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
+    color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
   }
 
   .pt-target-val {
@@ -290,6 +325,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-tip-body {
     min-width: 0;
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
   /* Clean inline tabular emphasis without padded pill boxes so parentheses and hyphens flow seamlessly. */
@@ -304,6 +340,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-advance {
+    box-sizing: border-box;
     display: flex;
     align-items: flex-start;
     gap: 8px;
@@ -312,7 +349,8 @@ export const PHASE_TIP_STYLES = css`
     border-radius: var(--kc-radius-s, 6px);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 28%, transparent);
-    border-inline-start: 3px solid var(--primary-color, #03a9f4);
+    /* AA-mixed primary clears >= 3:1 on Light cards (raw --primary-color sits at 2.63:1). */
+    border-inline-start: 3px solid var(--kc-primary-icon);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--primary-text-color);
@@ -328,6 +366,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-advance-body {
     min-width: 0;
     flex: 1;
+    overflow-wrap: anywhere;
   }
 
   .pt-advance-label {
@@ -348,6 +387,7 @@ export const PHASE_TIP_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
   .pt-sub-head {
@@ -355,19 +395,22 @@ export const PHASE_TIP_STYLES = css`
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
     font-size: var(--kc-font-s);
     line-height: 1.3;
   }
 
   .pt-sub-head ha-icon {
     --mdc-icon-size: 16px;
-    color: color-mix(in srgb, var(--info-color, #039be5) 76%, var(--primary-text-color));
+    color: var(--kc-info-accent);
     flex-shrink: 0;
   }
 
   .pt-sub-name {
+    min-width: 0;
     font-weight: 600;
     color: var(--primary-text-color);
+    overflow-wrap: anywhere;
   }
 
   .pt-sub-vwc {
@@ -375,11 +418,13 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-sub-tip {
+    min-width: 0;
     margin: 0;
     padding-inline-start: 22px;
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--kc-text-muted);
+    overflow-wrap: anywhere;
   }
 
   .pt-sub-tip .pt-code {
@@ -393,35 +438,51 @@ export const PHASE_TIP_STYLES = css`
     padding-top: 9px;
   }
 
+  .pt-guide-btn span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .pt-guide-btn ha-icon:first-child {
-    --mdc-icon-size: 15px;
     color: var(--kc-primary-icon);
   }
 
   .pt-guide-btn .pt-guide-chev {
     --mdc-icon-size: 14px;
-    opacity: 0.85;
+  }
+
+  .pt-guide-btn:hover .pt-guide-chev {
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
 
   .pt-chapter-link {
     appearance: none;
+    box-sizing: border-box;
     display: inline-block;
-    padding: 4px 0;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 24px;
+    margin: 0;
+    padding-block: 4px;
+    padding-inline: 0;
     border: none;
+    border-radius: var(--kc-radius-s, 6px);
     background: transparent;
     color: var(--kc-primary-text);
-    font-family: inherit;
-    font-size: inherit;
+    font: inherit;
     font-weight: 600;
     line-height: 1.4;
     text-align: start;
     text-decoration: none;
+    overflow-wrap: anywhere;
     cursor: pointer;
     transition: color 0.15s ease;
   }
 
   .pt-chapter-link:hover {
-    color: var(--kc-primary-icon);
+    /* Deepen link accent on hover so contrast strengthens in both Light (>= 6.7:1) and Dark (>= 8.9:1). */
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 48%, var(--primary-text-color, #212121));
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -436,6 +497,7 @@ export const PHASE_TIP_STYLES = css`
     vertical-align: -2px;
     color: currentColor;
     opacity: 0.85;
+    transition: opacity 0.15s ease;
   }
 
   .pt-chapter-link:hover .pt-chapter-tail ha-icon {
@@ -443,7 +505,8 @@ export const PHASE_TIP_STYLES = css`
   }
 
   :host(:dir(rtl)) .pt-guide-chev,
-  :host(:dir(rtl)) .pt-chapter-tail ha-icon[icon="mdi:chevron-right"] {
+  :host(:dir(rtl)) .pt-chapter-tail ha-icon[icon="mdi:chevron-right"],
+  :host(:dir(rtl)) .pt-advance ha-icon {
     scale: -1 1;
   }
 
@@ -466,8 +529,8 @@ export const PHASE_TIP_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .pt-phase-btn,
-    .pt-phase-drill,
-    .pt-chapter-link {
+    .pt-chapter-link,
+    .pt-chapter-tail ha-icon {
       transition: none;
     }
   }

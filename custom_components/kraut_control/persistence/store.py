@@ -5,15 +5,17 @@ from __future__ import annotations
 import logging
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from types import MappingProxyType
+from typing import Any, Final, Literal
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
+from ..coercion import ensure_utc, is_finite_number
 from ..const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
@@ -39,19 +41,27 @@ from ..engine.models import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-_PRESET_TAG_MAP: dict[str, str] = {tag.lower(): tag for tag in JOURNAL_PRESET_TAGS}
-_NON_SCHEDULED_SLOT_KEYS: frozenset[str] = frozenset(
+_PRESET_TAG_MAP: Final[Mapping[str, str]] = MappingProxyType(
+    {tag.lower(): tag for tag in JOURNAL_PRESET_TAGS}
+)
+_NON_SCHEDULED_SLOT_KEYS: Final[frozenset[str]] = frozenset(
     {"manual", "journal", "journal_upload", "ai_upload"}
 )
-_MIGRATED_LEGACY_SNAPSHOT_ID_RE = re.compile(r"^snap-[0-9a-f]{8}$")
-MAX_PHASE_CHANGE_ENTRIES_PER_RUN = 100
+_MIGRATED_LEGACY_SNAPSHOT_ID_RE: Final[re.Pattern[str]] = re.compile(r"snap-[0-9a-f]{8}")
+_FLOWER_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
+    {GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER}
+)
+MAX_PHASE_CHANGE_ENTRIES_PER_RUN: Final = 100
 
 
 def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
     """Normalize, deduplicate (case-insensitively), and bound journal tags."""
-    if raw is None:
+    if isinstance(raw, str):
+        items: Sequence[object] = (raw,)
+    elif isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
+        items = raw
+    else:
         return ()
-    items: Sequence[Any] = (raw,) if isinstance(raw, str) else raw
     result: list[str] = []
     seen_lower: set[str] = set()
     for item in items:
@@ -61,12 +71,10 @@ def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
         if not cleaned:
             continue
         lowered = cleaned.lower()
-        canonical = _PRESET_TAG_MAP.get(lowered, cleaned)
-        key = canonical.lower()
-        if key in seen_lower:
+        if lowered in seen_lower:
             continue
-        seen_lower.add(key)
-        result.append(canonical)
+        seen_lower.add(lowered)
+        result.append(_PRESET_TAG_MAP.get(lowered, cleaned))
         if len(result) >= MAX_JOURNAL_TAGS_PER_ENTRY:
             break
     return tuple(result)
@@ -75,7 +83,7 @@ def normalize_journal_tags(raw: str | Sequence[str] | None) -> tuple[str, ...]:
 def primary_journal_tag(tags: Sequence[str]) -> str:
     """Return the first preset tag in ``tags`` for backward-compatible category fields."""
     for tag in tags:
-        canonical = _PRESET_TAG_MAP.get(tag.lower())
+        canonical = _PRESET_TAG_MAP.get(tag.strip().lower())
         if canonical is not None:
             return canonical
     return JOURNAL_TAG_NOTE
@@ -92,6 +100,10 @@ class JournalMedia:
     camera_label: str | None = None
     slot_key: str | None = None
     exclude_from_timelapse: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "file_path", self.file_path.strip())
+        object.__setattr__(self, "captured_at", ensure_utc(self.captured_at))
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,18 +151,15 @@ class RunJournalEntry:
     burped_container_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        normalized_tags = normalize_journal_tags(self.tags)
-        object.__setattr__(self, "tags", normalized_tags)
+        object.__setattr__(self, "timestamp_utc", ensure_utc(self.timestamp_utc))
+        object.__setattr__(self, "tags", normalize_journal_tags(self.tags))
         deduped_media: list[JournalMedia] = []
         seen_paths: set[str] = set()
         for item in self.media:
-            clean_path = item.file_path.strip() if isinstance(item.file_path, str) else ""
-            if not clean_path or clean_path in seen_paths:
+            if not item.file_path or item.file_path in seen_paths:
                 continue
-            seen_paths.add(clean_path)
-            deduped_media.append(
-                item if clean_path == item.file_path else replace(item, file_path=clean_path)
-            )
+            seen_paths.add(item.file_path)
+            deduped_media.append(item)
             if len(deduped_media) >= MAX_JOURNAL_SNAPSHOT_PATHS:
                 break
         object.__setattr__(self, "media", tuple(deduped_media))
@@ -179,33 +188,53 @@ class RunJournalEntry:
             or self.ai_metadata is not None
             or self.burped_container_ids
             or len(self.media) != 1
+            or self.tags != (JOURNAL_TAG_SNAPSHOT,)
         ):
             return False
-        if self.tags != (JOURNAL_TAG_SNAPSHOT,):
-            return False
         m = self.media[0]
-        return (
-            m.source == "camera"
-            and m.slot_key is not None
-            and m.slot_key not in _NON_SCHEDULED_SLOT_KEYS
-        )
-
-    def with_media(self, media: Sequence[JournalMedia]) -> RunJournalEntry:
-        """Return a copy with ``media`` updated and deduplicated."""
-        return replace(self, media=tuple(media))
+        slot_key = m.slot_key.strip() if m.slot_key is not None else ""
+        return m.source == "camera" and bool(slot_key) and slot_key not in _NON_SCHEDULED_SLOT_KEYS
 
 
 def sort_dedup_journal(entries: Sequence[RunJournalEntry]) -> list[RunJournalEntry]:
     """Deduplicate journal entries by ``entry_id`` (last write wins) and sort chronologically."""
-    deduped: dict[str, RunJournalEntry] = {}
-    for entry in entries:
-        deduped[entry.entry_id] = entry
-    return sorted(deduped.values(), key=lambda item: (item.timestamp_utc, item.entry_id))
+    deduped = {entry.entry_id: entry for entry in entries}
+    return sorted(
+        deduped.values(),
+        key=lambda item: (ensure_utc(item.timestamp_utc), item.entry_id),
+    )
 
 
 def is_migrated_legacy_snapshot(entry: RunJournalEntry) -> bool:
     """Return True for standalone media entries created by the v1.1 -> v1.2 snapshot migration."""
-    return bool(entry.media) and bool(_MIGRATED_LEGACY_SNAPSHOT_ID_RE.match(entry.entry_id))
+    return (
+        bool(entry.media) and _MIGRATED_LEGACY_SNAPSHOT_ID_RE.fullmatch(entry.entry_id) is not None
+    )
+
+
+def _resolve_retention_bucket(
+    entry: RunJournalEntry,
+    *,
+    resolved_primary: str | None,
+    max_user_entries: int,
+    max_auto_per_camera: int,
+    effective_max_phase: int,
+    effective_max_legacy_snap: int,
+) -> tuple[tuple[str, str], int]:
+    """Return ``(bucket_key, limit)`` for one journal entry under partitioned retention."""
+    if entry.is_bare_scheduled_snapshot():
+        return ("auto", entry.media[0].camera_id or resolved_primary or ""), max_auto_per_camera
+    if JOURNAL_TAG_PHASE_CHANGE in entry.tags:
+        return ("phase", ""), effective_max_phase
+    if is_migrated_legacy_snapshot(entry):
+        lead = entry.media[0]
+        if lead.source == "upload":
+            return ("legacy_upload", ""), effective_max_legacy_snap
+        return (
+            "legacy_camera",
+            lead.camera_id or resolved_primary or "",
+        ), effective_max_legacy_snap
+    return ("user", ""), max_user_entries
 
 
 def partition_bounded_journal(
@@ -223,6 +252,8 @@ def partition_bounded_journal(
     snapshots retain their per-camera/upload allowance across reloads.
     """
     ordered = sort_dedup_journal(entries)
+    if not ordered:
+        return [], []
 
     resolved_primary = primary_camera_id
     if resolved_primary is None:
@@ -244,59 +275,25 @@ def partition_bounded_journal(
     )
     effective_max_legacy_snap = max_auto_per_camera if max_user_entries > 0 else 0
 
-    user_count = 0
-    phase_count = 0
-    auto_counts: dict[str, int] = {}
-    legacy_snap_counts: dict[str, int] = {}
+    bucket_counts: dict[tuple[str, str], int] = {}
     kept_reversed: list[RunJournalEntry] = []
     evicted_reversed: list[RunJournalEntry] = []
 
     for entry in reversed(ordered):
-        if entry.is_bare_scheduled_snapshot():
-            if max_auto_per_camera <= 0:
-                evicted_reversed.append(entry)
-                continue
-            bucket = entry.media[0].camera_id or resolved_primary or ""
-            cur = auto_counts.get(bucket, 0)
-            if cur < max_auto_per_camera:
-                auto_counts[bucket] = cur + 1
-                kept_reversed.append(entry)
-            else:
-                evicted_reversed.append(entry)
-        elif JOURNAL_TAG_PHASE_CHANGE in entry.tags:
-            if effective_max_phase <= 0:
-                evicted_reversed.append(entry)
-                continue
-            if phase_count < effective_max_phase:
-                phase_count += 1
-                kept_reversed.append(entry)
-            else:
-                evicted_reversed.append(entry)
-        elif is_migrated_legacy_snapshot(entry):
-            if effective_max_legacy_snap <= 0:
-                evicted_reversed.append(entry)
-                continue
-            lead = entry.media[0]
-            bucket = (
-                "__upload__"
-                if lead.source == "upload"
-                else (lead.camera_id or resolved_primary or "")
-            )
-            cur = legacy_snap_counts.get(bucket, 0)
-            if cur < effective_max_legacy_snap:
-                legacy_snap_counts[bucket] = cur + 1
-                kept_reversed.append(entry)
-            else:
-                evicted_reversed.append(entry)
+        bucket_key, limit = _resolve_retention_bucket(
+            entry,
+            resolved_primary=resolved_primary,
+            max_user_entries=max_user_entries,
+            max_auto_per_camera=max_auto_per_camera,
+            effective_max_phase=effective_max_phase,
+            effective_max_legacy_snap=effective_max_legacy_snap,
+        )
+        cur = bucket_counts.get(bucket_key, 0)
+        if cur < limit:
+            bucket_counts[bucket_key] = cur + 1
+            kept_reversed.append(entry)
         else:
-            if max_user_entries <= 0:
-                evicted_reversed.append(entry)
-                continue
-            if user_count < max_user_entries:
-                user_count += 1
-                kept_reversed.append(entry)
-            else:
-                evicted_reversed.append(entry)
+            evicted_reversed.append(entry)
 
     kept_reversed.reverse()
     evicted_reversed.reverse()
@@ -333,6 +330,11 @@ class PhaseRecord:
     custom_recipe_name: str | None = None
     energy_kwh: float | None = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "started_at", ensure_utc(self.started_at))
+        if self.ended_at is not None:
+            object.__setattr__(self, "ended_at", ensure_utc(self.ended_at))
+
 
 @dataclass(frozen=True, slots=True)
 class RunMetadata:
@@ -355,15 +357,14 @@ def compute_yield_grams_per_kwh(
 ) -> float | None:
     """Return yield efficiency in ``g/kWh`` when both dry yield and energy are positive."""
     if (
-        dry_yield_grams is None
-        or total_energy_kwh is None
-        or not math.isfinite(dry_yield_grams)
-        or not math.isfinite(total_energy_kwh)
+        not is_finite_number(dry_yield_grams)
+        or not is_finite_number(total_energy_kwh)
         or dry_yield_grams <= 0.0
         or total_energy_kwh <= 0.0
     ):
         return None
-    return round(dry_yield_grams / total_energy_kwh, 3)
+    ratio = dry_yield_grams / total_energy_kwh
+    return round(ratio, 3) if math.isfinite(ratio) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -391,6 +392,13 @@ class LastRunSummary:
     export_path: str | None = None
     timelapse_paths: tuple[tuple[str, str], ...] = ()
     journal: tuple[RunJournalEntry, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "finished_at", ensure_utc(self.finished_at))
+        if self.started_at is not None:
+            object.__setattr__(self, "started_at", ensure_utc(self.started_at))
+        if self.drying_finished_at is not None:
+            object.__setattr__(self, "drying_finished_at", ensure_utc(self.drying_finished_at))
 
     @property
     def yield_grams_per_kwh(self) -> float | None:
@@ -464,9 +472,9 @@ class StoredGrowboxState:
 
     def update_archived_run(self, summary: LastRunSummary) -> bool:
         """Replace the most recent archived run matching ``run_id``; return False if absent."""
-        target_id = summary.run_id.lower()
+        target_id = summary.run_id.strip().lower()
         for idx in range(len(self.run_history) - 1, -1, -1):
-            if self.run_history[idx].run_id.lower() == target_id:
+            if self.run_history[idx].run_id.strip().lower() == target_id:
                 self.run_history[idx] = summary
                 return True
         return False
@@ -507,27 +515,37 @@ def seed_initial_run_state(
     Returns ``True`` when ``state`` was mutated and should be persisted immediately.
     """
     changed = False
-    if state.counters.run_started_at is None or state.counters.phase_started_at is None:
-        clamped_day = max(1, phase_day)
-        inferred_start = now_utc - timedelta(days=clamped_day - 1)
-        prev = state.counters
+    prev = state.counters
+    if prev.run_started_at is None or prev.phase_started_at is None:
+        clamped_day = 1 if isinstance(phase_day, bool) else max(1, min(365, phase_day))
+        inferred_start = ensure_utc(now_utc) - timedelta(days=clamped_day - 1)
+        phase_started_at = (
+            ensure_utc(prev.phase_started_at)
+            if prev.phase_started_at is not None
+            else inferred_start
+        )
+        run_started_at = (
+            min(ensure_utc(prev.run_started_at), phase_started_at)
+            if prev.run_started_at is not None
+            else min(inferred_start, phase_started_at)
+        )
         state.counters = replace(
             prev,
-            run_started_at=prev.run_started_at or inferred_start,
-            phase_started_at=prev.phase_started_at or inferred_start,
+            run_started_at=run_started_at,
+            phase_started_at=phase_started_at,
         )
-        if (
-            state.active_phase
-            in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER)
-            and state.flower_started_at is None
-        ):
-            state.flower_started_at = state.counters.phase_started_at
         changed = True
-    if not state.current_run_phase_history and state.counters.phase_started_at is not None:
+    else:
+        phase_started_at = ensure_utc(prev.phase_started_at)
+
+    if state.active_phase in _FLOWER_PHASES and state.flower_started_at is None:
+        state.flower_started_at = phase_started_at
+        changed = True
+    if not state.current_run_phase_history:
         state.current_run_phase_history = [
             PhaseRecord(
                 phase=state.active_phase.value,
-                started_at=state.counters.phase_started_at,
+                started_at=phase_started_at,
             )
         ]
         changed = True
@@ -597,8 +615,13 @@ class KrautControlStore:
         delay: float = DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     ) -> None:
         """Schedule a debounced atomic save for routine coordinator ticks."""
+        safe_delay = (
+            max(0.0, float(delay))
+            if is_finite_number(delay)
+            else DEFAULT_STORAGE_SAVE_DELAY_SECONDS
+        )
         # Pass bound to_dict callable so HA serializes latest state at flush time, not now.
-        self._store.async_delay_save(state.to_dict, delay=delay)
+        self._store.async_delay_save(state.to_dict, delay=safe_delay)
 
     async def async_remove(self) -> None:
         """Delete the persisted storage file when the config entry is removed."""

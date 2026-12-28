@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Final
 
 import probatio as vol
 from homeassistant.components.sensor import SensorDeviceClass
@@ -15,7 +15,7 @@ from homeassistant.helpers import selector
 
 from ..bindings import binding_domains
 from ..cameras import resolve_configured_cameras
-from ..coercion import safe_float as _safe_float
+from ..coercion import opt_float, opt_str, safe_enum
 from ..const import (
     CONF_AI_TASK_ENTITY,
     CONF_CO2_SENSOR,
@@ -46,7 +46,7 @@ from ..const import (
 )
 from ..engine.models import GeneticsType, SensorPlacement
 from ..identifiers import friendly_entity_name
-from ..settings_catalog import SETTING_DEFINITIONS_BY_KEY, get_numeric_bounds
+from ..settings_catalog import get_numeric_bounds
 from ..telemetry import resolve_sensor_placement
 from .selectors import (
     catalog_bool_field,
@@ -58,10 +58,25 @@ from .selectors import (
     schema_from_fields,
     section_defaults,
     section_entry,
+    select_field,
 )
+
+__all__ = [
+    "FORM_PRIMARY_CAMERA",
+    "SensorPlacementGroup",
+    "build_options_auxiliary_sensors_schema",
+    "build_options_camera_schema",
+    "build_options_sensor_placements_schema",
+    "build_options_tuning_schema",
+    "build_sensor_placement_groups",
+]
+
+type _SchemaField = tuple[vol.Marker | str, object]
 
 FORM_PRIMARY_CAMERA: Final = "tent_camera"
 
+_SENSOR_PLACEMENT_OPTIONS: Final[tuple[str, ...]] = tuple(p.value for p in SensorPlacement)
+_QUIET_HOURS_TOGGLE_KEYS: Final[tuple[str, ...]] = ("quiet_hours_enabled",)
 _EXPERT_OFFSET_KEYS: Final[tuple[str, ...]] = (
     "day_leaf_temp_offset",
     "night_leaf_temp_offset",
@@ -74,6 +89,19 @@ _DASHBOARD_EXPORT_KEYS: Final[tuple[str, ...]] = (
     "auto_export_on_finish",
     "auto_export_format",
 )
+_POWER_AND_LUX_CATALOG_KEYS: Final[tuple[str, ...]] = ("lux_to_ppfd_factor",)
+_EXTRA_CAMERA_SLOTS: Final[tuple[tuple[str, str], ...]] = (
+    (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_2_LABEL),
+    (CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_3_LABEL),
+    (CONF_EXTRA_CAMERA_4, CONF_EXTRA_CAMERA_4_LABEL),
+)
+_CAMERA_FORM_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        FORM_PRIMARY_CAMERA,
+        CONF_TENT_CAMERA_LABEL,
+        *(key for slot in _EXTRA_CAMERA_SLOTS for key in slot),
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,122 +113,174 @@ class SensorPlacementGroup:
     default_placement: SensorPlacement
 
 
-def _clean_sensor_ids(raw: Any) -> list[str]:
-    if not isinstance(raw, (list, tuple)):
-        return []
+def _dedupe_case_insensitive(items: Iterable[str]) -> list[str]:
     out: list[str] = []
-    for item in raw:
-        if isinstance(item, str) and (cleaned := item.strip()) and cleaned not in out:
-            out.append(cleaned)
+    seen_lower: set[str] = set()
+    for item in items:
+        key = item.lower()
+        if key not in seen_lower:
+            seen_lower.add(key)
+            out.append(item)
     return out
 
 
-def build_sensor_placement_groups(
-    hass: HomeAssistant,
-    data: Mapping[str, Any],
-    options: Mapping[str, Any],
-) -> tuple[SensorPlacementGroup, ...]:
-    """Group configured temp/RH sensors by physical HA device for placement assignment."""
-    raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
-    existing: Mapping[str, Any] | None = (
-        raw_placements if isinstance(raw_placements, Mapping) else None
-    )
-    temp_ids = _clean_sensor_ids(data.get(CONF_TEMP_SENSORS))
-    rh_ids = _clean_sensor_ids(data.get(CONF_HUMIDITY_SENSORS))
+def _clean_sensor_ids(raw: object) -> list[str]:
+    if isinstance(raw, str):
+        cleaned = opt_str(raw)
+        return [cleaned] if cleaned is not None else []
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        return []
+    cleaned_items = [cleaned for item in raw if (cleaned := opt_str(item)) is not None]
+    if isinstance(raw, (set, frozenset)):
+        cleaned_items.sort(key=lambda item: (item.lower(), item))
+    return _dedupe_case_insensitive(cleaned_items)
 
+
+def _build_entity_defaults(
+    temp_ids: Sequence[str],
+    rh_ids: Sequence[str],
+    existing: Mapping[str, object] | None,
+) -> dict[str, SensorPlacement]:
     defaults_by_entity: dict[str, SensorPlacement] = {}
     for seq in (temp_ids, rh_ids):
         for idx, eid in enumerate(seq):
             defaults_by_entity.setdefault(
-                eid,
+                eid.lower(),
                 resolve_sensor_placement(eid, index=idx, sensor_placements=existing),
             )
+    return defaults_by_entity
 
+
+def _device_display_label(
+    hass: HomeAssistant,
+    device_reg: dr.DeviceRegistry,
+    device_id: str,
+    fallback_entity_id: str,
+) -> str:
+    dev_entry = device_reg.async_get(device_id)
+    if dev_entry is not None and (
+        dev_label := opt_str(dev_entry.name_by_user) or opt_str(dev_entry.name)
+    ):
+        return dev_label
+    return friendly_entity_name(hass, fallback_entity_id)
+
+
+def _group_sensor_entities(
+    hass: HomeAssistant,
+    entity_ids: Sequence[str],
+) -> tuple[dict[tuple[str, str], list[str]], dict[tuple[str, str], str]]:
     entity_reg = er.async_get(hass)
     device_reg = dr.async_get(hass)
     grouped_ids: dict[tuple[str, str], list[str]] = {}
     group_labels: dict[tuple[str, str], str] = {}
 
-    for eid in (*temp_ids, *rh_ids):
-        ent_entry = entity_reg.async_get(eid)
-        device_id = ent_entry.device_id if ent_entry is not None else None
-        if device_id:
+    for eid in entity_ids:
+        ent_entry = entity_reg.async_get(eid.lower())
+        device_id = opt_str(ent_entry.device_id) if ent_entry is not None else None
+        if device_id is not None:
             gkey = ("device", device_id)
             if gkey not in grouped_ids:
-                dev_entry = device_reg.async_get(device_id)
-                dev_label = (
-                    (dev_entry.name_by_user or dev_entry.name) if dev_entry is not None else None
-                )
-                group_labels[gkey] = (
-                    dev_label.strip()
-                    if isinstance(dev_label, str) and dev_label.strip()
-                    else friendly_entity_name(hass, eid)
-                )
+                group_labels[gkey] = _device_display_label(hass, device_reg, device_id, eid)
                 grouped_ids[gkey] = []
         else:
-            gkey = ("entity", eid)
-            if gkey not in grouped_ids:
-                group_labels[gkey] = friendly_entity_name(hass, eid)
-                grouped_ids[gkey] = []
-        if eid not in grouped_ids[gkey]:
-            grouped_ids[gkey].append(eid)
+            gkey = ("entity", eid.lower())
+            group_labels[gkey] = friendly_entity_name(hass, eid)
+            grouped_ids[gkey] = []
+        grouped_ids[gkey].append(eid)
+
+    return grouped_ids, group_labels
+
+
+def _allocate_unique_field_key(base_label: str, used_field_keys: set[str]) -> str:
+    if base_label not in used_field_keys:
+        used_field_keys.add(base_label)
+        return base_label
+    suffix = 2
+    while (candidate := f"{base_label} ({suffix})") in used_field_keys:
+        suffix += 1
+    used_field_keys.add(candidate)
+    return candidate
+
+
+def _resolve_group_default_placement(
+    eids: Sequence[str],
+    defaults_by_entity: Mapping[str, SensorPlacement],
+    existing: Mapping[str, object] | None,
+) -> SensorPlacement:
+    if existing is not None:
+        for eid in eids:
+            # Explicit placements override both index-0 (canopy) and index-1 (lower) fallbacks.
+            probe_first = resolve_sensor_placement(eid, index=0, sensor_placements=existing)
+            probe_rest = resolve_sensor_placement(eid, index=1, sensor_placements=existing)
+            if probe_first is probe_rest:
+                return probe_first
+    return defaults_by_entity[eids[0].lower()]
+
+
+def build_sensor_placement_groups(
+    hass: HomeAssistant,
+    data: Mapping[str, object],
+    options: Mapping[str, object],
+) -> tuple[SensorPlacementGroup, ...]:
+    """Group configured temp/RH sensors by physical HA device for placement assignment."""
+    raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
+    existing: Mapping[str, object] | None = (
+        raw_placements if isinstance(raw_placements, Mapping) else None
+    )
+    temp_ids = _clean_sensor_ids(data.get(CONF_TEMP_SENSORS))
+    rh_ids = _clean_sensor_ids(data.get(CONF_HUMIDITY_SENSORS))
+    defaults_by_entity = _build_entity_defaults(temp_ids, rh_ids, existing)
+    all_ids = _dedupe_case_insensitive((*temp_ids, *rh_ids))
+    grouped_ids, group_labels = _group_sensor_entities(hass, all_ids)
 
     used_field_keys: set[str] = set()
-    groups: list[SensorPlacementGroup] = []
-    for gkey, eids in grouped_ids.items():
-        base_label = group_labels[gkey]
-        if base_label not in used_field_keys:
-            field_key = base_label
-        else:
-            suffix = 2
-            while f"{base_label} ({suffix})" in used_field_keys:
-                suffix += 1
-            field_key = f"{base_label} ({suffix})"
-        used_field_keys.add(field_key)
-        groups.append(
-            SensorPlacementGroup(
-                field_key=field_key,
-                entity_ids=tuple(eids),
-                default_placement=defaults_by_entity[eids[0]],
-            )
+    return tuple(
+        SensorPlacementGroup(
+            field_key=_allocate_unique_field_key(group_labels[gkey], used_field_keys),
+            entity_ids=tuple(eids),
+            default_placement=_resolve_group_default_placement(eids, defaults_by_entity, existing),
         )
-    return tuple(groups)
+        for gkey, eids in grouped_ids.items()
+    )
 
 
 def build_options_sensor_placements_schema(
-    groups: tuple[SensorPlacementGroup, ...],
+    groups: Sequence[SensorPlacementGroup],
 ) -> vol.Schema:
     """Build dynamic per-device sensor placement selector schema."""
-    return vol.Schema(
-        {
-            vol.Required(
+    return schema_from_fields(
+        *(
+            select_field(
                 group.field_key,
-                default=group.default_placement.value,
-            ): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[p.value for p in SensorPlacement],
-                    translation_key="sensor_placement",
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
+                safe_enum(SensorPlacement, group.default_placement, SensorPlacement.CANOPY).value,
+                _SENSOR_PLACEMENT_OPTIONS,
+                translation_key="sensor_placement",
             )
             for group in groups
-        }
+        )
+    )
+
+
+def _is_photoperiod(genetics_type: GeneticsType | str | None) -> bool:
+    return (
+        isinstance(genetics_type, str)
+        and str.__str__(genetics_type).strip().lower() == GeneticsType.PHOTOPERIOD.value
     )
 
 
 def build_options_tuning_schema(
-    defaults: Mapping[str, Any],
+    defaults: Mapping[str, object],
     *,
-    genetics_type: str | None = None,
+    genetics_type: GeneticsType | str | None = None,
 ) -> vol.Schema:
     """Options form 1: Core tuning plus collapsible quiet hours, expert offsets, and dashboard."""
     quiet_defaults = section_defaults(defaults, SECTION_QUIET_HOURS)
     expert_defaults = section_defaults(defaults, SECTION_EXPERT_OFFSETS)
     dash_defaults = section_defaults(defaults, SECTION_DASHBOARD_EXPORT)
 
-    fields: list[tuple[Any, Any]] = [catalog_select_field("fusion_strategy", defaults)]
+    fields: list[_SchemaField] = [catalog_select_field("fusion_strategy", defaults)]
     # Photoperiod tents derive light hours from the active phase; hide the autoflower knob.
-    if genetics_type != GeneticsType.PHOTOPERIOD.value:
+    if not _is_photoperiod(genetics_type):
         fields.append(catalog_number_field("autoflower_hours_on", defaults))
     fields.extend(
         (
@@ -216,7 +296,7 @@ def build_options_tuning_schema(
                     catalog_number_field("quiet_max_fan_pct", quiet_defaults),
                     catalog_number_field("quiet_max_circulation_pct", quiet_defaults),
                 ),
-                collapsed=not has_custom_catalog_values(quiet_defaults, ("quiet_hours_enabled",)),
+                collapsed=not has_custom_catalog_values(quiet_defaults, _QUIET_HOURS_TOGGLE_KEYS),
             ),
             section_entry(
                 SECTION_EXPERT_OFFSETS,
@@ -243,26 +323,33 @@ def build_options_tuning_schema(
     return schema_from_fields(*fields)
 
 
-def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+def _suggested_nominal_ppfd(raw: object) -> float | None:
+    parsed = opt_float(raw)
+    if parsed is None or parsed <= 0.0:
+        return None
+    nom_min, nom_max, _ = get_numeric_bounds("nominal_ppfd_umol")
+    return min(max(parsed, nom_min), nom_max) + 0.0
+
+
+def build_options_auxiliary_sensors_schema(defaults: Mapping[str, object]) -> vol.Schema:
     """Options form 2: Optional IR leaf, door, leak, PPFD, CO2, outdoor, and power sensors."""
     power_defaults = section_defaults(defaults, SECTION_POWER_AND_LUX)
-    nominal_val = _safe_float(power_defaults.get(CONF_NOMINAL_PPFD_UMOL), 0.0)
-    has_power_or_lux = bool(
-        power_defaults.get(CONF_POWER_SENSOR)
-        or nominal_val > 0.0
-        or has_custom_catalog_values(power_defaults, ("lux_to_ppfd_factor",))
+    nominal_suggested = _suggested_nominal_ppfd(power_defaults.get(CONF_NOMINAL_PPFD_UMOL))
+    has_power_or_lux = (
+        opt_str(power_defaults.get(CONF_POWER_SENSOR)) is not None
+        or nominal_suggested is not None
+        or has_custom_catalog_values(power_defaults, _POWER_AND_LUX_CATALOG_KEYS)
     )
-    nom_min, nom_max, nom_step = get_numeric_bounds("nominal_ppfd_umol")
     # Use suggested_value instead of default so clearing the box unsets nominal PPFD.
     nom_key = (
         vol.Optional(
             CONF_NOMINAL_PPFD_UMOL,
-            description={"suggested_value": nominal_val},
+            description={"suggested_value": nominal_suggested},
         )
-        if nominal_val > 0.0
+        if nominal_suggested is not None
         else vol.Optional(CONF_NOMINAL_PPFD_UMOL)
     )
-    nom_unit = SETTING_DEFINITIONS_BY_KEY["nominal_ppfd_umol"].unit or "µmol/m²/s"
+    _, nom_selector = catalog_number_field("nominal_ppfd_umol", {})
     return schema_from_fields(
         opt_entity(
             CONF_IR_LEAF_TEMP_SENSOR,
@@ -302,82 +389,72 @@ def build_options_auxiliary_sensors_schema(defaults: Mapping[str, Any]) -> vol.S
                     device_class=SensorDeviceClass.POWER,
                 ),
                 catalog_number_field("lux_to_ppfd_factor", power_defaults),
-                (
-                    nom_key,
-                    selector.NumberSelector(
-                        selector.NumberSelectorConfig(
-                            min=nom_min,
-                            max=nom_max,
-                            step=nom_step,
-                            unit_of_measurement=nom_unit,
-                            mode=selector.NumberSelectorMode.BOX,
-                        )
-                    ),
-                ),
+                (nom_key, nom_selector),
             ),
             collapsed=not has_power_or_lux,
         ),
     )
 
 
-def _opt_label_field(key: str, value: Any) -> tuple[Any, Any]:
-    cleaned = value.strip() if isinstance(value, str) else ""
+def _opt_label_field(key: str, value: object) -> tuple[vol.Optional, selector.TextSelector]:
+    cleaned = opt_str(value)
     vol_key = (
         vol.Optional(key, description={"suggested_value": cleaned})
-        if cleaned
+        if cleaned is not None
         else vol.Optional(key)
     )
     return vol_key, selector.TextSelector()
 
 
-def build_options_camera_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+def _camera_draft_defaults(
+    defaults: Mapping[str, object],
+) -> tuple[Mapping[str, object], object, Mapping[str, object], bool]:
+    extra_defaults = section_defaults(defaults, SECTION_ADDITIONAL_CAMERAS)
+    has_extra = any(
+        opt_str(extra_defaults.get(key)) is not None for slot in _EXTRA_CAMERA_SLOTS for key in slot
+    )
+    return defaults, defaults.get(CONF_TENT_CAMERA_LABEL), extra_defaults, has_extra
+
+
+def _stored_camera_defaults(
+    defaults: Mapping[str, object],
+) -> tuple[Mapping[str, object], object, Mapping[str, object], bool]:
+    cameras = resolve_configured_cameras(defaults)
+    primary_defaults: Mapping[str, object] = (
+        {FORM_PRIMARY_CAMERA: cameras[0].entity_id} if cameras else {}
+    )
+    primary_label = cameras[0].label if cameras else None
+    extra_map: dict[str, str] = {}
+    for cam, (cam_key, lbl_key) in zip(cameras[1:], _EXTRA_CAMERA_SLOTS, strict=False):
+        extra_map[cam_key] = cam.entity_id
+        if cam.label:
+            extra_map[lbl_key] = cam.label
+    return primary_defaults, primary_label, extra_map, len(cameras) > 1
+
+
+def build_options_camera_schema(defaults: Mapping[str, object]) -> vol.Schema:
     """Options form 3: Dedicated native Home Assistant Camera & Timelapse settings."""
     cam_domains = binding_domains(CONF_TENT_CAMERAS)
-    raw_extra = defaults.get(SECTION_ADDITIONAL_CAMERAS)
-    if isinstance(raw_extra, Mapping):
-        primary_defaults: Mapping[str, Any] = defaults
-        extra_defaults: Mapping[str, Any] = raw_extra
-        primary_label = defaults.get(CONF_TENT_CAMERA_LABEL)
-        has_extra = any(
-            bool(raw_extra.get(k))
-            for k in (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_4)
+    is_draft = isinstance(defaults.get(SECTION_ADDITIONAL_CAMERAS), Mapping) or any(
+        key in defaults for key in _CAMERA_FORM_KEYS
+    )
+    primary_defaults, primary_label, extra_defaults, has_extra = (
+        _camera_draft_defaults(defaults) if is_draft else _stored_camera_defaults(defaults)
+    )
+    extra_fields = tuple(
+        field
+        for cam_key, lbl_key in _EXTRA_CAMERA_SLOTS
+        for field in (
+            opt_entity(cam_key, extra_defaults, domain=cam_domains),
+            _opt_label_field(lbl_key, extra_defaults.get(lbl_key)),
         )
-    else:
-        cameras = resolve_configured_cameras(defaults)
-        primary_defaults = {FORM_PRIMARY_CAMERA: cameras[0].entity_id} if cameras else {}
-        primary_label = cameras[0].label if cameras else None
-        extra_map: dict[str, Any] = {}
-        extra_slots = (
-            (CONF_EXTRA_CAMERA_2, CONF_EXTRA_CAMERA_2_LABEL),
-            (CONF_EXTRA_CAMERA_3, CONF_EXTRA_CAMERA_3_LABEL),
-            (CONF_EXTRA_CAMERA_4, CONF_EXTRA_CAMERA_4_LABEL),
-        )
-        for cam, (cam_key, lbl_key) in zip(cameras[1:], extra_slots, strict=False):
-            extra_map[cam_key] = cam.entity_id
-            if cam.label:
-                extra_map[lbl_key] = cam.label
-        extra_defaults = extra_map
-        has_extra = len(cameras) > 1
-
+    )
     return schema_from_fields(
         opt_entity(FORM_PRIMARY_CAMERA, primary_defaults, domain=cam_domains),
         _opt_label_field(CONF_TENT_CAMERA_LABEL, primary_label),
         section_entry(
             SECTION_ADDITIONAL_CAMERAS,
-            (
-                opt_entity(CONF_EXTRA_CAMERA_2, extra_defaults, domain=cam_domains),
-                _opt_label_field(
-                    CONF_EXTRA_CAMERA_2_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_2_LABEL)
-                ),
-                opt_entity(CONF_EXTRA_CAMERA_3, extra_defaults, domain=cam_domains),
-                _opt_label_field(
-                    CONF_EXTRA_CAMERA_3_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_3_LABEL)
-                ),
-                opt_entity(CONF_EXTRA_CAMERA_4, extra_defaults, domain=cam_domains),
-                _opt_label_field(
-                    CONF_EXTRA_CAMERA_4_LABEL, extra_defaults.get(CONF_EXTRA_CAMERA_4_LABEL)
-                ),
-            ),
+            extra_fields,
             collapsed=not has_extra,
         ),
         catalog_select_field("camera_view", defaults),

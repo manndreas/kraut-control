@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Final
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .coercion import opt_str
+from .const import SUBENTRY_TYPE_LUNG_ROOM
 from .coordinator import KrautControlCoordinator
 from .identifiers import (
     entity_unique_id,
@@ -17,18 +19,48 @@ from .identifiers import (
     subentry_device_identifier,
 )
 
+__all__ = [
+    "KrautControlEntity",
+    "KrautControlOptionEntity",
+    "growbox_device_info",
+    "subentry_device_info",
+]
+
+_DEVICE_MANUFACTURER: Final = "KrautControl"
+_GROWBOX_DEVICE_MODEL: Final = "Physics-Aware Growbox Autopilot"
+_DEFAULT_SUBENTRY_MODEL: Final = "KrautControl Module"
+_LUNG_ROOM_DEVICE_MODEL: Final = "Coupled Lung Room"
+
 
 def growbox_device_info(coordinator: KrautControlCoordinator) -> DeviceInfo:
     """Return the primary Home Assistant ``DeviceInfo`` for one growbox."""
     entry = coordinator.entry
-    name = entry_display_name(entry)
     return DeviceInfo(
         identifiers={growbox_device_identifier(entry.entry_id)},
-        manufacturer="KrautControl",
-        model="Physics-Aware Growbox Autopilot",
-        name=name,
+        manufacturer=_DEVICE_MANUFACTURER,
+        model=_GROWBOX_DEVICE_MODEL,
+        name=entry_display_name(entry),
         entry_type=DeviceEntryType.SERVICE,
     )
+
+
+def _ensure_parent_device_id(coordinator: KrautControlCoordinator) -> str | None:
+    """Register the parent growbox device eagerly and return its registry ID when possible."""
+    entry = coordinator.entry
+    hass = coordinator.hass
+    # Skip registry mutation if the entry was removed concurrently or not yet registered.
+    if hass.config_entries.async_get_entry(entry.entry_id) is None:
+        return None
+    # Register the parent device eagerly so via_device_id resolves even if subentries load first.
+    parent = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={growbox_device_identifier(entry.entry_id)},
+        manufacturer=_DEVICE_MANUFACTURER,
+        model=_GROWBOX_DEVICE_MODEL,
+        name=entry_display_name(entry),
+        entry_type=DeviceEntryType.SERVICE,
+    )
+    return parent.id
 
 
 def subentry_device_info(
@@ -39,23 +71,19 @@ def subentry_device_info(
 ) -> DeviceInfo:
     """Return a child ``DeviceInfo`` linked to the parent growbox device via ``via_device_id``."""
     entry = coordinator.entry
-    # Register the parent device eagerly so via_device_id resolves even if subentries load first.
-    parent = dr.async_get(coordinator.hass).async_get_or_create(
-        config_entry_id=entry.entry_id,
-        identifiers={growbox_device_identifier(entry.entry_id)},
-        manufacturer="KrautControl",
-        model="Physics-Aware Growbox Autopilot",
-        name=entry_display_name(entry),
+    # Validate identifiers before mutating the device registry with an eager parent entry.
+    child_identifier = subentry_device_identifier(entry.entry_id, subentry.subentry_id)
+    resolved_model = opt_str(model) or _DEFAULT_SUBENTRY_MODEL
+    info = DeviceInfo(
+        identifiers={child_identifier},
+        manufacturer=_DEVICE_MANUFACTURER,
+        model=resolved_model,
+        name=opt_str(subentry.title) or resolved_model,
         entry_type=DeviceEntryType.SERVICE,
     )
-    return DeviceInfo(
-        identifiers={subentry_device_identifier(entry.entry_id, subentry.subentry_id)},
-        via_device_id=parent.id,
-        manufacturer="KrautControl",
-        model=model,
-        name=subentry.title,
-        entry_type=DeviceEntryType.SERVICE,
-    )
+    if (parent_id := _ensure_parent_device_id(coordinator)) is not None:
+        info.via_device_id = parent_id
+    return info
 
 
 class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
@@ -69,8 +97,9 @@ class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
         entity_key: str,
         *,
         subentry: ConfigSubentry | None = None,
-        subentry_model: str = "KrautControl Module",
+        subentry_model: str = _DEFAULT_SUBENTRY_MODEL,
     ) -> None:
+        """Bind the entity to an immutable ``unique_id`` and growbox or subentry ``DeviceInfo``."""
         super().__init__(coordinator)
         self._attr_unique_id = entity_unique_id(
             coordinator.entry.entry_id,
@@ -93,10 +122,20 @@ class KrautControlOptionEntity(KrautControlEntity):
         entity_key: str,
         *,
         option_key: str,
-        default_value: Any,
+        default_value: object,
         subentry: ConfigSubentry | None = None,
-        subentry_model: str = "Coupled Lung Room",
+        subentry_model: str = _LUNG_ROOM_DEVICE_MODEL,
     ) -> None:
+        """Initialize an option-backed entity targeting ``entry.options`` or a Lung Room."""
+        if not option_key.strip():
+            msg = "option_key must be a non-empty string"
+            raise ValueError(msg)
+        if subentry is not None and subentry.subentry_type != SUBENTRY_TYPE_LUNG_ROOM:
+            msg = (
+                f"KrautControlOptionEntity only supports {SUBENTRY_TYPE_LUNG_ROOM!r} "
+                f"subentries, got {subentry.subentry_type!r}"
+            )
+            raise ValueError(msg)
         super().__init__(
             coordinator,
             entity_key,
@@ -104,19 +143,51 @@ class KrautControlOptionEntity(KrautControlEntity):
             subentry_model=subentry_model,
         )
         self._option_key = option_key
-        self._default_value = default_value
+        self._default_value: object = default_value
+        self._lung_room_subentry_id: str | None = (
+            subentry.subentry_id if subentry is not None else None
+        )
         self._is_lung_room_setting = subentry is not None
 
-    def _read_raw_value(self) -> Any:
+    def _active_lung_room_subentry(self) -> ConfigSubentry | None:
+        """Return the backing Lung-Room subentry if it is still attached to the entry."""
+        sub = self.coordinator.lung_room_subentry
+        if sub is None or sub.subentry_id != self._lung_room_subentry_id:
+            return None
+        return sub
+
+    @property
+    def available(self) -> bool:
+        """Return True when the coordinator is healthy and the backing target exists."""
+        if not super().available:
+            return False
         if self._is_lung_room_setting:
-            sub = self.coordinator.lung_room_subentry
+            return self._active_lung_room_subentry() is not None
+        return True
+
+    def _read_raw_value(self) -> object:
+        """Read the raw stored value, falling back to ``_default_value`` if absent or ``None``."""
+        if self._is_lung_room_setting:
+            sub = self._active_lung_room_subentry()
             if sub is None:
                 return self._default_value
-            return sub.data.get(self._option_key, self._default_value)
-        return self.coordinator.entry.options.get(self._option_key, self._default_value)
+            raw: object = sub.data.get(self._option_key)
+        else:
+            raw = self.coordinator.entry.options.get(self._option_key)
+        # Treat explicit None as unset so switches with default=True match coordinator coercion.
+        return self._default_value if raw is None else raw
 
-    async def _async_write_value(self, value: Any) -> None:
+    async def _async_write_value(self, value: object) -> None:
+        """Persist an updated setting value to the Lung-Room subentry or ``entry.options``."""
         if self._is_lung_room_setting:
+            if not isinstance(value, (bool, int, float)):
+                msg = (
+                    f"Lung-room setting {self._option_key!r} requires a numeric or boolean "
+                    f"value, got {type(value).__name__}"
+                )
+                raise TypeError(msg)
+            if self._active_lung_room_subentry() is None:
+                return
             await self.coordinator.async_update_lung_room_setting(self._option_key, value)
             return
         await self.coordinator.async_update_option_value(self._option_key, value)

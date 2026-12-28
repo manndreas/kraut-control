@@ -2,19 +2,101 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
 
+from ...coercion import opt_str, strict_finite_float
 from ...coordinator.formatting import format_mold_alert_detail
-from ...coordinator.read_models import GrowboxAlertSnapshot, evaluate_growbox_alerts
-from ...i18n import format_int, format_number, format_percent, t_or, t_section
+from ...coordinator.read_models import (
+    CarbonFilterWear,
+    CuringBurpAlertJar,
+    GrowboxAlertSnapshot,
+    IrrigationLockoutAlert,
+    IrrigationZoneAlertRef,
+    evaluate_growbox_alerts,
+)
+from ...i18n import format_int, format_number, format_percent, normalize_language, t_or, t_section
 from ..schemas import OverviewAlertItem, OverviewAlertKind, OverviewAlertSeverity
 from .common import WidgetContext
 
 if TYPE_CHECKING:
+    from typing import Protocol
+
     from ...coordinator import GrowboxCoordinatorData
 
-_SEVERITY_ORDER: dict[str, int] = {"error": 0, "warning": 1, "info": 2}
+    class _HasSubentryId(Protocol):
+        """Domain alert record carrying a subentry identifier."""
+
+        @property
+        def subentry_id(self) -> str: ...
+
+
+__all__ = ["build_active_growbox_alerts"]
+
+_DETAIL_SEPARATOR: Final = " · "
+_UNKNOWN_SEVERITY_RANK: Final = 99
+_SEVERITY_ORDER: Final[Mapping[OverviewAlertSeverity, int]] = MappingProxyType(
+    {"error": 0, "warning": 1, "info": 2}
+)
+
+
+def _non_negative_finite(value: object) -> float | None:
+    """Return a finite non-negative float (normalizing ``-0.0``), or ``None``."""
+    parsed = strict_finite_float(value)
+    if parsed is None or parsed < 0.0:
+        return None
+    return parsed + 0.0
+
+
+def _label(labels: Mapping[str, str], key: str, *, lang: str, section: str) -> str:
+    """Return a trimmed label from ``labels``, falling back to the runtime locale catalog."""
+    if (value := opt_str(labels.get(key))) is not None:
+        return value
+    return t_or(lang, f"{section}.{key}", key)
+
+
+def _format_label(template: str, /, **params: object) -> str:
+    """Format a localized template string, returning ``""`` on malformed placeholders."""
+    try:
+        return template.format(**params).strip()
+    except KeyError, ValueError, IndexError:
+        return ""
+
+
+def _join_parts(parts: Sequence[str | None]) -> str:
+    """Join non-empty stripped strings with `` · ``."""
+    return _DETAIL_SEPARATOR.join(clean for part in parts if (clean := opt_str(part)) is not None)
+
+
+def _dedupe_by_subentry[AlertRefT: _HasSubentryId](
+    items: Sequence[AlertRefT],
+) -> list[tuple[str | None, AlertRefT]]:
+    """Deduplicate alert records by normalized ``subentry_id``, preserving order."""
+    deduped: list[tuple[str | None, AlertRefT]] = []
+    seen_sids: set[str] = set()
+    for item in items:
+        sid = opt_str(item.subentry_id)
+        if sid is not None:
+            if sid in seen_sids:
+                continue
+            seen_sids.add(sid)
+        deduped.append((sid, item))
+    return deduped
+
+
+def _first_entity_id(
+    ctx: WidgetContext,
+    key: str,
+    subentry_ids: Sequence[str | None],
+) -> str | None:
+    """Return the first enabled entity ID resolved across ``subentry_ids``."""
+    for sid in subentry_ids:
+        if sid is None:
+            continue
+        if (eid := opt_str(ctx.entity_id(key, subentry_id=sid))) is not None:
+            return eid
+    return None
 
 
 def _make_alert(
@@ -32,90 +114,348 @@ def _make_alert(
         "severity": severity,
         "title": title,
         "detail": detail,
-        "entity_id": entity_id,
+        "entity_id": opt_str(entity_id),
     }
-    if navigation_path is not None:
-        item["navigation_path"] = navigation_path
+    if (nav_path := opt_str(navigation_path)) is not None:
+        item["navigation_path"] = nav_path
     return item
 
 
+def _build_light_leak_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+    light_entity_id: str | None,
+) -> OverviewAlertItem | None:
+    """Format the flowering dark-period light-leak alert."""
+    if not snapshot.light_leak_codes:
+        return None
+    detail = (
+        t_or(
+            lang,
+            "light_cycle.alert_light_leak",
+            "Lamp is on during flowering dark period!",
+        )
+        if snapshot.lamp_on_in_guarded_dark
+        else ""
+    )
+    leak_eid = opt_str(ctx.entity_id("dark_period_light_leak"))
+    if leak_eid is None and snapshot.lamp_on_in_guarded_dark:
+        leak_eid = opt_str(light_entity_id)
+    # Omit navigation_path so clicking opens more-info on the binary sensor (or grow light).
+    return _make_alert(
+        kind="dark_period_light_leak",
+        severity="error",
+        title=_label(
+            status_labels,
+            "alert_dark_period_light_leak",
+            lang=lang,
+            section="status_card",
+        ),
+        detail=detail,
+        entity_id=leak_eid,
+    )
+
+
+def _build_device_fault_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+    devices_path: str | None,
+) -> OverviewAlertItem | None:
+    """Format the active device/sensor fault alert with deduplicated reasons."""
+    if not snapshot.device_fault_reasons:
+        return None
+    reasons: list[str] = []
+    seen: set[str] = set()
+    for raw_reason in snapshot.device_fault_reasons:
+        reason = opt_str(raw_reason)
+        if reason is None:
+            continue
+        label = t_or(lang, f"logbook.reasons.{reason}", reason).strip()
+        if label not in seen:
+            seen.add(label)
+            reasons.append(label)
+    return _make_alert(
+        kind="device_fault",
+        severity="error",
+        title=_label(status_labels, "alert_device_fault", lang=lang, section="status_card"),
+        detail=", ".join(reasons),
+        entity_id=ctx.entity_id("device_fault"),
+        navigation_path=devices_path,
+    )
+
+
+def _build_mold_alerts(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+    lung_room_path: str | None,
+) -> list[OverviewAlertItem]:
+    """Format tent condensation/mold and linked Lung-Room mold alerts."""
+    alerts: list[OverviewAlertItem] = []
+    if (mold := snapshot.growbox_mold) is not None:
+        # Omit navigation_path so clicking opens more-info directly on the tent mold sensor.
+        alerts.append(
+            _make_alert(
+                kind="condensation_risk",
+                severity="error",
+                title=_label(
+                    status_labels, "alert_condensation_risk", lang=lang, section="status_card"
+                ),
+                detail=format_mold_alert_detail(
+                    lang=lang,
+                    rh_pct=mold.rh_pct,
+                    max_rh_pct=mold.max_rh_pct,
+                    condensation_risk=mold.condensation_risk,
+                    dew_point_spread_c=mold.dew_point_spread_c,
+                    min_dew_point_spread_c=mold.min_dew_point_spread_c,
+                ),
+                entity_id=ctx.entity_id("condensation_risk"),
+            )
+        )
+    if (room_mold := snapshot.lung_room_mold) is not None and (
+        lung_sid := opt_str(snapshot.lung_room_subentry_id)
+    ) is not None:
+        alerts.append(
+            _make_alert(
+                kind="lung_room_mold_risk",
+                severity="error",
+                title=_label(
+                    status_labels,
+                    "alert_lung_room_mold_risk",
+                    lang=lang,
+                    section="status_card",
+                ),
+                detail=format_mold_alert_detail(
+                    lang=lang,
+                    rh_pct=room_mold.rh_pct,
+                    max_rh_pct=room_mold.max_rh_pct,
+                    condensation_risk=room_mold.condensation_risk,
+                    dew_point_spread_c=room_mold.dew_point_spread_c,
+                    min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
+                ),
+                entity_id=ctx.entity_id("lung_room_mold_risk", subentry_id=lung_sid),
+                navigation_path=lung_room_path,
+            )
+        )
+    return alerts
+
+
+def _build_irrigation_lockout_alerts(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    lockouts: Sequence[IrrigationLockoutAlert],
+    tent_nav_path: str | None,
+) -> list[OverviewAlertItem]:
+    """Format one error alert per latched irrigation safety lockout, deduplicated by zone."""
+    base_title = _label(status_labels, "alert_irrigation_lockout", lang=lang, section="status_card")
+    alerts: list[OverviewAlertItem] = []
+    for sid, lock in _dedupe_by_subentry(lockouts):
+        lockout_key = opt_str(lock.lockout_key)
+        detail = (
+            t_or(lang, f"repairs.lockout_reasons.{lockout_key}", lockout_key)
+            if lockout_key is not None
+            else ""
+        )
+        alerts.append(
+            _make_alert(
+                kind="irrigation_lockout",
+                severity="error",
+                title=_join_parts((base_title, lock.zone_name)),
+                detail=detail,
+                entity_id=(
+                    ctx.entity_id("irrigation_lockout", subentry_id=sid)
+                    if sid is not None
+                    else None
+                ),
+                navigation_path=tent_nav_path,
+            )
+        )
+    return alerts
+
+
 def _build_grouped_zone_alert(
+    ctx: WidgetContext,
     *,
     kind: OverviewAlertKind,
+    entity_key: str,
     base_title: str,
     base_detail: str,
-    zones: list[tuple[str, str | None]],
+    zones: Sequence[IrrigationZoneAlertRef],
     navigation_path: str | None,
-) -> OverviewAlertItem:
+) -> OverviewAlertItem | None:
     """Format a single- or multi-zone grouped warning alert."""
-    if len(zones) == 1:
-        z_name, z_eid = zones[0]
-        title = f"{base_title} · {z_name}" if z_name else base_title
-        detail = base_detail
+    deduped = _dedupe_by_subentry(zones)
+    if not deduped:
+        return None
+    entity_id = _first_entity_id(ctx, entity_key, [sid for sid, _ in deduped])
+    if len(deduped) == 1:
+        title = _join_parts((base_title, deduped[0][1].zone_name))
+        detail = base_detail.strip()
     else:
-        names = [n for n, _ in zones if n]
+        names = list(
+            dict.fromkeys(
+                name for _, zone in deduped if (name := opt_str(zone.zone_name)) is not None
+            )
+        )
         title = base_title
-        detail = f"{', '.join(names)} · {base_detail}" if names else base_detail
-        z_eid = zones[0][1]
+        detail = _join_parts((", ".join(names), base_detail))
     return _make_alert(
         kind=kind,
         severity="warning",
         title=title,
         detail=detail,
-        entity_id=z_eid,
+        entity_id=entity_id,
         navigation_path=navigation_path,
+    )
+
+
+def _build_sensor_degraded_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+    devices_path: str | None,
+) -> OverviewAlertItem | None:
+    """Format the sensor-fusion degraded warning alert."""
+    if not snapshot.sensor_degraded:
+        return None
+    return _make_alert(
+        kind="sensor_degraded",
+        severity="warning",
+        title=_label(status_labels, "alert_sensor_degraded", lang=lang, section="status_card"),
+        detail="",
+        entity_id=ctx.entity_id("sensor_degraded"),
+        navigation_path=devices_path,
+    )
+
+
+def _format_burp_jar_part(jar: CuringBurpAlertJar, *, lang: str) -> str:
+    """Format one curing jar entry for the grouped multi-jar burp detail string."""
+    jar_name = opt_str(jar.jar_name)
+    rh = _non_negative_finite(jar.rh_pct)
+    rh_text = format_percent(rh, lang, decimals=1) if rh is not None else None
+    if jar_name is not None and rh_text is not None:
+        return f"{jar_name} ({rh_text})"
+    if rh_text is not None:
+        return rh_text
+    return jar_name or ""
+
+
+def _format_single_burp_detail(
+    jar: CuringBurpAlertJar,
+    *,
+    lang: str,
+    overview_labels: Mapping[str, str],
+) -> str:
+    """Format the single-jar curing burp RH vs threshold detail string."""
+    rh = _non_negative_finite(jar.rh_pct)
+    if rh is None:
+        return ""
+    threshold = _non_negative_finite(jar.threshold_rh_pct)
+    if threshold is None:
+        return format_percent(rh, lang, decimals=1)
+    template = _label(
+        overview_labels,
+        "alert_detail_curing_burp",
+        lang=lang,
+        section="backend_widgets.overview",
+    )
+    return _format_label(
+        template,
+        rh=format_number(rh, lang, decimals=1),
+        threshold=format_number(threshold, lang),
     )
 
 
 def _format_curing_burp_alert(
     ctx: WidgetContext,
     *,
+    lang: str,
     status_labels: Mapping[str, str],
     overview_labels: Mapping[str, str],
     snapshot: GrowboxAlertSnapshot,
     navigation_path: str | None,
 ) -> OverviewAlertItem | None:
     """Format a single or grouped curing-jar burp warning alert from the domain snapshot."""
-    if not snapshot.curing_burp_jars:
+    deduped = _dedupe_by_subentry(snapshot.curing_burp_jars)
+    if not deduped:
         return None
-    resolved_lang = ctx.language
-    base_title = status_labels["alert_curing_burp_needed"]
-    if len(snapshot.curing_burp_jars) == 1:
-        jar = snapshot.curing_burp_jars[0]
-        detail = (
-            overview_labels["alert_detail_curing_burp"].format(
-                rh=format_number(jar.rh_pct, resolved_lang, decimals=1),
-                threshold=format_number(jar.threshold_rh_pct, resolved_lang),
-            )
-            if jar.rh_pct is not None
-            else ""
-        )
-        title = f"{base_title} · {jar.jar_name}" if jar.jar_name else base_title
-        burp_sid = jar.subentry_id
+    base_title = _label(status_labels, "alert_curing_burp_needed", lang=lang, section="status_card")
+    entity_id = _first_entity_id(ctx, "curing_burp_needed", [sid for sid, _ in deduped])
+    if len(deduped) == 1:
+        jar = deduped[0][1]
+        title = _join_parts((base_title, jar.jar_name))
+        detail = _format_single_burp_detail(jar, lang=lang, overview_labels=overview_labels)
     else:
-        jar_parts = [
-            f"{jar.jar_name} ({format_percent(jar.rh_pct, resolved_lang, decimals=1)})"
-            if jar.jar_name and jar.rh_pct is not None
-            else (
-                format_percent(jar.rh_pct, resolved_lang, decimals=1)
-                if jar.rh_pct is not None
-                else jar.jar_name
-            )
-            for jar in snapshot.curing_burp_jars
-        ]
-        detail = " · ".join(p for p in jar_parts if p)
-        plural = overview_labels["alert_curing_burp_plural"].format(
-            count=len(snapshot.curing_burp_jars)
+        detail = _join_parts([_format_burp_jar_part(jar, lang=lang) for _, jar in deduped])
+        plural_tpl = _label(
+            overview_labels,
+            "alert_curing_burp_plural",
+            lang=lang,
+            section="backend_widgets.overview",
         )
-        title = f"{base_title} · {plural}"
-        burp_sid = snapshot.curing_burp_jars[0].subentry_id
+        plural = _format_label(plural_tpl, count=len(deduped))
+        title = _join_parts((base_title, plural))
     return _make_alert(
         kind="curing_burp_needed",
         severity="warning",
         title=title,
         detail=detail,
-        entity_id=ctx.entity_id("curing_burp_needed", subentry_id=burp_sid),
+        entity_id=entity_id,
         navigation_path=navigation_path,
+    )
+
+
+def _build_carbon_filter_alert(
+    ctx: WidgetContext,
+    *,
+    lang: str,
+    status_labels: Mapping[str, str],
+    overview_labels: Mapping[str, str],
+    wear: CarbonFilterWear | None,
+    journal_path: str | None,
+) -> OverviewAlertItem | None:
+    """Format the carbon-filter replacement alert when wear reaches threshold."""
+    if wear is None:
+        return None
+    used = _non_negative_finite(wear.wear_hours)
+    max_hours = _non_negative_finite(wear.max_hours)
+    wear_pct = _non_negative_finite(wear.wear_pct)
+    if used is not None and max_hours is not None and max_hours > 0.0 and wear_pct is not None:
+        template = _label(
+            overview_labels,
+            "alert_detail_carbon_filter_replace",
+            lang=lang,
+            section="backend_widgets.overview",
+        )
+        detail = _format_label(
+            template,
+            used=format_int(used, lang),
+            max=format_int(max_hours, lang),
+            pct=wear.display_pct,
+        )
+    else:
+        detail = ""
+    return _make_alert(
+        kind="carbon_filter_replace",
+        severity=wear.alert_severity,
+        title=_label(
+            status_labels, "alert_carbon_filter_replace", lang=lang, section="status_card"
+        ),
+        detail=detail,
+        entity_id=ctx.entity_id("carbon_filter_wear_hours"),
+        navigation_path=journal_path,
     )
 
 
@@ -137,7 +477,7 @@ def build_active_growbox_alerts(
     to the tent view, and ``tent_nav_path=None`` on the Growbox Cockpit itself so local
     alerts omit ``navigation_path`` and open ``more-info`` on ``entity_id``.
     """
-    resolved_lang = ctx.language
+    resolved_lang = normalize_language(ctx.language)
     resolved_status = (
         status_labels if status_labels is not None else t_section(resolved_lang, "status_card")
     )
@@ -147,173 +487,98 @@ def build_active_growbox_alerts(
         else t_section(resolved_lang, "backend_widgets.overview")
     )
     snapshot = evaluate_growbox_alerts(ctx.coordinator, data)
-    alerts: list[OverviewAlertItem] = []
 
-    if snapshot.light_leak_codes:
-        light_leak_detail = (
-            t_or(
-                resolved_lang,
-                "light_cycle.alert_light_leak",
-                "Lamp is on during flowering dark period!",
-            )
-            if snapshot.lamp_on_in_guarded_dark
-            else ""
-        )
-        leak_eid = ctx.entity_id("dark_period_light_leak")
-        if leak_eid is None and snapshot.lamp_on_in_guarded_dark and light_entity_id is not None:
-            leak_eid = light_entity_id
-        alerts.append(
-            _make_alert(
-                kind="dark_period_light_leak",
-                severity="error",
-                title=resolved_status["alert_dark_period_light_leak"],
-                detail=light_leak_detail,
-                entity_id=leak_eid,
-            )
-        )
-
-    if snapshot.device_fault_reasons:
-        summary = ", ".join(
-            t_or(resolved_lang, f"logbook.reasons.{reason}", reason)
-            for reason in snapshot.device_fault_reasons
-        )
-        alerts.append(
-            _make_alert(
-                kind="device_fault",
-                severity="error",
-                title=resolved_status["alert_device_fault"],
-                detail=summary,
-                entity_id=ctx.entity_id("device_fault"),
-                navigation_path=devices_path,
-            )
-        )
-
-    if (mold := snapshot.growbox_mold) is not None:
-        alerts.append(
-            _make_alert(
-                kind="condensation_risk",
-                severity="error",
-                title=resolved_status["alert_condensation_risk"],
-                detail=format_mold_alert_detail(
-                    lang=resolved_lang,
-                    rh_pct=mold.rh_pct,
-                    max_rh_pct=mold.max_rh_pct,
-                    condensation_risk=mold.condensation_risk,
-                    dew_point_spread_c=mold.dew_point_spread_c,
-                    min_dew_point_spread_c=mold.min_dew_point_spread_c,
-                ),
-                entity_id=ctx.entity_id("condensation_risk"),
-            )
-        )
-
-    if (room_mold := snapshot.lung_room_mold) is not None and (
-        lung_sid := snapshot.lung_room_subentry_id
-    ) is not None:
-        alerts.append(
-            _make_alert(
-                kind="lung_room_mold_risk",
-                severity="error",
-                title=resolved_status["alert_lung_room_mold_risk"],
-                detail=format_mold_alert_detail(
-                    lang=resolved_lang,
-                    rh_pct=room_mold.rh_pct,
-                    max_rh_pct=room_mold.max_rh_pct,
-                    condensation_risk=room_mold.condensation_risk,
-                    dew_point_spread_c=room_mold.dew_point_spread_c,
-                    min_dew_point_spread_c=room_mold.min_dew_point_spread_c,
-                ),
-                entity_id=ctx.entity_id("lung_room_mold_risk", subentry_id=lung_sid),
-                navigation_path=lung_room_path,
-            )
-        )
-
-    for lock in snapshot.irrigation_lockouts:
-        base_title = resolved_status["alert_irrigation_lockout"]
-        alerts.append(
-            _make_alert(
-                kind="irrigation_lockout",
-                severity="error",
-                title=f"{base_title} · {lock.zone_name}" if lock.zone_name else base_title,
-                detail=t_or(
-                    resolved_lang, f"repairs.lockout_reasons.{lock.lockout_key}", lock.lockout_key
-                ),
-                entity_id=ctx.entity_id("irrigation_lockout", subentry_id=lock.subentry_id),
-                navigation_path=tent_nav_path,
-            )
-        )
-
-    if snapshot.leak_sensor_unavailable_zones:
-        alerts.append(
-            _build_grouped_zone_alert(
-                kind="leak_sensor_unavailable",
-                base_title=resolved_status["alert_leak_sensor_unavailable"],
-                base_detail=resolved_overview["alert_detail_leak_sensor_unavailable"],
-                zones=[
-                    (
-                        z.zone_name,
-                        ctx.entity_id("irrigation_status", subentry_id=z.subentry_id),
-                    )
-                    for z in snapshot.leak_sensor_unavailable_zones
-                ],
-                navigation_path=tent_nav_path,
-            )
-        )
-
-    if snapshot.reservoir_drift_zones:
-        alerts.append(
-            _build_grouped_zone_alert(
-                kind="reservoir_nutrient_drift",
-                base_title=resolved_status["alert_reservoir_nutrient_drift"],
-                base_detail=resolved_overview["alert_detail_reservoir_nutrient_drift"],
-                zones=[
-                    (
-                        z.zone_name,
-                        ctx.entity_id("reservoir_nutrient_drift", subentry_id=z.subentry_id),
-                    )
-                    for z in snapshot.reservoir_drift_zones
-                ],
-                navigation_path=tent_nav_path,
-            )
-        )
-
-    if snapshot.sensor_degraded:
-        alerts.append(
-            _make_alert(
-                kind="sensor_degraded",
-                severity="warning",
-                title=resolved_status["alert_sensor_degraded"],
-                detail="",
-                entity_id=ctx.entity_id("sensor_degraded"),
-                navigation_path=devices_path,
-            )
-        )
-
-    if (
-        burp_alert := _format_curing_burp_alert(
+    candidates: list[OverviewAlertItem | None] = [
+        _build_light_leak_alert(
             ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            snapshot=snapshot,
+            light_entity_id=light_entity_id,
+        ),
+        _build_device_fault_alert(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            snapshot=snapshot,
+            devices_path=devices_path,
+        ),
+        *_build_mold_alerts(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            snapshot=snapshot,
+            lung_room_path=lung_room_path,
+        ),
+        *_build_irrigation_lockout_alerts(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            lockouts=snapshot.irrigation_lockouts,
+            tent_nav_path=tent_nav_path,
+        ),
+        _build_grouped_zone_alert(
+            ctx,
+            kind="leak_sensor_unavailable",
+            entity_key="irrigation_status",
+            base_title=_label(
+                resolved_status,
+                "alert_leak_sensor_unavailable",
+                lang=resolved_lang,
+                section="status_card",
+            ),
+            base_detail=_label(
+                resolved_overview,
+                "alert_detail_leak_sensor_unavailable",
+                lang=resolved_lang,
+                section="backend_widgets.overview",
+            ),
+            zones=snapshot.leak_sensor_unavailable_zones,
+            navigation_path=tent_nav_path,
+        ),
+        _build_grouped_zone_alert(
+            ctx,
+            kind="reservoir_nutrient_drift",
+            entity_key="reservoir_nutrient_drift",
+            base_title=_label(
+                resolved_status,
+                "alert_reservoir_nutrient_drift",
+                lang=resolved_lang,
+                section="status_card",
+            ),
+            base_detail=_label(
+                resolved_overview,
+                "alert_detail_reservoir_nutrient_drift",
+                lang=resolved_lang,
+                section="backend_widgets.overview",
+            ),
+            zones=snapshot.reservoir_drift_zones,
+            navigation_path=tent_nav_path,
+        ),
+        _build_sensor_degraded_alert(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            snapshot=snapshot,
+            devices_path=devices_path,
+        ),
+        _format_curing_burp_alert(
+            ctx,
+            lang=resolved_lang,
             status_labels=resolved_status,
             overview_labels=resolved_overview,
             snapshot=snapshot,
             navigation_path=tent_nav_path,
-        )
-    ) is not None:
-        alerts.append(burp_alert)
-
-    if (wear := snapshot.carbon_filter_replace) is not None:
-        alerts.append(
-            _make_alert(
-                kind="carbon_filter_replace",
-                severity=wear.alert_severity,
-                title=resolved_status["alert_carbon_filter_replace"],
-                detail=resolved_overview["alert_detail_carbon_filter_replace"].format(
-                    used=format_int(wear.wear_hours, resolved_lang),
-                    max=format_int(wear.max_hours, resolved_lang),
-                    pct=wear.display_pct,
-                ),
-                entity_id=ctx.entity_id("carbon_filter_wear_hours"),
-                navigation_path=journal_path,
-            )
-        )
-
-    alerts.sort(key=lambda item: _SEVERITY_ORDER.get(item["severity"], 99))
+        ),
+        _build_carbon_filter_alert(
+            ctx,
+            lang=resolved_lang,
+            status_labels=resolved_status,
+            overview_labels=resolved_overview,
+            wear=snapshot.carbon_filter_replace,
+            journal_path=journal_path,
+        ),
+    ]
+    alerts = [item for item in candidates if item is not None]
+    alerts.sort(key=lambda item: _SEVERITY_ORDER.get(item["severity"], _UNKNOWN_SEVERITY_RANK))
     return alerts

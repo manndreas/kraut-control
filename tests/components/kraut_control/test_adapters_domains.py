@@ -1219,3 +1219,743 @@ async def test_supported_features_non_int_safety_and_cold_boot_registry_fallback
     assert res_f.dispatched is True
     assert calls[-1].service == "set_percentage"
     assert calls[-1].data == {"entity_id": "fan.cold_fan", "percentage": 55}
+
+
+async def test_apply_min_dim_floor_and_light_dark_period_guards(
+    hass: HomeAssistant,
+) -> None:
+    """Verify dimmer floor sanitization, zero-brightness guard, dark-period turn-off, and cold boot."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    # Non-finite, negative, zero, and boundary inputs to apply_min_dim_floor
+    assert apply_min_dim_floor(float("nan"), min_dim_percent=12.0) == 100.0
+    assert apply_min_dim_floor(float("inf"), min_dim_percent=12.0) == 100.0
+    assert apply_min_dim_floor(float("-inf"), min_dim_percent=12.0) == 100.0
+    assert apply_min_dim_floor(-0.0, min_dim_percent=12.0) == 0.0
+    assert apply_min_dim_floor(-5.0, min_dim_percent=12.0) == 0.0
+    assert apply_min_dim_floor(0.2, min_dim_percent=0.0) == 1.0
+    assert apply_min_dim_floor(5.0, min_dim_percent=float("nan")) == 5.0
+    assert apply_min_dim_floor(5.0, min_dim_percent=float("inf")) == 5.0
+    assert apply_min_dim_floor(5.0, min_dim_percent=float("-inf")) == 5.0
+    assert apply_min_dim_floor(5.0, min_dim_percent=-10.0) == 5.0
+    assert apply_min_dim_floor(5.0, min_dim_percent=150.0) == 100.0
+
+    calls = register_recording_services(hass, {"light": ("turn_on", "turn_off")})
+    now = datetime(2026, 12, 22, 6, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # Non-finite min_dim_percent in __init__ falls back safely to DEFAULT_MIN_DIM_PERCENT
+    light_sanitized = LightActuatorAdapter(
+        hass,
+        actuator_id="light.sanitized",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.sanitized",
+        min_dim_percent=float("nan"),
+        write_guard=no_guard,
+    )
+    hass.states.async_set("light.sanitized", "off", {"supported_color_modes": ["brightness"]})
+    await light_sanitized.async_apply(
+        ActuatorCommand("light.sanitized", ActuatorRole.GROW_LIGHT, True, level_pct=2.0),
+        now_utc=now,
+    )
+    assert calls[-1].service == "turn_on"
+    assert calls[-1].data["brightness_pct"] == 10
+
+    # Dark-period guard: turn_on=False or level_pct<=0 ALWAYS turns light OFF (never min_dim_percent)
+    hass.states.async_set(
+        "light.sanitized",
+        "on",
+        {"brightness": 128, "supported_color_modes": ["brightness"]},
+    )
+    for off_cmd in (
+        ActuatorCommand("light.sanitized", ActuatorRole.GROW_LIGHT, False, level_pct=80.0),
+        ActuatorCommand("light.sanitized", ActuatorRole.GROW_LIGHT, True, level_pct=0.0),
+        ActuatorCommand("light.sanitized", ActuatorRole.GROW_LIGHT, True, level_pct=-0.0),
+    ):
+        calls.clear()
+        res_off = await light_sanitized.async_apply(off_cmd, now_utc=now)
+        assert res_off.dispatched is True
+        assert calls[-1].service == "turn_off"
+
+    # Zero-brightness trap: state="on" with brightness=0 must NOT converge to 1% active command
+    light_low = LightActuatorAdapter(
+        hass,
+        actuator_id="light.low_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.low_dim",
+        min_dim_percent=0.0,
+        write_guard=no_guard,
+    )
+    hass.states.async_set(
+        "light.low_dim",
+        "on",
+        {"brightness": 0, "supported_color_modes": ["brightness"]},
+    )
+    calls.clear()
+    res_low = await light_low.async_apply(
+        ActuatorCommand("light.low_dim", ActuatorRole.GROW_LIGHT, True, level_pct=0.2),
+        now_utc=now,
+    )
+    assert res_low.dispatched is True
+    assert calls[-1].data == {"entity_id": "light.low_dim", "brightness_pct": 1}
+
+    # Readback: stale brightness while OFF reads 0.0; missing brightness while ON reads 100.0;
+    # out-of-range brightness > 255 clamps cleanly to 100.0
+    hass.states.async_set("light.low_dim", "off", {"brightness": 200})
+    snap_off = light_low.read_snapshot(now_utc=now)
+    assert snap_off.is_on is False
+    assert snap_off.level_pct == 0.0
+
+    hass.states.async_set("light.low_dim", "on", {})
+    snap_on_no_b = light_low.read_snapshot(now_utc=now)
+    assert snap_on_no_b.is_on is True
+    assert snap_on_no_b.level_pct == 100.0
+
+    hass.states.async_set("light.low_dim", "on", {"brightness": 300})
+    assert light_low.read_snapshot(now_utc=now).level_pct == 100.0
+
+    # Non-dimmable / malformed color modes list does not pass brightness_pct
+    hass.states.async_set(
+        "light.malformed_modes",
+        "off",
+        {"supported_color_modes": [None, "", "OnOff", "UNKNOWN"]},
+    )
+    light_mal = LightActuatorAdapter(
+        hass,
+        actuator_id="light.malformed_modes",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.malformed_modes",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    await light_mal.async_apply(
+        ActuatorCommand("light.malformed_modes", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "light.malformed_modes"}
+
+    # Unavailable light falls back to entity registry capabilities; unregistered missing light does not
+    ent_reg = er.async_get(hass)
+    ext = MockConfigEntry(domain="esphome", title="Light Reg")
+    ext.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "light",
+        "esphome",
+        "unavail_dim_uid",
+        suggested_object_id="unavail_dim",
+        config_entry=ext,
+        capabilities={"supported_color_modes": ["brightness"]},
+    )
+    hass.states.async_set("light.unavail_dim", "unavailable", {})
+    unavail_dim = LightActuatorAdapter(
+        hass,
+        actuator_id="light.unavail_dim",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.unavail_dim",
+        min_dim_percent=10.0,
+        write_guard=no_guard,
+    )
+    calls.clear()
+    await unavail_dim.async_apply(
+        ActuatorCommand("light.unavail_dim", ActuatorRole.GROW_LIGHT, True, level_pct=45.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "light.unavail_dim", "brightness_pct": 45}
+
+    unreg_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.unregistered_missing",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.unregistered_missing",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    await unreg_light.async_apply(
+        ActuatorCommand(
+            "light.unregistered_missing", ActuatorRole.GROW_LIGHT, True, level_pct=45.0
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "light.unregistered_missing"}
+
+
+async def test_switch_and_fan_domain_adapter_edge_cases(hass: HomeAssistant) -> None:
+    """Verify switch level_pct=0 cutoff and fan preset matching, clamping, and optimistic mode."""
+    calls = register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+        },
+    )
+    now = datetime(2026, 12, 22, 6, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # Switch: unavailable state is not converged; turn_on=True with level_pct=0 turns switch OFF
+    sw = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.light_plug",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="switch.light_plug",
+        write_guard=no_guard,
+    )
+    assert (
+        sw.is_converged_with(ActuatorCommand("switch.light_plug", ActuatorRole.GROW_LIGHT, False))
+        is False
+    )
+
+    hass.states.async_set("switch.light_plug", "on")
+    res_sw_zero = await sw.async_apply(
+        ActuatorCommand("switch.light_plug", ActuatorRole.GROW_LIGHT, True, level_pct=0.0),
+        now_utc=now,
+    )
+    assert res_sw_zero.dispatched is True
+    assert calls[-1].service == "turn_off"
+
+    hass.states.async_set("switch.light_plug", "off")
+    res_sw_conv = await sw.async_apply(
+        ActuatorCommand("switch.light_plug", ActuatorRole.GROW_LIGHT, True, level_pct=0.0),
+        now_utc=now,
+    )
+    assert res_sw_conv.coalesced is True
+
+    # Fan: stale percentage while off reads 0.0; out-of-range percentage clamps; missing reads 100.0
+    fan = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.edge",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.edge",
+        write_guard=no_guard,
+    )
+    hass.states.async_set("fan.edge", "off", {"percentage": 75})
+    assert fan.read_snapshot(now_utc=now).level_pct == 0.0
+    hass.states.async_set("fan.edge", "on", {"percentage": 140})
+    assert fan.read_snapshot(now_utc=now).level_pct == 100.0
+    hass.states.async_set("fan.edge", "on", {})
+    assert fan.read_snapshot(now_utc=now).level_pct == 100.0
+
+    # Fan: zero-percentage ON trap does not converge on active low speed despite wide step deadband
+    hass.states.async_set(
+        "fan.edge",
+        "on",
+        {
+            "percentage": 0,
+            "percentage_step": 10.0,
+            "supported_features": int(FanEntityFeature.SET_SPEED),
+        },
+    )
+    calls.clear()
+    res_zero_fan = await fan.async_apply(
+        ActuatorCommand("fan.edge", ActuatorRole.EXHAUST_FAN, True, level_pct=5.0),
+        now_utc=now,
+    )
+    assert res_zero_fan.dispatched is True
+    assert calls[-1].data == {"entity_id": "fan.edge", "percentage": 5}
+
+    # Malformed percentage_step > 100 does not disable speed updates; tiny level floors at 1%
+    hass.states.async_set(
+        "fan.edge",
+        "on",
+        {
+            "percentage": 10,
+            "percentage_step": 200.0,
+            "supported_features": int(FanEntityFeature.SET_SPEED),
+        },
+    )
+    calls.clear()
+    res_mal_step = await fan.async_apply(
+        ActuatorCommand("fan.edge", ActuatorRole.EXHAUST_FAN, True, level_pct=0.2),
+        now_utc=now,
+    )
+    assert res_mal_step.dispatched is True
+    assert calls[-1].data == {"entity_id": "fan.edge", "percentage": 1}
+
+    # Fan preset matching: case-insensitive match succeeds; unsupported preset falls through to speed
+    hass.states.async_set(
+        "fan.edge",
+        "on",
+        {
+            "preset_mode": "Eco",
+            "preset_modes": ["Eco", "Boost"],
+            "percentage": 40,
+            "supported_features": int(FanEntityFeature.PRESET_MODE | FanEntityFeature.SET_SPEED),
+        },
+    )
+    calls.clear()
+    res_preset = await fan.async_apply(
+        ActuatorCommand("fan.edge", ActuatorRole.EXHAUST_FAN, True, preset_mode="boost"),
+        now_utc=now,
+    )
+    assert res_preset.dispatched is True
+    assert calls[-1].service == "set_preset_mode"
+    assert calls[-1].data == {"entity_id": "fan.edge", "preset_mode": "Boost"}
+
+    hass.states.async_set(
+        "fan.edge",
+        "on",
+        {
+            "preset_mode": "Boost",
+            "preset_modes": ["Eco", "Boost"],
+            "percentage": 40,
+            "supported_features": int(FanEntityFeature.PRESET_MODE | FanEntityFeature.SET_SPEED),
+        },
+    )
+    assert (
+        await fan.async_apply(
+            ActuatorCommand("fan.edge", ActuatorRole.EXHAUST_FAN, True, preset_mode="boost"),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Unsupported preset falls through to set_percentage (both convergence and dispatch)
+    calls.clear()
+    res_fallthrough = await fan.async_apply(
+        ActuatorCommand(
+            "fan.edge", ActuatorRole.EXHAUST_FAN, True, level_pct=70.0, preset_mode="turbo"
+        ),
+        now_utc=now,
+    )
+    assert res_fallthrough.dispatched is True
+    assert calls[-1].service == "set_percentage"
+    assert calls[-1].data == {"entity_id": "fan.edge", "percentage": 70}
+
+    # optimistic_features=True allows speed/preset dispatch when supported_features is missing
+    hass.states.async_set("fan.opt", "off", {})
+    fan_opt = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.opt",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="fan.opt",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    await fan_opt._async_dispatch_command(
+        ActuatorCommand("fan.opt", ActuatorRole.EXHAUST_FAN, True, level_pct=35.0),
+        optimistic_features=True,
+    )
+    assert calls[-1].service == "set_percentage"
+    assert calls[-1].data == {"entity_id": "fan.opt", "percentage": 35}
+
+
+async def test_number_and_select_domain_adapter_edge_cases(hass: HomeAssistant) -> None:
+    """Verify number inverted/equal/malformed bounds and select unavailable/localized/degenerate cases."""
+    calls = register_recording_services(
+        hass,
+        {"number": ("set_value",), "select": ("select_option",)},
+    )
+    now = datetime(2026, 12, 22, 6, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # Number: non-finite min_dim_percent & default_max sanitize safely in integer_steps mode
+    num_int = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.int_san",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="number.int_san",
+        min_dim_percent=float("nan"),
+        default_max=float("inf"),
+        integer_steps=True,
+        write_guard=no_guard,
+    )
+    # Inverted bounds on integer_steps fall back to (0, default_max) instead of exceeding max
+    hass.states.async_set("number.int_san", "0", {"min": 10, "max": 2})
+    await num_int.async_apply(
+        ActuatorCommand("number.int_san", ActuatorRole.GROW_LIGHT, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "number.int_san", "value": 50}
+
+    # Continuous number: inverted bounds, equal bounds (min == max), step <= 0, and step > span
+    num_cont = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.cont_edge",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="number.cont_edge",
+        default_max=10.0,
+        write_guard=no_guard,
+    )
+    hass.states.async_set("number.cont_edge", "0", {"min": 10.0, "max": 0.0, "step": -1.0})
+    await num_cont.async_apply(
+        ActuatorCommand("number.cont_edge", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "number.cont_edge", "value": 5.0}
+
+    # Equal bounds min == max: readback returns 0.0% without ZeroDivisionError, dispatch sends min
+    hass.states.async_set("number.cont_edge", "50", {"min": 50.0, "max": 50.0, "step": 1.0})
+    assert num_cont.read_snapshot(now_utc=now).level_pct == 0.0
+    calls.clear()
+    assert num_cont._compute_target_value(
+        hass.states.get("number.cont_edge"),
+        ActuatorCommand("number.cont_edge", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+    ) == pytest.approx(50.0)
+
+    # Oversized step > span caps to span so ON sends max and OFF sends min
+    hass.states.async_set("number.cont_edge", "0", {"min": 0.0, "max": 0.5, "step": 5.0})
+    await num_cont.async_apply(
+        ActuatorCommand("number.cont_edge", ActuatorRole.EXHAUST_FAN, True, level_pct=40.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "number.cont_edge", "value": 0.5}
+
+    # Negative min + dark-period OFF with min_dim_percent > 0 never clamps OFF upward
+    num_dim = NumberActuatorAdapter(
+        hass,
+        actuator_id="number.dim_neg",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="number.dim_neg",
+        min_dim_percent=20.0,
+        write_guard=no_guard,
+    )
+    hass.states.async_set("number.dim_neg", "0.0", {"min": -10.0, "max": 10.0, "step": 1.0})
+    assert num_dim.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
+    await num_dim.async_apply(
+        ActuatorCommand("number.dim_neg", ActuatorRole.GROW_LIGHT, True, level_pct=0.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "number.dim_neg", "value": -10.0}
+
+    # Select: unavailable entity refuses guessed defaults and reports entity_unavailable
+    hass.states.async_set("select.unavail_fan", "unavailable", {})
+    sel_unavail = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.unavail_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.unavail_fan",
+        write_guard=no_guard,
+    )
+    res_unavail = await sel_unavail.async_apply(
+        ActuatorCommand("select.unavail_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=50.0),
+        now_utc=now,
+    )
+    assert res_unavail.dispatched is False
+    assert res_unavail.reason == "entity_unavailable"
+
+    # Meltem select with missing state resolves default options via _resolve_options(None)
+    sel_meltem = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.meltem_missing",
+        role=ActuatorRole.ROOM_VENTILATION,
+        entity_id="select.meltem_missing",
+        meltem_inactive_semantics=True,
+        write_guard=no_guard,
+    )
+    calls.clear()
+    res_m = await sel_meltem.async_apply(
+        ActuatorCommand("select.meltem_missing", ActuatorRole.ROOM_VENTILATION, False),
+        now_utc=now,
+    )
+    assert res_m.dispatched is True
+    assert calls[-1].data == {"entity_id": "select.meltem_missing", "option": "inactive"}
+
+    # Select: case-insensitive default off_option match ("Inactive") & non-matching active options
+    hass.states.async_set(
+        "select.cased_inactive",
+        "Boost",
+        {"options": ["Inactive", "Eco", "Boost"]},
+    )
+    sel_cased = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.cased_inactive",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.cased_inactive",
+        write_guard=no_guard,
+    )
+    await sel_cased.async_apply(
+        ActuatorCommand("select.cased_inactive", ActuatorRole.EXHAUST_FAN, False),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "select.cased_inactive", "option": "Inactive"}
+
+    hass.states.async_set(
+        "select.default_off_custom_active",
+        "inactive",
+        {"options": ["inactive", "eco", "boost"]},
+    )
+    sel_custom_act = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.default_off_custom_active",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.default_off_custom_active",
+        write_guard=no_guard,
+    )
+    await sel_custom_act.async_apply(
+        ActuatorCommand(
+            "select.default_off_custom_active", ActuatorRole.EXHAUST_FAN, True, level_pct=20.0
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "select.default_off_custom_active", "option": "eco"}
+
+    # Localized & slug numeric zero options ("Stufe 0", "level_0") map cleanly as OFF, not step 1
+    hass.states.async_set(
+        "select.stufe_fan",
+        "Stufe 2",
+        {"options": ["Stufe 3", "Stufe 1", "Stufe 0", "Stufe 2"]},
+    )
+    sel_stufe = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.stufe_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.stufe_fan",
+        write_guard=no_guard,
+    )
+    await sel_stufe.async_apply(
+        ActuatorCommand("select.stufe_fan", ActuatorRole.EXHAUST_FAN, False),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "select.stufe_fan", "option": "Stufe 0"}
+    await sel_stufe.async_apply(
+        ActuatorCommand("select.stufe_fan", ActuatorRole.EXHAUST_FAN, True, level_pct=10.0),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "select.stufe_fan", "option": "Stufe 1"}
+    hass.states.async_set(
+        "select.stufe_fan",
+        "Stufe 0",
+        {"options": ["Stufe 3", "Stufe 1", "Stufe 0", "Stufe 2"]},
+    )
+    snap_stufe_off = sel_stufe.read_snapshot(now_utc=now)
+    assert snap_stufe_off.is_on is False
+    assert snap_stufe_off.level_pct == 0.0
+
+    hass.states.async_set(
+        "select.slug_fan",
+        "level_2",
+        {"options": ["level_2", "level_0", "level_1"]},
+    )
+    sel_slug = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.slug_fan",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.slug_fan",
+        write_guard=no_guard,
+    )
+    await sel_slug.async_apply(
+        ActuatorCommand("select.slug_fan", ActuatorRole.EXHAUST_FAN, False),
+        now_utc=now,
+    )
+    assert calls[-1].data == {"entity_id": "select.slug_fan", "option": "level_0"}
+
+    # Degenerate all-off options list does not crash option ordering
+    hass.states.async_set("select.only_off", "off", {"options": ["off", "off"]})
+    sel_only_off = SelectActuatorAdapter(
+        hass,
+        actuator_id="select.only_off",
+        role=ActuatorRole.EXHAUST_FAN,
+        entity_id="select.only_off",
+        write_guard=no_guard,
+    )
+    assert sel_only_off._resolve_options(hass.states.get("select.only_off")) == ("off", ())
+
+
+async def test_humidifier_valve_and_cover_domain_adapter_edge_cases(
+    hass: HomeAssistant,
+) -> None:
+    """Verify humidifier bounds/modes, valve zero-position/states, and cover opening/clamping."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant.common import MockConfigEntry
+
+    calls = register_recording_services(
+        hass,
+        {
+            "humidifier": ("turn_on", "turn_off", "set_humidity", "set_mode"),
+            "valve": ("open_valve", "close_valve", "set_valve_position"),
+            "cover": ("open_cover", "close_cover", "set_cover_position"),
+        },
+    )
+    now = datetime(2026, 12, 22, 6, 0, tzinfo=UTC)
+    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
+
+    # Humidifier: missing state convergence, ON without level_pct, out-of-range bounds, mode matching
+    hum = HumidifierActuatorAdapter(
+        hass,
+        actuator_id="humidifier.edge",
+        role=ActuatorRole.HUMIDIFIER,
+        entity_id="humidifier.edge",
+        write_guard=no_guard,
+    )
+    assert (
+        hum.is_converged_with(ActuatorCommand("humidifier.edge", ActuatorRole.HUMIDIFIER, True))
+        is False
+    )
+    hass.states.async_set("humidifier.edge", "on", {})
+    assert (
+        hum.is_converged_with(ActuatorCommand("humidifier.edge", ActuatorRole.HUMIDIFIER, True))
+        is True
+    )
+
+    hass.states.async_set("humidifier.edge", "off", {"min_humidity": -10, "max_humidity": 150})
+    assert hum._clamped_humidity(hass.states.get("humidifier.edge"), -25.0) == 0
+    assert hum._clamped_humidity(hass.states.get("humidifier.edge"), 140.0) == 100
+    hass.states.async_set("humidifier.edge", "off", {"min_humidity": 120, "max_humidity": 150})
+    assert hum._clamped_humidity(hass.states.get("humidifier.edge"), 55.0) == 55
+
+    # Case-insensitive available_modes matching and skipping unsupported modes safely
+    hass.states.async_set(
+        "humidifier.edge",
+        "on",
+        {
+            "humidity": 55,
+            "mode": "Eco",
+            "available_modes": ["Eco", "Boost"],
+            "supported_features": int(HumidifierEntityFeature.MODES),
+        },
+    )
+    calls.clear()
+    await hum.async_apply(
+        ActuatorCommand(
+            "humidifier.edge",
+            ActuatorRole.HUMIDIFIER,
+            True,
+            level_pct=55.0,
+            preset_mode="boost",
+        ),
+        now_utc=now,
+    )
+    assert calls[-1].service == "set_mode"
+    assert calls[-1].data == {"entity_id": "humidifier.edge", "mode": "Boost"}
+
+    # Unsupported preset_mode skips set_mode while still dispatching humidity update
+    calls.clear()
+    await hum.async_apply(
+        ActuatorCommand(
+            "humidifier.edge",
+            ActuatorRole.HUMIDIFIER,
+            True,
+            level_pct=65.0,
+            preset_mode="unsupported_mode",
+        ),
+        now_utc=now,
+    )
+    assert [c.service for c in calls] == ["turn_on", "set_humidity"]
+    assert calls[-1].data == {"entity_id": "humidifier.edge", "humidity": 65}
+
+    # Valve: missing state convergence, position clamping, closing/opening states, zero-pos guard
+    valve = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.edge",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="valve.edge",
+        write_guard=no_guard,
+    )
+    assert (
+        valve.is_converged_with(ActuatorCommand("valve.edge", ActuatorRole.IRRIGATION_VALVE, False))
+        is False
+    )
+    hass.states.async_set("valve.edge", "open", {"current_position": 125})
+    assert valve.read_snapshot(now_utc=now).level_pct == 100.0
+    hass.states.async_set("valve.edge", "closing", {"current_position": 40})
+    assert valve.read_snapshot(now_utc=now).is_on is False
+    assert (
+        valve.is_converged_with(ActuatorCommand("valve.edge", ActuatorRole.IRRIGATION_VALVE, False))
+        is True
+    )
+    hass.states.async_set(
+        "valve.edge",
+        "open",
+        {"current_position": 0, "supported_features": int(ValveEntityFeature.SET_POSITION)},
+    )
+    calls.clear()
+    res_v_zero = await valve.async_apply(
+        ActuatorCommand("valve.edge", ActuatorRole.IRRIGATION_VALVE, True, level_pct=0.2),
+        now_utc=now,
+    )
+    assert res_v_zero.dispatched is True
+    assert calls[-1].data == {"entity_id": "valve.edge", "position": 1}
+
+    # Cover: missing state convergence, clamping, 1% shading floor, and opening-state OFF convergence
+    cover = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.edge",
+        role=ActuatorRole.SHADING_COVER,
+        entity_id="cover.edge",
+        write_guard=no_guard,
+    )
+    assert (
+        cover.is_converged_with(ActuatorCommand("cover.edge", ActuatorRole.SHADING_COVER, False))
+        is False
+    )
+    hass.states.async_set("cover.edge", "open", {"current_position": 110})
+    assert cover.read_snapshot(now_utc=now).level_pct == 0.0
+    hass.states.async_set("cover.edge", "closed", {"current_position": -10})
+    assert cover.read_snapshot(now_utc=now).level_pct == 100.0
+
+    # Active tiny shading command floors at 1% shading (position=99, never 100=open)
+    hass.states.async_set(
+        "cover.edge",
+        "open",
+        {"current_position": 100, "supported_features": int(CoverEntityFeature.SET_POSITION)},
+    )
+    calls.clear()
+    res_cov_min = await cover.async_apply(
+        ActuatorCommand("cover.edge", ActuatorRole.SHADING_COVER, True, level_pct=0.2),
+        now_utc=now,
+    )
+    assert res_cov_min.dispatched is True
+    assert calls[-1].data == {"entity_id": "cover.edge", "position": 99}
+
+    # Actively opening shutter converges on OFF without re-dispatching open_cover
+    hass.states.async_set(
+        "cover.edge",
+        "opening",
+        {"current_position": 40, "supported_features": int(CoverEntityFeature.SET_POSITION)},
+    )
+    assert cover.read_snapshot(now_utc=now).level_pct == 60.0
+    assert (
+        await cover.async_apply(
+            ActuatorCommand("cover.edge", ActuatorRole.SHADING_COVER, False),
+            now_utc=now,
+        )
+    ).coalesced is True
+
+    # Cold-boot entity-registry feature fallback for valve and cover
+    ent_reg = er.async_get(hass)
+    ext = MockConfigEntry(domain="esphome", title="Valve Cover Reg")
+    ext.add_to_hass(hass)
+    ent_reg.async_get_or_create(
+        "valve",
+        "esphome",
+        "cold_valve_uid",
+        suggested_object_id="cold_valve",
+        config_entry=ext,
+        supported_features=int(ValveEntityFeature.SET_POSITION),
+    )
+    ent_reg.async_get_or_create(
+        "cover",
+        "esphome",
+        "cold_cover_uid",
+        suggested_object_id="cold_cover",
+        config_entry=ext,
+        supported_features=int(CoverEntityFeature.SET_POSITION),
+    )
+    cold_valve = ValveActuatorAdapter(
+        hass,
+        actuator_id="valve.cold_valve",
+        role=ActuatorRole.IRRIGATION_VALVE,
+        entity_id="valve.cold_valve",
+        write_guard=no_guard,
+    )
+    cold_cover = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.cold_cover",
+        role=ActuatorRole.SHADING_COVER,
+        entity_id="cover.cold_cover",
+        write_guard=no_guard,
+    )
+    calls.clear()
+    await cold_valve.async_apply(
+        ActuatorCommand("valve.cold_valve", ActuatorRole.IRRIGATION_VALVE, True, level_pct=60.0),
+        now_utc=now,
+    )
+    assert calls[-1].service == "set_valve_position"
+    assert calls[-1].data == {"entity_id": "valve.cold_valve", "position": 60}
+
+    calls.clear()
+    await cold_cover.async_apply(
+        ActuatorCommand("cover.cold_cover", ActuatorRole.SHADING_COVER, True, level_pct=70.0),
+        now_utc=now,
+    )
+    assert calls[-1].service == "set_cover_position"
+    assert calls[-1].data == {"entity_id": "cover.cold_cover", "position": 30}

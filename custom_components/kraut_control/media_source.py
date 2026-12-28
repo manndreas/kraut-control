@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, override
 
 from homeassistant.components.media_player import BrowseError
@@ -28,17 +29,39 @@ from .advisors.ai import (
     AI_UPLOAD_MEDIA_SOURCE_PREFIX,
     AI_UPLOAD_TTL_SECONDS,
 )
+from .coercion import is_finite_number, opt_str
 from .const import DOMAIN
 
-_STORE_KEY: HassKey[dict[str, EphemeralAIPhoto]] = HassKey(f"{DOMAIN}_ephemeral_ai_photos")
+__all__ = [
+    "EphemeralAIPhoto",
+    "KrautControlMediaSource",
+    "async_get_media_source",
+    "clear_ephemeral_ai_photos",
+    "delete_ephemeral_ai_photo",
+    "is_ephemeral_ai_photo_owned_by",
+    "purge_expired_ephemeral_photos",
+    "store_ephemeral_ai_photo",
+    "validate_image_magic_bytes",
+]
+
+_STORE_KEY: Final[HassKey[dict[str, EphemeralAIPhoto]]] = HassKey(f"{DOMAIN}_ephemeral_ai_photos")
 _UPLOAD_PREFIX: Final = "ai_upload/"
+_TOKEN_NUM_BYTES: Final = 24
+_UPLOAD_TOKEN_RE: Final = re.compile(r"[A-Za-z0-9_-]+")
+# Cap caller-supplied TTLs so ephemeral in-memory blobs never overflow timers or outlive a day.
+_MAX_TTL_SECONDS: Final = 86_400.0
+_MIN_IMAGE_HEADER_BYTES: Final = 12
+_JPEG_MAGIC: Final = b"\xff\xd8\xff"
+_PNG_MAGIC: Final = b"\x89PNG\r\n\x1a\n"
+_RIFF_MAGIC: Final = b"RIFF"
+_WEBP_MAGIC: Final = b"WEBP"
 
 
 @dataclass(slots=True)
 class EphemeralAIPhoto:
     """Single in-memory photo attachment awaiting ``ai_task.generate_data``."""
 
-    data: bytes
+    data: bytes = field(repr=False)
     mime_type: str
     expires_at: float
     owner_id: str | None = None
@@ -47,13 +70,13 @@ class EphemeralAIPhoto:
 
 def validate_image_magic_bytes(data: bytes) -> str | None:
     """Return canonical image MIME type if ``data`` starts with valid JPEG/PNG/WebP bytes."""
-    if len(data) < 12:
+    if len(data) < _MIN_IMAGE_HEADER_BYTES:
         return None
-    if data[:3] == b"\xff\xd8\xff":
+    if data.startswith(_JPEG_MAGIC):
         return "image/jpeg"
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
+    if data.startswith(_PNG_MAGIC):
         return "image/png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+    if data.startswith(_RIFF_MAGIC) and data[8:12] == _WEBP_MAGIC:
         return "image/webp"
     return None
 
@@ -66,27 +89,81 @@ def _photo_store(hass: HomeAssistant) -> dict[str, EphemeralAIPhoto]:
     return store
 
 
+def _cancel_expiry(item: EphemeralAIPhoto) -> None:
+    if item.cancel_expiry is not None:
+        cancel = item.cancel_expiry
+        item.cancel_expiry = None
+        cancel()
+
+
 def _pop_and_cancel(store: dict[str, EphemeralAIPhoto], token: str) -> EphemeralAIPhoto | None:
     item = store.pop(token, None)
-    if item is not None and item.cancel_expiry is not None:
-        item.cancel_expiry()
-        item.cancel_expiry = None
+    if item is not None:
+        _cancel_expiry(item)
     return item
+
+
+def _normalize_ttl_seconds(ttl_seconds: float) -> float:
+    """Normalize caller TTL to a finite bounded float (``<= 0`` means already expired)."""
+    if not is_finite_number(ttl_seconds):
+        return AI_UPLOAD_TTL_SECONDS
+    return min(float(ttl_seconds), _MAX_TTL_SECONDS)
+
+
+def _generate_unique_token(store: dict[str, EphemeralAIPhoto] | None) -> str:
+    token = secrets.token_urlsafe(_TOKEN_NUM_BYTES)
+    while store is not None and token in store:
+        token = secrets.token_urlsafe(_TOKEN_NUM_BYTES)
+    return token
+
+
+def _evict_for_capacity(
+    store: dict[str, EphemeralAIPhoto],
+    *,
+    owner_id: str | None,
+    incoming_bytes: int,
+) -> None:
+    """Evict oldest entries to enforce per-user, global count, and total RAM caps."""
+    if owner_id is not None:
+        user_tokens = [tok for tok, item in store.items() if opt_str(item.owner_id) == owner_id]
+        evict_count = max(0, len(user_tokens) - AI_UPLOAD_MAX_PER_USER + 1)
+        for oldest_user_tok in user_tokens[:evict_count]:
+            _cancel_expiry(store.pop(oldest_user_tok))
+
+    total_bytes = sum(len(item.data) for item in store.values())
+    while store and (
+        len(store) >= AI_UPLOAD_MAX_TOTAL_PHOTOS
+        or total_bytes + incoming_bytes > AI_UPLOAD_MAX_TOTAL_BYTES
+    ):
+        oldest_tok = next(iter(store))
+        removed = store.pop(oldest_tok)
+        _cancel_expiry(removed)
+        total_bytes -= len(removed.data)
 
 
 def purge_expired_ephemeral_photos(hass: HomeAssistant, *, now: float | None = None) -> int:
     """Remove expired ephemeral AI photo uploads from memory and return purged count."""
-    store = _photo_store(hass)
-    ts = time.monotonic() if now is None else now
-    expired = [tok for tok, item in store.items() if item.expires_at <= ts]
+    store = hass.data.get(_STORE_KEY)
+    if not store:
+        return 0
+    ts = float(now) if is_finite_number(now) else time.monotonic()
+    expired = [
+        tok
+        for tok, item in store.items()
+        if not is_finite_number(item.expires_at) or item.expires_at <= ts
+    ]
     for tok in expired:
         _pop_and_cancel(store, tok)
+    if not store:
+        hass.data.pop(_STORE_KEY, None)
     return len(expired)
 
 
 def clear_ephemeral_ai_photos(hass: HomeAssistant) -> int:
     """Cancel all expiry timers and clear every ephemeral AI photo from memory."""
-    store = _photo_store(hass)
+    store = hass.data.pop(_STORE_KEY, None)
+    if not store:
+        return 0
     count = len(store)
     for tok in list(store):
         _pop_and_cancel(store, tok)
@@ -107,57 +184,58 @@ def store_ephemeral_ai_photo(
     if mime_type is None:
         raise ValueError("invalid_image_format")
 
-    purge_expired_ephemeral_photos(hass)
+    effective_ttl = _normalize_ttl_seconds(ttl_seconds)
+    if effective_ttl <= 0.0:
+        # Already expired on arrival: skip eviction, RAM storage, and timer scheduling.
+        token = _generate_unique_token(hass.data.get(_STORE_KEY))
+        return (f"{AI_UPLOAD_MEDIA_SOURCE_PREFIX}{token}", mime_type)
+
+    now = time.monotonic()
+    purge_expired_ephemeral_photos(hass, now=now)
     store = _photo_store(hass)
+    normalized_owner = opt_str(owner_id)
+    _evict_for_capacity(store, owner_id=normalized_owner, incoming_bytes=len(data))
 
-    # Enforce per-user quota (evict oldest entry for the same user first)
-    if owner_id is not None:
-        user_tokens = [tok for tok, item in store.items() if item.owner_id == owner_id]
-        while len(user_tokens) >= AI_UPLOAD_MAX_PER_USER:
-            oldest_user_tok = user_tokens.pop(0)
-            _pop_and_cancel(store, oldest_user_tok)
-
-    # Enforce global entry-count and RAM caps (oldest-first FIFO via dict insertion order)
-    total_bytes = sum(len(item.data) for item in store.values())
-    while store and (
-        len(store) >= AI_UPLOAD_MAX_TOTAL_PHOTOS
-        or total_bytes + len(data) > AI_UPLOAD_MAX_TOTAL_BYTES
-    ):
-        oldest_tok = next(iter(store))
-        removed = _pop_and_cancel(store, oldest_tok)
-        if removed is not None:
-            total_bytes -= len(removed.data)
-
-    token = secrets.token_urlsafe(24)
+    token = _generate_unique_token(store)
+    photo = EphemeralAIPhoto(
+        data=data,
+        mime_type=mime_type,
+        expires_at=now + effective_ttl,
+        owner_id=normalized_owner,
+    )
 
     @callback
     def _on_expire(_now: object) -> None:
-        item = store.pop(token, None)
-        if item is not None:
-            item.cancel_expiry = None
+        current_store = hass.data.get(_STORE_KEY)
+        # Identity check prevents a stale timer from deleting a newer replacement entry.
+        if current_store is None or current_store.get(token) is not photo:
+            return
+        current_store.pop(token, None)
+        photo.cancel_expiry = None
+        if not current_store:
+            hass.data.pop(_STORE_KEY, None)
 
-    cancel_cb = async_call_later(hass, ttl_seconds, _on_expire) if ttl_seconds > 0 else None
-    store[token] = EphemeralAIPhoto(
-        data=data,
-        mime_type=mime_type,
-        expires_at=time.monotonic() + ttl_seconds,
-        owner_id=owner_id,
-        cancel_expiry=cancel_cb,
-    )
+    photo.cancel_expiry = async_call_later(hass, effective_ttl, _on_expire)
+    store[token] = photo
     return (f"{AI_UPLOAD_MEDIA_SOURCE_PREFIX}{token}", mime_type)
 
 
-def _extract_upload_token(identifier: str) -> str | None:
-    # Accept full media-source:// URIs (case-insensitive scheme/prefix) and relative identifiers.
-    raw = identifier.strip()
+def _extract_upload_token(identifier: object) -> str | None:
+    """Extract and validate an ephemeral upload token from a full URI or relative identifier."""
+    raw = opt_str(identifier)
+    # Reject non-ASCII before lowercasing so Unicode lookalikes (e.g. Kelvin sign) cannot match.
+    if raw is None or not raw.isascii():
+        return None
     lowered = raw.lower()
-    if lowered.startswith(AI_UPLOAD_MEDIA_SOURCE_PREFIX):
-        raw = raw[len(AI_UPLOAD_MEDIA_SOURCE_PREFIX) :]
-    elif lowered.startswith(_UPLOAD_PREFIX):
-        raw = raw[len(_UPLOAD_PREFIX) :]
+    media_prefix = AI_UPLOAD_MEDIA_SOURCE_PREFIX.lower()
+    upload_prefix = _UPLOAD_PREFIX.lower()
+    if lowered.startswith(media_prefix):
+        token = raw[len(media_prefix) :]
+    elif lowered.startswith(upload_prefix):
+        token = raw[len(upload_prefix) :]
     else:
         return None
-    return raw if raw and "/" not in raw else None
+    return token if _UPLOAD_TOKEN_RE.fullmatch(token) is not None else None
 
 
 def is_ephemeral_ai_photo_owned_by(
@@ -169,10 +247,15 @@ def is_ephemeral_ai_photo_owned_by(
     token = _extract_upload_token(media_content_id)
     if token is None:
         return True
-    photo = _photo_store(hass).get(token)
-    if photo is None or photo.owner_id is None:
+    purge_expired_ephemeral_photos(hass)
+    store = hass.data.get(_STORE_KEY)
+    photo = store.get(token) if store is not None else None
+    if photo is None:
         return True
-    return user_id is not None and photo.owner_id == user_id
+    photo_owner = opt_str(photo.owner_id)
+    if photo_owner is None:
+        return True
+    return opt_str(user_id) == photo_owner
 
 
 def delete_ephemeral_ai_photo(hass: HomeAssistant, media_content_id: str) -> bool:
@@ -180,7 +263,13 @@ def delete_ephemeral_ai_photo(hass: HomeAssistant, media_content_id: str) -> boo
     token = _extract_upload_token(media_content_id)
     if token is None:
         return False
-    return _pop_and_cancel(_photo_store(hass), token) is not None
+    store = hass.data.get(_STORE_KEY)
+    if not store:
+        return False
+    removed = _pop_and_cancel(store, token) is not None
+    if not store:
+        hass.data.pop(_STORE_KEY, None)
+    return removed
 
 
 async def async_get_media_source(hass: HomeAssistant) -> KrautControlMediaSource:
@@ -201,11 +290,12 @@ class KrautControlMediaSource(MediaSource):
     @override
     async def async_get_media_image(self, item: MediaSourceItem) -> MediaImage | None:
         """Return raw bytes and MIME type for an active ephemeral AI photo token."""
-        purge_expired_ephemeral_photos(self.hass)
         token = _extract_upload_token(item.identifier)
         if token is None:
             return None
-        photo = _photo_store(self.hass).get(token)
+        purge_expired_ephemeral_photos(self.hass)
+        store = self.hass.data.get(_STORE_KEY)
+        photo = store.get(token) if store is not None else None
         if photo is None:
             return None
         return MediaImage(content=photo.data, mime_type=photo.mime_type)
@@ -213,9 +303,7 @@ class KrautControlMediaSource(MediaSource):
     @override
     async def async_resolve_media(self, item: MediaSourceItem) -> PlayMedia:
         """Reject direct playback URLs — ephemeral AI photos are image-only attachments."""
-        raise Unresolvable(
-            f"KrautControl ephemeral attachment '{item.identifier}' is not directly playable"
-        )
+        raise Unresolvable("KrautControl ephemeral AI attachments are not directly playable")
 
     @override
     async def async_browse_media(self, item: MediaSourceItem) -> BrowseMediaSource:

@@ -26,6 +26,8 @@ from homeassistant.const import (
     STATE_CLOSING,
     STATE_OFF,
     STATE_ON,
+    STATE_OPEN,
+    STATE_OPENING,
 )
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
@@ -33,18 +35,21 @@ from homeassistant.helpers import entity_registry as er
 from ..advisors.capabilities import is_grow_light_dimmable
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand
+from ..entity_state import is_state_unavailable
 from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind, variable_if_feature
 
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:
     """Clamp active dimmer output into ``[min_dim_percent, 100.0]%`` above driver cutoff."""
-    if level_pct is None or not math.isfinite(level_pct):
+    safe_level = finite_num(level_pct)
+    if safe_level is None:
         return 100.0
-    clamped = min(100.0, max(0.0, level_pct))
+    clamped = min(100.0, max(0.0, safe_level))
     if clamped <= 0.0:
         return 0.0
-    floor = min(100.0, max(1.0, min_dim_percent))
+    safe_floor = finite_num(min_dim_percent)
+    floor = min(100.0, max(1.0, safe_floor if safe_floor is not None else 1.0))
     return max(floor, clamped)
 
 
@@ -61,9 +66,17 @@ class SwitchActuatorAdapter(SingleEntityAdapter):
         is_on = state.state == STATE_ON
         return is_on, (100.0 if is_on else 0.0), state.last_changed
 
+    def _is_already_converged(self, command: ActuatorCommand) -> bool:
+        state = self._live_state()
+        if state is None:
+            return False
+        return (state.state == STATE_ON) == (not command_wants_off(command))
+
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
-        service = SERVICE_TURN_ON if command.turn_on else SERVICE_TURN_OFF
-        expected = STATE_ON if command.turn_on else STATE_OFF
+        # Respect command_wants_off so level_pct=0 matches base.py and never energizes a switch.
+        want_on = not command_wants_off(command)
+        service = SERVICE_TURN_ON if want_on else SERVICE_TURN_OFF
+        expected = STATE_ON if want_on else STATE_OFF
         await self._hass.services.async_call(
             "switch",
             service,
@@ -89,9 +102,11 @@ class FanActuatorAdapter(SingleEntityAdapter):
         if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
+        if not is_on:
+            return False, 0.0, state.last_changed
         raw_pct = attr_float(state, "percentage")
-        pct = raw_pct if raw_pct is not None else (100.0 if is_on else 0.0)
-        return is_on, pct, state.last_changed
+        pct = min(100.0, max(0.0, raw_pct)) if raw_pct is not None else 100.0
+        return True, pct, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         state = self._live_state()
@@ -104,7 +119,9 @@ class FanActuatorAdapter(SingleEntityAdapter):
         level = finite_num(command.level_pct)
         features = supported_features(state)
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
-            return str(state.attributes.get("preset_mode")) == command.preset_mode
+            resolved_preset = match_option(state, "preset_modes", command.preset_mode)
+            if resolved_preset is not None:
+                return state.attributes.get("preset_mode") == resolved_preset
         if level is not None and (features & FanEntityFeature.SET_SPEED):
             raw_pct = attr_float(state, "percentage")
             target_pct = round(min(100.0, max(1.0, level)))
@@ -112,9 +129,10 @@ class FanActuatorAdapter(SingleEntityAdapter):
             deadband = self._write_guard.level_deadband_pct
             # Stepped fans quantize set_percentage to the nearest step; widen deadband to half a
             # step so quantized reports do not re-trigger dispatch on every tick.
-            if step is not None and step > 0.0:
+            if step is not None and 0.0 < step <= 100.0:
                 deadband = max(deadband, step / 2.0)
-            return raw_pct is not None and abs(raw_pct - target_pct) <= deadband
+            # Require raw_pct > 0 so an ON fan reporting 0% never converges to an active low speed.
+            return raw_pct is not None and raw_pct > 0.0 and abs(raw_pct - target_pct) <= deadband
         return True
 
     async def _async_dispatch_command(
@@ -145,14 +163,16 @@ class FanActuatorAdapter(SingleEntityAdapter):
         level = finite_num(command.level_pct)
         ctx = self._new_context(expected_state=STATE_ON)
         if command.preset_mode is not None and can_preset:
-            await self._hass.services.async_call(
-                "fan",
-                "set_preset_mode",
-                {ATTR_ENTITY_ID: self._entity_id, "preset_mode": command.preset_mode},
-                blocking=True,
-                context=ctx,
-            )
-            return AdapterWriteResult(dispatched=True)
+            resolved_preset = match_option(state, "preset_modes", command.preset_mode)
+            if resolved_preset is not None:
+                await self._hass.services.async_call(
+                    "fan",
+                    "set_preset_mode",
+                    {ATTR_ENTITY_ID: self._entity_id, "preset_mode": resolved_preset},
+                    blocking=True,
+                    context=ctx,
+                )
+                return AdapterWriteResult(dispatched=True)
 
         if level is not None and can_speed:
             # HA fan.set_percentage treats 0% as turn_off, so active commands floor at 1%.
@@ -187,7 +207,10 @@ class LightActuatorAdapter(SingleEntityAdapter):
         min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
         **kwargs: Any,
     ) -> None:
-        self._min_dim_percent = min_dim_percent
+        safe_dim = finite_num(min_dim_percent)
+        self._min_dim_percent = (
+            min(100.0, max(0.0, safe_dim)) if safe_dim is not None else DEFAULT_MIN_DIM_PERCENT
+        )
         super().__init__(hass, entity_id=entity_id, **kwargs)
 
     def ui_capability_kind(self) -> UiCapabilityKind:
@@ -198,25 +221,30 @@ class LightActuatorAdapter(SingleEntityAdapter):
         if state is None:
             return False, None, None
         is_on = state.state == STATE_ON
+        if not is_on:
+            return False, 0.0, state.last_changed
         raw_brightness = attr_float(state, "brightness")
         if raw_brightness is not None:
-            pct = round((raw_brightness / 255.0) * 100.0, 1)
+            pct = min(100.0, max(0.0, round((raw_brightness / 255.0) * 100.0, 1)))
         else:
-            pct = 100.0 if is_on else 0.0
-        return is_on, pct, state.last_changed
+            pct = 100.0
+        return True, pct, state.last_changed
 
     def _supports_dimming(self, state: State | None) -> bool:
         # HA determines dimming support from supported_color_modes (non-onoff/unknown modes);
-        # fall back to entity registry capabilities during cold boot before live state loads.
+        # fall back to entity registry capabilities during cold boot or while unavailable.
         raw_modes: Any = (
             state.attributes.get("supported_color_modes") if state is not None else None
         )
-        if raw_modes is None and state is None:
+        if raw_modes is None and is_state_unavailable(state):
             reg_entry = er.async_get(self._hass).async_get(self._entity_id)
             if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
                 raw_modes = reg_entry.capabilities.get("supported_color_modes")
         color_modes = raw_modes if isinstance(raw_modes, (list, tuple, set, frozenset)) else ()
-        return any(mode not in ("onoff", "unknown") for mode in color_modes)
+        return any(
+            isinstance(mode, str) and mode.strip().lower() not in ("onoff", "unknown", "")
+            for mode in color_modes
+        )
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         state = self._live_state()
@@ -229,7 +257,8 @@ class LightActuatorAdapter(SingleEntityAdapter):
         level = finite_num(command.level_pct)
         if level is not None and self._supports_dimming(state):
             raw_brightness = attr_float(state, "brightness")
-            if raw_brightness is None:
+            # Treat brightness <= 0 as unlit so low active commands never converge on dark output.
+            if raw_brightness is None or raw_brightness <= 0.0:
                 return False
             current_pct = (raw_brightness / 255.0) * 100.0
             target_pct = round(apply_min_dim_floor(level, min_dim_percent=self._min_dim_percent))
@@ -281,23 +310,32 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         integer_steps: bool = False,
         **kwargs: Any,
     ) -> None:
-        self._min_dim_percent = min_dim_percent
-        self._default_max = default_max
+        safe_dim = finite_num(min_dim_percent)
+        self._min_dim_percent = min(100.0, max(0.0, safe_dim)) if safe_dim is not None else 0.0
+        safe_max = finite_num(default_max)
+        self._default_max = safe_max if (safe_max is not None and safe_max > 0.0) else 100.0
         self._integer_steps = integer_steps
         super().__init__(hass, entity_id=entity_id, **kwargs)
 
     def _bounds(self, state: State | None) -> tuple[float, float, float]:
         if self._integer_steps:
             min_v = max(0.0, attr_float(state, "min", 0.0))
-            max_v = max(min_v + 1.0, attr_float(state, "max", self._default_max))
-            return min_v, max_v, 1.0
+            raw_max = attr_float(state, "max", self._default_max)
+            if raw_max < min_v:
+                return 0.0, max(1.0, self._default_max), 1.0
+            return min_v, max(min_v + 1.0, raw_max), 1.0
         if state is None:
             return 0.0, self._default_max, 1.0
         min_v = attr_float(state, "min", 0.0)
-        max_v = attr_float(state, "max", self._default_max)
-        step = attr_float(state, "step", 1.0)
-        # Guard against malformed entity metadata (max <= min or step <= 0) before dividing.
-        return min_v, max(min_v + 1e-6, max_v), max(1e-6, step)
+        raw_max = attr_float(state, "max", self._default_max)
+        raw_step = attr_float(state, "step", 1.0)
+        # Guard against malformed entity metadata (inverted bounds, max == min, or step <= 0).
+        if raw_max < min_v:
+            min_v, raw_max = 0.0, self._default_max
+        step = 1.0 if raw_step <= 0.0 else max(1e-6, raw_step)
+        if raw_max > min_v:
+            return min_v, raw_max, min(step, raw_max - min_v)
+        return min_v, min_v + 1e-6, step
 
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         state = self._live_state()
@@ -317,7 +355,7 @@ class NumberActuatorAdapter(SingleEntityAdapter):
     def _compute_target_value(self, state: State | None, command: ActuatorCommand) -> float | int:
         min_v, max_v, step = self._bounds(state)
         if command_wants_off(command):
-            return round(min_v) if self._integer_steps else min_v
+            return round(min_v) if self._integer_steps else (min_v + 0.0)
         level = finite_num(command.level_pct)
         if self._integer_steps:
             raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
@@ -337,7 +375,7 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         # Active commands must not snap down to min_v (off) if at least one step fits.
         if steps < 1 and min_v + step <= max_v:
             steps = 1
-        return min(max_v, max(min_v, round(min_v + steps * step, 4)))
+        return min(max_v, max(min_v, round(min_v + steps * step, 4))) + 0.0
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         state = self._live_state()
@@ -386,7 +424,7 @@ _OFF_OPTION_TOKENS: Final[frozenset[str]] = frozenset(
 )
 _AUTO_OPTION_TOKENS: Final[frozenset[str]] = frozenset({"auto", "automatic", "schedule", "smart"})
 _NUMERIC_OPTION_RE: Final = re.compile(
-    r"^(?:(?:level|speed|step|stage|stufe)\s*)?(\d+(?:\.\d+)?)\s*%?$"
+    r"^(?:(?:level|speed|step|stage|stufe)[\s_-]*)?(\d+(?:\.\d+)?)\s*%?$"
 )
 
 
@@ -396,6 +434,10 @@ def _numeric_option_value(option: str) -> float | None:
         return None
     val = float(match.group(1))
     return val if math.isfinite(val) else None
+
+
+def _is_off_option_token(option: str) -> bool:
+    return option.strip().lower() in _OFF_OPTION_TOKENS or _numeric_option_value(option) == 0.0
 
 
 class SelectActuatorAdapter(SingleEntityAdapter):
@@ -444,7 +486,7 @@ class SelectActuatorAdapter(SingleEntityAdapter):
             if opt.strip().lower() == target_lower:
                 return opt
         for opt in opts:
-            if opt.strip().lower() in _OFF_OPTION_TOKENS:
+            if _is_off_option_token(opt):
                 return opt
         return None
 
@@ -462,18 +504,25 @@ class SelectActuatorAdapter(SingleEntityAdapter):
         # and sort purely numeric options numerically so level_pct scales monotonically.
         non_auto = [o for o in candidates if o.strip().lower() not in _AUTO_OPTION_TOKENS]
         pool = non_auto if non_auto else candidates
-        parsed = [_numeric_option_value(o) for o in pool]
-        if pool and all(v is not None for v in parsed):
-            paired = sorted(
-                zip(pool, parsed, strict=True),
-                key=lambda item: float(item[1] or 0.0),
-            )
-            return tuple(opt for opt, _ in paired)
+        parsed_pairs: list[tuple[str, float]] = []
+        for opt in pool:
+            val = _numeric_option_value(opt)
+            if val is None:
+                break
+            parsed_pairs.append((opt, val))
+        else:
+            if parsed_pairs:
+                parsed_pairs.sort(key=lambda item: item[1])
+                return tuple(opt for opt, _ in parsed_pairs)
         return tuple(pool)
 
     def _target_option(self, state: State | None, command: ActuatorCommand) -> str | None:
         # Without live state options, avoid guessing defaults that HA select_option would reject.
-        if not self._meltem_inactive_semantics and state is None and command.preset_mode is None:
+        if (
+            not self._meltem_inactive_semantics
+            and is_state_unavailable(state)
+            and command.preset_mode is None
+        ):
             return None
         off_opt, active_opts = self._resolve_options(state)
         if command_wants_off(command):
@@ -507,7 +556,7 @@ class SelectActuatorAdapter(SingleEntityAdapter):
         is_off = (
             current in (off_opt, STATE_OFF)
             if self._meltem_inactive_semantics
-            else (current == off_opt or current.strip().lower() in _OFF_OPTION_TOKENS)
+            else (current == off_opt or _is_off_option_token(current))
         )
         if is_off:
             # On Meltem KWL selects, "inactive" means Individual mode (not 0 m³/h);
@@ -539,7 +588,7 @@ class SelectActuatorAdapter(SingleEntityAdapter):
         if option is None:
             return AdapterWriteResult(
                 dispatched=False,
-                reason="entity_unavailable" if state is None else "no_off_option",
+                reason="entity_unavailable" if is_state_unavailable(state) else "no_off_option",
             )
 
         await self._hass.services.async_call(
@@ -569,8 +618,11 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
     def _clamped_humidity(self, state: State | None, level_pct: float) -> int:
         min_h = attr_float(state, "min_humidity", 0.0)
         max_h = attr_float(state, "max_humidity", 100.0)
-        if max_h < min_h:
+        if max_h < min_h or min_h > 100.0 or max_h < 0.0:
             min_h, max_h = 0.0, 100.0
+        else:
+            min_h = max(0.0, min_h)
+            max_h = min(100.0, max_h)
         return round(min(max_h, max(min_h, level_pct)))
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -583,7 +635,8 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
             return False
         features = supported_features(state)
         if command.preset_mode is not None and (features & HumidifierEntityFeature.MODES):
-            if str(state.attributes.get("mode")) != command.preset_mode:
+            resolved_mode = match_option(state, "available_modes", command.preset_mode)
+            if resolved_mode is not None and state.attributes.get("mode") != resolved_mode:
                 return False
         level = finite_num(command.level_pct)
         if level is not None:
@@ -606,7 +659,7 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
 
         ctx = self._new_context(expected_state=STATE_ON)
         state = self._hass.states.get(self._entity_id)
-        features = supported_features(state)
+        features = self._entity_features(state)
 
         # Order matters: many humidifier integrations ignore set_humidity/set_mode while off;
         # reusing ctx keeps all follow-up state updates in one override-tracker echo window.
@@ -630,13 +683,15 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
                 context=ctx,
             )
         if command.preset_mode is not None and (features & HumidifierEntityFeature.MODES):
-            await self._hass.services.async_call(
-                "humidifier",
-                "set_mode",
-                {ATTR_ENTITY_ID: self._entity_id, "mode": command.preset_mode},
-                blocking=True,
-                context=ctx,
-            )
+            resolved_mode = match_option(state, "available_modes", command.preset_mode)
+            if resolved_mode is not None:
+                await self._hass.services.async_call(
+                    "humidifier",
+                    "set_mode",
+                    {ATTR_ENTITY_ID: self._entity_id, "mode": resolved_mode},
+                    blocking=True,
+                    context=ctx,
+                )
         return AdapterWriteResult(dispatched=True)
 
 
@@ -652,7 +707,7 @@ class ValveActuatorAdapter(SingleEntityAdapter):
             return False, None, None
         is_open = state.state not in (STATE_CLOSED, STATE_CLOSING)
         raw_pos = attr_float(state, "current_position")
-        pos = raw_pos if raw_pos is not None else (100.0 if is_open else 0.0)
+        pos = min(100.0, max(0.0, raw_pos)) if raw_pos is not None else (100.0 if is_open else 0.0)
         return is_open, pos, state.last_changed
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
@@ -672,12 +727,14 @@ class ValveActuatorAdapter(SingleEntityAdapter):
             and current_pos is not None
         ):
             target = round(min(100.0, max(1.0, level)))
-            return abs(current_pos - target) <= max(1.0, self._write_guard.level_deadband_pct)
+            return current_pos > 0.0 and abs(current_pos - target) <= max(
+                1.0, self._write_guard.level_deadband_pct
+            )
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
-        features = supported_features(state)
+        features = self._entity_features(state)
 
         # Accept transitional opening/closing states in expected_state so slow motorized valves
         # do not trigger false manual-override holds while moving.
@@ -701,7 +758,7 @@ class ValveActuatorAdapter(SingleEntityAdapter):
                     "position": round(min(100.0, max(1.0, level))),
                 },
                 blocking=True,
-                context=self._new_context(expected_state=("open", "opening")),
+                context=self._new_context(expected_state=(STATE_OPEN, STATE_OPENING)),
             )
             return AdapterWriteResult(dispatched=True)
 
@@ -710,7 +767,7 @@ class ValveActuatorAdapter(SingleEntityAdapter):
             SERVICE_OPEN_VALVE,
             {ATTR_ENTITY_ID: self._entity_id},
             blocking=True,
-            context=self._new_context(expected_state=("open", "opening")),
+            context=self._new_context(expected_state=(STATE_OPEN, STATE_OPENING)),
         )
         return AdapterWriteResult(dispatched=True)
 
@@ -733,7 +790,8 @@ class CoverActuatorAdapter(SingleEntityAdapter):
         raw_pos = attr_float(state, "current_position")
         # For solar shading, "active shading" means shutter closed/lowered (< 100% open)
         if raw_pos is not None:
-            shading_pct = round(100.0 - raw_pos, 1)
+            clamped_pos = min(100.0, max(0.0, raw_pos))
+            shading_pct = round(100.0 - clamped_pos, 1)
             return shading_pct > 0.0, shading_pct, state.last_changed
         is_shading = state.state in (STATE_CLOSED, STATE_CLOSING)
         return is_shading, (100.0 if is_shading else 0.0), state.last_changed
@@ -744,7 +802,8 @@ class CoverActuatorAdapter(SingleEntityAdapter):
             return False
         is_shading, current_shading, _ = self._read_hardware_state()
         if command_wants_off(command):
-            return not is_shading
+            # Treat actively opening shutters as converged with OFF to prevent echo-window churn.
+            return not is_shading or state.state == STATE_OPENING
         if not is_shading:
             return False
         level = finite_num(command.level_pct)
@@ -754,13 +813,13 @@ class CoverActuatorAdapter(SingleEntityAdapter):
             and (features & CoverEntityFeature.SET_POSITION)
             and current_shading is not None
         ):
-            target = round(min(100.0, max(0.0, level)))
+            target = round(min(100.0, max(1.0, level)))
             return abs(current_shading - target) <= max(1.0, self._write_guard.level_deadband_pct)
         return True
 
     async def _async_dispatch_command(self, command: ActuatorCommand) -> AdapterWriteResult:
         state = self._hass.states.get(self._entity_id)
-        features = supported_features(state)
+        features = self._entity_features(state)
 
         if command_wants_off(command):
             await self._hass.services.async_call(
@@ -768,15 +827,15 @@ class CoverActuatorAdapter(SingleEntityAdapter):
                 SERVICE_OPEN_COVER,
                 {ATTR_ENTITY_ID: self._entity_id},
                 blocking=True,
-                context=self._new_context(expected_state=("open", "opening")),
+                context=self._new_context(expected_state=(STATE_OPEN, STATE_OPENING)),
             )
             return AdapterWriteResult(dispatched=True)
 
         level = finite_num(command.level_pct)
         if level is not None and (features & CoverEntityFeature.SET_POSITION):
-            # Invert shading % to HA open position (0=closed, 100=open) and omit expected_state
-            # because partial moves stay "open" or transition in either direction.
-            open_pos = round(100.0 - min(100.0, max(0.0, level)))
+            # Floor active shading at 1% so tiny requests never round to 100% open (0% shading),
+            # and omit expected_state because partial moves transition in either direction.
+            open_pos = 100 - round(min(100.0, max(1.0, level)))
             await self._hass.services.async_call(
                 "cover",
                 SERVICE_SET_COVER_POSITION,

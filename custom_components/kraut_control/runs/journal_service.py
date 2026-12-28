@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from itertools import chain
+from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -44,7 +45,7 @@ from .journal import (
     validate_timestamp_in_run_bounds,
 )
 from .lifecycle import UNSET, resolve_run_context_for_timestamp
-from .repository import runs_of
+from .repository import ACTIVE_RUN_SELECTOR, runs_of
 from .snapshot_service import (
     async_sync_affected_camera_timelapses,
     prune_archived_timelapses_below_threshold,
@@ -62,22 +63,41 @@ from .snapshots import (
 if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
 
+_MAX_AI_TASK_ENTITY_LENGTH = 128
+_MAX_AI_LANGUAGE_LENGTH = 16
 
-def _normalize_journal_body(raw_body: str | None) -> str | None:
+
+def _normalize_journal_text(raw_text: object) -> str:
+    if not isinstance(raw_text, str):
+        return ""
+    return raw_text.strip()[:MAX_JOURNAL_TEXT_LENGTH].rstrip()
+
+
+def _normalize_journal_body(raw_body: object) -> str | None:
     if not isinstance(raw_body, str):
         return None
-    cleaned = raw_body.strip()[:MAX_JOURNAL_BODY_LENGTH]
+    cleaned = raw_body.strip()[:MAX_JOURNAL_BODY_LENGTH].rstrip()
     return cleaned if cleaned else None
 
 
+def _coerce_tags(raw: object) -> tuple[str, ...]:
+    """Normalize arbitrary caller-supplied tag input without relying on loose ``Any``."""
+    if isinstance(raw, str):
+        return normalize_journal_tags(raw)
+    if isinstance(raw, Sequence) and not isinstance(raw, (bytes, bytearray)):
+        return normalize_journal_tags([item for item in raw if isinstance(item, str)])
+    return ()
+
+
 def _parse_trichome_reading(
-    clear_pct: Any,
-    cloudy_pct: Any,
-    amber_pct: Any,
+    clear_pct: object,
+    cloudy_pct: object,
+    amber_pct: object,
 ) -> TrichomeReading | None:
     """Validate optional trichome percentage split (0..100 integers summing to 100)."""
     raw_vals = (clear_pct, cloudy_pct, amber_pct)
-    if all(v is None or v is UNSET for v in raw_vals):
+    # Require all three to be None (explicit clear) or all three UNSET; partial mixes fail.
+    if all(v is None for v in raw_vals) or all(v is UNSET for v in raw_vals):
         return None
     parsed = parse_trichome_values(*raw_vals, require_exact_int=True)
     if parsed is None:
@@ -88,12 +108,8 @@ def _parse_trichome_reading(
     return parsed
 
 
-_MAX_AI_TASK_ENTITY_LENGTH = 128
-_MAX_AI_LANGUAGE_LENGTH = 16
-
-
 def _normalize_ai_metadata(
-    raw: AiJournalMetadata | Mapping[str, Any] | None,
+    raw: AiJournalMetadata | Mapping[str, object] | None,
 ) -> AiJournalMetadata | None:
     """Normalize explicit AI provenance metadata (never inferred from mutable tags)."""
     if isinstance(raw, AiJournalMetadata):
@@ -127,14 +143,14 @@ def _ensure_ai_check_capacity(
 
 def _resolve_initial_tags(
     *,
-    tags: Any,
-    category: Any,
+    tags: object,
+    category: object,
     has_text_or_body: bool,
     has_media: bool,
     has_trichomes: bool,
 ) -> tuple[str, ...]:
     if tags is not UNSET:
-        return normalize_journal_tags(tags)
+        return _coerce_tags(tags)
     if category is not UNSET and category is not None:
         return normalize_journal_tags(str(category))
     if not has_text_or_body:
@@ -150,10 +166,8 @@ def _journal_activity_detail(clean_text: str, clean_body: str | None) -> str:
     if clean_text:
         return " ".join(clean_text.splitlines()).strip()[:120]
     if clean_body:
-        for line in clean_body.splitlines():
-            trimmed = line.strip()
-            if trimmed:
-                return trimmed[:120]
+        # _normalize_journal_body strips leading whitespace, so line 0 is always non-empty.
+        return clean_body.splitlines()[0].strip()[:120]
     return ""
 
 
@@ -183,10 +197,19 @@ def _ensure_entry_has_content(
 
 def _normalize_container_ids(container_ids: Sequence[str] | None) -> tuple[str, ...]:
     """Return deduplicated, stripped non-empty curing container IDs."""
-    if not container_ids:
+    if not container_ids or isinstance(container_ids, (bytes, bytearray)):
         return ()
+    items: Sequence[str] = (container_ids,) if isinstance(container_ids, str) else container_ids
     return tuple(
-        dict.fromkeys(cid.strip() for cid in container_ids if isinstance(cid, str) and cid.strip())
+        dict.fromkeys(cid.strip() for cid in items if isinstance(cid, str) and cid.strip())
+    )
+
+
+def _iter_all_journal_entries(stored_state: StoredGrowboxState) -> Iterator[RunJournalEntry]:
+    """Yield every journal entry across the active run and all archived runs."""
+    return chain(
+        stored_state.current_run_journal,
+        *(run.journal for run in runs_of(stored_state).archived),
     )
 
 
@@ -211,10 +234,7 @@ def _recompute_curing_last_burped(
     if not target_ids:
         return
     latest: dict[str, datetime] = {}
-    all_entries: list[RunJournalEntry] = list(stored_state.current_run_journal)
-    for run in runs_of(stored_state).archived:
-        all_entries.extend(run.journal)
-    for entry in all_entries:
+    for entry in _iter_all_journal_entries(stored_state):
         for cid in entry.burped_container_ids:
             if cid in target_ids:
                 prev = latest.get(cid)
@@ -242,7 +262,7 @@ def locate_journal_entry(
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="run_not_found",
-            translation_placeholders={"run_id": run_id or ""},
+            translation_placeholders={"run_id": (run_id or "").strip()},
         ) from err
 
     if search_active:
@@ -266,24 +286,28 @@ def _index_run_media_by_path(entries: Sequence[RunJournalEntry]) -> dict[str, Jo
     media_by_path: dict[str, JournalMedia] = {}
     for entry in entries:
         for m in entry.media:
-            if m.file_path not in media_by_path:
+            existing = media_by_path.get(m.file_path)
+            if existing is None:
                 media_by_path[m.file_path] = m
+            elif m.exclude_from_timelapse and not existing.exclude_from_timelapse:
+                # Match unique_run_media OR-semantics so linking never introduces a fresh desync.
+                media_by_path[m.file_path] = replace(existing, exclude_from_timelapse=True)
     return media_by_path
 
 
 def _normalize_explicit_snapshot_args(
     snapshot_paths: Sequence[str] | None,
 ) -> list[str]:
-    merged: list[str] = []
-    if snapshot_paths is not None:
-        for item in snapshot_paths:
-            if isinstance(item, str) and item.strip() and item.strip() not in merged:
-                merged.append(item.strip())
-    return merged
+    if snapshot_paths is None or isinstance(snapshot_paths, (bytes, bytearray)):
+        return []
+    items: Sequence[str] = (snapshot_paths,) if isinstance(snapshot_paths, str) else snapshot_paths
+    return list(
+        dict.fromkeys(item.strip() for item in items if isinstance(item, str) and item.strip())
+    )
 
 
 def _validate_and_resolve_media_paths(
-    raw_paths: Any,
+    raw_paths: object,
     *,
     run_entries: Sequence[RunJournalEntry],
     existing_media: Sequence[JournalMedia],
@@ -295,8 +319,9 @@ def _validate_and_resolve_media_paths(
     if not isinstance(items, (list, tuple)):
         return ()
     known = _index_run_media_by_path(run_entries)
+    # Keep the entry's own JournalMedia record when editing so its metadata stays stable.
     for m in existing_media:
-        known.setdefault(m.file_path, m)
+        known[m.file_path] = m
     resolved: list[JournalMedia] = []
     seen: set[str] = set()
     for raw_item in items:
@@ -332,12 +357,15 @@ async def _async_save_uploaded_journal_photos(
     expected_run_id: str,
     run_day: int,
     now_utc: datetime,
-    written_paths: list[str] | None = None,
+    written_paths: list[str],
+    max_photos: int = MAX_JOURNAL_SNAPSHOT_PATHS,
 ) -> list[JournalMedia]:
-    if not uploaded_photos:
+    if not uploaded_photos or max_photos <= 0:
         return []
     saved: list[JournalMedia] = []
-    for raw_photo in uploaded_photos[:MAX_JOURNAL_SNAPSHOT_PATHS]:
+    for raw_photo in uploaded_photos:
+        if len(saved) >= max_photos:
+            break
         if not raw_photo:
             continue
         media = await async_save_uploaded_journal_photo(
@@ -350,8 +378,7 @@ async def _async_save_uploaded_journal_photos(
         )
         if media is not None:
             saved.append(media)
-            if written_paths is not None:
-                written_paths.append(media.file_path)
+            written_paths.append(media.file_path)
     return saved
 
 
@@ -445,6 +472,22 @@ def _compose_entry_media(
     return tuple(resolved), snapshot_status
 
 
+def _evicted_camera_ids(
+    evicted: Sequence[RunJournalEntry],
+    remaining_journal: Sequence[RunJournalEntry],
+) -> list[str | None]:
+    """Return camera IDs of unreferenced camera media dropped by bounded-journal eviction."""
+    if not evicted:
+        return []
+    remaining_paths = {m.file_path for entry in remaining_journal for m in entry.media}
+    return [
+        m.camera_id
+        for entry in evicted
+        for m in entry.media
+        if m.source == "camera" and m.file_path not in remaining_paths
+    ]
+
+
 async def _async_cleanup_media_and_timelapses(
     coordinator: KrautControlCoordinator,
     *,
@@ -457,7 +500,7 @@ async def _async_cleanup_media_and_timelapses(
 ) -> list[str]:
     """Remove discarded/evicted media files, sync affected timelapses, and return deleted paths."""
     deleted_files: list[str] = []
-    for rel_path in paths_to_delete:
+    for rel_path in dict.fromkeys(paths_to_delete):
         if await async_delete_snapshot_file(coordinator.hass, rel_path):
             deleted_files.append(rel_path)
     if affected_cameras:
@@ -500,6 +543,109 @@ def _collect_other_referenced_media_paths(
     return frozenset(other_paths)
 
 
+def _apply_run_journal_update(
+    state: StoredGrowboxState,
+    *,
+    is_active: bool,
+    arch_run: LastRunSummary | None,
+    kept: list[RunJournalEntry],
+    affected_cameras: Sequence[str | None],
+    primary_cam_id: str | None,
+) -> tuple[str, list[RunJournalEntry] | None, LastRunSummary | None]:
+    """Write ``kept`` to active or archived run and return ``(run_id, prev_active, prev_arch)``."""
+    if is_active:
+        prev_active = list(state.current_run_journal)
+        state.current_run_journal = kept
+        return state.current_run_id, prev_active, None
+    assert arch_run is not None
+    updated_arch = replace(arch_run, journal=tuple(kept))
+    if affected_cameras:
+        updated_arch = prune_archived_timelapses_below_threshold(
+            updated_arch,
+            affected_camera_ids=affected_cameras,
+            primary_cam_id=primary_cam_id,
+        )
+    state.update_archived_run(updated_arch)
+    return arch_run.run_id, None, arch_run
+
+
+async def _async_save_or_rollback(
+    coordinator: KrautControlCoordinator,
+    *,
+    prev_active_journal: list[RunJournalEntry] | None = None,
+    prev_archived_run: LastRunSummary | None = None,
+    prev_curing_last_burped: dict[str, datetime] | None = None,
+) -> None:
+    """Persist ``stored_state``, restoring mutated journal/archive/burp fields on failure."""
+    try:
+        await coordinator.store.async_save(coordinator.stored_state)
+    except BaseException:
+        if prev_active_journal is not None:
+            coordinator.stored_state.current_run_journal = prev_active_journal
+        if prev_archived_run is not None:
+            coordinator.stored_state.update_archived_run(prev_archived_run)
+        if prev_curing_last_burped is not None:
+            coordinator.stored_state.curing_last_burped = prev_curing_last_burped
+        raise
+
+
+def _archived_run_upper_bound(archived: LastRunSummary) -> datetime:
+    """Return the latest valid timestamp boundary for an archived run."""
+    if archived.drying_finished_at is not None:
+        return max(archived.finished_at, archived.drying_finished_at)
+    return archived.finished_at
+
+
+def _resolve_run_timestamp_context(
+    coordinator: KrautControlCoordinator,
+    *,
+    is_active: bool,
+    arch_run: LastRunSummary | None,
+    timestamp_utc: datetime,
+    validate_active_bounds: bool = True,
+    active_upper_utc: datetime | None = None,
+    archived_fallback_phase: str | None = None,
+) -> tuple[int, str, int]:
+    """Validate run timestamp bounds and derive ``(run_day, phase, phase_day)``."""
+    if is_active:
+        counters = coordinator.stored_state.counters
+        if validate_active_bounds:
+            validate_timestamp_in_run_bounds(
+                target_utc=timestamp_utc,
+                lower_utc=counters.run_started_at,
+                upper_utc=active_upper_utc if active_upper_utc is not None else dt_util.utcnow(),
+            )
+        return resolve_run_context_for_timestamp(
+            timestamp_utc=timestamp_utc,
+            run_started_at=counters.run_started_at,
+            phase_history=coordinator.stored_state.current_run_phase_history,
+            fallback_phase=coordinator.stored_state.active_phase.value,
+            fallback_phase_started_at=counters.phase_started_at,
+        )
+    assert arch_run is not None
+    validate_timestamp_in_run_bounds(
+        target_utc=timestamp_utc,
+        lower_utc=arch_run.started_at,
+        upper_utc=_archived_run_upper_bound(arch_run),
+    )
+    fallback_phase = (
+        archived_fallback_phase
+        if archived_fallback_phase is not None
+        else (
+            arch_run.phase_history[-1].phase
+            if arch_run.phase_history
+            else GrowthPhase.EARLY_VEG.value
+        )
+    )
+    return resolve_run_context_for_timestamp(
+        timestamp_utc=timestamp_utc,
+        run_started_at=arch_run.started_at,
+        phase_history=arch_run.phase_history,
+        fallback_phase=fallback_phase,
+        fallback_phase_started_at=arch_run.started_at,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _AddTarget:
     """Resolved active or archived target context for ``async_add_journal_entry``."""
@@ -507,12 +653,29 @@ class _AddTarget:
     is_active: bool
     expected_run_id: str
     entry_ts: datetime
+    has_explicit_timestamp: bool
     is_backdated: bool
     run_day: int
     phase: str
     phase_day: int
     upload_now_utc: datetime
     initial_snapshot_status: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _StagedAddResult:
+    """Staged mutation outputs and rollback snapshots from ``_prepare_and_stage_added_entry``."""
+
+    entry: RunJournalEntry
+    snapshot_status: str | None
+    resolved_run_id: str
+    paths_to_delete: list[str]
+    affected_cameras: list[str | None]
+    remaining_journal: list[RunJournalEntry]
+    existing_archived_tls: tuple[tuple[str, str], ...]
+    prev_active_journal: list[RunJournalEntry] | None
+    prev_archived_run: LastRunSummary | None
+    prev_curing_last_burped: dict[str, datetime] | None
 
 
 def _should_route_add_to_archived(
@@ -532,7 +695,7 @@ def _should_route_add_to_archived(
     if req_run_id is None:
         return False
     req_lower = req_run_id.lower()
-    if req_lower == "current":
+    if req_lower == ACTIVE_RUN_SELECTOR:
         return False
     cur_run_lower = coordinator.stored_state.current_run_id.lower()
     if req_lower != cur_run_lower:
@@ -540,8 +703,7 @@ def _should_route_add_to_archived(
     arch = coordinator.find_archived_run(req_run_id)
     if arch is None:
         return False
-    arch_upper = arch.drying_finished_at or arch.finished_at
-    return parsed_ts is None or parsed_ts <= arch_upper + timedelta(seconds=60)
+    return parsed_ts is None or parsed_ts <= _archived_run_upper_bound(arch) + timedelta(seconds=60)
 
 
 def _resolve_add_target(
@@ -564,28 +726,18 @@ def _resolve_add_target(
                 translation_placeholders={"run_id": req_run_id},
             )
         _ensure_ai_check_capacity(archived.journal, has_ai_metadata=has_ai_metadata)
-        upper_bound = archived.drying_finished_at or archived.finished_at
-        entry_ts = parsed_ts if parsed_ts is not None else upper_bound
-        validate_timestamp_in_run_bounds(
-            target_utc=entry_ts,
-            lower_utc=archived.started_at,
-            upper_utc=upper_bound,
-        )
-        run_day, phase, phase_day = resolve_run_context_for_timestamp(
+        entry_ts = parsed_ts if parsed_ts is not None else _archived_run_upper_bound(archived)
+        run_day, phase, phase_day = _resolve_run_timestamp_context(
+            coordinator,
+            is_active=False,
+            arch_run=archived,
             timestamp_utc=entry_ts,
-            run_started_at=archived.started_at,
-            phase_history=archived.phase_history,
-            fallback_phase=(
-                archived.phase_history[-1].phase
-                if archived.phase_history
-                else GrowthPhase.EARLY_VEG.value
-            ),
-            fallback_phase_started_at=archived.started_at,
         )
         return _AddTarget(
             is_active=False,
             expected_run_id=archived.run_id,
             entry_ts=entry_ts,
+            has_explicit_timestamp=parsed_ts is not None,
             is_backdated=True,
             run_day=run_day,
             phase=phase,
@@ -599,27 +751,22 @@ def _resolve_add_target(
         coordinator.stored_state.current_run_journal,
         has_ai_metadata=has_ai_metadata,
     )
-    counters = coordinator.stored_state.counters
     # 120s grace absorbs UI submit lag so "now" entries use live telemetry and fresh photos.
     is_backdated = parsed_ts is not None and abs((now_utc - parsed_ts).total_seconds()) > 120.0
     entry_ts = parsed_ts if parsed_ts is not None else now_utc
-    if parsed_ts is not None:
-        validate_timestamp_in_run_bounds(
-            target_utc=entry_ts,
-            lower_utc=counters.run_started_at,
-            upper_utc=now_utc,
-        )
-    run_day, phase, phase_day = resolve_run_context_for_timestamp(
+    run_day, phase, phase_day = _resolve_run_timestamp_context(
+        coordinator,
+        is_active=True,
+        arch_run=None,
         timestamp_utc=entry_ts,
-        run_started_at=counters.run_started_at,
-        phase_history=coordinator.stored_state.current_run_phase_history,
-        fallback_phase=coordinator.stored_state.active_phase.value,
-        fallback_phase_started_at=counters.phase_started_at,
+        validate_active_bounds=parsed_ts is not None,
+        active_upper_utc=now_utc,
     )
     return _AddTarget(
         is_active=True,
         expected_run_id=coordinator.stored_state.current_run_id,
         entry_ts=entry_ts,
+        has_explicit_timestamp=parsed_ts is not None,
         is_backdated=is_backdated,
         run_day=run_day,
         phase=phase,
@@ -637,8 +784,8 @@ def _prepare_and_stage_added_entry(
     clean_body: str | None,
     resolved_ai_meta: AiJournalMetadata | None,
     trichome_reading: TrichomeReading | None,
-    raw_tags: Any,
-    raw_category: Any,
+    raw_tags: object,
+    raw_category: object,
     starred: bool,
     captured_media: JournalMedia | None,
     uploaded_media: Sequence[JournalMedia],
@@ -652,18 +799,8 @@ def _prepare_and_stage_added_entry(
     temp_c: float | None,
     rh_pct: float | None,
     vpd_kpa: float | None,
-) -> tuple[
-    RunJournalEntry,
-    str | None,
-    str,
-    list[str],
-    list[str | None],
-    list[RunJournalEntry],
-    tuple[tuple[str, str], ...],
-]:
+) -> _StagedAddResult:
     """Mutate ``coordinator.stored_state`` under ``tick_lock`` for an active or archived add."""
-    run_day, resolved_phase, phase_day = target.run_day, target.phase, target.phase_day
-    discarded_paths: list[str] = []
     changed_tl_flags: dict[str, bool] = {}
     affected_cameras: list[str | None] = []
     existing_archived_tls: tuple[tuple[str, str], ...] = ()
@@ -686,19 +823,19 @@ def _prepare_and_stage_added_entry(
         existing_archived_tls = fresh_archived.timelapse_paths
         rolled_over = False
 
+    # Re-validate explicit timestamp bounds and refresh run/phase day under tick_lock in case
+    # start_new_run, finish_run, or phase edits overlapped unlocked backfill/media I/O.
+    run_day, resolved_phase, phase_day = _resolve_run_timestamp_context(
+        coordinator,
+        is_active=target.is_active,
+        arch_run=fresh_archived,
+        timestamp_utc=target.entry_ts,
+        validate_active_bounds=target.has_explicit_timestamp,
+    )
+
     if rolled_over:
-        cur_counters = coordinator.stored_state.counters
-        run_day, resolved_phase, phase_day = resolve_run_context_for_timestamp(
-            timestamp_utc=target.entry_ts,
-            run_started_at=cur_counters.run_started_at,
-            phase_history=coordinator.stored_state.current_run_phase_history,
-            fallback_phase=coordinator.stored_state.active_phase.value,
-            fallback_phase_started_at=cur_counters.phase_started_at,
-        )
         if captured_media is not None:
-            discarded_paths.append(captured_media.file_path)
             snapshot_status = "discarded_run_changed"
-        discarded_paths.extend(item.file_path for item in uploaded_media)
         final_media: tuple[JournalMedia, ...] = ()
     else:
         final_media, snapshot_status = _compose_entry_media(
@@ -720,6 +857,14 @@ def _prepare_and_stage_added_entry(
                 media_exclude_from_timelapse=UNSET,
                 run_entries=run_entries,
             )
+
+    kept_media_paths = {m.file_path for m in final_media}
+    discarded_paths: list[str] = []
+    if captured_media is not None and captured_media.file_path not in kept_media_paths:
+        discarded_paths.append(captured_media.file_path)
+    discarded_paths.extend(
+        item.file_path for item in uploaded_media if item.file_path not in kept_media_paths
+    )
 
     resolved_tags = _resolve_initial_tags(
         tags=raw_tags,
@@ -756,48 +901,42 @@ def _prepare_and_stage_added_entry(
         burped_container_ids=burped_ids,
     )
 
-    if target.is_active:
-        if changed_tl_flags:
-            coordinator.stored_state.current_run_journal = _propagate_timelapse_flags(
-                coordinator.stored_state.current_run_journal,
-                changed_tl_flags,
-            )
-        evicted = coordinator.stored_state.append_journal_entry(
-            entry, primary_camera_id=primary_cam_id
-        )
-        remaining_journal = list(coordinator.stored_state.current_run_journal)
-        resolved_run_id = coordinator.stored_state.current_run_id
-    else:
-        assert fresh_archived is not None
-        base_items = _propagate_timelapse_flags(list(fresh_archived.journal), changed_tl_flags)
-        kept, evicted = partition_bounded_journal(
-            [*base_items, entry],
-            primary_camera_id=primary_cam_id,
-        )
-        remaining_journal = list(kept)
-        updated_arch = replace(fresh_archived, journal=tuple(kept))
-        if affected_cameras:
-            updated_arch = prune_archived_timelapses_below_threshold(
-                updated_arch,
-                affected_camera_ids=affected_cameras,
-                primary_cam_id=primary_cam_id,
-            )
-        coordinator.stored_state.update_archived_run(updated_arch)
-        resolved_run_id = fresh_archived.run_id
+    base_items = _propagate_timelapse_flags(list(run_entries), changed_tl_flags)
+    kept, evicted = partition_bounded_journal(
+        [*base_items, entry],
+        primary_camera_id=primary_cam_id,
+    )
+    affected_cameras.extend(_evicted_camera_ids(evicted, kept))
 
+    resolved_run_id, prev_active, prev_arch = _apply_run_journal_update(
+        coordinator.stored_state,
+        is_active=target.is_active,
+        arch_run=fresh_archived,
+        kept=kept,
+        affected_cameras=affected_cameras,
+        primary_cam_id=primary_cam_id,
+    )
     paths_to_delete = [
         *discarded_paths,
         *unreferenced_state_evicted_paths(evicted, coordinator.stored_state),
     ]
-    _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, target.entry_ts)
-    return (
-        entry,
-        snapshot_status,
-        resolved_run_id,
-        paths_to_delete,
-        affected_cameras,
-        remaining_journal,
-        existing_archived_tls,
+
+    prev_burped: dict[str, datetime] | None = None
+    if burped_ids and any(item.entry_id == entry.entry_id for item in kept):
+        prev_burped = dict(coordinator.stored_state.curing_last_burped)
+        _record_curing_burp_timestamps(coordinator.stored_state, burped_ids, target.entry_ts)
+
+    return _StagedAddResult(
+        entry=entry,
+        snapshot_status=snapshot_status,
+        resolved_run_id=resolved_run_id,
+        paths_to_delete=paths_to_delete,
+        affected_cameras=affected_cameras,
+        remaining_journal=list(kept),
+        existing_archived_tls=existing_archived_tls,
+        prev_active_journal=prev_active,
+        prev_archived_run=prev_arch,
+        prev_curing_last_burped=prev_burped,
     )
 
 
@@ -805,11 +944,11 @@ async def async_add_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
     text: str = "",
-    tags: Any = UNSET,
-    category: Any = UNSET,
+    tags: object = UNSET,
+    category: object = UNSET,
     starred: bool = False,
     body: str | None = None,
-    ai_metadata: AiJournalMetadata | Mapping[str, Any] | None = None,
+    ai_metadata: AiJournalMetadata | Mapping[str, object] | None = None,
     trichome_clear_pct: int | None = None,
     trichome_cloudy_pct: int | None = None,
     trichome_amber_pct: int | None = None,
@@ -824,7 +963,7 @@ async def async_add_journal_entry(
     curing_container_ids: Sequence[str] | None = None,
 ) -> tuple[RunJournalEntry, str | None, str]:
     """Record a unified dated grow-journal entry with climate context (live or Recorder backfill)."""
-    clean_text = text.strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
+    clean_text = _normalize_journal_text(text)
     clean_body = _normalize_journal_body(body)
     resolved_ai_meta = _normalize_ai_metadata(ai_metadata)
     trichome_reading = _parse_trichome_reading(
@@ -897,6 +1036,7 @@ async def async_add_journal_entry(
             if captured_media is not None:
                 newly_written_paths.append(captured_media.file_path)
 
+        max_uploads = MAX_JOURNAL_SNAPSHOT_PATHS - (1 if captured_media is not None else 0)
         uploaded_media = await _async_save_uploaded_journal_photos(
             coordinator,
             uploaded_photos=uploaded_photos,
@@ -904,20 +1044,13 @@ async def async_add_journal_entry(
             run_day=target.run_day,
             now_utc=target.upload_now_utc,
             written_paths=newly_written_paths,
+            max_photos=max_uploads,
         )
 
         # Backfill and camera/upload I/O ran unlocked; re-sync context and drop photos on run
         # rollover or on any validation/save failure inside tick_lock.
         async with coordinator.tick_lock:
-            (
-                entry,
-                snapshot_status,
-                resolved_run_id,
-                paths_to_delete,
-                affected_cameras,
-                remaining_journal,
-                existing_archived_tls,
-            ) = _prepare_and_stage_added_entry(
+            staged = _prepare_and_stage_added_entry(
                 coordinator,
                 target=target,
                 clean_text=clean_text,
@@ -940,7 +1073,12 @@ async def async_add_journal_entry(
                 rh_pct=rh_pct,
                 vpd_kpa=vpd_kpa,
             )
-            await coordinator.store.async_save(coordinator.stored_state)
+            await _async_save_or_rollback(
+                coordinator,
+                prev_active_journal=staged.prev_active_journal,
+                prev_archived_run=staged.prev_archived_run,
+                prev_curing_last_burped=staged.prev_curing_last_burped,
+            )
     except BaseException:
         for orphan_path in newly_written_paths:
             await async_delete_snapshot_file(coordinator.hass, orphan_path)
@@ -948,59 +1086,21 @@ async def async_add_journal_entry(
 
     await _async_cleanup_media_and_timelapses(
         coordinator,
-        paths_to_delete=paths_to_delete,
+        paths_to_delete=staged.paths_to_delete,
         target_is_active=target.is_active,
-        target_run_id=resolved_run_id,
-        affected_cameras=affected_cameras,
-        remaining_journal=remaining_journal,
-        existing_archived_tl_paths=existing_archived_tls,
+        target_run_id=staged.resolved_run_id,
+        affected_cameras=staged.affected_cameras,
+        remaining_journal=staged.remaining_journal,
+        existing_archived_tl_paths=staged.existing_archived_tls,
     )
 
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
-        reason_key=entry.category,
+        reason_key=staged.entry.category,
         detail=_journal_activity_detail(clean_text, clean_body),
     )
     coordinator.async_notify_journal_updated()
-    return entry, snapshot_status, resolved_run_id
-
-
-def _resolve_locked_timestamp_context(
-    coordinator: KrautControlCoordinator,
-    *,
-    is_active: bool,
-    arch_run: LastRunSummary | None,
-    existing: RunJournalEntry,
-    parsed_ts: datetime,
-) -> tuple[int, str, int]:
-    """Validate ``parsed_ts`` against current run bounds and resolve ``(run_day, phase, phase_day)``."""
-    if is_active:
-        counters = coordinator.stored_state.counters
-        validate_timestamp_in_run_bounds(
-            target_utc=parsed_ts,
-            lower_utc=counters.run_started_at,
-            upper_utc=dt_util.utcnow(),
-        )
-        return resolve_run_context_for_timestamp(
-            timestamp_utc=parsed_ts,
-            run_started_at=counters.run_started_at,
-            phase_history=coordinator.stored_state.current_run_phase_history,
-            fallback_phase=coordinator.stored_state.active_phase.value,
-            fallback_phase_started_at=counters.phase_started_at,
-        )
-    assert arch_run is not None
-    validate_timestamp_in_run_bounds(
-        target_utc=parsed_ts,
-        lower_utc=arch_run.started_at,
-        upper_utc=arch_run.drying_finished_at or arch_run.finished_at,
-    )
-    return resolve_run_context_for_timestamp(
-        timestamp_utc=parsed_ts,
-        run_started_at=arch_run.started_at,
-        phase_history=arch_run.phase_history,
-        fallback_phase=existing.phase,
-        fallback_phase_started_at=arch_run.started_at,
-    )
+    return staged.entry, staged.snapshot_status, staged.resolved_run_id
 
 
 async def _async_resolve_updated_timestamp(
@@ -1011,12 +1111,12 @@ async def _async_resolve_updated_timestamp(
     existing: RunJournalEntry,
     parsed_ts: datetime,
 ) -> tuple[int, str, int, float | None, float | None, float | None]:
-    run_day, phase, phase_day = _resolve_locked_timestamp_context(
+    run_day, phase, phase_day = _resolve_run_timestamp_context(
         coordinator,
         is_active=is_active,
         arch_run=arch_run,
-        existing=existing,
-        parsed_ts=parsed_ts,
+        timestamp_utc=parsed_ts,
+        archived_fallback_phase=existing.phase,
     )
     temp_c, rh_pct, vpd_kpa = await async_backfill_climate_context(
         coordinator.hass,
@@ -1026,11 +1126,29 @@ async def _async_resolve_updated_timestamp(
     return run_day, phase, phase_day, temp_c, rh_pct, vpd_kpa
 
 
+def _parse_per_file_timelapse_flags(raw: object) -> dict[str, bool]:
+    per_file: dict[str, bool] = {}
+    if isinstance(raw, Mapping):
+        for raw_path, raw_flag in raw.items():
+            if isinstance(raw_path, str) and (clean := raw_path.strip().lstrip("/")):
+                per_file[clean] = bool(raw_flag)
+    return per_file
+
+
+def _camera_timelapse_flags_by_path(entries: Sequence[RunJournalEntry]) -> dict[str, set[bool]]:
+    flags_by_path: dict[str, set[bool]] = {}
+    for entry in entries:
+        for m in entry.media:
+            if m.source == "camera":
+                flags_by_path.setdefault(m.file_path, set()).add(m.exclude_from_timelapse)
+    return flags_by_path
+
+
 def _apply_timelapse_exclusions(
     media: tuple[JournalMedia, ...],
     *,
-    exclude_from_timelapse: Any,
-    media_exclude_from_timelapse: Any,
+    exclude_from_timelapse: object,
+    media_exclude_from_timelapse: object,
     run_entries: Sequence[RunJournalEntry] = (),
 ) -> tuple[tuple[JournalMedia, ...], dict[str, bool], list[str | None]]:
     """Apply entry-wide or per-file timelapse exclusion patches and report changed paths/cameras.
@@ -1042,17 +1160,8 @@ def _apply_timelapse_exclusions(
     if exclude_from_timelapse is UNSET and media_exclude_from_timelapse is UNSET:
         return media, {}, []
 
-    per_file: dict[str, bool] = {}
-    if isinstance(media_exclude_from_timelapse, Mapping):
-        for raw_path, raw_flag in media_exclude_from_timelapse.items():
-            if isinstance(raw_path, str) and raw_path.strip():
-                per_file[raw_path.strip().lstrip("/")] = bool(raw_flag)
-
-    flags_by_path: dict[str, set[bool]] = {}
-    for entry in run_entries:
-        for m in entry.media:
-            if m.source == "camera":
-                flags_by_path.setdefault(m.file_path, set()).add(m.exclude_from_timelapse)
+    per_file = _parse_per_file_timelapse_flags(media_exclude_from_timelapse)
+    flags_by_path = _camera_timelapse_flags_by_path(run_entries)
 
     updated_media: list[JournalMedia] = []
     changed_flags: dict[str, bool] = {}
@@ -1074,10 +1183,11 @@ def _apply_timelapse_exclusions(
         if next_excl != item.exclude_from_timelapse or disagrees_anywhere:
             changed_flags[item.file_path] = next_excl
             affected_cameras.append(item.camera_id)
-        if next_excl != item.exclude_from_timelapse:
-            updated_media.append(replace(item, exclude_from_timelapse=next_excl))
-        else:
-            updated_media.append(item)
+        updated_media.append(
+            replace(item, exclude_from_timelapse=next_excl)
+            if next_excl != item.exclude_from_timelapse
+            else item
+        )
     return tuple(updated_media), changed_flags, affected_cameras
 
 
@@ -1109,20 +1219,20 @@ def _apply_journal_entry_patch(
     run_entries: Sequence[RunJournalEntry],
     other_referenced_paths: frozenset[str] = frozenset(),
     cleaned_text: str | None,
-    body: Any,
-    tags: Any,
-    category: Any,
-    starred: Any,
+    body: object,
+    tags: object,
+    category: object,
+    starred: object,
     trichome_provided: bool,
     updated_trichome: TrichomeReading | None,
     ts_update: tuple[datetime, int, str, int, float | None, float | None, float | None] | None,
-    snapshot_paths: Any,
-    exclude_from_timelapse: Any,
-    media_exclude_from_timelapse: Any,
+    snapshot_paths: object,
+    exclude_from_timelapse: object,
+    media_exclude_from_timelapse: object,
 ) -> tuple[RunJournalEntry, dict[str, bool], list[JournalMedia], list[str | None]]:
     """Build patched ``RunJournalEntry`` and report timelapse/media side effects."""
     if tags is not UNSET:
-        next_tags = normalize_journal_tags(tags)
+        next_tags = _coerce_tags(tags)
     elif category is not UNSET:
         next_tags = normalize_journal_tags(str(category)) if category is not None else ()
     else:
@@ -1201,25 +1311,23 @@ async def async_update_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
     entry_id: str,
-    text: Any = UNSET,
-    body: Any = UNSET,
-    tags: Any = UNSET,
-    category: Any = UNSET,
-    starred: Any = UNSET,
-    trichome_clear_pct: Any = UNSET,
-    trichome_cloudy_pct: Any = UNSET,
-    trichome_amber_pct: Any = UNSET,
-    timestamp: Any = UNSET,
-    snapshot_paths: Any = UNSET,
-    exclude_from_timelapse: Any = UNSET,
-    media_exclude_from_timelapse: Any = UNSET,
+    text: object = UNSET,
+    body: object = UNSET,
+    tags: object = UNSET,
+    category: object = UNSET,
+    starred: object = UNSET,
+    trichome_clear_pct: object = UNSET,
+    trichome_cloudy_pct: object = UNSET,
+    trichome_amber_pct: object = UNSET,
+    timestamp: object = UNSET,
+    snapshot_paths: object = UNSET,
+    exclude_from_timelapse: object = UNSET,
+    media_exclude_from_timelapse: object = UNSET,
     run_id: str | None = None,
 ) -> tuple[RunJournalEntry, str]:
     """Edit any field of an existing unified grow journal entry on an active or archived run."""
     is_active, arch_run, _idx, existing = locate_journal_entry(coordinator, entry_id, run_id=run_id)
-    cleaned_text: str | None = None
-    if text is not UNSET:
-        cleaned_text = str(text).strip()[:MAX_JOURNAL_TEXT_LENGTH] if isinstance(text, str) else ""
+    cleaned_text: str | None = _normalize_journal_text(text) if text is not UNSET else None
 
     trichome_provided = any(
         val is not UNSET for val in (trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct)
@@ -1234,6 +1342,11 @@ async def async_update_journal_entry(
         None
     )
     if timestamp is not UNSET and timestamp is not None:
+        if not isinstance(timestamp, (datetime, str)):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_journal_timestamp",
+            )
         parsed_ts = parse_journal_timestamp(timestamp)
         if parsed_ts is not None and parsed_ts != existing.timestamp_utc:
             resolved_ts_ctx = await _async_resolve_updated_timestamp(
@@ -1261,12 +1374,12 @@ async def async_update_journal_entry(
         if ts_update is not None:
             # Re-validate bounds and derive run/phase context under tick_lock in case
             # finish_run, start_new_run, or phase edits overlapped the unlocked backfill.
-            cur_run_day, cur_phase, cur_phase_day = _resolve_locked_timestamp_context(
+            cur_run_day, cur_phase, cur_phase_day = _resolve_run_timestamp_context(
                 coordinator,
                 is_active=cur_is_active,
                 arch_run=cur_arch,
-                existing=cur_existing,
-                parsed_ts=ts_update[0],
+                timestamp_utc=ts_update[0],
+                archived_fallback_phase=cur_existing.phase,
             )
             ts_update = (
                 ts_update[0],
@@ -1319,30 +1432,31 @@ async def async_update_journal_entry(
         items = _propagate_timelapse_flags(items, changed_tl_flags)
         kept, evicted = partition_bounded_journal(items, primary_camera_id=primary_cam_id)
         remaining_journal_snapshot = list(kept)
+        affected_cameras.extend(_evicted_camera_ids(evicted, kept))
         removed_paths = [m.file_path for m in removed_media] + [
             m.file_path for ev_entry in evicted for m in ev_entry.media
         ]
 
-        if cur_is_active:
-            coordinator.stored_state.current_run_journal = kept
-            resolved_run_id = coordinator.stored_state.current_run_id
-        else:
-            assert cur_arch is not None
-            updated_arch = replace(cur_arch, journal=tuple(kept))
-            if affected_cameras:
-                updated_arch = prune_archived_timelapses_below_threshold(
-                    updated_arch,
-                    affected_camera_ids=affected_cameras,
-                    primary_cam_id=primary_cam_id,
-                )
-            coordinator.stored_state.update_archived_run(updated_arch)
-            resolved_run_id = cur_arch.run_id
-
+        resolved_run_id, prev_active, prev_arch = _apply_run_journal_update(
+            coordinator.stored_state,
+            is_active=cur_is_active,
+            arch_run=cur_arch,
+            kept=kept,
+            affected_cameras=affected_cameras,
+            primary_cam_id=primary_cam_id,
+        )
         files_to_delete = unreferenced_state_media_paths(removed_paths, coordinator.stored_state)
 
+        prev_burped: dict[str, datetime] | None = None
         if ts_update is not None and updated.burped_container_ids:
+            prev_burped = dict(coordinator.stored_state.curing_last_burped)
             _recompute_curing_last_burped(coordinator.stored_state, updated.burped_container_ids)
-        await coordinator.store.async_save(coordinator.stored_state)
+        await _async_save_or_rollback(
+            coordinator,
+            prev_active_journal=prev_active,
+            prev_archived_run=prev_arch,
+            prev_curing_last_burped=prev_burped,
+        )
 
     await _async_cleanup_media_and_timelapses(
         coordinator,
@@ -1380,32 +1494,36 @@ async def async_delete_journal_entry(
                 affected_cameras.append(m.camera_id)
 
         if is_active:
-            del coordinator.stored_state.current_run_journal[idx]
-            remaining_journal_snapshot = list(coordinator.stored_state.current_run_journal)
-            resolved_run_id = coordinator.stored_state.current_run_id
+            items = list(coordinator.stored_state.current_run_journal)
         else:
             assert arch_run is not None
             existing_archived_tls = arch_run.timelapse_paths
             items = list(arch_run.journal)
-            del items[idx]
-            remaining_journal_snapshot = list(items)
-            updated_arch = replace(arch_run, journal=tuple(items))
-            if affected_cameras:
-                updated_arch = prune_archived_timelapses_below_threshold(
-                    updated_arch,
-                    affected_camera_ids=affected_cameras,
-                    primary_cam_id=primary_cam_id,
-                )
-            coordinator.stored_state.update_archived_run(updated_arch)
-            resolved_run_id = arch_run.run_id
+        del items[idx]
+        remaining_journal_snapshot = list(items)
 
+        resolved_run_id, prev_active, prev_arch = _apply_run_journal_update(
+            coordinator.stored_state,
+            is_active=is_active,
+            arch_run=arch_run,
+            kept=items,
+            affected_cameras=affected_cameras,
+            primary_cam_id=primary_cam_id,
+        )
         files_to_delete = unreferenced_state_media_paths(
             deleted.snapshot_paths, coordinator.stored_state
         )
 
+        prev_burped: dict[str, datetime] | None = None
         if deleted.burped_container_ids:
+            prev_burped = dict(coordinator.stored_state.curing_last_burped)
             _recompute_curing_last_burped(coordinator.stored_state, deleted.burped_container_ids)
-        await coordinator.store.async_save(coordinator.stored_state)
+        await _async_save_or_rollback(
+            coordinator,
+            prev_active_journal=prev_active,
+            prev_archived_run=prev_arch,
+            prev_curing_last_burped=prev_burped,
+        )
 
     deleted_files = await _async_cleanup_media_and_timelapses(
         coordinator,

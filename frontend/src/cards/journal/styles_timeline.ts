@@ -22,6 +22,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-tabs .kc-seg-btn {
     gap: 7px;
+    min-width: 0;
     white-space: nowrap;
   }
 
@@ -32,8 +33,10 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-view-controls {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    max-width: 100%;
     margin-inline-start: auto;
   }
 
@@ -73,6 +76,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   /* Overlay badge avoids widening .jr-filter-btn and wrapping .jr-view-controls while typing in Search. */
   .jr-filter-badge {
+    box-sizing: border-box;
     position: absolute;
     top: -5px;
     inset-inline-end: -5px;
@@ -99,6 +103,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   /* Collapsible Monthly Calendar Drawer */
   .jr-cal-wrap {
+    box-sizing: border-box;
     margin-bottom: 10px;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
@@ -110,10 +115,13 @@ export const JOURNAL_TIMELINE_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 8px;
   }
 
   .jr-cal-month-title {
+    min-width: 0;
+    text-align: center;
     font-size: var(--kc-font-m);
     font-weight: 600;
     color: var(--primary-text-color);
@@ -123,6 +131,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     width: 34px;
     height: 34px;
     background: var(--kc-surface-card);
+  }
+
+  .jr-cal-nav-btn ha-icon:dir(rtl),
+  :host(:dir(rtl)) .jr-cal-nav-btn ha-icon {
+    scale: -1 1;
   }
 
   /* Reserve 6 week rows (266px) so paging between 4-, 5-, and 6-week months causes 0px CLS. */
@@ -143,13 +156,17 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-cal-cell {
+    appearance: none;
+    box-sizing: border-box;
     min-height: 36px;
+    margin: 0;
     border-radius: var(--kc-radius-s);
     border: 1px solid transparent;
     background: transparent;
     color: var(--kc-text-muted);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-xs);
+    line-height: 1.2;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -172,14 +189,14 @@ export const JOURNAL_TIMELINE_STYLES = css`
     font-weight: 700;
   }
 
-  .jr-cal-cell.has-activity:hover {
-    border-color: var(--primary-color, #03a9f4);
+  .jr-cal-cell.has-activity:hover:not(.is-selected) {
+    border-color: var(--kc-primary-icon);
     background: var(--kc-hover-bg);
   }
 
   .jr-cal-cell.is-selected {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--kc-surface-card));
+    border-color: var(--kc-primary-icon);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--kc-surface-card, #fff));
     color: var(--primary-text-color);
   }
 
@@ -198,15 +215,15 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-mini-dot.is-photo {
-    background: color-mix(in srgb, #14b8a6 64%, var(--primary-text-color));
+    background: color-mix(in srgb, #14b8a6 64%, var(--primary-text-color, #212121));
   }
 
   .jr-mini-dot.is-note {
-    background: color-mix(in srgb, #03a9f4 64%, var(--primary-text-color));
+    background: color-mix(in srgb, #03a9f4 64%, var(--primary-text-color, #212121));
   }
 
   .jr-mini-dot.is-milestone {
-    background: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color));
+    background: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
   }
 
   .jr-cal-legend {
@@ -229,6 +246,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   /* Collapsible Search & Category Filter Bar */
   .jr-search-bar {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -244,6 +262,12 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding-inline: 36px;
   }
 
+  /* Hide UA search cancel glyph so it never duplicates the accessible .jr-search-clear button. */
+  .jr-search-bar .kc-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
   .jr-search-input-wrap {
     position: relative;
     display: flex;
@@ -253,7 +277,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-search-icon {
     position: absolute;
     inset-inline-start: 11px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     pointer-events: none;
     --mdc-icon-size: 18px;
   }
@@ -265,7 +289,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     height: 32px;
     border: none;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   /* Unified Active Filters Strip */
@@ -281,7 +305,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     min-height: 30px;
     max-width: 100%;
     min-width: 0;
-    padding: 5px 10px 3px;
+    padding-inline: 10px;
     border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 45%, transparent);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 11%, transparent);
     color: var(--primary-text-color);
@@ -289,17 +313,18 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-filter-chip ha-icon {
     --mdc-icon-size: 14px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   /* Selected Day Summary Callout */
   .jr-day-summary {
+    box-sizing: border-box;
     margin-bottom: 10px;
     padding: 10px 12px;
     border-radius: var(--kc-radius-s);
     border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 36%, transparent);
-    border-inline-start: 3px solid var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-card));
+    border-inline-start: 3px solid var(--kc-primary-icon);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 7%, var(--kc-surface-card, #fff));
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -314,6 +339,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-day-summary-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--kc-font-s);
     font-weight: 600;
     color: var(--primary-text-color);
@@ -328,15 +355,17 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-clear-chip {
     min-height: 28px;
-    padding: 5px 10px 3px;
+    padding-inline: 10px;
   }
 
   .jr-day-climate-grid {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 14px;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .jr-day-climate-grid strong {
@@ -372,8 +401,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-photo-card {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    margin: 0;
     border-radius: var(--kc-radius-m);
     overflow: hidden;
     border: 1px solid var(--kc-divider);
@@ -382,12 +414,12 @@ export const JOURNAL_TIMELINE_STYLES = css`
     padding: 0;
     text-align: start;
     color: var(--primary-text-color);
-    font-family: inherit;
-    transition: border-color 0.15s ease, transform 0.15s ease;
+    font: inherit;
+    transition: border-color 0.15s ease;
   }
 
   .jr-photo-card:hover {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
   }
 
   .jr-photo-media {
@@ -419,12 +451,14 @@ export const JOURNAL_TIMELINE_STYLES = css`
     align-items: center;
     justify-content: center;
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
-    background: rgba(127, 127, 127, 0.12);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 24px;
   }
 
   .jr-photo-meta {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -490,6 +524,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     gap: 3px 6px;
     min-width: 0;
     flex: 1 1 auto;
+    overflow-wrap: anywhere;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
   }
@@ -499,7 +534,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     height: 8px;
     border-radius: 50%;
     background: var(--phase-color, var(--primary-color, #03a9f4));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
     flex-shrink: 0;
   }
 
@@ -532,15 +567,17 @@ export const JOURNAL_TIMELINE_STYLES = css`
     z-index: 15;
   }
 
+  /* Use inset shadow instead of border-inline-start so transient highlight flashes cause 0px horizontal shift. */
   .jr-item.is-highlighted {
     border-radius: var(--kc-radius-s);
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
-    box-shadow: inset 3px 0 0 var(--primary-color, #03a9f4);
+    box-shadow: inset 3px 0 0 var(--kc-primary-icon);
     transition: background-color 0.25s ease;
   }
 
+  .jr-item.is-highlighted:dir(rtl),
   :host(:dir(rtl)) .jr-item.is-highlighted {
-    box-shadow: inset -3px 0 0 var(--primary-color, #03a9f4);
+    box-shadow: inset -3px 0 0 var(--kc-primary-icon);
   }
 
   .jr-extra-tag-pill {
@@ -556,10 +593,6 @@ export const JOURNAL_TIMELINE_STYLES = css`
     vertical-align: -2px;
   }
 
-  .jr-picked-remove.is-excluded {
-    color: var(--kc-warn-accent);
-  }
-
   .jr-item-icon {
     width: 32px;
     height: 32px;
@@ -573,7 +606,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     color: color-mix(
       in srgb,
       var(--item-accent, var(--primary-color, #03a9f4)) 60%,
-      var(--primary-text-color)
+      var(--primary-text-color, #212121)
     );
     --mdc-icon-size: 16px;
   }
@@ -614,7 +647,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-item-when {
     font-size: var(--kc-font-xs);
     line-height: 1.38;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     white-space: nowrap;
     margin-inline-start: auto;
   }
@@ -630,7 +663,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-item-climate {
     font-size: var(--kc-font-xs);
     line-height: 1.38;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    overflow-wrap: break-word;
   }
 
   .jr-item-menu-wrap {
@@ -644,8 +678,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
     height: 30px;
     border-color: transparent;
     background: transparent;
-    color: var(--secondary-text-color);
-    opacity: 0.8;
+    color: var(--kc-text-muted);
+    opacity: 0.85;
     --mdc-icon-size: 18px;
     transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
   }
@@ -659,6 +693,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-row-menu {
+    box-sizing: border-box;
     position: absolute;
     top: calc(100% + 4px);
     inset-inline-end: 0;
@@ -677,17 +712,19 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-row-menu-item {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
     min-height: 34px;
+    margin: 0;
     padding: 6px 10px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
     color: var(--primary-text-color);
-    font-family: inherit;
+    font: inherit;
     font-size: var(--kc-font-s);
     font-weight: 500;
     line-height: 1.25;
@@ -698,7 +735,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-row-menu-item ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
   .jr-row-menu-item.is-starred ha-icon {
@@ -713,12 +750,12 @@ export const JOURNAL_TIMELINE_STYLES = css`
   .jr-row-menu-item.is-danger:hover:not(:disabled),
   .jr-row-menu-item.is-danger:focus-visible:not(:disabled) {
     background: color-mix(in srgb, var(--error-color, #e53935) 12%, transparent);
-    color: var(--error-color, #e53935);
+    color: color-mix(in srgb, var(--error-color, #e53935) 60%, var(--primary-text-color, #212121));
   }
 
   .jr-row-menu-item.is-danger:hover:not(:disabled) ha-icon,
   .jr-row-menu-item.is-danger:focus-visible:not(:disabled) ha-icon {
-    color: var(--error-color, #e53935);
+    color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color, #212121));
   }
 
   .jr-row-menu-item:disabled {
@@ -726,18 +763,18 @@ export const JOURNAL_TIMELINE_STYLES = css`
     cursor: not-allowed;
   }
 
+  /* Leave semantic background/border to KC_CONFIRM_BAR_STYLES so both .is-warn and .is-danger render truthfully. */
   .kc-confirm-bar.jr-confirm-bar {
     gap: 8px;
     margin-top: 6px;
     padding: 8px 10px;
     border-radius: var(--kc-radius-s);
-    background: color-mix(in srgb, var(--error-color, #e53935) 10%, transparent);
-    border-color: color-mix(in srgb, var(--error-color, #e53935) 38%, transparent);
     font-size: var(--kc-font-xs);
   }
 
   .jr-inline-photo {
     appearance: none;
+    box-sizing: border-box;
     flex: 0 0 78px;
     width: 78px;
     height: 58px;
@@ -745,10 +782,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
     overflow: hidden;
     border: 1px solid var(--kc-divider);
     padding: 0;
-    margin-top: 2px;
+    margin: 2px 0 0;
+    font: inherit;
     cursor: pointer;
     background: rgba(127, 127, 127, 0.14);
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     align-self: flex-start;
     display: inline-flex;
     align-items: center;
@@ -757,7 +795,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-inline-photo:hover {
-    border-color: var(--primary-color, #03a9f4);
+    border-color: var(--kc-primary-icon);
   }
 
   .jr-inline-photo img {
@@ -786,10 +824,11 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-pagination-actions {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    max-width: 100%;
   }
-
 
   /* Multi-camera tabs, star filter, photo metadata badges & multi-photo composer */
   .jr-camera-tabs {
@@ -801,10 +840,22 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-cam-tab {
     min-height: 30px;
-    padding: 5px 10px 3px;
-    font-size: var(--kc-font-xs);
+    min-width: 0;
+    padding-inline: 10px;
     gap: 5px;
     max-width: 100%;
+  }
+
+  .jr-cam-tab.is-active,
+  .jr-cam-tab[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, transparent);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
+    color: var(--primary-text-color);
+  }
+
+  .jr-cam-tab.is-active ha-icon,
+  .jr-cam-tab[aria-pressed="true"] ha-icon {
+    color: var(--kc-primary-icon);
   }
 
   .jr-gallery-head-left {
@@ -830,12 +881,14 @@ export const JOURNAL_TIMELINE_STYLES = css`
     pointer-events: none;
   }
 
+  /* Dark scrim + subtle light halo keeps photo badges legible over both blown-out highlights and dark shadows. */
   .jr-photo-badge {
     width: 22px;
     height: 22px;
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.7);
+    background: rgba(10, 14, 20, 0.82);
     color: #fff;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -847,7 +900,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-photo-badge.is-excluded {
-    color: rgba(255, 255, 255, 0.85);
+    color: rgba(255, 255, 255, 0.92);
   }
 
   .jr-photo-cam-label {
@@ -874,11 +927,10 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-inline-excluded {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     --mdc-icon-size: 14px;
     margin-inline-start: 4px;
     vertical-align: -2px;
-    opacity: 0.8;
   }
 
   .jr-inline-photos {
@@ -921,6 +973,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-picked-label {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -929,18 +982,29 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-picked-remove {
     appearance: none;
+    box-sizing: border-box;
     border: none;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
+    min-width: 24px;
+    min-height: 24px;
     width: 24px;
     height: 24px;
+    margin: 0;
     padding: 0;
     border-radius: 999px;
+    font: inherit;
     cursor: pointer;
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     --mdc-icon-size: 14px;
+  }
+
+  /* Counter .kc-chip ha-icon's optical translateY(-1px) so icons stay centered inside the 24px circular button. */
+  .jr-picked-remove ha-icon {
+    transform: none;
   }
 
   .jr-picked-remove:hover {
@@ -948,7 +1012,13 @@ export const JOURNAL_TIMELINE_STYLES = css`
     color: var(--primary-text-color);
   }
 
+  .jr-picked-remove.is-excluded,
+  .jr-picked-remove.is-excluded:hover {
+    color: var(--kc-warn-accent);
+  }
+
   .jr-photo-picker {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -963,32 +1033,44 @@ export const JOURNAL_TIMELINE_STYLES = css`
     color: var(--secondary-text-color);
   }
 
+  /* 4px scrollport padding prevents edge .jr-picker-tile :focus-visible outlines (2px + 2px offset) from clipping. */
   .jr-photo-picker-grid {
+    box-sizing: border-box;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
     gap: 6px;
+    padding: 4px;
     max-height: 184px;
     overflow-y: auto;
   }
 
   .jr-picker-tile {
     appearance: none;
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: 3px;
+    margin: 0;
     padding: 3px;
     border-radius: var(--kc-radius-s);
     border: 1px solid var(--kc-divider);
     background: var(--kc-surface-recessed);
     color: var(--primary-text-color);
+    font: inherit;
     cursor: pointer;
     text-align: start;
     min-width: 0;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .jr-picker-tile:hover:not(:disabled):not(.is-selected) {
+    border-color: var(--kc-primary-icon);
+    background: var(--kc-hover-bg);
   }
 
   .jr-picker-tile.is-selected {
-    border-color: var(--primary-color, #03a9f4);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, var(--kc-surface-card));
+    border-color: var(--kc-primary-icon);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, var(--kc-surface-card, #fff));
   }
 
   .jr-picker-tile:disabled {
@@ -1024,6 +1106,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
     border-radius: 999px;
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 72%, #000);
     color: #fff;
+    box-shadow: 0 0 0 1.5px var(--kc-surface-card);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1031,6 +1114,8 @@ export const JOURNAL_TIMELINE_STYLES = css`
   }
 
   .jr-picker-caption {
+    width: 100%;
+    min-width: 0;
     font-size: var(--kc-font-xs);
     color: var(--kc-text-muted);
     overflow: hidden;
@@ -1040,6 +1125,7 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-picker-more {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -1050,5 +1136,22 @@ export const JOURNAL_TIMELINE_STYLES = css`
 
   .jr-inline-error {
     margin-bottom: 10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .jr-cal-cell,
+    .jr-photo-card,
+    .jr-photo-img,
+    .jr-item.is-highlighted,
+    .jr-row-menu-btn,
+    .jr-row-menu-item,
+    .jr-inline-photo,
+    .jr-picker-tile {
+      transition: none;
+    }
+
+    .jr-photo-card:hover .jr-photo-img {
+      transform: none;
+    }
   }
 `;

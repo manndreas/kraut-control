@@ -3,8 +3,8 @@
  *
  * Orchestrates WebSocket metadata push/fallback (`WidgetDataController`),
  * Recorder history & long-term statistics fetches (6h / 24h / 7d), multi-probe
- * series fetching, and interactive pointer/keyboard hover state, delegating
- * SVG geometry to `plot_model.ts` and templates to `renderers.ts`.
+ * gap-aware series fetching, and interactive pointer/keyboard hover state,
+ * delegating SVG geometry to `plot_model.ts` and templates to `renderers.ts`.
  */
 
 import { html, LitElement, nothing, type TemplateResult } from "lit";
@@ -35,9 +35,12 @@ import type {
   ClimateChartRange,
   ClimateProbeInfo,
   ClimateRoomDiagnostics,
+  ClimateTargetsEntities,
   ClimateTargetsPayload,
   ClimateTargetsScope,
+  HassEntityState,
   HomeAssistant,
+  NumberBand,
 } from "../../types.ts";
 import { cardConfigForm, cardMeta } from "../meta.ts";
 import {
@@ -68,7 +71,7 @@ import {
   METRIC_ICONS,
   type MetricStatus,
   parseFiniteState,
-  parseHistorySeries,
+  parseHistorySegments,
   parseStatisticsSeries,
   RANGE_HOURS,
   resolveLiveMetricReading,
@@ -77,6 +80,266 @@ import {
   toEpochMs,
 } from "./series.ts";
 import { CLIMATE_CHART_STYLES } from "./styles.ts";
+
+interface AvailableMetric {
+  readonly metric: ClimateChartMetric;
+  readonly entityId: string;
+}
+
+interface ResolvedRoomDiagnostics {
+  readonly dewPoint: number | null;
+  readonly dewPointEntityId: string;
+  readonly absHumidity: number | null;
+  readonly absHumidityEntityId: string;
+  readonly deltas: readonly {
+    readonly growbox: string;
+    readonly entityId: string;
+    readonly val: number;
+  }[];
+}
+
+interface ActiveAlertState {
+  readonly sensorUnavailable: boolean;
+  readonly rhCeiling: {
+    readonly value: number;
+    readonly max: number;
+    readonly akfCap: boolean;
+  } | null;
+}
+
+export interface HoverKeyResult {
+  readonly handled: boolean;
+  readonly preventDefault: boolean;
+  readonly stopPropagation: boolean;
+  readonly nextIdx: number | null;
+}
+
+function trimmedStr(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function ownProp(obj: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+function isValidBand(band: NumberBand | null | undefined): band is NumberBand {
+  return (
+    Array.isArray(band) &&
+    band.length >= 2 &&
+    Number.isFinite(band[0]) &&
+    Number.isFinite(band[1]) &&
+    band[1] >= band[0]
+  );
+}
+
+function normalizeMetric(value: unknown): ClimateChartMetric | undefined {
+  return value === "vpd" || value === "temp" || value === "rh" ? value : undefined;
+}
+
+function normalizeRange(value: unknown): ClimateChartRange | undefined {
+  return value === "6h" || value === "24h" || value === "7d" ? value : undefined;
+}
+
+function readOwnState(
+  states: Readonly<Record<string, HassEntityState | undefined>> | undefined,
+  entityId: string | null | undefined,
+): HassEntityState | undefined {
+  const cleanId = trimmedStr(entityId);
+  if (!cleanId || !states || !Object.hasOwn(states, cleanId)) return undefined;
+  return states[cleanId];
+}
+
+function readOwnAttr(attrs: Readonly<Record<string, unknown>> | undefined, key: string): string {
+  if (!attrs || !Object.hasOwn(attrs, key)) return "";
+  const val = attrs[key];
+  return val === undefined || val === null ? "" : String(val);
+}
+
+function readOwnEntityId(
+  entities: ClimateTargetsEntities | undefined,
+  key: keyof ClimateTargetsEntities,
+): string | null {
+  if (!entities || !Object.hasOwn(entities, key)) return null;
+  const clean = trimmedStr(entities[key]);
+  return clean.length > 0 ? clean : null;
+}
+
+/** Read an own property from a lookup table, returning `fallback` for unknown or prototype keys. */
+export function readOwnRecordValue<K extends string, V>(
+  table: Readonly<Record<K, V>>,
+  key: string,
+  fallback: V,
+): V {
+  return Object.hasOwn(table, key) ? table[key as K] : fallback;
+}
+
+/** Resolve the active metric entry from `available`, falling back to the first available metric. */
+export function resolveActiveMetric<T extends { readonly metric: ClimateChartMetric }>(
+  available: readonly T[],
+  currentMetric: ClimateChartMetric,
+): T | null {
+  if (available.length === 0) return null;
+  return available.find((entry) => entry.metric === currentMetric) ?? available[0];
+}
+
+/**
+ * Downsample each contiguous history segment independently so outage gaps are
+ * never bridged while keeping total SVG vertex count bounded by `maxBuckets`.
+ */
+export function downsampleHistorySegments(
+  segments: readonly (readonly ClimateChartPoint[])[],
+  maxBuckets: number = MAX_DOWNSAMPLE_BUCKETS,
+): ClimateChartPoint[][] {
+  const nonEmpty = segments.filter((seg) => seg.length > 0);
+  if (nonEmpty.length === 0) return [];
+  if (nonEmpty.length === 1) {
+    return [downsampleSeries(nonEmpty[0], maxBuckets)];
+  }
+  const safeMax = Number.isFinite(maxBuckets) ? Math.floor(maxBuckets) : 0;
+  const totalPoints = nonEmpty.reduce((sum, seg) => sum + seg.length, 0);
+  return nonEmpty.map((seg) => {
+    const segBuckets =
+      safeMax < 2 ? safeMax : Math.max(2, Math.round((seg.length / totalPoints) * safeMax));
+    return downsampleSeries(seg, segBuckets);
+  });
+}
+
+/**
+ * Return true when the latest timestamped history entry for `entityId` inside the
+ * window is non-numeric (`unavailable`/`unknown`), so a live tail sample starts a
+ * new segment instead of bridging across the recorded outage.
+ */
+export function hasTrailingHistoryOutage(
+  rawResult: unknown,
+  entityId: string,
+  startMs?: number,
+): boolean {
+  if (!isPlainRecord(rawResult)) return false;
+  const rawList = ownProp(rawResult, entityId);
+  if (!Array.isArray(rawList) || rawList.length === 0) return false;
+
+  const anchorStartMs =
+    typeof startMs === "number" && Number.isFinite(startMs) ? startMs : undefined;
+  let latestTs = Number.NEGATIVE_INFINITY;
+  let latestValid = true;
+  let foundEntry = false;
+
+  for (const item of rawList) {
+    if (!isPlainRecord(item)) continue;
+    const ts =
+      toEpochMs(ownProp(item, "lu")) ??
+      toEpochMs(ownProp(item, "lc")) ??
+      toEpochMs(ownProp(item, "last_updated")) ??
+      toEpochMs(ownProp(item, "last_changed"));
+    if (ts === null) continue;
+    if (anchorStartMs !== undefined && ts <= anchorStartMs) continue;
+    const rawVal = Object.hasOwn(item, "s") ? item.s : ownProp(item, "state");
+    // Use `>=` so duplicate-timestamp tie-breaking matches `parseHistorySegments`.
+    if (!foundEntry || ts >= latestTs) {
+      latestTs = ts;
+      latestValid = parseFiniteState(rawVal) !== null;
+      foundEntry = true;
+    }
+  }
+  return foundEntry && !latestValid;
+}
+
+/** Resolve the nearest sample index for a physical pointer X position over a left-to-right plot. */
+export function resolvePointerSampleIndex(
+  clientX: number,
+  rect: Pick<DOMRectReadOnly, "left" | "width"> | null | undefined,
+  startMs: number,
+  endMs: number,
+  points: readonly ClimateChartPoint[],
+): number | null {
+  if (!rect) return null;
+  const spanMs = endMs - startMs;
+  if (
+    points.length === 0 ||
+    !Number.isFinite(clientX) ||
+    !Number.isFinite(rect.left) ||
+    !Number.isFinite(rect.width) ||
+    rect.width <= 0 ||
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    !Number.isFinite(spanMs) ||
+    spanMs <= 0
+  ) {
+    return null;
+  }
+  const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  return findNearestPointIndex(points, startMs + frac * spanMs);
+}
+
+/**
+ * Compute the next keyboard-scrubbed sample index for plot navigation keys
+ * (`ArrowLeft`, `ArrowRight`, `Home`, `End`, `Escape`), ignoring browser/OS
+ * modifier shortcuts (`Alt`/`Ctrl`/`Meta`).
+ */
+export function resolveNextHoverIndex(
+  key: string,
+  currentIdx: number | null,
+  pointCount: number,
+  modifiers: {
+    readonly altKey?: boolean;
+    readonly ctrlKey?: boolean;
+    readonly metaKey?: boolean;
+    readonly shiftKey?: boolean;
+  } = {},
+): HoverKeyResult {
+  const ignored: HoverKeyResult = {
+    handled: false,
+    preventDefault: false,
+    stopPropagation: false,
+    nextIdx: currentIdx,
+  };
+  if (pointCount <= 0 || modifiers.altKey || modifiers.ctrlKey || modifiers.metaKey) {
+    return ignored;
+  }
+  if (key === "Escape") {
+    return {
+      handled: currentIdx !== null,
+      preventDefault: false,
+      stopPropagation: currentIdx !== null,
+      nextIdx: null,
+    };
+  }
+  if (key === "Home") {
+    return { handled: true, preventDefault: true, stopPropagation: false, nextIdx: 0 };
+  }
+  if (key === "End") {
+    return {
+      handled: true,
+      preventDefault: true,
+      stopPropagation: false,
+      nextIdx: pointCount - 1,
+    };
+  }
+  const step = modifiers.shiftKey ? 10 : 1;
+  const clampedCurrent =
+    currentIdx === null ? null : Math.min(pointCount - 1, Math.max(0, Math.trunc(currentIdx)));
+  if (key === "ArrowLeft") {
+    return {
+      handled: true,
+      preventDefault: true,
+      stopPropagation: false,
+      nextIdx: clampedCurrent === null ? pointCount - 1 : Math.max(0, clampedCurrent - step),
+    };
+  }
+  if (key === "ArrowRight") {
+    return {
+      handled: true,
+      preventDefault: true,
+      stopPropagation: false,
+      nextIdx: clampedCurrent === null ? 0 : Math.min(pointCount - 1, clampedCurrent + step),
+    };
+  }
+  return ignored;
+}
 
 export class KrautControlClimateChartCard extends LitElement {
   static override styles = [
@@ -98,8 +361,6 @@ export class KrautControlClimateChartCard extends LitElement {
     _series: { state: true },
     _probeSeries: { state: true },
     _showSensors: { state: true },
-    _windowStartMs: { state: true },
-    _windowEndMs: { state: true },
     _loadingSeries: { state: true },
     _recorderUnavailable: { state: true },
     _seriesError: { state: true },
@@ -126,6 +387,9 @@ export class KrautControlClimateChartCard extends LitElement {
   private _seriesRange: ClimateChartRange = "24h";
   private _seriesWindowStartMs: number;
   private _seriesWindowEndMs: number;
+  private _seriesSegments: ClimateChartPoint[][] | undefined;
+  private _probeSegments: Record<string, ClimateChartPoint[][]> | undefined;
+  private _seriesTrailingOutage = false;
   private readonly _poll = new IntervalController(this);
   private readonly _widget: WidgetDataController<ClimateTargetsPayload>;
 
@@ -135,8 +399,6 @@ export class KrautControlClimateChartCard extends LitElement {
   declare private _series: ClimateChartPoint[];
   declare private _probeSeries: Record<string, ClimateChartPoint[]>;
   declare private _showSensors: boolean;
-  declare private _windowStartMs: number;
-  declare private _windowEndMs: number;
   declare private _loadingSeries: boolean;
   declare private _recorderUnavailable: boolean;
   declare private _seriesError: string | null;
@@ -150,13 +412,13 @@ export class KrautControlClimateChartCard extends LitElement {
     this._metric = "vpd";
     this._range = "24h";
     this._series = [];
-    this._probeSeries = {};
+    this._probeSeries = Object.create(null) as Record<string, ClimateChartPoint[]>;
     this._showSensors = false;
     const now = Date.now();
-    this._windowEndMs = now;
-    this._windowStartMs = now - 24 * 3_600_000;
-    this._seriesWindowEndMs = this._windowEndMs;
-    this._seriesWindowStartMs = this._windowStartMs;
+    this._seriesWindowEndMs = now;
+    this._seriesWindowStartMs = now - RANGE_HOURS["24h"] * 3_600_000;
+    this._seriesSegments = undefined;
+    this._probeSegments = undefined;
     this._loadingSeries = false;
     this._recorderUnavailable = false;
     this._seriesError = null;
@@ -193,22 +455,20 @@ export class KrautControlClimateChartCard extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
-    if (!this._poll.running) {
-      this._poll.ensure(
-        () => {
-          if (!this._widget.data?.found) return;
-          // When live push is active, targets stay fresh over WS; only re-query Recorder history.
-          if (this._widget.isSubscribed) {
-            void this._fetchSeries(true);
-          } else {
-            this._forceNextSeriesRefresh = true;
-            void this._widget.refresh();
-          }
-        },
-        HISTORY_REFRESH_MS,
-        { pauseWhenHidden: true },
-      );
-    }
+    this._poll.ensure(
+      () => {
+        if (!this._widget.data?.found) return;
+        // When live push is active, targets stay fresh over WS; only re-query Recorder history.
+        if (this._widget.isSubscribed) {
+          void this._fetchSeries(true);
+        } else {
+          this._forceNextSeriesRefresh = true;
+          void this._widget.refresh();
+        }
+      },
+      HISTORY_REFRESH_MS,
+      { pauseWhenHidden: true },
+    );
     // Resume any history fetch that was cancelled while detached (no-ops when already settled).
     if (this._widget.data?.found) {
       void this._fetchSeries(false);
@@ -217,45 +477,43 @@ export class KrautControlClimateChartCard extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Invalidate in-flight history WS responses and clear stale loading flags on detach.
-    this._seriesSeq += 1;
-    this._inFlightSeriesKey = "";
-    this._loadingSeries = false;
+    // Invalidate in-flight history WS responses and clear transient hover/loading state on detach.
+    this._cancelInFlightSeries();
+    this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
+    this._forceNextSeriesRefresh = false;
   }
 
   setConfig(config: ClimateChartCardConfig): void {
-    const prevGrowbox = this._config.growbox || "";
-    const prevEntity = this._config.entity || "";
+    const prevGrowbox = trimmedStr(this._config.growbox);
+    const prevEntity = trimmedStr(this._config.entity);
     const prevScope = this._normalizedScope();
-    const prevLang = this._config.language || "";
-    const prevMetricCfg = this._config.default_metric;
-    const prevRangeCfg = this._config.default_range;
-    this._config = config || {};
+    const prevLang = trimmedStr(this._config.language);
+    const prevMetricCfg = normalizeMetric(this._config.default_metric);
+    const prevRangeCfg = normalizeRange(this._config.default_range);
+
+    this._config = isPlainRecord(config) ? { ...config } : {};
+
     const nextScope = this._normalizedScope();
+    const nextMetricCfg = normalizeMetric(this._config.default_metric);
+    const nextRangeCfg = normalizeRange(this._config.default_range);
     const targetChanged =
-      prevGrowbox !== (this._config.growbox || "") || prevEntity !== (this._config.entity || "");
+      prevGrowbox !== trimmedStr(this._config.growbox) ||
+      prevEntity !== trimmedStr(this._config.entity);
     const scopeChanged = prevScope !== nextScope;
     const resetTarget = targetChanged || scopeChanged;
-    const langChanged = prevLang !== (this._config.language || "");
+    const langChanged = prevLang !== trimmedStr(this._config.language);
 
-    if (
-      this._config.default_metric === "vpd" ||
-      this._config.default_metric === "temp" ||
-      this._config.default_metric === "rh"
-    ) {
-      this._metric = this._config.default_metric;
+    if (nextMetricCfg !== undefined) {
+      this._metric = nextMetricCfg;
       this._metricChosenByUser = false;
     } else if (prevMetricCfg !== undefined || resetTarget) {
       this._metric = nextScope === "lung_room" ? "temp" : "vpd";
       this._metricChosenByUser = false;
     }
 
-    if (
-      this._config.default_range === "6h" ||
-      this._config.default_range === "24h" ||
-      this._config.default_range === "7d"
-    ) {
-      this._range = this._config.default_range;
+    if (nextRangeCfg !== undefined) {
+      this._range = nextRangeCfg;
     } else if (prevRangeCfg !== undefined) {
       this._range = "24h";
     }
@@ -264,8 +522,8 @@ export class KrautControlClimateChartCard extends LitElement {
     if (
       !resetTarget &&
       !langChanged &&
-      prevMetricCfg === this._config.default_metric &&
-      prevRangeCfg === this._config.default_range &&
+      prevMetricCfg === nextMetricCfg &&
+      prevRangeCfg === nextRangeCfg &&
       this._widget.data?.found
     ) {
       return;
@@ -274,10 +532,7 @@ export class KrautControlClimateChartCard extends LitElement {
     // Changing only default_metric / default_range while meta is already loaded must fetch
     // the new Recorder series directly (resetForConfig skips refresh under live WS push).
     if (!resetTarget && !langChanged && this._widget.data?.found) {
-      const avail = this._availableMetrics();
-      if (avail.length > 0 && !avail.includes(this._metric)) {
-        this._metric = avail[0];
-      }
+      this._clampMetricToAvailable();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
       this._settledSeriesKey = "";
@@ -293,18 +548,23 @@ export class KrautControlClimateChartCard extends LitElement {
     this._seriesError = null;
     this._recorderUnavailable = false;
     if (resetTarget) {
-      this._seriesSeq += 1;
-      this._inFlightSeriesKey = "";
-      this._series = [];
-      this._probeSeries = {};
+      this._resetSeriesState();
       this._showSensors = false;
-      this._loadingSeries = false;
       this._lastLiveKey = "";
+    } else if (this._widget.data?.found) {
+      this._clampMetricToAvailable();
     }
     this._widget.resetForConfig(resetTarget, true);
   }
 
   set hass(hass: HomeAssistant | null) {
+    if (!hass) {
+      this._cancelInFlightSeries();
+      this._hoverIdx = null;
+      this._hoverViaKeyboard = false;
+      this._lastLiveKey = "";
+      this._forceNextSeriesRefresh = false;
+    }
     this._widget.setHass(hass);
   }
 
@@ -316,22 +576,14 @@ export class KrautControlClimateChartCard extends LitElement {
     let size = this._config.show_header !== false ? 7 : 6;
     const meta = this._widget.data;
     if (meta?.found) {
-      const activeReading = this._readingFor(this._metric);
-      const rhReading = this._readingFor("rh");
-      const targets = meta.targets;
-      if (!this._config.suppress_mold_alert_banner && activeReading.unavailable) size += 1;
-      if (
-        !this._config.suppress_mold_alert_banner &&
-        !rhReading.unavailable &&
-        rhReading.value !== null &&
-        targets &&
-        Number.isFinite(targets.hard_max_rh_pct) &&
-        rhReading.value > targets.hard_max_rh_pct
-      ) {
-        size += 1;
-      }
-      if (this._hasRoomDiagnostics(meta.room_diagnostics)) {
-        size += 1;
+      const activeEntry = resolveActiveMetric(this._availableMetrics(), this._metric);
+      if (activeEntry !== null) {
+        const { sensorUnavailable, rhCeiling } = this._computeAlertState(activeEntry.metric);
+        if (sensorUnavailable) size += 1;
+        if (rhCeiling !== null) size += 1;
+        if (this._resolveRoomDiagnostics(meta.room_diagnostics) !== null) {
+          size += 1;
+        }
       }
     }
     return size;
@@ -339,6 +591,27 @@ export class KrautControlClimateChartCard extends LitElement {
 
   getGridOptions(): Record<string, unknown> {
     return { ...cardMeta("kraut-control-climate-chart-card").gridOptions };
+  }
+
+  private _cancelInFlightSeries(): void {
+    this._seriesSeq += 1;
+    this._inFlightSeriesKey = "";
+    this._loadingSeries = false;
+  }
+
+  private _resetSeriesState(): void {
+    this._cancelInFlightSeries();
+    this._settledSeriesKey = "";
+    this._recorderUnavailable = false;
+    this._seriesError = null;
+    this._series = [];
+    this._seriesSegments = undefined;
+    this._seriesTrailingOutage = false;
+    this._probeSeries = Object.create(null) as Record<string, ClimateChartPoint[]>;
+    this._probeSegments = undefined;
+    this._hoverIdx = null;
+    this._hoverViaKeyboard = false;
+    this._forceNextSeriesRefresh = false;
   }
 
   private _normalizedScope(): ClimateTargetsScope | undefined {
@@ -362,16 +635,17 @@ export class KrautControlClimateChartCard extends LitElement {
 
   private _computeMetaWatchKey(): string {
     const states = this._widget.hass?.states;
-    const phaseEid = this._widget.data?.entities?.phase || "";
-    const statusEid = this._widget.data?.entities?.status || this._config.entity || "";
-    const stPhase = phaseEid && states ? (states[phaseEid]?.state ?? "") : "";
-    const stObj = statusEid && states ? states[statusEid] : undefined;
+    const ents = this._widget.data?.entities;
+    const phaseEid = readOwnEntityId(ents, "phase");
+    const statusEid = readOwnEntityId(ents, "status") ?? this._config.entity;
+    const stPhase = readOwnState(states, phaseEid)?.state ?? "";
+    const stObj = readOwnState(states, statusEid);
     const stState = stObj?.state ?? "";
     const stAttrs = stObj?.attributes;
-    const stLights = stAttrs ? String(stAttrs.is_lights_on ?? "") : "";
-    const stMode = stAttrs ? String(stAttrs.operating_mode ?? "") : "";
-    const stMaxRoomRh = stAttrs ? String(stAttrs.effective_max_room_rh_pct ?? "") : "";
-    const stPreCool = stAttrs ? String(stAttrs.pre_cooling_target_temp_c ?? "") : "";
+    const stLights = readOwnAttr(stAttrs, "is_lights_on");
+    const stMode = readOwnAttr(stAttrs, "operating_mode");
+    const stMaxRoomRh = readOwnAttr(stAttrs, "effective_max_room_rh_pct");
+    const stPreCool = readOwnAttr(stAttrs, "pre_cooling_target_temp_c");
     return `${stPhase}|${stState}|${stLights}|${stMode}|${stMaxRoomRh}|${stPreCool}`;
   }
 
@@ -380,19 +654,15 @@ export class KrautControlClimateChartCard extends LitElement {
     const meta = this._widget.data;
     const ents = meta?.entities;
     if (!states || !ents) return "";
-    const v = ents.vpd ? (states[ents.vpd]?.state ?? "") : "";
-    const t = ents.temp ? (states[ents.temp]?.state ?? "") : "";
-    const r = ents.rh ? (states[ents.rh]?.state ?? "") : "";
-    const diag = meta?.room_diagnostics;
+    const v = readOwnState(states, readOwnEntityId(ents, "vpd"))?.state ?? "";
+    const t = readOwnState(states, readOwnEntityId(ents, "temp"))?.state ?? "";
+    const r = readOwnState(states, readOwnEntityId(ents, "rh"))?.state ?? "";
+    const diag = meta.room_diagnostics;
     if (!diag) return `${v}|${t}|${r}`;
-    const dp = diag.dew_point_entity_id ? (states[diag.dew_point_entity_id]?.state ?? "") : "";
-    const ah = diag.abs_humidity_entity_id
-      ? (states[diag.abs_humidity_entity_id]?.state ?? "")
-      : "";
+    const dp = readOwnState(states, diag.dew_point_entity_id)?.state ?? "";
+    const ah = readOwnState(states, diag.abs_humidity_entity_id)?.state ?? "";
     const deltas = Array.isArray(diag.moisture_deltas)
-      ? diag.moisture_deltas
-          .map((d) => (d.entity_id ? (states[d.entity_id]?.state ?? "") : ""))
-          .join(",")
+      ? diag.moisture_deltas.map((d) => readOwnState(states, d?.entity_id)?.state ?? "").join(",")
       : "";
     return `${v}|${t}|${r}|${dp}|${ah}|${deltas}`;
   }
@@ -405,12 +675,26 @@ export class KrautControlClimateChartCard extends LitElement {
     }
   }
 
-  private _availableMetrics(): ClimateChartMetric[] {
+  private _availableMetrics(): AvailableMetric[] {
     const ents = this._widget.data?.entities;
     const order: readonly ClimateChartMetric[] = this._isLungRoom()
       ? ["temp", "rh", "vpd"]
       : ["vpd", "temp", "rh"];
-    return order.filter((m) => Boolean(ents?.[m]));
+    const out: AvailableMetric[] = [];
+    for (const metric of order) {
+      const entityId = readOwnEntityId(ents, metric);
+      if (entityId !== null) {
+        out.push({ metric, entityId });
+      }
+    }
+    return out;
+  }
+
+  private _clampMetricToAvailable(): void {
+    const avail = this._availableMetrics();
+    if (avail.length > 0 && !avail.some((entry) => entry.metric === this._metric)) {
+      this._metric = avail[0].metric;
+    }
   }
 
   private _metricTabLabel(metric: ClimateChartMetric, isLungRoom: boolean): string {
@@ -427,13 +711,14 @@ export class KrautControlClimateChartCard extends LitElement {
   private _onMetaPayload(payload: ClimateTargetsPayload, forceSeries: boolean): void {
     this._lastLiveKey = this._computeLiveKey();
     if (!payload.found) {
+      this._cancelInFlightSeries();
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
       return;
     }
 
     const isLungRoom = this._isLungRoom();
-    const avail = this._availableMetrics();
+    const avail = this._availableMetrics().map((entry) => entry.metric);
     if (avail.length === 0) {
       this._hoverIdx = null;
       this._hoverViaKeyboard = false;
@@ -441,20 +726,20 @@ export class KrautControlClimateChartCard extends LitElement {
     const targets = payload.targets;
     const hasBand = (m: ClimateChartMetric): boolean => {
       if (!targets) return false;
-      if (m === "vpd") return Boolean(targets.vpd_kpa);
-      if (m === "temp") return Boolean(targets.day_temp_c || targets.night_temp_c);
-      return Boolean(targets.rh_pct);
+      if (m === "vpd") return isValidBand(targets.vpd_kpa);
+      if (m === "temp") return isValidBand(targets.day_temp_c) || isValidBand(targets.night_temp_c);
+      return isValidBand(targets.rh_pct);
     };
     if (avail.length > 0 && !avail.includes(this._metric)) {
       this._metric = avail[0];
     } else if (
       !this._metricChosenByUser &&
-      !this._config.default_metric &&
+      normalizeMetric(this._config.default_metric) === undefined &&
       !hasBand(this._metric)
     ) {
       // Without a target band on the current metric (drying/curing, Lung Room, or manual axis switch),
       // automatically focus an actively regulated axis.
-      const preferred: ClimateChartMetric[] = isLungRoom
+      const preferred: readonly ClimateChartMetric[] = isLungRoom
         ? ["temp", "rh", "vpd"]
         : ["vpd", "temp", "rh"];
       const nextActive = preferred.find((m) => avail.includes(m) && hasBand(m));
@@ -470,17 +755,18 @@ export class KrautControlClimateChartCard extends LitElement {
   private async _fetchSeries(force: boolean): Promise<void> {
     const hass = this._widget.hass;
     const meta = this._widget.data;
-    if (!hass || typeof hass.callWS !== "function" || !meta?.found) return;
-    const entityId = meta.entities?.[this._metric];
-    if (!entityId) {
-      this._series = [];
+    if (!this.isConnected || !hass || typeof hass.callWS !== "function" || !meta?.found) return;
+    const entityId = readOwnEntityId(meta.entities, this._metric);
+    if (entityId === null) {
+      this._resetSeriesState();
       return;
     }
 
     const reqMetric = this._metric;
     const reqRange = this._range;
     const metricProbes = this._probesForMetric(reqMetric);
-    const probeIds = metricProbes.length >= 2 ? metricProbes.map((p) => p.entity_id) : [];
+    const probeIds =
+      metricProbes.length >= 2 ? Array.from(new Set(metricProbes.map((p) => p.entity_id))) : [];
     const fetchProbeIds = probeIds.filter((id) => id !== entityId);
     const seriesKey = `${entityId}|${reqRange}|${probeIds.join(",")}`;
     // Skip redundant refetches on periodic meta pushes once this key is settled or already in flight
@@ -502,15 +788,18 @@ export class KrautControlClimateChartCard extends LitElement {
     const nowMs = meta.server_now_utc ? (toEpochMs(meta.server_now_utc) ?? Date.now()) : Date.now();
     // Anchor end to the fresher of server_now_utc or local clock so live appends stay right-aligned.
     const endMs = Math.max(nowMs, Date.now());
-    const startMs = endMs - RANGE_HOURS[reqRange] * 3_600_000;
-    this._windowStartMs = startMs;
-    this._windowEndMs = endMs;
+    const rangeHours = readOwnRecordValue(RANGE_HOURS, reqRange, RANGE_HOURS["24h"]);
+    const startMs = endMs - rangeHours * 3_600_000;
 
     const allEntityIds = [entityId, ...fetchProbeIds];
 
     try {
       let parsed: ClimateChartPoint[];
-      const nextProbes: Record<string, ClimateChartPoint[]> = {};
+      let nextSegments: ClimateChartPoint[][] | undefined;
+      let nextTrailingOutage = false;
+      const nextProbes = Object.create(null) as Record<string, ClimateChartPoint[]>;
+      let nextProbeSegments: Record<string, ClimateChartPoint[][]> | undefined;
+
       if (reqRange === "7d") {
         const res = await hass.callWS<Record<string, unknown>>({
           type: "recorder/statistics_during_period",
@@ -537,15 +826,25 @@ export class KrautControlClimateChartCard extends LitElement {
           significant_changes_only: false,
         });
         if (seq !== this._seriesSeq) return;
-        parsed = downsampleSeries(
-          parseHistorySeries(res, entityId, startMs),
+        nextSegments = downsampleHistorySegments(
+          parseHistorySegments(res, entityId, startMs),
           MAX_DOWNSAMPLE_BUCKETS,
         );
+        parsed = nextSegments.flat();
+        nextTrailingOutage = hasTrailingHistoryOutage(res, entityId, startMs);
+        nextProbeSegments = Object.create(null) as Record<string, ClimateChartPoint[][]>;
         for (const pid of probeIds) {
-          nextProbes[pid] =
-            pid === entityId
-              ? parsed
-              : downsampleSeries(parseHistorySeries(res, pid, startMs), MAX_DOWNSAMPLE_BUCKETS);
+          if (pid === entityId) {
+            nextProbeSegments[pid] = nextSegments;
+            nextProbes[pid] = parsed;
+          } else {
+            const probeSegs = downsampleHistorySegments(
+              parseHistorySegments(res, pid, startMs),
+              MAX_DOWNSAMPLE_BUCKETS,
+            );
+            nextProbeSegments[pid] = probeSegs;
+            nextProbes[pid] = probeSegs.flat();
+          }
         }
       }
       this._settledSeriesKey = seriesKey;
@@ -553,6 +852,9 @@ export class KrautControlClimateChartCard extends LitElement {
       this._seriesRange = reqRange;
       this._seriesWindowStartMs = startMs;
       this._seriesWindowEndMs = endMs;
+      this._seriesSegments = nextSegments;
+      this._seriesTrailingOutage = nextTrailingOutage;
+      this._probeSegments = nextProbeSegments;
       this._series = parsed;
       this._probeSeries = nextProbes;
     } catch (err) {
@@ -562,8 +864,11 @@ export class KrautControlClimateChartCard extends LitElement {
       this._seriesRange = reqRange;
       this._seriesWindowStartMs = startMs;
       this._seriesWindowEndMs = endMs;
+      this._seriesSegments = undefined;
+      this._seriesTrailingOutage = false;
+      this._probeSegments = undefined;
       this._series = [];
-      this._probeSeries = {};
+      this._probeSeries = Object.create(null) as Record<string, ClimateChartPoint[]>;
       if (isRecorderUnavailableError(err)) {
         this._recorderUnavailable = true;
       } else {
@@ -594,7 +899,9 @@ export class KrautControlClimateChartCard extends LitElement {
     if (metric === "vpd") return [];
     const raw = this._widget.data?.probes;
     if (!Array.isArray(raw)) return [];
-    return raw.filter((p) => p.metric === metric);
+    return raw.filter(
+      (p) => Boolean(p) && p.metric === metric && trimmedStr(p.entity_id).length > 0,
+    );
   }
 
   private _toggleSensors = (): void => {
@@ -629,74 +936,63 @@ export class KrautControlClimateChartCard extends LitElement {
     void this._fetchSeries(false);
   }
 
-  private _effectiveSeries(): ClimateChartPoint[] {
+  private _effectivePlotData(activeMetric: ClimateChartMetric): {
+    readonly points: ClimateChartPoint[];
+    readonly segments: ClimateChartPoint[][] | undefined;
+  } {
+    const baseSegments = this._seriesSegments;
     const pts = [...this._series];
-    const plotMetric = this._series.length > 0 ? this._seriesMetric : this._metric;
+    const segments = baseSegments ? baseSegments.map((seg) => [...seg]) : undefined;
     // Only append the active live reading when the cached series matches the active metric.
-    if (plotMetric === this._metric && pts.length > 0) {
-      const reading = this._readingFor(this._metric);
+    if (this._seriesMetric === activeMetric && pts.length > 0) {
+      const reading = this._readingFor(activeMetric);
       if (!reading.unavailable && reading.value !== null) {
         const lastPt = pts[pts.length - 1];
         const nowMs = Math.max(this._seriesWindowEndMs, lastPt.t);
         // Extend the curve to "now" with the live reading if history lags by >15s.
         if (nowMs - lastPt.t > 15_000) {
-          pts.push({ t: nowMs, v: reading.value });
+          const tailPt: ClimateChartPoint = { t: nowMs, v: reading.value };
+          pts.push(tailPt);
+          if (segments) {
+            if (this._seriesTrailingOutage) {
+              segments.push([tailPt]);
+            } else {
+              segments[segments.length - 1].push(tailPt);
+            }
+          }
         }
       }
     }
-    return pts;
+    return { points: pts, segments };
   }
 
   private _effectiveEndMs(points: readonly ClimateChartPoint[]): number {
-    const endBase = this._series.length > 0 ? this._seriesWindowEndMs : this._windowEndMs;
-    return points.length > 0 ? Math.max(endBase, points[points.length - 1].t) : endBase;
+    return points.length > 0
+      ? Math.max(this._seriesWindowEndMs, points[points.length - 1].t)
+      : this._seriesWindowEndMs;
   }
 
   private _handlePointer = (ev: PointerEvent, points: ClimateChartPoint[]): void => {
-    if (points.length === 0) return;
-    const el = ev.currentTarget as HTMLElement | null;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-    const startMs = this._series.length > 0 ? this._seriesWindowStartMs : this._windowStartMs;
-    const endMs = this._effectiveEndMs(points);
-    const targetMs = startMs + frac * (endMs - startMs);
+    const el = ev.currentTarget as HTMLElement;
+    const idx = resolvePointerSampleIndex(
+      ev.clientX,
+      el.getBoundingClientRect(),
+      this._seriesWindowStartMs,
+      this._effectiveEndMs(points),
+      points,
+    );
+    if (idx === null) return;
     this._hoverViaKeyboard = false;
-    this._hoverIdx = findNearestPointIndex(points, targetMs);
+    this._hoverIdx = idx;
   };
 
   private _handlePlotKeydown = (ev: KeyboardEvent, points: ClimateChartPoint[]): void => {
-    if (points.length === 0) return;
-    if (ev.key === "Escape") {
-      this._hoverIdx = null;
-      this._hoverViaKeyboard = false;
-      return;
-    }
-    if (ev.key === "Home") {
-      ev.preventDefault();
-      this._hoverViaKeyboard = true;
-      this._hoverIdx = 0;
-      return;
-    }
-    if (ev.key === "End") {
-      ev.preventDefault();
-      this._hoverViaKeyboard = true;
-      this._hoverIdx = points.length - 1;
-      return;
-    }
-    const step = ev.shiftKey ? 10 : 1;
-    if (ev.key === "ArrowLeft") {
-      ev.preventDefault();
-      this._hoverViaKeyboard = true;
-      this._hoverIdx =
-        this._hoverIdx === null ? points.length - 1 : Math.max(0, this._hoverIdx - step);
-    } else if (ev.key === "ArrowRight") {
-      ev.preventDefault();
-      this._hoverViaKeyboard = true;
-      this._hoverIdx =
-        this._hoverIdx === null ? 0 : Math.min(points.length - 1, this._hoverIdx + step);
-    }
+    const res = resolveNextHoverIndex(ev.key, this._hoverIdx, points.length, ev);
+    if (!res.handled) return;
+    if (res.preventDefault) ev.preventDefault();
+    if (res.stopPropagation) ev.stopPropagation();
+    this._hoverIdx = res.nextIdx;
+    this._hoverViaKeyboard = res.nextIdx !== null;
   };
 
   private _clearHover = (): void => {
@@ -704,16 +1000,20 @@ export class KrautControlClimateChartCard extends LitElement {
     this._hoverViaKeyboard = false;
   };
 
-  private _renderTargetSummary(lang: string, isLungRoom: boolean): string {
+  private _renderTargetSummary(
+    activeMetric: ClimateChartMetric,
+    lang: string,
+    isLungRoom: boolean,
+  ): string {
     const targets = this._widget.data?.targets;
     if (!targets) return "";
     const prefix = this._lbl("target_prefix");
-    if (this._metric === "vpd") {
-      if (!targets.vpd_kpa) return "";
+    if (activeMetric === "vpd") {
+      if (!isValidBand(targets.vpd_kpa)) return "";
       return `${prefix}: ${formatBandShort(targets.vpd_kpa, "vpd", lang)}`;
     }
-    if (this._metric === "rh") {
-      if (targets.rh_pct) {
+    if (activeMetric === "rh") {
+      if (isValidBand(targets.rh_pct)) {
         return `${prefix}: ${formatBandShort(targets.rh_pct, "rh", lang)}`;
       }
       if (isLungRoom && Number.isFinite(targets.hard_max_rh_pct)) {
@@ -723,25 +1023,33 @@ export class KrautControlClimateChartCard extends LitElement {
       }
       return "";
     }
-    if (!targets.day_temp_c || !targets.night_temp_c) return "";
-    const dayLbl = this._lbl("day_short");
-    const nightLbl = this._lbl("night_short");
-    const dayStr = formatBandShort(targets.day_temp_c, "temp", lang);
-    const nightStr = formatBandShort(targets.night_temp_c, "temp", lang);
-    if (dayStr === nightStr) {
-      return `${prefix}: ${dayStr}`;
+    const dayBand = isValidBand(targets.day_temp_c) ? targets.day_temp_c : null;
+    const nightBand = isValidBand(targets.night_temp_c) ? targets.night_temp_c : null;
+    if (dayBand && nightBand) {
+      const dayStr = formatBandShort(dayBand, "temp", lang);
+      const nightStr = formatBandShort(nightBand, "temp", lang);
+      if (dayStr === nightStr) {
+        return `${prefix}: ${dayStr}`;
+      }
+      return `${this._lbl("day_short")} ${dayStr} · ${this._lbl("night_short")} ${nightStr}`;
     }
-    return `${dayLbl} ${dayStr} · ${nightLbl} ${nightStr}`;
+    if (dayBand) {
+      return `${this._lbl("day_short")} ${formatBandShort(dayBand, "temp", lang)}`;
+    }
+    if (nightBand) {
+      return `${this._lbl("night_short")} ${formatBandShort(nightBand, "temp", lang)}`;
+    }
+    return "";
   }
 
-  private _metricTipText(isLungRoom: boolean): string {
+  private _metricTipText(activeMetric: ClimateChartMetric, isLungRoom: boolean): string {
     if (isLungRoom) {
-      if (this._metric === "vpd") return this._lbl("tip_air_vpd");
-      if (this._metric === "temp") return this._lbl("tip_room_temp");
+      if (activeMetric === "vpd") return this._lbl("tip_air_vpd");
+      if (activeMetric === "temp") return this._lbl("tip_room_temp");
       return this._lbl("tip_room_rh");
     }
-    if (this._metric === "vpd") return this._lbl("tip_vpd");
-    if (this._metric === "temp") return this._lbl("tip_temp");
+    if (activeMetric === "vpd") return this._lbl("tip_vpd");
+    if (activeMetric === "temp") return this._lbl("tip_temp");
     return this._lbl("tip_rh");
   }
 
@@ -749,9 +1057,9 @@ export class KrautControlClimateChartCard extends LitElement {
     entityId: string | null | undefined,
     fallback: number | null,
   ): number | null {
-    const states = this._widget.hass?.states;
-    if (entityId && states && entityId in states) {
-      const rawState = states[entityId]?.state;
+    const stateObj = readOwnState(this._widget.hass?.states, entityId);
+    if (stateObj !== undefined) {
+      const rawState = stateObj.state;
       const normalized = typeof rawState === "string" ? rawState.trim().toLowerCase() : "";
       if (normalized === "unavailable" || normalized === "unknown") {
         return null;
@@ -759,21 +1067,43 @@ export class KrautControlClimateChartCard extends LitElement {
       const parsed = parseFiniteState(rawState);
       if (parsed !== null) return parsed;
     }
-    return typeof fallback === "number" && Number.isFinite(fallback) ? fallback : null;
+    return typeof fallback === "number" && Number.isFinite(fallback)
+      ? fallback === 0
+        ? 0
+        : fallback
+      : null;
   }
 
-  private _hasRoomDiagnostics(diag: ClimateRoomDiagnostics | undefined): boolean {
-    if (!diag) return false;
-    if (this._resolveDiagValue(diag.dew_point_entity_id, diag.dew_point_c) !== null) return true;
-    if (this._resolveDiagValue(diag.abs_humidity_entity_id, diag.abs_humidity_g_m3) !== null) {
-      return true;
-    }
+  private _resolveRoomDiagnostics(
+    diag: ClimateRoomDiagnostics | undefined,
+  ): ResolvedRoomDiagnostics | null {
+    if (!diag) return null;
+    const dewPoint = this._resolveDiagValue(diag.dew_point_entity_id, diag.dew_point_c);
+    const absHumidity = this._resolveDiagValue(diag.abs_humidity_entity_id, diag.abs_humidity_g_m3);
+    const deltas: Array<{ growbox: string; entityId: string; val: number }> = [];
     if (Array.isArray(diag.moisture_deltas)) {
       for (const item of diag.moisture_deltas) {
-        if (this._resolveDiagValue(item.entity_id, item.delta_g_m3) !== null) return true;
+        if (!item) continue;
+        const val = this._resolveDiagValue(item.entity_id, item.delta_g_m3);
+        if (val !== null) {
+          deltas.push({
+            growbox: trimmedStr(item.growbox),
+            entityId: trimmedStr(item.entity_id),
+            val,
+          });
+        }
       }
     }
-    return false;
+    if (dewPoint === null && absHumidity === null && deltas.length === 0) {
+      return null;
+    }
+    return {
+      dewPoint,
+      dewPointEntityId: trimmedStr(diag.dew_point_entity_id),
+      absHumidity,
+      absHumidityEntityId: trimmedStr(diag.abs_humidity_entity_id),
+      deltas,
+    };
   }
 
   private _renderRoomDiagChip(
@@ -781,7 +1111,7 @@ export class KrautControlClimateChartCard extends LitElement {
     icon: string,
     label: string,
     valStr: string,
-    entityId: string | null | undefined,
+    entityId: string,
   ): TemplateResult {
     if (entityId) {
       return html`
@@ -812,30 +1142,11 @@ export class KrautControlClimateChartCard extends LitElement {
     diag: ClimateRoomDiagnostics | undefined,
     lang: string,
   ): TemplateResult | typeof nothing {
-    if (!diag) return nothing;
-    const dewPoint = this._resolveDiagValue(diag.dew_point_entity_id, diag.dew_point_c);
-    const absHumidity = this._resolveDiagValue(diag.abs_humidity_entity_id, diag.abs_humidity_g_m3);
-    const deltas = Array.isArray(diag.moisture_deltas)
-      ? diag.moisture_deltas
-          .map((item) => ({
-            growbox: item.growbox,
-            entityId: item.entity_id,
-            val: this._resolveDiagValue(item.entity_id, item.delta_g_m3),
-          }))
-          .filter(
-            (
-              entry,
-            ): entry is { growbox: string; entityId: string | null | undefined; val: number } =>
-              entry.val !== null,
-          )
-      : [];
-
-    if (dewPoint === null && absHumidity === null && deltas.length === 0) {
-      return nothing;
-    }
+    const resolved = this._resolveRoomDiagnostics(diag);
+    if (!resolved) return nothing;
 
     const sp = isGermanLang(lang) ? "\u00a0" : " ";
-    const multiTent = deltas.length >= 2;
+    const multiTent = resolved.deltas.length >= 2;
     return html`
       <div
         class="cc-room-diag"
@@ -844,28 +1155,28 @@ export class KrautControlClimateChartCard extends LitElement {
         data-room-diag="true"
       >
         ${
-          dewPoint !== null
+          resolved.dewPoint !== null
             ? this._renderRoomDiagChip(
                 "dew_point",
                 "mdi:thermometer-water",
                 this._lbl("room_dew_point"),
-                `${formatNum(dewPoint, lang, 1)}${sp}°C`,
-                diag.dew_point_entity_id,
+                `${formatNum(resolved.dewPoint, lang, 1)}${sp}°C`,
+                resolved.dewPointEntityId,
               )
             : nothing
         }
         ${
-          absHumidity !== null
+          resolved.absHumidity !== null
             ? this._renderRoomDiagChip(
                 "abs_humidity",
                 "mdi:water-opacity",
                 this._lbl("room_abs_humidity"),
-                `${formatNum(absHumidity, lang, 1)}${sp}g/m³`,
-                diag.abs_humidity_entity_id,
+                `${formatNum(resolved.absHumidity, lang, 1)}${sp}g/m³`,
+                resolved.absHumidityEntityId,
               )
             : nothing
         }
-        ${deltas.map((entry) => {
+        ${resolved.deltas.map((entry) => {
           const deltaLabel = multiTent
             ? this._lbl("room_moisture_delta_tent", { growbox: entry.growbox })
             : this._lbl("room_moisture_delta");
@@ -906,33 +1217,49 @@ export class KrautControlClimateChartCard extends LitElement {
     return this._lbl(`status_${status}`);
   };
 
-  private _renderAlerts(lang: string): TemplateResult {
-    const activeReading = this._readingFor(this._metric);
+  private _computeAlertState(activeMetric: ClimateChartMetric): ActiveAlertState {
+    if (this._config.suppress_mold_alert_banner) {
+      return { sensorUnavailable: false, rhCeiling: null };
+    }
+    const activeReading = this._readingFor(activeMetric);
     const rhReading = this._readingFor("rh");
     const targets = this._widget.data?.targets;
+    const rhCeiling =
+      !rhReading.unavailable &&
+      rhReading.value !== null &&
+      targets &&
+      Number.isFinite(targets.hard_max_rh_pct) &&
+      rhReading.value > targets.hard_max_rh_pct
+        ? {
+            value: rhReading.value,
+            max: targets.hard_max_rh_pct,
+            akfCap: targets.akf_cap_active === true,
+          }
+        : null;
+    return {
+      sensorUnavailable: activeReading.unavailable,
+      rhCeiling,
+    };
+  }
+
+  private _renderAlerts(lang: string, activeMetric: ClimateChartMetric): TemplateResult {
+    const { sensorUnavailable, rhCeiling } = this._computeAlertState(activeMetric);
 
     const alerts: Array<{ tone: "danger" | "warn"; icon: string; text: string }> = [];
-    if (!this._config.suppress_mold_alert_banner && activeReading.unavailable) {
+    if (sensorUnavailable) {
       alerts.push({
         tone: "warn",
         icon: "mdi:lan-disconnect",
         text: this._lbl("alert_sensor_unavailable"),
       });
     }
-    if (
-      !this._config.suppress_mold_alert_banner &&
-      !rhReading.unavailable &&
-      rhReading.value !== null &&
-      targets &&
-      Number.isFinite(targets.hard_max_rh_pct) &&
-      rhReading.value > targets.hard_max_rh_pct
-    ) {
+    if (rhCeiling !== null) {
       alerts.push({
         tone: "danger",
         icon: "mdi:water-alert",
-        text: this._lbl(targets.akf_cap_active ? "alert_rh_ceiling" : "alert_rh_mold_ceiling", {
-          value: formatMetricValue(rhReading.value, "rh", lang),
-          max: formatMetricValue(targets.hard_max_rh_pct, "rh", lang),
+        text: this._lbl(rhCeiling.akfCap ? "alert_rh_ceiling" : "alert_rh_mold_ceiling", {
+          value: formatMetricValue(rhCeiling.value, "rh", lang),
+          max: formatMetricValue(rhCeiling.max, "rh", lang),
         }),
       });
     }
@@ -965,6 +1292,7 @@ export class KrautControlClimateChartCard extends LitElement {
   }
 
   private _buildChartAriaLabel(
+    activeMetric: ClimateChartMetric,
     lang: string,
     isLightsOn: boolean,
     isLungRoom: boolean,
@@ -972,25 +1300,25 @@ export class KrautControlClimateChartCard extends LitElement {
     targetSummary: string,
     bounds: SeriesBounds | null,
   ): string {
-    const metricName = this._metricTabLabel(this._metric, isLungRoom);
+    const metricName = this._metricTabLabel(activeMetric, isLungRoom);
     const rangeName = this._lbl(`range_${this._range}`);
     if (!bounds) {
       return `${metricName} (${rangeName})`;
     }
     const status = classifyMetricStatus(
       reading.value,
-      this._metric,
+      activeMetric,
       this._widget.data?.targets,
       isLightsOn,
       reading.unavailable,
     );
     const valStr = reading.unavailable
       ? this._lbl("unavailable_short")
-      : formatMetricValue(reading.value, this._metric, lang);
+      : formatMetricValue(reading.value, activeMetric, lang);
     const statusStr = this._statusLabelFor(status);
     const valueSummary = statusStr ? `${valStr} (${statusStr})` : valStr;
-    const minStr = formatMetricValue(bounds.min, this._metric, lang);
-    const maxStr = formatMetricValue(bounds.max, this._metric, lang);
+    const minStr = formatMetricValue(bounds.min, activeMetric, lang);
+    const maxStr = formatMetricValue(bounds.max, activeMetric, lang);
     if (!targetSummary) {
       return this._lbl("aria_chart_no_target", {
         metric: metricName,
@@ -1010,61 +1338,181 @@ export class KrautControlClimateChartCard extends LitElement {
     });
   }
 
+  private _renderUnloaded(showHeader: boolean, metaError: string | null): TemplateResult {
+    if (metaError) {
+      return html`
+        <ha-card>
+          ${renderCardErrorBox({
+            message: metaError,
+            retryLabel: this._lbl("retry"),
+            onRetry: this._onRetryClick,
+            extraClass: "cc-error",
+          })}
+        </ha-card>
+      `;
+    }
+    if (this._widget.loading) {
+      return html`
+        <ha-card>
+          ${
+            showHeader
+              ? renderCardHeader({
+                  icon: "mdi:chart-bell-curve-cumulative",
+                  title: this._lbl("heading"),
+                })
+              : nothing
+          }
+          <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
+            <div class="cc-skel-tabs">
+              <div class="kc-skel-box cc-skel-tab"></div>
+              <div class="kc-skel-box cc-skel-tab"></div>
+              <div class="kc-skel-box cc-skel-tab"></div>
+            </div>
+            <div class="kc-skel-row">
+              <div class="kc-skel-box" style="width: 46%;"></div>
+              <div class="kc-skel-box" style="width: 34%; height: 28px;"></div>
+            </div>
+            <div class="kc-skel-box cc-skel-bullet"></div>
+            <div class="kc-skel-box cc-skel-plot"></div>
+          </div>
+        </ha-card>
+      `;
+    }
+    return html`
+      <ha-card>
+        ${renderCardEmptyState({ icon: "mdi:chart-line", message: this._lbl("loading") })}
+      </ha-card>
+    `;
+  }
+
+  private _renderHeaderBadges(
+    meta: ClimateTargetsPayload,
+    isLungRoom: boolean,
+  ): TemplateResult | typeof nothing {
+    const phaseLabel = trimmedStr(meta.phase_label);
+    const phaseEntityId = readOwnEntityId(meta.entities, "phase");
+    if (phaseLabel) {
+      if (phaseEntityId) {
+        return html`
+          <button
+            type="button"
+            class="kc-badge cc-phase-btn"
+            title=${this._lbl("open_phase_details")}
+            @click=${() => dispatchMoreInfo(this, phaseEntityId)}
+          >
+            <span>${phaseLabel}</span>
+            <ha-icon
+              class="kc-drill-icon"
+              icon="mdi:open-in-new"
+              aria-hidden="true"
+            ></ha-icon>
+          </button>
+        `;
+      }
+      return html`<span class="kc-badge cc-phase-badge">${phaseLabel}</span>`;
+    }
+    const roomName = trimmedStr(meta.room_name);
+    if (isLungRoom && roomName) {
+      return html`<span class="kc-badge cc-phase-badge">${roomName}</span>`;
+    }
+    return nothing;
+  }
+
+  private _renderMetricTabs(
+    available: readonly AvailableMetric[],
+    activeMetric: ClimateChartMetric,
+    meta: ClimateTargetsPayload,
+    isLungRoom: boolean,
+    isLightsOn: boolean,
+    lang: string,
+  ): TemplateResult {
+    const availMetrics = available.map((entry) => entry.metric);
+    return html`
+      <div
+        class="cc-tabs"
+        role="tablist"
+        aria-label=${this._lbl("aria_metrics")}
+        @keydown=${(e: KeyboardEvent) => this._handleTabsKeydown(e, availMetrics)}
+      >
+        ${available.map(({ metric: m }) => {
+          const reading = this._readingFor(m);
+          const status = classifyMetricStatus(
+            reading.value,
+            m,
+            meta.targets,
+            isLightsOn,
+            reading.unavailable,
+          );
+          const active = activeMetric === m;
+          const tabLabel = this._metricTabLabel(m, isLungRoom);
+          const statusTitle = this._statusLabelFor(status);
+          const accent = readOwnRecordValue(METRIC_COLORS, m, METRIC_COLORS.vpd);
+          const metricIcon = readOwnRecordValue(METRIC_ICONS, m, METRIC_ICONS.vpd);
+          return html`
+            <button
+              type="button"
+              id="cc-tab-${m}"
+              role="tab"
+              class="cc-tab ${active ? "is-active" : ""}"
+              style="--cc-accent:${accent}"
+              aria-selected=${active ? "true" : "false"}
+              aria-controls="cc-panel"
+              tabindex=${active ? "0" : "-1"}
+              data-metric=${m}
+              @click=${() => this._selectMetric(m)}
+            >
+              <span class="cc-tab-top">
+                <span class="cc-tab-label">
+                  <ha-icon
+                    class="cc-tab-icon"
+                    icon=${metricIcon}
+                    aria-hidden="true"
+                  ></ha-icon>
+                  <span class="cc-tab-name">${tabLabel}</span>
+                </span>
+                ${
+                  status !== "neutral"
+                    ? html`
+                      <span
+                        class="cc-status-ind is-${status}"
+                        title=${statusTitle}
+                        aria-hidden="true"
+                      >
+                        <ha-icon
+                          icon=${readOwnRecordValue(STATUS_ICONS, status, STATUS_ICONS.unavailable)}
+                          aria-hidden="true"
+                        ></ha-icon>
+                      </span>
+                    `
+                    : nothing
+                }
+              </span>
+              <span class="cc-tab-val ${reading.unavailable ? "is-unavailable" : ""}">
+                ${
+                  reading.unavailable
+                    ? this._lbl("unavailable_short")
+                    : formatMetricValue(reading.value, m, lang)
+                }
+              </span>
+              ${statusTitle ? html`<span class="kc-sr-only">${statusTitle}</span>` : nothing}
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
   protected override render(): TemplateResult {
     // Reference `_liveTick` so live sensor state changes trigger tab readout updates.
     void this._liveTick;
     const showHeader = this._config.show_header !== false;
     const meta = this._widget.data;
-    const lang = this._config.language
-      ? this._resolvedLang()
-      : meta?.language || this._resolvedLang();
+    const explicitLang = trimmedStr(this._config.language);
+    const lang = explicitLang || trimmedStr(meta?.language) || this._resolvedLang();
     const metaError = this._widget.error;
 
     if (!meta) {
-      if (metaError) {
-        return html`
-          <ha-card>
-            ${renderCardErrorBox({
-              message: metaError,
-              retryLabel: this._lbl("retry"),
-              onRetry: this._onRetryClick,
-              extraClass: "cc-error",
-            })}
-          </ha-card>
-        `;
-      }
-      if (this._widget.loading) {
-        return html`
-          <ha-card>
-            ${
-              showHeader
-                ? renderCardHeader({
-                    icon: "mdi:chart-bell-curve-cumulative",
-                    title: this._lbl("heading"),
-                  })
-                : nothing
-            }
-            <div class="kc-skeleton" aria-busy="true" aria-label=${this._lbl("loading")}>
-              <div class="cc-skel-tabs">
-                <div class="kc-skel-box cc-skel-tab"></div>
-                <div class="kc-skel-box cc-skel-tab"></div>
-                <div class="kc-skel-box cc-skel-tab"></div>
-              </div>
-              <div class="kc-skel-row">
-                <div class="kc-skel-box" style="width: 46%;"></div>
-                <div class="kc-skel-box" style="width: 34%; height: 28px;"></div>
-              </div>
-              <div class="kc-skel-box cc-skel-bullet"></div>
-              <div class="kc-skel-box cc-skel-plot"></div>
-            </div>
-          </ha-card>
-        `;
-      }
-      return html`
-        <ha-card>
-          ${renderCardEmptyState({ icon: "mdi:chart-line", message: this._lbl("loading") })}
-        </ha-card>
-      `;
+      return this._renderUnloaded(showHeader, metaError);
     }
 
     if (!meta.found) {
@@ -1072,15 +1520,16 @@ export class KrautControlClimateChartCard extends LitElement {
         <ha-card>
           ${renderCardEmptyState({
             icon: "mdi:information-outline",
-            message: meta.empty_message || this._lbl("empty_growbox"),
+            message: trimmedStr(meta.empty_message) || this._lbl("empty_growbox"),
           })}
         </ha-card>
       `;
     }
 
     const isLungRoom = this._isLungRoom();
-    const avail = this._availableMetrics();
-    if (avail.length === 0) {
+    const available = this._availableMetrics();
+    const activeEntry = resolveActiveMetric(available, this._metric);
+    if (activeEntry === null) {
       return html`
         <ha-card>
           ${renderCardEmptyState({
@@ -1091,16 +1540,16 @@ export class KrautControlClimateChartCard extends LitElement {
       `;
     }
 
+    const activeMetric = activeEntry.metric;
+    const activeEntityId = activeEntry.entityId;
     const isLightsOn = meta.photoperiod?.is_lights_on ?? true;
-    const targetSummary = this._renderTargetSummary(lang, isLungRoom);
+    const targetSummary = this._renderTargetSummary(activeMetric, lang, isLungRoom);
     const summaryText =
-      targetSummary || (isLungRoom && this._metric === "vpd" ? this._lbl("tab_air_vpd") : "");
-    const activeReading = this._readingFor(this._metric);
-    const activeEntityId = meta.entities?.[this._metric] ?? null;
-    const phaseEntityId = meta.entities?.phase ?? null;
-    const points = this._effectiveSeries();
+      targetSummary || (isLungRoom && activeMetric === "vpd" ? this._lbl("tab_air_vpd") : "");
+    const activeReading = this._readingFor(activeMetric);
+    const { points, segments } = this._effectivePlotData(activeMetric);
     const bounds = computeSeriesBounds(points);
-    const plotMetric = points.length > 0 ? this._seriesMetric : this._metric;
+    const plotMetric = points.length > 0 ? this._seriesMetric : activeMetric;
     const plotRange = points.length > 0 ? this._seriesRange : this._range;
 
     return html`
@@ -1110,207 +1559,120 @@ export class KrautControlClimateChartCard extends LitElement {
             ? renderCardHeader({
                 icon: "mdi:chart-bell-curve-cumulative",
                 title: this._lbl("heading"),
-                badges: meta.phase_label
-                  ? phaseEntityId
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-badge cc-phase-btn"
-                        title=${this._lbl("open_phase_details")}
-                        @click=${() => dispatchMoreInfo(this, phaseEntityId)}
-                      >
-                        <span>${meta.phase_label}</span>
-                        <ha-icon
-                          class="kc-drill-icon"
-                          icon="mdi:open-in-new"
-                          aria-hidden="true"
-                        ></ha-icon>
-                      </button>
-                    `
-                    : html`<span class="kc-badge cc-phase-badge">${meta.phase_label}</span>`
-                  : isLungRoom && meta.room_name
-                    ? html`<span class="kc-badge cc-phase-badge">${meta.room_name}</span>`
-                    : nothing,
+                badges: this._renderHeaderBadges(meta, isLungRoom),
               })
             : nothing
         }
 
-        ${this._renderAlerts(lang)}
-
-        <div
-          class="cc-tabs"
-          role="tablist"
-          aria-label=${this._lbl("aria_metrics")}
-          @keydown=${(e: KeyboardEvent) => this._handleTabsKeydown(e, avail)}
-        >
-          ${avail.map((m) => {
-            const reading = this._readingFor(m);
-            const status = classifyMetricStatus(
-              reading.value,
-              m,
-              meta.targets,
-              isLightsOn,
-              reading.unavailable,
-            );
-            const active = this._metric === m;
-            const tabLabel = this._metricTabLabel(m, isLungRoom);
-            const statusTitle = this._statusLabelFor(status);
-            return html`
-              <button
-                type="button"
-                id="cc-tab-${m}"
-                role="tab"
-                class="cc-tab ${active ? "is-active" : ""}"
-                style="--cc-accent:${METRIC_COLORS[m]}"
-                aria-selected=${active ? "true" : "false"}
-                aria-controls="cc-panel"
-                tabindex=${active ? "0" : "-1"}
-                data-metric=${m}
-                @click=${() => this._selectMetric(m)}
-              >
-                <span class="cc-tab-top">
-                  <span class="cc-tab-label">
-                    <ha-icon
-                      class="cc-tab-icon"
-                      icon=${METRIC_ICONS[m]}
-                      aria-hidden="true"
-                    ></ha-icon>
-                    <span class="cc-tab-name">${tabLabel}</span>
-                  </span>
-                  ${
-                    status !== "neutral"
-                      ? html`
-                        <span
-                          class="cc-status-ind is-${status}"
-                          title=${statusTitle}
-                          aria-hidden="true"
-                        >
-                          <ha-icon icon=${STATUS_ICONS[status]} aria-hidden="true"></ha-icon>
-                        </span>
-                      `
-                      : nothing
-                  }
-                </span>
-                <span class="cc-tab-val ${reading.unavailable ? "is-unavailable" : ""}">
-                  ${
-                    reading.unavailable
-                      ? this._lbl("unavailable_short")
-                      : formatMetricValue(reading.value, m, lang)
-                  }
-                </span>
-                ${statusTitle ? html`<span class="kc-sr-only">${statusTitle}</span>` : nothing}
-              </button>
-            `;
-          })}
-        </div>
+        ${this._renderAlerts(lang, activeMetric)}
+        ${this._renderMetricTabs(available, activeMetric, meta, isLungRoom, isLightsOn, lang)}
 
         <div
           id="cc-panel"
           class="cc-panel"
           role="tabpanel"
-          aria-labelledby="cc-tab-${this._metric}"
+          aria-labelledby="cc-tab-${activeMetric}"
         >
-        <div class="cc-toolbar">
-          <div class="cc-meta-col">
-            <span class="cc-target-summary">${
-              summaryText
-                ? html`<span>${summaryText}</span><kc-tooltip .text=${this._metricTipText(isLungRoom)} .label=${this._metricTabLabel(this._metric, isLungRoom)}></kc-tooltip>`
-                : nothing
-            }</span>
-            <span class="cc-window-span">${
-              bounds && this._seriesMetric === this._metric
-                ? this._lbl("window_span", {
-                    range: this._lbl(`range_${this._seriesRange}`),
-                    band: formatBandShort([bounds.min, bounds.max], this._metric, lang),
-                  })
-                : nothing
-            }</span>
-          </div>
-
-          <div class="cc-controls">
-            <div
-              class="kc-segmented cc-ranges"
-              role="group"
-              aria-label=${this._lbl("aria_range")}
-            >
-              ${(["6h", "24h", "7d"] as const).map((r) => {
-                const active = this._range === r;
-                return html`
-                  <button
-                    type="button"
-                    class="kc-seg-btn cc-range-btn ${active ? "is-active" : ""}"
-                    aria-pressed=${active ? "true" : "false"}
-                    data-range=${r}
-                    @click=${() => this._selectRange(r)}
-                  >
-                    ${this._lbl(`range_${r}`)}
-                  </button>
-                `;
-              })}
+          <div class="cc-toolbar">
+            <div class="cc-meta-col">
+              <span class="cc-target-summary">${
+                summaryText
+                  ? html`<span>${summaryText}</span><kc-tooltip .text=${this._metricTipText(activeMetric, isLungRoom)} .label=${this._metricTabLabel(activeMetric, isLungRoom)}></kc-tooltip>`
+                  : nothing
+              }</span>
+              <span class="cc-window-span">${
+                bounds && this._seriesMetric === activeMetric
+                  ? this._lbl("window_span", {
+                      range: this._lbl(`range_${this._seriesRange}`),
+                      band: formatBandShort([bounds.min, bounds.max], activeMetric, lang),
+                    })
+                  : nothing
+              }</span>
             </div>
-            ${
-              activeEntityId
-                ? html`
-                  <button
-                    type="button"
-                    class="kc-icon-btn cc-more-info-btn"
-                    title=${this._lbl("open_details")}
-                    aria-label=${this._lbl("open_details")}
-                    @click=${() => dispatchMoreInfo(this, activeEntityId)}
-                  >
-                    <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
-                  </button>
-                `
-                : nothing
-            }
+
+            <div class="cc-controls">
+              <div
+                class="kc-segmented cc-ranges"
+                role="group"
+                aria-label=${this._lbl("aria_range")}
+              >
+                ${(["6h", "24h", "7d"] as const).map((r) => {
+                  const active = this._range === r;
+                  return html`
+                    <button
+                      type="button"
+                      class="kc-seg-btn cc-range-btn ${active ? "is-active" : ""}"
+                      aria-pressed=${active ? "true" : "false"}
+                      data-range=${r}
+                      @click=${() => this._selectRange(r)}
+                    >
+                      ${this._lbl(`range_${r}`)}
+                    </button>
+                  `;
+                })}
+              </div>
+              <button
+                type="button"
+                class="kc-icon-btn cc-more-info-btn"
+                title=${this._lbl("open_details")}
+                aria-label=${this._lbl("open_details")}
+                @click=${() => dispatchMoreInfo(this, activeEntityId)}
+              >
+                <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
+              </button>
+            </div>
           </div>
-        </div>
 
-        ${renderBulletGauge({
-          metric: this._metric,
-          metricLabel: this._metricTabLabel(this._metric, isLungRoom),
-          lang,
-          isLightsOn,
-          reading: activeReading,
-          targets: meta.targets,
-          lbl: this._lbl,
-          statusLabelFor: this._statusLabelFor,
-        })}
-
-        ${renderClimatePlotStage({
-          meta,
-          lang,
-          activeMetric: this._metric,
-          plotMetric,
-          plotRange,
-          points,
-          startMs: this._seriesWindowStartMs,
-          endMs: this._effectiveEndMs(points),
-          plotProbes: this._probesForMetric(plotMetric),
-          probeSeries: this._probeSeries,
-          showSensors: this._showSensors,
-          loadingSeries: this._loadingSeries,
-          recorderUnavailable: this._recorderUnavailable,
-          seriesError: this._seriesError ?? metaError,
-          hoverIdx: this._hoverIdx,
-          hoverViaKeyboard: this._hoverViaKeyboard,
-          chartAriaLabel: this._buildChartAriaLabel(
+          ${renderBulletGauge({
+            metric: activeMetric,
+            metricLabel: this._metricTabLabel(activeMetric, isLungRoom),
             lang,
             isLightsOn,
-            isLungRoom,
-            activeReading,
-            targetSummary,
-            this._seriesMetric === this._metric ? bounds : null,
-          ),
-          lbl: this._lbl,
-          onRetry: this._onRetryClick,
-          onPointer: this._handlePointer,
-          onKeydown: this._handlePlotKeydown,
-          onClearHover: this._clearHover,
-          onToggleSensors: this._toggleSensors,
-        })}
+            reading: activeReading,
+            targets: meta.targets,
+            lbl: this._lbl,
+            statusLabelFor: this._statusLabelFor,
+          })}
 
-        ${this._renderRoomDiagnostics(meta.room_diagnostics, lang)}
+          ${renderClimatePlotStage({
+            meta,
+            lang,
+            activeMetric,
+            plotMetric,
+            plotRange,
+            points,
+            segments,
+            startMs: this._seriesWindowStartMs,
+            endMs: this._effectiveEndMs(points),
+            plotProbes: this._probesForMetric(plotMetric),
+            probeSeries: this._probeSeries,
+            probeSegments: this._probeSegments,
+            showSensors: this._showSensors,
+            loadingSeries: this._loadingSeries,
+            recorderUnavailable: this._recorderUnavailable,
+            seriesError: this._seriesError ?? metaError,
+            hoverIdx: this._hoverIdx,
+            hoverViaKeyboard: this._hoverViaKeyboard,
+            chartAriaLabel: this._buildChartAriaLabel(
+              activeMetric,
+              lang,
+              isLightsOn,
+              isLungRoom,
+              activeReading,
+              targetSummary,
+              this._seriesMetric === activeMetric && this._seriesRange === this._range
+                ? bounds
+                : null,
+            ),
+            lbl: this._lbl,
+            onRetry: this._onRetryClick,
+            onPointer: this._handlePointer,
+            onKeydown: this._handlePlotKeydown,
+            onClearHover: this._clearHover,
+            onToggleSensors: this._toggleSensors,
+          })}
+
+          ${this._renderRoomDiagnostics(meta.room_diagnostics, lang)}
         </div>
       </ha-card>
     `;

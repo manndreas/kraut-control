@@ -11,16 +11,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
+from ..coercion import opt_str
 from ..persistence import LastRunSummary, StoredGrowboxState
+
+__all__ = [
+    "ACTIVE_RUN_SELECTOR",
+    "ResolvedRunTarget",
+    "RunRepository",
+    "normalize_run_selector",
+    "runs_of",
+]
 
 ACTIVE_RUN_SELECTOR: Final = "current"
 
 
 def normalize_run_selector(run_id: str | None) -> str | None:
     """Normalize an optional user/UI run selector to stripped lowercase, or ``None``."""
-    if isinstance(run_id, str) and run_id.strip():
-        return run_id.strip().lower()
-    return None
+    cleaned = opt_str(run_id)
+    return cleaned.lower() if cleaned is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +46,15 @@ class RunRepository:
 
     def __init__(self, state: StoredGrowboxState) -> None:
         self._state = state
+
+    def _current_run_key(self) -> str | None:
+        return normalize_run_selector(self._state.current_run_id)
+
+    def _find_archived_by_key(self, key: str) -> LastRunSummary | None:
+        for run in reversed(self._state.run_history):
+            if normalize_run_selector(run.run_id) == key:
+                return run
+        return None
 
     @property
     def archived(self) -> list[LastRunSummary]:
@@ -61,21 +78,24 @@ class RunRepository:
             raise LookupError("no archived run")
         return latest
 
-    def find_archived(self, run_id: str) -> LastRunSummary | None:
+    def find_archived(self, run_id: str | None) -> LastRunSummary | None:
         """Look up the most recent archived run by ID (case-insensitive)."""
-        key = run_id.strip().lower()
-        for run in reversed(self._state.run_history):
-            if run.run_id.strip().lower() == key:
-                return run
-        return None
+        key = normalize_run_selector(run_id)
+        if key is None:
+            return None
+        return self._find_archived_by_key(key)
 
     @property
     def current_already_archived(self) -> bool:
-        """True during Drying/Curing, when the active run id is already archived."""
+        """True when the latest archived run matches the active ``current_run_id``."""
+        # Inspect only the tail (last_run_summary): post-harvest lifecycle callers pair this
+        # guard with require_latest_archived() / update_latest_archived_run().
+        cur_key = self._current_run_key()
         latest = self._state.last_run_summary
         return (
-            latest is not None
-            and latest.run_id.strip().lower() == self._state.current_run_id.strip().lower()
+            cur_key is not None
+            and latest is not None
+            and normalize_run_selector(latest.run_id) == cur_key
         )
 
     def resolve_selector(
@@ -86,24 +106,21 @@ class RunRepository:
     ) -> ResolvedRunTarget | None:
         """Resolve a selector token to the active run or a matching archived run.
 
-        ``None`` and ``"current"`` always select the active run. When ``prefer_archived_on_id``
-        is True (UI dropdown / exports), a plain ``run_id`` matches an archived run before
-        falling back to ``current_run_id`` so post-harvest archives stay addressable.
+        ``None``, blank strings, and ``"current"`` always select the active run. When
+        ``prefer_archived_on_id`` is True (UI dropdown / exports), a plain ``run_id`` matches
+        an archived run before falling back to ``current_run_id`` so post-harvest archives
+        stay addressable.
         """
         req = normalize_run_selector(run_id)
         if req is None or req == ACTIVE_RUN_SELECTOR:
             return ResolvedRunTarget(is_active=True)
-        cur_lower = self._state.current_run_id.strip().lower()
-        if prefer_archived_on_id:
-            if (arch := self.find_archived(req)) is not None:
-                return ResolvedRunTarget(is_active=False, archived=arch)
-            if req == cur_lower:
-                return ResolvedRunTarget(is_active=True)
-            return None
-        if req == cur_lower:
+        is_current = req == self._current_run_key()
+        if is_current and not prefer_archived_on_id:
             return ResolvedRunTarget(is_active=True)
-        if (arch := self.find_archived(req)) is not None:
+        if (arch := self._find_archived_by_key(req)) is not None:
             return ResolvedRunTarget(is_active=False, archived=arch)
+        if is_current:
+            return ResolvedRunTarget(is_active=True)
         return None
 
     def resolve_search_order(
@@ -112,23 +129,23 @@ class RunRepository:
     ) -> tuple[bool, tuple[LastRunSummary, ...]]:
         """Return ``(search_active, archived_candidates)`` for locating an item by selector.
 
-        - ``None``: search active run first, then all archived runs (newest first).
+        - ``None`` or blank: search active run first, then all archived runs (newest first).
         - ``"current"``: search active run only.
         - Active ``current_run_id``: search active run, falling through to its post-harvest
           archive if one exists.
         - Any other ID: search that archived run only (raises ``KeyError`` if unknown).
         """
-        req = normalize_run_selector(run_id)
-        if req is None:
+        raw = opt_str(run_id)
+        if raw is None:
             return True, tuple(reversed(self._state.run_history))
+        req = raw.lower()
         if req == ACTIVE_RUN_SELECTOR:
             return True, ()
-        if req == self._state.current_run_id.strip().lower():
-            arch = self.find_archived(req)
+        arch = self._find_archived_by_key(req)
+        if req == self._current_run_key():
             return True, ((arch,) if arch is not None else ())
-        arch = self.find_archived(req)
         if arch is None:
-            raise KeyError(run_id or "")
+            raise KeyError(raw)
         return False, (arch,)
 
 

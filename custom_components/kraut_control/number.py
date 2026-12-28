@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from types import MappingProxyType
+from typing import Final
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -29,19 +30,43 @@ from .advisors.capabilities import (
     has_variable_circulation_fan,
     has_variable_exhaust_fan,
 )
+from .coercion import opt_str, strict_finite_float
 from .coercion import safe_float as _safe_float
-from .coercion import strict_finite_float
 from .const import CONF_ROOM_VENTILATION_ENTITY, DOMAIN
 from .coordinator import KrautControlCoordinator
 from .entity import KrautControlOptionEntity
 from .models import KrautControlConfigEntry
 from .settings_catalog import SETTING_DEFINITIONS_BY_KEY, get_numeric_bounds, get_setting_spec
 
-PARALLEL_UPDATES = 0
+__all__ = [
+    "LUNG_ROOM_NUMBER_DESCRIPTIONS",
+    "NUMBER_DESCRIPTIONS",
+    "PARALLEL_UPDATES",
+    "KrautControlConfigNumber",
+    "KrautControlNumberDescription",
+    "async_setup_entry",
+]
+
+PARALLEL_UPDATES: Final = 0
+
+
+def _clamp_to_bounds(
+    value: float,
+    *,
+    min_value: float | None,
+    max_value: float | None,
+) -> float:
+    """Clamp finite ``value`` to optional finite bounds and canonicalize ``-0.0``."""
+    clamped = value
+    if (lower := strict_finite_float(min_value)) is not None:
+        clamped = max(lower, clamped)
+    if (upper := strict_finite_float(max_value)) is not None:
+        clamped = min(upper, clamped)
+    return clamped + 0.0
 
 
 def _validate_and_clamp_number(
-    value: Any,
+    value: object,
     *,
     entity_key: str,
     min_value: float | None,
@@ -55,35 +80,40 @@ def _validate_and_clamp_number(
             translation_key="invalid_numeric_value",
             translation_placeholders={"entity": entity_key},
         )
-    if min_value is not None:
-        val = max(float(min_value), val)
-    if max_value is not None:
-        val = min(float(max_value), val)
-    return val
+    return _clamp_to_bounds(val, min_value=min_value, max_value=max_value)
+
+
+def _always_supported(_coordinator: KrautControlCoordinator) -> bool:
+    """Default capability gate for unconditionally created number entities."""
+    return True
 
 
 @dataclass(frozen=True, kw_only=True)
 class KrautControlNumberDescription(NumberEntityDescription):
-    """Declarative ``EntityCategory.CONFIG`` number setting stored in ``entry.options``."""
+    """Declarative ``EntityCategory.CONFIG`` number setting backed by options or Lung Room."""
 
     option_key: str
     default_value: float
-    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True
+    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
 
 
 def _has_lung_room_ventilation(coordinator: KrautControlCoordinator) -> bool:
-    return bool(
-        coordinator.lung_room_subentry is not None
-        and coordinator.lung_room_subentry.data.get(CONF_ROOM_VENTILATION_ENTITY)
+    """Return True when the Lung Room configures a non-empty ventilation entity."""
+    lung_sub = coordinator.lung_room_subentry
+    return (
+        lung_sub is not None
+        and opt_str(lung_sub.data.get(CONF_ROOM_VENTILATION_ENTITY)) is not None
     )
 
 
-_CATALOG_UNIT_TO_HA: Final[dict[str | None, str | None]] = {
-    "°C": UnitOfTemperature.CELSIUS,
-    "kPa": UnitOfPressure.KPA,
-    "min": UnitOfTime.MINUTES,
-    "%": PERCENTAGE,
-}
+_CATALOG_UNIT_TO_HA: Final[Mapping[str | None, str | None]] = MappingProxyType(
+    {
+        "°C": UnitOfTemperature.CELSIUS,
+        "kPa": UnitOfPressure.KPA,
+        "min": UnitOfTime.MINUTES,
+        "%": PERCENTAGE,
+    }
+)
 
 
 def _catalog_number(
@@ -92,7 +122,7 @@ def _catalog_number(
     mode: NumberMode,
     device_class: NumberDeviceClass | None = None,
     entity_registry_enabled_default: bool = True,
-    capability_fn: Callable[[KrautControlCoordinator], bool] = lambda _c: True,
+    capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported,
 ) -> KrautControlNumberDescription:
     """Build a number description deriving option key, unit, default, and bounds from catalog."""
     defn = SETTING_DEFINITIONS_BY_KEY[key]
@@ -102,7 +132,7 @@ def _catalog_number(
         key=key,
         translation_key=key,
         option_key=spec.option_key,
-        default_value=float(spec.default),
+        default_value=float(spec.default) + 0.0,
         device_class=device_class,
         native_unit_of_measurement=_CATALOG_UNIT_TO_HA.get(defn.unit, defn.unit),
         native_min_value=min_val,
@@ -115,7 +145,7 @@ def _catalog_number(
     )
 
 
-NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
+NUMBER_DESCRIPTIONS: Final[tuple[KrautControlNumberDescription, ...]] = (
     _catalog_number(
         "day_temp_offset",
         device_class=NumberDeviceClass.TEMPERATURE_DELTA,
@@ -176,6 +206,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
         mode=NumberMode.SLIDER,
         capability_fn=has_variable_circulation_fan,
     ),
+    # Pass has_dimmable_grow_light unwrapped: entity_cleanup matches it by identity.
     _catalog_number(
         "max_light_intensity",
         mode=NumberMode.SLIDER,
@@ -190,7 +221,7 @@ NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
 )
 
 
-LUNG_ROOM_NUMBER_DESCRIPTIONS: tuple[KrautControlNumberDescription, ...] = (
+LUNG_ROOM_NUMBER_DESCRIPTIONS: Final[tuple[KrautControlNumberDescription, ...]] = (
     _catalog_number("lung_room_max_rh", mode=NumberMode.SLIDER),
     _catalog_number(
         "lung_room_min_temp",
@@ -269,8 +300,14 @@ class KrautControlConfigNumber(KrautControlOptionEntity, NumberEntity):
 
     @property
     def native_value(self) -> float:
-        """Return the current configured value."""
-        return _safe_float(self._read_raw_value(), self.entity_description.default_value)
+        """Return the current configured value, clamped to entity bounds."""
+        desc = self.entity_description
+        val = _safe_float(self._read_raw_value(), desc.default_value)
+        return _clamp_to_bounds(
+            val,
+            min_value=desc.native_min_value,
+            max_value=desc.native_max_value,
+        )
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist the updated tuning value and trigger an evaluation tick."""

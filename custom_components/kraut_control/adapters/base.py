@@ -9,12 +9,13 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Final, Literal
+from typing import Final, Literal
 
 from homeassistant.core import Context, HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.helpers import entity_registry as er
 
-from ..coercion import is_strict_int
+from ..coercion import clamp_finite_float, is_finite_number, is_strict_int, opt_str
 from ..const import (
     DEFAULT_COMMAND_MIN_INTERVAL_SECONDS,
     DEFAULT_LEVEL_DEADBAND_PCT,
@@ -27,6 +28,7 @@ from ..engine.models import (
     PriorityTier,
 )
 from ..entity_state import (
+    is_missing_or_unavailable,
     is_state_unavailable,
     live_state,
     power_watts_from_state,
@@ -37,9 +39,18 @@ from .override import ManualOverrideTracker
 
 _LOGGER = logging.getLogger(__name__)
 
+_DEFAULT_DISPATCH_TIMEOUT_FALLBACK_SECONDS: Final = 15.0
 _DISPATCH_BACKOFF_BASE_SECONDS: Final = 30.0
 _DISPATCH_BACKOFF_MAX_SECONDS: Final = 120.0
 _BEST_EFFORT_STEP_MAX_TIMEOUT_SECONDS: Final = 3.0
+
+
+def _service_call_timeout_seconds() -> float:
+    """Return a non-negative finite outer dispatch timeout derived from module config."""
+    raw = DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS
+    if not is_finite_number(raw):
+        return _DEFAULT_DISPATCH_TIMEOUT_FALLBACK_SECONDS
+    return max(0.0, float(raw))
 
 
 def best_effort_step_timeout_seconds() -> float:
@@ -50,20 +61,36 @@ def best_effort_step_timeout_seconds() -> float:
     a shorter inner deadline guarantees a local ``TimeoutError`` and leaves time budget
     for the mandatory safety shutoff (mains relay off / speed 0).
     """
-    return min(_BEST_EFFORT_STEP_MAX_TIMEOUT_SECONDS, DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS / 3.0)
+    return min(_BEST_EFFORT_STEP_MAX_TIMEOUT_SECONDS, _service_call_timeout_seconds() / 3.0)
 
 
 type UiCapabilityKind = Literal["binary", "variable", "humidity", "temperature"]
 
 
 def _registry_supported_features(hass: HomeAssistant, entity_id: str) -> int | None:
-    """Read integer ``supported_features`` from the entity registry when available."""
-    from homeassistant.helpers import entity_registry as er
-
+    """Read non-negative ``supported_features`` from the entity registry when available."""
     reg_entry = er.async_get(hass).async_get(entity_id)
-    if reg_entry is not None and is_strict_int(reg_entry.supported_features):
-        return reg_entry.supported_features
+    if reg_entry is not None:
+        raw = reg_entry.supported_features
+        # Reject negative sentinels (e.g. -1) whose two's-complement bits match every flag.
+        if is_strict_int(raw) and raw >= 0:
+            return int(raw)
     return None
+
+
+def _resolve_supported_features(
+    hass: HomeAssistant,
+    entity_id: str,
+    state: State | None,
+) -> int | None:
+    """Return non-negative ``supported_features`` from ``state`` or entity registry."""
+    if state is not None and not is_state_unavailable(state):
+        return supported_features(state)
+    if state is not None:
+        raw = state.attributes.get("supported_features")
+        if is_strict_int(raw) and raw >= 0:
+            return int(raw)
+    return _registry_supported_features(hass, entity_id)
 
 
 def variable_if_feature(
@@ -76,17 +103,16 @@ def variable_if_feature(
 ) -> UiCapabilityKind:
     """Classify an entity as ``variable`` when ``feature_flag`` or ``attr_fallback`` is present."""
     state: State | None = hass.states.get(entity_id)
-    if state is None:
-        reg_features = _registry_supported_features(hass, entity_id)
-        if reg_features is not None:
-            return "variable" if bool(reg_features & feature_flag) else "binary"
-        return missing_default
-    features = supported_features(state)
-    has_feature = bool(features & feature_flag)
+    has_attr = (
+        state is not None
+        and attr_fallback is not None
+        and state.attributes.get(attr_fallback) is not None
+    )
+    features = _resolve_supported_features(hass, entity_id, state)
+    if features is None:
+        return "variable" if has_attr else missing_default
     # Some integrations omit supported_features flags while still reporting position/percentage.
-    if attr_fallback is not None:
-        has_feature = has_feature or (state.attributes.get(attr_fallback) is not None)
-    return "variable" if has_feature else "binary"
+    return "variable" if (bool(features & feature_flag) or has_attr) else "binary"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +123,30 @@ class WriteGuardConfig:
     level_deadband_pct: float = DEFAULT_LEVEL_DEADBAND_PCT
     failure_backoff_base_s: float | None = None
     failure_backoff_max_s: float = _DISPATCH_BACKOFF_MAX_SECONDS
+
+    def __post_init__(self) -> None:
+        # Normalize non-finite or out-of-range settings so guards never NaN-bypass or freeze.
+        object.__setattr__(
+            self,
+            "min_command_interval_s",
+            clamp_finite_float(self.min_command_interval_s, minimum=0.0),
+        )
+        object.__setattr__(
+            self,
+            "level_deadband_pct",
+            clamp_finite_float(self.level_deadband_pct, minimum=0.0, maximum=100.0),
+        )
+        if self.failure_backoff_base_s is not None:
+            object.__setattr__(
+                self,
+                "failure_backoff_base_s",
+                clamp_finite_float(self.failure_backoff_base_s, minimum=0.0),
+            )
+        object.__setattr__(
+            self,
+            "failure_backoff_max_s",
+            clamp_finite_float(self.failure_backoff_max_s, minimum=0.0),
+        )
 
 
 DEFAULT_WRITE_GUARD = WriteGuardConfig()
@@ -135,9 +185,9 @@ class HardwareAdapter(ABC):
         self._actuator_id = actuator_id
         self._role = role
         self._override_tracker = override_tracker
-        self._power_sensor_entity_id = power_sensor_entity_id
+        self._power_sensor_entity_id = opt_str(power_sensor_entity_id)
         self._power_sensor_shared = power_sensor_shared
-        self._display_name = display_name.strip() if display_name and display_name.strip() else None
+        self._display_name = opt_str(display_name)
         self._write_guard = write_guard
         self._monotonic = monotonic_fn
         self._last_write_monotonic: float | None = None
@@ -149,6 +199,7 @@ class HardwareAdapter(ABC):
         self._active_dispatch_context: Context | None = None
         self._in_dispatch: bool = False
         self._pending_before_dispatch: Callable[[Context], None] | None = None
+        self._dispatch_lock = asyncio.Lock()
 
         # Subclasses must assign entity IDs before super().__init__() so watched_entity_ids works.
         if self._override_tracker is not None:
@@ -252,6 +303,141 @@ class HardwareAdapter(ABC):
             is_binary=self.ui_capability_kind() == "binary",
         )
 
+    def _now_monotonic(self) -> float | None:
+        """Return current monotonic seconds, or ``None`` if non-finite."""
+        now = self._monotonic()
+        return float(now) if is_finite_number(now) else None
+
+    def _check_override_gates(
+        self,
+        command: ActuatorCommand,
+        *,
+        effective_on: bool,
+        is_emergency: bool,
+        now_utc: datetime,
+    ) -> AdapterWriteResult | None:
+        """Enforce actuator exclusions and manual holds with P0/P1 safety bypasses."""
+        if self._override_tracker is None:
+            return None
+        # Only P0 safety cutoffs (OFF) may bypass actuator exclusions; P1+ emergencies still
+        # bypass manual holds below and clear the hold once dispatched.
+        is_p0_cutoff = (
+            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not effective_on
+        )
+        if not is_p0_cutoff and self._override_tracker.is_excluded(
+            self._actuator_id, now_utc=now_utc
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                skipped_excluded=True,
+                reason="actuator_excluded",
+            )
+        if not is_emergency and self._override_tracker.is_on_hold(
+            self._actuator_id, now_utc=now_utc
+        ):
+            return AdapterWriteResult(
+                dispatched=False,
+                skipped_manual_hold=True,
+                reason="manual_hold_active",
+            )
+        return None
+
+    def _is_in_dispatch_backoff(
+        self,
+        command: ActuatorCommand,
+        *,
+        effective_on: bool,
+        now_mono: float | None,
+    ) -> bool:
+        """Return True while repeated failing writes are throttled by exponential backoff."""
+        # Exponential backoff throttles repeated failing writes without blocking state reversals,
+        # preset shifts, or P2+ protective commands; cap shift at 16 to avoid unbounded exponents.
+        if (
+            now_mono is None
+            or self._consecutive_dispatch_failures <= 0
+            or self._last_failed_monotonic is None
+            or self._last_failed_command is None
+        ):
+            return False
+        base_backoff_s = self._effective_failure_backoff_base_s()
+        if base_backoff_s <= 0.0:
+            return False
+        bypass_backoff = (
+            effective_on != (not command_wants_off(self._last_failed_command))
+            or command.preset_mode != self._last_failed_command.preset_mode
+            or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
+        )
+        if bypass_backoff:
+            return False
+        shift = min(16, self._consecutive_dispatch_failures - 1)
+        backoff_s = min(
+            self._write_guard.failure_backoff_max_s,
+            base_backoff_s * (2**shift),
+        )
+        elapsed = now_mono - self._last_failed_monotonic
+        return 0.0 <= elapsed < backoff_s
+
+    def _is_rate_limited(
+        self,
+        command: ActuatorCommand,
+        *,
+        effective_on: bool,
+        is_emergency: bool,
+        now_mono: float | None,
+    ) -> bool:
+        """Return True when a routine same-direction tweak is inside ``min_command_interval_s``."""
+        # Rate-limit only routine same-direction level tweaks; on/off flips, preset changes,
+        # P0/P1 emergencies, and P2+ priority escalations bypass the interval.
+        if (
+            is_emergency
+            or now_mono is None
+            or self._last_write_monotonic is None
+            or self._last_applied_command is None
+            or self._write_guard.min_command_interval_s <= 0.0
+        ):
+            return False
+        if (not command_wants_off(self._last_applied_command)) != effective_on:
+            return False
+        if self._last_applied_command.preset_mode != command.preset_mode:
+            return False
+        if (
+            command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
+            and command.priority != self._last_applied_command.priority
+        ):
+            return False
+        elapsed = now_mono - self._last_write_monotonic
+        return 0.0 <= elapsed < self._write_guard.min_command_interval_s
+
+    def _record_dispatch_failure(
+        self,
+        command: ActuatorCommand,
+        err: HomeAssistantError | TimeoutError,
+        *,
+        timeout_s: float,
+    ) -> AdapterWriteResult:
+        """Update failure backoff state, log the error, and return a structured failure result."""
+        self._last_dispatch_failed = True
+        self._consecutive_dispatch_failures += 1
+        self._last_failed_monotonic = self._now_monotonic()
+        self._last_failed_command = command
+        err_detail = (
+            f"{type(err).__name__} ({timeout_s:g}s)"
+            if isinstance(err, TimeoutError) and not str(err)
+            else (str(err) or type(err).__name__)
+        )
+        _LOGGER.warning(
+            "Failed to dispatch %s command to %s (%s): %s",
+            command.role.value,
+            self._actuator_id,
+            command.reason_key,
+            err_detail,
+        )
+        return AdapterWriteResult(
+            dispatched=False,
+            failed=True,
+            reason="service_call_failed",
+        )
+
     async def async_apply(
         self,
         command: ActuatorCommand,
@@ -260,63 +446,36 @@ class HardwareAdapter(ABC):
         before_dispatch: Callable[[Context], None] | None = None,
     ) -> AdapterWriteResult:
         """Apply ``command`` while enforcing exclusions, manual holds, safety overrides, and coalescing."""
-        effective_on = not command_wants_off(command)
-        # Only P0 safety cutoffs (OFF) may bypass actuator exclusions; P1+ emergencies still
-        # bypass manual holds below and clear the hold once dispatched.
-        is_p0_cutoff = (
-            command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not effective_on
-        )
-        if (
-            not is_p0_cutoff
-            and self._override_tracker is not None
-            and self._override_tracker.is_excluded(self._actuator_id, now_utc=now_utc)
-        ):
-            return AdapterWriteResult(
-                dispatched=False,
-                skipped_excluded=True,
-                reason="actuator_excluded",
-            )
+        # Serialize per-adapter applies so concurrent callers cannot clobber per-dispatch context
+        # state or race out of order (e.g. a slow P3 turn-on finishing after a P0 shutoff).
+        async with self._dispatch_lock:
+            effective_on = not command_wants_off(command)
+            is_emergency = command.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            if (
+                gated := self._check_override_gates(
+                    command,
+                    effective_on=effective_on,
+                    is_emergency=is_emergency,
+                    now_utc=now_utc,
+                )
+            ) is not None:
+                return gated
 
-        is_emergency = command.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+            if self._is_already_converged(command):
+                self._last_applied_command = command
+                self._clear_dispatch_failure_state()
+                return AdapterWriteResult(
+                    dispatched=False,
+                    coalesced=True,
+                    reason="already_converged",
+                )
 
-        if (
-            not is_emergency
-            and self._override_tracker is not None
-            and self._override_tracker.is_on_hold(self._actuator_id, now_utc=now_utc)
-        ):
-            return AdapterWriteResult(
-                dispatched=False,
-                skipped_manual_hold=True,
-                reason="manual_hold_active",
-            )
-
-        if self._is_already_converged(command):
-            self._last_applied_command = command
-            self._clear_dispatch_failure_state()
-            return AdapterWriteResult(
-                dispatched=False,
-                coalesced=True,
-                reason="already_converged",
-            )
-
-        now_mono = self._monotonic()
-        # Exponential backoff throttles repeated failing writes without blocking state reversals
-        # or P2+ protective commands; cap shift at 16 to avoid unbounded exponent growth.
-        if (
-            self._consecutive_dispatch_failures > 0
-            and self._last_failed_monotonic is not None
-            and self._last_failed_command is not None
-            and (base_backoff_s := self._effective_failure_backoff_base_s()) > 0.0
-        ):
-            shift = min(16, self._consecutive_dispatch_failures - 1)
-            backoff_s = min(
-                self._write_guard.failure_backoff_max_s,
-                base_backoff_s * (2**shift),
-            )
-            bypass_backoff = effective_on != (
-                not command_wants_off(self._last_failed_command)
-            ) or command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
-            if not bypass_backoff and (now_mono - self._last_failed_monotonic) < backoff_s:
+            now_mono = self._now_monotonic()
+            if self._is_in_dispatch_backoff(
+                command,
+                effective_on=effective_on,
+                now_mono=now_mono,
+            ):
                 return AdapterWriteResult(
                     dispatched=False,
                     coalesced=True,
@@ -324,83 +483,58 @@ class HardwareAdapter(ABC):
                     reason="dispatch_backoff",
                 )
 
-        # Rate-limit only routine same-direction level tweaks; on/off flips, preset changes,
-        # and P2+ priority escalations bypass the interval to avoid delaying protection.
-        is_mode_or_priority_shift = self._last_applied_command is not None and (
-            self._last_applied_command.preset_mode != command.preset_mode
-            or (
-                command.priority.outranks_or_equals(PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD)
-                and command.priority != self._last_applied_command.priority
-            )
-        )
-        if (
-            not is_emergency
-            and not is_mode_or_priority_shift
-            and self._last_write_monotonic is not None
-            and self._last_applied_command is not None
-            and (not command_wants_off(self._last_applied_command)) == effective_on
-            and (now_mono - self._last_write_monotonic) < self._write_guard.min_command_interval_s
-        ):
-            return AdapterWriteResult(
-                dispatched=False,
-                coalesced=True,
-                reason="rate_limited",
-            )
+            if self._is_rate_limited(
+                command,
+                effective_on=effective_on,
+                is_emergency=is_emergency,
+                now_mono=now_mono,
+            ):
+                return AdapterWriteResult(
+                    dispatched=False,
+                    coalesced=True,
+                    reason="rate_limited",
+                )
 
-        self._active_dispatch_context = None
-        self._in_dispatch = True
-        self._pending_before_dispatch = before_dispatch
-        try:
-            async with asyncio.timeout(DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS):
-                result = await self._async_dispatch_command(command)
-        except ServiceNotFound:
-            # Integration services may still be registering during boot; skip failure backoff so
-            # the next tick retries promptly once the service appears.
-            self._last_dispatch_failed = True
-            return AdapterWriteResult(
-                dispatched=False,
-                failed=True,
-                reason="service_not_ready",
-            )
-        except (HomeAssistantError, TimeoutError) as err:
-            self._last_dispatch_failed = True
-            self._consecutive_dispatch_failures += 1
-            self._last_failed_monotonic = now_mono
-            self._last_failed_command = command
-            err_detail = (
-                f"{type(err).__name__} ({DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS:g}s)"
-                if isinstance(err, TimeoutError) and not str(err)
-                else (str(err) or type(err).__name__)
-            )
-            _LOGGER.warning(
-                "Failed to dispatch %s command to %s (%s): %s",
-                command.role.value,
-                self._actuator_id,
-                command.reason_key,
-                err_detail,
-            )
-            return AdapterWriteResult(
-                dispatched=False,
-                failed=True,
-                reason="service_call_failed",
-            )
-        finally:
+            timeout_s = _service_call_timeout_seconds()
             self._active_dispatch_context = None
-            self._in_dispatch = False
-            self._pending_before_dispatch = None
-        if result.dispatched:
-            self._last_write_monotonic = now_mono
-            self._last_applied_command = command
-            self._clear_dispatch_failure_state()
-            if is_emergency and self._override_tracker is not None:
-                self._override_tracker.clear_hold(self._actuator_id)
-        return result
+            self._in_dispatch = True
+            self._pending_before_dispatch = before_dispatch
+            try:
+                async with asyncio.timeout(timeout_s):
+                    result = await self._async_dispatch_command(command)
+            except ServiceNotFound:
+                # Integration services may still be registering during boot; skip failure backoff
+                # so the next tick retries promptly once the service appears.
+                self._last_dispatch_failed = True
+                return AdapterWriteResult(
+                    dispatched=False,
+                    failed=True,
+                    reason="service_not_ready",
+                )
+            except (HomeAssistantError, TimeoutError) as err:
+                return self._record_dispatch_failure(command, err, timeout_s=timeout_s)
+            finally:
+                self._active_dispatch_context = None
+                self._in_dispatch = False
+                self._pending_before_dispatch = None
+
+            if result.dispatched:
+                # Stamp completion time so slow writes do not eat into min_command_interval_s.
+                self._last_write_monotonic = self._now_monotonic()
+                self._last_applied_command = command
+                self._clear_dispatch_failure_state()
+                if is_emergency and self._override_tracker is not None:
+                    self._override_tracker.clear_hold(self._actuator_id)
+            elif result.coalesced and not result.failed:
+                self._last_applied_command = command
+                self._clear_dispatch_failure_state()
+            return result
 
     def _effective_failure_backoff_base_s(self) -> float:
         # Actuators with min_command_interval_s=0 (e.g. irrigation pulses) also disable default
         # failure backoff unless explicitly configured, so short retries are never delayed.
         if self._write_guard.failure_backoff_base_s is not None:
-            return max(0.0, self._write_guard.failure_backoff_base_s)
+            return self._write_guard.failure_backoff_base_s
         return (
             _DISPATCH_BACKOFF_BASE_SECONDS
             if self._write_guard.min_command_interval_s > 0.0
@@ -439,6 +573,8 @@ class HardwareAdapter(ABC):
         else:
             ctx = Context()
 
+        # Only cache ctx during async_apply so direct callers (e.g. standby/snapshot restores)
+        # still allocate a fresh Context on each invocation.
         if self._in_dispatch:
             self._active_dispatch_context = ctx
         if self._pending_before_dispatch is not None:
@@ -463,10 +599,8 @@ class HardwareAdapter(ABC):
 
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         """Return True if live Home Assistant state already matches binary ``command``."""
-        for entity_id in self.watched_entity_ids:
-            state = self._hass.states.get(entity_id)
-            if is_state_unavailable(state):
-                return False
+        if any(is_missing_or_unavailable(self._hass, eid) for eid in self.watched_entity_ids):
+            return False
 
         is_on, _, _ = self._read_hardware_state()
         return is_on == command.turn_on
@@ -481,9 +615,32 @@ class HardwareAdapter(ABC):
 class SingleEntityAdapter(HardwareAdapter):
     """Base adapter binding one logical actuator to a single Home Assistant entity."""
 
-    def __init__(self, hass: HomeAssistant, *, entity_id: str, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        entity_id: str,
+        actuator_id: str,
+        role: ActuatorRole,
+        override_tracker: ManualOverrideTracker | None = None,
+        power_sensor_entity_id: str | None = None,
+        power_sensor_shared: bool = False,
+        display_name: str | None = None,
+        write_guard: WriteGuardConfig = DEFAULT_WRITE_GUARD,
+        monotonic_fn: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._entity_id = entity_id
-        super().__init__(hass, **kwargs)
+        super().__init__(
+            hass,
+            actuator_id=actuator_id,
+            role=role,
+            override_tracker=override_tracker,
+            power_sensor_entity_id=power_sensor_entity_id,
+            power_sensor_shared=power_sensor_shared,
+            display_name=display_name,
+            write_guard=write_guard,
+            monotonic_fn=monotonic_fn,
+        )
 
     @property
     def watched_entity_ids(self) -> tuple[str, ...]:
@@ -495,7 +652,5 @@ class SingleEntityAdapter(HardwareAdapter):
 
     def _entity_features(self, state: State | None) -> int:
         """Return ``supported_features`` from ``state`` or fall back to entity registry."""
-        if state is not None:
-            return supported_features(state)
-        reg_features = _registry_supported_features(self._hass, self._entity_id)
-        return reg_features if reg_features is not None else 0
+        features = _resolve_supported_features(self._hass, self._entity_id, state)
+        return features if features is not None else 0

@@ -9,11 +9,17 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
-import type { JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
+import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import { renderSafeMarkdownHtml } from "../../markdown.ts";
 import { formatDashSep } from "../../shared/format.ts";
 import { renderTrichomeBar } from "../../shared/trichome.ts";
-import type { JournalPayload, JournalTimelineItem } from "../../types.ts";
+import type {
+  JournalAiMetadata,
+  JournalMediaItem,
+  JournalPayload,
+  JournalTimelineItem,
+  JournalTrichomeReading,
+} from "../../types.ts";
 import type { JournalComposerController } from "./composer_controller.ts";
 import {
   type EntryEditDraft,
@@ -39,8 +45,8 @@ import type { TimelinePhaseGroup } from "./timeline.ts";
 export interface TimelineRowContext {
   payload: JournalPayload;
   lang: string;
-  labels: Readonly<Record<JournalCardI18nKey, string>>;
-  mediaUrls: Record<string, string>;
+  labels: JournalCardLabels;
+  mediaUrls: Readonly<Record<string, string>>;
   isMediaFailed?: (path: string | null | undefined) => boolean;
   showCameraLabel: boolean;
   composer: JournalComposerController;
@@ -55,33 +61,309 @@ export interface TimelineRowContext {
   onImageError: (path: string | null | undefined) => void;
 }
 
-function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): TemplateResult {
-  const { payload, composer, labels: L } = ctx;
-  const entryId = draft.entryId;
-  const presetTags = payload.preset_tags || [];
-  const snapshots = payload.snapshots || [];
+const _DEFAULT_PHASE_COLOR = "#64748b";
+const _HEX_COLOR_RE = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+const _FUNC_COLOR_RE = /^(?:rgba?|hsla?)\(\s*[0-9.%\s,/-]+\)$/i;
+const _CSS_VAR_COLOR_RE =
+  /^var\(\s*--[a-z0-9_-]+(?:\s*,\s*#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8}))?\s*\)$/i;
+const _SAFE_HA_ICON_RE = /^(?:mdi|hass|phu|si|fa[srb]?):[a-z0-9][a-z0-9_-]*$/i;
 
-  const showTrichomes = draft.showTrichomes || draft.hadTrichomeReading;
+// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
+// malformed URLs cannot forge external origins, inject schemes, or break attributes.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
+const _UNSAFE_URL_CHARS_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
+const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+// Accept browser Object URLs (e.g. `blob:https://ha.local/uuid`) while rejecting `blob://` and nested active schemes.
+const _SAFE_BLOB_URL_RE = /^blob:(?!\/\/)(?!(?:javascript|data|vbscript):).+$/i;
+// Encode `%`, whitespace, and control chars so IDs remain valid single tokens in `aria-controls` / `for`.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly encode ASCII control chars in DOM id tokens
+const _UNSAFE_DOM_ID_CHAR_RE = /[%\s\u0000-\u001f\u007f]/g;
+
+interface ResolvedInlineMedia {
+  safeMediaPath: string | null;
+  src: string | null;
+  failed: boolean;
+}
+
+interface NormalizedTrichomeReading {
+  clear: number;
+  cloudy: number;
+  amber: number;
+}
+
+interface TagEntry {
+  id: string;
+  label: string;
+}
+
+function _trimStr(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _nonEmptyAttr(value: string | null | undefined): string | typeof nothing {
+  const trimmed = _trimStr(value);
+  return trimmed || nothing;
+}
+
+function _joinClasses(...parts: ReadonlyArray<string | false | null | undefined>): string {
+  return parts
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join(" ");
+}
+
+function _toDomIdSuffix(entryId: string): string {
+  return entryId.replace(
+    _UNSAFE_DOM_ID_CHAR_RE,
+    (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
+}
+
+function _sanitizeCssColor(raw: string | null | undefined, fallback: string): string {
+  const trimmed = _trimStr(raw);
+  if (
+    trimmed &&
+    (_HEX_COLOR_RE.test(trimmed) || _FUNC_COLOR_RE.test(trimmed) || _CSS_VAR_COLOR_RE.test(trimmed))
+  ) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+function _resolveItemIcon(item: JournalTimelineItem, primaryTag: string): string {
+  const explicit = _trimStr(item.primary_icon);
+  if (explicit && _SAFE_HA_ICON_RE.test(explicit)) {
+    return explicit;
+  }
+  return tagIcon(primaryTag);
+}
+
+function _isSafeMediaPath(raw: string): boolean {
+  if (!raw.startsWith("/") || raw.startsWith("//") || _UNSAFE_URL_CHARS_RE.test(raw)) {
+    return false;
+  }
+  const queryOrHashIdx = raw.search(/[?#]/);
+  const rawPath = queryOrHashIdx === -1 ? raw : raw.slice(0, queryOrHashIdx);
+  if (rawPath.length < 2) {
+    return false;
+  }
+  for (const segment of rawPath.split("/")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return false;
+    }
+    if (
+      _CONTROL_CHARS_RE.test(decoded) ||
+      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function _resolveSafeMediaSrc(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw || _UNSAFE_URL_CHARS_RE.test(raw)) {
+    return null;
+  }
+  if (raw.startsWith("/")) {
+    return _isSafeMediaPath(raw) ? raw : null;
+  }
+  if (_SAFE_BLOB_URL_RE.test(raw)) {
+    return raw;
+  }
+  return null;
+}
+
+function _getOwnMediaSrc(
+  mediaUrls: Readonly<Record<string, string>> | null | undefined,
+  path: string,
+): string | null {
+  // Use Object.hasOwn so prototype keys like "toString"/"constructor" never resolve as media URLs.
+  if (!mediaUrls || typeof mediaUrls !== "object" || !Object.hasOwn(mediaUrls, path)) {
+    return null;
+  }
+  const raw = mediaUrls[path];
+  return typeof raw === "string" ? raw : null;
+}
+
+function _resolveInlineMedia(
+  rawUrl: string,
+  mediaUrls: Readonly<Record<string, string>> | null | undefined,
+  isMediaFailed?: (path: string | null | undefined) => boolean,
+): ResolvedInlineMedia {
+  const safeMediaPath = _isSafeMediaPath(rawUrl) ? rawUrl : null;
+  const rawSrc = safeMediaPath ? _getOwnMediaSrc(mediaUrls, safeMediaPath) : null;
+  const hasNonBlankSrc = rawSrc !== null && rawSrc.trim().length > 0;
+  const safeSrc = hasNonBlankSrc ? _resolveSafeMediaSrc(rawSrc) : null;
+  const invalidPath = safeMediaPath === null;
+  const invalidSrc = hasNonBlankSrc && safeSrc === null;
+  const failed = invalidPath || invalidSrc || Boolean(isMediaFailed?.(safeMediaPath));
+  return {
+    safeMediaPath,
+    src: failed ? null : safeSrc,
+    failed,
+  };
+}
+
+function _buildSafeEditMediaProps(ctx: TimelineRowContext): {
+  mediaUrls: Record<string, string>;
+  isMediaFailed: (path: string | null | undefined) => boolean;
+} {
+  const safeUrls = Object.create(null) as Record<string, string>;
+  const rejectedPaths = new Set<string>();
+  const rawMap = ctx.mediaUrls;
+  if (rawMap && typeof rawMap === "object") {
+    for (const key of Object.keys(rawMap)) {
+      if (!_isSafeMediaPath(key)) continue;
+      // Omit failed paths from the hydrated map so stale cached URLs never mask broken-media icons.
+      if (ctx.isMediaFailed?.(key)) continue;
+      const val = rawMap[key];
+      if (typeof val !== "string" || !val.trim()) continue;
+      const safeSrc = _resolveSafeMediaSrc(val);
+      if (safeSrc) {
+        safeUrls[key] = safeSrc;
+      } else {
+        rejectedPaths.add(key);
+      }
+    }
+  }
+  const isMediaFailed = (path: string | null | undefined): boolean =>
+    (typeof path === "string" && rejectedPaths.has(path)) || Boolean(ctx.isMediaFailed?.(path));
+  return { mediaUrls: safeUrls, isMediaFailed };
+}
+
+function _formatRunDay(runDay: number | null | undefined, dayPrefix: string): string {
+  if (typeof runDay !== "number" || !Number.isFinite(runDay) || runDay < 0) return "";
+  const prefix = _trimStr(dayPrefix);
+  const day = Math.trunc(runDay);
+  return prefix ? `${prefix} ${day}` : String(day);
+}
+
+function _formatDurationDays(durationDays: number | null | undefined, daysUnit: string): string {
+  if (typeof durationDays !== "number" || !Number.isFinite(durationDays) || durationDays <= 0) {
+    return "";
+  }
+  const unit = _trimStr(daysUnit);
+  const days = Math.max(1, Math.round(durationDays));
+  return unit ? `${days} ${unit}` : String(days);
+}
+
+function _formatContextualLabel(actionLabel: string, context: string, lang: string): string {
+  const action = _trimStr(actionLabel);
+  const ctxText = _trimStr(context);
+  if (!action) return ctxText;
+  if (!ctxText) return action;
+  return `${action}${formatDashSep(lang)}${ctxText}`;
+}
+
+function _isValidTrichomePct(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+function _normalizeTrichomeReading(
+  reading: JournalTrichomeReading | null | undefined,
+): NormalizedTrichomeReading | null {
+  if (!reading || typeof reading !== "object") return null;
+  const { clear_pct, cloudy_pct, amber_pct } = reading;
+  if (
+    !_isValidTrichomePct(clear_pct) ||
+    !_isValidTrichomePct(cloudy_pct) ||
+    !_isValidTrichomePct(amber_pct)
+  ) {
+    return null;
+  }
+  const clear = Math.round(clear_pct) + 0;
+  const cloudy = Math.round(cloudy_pct) + 0;
+  const amber = Math.round(amber_pct) + 0;
+  if (clear + cloudy + amber <= 0) return null;
+  return { clear, cloudy, amber };
+}
+
+function _extractTagEntries(item: JournalTimelineItem): TagEntry[] {
+  const rawTags = Array.isArray(item.tags) ? item.tags : [];
+  const rawLabels = Array.isArray(item.tag_labels) ? item.tag_labels : [];
+  const entries: TagEntry[] = [];
+  for (let i = 0; i < rawTags.length; i += 1) {
+    const id = _trimStr(rawTags[i]);
+    if (!id) continue;
+    const label = _trimStr(rawLabels[i]) || id;
+    entries.push({ id, label });
+  }
+  return entries;
+}
+
+function _extractCameraLabels(mediaList: readonly JournalMediaItem[]): string[] {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const media of mediaList) {
+    const label = _trimStr(media.camera_label);
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
+function _renderInlineEditForm(
+  ctx: TimelineRowContext,
+  entryId: string,
+  draft: EntryEditDraft,
+): TemplateResult {
+  const { payload, composer, labels: L } = ctx;
+  const presetTags = Array.isArray(payload.preset_tags) ? payload.preset_tags : [];
+  const snapshots = Array.isArray(payload.snapshots) ? payload.snapshots : [];
+  const snapshotPaths = Array.isArray(draft.snapshotPaths) ? draft.snapshotPaths : [];
+  const draftTags = Array.isArray(draft.tags) ? draft.tags : [];
+  const textValue = typeof draft.text === "string" ? draft.text : "";
+  const bodyValue = typeof draft.body === "string" ? draft.body : "";
+  const tsValue = typeof draft.timestampLocal === "string" ? draft.timestampLocal : "";
+  const safeDraft: EntryEditDraft = {
+    ...draft,
+    tags: draftTags,
+    snapshotPaths,
+    text: textValue,
+    body: bodyValue,
+    timestampLocal: tsValue,
+  };
+  const safeEditMedia = _buildSafeEditMediaProps(ctx);
+
+  const showTrichomes = Boolean(draft.showTrichomes || draft.hadTrichomeReading);
   const editTri = parseOptionalTrichomeDraft(
     draft.trichomeClear,
     draft.trichomeCloudy,
     draft.trichomeAmber,
   );
   const editTriInvalid = showTrichomes && editTri.provided && !editTri.valid;
+  const nonBlankSnapshotCount = snapshotPaths.filter((fp) => fp.trim().length > 0).length;
   const hasContent = entryDraftHasContent({
-    text: draft.text,
-    body: draft.body,
-    snapshotCount: draft.snapshotPaths.length,
+    text: textValue,
+    body: bodyValue,
+    snapshotCount: nonBlankSnapshotCount,
     trichomesProvided: showTrichomes && editTri.provided,
-    tags: draft.tags,
+    tags: draftTags,
   });
-  const editTsId = `jr-edit-ts-${entryId}`;
+  const domId = _toDomIdSuffix(entryId);
+  const editFormId = `jr-edit-form-${domId}`;
+  const editTsId = `jr-edit-ts-${domId}`;
   const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
+  const safeVisibleCount =
+    draft.photoPickerVisibleCount === Number.POSITIVE_INFINITY
+      ? snapshots.length
+      : Number.isFinite(draft.photoPickerVisibleCount) && draft.photoPickerVisibleCount >= 1
+        ? Math.floor(draft.photoPickerVisibleCount)
+        : PHOTO_PICKER_PAGE_SIZE;
+  const noteAriaLabel = _trimStr(L.entry_note_label) || _trimStr(L.note_placeholder);
 
   return html`
     <form
+      id=${editFormId}
       class="jr-panel jr-inline-edit"
       data-edit-entry-form=${entryId}
+      aria-busy=${actionBusy ? "true" : nothing}
       @submit=${(ev: Event) => {
         void composer.saveEntryEdit(ev);
       }}
@@ -89,17 +371,17 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
       <textarea
         class="kc-textarea"
         data-edit-text=${entryId}
-        aria-label=${L.note_placeholder}
-        placeholder=${L.note_placeholder}
+        aria-label=${noteAriaLabel || nothing}
+        placeholder=${_nonEmptyAttr(L.note_placeholder)}
         maxlength="1000"
-        .value=${draft.text}
+        .value=${textValue}
         @input=${(ev: Event) =>
-          composer.updateEditingEntry({ text: (ev.target as HTMLTextAreaElement).value })}
+          composer.updateEditingEntry({ text: (ev.currentTarget as HTMLTextAreaElement).value })}
       ></textarea>
 
       ${renderTagPicker({
         entryId,
-        draft,
+        draft: safeDraft,
         presetTags,
         labels: L,
         onToggleTag: (tagId) => composer.toggleDraftTag("edit", tagId),
@@ -112,7 +394,7 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
         draft.showBody
           ? renderBodyField({
               entryId,
-              value: draft.body,
+              value: bodyValue,
               labels: L,
               onInput: (body) => composer.updateEditingEntry({ body }),
             })
@@ -123,7 +405,7 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
         showTrichomes
           ? renderTrichomeFields({
               entryId,
-              draft,
+              draft: safeDraft,
               triState: editTri,
               invalid: editTriInvalid,
               showSumHint: true,
@@ -137,23 +419,24 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
         entryId,
         open: draft.photoPickerOpen,
         snapshots,
-        selectedPaths: draft.snapshotPaths,
-        visibleCount: draft.photoPickerVisibleCount,
-        mediaUrls: ctx.mediaUrls,
-        isMediaFailed: ctx.isMediaFailed,
+        selectedPaths: snapshotPaths,
+        visibleCount: safeVisibleCount,
+        mediaUrls: safeEditMedia.mediaUrls,
+        isMediaFailed: safeEditMedia.isMediaFailed,
         labels: L,
         onTogglePhoto: (fp) => composer.toggleDraftPhoto("edit", fp),
         onLoadMore: () =>
           composer.updateEditingEntry({
-            photoPickerVisibleCount: draft.photoPickerVisibleCount + PHOTO_PICKER_PAGE_SIZE,
+            photoPickerVisibleCount: safeVisibleCount + PHOTO_PICKER_PAGE_SIZE,
           }),
       })}
 
       ${renderPickedPhotos({
         entryId,
-        snapshotPaths: draft.snapshotPaths,
+        snapshotPaths,
         snapshots,
-        mediaUrls: ctx.mediaUrls,
+        mediaUrls: safeEditMedia.mediaUrls,
+        isMediaFailed: safeEditMedia.isMediaFailed,
         labels: L,
         mediaTimelapseExclusions: draft.mediaTimelapseExclusions,
         onToggleTimelapse: (fp) => composer.toggleEditMediaTimelapse(fp),
@@ -167,10 +450,10 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
           class="kc-input"
           type="datetime-local"
           data-edit-ts=${entryId}
-          .value=${draft.timestampLocal}
+          .value=${tsValue}
           @input=${(ev: Event) =>
             composer.updateEditingEntry({
-              timestampLocal: (ev.target as HTMLInputElement).value,
+              timestampLocal: (ev.currentTarget as HTMLInputElement).value,
             })}
         />
       </div>
@@ -212,7 +495,7 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
               ? html`
                 <button
                   type="button"
-                  class="kc-btn-secondary ${draft.photoPickerOpen ? "is-active" : ""}"
+                  class=${_joinClasses("kc-btn-secondary", draft.photoPickerOpen && "is-active")}
                   data-edit-toggle-photos=${entryId}
                   aria-expanded=${draft.photoPickerOpen ? "true" : "false"}
                   @click=${() =>
@@ -237,14 +520,15 @@ function _renderInlineEditForm(ctx: TimelineRowContext, draft: EntryEditDraft): 
             type="submit"
             class="kc-btn-tonal"
             data-save-entry-edit=${entryId}
+            aria-busy=${composer.submitting ? "true" : nothing}
             ?disabled=${actionBusy || !hasContent || editTriInvalid}
           >
             <ha-icon
-              class=${composer.submitting ? "jr-spin" : ""}
+              class=${composer.submitting ? "jr-spin" : nothing}
               icon=${composer.submitting ? "mdi:loading" : "mdi:check"}
               aria-hidden="true"
             ></ha-icon>
-            ${composer.submitting ? L.saving : L.save_changes_btn}
+            <span>${composer.submitting ? L.saving : L.save_changes_btn}</span>
           </button>
         </div>
       </div>
@@ -259,11 +543,14 @@ function _renderDeleteConfirmBar(
   actionBusy: boolean,
 ): TemplateResult {
   const { composer, labels: L } = ctx;
+  const confirmDelId = `jr-confirm-del-${_toDomIdSuffix(entryId)}`;
   return html`
     <div
+      id=${confirmDelId}
       class="kc-confirm-bar is-danger jr-confirm-bar"
       role="region"
-      aria-label=${confirmDelText}
+      aria-label=${_nonEmptyAttr(confirmDelText)}
+      aria-busy=${actionBusy ? "true" : nothing}
       data-confirm-delete-entry=${entryId}
     >
       <span>${confirmDelText}</span>
@@ -281,6 +568,7 @@ function _renderDeleteConfirmBar(
           type="button"
           class="kc-btn-secondary is-danger"
           data-confirm-entry-yes=${entryId}
+          aria-busy=${actionBusy ? "true" : nothing}
           ?disabled=${actionBusy}
           @click=${() => void composer.deleteEntry(entryId)}
         >
@@ -294,25 +582,32 @@ function _renderDeleteConfirmBar(
 function _renderRowActionMenu(
   ctx: TimelineRowContext,
   item: JournalTimelineItem,
+  entryId: string,
   entryContext: string,
+  isMenuOpen: boolean,
   isEditing: boolean,
+  isConfirmingDel: boolean,
   actionBusy: boolean,
-): TemplateResult {
+): TemplateResult | typeof nothing {
+  if (!entryId) return nothing;
   const { lang, composer, labels: L } = ctx;
-  const entryId = item.entry_id;
-  const isMenuOpen = ctx.openMenuEntryId === entryId;
-  const menuLabel = `${L.entry_actions_btn}${formatDashSep(lang)}${entryContext}`;
+  const domId = _toDomIdSuffix(entryId);
+  const menuId = `jr-entry-menu-${domId}`;
+  const editFormId = `jr-edit-form-${domId}`;
+  const confirmDelId = `jr-confirm-del-${domId}`;
+  const menuLabel = _formatContextualLabel(L.entry_actions_btn, entryContext, lang);
 
   return html`
-    <div class="jr-item-menu-wrap ${isMenuOpen ? "is-open" : ""}">
+    <div class=${_joinClasses("jr-item-menu-wrap", isMenuOpen && "is-open")}>
       <button
         type="button"
-        class="kc-icon-btn jr-row-menu-btn ${isMenuOpen ? "is-active" : ""}"
+        class=${_joinClasses("kc-icon-btn", "jr-row-menu-btn", isMenuOpen && "is-active")}
         data-entry-menu-toggle=${entryId}
         aria-haspopup="menu"
         aria-expanded=${isMenuOpen ? "true" : "false"}
-        aria-label=${menuLabel}
-        title=${L.entry_actions_btn}
+        aria-controls=${isMenuOpen ? menuId : nothing}
+        aria-label=${menuLabel || nothing}
+        title=${_nonEmptyAttr(L.entry_actions_btn)}
         @click=${(ev: Event) => {
           ev.stopPropagation();
           ctx.onToggleEntryMenu(entryId);
@@ -324,23 +619,24 @@ function _renderRowActionMenu(
         isMenuOpen
           ? html`
             <div
+              id=${menuId}
               class="jr-row-menu"
               role="menu"
               data-entry-menu=${entryId}
-              aria-label=${menuLabel}
+              aria-label=${menuLabel || nothing}
               @click=${(ev: Event) => ev.stopPropagation()}
               @keydown=${(ev: KeyboardEvent) => ctx.onMenuKeyDown(ev, entryId)}
             >
               <button
                 type="button"
-                class="jr-row-menu-item ${item.starred ? "is-starred" : ""}"
+                class=${_joinClasses("jr-row-menu-item", item.starred && "is-starred")}
                 role="menuitemcheckbox"
                 aria-checked=${item.starred ? "true" : "false"}
                 data-star-entry=${entryId}
                 ?disabled=${actionBusy}
                 @click=${() => {
                   ctx.onCloseEntryMenu(false);
-                  void composer.patchEntry(item.entry_id, { starred: !item.starred });
+                  void composer.patchEntry(entryId, { starred: !item.starred });
                 }}
               >
                 <ha-icon
@@ -355,9 +651,10 @@ function _renderRowActionMenu(
                 role="menuitem"
                 data-edit-entry=${entryId}
                 aria-expanded=${isEditing ? "true" : "false"}
+                aria-controls=${isEditing ? editFormId : nothing}
                 @click=${() => {
                   ctx.onCloseEntryMenu(false);
-                  if (composer.editingEntry?.entryId === entryId) {
+                  if (isEditing) {
                     composer.cancelEditEntry(true);
                   } else {
                     composer.startEditEntry(item);
@@ -372,6 +669,8 @@ function _renderRowActionMenu(
                 class="jr-row-menu-item is-danger"
                 role="menuitem"
                 data-delete-entry=${entryId}
+                aria-expanded=${isConfirmingDel ? "true" : "false"}
+                aria-controls=${isConfirmingDel ? confirmDelId : nothing}
                 @click=${() => {
                   ctx.onCloseEntryMenu(false);
                   composer.toggleConfirmDeleteEntry(entryId);
@@ -388,42 +687,276 @@ function _renderRowActionMenu(
   `;
 }
 
+function _renderTrichomeReadout(
+  entryId: string,
+  reading: JournalTrichomeReading | null | undefined,
+  labels: JournalCardLabels,
+): TemplateResult | typeof nothing {
+  const tri = _normalizeTrichomeReading(reading);
+  if (!tri) return nothing;
+  const summaryText = labels.trichome_summary
+    .replaceAll("{clear}", () => String(tri.clear))
+    .replaceAll("{cloudy}", () => String(tri.cloudy))
+    .replaceAll("{amber}", () => String(tri.amber));
+
+  return html`
+    <div class="jr-trichome-readout" data-trichome-reading=${entryId || nothing}>
+      ${renderTrichomeBar({
+        clearPct: tri.clear,
+        cloudyPct: tri.cloudy,
+        amberPct: tri.amber,
+        barClass: "jr-trichome-bar",
+      })}
+      <span class="jr-trichome-summary kc-tabular">${summaryText}</span>
+    </div>
+  `;
+}
+
+function _renderBodyDisclosure(
+  ctx: TimelineRowContext,
+  entryId: string,
+  entryContext: string,
+  body: string | null | undefined,
+  isBodyExpanded: boolean,
+): TemplateResult | typeof nothing {
+  if (typeof body !== "string" || !body.trim()) return nothing;
+  const { lang, labels: L } = ctx;
+  const bodyContentId = entryId ? `jr-body-content-${_toDomIdSuffix(entryId)}` : "";
+  const toggleText = isBodyExpanded ? L.body_hide : L.body_show;
+  // Keep visible text first in aria-label so WCAG 2.5.3 Label-in-Name holds while disambiguating rows.
+  const toggleAriaLabel = _formatContextualLabel(toggleText, entryContext, lang);
+
+  return html`
+    <div class="jr-ai-body-wrap">
+      <button
+        type="button"
+        class="jr-link-btn jr-ai-body-toggle"
+        data-toggle-body=${entryId || nothing}
+        aria-expanded=${isBodyExpanded ? "true" : "false"}
+        aria-controls=${isBodyExpanded ? bodyContentId : nothing}
+        aria-label=${toggleAriaLabel || nothing}
+        ?disabled=${!entryId}
+        @click=${() => ctx.onToggleBody(entryId)}
+      >
+        <ha-icon
+          icon=${isBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
+          aria-hidden="true"
+        ></ha-icon>
+        <span>${toggleText}</span>
+      </button>
+      ${
+        isBodyExpanded
+          ? html`<div
+            id=${bodyContentId}
+            class="kc-md jr-ai-body-md"
+            data-body-content=${entryId}
+          >
+            ${unsafeHTML(renderSafeMarkdownHtml(body))}
+          </div>`
+          : nothing
+      }
+    </div>
+  `;
+}
+
+function _renderAiProvenance(
+  entryId: string,
+  aiMeta: JournalAiMetadata | null | undefined,
+  labels: JournalCardLabels,
+): TemplateResult | typeof nothing {
+  if (!aiMeta || typeof aiMeta !== "object") return nothing;
+  const aiTaskEntity = _trimStr(aiMeta.ai_task_entity);
+  const focus = _trimStr(aiMeta.focus);
+  const includedSections = Array.isArray(aiMeta.included_sections)
+    ? aiMeta.included_sections.map((section) => _trimStr(section)).filter(Boolean)
+    : [];
+  const language = _trimStr(aiMeta.language);
+  const cameraAttached = Boolean(aiMeta.camera_attached);
+  const turnCount =
+    typeof aiMeta.turn_count === "number" &&
+    Number.isFinite(aiMeta.turn_count) &&
+    Math.trunc(aiMeta.turn_count) > 1
+      ? Math.trunc(aiMeta.turn_count)
+      : null;
+
+  if (
+    !aiTaskEntity &&
+    !focus &&
+    includedSections.length === 0 &&
+    !language &&
+    !cameraAttached &&
+    turnCount === null
+  ) {
+    return nothing;
+  }
+
+  return html`
+    <details class="jr-ai-provenance" data-ai-provenance=${entryId || nothing}>
+      <summary>${labels.ai_provenance_toggle}</summary>
+      <dl class="jr-ai-prov-list">
+        ${
+          aiTaskEntity
+            ? html`<dt>${labels.ai_prov_model}</dt><dd><code dir="ltr">${aiTaskEntity}</code></dd>`
+            : nothing
+        }
+        ${focus ? html`<dt>${labels.ai_prov_focus}</dt><dd>${focus}</dd>` : nothing}
+        ${
+          includedSections.length > 0
+            ? html`<dt>${labels.ai_prov_sections}</dt><dd>${includedSections.join(", ")}</dd>`
+            : nothing
+        }
+        ${language ? html`<dt>${labels.ai_prov_language}</dt><dd>${language}</dd>` : nothing}
+        ${
+          cameraAttached
+            ? html`<dt>${labels.ai_prov_camera}</dt><dd>${labels.ai_prov_camera_yes}</dd>`
+            : nothing
+        }
+        ${
+          turnCount !== null
+            ? html`<dt>${labels.ai_prov_turns}</dt><dd class="kc-tabular">${turnCount}</dd>`
+            : nothing
+        }
+      </dl>
+    </details>
+  `;
+}
+
+function _renderInlineMediaStrip(
+  ctx: TimelineRowContext,
+  item: JournalTimelineItem,
+  mediaList: readonly JournalMediaItem[],
+  entryContext: string,
+): TemplateResult | typeof nothing {
+  const { lang, lightbox, labels: L } = ctx;
+  const rawUrls = mediaList
+    .map((m) => (typeof m.image_url === "string" ? m.image_url : ""))
+    .filter((u) => u.trim().length > 0);
+  if (rawUrls.length === 0) return nothing;
+
+  const renderThumb = (rawUrl: string, baseLabel: string, extraCls = ""): TemplateResult => {
+    const { safeMediaPath, src, failed } = _resolveInlineMedia(
+      rawUrl,
+      ctx.mediaUrls,
+      ctx.isMediaFailed,
+    );
+    const ariaLabel = failed
+      ? _formatContextualLabel(baseLabel, L.media_load_error, lang)
+      : baseLabel;
+    const isPending = safeMediaPath !== null && src === null && !failed;
+    return html`
+      <button
+        type="button"
+        class=${_joinClasses("jr-inline-photo", extraCls)}
+        data-media-path=${safeMediaPath ?? nothing}
+        data-media-failed=${failed ? "true" : nothing}
+        aria-label=${ariaLabel || nothing}
+        aria-busy=${isPending ? "true" : nothing}
+        title=${failed ? _nonEmptyAttr(L.media_load_error) : nothing}
+        ?disabled=${safeMediaPath === null}
+        @click=${() => {
+          if (safeMediaPath) {
+            lightbox.openPhotoUrl(item, safeMediaPath);
+          }
+        }}
+      >
+        ${
+          src
+            ? html`<img
+              src=${src}
+              alt=""
+              decoding="async"
+              @error=${() => ctx.onImageError(safeMediaPath)}
+            />`
+            : html`<ha-icon
+              icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+              aria-hidden="true"
+            ></ha-icon>`
+        }
+      </button>
+    `;
+  };
+
+  if (rawUrls.length === 1) {
+    return renderThumb(rawUrls[0], _formatContextualLabel(L.open_photo, entryContext, lang));
+  }
+  const stripLabel = _formatContextualLabel(L.filter_photos, entryContext, lang);
+  return html`
+    <div
+      class="jr-inline-photos"
+      role="group"
+      aria-label=${stripLabel || nothing}
+      data-multi-photo-strip="true"
+    >
+      ${rawUrls.map((u, idx) =>
+        renderThumb(
+          u,
+          _formatContextualLabel(
+            `${L.open_photo} ${idx + 1}/${rawUrls.length}`,
+            entryContext,
+            lang,
+          ),
+          "is-multi",
+        ),
+      )}
+    </div>
+  `;
+}
+
 export function renderPhaseGroupHeader(
   group: TimelinePhaseGroup,
   ctx: TimelineRowContext,
 ): TemplateResult | typeof nothing {
   const { composer, labels: L } = ctx;
+  const phaseLabel = _trimStr(group.phaseLabel);
   const headerEntry = group.headerEntry;
-  if (!group.phaseLabel && !headerEntry) return nothing;
+  if (!phaseLabel && !headerEntry) return nothing;
 
+  const phaseAttr = _nonEmptyAttr(group.phase);
+  const phaseColor = _sanitizeCssColor(group.color, _DEFAULT_PHASE_COLOR);
   const metaParts = [
-    group.durationDays != null ? `${group.durationDays} ${L.days_unit}` : "",
-    group.dateRange,
+    _formatDurationDays(group.durationDays, L.days_unit),
+    _trimStr(group.dateRange),
   ]
     .filter(Boolean)
     .join(" · ");
 
   if (headerEntry) {
-    const entryId = headerEntry.entry_id;
-    const isEditing = composer.editingEntry?.entryId === entryId;
-    const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
-    const isMenuOpen = ctx.openMenuEntryId === entryId;
-    const isHighlighted = ctx.highlightedEntryKey === entryId;
+    const entryId = _trimStr(headerEntry.entry_id);
+    const editingDraft =
+      entryId && composer.editingEntry && _trimStr(composer.editingEntry.entryId) === entryId
+        ? composer.editingEntry
+        : null;
+    const isEditing = editingDraft !== null;
+    const isConfirmingDel = Boolean(entryId && _trimStr(composer.confirmDeleteEntryId) === entryId);
+    const isMenuOpen = Boolean(entryId && _trimStr(ctx.openMenuEntryId) === entryId);
+    const isHighlighted = Boolean(entryId && _trimStr(ctx.highlightedEntryKey) === entryId);
     const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
-    const title = group.phaseLabel || headerEntry.tag_labels?.[0] || L.tab_timeline;
-    const entryContext = [title, `${L.day_prefix} ${headerEntry.run_day}`]
-      .filter(Boolean)
-      .join(", ");
+    const headerTags = _extractTagEntries(headerEntry);
+    const title = phaseLabel || headerTags[0]?.label || L.tab_timeline;
+    const dayLabel = _formatRunDay(headerEntry.run_day, L.day_prefix);
+    const entryContext = [title, dayLabel].filter(Boolean).join(", ");
+    const headerNote = _trimStr(headerEntry.text);
+    const headerMediaCount = Array.isArray(headerEntry.media) ? headerEntry.media.length : 0;
+    const confirmDelText =
+      headerMediaCount > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
+    const rowClass = _joinClasses(
+      "jr-phase-head",
+      "jr-item",
+      "is-phase-header",
+      isEditing && "is-editing",
+      isMenuOpen && "is-menu-open",
+      isHighlighted && "is-highlighted",
+    );
 
     return html`
       <div
-        class="jr-phase-head jr-item is-phase-header ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""} ${isHighlighted ? "is-highlighted" : ""}"
-        data-phase-group=${group.phase || nothing}
-        data-entry-id=${entryId}
+        class=${rowClass}
+        data-phase-group=${phaseAttr}
+        data-entry-id=${entryId || nothing}
       >
         <div class="jr-phase-head-row">
           <div class="jr-phase-head-info">
-            <span class="jr-phase-dot" style="--phase-color: ${group.color}" aria-hidden="true"></span>
+            <span class="jr-phase-dot" style="--phase-color: ${phaseColor}" aria-hidden="true"></span>
             <span class="jr-phase-title">${title}</span>
             ${
               headerEntry.starred
@@ -431,8 +964,8 @@ export function renderPhaseGroupHeader(
                   class="jr-starred-mark"
                   icon="mdi:star"
                   role="img"
-                  aria-label=${L.filter_starred}
-                  title=${L.filter_starred}
+                  aria-label=${_nonEmptyAttr(L.filter_starred)}
+                  title=${_nonEmptyAttr(L.filter_starred)}
                 ></ha-icon>`
                 : nothing
             }
@@ -442,21 +975,26 @@ export function renderPhaseGroupHeader(
                 : nothing
             }
             ${
-              headerEntry.text && !isEditing
-                ? html`<span class="jr-phase-note">· ${headerEntry.text}</span>`
+              headerNote && !isEditing
+                ? html`<span class="jr-phase-note">· ${headerNote}</span>`
                 : nothing
             }
           </div>
-          ${_renderRowActionMenu(ctx, headerEntry, entryContext, isEditing, actionBusy)}
+          ${_renderRowActionMenu(
+            ctx,
+            headerEntry,
+            entryId,
+            entryContext,
+            isMenuOpen,
+            isEditing,
+            isConfirmingDel,
+            actionBusy,
+          )}
         </div>
-        ${
-          isEditing && composer.editingEntry
-            ? _renderInlineEditForm(ctx, composer.editingEntry)
-            : nothing
-        }
+        ${editingDraft ? _renderInlineEditForm(ctx, entryId, editingDraft) : nothing}
         ${
           isConfirmingDel
-            ? _renderDeleteConfirmBar(ctx, entryId, L.confirm_delete_entry, actionBusy)
+            ? _renderDeleteConfirmBar(ctx, entryId, confirmDelText, actionBusy)
             : nothing
         }
       </div>
@@ -464,11 +1002,11 @@ export function renderPhaseGroupHeader(
   }
 
   return html`
-    <div class="jr-phase-head" data-phase-group=${group.phase || nothing}>
+    <div class="jr-phase-head" data-phase-group=${phaseAttr}>
       <div class="jr-phase-head-row">
         <div class="jr-phase-head-info">
-          <span class="jr-phase-dot" style="--phase-color: ${group.color}" aria-hidden="true"></span>
-          <span class="jr-phase-title">${group.phaseLabel}</span>
+          <span class="jr-phase-dot" style="--phase-color: ${phaseColor}" aria-hidden="true"></span>
+          <span class="jr-phase-title">${phaseLabel}</span>
           ${metaParts ? html`<span class="jr-phase-meta kc-tabular">· ${metaParts}</span>` : nothing}
         </div>
       </div>
@@ -480,64 +1018,79 @@ export function renderTimelineItem(
   item: JournalTimelineItem,
   ctx: TimelineRowContext,
 ): TemplateResult {
-  const { lang, composer, lightbox, labels: L } = ctx;
+  const { lang, composer, labels: L } = ctx;
   const ts = formatJournalTimestamp(item.timestamp_utc, lang);
-  const dayPrefix = L.day_prefix;
   const climate = formatClimateContext(item, lang, L.rh_unit);
-  const entryId = item.entry_id;
-  const mediaList = item.media || [];
-  const accent = tagColor(item.primary_tag, mediaList.length > 0);
-  const icon = item.primary_icon || tagIcon(item.primary_tag);
-  const isEditing = composer.editingEntry?.entryId === entryId;
-  const isConfirmingDel = composer.confirmDeleteEntryId === entryId;
-  const isMenuOpen = ctx.openMenuEntryId === entryId;
-  const isHighlighted = ctx.highlightedEntryKey === entryId;
-  const aiMeta = item.ai_metadata || null;
-  const isAiEntry = Boolean(aiMeta);
-  const hasBody = typeof item.body === "string" && item.body.trim().length > 0;
-  const isBodyExpanded = ctx.expandedBodyIds.has(entryId);
-  const tags = item.tags || [];
-  const tagLabels = item.tag_labels || tags;
+  const entryId = _trimStr(item.entry_id);
+  const mediaList = Array.isArray(item.media) ? item.media : [];
+  const tagEntries = _extractTagEntries(item);
+  const primaryTag = _trimStr(item.primary_tag) || tagEntries[0]?.id || "";
+  const accent = tagColor(primaryTag, mediaList.length > 0);
+  const icon = _resolveItemIcon(item, primaryTag);
+  const editingDraft =
+    entryId && composer.editingEntry && _trimStr(composer.editingEntry.entryId) === entryId
+      ? composer.editingEntry
+      : null;
+  const isEditing = editingDraft !== null;
+  const isConfirmingDel = Boolean(entryId && _trimStr(composer.confirmDeleteEntryId) === entryId);
+  const isMenuOpen = Boolean(entryId && _trimStr(ctx.openMenuEntryId) === entryId);
+  const isHighlighted = Boolean(entryId && _trimStr(ctx.highlightedEntryKey) === entryId);
+  const aiMeta = item.ai_metadata && typeof item.ai_metadata === "object" ? item.ai_metadata : null;
+  const isAiEntry = aiMeta !== null;
+  const isBodyExpanded = Boolean(entryId && ctx.expandedBodyIds.has(entryId));
   const anyCameraExcluded = mediaList.some(
     (m) => m.source === "camera" && Boolean(m.exclude_from_timelapse),
   );
-  const cameraLabels = ctx.showCameraLabel
-    ? [...new Set(mediaList.map((m) => m.camera_label).filter(Boolean) as string[])]
-    : [];
-  const primaryTitle = tagLabels[0] || `${dayPrefix} ${item.run_day}`;
-  const entryContext = [primaryTitle, `${dayPrefix} ${item.run_day}`, item.phase_label]
+  const cameraLabels = ctx.showCameraLabel ? _extractCameraLabels(mediaList) : [];
+  const dayLabel = _formatRunDay(item.run_day, L.day_prefix);
+  const phaseLabel = _trimStr(item.phase_label);
+  const primaryTitle = tagEntries[0]?.label || dayLabel || phaseLabel || L.tab_timeline;
+  const entryContext = [
+    primaryTitle,
+    tagEntries.length > 0 ? dayLabel : "",
+    phaseLabel && phaseLabel !== primaryTitle ? phaseLabel : "",
+  ]
     .filter(Boolean)
     .join(", ");
-  const whenParts = [tags.length > 0 ? `${dayPrefix} ${item.run_day}` : "", ts]
-    .filter(Boolean)
-    .join(" · ");
+  const whenParts = [tagEntries.length > 0 ? dayLabel : "", ts].filter(Boolean).join(" · ");
+  const hasText = _trimStr(item.text).length > 0;
   const confirmDelText =
     mediaList.length > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
   const actionBusy = Boolean(composer.submitting || composer.updatingEntry);
+  const rowClass = _joinClasses(
+    "kc-divider-item",
+    "jr-item",
+    isAiEntry && "is-ai-check",
+    isEditing && "is-editing",
+    isMenuOpen && "is-menu-open",
+    isHighlighted && "is-highlighted",
+  );
 
   return html`
     <div
-      class="kc-divider-item jr-item ${isAiEntry ? "is-ai-check" : ""} ${isEditing ? "is-editing" : ""} ${isMenuOpen ? "is-menu-open" : ""} ${isHighlighted ? "is-highlighted" : ""}"
+      class=${rowClass}
       style="--item-accent: ${accent}"
-      data-entry-id=${entryId}
+      data-entry-id=${entryId || nothing}
       data-ai-entry=${isAiEntry ? "true" : nothing}
     >
       <div class="jr-item-icon" aria-hidden="true">
-        <ha-icon icon=${icon}></ha-icon>
+        <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
       </div>
       <div class="jr-item-body">
         <div class="jr-item-head">
           <div class="jr-item-meta">
             ${
-              tags.length > 0
+              tagEntries.length > 0
                 ? html`
-                  <span class="jr-item-title">${tagLabels[0]}</span>
-                  ${tags.slice(1).map((t, idx) => {
-                    const lbl = tagLabels[idx + 1] || t;
-                    return html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${t}><span class="kc-chip-truncate">${lbl}</span></span>`;
-                  })}
+                  <span class="jr-item-title">${tagEntries[0].label}</span>
+                  ${tagEntries
+                    .slice(1)
+                    .map(
+                      (tag) =>
+                        html`<span class="kc-chip is-compact is-muted jr-extra-tag-pill" data-entry-tag=${tag.id}><span class="kc-chip-truncate">${tag.label}</span></span>`,
+                    )}
                 `
-                : html`<span class="jr-item-title kc-tabular">${dayPrefix} ${item.run_day}</span>`
+                : html`<span class="jr-item-title kc-tabular">${primaryTitle}</span>`
             }
             ${
               item.starred
@@ -545,8 +1098,8 @@ export function renderTimelineItem(
                   class="jr-starred-mark"
                   icon="mdi:star"
                   role="img"
-                  aria-label=${L.filter_starred}
-                  title=${L.filter_starred}
+                  aria-label=${_nonEmptyAttr(L.filter_starred)}
+                  title=${_nonEmptyAttr(L.filter_starred)}
                 ></ha-icon>`
                 : nothing
             }
@@ -568,8 +1121,8 @@ export function renderTimelineItem(
                   class="jr-inline-excluded"
                   icon="mdi:movie-off-outline"
                   role="img"
-                  title=${L.excluded_from_timelapse_badge}
-                  aria-label=${L.excluded_from_timelapse_badge}
+                  title=${_nonEmptyAttr(L.excluded_from_timelapse_badge)}
+                  aria-label=${_nonEmptyAttr(L.excluded_from_timelapse_badge)}
                 ></ha-icon>`
                 : nothing
             }
@@ -578,100 +1131,13 @@ export function renderTimelineItem(
         </div>
 
         ${
-          isEditing && composer.editingEntry
-            ? _renderInlineEditForm(ctx, composer.editingEntry)
+          editingDraft
+            ? _renderInlineEditForm(ctx, entryId, editingDraft)
             : html`
-              ${
-                item.trichome_reading
-                  ? html`
-                    <div class="jr-trichome-readout" data-trichome-reading=${entryId}>
-                      ${renderTrichomeBar({
-                        clearPct: item.trichome_reading.clear_pct,
-                        cloudyPct: item.trichome_reading.cloudy_pct,
-                        amberPct: item.trichome_reading.amber_pct,
-                        barClass: "jr-trichome-bar",
-                      })}
-                      <span class="jr-trichome-summary kc-tabular">
-                        ${L.trichome_summary
-                          .replace("{clear}", String(item.trichome_reading.clear_pct))
-                          .replace("{cloudy}", String(item.trichome_reading.cloudy_pct))
-                          .replace("{amber}", String(item.trichome_reading.amber_pct))}
-                      </span>
-                    </div>
-                  `
-                  : nothing
-              }
-              ${item.text ? html`<div class="jr-item-text">${item.text}</div>` : nothing}
-              ${
-                hasBody
-                  ? html`
-                    <div class="jr-ai-body-wrap">
-                      <button
-                        type="button"
-                        class="jr-link-btn jr-ai-body-toggle"
-                        data-toggle-body=${entryId}
-                        aria-expanded=${isBodyExpanded ? "true" : "false"}
-                        @click=${() => ctx.onToggleBody(entryId)}
-                      >
-                        <ha-icon
-                          icon=${isBodyExpanded ? "mdi:chevron-up" : "mdi:chevron-down"}
-                          aria-hidden="true"
-                        ></ha-icon>
-                        <span>${isBodyExpanded ? L.body_hide : L.body_show}</span>
-                      </button>
-                      ${
-                        isBodyExpanded
-                          ? html`<div class="kc-md jr-ai-body-md" data-body-content=${entryId}>
-                            ${unsafeHTML(renderSafeMarkdownHtml(item.body || ""))}
-                          </div>`
-                          : nothing
-                      }
-                    </div>
-                  `
-                  : nothing
-              }
-              ${
-                aiMeta
-                  ? html`
-                    <details class="jr-ai-provenance" data-ai-provenance=${entryId}>
-                      <summary>${L.ai_provenance_toggle}</summary>
-                      <dl class="jr-ai-prov-list">
-                        ${
-                          aiMeta.ai_task_entity
-                            ? html`<dt>${L.ai_prov_model}</dt><dd><code>${aiMeta.ai_task_entity}</code></dd>`
-                            : nothing
-                        }
-                        ${
-                          aiMeta.focus
-                            ? html`<dt>${L.ai_prov_focus}</dt><dd>${aiMeta.focus}</dd>`
-                            : nothing
-                        }
-                        ${
-                          Array.isArray(aiMeta.included_sections) &&
-                          aiMeta.included_sections.length > 0
-                            ? html`<dt>${L.ai_prov_sections}</dt><dd>${aiMeta.included_sections.join(", ")}</dd>`
-                            : nothing
-                        }
-                        ${
-                          aiMeta.language
-                            ? html`<dt>${L.ai_prov_language}</dt><dd>${aiMeta.language}</dd>`
-                            : nothing
-                        }
-                        ${
-                          aiMeta.camera_attached
-                            ? html`<dt>${L.ai_prov_camera}</dt><dd>${L.ai_prov_camera_yes}</dd>`
-                            : nothing
-                        }
-                        ${
-                          typeof aiMeta.turn_count === "number" && aiMeta.turn_count > 1
-                            ? html`<dt>${L.ai_prov_turns}</dt><dd>${aiMeta.turn_count}</dd>`
-                            : nothing
-                        }
-                      </dl>
-                    </details>
-                  `
-                  : nothing
-              }
+              ${_renderTrichomeReadout(entryId, item.trichome_reading, L)}
+              ${hasText ? html`<div class="jr-item-text">${item.text}</div>` : nothing}
+              ${_renderBodyDisclosure(ctx, entryId, entryContext, item.body, isBodyExpanded)}
+              ${_renderAiProvenance(entryId, aiMeta, L)}
             `
         }
 
@@ -680,55 +1146,18 @@ export function renderTimelineItem(
         ${isConfirmingDel ? _renderDeleteConfirmBar(ctx, entryId, confirmDelText, actionBusy) : nothing}
       </div>
 
-      ${(() => {
-        if (isEditing) return nothing;
-        const urls = mediaList
-          .map((m) => m.image_url)
-          .filter((u): u is string => typeof u === "string" && u.length > 0);
-        if (urls.length === 0) return nothing;
-        const renderThumb = (u: string, label: string, extraCls = "") => {
-          const src = ctx.mediaUrls[u];
-          const failed = Boolean(ctx.isMediaFailed?.(u));
-          return html`
-            <button
-              type="button"
-              class="jr-inline-photo ${extraCls}"
-              data-media-path=${u}
-              aria-label=${label}
-              @click=${() => lightbox.openPhotoUrl(item, u)}
-            >
-              ${
-                src
-                  ? html`<img
-                    src=${src}
-                    alt=${item.phase_label}
-                    @error=${() => ctx.onImageError(u)}
-                  />`
-                  : html`<ha-icon
-                    icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
-                    aria-hidden="true"
-                  ></ha-icon>`
-              }
-            </button>
-          `;
-        };
-        if (urls.length === 1) {
-          return renderThumb(urls[0], `${L.open_photo}${formatDashSep(lang)}${entryContext}`);
-        }
-        return html`
-          <div class="jr-inline-photos" data-multi-photo-strip="true">
-            ${urls.map((u, idx) =>
-              renderThumb(
-                u,
-                `${L.open_photo} ${idx + 1}/${urls.length}${formatDashSep(lang)}${entryContext}`,
-                "is-multi",
-              ),
-            )}
-          </div>
-        `;
-      })()}
+      ${!isEditing ? _renderInlineMediaStrip(ctx, item, mediaList, entryContext) : nothing}
 
-      ${_renderRowActionMenu(ctx, item, entryContext, isEditing, actionBusy)}
+      ${_renderRowActionMenu(
+        ctx,
+        item,
+        entryId,
+        entryContext,
+        isMenuOpen,
+        isEditing,
+        isConfirmingDel,
+        actionBusy,
+      )}
     </div>
   `;
 }

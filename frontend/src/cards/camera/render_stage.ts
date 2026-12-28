@@ -7,9 +7,11 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import type { CameraCardI18nKey } from "../../generated/i18n/camera_card.ts";
 import type {
+  CameraCaptureBlockReason,
   CameraCardCameraItem,
   CameraCardSnapshotItem,
   CameraOverviewPayload,
+  HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
 import {
@@ -33,72 +35,6 @@ export interface CompareStageRenderArgs {
   onImageError: (path: string | null | undefined) => void;
 }
 
-function _renderComparePane(args: {
-  side: "earlier" | "latest";
-  snap: CameraCardSnapshotItem | undefined | null;
-  caption: string;
-  lang: string;
-  mediaUrls: Readonly<Record<string, string>>;
-  isMediaFailed?: (path: string | null | undefined) => boolean;
-  onImageError: (path: string | null | undefined) => void;
-}): TemplateResult {
-  const { side, snap, caption, lang, mediaUrls, isMediaFailed, onImageError } = args;
-  const failed = Boolean(snap?.image_url && isMediaFailed?.(snap.image_url));
-  const url = !failed && snap?.image_url ? mediaUrls[snap.image_url] : undefined;
-  const climate = snap ? formatSnapshotClimate(snap, lang) : "";
-  return html`
-    <div class="cam-compare-pane" data-compare-side=${side}>
-      ${
-        url
-          ? html`<img src=${url} alt=${caption} @error=${() => onImageError(snap?.image_url)} />`
-          : html`<div
-              class="cam-thumb-placeholder"
-              data-media-failed=${failed ? "true" : nothing}
-            >
-              <ha-icon
-                icon=${failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
-                aria-hidden="true"
-              ></ha-icon>
-            </div>`
-      }
-      <div class="cam-compare-caption">
-        <strong>${caption}</strong>
-        ${climate ? html`<span class="cam-compare-climate">${climate}</span>` : nothing}
-      </div>
-    </div>
-  `;
-}
-
-/** Render the side-by-side Today vs. Earlier comparison panes. */
-export function renderCameraCompareStage(args: CompareStageRenderArgs): TemplateResult {
-  const { cam, lang, mediaUrls, isMediaFailed, t, onImageError } = args;
-  const latest = cam.recent_snapshots[0];
-  const earlier = cam.compare_snapshot;
-  const daysApart = cam.compare_days_apart ?? 7;
-  return html`
-    <div class="cam-compare-grid" data-camera-compare="true">
-      ${_renderComparePane({
-        side: "earlier",
-        snap: earlier,
-        caption: t("compare_earlier", { days: daysApart, day: earlier?.run_day ?? 1 }),
-        lang,
-        mediaUrls,
-        isMediaFailed,
-        onImageError,
-      })}
-      ${_renderComparePane({
-        side: "latest",
-        snap: latest,
-        caption: t("compare_latest", { day: latest?.run_day ?? 1 }),
-        lang,
-        mediaUrls,
-        isMediaFailed,
-        onImageError,
-      })}
-    </div>
-  `;
-}
-
 export interface LiveStageRenderArgs {
   data: CameraOverviewPayload;
   cam: CameraCardCameraItem;
@@ -119,6 +55,371 @@ export interface LiveStageRenderArgs {
   onMediaError: (path: string | null | undefined) => void;
   onLiveImgLoad: (activeUrl: string, entityId: string, failedCurrent: boolean) => void;
   onLiveImgError: (liveUrl: string | null, failedCurrent: boolean, hasFallback: boolean) => void;
+}
+
+const _DEFAULT_COMPARE_DAYS_APART = 7;
+
+// Match ASCII HA `camera.<object_id>` without `/u` so non-ASCII case folds cannot pass.
+const _CAMERA_ENTITY_RE = /^camera\.[a-z0-9_]+$/i;
+
+// Forbid whitespace, backslashes, HTML-breaking chars, and ASCII control chars so
+// WHATWG URL stripping (\t/\n/\r) or slash normalization (\) cannot forge an external host or scheme.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly reject ASCII control chars including NUL and CRLF
+const _UNSAFE_MEDIA_SRC_RE = /[\s\\<>"'`\u0000-\u001f\u007f]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: reject percent-encoded ASCII control chars after path decoding
+const _CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+// Require http(s):// with a non-empty, userinfo-free authority to block credential URLs.
+const _ABSOLUTE_HTTP_URL_RE = /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i;
+// Allow raster data URLs only; exclude image/svg+xml and text/html active content.
+const _SAFE_RASTER_DATA_URL_RE =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
+const _UNSAFE_BLOB_SCHEME_RE = /^blob:(?:javascript|data|vbscript):/i;
+
+interface ResolvedSnapshotMedia {
+  path: string | null;
+  url: string | null;
+  failed: boolean;
+}
+
+interface EffectiveBlockState {
+  rawForGuard: CameraCaptureBlockReason | null | undefined;
+  normalized: string;
+  isFlowering: boolean;
+}
+
+function _normalizeEntityId(raw: string | null | undefined): string {
+  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+function _lookupEntityState(
+  states: HomeAssistant["states"] | null | undefined,
+  entityId: string,
+  normalizedId: string,
+): HassEntityState | undefined {
+  if (!states || typeof states !== "object") return undefined;
+  // Own-property lookups prevent prototype keys (e.g. "toString", "constructor") from resolving.
+  const direct = Object.hasOwn(states, entityId) ? states[entityId] : undefined;
+  if (direct != null) return direct;
+  if (normalizedId !== entityId && Object.hasOwn(states, normalizedId)) {
+    return states[normalizedId];
+  }
+  return undefined;
+}
+
+function _hasUnsafePath(rawPath: string): boolean {
+  for (const segment of rawPath.split("/")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return true;
+    }
+    if (
+      _CONTROL_CHARS_RE.test(decoded) ||
+      decoded.split(/[/\\]/).some((part) => part === "." || part === "..")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _resolveSafeMediaSrc(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || _UNSAFE_MEDIA_SRC_RE.test(trimmed)) return null;
+
+  if (trimmed.startsWith("/")) {
+    if (trimmed.startsWith("//")) return null;
+    const qIdx = trimmed.search(/[?#]/);
+    const rawPath = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
+    return rawPath.length >= 2 && !_hasUnsafePath(rawPath) ? trimmed : null;
+  }
+
+  if (/^blob:/i.test(trimmed)) {
+    return trimmed.length > 5 && !_UNSAFE_BLOB_SCHEME_RE.test(trimmed) ? trimmed : null;
+  }
+
+  if (_ABSOLUTE_HTTP_URL_RE.test(trimmed)) {
+    const qIdx = trimmed.search(/[?#]/);
+    const beforeQuery = qIdx === -1 ? trimmed : trimmed.slice(0, qIdx);
+    const pathStart = beforeQuery.indexOf("/", beforeQuery.indexOf("://") + 3);
+    const rawPath = pathStart === -1 ? "" : beforeQuery.slice(pathStart);
+    if (_hasUnsafePath(rawPath)) return null;
+    try {
+      new URL(trimmed);
+      return trimmed;
+    } catch {
+      return null;
+    }
+  }
+
+  if (_SAFE_RASTER_DATA_URL_RE.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
+function _resolveSnapshotMedia(
+  snap: CameraCardSnapshotItem | null | undefined,
+  mediaUrls: Readonly<Record<string, string>> | null | undefined,
+  isMediaFailed?: (path: string | null | undefined) => boolean,
+): ResolvedSnapshotMedia {
+  const rawPath =
+    typeof snap?.image_url === "string" && snap.image_url.trim() ? snap.image_url : null;
+  if (!rawPath) {
+    return { path: null, url: null, failed: false };
+  }
+  if (isMediaFailed?.(rawPath)) {
+    return { path: rawPath, url: null, failed: true };
+  }
+  // Own-property check prevents prototype keys (e.g. "toString") from leaking into <img src>.
+  if (!mediaUrls || typeof mediaUrls !== "object" || !Object.hasOwn(mediaUrls, rawPath)) {
+    return { path: rawPath, url: null, failed: false };
+  }
+  const rawUrl = mediaUrls[rawPath];
+  const trimmedUrl = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (!trimmedUrl) {
+    return { path: rawPath, url: null, failed: false };
+  }
+  const safeUrl = _resolveSafeMediaSrc(trimmedUrl);
+  if (!safeUrl) {
+    return { path: rawPath, url: null, failed: true };
+  }
+  return { path: rawPath, url: safeUrl, failed: false };
+}
+
+function _latestSnapshot(
+  snapshots: readonly CameraCardSnapshotItem[] | null | undefined,
+): CameraCardSnapshotItem | null {
+  if (!Array.isArray(snapshots)) return null;
+  return snapshots.find((snap): snap is CameraCardSnapshotItem => snap != null) ?? null;
+}
+
+function _normalizePositiveInt(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const rounded = Math.round(value);
+  return rounded >= 1 ? rounded : fallback;
+}
+
+function _resolveEffectiveBlockReason(
+  data: Pick<
+    CameraOverviewPayload,
+    "capture_block_reason" | "dark_period_light_leak_guard" | "is_lights_on"
+  >,
+): EffectiveBlockState {
+  const raw = data.capture_block_reason;
+  const guardActive = data.dark_period_light_leak_guard === true;
+  const floweringDarkActive = guardActive && data.is_lights_on === false;
+
+  if (raw != null && typeof raw !== "string") {
+    // Non-string reasons fail closed via canLiveViewNow(); escalate copy when flowering guard is active.
+    return {
+      rawForGuard: raw,
+      normalized: floweringDarkActive ? "dark_period_flowering" : "",
+      isFlowering: guardActive,
+    };
+  }
+
+  const trimmed = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!trimmed) {
+    return floweringDarkActive
+      ? {
+          rawForGuard: "dark_period_flowering",
+          normalized: "dark_period_flowering",
+          isFlowering: true,
+        }
+      : { rawForGuard: null, normalized: "", isFlowering: false };
+  }
+
+  // Invariant #4: never permit dark-period opt-in while the flowering light-leak guard is active.
+  if (trimmed === "dark_period_flowering" || (guardActive && trimmed === "dark_period")) {
+    return {
+      rawForGuard: "dark_period_flowering",
+      normalized: "dark_period_flowering",
+      isFlowering: true,
+    };
+  }
+
+  return {
+    rawForGuard: trimmed as CameraCaptureBlockReason,
+    normalized: trimmed,
+    isFlowering: guardActive,
+  };
+}
+
+function _renderComparePane(args: {
+  side: "earlier" | "latest";
+  snap: CameraCardSnapshotItem | null;
+  caption: string;
+  fallbackAlt: string;
+  mediaErrorLabel: string;
+  lang: string;
+  mediaUrls: Readonly<Record<string, string>>;
+  isMediaFailed?: (path: string | null | undefined) => boolean;
+  onImageError: (path: string | null | undefined) => void;
+}): TemplateResult {
+  const {
+    side,
+    snap,
+    caption,
+    fallbackAlt,
+    mediaErrorLabel,
+    lang,
+    mediaUrls,
+    isMediaFailed,
+    onImageError,
+  } = args;
+  const media = _resolveSnapshotMedia(snap, mediaUrls, isMediaFailed);
+  const climate = snap ? formatSnapshotClimate(snap, lang) : "";
+  const imgAlt = caption.trim() || fallbackAlt;
+  const failedLabel = media.failed ? mediaErrorLabel : "";
+  return html`
+    <div class="cam-compare-pane" data-compare-side=${side}>
+      ${
+        media.url
+          ? html`<img
+              src=${media.url}
+              alt=${imgAlt}
+              decoding="async"
+              @error=${() => onImageError(media.path)}
+            />`
+          : html`<div
+              class="cam-thumb-placeholder"
+              role=${failedLabel ? "img" : nothing}
+              aria-label=${failedLabel || nothing}
+              data-media-failed=${media.failed ? "true" : nothing}
+            >
+              <ha-icon
+                icon=${media.failed ? "mdi:image-broken-variant" : "mdi:camera-outline"}
+                aria-hidden="true"
+              ></ha-icon>
+            </div>`
+      }
+      <div class="cam-compare-caption">
+        <strong>${caption}</strong>
+        ${climate ? html`<span class="cam-compare-climate">${climate}</span>` : nothing}
+      </div>
+    </div>
+  `;
+}
+
+/** Render the side-by-side Today vs. Earlier comparison panes. */
+export function renderCameraCompareStage(args: CompareStageRenderArgs): TemplateResult {
+  const { cam, lang, mediaUrls, isMediaFailed, t, onImageError } = args;
+  const latest = _latestSnapshot(cam.recent_snapshots);
+  const earlier = cam.compare_snapshot ?? null;
+  const daysApart = _normalizePositiveInt(cam.compare_days_apart, _DEFAULT_COMPARE_DAYS_APART);
+  const earlierDay = _normalizePositiveInt(earlier?.run_day, 1);
+  const latestDay = _normalizePositiveInt(latest?.run_day, 1);
+  const mediaErrorLabel = t("media_load_error").trim();
+  const fallbackAlt = t("heading");
+
+  return html`
+    <div class="cam-compare-grid" data-camera-compare="true">
+      ${_renderComparePane({
+        side: "earlier",
+        snap: earlier,
+        caption: t("compare_earlier", { days: daysApart, day: earlierDay }),
+        fallbackAlt,
+        mediaErrorLabel,
+        lang,
+        mediaUrls,
+        isMediaFailed,
+        onImageError,
+      })}
+      ${_renderComparePane({
+        side: "latest",
+        snap: latest,
+        caption: t("compare_latest", { day: latestDay }),
+        fallbackAlt,
+        mediaErrorLabel,
+        lang,
+        mediaUrls,
+        isMediaFailed,
+        onImageError,
+      })}
+    </div>
+  `;
+}
+
+function _renderStagePlaceholder(
+  stage: "unavailable" | "paused-hidden",
+  icon: string,
+  title: string,
+  optInPill: TemplateResult | typeof nothing = nothing,
+): TemplateResult {
+  return html`
+    <div class="cam-stage" data-camera-stage=${stage}>
+      <div class="cam-stage-placeholder">
+        <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+        <span class="cam-stage-placeholder-title">${title}</span>
+      </div>
+      ${
+        optInPill !== nothing
+          ? html`<div class="cam-overlay-top-right">${optInPill}</div>`
+          : nothing
+      }
+    </div>
+  `;
+}
+
+function _renderDarkProtectedStage(args: {
+  block: EffectiveBlockState;
+  latestMedia: ResolvedSnapshotMedia;
+  t: CameraTranslateFn;
+  onOptInDarkLive: () => void;
+  onMediaError: (path: string | null | undefined) => void;
+}): TemplateResult {
+  const { block, latestMedia, t, onOptInDarkLive, onMediaError } = args;
+  return html`
+    <div
+      class="cam-stage"
+      data-camera-stage="dark-protected"
+      data-block-reason=${block.normalized || nothing}
+    >
+      ${
+        latestMedia.url
+          ? html`<img
+              class="cam-stage-img is-dimmed"
+              src=${latestMedia.url}
+              alt=""
+              decoding="async"
+              @error=${() => onMediaError(latestMedia.path)}
+            />`
+          : nothing
+      }
+      <div class="cam-dark-overlay">
+        <span class="kc-chip cam-dark-badge">
+          <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
+          <span>${t("dark_period_title")}</span>
+        </span>
+        <p class="cam-dark-desc">
+          ${block.isFlowering ? t("dark_period_flowering_desc") : t("dark_period_desc")}
+        </p>
+        ${
+          latestMedia.url
+            ? html`<span class="cam-dark-sub">${t("dark_last_snapshot_label")}</span>`
+            : nothing
+        }
+        ${
+          // Flowering and guarded dark periods already escalate to "dark_period_flowering" above.
+          block.normalized === "dark_period"
+            ? html`<button
+                type="button"
+                class="kc-btn-secondary cam-dark-optin-btn"
+                data-action="opt-in-dark-live"
+                @click=${onOptInDarkLive}
+              >
+                <ha-icon icon="mdi:eye-outline" aria-hidden="true"></ha-icon>
+                <span>${t("show_live_anyway")}</span>
+              </button>`
+            : nothing
+        }
+      </div>
+    </div>
+  `;
 }
 
 /** Render the 16:9 live, native-stream, dark-period-guarded, or unavailable stage. */
@@ -145,72 +446,21 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
     onLiveImgError,
   } = args;
 
-  const blockReason = data.capture_block_reason ?? null;
-  const canLive = canLiveViewNow(blockReason, allowDarkLiveOptIn);
-
-  if (!canLive) {
-    const latestSnap = cam.recent_snapshots[0] ?? null;
-    const latestFailed = Boolean(latestSnap?.image_url && isMediaFailed?.(latestSnap.image_url));
-    const latestUrl =
-      !latestFailed && latestSnap?.image_url ? mediaUrls[latestSnap.image_url] : undefined;
-    const isFlowering = blockReason === "dark_period_flowering";
-    return html`
-      <div class="cam-stage" data-camera-stage="dark-protected" data-block-reason=${blockReason || ""}>
-        ${
-          latestUrl
-            ? html`<img
-                class="cam-stage-img is-dimmed"
-                src=${latestUrl}
-                alt=""
-                @error=${() => onMediaError(latestSnap?.image_url)}
-              />`
-            : nothing
-        }
-        <div class="cam-dark-overlay">
-          <span class="kc-chip cam-dark-badge">
-            <ha-icon icon="mdi:weather-night" aria-hidden="true"></ha-icon>
-            <span>${t("dark_period_title")}</span>
-          </span>
-          <p class="cam-dark-desc">
-            ${isFlowering ? t("dark_period_flowering_desc") : t("dark_period_desc")}
-          </p>
-          ${
-            latestSnap && !latestFailed
-              ? html`<span class="cam-dark-sub">${t("dark_last_snapshot_label")}</span>`
-              : nothing
-          }
-          ${
-            !isFlowering && blockReason === "dark_period"
-              ? html`<button
-                  type="button"
-                  class="kc-btn-secondary cam-dark-optin-btn"
-                  data-action="opt-in-dark-live"
-                  @click=${onOptInDarkLive}
-                >
-                  <ha-icon icon="mdi:eye-outline" aria-hidden="true"></ha-icon>
-                  <span>${t("show_live_anyway")}</span>
-                </button>`
-              : nothing
-          }
-        </div>
-      </div>
-    `;
-  }
-
-  const stateObj = hass?.states?.[cam.entity_id];
-  if (!isCameraAvailable(cam, hass)) {
-    return html`
-      <div class="cam-stage" data-camera-stage="unavailable">
-        <div class="cam-stage-placeholder">
-          <ha-icon icon="mdi:camera-off-outline" aria-hidden="true"></ha-icon>
-          <span class="cam-stage-placeholder-title">${t("camera_unavailable")}</span>
-        </div>
-      </div>
-    `;
+  const block = _resolveEffectiveBlockReason(data);
+  if (!canLiveViewNow(block.rawForGuard, allowDarkLiveOptIn)) {
+    const latestSnap = _latestSnapshot(cam.recent_snapshots);
+    const latestMedia = _resolveSnapshotMedia(latestSnap, mediaUrls, isMediaFailed);
+    return _renderDarkProtectedStage({
+      block,
+      latestMedia,
+      t,
+      onOptInDarkLive,
+      onMediaError,
+    });
   }
 
   const optInPill =
-    allowDarkLiveOptIn && blockReason === "dark_period"
+    allowDarkLiveOptIn === true && block.normalized === "dark_period"
       ? html`<button
           type="button"
           class="kc-chip cam-overlay-pill"
@@ -222,18 +472,28 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
         </button>`
       : nothing;
 
-  if (pageHidden) {
-    return html`
-      <div class="cam-stage" data-camera-stage="paused-hidden">
-        <div class="cam-stage-placeholder">
-          <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
-          <span class="cam-stage-placeholder-title">${t("camera_stream_paused")}</span>
-        </div>
-      </div>
-    `;
+  if (!isCameraAvailable(cam, hass)) {
+    return _renderStagePlaceholder(
+      "unavailable",
+      "mdi:camera-off-outline",
+      t("camera_unavailable"),
+      optInPill,
+    );
   }
 
-  if (useNativeStream && hass && stateObj) {
+  if (pageHidden) {
+    return _renderStagePlaceholder(
+      "paused-hidden",
+      "mdi:pause-circle-outline",
+      t("camera_stream_paused"),
+    );
+  }
+
+  const trimmedCamId = cam.entity_id.trim();
+  const normalizedCamId = trimmedCamId.toLowerCase();
+  const stateObj = _lookupEntityState(hass?.states, cam.entity_id, normalizedCamId);
+
+  if (useNativeStream === true && hass && stateObj && _CAMERA_ENTITY_RE.test(trimmedCamId)) {
     return html`
       <div class="cam-stage" data-camera-stage="native-stream">
         <ha-camera-stream .hass=${hass} .stateObj=${stateObj} controls muted></ha-camera-stream>
@@ -248,34 +508,39 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
 
   const liveUrl = resolveCameraPreviewUrl(stateObj, camTick);
   const failedCurrent = Boolean(liveUrl && camErrorUrl === liveUrl);
-  const hasFallback = Boolean(camLoadedUrl && camLoadedEntityId === cam.entity_id);
-  const activeUrl = failedCurrent && hasFallback ? camLoadedUrl : liveUrl;
+  const safeFallbackUrl = _resolveSafeMediaSrc(camLoadedUrl);
+  const hasFallback = Boolean(
+    safeFallbackUrl && _normalizeEntityId(camLoadedEntityId) === normalizedCamId,
+  );
+  const activeUrl = failedCurrent ? (hasFallback ? safeFallbackUrl : null) : liveUrl;
 
-  if (!activeUrl || (failedCurrent && !hasFallback)) {
-    return html`
-      <div class="cam-stage" data-camera-stage="unavailable">
-        <div class="cam-stage-placeholder">
-          <ha-icon icon="mdi:camera-off-outline" aria-hidden="true"></ha-icon>
-          <span class="cam-stage-placeholder-title">${t("camera_unavailable")}</span>
-        </div>
-      </div>
-    `;
+  if (!activeUrl) {
+    return _renderStagePlaceholder(
+      "unavailable",
+      "mdi:camera-off-outline",
+      t("camera_unavailable"),
+      optInPill,
+    );
   }
+
+  const isStale = camStale === true;
+  const liveAlt = (typeof cam.label === "string" ? cam.label.trim() : "") || t("heading");
 
   return html`
     <div class="cam-stage" data-camera-stage="live-preview">
       <img
         class="cam-stage-img"
         src=${activeUrl}
-        alt=${cam.label}
+        alt=${liveAlt}
+        decoding="async"
         @load=${() => onLiveImgLoad(activeUrl, cam.entity_id, failedCurrent)}
         @error=${() => onLiveImgError(liveUrl, failedCurrent, hasFallback)}
       />
       ${
-        camStale || optInPill !== nothing
+        isStale || optInPill !== nothing
           ? html`<div class="cam-overlay-top-right">
               ${
-                camStale
+                isStale
                   ? html`<span class="kc-chip is-compact cam-overlay-pill" data-camera-stale="true">
                       <ha-icon icon="mdi:camera-timer" aria-hidden="true"></ha-icon>
                       <span>${t("camera_stale")}</span>

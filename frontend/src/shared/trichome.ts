@@ -17,11 +17,14 @@ export interface OptionalTrichomeDraftState extends ParsedTrichomeSplit {
   provided: boolean;
 }
 
-function _parsePercentInt(raw: string): number {
+const _STRICT_NON_NEGATIVE_INT_RE = /^\d+$/;
+
+function _parsePercentInt(raw: string): number | null {
   const trimmed = raw.trim();
-  if (!trimmed) return Number.NaN;
+  // Require unsigned ASCII decimal digits so "-0", "10.0", "1e2", and "0x10" never pass as percentages.
+  if (!_STRICT_NON_NEGATIVE_INT_RE.test(trimmed)) return null;
   const n = Number(trimmed);
-  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : Number.NaN;
+  return n <= 100 ? n : null;
 }
 
 /** Parse and validate three required trichome percentage input strings (whole numbers summing to 100). */
@@ -33,17 +36,17 @@ export function parseTrichomeSplit(
   const clear = _parsePercentInt(clearRaw);
   const cloudy = _parsePercentInt(cloudyRaw);
   const amber = _parsePercentInt(amberRaw);
-  const safeClear = Number.isFinite(clear) ? clear : 0;
-  const safeCloudy = Number.isFinite(cloudy) ? cloudy : 0;
-  const safeAmber = Number.isFinite(amber) ? amber : 0;
+  const safeClear = clear ?? 0;
+  const safeCloudy = cloudy ?? 0;
+  const safeAmber = amber ?? 0;
   const sum = safeClear + safeCloudy + safeAmber;
-  const allFinite = Number.isFinite(clear) && Number.isFinite(cloudy) && Number.isFinite(amber);
+  const allValid = clear !== null && cloudy !== null && amber !== null;
   return {
     clear: safeClear,
     cloudy: safeCloudy,
     amber: safeAmber,
     sum,
-    valid: allFinite && sum === 100,
+    valid: allValid && sum === 100,
   };
 }
 
@@ -59,7 +62,7 @@ export function parseOptionalTrichomeDraft(
   const clear = _parsePercentInt(clearRaw);
   const cloudy = _parsePercentInt(cloudyRaw);
   const amber = _parsePercentInt(amberRaw);
-  if (!Number.isFinite(clear) || !Number.isFinite(cloudy) || !Number.isFinite(amber)) {
+  if (clear === null || cloudy === null || amber === null) {
     return { provided: true, valid: false, sum: 0, clear: 0, cloudy: 0, amber: 0 };
   }
   const sum = clear + cloudy + amber;
@@ -74,19 +77,49 @@ export interface TrichomeBarOptions {
   barClass?: string;
 }
 
+function _clampBarPct(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(100, value);
+}
+
+function _normalizeBarWidths(
+  clearPct: number,
+  cloudyPct: number,
+  amberPct: number,
+): [number, number, number] {
+  const clear = _clampBarPct(clearPct);
+  const cloudy = _clampBarPct(cloudyPct);
+  const amber = _clampBarPct(amberPct);
+  const total = clear + cloudy + amber;
+  // Scale proportionally when unvalidated inputs sum above 100% so segments fit inside the track.
+  const scale = total > 100 ? 100 / total : 1;
+  return [
+    Number((clear * scale).toFixed(2)),
+    Number((cloudy * scale).toFixed(2)),
+    Number((amber * scale).toFixed(2)),
+  ];
+}
+
 /** Render the 3-segment clear/cloudy/amber trichome maturity proportion bar. */
 export function renderTrichomeBar(opts: TrichomeBarOptions): TemplateResult {
-  const cls = opts.barClass ? `kc-trichome-bar ${opts.barClass}` : "kc-trichome-bar";
+  const barClass = (opts.barClass ?? "").trim();
+  const cls = barClass ? `kc-trichome-bar ${barClass}` : "kc-trichome-bar";
+  const ariaLabel = (opts.ariaLabel ?? "").trim();
+  const [clearWidth, cloudyWidth, amberWidth] = _normalizeBarWidths(
+    opts.clearPct,
+    opts.cloudyPct,
+    opts.amberPct,
+  );
   return html`
     <div
       class=${cls}
-      role=${opts.ariaLabel ? "img" : nothing}
-      aria-label=${opts.ariaLabel || nothing}
-      aria-hidden=${opts.ariaLabel ? nothing : "true"}
+      role=${ariaLabel ? "img" : nothing}
+      aria-label=${ariaLabel || nothing}
+      aria-hidden=${ariaLabel ? nothing : "true"}
     >
-      ${opts.clearPct > 0 ? html`<span class="kc-tri-seg is-clear" style="width: ${opts.clearPct}%"></span>` : nothing}
-      ${opts.cloudyPct > 0 ? html`<span class="kc-tri-seg is-cloudy" style="width: ${opts.cloudyPct}%"></span>` : nothing}
-      ${opts.amberPct > 0 ? html`<span class="kc-tri-seg is-amber" style="width: ${opts.amberPct}%"></span>` : nothing}
+      ${clearWidth > 0 ? html`<span class="kc-tri-seg is-clear" style="width: ${clearWidth}%"></span>` : nothing}
+      ${cloudyWidth > 0 ? html`<span class="kc-tri-seg is-cloudy" style="width: ${cloudyWidth}%"></span>` : nothing}
+      ${amberWidth > 0 ? html`<span class="kc-tri-seg is-amber" style="width: ${amberWidth}%"></span>` : nothing}
     </div>
   `;
 }
@@ -106,6 +139,7 @@ export const KC_TRICHOME_STYLES = css`
 
   .kc-tri-seg {
     height: 100%;
+    min-width: 0;
   }
 
   .kc-tri-seg.is-clear {
@@ -117,6 +151,7 @@ export const KC_TRICHOME_STYLES = css`
   }
 
   .kc-tri-seg.is-amber {
-    background: color-mix(in srgb, #f59e0b 78%, var(--primary-text-color));
+    /* Mix at 72% so amber stays >= 3.0:1 WCAG AA contrast on Light --kc-surface-subtle tracks. */
+    background: color-mix(in srgb, #f59e0b 72%, var(--primary-text-color));
   }
 `;

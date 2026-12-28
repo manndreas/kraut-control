@@ -357,6 +357,98 @@ def test_proportional_stratification_boost_scaling_and_limit_reporting() -> None
     assert cmd_ds.limit.kind == "drying_cap"
 
 
+def test_autoflower_anti_stagnation_floor_and_non_finite_air_guards() -> None:
+    """Autoflower flowering keeps 20% humid floor; non-finite/negative air bounds stay safe."""
+    import math
+
+    from custom_components.kraut_control.engine.exhaust_and_air import (
+        _compute_breeze_variation_pct,
+    )
+
+    now = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)
+
+    # 1) Autoflower in LATE_FLOWER (dark_period_light_leak_guard=False) still enforces 20%
+    #    anti-stagnation floor when canopy RH reaches target_rh.high (48%).
+    auto_flower = resolve_effective_targets(
+        GrowthPhase.LATE_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        carbon_filter_installed=True,
+    )
+    assert auto_flower.dark_period_light_leak_guard is False
+    res_auto = evaluate_tick(
+        make_tick(
+            now,
+            targets=auto_flower,
+            temp_c=23.0,
+            rh_pct=48.5,
+            actuators=(
+                ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 10.0),
+            ),
+            config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+        )
+    )
+    cmd_auto = next(c for c in res_auto.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert cmd_auto.level_pct == pytest.approx(20.0)
+
+    # 2) Negative drying_circulation_pct and NaN circulation bounds clamp safely (>= 0, finite).
+    res_neg_dry = evaluate_tick(
+        _veg_snapshot(
+            now=now,
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=58.0,
+            config=ControllerConfig(drying_circulation_pct=-15.0),
+        )
+    )
+    cmd_neg_dry = next(c for c in res_neg_dry.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert cmd_neg_dry.level_pct == pytest.approx(0.0)
+    assert cmd_neg_dry.turn_on is False
+
+    res_nan_cfg = evaluate_tick(
+        _veg_snapshot(
+            now=now,
+            config=ControllerConfig(
+                min_circulation_pct=math.nan,
+                max_circulation_pct=math.nan,
+                quiet_max_circulation_pct=math.nan,
+            ),
+        )
+    )
+    cmd_nan_cfg = next(c for c in res_nan_cfg.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert cmd_nan_cfg.level_pct == pytest.approx(30.0)
+
+    # 3) Corrupt +inf on one stratification axis does not inflate a mild boost on the other axis.
+    res_inf_strat = evaluate_tick(
+        _veg_snapshot(
+            now=now,
+            strat_temp_delta_c=math.inf,
+            strat_rh_delta_pct=11.0,
+            config=ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=75.0),
+        )
+    )
+    cmd_inf_strat = next(
+        c for c in res_inf_strat.commands if c.role is ActuatorRole.CIRCULATION_FAN
+    )
+    assert cmd_inf_strat.reason_key == "stratification_mixing_boost"
+    assert cmd_inf_strat.level_pct == pytest.approx(45.0)
+
+    # 4) Breeze helper handles naive datetime, pre-1970 wrap, inverted min>max, and NaN bounds.
+    naive_peak = datetime(2026, 6, 15, 12, 1, 30)
+    assert _compute_breeze_variation_pct(
+        now_utc=naive_peak, base_pct=30.0, min_pct=30.0, max_pct=75.0
+    ) == pytest.approx(45.0)
+    pre_epoch = _compute_breeze_variation_pct(
+        now_utc=datetime(1969, 12, 31, 23, 55, 30, tzinfo=UTC),
+        base_pct=30.0,
+        min_pct=30.0,
+        max_pct=75.0,
+    )
+    assert 30.0 <= pre_epoch <= 45.0
+    assert _compute_breeze_variation_pct(
+        now_utc=now, base_pct=math.nan, min_pct=50.0, max_pct=30.0
+    ) == pytest.approx(50.0)
+
+
 async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashboard(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
+from types import MappingProxyType
+from typing import Final
 
 from .action_hints import compute_action_hints
 from .arbiter import (
     ARBITER_CLIMATE_ASSIST_VENT_REASONS,
+    ARBITER_REASON_BALANCED_COOL_HUMIDIFY,
+    ARBITER_REASON_QUIET_HOURS_CAP,
     ARBITER_REASON_QUIET_HOURS_PAUSED,
     LungRoomArbitrationResult,
     SharedLungRoomTargets,
@@ -14,7 +19,9 @@ from .arbiter import (
 from .capacity import LungAssistCapacityInput, reconcile_lung_assist_capacity
 from .counters import evaluate_limited_actuators
 from .models import (
+    ActuatorCommand,
     ActuatorRole,
+    CapacityState,
     ClimateConflict,
     ControllerStatus,
     LungRoomDemand,
@@ -22,12 +29,40 @@ from .models import (
     OperatingMode,
     TickResult,
     TickSnapshot,
+    VentilationBoostAxis,
     is_standby_tick,
 )
 from .tick_status import (
     capped_tick_dt_seconds,
     compute_climate_errors,
     resolve_result_temp_band,
+)
+
+_OUT_OF_RANGE_AXIS_META: Final[MappingProxyType[str, tuple[int, ControllerStatus, str]]] = (
+    MappingProxyType(
+        {
+            "out_of_range_too_cold": (
+                0,
+                ControllerStatus.HEATING,
+                "lung_room_heating_assist",
+            ),
+            "out_of_range_too_warm": (
+                1,
+                ControllerStatus.COOLING_ACTIVE,
+                "lung_room_cooling_assist",
+            ),
+            "out_of_range_too_dry": (
+                2,
+                ControllerStatus.HUMIDIFYING,
+                "lung_room_humidifying_assist",
+            ),
+            "out_of_range_too_humid": (
+                3,
+                ControllerStatus.DEHUMIDIFYING,
+                "lung_room_dehumidifying_assist",
+            ),
+        }
+    )
 )
 
 
@@ -41,16 +76,56 @@ class LungRoomAssistContext:
     unavailable_actuator_ids: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True, slots=True)
+class _RoomAssistSignals:
+    """Resolved live Lung-Room assist roles, per-axis assist flags, and active KWL commands."""
+
+    active_roles: frozenset[ActuatorRole]
+    room_vent_cmds: tuple[ActuatorCommand, ...]
+    heat_assisted: bool
+    cool_assisted: bool
+    hum_assisted: bool
+    dehum_assisted: bool
+    active_vent_axis: VentilationBoostAxis | None
+
+
+def _non_negative_finite(value: float) -> float:
+    """Return ``value`` if finite and strictly positive, else ``0.0`` (normalizing ``-0.0``)."""
+    return value if (math.isfinite(value) and value > 0.0) else 0.0
+
+
+def _finite_or_none(value: float | None) -> float | None:
+    """Return ``value`` when finite, otherwise ``None``."""
+    return value if (value is not None and math.isfinite(value)) else None
+
+
 def _vent_boost_assists_axes(
     demand: LungRoomDemand | None,
     *,
     vent_boost_assisted: bool,
-    vent_requested_boost: bool,
+    vent_balanced_assisted: bool = False,
 ) -> tuple[bool, bool, bool, bool]:
     """Return ``(heat, cool, hum, dehum)`` axes actively assisted by a Lung-Room KWL boost."""
-    if not (vent_boost_assisted and vent_requested_boost and demand is not None):
+    if demand is None or not (vent_boost_assisted or vent_balanced_assisted):
+        return False, False, False, False
+    if demand.throttle_ventilation:
+        # Throttled demands only receive cooling assist when outdoor cooling feasibility
+        # populated cooling_vs_humidity_share (even if min_room_ventilation_pct == 0.0%).
+        share = demand.cooling_vs_humidity_share
+        cool_balanced = bool(
+            demand.request_cool and share is not None and math.isfinite(share) and share > 0.0
+        )
+        return False, cool_balanced, False, False
+    if (
+        demand.desired_ventilation_pct is None
+        or not math.isfinite(demand.desired_ventilation_pct)
+        or demand.desired_ventilation_pct <= 0.0
+    ):
         return False, False, False, False
     axis = demand.ventilation_boost_axis
+    if vent_balanced_assisted and not vent_boost_assisted:
+        cool_ok = axis == "cool" if axis is not None else bool(demand.request_cool)
+        return False, cool_ok, False, False
     if axis is not None:
         # CO2-only boosts must never credit thermal or moisture assist on unmet-demand counters.
         return (
@@ -66,14 +141,131 @@ def _vent_boost_assists_axes(
             and not demand.cold_outdoor_unrecovered
         ),
         bool(demand.request_cool),
-        bool(
-            demand.request_humidify
-            and not demand.throttle_ventilation
-            and not demand.request_cool
-            and not demand.request_dehumidify
-        ),
-        bool(demand.request_dehumidify),
+        bool(demand.request_humidify and not demand.request_cool and not demand.request_dehumidify),
+        bool(demand.request_dehumidify or demand.room_mold_breach),
     )
+
+
+def _mask_opposing_vent_axes(
+    axes: tuple[bool, bool, bool, bool],
+    active_roles: frozenset[ActuatorRole],
+) -> tuple[bool, bool, bool, bool]:
+    """Suppress KWL assist credit on axes contradicted by an active opposing room appliance."""
+    heat, cool, hum, dehum = axes
+    return (
+        heat and ActuatorRole.COOLER not in active_roles,
+        cool and ActuatorRole.HEATER not in active_roles,
+        hum and ActuatorRole.DEHUMIDIFIER not in active_roles,
+        dehum and ActuatorRole.HUMIDIFIER not in active_roles,
+    )
+
+
+def _resolve_active_vent_axis(
+    demand: LungRoomDemand | None,
+    *,
+    heat_via_vent: bool,
+    cool_via_vent: bool,
+    hum_via_vent: bool,
+    dehum_via_vent: bool,
+) -> VentilationBoostAxis | None:
+    """Resolve the effective climate KWL boost axis for action-hint suppression."""
+    if dehum_via_vent:
+        if demand is not None and (
+            demand.ventilation_boost_axis == "mold" or demand.room_mold_breach
+        ):
+            return "mold"
+        return "dehumidify"
+    if cool_via_vent:
+        return "cool"
+    if heat_via_vent:
+        return "heat"
+    if hum_via_vent:
+        return "humidify"
+    return None
+
+
+def _resolve_room_assist_signals(
+    assist: LungRoomAssistContext,
+    demand: LungRoomDemand | None,
+) -> _RoomAssistSignals:
+    """Derive active room roles, KWL commands, and per-axis assist flags from arbitration."""
+    arb = assist.arbitration
+    blocked_ids = assist.paused_actuator_ids | assist.unavailable_actuator_ids
+    active_roles: set[ActuatorRole] = set()
+    room_vent_cmds: list[ActuatorCommand] = []
+    vent_boost_assisted = False
+    vent_balanced_assisted = False
+
+    if not arb.all_standby and not arb.window_open_paused:
+        for cmd in arb.commands:
+            if cmd.actuator_id in blocked_ids:
+                continue
+            if cmd.role is ActuatorRole.ROOM_VENTILATION:
+                room_vent_cmds.append(cmd)
+            if not cmd.turn_on:
+                continue
+            active_roles.add(cmd.role)
+            # Only boost/balanced/capped ventilation assists climate; throttle/odor/CO2 runs do not.
+            if (
+                cmd.role is ActuatorRole.ROOM_VENTILATION
+                and cmd.reason_key in ARBITER_CLIMATE_ASSIST_VENT_REASONS
+            ):
+                if cmd.reason_key == ARBITER_REASON_BALANCED_COOL_HUMIDIFY:
+                    vent_balanced_assisted = True
+                else:
+                    vent_boost_assisted = True
+
+    frozen_roles = frozenset(active_roles)
+    heat_via_vent, cool_via_vent, hum_via_vent, dehum_via_vent = _mask_opposing_vent_axes(
+        _vent_boost_assists_axes(
+            demand,
+            vent_boost_assisted=vent_boost_assisted,
+            vent_balanced_assisted=vent_balanced_assisted,
+        ),
+        frozen_roles,
+    )
+    return _RoomAssistSignals(
+        active_roles=frozen_roles,
+        room_vent_cmds=tuple(room_vent_cmds),
+        heat_assisted=ActuatorRole.HEATER in frozen_roles or heat_via_vent,
+        cool_assisted=ActuatorRole.COOLER in frozen_roles or cool_via_vent,
+        hum_assisted=ActuatorRole.HUMIDIFIER in frozen_roles or hum_via_vent,
+        dehum_assisted=ActuatorRole.DEHUMIDIFIER in frozen_roles or dehum_via_vent,
+        active_vent_axis=_resolve_active_vent_axis(
+            demand,
+            heat_via_vent=heat_via_vent,
+            cool_via_vent=cool_via_vent,
+            hum_via_vent=hum_via_vent,
+            dehum_via_vent=dehum_via_vent,
+        ),
+    )
+
+
+def _is_room_vent_limit_oob(
+    room_vent_cmds: tuple[ActuatorCommand, ...],
+    demand: LungRoomDemand | None,
+) -> bool:
+    """Return True when an active KWL limit constrains this growbox's climate demand."""
+    if demand is None:
+        return False
+    for cmd in room_vent_cmds:
+        lim = cmd.limit
+        if lim is None or not (
+            math.isfinite(lim.applied_pct) and math.isfinite(lim.unconstrained_pct)
+        ):
+            continue
+        if lim.applied_pct > lim.unconstrained_pct:
+            # Floor limit (min_room_ventilation_pct) only constrains humidification throttling.
+            if demand.request_humidify and demand.throttle_ventilation:
+                return True
+        elif (
+            lim.applied_pct < lim.unconstrained_pct
+            and not demand.throttle_ventilation
+            and any(_vent_boost_assists_axes(demand, vent_boost_assisted=True))
+        ):
+            # Ceiling limit (quiet_hours / lung_room_cap) constrains climate KWL boosts only.
+            return True
+    return False
 
 
 def reconcile_lung_room_assist(
@@ -92,108 +284,92 @@ def reconcile_lung_room_assist(
     if is_standby_tick(snapshot.operating_mode, snapshot.targets.phase):
         return result
 
-    arb = assist.arbitration
-    blocked_ids = assist.paused_actuator_ids | assist.unavailable_actuator_ids
-    active_roles: set[ActuatorRole] = set()
-    vent_boost_assisted = False
-    if not arb.all_standby and not arb.window_open_paused:
-        for cmd in arb.commands:
-            if cmd.turn_on and cmd.actuator_id not in blocked_ids:
-                active_roles.add(cmd.role)
-                # Only boost/balanced/capped ventilation assists climate; throttle/odor runs do not.
-                if (
-                    cmd.role is ActuatorRole.ROOM_VENTILATION
-                    and cmd.reason_key in ARBITER_CLIMATE_ASSIST_VENT_REASONS
-                ):
-                    vent_boost_assisted = True
-
     demand = result.lung_room_demand
-    vent_requested_boost = (
-        demand is not None
-        and (not demand.throttle_ventilation or demand.cooling_vs_humidity_share is not None)
-        and demand.desired_ventilation_pct is not None
-        and demand.desired_ventilation_pct > 0.0
-    )
-    heat_via_vent, cool_via_vent, hum_via_vent, dehum_via_vent = _vent_boost_assists_axes(
-        demand,
-        vent_boost_assisted=vent_boost_assisted,
-        vent_requested_boost=vent_requested_boost,
-    )
-    heat_assisted = ActuatorRole.HEATER in active_roles or heat_via_vent
-    cool_assisted = ActuatorRole.COOLER in active_roles or cool_via_vent
-    hum_assisted = ActuatorRole.HUMIDIFIER in active_roles or hum_via_vent
-    dehum_assisted = ActuatorRole.DEHUMIDIFIER in active_roles or dehum_via_vent
+    signals = _resolve_room_assist_signals(assist, demand)
 
     # Roll back this tick's unmet-demand increment for any axis actively assisted by the Lung Room;
     # sustained room-side shortfalls are credited directly into RoleLoadCounters below.
     prev_unmet = snapshot.counters.unmet_demand
     cur_unmet = result.counters.unmet_demand
-    dt_obs = max(0.0, cur_unmet.observed_hours - prev_unmet.observed_hours)
+    dt_obs = max(
+        0.0,
+        _non_negative_finite(cur_unmet.observed_hours)
+        - _non_negative_finite(prev_unmet.observed_hours),
+    )
     temp_band = resolve_result_temp_band(snapshot, result)
     errors = compute_climate_errors(
         snapshot,
         result.growbox_metrics,
         is_lights_on=result.is_lights_on,
         temp_band=temp_band,
+        thermal_dimming_active=any(
+            ev.code == "high_temperature_dimming" for ev in result.safety_events
+        ),
+        thermal_shutoff_active=result.counters.thermal_shutoff_latched,
     )
 
     # Reconcile Lung-Room KWL ventilation user limits into limited_actuators & counters.
-    room_vent_cmds = (
-        tuple(
-            cmd
-            for cmd in arb.commands
-            if cmd.role is ActuatorRole.ROOM_VENTILATION and cmd.actuator_id not in blocked_ids
-        )
-        if not arb.all_standby and not arb.window_open_paused
-        else ()
-    )
-    room_vent_limited = any(cmd.limit is not None for cmd in room_vent_cmds)
-    room_vent_oob = room_vent_limited and (
-        demand is not None
-        and (
-            demand.request_cool
-            or demand.request_dehumidify
-            or demand.request_heat
-            or demand.request_humidify
-            or demand.room_mold_breach
-        )
-    )
+    room_vent_oob = _is_room_vent_limit_oob(signals.room_vent_cmds, demand)
     dt_tick_seconds = capped_tick_dt_seconds(snapshot)
     room_limited_summaries, merged_binding_seconds = evaluate_limited_actuators(
-        room_vent_cmds,
+        signals.room_vent_cmds,
         prev_binding_seconds=result.counters.limit_binding_seconds,
         out_of_band_by_role={ActuatorRole.ROOM_VENTILATION.value: room_vent_oob},
         dt_seconds=dt_tick_seconds,
         managed_roles=frozenset({ActuatorRole.ROOM_VENTILATION.value}),
     )
-    merged_limited_actuators = (*result.limited_actuators, *room_limited_summaries)
-    room_vent_capped_hours = (
-        round(cur_unmet.user_capped_lung_ventilation_hours + dt_obs, 4)
-        if (room_vent_oob and dt_obs > 0.0)
-        else cur_unmet.user_capped_lung_ventilation_hours
+    base_limited = tuple(
+        s for s in result.limited_actuators if s.role is not ActuatorRole.ROOM_VENTILATION
     )
+    merged_limited_actuators = (*base_limited, *room_limited_summaries)
+    base_capped_hours = _non_negative_finite(cur_unmet.user_capped_lung_ventilation_hours)
+    if room_vent_oob and dt_obs > 0.0:
+        total_capped = base_capped_hours + dt_obs
+        room_vent_capped_hours = (
+            round(total_capped, 4) + 0.0 if math.isfinite(total_capped) else base_capped_hours
+        )
+    else:
+        room_vent_capped_hours = base_capped_hours
 
-    skip_capacity = snapshot.operating_mode is OperatingMode.ADVISOR or result.status in (
+    is_tending_pause = result.status in (
         ControllerStatus.PAUSED_DOOR_OPEN,
         ControllerStatus.PAUSED_MAINTENANCE,
     )
-    if skip_capacity:
+    room_vent_relevant_limited = any(s.relevant for s in room_limited_summaries)
+    # Preserve room_assist:* saturation timers across Advisor, tending, and degraded-sensor ticks
+    # so sensor dropouts never decay room saturation faster than tent timers.
+    if (
+        snapshot.operating_mode is OperatingMode.ADVISOR
+        or is_tending_pause
+        or result.growbox_metrics is None
+    ):
         suppress_rb: frozenset[ActuatorRole] = frozenset()
         reconciled_role_load = result.counters.role_load
         reconciled_sat_sec = result.counters.saturation_active_seconds
-        reconciled_cap_states = result.capacity_states
+        if (
+            room_vent_relevant_limited
+            and snapshot.operating_mode is not OperatingMode.ADVISOR
+            and not is_tending_pause
+        ):
+            cap_map = dict(result.capacity_states)
+            cap_map[ActuatorRole.ROOM_VENTILATION.value] = "user_limited"
+            reconciled_cap_states: tuple[tuple[str, CapacityState], ...] = tuple(
+                sorted(cap_map.items())
+            )
+        else:
+            reconciled_cap_states = result.capacity_states
     else:
         lung_cap = reconcile_lung_assist_capacity(
             role_load=result.counters.role_load,
             saturation_active_seconds=result.counters.saturation_active_seconds,
             capacity_states=result.capacity_states,
-            room_vent_relevant_limited=any(s.relevant for s in room_limited_summaries),
+            room_vent_relevant_limited=room_vent_relevant_limited,
             inp=LungAssistCapacityInput(
-                heat_assisted=heat_assisted,
-                cool_assisted=cool_assisted,
-                hum_assisted=hum_assisted,
-                dehum_assisted=dehum_assisted,
-                active_roles=frozenset(active_roles),
+                heat_assisted=signals.heat_assisted,
+                cool_assisted=signals.cool_assisted,
+                hum_assisted=signals.hum_assisted,
+                dehum_assisted=signals.dehum_assisted,
+                active_roles=signals.active_roles,
                 req_heat=bool(demand and demand.request_heat),
                 req_cool=bool(demand and demand.request_cool),
                 req_hum=bool(demand and demand.request_humidify),
@@ -217,23 +393,23 @@ def reconcile_lung_room_assist(
     new_unmet = replace(
         cur_unmet,
         unmet_dehumidify_hours=(
-            prev_unmet.unmet_dehumidify_hours
-            if (dehum_assisted and ActuatorRole.DEHUMIDIFIER not in suppress_rb)
+            _non_negative_finite(prev_unmet.unmet_dehumidify_hours)
+            if (signals.dehum_assisted and ActuatorRole.DEHUMIDIFIER not in suppress_rb)
             else cur_unmet.unmet_dehumidify_hours
         ),
         unmet_humidify_hours=(
-            prev_unmet.unmet_humidify_hours
-            if (hum_assisted and ActuatorRole.HUMIDIFIER not in suppress_rb)
+            _non_negative_finite(prev_unmet.unmet_humidify_hours)
+            if (signals.hum_assisted and ActuatorRole.HUMIDIFIER not in suppress_rb)
             else cur_unmet.unmet_humidify_hours
         ),
         unmet_heating_hours=(
-            prev_unmet.unmet_heating_hours
-            if (heat_assisted and ActuatorRole.HEATER not in suppress_rb)
+            _non_negative_finite(prev_unmet.unmet_heating_hours)
+            if (signals.heat_assisted and ActuatorRole.HEATER not in suppress_rb)
             else cur_unmet.unmet_heating_hours
         ),
         unmet_cooling_hours=(
-            prev_unmet.unmet_cooling_hours
-            if (cool_assisted and ActuatorRole.COOLER not in suppress_rb)
+            _non_negative_finite(prev_unmet.unmet_cooling_hours)
+            if (signals.cool_assisted and ActuatorRole.COOLER not in suppress_rb)
             else cur_unmet.unmet_cooling_hours
         ),
         user_capped_lung_ventilation_hours=room_vent_capped_hours,
@@ -255,58 +431,12 @@ def reconcile_lung_room_assist(
         else result.counters
     )
 
-    new_status = result.status
-    new_reason = result.reason_key
-    new_conflict: ClimateConflict | None = result.climate_conflict
-
-    axis_map: dict[str, tuple[str | None, ControllerStatus, str, bool]] = {
-        "out_of_range_too_cold": (
-            assist.targets.heater_id,
-            ControllerStatus.HEATING,
-            "lung_room_heating_assist",
-            heat_assisted,
-        ),
-        "out_of_range_too_warm": (
-            assist.targets.cooler_id,
-            ControllerStatus.COOLING_ACTIVE,
-            "lung_room_cooling_assist",
-            cool_assisted,
-        ),
-        "out_of_range_too_dry": (
-            assist.targets.humidifier_id,
-            ControllerStatus.HUMIDIFYING,
-            "lung_room_humidifying_assist",
-            hum_assisted,
-        ),
-        "out_of_range_too_humid": (
-            assist.targets.dehumidifier_id,
-            ControllerStatus.DEHUMIDIFYING,
-            "lung_room_dehumidifying_assist",
-            dehum_assisted,
-        ),
-    }
-
-    if result.status is ControllerStatus.OUT_OF_RANGE and result.reason_key in axis_map:
-        target_id, assist_status, assist_reason, is_assisted = axis_map[result.reason_key]
-        if is_assisted:
-            new_status = assist_status
-            new_reason = assist_reason
-        elif _is_sibling_lung_room_preemption(
-            original_reason=result.reason_key,
-            demand=demand,
-            assist=assist,
-        ):
-            new_reason = "out_of_range_lung_room_sibling_priority"
-            new_conflict = "shared_lung_room_priority"
-        elif target_id is not None:
-            new_reason = _resolve_lung_room_unassisted_reason(
-                original_reason=result.reason_key,
-                target_id=target_id,
-                result=result,
-                snapshot=snapshot,
-                assist=assist,
-            )
-
+    new_status, new_reason, new_conflict = _reconcile_headline_status(
+        result,
+        snapshot=snapshot,
+        assist=assist,
+        signals=signals,
+    )
     reconciled = replace(
         result,
         status=new_status,
@@ -316,18 +446,13 @@ def reconcile_lung_room_assist(
         limited_actuators=merged_limited_actuators,
         capacity_states=reconciled_cap_states,
     )
-    active_vent_axis = (
-        demand.ventilation_boost_axis
-        if (vent_boost_assisted and vent_requested_boost and demand is not None)
-        else None
-    )
     # Re-evaluate action hints idempotently from snapshot.counters so live Lung-Room assist
     # immediately suppresses manual window hints when room conditioning is handling the load.
     hints, hinted_counters = compute_action_hints(
         snapshot,
         reconciled,
-        room_assist_active_roles=frozenset(active_roles),
-        room_vent_boost_axis=active_vent_axis,
+        room_assist_active_roles=signals.active_roles,
+        room_vent_boost_axis=signals.active_vent_axis,
     )
     if (
         new_status is result.status
@@ -340,6 +465,107 @@ def reconcile_lung_room_assist(
     ):
         return result
     return replace(reconciled, action_hints=hints, counters=hinted_counters)
+
+
+def _reconcile_headline_status(
+    result: TickResult,
+    *,
+    snapshot: TickSnapshot,
+    assist: LungRoomAssistContext,
+    signals: _RoomAssistSignals,
+) -> tuple[ControllerStatus, str, ClimateConflict | None]:
+    """Reconcile OUT_OF_RANGE headline status & reason against live Lung-Room arbitration."""
+    if result.status is not ControllerStatus.OUT_OF_RANGE:
+        return result.status, result.reason_key, result.climate_conflict
+    meta = _OUT_OF_RANGE_AXIS_META.get(result.reason_key)
+    if meta is None:
+        return result.status, result.reason_key, result.climate_conflict
+
+    axis_idx, assist_status, assist_reason = meta
+    assisted_flags = (
+        signals.heat_assisted,
+        signals.cool_assisted,
+        signals.hum_assisted,
+        signals.dehum_assisted,
+    )
+    if assisted_flags[axis_idx]:
+        return assist_status, assist_reason, result.climate_conflict
+
+    demand = result.lung_room_demand
+    if _is_sibling_lung_room_preemption(
+        original_reason=result.reason_key,
+        demand=demand,
+        assist=assist,
+    ):
+        return (
+            result.status,
+            "out_of_range_lung_room_sibling_priority",
+            "shared_lung_room_priority",
+        )
+
+    target_ids = (
+        assist.targets.heater_id,
+        assist.targets.cooler_id,
+        assist.targets.humidifier_id,
+        assist.targets.dehumidifier_id,
+    )
+    target_id = target_ids[axis_idx]
+    new_reason = result.reason_key
+    if target_id is not None:
+        new_reason = _resolve_lung_room_unassisted_reason(
+            original_reason=result.reason_key,
+            target_id=target_id,
+            result=result,
+            snapshot=snapshot,
+            assist=assist,
+        )
+    if new_reason == result.reason_key:
+        new_reason = _resolve_blocked_vent_unassisted_reason(
+            original_reason=result.reason_key,
+            axis_idx=axis_idx,
+            demand=demand,
+            assist=assist,
+            active_roles=signals.active_roles,
+        )
+    return result.status, new_reason, result.climate_conflict
+
+
+def _resolve_blocked_vent_unassisted_reason(
+    *,
+    original_reason: str,
+    axis_idx: int,
+    demand: LungRoomDemand | None,
+    assist: LungRoomAssistContext,
+    active_roles: frozenset[ActuatorRole],
+) -> str:
+    """Explain when a Lung-Room KWL boost would have assisted this axis but was blocked/capped."""
+    arb = assist.arbitration
+    if demand is None or arb.all_standby or arb.window_open_paused:
+        return original_reason
+    for cmd in arb.commands:
+        if (
+            cmd.role is not ActuatorRole.ROOM_VENTILATION
+            or cmd.reason_key not in ARBITER_CLIMATE_ASSIST_VENT_REASONS
+        ):
+            continue
+        is_balanced = cmd.reason_key == ARBITER_REASON_BALANCED_COOL_HUMIDIFY
+        axes = _mask_opposing_vent_axes(
+            _vent_boost_assists_axes(
+                demand,
+                vent_boost_assisted=not is_balanced,
+                vent_balanced_assisted=is_balanced,
+            ),
+            active_roles,
+        )
+        if not axes[axis_idx]:
+            continue
+        if cmd.actuator_id in assist.paused_actuator_ids:
+            return "out_of_range_lung_room_actuator_paused"
+        if cmd.actuator_id in assist.unavailable_actuator_ids:
+            return "out_of_range_lung_room_actuator_unavailable"
+        if not cmd.turn_on and cmd.reason_key == ARBITER_REASON_QUIET_HOURS_CAP:
+            return "out_of_range_lung_room_quiet_hours"
+    return original_reason
 
 
 def _is_sibling_lung_room_preemption(
@@ -422,23 +648,35 @@ def _resolve_lung_room_unassisted_reason(
     ):
         return "out_of_range_lung_room_quiet_hours"
     lm = result.lung_room_metrics
-    room_temp_c = (
+    room_temp_c = _finite_or_none(
         lm.air_temp_c
         if lm is not None
         else (snapshot.lung_room.temperature_c if snapshot.lung_room is not None else None)
     )
+    room_rh_pct = _finite_or_none(
+        lm.relative_humidity_pct
+        if lm is not None
+        else (snapshot.lung_room.relative_humidity_pct if snapshot.lung_room is not None else None)
+    )
     cfg = snapshot.config
-    if room_temp_c is not None:
-        if (
-            original_reason == "out_of_range_too_cold" and room_temp_c >= cfg.lung_room_max_temp_c
-        ) or (
-            original_reason == "out_of_range_too_warm" and room_temp_c <= cfg.lung_room_min_temp_c
-        ):
-            return "out_of_range_lung_room_temp_limit"
+    if room_temp_c is not None and (
+        (
+            original_reason == "out_of_range_too_cold"
+            and math.isfinite(cfg.lung_room_max_temp_c)
+            and room_temp_c >= cfg.lung_room_max_temp_c
+        )
+        or (
+            original_reason == "out_of_range_too_warm"
+            and math.isfinite(cfg.lung_room_min_temp_c)
+            and room_temp_c <= cfg.lung_room_min_temp_c
+        )
+    ):
+        return "out_of_range_lung_room_temp_limit"
     if (
-        lm is not None
+        room_rh_pct is not None
         and original_reason == "out_of_range_too_dry"
-        and lm.relative_humidity_pct >= cfg.lung_room_max_rh_pct
+        and math.isfinite(cfg.lung_room_max_rh_pct)
+        and room_rh_pct >= cfg.lung_room_max_rh_pct
     ):
         return "out_of_range_lung_room_humidity_limit"
     return original_reason

@@ -386,7 +386,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
             assert "(Custom Kush)" in tip_auto_payload["phase_title"]
             assert any(advance_marker in tip for tip in tip_photo_payload["tips"])
             if phase is GrowthPhase.DRYING:
-                assert any("60 °F" in tip for tip in tip_photo_payload["tips"])
+                expected_60f = "60\u00a0°F" if lang == "de" else "60 °F"
+                assert any(expected_60f in tip for tip in tip_photo_payload["tips"])
 
     card_minimal = build_field_guide_card_config(language="en")
     assert card_minimal["type"] == "custom:kraut-control-field-guide-card"
@@ -694,7 +695,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     fg_locale_dir = _REPO_ROOT / "custom_components/kraut_control/locale/field_guide"
     en_fg_text = (fg_locale_dir / "en.json").read_text(encoding="utf-8")
     de_fg_text = (fg_locale_dir / "de.json").read_text(encoding="utf-8")
-    assert "60 °F" in en_fg_text and "60 °F" in de_fg_text
+    assert "60 °F" in en_fg_text and "60\u00a0°F" in de_fg_text
     assert "drying_checklist_title" in targets_ts
     assert "deviations_title" in targets_ts
     assert "10-physics-formulas-and-control-theory.md" in en_fg_text
@@ -1500,11 +1501,16 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
+    from unittest.mock import patch
+
+    import pytest
+
     from custom_components.kraut_control.docs_links import (
         _read_manifest_version,
         docs_git_ref,
         docs_guide_base_url,
         docs_hardware_recipes_url,
+        export_schema_url,
         resolve_docs_ref,
     )
 
@@ -1514,6 +1520,7 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
         )
     )
     expected_ref = f"v{manifest['version']}"
+    assert _read_manifest_version() == manifest["version"]
     assert docs_git_ref() == expected_ref
     assert docs_guide_base_url() == (
         f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/guide"
@@ -1521,21 +1528,52 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     assert docs_hardware_recipes_url() == (
         f"https://github.com/manndreas/kraut-control/blob/{expected_ref}/docs/HARDWARE_RECIPES.md"
     )
+    assert export_schema_url() == (
+        f"https://raw.githubusercontent.com/manndreas/kraut-control/"
+        f"{expected_ref}/docs/schemas/grow-report.v1.schema.json"
+    )
+    assert export_schema_url(2).endswith("/docs/schemas/grow-report.v2.schema.json")
     assert chapter_url("planning", "en").startswith(f"{docs_guide_base_url()}/en/")
 
+    # URL helpers must never perform blocking disk I/O after import.
+    with patch.object(Path, "read_text", side_effect=AssertionError("unexpected disk I/O")):
+        assert docs_git_ref() == expected_ref
+        assert docs_guide_base_url().endswith("/docs/guide")
+        assert docs_hardware_recipes_url().endswith("/docs/HARDWARE_RECIPES.md")
+        assert export_schema_url().endswith("/docs/schemas/grow-report.v1.schema.json")
+
+    for invalid_schema_version in (0, -1, True, False):
+        with pytest.raises(ValueError, match="positive integer"):
+            export_schema_url(invalid_schema_version)
+
     assert resolve_docs_ref("0.12.0") == "v0.12.0"
+    assert resolve_docs_ref(" 0.14.0 ") == "v0.14.0"
     assert resolve_docs_ref("1.0.0-rc1") == "v1.0.0-rc1"
+    assert resolve_docs_ref("1.0.0-rc.1") == "v1.0.0-rc.1"
+    assert resolve_docs_ref("1.0.0-beta-2") == "v1.0.0-beta-2"
     assert resolve_docs_ref(None) == "main"
     assert resolve_docs_ref("") == "main"
+    assert resolve_docs_ref("   ") == "main"
     assert resolve_docs_ref("0.0.0") == "main"
+    assert resolve_docs_ref("0.0.0-rc1") == "main"
     assert resolve_docs_ref("0.0.0-dev") == "main"
     assert resolve_docs_ref("1.2.3-dev1") == "main"
+    assert resolve_docs_ref("1.2.3-DEV.1") == "main"
+    assert resolve_docs_ref("01.2.3") == "main"
+    assert resolve_docs_ref("1.2.3.4") == "main"
+    assert resolve_docs_ref("1.2.3-") == "main"
+    assert resolve_docs_ref("1.2.3--1") == "main"
+    assert resolve_docs_ref("v0.14.0") == "main"
+    assert resolve_docs_ref("١.٢.٣") == "main"
     assert resolve_docs_ref("not-a-version!") == "main"
 
     assert _read_manifest_version(tmp_path / "missing.json") is None
     bad_json = tmp_path / "bad.json"
     bad_json.write_text("{invalid", encoding="utf-8")
     assert _read_manifest_version(bad_json) is None
+    bad_utf8 = tmp_path / "bad_utf8.json"
+    bad_utf8.write_bytes(b"\xff\xfe")
+    assert _read_manifest_version(bad_utf8) is None
     list_json = tmp_path / "list.json"
     list_json.write_text("[]", encoding="utf-8")
     assert _read_manifest_version(list_json) is None
@@ -1545,8 +1583,6 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     ok_json = tmp_path / "ok.json"
     ok_json.write_text('{"version": "2.3.4"}', encoding="utf-8")
     assert _read_manifest_version(ok_json) == "2.3.4"
-
-    import pytest
 
     import custom_components.kraut_control.const as kc_const
     import custom_components.kraut_control.frontend.field_guide as kc_fg

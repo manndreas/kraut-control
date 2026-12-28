@@ -29,9 +29,22 @@ export interface LazyCardSpec {
   load: () => Promise<CustomElementConstructor>;
 }
 
+interface LazyCardConstructor extends CustomElementConstructor {
+  getStubConfig(): Record<string, unknown>;
+  getConfigForm?: () => Record<string, unknown>;
+}
+
 // Backoff after a failed chunk import so frequent `hass` ticks do not spam requests;
 // explicit actions (`setConfig`, reconnect, Retry) reset the cooldown and force a load.
 const _LAZY_RETRY_COOLDOWN_MS = 15_000;
+
+function _trimNonEmpty(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _isGermanTag(lang: string): boolean {
+  return lang.toLowerCase().replaceAll("_", "-").split("-")[0] === "de";
+}
 
 export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructor {
   let pendingLoad: Promise<string> | null = null;
@@ -47,10 +60,14 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         .load()
         .then((LoadedCtor) => {
           if (!customElements.get(implTag)) {
+            if (typeof LoadedCtor !== "function") {
+              throw new TypeError(`Loaded module for ${spec.tagName} did not export a card class`);
+            }
             // Subclass because Custom Elements forbids registering one constructor under two tags.
             class LazyCardImpl extends LoadedCtor {}
             defineElementOnce(implTag, LazyCardImpl);
           }
+          pendingLoad = null;
           return implTag;
         })
         .catch((err: unknown) => {
@@ -62,10 +79,9 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     return pendingLoad;
   };
 
-  const LazyClass = class KrautControlLazyCard extends HTMLElement {
+  const LazyClass: LazyCardConstructor = class KrautControlLazyCard extends HTMLElement {
     private _inner: LovelaceCardElement | null = null;
     private _config: Record<string, unknown> | undefined;
-    private _hasConfig = false;
     private _hass: HomeAssistant | undefined;
     private _loading = false;
     private _mountGen = 0;
@@ -77,7 +93,6 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
 
     setConfig(config: Record<string, unknown>): void {
       this._config = config;
-      this._hasConfig = true;
       this._retryAfterMs = 0;
       if (this._inner) {
         this._inner.setConfig(config);
@@ -100,22 +115,26 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
     }
 
     getCardSize(): number {
-      return this._inner?.getCardSize ? this._inner.getCardSize() : spec.cardSize;
+      return typeof this._inner?.getCardSize === "function"
+        ? this._inner.getCardSize()
+        : spec.cardSize;
     }
 
     getGridOptions(): Record<string, unknown> {
-      return this._inner?.getGridOptions ? this._inner.getGridOptions() : { ...spec.gridOptions };
+      return typeof this._inner?.getGridOptions === "function"
+        ? this._inner.getGridOptions()
+        : { ...spec.gridOptions };
     }
 
     connectedCallback(): void {
       // Custom elements default to `inline`, which collapses Lovelace grid/masonry sizing.
       this.style.display = "block";
-      // Reserve an approximate initial footprint while the async ESM chunk downloads to dampen cold-load cascade shifts.
-      if (!this._inner && spec.cardSize > 0) {
-        this.style.minHeight = `${Math.max(56, Math.round(spec.cardSize * 44))}px`;
-      }
       this._retryAfterMs = 0;
       if (!this._inner) {
+        // Reserve an approximate initial footprint while the async ESM chunk downloads to dampen cold-load cascade shifts.
+        if (spec.cardSize > 0) {
+          this.style.minHeight = `${Math.max(56, Math.round(spec.cardSize * 44))}px`;
+        }
         void this._mountInner(true);
       }
     }
@@ -124,38 +143,42 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
       // Bump generation so any in-flight chunk load discards its result on completion.
       this._mountGen += 1;
       this._loading = false;
+      this.removeAttribute("aria-busy");
     }
 
-    private async _mountInner(force = false): Promise<void> {
-      if (this._inner || this._loading) return;
+    private async _mountInner(force: boolean): Promise<void> {
+      if (this._inner || this._loading || !this.isConnected) return;
       if (!force && Date.now() < this._retryAfterMs) return;
       const gen = ++this._mountGen;
       this._loading = true;
+      this.setAttribute("aria-busy", "true");
       try {
         const resolvedTag = await ensureImplRegistered();
-        if (this._inner || gen !== this._mountGen || !this.isConnected) return;
+        if (gen !== this._mountGen || !this.isConnected) return;
         const inner = document.createElement(resolvedTag) as LovelaceCardElement;
         // Preserve Lovelace contract: apply config before `hass` and before DOM attachment.
-        if (this._hasConfig && this._config !== undefined) {
+        if (this._config !== undefined) {
           inner.setConfig(this._config);
         }
         if (this._hass !== undefined) {
           inner.hass = this._hass;
         }
-        this.replaceChildren(inner);
-        this.style.minHeight = "";
+        // Assign `_inner` and clear cold-load chrome before attaching so re-entrant
+        // `connectedCallback()` listeners delegate directly to `inner`.
         this._inner = inner;
         this._retryAfterMs = 0;
+        this.style.minHeight = "";
+        this.removeAttribute("aria-busy");
+        this.replaceChildren(inner);
       } catch (err) {
         if (gen !== this._mountGen || !this.isConnected) return;
         this.style.minHeight = "";
         this._retryAfterMs = Date.now() + _LAZY_RETRY_COOLDOWN_MS;
         const rawLang =
-          (typeof this._config?.language === "string" && this._config.language.trim()) ||
-          this._hass?.locale?.language ||
-          this._hass?.language ||
-          "";
-        const isDe = rawLang ? rawLang.toLowerCase().startsWith("de") : isDocumentGerman();
+          _trimNonEmpty(this._config?.language) ||
+          _trimNonEmpty(this._hass?.locale?.language) ||
+          _trimNonEmpty(this._hass?.language);
+        const isDe = rawLang ? _isGermanTag(rawLang) : isDocumentGerman();
         const rawMsg =
           err instanceof Error ? err.message.trim() : typeof err === "string" ? err.trim() : "";
         const msg = rawMsg || (isDe ? "Unbekannter Fehler" : "Unknown error");
@@ -164,7 +187,7 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
           "display:block;padding:12px 14px;background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);";
         const styleEl = document.createElement("style");
         styleEl.textContent =
-          ".kc-lazy-retry:hover{border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 7%,transparent);}.kc-lazy-retry:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px;}";
+          '.kc-lazy-retry:hover:not([aria-disabled="true"]){border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 7%,transparent);}.kc-lazy-retry:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px;}.kc-lazy-retry[aria-disabled="true"]{cursor:wait;}';
         const box = document.createElement("div");
         box.className = "kc-lazy-error";
         box.setAttribute("role", "alert");
@@ -175,30 +198,42 @@ export function createLazyCardClass(spec: LazyCardSpec): CustomElementConstructo
         text.textContent = isDe
           ? `Karte ${spec.tagName} konnte nicht geladen werden: ${msg}`
           : `Failed to load ${spec.tagName}: ${msg}`;
+        const retryLabel = isDe ? "Erneut versuchen" : "Retry";
+        const cardLabel = spec.card.name.trim() || spec.tagName;
         const retryBtn = document.createElement("button");
         retryBtn.type = "button";
         retryBtn.className = "kc-lazy-retry";
-        retryBtn.textContent = isDe ? "Erneut versuchen" : "Retry";
+        retryBtn.textContent = retryLabel;
+        retryBtn.setAttribute("aria-label", `${retryLabel}: ${cardLabel}`);
         retryBtn.style.cssText =
-          "padding:5px 10px;min-height:30px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0;";
+          "padding:5px 10px;min-height:32px;border-radius:6px;border:1px solid var(--divider-color,rgba(127,127,127,0.36));background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex-shrink:0;";
         retryBtn.addEventListener("click", () => {
           this._retryAfterMs = 0;
+          // Use `aria-disabled` instead of `disabled` so keyboard focus stays on Retry during in-flight reloads.
+          retryBtn.setAttribute("aria-disabled", "true");
+          retryBtn.setAttribute("aria-busy", "true");
           void this._mountInner(true);
         });
         box.append(text, retryBtn);
         cardWrap.append(styleEl, box);
+        const restoreFocus = this.contains(
+          (this.getRootNode() as Document | ShadowRoot).activeElement,
+        );
         this.replaceChildren(cardWrap);
+        if (restoreFocus) {
+          retryBtn.focus();
+        }
       } finally {
         if (gen === this._mountGen) {
           this._loading = false;
+          this.removeAttribute("aria-busy");
         }
       }
     }
   };
   if (spec.configForm) {
     const buildForm = spec.configForm;
-    (LazyClass as unknown as { getConfigForm: () => Record<string, unknown> }).getConfigForm = () =>
-      buildForm();
+    LazyClass.getConfigForm = () => buildForm();
   }
   return LazyClass;
 }

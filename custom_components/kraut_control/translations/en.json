@@ -257,7 +257,7 @@
     "error": {
       "invalid_name": "Enter a non-empty name.",
       "sensors_required": "Select at least one sensor.",
-      "actuator_already_assigned": "This actuator is already assigned to another slot on this growbox. Use a dedicated entity per actuator role so controllers do not conflict."
+      "actuator_already_assigned": "This actuator is already assigned to another slot on this growbox or an irrigation zone. Use a dedicated entity per actuator role so controllers do not conflict."
     },
     "abort": {
       "already_configured": "A growbox with this name is already configured.",
@@ -344,7 +344,7 @@
             },
             "data_description": {
               "register_sidebar_dashboard": "Automatically registers the live KrautControl sections dashboard in the left sidebar (disable on all growboxes to hide).",
-              "show_field_guide": "Adds contextual phase and substrate tips to this growbox cockpit and includes the interactive Field Guide tab in the built-in dashboard.",
+              "show_field_guide": "Adds contextual phase and substrate tips to each growbox's Run & journal subview and includes the interactive Field Guide tab in the built-in dashboard.",
               "auto_export_on_finish": "Saves a grow report (including Home Assistant Long-Term Statistics) under config/kraut_control_exports/ whenever a run finishes.",
               "auto_export_format": "File format used for automatic grow-run backup exports."
             }
@@ -387,7 +387,7 @@
             },
             "data_description": {
               "power_sensor": "Verifies grow light wattage plausibility and tracks run energy consumption. Per-appliance smart-plug power sensors (humidifier, dehumidifier, heater, fans) are configured via Device wiring sub-entries.",
-              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches white full-spectrum LEDs.",
+              "lux_to_ppfd_factor": "Applied only when the selected light sensor reports Lux (lx); ~0.0185 matches full-spectrum white + 660 nm red LEDs (pure 3,500–4,000 K white ≈ 0.015).",
               "nominal_ppfd_umol": "Leave empty unless you measured your light's 100% PPFD at canopy height (e.g. with a PAR meter or Photone app). Enables an estimated DLI sensor without a dedicated PPFD/Lux sensor."
             }
           }
@@ -435,7 +435,13 @@
       }
     },
     "error": {
-      "camera_required_for_snapshots": "Select a tent camera entity before enabling daily report snapshots."
+      "camera_required_for_snapshots": "Select a tent camera entity before enabling daily report snapshots.",
+      "invalid_time": "Enter a valid time in HH:MM or HH:MM:SS format.",
+      "invalid_type": "Enter a valid value of the expected type.",
+      "invalid_option": "Select one of the allowed options.",
+      "out_of_range": "Value is outside the allowed range.",
+      "unknown_setting": "Unknown setting key.",
+      "not_editable": "This setting cannot be edited here."
     }
   },
   "config_subentries": {
@@ -664,7 +670,7 @@
         "invalid_range": "Minimum room temperature must be lower than maximum room temperature.",
         "invalid_ventilation_range": "Minimum room ventilation speed must not exceed maximum room ventilation speed.",
         "extract_fan_required": "Odor negative pressure requires both a primary room ventilation entity and a separate secondary extract fan.",
-        "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on this growbox or Lung Room. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
+        "actuator_already_assigned": "One of the selected room actuators is already assigned to another slot on a growbox, Lung Room, or irrigation zone. Use a dedicated entity per role (except split-AC climate + dehumidifier dual use).",
         "invalid_preset": "Select or enter a non-empty Standby ventilation preset."
       },
       "abort": {
@@ -1698,8 +1704,8 @@
           "description": "Attach up to 8 existing photos from the targeted run by their relative paths."
         },
         "exclude_from_timelapse": {
-          "name": "Exclude captured photo from timelapse",
-          "description": "Skip a newly captured live camera photo when compiling timelapse GIFs."
+          "name": "Exclude attached photos from timelapse",
+          "description": "Skip photos attached to this entry (live capture, latest snapshot, or linked paths) when compiling timelapse GIFs."
         },
         "camera_entity_id": {
           "name": "Camera entity for live capture (optional)",
@@ -1733,7 +1739,7 @@
         },
         "text": {
           "name": "Journal note",
-          "description": "Updated note text (up to 1,000 characters; may be empty if the entry has photos, details, or trichome values)."
+          "description": "Updated note text (up to 1,000 characters; may be empty if the entry has photos, details, trichome values, or burped container IDs)."
         },
         "body": {
           "name": "Extended Markdown body",
@@ -1907,7 +1913,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing jar burp needed",
-      "description": "Triggers when a monitored curing container exceeds its burp humidity threshold.",
+      "description": "Triggers when a monitored curing container reaches or exceeds its burp humidity threshold.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -2029,7 +2035,7 @@
     },
     "curing_burp_needed": {
       "name": "Curing jar burp needed",
-      "description": "Checks whether a curing container currently exceeds its burp humidity threshold.",
+      "description": "Checks whether a curing container currently reaches or exceeds its burp humidity threshold.",
       "fields": {
         "behavior": {
           "name": "Condition passes if"
@@ -2134,12 +2140,12 @@
         "step": {
           "init": {
             "title": "Switch controller port to manual HA control",
-            "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode so KrautControl can regulate this device cleanly."
+            "description": "`{entity_id}` is currently running an autonomous internal controller mode (Auto/VPD/Schedule). Submit to switch it to manual `On` mode (or `Off` for a grow light during a guarded flowering dark period) so KrautControl can regulate this device cleanly."
           }
         },
         "error": {
           "mode_switch_failed": "Could not switch the controller port mode. Check that the controller is online and try again.",
-          "dark_period_light_blocked": "Cannot switch the grow light controller port to On during a protected flowering dark period. Wait until lights-on or switch the port to Off manually."
+          "dark_period_light_blocked": "Cannot switch the grow light controller port to On during a protected flowering dark period (or while the growbox is unloaded). Wait until lights-on or switch the port to Off manually."
         },
         "abort": {
           "entry_not_found": "The growbox configuration entry could not be found."
@@ -2174,7 +2180,7 @@
   },
   "exceptions": {
     "no_target_growbox_found": {
-      "message": "No loaded KrautControl growbox matched the specified target area, device, or entity."
+      "message": "No loaded KrautControl growbox matched the specified target floor, area, label, device, or entity."
     },
     "run_not_found": {
       "message": "No grow run with ID {run_id} was found for the targeted growbox."

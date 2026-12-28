@@ -22,8 +22,6 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--primary-text-color);
   }
 
-  /* ── Tier 1: Top Active Alerts / Overrides Stack (builds on KC_ALERT_BANNER_STYLES) ── */
-
   /* ── Tier 2: Primary Status & Countdown Row ─────────────────────────────── */
   .lc-status-row {
     display: flex;
@@ -39,10 +37,14 @@ export const LIGHT_CYCLE_STYLES = css`
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
     font-weight: 600;
     color: var(--primary-text-color);
+    overflow-wrap: break-word;
   }
   .lc-phase-pill kc-tooltip {
+    flex-shrink: 0;
     --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
@@ -56,12 +58,15 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--kc-warn-accent);
   }
   .lc-phase-pill.is-dark ha-icon {
-    color: color-mix(in srgb, #5c6bc0 76%, var(--primary-text-color));
+    color: color-mix(in srgb, #5c6bc0 76%, var(--primary-text-color, #212121));
   }
   .lc-countdown {
+    min-width: 0;
+    max-width: 100%;
     color: var(--secondary-text-color);
     font-variant-numeric: tabular-nums;
     font-size: var(--kc-font-m);
+    overflow-wrap: break-word;
   }
   .lc-countdown strong {
     color: var(--primary-text-color);
@@ -69,6 +74,7 @@ export const LIGHT_CYCLE_STYLES = css`
   }
 
   /* ── Tier 3: Interactive 24h Timeline ───────────────────────────────────── */
+  /* Timeline markers use physical left/translateX so they stay aligned with the 00:00–24:00 SVG and x-axis in RTL. */
   .lc-timeline {
     width: 100%;
     user-select: none;
@@ -93,10 +99,11 @@ export const LIGHT_CYCLE_STYLES = css`
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     transform: translateX(-50%);
-    transition: opacity 0.12s ease;
+    transition: color 0.12s ease;
   }
+  /* Recede via secondary ink instead of opacity < 1 so dimmed text still clears >= 4.5:1 AA while scrubbing. */
   .lc-now-lbl.is-dimmed {
-    opacity: 0.35;
+    color: var(--secondary-text-color);
   }
   .lc-scrub-tip {
     position: absolute;
@@ -104,7 +111,7 @@ export const LIGHT_CYCLE_STYLES = css`
     bottom: 0;
     z-index: 15;
     gap: 5px;
-    background: var(--ha-card-background, var(--card-background-color, #1f242c));
+    background: var(--kc-surface-card);
     border-color: var(--kc-border-strong);
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
     font-weight: 500;
@@ -150,27 +157,38 @@ export const LIGHT_CYCLE_STYLES = css`
   }
 
   /* Device-pixel-snapped 4px halo housing a centered 2px line: symmetric at DPR 1/2/3. */
-  .lc-now-cursor {
+  .lc-now-cursor,
+  .lc-scrub-cursor {
     position: absolute;
-    top: -4px;
-    bottom: -4px;
     width: 4px;
     box-sizing: border-box;
     transform: translateX(-50%);
-    background: var(--ha-card-background, var(--card-background-color, #fff));
+    background: var(--kc-surface-card);
     border-radius: 2px;
     pointer-events: none;
+  }
+  .lc-now-cursor {
+    top: -4px;
+    bottom: -4px;
     z-index: 4;
   }
-  .lc-now-cursor::after {
+  .lc-scrub-cursor {
+    top: -2px;
+    bottom: -2px;
+    z-index: 5;
+  }
+  .lc-now-cursor::after,
+  .lc-scrub-cursor::after {
     content: "";
     position: absolute;
     top: 1px;
     bottom: 1px;
     left: 1px;
     width: 2px;
-    background: var(--primary-text-color, #111);
     border-radius: 1px;
+  }
+  .lc-now-cursor::after {
+    background: var(--primary-text-color, #212121);
   }
   .lc-now-cursor::before {
     content: "";
@@ -180,33 +198,19 @@ export const LIGHT_CYCLE_STYLES = css`
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 76%, var(--primary-text-color));
-    border: 1px solid var(--ha-card-background, var(--card-background-color, #fff));
+    background: var(--kc-primary-icon);
+    border: 1px solid var(--kc-surface-card);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     box-sizing: border-box;
     z-index: 1;
   }
-  .lc-scrub-cursor {
-    position: absolute;
-    top: -2px;
-    bottom: -2px;
-    width: 4px;
-    box-sizing: border-box;
-    transform: translateX(-50%);
-    background: var(--ha-card-background, var(--card-background-color, #fff));
-    border-radius: 2px;
-    pointer-events: none;
-    z-index: 5;
-  }
   .lc-scrub-cursor::after {
-    content: "";
-    position: absolute;
-    top: 1px;
-    bottom: 1px;
-    left: 1px;
-    width: 2px;
-    background: var(--primary-color, #03a9f4);
-    border-radius: 1px;
+    /* Deepen primary ink toward text so the 2px line clears >= 3:1 over both its halo and lit amber segments. */
+    background: color-mix(
+      in srgb,
+      var(--primary-color, #03a9f4) 48%,
+      var(--primary-text-color, #212121)
+    );
   }
 
   /* Dedicated Sub-Tracks for Purge & Quiet Hours (no mobile collapse, no ramp overlap) */
@@ -232,14 +236,14 @@ export const LIGHT_CYCLE_STYLES = css`
     min-width: 4px;
   }
   .lc-subseg.is-purge {
-    background: color-mix(in srgb, #00acc1 68%, var(--primary-text-color));
+    background: color-mix(in srgb, #00acc1 68%, var(--primary-text-color, #212121));
   }
   .lc-subseg.is-purge.is-active {
-    background: color-mix(in srgb, #00bcd4 65%, var(--primary-text-color));
+    background: color-mix(in srgb, #00bcd4 65%, var(--primary-text-color, #212121));
     box-shadow: 0 0 6px color-mix(in srgb, #00bcd4 65%, transparent);
   }
   .lc-subseg.is-quiet {
-    background: #9575cd;
+    background: color-mix(in srgb, #9575cd 76%, var(--primary-text-color, #212121));
   }
 
   /* ── Tier 4a: Live Telemetry & Identity Row ─────────────────────────────── */
@@ -252,7 +256,7 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-chip {
     padding-inline: 10px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
     font-family: inherit;
   }
   .lc-chip.is-compact {
@@ -260,20 +264,21 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-chip ha-icon {
     --mdc-icon-size: 15px;
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
   .lc-chip.is-compact ha-icon {
     --mdc-icon-size: 14px;
   }
   .lc-chip ha-icon.kc-drill-icon {
     --mdc-icon-size: 12px;
-    color: var(--secondary-text-color);
-    opacity: 0.55;
-    margin-left: 1px;
+    color: var(--kc-text-muted);
+    opacity: 0.85;
+    margin-inline-start: 1px;
   }
-  button.lc-chip:hover ha-icon.kc-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+  button.lc-chip:hover:not(:disabled) ha-icon.kc-drill-icon,
+  button.lc-chip:focus-visible ha-icon.kc-drill-icon {
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
   .lc-chip.is-genetics {
     background: color-mix(in srgb, #10b981 12%, transparent);
@@ -282,14 +287,14 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-chip.is-genetics ha-icon {
     --mdc-icon-size: 14px;
-    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color));
+    color: color-mix(in srgb, #10b981 70%, var(--primary-text-color, #212121));
   }
   .lc-chip.is-genetics.is-auto {
     background: color-mix(in srgb, #8b5cf6 12%, transparent);
     border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
   }
   .lc-chip.is-genetics.is-auto ha-icon {
-    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color));
+    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color, #212121));
   }
   .lc-chip.is-guard {
     background: color-mix(in srgb, #5c6bc0 12%, transparent);
@@ -297,7 +302,7 @@ export const LIGHT_CYCLE_STYLES = css`
     color: var(--primary-text-color);
   }
   .lc-chip.is-guard ha-icon {
-    color: color-mix(in srgb, #5c6bc0 72%, var(--primary-text-color));
+    color: color-mix(in srgb, #5c6bc0 72%, var(--primary-text-color, #212121));
   }
   .lc-chip.is-lamp {
     min-width: 104px;
@@ -306,6 +311,10 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-chip.is-lamp.is-on {
     background: color-mix(in srgb, #f59e0b 12%, transparent);
     border-color: color-mix(in srgb, #f59e0b 38%, transparent);
+  }
+  button.lc-chip.is-lamp.is-on:hover:not(:disabled) {
+    background: color-mix(in srgb, #f59e0b 18%, transparent);
+    border-color: var(--kc-warn-accent);
   }
   .lc-chip.is-lamp.is-on ha-icon:first-child {
     color: var(--kc-warn-accent);
@@ -328,11 +337,14 @@ export const LIGHT_CYCLE_STYLES = css`
   .lc-legend-item {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
     min-height: 24px;
     gap: 5px;
     font-weight: 500;
   }
   .lc-legend-item kc-tooltip {
+    flex-shrink: 0;
     --kc-tip-size: 15px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
@@ -347,32 +359,41 @@ export const LIGHT_CYCLE_STYLES = css`
   }
   .lc-legend-btn {
     appearance: none;
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-width: 0;
+    max-width: 100%;
     min-height: 24px;
-    padding: 3px 6px;
-    margin: -3px 0 -3px -6px;
+    padding-block: 3px;
+    padding-inline: 6px;
+    /* Flush start edge while leaving end margin at 0 so the -7px tooltip halo never overlaps in LTR or RTL. */
+    margin-block: -3px;
+    margin-inline: -6px 0;
     border: none;
     border-radius: 4px;
     background: transparent;
     color: inherit;
     font: inherit;
     font-weight: 500;
+    text-align: start;
     cursor: pointer;
     transition: color 0.14s ease, background-color 0.14s ease;
   }
-  .lc-legend-btn:hover {
+  .lc-legend-btn:hover:not(:disabled) {
     color: var(--primary-text-color);
     background: var(--kc-hover-bg);
   }
   .lc-legend-btn .kc-drill-icon {
     --mdc-icon-size: 11px;
-    opacity: 0.5;
+    color: var(--kc-text-muted);
+    opacity: 0.85;
   }
-  .lc-legend-btn:hover .kc-drill-icon {
-    opacity: 0.95;
-    color: var(--primary-color, #03a9f4);
+  .lc-legend-btn:hover:not(:disabled) .kc-drill-icon,
+  .lc-legend-btn:focus-visible .kc-drill-icon {
+    opacity: 1;
+    color: var(--kc-primary-icon);
   }
   .lc-dot {
     width: 8px;
@@ -382,31 +403,30 @@ export const LIGHT_CYCLE_STYLES = css`
     flex-shrink: 0;
   }
   .lc-dot.is-lit {
-    background: color-mix(in srgb, #f59e0b 68%, var(--primary-text-color));
+    background: color-mix(in srgb, #f59e0b 68%, var(--primary-text-color, #212121));
   }
   .lc-dot.is-purge {
-    background: color-mix(in srgb, #00acc1 72%, var(--primary-text-color));
+    background: color-mix(in srgb, #00acc1 72%, var(--primary-text-color, #212121));
   }
   .lc-dot.is-quiet {
-    background: #9575cd;
+    background: color-mix(in srgb, #9575cd 76%, var(--primary-text-color, #212121));
   }
   .lc-dot.is-ramp {
     width: 12px;
     height: 8px;
     border-radius: 4px;
     background: linear-gradient(90deg, #312e81 0%, #ea580c 50%, #fbbf24 100%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
   }
 
   /* ── Gradual Lights-On Shift Banner ───────────────────────────────────── */
   .lc-shift-banner {
     margin-bottom: 8px;
-    justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px 10px;
   }
   .lc-shift-body {
     flex: 1 1 180px;
-    min-width: 0;
   }
   .lc-shift-cancel-btn {
     flex-shrink: 0;

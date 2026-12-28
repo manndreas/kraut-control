@@ -11,15 +11,22 @@
 import { css } from "lit";
 
 export const STATUS_CARD_STYLES = css`
+  :host {
+    /* Define container on :host so @container queries can adjust ha-card padding itself. */
+    container-type: inline-size;
+  }
+
   ha-card {
+    container-type: normal;
     /* Exact HA hui-tile-card baseline: 10px start + 36px icon + 10px gap = 56px text X-edge. */
+    min-height: 56px;
     padding-block: 10px;
     padding-inline: 10px 12px;
   }
 
-  /* Tier 1 — Active Problem Stack (builds on KC_ALERT_STYLES .kc-alert-stack / .kc-alert-row) */
+  /* Tier 1 — Active Problem Stack (builds on KC_ALERT_ROW_STYLES .kc-alert-stack / .kc-alert-row) */
   .st-alerts-stack {
-    margin-bottom: 10px;
+    margin-block-end: 10px;
     padding-inline-start: 2px;
   }
 
@@ -27,14 +34,23 @@ export const STATUS_CARD_STYLES = css`
      on a clean 1px perimeter border so parallel 3px vertical stripes never stack. */
   .st-alert-item {
     appearance: none;
+    box-sizing: border-box;
     width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    margin: 0;
     text-align: start;
-    font-family: inherit;
+    font: inherit;
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 7px 10px;
-    border-color: color-mix(in srgb, var(--kc-alert-color) 38%, transparent);
+    padding-block: 7px;
+    padding-inline: 10px;
+    border-color: color-mix(
+      in srgb,
+      var(--kc-alert-color, var(--info-color, #039be5)) 38%,
+      transparent
+    );
     cursor: pointer;
   }
 
@@ -42,24 +58,29 @@ export const STATUS_CARD_STYLES = css`
     cursor: default;
   }
 
-  button.st-alert-item:hover {
-    background: color-mix(in srgb, var(--kc-alert-color) 17%, transparent);
-    border-color: color-mix(in srgb, var(--kc-alert-color) 52%, transparent);
+  button.st-alert-item:hover:where(:not(:disabled)) {
+    background: color-mix(
+      in srgb,
+      var(--kc-alert-color, var(--info-color, #039be5)) 17%,
+      transparent
+    );
+    border-color: color-mix(
+      in srgb,
+      var(--kc-alert-color, var(--info-color, #039be5)) 52%,
+      transparent
+    );
   }
 
   .st-alert-icon {
     --mdc-icon-size: 18px;
   }
 
-  .st-alert-affordance {
-    opacity: 0.8;
-  }
-
+  .st-alert-affordance[icon="mdi:chevron-right"]:dir(rtl),
   :host(:dir(rtl)) .st-alert-affordance[icon="mdi:chevron-right"] {
     scale: -1 1;
   }
 
-  button.st-alert-item:hover .st-alert-affordance {
+  button.st-alert-item:hover:where(:not(:disabled)) .st-alert-affordance {
     opacity: 1;
     color: var(--kc-primary-icon);
   }
@@ -70,10 +91,12 @@ export const STATUS_CARD_STYLES = css`
     align-items: flex-start;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
 
   .st-primary-btn {
     appearance: none;
+    box-sizing: border-box;
     flex: 1 1 auto;
     min-width: 0;
     display: flex;
@@ -88,13 +111,13 @@ export const STATUS_CARD_STYLES = css`
     border-radius: var(--kc-radius-m, 10px);
     background: transparent;
     color: inherit;
-    font-family: inherit;
+    font: inherit;
     text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
 
-  .st-primary-btn:hover {
+  .st-primary-btn:hover:where(:not(:disabled)) {
     background: var(--kc-hover-bg);
   }
 
@@ -109,12 +132,12 @@ export const STATUS_CARD_STYLES = css`
     /* WCAG 2.1 Non-Text Contrast >= 3:1 across Light & Dark tinted circles. */
     color: color-mix(
       in srgb,
-      var(--kc-state-accent, var(--kc-status-accent)) 72%,
-      var(--primary-text-color)
+      var(--kc-state-accent, var(--kc-status-accent, var(--secondary-text-color, #727272))) 72%,
+      var(--primary-text-color, #212121)
     );
     background: color-mix(
       in srgb,
-      var(--kc-state-accent, var(--kc-status-accent)) 16%,
+      var(--kc-state-accent, var(--kc-status-accent, var(--secondary-text-color, #727272))) 16%,
       transparent
     );
     --mdc-icon-size: 22px;
@@ -146,7 +169,7 @@ export const STATUS_CARD_STYLES = css`
     line-height: 20px;
     letter-spacing: 0.1px;
     color: var(--primary-text-color);
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   .st-title-tail {
@@ -155,25 +178,29 @@ export const STATUS_CARD_STYLES = css`
 
   .st-drill-icon {
     --mdc-icon-size: 11px;
-    opacity: 0.8;
+  }
+
+  /* Inline title-tail spacing only; flex chips in status_chips.ts space icons via gap. */
+  .st-primary-btn .st-drill-icon {
     margin-inline-start: 5px;
     vertical-align: -1px;
   }
 
-  .st-primary-btn:hover .st-drill-icon {
+  .st-primary-btn:hover:where(:not(:disabled)) .st-drill-icon {
     opacity: 1;
     color: var(--kc-primary-icon);
   }
 
   .st-reason {
     display: block;
-    margin-top: 0;
+    margin-block-start: 0;
     font-size: var(--kc-font-xs, 0.75rem);
     font-weight: 400;
     line-height: 16px;
-    color: var(--secondary-text-color);
+    /* Use --kc-text-muted so subtitle clears >= 4.5:1 even over .st-primary-btn:hover tint in Light mode. */
+    color: var(--kc-text-muted);
     white-space: normal;
-    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
   }
 
   .st-meta-badges {
@@ -190,18 +217,23 @@ export const STATUS_CARD_STYLES = css`
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 9px;
-    padding-top: 8px;
+    margin-block-start: 9px;
+    padding-block-start: 8px;
     padding-inline-start: 2px;
-    border-top: 1px solid var(--kc-divider);
+    border-block-start: 1px solid var(--kc-divider);
     min-width: 0;
   }
 
   .kc-chip.st-context-link-btn {
+    min-width: 0;
     min-height: 26px;
     font-weight: 500;
     background: var(--kc-surface-recessed);
-    border-color: color-mix(in srgb, var(--primary-text-color) 14%, var(--kc-divider));
+    border-color: color-mix(
+      in srgb,
+      var(--primary-text-color, #212121) 14%,
+      var(--kc-divider, rgba(127, 127, 127, 0.24))
+    );
     color: var(--primary-text-color);
   }
 
@@ -209,13 +241,13 @@ export const STATUS_CARD_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
-  button.kc-chip.st-context-link-btn:hover {
-    border-color: var(--primary-color, #03a9f4);
+  button.kc-chip.st-context-link-btn:hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
     background: var(--kc-hover-bg);
     color: var(--primary-text-color);
   }
 
-  button.kc-chip.st-context-link-btn:hover .st-context-link-chev {
+  button.kc-chip.st-context-link-btn:hover:where(:not(:disabled)) .st-context-link-chev {
     opacity: 1;
     color: var(--kc-primary-icon);
   }
@@ -227,7 +259,7 @@ export const STATUS_CARD_STYLES = css`
 
   /* Tier 3 — Active Context Chips (Timers & Paused Devices) + Resume Action */
   .st-footer {
-    margin-top: 10px;
+    margin-block-start: 10px;
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
@@ -244,24 +276,23 @@ export const STATUS_CARD_STYLES = css`
     cursor: wait;
   }
 
-  /* Avoid double start bar on inline resume errors inside status-card. */
-  .kc-alert.is-error {
-    border-inline-start-width: 1px;
-  }
-
-  /* Skeleton geometry matching Tier 2 status height to avoid CLS */
+  /* Skeleton & empty-state geometry matching Tier 2 56px tile height to avoid hydration CLS. */
   .st-skel-wrap {
     display: flex;
     align-items: center;
     gap: 10px;
   }
 
+  .kc-empty-state {
+    min-height: 36px;
+  }
+
   /* Tier 4 — Optional Cockpit Telemetry, Active Climate Actuators & Lung-Room Footer */
   .st-telemetry-block {
-    margin-top: 10px;
-    padding-top: 9px;
+    margin-block-start: 10px;
+    padding-block-start: 9px;
     padding-inline-start: 2px;
-    border-top: 1px solid var(--kc-divider);
+    border-block-start: 1px solid var(--kc-divider);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -284,13 +315,25 @@ export const STATUS_CARD_STYLES = css`
   .kc-chip.st-metric-chip.is-ok,
   .kc-chip.st-metric-chip.is-info,
   .kc-chip.st-metric-chip.is-quiet {
+    min-width: 0;
     background: var(--kc-surface-recessed);
-    border-color: color-mix(in srgb, var(--primary-text-color) 14%, var(--kc-divider));
+    border-color: color-mix(
+      in srgb,
+      var(--primary-text-color, #212121) 14%,
+      var(--kc-divider, rgba(127, 127, 127, 0.24))
+    );
     font-weight: 500;
   }
 
+  /* Restore clickable hover feedback above (0,3,0) calm-telemetry overrides without overriding warn/error tones. */
+  button.kc-chip.st-metric-chip:not(.is-warn, .is-error):hover:where(:not(:disabled)) {
+    border-color: var(--kc-primary-icon);
+    background: var(--kc-hover-bg);
+    color: var(--primary-text-color);
+  }
+
   .kc-chip.st-metric-chip.is-ok > ha-icon:not(.kc-drill-icon) {
-    color: color-mix(in srgb, #10b981 74%, var(--primary-text-color));
+    color: color-mix(in srgb, #10b981 74%, var(--primary-text-color, #212121));
   }
 
   .kc-chip.st-metric-chip.is-info > ha-icon:not(.kc-drill-icon) {
@@ -298,7 +341,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .kc-chip.st-metric-chip.is-quiet > ha-icon:not(.kc-drill-icon) {
-    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color));
+    color: color-mix(in srgb, #8b5cf6 74%, var(--primary-text-color, #212121));
   }
 
   .kc-chip.st-metric-chip[data-telemetry="co2"] > ha-icon {
@@ -306,7 +349,11 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .kc-chip.st-metric-chip.is-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, var(--kc-surface-card));
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #f59e0b) 12%,
+      var(--kc-surface-card, #fff)
+    );
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 44%, transparent);
   }
 
@@ -314,13 +361,17 @@ export const STATUS_CARD_STYLES = css`
     color: var(--kc-warn-accent);
   }
 
-  button.kc-chip.st-metric-chip.is-warn:hover {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 18%, var(--kc-surface-card));
+  button.kc-chip.st-metric-chip.is-warn:hover:where(:not(:disabled)) {
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #f59e0b) 18%,
+      var(--kc-surface-card, #fff)
+    );
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, transparent);
   }
 
   .kc-chip.st-metric-chip.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 12%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--error-color, #e53935) 12%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--error-color, #e53935) 44%, transparent);
   }
 
@@ -328,8 +379,8 @@ export const STATUS_CARD_STYLES = css`
     color: var(--error-color, #e53935);
   }
 
-  button.kc-chip.st-metric-chip.is-error:hover {
-    background: color-mix(in srgb, var(--error-color, #e53935) 18%, var(--kc-surface-card));
+  button.kc-chip.st-metric-chip.is-error:hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--error-color, #e53935) 18%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--error-color, #e53935) 62%, transparent);
   }
 
@@ -357,8 +408,8 @@ export const STATUS_CARD_STYLES = css`
   }
 
   .st-lung-wrap.has-divider {
-    padding-top: 6px;
-    border-top: 1px solid var(--kc-divider);
+    padding-block-start: 6px;
+    border-block-start: 1px solid var(--kc-divider);
   }
 
   .st-lung-row {
@@ -369,26 +420,25 @@ export const STATUS_CARD_STYLES = css`
     justify-content: space-between;
     gap: 8px;
     flex: 1 1 auto;
-    width: calc(100% + 12px);
+    min-width: 0;
     min-height: 28px;
-    margin: 0;
+    margin-block: 0;
     margin-inline: -6px;
-    padding: 4px 6px;
+    padding-block: 4px;
+    padding-inline: 6px;
     border: none;
     border-radius: var(--kc-radius-s, 6px);
     background: transparent;
     color: var(--primary-text-color);
-    font-family: inherit;
-    font-size: var(--kc-font-xs);
+    font: inherit;
+    font-size: var(--kc-font-xs, 0.75rem);
     line-height: 1.3;
     text-align: start;
     cursor: pointer;
     transition: background-color 0.15s ease;
-    min-width: 0;
   }
 
   .st-lung-wrap.has-tip .st-lung-row {
-    width: auto;
     margin-inline: -6px 0;
     padding-inline: 6px 2px;
   }
@@ -405,11 +455,11 @@ export const STATUS_CARD_STYLES = css`
     cursor: default;
   }
 
-  button.st-lung-row:hover {
+  button.st-lung-row:hover:where(:not(:disabled)) {
     background: var(--kc-hover-bg);
   }
 
-  button.st-lung-row:hover .st-lung-chevron {
+  button.st-lung-row:hover:where(:not(:disabled)) .st-lung-chevron {
     opacity: 1;
     color: var(--kc-primary-icon);
   }
@@ -438,6 +488,8 @@ export const STATUS_CARD_STYLES = css`
 
   .st-lung-vals {
     color: var(--kc-text-muted);
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .st-lung-end {
@@ -449,8 +501,8 @@ export const STATUS_CARD_STYLES = css`
 
   .st-lung-chevron {
     --mdc-icon-size: 16px;
-    color: var(--secondary-text-color);
-    opacity: 0.82;
+    color: var(--kc-text-muted);
+    opacity: 0.85;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
 
@@ -458,49 +510,68 @@ export const STATUS_CARD_STYLES = css`
     margin-inline-end: -2px;
   }
 
+  .st-lung-chevron[icon="mdi:chevron-right"]:dir(rtl),
   :host(:dir(rtl)) .st-lung-chevron[icon="mdi:chevron-right"] {
     scale: -1 1;
   }
 
   /* Live climate actuator chips */
   .kc-chip.st-act-chip {
+    min-width: 0;
     min-height: 26px;
     font-weight: 500;
   }
 
   .kc-chip.st-act-chip.tone-active {
-    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 12%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 12%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--st-act-accent, #06b6d4) 38%, transparent);
     color: var(--primary-text-color);
   }
 
+  /* 64% accent mix keeps bright role accents (#f59e0b / #38bdf8) >= 3.6:1 even on hover in Light mode. */
   .kc-chip.st-act-chip.tone-active > ha-icon {
-    color: color-mix(in srgb, var(--st-act-accent, #06b6d4) 72%, var(--primary-text-color));
+    color: color-mix(in srgb, var(--st-act-accent, #06b6d4) 64%, var(--primary-text-color, #212121));
   }
 
-  button.kc-chip.st-act-chip.tone-active:hover {
-    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 18%, var(--kc-surface-card));
+  button.kc-chip.st-act-chip.tone-active:hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--st-act-accent, #06b6d4) 18%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--st-act-accent, #06b6d4) 58%, transparent);
   }
 
   .kc-chip.st-act-chip.tone-idle {
     background: var(--kc-surface-recessed);
-    border-color: color-mix(in srgb, var(--primary-text-color) 18%, var(--kc-divider));
+    border-color: color-mix(
+      in srgb,
+      var(--primary-text-color, #212121) 18%,
+      var(--kc-divider, rgba(127, 127, 127, 0.24))
+    );
     color: var(--kc-text-muted);
   }
 
   .kc-chip.st-act-chip.tone-idle > ha-icon {
-    color: var(--secondary-text-color);
+    color: var(--kc-text-muted);
   }
 
-  button.kc-chip.st-act-chip.tone-idle:hover {
-    border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 55%, var(--kc-divider));
+  button.kc-chip.st-act-chip.tone-idle:hover:where(:not(:disabled)) {
+    border-color: color-mix(
+      in srgb,
+      var(--kc-primary-icon, #0d7db0) 72%,
+      var(--kc-divider, rgba(127, 127, 127, 0.24))
+    );
     background: var(--kc-hover-bg);
     color: var(--primary-text-color);
   }
 
+  button.kc-chip.st-act-chip.tone-idle:hover:where(:not(:disabled)) .st-act-val {
+    color: var(--primary-text-color);
+  }
+
   .kc-chip.st-act-chip.tone-warn {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 13%, var(--kc-surface-card));
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #f59e0b) 13%,
+      var(--kc-surface-card, #fff)
+    );
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 44%, transparent);
     color: var(--primary-text-color);
   }
@@ -509,13 +580,17 @@ export const STATUS_CARD_STYLES = css`
     color: var(--kc-warn-accent);
   }
 
-  button.kc-chip.st-act-chip.tone-warn:hover {
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 19%, var(--kc-surface-card));
+  button.kc-chip.st-act-chip.tone-warn:hover:where(:not(:disabled)) {
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #f59e0b) 19%,
+      var(--kc-surface-card, #fff)
+    );
     border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 62%, transparent);
   }
 
   .kc-chip.st-act-chip.tone-info {
-    background: color-mix(in srgb, var(--info-color, #039be5) 11%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--info-color, #039be5) 11%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--info-color, #039be5) 38%, transparent);
     color: var(--primary-text-color);
   }
@@ -524,13 +599,13 @@ export const STATUS_CARD_STYLES = css`
     color: var(--kc-primary-icon);
   }
 
-  button.kc-chip.st-act-chip.tone-info:hover {
-    background: color-mix(in srgb, var(--info-color, #039be5) 17%, var(--kc-surface-card));
+  button.kc-chip.st-act-chip.tone-info:hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--info-color, #039be5) 17%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--info-color, #039be5) 58%, transparent);
   }
 
   .kc-chip.st-act-chip.tone-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 12%, var(--kc-surface-card));
+    background: color-mix(in srgb, var(--error-color, #e53935) 12%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--error-color, #e53935) 44%, transparent);
     color: var(--primary-text-color);
   }
@@ -539,8 +614,8 @@ export const STATUS_CARD_STYLES = css`
     color: var(--error-color, #e53935);
   }
 
-  button.kc-chip.st-act-chip.tone-error:hover {
-    background: color-mix(in srgb, var(--error-color, #e53935) 18%, var(--kc-surface-card));
+  button.kc-chip.st-act-chip.tone-error:hover:where(:not(:disabled)) {
+    background: color-mix(in srgb, var(--error-color, #e53935) 18%, var(--kc-surface-card, #fff));
     border-color: color-mix(in srgb, var(--error-color, #e53935) 62%, transparent);
   }
 
@@ -567,7 +642,7 @@ export const STATUS_CARD_STYLES = css`
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: var(--kc-font-xs);
+    font-size: var(--kc-font-xs, 0.75rem);
     line-height: 1.3;
     color: var(--kc-text-muted);
   }
@@ -577,6 +652,7 @@ export const STATUS_CARD_STYLES = css`
     align-items: center;
     gap: 6px;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .st-telemetry-error-msg ha-icon {
@@ -586,7 +662,9 @@ export const STATUS_CARD_STYLES = css`
 
   .st-telemetry-error .kc-retry-btn {
     min-height: 26px;
-    padding: 4px 9px 2px;
+    /* Preserve +1px/-1px Roboto optical centering on compact inline retry button. */
+    padding-block: 4px 2px;
+    padding-inline: 9px;
   }
 
   .st-telemetry-skel {
@@ -598,12 +676,13 @@ export const STATUS_CARD_STYLES = css`
   .st-telemetry-skel-pill {
     display: inline-block;
     height: 26px;
+    max-width: 100%;
     border-radius: var(--kc-radius-pill);
   }
 
   @container (max-width: 400px) {
     ha-card {
-      padding: 10px;
+      padding-inline: 10px;
     }
     .st-main {
       gap: 6px;
@@ -612,7 +691,6 @@ export const STATUS_CARD_STYLES = css`
 
   @media (prefers-reduced-motion: reduce) {
     .st-primary-btn,
-    .st-resume-btn,
     .st-lung-row,
     .st-lung-chevron {
       transition: none;

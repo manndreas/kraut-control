@@ -42,8 +42,8 @@ import {
 import { showToast } from "../../toast.ts";
 import type {
   HarvestSlotPreference,
+  HassEntityState,
   HomeAssistant,
-  RunHarvestReadinessPayload,
   RunOverviewPayload,
   RunPhasePlanPayload,
 } from "../../types.ts";
@@ -76,6 +76,7 @@ import { renderCarbonFilterBlock, renderCompactCarbonFilterRow } from "./render_
 import { renderEnergyBlock } from "./render_energy.ts";
 import { renderHarvestReadinessBlock } from "./render_harvest.ts";
 import {
+  type ConfirmBarScope,
   type RunActionScope,
   renderActionErrorBanner,
   renderHarvestSlotAlert,
@@ -89,10 +90,130 @@ import {
   renderStabilityGrid,
   type ScopedActionError,
 } from "./render_lifecycle.ts";
-import { renderPhasePlanBlock, renderShiftRow } from "./render_phase_plan.ts";
+import {
+  parsePhasePlanDaysDraft,
+  renderPhasePlanBlock,
+  renderShiftRow,
+} from "./render_phase_plan.ts";
 import { RUN_CARD_STYLES } from "./styles.ts";
 
 export type { RunCardConfig, RunCardTab, RunConfirmAction };
+
+const _MIN_PLAN_DAYS = 1;
+const _MAX_PLAN_DAYS = 365;
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+const _RUN_SCOPED_CONFIRMS: ReadonlySet<RunConfirmAction> = new Set([
+  "finish_drying",
+  "finish_curing",
+  "start_new",
+  "reset_plan",
+]);
+
+const _DISMISS_ERROR_FOCUS_SELECTORS: Readonly<Record<RunActionScope, readonly string[]>> =
+  Object.freeze({
+    akf: ['[data-lifecycle-action="reset_akf"]', "[data-lifecycle-action]"],
+    plan: ['[data-phase-plan-toggle="true"]'],
+    shift: ['[data-run-cancel-shift="true"]', "[data-lifecycle-action]"],
+    harvest: ['[data-harvest-target-toggle="true"]', '[data-trichome-log-toggle="true"]'],
+    lifecycle: ["[data-lifecycle-action]"],
+  });
+
+function _trimmedStr(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _normalizeConfig(raw: unknown): RunCardConfig {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  return { ...(raw as RunCardConfig) };
+}
+
+function _emptyPlanDraft(): Record<string, string> {
+  return Object.create(null) as Record<string, string>;
+}
+
+function _withPlanDraftEntry(
+  src: Readonly<Record<string, string>>,
+  phase: string,
+  value: string,
+): Record<string, string> {
+  const next = Object.assign(_emptyPlanDraft(), src);
+  next[phase] = value;
+  return next;
+}
+
+function _clampPlanDays(days: unknown): number {
+  if (typeof days !== "number" || !Number.isFinite(days)) {
+    return _MIN_PLAN_DAYS;
+  }
+  return Math.max(_MIN_PLAN_DAYS, Math.min(_MAX_PLAN_DAYS, Math.round(days)));
+}
+
+function _positiveFiniteInt(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Math.round(value);
+  return rounded >= 1 ? rounded : null;
+}
+
+function _validPlanItems(
+  plan: RunPhasePlanPayload | null | undefined,
+): Array<{ phase: string; plannedDays: number }> {
+  if (!Array.isArray(plan?.items)) return [];
+  const items: Array<{ phase: string; plannedDays: number }> = [];
+  for (const item of plan.items) {
+    if (!item || typeof item !== "object") continue;
+    const phase = _trimmedStr(item.phase);
+    if (!phase) continue;
+    items.push({ phase, plannedDays: _clampPlanDays(item.planned_days) });
+  }
+  return items;
+}
+
+function _ownState(
+  states: Readonly<Record<string, HassEntityState | undefined>>,
+  entityId: string,
+): HassEntityState | undefined {
+  return Object.hasOwn(states, entityId) ? states[entityId] : undefined;
+}
+
+function _ownAttrString(attrs: Readonly<Record<string, unknown>>, key: string): string {
+  if (!Object.hasOwn(attrs, key)) return "";
+  const val = attrs[key];
+  return val === null || val === undefined ? "" : String(val);
+}
+
+function _resolveTargetEntityId(data: RunOverviewPayload | null | undefined): string | null {
+  return _trimmedStr(data?.entities?.growth_phase) || _trimmedStr(data?.entities?.status) || null;
+}
+
+function _hasUnsafeNavChars(value: string): boolean {
+  if (/[\s\\]/.test(value)) return true;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars (`0x00..0x1f`, `0x7f..0x9f`) alongside whitespace/backslashes.
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function _sanitizeNavPath(raw: unknown): string {
+  const trimmed = _trimmedStr(raw);
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    _URI_SCHEME_RE.test(trimmed) ||
+    _hasUnsafeNavChars(trimmed)
+  ) {
+    return "";
+  }
+  return trimmed;
+}
 
 export class KrautControlRunCard extends LitElement {
   static override styles = [
@@ -184,7 +305,7 @@ export class KrautControlRunCard extends LitElement {
     this._busyAction = null;
     this._actionError = null;
     this._editingPlan = false;
-    this._planDraft = {};
+    this._planDraft = _emptyPlanDraft();
     this._savingPlan = false;
     this._editingHarvestTarget = false;
     this._harvestTargetDraft = "";
@@ -207,6 +328,37 @@ export class KrautControlRunCard extends LitElement {
     });
   }
 
+  private _resetTransientAsyncState(): void {
+    this._busyAction = null;
+    this._savingPlan = false;
+    this._savingHarvest = false;
+    this._savingTrichomes = false;
+    this._actionGen += 1;
+    this._focusSeq += 1;
+    this._scrollSeq += 1;
+  }
+
+  private _closeAllEditors(resetTrichomeDraft: boolean): void {
+    this._editingPlan = false;
+    this._planDraft = _emptyPlanDraft();
+    this._editingHarvestTarget = false;
+    this._harvestTargetDraft = "";
+    this._loggingTrichomes = false;
+    if (resetTrichomeDraft) {
+      this._trichomeClear = "10";
+      this._trichomeCloudy = "75";
+      this._trichomeAmber = "15";
+      this._trichomeNote = "";
+    }
+  }
+
+  private _closeTabScopedConfirm(): void {
+    // Close tab-scoped confirm bars when changing tabs while keeping Tier-1 shift confirm intact.
+    if (this._confirm.isOpen && !this._confirm.is("cancel_shift")) {
+      this._confirm.close(false);
+    }
+  }
+
   private _prefersReducedMotion(): boolean {
     return Boolean(
       typeof window !== "undefined" &&
@@ -217,17 +369,14 @@ export class KrautControlRunCard extends LitElement {
   private _syncRunCardRegistration(data: RunOverviewPayload | null = this._widget.data): void {
     const shouldRegister =
       this.isConnected && this._config.compact !== true && Boolean(data?.found);
-    const nextEntryId = shouldRegister ? (data?.entry_id ?? "").trim() : null;
-    if (
-      nextEntryId === this._registeredEntryId &&
-      Boolean(this._unregisterFullRunCard) === shouldRegister
-    ) {
+    const nextEntryId = shouldRegister ? _trimmedStr(data?.entry_id) : null;
+    if (nextEntryId === this._registeredEntryId) {
       return;
     }
     this._unregisterFullRunCard?.();
     this._unregisterFullRunCard = null;
     this._registeredEntryId = null;
-    if (shouldRegister) {
+    if (nextEntryId !== null) {
       this._registeredEntryId = nextEntryId;
       this._unregisterFullRunCard = registerFullRunCard(nextEntryId);
     }
@@ -236,23 +385,29 @@ export class KrautControlRunCard extends LitElement {
   private _onScrollToRun = (ev: Event): void => {
     if (this._config.compact === true || !this._widget.data?.found) return;
     const detail = (ev as CustomEvent<ScrollToRunDetail | undefined>).detail;
-    const myEntryId = this._widget.data.entry_id;
-    if (detail?.entryId && detail.entryId !== myEntryId) return;
+    const targetEntryId = _trimmedStr(detail?.entryId);
+    const myEntryId = _trimmedStr(this._widget.data.entry_id);
+    if (targetEntryId && targetEntryId !== myEntryId) return;
     const behavior: ScrollBehavior = this._prefersReducedMotion() ? "auto" : "smooth";
     this.scrollIntoView?.({ behavior, block: "start" });
   };
 
   private _scrollToSection(section: RunHandoffSection): void {
     const seq = ++this._scrollSeq;
-    void this.updateComplete.then(() => {
-      if (!this.isConnected || seq !== this._scrollSeq) return;
-      const target =
-        this.shadowRoot?.querySelector<HTMLElement>(`[data-run-section="${section}"]`) ??
-        this.shadowRoot?.querySelector<HTMLElement>(`[data-run-panel="${this._activeTab}"]`) ??
-        this;
-      const behavior: ScrollBehavior = this._prefersReducedMotion() ? "auto" : "smooth";
-      target.scrollIntoView?.({ behavior, block: "center" });
-    });
+    void this.updateComplete.then(
+      () => {
+        if (!this.isConnected || seq !== this._scrollSeq) return;
+        const target =
+          this.shadowRoot?.querySelector<HTMLElement>(`[data-run-section="${section}"]`) ??
+          this.shadowRoot?.querySelector<HTMLElement>(`[data-run-panel="${this._activeTab}"]`) ??
+          this;
+        const behavior: ScrollBehavior = this._prefersReducedMotion() ? "auto" : "smooth";
+        target.scrollIntoView?.({ behavior, block: "center" });
+      },
+      () => {
+        // Ignore rejected Lit update cycles so post-render scroll never leaks unhandled rejections.
+      },
+    );
   }
 
   private _applyRunHandoff(data: RunOverviewPayload): void {
@@ -260,7 +415,8 @@ export class KrautControlRunCard extends LitElement {
     const handoff = consumeRunHandoff(data.entry_id);
     if (!handoff) return;
     const tabs = availableRunTabs(data);
-    if (handoff.tab && tabs.includes(handoff.tab)) {
+    if (handoff.tab && tabs.includes(handoff.tab) && this._activeTab !== handoff.tab) {
+      this._closeTabScopedConfirm();
       this._activeTab = handoff.tab;
     }
     if (handoff.scrollTo) {
@@ -289,61 +445,39 @@ export class KrautControlRunCard extends LitElement {
     this._unregisterFullRunCard?.();
     this._unregisterFullRunCard = null;
     this._registeredEntryId = null;
-    this._busyAction = null;
-    this._savingPlan = false;
-    this._savingHarvest = false;
-    this._savingTrichomes = false;
-    this._actionGen += 1;
-    this._focusSeq += 1;
-    this._scrollSeq += 1;
+    this._resetTransientAsyncState();
   }
 
   setConfig(config: RunCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevLanguage = this._config.language;
+    const prevGrowbox = _trimmedStr(this._config.growbox);
+    const prevEntity = _trimmedStr(this._config.entity);
+    const prevLanguage = _trimmedStr(this._config.language);
     const prevInitialTab = this._config.initial_tab;
     const prevCompact = this._config.compact === true;
-    this._config = { ...(config || {}) };
+    this._config = _normalizeConfig(config);
     const targetChanged =
-      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    const langChanged = this._config.language !== prevLanguage;
+      _trimmedStr(this._config.growbox) !== prevGrowbox ||
+      _trimmedStr(this._config.entity) !== prevEntity;
+    const langChanged = _trimmedStr(this._config.language) !== prevLanguage;
     const initialTabChanged = this._config.initial_tab !== prevInitialTab;
     const becameCompact = this._config.compact === true && !prevCompact;
     if (targetChanged) {
-      this._actionGen += 1;
+      this._resetTransientAsyncState();
       this._lastRunId = null;
       this._activeTab = normalizeRunTab(this._config.initial_tab);
-      this._busyAction = null;
-      this._savingPlan = false;
-      this._savingHarvest = false;
-      this._savingTrichomes = false;
       this._actionError = null;
-      this._editingPlan = false;
-      this._planDraft = {};
-      this._editingHarvestTarget = false;
-      this._harvestTargetDraft = "";
-      this._loggingTrichomes = false;
-      this._trichomeClear = "10";
-      this._trichomeCloudy = "75";
-      this._trichomeAmber = "15";
-      this._trichomeNote = "";
+      this._closeAllEditors(true);
       this._dryYieldDraft = "";
       this._confirm.close(false);
     } else {
       if (initialTabChanged) {
         this._activeTab = normalizeRunTab(this._config.initial_tab);
-        if (this._confirm.isOpen && !this._confirm.is("cancel_shift")) {
-          this._confirm.close(false);
-        }
+        this._closeTabScopedConfirm();
       }
       if (becameCompact) {
+        this._resetTransientAsyncState();
         this._confirm.close(false);
-        this._editingPlan = false;
-        this._planDraft = {};
-        this._editingHarvestTarget = false;
-        this._harvestTargetDraft = "";
-        this._loggingTrichomes = false;
+        this._closeAllEditors(false);
         this._actionError = null;
       }
     }
@@ -353,7 +487,11 @@ export class KrautControlRunCard extends LitElement {
     this._syncRunCardRegistration();
   }
 
-  set hass(hass: HomeAssistant | undefined) {
+  set hass(hass: HomeAssistant | null | undefined) {
+    if (!hass) {
+      this._resetTransientAsyncState();
+      this._confirm.close(false);
+    }
     this._widget.setHass(hass);
   }
 
@@ -376,14 +514,8 @@ export class KrautControlRunCard extends LitElement {
       if (data.carbon_filter) rows += 1;
       return rows;
     }
-    let rows = 3;
-    if (data.carbon_filter || data.energy || data.harvest_readiness || data.phase_plan) {
-      rows += 1;
-    }
-    if (data.carbon_filter && (data.energy || data.harvest_readiness || data.phase_plan)) {
-      rows += 1;
-    }
-    return rows;
+    const hasTabContent = Boolean(data.energy || data.harvest_readiness || data.phase_plan);
+    return 3 + (data.carbon_filter ? 1 : 0) + (hasTabContent ? 1 : 0);
   }
 
   getGridOptions(): Record<string, unknown> {
@@ -391,10 +523,11 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _lang(): string {
-    if (this._config.language) return this._config.language;
+    const configLang = _trimmedStr(this._config.language);
+    if (configLang) return configLang;
     const hass = this._widget.hass;
-    const hassLang = hass?.locale?.language || hass?.language;
-    return resolveCardLang(hass, hassLang ? undefined : this._widget.data?.language);
+    const hassLang = _trimmedStr(hass?.locale?.language) || _trimmedStr(hass?.language);
+    return resolveCardLang(hass, hassLang ? undefined : _trimmedStr(this._widget.data?.language));
   }
 
   private _t = (key: RunCardI18nKey, params?: Readonly<Record<string, string | number>>): string =>
@@ -407,9 +540,13 @@ export class KrautControlRunCard extends LitElement {
   private _computeWatchKey(): string {
     const states = this._widget.hass?.states;
     const data = this._widget.data;
-    const parts: string[] = [this._lang(), this._config.growbox || "", this._config.entity || ""];
+    const parts: string[] = [
+      this._lang(),
+      _trimmedStr(this._config.growbox),
+      _trimmedStr(this._config.entity),
+    ];
     if (states && data) {
-      const watchIds: (string | null | undefined)[] = [
+      const watchIds: readonly (string | null | undefined)[] = [
         data.entities?.status,
         data.entities?.growth_phase,
         data.entities?.phase_day,
@@ -423,29 +560,41 @@ export class KrautControlRunCard extends LitElement {
         data.energy?.projected_cost_entity_id,
         data.carbon_filter?.entity_id,
       ];
-      for (const eid of watchIds) {
+      for (const rawId of watchIds) {
+        const eid = _trimmedStr(rawId);
         if (!eid) continue;
-        parts.push(`${eid}:${states[eid]?.state ?? ""}`);
+        parts.push(`${eid}:${_ownState(states, eid)?.state ?? ""}`);
       }
-      const statusAttrs = data.entities?.status ? states[data.entities.status]?.attributes : null;
+      const statusEid = _trimmedStr(data.entities?.status);
+      const statusAttrs = statusEid ? _ownState(states, statusEid)?.attributes : undefined;
       if (statusAttrs) {
-        parts.push(`due:${String(statusAttrs.phase_plan_due ?? "")}`);
-        const shiftAttr = statusAttrs.lights_on_shift as Record<string, unknown> | null | undefined;
+        parts.push(`due:${_ownAttrString(statusAttrs, "phase_plan_due")}`);
+        const rawShift = Object.hasOwn(statusAttrs, "lights_on_shift")
+          ? statusAttrs.lights_on_shift
+          : undefined;
+        const shiftAttr =
+          rawShift && typeof rawShift === "object" && !Array.isArray(rawShift)
+            ? (rawShift as Readonly<Record<string, unknown>>)
+            : null;
         parts.push(
           shiftAttr
-            ? `shift:${String(shiftAttr.current_time ?? "")}:${String(shiftAttr.target_time ?? "")}:${String(shiftAttr.completed_steps ?? "")}:${String(shiftAttr.max_minutes_per_day ?? "")}:${String(shiftAttr.total_steps ?? "")}`
+            ? `shift:${_ownAttrString(shiftAttr, "current_time")}:${_ownAttrString(shiftAttr, "target_time")}:${_ownAttrString(shiftAttr, "completed_steps")}:${_ownAttrString(shiftAttr, "max_minutes_per_day")}:${_ownAttrString(shiftAttr, "total_steps")}`
             : "shift:",
         );
       }
       const powerIds = new Set<string>();
-      if (data.energy?.live_power_entity_id) {
-        powerIds.add(data.energy.live_power_entity_id);
+      const livePowerEid = _trimmedStr(data.energy?.live_power_entity_id);
+      if (livePowerEid) {
+        powerIds.add(livePowerEid);
       }
-      for (const pid of data.energy?.power_sensor_entity_ids ?? []) {
-        if (pid) powerIds.add(pid);
+      if (Array.isArray(data.energy?.power_sensor_entity_ids)) {
+        for (const rawPid of data.energy.power_sensor_entity_ids) {
+          const pid = _trimmedStr(rawPid);
+          if (pid) powerIds.add(pid);
+        }
       }
       for (const pid of powerIds) {
-        parts.push(`${pid}=${quantizePowerState(states[pid]?.state)}`);
+        parts.push(`${pid}=${quantizePowerState(_ownState(states, pid)?.state)}`);
       }
     }
     return parts.join("|");
@@ -454,39 +603,36 @@ export class KrautControlRunCard extends LitElement {
   private _reconcileOnData(data: RunOverviewPayload): void {
     this._syncRunCardRegistration(data);
     this._reconcilePendingConfirm();
-    if (data.found && data.entry_id) {
+    if (data.found && _trimmedStr(data.entry_id)) {
       rememberActiveGrowbox(data.entry_id, data.growbox);
     }
-    const nextRunId = data.found ? (data.run_id ?? null) : null;
+    const nextRunId = data.found ? _trimmedStr(data.run_id) || null : null;
     const runChanged =
       this._lastRunId !== null && nextRunId !== null && nextRunId !== this._lastRunId;
     this._lastRunId = nextRunId;
     if (!data.found || runChanged) {
-      this._editingPlan = false;
-      this._planDraft = {};
-      this._editingHarvestTarget = false;
-      this._loggingTrichomes = false;
+      this._closeAllEditors(true);
       this._actionError = null;
-      if (data.found) {
-        const tabs = availableRunTabs(data);
-        if (!tabs.includes(this._activeTab)) {
-          this._activeTab = "overview";
-        }
-        this._applyRunHandoff(data);
+      if (!data.found) {
+        return;
       }
-      return;
     }
     const tabs = availableRunTabs(data);
     if (!tabs.includes(this._activeTab)) {
       this._activeTab = "overview";
     }
-    if (!data.phase_plan && this._editingPlan) {
-      this._editingPlan = false;
-      this._planDraft = {};
-    }
-    if (!data.harvest_readiness) {
-      this._editingHarvestTarget = false;
-      this._loggingTrichomes = false;
+    if (!_resolveTargetEntityId(data)) {
+      this._closeAllEditors(false);
+    } else {
+      if (_validPlanItems(data.phase_plan).length === 0 && this._editingPlan) {
+        this._editingPlan = false;
+        this._planDraft = _emptyPlanDraft();
+      }
+      if (!data.harvest_readiness) {
+        this._editingHarvestTarget = false;
+        this._harvestTargetDraft = "";
+        this._loggingTrichomes = false;
+      }
     }
     this._applyRunHandoff(data);
   }
@@ -496,10 +642,7 @@ export class KrautControlRunCard extends LitElement {
     const tabs = data?.found ? availableRunTabs(data) : (["overview"] as RunCardTab[]);
     const nextTab = tabs.includes(tab) ? tab : "overview";
     if (this._activeTab !== nextTab) {
-      // Close tab-scoped confirm bars when leaving their tab while keeping Tier-1 shift confirm intact.
-      if (this._confirm.isOpen && !this._confirm.is("cancel_shift")) {
-        this._confirm.close(false);
-      }
+      this._closeTabScopedConfirm();
       this._activeTab = nextTab;
     }
     if (focusTab) {
@@ -539,34 +682,43 @@ export class KrautControlRunCard extends LitElement {
       this._confirm.handleKeydown(ev);
       return;
     }
-    if (ev.key !== "Escape") return;
-    const active = this.shadowRoot?.activeElement ?? null;
-    let target: "trichomes" | "harvest_target" | "plan" | null = null;
     if (
-      this._loggingTrichomes &&
-      !this._savingTrichomes &&
-      active?.closest('[data-trichome-log-form="true"]')
+      ev.key !== "Escape" ||
+      ev.defaultPrevented ||
+      ev.isComposing ||
+      ev.altKey ||
+      ev.ctrlKey ||
+      ev.metaKey ||
+      this._activeTab !== "plan"
     ) {
-      target = "trichomes";
-    } else if (
-      this._editingHarvestTarget &&
-      !this._savingHarvest &&
-      active?.closest('[data-harvest-target-editor="true"]')
-    ) {
-      target = "harvest_target";
-    } else if (
-      this._editingPlan &&
-      !this._savingPlan &&
-      active?.closest('[data-phase-plan-editor="true"]')
-    ) {
-      target = "plan";
-    } else if (this._loggingTrichomes && !this._savingTrichomes) {
-      target = "trichomes";
-    } else if (this._editingHarvestTarget && !this._savingHarvest) {
-      target = "harvest_target";
-    } else if (this._editingPlan && !this._savingPlan) {
-      target = "plan";
+      return;
     }
+    const candidates: readonly {
+      kind: "trichomes" | "harvest_target" | "plan";
+      open: boolean;
+      selector: string;
+    }[] = [
+      {
+        kind: "trichomes",
+        open: this._loggingTrichomes && !this._savingTrichomes,
+        selector: '[data-trichome-log-form="true"]',
+      },
+      {
+        kind: "harvest_target",
+        open: this._editingHarvestTarget && !this._savingHarvest,
+        selector: '[data-harvest-target-editor="true"]',
+      },
+      {
+        kind: "plan",
+        open: this._editingPlan && !this._savingPlan,
+        selector: '[data-phase-plan-editor="true"]',
+      },
+    ];
+    const active = this.shadowRoot?.activeElement ?? null;
+    const target =
+      candidates.find((c) => c.open && Boolean(active?.closest(c.selector)))?.kind ??
+      candidates.find((c) => c.open)?.kind ??
+      null;
     if (target) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -577,26 +729,32 @@ export class KrautControlRunCard extends LitElement {
   private _reconcilePendingConfirm(): void {
     this._confirm.reconcile((pending) => {
       const data = this._widget.data;
-      const hasTargetEntity = Boolean(data?.entities?.growth_phase || data?.entities?.status);
-      if (!data?.found || !hasTargetEntity) return false;
+      if (!data?.found || !_resolveTargetEntityId(data)) return false;
       const phase = data.phase;
-      if (pending === "finish_drying" && (phase === "drying" || phase === "curing")) {
+      const currentRunId = _trimmedStr(data.run_id);
+      if (
+        _RUN_SCOPED_CONFIRMS.has(pending) &&
+        this._pendingConfirmRunId &&
+        currentRunId &&
+        currentRunId !== this._pendingConfirmRunId
+      ) {
+        // Guard multi-client race: another client already switched to a different run.
+        return false;
+      }
+      if (
+        pending === "finish_drying" &&
+        (phase === "drying" ||
+          phase === "curing" ||
+          (this._activeTab === "plan" && !data.harvest_readiness))
+      ) {
         return false;
       }
       if (pending === "finish_curing" && phase !== "drying") {
         return false;
       }
-      if (
-        pending === "start_new" &&
-        this._pendingConfirmRunId &&
-        data.run_id &&
-        data.run_id !== this._pendingConfirmRunId
-      ) {
-        // Guard multi-client race: another client already started a new run.
-        return false;
-      }
-      if (pending === "reset_akf" && (!data.carbon_filter || data.carbon_filter.wear_hours <= 0)) {
-        return false;
+      if (pending === "reset_akf") {
+        const wearHours = data.carbon_filter?.wear_hours;
+        return typeof wearHours === "number" && Number.isFinite(wearHours) && wearHours > 0;
       }
       if (pending === "reset_plan" && !data.phase_plan) {
         return false;
@@ -609,31 +767,23 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _openMoreInfo = (entityId: string | null | undefined): void => {
-    if (entityId) {
-      dispatchMoreInfo(this, entityId);
-    }
+    dispatchMoreInfo(this, entityId);
   };
 
   private _dismissActionError = (): void => {
     const scope = this._actionError?.scope;
     this._actionError = null;
-    if (scope === "akf") {
-      this._focusSelector('[data-lifecycle-action="reset_akf"]');
-    } else if (scope === "plan") {
-      this._focusSelector('[data-phase-plan-toggle="true"]');
-    } else if (scope === "shift") {
-      this._focusSelector('[data-run-cancel-shift="true"]');
-    } else if (scope === "harvest") {
+    if (scope) {
       this._focusSelector(
-        '[data-harvest-target-toggle="true"]',
-        '[data-trichome-log-toggle="true"]',
+        ..._DISMISS_ERROR_FOCUS_SELECTORS[scope],
+        `#run-tab-${this._activeTab}`,
+        "#run-tab-overview",
       );
-    } else if (scope === "lifecycle") {
-      this._focusSelector("[data-lifecycle-action]");
     }
   };
 
-  private _requestConfirm(action: RunConfirmAction): void {
+  private _requestConfirm = (action: RunConfirmAction): void => {
+    if (this._busyAction !== null) return;
     this._actionError = null;
     this._dryYieldDraft = "";
     const returnPrimary =
@@ -648,10 +798,13 @@ export class KrautControlRunCard extends LitElement {
       returnPrimary,
     });
     this._pendingConfirmRunId =
-      opened && action === "start_new" ? (this._widget.data?.run_id ?? null) : null;
-  }
+      opened && _RUN_SCOPED_CONFIRMS.has(action)
+        ? _trimmedStr(this._widget.data?.run_id) || null
+        : null;
+  };
 
   private async _runServiceAction(opts: {
+    hass: HomeAssistant;
     targetEid: string;
     service: string;
     serviceData: Record<string, unknown>;
@@ -661,22 +814,18 @@ export class KrautControlRunCard extends LitElement {
     onSuccess?: () => void;
     onAfterSuccess?: () => void;
   }): Promise<void> {
-    const hass = this._widget.hass;
-    if (!hass) return;
     const gen = this._actionGen;
     let succeeded = false;
     opts.setBusy(true);
     this._actionError = null;
     try {
-      await callHaService(hass, "kraut_control", opts.service, opts.serviceData, {
+      await callHaService(opts.hass, "kraut_control", opts.service, opts.serviceData, {
         entity_id: opts.targetEid,
       });
       if (gen !== this._actionGen) return;
       succeeded = true;
       opts.onSuccess?.();
-      if (this.isConnected) {
-        showToast(opts.toastMessage, { host: this, kind: "success" });
-      }
+      showToast(opts.toastMessage, { host: this, kind: "success" });
       if (!this._widget.isSubscribed) {
         await this._widget.refresh();
       }
@@ -696,69 +845,82 @@ export class KrautControlRunCard extends LitElement {
     }
   }
 
-  private async _executeConfirmedAction(action: RunConfirmAction): Promise<void> {
-    const data = this._widget.data;
-    const targetEid = data?.entities?.growth_phase || data?.entities?.status;
-    if (!this._widget.hass || !data || !targetEid || this._busyAction) return;
+  private _buildConfirmSpec(
+    action: RunConfirmAction,
+    growboxName: string,
+    finishCuringData: Record<string, unknown>,
+  ): {
+    service: string;
+    serviceData: Record<string, unknown>;
+    toast: string;
+    scope: RunActionScope;
+  } {
+    switch (action) {
+      case "finish_drying":
+        return {
+          service: "finish_run",
+          serviceData: { next_phase: "drying" },
+          toast: this._t("toast_finish_drying", { growbox: growboxName }),
+          scope: "lifecycle",
+        };
+      case "finish_curing":
+        return {
+          service: "finish_run",
+          serviceData: finishCuringData,
+          toast: this._t("toast_finish_curing", { growbox: growboxName }),
+          scope: "lifecycle",
+        };
+      case "start_new":
+        return {
+          service: "start_new_run",
+          serviceData: { initial_phase: "seedling" },
+          toast: this._t("toast_start_new", { growbox: growboxName }),
+          scope: "lifecycle",
+        };
+      case "reset_akf":
+        return {
+          service: "reset_carbon_filter_wear",
+          serviceData: {},
+          toast: this._t("akf_reset_done_toast"),
+          scope: "akf",
+        };
+      case "reset_plan":
+        return {
+          service: "set_phase_plan",
+          serviceData: { reset_to_defaults: true },
+          toast: this._t("phase_plan_reset_toast"),
+          scope: "plan",
+        };
+      case "cancel_shift":
+        return {
+          service: "shift_lights_on_time",
+          serviceData: { cancel: true },
+          toast: this._t("shift_cancelled_toast"),
+          scope: "shift",
+        };
+    }
+  }
 
-    const growboxName = data.growbox || this._config.growbox || "";
+  private async _executeConfirmedAction(action: RunConfirmAction): Promise<void> {
+    const hass = this._widget.hass;
+    const data = this._widget.data;
+    const targetEid = _resolveTargetEntityId(data);
+    if (!hass || !data || !targetEid || this._busyAction) return;
+    if (action === "reset_plan" && this._savingPlan) return;
+
+    const growboxName = _trimmedStr(data.growbox) || _trimmedStr(this._config.growbox);
     const finishCuringData: Record<string, unknown> = { next_phase: "curing" };
     if (action === "finish_curing") {
       const parsedYield = parseOptionalDryYield(this._dryYieldDraft);
       if (!parsedYield.valid) return;
-      if (!parsedYield.empty && parsedYield.value !== null) {
+      if (parsedYield.value !== null) {
         finishCuringData.dry_yield_grams = parsedYield.value;
       }
     }
-    const specs: Record<
-      RunConfirmAction,
-      {
-        service: string;
-        serviceData: Record<string, unknown>;
-        toast: string;
-        scope: RunActionScope;
-      }
-    > = {
-      finish_drying: {
-        service: "finish_run",
-        serviceData: { next_phase: "drying" },
-        toast: this._t("toast_finish_drying", { growbox: growboxName }),
-        scope: "lifecycle",
-      },
-      finish_curing: {
-        service: "finish_run",
-        serviceData: finishCuringData,
-        toast: this._t("toast_finish_curing", { growbox: growboxName }),
-        scope: "lifecycle",
-      },
-      start_new: {
-        service: "start_new_run",
-        serviceData: { initial_phase: "seedling" },
-        toast: this._t("toast_start_new", { growbox: growboxName }),
-        scope: "lifecycle",
-      },
-      reset_akf: {
-        service: "reset_carbon_filter_wear",
-        serviceData: {},
-        toast: this._t("akf_reset_done_toast"),
-        scope: "akf",
-      },
-      reset_plan: {
-        service: "set_phase_plan",
-        serviceData: { reset_to_defaults: true },
-        toast: this._t("phase_plan_reset_toast"),
-        scope: "plan",
-      },
-      cancel_shift: {
-        service: "shift_lights_on_time",
-        serviceData: { cancel: true },
-        toast: this._t("shift_cancelled_toast"),
-        scope: "shift",
-      },
-    };
-    const spec = specs[action];
+    const spec = this._buildConfirmSpec(action, growboxName, finishCuringData);
 
     await this._runServiceAction({
+      hass,
       targetEid,
       service: spec.service,
       serviceData: spec.serviceData,
@@ -816,7 +978,7 @@ export class KrautControlRunCard extends LitElement {
 
   private _renderConfirmBar(
     data: RunOverviewPayload,
-    scope: "akf" | "lifecycle" | "plan" | "shift",
+    scope: ConfirmBarScope,
   ): TemplateResult | typeof nothing {
     return renderRunConfirmBar({
       data,
@@ -834,56 +996,73 @@ export class KrautControlRunCard extends LitElement {
     });
   }
 
-  private _togglePlanEditor(plan: RunPhasePlanPayload): void {
+  private _togglePlanEditor = (): void => {
     this._actionError = null;
     if (this._editingPlan) {
       this._editingPlan = false;
-      if (this._confirm.is("reset_plan")) {
+      if (this._confirm.is("reset_plan") && this._busyAction !== "reset_plan") {
         this._confirm.close(false);
       }
       this._focusSelector('[data-phase-plan-toggle="true"]');
       return;
     }
-    const draft: Record<string, string> = {};
-    for (const item of plan.items) {
-      draft[item.phase] = String(item.planned_days);
+    const items = _validPlanItems(this._widget.data?.phase_plan);
+    if (items.length === 0) return;
+    const draft = _emptyPlanDraft();
+    for (const { phase, plannedDays } of items) {
+      draft[phase] = String(plannedDays);
     }
     this._planDraft = draft;
     this._editingPlan = true;
     this._focusSelector("[data-plan-input]");
-  }
+  };
 
   private _onPlanInput = (phase: string, ev: Event): void => {
-    const input = ev.currentTarget as HTMLInputElement | null;
-    if (!input) return;
-    this._planDraft = { ...this._planDraft, [phase]: input.value };
+    const value = (ev.currentTarget as HTMLInputElement).value;
+    this._planDraft = _withPlanDraftEntry(this._planDraft, phase, value);
   };
 
   private _onPlanBlur = (phase: string, fallbackDays: number): void => {
-    if (!this._editingPlan) return;
-    const raw = (this._planDraft[phase] ?? "").trim();
-    const parsed = Number.parseInt(raw, 10);
-    const normalized = String(
-      Number.isFinite(parsed)
-        ? Math.max(1, Math.min(365, parsed))
-        : Math.max(1, Math.min(365, fallbackDays)),
-    );
-    if (this._planDraft[phase] === normalized) return;
-    this._planDraft = { ...this._planDraft, [phase]: normalized };
+    if (!this._editingPlan || !Object.hasOwn(this._planDraft, phase)) return;
+    const current = this._planDraft[phase];
+    const parsed = parsePhasePlanDaysDraft(current);
+    const normalized = String(parsed.value ?? _clampPlanDays(fallbackDays));
+    if (current === normalized) return;
+    this._planDraft = _withPlanDraftEntry(this._planDraft, phase, normalized);
   };
 
-  private async _savePhasePlan(data: RunOverviewPayload): Promise<void> {
-    const targetEid = data.entities?.growth_phase || data.entities?.status;
-    if (!this._widget.hass || !targetEid || this._savingPlan) return;
+  private async _savePhasePlan(): Promise<void> {
+    const hass = this._widget.hass;
+    const data = this._widget.data;
+    const targetEid = _resolveTargetEntityId(data);
+    if (
+      !hass ||
+      !data?.found ||
+      !targetEid ||
+      this._savingPlan ||
+      this._busyAction === "reset_plan"
+    ) {
+      return;
+    }
+    const items = _validPlanItems(data.phase_plan);
+    if (items.length === 0) return;
     const payload: Record<string, number> = {};
-    for (const item of data.phase_plan?.items ?? []) {
-      const raw = (this._planDraft[item.phase] ?? "").trim();
-      const parsed = Number.parseInt(raw, 10);
-      payload[item.phase] = Number.isFinite(parsed)
-        ? Math.max(1, Math.min(365, parsed))
-        : Math.max(1, Math.min(365, item.planned_days));
+    for (const { phase, plannedDays } of items) {
+      let days = plannedDays;
+      if (Object.hasOwn(this._planDraft, phase)) {
+        const parsed = parsePhasePlanDaysDraft(this._planDraft[phase]);
+        if (parsed.value === null) return;
+        days = parsed.value;
+      }
+      Object.defineProperty(payload, phase, {
+        value: days,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
     await this._runServiceAction({
+      hass,
       targetEid,
       service: "set_phase_plan",
       serviceData: payload,
@@ -897,22 +1076,31 @@ export class KrautControlRunCard extends LitElement {
         if (this._confirm.is("reset_plan")) {
           this._confirm.close(false);
         }
-        this._focusSelector('[data-phase-plan-toggle="true"]');
+      },
+      onAfterSuccess: () => {
+        this._focusSelector(
+          '[data-phase-plan-toggle="true"]',
+          "#run-tab-plan",
+          "#run-tab-overview",
+        );
       },
     });
   }
 
-  private _toggleHarvestTargetEditor(hr: RunHarvestReadinessPayload): void {
+  private _toggleHarvestTargetEditor = (): void => {
     this._actionError = null;
-    this._editingHarvestTarget = !this._editingHarvestTarget;
     if (this._editingHarvestTarget) {
-      this._harvestTargetDraft =
-        hr.expected_harvest_day != null ? String(hr.expected_harvest_day) : "";
-      this._focusSelector('[data-harvest-target-input="true"]');
-    } else {
+      this._editingHarvestTarget = false;
       this._focusSelector('[data-harvest-target-toggle="true"]');
+      return;
     }
-  }
+    const hr = this._widget.data?.harvest_readiness;
+    if (!hr) return;
+    const expectedDay = _positiveFiniteInt(hr.expected_harvest_day);
+    this._harvestTargetDraft = expectedDay !== null ? String(expectedDay) : "";
+    this._editingHarvestTarget = true;
+    this._focusSelector('[data-harvest-target-input="true"]');
+  };
 
   private _toggleTrichomeLogger = (): void => {
     this._actionError = null;
@@ -935,14 +1123,16 @@ export class KrautControlRunCard extends LitElement {
   };
 
   private async _updateHarvestMetadata(
-    data: RunOverviewPayload,
     serviceData: Record<string, unknown>,
     toastKey: RunCardI18nKey,
     restoreTargetToggle = false,
   ): Promise<void> {
-    const targetEid = data.entities?.growth_phase || data.entities?.status;
-    if (!this._widget.hass || !targetEid || this._savingHarvest) return;
+    const hass = this._widget.hass;
+    const data = this._widget.data;
+    const targetEid = _resolveTargetEntityId(data);
+    if (!hass || !data?.found || !targetEid || this._savingHarvest) return;
     await this._runServiceAction({
+      hass,
       targetEid,
       service: "update_run_metadata",
       serviceData,
@@ -954,70 +1144,74 @@ export class KrautControlRunCard extends LitElement {
       onSuccess: () => {
         if (restoreTargetToggle) {
           this._editingHarvestTarget = false;
-          this._focusSelector('[data-harvest-target-toggle="true"]');
+        }
+      },
+      onAfterSuccess: () => {
+        if (restoreTargetToggle) {
+          this._focusSelector(
+            '[data-harvest-target-toggle="true"]',
+            "#run-tab-plan",
+            "#run-tab-overview",
+          );
         }
       },
     });
   }
 
-  private async _saveHarvestTargetDay(data: RunOverviewPayload, clear: boolean): Promise<void> {
+  private async _saveHarvestTargetDay(clear: boolean): Promise<void> {
+    let expectedDay = 0;
     if (!clear) {
       const parsed = parseHarvestTargetDay(this._harvestTargetDraft);
       if (!parsed.valid) return;
-      await this._updateHarvestMetadata(
-        data,
-        { expected_harvest_day: parsed.value },
-        "harvest_target_saved_toast",
-        true,
-      );
-      return;
+      expectedDay = parsed.value;
     }
     await this._updateHarvestMetadata(
-      data,
-      { expected_harvest_day: 0 },
+      { expected_harvest_day: expectedDay },
       "harvest_target_saved_toast",
       true,
     );
   }
 
-  private async _setHarvestSlotPreference(
-    data: RunOverviewPayload,
-    pref: HarvestSlotPreference,
-  ): Promise<void> {
-    if (data.harvest_readiness?.harvest_slot_preference === pref) return;
+  private async _setHarvestSlotPreference(pref: HarvestSlotPreference): Promise<void> {
+    const hr = this._widget.data?.harvest_readiness;
+    if (!hr) return;
+    const currentPref: HarvestSlotPreference =
+      hr.harvest_slot_preference === "end_of_dark_period" ? "end_of_dark_period" : "any_time";
+    if (currentPref === pref) return;
     await this._updateHarvestMetadata(
-      data,
       { harvest_slot_preference: pref },
       "harvest_slot_updated_toast",
     );
   }
 
-  private async _toggleHarvestReady(data: RunOverviewPayload, nextVal: boolean): Promise<void> {
+  private async _toggleHarvestReady(nextVal: boolean): Promise<void> {
     await this._updateHarvestMetadata(
-      data,
       { harvest_ready_marked: nextVal },
       "harvest_ready_updated_toast",
     );
   }
 
-  private async _submitTrichomeCheck(data: RunOverviewPayload, ev: Event): Promise<void> {
+  private async _submitTrichomeCheck(ev: Event): Promise<void> {
     ev.preventDefault();
-    const targetEid = data.entities?.growth_phase || data.entities?.status;
+    const hass = this._widget.hass;
+    const data = this._widget.data;
+    const targetEid = _resolveTargetEntityId(data);
     const split = parseTrichomeSplit(
       this._trichomeClear,
       this._trichomeCloudy,
       this._trichomeAmber,
     );
-    if (!this._widget.hass || !targetEid || !split.valid || this._savingTrichomes) return;
+    if (!hass || !data?.found || !targetEid || !split.valid || this._savingTrichomes) return;
     const summaryText =
       this._trichomeNote.trim() ||
       this._t("trichome_latest", {
         clear: split.clear,
         cloudy: split.cloudy,
         amber: split.amber,
-        day: data.run_day ?? 1,
+        day: _positiveFiniteInt(data.run_day) ?? 1,
       });
     await this._runServiceAction({
+      hass,
       targetEid,
       service: "add_journal_entry",
       serviceData: {
@@ -1035,7 +1229,13 @@ export class KrautControlRunCard extends LitElement {
       onSuccess: () => {
         this._loggingTrichomes = false;
         this._trichomeNote = "";
-        this._focusSelector('[data-trichome-log-toggle="true"]');
+      },
+      onAfterSuccess: () => {
+        this._focusSelector(
+          '[data-trichome-log-toggle="true"]',
+          "#run-tab-plan",
+          "#run-tab-overview",
+        );
       },
     });
   }
@@ -1061,6 +1261,8 @@ export class KrautControlRunCard extends LitElement {
     const panelId = hasTabs ? `run-panel-${activeTab}` : nothing;
 
     if (activeTab === "plan") {
+      const hr = data.harvest_readiness;
+      const plan = data.phase_plan;
       return html`
         <div
           id=${panelId}
@@ -1070,9 +1272,9 @@ export class KrautControlRunCard extends LitElement {
           data-run-panel="plan"
         >
           ${
-            data.harvest_readiness
+            hr
               ? renderHarvestReadinessBlock({
-                  hr: data.harvest_readiness,
+                  hr,
                   lang,
                   hasTargetEntity,
                   editingHarvestTarget: this._editingHarvestTarget,
@@ -1087,18 +1289,16 @@ export class KrautControlRunCard extends LitElement {
                   },
                   savingTrichomes: this._savingTrichomes,
                   t: this._t,
-                  onToggleHarvestTarget: () =>
-                    this._toggleHarvestTargetEditor(data.harvest_readiness!),
+                  onToggleHarvestTarget: this._toggleHarvestTargetEditor,
                   onHarvestTargetInput: (val) => {
                     this._harvestTargetDraft = val;
                   },
-                  onSaveHarvestTarget: (clear) => void this._saveHarvestTargetDay(data, clear),
+                  onSaveHarvestTarget: (clear) => void this._saveHarvestTargetDay(clear),
                   onToggleTrichomeLogger: this._toggleTrichomeLogger,
                   onTrichomeFieldChange: this._onTrichomeFieldChange,
-                  onSubmitTrichomeCheck: (ev) => void this._submitTrichomeCheck(data, ev),
-                  onSetHarvestSlotPreference: (pref) =>
-                    void this._setHarvestSlotPreference(data, pref),
-                  onToggleHarvestReady: (checked) => void this._toggleHarvestReady(data, checked),
+                  onSubmitTrichomeCheck: (ev) => void this._submitTrichomeCheck(ev),
+                  onSetHarvestSlotPreference: (pref) => void this._setHarvestSlotPreference(pref),
+                  onToggleHarvestReady: (checked) => void this._toggleHarvestReady(checked),
                   canFinishDrying:
                     hasTargetEntity && data.phase !== "drying" && data.phase !== "curing",
                   isConfirmingFinishDrying: this._confirm.is("finish_drying"),
@@ -1113,10 +1313,10 @@ export class KrautControlRunCard extends LitElement {
               : nothing
           }
           ${
-            data.phase_plan
+            plan
               ? renderPhasePlanBlock({
-                  plan: data.phase_plan,
-                  isFirstInTab: !data.harvest_readiness,
+                  plan,
+                  isFirstInTab: !hr,
                   hasTargetEntity,
                   editingPlan: this._editingPlan,
                   planDraft: this._planDraft,
@@ -1124,10 +1324,10 @@ export class KrautControlRunCard extends LitElement {
                   busy: this._busyAction !== null,
                   isConfirmingReset: this._confirm.is("reset_plan"),
                   t: this._t,
-                  onToggleEditor: () => this._togglePlanEditor(data.phase_plan!),
+                  onToggleEditor: this._togglePlanEditor,
                   onPlanInput: this._onPlanInput,
                   onPlanBlur: this._onPlanBlur,
-                  onSavePlan: () => void this._savePhasePlan(data),
+                  onSavePlan: () => void this._savePhasePlan(),
                   onRequestReset: () => this._requestConfirm("reset_plan"),
                   actionErrorTpl: this._renderActionError("plan"),
                   confirmBarTpl: this._renderConfirmBar(data, "plan"),
@@ -1138,9 +1338,11 @@ export class KrautControlRunCard extends LitElement {
       `;
     }
 
-    if (activeTab === "energy" && data.energy) {
-      const settingsPath = (data.settings_path ?? "").trim();
+    const energy = data.energy;
+    if (energy && activeTab === "energy") {
+      const settingsPath = _sanitizeNavPath(data.settings_path);
       const canEditTariff = this._widget.hass?.user?.is_admin !== false && Boolean(settingsPath);
+      const entryId = _trimmedStr(data.entry_id);
       return html`
         <div
           id=${panelId}
@@ -1151,14 +1353,14 @@ export class KrautControlRunCard extends LitElement {
         >
           ${renderEnergyBlock({
             data,
-            energy: data.energy,
+            energy,
             lang,
             t: this._t,
             onOpenMoreInfo: this._openMoreInfo,
             onEditTariff: canEditTariff
               ? () => {
                   requestSettingsHandoff({
-                    ...(data.entry_id ? { scopeId: data.entry_id } : {}),
+                    ...(entryId ? { scopeId: entryId } : {}),
                     groupKey: "auxiliary_safety",
                     rowKey: "electricity_price_per_kwh",
                   });
@@ -1189,13 +1391,12 @@ export class KrautControlRunCard extends LitElement {
           data,
           lang,
           t: this._t,
-          onSelectTab: (tab) => this._selectTab(tab),
+          onSelectTab: this._selectTab,
         })}
 
         ${
           data.carbon_filter
             ? renderCarbonFilterBlock({
-                data,
                 akf: data.carbon_filter,
                 lang,
                 hasTargetEntity,
@@ -1217,7 +1418,7 @@ export class KrautControlRunCard extends LitElement {
                 pendingAction: this._confirm.pending,
                 busy: this._busyAction !== null,
                 t: this._t,
-                onRequestConfirm: (action) => this._requestConfirm(action),
+                onRequestConfirm: this._requestConfirm,
                 actionErrorTpl: this._renderActionError("lifecycle"),
                 confirmBarTpl: this._renderConfirmBar(data, "lifecycle"),
               })
@@ -1228,20 +1429,22 @@ export class KrautControlRunCard extends LitElement {
   }
 
   private _compactNavigationPath(): string {
-    if ("navigation_path" in this._config && this._config.navigation_path !== undefined) {
-      const raw = this._config.navigation_path;
-      return typeof raw === "string" ? raw.trim() : "";
+    if (
+      Object.hasOwn(this._config, "navigation_path") &&
+      this._config.navigation_path !== undefined
+    ) {
+      return _sanitizeNavPath(this._config.navigation_path);
     }
-    return (this._widget.data?.journal_path ?? "").trim();
+    return _sanitizeNavPath(this._widget.data?.journal_path);
   }
 
   private _buildCompactAction(
+    navPath: string,
+    entryId: string,
     fallbackEntityId: string | null | undefined,
     handoff?: Omit<RunHandoff, "entryId">,
   ): (() => void) | null {
-    const navPath = this._compactNavigationPath();
     if (navPath) {
-      const entryId = this._widget.data?.entry_id;
       return () => {
         if (handoff) {
           requestRunHandoff({
@@ -1252,8 +1455,9 @@ export class KrautControlRunCard extends LitElement {
         navigateToLovelacePath(navPath);
       };
     }
-    if (fallbackEntityId) {
-      return () => this._openMoreInfo(fallbackEntityId);
+    const cleanFallback = _trimmedStr(fallbackEntityId);
+    if (cleanFallback) {
+      return () => this._openMoreInfo(cleanFallback);
     }
     return null;
   }
@@ -1262,10 +1466,11 @@ export class KrautControlRunCard extends LitElement {
     const lang = this._lang();
     const data = this._widget.data;
     const compact = this._config.compact === true;
+    const compactClass = compact ? "is-compact-run" : nothing;
 
     if (this._widget.loading && !data) {
       return html`
-        <ha-card aria-busy="true" aria-label=${this._t("loading")}>
+        <ha-card class=${compactClass} aria-busy="true" aria-label=${this._t("loading")}>
           ${this._renderHeader(this._config.growbox)}
           ${renderRunSkeleton(compact)}
         </ha-card>
@@ -1274,7 +1479,7 @@ export class KrautControlRunCard extends LitElement {
 
     if (this._widget.error && !data) {
       return html`
-        <ha-card>
+        <ha-card class=${compactClass}>
           ${this._renderHeader(this._config.growbox)}
           ${renderCardErrorBox({
             message: `${this._t("load_error")} ${this._widget.error}`,
@@ -1287,45 +1492,48 @@ export class KrautControlRunCard extends LitElement {
 
     if (!data?.found) {
       return html`
-        <ha-card>
+        <ha-card class=${compactClass}>
           ${this._renderHeader(this._config.growbox)}
           ${renderCardEmptyState({
             icon: "mdi:chart-box-outline",
-            message: data?.empty_message || this._t("not_found"),
+            message: _trimmedStr(data?.empty_message) || this._t("not_found"),
           })}
         </ha-card>
       `;
     }
 
     const phaseColor = phaseAccentColor(data.phase);
-    const hasTargetEntity = Boolean(data.entities?.growth_phase || data.entities?.status);
+    const hasTargetEntity = _resolveTargetEntityId(data) !== null;
 
     if (compact) {
       const navPath = this._compactNavigationPath();
-      const entryId = data.entry_id;
-      const onOpenCompactJournal = navPath ? () => navigateToLovelacePath(navPath) : null;
+      const entryId = _trimmedStr(data.entry_id);
+      const onOpenCompactJournal = this._buildCompactAction(navPath, entryId, null);
       const onOpenCompactPhasePlan = this._buildCompactAction(
-        data.phase_plan?.phase_plan_due_entity_id ?? data.entities?.phase_day,
+        navPath,
+        entryId,
+        _trimmedStr(data.phase_plan?.phase_plan_due_entity_id) ||
+          _trimmedStr(data.entities?.phase_day),
         { tab: "plan", scrollTo: "plan" },
       );
       const onOpenCompactHarvest = this._buildCompactAction(
-        data.harvest_readiness?.harvest_slot_entity_id ?? data.entities?.phase_day,
+        navPath,
+        entryId,
+        _trimmedStr(data.harvest_readiness?.harvest_slot_entity_id) ||
+          _trimmedStr(data.entities?.phase_day),
         { tab: "plan", scrollTo: "harvest" },
       );
       const onOpenCompactEnergy = this._buildCompactAction(
-        data.energy?.run_cost_entity_id ?? data.energy?.run_energy_entity_id,
+        navPath,
+        entryId,
+        _trimmedStr(data.energy?.run_cost_entity_id) ||
+          _trimmedStr(data.energy?.run_energy_entity_id),
         { tab: "energy", scrollTo: "energy" },
       );
-      const onOpenCompactAkf = navPath
-        ? () => {
-            requestRunHandoff({
-              ...(entryId ? { entryId } : {}),
-              tab: "overview",
-              scrollTo: "akf",
-            });
-            navigateToLovelacePath(navPath);
-          }
-        : null;
+      const onOpenCompactAkf = this._buildCompactAction(navPath, entryId, null, {
+        tab: "overview",
+        scrollTo: "akf",
+      });
       const compactTooltip = navPath ? this._t("compact_open_journal") : this._t("open_details");
       const compactAkfRow = data.carbon_filter
         ? renderCompactCarbonFilterRow({
@@ -1351,13 +1559,14 @@ export class KrautControlRunCard extends LitElement {
               lang,
               activeTab: "overview",
               t: this._t,
-              onSelectTab: (tab) => this._selectTab(tab),
+              onSelectTab: this._selectTab,
               compact: true,
               onOpenPlan: onOpenCompactPhasePlan,
             })}
 
             ${renderRunIdentityHeader({
               data,
+              lang,
               t: this._t,
               onOpenMoreInfo: this._openMoreInfo,
               compact: true,
@@ -1370,7 +1579,7 @@ export class KrautControlRunCard extends LitElement {
               lang,
               activeTab: "overview",
               t: this._t,
-              onSelectTab: (tab) => this._selectTab(tab),
+              onSelectTab: this._selectTab,
               compact: true,
               onOpenPlan: onOpenCompactHarvest,
             })}
@@ -1379,7 +1588,7 @@ export class KrautControlRunCard extends LitElement {
               data,
               lang,
               t: this._t,
-              onSelectTab: (tab) => this._selectTab(tab),
+              onSelectTab: this._selectTab,
               compact: true,
               onOpenCompactHarvest,
               onOpenCompactPhasePlan,
@@ -1407,7 +1616,7 @@ export class KrautControlRunCard extends LitElement {
             lang,
             activeTab,
             t: this._t,
-            onSelectTab: (tab) => this._selectTab(tab),
+            onSelectTab: this._selectTab,
           })}
 
           ${
@@ -1427,6 +1636,7 @@ export class KrautControlRunCard extends LitElement {
 
           ${renderRunIdentityHeader({
             data,
+            lang,
             t: this._t,
             onOpenMoreInfo: this._openMoreInfo,
           })}
@@ -1436,7 +1646,7 @@ export class KrautControlRunCard extends LitElement {
             tabs,
             activeTab,
             t: this._t,
-            onSelectTab: (tab) => this._selectTab(tab),
+            onSelectTab: this._selectTab,
             onTabKeyDown: this._onTabKeyDown,
           })}
 
@@ -1445,7 +1655,7 @@ export class KrautControlRunCard extends LitElement {
             lang,
             activeTab,
             t: this._t,
-            onSelectTab: (tab) => this._selectTab(tab),
+            onSelectTab: this._selectTab,
           })}
 
           ${this._renderActiveTabPanel(data, activeTab, tabs.length > 1, lang, hasTargetEntity)}

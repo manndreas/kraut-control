@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Callable, Mapping
+import logging
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from ..advisors.ai import AI_UPLOAD_MAX_BYTES, AI_UPLOAD_MAX_PHOTOS
@@ -26,6 +28,7 @@ from ..engine import ACTION_HINT_CODE_SET
 from ..i18n import t
 from ..lung_room_siblings import lung_room_key
 from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
+from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..runs.snapshots import unique_run_media
 from ..settings_catalog import SettingValidationError
 from .const import (
@@ -70,6 +73,7 @@ from .dashboard import (
     build_section_config,
     build_view_config,
 )
+from .schemas import AiUploadPhotoPayload, SaveAiCheckJournalPayload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
     FRONTEND_TOPIC_CONFIG,
@@ -105,16 +109,109 @@ from .widgets.common import (
     resolve_widget_language,
 )
 
-_TICK_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_TICK})
-_TICK_AND_JOURNAL_TOPICS: frozenset[FrontendUpdateTopic] = frozenset(
+if TYPE_CHECKING:
+    from ..coordinator import KrautControlCoordinator
+
+__all__ = [
+    "WIDGET_COMMAND_SPECS",
+    "WidgetCommandSpec",
+    "register_ws_commands",
+]
+
+_LOGGER: Final = logging.getLogger(__name__)
+
+_TICK_ONLY_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset({FRONTEND_TOPIC_TICK})
+_TICK_AND_JOURNAL_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset(
     {FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL}
 )
-_CONFIG_ONLY_TOPICS: frozenset[FrontendUpdateTopic] = frozenset({FRONTEND_TOPIC_CONFIG})
+_CONFIG_ONLY_TOPICS: Final[frozenset[FrontendUpdateTopic]] = frozenset({FRONTEND_TOPIC_CONFIG})
+
+# Exact base64 character length for AI_UPLOAD_MAX_BYTES plus bounded RFC 2397 data-URI header.
+_MAX_BASE64_ENCODED_LEN: Final = ((AI_UPLOAD_MAX_BYTES + 2) // 3) * 4
+_MAX_DATA_URI_PREFIX_LEN: Final = 128
+_MIN_COLUMN_SPAN: Final = 1
+_MAX_COLUMN_SPAN: Final = 4
+_MAX_INT_STR_DIGITS: Final = 12
+
+type _TimelapseCacheKey = tuple[tuple[str, ...], int]
+
+
+class _TimelapseCache(TypedDict, total=False):
+    """Per-subscription stat cache invalidated when non-tick signals bump ``epoch``."""
+
+    epoch: int
+    cached_epoch: int
+    key: _TimelapseCacheKey | None
+    paths: tuple[str, ...]
+
+
+class _SnoozeActionHintPayload(TypedDict):
+    """Response payload for ``kraut_control/snooze_action_hint``."""
+
+    ok: bool
+    code: str
+    dismissed: bool
+
+
+def _strict_int_validator(value: object) -> int:
+    """Accept strict ``int`` values in probatio schemas while rejecting booleans."""
+    if is_strict_int(value):
+        return value
+    raise vol.Invalid("expected integer")
+
+
+def _coerce_strict_int(value: object) -> int:
+    """Coerce an ``int`` or short ASCII digit string while rejecting booleans and floats."""
+    if is_strict_int(value):
+        return value
+    if isinstance(value, str):
+        stripped = value.strip()
+        if (
+            stripped
+            and len(stripped) <= _MAX_INT_STR_DIGITS
+            and stripped.isascii()
+            and stripped.isdigit()
+        ):
+            return int(stripped)
+    raise vol.Invalid("expected integer")
+
+
+def _live_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
+    """Return the coordinator for a live, non-unloading config entry, or ``None``."""
+    runtime: object = getattr(entry, "runtime_data", None)
+    if not isinstance(runtime, KrautControlRuntimeData):
+        return None
+    coord = runtime.coordinator
+    return None if coord.is_unloading else coord
+
+
+def _entry_lung_room_key(entry: KrautControlConfigEntry) -> str | None:
+    """Return the canonical Lung Room key for a live entry, or ``None`` if unconfigured."""
+    coord = _live_coordinator(entry)
+    if coord is None or (lung_sub := coord.lung_room_subentry) is None:
+        return None
+    return opt_str(coord.room_key) or lung_room_key(lung_sub)
+
+
+def _lung_room_member_entry_ids(
+    loaded: Sequence[KrautControlConfigEntry],
+    entry: KrautControlConfigEntry,
+) -> frozenset[str]:
+    """Return ``entry`` plus all loaded siblings sharing its Lung Room."""
+    target_key = _entry_lung_room_key(entry)
+    if target_key is None:
+        return frozenset({entry.entry_id})
+    return frozenset(
+        {
+            entry.entry_id,
+            *(member.entry_id for member in loaded if _entry_lung_room_key(member) == target_key),
+        }
+    )
 
 
 def _resolve_default_widget_entry_id(
     hass: HomeAssistant,
-    kwargs: Mapping[str, Any],
+    kwargs: Mapping[str, object],
 ) -> str | None:
     """Resolve the target growbox entry_id synchronously for a widget subscription."""
     entry = _resolve_entry_for_widget(
@@ -127,49 +224,39 @@ def _resolve_default_widget_entry_id(
 
 def _resolve_climate_targets_entry_ids(
     hass: HomeAssistant,
-    kwargs: Mapping[str, Any],
+    kwargs: Mapping[str, object],
 ) -> frozenset[str] | None:
     """Scope climate_targets to one tent, or to all tents sharing the target Lung Room."""
-    raw_scope = (opt_str(kwargs.get("scope")) or "growbox").lower().replace("-", "_")
     loaded = _loaded_entries(hass)
     if not loaded:
         return None
     growbox = opt_str(kwargs.get("growbox"))
     entity_id = opt_str(kwargs.get("entity_id"))
-    entity_reg = er.async_get(hass) if entity_id else None
+    entity_reg = er.async_get(hass) if entity_id is not None else None
     entry = _resolve_entry_in_list(
         loaded,
         growbox=growbox,
         entity_id=entity_id,
         entity_reg=entity_reg,
     )
+    raw_scope = (opt_str(kwargs.get("scope")) or "growbox").lower().replace("-", "_")
     if raw_scope != "lung_room":
         return frozenset({entry.entry_id}) if entry is not None else None
     if (
         entry is not None
-        and entry.runtime_data.coordinator.lung_room_subentry is None
+        and _entry_lung_room_key(entry) is None
         and growbox is None
         and entity_id is None
     ):
         entry = resolve_default_lung_room_entry(loaded)
     if entry is None:
         return None
-    lung_sub = entry.runtime_data.coordinator.lung_room_subentry
-    if lung_sub is None:
-        return frozenset({entry.entry_id})
-    target_key = entry.runtime_data.coordinator.room_key or lung_room_key(lung_sub)
-    members = frozenset(
-        member.entry_id
-        for member in loaded
-        if (m_sub := member.runtime_data.coordinator.lung_room_subentry) is not None
-        and (member.runtime_data.coordinator.room_key or lung_room_key(m_sub)) == target_key
-    )
-    return members or frozenset({entry.entry_id})
+    return _lung_room_member_entry_ids(loaded, entry)
 
 
 def _resolve_settings_catalog_entry_id(
     hass: HomeAssistant,
-    kwargs: Mapping[str, Any],
+    kwargs: Mapping[str, object],
 ) -> str | None:
     """Scope settings_catalog subscriptions to one growbox when growbox/scope='growbox' is set."""
     growbox = opt_str(kwargs.get("growbox"))
@@ -183,8 +270,15 @@ def _resolve_settings_catalog_entry_id(
     return None
 
 
+def _is_existing_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
 def _existing_files(export_root: Path, rel_paths: tuple[str, ...]) -> set[str]:
-    return {rel for rel in rel_paths if (export_root / rel).is_file()}
+    return {rel for rel in rel_paths if _is_existing_file(export_root / rel)}
 
 
 def _active_timelapse_cache_key(
@@ -192,15 +286,14 @@ def _active_timelapse_cache_key(
     *,
     growbox: str | None = None,
     entity_id: str | None = None,
-) -> tuple[tuple[str, ...], int] | None:
+) -> _TimelapseCacheKey | None:
     rel_paths = resolve_active_timelapse_rel_paths(hass, growbox=growbox, entity_id=entity_id)
     if not rel_paths:
         return None
     entry = _resolve_entry_for_widget(hass, growbox=growbox, entity_id=entity_id)
+    coord = _live_coordinator(entry) if entry is not None else None
     count = (
-        len(unique_run_media(entry.runtime_data.coordinator.stored_state.current_run_journal))
-        if entry is not None
-        else 0
+        len(unique_run_media(coord.stored_state.current_run_journal)) if coord is not None else 0
     )
     return rel_paths, count
 
@@ -210,38 +303,36 @@ async def _resolve_existing_active_timelapses(
     *,
     growbox: str | None = None,
     entity_id: str | None = None,
-    timelapse_cache: dict[str, Any] | None = None,
+    timelapse_cache: _TimelapseCache | None = None,
 ) -> set[str]:
     """Probe active timelapse GIF existence off the event loop with per-subscription caching."""
-    active_tl_paths: set[str] = set()
-    cache_key = _active_timelapse_cache_key(
-        hass,
-        growbox=growbox,
-        entity_id=entity_id,
-    )
-    if cache_key is not None:
-        rel_paths = cache_key[0]
-        start_epoch = int(timelapse_cache.get("epoch", 0)) if timelapse_cache is not None else 0
-        if (
-            timelapse_cache is not None
-            and timelapse_cache.get("cached_epoch") == start_epoch
-            and timelapse_cache.get("key") == cache_key
-        ):
-            active_tl_paths = set(timelapse_cache.get("paths") or ())
-        else:
-            export_root = Path(hass.config.path(EXPORT_DIR_NAME))
-            active_tl_paths = await hass.async_add_executor_job(
-                _existing_files, export_root, rel_paths
-            )
-            # Only populate cache if no concurrent non-tick signal bumped epoch while stat() ran.
-            if timelapse_cache is not None and int(timelapse_cache.get("epoch", 0)) == start_epoch:
-                timelapse_cache["key"] = cache_key
-                timelapse_cache["paths"] = tuple(sorted(active_tl_paths))
-                timelapse_cache["cached_epoch"] = start_epoch
-    elif timelapse_cache is not None:
-        timelapse_cache["key"] = None
-        timelapse_cache["paths"] = ()
-        timelapse_cache["cached_epoch"] = int(timelapse_cache.get("epoch", 0))
+    cache_key = _active_timelapse_cache_key(hass, growbox=growbox, entity_id=entity_id)
+    if cache_key is None:
+        if timelapse_cache is not None:
+            timelapse_cache["key"] = None
+            timelapse_cache["paths"] = ()
+            timelapse_cache["cached_epoch"] = timelapse_cache.get("epoch", 0)
+        return set()
+
+    rel_paths = cache_key[0]
+    if timelapse_cache is None:
+        export_root = Path(hass.config.path(EXPORT_DIR_NAME))
+        return await hass.async_add_executor_job(_existing_files, export_root, rel_paths)
+
+    start_epoch = timelapse_cache.get("epoch", 0)
+    if (
+        timelapse_cache.get("cached_epoch") == start_epoch
+        and timelapse_cache.get("key") == cache_key
+    ):
+        return set(timelapse_cache.get("paths", ()))
+
+    export_root = Path(hass.config.path(EXPORT_DIR_NAME))
+    active_tl_paths = await hass.async_add_executor_job(_existing_files, export_root, rel_paths)
+    # Only populate cache if no concurrent non-tick signal bumped epoch while stat() ran.
+    if timelapse_cache.get("epoch", 0) == start_epoch:
+        timelapse_cache["key"] = cache_key
+        timelapse_cache["paths"] = tuple(sorted(active_tl_paths))
+        timelapse_cache["cached_epoch"] = start_epoch
     return active_tl_paths
 
 
@@ -250,20 +341,20 @@ class WidgetCommandSpec:
     """Declarative specification generating both one-shot and push-subscription WS commands."""
 
     ws_type: str
-    builder: Callable[..., Mapping[str, Any]]
+    builder: Callable[..., Mapping[str, object]]
     subscribe_type: str | None = None
     include_entity_id: bool = True
     extra_fields: tuple[tuple[str, str | None], ...] = ()
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
     cache_timelapse: bool = False
     require_admin: bool = False
-    entry_id_resolver: Callable[[HomeAssistant, Mapping[str, Any]], str | None] | None = None
+    entry_id_resolver: Callable[[HomeAssistant, Mapping[str, object]], str | None] | None = None
     entry_ids_resolver: (
-        Callable[[HomeAssistant, Mapping[str, Any]], frozenset[str] | None] | None
+        Callable[[HomeAssistant, Mapping[str, object]], frozenset[str] | None] | None
     ) = None
 
 
-WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
+WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
     WidgetCommandSpec(
         ws_type=WS_TYPE_FIELD_GUIDE_CONFIG,
         builder=build_field_guide_payload,
@@ -361,7 +452,7 @@ WIDGET_COMMAND_SPECS: tuple[WidgetCommandSpec, ...] = (
 
 
 def _widget_command_schema(ws_type: str, spec: WidgetCommandSpec) -> vol.Schema:
-    fields: dict[Any, Any] = {
+    fields: dict[vol.Marker, object] = {
         vol.Required("type"): ws_type,
         vol.Optional("language"): str,
         vol.Optional("growbox"): str,
@@ -373,8 +464,10 @@ def _widget_command_schema(ws_type: str, spec: WidgetCommandSpec) -> vol.Schema:
     return websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(fields)
 
 
-def _extract_widget_kwargs(spec: WidgetCommandSpec, msg: Mapping[str, Any]) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {
+def _extract_widget_kwargs(
+    spec: WidgetCommandSpec, msg: Mapping[str, object]
+) -> dict[str, str | None]:
+    kwargs: dict[str, str | None] = {
         "language": opt_str(msg.get("language")),
         "growbox": opt_str(msg.get("growbox")),
     }
@@ -386,18 +479,18 @@ def _extract_widget_kwargs(spec: WidgetCommandSpec, msg: Mapping[str, Any]) -> d
     return kwargs
 
 
-async def _build_with_active_timelapses(
+async def _build_with_active_timelapses[T: Mapping[str, object]](
     hass: HomeAssistant,
-    builder: Callable[..., Mapping[str, Any]],
-    kwargs: Mapping[str, Any],
+    builder: Callable[..., T],
+    kwargs: Mapping[str, object],
     *,
-    timelapse_cache: dict[str, Any] | None = None,
-) -> Mapping[str, Any]:
+    timelapse_cache: _TimelapseCache | None = None,
+) -> T:
     """Probe active timelapse files off the event loop and pass them to ``builder``."""
     active_tl_paths = await _resolve_existing_active_timelapses(
         hass,
-        growbox=kwargs.get("growbox"),
-        entity_id=kwargs.get("entity_id"),
+        growbox=opt_str(kwargs.get("growbox")),
+        entity_id=opt_str(kwargs.get("entity_id")),
         timelapse_cache=timelapse_cache,
     )
     return builder(hass, **kwargs, active_timelapse_rel_paths=active_tl_paths)
@@ -421,18 +514,21 @@ def _make_oneshot_handler(
                 await _build_with_active_timelapses(hass, builder, kwargs),
             )
 
-        return _async_handler
+        handler: websocket_api.WebSocketCommandHandler = _async_handler
+    else:
 
-    @callback
-    def _sync_handler(
-        hass: HomeAssistant,
-        connection: websocket_api.ActiveConnection,
-        msg: dict[str, Any],
-    ) -> None:
-        kwargs = _extract_widget_kwargs(spec, msg)
-        connection.send_result(msg["id"], builder(hass, **kwargs))
+        @callback
+        def _sync_handler(
+            hass: HomeAssistant,
+            connection: websocket_api.ActiveConnection,
+            msg: dict[str, Any],
+        ) -> None:
+            kwargs = _extract_widget_kwargs(spec, msg)
+            connection.send_result(msg["id"], builder(hass, **kwargs))
 
-    return _sync_handler
+        handler = _sync_handler
+
+    return websocket_api.require_admin(handler) if spec.require_admin else handler
 
 
 def _make_subscribe_handler(
@@ -452,10 +548,10 @@ def _make_subscribe_handler(
         resolve_ids = (lambda: ids_resolver(hass, kwargs)) if ids_resolver is not None else None
         resolve_id = None if ids_resolver is not None else (lambda: resolver(hass, kwargs))
         if spec.cache_timelapse:
-            tl_cache: dict[str, Any] = {"epoch": 0, "cached_epoch": -1}
+            tl_cache: _TimelapseCache = {"epoch": 0, "cached_epoch": -1}
 
             def _mark_dirty() -> None:
-                tl_cache["epoch"] = int(tl_cache.get("epoch", 0)) + 1
+                tl_cache["epoch"] = tl_cache.get("epoch", 0) + 1
 
             subscribe_widget_payload(
                 hass,
@@ -481,7 +577,36 @@ def _make_subscribe_handler(
             resolve_target_entry_ids=resolve_ids,
         )
 
-    return _sub_handler
+    return websocket_api.require_admin(_sub_handler) if spec.require_admin else _sub_handler
+
+
+def _send_ws_action_error(
+    connection: websocket_api.ActiveConnection,
+    msg_id: int,
+    err: Exception,
+    *,
+    command: str,
+) -> None:
+    """Map action exceptions to safe WS error codes without leaking internal details."""
+    if isinstance(err, SettingValidationError):
+        connection.send_error(msg_id, err.code, err.message)
+        return
+    if isinstance(err, ServiceValidationError):
+        connection.send_error(
+            msg_id,
+            opt_str(err.translation_key) or "validation_error",
+            opt_str(str(err)) or "Validation error.",
+        )
+        return
+    if isinstance(err, HomeAssistantError):
+        connection.send_error(
+            msg_id,
+            opt_str(err.translation_key) or websocket_api.ERR_HOME_ASSISTANT_ERROR,
+            opt_str(str(err)) or "Home Assistant error.",
+        )
+        return
+    _LOGGER.error("Unexpected error handling WebSocket command %s", command, exc_info=err)
+    connection.send_error(msg_id, websocket_api.ERR_UNKNOWN_ERROR, "Unknown error.")
 
 
 @callback
@@ -496,7 +621,11 @@ def _ws_handle_dashboard_config(
     if (section := opt_str(msg.get("section"))) is not None:
         room = opt_str(msg.get("room"))
         raw_span = msg.get("column_span")
-        col_span = raw_span if is_strict_int(raw_span) and raw_span > 0 else None
+        col_span = (
+            raw_span
+            if is_strict_int(raw_span) and _MIN_COLUMN_SPAN <= raw_span <= _MAX_COLUMN_SPAN
+            else None
+        )
         connection.send_result(
             msg["id"],
             build_section_config(
@@ -521,7 +650,7 @@ def _ws_handle_dashboard_config(
         )
         return
     ws_user = getattr(connection, "user", None)
-    is_admin = bool(getattr(ws_user, "is_admin", False))
+    is_admin = getattr(ws_user, "is_admin", False) is True
     connection.send_result(
         msg["id"],
         build_dashboard_config(hass, language=language, include_settings=is_admin),
@@ -532,64 +661,33 @@ def _decode_base64_payload(raw_payload: str) -> bytes:
     return base64.b64decode(raw_payload, validate=True)
 
 
-@websocket_api.async_response
-async def _ws_handle_ai_upload_photo(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
-    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
-    raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
-        hass, msg.get("data"), lang=lang
-    )
-    if err_code is not None or raw_bytes is None:
-        connection.send_error(
-            msg["id"],
-            err_code or "invalid_image_format",
-            err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
-        )
-        return
-    # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
-    ws_user = getattr(connection, "user", None)
-    owner_id = str(ws_user.id) if ws_user is not None and getattr(ws_user, "id", None) else None
-    try:
-        media_content_id, mime_type = store_ephemeral_ai_photo(
-            hass,
-            raw_bytes,
-            owner_id=owner_id,
-        )
-    except ValueError as err:
-        connection.send_error(
-            msg["id"],
-            str(err),
-            t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
-        )
-        return
-    connection.send_result(
-        msg["id"],
-        {
-            "media_content_id": media_content_id,
-            "media_content_type": mime_type,
-            "bytes": len(raw_bytes),
-        },
-    )
+def _strip_data_uri_prefix(raw_payload: str) -> str:
+    """Strip a bounded ASCII RFC 2397 ``data:...;base64,`` prefix without scanning large bodies."""
+    header_window = raw_payload[:_MAX_DATA_URI_PREFIX_LEN]
+    # Check ASCII before lowercasing so Unicode case-folding cannot shift slice indices.
+    if header_window[:5].isascii() and header_window[:5].lower() == "data:":
+        comma_idx = header_window.find(",")
+        if comma_idx != -1:
+            header = header_window[:comma_idx]
+            if header.isascii() and header.lower().endswith(";base64"):
+                return raw_payload[comma_idx + 1 :].strip()
+    return raw_payload
 
 
 async def _decode_validated_base64_image(
     hass: HomeAssistant,
-    raw_in: Any,
+    raw_in: object,
     *,
     lang: str = "en",
 ) -> tuple[bytes | None, str | None, str | None]:
     """Decode and validate one base64/data-URI image payload under ``AI_UPLOAD_MAX_BYTES``."""
-    max_encoded = ((AI_UPLOAD_MAX_BYTES * 4) // 3) + 16
-    if not isinstance(raw_in, str) or len(raw_in) > max_encoded + 128:
+    if (
+        not isinstance(raw_in, str)
+        or len(raw_in) > _MAX_BASE64_ENCODED_LEN + _MAX_DATA_URI_PREFIX_LEN
+    ):
         return None, "photo_size_exceeded", t(lang, "backend_widgets.errors.image_too_large")
-    raw_payload = raw_in.strip()
-    if raw_payload.startswith("data:") and ";base64," in raw_payload:
-        raw_payload = raw_payload.split(";base64,", 1)[1].strip()
-    if not raw_payload or len(raw_payload) > max_encoded:
+    raw_payload = _strip_data_uri_prefix(raw_in.strip())
+    if not raw_payload or len(raw_payload) > _MAX_BASE64_ENCODED_LEN:
         return None, "photo_size_exceeded", t(lang, "backend_widgets.errors.image_too_large")
     try:
         raw_bytes = await hass.async_add_executor_job(_decode_base64_payload, raw_payload)
@@ -604,6 +702,81 @@ async def _decode_validated_base64_image(
             t(lang, "backend_widgets.errors.unsupported_image_format"),
         )
     return raw_bytes, None, None
+
+
+async def _decode_uploaded_photos(
+    hass: HomeAssistant,
+    raw_uploads: object,
+    *,
+    lang: str,
+) -> tuple[list[bytes] | None, str | None, str | None]:
+    """Decode and validate up to ``AI_UPLOAD_MAX_PHOTOS`` uploaded photo payloads."""
+    if not isinstance(raw_uploads, Sequence) or isinstance(raw_uploads, (str, bytes, bytearray)):
+        return [], None, None
+    if len(raw_uploads) > AI_UPLOAD_MAX_PHOTOS:
+        return (
+            None,
+            "photo_limit_exceeded",
+            t(lang, "backend_widgets.errors.photo_limit_exceeded", max=AI_UPLOAD_MAX_PHOTOS),
+        )
+    decoded: list[bytes] = []
+    for raw_img in raw_uploads:
+        raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
+            hass, raw_img, lang=lang
+        )
+        if raw_bytes is None:
+            return (
+                None,
+                err_code or "invalid_image_format",
+                err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
+            )
+        decoded.append(raw_bytes)
+    return decoded, None, None
+
+
+@websocket_api.async_response
+async def _ws_handle_ai_upload_photo(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Store a temporary user photo in memory for one ``analyze_growbox`` call."""
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
+    raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
+        hass, msg.get("data"), lang=lang
+    )
+    if raw_bytes is None:
+        connection.send_error(
+            msg["id"],
+            err_code or "invalid_image_format",
+            err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
+        )
+        return
+    # Bind the ephemeral photo to the uploading HA user so other users cannot reference it.
+    ws_user = getattr(connection, "user", None)
+    owner_id = opt_str(getattr(ws_user, "id", None))
+    try:
+        media_content_id, mime_type = store_ephemeral_ai_photo(
+            hass,
+            raw_bytes,
+            owner_id=owner_id,
+        )
+    except ValueError as err:
+        connection.send_error(
+            msg["id"],
+            opt_str(str(err)) or "invalid_image_format",
+            t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
+        )
+        return
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_AI_UPLOAD_PHOTO)
+        return
+    result: AiUploadPhotoPayload = {
+        "media_content_id": media_content_id,
+        "media_content_type": mime_type,
+        "bytes": len(raw_bytes),
+    }
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.async_response
@@ -627,65 +800,59 @@ async def _ws_handle_save_ai_check_to_journal(
         )
         return
 
-    text = str(msg.get("text") or "").strip()
-    raw_body = msg.get("body")
-    body = str(raw_body) if isinstance(raw_body, str) else None
-    raw_meta = msg.get("ai_metadata")
-    ai_metadata = raw_meta if isinstance(raw_meta, Mapping) else None
-    attach_camera = bool(msg.get("attach_camera_snapshot", False))
-    raw_uploads = msg.get("uploaded_photos")
-    decoded_uploads: list[bytes] = []
-    if isinstance(raw_uploads, list):
-        if len(raw_uploads) > AI_UPLOAD_MAX_PHOTOS:
-            connection.send_error(
-                msg["id"],
-                "photo_limit_exceeded",
-                t(lang, "backend_widgets.errors.photo_limit_exceeded", max=AI_UPLOAD_MAX_PHOTOS),
-            )
-            return
-        for raw_img in raw_uploads:
-            raw_bytes, err_code, err_msg = await _decode_validated_base64_image(
-                hass, raw_img, lang=lang
-            )
-            if err_code is not None or raw_bytes is None:
-                connection.send_error(
-                    msg["id"],
-                    err_code or "invalid_image_format",
-                    err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
-                )
-                return
-            decoded_uploads.append(raw_bytes)
+    decoded_uploads, err_code, err_msg = await _decode_uploaded_photos(
+        hass, msg.get("uploaded_photos"), lang=lang
+    )
+    if decoded_uploads is None:
+        connection.send_error(
+            msg["id"],
+            err_code or "invalid_image_format",
+            err_msg or t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
+        )
+        return
 
-    coord = entry.runtime_data.coordinator
+    # Re-verify live runtime_data after awaiting base64 executor jobs in case entry unloaded.
+    coord = _live_coordinator(entry)
+    if coord is None:
+        connection.send_error(
+            msg["id"],
+            "growbox_not_found",
+            t(lang, "backend_widgets.errors.growbox_not_found"),
+        )
+        return
+
+    text = opt_str(msg.get("text")) or ""
+    raw_body = msg.get("body")
+    body = raw_body if isinstance(raw_body, str) else None
+    raw_meta = msg.get("ai_metadata")
+    ai_metadata: Mapping[str, object] = (
+        raw_meta if isinstance(raw_meta, Mapping) else {"source": "ai"}
+    )
+    attach_camera = msg.get("attach_camera_snapshot") is True
+
     try:
         j_entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
             text=text,
             body=body,
             tags=(JOURNAL_TAG_AI_CHECK,),
-            ai_metadata=ai_metadata if ai_metadata is not None else {"source": "ai"},
+            ai_metadata=ai_metadata,
             attach_snapshot=attach_camera,
             uploaded_photos=decoded_uploads or None,
         )
-    except ServiceValidationError as err:
-        connection.send_error(
-            msg["id"],
-            err.translation_key or "validation_error",
-            str(err),
-        )
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL)
         return
 
-    connection.send_result(
-        msg["id"],
-        {
-            "entry_id": j_entry.entry_id,
-            "run_id": resolved_run_id,
-            "timestamp_utc": j_entry.timestamp_utc.isoformat(),
-            "run_day": j_entry.run_day,
-            "text": j_entry.text,
-            "snapshot_status": snap_status,
-            "snapshot_paths": list(j_entry.snapshot_paths),
-        },
-    )
+    result: SaveAiCheckJournalPayload = {
+        "entry_id": j_entry.entry_id,
+        "run_id": resolved_run_id,
+        "timestamp_utc": j_entry.timestamp_utc.isoformat(),
+        "run_day": j_entry.run_day,
+        "text": j_entry.text,
+        "snapshot_status": snap_status,
+        "snapshot_paths": list(j_entry.snapshot_paths),
+    }
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.async_response
@@ -709,7 +876,8 @@ async def _ws_handle_snooze_action_hint(
         growbox=opt_str(msg.get("growbox")),
         entity_id=opt_str(msg.get("entity_id")),
     )
-    if entry is None:
+    coord = _live_coordinator(entry) if entry is not None else None
+    if coord is None:
         connection.send_error(
             msg["id"],
             "growbox_not_found",
@@ -720,20 +888,22 @@ async def _ws_handle_snooze_action_hint(
     snooze_minutes = (
         int(raw_mins) if is_finite_number(raw_mins) else DEFAULT_ACTION_HINT_SNOOZE_MINUTES
     )
-    dismiss = bool(msg.get("dismiss", False))
-    await entry.runtime_data.coordinator.async_snooze_action_hint(
-        code,
-        snooze_minutes=snooze_minutes,
-        dismiss=dismiss,
-    )
-    connection.send_result(
-        msg["id"],
-        {
-            "ok": True,
-            "code": code,
-            "dismissed": dismiss,
-        },
-    )
+    dismiss = msg.get("dismiss") is True
+    try:
+        await coord.async_snooze_action_hint(
+            code,
+            snooze_minutes=snooze_minutes,
+            dismiss=dismiss,
+        )
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SNOOZE_ACTION_HINT)
+        return
+    result: _SnoozeActionHintPayload = {
+        "ok": True,
+        "code": code,
+        "dismissed": dismiss,
+    }
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin
@@ -753,13 +923,13 @@ async def _ws_handle_update_setting(
             hass,
             key=key,
             value=msg.get("value"),
-            reset=bool(msg.get("reset", False)),
+            reset=msg.get("reset") is True,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except SettingValidationError as err:
-        connection.send_error(msg["id"], err.code, err.message)
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_UPDATE_SETTING)
         return
     connection.send_result(msg["id"], payload)
 
@@ -779,8 +949,8 @@ def _ws_handle_export_settings(
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except SettingValidationError as err:
-        connection.send_error(msg["id"], err.code, err.message)
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_EXPORT_SETTINGS)
         return
     connection.send_result(msg["id"], payload)
 
@@ -793,29 +963,46 @@ async def _ws_handle_import_settings(
     msg: dict[str, Any],
 ) -> None:
     """Validate, preview, or apply imported scalar growbox settings (admin-only)."""
-    raw_settings: Mapping[str, Any] = msg["settings"]
+    raw_settings = msg.get("settings")
+    if not isinstance(raw_settings, Mapping):
+        connection.send_error(
+            msg["id"],
+            websocket_api.ERR_INVALID_FORMAT,
+            "Settings payload must be a mapping.",
+        )
+        return
+    # Default to dry-run whenever dry_run is omitted or non-boolean so callers fail safe.
+    raw_dry_run = msg.get("dry_run")
+    dry_run = raw_dry_run if isinstance(raw_dry_run, bool) else True
     try:
         payload = await async_import_settings_action(
             hass,
             settings=raw_settings,
-            dry_run=bool(msg.get("dry_run", True)),
+            dry_run=dry_run,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except SettingValidationError as err:
-        connection.send_error(msg["id"], err.code, err.message)
+    except Exception as err:  # noqa: BLE001
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_IMPORT_SETTINGS)
         return
     connection.send_result(msg["id"], payload)
 
 
-def register_ws_commands(hass: HomeAssistant) -> None:
-    """Register all one-shot and push-subscription KrautControl WebSocket commands."""
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_DASHBOARD_CONFIG,
-        _ws_handle_dashboard_config,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+@dataclass(frozen=True, slots=True)
+class _CustomCommandSpec:
+    """Declarative registration spec for non-widget action and dashboard WS commands."""
+
+    ws_type: str
+    handler: websocket_api.WebSocketCommandHandler
+    schema_fields: Mapping[vol.Marker, object]
+
+
+_CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_DASHBOARD_CONFIG,
+        handler=_ws_handle_dashboard_config,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG,
                 vol.Optional("language"): str,
@@ -823,27 +1010,28 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("section"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("room"): str,
-                vol.Optional("column_span"): vol.All(vol.Coerce(int), vol.Range(min=1, max=4)),
+                vol.Optional("column_span"): vol.All(
+                    _coerce_strict_int,
+                    vol.Range(min=_MIN_COLUMN_SPAN, max=_MAX_COLUMN_SPAN),
+                ),
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_AI_UPLOAD_PHOTO,
-        _ws_handle_ai_upload_photo,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_AI_UPLOAD_PHOTO,
+        handler=_ws_handle_ai_upload_photo,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
                 vol.Optional("language"): str,
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
-        _ws_handle_save_ai_check_to_journal,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+        handler=_ws_handle_save_ai_check_to_journal,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
                 vol.Required("text"): str,
@@ -856,28 +1044,26 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("language"): str,
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_SNOOZE_ACTION_HINT,
-        _ws_handle_snooze_action_hint,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_SNOOZE_ACTION_HINT,
+        handler=_ws_handle_snooze_action_hint,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_SNOOZE_ACTION_HINT,
                 vol.Required("code"): str,
                 vol.Optional("growbox"): str,
                 vol.Optional("entity_id"): str,
-                vol.Optional("snooze_minutes"): int,
+                vol.Optional("snooze_minutes"): _strict_int_validator,
                 vol.Optional("dismiss"): bool,
                 vol.Optional("language"): str,
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_UPDATE_SETTING,
-        _ws_handle_update_setting,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_UPDATE_SETTING,
+        handler=_ws_handle_update_setting,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_UPDATE_SETTING,
                 vol.Required("key"): str,
@@ -888,12 +1074,11 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("language"): str,
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_EXPORT_SETTINGS,
-        _ws_handle_export_settings,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_EXPORT_SETTINGS,
+        handler=_ws_handle_export_settings,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_EXPORT_SETTINGS,
                 vol.Optional("entry_id"): str,
@@ -901,12 +1086,11 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("language"): str,
             }
         ),
-    )
-    websocket_api.async_register_command(
-        hass,
-        WS_TYPE_IMPORT_SETTINGS,
-        _ws_handle_import_settings,
-        websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_IMPORT_SETTINGS,
+        handler=_ws_handle_import_settings,
+        schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_IMPORT_SETTINGS,
                 vol.Required("settings"): dict,
@@ -916,24 +1100,30 @@ def register_ws_commands(hass: HomeAssistant) -> None:
                 vol.Optional("language"): str,
             }
         ),
-    )
+    ),
+)
+
+
+def register_ws_commands(hass: HomeAssistant) -> None:
+    """Register all one-shot and push-subscription KrautControl WebSocket commands."""
+    for custom_spec in _CUSTOM_COMMAND_SPECS:
+        websocket_api.async_register_command(
+            hass,
+            custom_spec.ws_type,
+            custom_spec.handler,
+            websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(dict(custom_spec.schema_fields)),
+        )
     for spec in WIDGET_COMMAND_SPECS:
-        oneshot = _make_oneshot_handler(spec)
-        if spec.require_admin:
-            oneshot = websocket_api.require_admin(oneshot)
         websocket_api.async_register_command(
             hass,
             spec.ws_type,
-            oneshot,
+            _make_oneshot_handler(spec),
             _widget_command_schema(spec.ws_type, spec),
         )
         if spec.subscribe_type is not None:
-            sub_handler = _make_subscribe_handler(spec)
-            if spec.require_admin:
-                sub_handler = websocket_api.require_admin(sub_handler)
             websocket_api.async_register_command(
                 hass,
                 spec.subscribe_type,
-                sub_handler,
+                _make_subscribe_handler(spec),
                 _widget_command_schema(spec.subscribe_type, spec),
             )

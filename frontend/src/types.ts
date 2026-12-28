@@ -4,33 +4,43 @@
  */
 
 export interface HassEntityState {
-  state: string;
-  attributes?: Record<string, unknown>;
-  last_updated?: string;
-  last_changed?: string;
+  readonly entity_id?: string;
+  readonly state: string;
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly last_updated?: string;
+  readonly last_changed?: string;
 }
+
+export type HassConnectionEvent = "ready" | "disconnected" | "reconnect-error";
+
+// HA's `subscribeMessage` resolves to an async `() => Promise<void>` teardown handle,
+// while unit test mocks frequently return a synchronous `() => void`.
+export type HassUnsubscribeFunc = () => void | Promise<void>;
 
 export interface HassConnection {
   subscribeMessage?<T = unknown>(
     callback: (event: T) => void,
     subscribeMessage: Record<string, unknown>,
-  ): Promise<() => void>;
+    options?: { readonly resubscribe?: boolean },
+  ): Promise<HassUnsubscribeFunc>;
+  addEventListener?(eventType: HassConnectionEvent, callback: () => void): void;
+  removeEventListener?(eventType: HassConnectionEvent, callback: () => void): void;
 }
 
 export interface HassUser {
-  id?: string;
-  name?: string;
-  is_admin?: boolean;
-  is_owner?: boolean;
+  readonly id?: string;
+  readonly name?: string;
+  readonly is_admin?: boolean;
+  readonly is_owner?: boolean;
 }
 
 export interface HomeAssistant {
   language?: string;
   locale?: {
-    language?: string;
+    readonly language?: string;
   };
   user?: HassUser;
-  states?: Record<string, HassEntityState | undefined>;
+  states?: Readonly<Record<string, HassEntityState | undefined>>;
   connection?: HassConnection;
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
   fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
@@ -39,20 +49,23 @@ export interface HomeAssistant {
     service: string,
     serviceData?: Record<string, unknown>,
     target?: Record<string, unknown>,
+    notifyOnError?: boolean,
+    returnResponse?: boolean,
   ): Promise<unknown>;
   formatEntityState?(stateObj: HassEntityState, state?: string): string;
 }
 
 export interface CustomCardRegistration {
-  type: string;
-  name: string;
-  description: string;
-  preview?: boolean;
-  documentationURL?: string;
+  readonly type: string;
+  readonly name: string;
+  readonly description: string;
+  readonly preview?: boolean;
+  readonly documentationURL?: string;
 }
 
 declare global {
   const __KC_BUILD_VERSION__: string | undefined;
+  var __kcBundleVersionQuery: string | undefined;
   interface Window {
     customCards?: CustomCardRegistration[];
   }

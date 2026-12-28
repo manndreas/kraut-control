@@ -5,15 +5,12 @@ from __future__ import annotations
 from .base import (
     AdapterWriteResult,
     HardwareAdapter,
-    UiCapabilityKind,
     WriteGuardConfig,
 )
 from .climate import ClimateActuatorAdapter
 from .composite import (
     AcInfinityUisAdapter,
     ModeGuardedAdapter,
-    RoomVentilationAdapter,
-    RoomVentilationSnapshot,
     SwitchedPowerAdapter,
 )
 from .discovery import (
@@ -39,6 +36,7 @@ from .factory import (
     create_entity_adapter,
 )
 from .override import ManualOverrideTracker, StartupGraceTracker
+from .room_ventilation import RoomVentilationAdapter
 
 __all__ = [
     "AcInfinityUisAdapter",
@@ -53,12 +51,10 @@ __all__ = [
     "ModeGuardedAdapter",
     "NumberActuatorAdapter",
     "RoomVentilationAdapter",
-    "RoomVentilationSnapshot",
     "SelectActuatorAdapter",
     "StartupGraceTracker",
     "SwitchActuatorAdapter",
     "SwitchedPowerAdapter",
-    "UiCapabilityKind",
     "ValveActuatorAdapter",
     "WriteGuardConfig",
     "apply_min_dim_floor",

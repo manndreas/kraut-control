@@ -193,7 +193,7 @@
       "actuator_command_failed": "Aktor-Befehl fehlgeschlagen",
       "controller_mode_conflict": "externer Controller blockiert Steuerung",
       "lung_room_sensor_unavailable": "Lung-Room-Sensor nicht verfügbar",
-      "lung_room_sensor_stale": "Lung-Room-Sensordaten veraltet (seit 60 Min. keine neuen Messwerte)",
+      "lung_room_sensor_stale": "Lung-Room-Sensordaten veraltet (seit 60 Min. keine neuen Messwerte)",
       "lung_room_actuator_unavailable": "Lung-Room-Aktor nicht verfügbar",
       "lung_room_config_mismatch": "abweichende Lung-Room-Konfiguration",
       "sensor_unavailable": "verknüpfter Sensor nicht verfügbar",
@@ -271,14 +271,10 @@
     "confirm_change_growth_phase": "Wachstumsphase für {name} ändern? Ein Phasenwechsel passt sofort Klima-, VPD- und Lichtziele an.",
     "tile_pause": "Pause (30 Min.)",
     "tile_inspect": "Inspektion (10 Min.)",
-    "tile_temp": "Temperatur",
-    "tile_humidity": "Luftfeuchte",
     "tile_min_exhaust": "Min. Abluft",
     "tile_max_exhaust": "Max. Abluft",
     "tile_min_circ": "Min. Umluft",
     "tile_max_circ": "Max. Umluft",
-    "tile_moisture_delta": "Δ Feuchte",
-    "tile_abs_humidity": "Abs. Feuchte",
     "tile_run_energy": "Durchgangsenergie",
     "tile_total_energy": "Gesamtenergie",
     "tile_run_cost": "Durchgangskosten",
@@ -706,19 +702,19 @@
       },
       "raise_exhaust_limit": {
         "title": "Maximale Abluft oder Nachtruhe-Grenze anheben",
-        "reason": "Die Abluft wurde {pct} % der letzten {observed} Std. durch das eingestellte Maximum oder die Nachtruhe-Grenze begrenzt, während das Klima außerhalb des Zielbands lag – das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig wird."
+        "reason": "Die Abluft wurde {pct} % der letzten {observed} Std. durch das eingestellte Maximum oder die Nachtruhe-Grenze begrenzt, während das Klima außerhalb des Zielbands lag – das Anheben dieser Regler erschließt mehr Kühl- und Entfeuchtungsleistung, bevor neue Hardware nötig wird."
       },
       "raise_circulation_limit": {
         "title": "Maximale Umluft oder Nachtruhe-Grenze anheben",
-        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} Std. bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt – die Grenze ggf. anheben, sofern Lautstärke und Blattbewegung es zulassen."
+        "reason": "Die Blätterdach-Umluft wurde {pct} % der letzten {observed} Std. bei hoher Feuchte oder Wärme durch das Maximum, die Nachtruhe oder das Trocknungs-Limit begrenzt – die Grenze ggf. anheben, sofern Lautstärke und Blattbewegung es zulassen."
       },
       "raise_light_limit": {
         "title": "Maximale Lichtintensität anheben",
-        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} Std. durch das Intensitäts-Limit begrenzt, während der gemessene PPFD unter dem Zielband lag – den Regler „Maximale Lichtintensität“ anheben, sofern die Temperatur es zulässt."
+        "reason": "Die Grow-Lampe wurde {pct} % der letzten {observed} Std. durch das Intensitäts-Limit begrenzt, während die gemessene PPFD unter dem Zielband lag – den Regler „Maximale Lichtintensität“ anheben, sofern die Temperatur es zulässt."
       },
       "raise_lung_ventilation_limit": {
         "title": "Maximale Lung-Room-Lüftung oder Nachtruhe-Grenze anheben",
-        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} Std. durch das Lüftungs- oder Nachtruhe-Limit begrenzt, während das Zelt Unterstützung brauchte – ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
+        "reason": "Die Raumlüftung im Lung Room wurde {pct} % der letzten {observed} Std. durch das Lüftungs- oder Nachtruhe-Limit begrenzt, während das Zelt Unterstützung brauchte – ein höheres Limit nutzt mehr kostenlosen Luftaustausch."
       },
       "add_dehumidifier": {
         "title": "Luftentfeuchter (ideal im Lung Room gegen Wärmestau)",
@@ -726,11 +722,11 @@
       },
       "dehumidifier_at_capacity": {
         "title": "Luftentfeuchter am Kapazitätslimit",
-        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} Std. trotz dauerhaft laufendem Luftentfeuchter über dem Zielband – Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder einen leistungsstärkeren Luftentfeuchter einplanen."
+        "reason": "Die Luftfeuchte blieb {pct} % der letzten {observed} Std. trotz dauerhaft laufendem Luftentfeuchter über dem Zielband – Luftaustausch im Lung Room prüfen, offene Wasserflächen reduzieren oder einen leistungsstärkeren Luftentfeuchter einplanen."
       },
       "add_dome_or_humidifier": {
         "title": "Anzuchthaube (Dome) oder Luftbefeuchter",
-        "reason": "Die Luft in der Sämlingsphase war {pct} % der letzten {observed} Std. zu trocken – eine einfache Anzuchthaube oder ein Luftbefeuchter stabilisiert den frühen VPD."
+        "reason": "Die Luft in der Sämlingsphase war {pct} % der letzten {observed} Std. zu trocken – eine einfache Anzuchthaube oder ein Luftbefeuchter stabilisiert den frühen VPD."
       },
       "add_humidifier": {
         "title": "Luftbefeuchter",
@@ -738,7 +734,7 @@
       },
       "humidifier_at_capacity_or_heat_conflict": {
         "title": "Luftbefeuchter am Limit oder Wärme-/Trockenheits-Konflikt",
-        "reason": "Die Luft blieb trotz konfiguriertem Luftbefeuchter {pct} % der letzten {observed} Std. zu trocken oder im Kühl-/Feuchte-Konflikt – Befeuchtung im Lung Room, geringere Zeltwärme (LED-Treiber auslagern oder Lichtphase in die Nacht verlegen) oder ein um 1,0 bis 1,5 °C höherer Tag-Temperatur-Offset unter LED reduzieren den Feuchteverlust über die Abluft."
+        "reason": "Die Luft blieb trotz konfiguriertem Luftbefeuchter {pct} % der letzten {observed} Std. zu trocken oder im Kühl-/Feuchte-Konflikt – Befeuchtung im Lung Room, geringere Zeltwärme (LED-Treiber auslagern oder Lichtphase in die Nacht verlegen) oder ein um 1,0 bis 1,5 °C höherer Tag-Temperatur-Offset unter LED reduzieren den Feuchteverlust über die Abluft."
       },
       "add_heater": {
         "title": "Zeltheizung oder Heizmatte",
@@ -746,15 +742,15 @@
       },
       "heater_at_capacity": {
         "title": "Heizung am Kapazitätslimit",
-        "reason": "Die Zelttemperatur blieb {pct} % der letzten {observed} Std. trotz dauerhaft laufender Heizung unter dem Zielband – kalte Zuluftwege dämmen, den Lung Room leicht vorwärmen oder eine höhere Heizleistung einplanen."
+        "reason": "Die Zelttemperatur blieb {pct} % der letzten {observed} Std. trotz dauerhaft laufender Heizung unter dem Zielband – kalte Zuluftwege dämmen, den Lung Room leicht vorwärmen oder eine höhere Heizleistung einplanen."
       },
       "exhaust_at_capacity": {
         "title": "Abluft am Kapazitätslimit",
-        "reason": "Die Abluft lief {pct} % der letzten {observed} Std. nahe 100 %, obwohl die Zuluft noch kühlen oder entfeuchten konnte – Widerstand von Aktivkohlefilter und Schlauchbögen prüfen oder einen leistungsstärkeren EC-Rohrventilator wählen."
+        "reason": "Die Abluft lief {pct} % der letzten {observed} Std. nahe 100 %, obwohl die Zuluft noch kühlen oder entfeuchten konnte – Widerstand von Aktivkohlefilter und Schlauchbögen prüfen oder einen leistungsstärkeren EC-Rohrventilator wählen."
       },
       "light_too_weak": {
         "title": "Grow-Lampe bei 100 % unter PPFD-Ziel",
-        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} Std. auf vollen 100 %, während der gemessene PPFD unter dem Phasen-Zielband lag – den Lampenabstand verringern, sofern die Temperatur es zulässt, oder eine stärkere LED einplanen."
+        "reason": "Die Grow-Lampe lief {pct} % der letzten {observed} Std. auf vollen 100 %, während die gemessene PPFD unter dem Phasen-Zielband lag – den Lampenabstand verringern, sofern die Temperatur es zulässt, oder eine stärkere LED einplanen."
       },
       "light_thermally_limited": {
         "title": "Grow-Lampe häufig durch Hitzeschutz gedimmt",
@@ -762,15 +758,15 @@
       },
       "oversized_appliance_short_cycling": {
         "title": "Klimagerät taktet häufig oder überschwingt Zielband (Info)",
-        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen (Index {pct} % über {observed} Std.) – Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Klimaverlauf."
+        "reason": "Ein An-/Aus-Klimagerät zeigte häufiges Takten oder wiederholtes Überschwingen (Index {pct} % über {observed} Std.) – Vorkonditionierung im Lung Room oder ein kleineres bzw. stufenlos regelbares Gerät glättet den Klimaverlauf."
       },
       "oversized_exhaust_fan": {
         "title": "Abluft überwiegend auf Minimalstufe (Info)",
         "reason": "Die Abluft lief {pct} % der Lichtstunden über {observed} Std. auf Minimalstufe bei stabilem Zielklima – der Abluftventilator hat reichlich Reserve; prüfen, ob die Minimalstufe noch sicheren Unterdruck am Aktivkohlefilter hält."
       },
       "upgrade_dimmable_light": {
-        "title": "Dimmbare Grow-LED (0–10 V / PWM)",
-        "reason": "Die Kühlung war {pct} % von {observed} Std. am Limit oder das Blätterdach überhitzte – eine dimmbare LED ermöglicht automatisches thermisches Dimmen."
+        "title": "Dimmbare Grow-LED (0–10 V / PWM)",
+        "reason": "Die Kühlung war {pct} % von {observed} Std. am Limit oder das Blätterdach überhitzte – eine dimmbare LED ermöglicht automatisches thermisches Dimmen."
       },
       "upgrade_ec_exhaust": {
         "title": "Stufenlose EC-Abluft",
@@ -802,7 +798,7 @@
       },
       "vertical_stratification_detected": {
         "title": "Vertikale Klimaschichtung erkannt",
-        "reason": "Vertikale Temperatur- (> 3 °C) oder Feuchteschichtung (> 10 %) trat in {pct} % von {observed} Std. auf – Umluft stärker über das Blätterdach ausrichten, das Umluft-Limit moderat anheben oder obere Sonden vor direkter Lampenstrahlung schützen."
+        "reason": "Vertikale Temperatur- (> 3 °C) oder Feuchteschichtung (> 10 %) trat in {pct} % von {observed} Std. auf – Umluft stärker über das Blätterdach ausrichten, das Umluft-Limit moderat anheben oder obere Sonden vor direkter Lampenstrahlung schützen."
       },
       "frequent_manual_action_hints": {
         "title": "Häufige manuelle Lüftungshinweise (Info)",
@@ -924,57 +920,57 @@
         "ph_range": "5,6–6,2",
         "ec_veg": "1,0–1,8",
         "ec_flower": "1,6–2,4",
-        "tip": "Ausgewogene Nährlösung + Cal-Mag bei `pH 5,6–6,2` (`10–20 %` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
+        "tip": "Ausgewogene Nährlösung (bei weichem/RO-Wasser + Cal-Mag) bei `pH 5,6–6,2` (`10–20 %` Drain) geben und Drain-EC gegen Salzstau beim Dryback im Blick behalten."
       }
     },
     "phase_guidance": {
       "seedling": [
-        "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
+        "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
         "Junge Wurzeln nicht überwässern – erst wieder gießen, wenn das Substrat spürbar leichter wird.",
         "Wurzeltemperatur bei `21–24 °C` halten und nur sehr mild düngen (`0,3–0,6 mS/cm`; in vorgedüngter Erde nur Wasser).",
-        "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage)."
+        "**Wann weiter:** Auf *Frühe Vegi* wechseln, sobald 3–4 echte Blattpaare stehen und die Pflanze stabil wurzelt (~10–14 Tage)."
       ],
       "early_veg": [
-        "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
-        "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress-Training (LST) für ein ebenes Blätterdach starten.",
+        "DLI schrittweise auf `20–30 mol/m²/d` steigern und Blatt-VPD bei `0,80–1,00 kPa` für stabilen Kalziumtransport halten.",
+        "Ab dem 4.–5. Nodium (Blattknoten) mit sanftem Low-Stress-Training (LST) für ein ebenes Blätterdach starten.",
         "Ausgewogene Wachstumsdüngung (`N` + `Ca/Mg`) beginnen und den pH-Wert sauber im Substrat-Fenster halten.",
-        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald die Seitentriebe kräftig zulegen und rund 50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
+        "**Wann weiter:** Auf *Späte Vegi* wechseln, sobald die Seitentriebe kräftig zulegen und rund 50 % der Zeltfläche begrünt sind (~2–3 Wochen)."
       ],
       "late_veg": [
-        "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der Umstellung auf `12/12` abschließen, damit sich die Triebe vollständig erholen.",
+        "Struktur-Training (Topping, SCROG-Einflechten) `5–7 Tage` vor der Umstellung auf `12/12` abschließen, damit sich die Triebe vollständig erholen.",
         "Blattunterseiten jetzt mit `30×`-Lupe auf Schädlinge prüfen – vor Blütenbildung ist IPM am effektivsten.",
         "Reißverschlüsse und Geräte-LEDs vor `12/12` auf Störlicht in der Dunkelphase kontrollieren.",
         "**Wann weiter:** Auf *Stretch* wechseln, wenn ~60–70 % der Fläche voll sind (Photoperiodisch: `12/12`-Umstellung; Autoflower: erste weiße Blütenfäden)."
       ],
       "stretch": [
-        "Mit `1,5×–2,5×` Höhenwachstum über 2–3 Wochen rechnen und den LED-Abstand laufend anpassen.",
-        "Eine geringe Tag-Nacht-Temperaturdifferenz (`~2 °C` DIF) dämpft voraussichtlich übermäßigen Stretch und verhindert Nacht-rF-Spitzen.",
-        "Abschließendes Lollipopping um Blütetag `18–21` einplanen und ein Stütznetz spannen, bevor die Colas schwer werden.",
-        "**Wann weiter:** Auf *Frühe / mittlere Blüte* wechseln, sobald der Höhenschub abklingt und klare Blütenansätze stehen (~Blütewoche 2–3)."
+        "Mit `1,5×–2,5×` Höhenwachstum über 2–3 Wochen rechnen und den LED-Abstand laufend anpassen.",
+        "Eine geringe Tag-Nacht-Temperaturdifferenz (`~2 °C` DIF) verhindert starke Nacht-rF-Spitzen und hält den Stretch ohne Blütenertrags-Einbußen im Rahmen.",
+        "Abschließendes Lollipopping um Blütetag `18–21` einplanen und ein Stütznetz spannen, bevor die Colas schwer werden.",
+        "**Wann weiter:** Auf *Frühe / mittlere Blüte* wechseln, sobald der Höhenschub abklingt und klare Blütenansätze stehen (~Blütewoche 2–3)."
       ],
       "early_flower": [
-        "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
+        "Haupt-Photosynthesephase (`40–50 mol/m²/d` DLI): Blatt-VPD bei `1,20–1,40 kPa` und gleichmäßige Umluft sichern.",
         "Stickstoff nach dem Stretch leicht senken, `Ca`, `Mg` und `K` stabil halten – extreme PK-Überdosen vermeiden.",
         "Ab jetzt keinerlei Blattspritzungen mehr; bei Schädlingen ausschließlich Nützlinge und ein sauberes Klima einsetzen.",
-        "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Blütenfäden nachkommen und die Brakteen (Blütenkelche) anschwellen (~2–3 Wochen vor der Ernte)."
+        "**Wann weiter:** Auf *Späte Blüte* wechseln, wenn kaum neue weiße Blütenfäden nachkommen und die Brakteen (Blütenkelche) anschwellen (~2–3 Wochen vor der Ernte)."
       ],
       "late_flower": [
-        "Botrytis-Schutz hat Vorrang: rF bei `42–48 %` (hart `≤ 52 %`), Taupunktabstand `≥ 3,5 °C` und dichte Blüten täglich prüfen.",
+        "Botrytis-Schutz hat Vorrang: rF bei `42–48 %` (hart `≤ 52 %`), Taupunktabstand `≥ 3,5 °C` und dichte Blüten täglich prüfen.",
         "Leicht kühlere Temperaturen (`22–24 °C`) und sanfte DLI-Absenkung (`35–45`) können den Verlust flüchtiger Monoterpene verringern.",
-        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht auf Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30 %` bernsteinfarben.",
-        "**Wann weiter:** **Abschließen (Trocknung)** wählen, sobald die Trichome auf den Brakteen überwiegend milchig + `10–30 %` bernsteinfarben sind."
+        "Drüsentrichome auf den **Brakteen** („Kelchen“, nicht auf Zuckerblättern) mit `30×–60×` prüfen: milchig + `10–30 %` bernsteinfarben.",
+        "**Wann weiter:** **Abschließen (Trocknung)** wählen, sobald die Trichome auf den Brakteen überwiegend milchig + `10–30 %` bernsteinfarben sind."
       ],
       "drying": [
-        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,5 °C` / `60 % rF`; wohnraumtauglich bei `18–20 °C`, `55–60 % rF`, `0/24` dunkel) über `10–14 Tage` für einen sauberen Chlorophyll-Abbau anstreben.",
+        "Langsame `60/60`-Trocknung (benannt nach der US-Faustformel `60 °F ≈ 15,6 °C` / `60 % rF`; wohnraumtauglich bei `18–20 °C`, `55–60 % rF`, `0/24` dunkel) über `10–14 Tage` für einen sauberen Chlorophyll-Abbau anstreben.",
         "Ventilatoren nie direkt auf hängende Äste richten – sanfte indirekte Umluft verhindert außen trockene, innen noch feuchte Blüten (Case Hardening).",
-        "**Trocknungs-Gleichgewicht erreicht** (`55–62 % rF` stabil über `24 Std.`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
-        "**Wann weiter:** **Trocknung beenden (Curing)** wählen, sobald kleine Stängel sauber knacken und **Trocknungs-Gleichgewicht erreicht** aktiv ist."
+        "**Trocknungsgleichgewicht erreicht** (`55–62 % rF` stabil über `24 Std.`) und sauberes Knacken kleiner Stängel vor dem Einglasen prüfen.",
+        "**Wann weiter:** **Trocknung beenden (Curing)** wählen, sobald kleine Stängel sauber knacken und **Trocknungsgleichgewicht erreicht** aktiv ist."
       ],
       "curing": [
-        "Luftdichte Gläser zu `70–75 %` füllen und dunkel bei `17–21 °C` in der goldenen Zone (`58–62 % rF`, `aw 0,58–0,62`) reifen lassen.",
-        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Luftfeuchtigkeit im Glas `≥ 64 %` erreicht (über `68 %` kurz ausbreiten und nachtrocknen).",
-        "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing.",
-        "**Wann weiter:** Gläser für die Langzeitlagerung bei `58–62 % rF` verschlossen halten oder für den nächsten Zyklus **Neuer Durchgang** wählen."
+        "Luftdichte Gläser zu `70–75 %` füllen, Hygrometer `12–24 Std.` ausgleichen lassen und dunkel bei `17–21 °C` in der goldenen Zone (`58–62 % rF`, `aw 0,58–0,62`) reifen lassen.",
+        "Gläser `10–15 Min.` lüften („Burpen“), sobald die Luftfeuchtigkeit im Glas `≥ 64 % rF` erreicht (über `68 % rF` kurz ausbreiten und nachtrocknen).",
+        "Aroma und Milde entfalten sich besonders ab `2–4 Wochen` stabilem Curing (unter `55 % rF` nicht weiter lüften).",
+        "**Wann weiter:** Gläser für die Langzeitlagerung bei `58–62 % rF` verschlossen halten oder für den nächsten Zyklus **Neuer Durchgang** wählen."
       ]
     },
     "deviations": {
@@ -1332,7 +1328,7 @@
     "burp_banner_multi": "Lüften nötig ({count}): {names}",
     "drying_title": "60/60-Gleichgewicht",
     "drying_tooltip_label": "Über das 60/60-Gleichgewicht",
-    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high} % rF (aktives Trocknungsziel {rh_low}–{rh_high} %). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15 Min. oder sofort über {limit} % rF auf 0 Std. zurück.",
+    "drying_tooltip": "Zählt 24 durchgehende Stunden passiv bei {low}–{high}\u00a0% rF (aktives Trocknungsziel {rh_low}–{rh_high}\u00a0%). Pausiert bei aktiver Feuchteregelung (Be-/Entfeuchter oder entfeuchtender Abluft) und setzt nach 15\u00a0Min. oder sofort über {limit}\u00a0% rF auf 0\u00a0Std. zurück.",
     "drying_day": "Tag {day}",
     "drying_day_target": "{min}–{max} Tage",
     "eq_hours_progress": "{hours} / {target} Std.",
@@ -1945,7 +1941,7 @@
       },
       "lights_on_time": {
         "label": "Licht-an-Zeit",
-        "desc": "Täglicher Beginn der Tagphase (im laufenden Durchgang sanft per Aktion oder Durchgangs-Karte verschiebbar)."
+        "desc": "Täglicher Beginn der Tagphase (im laufenden Durchgang sanft direkt hier oder per Aktion verschiebbar)."
       },
       "max_light_intensity": {
         "label": "Max. Lichtintensität",
@@ -2391,13 +2387,13 @@
       "growbox_not_found": "Growbox nicht gefunden.",
       "lung_room_not_configured": "Für diese Growbox ist kein Lung Room eingerichtet.",
       "unknown_action_hint": "Unbekannter Handlungshinweis-Code.",
-      "unsupported_or_oversized_image": "Nicht unterstütztes oder zu großes Bild (JPEG, PNG oder WebP ≤ 2 MB erforderlich).",
+      "unsupported_or_oversized_image": "Nicht unterstütztes oder zu großes Bild (JPEG, PNG oder WebP ≤ 2 MB erforderlich).",
       "image_too_large": "Bild überschreitet das Upload-Limit von 2 MB.",
       "unsupported_image_format": "Nicht unterstütztes Bildformat (JPEG, PNG oder WebP erforderlich).",
       "photo_limit_exceeded": "Pro KI-Check können höchstens {max} hochgeladene Fotos gespeichert werden.",
       "invalid_time_hhmm": "Zeitangabe muss im Format HH:MM vorliegen.",
-      "setting_out_of_min": "Die Einstellung {key} muss ≥ {min} sein.",
-      "setting_out_of_max": "Die Einstellung {key} muss ≤ {max} sein.",
+      "setting_out_of_min": "Die Einstellung {key} muss ≥ {min} sein.",
+      "setting_out_of_max": "Die Einstellung {key} muss ≤ {max} sein.",
       "run_not_found": "Durchgang nicht gefunden.",
       "invalid_run_selection": "Ungültige Durchgangsauswahl.",
       "invalid_statistics_resolution": "Ungültige Statistik-Auflösung.",

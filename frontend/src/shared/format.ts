@@ -45,6 +45,21 @@ function _normalizeMinus(text: string): string {
   return text.startsWith("-") ? `−${text.slice(1)}` : text;
 }
 
+function _normalizeDecimals(decimals: number): number {
+  if (!Number.isFinite(decimals)) return 0;
+  return Math.min(100, Math.max(0, Math.trunc(decimals)));
+}
+
+function _intlDigitSignature(parts: readonly Intl.NumberFormatPart[]): string {
+  let digits = "";
+  for (const part of parts) {
+    if (part.type === "integer" || part.type === "fraction") {
+      digits += part.value;
+    }
+  }
+  return digits;
+}
+
 /** Format a number using a cached `Intl.NumberFormat` instance (normalized minus, zero `-0`). */
 export function formatNumberIntl(
   value: number,
@@ -66,8 +81,15 @@ export function formatNumberIntl(
     }
     _numberFmtCache.set(cacheKey, fmt);
   }
-  const safe = Object.is(value, -0) ? 0 : value;
-  return _normalizeMinus(fmt.format(safe));
+  if (value === 0) return fmt.format(0);
+  if (value > 0) return fmt.format(value);
+  // Use formatToParts so rounded negative zero (e.g. -0.001 -> "0.00") drops its minus sign
+  // and locales placing the sign after a currency prefix (e.g. de-CH "CHF-59.07") still get `−`.
+  const parts = fmt.formatToParts(value);
+  if (_intlDigitSignature(parts) === _intlDigitSignature(fmt.formatToParts(0))) {
+    return fmt.format(0);
+  }
+  return parts.map((part) => (part.type === "minusSign" ? "−" : part.value)).join("");
 }
 
 /** Format an integer with locale grouping (`1,400` EN, `1.400` DE); `—` when not finite. */
@@ -76,8 +98,7 @@ export function formatInteger(
   lang: string | null | undefined,
 ): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  const rounded = Math.round(value);
-  return formatNumberIntl(rounded === 0 ? 0 : rounded, { maximumFractionDigits: 0 }, lang);
+  return formatNumberIntl(value, { maximumFractionDigits: 0 }, lang);
 }
 
 /** Format a date/timestamp using a cached `Intl.DateTimeFormat` instance (`de-DE` / `en-GB`). */
@@ -86,8 +107,8 @@ export function formatDateTime(
   options: Intl.DateTimeFormatOptions,
   lang: string | null | undefined,
 ): string {
-  const ts = value instanceof Date ? value.getTime() : value;
-  if (!Number.isFinite(ts)) return "—";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
   const locale = resolveIntlLocale(lang);
   const cacheKey = `${locale}|${JSON.stringify(options)}`;
   let fmt = _dateFmtCache.get(cacheKey);
@@ -102,28 +123,42 @@ export function formatDateTime(
     }
     _dateFmtCache.set(cacheKey, fmt);
   }
-  return fmt.format(value instanceof Date ? value : new Date(ts));
+  return fmt.format(date);
 }
 
 /** Format a numeric value with locale-appropriate decimal separator and typographic minus; `—` when not finite. */
-export function formatDecimal(value: number, decimals: number, lang: string): string {
+export function formatDecimal(
+  value: number,
+  decimals: number,
+  lang: string | null | undefined,
+): string {
   if (!Number.isFinite(value)) return "—";
-  const fixed = value.toFixed(decimals);
-  const normalized = Number(fixed) === 0 ? (0).toFixed(decimals) : _normalizeMinus(fixed);
+  const safeDecimals = _normalizeDecimals(decimals);
+  const fixed = value.toFixed(safeDecimals);
+  const normalized = Number(fixed) === 0 ? (0).toFixed(safeDecimals) : _normalizeMinus(fixed);
   return isGermanLang(lang) ? normalized.replace(".", ",") : normalized;
 }
 
 /** Format a compact number trimming trailing `.0` / `,0` with typographic minus and zero `-0`. */
-export function formatCompactDecimal(value: number, maxDecimals: number, lang: string): string {
+export function formatCompactDecimal(
+  value: number,
+  maxDecimals: number,
+  lang: string | null | undefined,
+): string {
   if (!Number.isFinite(value)) return "—";
-  const fixed = value.toFixed(maxDecimals);
+  const safeMax = _normalizeDecimals(maxDecimals);
+  const fixed = value.toFixed(safeMax);
   const trimmed = fixed.replace(/(\.\d*?[1-9])0+$/, "$1").replace(/\.0+$/, "");
   const normalized = trimmed === "-0" ? "0" : _normalizeMinus(trimmed);
   return isGermanLang(lang) ? normalized.replace(".", ",") : normalized;
 }
 
 /** Format a percentage with locale-appropriate spacing (`88.9%` EN, `88,9\u00a0%` DE per DIN 5008). */
-export function formatPercent(value: number, decimals: number, lang: string): string {
+export function formatPercent(
+  value: number,
+  decimals: number,
+  lang: string | null | undefined,
+): string {
   if (!Number.isFinite(value)) return "—";
   const num = formatDecimal(value, decimals, lang);
   return isGermanLang(lang) ? `${num}\u00a0%` : `${num}%`;
@@ -143,7 +178,7 @@ export interface FormatDurationOptions {
   style?: "spaced" | "compact";
   /** Include remainder seconds for durations under 1 hour (or `< 60 s`). */
   includeSeconds?: boolean;
-  /** Roll hours `>= 24` into days (`1 d 3 h` / `1 T 3 Std.`). */
+  /** Roll hours `>= 24` into days (`1 d 3 h` / `1 T. 3 Std.`). */
   includeDays?: boolean;
 }
 
@@ -180,7 +215,7 @@ export function formatDuration(
     return locale === "de" ? `${safeSec}\u00a0s` : `${safeSec} s`;
   }
 
-  const totalMin = includeSeconds ? Math.floor(safeSec / 60) : Math.max(1, Math.ceil(safeSec / 60));
+  const totalMin = includeSeconds ? Math.floor(safeSec / 60) : Math.ceil(safeSec / 60);
   const remSec = safeSec % 60;
 
   if (totalMin < 60) {
@@ -218,7 +253,7 @@ export function formatRelativeAge(
   nowMs: number,
   templates: RelativeAgeTemplates,
 ): string | null {
-  if (!iso) return null;
+  if (!iso || !Number.isFinite(nowMs)) return null;
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return null;
   const elapsedSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
@@ -240,10 +275,14 @@ export function formatRelativeAge(
 }
 
 /** Format an ISO timestamp concisely in the user's locale (e.g. `14.12., 18:30`). */
-export function formatJournalTimestamp(iso: string | null | undefined, lang: string): string {
-  if (!iso) return "";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso.slice(0, 16).replace("T", " ");
+export function formatJournalTimestamp(
+  iso: string | null | undefined,
+  lang: string | null | undefined,
+): string {
+  const trimmed = iso?.trim();
+  if (!trimmed) return "";
+  const ms = Date.parse(trimmed);
+  if (!Number.isFinite(ms)) return trimmed.slice(0, 16).replace("T", " ");
   return formatDateTime(
     ms,
     {
@@ -276,7 +315,7 @@ export function formatRemainingFromIso(
   const targetMs = Date.parse(isoUntil);
   if (!Number.isFinite(targetMs)) return null;
   const diffMs = targetMs - nowMs;
-  if (diffMs <= 0) return null;
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return null;
   if (options?.lessThanMinuteLabel && diffMs < 60_000) {
     return options.lessThanMinuteLabel;
   }
@@ -291,7 +330,7 @@ export function formatClimateContext(
     canopy_rh_pct?: number | null;
     leaf_vpd_kpa?: number | null;
   },
-  lang = "en",
+  lang: string | null | undefined = "en",
   rhUnit?: string,
 ): string {
   const parts: string[] = [];
@@ -322,11 +361,10 @@ export function formatGeneticsLabel(
   geneticsType: string | null | undefined,
   labels: { readonly genetics_autoflower: string; readonly genetics_photoperiod: string },
 ): string | null {
-  const norm = String(geneticsType || "")
-    .trim()
-    .toLowerCase();
-  if (!norm) return null;
+  const trimmed = String(geneticsType || "").trim();
+  if (!trimmed) return null;
+  const norm = trimmed.toLowerCase();
   if (norm === "autoflower") return labels.genetics_autoflower;
   if (norm === "photoperiod") return labels.genetics_photoperiod;
-  return geneticsType ? String(geneticsType) : null;
+  return trimmed;
 }

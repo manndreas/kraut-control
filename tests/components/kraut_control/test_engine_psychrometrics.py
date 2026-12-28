@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 
 import pytest
 
@@ -23,6 +24,7 @@ from custom_components.kraut_control.engine.psychrometrics import (
     effective_leaf_temperature_c,
     estimate_rh_at_temperature_pct,
     leaf_vpd_kpa,
+    rh_pct_for_leaf_vpd,
     would_dehumidifier_breach_temp_ceiling,
 )
 
@@ -283,3 +285,143 @@ def test_ventilation_feasibility_single_axis_partial_sensors() -> None:
     assert missing_temp.can_dehumidify_target is False
     assert missing_temp.cooling_authority_exhausted is True
     assert missing_temp.drying_authority_exhausted is True
+
+
+@pytest.mark.parametrize(
+    "bad_temp", [-243.04, -244.0, -273.15, -999.0, math.nan, math.inf, -math.inf]
+)
+def test_magnus_and_ideal_gas_domain_singularities_return_nan(bad_temp: float) -> None:
+    """Temperatures at/below the Magnus pole (-243.04 °C) or non-finite must never raise."""
+    assert math.isnan(saturation_vapor_pressure_kpa(bad_temp))
+    assert math.isnan(actual_vapor_pressure_kpa(bad_temp, 55.0))
+    assert math.isnan(air_vpd_kpa(bad_temp, 55.0))
+    assert math.isnan(leaf_vpd_kpa(bad_temp, 55.0, 22.0))
+    assert math.isnan(leaf_vpd_kpa(22.0, 55.0, bad_temp))
+    assert math.isnan(dew_point_c(bad_temp, 55.0))
+    assert math.isnan(absolute_humidity_g_m3(bad_temp, 55.0))
+
+    metrics = compute_psychrometrics(bad_temp, 55.0)
+    assert math.isnan(metrics.saturation_vapor_pressure_air_kpa)
+    assert math.isnan(metrics.air_vpd_kpa)
+    assert math.isnan(metrics.leaf_vpd_kpa)
+    assert math.isnan(metrics.dew_point_c)
+    assert math.isnan(metrics.absolute_humidity_g_m3)
+
+    # Broken outdoor sentinels (e.g. -273.15 °C or -999 °C) fail closed on both axes.
+    feas = evaluate_ventilation_feasibility(
+        source_zone=ZoneKind.OUTDOOR,
+        source_temp_c=bad_temp,
+        source_rh_pct=50.0,
+        target_zone=ZoneKind.LUNG_ROOM,
+        target_temp_c=22.0,
+        target_rh_pct=55.0,
+    )
+    assert feas.temp_axis_known is False
+    assert feas.humidity_axis_known is False
+    assert feas.can_cool_target is False
+    assert feas.can_dehumidify_target is False
+    assert feas.cooling_authority_exhausted is True
+    assert feas.drying_authority_exhausted is True
+
+
+def test_dew_point_saturated_exactness_and_extreme_finite_stability() -> None:
+    """Dew point at 100% RH equals temperature exactly and never overflows at extreme floats."""
+    for tenths in range(-400, 701, 7):
+        temp_c = tenths / 10.0
+        assert dew_point_c(temp_c, 100.0) == temp_c
+        assert dew_point_c(temp_c, 105.0) == temp_c
+        assert dew_point_c(temp_c, 50.0) <= temp_c
+
+    near_pole = math.nextafter(-243.04, 0.0)
+    for extreme_t in (near_pole, 1e20, sys.float_info.max):
+        svp = saturation_vapor_pressure_kpa(extreme_t)
+        assert math.isfinite(svp) and svp >= 0.0
+        for rh in (1.0, 50.0, 100.0):
+            td = dew_point_c(extreme_t, rh)
+            assert math.isfinite(td)
+            assert td <= extreme_t
+
+
+def test_rh_inversions_handle_underflow_and_non_finite_inputs() -> None:
+    """RH inversions guard SVP underflow (zero-division) and NaN without false humidifying."""
+    # Below ~-237 °C Magnus SVP underflows to 0.0; cooling moist air there saturates to 100%.
+    assert estimate_rh_at_temperature_pct(25.0, 50.0, -240.0) == 100.0
+    # Zero moisture from a -240 °C parcel warmed to 25 °C clamps to minimum valid RH (1%).
+    assert estimate_rh_at_temperature_pct(-240.0, 50.0, 25.0) == 1.0
+    # Out-of-domain / NaN temperatures fail closed to minimum valid RH instead of raising.
+    assert estimate_rh_at_temperature_pct(25.0, 50.0, -243.04) == 1.0
+    assert estimate_rh_at_temperature_pct(math.nan, 50.0, 20.0) == 1.0
+
+    # Normal leaf-VPD inversion round-trips to within 0.01 kPa (0.1% RH resolution).
+    rh_for_target = rh_pct_for_leaf_vpd(25.0, 23.5, 1.0)
+    assert leaf_vpd_kpa(25.0, rh_for_target, 23.5) == pytest.approx(1.0, abs=0.01)
+    assert rh_pct_for_leaf_vpd(24.0, 24.0, 0.2, max_rh_pct=65.0) == 65.0
+
+    # NaN target VPD or invalid temps must return mold-safe MIN_VALID_RH_PCT (never ~91% RH).
+    assert rh_pct_for_leaf_vpd(25.0, 23.5, math.nan) == 1.0
+    assert rh_pct_for_leaf_vpd(-243.04, 23.5, 1.0) == 1.0
+    assert rh_pct_for_leaf_vpd(25.0, math.nan, 1.0) == 1.0
+    # Underflowed air SVP (es_air == 0.0): warm leaf needs max RH (capped); cold leaf needs min RH.
+    assert rh_pct_for_leaf_vpd(-240.0, 25.0, 1.0, max_rh_pct=65.0) == 65.0
+    assert rh_pct_for_leaf_vpd(-240.0, -240.0, 1.0) == 1.0
+
+
+def test_nan_guards_in_leaf_temp_psychrometrics_dehum_and_intake_helpers() -> None:
+    """NaN helper arguments must not poison leaf temp, condensation risk, or safety guards."""
+    # NaN / Inf stomatal ramp parameters fall back to target steady-state offset.
+    assert effective_leaf_temperature_c(
+        25.0,
+        is_lights_on=True,
+        minutes_since_light_transition=math.nan,
+    ) == pytest.approx(23.5)
+    assert effective_leaf_temperature_c(
+        25.0,
+        is_lights_on=True,
+        minutes_since_light_transition=5.0,
+        stomatal_ramp_minutes=math.nan,
+    ) == pytest.approx(23.5)
+    assert effective_leaf_temperature_c(
+        25.0,
+        is_lights_on=True,
+        ir_leaf_temp_c=40.0,
+        ir_clamp_delta_c=math.nan,
+    ) == pytest.approx(30.0)
+
+    # Invalid leaf_temp_c falls back to air_temp_c so condensation_risk never silently turns False.
+    humid_nan_leaf = compute_psychrometrics(
+        22.0, 92.0, leaf_temp_c=math.nan, min_dew_point_spread_c=2.5
+    )
+    assert humid_nan_leaf.leaf_temp_c == 22.0
+    assert humid_nan_leaf.condensation_risk is True
+
+    # NaN estimated_temp_rise_c uses default 1.5 °C rise instead of silently dropping to 0.0 °C.
+    assert (
+        would_dehumidifier_breach_temp_ceiling(19.2, 20.0, estimated_temp_rise_c=math.nan) is True
+    )
+
+    # Invalid telemetry in does_intake_worsen_dryness fails conservatively to True.
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=math.nan,
+            tent_rh_pct=50.0,
+            tent_leaf_temp_c=24.0,
+            source_temp_c=20.0,
+            source_rh_pct=40.0,
+            vpd_active=False,
+        )
+        is True
+    )
+    # Out-of-range tent_rh_pct (> 100%) is clamped consistently before comparing to mix_rh,
+    # and NaN mix_fraction falls back to default mixing instead of clamping to 0.05.
+    assert (
+        does_intake_worsen_dryness(
+            tent_temp_c=25.0,
+            tent_rh_pct=105.0,
+            tent_leaf_temp_c=25.0,
+            source_temp_c=15.0,
+            source_rh_pct=98.0,
+            vpd_active=False,
+            mix_fraction=math.nan,
+        )
+        is False
+    )

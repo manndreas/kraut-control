@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
-from typing import Any
+from enum import StrEnum
+from typing import Final, Protocol
 
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_ON, UnitOfTemperature
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from .adapters import HardwareAdapter
-from .coercion import opt_str, safe_enum, safe_float, strict_finite_float
+from .coercion import (
+    ensure_utc,
+    is_finite_number,
+    opt_float,
+    opt_str,
+    safe_enum,
+    safe_float,
+)
 from .const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CO2_SENSOR,
@@ -44,6 +51,10 @@ from .const import (
     DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_OUTDOOR_STALENESS_SECONDS,
     DEFAULT_SENSOR_STALENESS_SECONDS,
+    MAX_VALID_RH_PCT,
+    MAX_VALID_TEMP_C,
+    MIN_VALID_RH_PCT,
+    MIN_VALID_TEMP_C,
 )
 from .engine import (
     CuringContainerSnapshot,
@@ -57,24 +68,136 @@ from .engine import (
 )
 from .entity_state import live_state, power_watts_from_state
 
+__all__ = [
+    "convert_to_celsius",
+    "is_state_stale",
+    "read_binary",
+    "read_binary_with_since",
+    "read_curing_containers",
+    "read_growbox_zone",
+    "read_lung_room_zone",
+    "read_numeric",
+    "read_outdoor_zone",
+    "read_ppfd_or_lux",
+    "read_sensor_list",
+    "read_standalone_power_watts_optional",
+    "read_temperature_c",
+    "resolve_sensor_placement",
+]
 
-def convert_to_celsius(value: float, unit: Any) -> float:
+_FAHRENHEIT_UNITS: Final[frozenset[str]] = frozenset({UnitOfTemperature.FAHRENHEIT.lower(), "f"})
+_KELVIN_UNITS: Final[frozenset[str]] = frozenset({UnitOfTemperature.KELVIN.lower(), "°k"})
+_LUX_UNITS: Final[frozenset[str]] = frozenset({"lx", "lux"})
+_MIN_LUX_TO_PPFD_FACTOR: Final = 0.0001
+
+
+class _PowerAdapterLike(Protocol):
+    @property
+    def power_sensor_entity_id(self) -> str | None: ...
+
+
+def _attr_token(raw: object) -> str:
+    """Return trimmed lowercase string token from a state attribute, or ``""``."""
+    if not isinstance(raw, str):
+        return ""
+    # Use str.__str__ so legacy (str, Enum) subclasses yield their value instead of "Cls.MEMBER".
+    return str.__str__(raw).strip().lower()
+
+
+def _parse_str_enum[EnumT: StrEnum](cls: type[EnumT], raw: object, fallback: EnumT) -> EnumT:
+    """Parse ``raw`` (case/whitespace-insensitively) into ``cls``, else return ``fallback``."""
+    if isinstance(raw, cls):
+        return raw
+    token = _attr_token(raw)
+    return safe_enum(cls, token, fallback) if token else fallback
+
+
+def _normalize_entity_id_key(raw: object) -> str | None:
+    """Return trimmed lowercase entity ID for case-insensitive matching, or ``None``."""
+    eid = opt_str(raw)
+    return eid.lower() if eid is not None else None
+
+
+def _safe_ensure_utc(value: object) -> datetime | None:
+    """Normalize a ``datetime`` to UTC, returning ``None`` for non-datetimes or tz overflow."""
+    if not isinstance(value, datetime):
+        return None
+    try:
+        return ensure_utc(value)
+    except OverflowError:
+        return None
+
+
+def _parse_finite_state_float(state: State) -> float | None:
+    """Parse ``state.state`` as a finite float normalized so ``-0.0`` becomes ``0.0``."""
+    val = opt_float(state.state)
+    return val + 0.0 if val is not None else None
+
+
+def _plausible_temperature_c(value: float | None) -> float | None:
+    """Return ``value`` when within ``[MIN_VALID_TEMP_C, MAX_VALID_TEMP_C]`` °C, else ``None``."""
+    # Bound checks also exclude NaN/inf and keep all standalone readings above the Magnus pole.
+    if value is not None and MIN_VALID_TEMP_C <= value <= MAX_VALID_TEMP_C:
+        return value + 0.0
+    return None
+
+
+def _plausible_rh_pct(value: float | None) -> float | None:
+    """Return ``value`` when within ``[MIN_VALID_RH_PCT, MAX_VALID_RH_PCT]`` %, else ``None``."""
+    if value is not None and MIN_VALID_RH_PCT <= value <= MAX_VALID_RH_PCT:
+        return value + 0.0
+    return None
+
+
+def _iter_entity_ids(raw: object) -> tuple[str, ...]:
+    """Normalize a bare string or iterable of entity IDs into deduplicated non-empty strings."""
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return (stripped,) if stripped else ()
+    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
+        return ()
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        key = cleaned.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        out.append(cleaned)
+    return tuple(out)
+
+
+def convert_to_celsius(value: float, unit: object) -> float:
     """Convert Fahrenheit or Kelvin numeric readings to Celsius."""
-    if unit == UnitOfTemperature.FAHRENHEIT:
-        return round(
-            TemperatureConverter.convert(
-                value, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
-            ),
-            3,
+    if not math.isfinite(value):
+        return float(value)
+    unit_token = _attr_token(unit)
+    if unit_token in _FAHRENHEIT_UNITS:
+        return (
+            round(
+                TemperatureConverter.convert(
+                    value, UnitOfTemperature.FAHRENHEIT, UnitOfTemperature.CELSIUS
+                ),
+                3,
+            )
+            + 0.0
         )
-    if unit == UnitOfTemperature.KELVIN:
-        return round(
-            TemperatureConverter.convert(
-                value, UnitOfTemperature.KELVIN, UnitOfTemperature.CELSIUS
-            ),
-            3,
+    if unit_token in _KELVIN_UNITS:
+        return (
+            round(
+                TemperatureConverter.convert(
+                    value, UnitOfTemperature.KELVIN, UnitOfTemperature.CELSIUS
+                ),
+                3,
+            )
+            + 0.0
         )
-    return value
+    return float(value) + 0.0
 
 
 def _read_numeric_with_state(
@@ -85,16 +208,11 @@ def _read_numeric_with_state(
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> tuple[float | None, State | None, bool]:
     """Read ``(finite_value, live_state, is_stale)`` in a single ``hass.states.get`` lookup."""
-    if entity_id is None:
-        return None, None, False
     state = live_state(hass, entity_id)
     if state is None:
         return None, None, False
-    try:
-        val = float(state.state)
-    except ValueError:
-        return None, state, False
-    if not math.isfinite(val):
+    val = _parse_finite_state_float(state)
+    if val is None:
         return None, state, False
     if is_state_stale(state, now_utc=now_utc, max_staleness_seconds=max_staleness_seconds):
         return None, state, True
@@ -125,7 +243,7 @@ def read_temperature_c(
     now_utc: datetime | None = None,
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> float | None:
-    """Read a temperature sensor and normalize it to degrees Celsius."""
+    """Read a plausible temperature sensor normalized to ``[MIN_VALID_TEMP_C, MAX_VALID_TEMP_C]`` °C."""
     val, state, _ = _read_numeric_with_state(
         hass,
         entity_id,
@@ -134,40 +252,51 @@ def read_temperature_c(
     )
     if val is None or state is None:
         return None
-    return convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
+    return _plausible_temperature_c(
+        convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
+    )
 
 
 def read_ppfd_or_lux(
     hass: HomeAssistant,
     entity_id: str | None,
-    options: Mapping[str, Any],
+    options: Mapping[str, object],
     *,
     now_utc: datetime | None = None,
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> float | None:
-    """Read a PPFD sensor directly or convert an illuminance (``lx``) sensor to PPFD."""
+    """Read a non-negative PPFD sensor directly or convert an illuminance (``lx``) sensor."""
     val, state, _ = _read_numeric_with_state(
         hass,
         entity_id,
         now_utc=now_utc,
         max_staleness_seconds=max_staleness_seconds,
     )
-    if val is None or state is None:
+    if val is None or state is None or val < 0.0:
         return None
-    dev_class = str(state.attributes.get("device_class", "")).strip().lower()
-    unit = str(state.attributes.get("unit_of_measurement", "")).strip().lower()
+    dev_class = _attr_token(state.attributes.get("device_class"))
+    unit = _attr_token(state.attributes.get("unit_of_measurement"))
     # Match unit too; many Zigbee/ESPHome lux sensors omit device_class="illuminance".
-    if dev_class == "illuminance" or unit in ("lx", "lux"):
-        factor = safe_float(options.get(CONF_LUX_TO_PPFD_FACTOR), DEFAULT_LUX_TO_PPFD_FACTOR)
-        return round(max(0.0, val) * max(0.0001, factor), 2)
+    if dev_class == "illuminance" or unit in _LUX_UNITS:
+        raw_factor = opt_float(options.get(CONF_LUX_TO_PPFD_FACTOR))
+        factor = (
+            max(_MIN_LUX_TO_PPFD_FACTOR, raw_factor)
+            if raw_factor is not None and raw_factor > 0.0
+            else DEFAULT_LUX_TO_PPFD_FACTOR
+        )
+        converted = val * factor
+        if not math.isfinite(converted):
+            return None
+        return round(converted, 2) + 0.0
     return val
 
 
 def read_binary(hass: HomeAssistant, entity_id: str | None) -> bool:
     """Return ``True`` when ``entity_id`` currently reports ``on``."""
-    if entity_id is None:
+    eid = opt_str(entity_id)
+    if eid is None:
         return False
-    state = hass.states.get(entity_id)
+    state = hass.states.get(eid)
     return state is not None and state.state == STATE_ON
 
 
@@ -175,13 +304,14 @@ def read_binary_with_since(
     hass: HomeAssistant,
     entity_id: str | None,
 ) -> tuple[bool, datetime | None]:
-    """Return ``(is_on, last_changed)`` for a binary contact sensor."""
-    if entity_id is None:
+    """Return ``(is_on, last_changed_utc)`` for a binary contact sensor."""
+    eid = opt_str(entity_id)
+    if eid is None:
         return False, None
-    state = hass.states.get(entity_id)
+    state = hass.states.get(eid)
     if state is None or state.state != STATE_ON:
         return False, None
-    return True, state.last_changed
+    return True, _safe_ensure_utc(getattr(state, "last_changed", None))
 
 
 def is_state_stale(
@@ -191,55 +321,51 @@ def is_state_stale(
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
 ) -> bool:
     """Return ``True`` when a live HA state has not reported within ``max_staleness_seconds``."""
-    if (
-        state is None
-        or now_utc is None
-        or max_staleness_seconds is None
-        or max_staleness_seconds <= 0.0
-    ):
+    if state is None or not is_finite_number(max_staleness_seconds) or max_staleness_seconds <= 0.0:
+        return False
+    now_dt = _safe_ensure_utc(now_utc)
+    if now_dt is None:
         return False
     # Prefer HA's last_reported (updates even on identical values) over last_updated.
-    reported_at = getattr(state, "last_reported", None) or getattr(state, "last_updated", None)
-    if not isinstance(reported_at, datetime):
+    reported_at = _safe_ensure_utc(getattr(state, "last_reported", None))
+    if reported_at is None:
+        reported_at = _safe_ensure_utc(getattr(state, "last_updated", None))
+    if reported_at is None:
         return False
-    if (reported_at.tzinfo is None) != (now_utc.tzinfo is None):
-        return False
-    return (now_utc - reported_at).total_seconds() > max_staleness_seconds
+    return (now_dt - reported_at).total_seconds() > max_staleness_seconds
 
 
 def resolve_sensor_placement(
     entity_id: str,
     *,
     index: int,
-    sensor_placements: Mapping[str, Any] | None = None,
+    sensor_placements: Mapping[str, object] | None = None,
 ) -> SensorPlacement:
     """Resolve explicit placement or fall back to list-order default (first=canopy, rest=lower)."""
     default_placement = SensorPlacement.CANOPY if index == 0 else SensorPlacement.LOWER
-    if isinstance(sensor_placements, Mapping):
-        raw = sensor_placements.get(entity_id)
-        if raw is not None:
-            return safe_enum(SensorPlacement, raw, default_placement)
-    return default_placement
+    if not isinstance(sensor_placements, Mapping):
+        return default_placement
+    raw = sensor_placements.get(entity_id)
+    if raw is None and (norm_key := _normalize_entity_id_key(entity_id)) is not None:
+        for key, value in sensor_placements.items():
+            if _normalize_entity_id_key(key) == norm_key:
+                raw = value
+                break
+    return _parse_str_enum(SensorPlacement, raw, default_placement)
 
 
 def read_sensor_list(
     hass: HomeAssistant,
-    entity_ids: Any,
+    entity_ids: object,
     *,
     is_temperature: bool = False,
     now_utc: datetime | None = None,
     max_staleness_seconds: float | None = DEFAULT_SENSOR_STALENESS_SECONDS,
-    sensor_placements: Mapping[str, Any] | None = None,
+    sensor_placements: Mapping[str, object] | None = None,
 ) -> tuple[SensorSample, ...]:
     """Read a multi-probe sensor list into typed ``SensorSample`` objects."""
     samples: list[SensorSample] = []
-    raw_items = (entity_ids,) if isinstance(entity_ids, str) else (entity_ids or ())
-    for raw_entity_id in raw_items:
-        if not isinstance(raw_entity_id, str):
-            continue
-        entity_id = raw_entity_id.strip()
-        if not entity_id:
-            continue
+    for entity_id in _iter_entity_ids(entity_ids):
         placement = resolve_sensor_placement(
             entity_id,
             index=len(samples),
@@ -262,6 +388,8 @@ def read_sensor_list(
                 )
             )
             continue
+        # Keep out-of-range finite values intact here so fuse_sensor_samples records them
+        # under rejected_outlier_ids instead of unavailable_sensor_ids.
         if val is not None and is_temperature and state is not None:
             val = convert_to_celsius(val, state.attributes.get("unit_of_measurement"))
         samples.append(
@@ -277,14 +405,18 @@ def read_sensor_list(
 
 def read_standalone_power_watts_optional(
     hass: HomeAssistant,
-    options: Mapping[str, Any],
-    adapters: Mapping[str, HardwareAdapter],
+    options: Mapping[str, object],
+    adapters: Mapping[str, _PowerAdapterLike],
 ) -> float | None:
     """Read ``CONF_POWER_SENSOR`` in Watts when unowned, or ``None`` if unconfigured/unavailable."""
     power_eid = opt_str(options.get(CONF_POWER_SENSOR))
-    # Skip if an adapter already owns this sensor to avoid double-counting tent power.
-    if power_eid is None or any(
-        adapter.power_sensor_entity_id == power_eid for adapter in adapters.values()
+    if power_eid is None:
+        return None
+    power_key = power_eid.lower()
+    # Skip if an adapter already owns this sensor (case-insensitively) to avoid double-counting.
+    if any(
+        _normalize_entity_id_key(adapter.power_sensor_entity_id) == power_key
+        for adapter in adapters.values()
     ):
         return None
     return power_watts_from_state(hass.states.get(power_eid))
@@ -293,20 +425,20 @@ def read_standalone_power_watts_optional(
 def read_growbox_zone(
     hass: HomeAssistant,
     *,
-    data: Mapping[str, Any],
-    options: Mapping[str, Any],
+    data: Mapping[str, object],
+    options: Mapping[str, object],
     is_lights_on: bool,
     minutes_into_period: float,
     now_utc: datetime | None = None,
 ) -> tuple[ZoneEnvironment, FusedChannelResult, FusedChannelResult]:
     """Read and fuse all sensors bound to the primary Growbox zone."""
-    strategy = safe_enum(
+    strategy = _parse_str_enum(
         FusionStrategy,
         options.get(CONF_FUSION_STRATEGY),
         FusionStrategy.AVERAGE,
     )
     raw_placements = options.get(CONF_SENSOR_PLACEMENTS)
-    placements: Mapping[str, Any] | None = (
+    placements: Mapping[str, object] | None = (
         raw_placements if isinstance(raw_placements, Mapping) else None
     )
     temp_samples = read_sensor_list(
@@ -373,11 +505,8 @@ def read_lung_room_zone(
     )
     open_sinces: list[datetime] = []
     win_open = False
-    window_configured = False
-    for wid in subentry.data.get(CONF_WINDOW_SENSORS, ()):
-        if not isinstance(wid, str) or not wid.strip():
-            continue
-        window_configured = True
+    window_ids = _iter_entity_ids(subentry.data.get(CONF_WINDOW_SENSORS))
+    for wid in window_ids:
         is_open, since = read_binary_with_since(hass, wid)
         if is_open:
             win_open = True
@@ -391,14 +520,52 @@ def read_lung_room_zone(
         humidity_samples=rh_samples,
         contact_open=win_open,
         contact_open_since_utc=win_since,
-        contact_configured=window_configured,
+        contact_configured=bool(window_ids),
     )
     return env
 
 
+def _read_outdoor_primary_state(
+    hass: HomeAssistant,
+    state: State,
+    entity_id_lower: str,
+) -> tuple[float | None, float | None]:
+    """Extract plausible ``(temp_c, rh_pct)`` from a live, fresh ``weather.*`` or ``sensor.*``."""
+    if entity_id_lower.startswith("weather."):
+        raw_t = opt_float(state.attributes.get("temperature"))
+        raw_h = opt_float(state.attributes.get("humidity"))
+        # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
+        temp_unit = (
+            opt_str(state.attributes.get("temperature_unit")) or hass.config.units.temperature_unit
+        )
+        t_val = (
+            _plausible_temperature_c(convert_to_celsius(raw_t, temp_unit))
+            if raw_t is not None
+            else None
+        )
+        return t_val, _plausible_rh_pct(raw_h)
+
+    if entity_id_lower.startswith("sensor."):
+        raw_val = _parse_finite_state_float(state)
+        if raw_val is None:
+            return None, None
+        dev_class = _attr_token(state.attributes.get("device_class"))
+        unit = _attr_token(state.attributes.get("unit_of_measurement"))
+        if dev_class == "humidity" or (not dev_class and unit == "%"):
+            return None, _plausible_rh_pct(raw_val)
+        return (
+            _plausible_temperature_c(
+                convert_to_celsius(raw_val, state.attributes.get("unit_of_measurement"))
+            ),
+            None,
+        )
+
+    return None, None
+
+
 def read_outdoor_zone(
     hass: HomeAssistant,
-    options: Mapping[str, Any],
+    options: Mapping[str, object],
     *,
     now_utc: datetime | None = None,
 ) -> ZoneEnvironment | None:
@@ -417,43 +584,17 @@ def read_outdoor_zone(
             now_utc=now_utc,
             max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
         ):
-            if entity_id.startswith("weather."):
-                raw_t = strict_finite_float(state.attributes.get("temperature"))
-                raw_h = strict_finite_float(state.attributes.get("humidity"))
-                # weather.* uses temperature_unit (or HA global unit), not unit_of_measurement.
-                t_val = (
-                    convert_to_celsius(
-                        raw_t,
-                        state.attributes.get("temperature_unit")
-                        or hass.config.units.temperature_unit,
-                    )
-                    if raw_t is not None
-                    else None
-                )
-                h_val = raw_h
-            elif entity_id.startswith("sensor."):
-                if state.attributes.get("device_class") == "humidity":
-                    h_val = read_numeric(
-                        hass,
-                        entity_id,
-                        now_utc=now_utc,
-                        max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
-                    )
-                else:
-                    t_val = read_temperature_c(
-                        hass,
-                        entity_id,
-                        now_utc=now_utc,
-                        max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
-                    )
+            t_val, h_val = _read_outdoor_primary_state(hass, state, entity_id.lower())
 
     # Dedicated outdoor humidity sensor complements temp-only sensor.* or weather.* without RH.
     if humidity_entity_id is not None:
-        extra_h = read_numeric(
-            hass,
-            humidity_entity_id,
-            now_utc=now_utc,
-            max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
+        extra_h = _plausible_rh_pct(
+            read_numeric(
+                hass,
+                humidity_entity_id,
+                now_utc=now_utc,
+                max_staleness_seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS,
+            )
         )
         if extra_h is not None:
             h_val = extra_h
@@ -473,12 +614,14 @@ def read_curing_containers(
     return tuple(
         CuringContainerSnapshot(
             container_id=sub.subentry_id,
-            name=str(sub.data.get(CONF_CONTAINER_NAME, sub.title)),
-            humidity_pct=read_numeric(
-                hass,
-                opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)),
-                now_utc=now_utc,
-                max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+            name=opt_str(sub.data.get(CONF_CONTAINER_NAME)) or sub.title,
+            humidity_pct=_plausible_rh_pct(
+                read_numeric(
+                    hass,
+                    opt_str(sub.data.get(CONF_CONTAINER_HUMIDITY_SENSOR)),
+                    now_utc=now_utc,
+                    max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
+                )
             ),
             temperature_c=read_temperature_c(
                 hass,
@@ -486,8 +629,11 @@ def read_curing_containers(
                 now_utc=now_utc,
                 max_staleness_seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
             ),
-            burp_alert_rh_pct=safe_float(
-                sub.data.get(CONF_BURP_ALERT_RH_PCT), DEFAULT_CURING_JAR_BURP_RH_PCT
+            burp_alert_rh_pct=(
+                burp_rh
+                if (burp_rh := _plausible_rh_pct(opt_float(sub.data.get(CONF_BURP_ALERT_RH_PCT))))
+                is not None
+                else DEFAULT_CURING_JAR_BURP_RH_PCT
             ),
         )
         for sub in subentries

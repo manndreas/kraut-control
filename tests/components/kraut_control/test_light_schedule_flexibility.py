@@ -1065,3 +1065,163 @@ async def test_widgets_and_coordinator_honor_active_lights_on_shift(
     assert lc_short["effective_hours_on"] == 11.5
     assert lc_short["lights_on_time"] == "08:00"
     assert lc_short["lights_off_time"] == "19:30"
+
+
+def test_gradual_shift_dst_projection_short_hours_naive_inputs_and_zero_rem() -> None:
+    """Verify DST-safe later-shift projection, short hours_on, naive timestamps, and rem==0."""
+    import math
+
+    berlin = ZoneInfo("Europe/Berlin")
+
+    # 1) Spring-forward later shift (01:30 -> 03:30 by 120m on 2026-03-29):
+    #    01:30 CET (00:30 UTC) + 120 wall min across the 02:00->03:00 gap lands at 03:30 CEST
+    #    (01:30 UTC, 60 real min later), not 04:30 CEST.
+    spring_shift = LightsOnShiftState(
+        start_time=time(1, 30),
+        current_time=time(1, 30),
+        target_time=time(3, 30),
+        max_minutes_per_day=120,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 3, 29, 0, 30, tzinfo=UTC),
+        total_steps=1,
+        completed_steps=0,
+    )
+    spring_dark = datetime(2026, 3, 29, 1, 0, tzinfo=berlin)
+    win_sp, nxt_sp, _, _ = evaluate_effective_photoperiod(
+        local_time=spring_dark.time(),
+        base_lights_on_time=time(1, 30),
+        shift=spring_shift,
+        hours_on=12.0,
+        local_dt=spring_dark,
+        now_utc=spring_dark.astimezone(UTC),
+    )
+    assert win_sp.is_lights_on is False
+    assert nxt_sp == datetime(2026, 3, 29, 1, 30, tzinfo=UTC)
+    assert win_sp.minutes_until_transition == pytest.approx(90.0)
+
+    # 2) Fall-back later shift from ambiguous fold (02:30 -> 04:30 by 60m on 2026-10-25):
+    #    02:30 CEST (00:30 UTC) steps to 03:30 CET (02:30 UTC, 120 real min later).
+    fall_shift = LightsOnShiftState(
+        start_time=time(2, 30),
+        current_time=time(2, 30),
+        target_time=time(4, 30),
+        max_minutes_per_day=60,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 10, 25, 0, 30, tzinfo=UTC),
+        total_steps=2,
+        completed_steps=0,
+    )
+    fall_dark = datetime(2026, 10, 25, 1, 30, tzinfo=berlin)
+    win_fb, nxt_fb, _, _ = evaluate_effective_photoperiod(
+        local_time=fall_dark.time(),
+        base_lights_on_time=time(2, 30),
+        shift=fall_shift,
+        hours_on=12.0,
+        local_dt=fall_dark,
+        now_utc=fall_dark.astimezone(UTC),
+    )
+    assert win_fb.is_lights_on is False
+    assert nxt_fb == datetime(2026, 10, 25, 2, 30, tzinfo=UTC)
+    assert win_fb.minutes_until_transition == pytest.approx(180.0)
+
+    # 3) Spring-forward gap inversion (02:30 -> 03:00 by 30m on 2026-03-29):
+    #    02:30 springs to 03:30 CEST (01:30 UTC), past 03:00 CEST (01:00 UTC), so lights turn on
+    #    at 01:30 UTC instead of projecting 23.5h into tomorrow.
+    inv_shift = LightsOnShiftState(
+        start_time=time(2, 30),
+        current_time=time(2, 30),
+        target_time=time(3, 0),
+        max_minutes_per_day=30,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 3, 29, 1, 30, tzinfo=UTC),
+        total_steps=1,
+        completed_steps=0,
+    )
+    inv_dark = datetime(2026, 3, 29, 3, 0, tzinfo=berlin)
+    _, nxt_inv, _, _ = evaluate_effective_photoperiod(
+        local_time=inv_dark.time(),
+        base_lights_on_time=time(2, 30),
+        shift=inv_shift,
+        hours_on=12.0,
+        local_dt=inv_dark,
+        now_utc=inv_dark.astimezone(UTC),
+    )
+    assert nxt_inv == datetime(2026, 3, 29, 1, 30, tzinfo=UTC)
+
+    # 4) Later shift without local_dt uses exact +extra_m fallback; rem==0 adds no phantom +1m.
+    fb_shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(6, 0),
+        target_time=time(7, 0),
+        max_minutes_per_day=30,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 2, 6, 0, tzinfo=UTC),
+    )
+    _, nxt_plain, _, _ = evaluate_effective_photoperiod(
+        local_time=time(5, 0),
+        base_lights_on_time=time(6, 0),
+        shift=fb_shift,
+        hours_on=12.0,
+        local_dt=None,
+        now_utc=datetime(2026, 6, 2, 5, 0, tzinfo=UTC),
+    )
+    assert nxt_plain == datetime(2026, 6, 2, 6, 30, tzinfo=UTC)
+
+    done_shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(7, 0),
+        target_time=time(7, 0),
+        max_minutes_per_day=30,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 2, 7, 0, tzinfo=UTC),
+    )
+    win_done, nxt_done, _, _ = evaluate_effective_photoperiod(
+        local_time=time(6, 0),
+        base_lights_on_time=time(7, 0),
+        shift=done_shift,
+        hours_on=12.0,
+        local_dt=None,
+        now_utc=datetime(2026, 6, 2, 6, 0, tzinfo=UTC),
+    )
+    assert nxt_done == datetime(2026, 6, 2, 7, 0, tzinfo=UTC)
+    assert win_done.minutes_until_transition == pytest.approx(60.0)
+
+    # 5) Short hours_on=0.5 earlier shift shortens effective_hours_on to 0.25h (15 min) rather
+    #    than clamping at 0.5h; non-finite pre_dark_purge_minutes and naive timestamps never raise.
+    short_now = datetime(2026, 6, 1, 6, 1)
+    short_shift = create_lights_on_shift(
+        current_time=time(6, 0),
+        target_time=time(5, 30),
+        max_minutes_per_day=30,
+        hours_on=0.5,
+        now_utc=short_now,
+        pre_dark_purge_minutes=math.inf,
+    )
+    assert short_shift is not None
+    assert short_shift.next_step_at_utc == datetime(2026, 6, 1, 6, 15, tzinfo=UTC)
+    win_short, _, _, eff_h = evaluate_effective_photoperiod(
+        local_time=time(6, 10),
+        base_lights_on_time=time(6, 0),
+        shift=short_shift,
+        hours_on=0.5,
+        pre_dark_purge_minutes=6.0,
+        now_utc=datetime(2026, 6, 1, 6, 10),
+    )
+    assert eff_h == pytest.approx(0.25)
+    assert win_short.in_pre_dark_purge is True
+    # Naive now_utc + naive next_step_at_utc advance cleanly without TypeError.
+    naive_shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(6, 0),
+        target_time=time(6, 30),
+        max_minutes_per_day=30,
+        step_direction=1,
+        next_step_at_utc=datetime(2026, 6, 2, 6, 0),
+    )
+    adv_none, comp_time = advance_lights_on_shift(
+        naive_shift,
+        now_utc=datetime(2026, 6, 2, 6, 0),
+        hours_on=12.0,
+    )
+    assert adv_none is None
+    assert comp_time == time(6, 30)

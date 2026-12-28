@@ -8,16 +8,27 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
+from ..coercion import clamp_finite_float, strict_finite_float
 from ..const import (
     DEFAULT_CO2_VENT_BOOST_PCT,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
     DEFAULT_LUNG_ROOM_MAX_RH_PCT,
+    DEFAULT_LUNG_ROOM_MAX_TEMP_C,
+    DEFAULT_LUNG_ROOM_MIN_TEMP_C,
+    DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+    DEFAULT_MAX_ROOM_VENTILATION_PCT,
     DEFAULT_MIN_CYCLE_OFF_SECONDS,
     DEFAULT_MIN_CYCLE_ON_SECONDS,
+    DEFAULT_MIN_ROOM_VENTILATION_PCT,
     DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
 )
-from .cycle_guards import guard_opposing_room_commands, guard_shared_climate_command
+from .cycle_guards import (
+    REASON_MIN_OFF_CYCLE_GUARD,
+    REASON_MUTUAL_EXCLUSION_GUARD,
+    guard_opposing_room_commands,
+    guard_shared_climate_command,
+)
 from .models import (
     ActuatorCommand,
     ActuatorRole,
@@ -107,6 +118,49 @@ class LungRoomArbitrationResult:
 
 
 _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C: Final = 0.5
+_BALANCED_COOL_HUM_MIN_SHARE: Final = 0.35
+
+
+@dataclass(frozen=True, slots=True)
+class _EvaluatedVentBoost:
+    """Per-demand ventilation boost evaluated against its own authority ceiling."""
+
+    applied_pct: float
+    ceiling_pct: float
+    quiet_capped: bool
+    unclamped_quiet_pct: float
+    unclamped_room_pct: float
+    p1_non_mold: bool
+
+
+def _finite_or(value: float, default: float) -> float:
+    """Return finite ``value`` as float, or ``default`` when non-finite."""
+    parsed = strict_finite_float(value)
+    return parsed if parsed is not None else default
+
+
+def _clamp_pct(value: float, *, default: float, low: float = 0.0, high: float = 100.0) -> float:
+    """Clamp finite percentage to ``[low, high]``, defaulting non-finite values to ``default``."""
+    return max(low, min(high, _finite_or(value, default)))
+
+
+def _safe_thermal_error(demand: LungRoomDemand) -> float:
+    """Return finite non-negative temperature deviation for deterministic thermal tie-breaking."""
+    return clamp_finite_float(demand.thermal_error_c, minimum=0.0)
+
+
+def _effective_dehum_priority(demand: LungRoomDemand) -> PriorityTier:
+    """Elevate dehumidification priority to at least P1 during an active room mold breach."""
+    if demand.room_mold_breach:
+        return min(demand.moisture_priority, PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    return demand.moisture_priority
+
+
+def _effective_vent_priority(demand: LungRoomDemand) -> PriorityTier:
+    """Elevate ventilation boost priority to at least P1 during an active room mold breach."""
+    if demand.room_mold_breach:
+        return min(demand.ventilation_priority, PriorityTier.P1_CROP_AND_MOLD_GUARD)
+    return demand.ventilation_priority
 
 
 def _axis_demand_rank(demand: LungRoomDemand, axis_priority: PriorityTier) -> tuple[int, int]:
@@ -155,8 +209,12 @@ def _resolve_thermal_demands(
                 else (False, True, heat_prio)
             )
         # Within identical PriorityTier, let a substantially larger temperature deviation win.
-        cool_err = max(d.thermal_error_c for d in cool_demands if d.thermal_priority is cool_prio)
-        heat_err = max(d.thermal_error_c for d in heat_demands if d.thermal_priority is heat_prio)
+        cool_err = max(
+            _safe_thermal_error(d) for d in cool_demands if d.thermal_priority is cool_prio
+        )
+        heat_err = max(
+            _safe_thermal_error(d) for d in heat_demands if d.thermal_priority is heat_prio
+        )
         if abs(cool_err - heat_err) >= _THERMAL_ERROR_TIEBREAK_MIN_DIFF_C:
             return (True, False, cool_prio) if cool_err >= heat_err else (False, True, heat_prio)
         if _axis_demand_rank(cool_demands[0], cool_prio) <= _axis_demand_rank(
@@ -178,7 +236,7 @@ def _select_thermal_winner(demands: Sequence[LungRoomDemand]) -> LungRoomDemand:
         demands,
         key=lambda d: (
             int(d.thermal_priority),
-            -d.thermal_error_c,
+            -_safe_thermal_error(d),
             _PHASE_SENSITIVITY_RANK[d.phase],
             d.growbox_id,
         ),
@@ -227,7 +285,7 @@ def _resolve_axis_command_meta(
         return active_prio, active_reason
     if opposing_p1_prio is not None:
         # Propagate opposing P1 priority onto OFF so dispatch can override lower-tier holds.
-        return opposing_p1_prio, "mutual_exclusion_guard"
+        return opposing_p1_prio, REASON_MUTUAL_EXCLUSION_GUARD
     if quiet_paused:
         return PriorityTier.P4_COMFORT_AND_EFFICIENCY, ARBITER_REASON_QUIET_HOURS_PAUSED
     return PriorityTier.P3_AGRONOMIC_TARGET, "idle"
@@ -239,6 +297,7 @@ def _build_moisture_commands(
     hum_demands: Sequence[LungRoomDemand],
     *,
     effective_max_rh: float,
+    room_mold_breach: bool,
     run_dehum: bool,
     run_hum: bool,
     moisture_prio: PriorityTier,
@@ -267,9 +326,9 @@ def _build_moisture_commands(
         )
         dehum_ceiling = max(30.0, effective_max_rh - 5.0)
         dehum_targets = [
-            d.target_room_dehum_rh_pct
+            target
             for d in dehum_demands
-            if d.target_room_dehum_rh_pct is not None
+            if (target := strict_finite_float(d.target_room_dehum_rh_pct)) is not None
         ]
         resolved_dehum = min(dehum_ceiling, min(dehum_targets)) if dehum_targets else dehum_ceiling
         dehum_cmd = ActuatorCommand(
@@ -284,17 +343,26 @@ def _build_moisture_commands(
     if targets.humidifier_id is not None:
         hum_level: float | None = None
         if run_hum and hum_demands:
-            raw_hum_target = hum_demands[0].target_room_rh_pct
-            resolved_hum = (
-                raw_hum_target if raw_hum_target is not None else min(effective_max_rh - 3.0, 55.0)
-            )
+            # Pick the most mold-conservative finite target across demanding tents so a drier
+            # sibling never gets overshot regardless of growbox_id ordering.
+            hum_targets = [
+                target
+                for d in hum_demands
+                if (target := strict_finite_float(d.target_room_rh_pct)) is not None
+            ]
+            resolved_hum = min(hum_targets) if hum_targets else min(effective_max_rh - 3.0, 55.0)
             # Cap humidifier >= 2% below effective_max_rh so it never overshoots into mold guard.
-            hum_level = round(min(effective_max_rh - 2.0, max(30.0, resolved_hum)), 1)
+            hum_level = round(max(0.0, min(effective_max_rh - 2.0, max(30.0, resolved_hum))), 1)
+        hum_cutoff_p1 = (
+            moisture_p1
+            if run_dehum
+            else (PriorityTier.P1_CROP_AND_MOLD_GUARD if room_mold_breach else None)
+        )
         hum_prio, hum_reason = _resolve_axis_command_meta(
             is_active=run_hum,
             active_prio=moisture_prio,
             active_reason="arbiter_room_humidify",
-            opposing_p1_prio=moisture_p1 if run_dehum else None,
+            opposing_p1_prio=hum_cutoff_p1,
             quiet_paused=hum_quiet_paused,
         )
         hum_cmd = ActuatorCommand(
@@ -332,12 +400,24 @@ def _build_thermal_commands(
 ) -> list[ActuatorCommand]:
     """Build mutually exclusive room cooler/heater (or shared climate) commands."""
     # Honor the strictest same-direction setpoint across all demanding tents within room limits.
-    cool_targets = [d.target_room_temp_c for d in cool_demands if d.target_room_temp_c is not None]
-    heat_targets = [d.target_room_temp_c for d in heat_demands if d.target_room_temp_c is not None]
+    cool_targets = [
+        target
+        for d in cool_demands
+        if (target := strict_finite_float(d.target_room_temp_c)) is not None
+    ]
+    heat_targets = [
+        target
+        for d in heat_demands
+        if (target := strict_finite_float(d.target_room_temp_c)) is not None
+    ]
     cool_target_temp = min(cool_targets) if (run_cool and cool_targets) else None
     heat_target_temp = max(heat_targets) if (run_heat and heat_targets) else None
-    effective_min_temp = max(d.min_room_temp_c for d in active)
-    effective_max_temp = min(d.max_room_temp_c for d in active)
+    effective_min_temp = max(
+        _finite_or(d.min_room_temp_c, DEFAULT_LUNG_ROOM_MIN_TEMP_C) for d in active
+    )
+    effective_max_temp = min(
+        _finite_or(d.max_room_temp_c, DEFAULT_LUNG_ROOM_MAX_TEMP_C) for d in active
+    )
     # Apply the opposite bound only when limits overlap; disjoint bounds keep the safer side.
     if cool_target_temp is not None:
         clamped_cool = max(effective_min_temp, cool_target_temp)
@@ -547,18 +627,24 @@ def _build_balanced_ventilation_command(
 ) -> tuple[list[ActuatorCommand], bool, bool, LungRoomDemand | None] | None:
     """Compute a smooth intermediate KWL command when cooling & humidifying compete without AC."""
     balanced_candidates = [
-        d
+        (d, min(1.0, share))
         for d in throttle_demands
-        if d.cooling_vs_humidity_share is not None and d.cooling_vs_humidity_share >= 0.35
+        if (share := strict_finite_float(d.cooling_vs_humidity_share)) is not None
+        and share >= _BALANCED_COOL_HUM_MIN_SHARE
     ]
     if not balanced_candidates:
         return None
-    best_demand = max(
+    best_demand, best_share = min(
         balanced_candidates,
-        key=lambda d: (d.cooling_vs_humidity_share or 0.0, -int(d.moisture_priority)),
+        key=lambda item: (
+            -item[1],
+            int(item[0].moisture_priority),
+            _PHASE_SENSITIVITY_RANK[item[0].phase],
+            item[0].growbox_id,
+        ),
     )
-    best_share = best_demand.cooling_vs_humidity_share or 0.0
-    raw_balanced = effective_min_vent + ((best_share - 0.35) / 0.65) * (
+    span = 1.0 - _BALANCED_COOL_HUM_MIN_SHARE
+    raw_balanced = effective_min_vent + ((best_share - _BALANCED_COOL_HUM_MIN_SHARE) / span) * (
         mid_vent_cap - effective_min_vent
     )
     balanced_ceiling = min(quiet_ceiling, mid_vent_cap)
@@ -604,22 +690,34 @@ def _evaluate_vent_boost_demands(
     """Select the winning KWL boost percentage, ceiling, quiet-capped flag, and optional LimitInfo."""
     # Cap each boost demand against its own authority ceiling so a P3 tent cannot
     # piggyback on another tent's P1 override to exceed quiet-hours limits.
-    evaluated_boosts: list[tuple[float, float, bool, float, float, bool]] = []
+    evaluated_boosts: list[_EvaluatedVentBoost] = []
     for demand in boost_demands:
-        raw = demand.desired_ventilation_pct or 0.0
+        raw = clamp_finite_float(demand.desired_ventilation_pct or 0.0, minimum=0.0, maximum=100.0)
         unconstrained_raw = (
-            max(raw, DEFAULT_CO2_VENT_BOOST_PCT)
-            if _is_co2_only_vent_demand(demand)
-            else max(raw, 100.0)
+            max(raw, DEFAULT_CO2_VENT_BOOST_PCT) if _is_co2_only_vent_demand(demand) else 100.0
         )
         if demand.room_mold_breach:
             evaluated_boosts.append(
-                (max(effective_min_vent, min(100.0, raw)), 100.0, False, 100.0, 100.0, False)
+                _EvaluatedVentBoost(
+                    applied_pct=max(effective_min_vent, min(100.0, raw)),
+                    ceiling_pct=100.0,
+                    quiet_capped=False,
+                    unclamped_quiet_pct=100.0,
+                    unclamped_room_pct=100.0,
+                    p1_non_mold=False,
+                )
             )
         elif demand.ventilation_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
             capped = max(effective_min_vent, min(effective_max_vent, raw))
             evaluated_boosts.append(
-                (capped, effective_max_vent, False, unconstrained_raw, unconstrained_raw, True)
+                _EvaluatedVentBoost(
+                    applied_pct=capped,
+                    ceiling_pct=effective_max_vent,
+                    quiet_capped=False,
+                    unclamped_quiet_pct=unconstrained_raw,
+                    unclamped_room_pct=unconstrained_raw,
+                    p1_non_mold=True,
+                )
             )
         else:
             cold_conflict = _is_cold_outdoor_heating_conflict(demand, run_heat=run_heat)
@@ -629,55 +727,61 @@ def _evaluate_vent_boost_demands(
                 unclamped_without_quiet if cold_conflict else min(100.0, unconstrained_raw)
             )
             if quiet_active and effective_quiet_max_vent is not None:
-                capped = max(effective_min_vent, min(quiet_ceiling, unclamped_without_quiet))
+                # Never let odor negative pressure exceed mid_vent_cap when quiet ceiling is higher.
+                p3_ceiling = min(quiet_ceiling, p3_cap)
+                capped = max(effective_min_vent, min(p3_ceiling, unclamped_without_quiet))
                 evaluated_boosts.append(
-                    (
-                        capped,
-                        quiet_ceiling,
-                        quiet_ceiling < unclamped_without_quiet,
-                        unclamped_without_quiet,
-                        unclamped_room,
-                        False,
+                    _EvaluatedVentBoost(
+                        applied_pct=capped,
+                        ceiling_pct=p3_ceiling,
+                        quiet_capped=quiet_ceiling < unclamped_without_quiet,
+                        unclamped_quiet_pct=unclamped_without_quiet,
+                        unclamped_room_pct=unclamped_room,
+                        p1_non_mold=False,
                     )
                 )
             else:
                 evaluated_boosts.append(
-                    (
-                        max(effective_min_vent, min(p3_cap, raw)),
-                        p3_cap,
-                        False,
-                        unclamped_without_quiet,
-                        unclamped_room,
-                        False,
+                    _EvaluatedVentBoost(
+                        applied_pct=max(effective_min_vent, min(p3_cap, raw)),
+                        ceiling_pct=p3_cap,
+                        quiet_capped=False,
+                        unclamped_quiet_pct=unclamped_without_quiet,
+                        unclamped_room_pct=unclamped_room,
+                        p1_non_mold=False,
                     )
                 )
 
-    # On equal speed, prefer higher authority ceiling and uncapped status over quiet-capped.
-    (
-        best_pct,
-        ceiling,
-        best_quiet_capped,
-        best_unclamped_quiet,
-        best_unclamped_room,
-        best_p1_non_mold,
-    ) = max(evaluated_boosts, key=lambda item: (item[0], item[1], not item[2]))
-    vent_pct = round(best_pct, 1)
+    # On equal speed, prefer higher authority ceiling, uncapped status, P1 purge flag, and
+    # larger unconstrained demand so limit diagnostics remain deterministic regardless of order.
+    best = max(
+        evaluated_boosts,
+        key=lambda item: (
+            item.applied_pct,
+            item.ceiling_pct,
+            not item.quiet_capped,
+            item.p1_non_mold,
+            item.unclamped_quiet_pct,
+            item.unclamped_room_pct,
+        ),
+    )
+    vent_pct = round(best.applied_pct, 1)
     has_p1_mold = any(d.room_mold_breach for d in boost_demands)
     vent_limit: LimitInfo | None = None
-    if best_quiet_capped and best_unclamped_quiet - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+    if best.quiet_capped and best.unclamped_quiet_pct - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
         vent_limit = LimitInfo(
             kind="quiet_hours",
-            unconstrained_pct=round(best_unclamped_quiet, 1),
+            unconstrained_pct=round(best.unclamped_quiet_pct, 1),
             applied_pct=vent_pct,
         )
-    elif not has_p1_mold and best_unclamped_room - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
+    elif not has_p1_mold and best.unclamped_room_pct - vent_pct >= DEFAULT_LIMIT_MIN_DELTA_PCT:
         vent_limit = LimitInfo(
             kind="lung_room_cap",
-            unconstrained_pct=round(best_unclamped_room, 1),
+            unconstrained_pct=round(best.unclamped_room_pct, 1),
             applied_pct=vent_pct,
-            safety_purge_capped=best_p1_non_mold,
+            safety_purge_capped=best.p1_non_mold,
         )
-    return vent_pct, ceiling, best_quiet_capped, vent_limit
+    return vent_pct, best.ceiling_pct, best.quiet_capped, vent_limit
 
 
 def _build_ventilation_commands(
@@ -698,12 +802,23 @@ def _build_ventilation_commands(
     if targets.ventilation_id is None:
         return [], False, False, None
 
-    effective_min_vent = max(d.min_room_ventilation_pct for d in active)
-    effective_max_vent = max(effective_min_vent, min(d.max_room_ventilation_pct for d in active))
+    effective_min_vent = max(
+        _clamp_pct(d.min_room_ventilation_pct, default=DEFAULT_MIN_ROOM_VENTILATION_PCT)
+        for d in active
+    )
+    effective_max_vent = max(
+        effective_min_vent,
+        min(
+            _clamp_pct(d.max_room_ventilation_pct, default=DEFAULT_MAX_ROOM_VENTILATION_PCT)
+            for d in active
+        ),
+    )
     mid_vent_cap = effective_min_vent + 0.6 * (effective_max_vent - effective_min_vent)
-    odor_offset = min(
-        MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
-        max(0.0, targets.odor_negative_pressure_offset_pct),
+    odor_offset = _clamp_pct(
+        targets.odor_negative_pressure_offset_pct,
+        default=DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
+        low=0.0,
+        high=MAX_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
     )
     odor_neg_active = (
         targets.has_separate_extract_fan
@@ -721,10 +836,10 @@ def _build_ventilation_commands(
             d
             for d in ranked
             if not d.throttle_ventilation
-            and d.desired_ventilation_pct is not None
-            and d.desired_ventilation_pct > 0.0
+            and (desired := strict_finite_float(d.desired_ventilation_pct)) is not None
+            and desired > 0.0
         ),
-        key=lambda d: (*_axis_demand_rank(d, d.ventilation_priority), d.growbox_id),
+        key=lambda d: (*_axis_demand_rank(d, _effective_vent_priority(d)), d.growbox_id),
     )
     # Drop losing P3 cooling-only KWL boosts when the thermal axis chose room heating.
     if run_heat and boost_demands:
@@ -759,7 +874,7 @@ def _build_ventilation_commands(
     throttle_demands = [d for d in hum_demands if d.throttle_ventilation]
     boost_outranks_throttle = bool(boost_demands) and (
         not (run_hum and throttle_demands)
-        or _axis_demand_rank(boost_demands[0], boost_demands[0].ventilation_priority)
+        or _axis_demand_rank(boost_demands[0], _effective_vent_priority(boost_demands[0]))
         <= _axis_demand_rank(throttle_demands[0], throttle_demands[0].moisture_priority)
     )
     if boost_outranks_throttle:
@@ -773,23 +888,13 @@ def _build_ventilation_commands(
             quiet_ceiling=quiet_ceiling,
             run_heat=run_heat,
         )
-        has_p1_mold = any(d.room_mold_breach for d in boost_demands)
         co2_only_boost = all(_is_co2_only_vent_demand(d) for d in boost_demands)
         reason_key = (
             ARBITER_REASON_QUIET_HOURS_CAP
             if best_quiet_capped
             else ("arbiter_co2_fresh_air_boost" if co2_only_boost else ARBITER_REASON_VENT_BOOST)
         )
-        vent_prio = (
-            PriorityTier.P1_CROP_AND_MOLD_GUARD
-            if (
-                has_p1_mold
-                and not boost_demands[0].ventilation_priority.outranks_or_equals(
-                    PriorityTier.P1_CROP_AND_MOLD_GUARD
-                )
-            )
-            else boost_demands[0].ventilation_priority
-        )
+        vent_prio = _effective_vent_priority(boost_demands[0])
         boost_cmd, is_active = _make_vent_command(
             targets.ventilation_id,
             vent_pct,
@@ -906,10 +1011,10 @@ def arbitrate_lung_room(
 
     Rules (ADR-1 & ADR-2):
     - Window-open pause and the strictest ``max_room_rh_pct`` mold ceiling apply globally.
-    - Only ``AUTOPILOT`` demands emit live hardware commands; ``ADVISOR`` / ``STANDBY``
-      tents never hijack shared room hardware.
-    - When all participating growboxes are in ``STANDBY`` (or no active ``AUTOPILOT``
-      tent remains), ``all_standby=True`` signals the domain coordinator to release or
+    - Only active-control (``AUTOPILOT`` / ``MANUAL``) demands emit live hardware
+      commands; ``ADVISOR`` / ``STANDBY`` tents never hijack shared room hardware.
+    - When all participating growboxes are in ``STANDBY`` (or no active-control tent
+      remains), ``all_standby=True`` signals the domain coordinator to release or
       restore the room's standby baseline preset.
     - When *Tent A (Seedling/Veg)* wants humidification while *Tent B (Late Flower /
       Drying)* needs dehumidification, the higher-priority / mold-sensitive stage wins,
@@ -920,7 +1025,9 @@ def arbitrate_lung_room(
     # window_open always spans all demands because a shared room window affects every tent.
     rh_source = active if active else demands
     effective_max_rh = (
-        min(d.max_room_rh_pct for d in rh_source) if rh_source else DEFAULT_LUNG_ROOM_MAX_RH_PCT
+        min(_clamp_pct(d.max_room_rh_pct, default=DEFAULT_LUNG_ROOM_MAX_RH_PCT) for d in rh_source)
+        if rh_source
+        else DEFAULT_LUNG_ROOM_MAX_RH_PCT
     )
     window_open = any(d.window_open for d in demands)
     quiet_any_active = any(d.quiet_hours_active for d in rh_source)
@@ -955,19 +1062,28 @@ def arbitrate_lung_room(
             status=LungRoomStatus.PAUSED_WINDOW_OPEN,
         )
 
+    room_mold_breach = any(d.room_mold_breach for d in active)
     dehum_demands = sorted(
         (d for d in active if d.request_dehumidify),
-        key=lambda d: (*_axis_demand_rank(d, d.moisture_priority), d.growbox_id),
+        key=lambda d: (*_axis_demand_rank(d, _effective_dehum_priority(d)), d.growbox_id),
     )
-    hum_demands = sorted(
-        (d for d in active if d.request_humidify),
-        key=lambda d: (*_axis_demand_rank(d, d.moisture_priority), d.growbox_id),
+    # Never humidify a Lung Room that is breaching its P1 mold ceiling, even if a direct
+    # caller omitted request_dehumidify alongside room_mold_breach.
+    hum_demands = (
+        []
+        if room_mold_breach
+        else sorted(
+            (d for d in active if d.request_humidify),
+            key=lambda d: (*_axis_demand_rank(d, d.moisture_priority), d.growbox_id),
+        )
     )
+    # hum_demands is empty whenever room_mold_breach is True, so _effective_dehum_priority
+    # only elevates dehumidification demands to P1 without altering humidification tiers.
     run_dehum, run_hum, moisture_prio = _resolve_opposing_demands(
         dehum_demands,
         hum_demands,
         PriorityTier.P3_AGRONOMIC_TARGET,
-        priority_of=lambda d: d.moisture_priority,
+        priority_of=_effective_dehum_priority,
     )
 
     cool_demands = sorted(
@@ -986,7 +1102,15 @@ def arbitrate_lung_room(
     quiet_active = bool(quiet_demands)
     quiet_pause_appliances = any(d.quiet_pause_appliances for d in quiet_demands)
     effective_quiet_max_vent = (
-        min(d.quiet_max_room_ventilation_pct for d in quiet_demands) if quiet_demands else None
+        min(
+            _clamp_pct(
+                d.quiet_max_room_ventilation_pct,
+                default=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
+            )
+            for d in quiet_demands
+        )
+        if quiet_demands
+        else None
     )
 
     # Quiet hours only pause P2-P4 appliance runs; P0/P1 safety on that specific axis runs.
@@ -994,9 +1118,8 @@ def arbitrate_lung_room(
         run_dehum,
         dehum_demands,
         quiet_pause_appliances=quiet_pause_appliances,
-        is_p1=lambda d: (
-            d.room_mold_breach
-            or d.moisture_priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD)
+        is_p1=lambda d: _effective_dehum_priority(d).outranks_or_equals(
+            PriorityTier.P1_CROP_AND_MOLD_GUARD
         ),
     )
     run_hum, hum_quiet_paused = _apply_quiet_pause(
@@ -1023,6 +1146,7 @@ def arbitrate_lung_room(
         dehum_demands,
         hum_demands,
         effective_max_rh=effective_max_rh,
+        room_mold_breach=room_mold_breach,
         run_dehum=run_dehum,
         run_hum=run_hum,
         moisture_prio=moisture_prio,
@@ -1047,21 +1171,23 @@ def arbitrate_lung_room(
         min_on_s=min_cycle_on_seconds,
         min_off_s=min_cycle_off_seconds,
     )
-    # Reflect cycle-guarded physical appliance state in ventilation coordination and status.
-    eff_run_dehum = any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in moisture_cmds)
-    eff_run_hum = any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in moisture_cmds)
-    eff_run_cool = any(c.role is ActuatorRole.COOLER and c.turn_on for c in thermal_cmds)
-    eff_run_heat = any(c.role is ActuatorRole.HEATER and c.turn_on for c in thermal_cmds)
+    # Deduplicate shared combo entities before resolving status, winners, and ventilation so
+    # losing commands dropped on a multi-role climate entity never misreport room status.
+    appliance_cmds = deduplicate_commands((*moisture_cmds, *thermal_cmds))
+    eff_run_dehum = any(c.role is ActuatorRole.DEHUMIDIFIER and c.turn_on for c in appliance_cmds)
+    eff_run_hum = any(c.role is ActuatorRole.HUMIDIFIER and c.turn_on for c in appliance_cmds)
+    eff_run_cool = any(c.role is ActuatorRole.COOLER and c.turn_on for c in appliance_cmds)
+    eff_run_heat = any(c.role is ActuatorRole.HEATER and c.turn_on for c in appliance_cmds)
     # Keep KWL humidification throttling active across brief min-off cycle-guard pauses so
     # room moisture is not vented right before the humidifier restarts.
     hum_in_min_off_guard = any(
         c.role is ActuatorRole.HUMIDIFIER
         and not c.turn_on
-        and c.reason_key == "min_off_cycle_guard"
-        for c in moisture_cmds
+        and c.reason_key == REASON_MIN_OFF_CYCLE_GUARD
+        for c in appliance_cmds
     )
 
-    commands: list[ActuatorCommand] = [*moisture_cmds, *thermal_cmds]
+    commands: list[ActuatorCommand] = [*appliance_cmds]
     vent_cmds, throttled, vent_boost_active, vent_winner = _build_ventilation_commands(
         targets,
         active,
@@ -1096,7 +1222,7 @@ def arbitrate_lung_room(
 
     room_status = _resolve_lung_room_status(
         targets,
-        room_mold_breach=any(d.room_mold_breach for d in active),
+        room_mold_breach=room_mold_breach,
         run_dehum=eff_run_dehum,
         run_hum=eff_run_hum,
         run_cool=eff_run_cool,
@@ -1126,16 +1252,22 @@ def arbitrate_lung_room(
     )
 
     cool_cmd_target = next(
-        (c.level_pct for c in thermal_cmds if c.role is ActuatorRole.COOLER and c.turn_on),
+        (c.level_pct for c in appliance_cmds if c.role is ActuatorRole.COOLER and c.turn_on),
         None,
     )
-    pre_cool_demands = [d for d in cool_demands if d.pre_cooling_offset_c > 0.0]
-    pre_cool_active = eff_run_cool and bool(pre_cool_demands)
+    pre_cool_entries = [
+        (d, offset)
+        for d in cool_demands
+        if (offset := strict_finite_float(d.pre_cooling_offset_c)) is not None and offset > 0.0
+    ]
+    pre_cool_active = run_cool and eff_run_cool and bool(pre_cool_entries)
     pre_cool_offset = (
-        round(max(d.pre_cooling_offset_c for d in pre_cool_demands), 3) if pre_cool_active else 0.0
+        round(max(offset for _, offset in pre_cool_entries), 3) if pre_cool_active else 0.0
     )
     pre_cool_bases = [
-        d.base_cool_room_temp_c for d in pre_cool_demands if d.base_cool_room_temp_c is not None
+        base
+        for d, _ in pre_cool_entries
+        if (base := strict_finite_float(d.base_cool_room_temp_c)) is not None
     ]
     return LungRoomArbitrationResult(
         all_standby=False,
@@ -1182,7 +1314,9 @@ def _resolve_winning_growbox(
 ) -> tuple[str, PriorityTier]:
     """Resolve the headline driving growbox and priority matching ``room_status``."""
     if room_status is LungRoomStatus.MOLD_GUARD and mold_winner is not None:
-        return mold_winner.growbox_id, PriorityTier.P1_CROP_AND_MOLD_GUARD
+        return mold_winner.growbox_id, min(
+            mold_winner.priority, PriorityTier.P1_CROP_AND_MOLD_GUARD
+        )
     if (
         room_status in (LungRoomStatus.DEHUMIDIFYING, LungRoomStatus.HUMIDIFYING)
         and moisture_winner is not None

@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
-from ...coercion import days_since, opt_str
+from ...coercion import days_since, ensure_utc, is_finite_number, opt_str
 from ...const import (
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
@@ -85,6 +84,31 @@ class _LegacySnapshot:
         )
 
 
+_PLAN_PHASE_KEYS: Final[frozenset[str]] = frozenset(phase.value for phase in PLAN_PHASES)
+_UPLOAD_SLOT_KEYS: Final[frozenset[str]] = frozenset({"ai_upload", "journal_upload"})
+_JOURNAL_OWNED_LEGACY_SLOT_KEYS: Final[frozenset[str]] = frozenset(
+    {"journal", "journal_upload", "ai_upload"}
+)
+
+
+def _opt_bounded_str(val: object, max_len: int | None) -> str | None:
+    """Return a stripped non-empty string bounded to ``max_len`` characters, or ``None``."""
+    text = opt_str(val)
+    if text is None or max_len is None:
+        return text
+    return text[:max_len].rstrip()
+
+
+def _resolve_media_source(
+    raw_source: str | None,
+    slot_key: str | None,
+) -> Literal["camera", "upload"]:
+    """Resolve media provenance, inferring ``upload`` for legacy upload slot keys."""
+    if raw_source == "upload" or (raw_source is None and slot_key in _UPLOAD_SLOT_KEYS):
+        return "upload"
+    return "camera"
+
+
 def _deterministic_migrated_id(prefix: str, key: str) -> str:
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
     return f"{prefix}-{digest}"
@@ -95,24 +119,24 @@ def needs_v1_2_journal_migration(raw: Mapping[str, Any]) -> bool:
     if "current_run_snapshots" in raw:
         return True
     raw_history = raw.get("run_history")
-    if isinstance(raw_history, list):
-        for item in raw_history:
-            if isinstance(item, Mapping) and "snapshots" in item:
-                return True
-    return False
+    return isinstance(raw_history, list) and any(
+        isinstance(item, Mapping) and "snapshots" in item for item in raw_history
+    )
 
 
-def parse_phase_plan(raw: Any) -> dict[str, int]:
+def parse_phase_plan(raw: object) -> dict[str, int]:
     """Parse a mapping of planned phase durations in days."""
     if not isinstance(raw, dict):
         return {}
-    valid_keys = {phase.value for phase in PLAN_PHASES}
     plan: dict[str, int] = {}
     for key, val in raw.items():
-        if isinstance(key, str) and key in valid_keys and (num := optional_float(val)) is not None:
-            days = int(num)
-            if 1 <= days <= 365:
-                plan[key] = days
+        if (
+            isinstance(key, str)
+            and key in _PLAN_PHASE_KEYS
+            and (num := optional_float(val)) is not None
+            and 1.0 <= num <= 365.0
+        ):
+            plan[key] = int(num)
     return plan
 
 
@@ -125,12 +149,12 @@ def phase_record_to_dict(rec: PhaseRecord) -> dict[str, Any]:
         "duration_days": rec.duration_days,
         "custom_recipe_name": rec.custom_recipe_name,
     }
-    if rec.energy_kwh is not None and math.isfinite(rec.energy_kwh) and rec.energy_kwh >= 0.0:
+    if is_finite_number(rec.energy_kwh) and rec.energy_kwh >= 0.0:
         payload["energy_kwh"] = round(rec.energy_kwh, 4)
     return payload
 
 
-def phase_record_from_dict(raw: Any) -> PhaseRecord | None:
+def phase_record_from_dict(raw: object) -> PhaseRecord | None:
     """Deserialize a ``PhaseRecord``."""
     if not isinstance(raw, dict):
         return None
@@ -172,7 +196,7 @@ def journal_media_to_dict(
 
 
 def journal_media_from_dict(
-    raw: Any,
+    raw: object,
     *,
     fallback_captured_at: datetime | None = None,
 ) -> JournalMedia | None:
@@ -180,30 +204,24 @@ def journal_media_from_dict(
     if not isinstance(raw, dict):
         return None
     file_path = opt_str(raw.get("file_path"))
-    captured_at = iso_to_dt(raw.get("captured_at")) or fallback_captured_at
+    captured_at = iso_to_dt(raw.get("captured_at"))
+    if captured_at is None and fallback_captured_at is not None:
+        captured_at = ensure_utc(fallback_captured_at)
     if file_path is None or captured_at is None:
         return None
-    raw_label = opt_str(raw.get("camera_label"))
-    raw_slot_key = opt_str(raw.get("slot_key"))
-    raw_source = opt_str(raw.get("source"))
-    source: Literal["camera", "upload"] = (
-        "upload"
-        if raw_source == "upload"
-        or (raw_source is None and raw_slot_key in ("ai_upload", "journal_upload"))
-        else "camera"
-    )
+    slot_key = opt_str(raw.get("slot_key"))
     return JournalMedia(
         file_path=file_path,
         captured_at=captured_at,
-        source=source,
+        source=_resolve_media_source(opt_str(raw.get("source")), slot_key),
         camera_id=opt_str(raw.get("camera_id")),
-        camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
-        slot_key=raw_slot_key,
-        exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
+        camera_label=_opt_bounded_str(raw.get("camera_label"), MAX_CAMERA_LABEL_LENGTH),
+        slot_key=slot_key,
+        exclude_from_timelapse=raw.get("exclude_from_timelapse") is True,
     )
 
 
-def _legacy_snapshot_from_dict(raw: Any) -> _LegacySnapshot | None:
+def _legacy_snapshot_from_dict(raw: object) -> _LegacySnapshot | None:
     if not isinstance(raw, dict):
         return None
     captured_at = iso_to_dt(raw.get("captured_at"))
@@ -211,32 +229,23 @@ def _legacy_snapshot_from_dict(raw: Any) -> _LegacySnapshot | None:
     phase = opt_str(raw.get("phase"))
     if captured_at is None or file_path is None or phase is None:
         return None
-    raw_label = opt_str(raw.get("camera_label"))
-    raw_note = opt_str(raw.get("note"))
-    raw_slot_key = opt_str(raw.get("slot_key"))
-    raw_source = opt_str(raw.get("source"))
-    source: Literal["camera", "upload"] = (
-        "upload"
-        if raw_source == "upload"
-        or (raw_source is None and raw_slot_key in ("ai_upload", "journal_upload"))
-        else "camera"
-    )
+    slot_key = opt_str(raw.get("slot_key"))
     return _LegacySnapshot(
         captured_at=captured_at,
         file_path=file_path,
         run_day=max(1, non_negative_int(raw.get("run_day"))),
         phase=phase,
         phase_day=max(1, non_negative_int(raw.get("phase_day"))),
-        slot_key=raw_slot_key,
+        slot_key=slot_key,
         canopy_temp_c=optional_float(raw.get("canopy_temp_c")),
         canopy_rh_pct=optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=optional_float(raw.get("leaf_vpd_kpa")),
         camera_id=opt_str(raw.get("camera_id")),
-        camera_label=raw_label[:MAX_CAMERA_LABEL_LENGTH] if raw_label is not None else None,
-        note=raw_note[:MAX_JOURNAL_TEXT_LENGTH] if raw_note is not None else None,
-        starred=bool(raw.get("starred", False)),
-        exclude_from_timelapse=bool(raw.get("exclude_from_timelapse", False)),
-        source=source,
+        camera_label=_opt_bounded_str(raw.get("camera_label"), MAX_CAMERA_LABEL_LENGTH),
+        note=_opt_bounded_str(raw.get("note"), MAX_JOURNAL_TEXT_LENGTH),
+        starred=raw.get("starred") is True,
+        exclude_from_timelapse=raw.get("exclude_from_timelapse") is True,
+        source=_resolve_media_source(opt_str(raw.get("source")), slot_key),
     )
 
 
@@ -260,7 +269,7 @@ def ai_metadata_to_dict(meta: AiJournalMetadata) -> dict[str, Any]:
 
 
 def ai_metadata_from_dict(
-    raw: Any,
+    raw: object,
     *,
     allowed_sections: frozenset[str] | None = None,
     max_task_entity_length: int | None = None,
@@ -284,22 +293,19 @@ def ai_metadata_from_dict(
         if isinstance(raw_sections, (list, tuple))
         else ()
     )
-    raw_task = opt_str(raw.get("ai_task_entity"))
-    raw_lang = opt_str(raw.get("language"))
-    raw_focus = opt_str(raw.get("focus"))
     user_photos = non_negative_int(raw.get("user_photos_attached"))
     if max_user_photos is not None:
         user_photos = min(max_user_photos, user_photos)
-    turns = max(1, non_negative_int(raw.get("turn_count")) or 1)
+    turns = max(1, non_negative_int(raw.get("turn_count")))
     if max_turns is not None:
         turns = min(max_turns, turns)
     return AiJournalMetadata(
         source="ai",
-        ai_task_entity=raw_task[:max_task_entity_length] if raw_task is not None else None,
-        language=raw_lang[:max_language_length] if raw_lang is not None else None,
-        focus=raw_focus[:MAX_JOURNAL_TEXT_LENGTH] if raw_focus is not None else None,
+        ai_task_entity=_opt_bounded_str(raw.get("ai_task_entity"), max_task_entity_length),
+        language=_opt_bounded_str(raw.get("language"), max_language_length),
+        focus=_opt_bounded_str(raw.get("focus"), MAX_JOURNAL_TEXT_LENGTH),
         included_sections=sections,
-        camera_attached=bool(raw.get("camera_attached", False)),
+        camera_attached=raw.get("camera_attached") is True,
         user_photos_attached=user_photos,
         turn_count=turns,
     )
@@ -315,9 +321,9 @@ def trichome_reading_to_dict(reading: TrichomeReading) -> dict[str, int]:
 
 
 def parse_trichome_values(
-    clear_pct: Any,
-    cloudy_pct: Any,
-    amber_pct: Any,
+    clear_pct: object,
+    cloudy_pct: object,
+    amber_pct: object,
     *,
     require_exact_int: bool = False,
 ) -> TrichomeReading | None:
@@ -325,18 +331,15 @@ def parse_trichome_values(
     vals: list[int] = []
     for raw_v in (clear_pct, cloudy_pct, amber_pct):
         num = optional_float(raw_v)
-        if num is None or (require_exact_int and num != int(num)):
+        if num is None or num < 0.0 or num > 100.0 or (require_exact_int and not num.is_integer()):
             return None
-        iv = int(round(num))
-        if iv < 0 or iv > 100:
-            return None
-        vals.append(iv)
+        vals.append(int(round(num)))
     if sum(vals) != 100:
         return None
     return TrichomeReading(clear_pct=vals[0], cloudy_pct=vals[1], amber_pct=vals[2])
 
 
-def trichome_reading_from_dict(raw: Any) -> TrichomeReading | None:
+def trichome_reading_from_dict(raw: object) -> TrichomeReading | None:
     """Deserialize a ``TrichomeReading``, requiring percentages to sum to 100."""
     if not isinstance(raw, dict):
         return None
@@ -380,18 +383,12 @@ def _parse_entry_tags(raw: Mapping[str, Any]) -> tuple[str, ...]:
     if "tags" in raw:
         raw_tags = raw.get("tags")
         if isinstance(raw_tags, list):
-            return normalize_journal_tags([str(item) for item in raw_tags if isinstance(item, str)])
+            return normalize_journal_tags([item for item in raw_tags if isinstance(item, str)])
         if isinstance(raw_tags, str):
             return normalize_journal_tags(raw_tags)
         return ()
     # Legacy v1.1 payloads carried a single `category` field.
-    raw_cat = opt_str(raw.get("category"))
-    return normalize_journal_tags(raw_cat) if raw_cat is not None else ()
-
-
-_JOURNAL_OWNED_LEGACY_SLOT_KEYS: frozenset[str] = frozenset(
-    {"journal", "journal_upload", "ai_upload"}
-)
+    return normalize_journal_tags(opt_str(raw.get("category")))
 
 
 def _is_journal_owned_legacy_snapshot(legacy: _LegacySnapshot) -> bool:
@@ -399,45 +396,62 @@ def _is_journal_owned_legacy_snapshot(legacy: _LegacySnapshot) -> bool:
     return legacy.source == "upload" or legacy.slot_key in _JOURNAL_OWNED_LEGACY_SLOT_KEYS
 
 
-def _parse_legacy_snapshot_paths(
-    raw: Mapping[str, Any],
+def _absorb_legacy_snapshot(
+    path: str,
+    *,
+    legacy_snaps: Mapping[str, _LegacySnapshot] | None,
+    consumed_paths: set[str] | None,
+) -> tuple[_LegacySnapshot | None, bool, str | None]:
+    """Look up ``path`` in v1.1 snapshots and consume it if journal-owned.
+
+    Independent scheduled/manual snapshots remain unconsumed so they keep their
+    own timeline entry with original timestamp, phase, climate, and caption.
+    """
+    legacy = legacy_snaps.get(path) if legacy_snaps else None
+    if legacy is None:
+        if consumed_paths is not None:
+            consumed_paths.add(path)
+        return None, False, None
+    if not _is_journal_owned_legacy_snapshot(legacy):
+        return legacy, False, None
+    already_consumed = consumed_paths is not None and path in consumed_paths
+    if consumed_paths is not None:
+        consumed_paths.add(path)
+    if already_consumed:
+        return legacy, False, None
+    return legacy, legacy.starred, legacy.note
+
+
+def _absorb_legacy_attachments(
+    items: Iterable[tuple[str, JournalMedia | None]],
     *,
     entry_ts: datetime,
     legacy_snaps: Mapping[str, _LegacySnapshot] | None,
     consumed_paths: set[str] | None,
 ) -> tuple[tuple[JournalMedia, ...], bool, list[str]]:
-    """Resolve legacy v1.1 ``snapshot_paths`` / ``snapshot_path`` into ``JournalMedia``."""
-    raw_paths = raw.get("snapshot_paths")
-    if raw_paths is None and isinstance(raw.get("snapshot_path"), str):
-        raw_paths = [raw.get("snapshot_path")]
-    if not isinstance(raw_paths, list):
-        return (), False, []
+    """Deduplicate, bound, and fold legacy v1.1 attachments into ``JournalMedia``."""
     media_items: list[JournalMedia] = []
     seen_paths: set[str] = set()
     inherited_starred = False
     inherited_notes: list[str] = []
-    for raw_p in raw_paths:
-        clean_p = opt_str(raw_p)
-        if clean_p is None or clean_p in seen_paths:
+    for path, explicit_media in items:
+        if path in seen_paths:
             continue
-        seen_paths.add(clean_p)
-        legacy = legacy_snaps.get(clean_p) if legacy_snaps is not None else None
-        if legacy is not None:
+        seen_paths.add(path)
+        legacy, snap_starred, snap_note = _absorb_legacy_snapshot(
+            path,
+            legacy_snaps=legacy_snaps,
+            consumed_paths=consumed_paths,
+        )
+        if explicit_media is not None:
+            media_items.append(explicit_media)
+        elif legacy is not None:
             media_items.append(legacy.to_journal_media())
-            # Only absorb journal-owned attachments; independent scheduled/manual snapshots
-            # keep their own timeline entry with original timestamp, phase, climate, and note.
-            if _is_journal_owned_legacy_snapshot(legacy):
-                already_consumed = consumed_paths is not None and clean_p in consumed_paths
-                if not already_consumed:
-                    inherited_starred = inherited_starred or legacy.starred
-                    if legacy.note:
-                        inherited_notes.append(legacy.note)
-                if consumed_paths is not None:
-                    consumed_paths.add(clean_p)
         else:
-            media_items.append(JournalMedia(file_path=clean_p, captured_at=entry_ts))
-            if consumed_paths is not None:
-                consumed_paths.add(clean_p)
+            media_items.append(JournalMedia(file_path=path, captured_at=entry_ts))
+        inherited_starred = inherited_starred or snap_starred
+        if snap_note:
+            inherited_notes.append(snap_note)
         if len(media_items) >= MAX_JOURNAL_SNAPSHOT_PATHS:
             break
     return tuple(media_items), inherited_starred, inherited_notes
@@ -452,25 +466,26 @@ def _parse_entry_media(
 ) -> tuple[tuple[JournalMedia, ...], bool, list[str]]:
     raw_media = raw.get("media")
     if isinstance(raw_media, list):
-        media_items: list[JournalMedia] = []
-        seen_paths: set[str] = set()
-        for item in raw_media:
-            parsed_m = journal_media_from_dict(item, fallback_captured_at=entry_ts)
-            if parsed_m is not None and parsed_m.file_path not in seen_paths:
-                seen_paths.add(parsed_m.file_path)
-                media_items.append(parsed_m)
-                if consumed_paths is not None:
-                    legacy = (
-                        legacy_snaps.get(parsed_m.file_path) if legacy_snaps is not None else None
-                    )
-                    if legacy is None or _is_journal_owned_legacy_snapshot(legacy):
-                        consumed_paths.add(parsed_m.file_path)
-                if len(media_items) >= MAX_JOURNAL_SNAPSHOT_PATHS:
-                    break
-        if media_items:
-            return tuple(media_items), False, []
-    return _parse_legacy_snapshot_paths(
-        raw,
+        media_result = _absorb_legacy_attachments(
+            (
+                (parsed_m.file_path, parsed_m)
+                for item in raw_media
+                if (parsed_m := journal_media_from_dict(item, fallback_captured_at=entry_ts))
+                is not None
+            ),
+            entry_ts=entry_ts,
+            legacy_snaps=legacy_snaps,
+            consumed_paths=consumed_paths,
+        )
+        if media_result[0]:
+            return media_result
+    raw_paths = raw.get("snapshot_paths")
+    if raw_paths is None and isinstance(raw.get("snapshot_path"), str):
+        raw_paths = [raw.get("snapshot_path")]
+    if not isinstance(raw_paths, list):
+        return (), False, []
+    return _absorb_legacy_attachments(
+        ((clean_p, None) for raw_p in raw_paths if (clean_p := opt_str(raw_p)) is not None),
         entry_ts=entry_ts,
         legacy_snaps=legacy_snaps,
         consumed_paths=consumed_paths,
@@ -478,7 +493,7 @@ def _parse_entry_media(
 
 
 def journal_entry_from_dict(
-    raw: Any,
+    raw: object,
     *,
     fallback_idx: int,
     legacy_snaps: Mapping[str, _LegacySnapshot] | None = None,
@@ -492,10 +507,8 @@ def journal_entry_from_dict(
     if ts is None or phase is None:
         return None
     tags = _parse_entry_tags(raw)
-    raw_text = opt_str(raw.get("text"))
-    text = raw_text[:MAX_JOURNAL_TEXT_LENGTH] if raw_text is not None else ""
-    raw_body = opt_str(raw.get("body"))
-    body = raw_body[:MAX_JOURNAL_BODY_LENGTH] if raw_body is not None else None
+    text = _opt_bounded_str(raw.get("text"), MAX_JOURNAL_TEXT_LENGTH) or ""
+    body = _opt_bounded_str(raw.get("body"), MAX_JOURNAL_BODY_LENGTH)
     ai_metadata = ai_metadata_from_dict(raw.get("ai_metadata"))
     trichome_reading = trichome_reading_from_dict(raw.get("trichome_reading"))
     raw_cids = raw.get("burped_container_ids")
@@ -510,13 +523,13 @@ def journal_entry_from_dict(
         legacy_snaps=legacy_snaps,
         consumed_paths=consumed_paths,
     )
-    starred = bool(raw.get("starred", False)) or inherited_starred
+    starred = (raw.get("starred") is True) or inherited_starred
 
     # Preserve distinct legacy snapshot captions when folding snapshots into their linked note.
     for snap_note in inherited_notes:
         if snap_note != text and (body is None or snap_note not in body):
             merged_body = f"{body}\n\n{snap_note}" if body else snap_note
-            body = merged_body[:MAX_JOURNAL_BODY_LENGTH]
+            body = merged_body[:MAX_JOURNAL_BODY_LENGTH].rstrip()
 
     has_content = bool(
         text
@@ -550,44 +563,40 @@ def journal_entry_from_dict(
     )
 
 
-def _deserialize_and_migrate_run_journal(
+def _parse_legacy_snapshots(raw_legacy_snapshots: object) -> dict[str, _LegacySnapshot]:
+    """Parse deduplicated v1.1 snapshots in insertion order keyed by ``file_path``."""
+    legacy_by_path: dict[str, _LegacySnapshot] = {}
+    if not isinstance(raw_legacy_snapshots, list):
+        return legacy_by_path
+    for item in raw_legacy_snapshots:
+        snap = _legacy_snapshot_from_dict(item)
+        if snap is not None and snap.file_path not in legacy_by_path:
+            legacy_by_path[snap.file_path] = snap
+    return legacy_by_path
+
+
+def _append_migrated_v1_1_entries(
+    entries: list[RunJournalEntry],
     *,
-    raw_journal: Any,
-    raw_legacy_snapshots: Any,
-    has_legacy_snapshots_key: bool,
+    legacy_by_path: Mapping[str, _LegacySnapshot],
+    consumed_paths: set[str],
     phases: Sequence[PhaseRecord],
     run_started_at: datetime | None,
-) -> list[RunJournalEntry]:
-    """Deserialize journal entries and losslessly fold v1.1 snapshots and phase rows."""
-    legacy_list: list[_LegacySnapshot] = []
-    legacy_by_path: dict[str, _LegacySnapshot] = {}
-    if isinstance(raw_legacy_snapshots, list):
-        for item in raw_legacy_snapshots:
-            snap = _legacy_snapshot_from_dict(item)
-            if snap is not None and snap.file_path not in legacy_by_path:
-                legacy_list.append(snap)
-                legacy_by_path[snap.file_path] = snap
-
-    consumed_paths: set[str] = set()
-    entries: list[RunJournalEntry] = []
-    if isinstance(raw_journal, list):
-        for idx, item in enumerate(raw_journal, start=1):
-            parsed = journal_entry_from_dict(
-                item,
-                fallback_idx=idx,
-                legacy_snaps=legacy_by_path if legacy_by_path else None,
-                consumed_paths=consumed_paths,
-            )
-            if parsed is not None:
-                entries.append(parsed)
+) -> None:
+    """Fold unconsumed v1.1 snapshots and phase rows into ``entries`` without overwriting edits."""
+    existing_ids = {item.entry_id for item in entries}
 
     # Fold standalone v1.1 snapshots into full editable/deletable journal entries.
-    for snap in legacy_list:
-        if snap.file_path in consumed_paths:
+    for path, snap in legacy_by_path.items():
+        if path in consumed_paths:
             continue
+        snap_id = _deterministic_migrated_id("snap", path)
+        if snap_id in existing_ids:
+            continue
+        existing_ids.add(snap_id)
         entries.append(
             RunJournalEntry(
-                entry_id=_deterministic_migrated_id("snap", snap.file_path),
+                entry_id=snap_id,
                 timestamp_utc=snap.captured_at,
                 run_day=snap.run_day,
                 phase=snap.phase,
@@ -603,44 +612,84 @@ def _deserialize_and_migrate_run_journal(
         )
 
     # One-time migration of legacy v1.1 phase_history rows into editable phase_change entries.
-    if has_legacy_snapshots_key and phases:
-        existing_ids = {item.entry_id for item in entries}
-        anchor = run_started_at or phases[0].started_at
-        for ph in phases:
-            ph_id = _deterministic_migrated_id("ph", f"{ph.phase}:{ph.started_at.isoformat()}")
-            if ph_id in existing_ids:
-                continue
-            entries.append(
-                RunJournalEntry(
-                    entry_id=ph_id,
-                    timestamp_utc=ph.started_at,
-                    run_day=days_since(anchor, ph.started_at),
-                    phase=ph.phase,
-                    phase_day=1,
-                    tags=(JOURNAL_TAG_PHASE_CHANGE,),
-                    text=ph.custom_recipe_name or "",
-                )
+    if not phases:
+        return
+    anchor = run_started_at or phases[0].started_at
+    for ph in phases:
+        ph_id = _deterministic_migrated_id("ph", f"{ph.phase}:{ph.started_at.isoformat()}")
+        if ph_id in existing_ids:
+            continue
+        existing_ids.add(ph_id)
+        entries.append(
+            RunJournalEntry(
+                entry_id=ph_id,
+                timestamp_utc=ph.started_at,
+                run_day=days_since(anchor, ph.started_at),
+                phase=ph.phase,
+                phase_day=1,
+                tags=(JOURNAL_TAG_PHASE_CHANGE,),
+                text=ph.custom_recipe_name or "",
             )
+        )
 
-    if has_legacy_snapshots_key:
-        migrated_user_count = sum(
-            1
-            for entry in entries
-            if not entry.is_bare_scheduled_snapshot()
-            and JOURNAL_TAG_PHASE_CHANGE not in entry.tags
-            and not is_migrated_legacy_snapshot(entry)
-        )
-        migrated_phase_count = sum(1 for entry in entries if JOURNAL_TAG_PHASE_CHANGE in entry.tags)
-        return bound_run_journal(
-            entries,
-            max_user_entries=max(MAX_JOURNAL_ENTRIES_PER_RUN, migrated_user_count),
-            max_phase_entries=max(MAX_PHASE_CHANGE_ENTRIES_PER_RUN, migrated_phase_count),
-        )
-    return bound_run_journal(entries)
+
+def _deserialize_and_migrate_run_journal(
+    *,
+    raw_journal: object,
+    raw_legacy_snapshots: object,
+    has_legacy_snapshots_key: bool,
+    phases: Sequence[PhaseRecord],
+    run_started_at: datetime | None,
+) -> list[RunJournalEntry]:
+    """Deserialize journal entries and losslessly fold v1.1 snapshots and phase rows."""
+    legacy_by_path = (
+        _parse_legacy_snapshots(raw_legacy_snapshots) if has_legacy_snapshots_key else {}
+    )
+    consumed_paths: set[str] | None = set() if has_legacy_snapshots_key else None
+    entries: list[RunJournalEntry] = []
+    if isinstance(raw_journal, list):
+        for idx, item in enumerate(raw_journal, start=1):
+            parsed = journal_entry_from_dict(
+                item,
+                fallback_idx=idx,
+                legacy_snaps=legacy_by_path or None,
+                consumed_paths=consumed_paths,
+            )
+            if parsed is not None:
+                entries.append(parsed)
+
+    if consumed_paths is None:
+        return bound_run_journal(entries)
+
+    _append_migrated_v1_1_entries(
+        entries,
+        legacy_by_path=legacy_by_path,
+        consumed_paths=consumed_paths,
+        phases=phases,
+        run_started_at=run_started_at,
+    )
+    migrated_user_count = sum(
+        1
+        for entry in entries
+        if not entry.is_bare_scheduled_snapshot()
+        and JOURNAL_TAG_PHASE_CHANGE not in entry.tags
+        and not is_migrated_legacy_snapshot(entry)
+    )
+    migrated_phase_count = sum(1 for entry in entries if JOURNAL_TAG_PHASE_CHANGE in entry.tags)
+    return bound_run_journal(
+        entries,
+        max_user_entries=max(MAX_JOURNAL_ENTRIES_PER_RUN, migrated_user_count),
+        max_phase_entries=max(MAX_PHASE_CHANGE_ENTRIES_PER_RUN, migrated_phase_count),
+    )
 
 
 def run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
     """Serialize ``RunMetadata``."""
+    dry_yield = (
+        round(meta.dry_yield_grams, 2)
+        if is_finite_number(meta.dry_yield_grams) and meta.dry_yield_grams > 0.0
+        else None
+    )
     return {
         "run_name": meta.run_name,
         "cultivar": meta.cultivar,
@@ -648,13 +697,13 @@ def run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         "genetics_type": meta.genetics_type,
         "plant_count": meta.plant_count,
         "substrate_note": meta.substrate_note,
-        "dry_yield_grams": finite_optional_round(meta.dry_yield_grams, 2),
+        "dry_yield_grams": dry_yield,
         "expected_harvest_day": meta.expected_harvest_day,
         "harvest_slot_preference": harvest_slot_pref(meta.harvest_slot_preference),
     }
 
 
-def run_metadata_from_dict(raw: Any) -> RunMetadata:
+def run_metadata_from_dict(raw: object) -> RunMetadata:
     """Deserialize ``RunMetadata``."""
     if not isinstance(raw, dict):
         return RunMetadata()
@@ -671,8 +720,32 @@ def run_metadata_from_dict(raw: Any) -> RunMetadata:
     )
 
 
+def _parse_phase_history(raw: object) -> list[PhaseRecord]:
+    if not isinstance(raw, list):
+        return []
+    return [rec for item in raw if (rec := phase_record_from_dict(item)) is not None]
+
+
+def _parse_timelapse_paths(raw: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw, dict):
+        return ()
+    cleaned: dict[str, str] = {}
+    for raw_k, raw_v in raw.items():
+        if (k_clean := opt_str(raw_k)) is not None and (v_clean := opt_str(raw_v)) is not None:
+            cleaned[k_clean] = v_clean
+    return tuple(sorted(cleaned.items()))
+
+
 def run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
     """Serialize an archived ``LastRunSummary`` into a fresh JSON-compatible dictionary."""
+    role_energy = {
+        role: round(kwh, 4)
+        for role, kwh in summary.role_energy_kwh
+        if role and is_finite_number(kwh) and kwh > 0.0
+    }
+    timelapse_paths = {
+        cam_id: rel_path for cam_id, rel_path in summary.timelapse_paths if cam_id and rel_path
+    }
     return {
         "run_id": summary.run_id,
         "run_number": max(1, int(summary.run_number)),
@@ -681,69 +754,37 @@ def run_summary_to_dict(summary: LastRunSummary) -> dict[str, Any]:
         "finished_at": dt_to_iso(summary.finished_at),
         "total_days": max(0, int(summary.total_days)),
         "flower_days": max(0, int(summary.flower_days)),
-        "total_energy_kwh": finite_round(summary.total_energy_kwh, 4),
+        "total_energy_kwh": max(0.0, finite_round(summary.total_energy_kwh, 4)),
         "electricity_price_per_kwh": finite_optional_round(summary.electricity_price_per_kwh, 4),
         "estimated_cost": finite_optional_round(summary.estimated_cost, 2),
         "currency": summary.currency,
         "average_stability_score": finite_optional_round(summary.average_stability_score, 2),
         "phase_history": [phase_record_to_dict(rec) for rec in summary.phase_history],
-        **(
-            {
-                "role_energy_kwh": {
-                    role: finite_round(kwh, 4)
-                    for role, kwh in summary.role_energy_kwh
-                    if role and kwh > 0.0
-                }
-            }
-            if summary.role_energy_kwh
-            else {}
-        ),
+        **({"role_energy_kwh": role_energy} if role_energy else {}),
         "drying_days": summary.drying_days,
         "drying_energy_kwh": finite_optional_round(summary.drying_energy_kwh, 4),
         "drying_finished_at": dt_to_iso(summary.drying_finished_at),
         "notes": summary.notes,
         "export_path": summary.export_path,
-        **(
-            {
-                "timelapse_paths": {
-                    cam_id: rel_path
-                    for cam_id, rel_path in summary.timelapse_paths
-                    if cam_id and rel_path
-                }
-            }
-            if summary.timelapse_paths
-            else {}
-        ),
+        **({"timelapse_paths": timelapse_paths} if timelapse_paths else {}),
         "journal": [journal_entry_to_dict(item) for item in sort_dedup_journal(summary.journal)],
     }
 
 
-def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary | None:
+def run_summary_from_dict(raw: object, *, fallback_number: int) -> LastRunSummary | None:
     """Deserialize an archived ``LastRunSummary`` (migrating legacy v1.1 snapshots if present)."""
     if not isinstance(raw, dict):
         return None
     finished_at = iso_to_dt(raw.get("finished_at"))
     if finished_at is None:
         return None
-    raw_num = optional_non_negative_int(raw.get("run_number"))
-    run_number = max(1, raw_num) if raw_num is not None and raw_num > 0 else max(1, fallback_number)
+    raw_num = optional_positive_int(raw.get("run_number"))
+    run_number = raw_num if raw_num is not None else max(1, fallback_number)
     run_id = opt_str(raw.get("run_id")) or f"run-{run_number:03d}"
     started_at = iso_to_dt(raw.get("started_at"))
-    phases: list[PhaseRecord] = []
-    raw_phases = raw.get("phase_history")
-    if isinstance(raw_phases, list):
-        for item in raw_phases:
-            rec = phase_record_from_dict(item)
-            if rec is not None:
-                phases.append(rec)
-    raw_tl_paths = raw.get("timelapse_paths")
-    tl_pairs: tuple[tuple[str, str], ...] = ()
-    if isinstance(raw_tl_paths, dict):
-        tl_pairs = tuple(
-            (k_clean, v_clean)
-            for k, v in sorted(raw_tl_paths.items())
-            if (k_clean := opt_str(k)) is not None and (v_clean := opt_str(v)) is not None
-        )
+    phases = _parse_phase_history(raw.get("phase_history"))
+    raw_stability = optional_float(raw.get("average_stability_score"))
+    avg_stability = min(100.0, max(0.0, raw_stability)) if raw_stability is not None else None
     journal_entries = _deserialize_and_migrate_run_journal(
         raw_journal=raw.get("journal"),
         raw_legacy_snapshots=raw.get("snapshots"),
@@ -756,7 +797,7 @@ def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary |
         total_days=non_negative_int(raw.get("total_days")),
         flower_days=non_negative_int(raw.get("flower_days")),
         total_energy_kwh=non_negative_float(raw.get("total_energy_kwh")),
-        average_stability_score=optional_float(raw.get("average_stability_score")),
+        average_stability_score=avg_stability,
         run_id=run_id,
         run_number=run_number,
         metadata=run_metadata_from_dict(raw.get("metadata")),
@@ -771,13 +812,13 @@ def run_summary_from_dict(raw: Any, *, fallback_number: int) -> LastRunSummary |
         drying_finished_at=iso_to_dt(raw.get("drying_finished_at")),
         notes=opt_str(raw.get("notes")),
         export_path=opt_str(raw.get("export_path")),
-        timelapse_paths=tl_pairs,
+        timelapse_paths=_parse_timelapse_paths(raw.get("timelapse_paths")),
         journal=tuple(journal_entries),
     )
 
 
 def parse_run_collections(
-    raw: dict[str, Any],
+    raw: Mapping[str, Any],
     *,
     run_started_at: datetime | None = None,
 ) -> tuple[
@@ -795,13 +836,7 @@ def parse_run_collections(
         if len(run_history) > MAX_RUN_HISTORY:
             run_history = run_history[-MAX_RUN_HISTORY:]
 
-    raw_phases = raw.get("current_run_phase_history")
-    phase_history = (
-        [rec for item in raw_phases if (rec := phase_record_from_dict(item)) is not None]
-        if isinstance(raw_phases, list)
-        else []
-    )
-
+    phase_history = _parse_phase_history(raw.get("current_run_phase_history"))
     current_journal = _deserialize_and_migrate_run_journal(
         raw_journal=raw.get("current_run_journal"),
         raw_legacy_snapshots=raw.get("current_run_snapshots"),
@@ -813,9 +848,8 @@ def parse_run_collections(
     return run_history, phase_history, current_journal
 
 
-def parse_run_counter(raw_counter: Any, run_history: list[LastRunSummary]) -> int:
+def parse_run_counter(raw_counter: object, run_history: Sequence[LastRunSummary]) -> int:
     """Deserialize the monotonic run counter, falling back above archived runs."""
-    default_counter = max((r.run_number for r in run_history), default=0) + 1
     if (num := optional_float(raw_counter)) is not None:
         return max(1, int(num))
-    return max(1, default_counter if run_history else 1)
+    return max(1, max((r.run_number for r in run_history), default=0) + 1)

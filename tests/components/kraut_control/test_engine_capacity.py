@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import sys
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -33,11 +34,20 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.engine.capacity import (
     CapacityTickSignals,
+    LungAssistCapacityInput,
     evaluate_capacity_diagnostics,
     is_appliance_oversized,
     is_exhaust_oversized,
+    reconcile_lung_assist_capacity,
 )
-from custom_components.kraut_control.engine.models import UnmetDemandCounters
+from custom_components.kraut_control.engine.cycle_guards import (
+    REASON_MIN_OFF_CYCLE_GUARD,
+    REASON_MIN_ON_CYCLE_GUARD,
+)
+from custom_components.kraut_control.engine.models import (
+    LimitedActuatorSummary,
+    UnmetDemandCounters,
+)
 from tools.simulate_climate import run_simulation
 
 from ._helpers import make_tick
@@ -687,3 +697,588 @@ def test_capacity_advisor_zero_cycles_dual_separation_and_realistic_lung_ratio()
         assist=LungRoomAssistContext(targets=dehum_targets, arbitration=arb_dehum),
     )
     assert dict(tend_rec.counters.saturation_active_seconds) == {"room_assist:dehumidifier": 1200.0}
+
+
+def _make_signals(
+    *,
+    commands: tuple[ActuatorCommand, ...] = (),
+    actuators: tuple[ActuatorStateSnapshot, ...] = (),
+    limited_actuators: tuple[LimitedActuatorSummary, ...] = (),
+    has_grow_metrics: bool = True,
+    is_lights_on: bool = True,
+    need_cooling: bool = False,
+    need_heating: bool = False,
+    need_drying: bool = False,
+    need_humidifying: bool = False,
+    temp_err: float = 0.0,
+    vpd_err: float = 0.0,
+    vpd_control_active: bool = False,
+    rh_excess: float = 0.0,
+    rh_deficit: float = 0.0,
+    can_vent_cool: bool = True,
+    can_vent_dry: bool = True,
+    exhaust_fan_saturated: bool = False,
+    exhaust_at_min_in_band: bool = False,
+    exhaust_above_baseline: bool = False,
+    exhaust_user_capped: bool = False,
+    circ_user_capped: bool = False,
+    light_user_capped: bool = False,
+    light_ppfd_saturated: bool = False,
+    light_thermal_dimming: bool = False,
+    tending_active: bool = False,
+    dt_seconds: float = 300.0,
+    now_utc: datetime | None = None,
+) -> CapacityTickSignals:
+    """Build a minimal ``CapacityTickSignals`` fixture for direct unit tests."""
+    return CapacityTickSignals(
+        commands=commands,
+        actuators=actuators,
+        limited_actuators=limited_actuators,
+        climate_conflict=None,
+        has_grow_metrics=has_grow_metrics,
+        is_lights_on=is_lights_on,
+        need_cooling=need_cooling,
+        need_heating=need_heating,
+        need_drying=need_drying,
+        need_humidifying=need_humidifying,
+        temp_err=temp_err,
+        vpd_err=vpd_err,
+        vpd_control_active=vpd_control_active,
+        rh_excess=rh_excess,
+        rh_deficit=rh_deficit,
+        can_vent_cool=can_vent_cool,
+        can_vent_dry=can_vent_dry,
+        exhaust_fan_saturated=exhaust_fan_saturated,
+        exhaust_at_min_in_band=exhaust_at_min_in_band,
+        exhaust_above_baseline=exhaust_above_baseline,
+        exhaust_user_capped=exhaust_user_capped,
+        circ_user_capped=circ_user_capped,
+        light_user_capped=light_user_capped,
+        light_ppfd_saturated=light_ppfd_saturated,
+        light_thermal_dimming=light_thermal_dimming,
+        tending_active=tending_active,
+        dt_seconds=dt_seconds,
+        now_utc=now_utc,
+    )
+
+
+def test_oversizing_helpers_non_finite_warmup_and_exhaust_unmet_consistency() -> None:
+    """Oversizing helpers fail closed on non-finite/sub-warmup inputs and match live exhaust."""
+    short_rl = RoleLoadCounters(demand_hours=2.0, cycles=8, cycle_guard_hits=10)
+    for bad_obs in (0.0, -50.0, float("nan"), float("inf"), float("-inf"), 167.9):
+        assert is_appliance_oversized(short_rl, observed_hours=bad_obs) is False
+    assert is_appliance_oversized(short_rl, observed_hours=DEFAULT_OVERSIZING_WARMUP_HOURS) is True
+
+    # Division-by-zero / non-finite demand_hours or overshoot_hours never raise or trigger
+    for bad_val in (0.0, -5.0, float("nan"), float("inf")):
+        assert (
+            is_appliance_oversized(
+                RoleLoadCounters(demand_hours=bad_val, cycles=100, cycle_guard_hits=50),
+                observed_hours=200.0,
+            )
+            is False
+        )
+        assert (
+            is_appliance_oversized(
+                RoleLoadCounters(idle_overshoot_hours=bad_val),
+                observed_hours=200.0,
+            )
+            is False
+        )
+    assert (
+        is_appliance_oversized(
+            RoleLoadCounters(idle_overshoot_hours=25.2),
+            observed_hours=DEFAULT_OVERSIZING_WARMUP_HOURS,
+        )
+        is True
+    )
+
+    pinned_exh = RoleLoadCounters(lights_on_hours=90.0, lights_on_min_hours=81.0)
+    assert is_exhaust_oversized(pinned_exh, observed_hours=DEFAULT_OVERSIZING_WARMUP_HOURS) is True
+    for bad_obs in (0.0, -10.0, float("nan"), float("inf"), 167.9):
+        assert is_exhaust_oversized(pinned_exh, observed_hours=bad_obs) is False
+    for bad_lit in (0.0, -10.0, float("nan"), float("inf"), 71.9):
+        assert (
+            is_exhaust_oversized(
+                RoleLoadCounters(lights_on_hours=bad_lit, lights_on_min_hours=70.0),
+                observed_hours=200.0,
+            )
+            is False
+        )
+    for bad_metric in (float("nan"), float("inf"), float("-inf")):
+        assert (
+            is_exhaust_oversized(
+                RoleLoadCounters(
+                    lights_on_hours=100.0, lights_on_min_hours=95.0, saturated_hours=bad_metric
+                ),
+                observed_hours=200.0,
+            )
+            is False
+        )
+        assert (
+            is_exhaust_oversized(
+                RoleLoadCounters(lights_on_hours=100.0, lights_on_min_hours=bad_metric),
+                observed_hours=200.0,
+            )
+            is False
+        )
+        assert (
+            is_exhaust_oversized(pinned_exh, observed_hours=200.0, unmet_cool_pct=bad_metric)
+            is False
+        )
+        assert (
+            is_exhaust_oversized(pinned_exh, observed_hours=200.0, unmet_dehum_pct=bad_metric)
+            is False
+        )
+    assert is_exhaust_oversized(pinned_exh, observed_hours=200.0, unmet_dehum_pct=5.0) is False
+
+    # Live exhaust capacity diagnostics must also suppress idle_overshoot when unmet demand >= 5%
+    counters_with_unmet = PersistentCounters(
+        unmet_demand=UnmetDemandCounters(observed_hours=200.0, unmet_cooling_hours=12.0),
+        role_load=(
+            (
+                ActuatorRole.EXHAUST_FAN.value,
+                RoleLoadCounters(lights_on_hours=100.0, lights_on_min_hours=95.0),
+            ),
+        ),
+    )
+    out_unmet = evaluate_capacity_diagnostics(
+        counters_with_unmet,
+        _make_signals(
+            commands=(ActuatorCommand("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=25.0),),
+            exhaust_at_min_in_band=True,
+        ),
+    )
+    assert "exhaust_fan" not in dict(out_unmet.capacity_states)
+
+
+def test_capacity_diagnostics_non_finite_inputs_overflow_and_caps() -> None:
+    """Non-finite dt/errors/counters never poison role_load, timers, or capacity states."""
+    prev_sat = (
+        ("heater", 1800.0),
+        ("room_assist:cooler", 1200.0),
+        ("", 500.0),
+        ("bad_inf", float("inf")),
+        ("bad_nan", float("nan")),
+    )
+    # 1) Non-finite / negative dt_seconds adds zero hours, preserves finite timers, drops corrupt keys
+    for bad_dt in (float("nan"), float("inf"), float("-inf"), -300.0, 0.0):
+        out = evaluate_capacity_diagnostics(
+            PersistentCounters(
+                unmet_demand=UnmetDemandCounters(observed_hours=10.0),
+                role_load=(
+                    ("heater", RoleLoadCounters(demand_hours=1.5, cycles=-3, cycle_guard_hits=-2)),
+                    ("empty_role", RoleLoadCounters()),
+                ),
+                saturation_active_seconds=prev_sat,
+            ),
+            _make_signals(
+                commands=(
+                    ActuatorCommand("switch.heat", ActuatorRole.HEATER, True),
+                    ActuatorCommand("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),
+                ),
+                actuators=(
+                    ActuatorStateSnapshot("switch.heat", ActuatorRole.HEATER, True),
+                    ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+                ),
+                need_heating=True,
+                temp_err=-2.0,
+                dt_seconds=bad_dt,
+            ),
+        )
+        loads = dict(out.role_load)
+        assert loads["heater"].demand_hours == pytest.approx(1.5)
+        assert loads["heater"].saturated_hours == 0.0
+        assert loads["heater"].cycles == 0
+        assert loads["heater"].cycle_guard_hits == 0
+        assert "empty_role" not in loads
+        sats = dict(out.saturation_active_seconds)
+        assert sats == {"heater": 1800.0, "room_assist:cooler": 1200.0}
+        assert dict(out.capacity_states)["heater"] == "at_capacity"
+
+    # 2) Non-finite errors never trigger saturation or overshoot; overflow stays finite
+    out_inf = evaluate_capacity_diagnostics(
+        PersistentCounters(
+            role_load=(
+                ("heater", RoleLoadCounters(demand_hours=float("nan"))),
+                ("cooler", RoleLoadCounters(demand_hours=sys.float_info.max)),
+            ),
+            saturation_active_seconds=(("heater", 1800.0), ("cooler", 1800.0)),
+        ),
+        _make_signals(
+            commands=(
+                ActuatorCommand(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    True,
+                    reason_key=REASON_MIN_ON_CYCLE_GUARD,
+                ),
+                ActuatorCommand("switch.cool", ActuatorRole.COOLER, True),
+                ActuatorCommand("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),
+            ),
+            actuators=(
+                ActuatorStateSnapshot("switch.heat", ActuatorRole.HEATER, True),
+                ActuatorStateSnapshot("switch.cool", ActuatorRole.COOLER, True),
+                ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 100.0),
+            ),
+            need_cooling=True,
+            need_drying=True,
+            temp_err=float("inf"),
+            rh_excess=float("inf"),
+            vpd_err=float("-inf"),
+            vpd_control_active=True,
+            exhaust_fan_saturated=True,
+            dt_seconds=1e308,
+        ),
+    )
+    loads_inf = dict(out_inf.role_load)
+    assert "heater" not in loads_inf or loads_inf["heater"].idle_overshoot_hours == 0.0
+    assert loads_inf["cooler"].demand_hours == sys.float_info.max
+    assert loads_inf["cooler"].saturated_hours == 0.0
+    assert "exhaust_fan" not in dict(out_inf.capacity_states)
+    assert "cooler" not in dict(out_inf.capacity_states)
+
+    # 3) Relevant user limit on binary appliance reports user_limited & suppresses saturation;
+    #    light_user_capped suppresses light_ppfd_saturated even without limited_actuators entry.
+    out_limited = evaluate_capacity_diagnostics(
+        PersistentCounters(saturation_active_seconds=(("heater", 1800.0),)),
+        _make_signals(
+            commands=(
+                ActuatorCommand("switch.heat", ActuatorRole.HEATER, True),
+                ActuatorCommand("light.led", ActuatorRole.GROW_LIGHT, True, level_pct=80.0),
+            ),
+            actuators=(
+                ActuatorStateSnapshot("switch.heat", ActuatorRole.HEATER, True),
+                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0),
+            ),
+            limited_actuators=(
+                LimitedActuatorSummary(
+                    role=ActuatorRole.HEATER,
+                    actuator_id="switch.heat",
+                    kind="user_max",
+                    unconstrained_pct=100.0,
+                    applied_pct=50.0,
+                    relevant=True,
+                ),
+            ),
+            need_heating=True,
+            temp_err=-2.0,
+            light_ppfd_saturated=True,
+            light_user_capped=True,
+            dt_seconds=300.0,
+        ),
+    )
+    cap_limited = dict(out_limited.capacity_states)
+    assert cap_limited["heater"] == "user_limited"
+    assert "grow_light" not in cap_limited
+    assert dict(out_limited.role_load)["grow_light"].saturated_hours == 0.0
+    assert dict(out_limited.role_load)["grow_light"].user_capped_hours > 0.0
+
+
+def test_capacity_overrides_timed_exclusion_manual_hold_and_shared_entity() -> None:
+    """Exclusions, manual holds, and shared dual-mode entities never create phantom cycles."""
+    now = datetime(2026, 8, 1, 12, 0, tzinfo=UTC)
+    cest = timezone(timedelta(hours=2))
+
+    # 1) Active timed exclusion (with timezone offset) suppresses cycles, demand, guard hits,
+    #    overshoot state, and decays any prior saturation timer cleanly.
+    out_excl = evaluate_capacity_diagnostics(
+        PersistentCounters(
+            unmet_demand=UnmetDemandCounters(observed_hours=200.0),
+            role_load=(
+                ("heater", RoleLoadCounters(demand_hours=10.0, cycles=60, cycle_guard_hits=20)),
+            ),
+            saturation_active_seconds=(("heater", 1500.0),),
+        ),
+        _make_signals(
+            commands=(
+                ActuatorCommand(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    True,
+                    reason_key=REASON_MIN_OFF_CYCLE_GUARD,
+                ),
+                ActuatorCommand("fan.exh", ActuatorRole.EXHAUST_FAN, True, level_pct=100.0),
+            ),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    is_on=False,
+                    excluded=True,
+                    excluded_until=datetime(2026, 8, 1, 14, 10, tzinfo=cest),
+                ),
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    is_on=True,
+                    level_pct=100.0,
+                    excluded=True,
+                    excluded_until=None,
+                ),
+            ),
+            need_heating=True,
+            temp_err=-2.5,
+            exhaust_fan_saturated=True,
+            dt_seconds=300.0,
+            now_utc=now,
+        ),
+    )
+    heat_rl = dict(out_excl.role_load)["heater"]
+    assert heat_rl.cycles == 60
+    assert heat_rl.cycle_guard_hits == 20
+    assert heat_rl.demand_hours == pytest.approx(10.0)
+    assert dict(out_excl.saturation_active_seconds)["heater"] < 1500.0
+    assert dict(out_excl.capacity_states) == {}
+    assert "exhaust_fan" not in dict(out_excl.role_load)
+
+    # 2) Expired timed exclusion at exact boundary (excluded_until == now) resumes counting;
+    #    stale future excluded_until with excluded=False never blocks; P0 OFF bypasses exclusion.
+    out_expired = evaluate_capacity_diagnostics(
+        PersistentCounters(),
+        _make_signals(
+            commands=(
+                ActuatorCommand("switch.heat", ActuatorRole.HEATER, True),
+                ActuatorCommand("switch.dehum", ActuatorRole.DEHUMIDIFIER, True),
+                ActuatorCommand(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    False,
+                    priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                    reason_key="emergency_thermal_shutoff",
+                ),
+            ),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    is_on=False,
+                    excluded=True,
+                    excluded_until=datetime(2026, 8, 1, 12, 0),  # naive == now
+                ),
+                ActuatorStateSnapshot(
+                    "switch.dehum",
+                    ActuatorRole.DEHUMIDIFIER,
+                    is_on=False,
+                    excluded=False,
+                    excluded_until=now + timedelta(minutes=30),
+                ),
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    is_on=True,
+                    excluded=True,
+                    excluded_until=None,
+                ),
+            ),
+            light_thermal_dimming=True,
+            dt_seconds=300.0,
+            now_utc=now,
+        ),
+    )
+    loads_exp = dict(out_expired.role_load)
+    assert loads_exp["heater"].cycles == 1
+    assert loads_exp["dehumidifier"].cycles == 1
+    assert loads_exp["grow_light"].thermal_dimming_hours > 0.0
+    assert loads_exp["grow_light"].demand_hours == 0.0
+
+    # 3) Active manual hold suppresses P3 commands (no phantom cycles) while P1 bypasses hold
+    out_hold = evaluate_capacity_diagnostics(
+        PersistentCounters(),
+        _make_signals(
+            commands=(
+                ActuatorCommand(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    True,
+                    priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                ),
+                ActuatorCommand(
+                    "switch.dehum",
+                    ActuatorRole.DEHUMIDIFIER,
+                    True,
+                    priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+                ),
+            ),
+            actuators=(
+                ActuatorStateSnapshot(
+                    "switch.heat",
+                    ActuatorRole.HEATER,
+                    is_on=False,
+                    manual_hold_until=now + timedelta(minutes=15),
+                ),
+                ActuatorStateSnapshot(
+                    "switch.dehum",
+                    ActuatorRole.DEHUMIDIFIER,
+                    is_on=False,
+                    manual_hold_until=now + timedelta(minutes=15),
+                ),
+            ),
+            dt_seconds=300.0,
+            now_utc=now,
+        ),
+    )
+    loads_hold = dict(out_hold.role_load)
+    assert "heater" not in loads_hold
+    assert loads_hold["dehumidifier"].cycles == 1
+
+    # 4) Shared dual-mode entity (same actuator_id for HEATER is_on=False & COOLER is_on=True):
+    #    staying ON in COOLER must NOT count phantom cycles from the HEATER snapshot.
+    out_shared = evaluate_capacity_diagnostics(
+        PersistentCounters(),
+        _make_signals(
+            commands=(
+                ActuatorCommand("climate.hvac", ActuatorRole.COOLER, True),
+                ActuatorCommand("climate.hvac", ActuatorRole.HEATER, False),
+            ),
+            actuators=(
+                ActuatorStateSnapshot("climate.hvac", ActuatorRole.COOLER, is_on=True),
+                ActuatorStateSnapshot("climate.hvac", ActuatorRole.HEATER, is_on=False),
+            ),
+            dt_seconds=300.0,
+            now_utc=now,
+        ),
+    )
+    assert dict(out_shared.role_load)["cooler"].cycles == 0
+    assert dict(out_shared.role_load)["cooler"].demand_hours > 0.0
+
+
+def test_reconcile_lung_assist_zero_dt_non_finite_and_multi_axis_kwl() -> None:
+    """Zero-dt keeps live at_capacity; non-finite inputs sanitize; dual KWL credits once."""
+    # 1) Zero-dt wakeup keeps live at_capacity on dedicated lung_room:cooler without adding hours
+    zero_dt_out = reconcile_lung_assist_capacity(
+        role_load=(),
+        saturation_active_seconds=(
+            ("room_assist:cooler", DEFAULT_APPLIANCE_SATURATION_SECONDS),
+            ("", 999.0),
+            ("bad_inf", float("inf")),
+        ),
+        capacity_states=(),
+        room_vent_relevant_limited=False,
+        inp=LungAssistCapacityInput(
+            heat_assisted=False,
+            cool_assisted=True,
+            hum_assisted=False,
+            dehum_assisted=False,
+            active_roles=frozenset({ActuatorRole.COOLER}),
+            req_heat=False,
+            req_cool=True,
+            req_hum=False,
+            req_dehum=False,
+            temp_err=1.2,
+            rh_excess=0.0,
+            rh_deficit=0.0,
+            vpd_err=0.0,
+            vpd_control_active=False,
+            room_vent_oob=False,
+            climate_conflict=None,
+            dt_seconds=0.0,
+            dt_obs_hours=0.0,
+        ),
+    )
+    assert dict(zero_dt_out.capacity_states)["lung_room:cooler"] == "at_capacity"
+    assert zero_dt_out.role_load == ()
+    assert dict(zero_dt_out.saturation_active_seconds) == {
+        "room_assist:cooler": DEFAULT_APPLIANCE_SATURATION_SECONDS
+    }
+
+    # 2) Non-finite dt_obs_hours (NaN/Inf/-1) and non-finite errors never poison role_load
+    for bad_dt_obs in (float("nan"), float("inf"), -0.5):
+        nan_out = reconcile_lung_assist_capacity(
+            role_load=(("lung_room:cooler", RoleLoadCounters(demand_hours=2.0)),),
+            saturation_active_seconds=(("room_assist:cooler", 1800.0),),
+            capacity_states=(),
+            room_vent_relevant_limited=False,
+            inp=LungAssistCapacityInput(
+                heat_assisted=False,
+                cool_assisted=True,
+                hum_assisted=False,
+                dehum_assisted=False,
+                active_roles=frozenset({ActuatorRole.COOLER}),
+                req_heat=False,
+                req_cool=True,
+                req_hum=False,
+                req_dehum=False,
+                temp_err=float("inf"),
+                rh_excess=float("nan"),
+                rh_deficit=0.0,
+                vpd_err=0.0,
+                vpd_control_active=False,
+                room_vent_oob=True,
+                climate_conflict=None,
+                dt_seconds=float("nan"),
+                dt_obs_hours=bad_dt_obs,
+            ),
+        )
+        assert dict(nan_out.role_load)["lung_room:cooler"].demand_hours == pytest.approx(2.0)
+        assert dict(nan_out.capacity_states) == {}
+
+    # 3) Dual KWL-assisted axes (cool + dehum) credit room_ventilation demand/saturation ONCE
+    #    and suppress rollback on both roles.
+    dual_kwl_out = reconcile_lung_assist_capacity(
+        role_load=(),
+        saturation_active_seconds=(
+            ("room_assist:cooler", 1600.0),
+            ("room_assist:dehumidifier", 1600.0),
+        ),
+        capacity_states=(),
+        room_vent_relevant_limited=False,
+        inp=LungAssistCapacityInput(
+            heat_assisted=False,
+            cool_assisted=True,
+            hum_assisted=False,
+            dehum_assisted=True,
+            active_roles=frozenset(),
+            req_heat=False,
+            req_cool=True,
+            req_hum=False,
+            req_dehum=True,
+            temp_err=1.0,
+            rh_excess=6.0,
+            rh_deficit=0.0,
+            vpd_err=0.0,
+            vpd_control_active=False,
+            room_vent_oob=False,
+            climate_conflict=None,
+            dt_seconds=300.0,
+            dt_obs_hours=0.1,
+        ),
+    )
+    vent_rl = dict(dual_kwl_out.role_load)["room_ventilation"]
+    assert vent_rl.demand_hours == pytest.approx(0.1)
+    assert vent_rl.saturated_hours == pytest.approx(0.1)
+    assert dict(dual_kwl_out.capacity_states)["room_ventilation"] == "at_capacity"
+    assert dual_kwl_out.suppress_unmet_rollback_roles == frozenset(
+        {ActuatorRole.COOLER, ActuatorRole.DEHUMIDIFIER}
+    )
+
+    # 4) Pre-existing user_limited on room_ventilation blocks KWL saturation and keeps user_limited
+    capped_kwl_out = reconcile_lung_assist_capacity(
+        role_load=(),
+        saturation_active_seconds=(("room_assist:cooler", 1800.0),),
+        capacity_states=(),
+        room_vent_relevant_limited=True,
+        inp=LungAssistCapacityInput(
+            heat_assisted=False,
+            cool_assisted=True,
+            hum_assisted=False,
+            dehum_assisted=False,
+            active_roles=frozenset(),
+            req_heat=False,
+            req_cool=True,
+            req_hum=False,
+            req_dehum=False,
+            temp_err=1.0,
+            rh_excess=0.0,
+            rh_deficit=0.0,
+            vpd_err=0.0,
+            vpd_control_active=False,
+            room_vent_oob=False,
+            climate_conflict=None,
+            dt_seconds=300.0,
+            dt_obs_hours=0.1,
+        ),
+    )
+    assert dict(capped_kwl_out.capacity_states)["room_ventilation"] == "user_limited"
+    assert dict(capped_kwl_out.role_load)["room_ventilation"].saturated_hours == 0.0
+    assert capped_kwl_out.suppress_unmet_rollback_roles == frozenset()
