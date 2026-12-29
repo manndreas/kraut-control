@@ -110,6 +110,7 @@ make brand-assets       # regenerate brand SVGs (docs/images/brand/) and banner/
 make brand-assets-check # verify generated brand SVGs and PNGs without writing (standalone; requires rsvg-convert + macOS font metrics)
 make simulate           # run the standalone 24h coupled Growbox + Lung-Room physics simulator (SIMULATE_ARGS optional)
 make screenshots        # regenerate README light/dark screenshots using SCREENSHOT_PYTHON (SCREENSHOT_ARGS optional)
+make screenshots-debug  # capture responsive & graded debug fixture shots into tmp/screenshots-debug/ (never touches docs/; SCREENSHOT_ARGS optional)
 ```
 
 `make sync` runs `format` **before** codegen and bundling so Biome import
@@ -249,42 +250,122 @@ make screenshots SCREENSHOT_ARGS="--theme dark --only dashboard-tent"
 .venv-screenshots/bin/python -m tools.capture_screenshots
 ```
 
-Optional CLI flags for tuning or fast local iteration:
+Optional CLI flags for tuning, responsive sweeps, or graded debug fixtures:
 
+- `--fixture NAME` / `--fixtures LIST`: select one equipment-level fixture
+  preset (`default`, `minimal`, `basic`, `degraded`, `full`) or a
+  comma-separated list for debug sweeps (default: `default`).
+- `--out-dir DIR`: override the desktop screenshot output directory (defaults to
+  `docs/images/screenshots/` only for `--fixture default`).
+- `--responsive-dir DIR`: capture responsive screenshots into `DIR` across all
+  six standard breakpoints and run the horizontal-overflow audit
+  (`scrollWidth <= clientWidth + 1` on `documentElement` and every visible
+  `kraut-control-*-card` `<ha-card>`).
+- `--breakpoints LIST`: comma-separated subset of responsive breakpoint labels
+  or pixel widths (`mobile-360` / `360`, `mobile-412` / `412`, `mobile-480` /
+  `480`, `tablet-768` / `768`, `tablet-1024` / `1024`, `desktop-1280` / `1280`;
+  requires `--responsive-dir`).
+- `--views SLUG`: restrict responsive capture to matching view slugs
+  (`overview`, `tent`, `secondary-tent`, `journal`, `devices`, `lung-room`,
+  `field-guide`, `settings`; repeatable or comma-separated; requires
+  `--responsive-dir`).
+- `--responsive-only`: skip desktop README screenshots and capture only into
+  `--responsive-dir` (cannot be combined with `--out-dir` or `--only`).
+- `--fail-on-overflow`: exit non-zero after completing the responsive audit if
+  any viewport/card reports horizontal overflow (requires `--responsive-dir`).
 - `--workers N`: parallel Playwright pages per theme (default `3`, clamped to
   `1..6`; use `1` on small CI runners).
 - `--theme {both,light,dark}`: restrict capture to a single theme (default
   `both`).
-- `--only PATTERN`: capture only matching screenshot base names (glob or
+- `--only PATTERN`: capture only matching desktop screenshot base names (glob or
   substring, repeatable or comma-separated, e.g.
   `--only dashboard-tent --only 'field-guide-*'`).
 - `--optimize-only`: run parallel lossless WebP re-optimization and dark-mode
   framing audit on existing files without starting Home Assistant.
 
+### Responsive & Graded Debug Fixtures (`make screenshots-debug`)
+
+For visual layout debugging across narrow mobile viewports and lower equipment
+tiers without ever touching tracked documentation assets, run:
+
+```bash
+make screenshots-debug
+# narrow to one fixture, theme, or view subset:
+make screenshots-debug SCREENSHOT_ARGS="--fixture minimal --theme dark --views tent,devices"
+make screenshots-debug SCREENSHOT_ARGS="--fixture degraded --breakpoints 360,768 --fail-on-overflow"
+```
+
+By default, `make screenshots-debug` writes git-ignored WebPs into
+`tmp/screenshots-debug/<fixture>/` across the 6 responsive breakpoints
+(`360`, `412`, `480`, `768`, `1024`, and `1280` px) and 4 debug fixtures:
+
+| Fixture | Tier | Growboxes & Equipment Included | Intended Debug Coverage |
+| --- | --- | --- | --- |
+| `default` | Full (docs) | *Flower Tent 1* (Late Flower, dual probes, full actuators, aux sensors, camera, Lung Room, irrigation, AI) + *Drying Tent 60/60* (2 curing jars) | Canonical 38 README/docs screenshots in `docs/images/screenshots/` |
+| `minimal` | Minimal | Single *Minimal Tent* (Early Veg, 1 temp/RH probe, exhaust fan, grow light, no carbon filter, no climate appliances/aux sensors/Lung Room/camera/irrigation) | Single-tent layout without Overview or Lung Room tabs; Setup Advisor prompts |
+| `basic` | Basic | Single *Veg Tent* (Late Veg, dual canopy/lower probes, exhaust + carbon filter, grow light, circulation fan, humidifier) | Mid-level vegetative setup with dual-probe stratification & humidifier |
+| `degraded` | Degraded | *Degraded Tent* (Early Flower, unavailable lower probe, open door sensor, active manual exhaust override) + *Standby Tent* (`advisor` mode) | Sensor-fault banners, manual override holds, advisor/shadow badges |
+| `full` | Full (debug) | Same full multi-tent + Lung Room + Irrigation + Camera + Curing + AI setup as `default` | Full-equipment responsive sweep under `tmp/` without touching `docs/` |
+
+**Protected documentation directory guardrail:** `tools/_screenshots/imaging.py`
+checks both `Path.resolve()` and `os.path.samefile()` across existing ancestors
+(blocking relative paths, symlinks, and case-insensitive aliases) and refuses
+before writing any file if `--responsive-dir` or any non-default fixture
+(`fixture != "default"`, or a multi-fixture `--fixtures` sweep) resolves to or
+inside `docs/images/screenshots/`.
+
+### Module Architecture & Execution Workflow
+
+`tools/capture_screenshots.py` is the slim CLI and Playwright orchestration
+entrypoint backed by the modular `tools/_screenshots/` package (with PEP 562
+`__getattr__` lazy re-exports so spawned `ProcessPoolExecutor` image workers and
+the `--run-demo-hass` child process do not eagerly import unrelated modules):
+
+- `tools/_screenshots/__init__.py`: package-level PEP 562 lazy re-exports.
+- `tools/_screenshots/fixtures.py`: typed `GrowboxFixtureSpec` / `FixturePreset`
+  profiles matching `const.py` & `bindings.py` schemas, plus the 6-breakpoint
+  responsive viewport and view matrices.
+- `tools/_screenshots/seeding.py`: isolated `TemporaryDirectory` demo config
+  staging, loopback-validated `_DemoClient` (HTTP/WS with bounded reads and
+  secret redaction), `O_NOFOLLOW` 64 KiB redacted log tail reading, flow/store/
+  Recorder seeding, and temporary `RELOAD_AFTER_UPDATE_DELAY = 0.2` patching
+  (with clean restore) so HA config-entry reloads complete deterministically.
+- `tools/_screenshots/imaging.py`: parallel lossless RGB WebP encoding, dark
+  bottom-margin framing audit, crop geometry helpers, `_OVERFLOW_CHECK_JS`
+  horizontal-overflow probe, and the `docs/images/screenshots/` path guardrail.
+
 What the workflow does:
 
-1. Resets runtime state inside [tools/demo_config/](../../tools/demo_config),
-   symlinks `custom_components/kraut_control` so the live repository code is
-   loaded, and copies the offline `demo_ai_task` fixture.
+1. Copies tracked read-only assets from
+   [tools/demo_config/](../../tools/demo_config) (`configuration.yaml` and
+   `hops_tent*.jpg`) into an isolated `TemporaryDirectory` staging directory,
+   symlinks `custom_components/kraut_control` so live repository code is loaded,
+   and copies the offline `demo_ai_task` fixture without ever modifying or
+   polluting `tools/demo_config/`.
 2. Starts Home Assistant locally bound strictly to loopback
    (`server_host: 127.0.0.1`, port `18123` — never LAN-exposed; enforced in both
    [tools/demo_config/configuration.yaml](../../tools/demo_config/configuration.yaml)
-   and [tools/capture_screenshots.py](../../tools/capture_screenshots.py)),
-   anchored to a fixed daytime timestamp via `time-machine` for deterministic
-   charts and light-cycle markers using the template/input mock entities in
+   and [tools/_screenshots/seeding.py](../../tools/_screenshots/seeding.py)),
+   temporarily shortens `homeassistant.config_entries.RELOAD_AFTER_UPDATE_DELAY`
+   to `0.2` s (restored on exit), and anchors wall-clock time to a fixed daytime
+   timestamp (`DEMO_FIXED_NOW`) via `time-machine` for deterministic charts and
+   light-cycle markers using the template/input mock entities in
    `configuration.yaml`.
-3. Completes onboarding and creates two demo growboxes (*Flower Tent 1* and
-   *Drying Tent 60/60*), a *Lung Room* subentry, an *Irrigation Zone* subentry
-   with reservoir sensors, and two *Curing container* subentries via the Home
-   Assistant REST flow APIs, then seeds realistic multi-phase journal history,
-   `60/60` drying equilibrium progress, and 24-hour Recorder sparklines.
-4. Captures 19 content-fitted views in **both** light and dark themes (`38`
-   `*-light.webp` / `*-dark.webp` files across dashboard, subview, Settings Hub,
-   Field Guide, and setup screens) into
-   [docs/images/screenshots/](../images/screenshots) via Playwright — measuring
-   true rendered Shadow-DOM bounds to avoid clipped cards or excess empty bottom
-   margins — and encodes them offline strictly **losslessly in full RGB WebP**
-   (`lossless=True`, `quality=90`, `method=6`) without palette quantization:
+3. Completes onboarding and creates the selected fixture's growboxes and
+   subentries via the Home Assistant REST flow APIs — for `default` / `full`,
+   *Flower Tent 1* and *Drying Tent 60/60*, a *Lung Room* subentry, an
+   *Irrigation Zone* subentry with reservoir sensors, and two *Curing container*
+   subentries — then seeds realistic multi-phase journal history, `60/60` drying
+   equilibrium progress, post-setup debug states (for `minimal`/`basic`/
+   `degraded`), and 24-hour Recorder sparklines.
+4. Captures 19 content-fitted desktop views (for `default`) and/or the
+   responsive breakpoint sweep in **both** light and dark themes (`38`
+   `*-light.webp` / `*-dark.webp` files in
+   [docs/images/screenshots/](../images/screenshots) for `make screenshots`) via
+   Playwright — measuring true rendered Shadow-DOM bounds to avoid clipped cards
+   or excess empty bottom margins — and encodes them offline strictly
+   **losslessly in full RGB WebP** (`lossless=True`, `quality=90`, `method=6`)
+   without palette quantization:
    `dashboard-overview`, `dashboard-tent`, `dashboard-camera`,
    `dashboard-irrigation`, `dashboard-drying`, `dashboard-lung-room`,
    `dashboard-settings`, `subview-devices`, `subview-journal`,
@@ -293,5 +374,6 @@ What the workflow does:
    `integration-overview`, `device-growbox`, `device-irrigation-zone`, and
    `setup-step1`.
 
-All Home Assistant runtime files generated inside `tools/demo_config/` (such
-as `.storage/`, `home-assistant_v2.db`, and logs) are git-ignored.
+All runtime files created during a run live inside an ephemeral temporary
+directory (and debug screenshots write under git-ignored `tmp/`), keeping
+`tools/demo_config/` and `docs/images/screenshots/` untouched during debug runs.
