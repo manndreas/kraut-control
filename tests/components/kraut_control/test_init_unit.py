@@ -313,9 +313,9 @@ async def test_teardown_runtime_stops_tracker_and_cancels_pending_store_on_error
     entry.add_to_hass(hass)
     store = KrautControlStore(hass, entry.entry_id)
     state = await store.async_load()
+    state.run_counter = 9
     store.async_delay_save(state, delay=300.0)
-    assert store._store._delay_handle is not None
-    assert store._store._unsub_final_write_listener is not None
+    assert store.is_closed is False
 
     tracker = MagicMock(spec=ManualOverrideTracker)
     domain_arbiter = MagicMock()
@@ -338,12 +338,18 @@ async def test_teardown_runtime_stops_tracker_and_cancels_pending_store_on_error
         "room_a", entry.entry_id, None
     )
     tracker.async_stop.assert_called_once_with()
-    assert store._store._delay_handle is None
-    assert store._store._unsub_final_write_listener is None
-    assert store._store._data is None
-    assert store._store._read_only is True
+    assert store.is_closed is True
 
-    # With persist_state=True, tracker.async_stop still runs on error and store stays writable.
+    # Triggering FINAL_WRITE or subsequent saves on the closed store must not persist to disk.
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+    await store.async_save(state)
+    store.async_delay_save(state, delay=0.0)
+    await hass.async_block_till_done()
+    reloaded = await KrautControlStore(hass, entry.entry_id).async_load()
+    assert reloaded.run_counter == 1
+
+    # With persist_state=True, tracker.async_stop still runs on error and store stays open.
     store_persist = KrautControlStore(hass, f"{entry.entry_id}_persist")
     coordinator.store = store_persist
     tracker.reset_mock()
@@ -355,7 +361,7 @@ async def test_teardown_runtime_stops_tracker_and_cancels_pending_store_on_error
             persist_state=True,
         )
     tracker.async_stop.assert_called_once_with()
-    assert store_persist._store._read_only is False
+    assert store_persist.is_closed is False
 
 
 async def test_failed_setup_disarms_delayed_store_save_and_preserves_original_error(
@@ -401,16 +407,18 @@ async def test_failed_setup_disarms_delayed_store_save_and_preserves_original_er
         await async_setup_entry(hass, _as_kc_entry(entry))
 
     assert len(captured_stores) == 1
-    raw_store = captured_stores[0]._store
-    assert raw_store._delay_handle is None
-    assert raw_store._unsub_final_write_listener is None
-    assert raw_store._data is None
-    assert raw_store._read_only is True
+    closed_store = captured_stores[0]
+    assert closed_store.is_closed is True
     assert not hasattr(entry, "runtime_data")
 
-    # Firing FINAL_WRITE after aborted setup must not trigger any disk write.
-    with patch.object(raw_store, "_async_write_data", new=AsyncMock()) as write_spy:
+    # Firing FINAL_WRITE or invoking saves after aborted setup must not write to disk.
+    with patch.object(closed_store._store, "_async_write_data", new=AsyncMock()) as write_spy:
         hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+        await hass.async_block_till_done()
+        await closed_store.async_save(await KrautControlStore(hass, entry.entry_id).async_load())
+        closed_store.async_delay_save(
+            await KrautControlStore(hass, entry.entry_id).async_load(), delay=0.0
+        )
         await hass.async_block_till_done()
     write_spy.assert_not_awaited()
 

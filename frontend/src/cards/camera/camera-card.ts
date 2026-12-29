@@ -68,7 +68,11 @@ import {
   SNAPSHOT_COOLDOWN_SECONDS,
   shouldPollCameraCard,
 } from "./helpers.ts";
-import { renderCameraCompareStage, renderCameraLiveStage } from "./render_stage.ts";
+import {
+  isNativeCameraStreamSupported,
+  renderCameraCompareStage,
+  renderCameraLiveStage,
+} from "./render_stage.ts";
 import { renderCameraLightbox, renderCameraRecentStrip } from "./render_strip.ts";
 import { CAMERA_CARD_STYLES } from "./styles.ts";
 
@@ -309,6 +313,7 @@ export class KrautControlCameraCard extends LitElement {
     _camLoadedEntityId: { state: true },
     _camErrorUrl: { state: true },
     _camStale: { state: true },
+    _nativeStreamFailed: { state: true },
     _pageHidden: { state: true },
     _capturing: { state: true },
     _cooldownSec: { state: true },
@@ -335,6 +340,7 @@ export class KrautControlCameraCard extends LitElement {
   declare private _camLoadedEntityId: string | null;
   declare private _camErrorUrl: string | null;
   declare private _camStale: boolean;
+  declare private _nativeStreamFailed: boolean;
   declare private _pageHidden: boolean;
   declare private _capturing: boolean;
   declare private _cooldownSec: number;
@@ -381,6 +387,7 @@ export class KrautControlCameraCard extends LitElement {
     this._camLoadedEntityId = null;
     this._camErrorUrl = null;
     this._camStale = false;
+    this._nativeStreamFailed = false;
     this._pageHidden = _isPageHidden();
     this._capturing = false;
     this._cooldownSec = 0;
@@ -465,6 +472,7 @@ export class KrautControlCameraCard extends LitElement {
     this._camLoadedEntityId = null;
     this._camErrorUrl = null;
     this._camStale = false;
+    this._nativeStreamFailed = false;
   }
 
   setConfig(config: CameraCardConfig): void {
@@ -670,10 +678,10 @@ export class KrautControlCameraCard extends LitElement {
 
   private _useNativeCameraStream(cam: CameraCardCameraItem | null): boolean {
     const data = this._widget.data;
-    if (!data?.found || !cam) return false;
+    if (!data?.found || !cam || this._nativeStreamFailed) return false;
     if (data.camera_view !== "live") return false;
     if (!_CAMERA_ENTITY_RE.test(cam.entity_id.trim())) return false;
-    return Boolean(customElements.get("ha-camera-stream"));
+    return isNativeCameraStreamSupported();
   }
 
   private _syncPollTimer(): void {
@@ -1181,6 +1189,12 @@ export class KrautControlCameraCard extends LitElement {
     }
   };
 
+  private _handleNativeStreamError = (entityId: string): void => {
+    if (entityId !== this._lastCameraEntityId || this._nativeStreamFailed) return;
+    this._nativeStreamFailed = true;
+    this._syncPollTimer();
+  };
+
   private _renderSkeleton(): TemplateResult {
     return html`
       <ha-card class="is-chrome-state">
@@ -1628,6 +1642,7 @@ export class KrautControlCameraCard extends LitElement {
                         failedCurrent,
                         hasFallback,
                       ),
+                    onNativeStreamError: () => this._handleNativeStreamError(activeCam.entity_id),
                   })
             }
             ${this._renderStageFullscreenBtn(data, activeCam, this._compareMode && hasCompare)}

@@ -202,17 +202,6 @@ def _attach_runtime_hooks(
     coordinator.async_start_listeners()
 
 
-def _cancel_pending_store_save(store: KrautControlStore) -> None:
-    """Disarm any queued ``Store`` delayed-write timer and final-write hook."""
-    # KrautControlStore wraps HA's Store without a cancel helper; disarm its timer,
-    # final-write bus listener, and buffered payload so failed setups never flush later.
-    raw_store = store._store
-    raw_store._data = None
-    raw_store._async_cleanup_delay_listener()
-    raw_store._async_cleanup_final_write_listener()
-    raw_store.make_read_only()
-
-
 async def _async_teardown_runtime(
     entry: KrautControlConfigEntry,
     *,
@@ -233,7 +222,7 @@ async def _async_teardown_runtime(
     finally:
         override_tracker.async_stop()
         if not persist_state:
-            _cancel_pending_store_save(coordinator.store)
+            coordinator.store.close()
 
 
 async def _async_unload_loaded_platforms(

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
@@ -2730,6 +2731,61 @@ async def test_store_delay_sanitization_callbacks_and_concurrent_saves(
     assert reloaded.run_counter == 3
     assert reloaded.current_run_metadata.run_name == "Latest"
     await store.async_remove()
+
+
+async def test_store_close_disarms_pending_saves_and_blocks_subsequent_writes(
+    hass: HomeAssistant,
+) -> None:
+    """``close()`` disarms queued delay/final-write saves and turns later writes into no-ops."""
+    # 1) Queued short-delay timer fires after close() without writing or raising.
+    timer_store = KrautControlStore(hass, "entry_close_timer")
+    assert timer_store.is_closed is False
+    initial = StoredGrowboxState(run_counter=1)
+    await timer_store.async_save(initial)
+
+    mutated = StoredGrowboxState(run_counter=99)
+    timer_store.async_delay_save(mutated, delay=0.0)
+    timer_store.close()
+    timer_store.close()  # Idempotent.
+    assert timer_store.is_closed is True
+    await asyncio.sleep(0)
+    await hass.async_block_till_done()
+
+    reloaded_timer = await KrautControlStore(hass, "entry_close_timer").async_load()
+    assert reloaded_timer.run_counter == 1
+
+    # 2) Queued long-delay save disarms cleanly when EVENT_HOMEASSISTANT_FINAL_WRITE fires.
+    final_store = KrautControlStore(hass, "entry_close_final_write")
+    await final_store.async_save(StoredGrowboxState(run_counter=2))
+    final_store.async_delay_save(StoredGrowboxState(run_counter=88), delay=300.0)
+    final_store.close()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+    await hass.async_block_till_done()
+
+    reloaded_final = await KrautControlStore(hass, "entry_close_final_write").async_load()
+    assert reloaded_final.run_counter == 2
+
+    # 3) Subsequent async_save() and async_delay_save() calls after close() are clean no-ops.
+    hook_calls = 0
+
+    def _on_save() -> None:
+        nonlocal hook_calls
+        hook_calls += 1
+
+    timer_store.set_on_save(_on_save)
+    with (
+        patch.object(timer_store._store, "async_save", new=AsyncMock()) as raw_save_mock,
+        patch.object(timer_store._store, "async_delay_save", new=MagicMock()) as raw_delay_mock,
+    ):
+        await timer_store.async_save(StoredGrowboxState(run_counter=77))
+        timer_store.async_delay_save(StoredGrowboxState(run_counter=66), delay=0.0)
+
+    raw_save_mock.assert_not_awaited()
+    raw_delay_mock.assert_not_called()
+    assert hook_calls == 0
+
+    await KrautControlStore(hass, "entry_close_timer").async_remove()
+    await KrautControlStore(hass, "entry_close_final_write").async_remove()
 
 
 def test_primitives_codec_parsing_bounds_and_normalization() -> None:

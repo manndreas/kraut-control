@@ -6,20 +6,15 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Final
 
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.components.climate import (
-    ATTR_HVAC_MODE,
-    ATTR_HVAC_MODES,
-    ATTR_MAX_TEMP,
-    ATTR_MIN_TEMP,
-    ATTR_TARGET_TEMP_HIGH,
-    ATTR_TARGET_TEMP_LOW,
-    ATTR_TARGET_TEMP_STEP,
-    SERVICE_SET_HVAC_MODE,
-    SERVICE_SET_TEMPERATURE,
+    ClimateEntityCapabilityAttribute,
     ClimateEntityFeature,
+    ClimateEntityStateAttribute,
+    ClimateService,
+    ClimateServiceArgument,
     HVACMode,
 )
-from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_TEMPERATURE,
@@ -135,8 +130,8 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         target = self._to_ha_temp(temp_c)
         if state is None:
             return target
-        min_t = attr_float(state, ATTR_MIN_TEMP)
-        max_t = attr_float(state, ATTR_MAX_TEMP)
+        min_t = attr_float(state, ClimateEntityCapabilityAttribute.MIN_TEMP)
+        max_t = attr_float(state, ClimateEntityCapabilityAttribute.MAX_TEMP)
         if min_t is not None and max_t is not None and max_t < min_t:
             return target
         # Keep exact entity bounds when clamping so rounding never pushes outside [min_t, max_t].
@@ -148,11 +143,15 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
 
     def _normalized_hvac_modes(self, state: State | None) -> frozenset[str] | None:
         """Return normalized lowercase ``hvac_modes`` from live state or entity registry."""
-        raw_modes: object = state.attributes.get(ATTR_HVAC_MODES) if state is not None else None
+        raw_modes: object = (
+            state.attributes.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
+            if state is not None
+            else None
+        )
         if not (isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes):
             reg_entry = er.async_get(self._hass).async_get(self._entity_id)
             if reg_entry is not None and isinstance(reg_entry.capabilities, Mapping):
-                raw_modes = reg_entry.capabilities.get(ATTR_HVAC_MODES)
+                raw_modes = reg_entry.capabilities.get(ClimateEntityCapabilityAttribute.HVAC_MODES)
         if isinstance(raw_modes, (list, tuple, set, frozenset)) and raw_modes:
             modes = frozenset(norm for m in raw_modes if (norm := str(m).strip().lower()))
             return modes or None
@@ -233,8 +232,8 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
             or not (supported_features(state) & ClimateEntityFeature.TARGET_TEMPERATURE)
         ):
             return None
-        min_t = attr_float(state, ATTR_MIN_TEMP)
-        max_t = attr_float(state, ATTR_MAX_TEMP)
+        min_t = attr_float(state, ClimateEntityCapabilityAttribute.MIN_TEMP)
+        max_t = attr_float(state, ClimateEntityCapabilityAttribute.MAX_TEMP)
         if min_t is not None and max_t is not None and max_t < min_t:
             return None
         setback_mode = self._effective_setback_mode(state, command)
@@ -257,7 +256,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         default_deadband = (
             _DEFAULT_TEMP_DEADBAND_F if self._is_fahrenheit() else _DEFAULT_TEMP_DEADBAND_C
         )
-        step = attr_float(state, ATTR_TARGET_TEMP_STEP)
+        step = attr_float(state, ClimateEntityCapabilityAttribute.TARGET_TEMP_STEP)
         if step is not None and step > 0.0:
             return max(default_deadband, step / 2.0)
         return default_deadband
@@ -285,11 +284,11 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         if state.state == HVACMode.HEAT or (
             not self._dual_mode and self._role is ActuatorRole.HEATER
         ):
-            return attr_float(state, ATTR_TARGET_TEMP_LOW)
+            return attr_float(state, ClimateEntityStateAttribute.TARGET_TEMP_LOW)
         if state.state == HVACMode.COOL or (
             not self._dual_mode and self._role is ActuatorRole.COOLER
         ):
-            return attr_float(state, ATTR_TARGET_TEMP_HIGH)
+            return attr_float(state, ClimateEntityStateAttribute.TARGET_TEMP_HIGH)
         return None
 
     def _read_preset_mode(self) -> str | None:
@@ -375,8 +374,8 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         if self._supports_hvac_mode(state, HVACMode.OFF):
             await self._hass.services.async_call(
                 CLIMATE_DOMAIN,
-                SERVICE_SET_HVAC_MODE,
-                {ATTR_ENTITY_ID: self._entity_id, ATTR_HVAC_MODE: HVACMode.OFF},
+                ClimateService.SET_HVAC_MODE,
+                {ATTR_ENTITY_ID: self._entity_id, ClimateServiceArgument.HVAC_MODE: HVACMode.OFF},
                 blocking=True,
                 context=self._new_context(expected_state=HVACMode.OFF),
             )
@@ -395,8 +394,11 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
             if needs_mode_exit:
                 await self._hass.services.async_call(
                     CLIMATE_DOMAIN,
-                    SERVICE_SET_HVAC_MODE,
-                    {ATTR_ENTITY_ID: self._entity_id, ATTR_HVAC_MODE: setback_mode},
+                    ClimateService.SET_HVAC_MODE,
+                    {
+                        ATTR_ENTITY_ID: self._entity_id,
+                        ClimateServiceArgument.HVAC_MODE: setback_mode,
+                    },
                     blocking=True,
                     context=ctx,
                 )
@@ -407,7 +409,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
                 setback_ha = self._clamped_ha_temp(post_state, idle_c)
             await self._hass.services.async_call(
                 CLIMATE_DOMAIN,
-                SERVICE_SET_TEMPERATURE,
+                ClimateService.SET_TEMPERATURE,
                 {ATTR_ENTITY_ID: self._entity_id, ATTR_TEMPERATURE: setback_ha},
                 blocking=True,
                 context=ctx,
@@ -435,8 +437,8 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         if not already_in_mode:
             await self._hass.services.async_call(
                 CLIMATE_DOMAIN,
-                SERVICE_SET_HVAC_MODE,
-                {ATTR_ENTITY_ID: self._entity_id, ATTR_HVAC_MODE: hvac_mode},
+                ClimateService.SET_HVAC_MODE,
+                {ATTR_ENTITY_ID: self._entity_id, ClimateServiceArgument.HVAC_MODE: hvac_mode},
                 blocking=True,
                 context=ctx,
             )
@@ -445,7 +447,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         if command_temp_c is not None and self._can_set_target_temp(state):
             await self._hass.services.async_call(
                 CLIMATE_DOMAIN,
-                SERVICE_SET_TEMPERATURE,
+                ClimateService.SET_TEMPERATURE,
                 {
                     ATTR_ENTITY_ID: self._entity_id,
                     ATTR_TEMPERATURE: self._clamped_ha_temp(state, command_temp_c),
