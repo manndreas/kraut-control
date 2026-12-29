@@ -19,18 +19,88 @@ import {
   makeJournalTimelineItem,
 } from "../fixtures/payloads.ts";
 import {
+  applyHaTheme,
+  assertTooltipClearance,
   assertZeroOverflow,
   mountInWrapper,
   nextFrame,
   rectsOverlap,
   setupBrowserSuite,
+  tipHitbox,
   waitForShadow,
 } from "./_helpers.ts";
 
 setupBrowserSuite();
 
+// Valid 1x1 transparent PNG so Chromium decodes blob URLs cleanly without triggering onerror races.
+const VALID_1X1_PNG_BYTES = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  ),
+  (ch) => ch.charCodeAt(0),
+);
+
 const fakeImageFetch = async () =>
-  new Response(new Blob(["fake-img"], { type: "image/png" }), { status: 200 });
+  new Response(new Blob([VALID_1X1_PNG_BYTES], { type: "image/png" }), { status: 200 });
+
+function mustShadow(host: HTMLElement): ShadowRoot {
+  const root = host.shadowRoot;
+  if (!root) {
+    throw new Error(`Expected shadowRoot on <${host.tagName.toLowerCase()}>`);
+  }
+  return root;
+}
+
+function mustQuery<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
+  const el = root.querySelector<T>(selector);
+  if (!el) {
+    throw new Error(`Expected element matching "${selector}"`);
+  }
+  return el;
+}
+
+function gridColumnCount(el: HTMLElement): number {
+  const cols = getComputedStyle(el).gridTemplateColumns.trim();
+  return cols && cols !== "none" ? cols.split(/\s+/).length : 0;
+}
+
+function assertTooltipNoOverlap(tipHost: HTMLElement, target: HTMLElement, context: string): void {
+  const halo = tipHitbox(tipHost);
+  const targetRect = target.getBoundingClientRect();
+  expect(targetRect.width, `${context}: target must be visible`).toBeGreaterThan(0);
+  expect(targetRect.height, `${context}: target must be visible`).toBeGreaterThan(0);
+  expect(
+    rectsOverlap(halo, targetRect, 0.5),
+    `${context}: tooltip 7px touch halo must not overlap adjacent control`,
+  ).toBe(false);
+}
+
+/**
+ * Verify all visible enabled controls in the Journal card meet WCAG 2.5.8 (`>= 24px`),
+ * accounting for `.jr-macro-seg::after` vertical touch-target expansion (`inset: -9px 0`).
+ */
+function assertJournalHitTargets(root: ShadowRoot, context: string): void {
+  for (const el of root.querySelectorAll<HTMLElement>("button, a[href], select")) {
+    if (el.hasAttribute("disabled")) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (el.classList.contains("jr-macro-seg")) {
+      const afterStyle = getComputedStyle(el, "::after");
+      const topInset = Number.parseFloat(afterStyle.top) || 0;
+      const bottomInset = Number.parseFloat(afterStyle.bottom) || 0;
+      const effectiveHeight = rect.height - topInset - bottomInset;
+      expect(
+        effectiveHeight,
+        `${context}: .jr-macro-seg effective hitbox height ${effectiveHeight.toFixed(1)}px < 24px`,
+      ).toBeGreaterThanOrEqual(24);
+      continue;
+    }
+    expect(
+      rect.height,
+      `${context}: <${el.tagName.toLowerCase()} class="${el.className}"> height ${rect.height.toFixed(1)}px < 24px`,
+    ).toBeGreaterThanOrEqual(24);
+  }
+}
 
 describe("kraut-control-journal-card browser layout & accessibility", () => {
   it("responds to @container width, zero overflow, and lightbox focus trap in real Chromium", async () => {
@@ -103,64 +173,78 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       card.hass = hass;
       await waitForShadow(card, '[data-toggle-edit-run="true"]');
 
-      const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      expect(haCard).not.toBeNull();
-      expect(getComputedStyle(haCard!).display).toBe("block");
-      expect(getComputedStyle(haCard!).overflow).toBe("visible");
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
+      expect(getComputedStyle(haCard).display).toBe("block");
+      expect(getComputedStyle(haCard).overflow).toBe("visible");
       const cardRect = card.getBoundingClientRect();
       expect(cardRect.width).toBeGreaterThanOrEqual(700);
       expect(cardRect.height).toBeGreaterThan(100);
-      expect(card.shadowRoot?.textContent || "").toContain(
-        "Canopy looks healthy in real Chromium.",
-      );
-      assertZeroOverflow(haCard!);
+      expect(root.textContent ?? "").toContain("Canopy looks healthy in real Chromium.");
+      assertZeroOverflow(haCard);
 
       // Photos tab switches to 4-column grid at 820px and 2-column grid at 360px
-      card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-filter="photos"]')?.click();
+      mustQuery<HTMLButtonElement>(root, 'button[data-filter="photos"]').click();
       await nextFrame(card);
-      const photoGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-photo-grid");
-      expect(photoGrid).not.toBeNull();
-      expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(4);
+      const photoGrid = mustQuery<HTMLElement>(root, ".jr-photo-grid");
+      expect(gridColumnCount(photoGrid)).toBe(4);
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-edit-run="true"]').click();
       await nextFrame(card);
-      const formGrid = card.shadowRoot?.querySelector<HTMLElement>(".jr-form-grid");
-      expect(formGrid).not.toBeNull();
-      expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+      const formGrid = mustQuery<HTMLElement>(root, ".jr-form-grid");
+      expect(gridColumnCount(formGrid)).toBe(2);
 
-      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')?.click();
-      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')?.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-calendar="true"]').click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-search="true"]').click();
       await nextFrame(card);
       wrapper.style.width = "360px";
       await nextFrame(card);
       expect(card.getBoundingClientRect().width).toBeLessThanOrEqual(365);
-      assertZeroOverflow(haCard!);
-      expect(getComputedStyle(formGrid!).gridTemplateColumns.split(" ").length).toBe(1);
-      expect(getComputedStyle(photoGrid!).gridTemplateColumns.split(" ").length).toBe(2);
+      assertZeroOverflow(haCard);
+      expect(gridColumnCount(formGrid)).toBe(1);
+      expect(gridColumnCount(photoGrid)).toBe(2);
 
       // Export drawer also fits cleanly at 360px with zero horizontal overflow
-      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')?.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-export="true"]').click();
       await nextFrame(card);
-      expect(card.shadowRoot?.querySelector('[data-export-panel="true"]')).not.toBeNull();
-      assertZeroOverflow(haCard!);
+      expect(root.querySelector('[data-export-panel="true"]')).not.toBeNull();
+      assertZeroOverflow(haCard);
 
-      const thumbBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-snap-idx="0"]');
-      expect(thumbBtn).not.toBeNull();
-      thumbBtn!.click();
+      const thumbBtn = mustQuery<HTMLButtonElement>(root, '[data-snap-idx="0"]');
+      thumbBtn.focus();
+      thumbBtn.click();
+      const lbDialog = await waitForShadow<HTMLElement>(card, ".jr-lightbox-dialog");
       await nextFrame(card);
-      const lbDialog = card.shadowRoot?.querySelector<HTMLElement>(".jr-lightbox-dialog");
-      expect(lbDialog).not.toBeNull();
+      const closeBtn = mustQuery<HTMLButtonElement>(lbDialog, '[data-close-lightbox="true"]');
+      expect(root.activeElement).toBe(closeBtn);
+      const lbImg = await waitForShadow<HTMLImageElement>(card, ".jr-lightbox-stage img");
+      expect(lbImg.src).toMatch(/^blob:/);
+      expect(lbDialog.querySelector('[data-lightbox-error="true"]')).toBeNull();
+
       const lbFocusables = Array.from(
-        lbDialog!.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"),
+        lbDialog.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"),
       );
       expect(lbFocusables.length).toBeGreaterThanOrEqual(2);
-      lbFocusables[lbFocusables.length - 1].focus();
+      const firstFocusable = lbFocusables[0];
+      const lastFocusable = lbFocusables[lbFocusables.length - 1];
+
+      // Forward Tab wraps last -> first; backward Shift+Tab wraps first -> last.
+      lastFocusable.focus();
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
       await nextFrame(card);
-      expect(card.shadowRoot?.activeElement).toBe(lbFocusables[0]);
+      expect(root.activeElement).toBe(firstFocusable);
+
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, cancelable: true }),
+      );
+      await nextFrame(card);
+      expect(root.activeElement).toBe(lastFocusable);
+
+      // Escape dismisses dialog and restores focus to the triggering thumbnail.
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
       await nextFrame(card);
-      expect(card.shadowRoot?.querySelector(".jr-lightbox-dialog")).toBeNull();
+      expect(root.querySelector(".jr-lightbox-dialog")).toBeNull();
+      expect(root.activeElement).toBe(thumbBtn);
     } finally {
       cleanup();
     }
@@ -295,18 +379,45 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       card.hass = createMockHass({
         payload,
         states: { "sensor.mc_status": { state: "optimal" } },
+        fetchWithAuth: fakeImageFetch,
       }).hass;
       await waitForShadow<HTMLElement>(card, '[data-multi-photo-strip="true"]');
       await nextFrame(card);
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+      mustQuery<HTMLButtonElement>(root, 'button[data-filter="photos"]').click();
       await waitForShadow<HTMLElement>(card, '[data-camera-tabs="true"]');
       await nextFrame(card);
       assertZeroOverflow(haCard);
+      expect(root.querySelectorAll(".jr-photo-card").length).toBe(2);
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>(".jr-photo-card")!.click();
+      // Camera tab narrows gallery to the selected camera while staying zero-overflow at 360px
+      const sideTab = mustQuery<HTMLButtonElement>(root, '[data-camera-tab="image.side"]');
+      sideTab.click();
+      await nextFrame(card);
+      expect(sideTab.getAttribute("aria-pressed")).toBe("true");
+      expect(root.querySelectorAll(".jr-photo-card").length).toBe(1);
+      assertZeroOverflow(haCard);
+
+      mustQuery<HTMLButtonElement>(root, '[data-camera-tab="all"]').click();
+      await nextFrame(card);
+      expect(root.querySelectorAll(".jr-photo-card").length).toBe(2);
+
+      // Star filter toggle narrows gallery to starred photos and keeps zero overflow
+      const starToggle = mustQuery<HTMLButtonElement>(root, '[data-toggle-starred="true"]');
+      expect(starToggle.getAttribute("aria-pressed")).toBe("false");
+      starToggle.click();
+      await nextFrame(card);
+      expect(starToggle.getAttribute("aria-pressed")).toBe("true");
+      expect(root.querySelectorAll(".jr-photo-card").length).toBe(1);
+      assertZeroOverflow(haCard);
+      starToggle.click();
+      await nextFrame(card);
+      expect(root.querySelectorAll(".jr-photo-card").length).toBe(2);
+
+      mustQuery<HTMLButtonElement>(root, ".jr-photo-card").click();
       const lbDialog = await waitForShadow<HTMLElement>(card, ".jr-lightbox-dialog");
       await nextFrame(card);
       expect(lbDialog.querySelector('[data-lightbox-caption-form="true"]')).not.toBeNull();
@@ -417,65 +528,56 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
 
       await waitForShadow(card, '[data-toggle-body="ai-1"]');
       await nextFrame(card);
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
 
       // >= 24px touch targets on Markdown body toggle & provenance summary
-      const aiToggle = root.querySelector<HTMLElement>('[data-toggle-body="ai-1"]')!;
-      const provSummary = root.querySelector<HTMLElement>(".jr-ai-provenance summary")!;
+      const aiToggle = mustQuery<HTMLElement>(root, '[data-toggle-body="ai-1"]');
+      const provSummary = mustQuery<HTMLElement>(root, ".jr-ai-provenance summary");
       expect(aiToggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       expect(provSummary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-
-      const assertTooltipPairClearance = (
-        tipHost: HTMLElement | null,
-        leftBtn: HTMLElement | null,
-        rightBtn?: HTMLElement | null,
-      ) => {
-        const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
-        expect(tipBtn).not.toBeNull();
-        expect(leftBtn).not.toBeNull();
-        const tipRect = tipBtn!.getBoundingClientRect();
-        const leftRect = leftBtn!.getBoundingClientRect();
-        if (Math.abs(tipRect.top - leftRect.top) < 24) {
-          expect(leftRect.right).toBeLessThanOrEqual(tipRect.left - 7 + 0.5);
-        }
-        if (rightBtn) {
-          const rightRect = rightBtn.getBoundingClientRect();
-          if (Math.abs(tipRect.top - rightRect.top) < 24) {
-            expect(tipRect.right + 7).toBeLessThanOrEqual(rightRect.left + 0.5);
-          }
-        }
-      };
 
       for (const widthPx of [360, 412]) {
         wrapper.style.width = `${widthPx}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        assertTooltipPairClearance(
-          root.querySelector<HTMLElement>(".jr-snap-wrap kc-tooltip"),
-          root.querySelector<HTMLElement>('[data-capture-snapshot="true"]'),
-          root.querySelector<HTMLElement>('[data-toggle-edit-run="true"]'),
+        assertJournalHitTargets(root, `journal@${widthPx}px`);
+        const snapTip = mustQuery<HTMLElement>(root, ".jr-snap-wrap kc-tooltip");
+        assertTooltipNoOverlap(
+          snapTip,
+          mustQuery<HTMLElement>(root, '[data-capture-snapshot="true"]'),
+          `journal@${widthPx}px capture-snapshot`,
+        );
+        assertTooltipNoOverlap(
+          snapTip,
+          mustQuery<HTMLElement>(root, '[data-toggle-edit-run="true"]'),
+          `journal@${widthPx}px edit-run`,
         );
       }
 
       // Export drawer ZIP tooltip clearance & zero overflow at 360px and 412px
-      root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-export="true"]').click();
       await waitForShadow(card, '[data-zip-info-tooltip="true"]');
       for (const widthPx of [360, 412]) {
         wrapper.style.width = `${widthPx}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        assertTooltipPairClearance(
-          root.querySelector<HTMLElement>('[data-zip-info-tooltip="true"]'),
-          root.querySelector<HTMLElement>('[data-journal-export="zip"]'),
+        assertJournalHitTargets(root, `journal-export@${widthPx}px`);
+        assertTooltipNoOverlap(
+          mustQuery<HTMLElement>(root, '[data-zip-info-tooltip="true"]'),
+          mustQuery<HTMLElement>(root, '[data-journal-export="zip"]'),
+          `journal-export@${widthPx}px zip`,
         );
       }
 
       // Composer picked-photo remove button >= 24x24px
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-      await waitForShadow(card, '[data-toggle-photo-picker="true"]');
-      root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
+      const photoPickerToggle = await waitForShadow<HTMLButtonElement>(
+        card,
+        '[data-toggle-photo-picker="true"]',
+      );
+      photoPickerToggle.click();
       const pickTile = await waitForShadow<HTMLButtonElement>(
         card,
         '[data-pick-snapshot="snaps/a2.jpg"]',
@@ -488,33 +590,55 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       expect(removeRect.height).toBeGreaterThanOrEqual(24);
 
       // Photos tab disabled Timelapse tooltip clearance + top-layer Lightbox focus & in-modal error
-      root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
+      mustQuery<HTMLButtonElement>(root, 'button[data-filter="photos"]').click();
       await waitForShadow(card, '[data-timelapse-unavailable="true"]');
       await nextFrame(card);
       assertZeroOverflow(haCard);
-      assertTooltipPairClearance(
-        root.querySelector<HTMLElement>(".jr-timelapse-wrap kc-tooltip"),
-        root.querySelector<HTMLElement>('[data-timelapse-unavailable="true"]'),
+      assertTooltipNoOverlap(
+        mustQuery<HTMLElement>(root, ".jr-timelapse-wrap kc-tooltip"),
+        mustQuery<HTMLElement>(root, '[data-timelapse-unavailable="true"]'),
+        "journal-photos timelapse-unavailable",
       );
 
-      root.querySelector<HTMLButtonElement>('[data-snap-idx="0"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-snap-idx="0"]').click();
       const lbDialog = await waitForShadow<HTMLDialogElement>(card, "dialog.kc-lightbox-dialog");
       await nextFrame(card);
-      const nextBtn = lbDialog.querySelector<HTMLButtonElement>('[data-lightbox-next="true"]')!;
+      const nextBtn = mustQuery<HTMLButtonElement>(lbDialog, '[data-lightbox-next="true"]');
       nextBtn.focus();
       nextBtn.click();
       await nextFrame(card);
       expect(root.activeElement).toBe(lbDialog.querySelector('[data-lightbox-next="true"]'));
 
-      lbDialog.querySelector<HTMLButtonElement>('[data-lightbox-star="true"]')!.click();
+      mustQuery<HTMLButtonElement>(lbDialog, '[data-lightbox-star="true"]').click();
       const modalErr = await waitForShadow<HTMLElement>(
         card,
         '[data-lightbox-action-error="true"]',
       );
       await nextFrame(card);
       expect(lbDialog.contains(modalErr)).toBe(true);
-      expect(modalErr.textContent || "").toContain("Star rejected in Chromium");
+      expect(modalErr.textContent ?? "").toContain("Star rejected in Chromium");
       assertZeroOverflow(lbDialog);
+
+      // Inner delete-confirm bar consumes first Escape without closing the lightbox
+      const deleteBtn = mustQuery<HTMLButtonElement>(lbDialog, '[data-lightbox-delete="true"]');
+      deleteBtn.click();
+      const confirmCancelBtn = await waitForShadow<HTMLButtonElement>(
+        card,
+        '[data-confirm-lightbox-cancel="true"]',
+      );
+      await nextFrame(card);
+      expect(lbDialog.querySelector('[data-confirm-lightbox-delete="true"]')).not.toBeNull();
+      expect(root.activeElement).toBe(confirmCancelBtn);
+
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await nextFrame(card);
+      expect(lbDialog.querySelector('[data-confirm-lightbox-delete="true"]')).toBeNull();
+      expect(root.querySelector("dialog.kc-lightbox-dialog")).toBe(lbDialog);
+      expect(root.activeElement).toBe(deleteBtn);
+
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await nextFrame(card);
+      expect(root.querySelector("dialog.kc-lightbox-dialog")).toBeNull();
     } finally {
       cleanup();
     }
@@ -631,8 +755,8 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
 
       const row = await waitForShadow<HTMLElement>(card, '[data-entry-id="long-tag-entry"]');
       await nextFrame(card);
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
       return { card, wrapper, root, haCard, row, cleanup };
     } catch (err) {
       cleanup();
@@ -648,16 +772,17 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         wrapper.style.width = `${widthPx}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        const tabs = root.querySelector<HTMLElement>(".jr-tabs")!;
-        const cols = getComputedStyle(tabs).gridTemplateColumns.trim().split(/\s+/);
-        expect(cols.length).toBe(2);
+        const tabs = mustQuery<HTMLElement>(root, ".jr-tabs");
+        expect(gridColumnCount(tabs)).toBe(2);
         const tabsRect = tabs.getBoundingClientRect();
-        const timelineTabRect = root
-          .querySelector<HTMLElement>('button[data-filter="all"]')!
-          .getBoundingClientRect();
-        const photosTabRect = root
-          .querySelector<HTMLElement>('button[data-filter="photos"]')!
-          .getBoundingClientRect();
+        const timelineTabRect = mustQuery<HTMLElement>(
+          root,
+          'button[data-filter="all"]',
+        ).getBoundingClientRect();
+        const photosTabRect = mustQuery<HTMLElement>(
+          root,
+          'button[data-filter="photos"]',
+        ).getBoundingClientRect();
         expect(timelineTabRect.width).toBeGreaterThan(tabsRect.width * 0.42);
         expect(photosTabRect.width).toBeGreaterThan(tabsRect.width * 0.42);
         expect(photosTabRect.right).toBeGreaterThanOrEqual(tabsRect.right - 8);
@@ -667,13 +792,14 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       wrapper.style.width = "360px";
       await nextFrame(card);
       assertZeroOverflow(haCard);
-      const itemBody = row.querySelector<HTMLElement>(".jr-item-body")!;
-      const inlinePhoto = row.querySelector<HTMLElement>(".jr-inline-photo")!;
-      const menuToggle = row.querySelector<HTMLButtonElement>(
+      const itemBody = mustQuery<HTMLElement>(row, ".jr-item-body");
+      const inlinePhoto = mustQuery<HTMLElement>(row, ".jr-inline-photo");
+      const menuToggle = mustQuery<HTMLButtonElement>(
+        row,
         '[data-entry-menu-toggle="long-tag-entry"]',
-      )!;
-      const extraPill = row.querySelector<HTMLElement>(".jr-extra-tag-pill")!;
-      const extraText = extraPill.querySelector<HTMLElement>(".kc-chip-truncate")!;
+      );
+      const extraPill = mustQuery<HTMLElement>(row, ".jr-extra-tag-pill");
+      const extraText = mustQuery<HTMLElement>(extraPill, ".kc-chip-truncate");
       const bodyRect = itemBody.getBoundingClientRect();
       const photoRect = inlinePhoto.getBoundingClientRect();
       const menuRect = menuToggle.getBoundingClientRect();
@@ -699,15 +825,13 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       await nextFrame(card);
 
       // Search placeholder mentions tags & 32-char filter/active chips do not overflow
-      root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-search="true"]').click();
       const searchInput = await waitForShadow<HTMLInputElement>(
         card,
         '[data-journal-search="true"]',
       );
       expect(searchInput.placeholder.toLowerCase()).toContain("tags");
-      const filterTagBtn = root.querySelector<HTMLButtonElement>(
-        `[data-filter-tag="${LONG_TAG_A}"]`,
-      )!;
+      const filterTagBtn = mustQuery<HTMLButtonElement>(root, `[data-filter-tag="${LONG_TAG_A}"]`);
       expect(filterTagBtn.querySelector(".kc-chip-truncate")).not.toBeNull();
       expect(filterTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
         haCard.getBoundingClientRect().right + 0.5,
@@ -732,7 +856,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
     const { card, wrapper, root, haCard, row, cleanup } = await mountResponsiveTagsJournal();
     try {
       // Composer custom-tag removal chip exposes remove_tag_btn and truncates cleanly
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
       const moreTagsBtn = await waitForShadow<HTMLButtonElement>(
         card,
         '[data-toggle-composer-more-tags="true"]',
@@ -745,7 +869,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       customInput.value = LONG_TAG_A;
       customInput.dispatchEvent(new Event("input"));
       await nextFrame(card);
-      root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-composer-add-tag="true"]').click();
       const composerTagBtn = await waitForShadow<HTMLButtonElement>(
         card,
         `[data-journal-tag="${LONG_TAG_A}"]`,
@@ -757,14 +881,15 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         haCard.getBoundingClientRect().right + 0.5,
       );
       assertZeroOverflow(haCard);
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
       await nextFrame(card);
 
       // aria-expanded on [data-edit-entry] and [data-edit-toggle-photos], custom edit-tag labels,
       // .jr-picked-chip optical block padding, and RTL logical CSS
-      const menuToggle = row.querySelector<HTMLButtonElement>(
+      const menuToggle = mustQuery<HTMLButtonElement>(
+        row,
         '[data-entry-menu-toggle="long-tag-entry"]',
-      )!;
+      );
       menuToggle.click();
       const editBtn = await waitForShadow<HTMLButtonElement>(
         card,
@@ -783,23 +908,24 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       menuToggle.click();
       await nextFrame(card);
 
-      const editTagBtn = root.querySelector<HTMLButtonElement>(`[data-edit-tag="${LONG_TAG_A}"]`)!;
+      const editTagBtn = mustQuery<HTMLButtonElement>(root, `[data-edit-tag="${LONG_TAG_A}"]`);
       expect(editTagBtn.getAttribute("aria-label")).toBe(`Remove tag: ${LONG_TAG_A}`);
       expect(editTagBtn.getAttribute("title")).toBe(`Remove tag: ${LONG_TAG_A}`);
       expect(editTagBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
         haCard.getBoundingClientRect().right + 0.5,
       );
 
-      const togglePhotosBtn = root.querySelector<HTMLButtonElement>(
+      const togglePhotosBtn = mustQuery<HTMLButtonElement>(
+        root,
         '[data-edit-toggle-photos="long-tag-entry"]',
-      )!;
+      );
       expect(togglePhotosBtn.getAttribute("aria-expanded")).toBe("false");
       togglePhotosBtn.click();
       await waitForShadow(card, '[data-edit-photo-picker="long-tag-entry"]');
       await nextFrame(card);
       expect(togglePhotosBtn.getAttribute("aria-expanded")).toBe("true");
 
-      const pickedChip = root.querySelector<HTMLElement>(".jr-picked-chip")!;
+      const pickedChip = mustQuery<HTMLElement>(root, ".jr-picked-chip");
       const pickedStyleLtr = getComputedStyle(pickedChip);
       expect(pickedStyleLtr.paddingTop).toBe("4px");
       expect(pickedStyleLtr.paddingBottom).toBe("2px");
@@ -895,47 +1021,61 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },
+        fetchWithAuth: fakeImageFetch,
       }).hass;
 
       const stage = await waitForShadow<HTMLElement>(card, '[data-camera-stage="dark-protected"]');
       await nextFrame(card);
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
 
-      const diagBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      const diagBtn = mustQuery<HTMLButtonElement>(
+        root,
         '.cam-meta-row [data-action="open-diagnostics"]',
       );
-      expect(diagBtn).not.toBeNull();
-      expect(diagBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-      expect(
-        card.shadowRoot!.querySelector('.cam-actions [data-action="open-diagnostics"]'),
-      ).toBeNull();
+      expect(diagBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(root.querySelector('.cam-actions [data-action="open-diagnostics"]')).toBeNull();
 
       const stageRect = stage.getBoundingClientRect();
       expect(stageRect.width).toBeGreaterThan(280);
       expect(stageRect.height).toBeGreaterThan(150);
       expect(Math.abs(stageRect.width / stageRect.height - 16 / 9)).toBeLessThan(0.15);
-      expect(card.shadowRoot!.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
+      expect(root.querySelector('[data-action="opt-in-dark-live"]')).toBeNull();
 
-      const checkTooltipClearance = () => {
-        const tipHost = card.shadowRoot!.querySelector<HTMLElement>(".cam-action-group kc-tooltip");
-        const tipBtn = tipHost?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
-        const compareBtn = card.shadowRoot!.querySelector<HTMLElement>(
-          '[data-action="toggle-compare"]',
+      const checkTooltipClearance = (widthLabel: string) => {
+        assertTooltipClearance(`camera@${widthLabel}`, root, 1);
+        const tipHost = mustQuery<HTMLElement>(root, ".cam-action-group kc-tooltip");
+        assertTooltipNoOverlap(
+          tipHost,
+          mustQuery<HTMLElement>(root, '[data-action="capture-snapshot"]'),
+          `camera@${widthLabel} capture-snapshot`,
         );
-        expect(tipBtn).not.toBeNull();
-        expect(compareBtn).not.toBeNull();
-        const tipRect = tipBtn!.getBoundingClientRect();
-        const cmpRect = compareBtn!.getBoundingClientRect();
-        if (Math.abs(tipRect.top - cmpRect.top) < 24) {
-          expect(tipRect.right + 7).toBeLessThanOrEqual(cmpRect.left + 0.5);
-        }
+        assertTooltipNoOverlap(
+          tipHost,
+          mustQuery<HTMLElement>(root, '[data-action="toggle-compare"]'),
+          `camera@${widthLabel} toggle-compare`,
+        );
       };
-      checkTooltipClearance();
+      checkTooltipClearance("360px");
 
-      expect(card.shadowRoot!.querySelector('[data-camera-tabs="true"]')).not.toBeNull();
+      // Multi-camera tabs switch cleanly with zero overflow while preserving 16:9 stage
+      const camTabs = mustQuery<HTMLElement>(root, '[data-camera-tabs="true"]');
+      const sideCamTab = mustQuery<HTMLButtonElement>(
+        camTabs,
+        '[data-camera-tab="camera.cam_side"]',
+      );
+      sideCamTab.click();
+      await nextFrame(card);
+      expect(sideCamTab.getAttribute("aria-selected")).toBe("true");
+      assertZeroOverflow(haCard);
+      const topCamTab = mustQuery<HTMLButtonElement>(camTabs, '[data-camera-tab="camera.cam_top"]');
+      topCamTab.click();
+      await nextFrame(card);
+      expect(topCamTab.getAttribute("aria-selected")).toBe("true");
+
       const stageHeightBeforeCompare = stageRect.height;
-      card.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')!.click();
+      mustQuery<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
       const compareEl = await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
       await nextFrame(card);
       expect(
@@ -946,56 +1086,58 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       wrapper.style.width = "412px";
       await nextFrame(card);
       assertZeroOverflow(haCard);
-      checkTooltipClearance();
+      checkTooltipClearance("412px");
 
       wrapper.style.width = "512px";
       await nextFrame(card);
-      const actionBtns = Array.from(
-        card.shadowRoot!.querySelectorAll<HTMLElement>(".cam-actions button"),
-      );
+      const actionBtns = Array.from(root.querySelectorAll<HTMLElement>(".cam-actions button"));
       expect(actionBtns.length).toBeGreaterThanOrEqual(4);
-      const firstBtnTop = actionBtns[0]!.getBoundingClientRect().top;
+      const firstBtnTop = actionBtns[0].getBoundingClientRect().top;
       for (const btn of actionBtns) {
         expect(Math.abs(btn.getBoundingClientRect().top - firstBtnTop)).toBeLessThanOrEqual(2);
       }
 
-      const stripBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
+      const stripBtn = mustQuery<HTMLButtonElement>(
+        root,
         'ul.cam-strip > li > button[data-strip-index="0"]',
       );
-      expect(stripBtn).not.toBeNull();
-      expect(stripBtn!.getAttribute("role")).toBeNull();
-      stripBtn!.click();
+      expect(stripBtn.getAttribute("role")).toBeNull();
+      stripBtn.focus();
+      stripBtn.click();
       const lb = await waitForShadow<HTMLElement>(card, '[data-camera-lightbox="true"]');
       await nextFrame(card);
       expect(lb.querySelector("h2.kc-lb-title")).not.toBeNull();
-      expect(lb.textContent || "").toContain("Frosty top colas");
+      expect(lb.textContent ?? "").toContain("Frosty top colas");
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
       await nextFrame(card);
-      expect(card.shadowRoot!.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+      expect(root.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+      expect(root.activeElement).toBe(stripBtn);
     } finally {
       cleanup();
     }
   });
 
-  it("balances starred 5-photo strip with 0px star/day badge overlap, stage fullscreen pin, and symmetrical 2x2 actions grid at <=440px", async () => {
-    const snaps = Array.from({ length: 5 }, (_, idx) => ({
-      entry_id: `snap-${idx}`,
-      file_path: `snapshots/t1/run_001/s${idx}.jpg`,
-      image_url: `/docs/images/logo-banner.png?s=${idx}`,
-      captured_at: `2026-06-15T1${idx}:00:00+00:00`,
-      run_day: 20 + idx,
-      phase: "early_flower",
-      phase_label: "Early Flower",
-      phase_day: 5 + idx,
-      canopy_temp_c: 24.5,
-      canopy_rh_pct: 55.0,
-      leaf_vpd_kpa: 1.2,
-      camera_id: "camera.cam_5",
-      camera_label: "Canopy",
-      starred: true,
-      exclude_from_timelapse: false,
-      note: `Snap ${idx + 1}`,
-    }));
+  it("balances starred 5-photo strip with 0px star/day badge overlap, stage fullscreen pin, RTL logical pin, and symmetrical 2x2 actions grid at <=440px", async () => {
+    const snaps = Array.from({ length: 5 }, (_, idx) =>
+      makeCameraSnapshotItem({
+        entry_id: `snap-${idx}`,
+        file_path: `snapshots/t1/run_001/s${idx}.jpg`,
+        image_url: `/api/kraut_control/snapshots/e_cam_5/s${idx}.jpg`,
+        captured_at: `2026-06-15T1${idx}:00:00+00:00`,
+        run_day: 20 + idx,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        phase_day: 5 + idx,
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 55.0,
+        leaf_vpd_kpa: 1.2,
+        camera_id: "camera.cam_5",
+        camera_label: "Canopy",
+        starred: true,
+        exclude_from_timelapse: false,
+        note: `Snap ${idx + 1}`,
+      }),
+    );
     const card = new KrautControlCameraCard();
     card.setConfig({ growbox: "5-Snap Tent", journal_path: "tent-journal", language: "en" });
     const { wrapper, cleanup } = mountInWrapper(360, card);
@@ -1023,10 +1165,11 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
           },
           "sensor.flower_tent_status": { state: "optimal" },
         },
+        fetchWithAuth: fakeImageFetch,
       }).hass;
       await waitForShadow(card, "ul.cam-strip");
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
 
       for (const width of [360, 412, 440]) {
         wrapper.style.width = `${width}px`;
@@ -1036,23 +1179,20 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         // Single-row 5-thumbnail strip with 0px overlap between .cam-thumb-star and .cam-thumb-day
         const thumbs = Array.from(root.querySelectorAll<HTMLElement>(".cam-thumb-btn"));
         expect(thumbs.length).toBe(5);
-        const firstThumbTop = thumbs[0]!.getBoundingClientRect().top;
+        const firstThumbTop = thumbs[0].getBoundingClientRect().top;
         for (const t of thumbs) {
           expect(Math.abs(t.getBoundingClientRect().top - firstThumbTop)).toBeLessThanOrEqual(2);
-          const star = t.querySelector<HTMLElement>(".cam-thumb-star");
-          const day = t.querySelector<HTMLElement>(".cam-thumb-day");
-          expect(star).not.toBeNull();
-          expect(day).not.toBeNull();
+          const star = mustQuery<HTMLElement>(t, ".cam-thumb-star");
+          const day = mustQuery<HTMLElement>(t, ".cam-thumb-day");
           expect(
-            rectsOverlap(star!.getBoundingClientRect(), day!.getBoundingClientRect(), 0),
+            rectsOverlap(star.getBoundingClientRect(), day.getBoundingClientRect(), 0),
             `camera strip @ ${width}px: .cam-thumb-star overlaps .cam-thumb-day`,
           ).toBe(false);
         }
 
         // .cam-fullscreen-btn sits cleanly inside .cam-stage-wrap (not inside .cam-actions)
-        const stageWrap = root.querySelector<HTMLElement>(".cam-stage-wrap")!;
-        const fsBtn = stageWrap.querySelector<HTMLElement>(".cam-fullscreen-btn")!;
-        expect(fsBtn).not.toBeNull();
+        const stageWrap = mustQuery<HTMLElement>(root, ".cam-stage-wrap");
+        const fsBtn = mustQuery<HTMLElement>(stageWrap, ".cam-fullscreen-btn");
         expect(root.querySelector(".cam-actions .cam-fullscreen-btn")).toBeNull();
         const wrapRect = stageWrap.getBoundingClientRect();
         const fsRect = fsBtn.getBoundingClientRect();
@@ -1062,10 +1202,12 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         expect(fsRect.bottom).toBeLessThanOrEqual(wrapRect.bottom + 0.5);
 
         // .cam-actions forms a symmetrical 2x2 grid at <= 440px
-        const actions = root.querySelector<HTMLElement>(".cam-actions")!;
+        const actions = mustQuery<HTMLElement>(root, ".cam-actions");
         expect(getComputedStyle(actions).display).toBe("grid");
-        expect(getComputedStyle(actions).gridTemplateColumns.trim().split(/\s+/).length).toBe(2);
-        const actionItems = Array.from(actions.children) as HTMLElement[];
+        expect(gridColumnCount(actions)).toBe(2);
+        const actionItems = Array.from(actions.children).filter(
+          (el): el is HTMLElement => el instanceof HTMLElement,
+        );
         expect(actionItems.length).toBe(4);
         const [r0c0, r0c1, r1c0, r1c1] = actionItems.map((el) => el.getBoundingClientRect());
         expect(Math.abs(r0c0.top - r0c1.top)).toBeLessThanOrEqual(2);
@@ -1074,6 +1216,20 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         expect(Math.abs(r0c0.width - r0c1.width)).toBeLessThanOrEqual(2);
         expect(Math.abs(r1c0.width - r1c1.width)).toBeLessThanOrEqual(2);
       }
+
+      // RTL mirrors logical inset-inline-end pinning on .cam-fullscreen-btn without horizontal overflow
+      wrapper.style.width = "360px";
+      wrapper.dir = "rtl";
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const stageWrapRtl = mustQuery<HTMLElement>(root, ".cam-stage-wrap");
+      const fsRectRtl = mustQuery<HTMLElement>(
+        stageWrapRtl,
+        ".cam-fullscreen-btn",
+      ).getBoundingClientRect();
+      const wrapRectRtl = stageWrapRtl.getBoundingClientRect();
+      expect(fsRectRtl.left).toBeLessThanOrEqual(wrapRectRtl.left + 16);
+      expect(fsRectRtl.left).toBeGreaterThanOrEqual(wrapRectRtl.left - 0.5);
     } finally {
       cleanup();
     }
@@ -1123,6 +1279,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
           },
           "sensor.camera_tent_status": { state: "optimal" },
         },
+        fetchWithAuth: fakeImageFetch,
       });
       card.hass = mock.hass;
 
@@ -1131,7 +1288,8 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         '[data-action="opt-in-dark-live"]',
       );
       await nextFrame(card);
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
 
       optInBtn.click();
@@ -1150,9 +1308,7 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         capture_block_reason: null,
       });
       await nextFrame(card);
-      card
-        .shadowRoot!.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')!
-        .click();
+      mustQuery<HTMLButtonElement>(root, '[data-action="capture-snapshot"]').click();
       const toastLink = await waitForShadow<HTMLButtonElement>(
         card,
         '[data-toast-open-journal="true"]',
@@ -1298,10 +1454,10 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         fetchWithAuth: fakeImageFetch,
       }).hass;
       await waitForShadow(journalCard, 'button[data-filter="photos"]');
-      journalCard
-        .shadowRoot!.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!
-        .click();
+      const jrRoot = mustShadow(journalCard);
+      mustQuery<HTMLButtonElement>(jrRoot, 'button[data-filter="photos"]').click();
       const firstPhoto = await waitForShadow<HTMLButtonElement>(journalCard, ".jr-photo-card");
+      firstPhoto.focus();
       firstPhoto.click();
 
       const jrDialog = await waitForShadow<HTMLDialogElement>(
@@ -1312,21 +1468,37 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       expect(jrDialog instanceof HTMLDialogElement).toBe(true);
       expect(jrDialog.open).toBe(true);
       expect(jrDialog.matches(":modal")).toBe(true);
-      expect(jrDialog.textContent).toContain("2 / 2");
+      expect(jrDialog.textContent ?? "").toContain("2 / 2");
       assertZeroOverflow(jrDialog);
 
-      jrDialog.querySelector<HTMLButtonElement>('[data-close-lightbox="true"]')?.focus();
+      // Arrow keys inside editable caption input must not step lightbox slides
+      const noteInput = mustQuery<HTMLInputElement>(jrDialog, '[data-lightbox-note-input="true"]');
+      noteInput.focus();
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
       await nextFrame(journalCard);
-      expect(jrDialog.textContent).toContain("1 / 2");
+      expect(jrDialog.textContent ?? "").toContain("2 / 2");
+
+      mustQuery<HTMLButtonElement>(jrDialog, '[data-close-lightbox="true"]').focus();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
+      await nextFrame(journalCard);
+      expect(jrDialog.textContent ?? "").toContain("1 / 2");
 
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
       await nextFrame(journalCard);
-      expect(jrDialog.textContent).toContain("2 / 2");
+      expect(jrDialog.textContent ?? "").toContain("2 / 2");
+
+      // RTL mirrors nav chevrons and keeps lightbox zero-overflow
+      mountedJournal.wrapper.dir = "rtl";
+      await nextFrame(journalCard);
+      const navIcon = mustQuery<HTMLElement>(jrDialog, ".kc-lb-nav ha-icon");
+      expect(getComputedStyle(navIcon).scale).toBe("-1 1");
+      assertZeroOverflow(jrDialog);
+      mountedJournal.wrapper.dir = "ltr";
 
       jrDialog.dispatchEvent(new Event("cancel", { cancelable: true }));
       await nextFrame(journalCard);
-      expect(journalCard.shadowRoot!.querySelector("dialog.kc-lightbox-dialog")).toBeNull();
+      expect(jrRoot.querySelector("dialog.kc-lightbox-dialog")).toBeNull();
+      expect(jrRoot.activeElement).toBe(firstPhoto);
 
       cameraCard.hass = createMockHass({
         payload: cameraPayload,
@@ -1336,7 +1508,9 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
         },
         fetchWithAuth: fakeImageFetch,
       }).hass;
+      const camRoot = mustShadow(cameraCard);
       const stripBtn = await waitForShadow<HTMLButtonElement>(cameraCard, '[data-strip-index="0"]');
+      stripBtn.focus();
       stripBtn.click();
       const camDialog = await waitForShadow<HTMLDialogElement>(
         cameraCard,
@@ -1346,19 +1520,145 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       expect(camDialog instanceof HTMLDialogElement).toBe(true);
       expect(camDialog.open).toBe(true);
       expect(camDialog.matches(":modal")).toBe(true);
-      expect(camDialog.textContent).toContain("Camera snap alpha");
+      expect(camDialog.textContent ?? "").toContain("Camera snap alpha");
       assertZeroOverflow(camDialog);
 
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
       await nextFrame(cameraCard);
-      expect(camDialog.textContent).toContain("Camera snap beta");
+      expect(camDialog.textContent ?? "").toContain("Camera snap beta");
 
-      camDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      // Text-selection drag starting inside dialog surface and ending on backdrop must NOT dismiss
+      const titleEl = mustQuery<HTMLElement>(camDialog, "h2.kc-lb-title");
+      titleEl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      camDialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 2, clientY: 2 }));
       await nextFrame(cameraCard);
-      expect(cameraCard.shadowRoot!.querySelector("dialog.kc-lightbox-dialog")).toBeNull();
+      expect(camRoot.querySelector("dialog.kc-lightbox-dialog")).toBe(camDialog);
+
+      // Click inside the dialog's bounding box (e.g. border) must NOT dismiss
+      const camRect = camDialog.getBoundingClientRect();
+      const insideX = Math.round(camRect.left + 2);
+      const insideY = Math.round(camRect.top + 2);
+      camDialog.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          clientX: insideX,
+          clientY: insideY,
+        }),
+      );
+      camDialog.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX: insideX, clientY: insideY }),
+      );
+      await nextFrame(cameraCard);
+      expect(camRoot.querySelector("dialog.kc-lightbox-dialog")).toBe(camDialog);
+
+      // Genuine backdrop click outside dialog bounds dismisses and restores trigger focus
+      const outsideX = Math.max(0, Math.floor(camRect.left - 4));
+      const outsideY = Math.max(0, Math.floor(camRect.top - 4));
+      camDialog.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          button: 0,
+          clientX: outsideX,
+          clientY: outsideY,
+        }),
+      );
+      camDialog.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX: outsideX, clientY: outsideY }),
+      );
+      await nextFrame(cameraCard);
+      expect(camRoot.querySelector("dialog.kc-lightbox-dialog")).toBeNull();
+      expect(camRoot.activeElement).toBe(stripBtn);
     } finally {
       mountedJournal.cleanup();
       mountedCamera.cleanup();
+    }
+  });
+
+  it("renders accessible lightbox media error state and recovers to decoded <img> on Retry", async () => {
+    let failFetch = true;
+    const flakyImageFetch = async () => {
+      if (failFetch) {
+        return new Response("upstream error", { status: 500 });
+      }
+      return fakeImageFetch();
+    };
+
+    const payload = makeCameraPayload({
+      entry_id: "e_lb_retry",
+      growbox: "Retry Tent",
+      status_entity_id: "sensor.retry_status",
+      phase_entity_id: undefined,
+      run_id: "run-retry",
+      run_day: 12,
+      timelapse_enabled: false,
+      cameras: [
+        makeCameraItem({
+          entity_id: "camera.retry_cam",
+          label: "Retry Cam",
+          snapshot_count: 1,
+          has_timelapse: false,
+          timelapse_url: null,
+          timelapse_generate_url: null,
+          compare_snapshot: null,
+          compare_days_apart: null,
+          recent_snapshots: [
+            makeCameraSnapshotItem({
+              entry_id: "retry-snap-1",
+              captured_at: "2026-06-12T12:00:00+00:00",
+              file_path: "snaps/retry_1.jpg",
+              image_url: "/api/kraut_control/snapshots/e_lb_retry/retry_1.jpg",
+              run_day: 12,
+              camera_id: "camera.retry_cam",
+              camera_label: "Retry Cam",
+              note: "Retry test frame",
+            }),
+          ],
+        }),
+      ],
+    });
+
+    applyHaTheme(true);
+    const card = new KrautControlCameraCard();
+    card.setConfig({ growbox: "Retry Tent", language: "en" });
+    const { cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = createMockHass({
+        payload,
+        states: {
+          "sensor.retry_status": { state: "optimal" },
+          "camera.retry_cam": {
+            state: "idle",
+            attributes: { entity_picture: "/api/camera_proxy/camera.retry_cam" },
+          },
+        },
+        fetchWithAuth: flakyImageFetch,
+      }).hass;
+
+      const stripBtn = await waitForShadow<HTMLButtonElement>(card, '[data-strip-index="0"]');
+      stripBtn.click();
+      const dialog = await waitForShadow<HTMLDialogElement>(
+        card,
+        'dialog.kc-lightbox-dialog[data-camera-lightbox="true"]',
+      );
+      const retryBtn = await waitForShadow<HTMLButtonElement>(card, '[data-lightbox-retry="true"]');
+      await nextFrame(card);
+      expect(dialog.querySelector('[data-lightbox-error="true"]')).not.toBeNull();
+      expect(retryBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      assertZeroOverflow(dialog);
+
+      // Next fetch succeeds: clicking Retry clears error and decodes the 1x1 PNG blob URL.
+      failFetch = false;
+      retryBtn.click();
+      const img = await waitForShadow<HTMLImageElement>(card, ".kc-lb-stage img");
+      await img.decode();
+      await nextFrame(card);
+      expect(img.src).toMatch(/^blob:/);
+      expect(img.naturalWidth).toBe(1);
+      expect(dialog.querySelector('[data-lightbox-error="true"]')).toBeNull();
+      assertZeroOverflow(dialog);
+    } finally {
+      cleanup();
     }
   });
 });

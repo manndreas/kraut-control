@@ -27,6 +27,7 @@ import {
   makeSettingsRow,
 } from "../fixtures/payloads.ts";
 import {
+  assertTooltipClearance,
   assertZeroOverflow,
   mountInWrapper,
   nextFrame,
@@ -38,18 +39,54 @@ import {
 
 setupBrowserSuite();
 
+const FIXED_NOW_ISO = "2026-06-15T12:00:00Z";
+const FIXED_LAST_WATERED_ISO = "2026-06-15T11:15:00Z";
+const FIXED_PULSE_ENDS_AT_ISO = "2026-06-15T12:01:25Z";
+
+function requireShadowRoot(host: HTMLElement): ShadowRoot {
+  const root = host.shadowRoot;
+  if (!root) {
+    throw new Error(`<${host.tagName.toLowerCase()}> shadowRoot is null`);
+  }
+  return root;
+}
+
+function requireEl<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
+  const el = root.querySelector<T>(selector);
+  if (!el) {
+    throw new Error(`Expected element matching "${selector}"`);
+  }
+  return el;
+}
+
+function requireById(root: ShadowRoot, id: string): HTMLElement {
+  const el = root.getElementById(id);
+  if (!el) {
+    throw new Error(`Expected element with id "${id}"`);
+  }
+  return el;
+}
+
+function requireAttr(el: Element, name: string): string {
+  const value = el.getAttribute(name);
+  if (!value) {
+    throw new Error(`Expected non-empty attribute "${name}" on <${el.tagName.toLowerCase()}>`);
+  }
+  return value;
+}
+
 describe("kraut-control-irrigation-card browser layout", () => {
   it("renders VWC bullet gauge, drift chips, inline confirm bar, and zero overflow at 412px/360px", async () => {
     const payload = makeIrrigationPayload({
       language: "de",
       phase_label: "Späte Blüte / Reife",
-      server_now_utc: new Date().toISOString(),
+      server_now_utc: FIXED_NOW_ISO,
       zones: [
         makeIrrigationZone({
           zone_id: "z1",
           substrate_label: "Coco / Steinwolle",
           status_label: "Bereit",
-          last_watered_iso: new Date(Date.now() - 45 * 60_000).toISOString(),
+          last_watered_iso: FIXED_LAST_WATERED_ISO,
           nutrient_drift: true,
           water_temp: {
             value: 25.6,
@@ -113,69 +150,62 @@ describe("kraut-control-irrigation-card browser layout", () => {
       card.hass = hass;
       await waitForShadow(card, ".irr-gauge-needle");
 
-      const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      assertZeroOverflow(haCard!);
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
 
       // Real VWC gauge button, track & needle geometry + touch target heights
-      const gaugeBtn = card.shadowRoot?.querySelector<HTMLButtonElement>("button.irr-gauge");
-      const track = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-track");
-      const needle = card.shadowRoot?.querySelector<HTMLElement>(".irr-gauge-needle");
-      expect(gaugeBtn).not.toBeNull();
-      expect(gaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
-      expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
+      const gaugeBtn = requireEl<HTMLButtonElement>(root, "button.irr-gauge");
+      const track = requireEl<HTMLElement>(root, ".irr-gauge-track");
+      const needle = requireEl<HTMLElement>(root, ".irr-gauge-needle");
+      expect(gaugeBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      expect(track.getBoundingClientRect().width).toBeGreaterThan(200);
+      expect(needle.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
       expect(
-        card.shadowRoot!.querySelector<HTMLElement>(".irr-vwc-btn")!.getBoundingClientRect().height,
+        requireEl<HTMLElement>(root, ".irr-vwc-btn").getBoundingClientRect().height,
       ).toBeGreaterThanOrEqual(28);
       expect(
-        card.shadowRoot!.querySelector<HTMLElement>(".irr-budget-btn")!.getBoundingClientRect()
-          .height,
+        requireEl<HTMLElement>(root, ".irr-budget-btn").getBoundingClientRect().height,
       ).toBeGreaterThanOrEqual(28);
       expect(
-        card.shadowRoot!.querySelector<HTMLElement>('[data-chip="ec"]')!.getBoundingClientRect()
-          .height,
+        requireEl<HTMLElement>(root, '[data-chip="ec"]').getBoundingClientRect().height,
       ).toBeGreaterThanOrEqual(28);
 
       // Water now button meets >= 36px touch target, opens accessible inline confirm bar, and moves focus
-      const waterBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-water-now="z1"]');
-      expect(waterBtn).not.toBeNull();
-      expect(waterBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(35);
-      expect(waterBtn!.getAttribute("aria-expanded")).toBe("false");
-      waterBtn!.click();
+      const waterBtn = requireEl<HTMLButtonElement>(root, '[data-water-now="z1"]');
+      expect(waterBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(35);
+      expect(waterBtn.getAttribute("aria-expanded")).toBe("false");
+      waterBtn.click();
       await nextFrame(card);
-      const confirmBar = card.shadowRoot?.querySelector<HTMLElement>('[data-confirm-water="z1"]');
-      expect(confirmBar).not.toBeNull();
-      expect(waterBtn!.getAttribute("aria-expanded")).toBe("true");
-      const labelledBy = confirmBar!.getAttribute("aria-labelledby");
-      expect(labelledBy).toBeTruthy();
-      expect(card.shadowRoot?.getElementById(labelledBy!)?.textContent).toBeTruthy();
-      expect(card.shadowRoot?.activeElement?.hasAttribute("data-confirm-cancel")).toBe(true);
-      assertZeroOverflow(haCard!);
+      const confirmBar = requireEl<HTMLElement>(root, '[data-confirm-water="z1"]');
+      expect(waterBtn.getAttribute("aria-expanded")).toBe("true");
+      const labelledBy = requireAttr(confirmBar, "aria-labelledby");
+      expect(requireById(root, labelledBy).textContent).toBeTruthy();
+      expect(root.activeElement?.hasAttribute("data-confirm-cancel")).toBe(true);
+      assertZeroOverflow(haCard);
 
       // Escape closes inline confirm bar and restores focus to trigger button
-      haCard!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await nextFrame(card);
-      expect(card.shadowRoot?.querySelector('[data-confirm-water="z1"]')).toBeNull();
-      expect(card.shadowRoot?.activeElement).toBe(waterBtn);
+      expect(root.querySelector('[data-confirm-water="z1"]')).toBeNull();
+      expect(root.activeElement).toBe(waterBtn);
 
       // Lockout banner (capitalized DE reason) & drift chip (inline safe range) render cleanly
-      const lockoutBanner = card.shadowRoot?.querySelector('[data-lockout-banner="z2"]');
-      expect(lockoutBanner).not.toBeNull();
-      expect(lockoutBanner!.textContent).toContain("Kein Bodenfeuchte-Anstieg");
-      const driftChip = card.shadowRoot?.querySelector('[data-chip="water_temp"].is-drift');
-      expect(driftChip).not.toBeNull();
-      expect(driftChip!.textContent).toContain("16,0–24,0");
+      const lockoutBanner = requireEl<HTMLElement>(root, '[data-lockout-banner="z2"]');
+      expect(lockoutBanner.textContent).toContain("Kein Bodenfeuchte-Anstieg");
+      const driftChip = requireEl<HTMLElement>(root, '[data-chip="water_temp"].is-drift');
+      expect(driftChip.textContent).toContain("16,0–24,0");
 
       // 360px mobile baseline: zero horizontal overflow with open confirm bar
       wrapper.style.width = "360px";
-      waterBtn!.click();
+      waterBtn.click();
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
 
       // Push extreme 0% & 100% VWC needles + German active-pulsing header at 360px
       pushEvent({
         ...payload,
-        server_now_utc: new Date().toISOString(),
+        server_now_utc: FIXED_NOW_ISO,
         zones: [
           {
             ...payload.zones[0],
@@ -183,7 +213,7 @@ describe("kraut-control-irrigation-card browser layout", () => {
             status_label: "Gießimpuls aktiv",
             severity: "active",
             is_pulsing: true,
-            pulse_ends_at_iso: new Date(Date.now() + 85_000).toISOString(),
+            pulse_ends_at_iso: FIXED_PULSE_ENDS_AT_ISO,
             vwc_pct: 0,
             can_water_now: false,
             entities: { ...payload.zones[0].entities, actuator: "switch.coco_pump" },
@@ -192,19 +222,13 @@ describe("kraut-control-irrigation-card browser layout", () => {
         ],
       });
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
 
       for (const zid of ["z1", "z2"]) {
-        const zTrack = card.shadowRoot?.querySelector<HTMLElement>(
-          `[data-vwc-zone="${zid}"] .irr-gauge-track`,
-        );
-        const zNeedle = card.shadowRoot?.querySelector<HTMLElement>(
-          `[data-vwc-zone="${zid}"] .irr-gauge-needle`,
-        );
-        expect(zTrack).not.toBeNull();
-        expect(zNeedle).not.toBeNull();
-        const tRect = zTrack!.getBoundingClientRect();
-        const nRect = zNeedle!.getBoundingClientRect();
+        const zTrack = requireEl<HTMLElement>(root, `[data-vwc-zone="${zid}"] .irr-gauge-track`);
+        const zNeedle = requireEl<HTMLElement>(root, `[data-vwc-zone="${zid}"] .irr-gauge-needle`);
+        const tRect = zTrack.getBoundingClientRect();
+        const nRect = zNeedle.getBoundingClientRect();
         expect(nRect.left).toBeGreaterThanOrEqual(tRect.left - 1);
         expect(nRect.right).toBeLessThanOrEqual(tRect.right + 1);
       }
@@ -212,7 +236,7 @@ describe("kraut-control-irrigation-card browser layout", () => {
       // Verify zero hitbox overlap (including <kc-tooltip> 7px touch halo) at 360px & 412px
       pushEvent({
         ...payload,
-        server_now_utc: new Date().toISOString(),
+        server_now_utc: FIXED_NOW_ISO,
         zones: [
           {
             ...payload.zones[0],
@@ -227,23 +251,14 @@ describe("kraut-control-irrigation-card browser layout", () => {
       for (const width of [360, 412]) {
         wrapper.style.width = `${width}px`;
         await nextFrame(card);
-        assertZeroOverflow(haCard!);
+        assertZeroOverflow(haCard);
+        assertTooltipClearance(`irrigation @ ${width}px`, root, 2);
 
-        const vwcBtn = card
-          .shadowRoot!.querySelector<HTMLElement>(".irr-vwc-btn")!
-          .getBoundingClientRect();
-        const vwcTip = tipHitbox(
-          card.shadowRoot!.querySelector<HTMLElement>(".irr-vwc-target-wrap kc-tooltip")!,
-        );
-        const gBtn = card
-          .shadowRoot!.querySelector<HTMLElement>("button.irr-gauge")!
-          .getBoundingClientRect();
-        const darkTip = tipHitbox(
-          card.shadowRoot!.querySelector<HTMLElement>(".irr-state-line kc-tooltip")!,
-        );
-        const bBtn = card
-          .shadowRoot!.querySelector<HTMLElement>(".irr-budget-btn")!
-          .getBoundingClientRect();
+        const vwcBtn = requireEl<HTMLElement>(root, ".irr-vwc-btn").getBoundingClientRect();
+        const vwcTip = tipHitbox(requireEl<HTMLElement>(root, ".irr-vwc-target-wrap kc-tooltip"));
+        const gBtn = requireEl<HTMLElement>(root, "button.irr-gauge").getBoundingClientRect();
+        const darkTip = tipHitbox(requireEl<HTMLElement>(root, ".irr-state-line kc-tooltip"));
+        const bBtn = requireEl<HTMLElement>(root, ".irr-budget-btn").getBoundingClientRect();
 
         expect(rectsOverlap(vwcBtn, gBtn)).toBe(false);
         expect(rectsOverlap(vwcTip, gBtn)).toBe(false);
@@ -260,6 +275,23 @@ describe("kraut-control-irrigation-card browser layout", () => {
 
 describe("kraut-control-curing-card browser layout", () => {
   it("renders 60/60 equilibrium, RH bullet gauges, legend, burp badge, and interactive picker with zero overflow at 360px", async () => {
+    const baseDrying = makeCuringDrying({
+      temp_check: {
+        value: 19.2,
+        band: [18, 20],
+        unit: "°C",
+        status: "ok",
+        entity_id: "sensor.dry_temp",
+      },
+      rh_check: {
+        value: 59.5,
+        band: [55, 60],
+        unit: "%",
+        status: "ok",
+        entity_id: "sensor.dry_rh",
+      },
+      equilibrium_entity_id: "binary_sensor.dry_eq",
+    });
     const payload = makeCuringPayload({
       language: "de",
       entry_id: "e_dry",
@@ -267,23 +299,7 @@ describe("kraut-control-curing-card browser layout", () => {
       phase_label: "Trocknung (60/60)",
       status_entity_id: "sensor.trockenzelt_status",
       journal_path: undefined,
-      drying: makeCuringDrying({
-        temp_check: {
-          value: 19.2,
-          band: [18, 20],
-          unit: "°C",
-          status: "ok",
-          entity_id: "sensor.dry_temp",
-        },
-        rh_check: {
-          value: 59.5,
-          band: [55, 60],
-          unit: "%",
-          status: "ok",
-          entity_id: "sensor.dry_rh",
-        },
-        equilibrium_entity_id: "binary_sensor.dry_eq",
-      }),
+      drying: baseDrying,
       containers: [
         makeCuringContainer({
           container_id: "jar1",
@@ -326,93 +342,82 @@ describe("kraut-control-curing-card browser layout", () => {
       card.hass = hass;
       await waitForShadow(card, ".cur-gauge-needle");
 
-      const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      assertZeroOverflow(haCard!);
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
 
       // Real bullet-gauge track, too-dry zone, burp tick, and needle geometry
-      const track = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge .kc-gauge-track");
-      const tooDryZone = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-too-dry");
-      const burpTick = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-burp-tick");
-      const needle = card.shadowRoot?.querySelector<HTMLElement>(".cur-gauge-needle");
-      expect(track!.getBoundingClientRect().width).toBeGreaterThan(200);
-      expect(tooDryZone!.getBoundingClientRect().width).toBeGreaterThan(10);
-      expect(burpTick!.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
-      expect(needle!.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
+      const track = requireEl<HTMLElement>(root, ".cur-gauge .kc-gauge-track");
+      const tooDryZone = requireEl<HTMLElement>(root, ".cur-gauge-too-dry");
+      const burpTick = requireEl<HTMLElement>(root, ".cur-gauge-burp-tick");
+      const needle = requireEl<HTMLElement>(root, ".cur-gauge-needle");
+      expect(track.getBoundingClientRect().width).toBeGreaterThan(200);
+      expect(tooDryZone.getBoundingClientRect().width).toBeGreaterThan(10);
+      expect(burpTick.getBoundingClientRect().height).toBeGreaterThanOrEqual(12);
+      expect(needle.getBoundingClientRect().width).toBeGreaterThanOrEqual(10);
 
       // Top-first burp alert banner, WCAG 2.5.8 touch targets, rest-visible drill icon, and zero hitbox overlaps
-      expect(card.shadowRoot?.querySelector('[data-burp-banner="true"]')).not.toBeNull();
-      const jar1Pill = card.shadowRoot?.querySelector<HTMLElement>(
-        '[data-jar-status-pill="jar1"].is-warn',
-      );
-      expect(jar1Pill).not.toBeNull();
-      expect(jar1Pill!.getAttribute("role")).toBeNull();
-      expect(jar1Pill!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      const drillIcon = jar1Pill!.querySelector<HTMLElement>(".cur-drill-icon");
-      expect(drillIcon).not.toBeNull();
-      expect(Number.parseFloat(getComputedStyle(drillIcon!).opacity)).toBeGreaterThanOrEqual(0.7);
+      expect(root.querySelector('[data-burp-banner="true"]')).not.toBeNull();
+      const jar1Pill = requireEl<HTMLElement>(root, '[data-jar-status-pill="jar1"].is-warn');
+      expect(jar1Pill.getAttribute("role")).toBeNull();
+      expect(jar1Pill.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      const drillIcon = requireEl<HTMLElement>(jar1Pill, ".cur-drill-icon");
+      expect(Number.parseFloat(getComputedStyle(drillIcon).opacity)).toBeGreaterThanOrEqual(0.7);
       expect(
-        card
-          .shadowRoot!.querySelector<HTMLElement>('[data-jar-temp="jar1"]')!
-          .getBoundingClientRect().height,
+        requireEl<HTMLElement>(root, '[data-jar-temp="jar1"]').getBoundingClientRect().height,
       ).toBeGreaterThanOrEqual(24);
       expect(
-        card
-          .shadowRoot!.querySelector<HTMLButtonElement>('[data-jar-id="jar1"] button.cur-gauge')!
-          .getBoundingClientRect().height,
+        requireEl<HTMLButtonElement>(
+          root,
+          '[data-jar-id="jar1"] button.cur-gauge',
+        ).getBoundingClientRect().height,
       ).toBeGreaterThanOrEqual(24);
 
-      const assertCuringHitboxes = () => {
-        const eqBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-drying-eq-btn="true"]');
-        const eqTip = card.shadowRoot
-          ?.querySelector<HTMLElement>("kc-tooltip")
-          ?.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
-        expect(eqBtn).not.toBeNull();
-        expect(eqTip).not.toBeNull();
-        const eqRect = eqBtn!.getBoundingClientRect();
-        const tipRect = eqTip!.getBoundingClientRect();
-        if (Math.abs(eqRect.top - tipRect.top) < 12) {
-          expect(eqRect.right).toBeLessThanOrEqual(tipRect.left - 7 + 0.5);
-        }
-        const rhBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-jar-rh="jar1"]');
-        const gaugeBtn = card.shadowRoot?.querySelector<HTMLElement>(
-          '[data-jar-id="jar1"] button.cur-gauge',
+      const assertCuringHitboxes = (widthLabel: string) => {
+        const eqBtn = requireEl<HTMLElement>(root, '[data-drying-eq-btn="true"]');
+        const eqTipHost = requireEl<HTMLElement>(root, "kc-tooltip");
+        expect(rectsOverlap(tipHitbox(eqTipHost), eqBtn.getBoundingClientRect(), 0.5)).toBe(false);
+        assertTooltipClearance(`curing @ ${widthLabel}`, root, 1);
+
+        const rhBtn = requireEl<HTMLElement>(root, '[data-jar-rh="jar1"]');
+        const gaugeBtn = requireEl<HTMLElement>(root, '[data-jar-id="jar1"] button.cur-gauge');
+        expect(rhBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          gaugeBtn.getBoundingClientRect().top + 0.5,
         );
-        expect(rhBtn).not.toBeNull();
-        expect(gaugeBtn).not.toBeNull();
-        expect(rhBtn!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-          gaugeBtn!.getBoundingClientRect().top + 0.5,
-        );
-        expect(gaugeBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+        expect(gaugeBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       };
       wrapper.style.width = "412px";
       await nextFrame(card);
-      assertCuringHitboxes();
+      assertCuringHitboxes("412px");
       wrapper.style.width = "372px";
       await nextFrame(card);
 
-      const logBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]');
-      expect(logBtn).not.toBeNull();
-      expect(logBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(34);
-      logBtn!.click();
+      const logBtn = requireEl<HTMLButtonElement>(root, '[data-log-burp="true"]');
+      expect(logBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(34);
+      logBtn.click();
       await nextFrame(card);
-      expect(card.shadowRoot?.querySelector('[data-burp-panel="true"]')).not.toBeNull();
-      assertZeroOverflow(haCard!);
+      expect(root.querySelector('[data-burp-panel="true"]')).not.toBeNull();
+      assertZeroOverflow(haCard);
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>('[data-burp-confirm="true"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-burp-confirm="true"]').click();
       await nextFrame(card);
       expect(serviceCalls.length).toBe(1);
       expect(String(serviceCalls[0].serviceData?.text)).toContain("Glas 1 — Headbuds");
-      expect(card.shadowRoot?.querySelector('[data-last-logged-hint="true"]')).not.toBeNull();
+      expect(root.querySelector('[data-last-logged-hint="true"]')).not.toBeNull();
 
-      expect(card.shadowRoot?.querySelector('[data-gauge-legend="true"]')).not.toBeNull();
+      expect(root.querySelector('[data-gauge-legend="true"]')).not.toBeNull();
       wrapper.style.width = "360px";
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
-      assertCuringHitboxes();
+      assertZeroOverflow(haCard);
+      assertCuringHitboxes("360px");
 
       // Open drying tooltip and dismiss with Escape inside real Chromium
-      const dryingTip = card.shadowRoot!.querySelector<HTMLElement>("kc-tooltip")!;
-      dryingTip.shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!.click();
+      const dryingTip = requireEl<HTMLElement>(root, "kc-tooltip");
+      const dryingTipBtn = requireEl<HTMLButtonElement>(
+        requireShadowRoot(dryingTip),
+        ".kc-tip-btn",
+      );
+      dryingTipBtn.click();
       await nextFrame(card);
       expect(dryingTip.hasAttribute("data-open")).toBe(true);
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -423,7 +428,7 @@ describe("kraut-control-curing-card browser layout", () => {
       const decimalPayload: CuringOverviewPayload = {
         ...payload,
         drying: {
-          ...payload.drying!,
+          ...baseDrying,
           equilibrium_state: "reset_high_rh",
           canopy_rh_pct: 66.2,
           temp_check: {
@@ -464,27 +469,24 @@ describe("kraut-control-curing-card browser layout", () => {
       await nextFrame(card);
       await waitForShadow(card, ".kc-card-header");
       await waitForShadow(card, ".cur-jar-hint");
-      const haCard2 = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      assertZeroOverflow(haCard2!);
-      expect(card.shadowRoot?.querySelector(".cur-jar-hint")).not.toBeNull();
+      const haCard2 = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard2);
+      expect(root.querySelector(".cur-jar-hint")).not.toBeNull();
 
-      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-log-burp="true"]')?.click();
+      requireEl<HTMLButtonElement>(root, '[data-log-burp="true"]').click();
       await nextFrame(card);
-      const tooDryWarn = card.shadowRoot?.querySelector<HTMLElement>(
-        '[data-burp-too-dry-warn="true"]',
-      );
-      expect(tooDryWarn).not.toBeNull();
-      expect(tooDryWarn!.querySelector(".kc-alert-body ha-icon")).not.toBeNull();
-      expect(getComputedStyle(tooDryWarn!).marginTop).toBe("0px");
-      assertZeroOverflow(haCard2!);
-      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-burp-cancel="true"]')?.click();
+      const tooDryWarn = requireEl<HTMLElement>(root, '[data-burp-too-dry-warn="true"]');
+      expect(tooDryWarn.querySelector(".kc-alert-body ha-icon")).not.toBeNull();
+      expect(getComputedStyle(tooDryWarn).marginTop).toBe("0px");
+      assertZeroOverflow(haCard2);
+      requireEl<HTMLButtonElement>(root, '[data-burp-cancel="true"]').click();
       await nextFrame(card);
 
       card.setConfig({ growbox: "Trockenzelt 60/60", language: "de", show_header: false });
       pushEvent({ ...decimalPayload, phase: "curing", phase_day: 12, drying: null });
       await nextFrame(card);
       await waitForShadow(card, '[data-curing-context="true"]');
-      assertZeroOverflow(haCard2!);
+      assertZeroOverflow(haCard2);
     } finally {
       cleanup();
     }
@@ -535,59 +537,49 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       card.hass = createMockHass({ language: "de", payload }).hass;
       await waitForShadow(card, ".run-akf-track");
 
-      const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      assertZeroOverflow(haCard!);
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
 
-      const headerTitle = card.shadowRoot?.querySelector<HTMLElement>(
-        ".kc-card-header .kc-card-title",
-      );
-      expect(headerTitle).not.toBeNull();
-      expect(Number(getComputedStyle(headerTitle!).fontWeight)).toBeGreaterThanOrEqual(600);
+      const headerTitle = requireEl<HTMLElement>(root, ".kc-card-header .kc-card-title");
+      expect(Number(getComputedStyle(headerTitle).fontWeight)).toBeGreaterThanOrEqual(600);
 
-      expect(card.shadowRoot?.querySelector('[data-akf-alert="replace"]')).not.toBeNull();
-      const dayBtn = card.shadowRoot?.querySelector<HTMLElement>('[data-day-btn="run_day"]');
-      const akfResetBtn = card.shadowRoot?.querySelector<HTMLElement>(
-        '[data-lifecycle-action="reset_akf"]',
-      );
-      const akfHoursBtn = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-hours-btn");
-      expect(dayBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-      expect(akfHoursBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
-      expect(akfResetBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(root.querySelector('[data-akf-alert="replace"]')).not.toBeNull();
+      const dayBtn = requireEl<HTMLElement>(root, '[data-day-btn="run_day"]');
+      const akfResetBtn = requireEl<HTMLElement>(root, '[data-lifecycle-action="reset_akf"]');
+      const akfHoursBtn = requireEl<HTMLElement>(root, ".run-akf-hours-btn");
+      expect(dayBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(akfHoursBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(akfResetBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
 
-      const runNameLeft = card
-        .shadowRoot!.querySelector<HTMLElement>(".run-name")!
-        .getBoundingClientRect().left;
-      const dayBtnStyle = getComputedStyle(dayBtn!);
+      const runNameLeft = requireEl<HTMLElement>(root, ".run-name").getBoundingClientRect().left;
+      const dayBtnStyle = getComputedStyle(dayBtn);
       const dayTextLeft =
-        dayBtn!.getBoundingClientRect().left + Number.parseFloat(dayBtnStyle.paddingLeft);
+        dayBtn.getBoundingClientRect().left + Number.parseFloat(dayBtnStyle.paddingLeft);
       expect(Math.abs(runNameLeft - dayTextLeft)).toBeLessThanOrEqual(1);
 
-      const track = card.shadowRoot?.querySelector<HTMLElement>(".run-akf-track");
-      expect(track!.getBoundingClientRect().width).toBeGreaterThan(100);
+      const track = requireEl<HTMLElement>(root, ".run-akf-track");
+      expect(track.getBoundingClientRect().width).toBeGreaterThan(100);
 
-      akfResetBtn!.click();
+      akfResetBtn.click();
       await nextFrame(card);
-      const akfBlock = card.shadowRoot?.querySelector<HTMLElement>('[data-akf-block="true"]');
-      expect(akfBlock!.querySelector('[data-confirm-action="reset_akf"]')).not.toBeNull();
-      assertZeroOverflow(haCard!);
+      const akfBlock = requireEl<HTMLElement>(root, '[data-akf-block="true"]');
+      expect(akfBlock.querySelector('[data-confirm-action="reset_akf"]')).not.toBeNull();
+      assertZeroOverflow(haCard);
 
-      const finishBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      const finishBtn = requireEl<HTMLButtonElement>(
+        root,
         '[data-lifecycle-action="finish_drying"]',
       );
-      expect(finishBtn).not.toBeNull();
-      finishBtn!.click();
+      finishBtn.click();
       await nextFrame(card);
-      expect(
-        card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]'),
-      ).not.toBeNull();
-      const cancelBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
-        '[data-confirm-cancel="true"]',
-      );
-      expect(card.shadowRoot?.activeElement).toBe(cancelBtn);
+      expect(root.querySelector('[data-confirm-action="finish_drying"]')).not.toBeNull();
+      const cancelBtn = requireEl<HTMLButtonElement>(root, '[data-confirm-cancel="true"]');
+      expect(root.activeElement).toBe(cancelBtn);
 
       wrapper.style.width = "360px";
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
 
       const outsideFocus = document.createElement("button");
       document.body.appendChild(outsideFocus);
@@ -595,60 +587,63 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await nextFrame(card);
       outsideFocus.remove();
-      expect(card.shadowRoot?.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
-      expect(card.shadowRoot?.activeElement).toBe(finishBtn);
+      expect(root.querySelector('[data-confirm-action="finish_drying"]')).toBeNull();
+      expect(root.activeElement).toBe(finishBtn);
 
-      expect(
-        card.shadowRoot?.querySelector('[data-kpi="stability_current"] .run-open-icon'),
-      ).not.toBeNull();
-      expect(card.shadowRoot?.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
+      expect(root.querySelector('[data-kpi="stability_current"] .run-open-icon')).not.toBeNull();
+      expect(root.querySelector(".run-akf-hours-btn .run-open-icon")).not.toBeNull();
 
       for (const width of [360, 412]) {
         wrapper.style.width = `${width}px`;
         await nextFrame(card);
-        assertZeroOverflow(haCard!);
+        assertZeroOverflow(haCard);
+        assertTooltipClearance(`run overview @ ${width}px`, root, 1);
         const akfTip = tipHitbox(
-          card.shadowRoot!.querySelector<HTMLElement>('[data-akf-block="true"] kc-tooltip')!,
+          requireEl<HTMLElement>(root, '[data-akf-block="true"] kc-tooltip'),
         );
-        const resetRect = card
-          .shadowRoot!.querySelector<HTMLElement>('[data-lifecycle-action="reset_akf"]')!
-          .getBoundingClientRect();
+        const resetRect = requireEl<HTMLElement>(
+          root,
+          '[data-lifecycle-action="reset_akf"]',
+        ).getBoundingClientRect();
         expect(rectsOverlap(akfTip, resetRect)).toBe(false);
       }
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>('[data-overview-teaser="energy"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-overview-teaser="energy"]').click();
       await nextFrame(card);
       for (const width of [360, 412]) {
         wrapper.style.width = `${width}px`;
         await nextFrame(card);
-        assertZeroOverflow(haCard!);
+        assertZeroOverflow(haCard);
+        assertTooltipClearance(`run energy @ ${width}px`, root, 1);
         const energyTip = tipHitbox(
-          card.shadowRoot!.querySelector<HTMLElement>('[data-energy-block="true"] kc-tooltip')!,
+          requireEl<HTMLElement>(root, '[data-energy-block="true"] kc-tooltip'),
         );
-        const wattBtn = card.shadowRoot!.querySelector<HTMLElement>('[data-live-power="true"]')!;
+        const wattBtn = requireEl<HTMLElement>(root, '[data-live-power="true"]');
         expect(wattBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
         expect(rectsOverlap(energyTip, wattBtn.getBoundingClientRect())).toBe(false);
 
-        const costValTop = card
-          .shadowRoot!.querySelector<HTMLElement>('[data-kpi="run_cost"] .kc-kpi-val')!
-          .getBoundingClientRect().top;
-        const fcstValTop = card
-          .shadowRoot!.querySelector<HTMLElement>('[data-kpi="projected_cost"] .kc-kpi-val')!
-          .getBoundingClientRect().top;
+        const costValTop = requireEl<HTMLElement>(
+          root,
+          '[data-kpi="run_cost"] .kc-kpi-val',
+        ).getBoundingClientRect().top;
+        const fcstValTop = requireEl<HTMLElement>(
+          root,
+          '[data-kpi="projected_cost"] .kc-kpi-val',
+        ).getBoundingClientRect().top;
         expect(Math.abs(costValTop - fcstValTop)).toBeLessThanOrEqual(1);
       }
 
       wrapper.style.width = "250px";
       await nextFrame(card);
-      const kpiGrid = card.shadowRoot?.querySelector<HTMLElement>(".run-kpi-grid");
-      expect(getComputedStyle(kpiGrid!).gridTemplateColumns.trim().split(/\s+/).length).toBe(1);
-      assertZeroOverflow(haCard!);
+      const kpiGrid = requireEl<HTMLElement>(root, ".run-kpi-grid");
+      expect(getComputedStyle(kpiGrid).gridTemplateColumns.trim().split(/\s+/).length).toBe(1);
+      assertZeroOverflow(haCard);
 
       wrapper.style.width = "620px";
       await nextFrame(card);
-      const energyGrid = card.shadowRoot?.querySelector<HTMLElement>(".run-energy-grid");
-      expect(getComputedStyle(energyGrid!).gridTemplateColumns.trim().split(/\s+/).length).toBe(2);
-      assertZeroOverflow(haCard!);
+      const energyGrid = requireEl<HTMLElement>(root, ".run-energy-grid");
+      expect(getComputedStyle(energyGrid).gridTemplateColumns.trim().split(/\s+/).length).toBe(2);
+      assertZeroOverflow(haCard);
     } finally {
       cleanup();
     }
@@ -714,7 +709,8 @@ describe("kraut-control-run-card browser layout & workflows", () => {
     try {
       card.hass = hass;
       const haCard = await waitForShadow<HTMLElement>(card, "ha-card");
-      expect(card.shadowRoot!.querySelector('[data-harvest-slot-alert="open"]')).not.toBeNull();
+      const root = requireShadowRoot(card);
+      expect(root.querySelector('[data-harvest-slot-alert="open"]')).not.toBeNull();
       wrapper.style.width = "380px";
       await nextFrame(card);
       expect(haCard.getBoundingClientRect().height).toBeLessThan(600);
@@ -725,21 +721,14 @@ describe("kraut-control-run-card browser layout & workflows", () => {
         card,
         '[data-overview-teaser="harvest"]',
       );
-      const stabBtn = card.shadowRoot!.querySelector<HTMLElement>(
+      const stabBtn = requireEl<HTMLElement>(
+        root,
         'button.kc-kpi-tile[data-kpi="stability_current"]',
       );
-      const stabDiv = card.shadowRoot!.querySelector<HTMLElement>(
-        'div.kc-kpi-tile[data-kpi="stability_run_avg"]',
-      );
-      if (stabBtn && stabDiv) {
-        const bValTop = stabBtn
-          .querySelector<HTMLElement>(".kc-kpi-val")!
-          .getBoundingClientRect().top;
-        const dValTop = stabDiv
-          .querySelector<HTMLElement>(".kc-kpi-val")!
-          .getBoundingClientRect().top;
-        expect(Math.abs(bValTop - dValTop)).toBeLessThanOrEqual(1);
-      }
+      const stabDiv = requireEl<HTMLElement>(root, 'div.kc-kpi-tile[data-kpi="stability_run_avg"]');
+      const bValTop = requireEl<HTMLElement>(stabBtn, ".kc-kpi-val").getBoundingClientRect().top;
+      const dValTop = requireEl<HTMLElement>(stabDiv, ".kc-kpi-val").getBoundingClientRect().top;
+      expect(Math.abs(bValTop - dValTop)).toBeLessThanOrEqual(1);
 
       overviewTeaser.click();
       const harvestBlock = await waitForShadow<HTMLElement>(
@@ -754,8 +743,8 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       expect(harvestBlock.querySelector('[data-harvest-slot-hint="open"]')).not.toBeNull();
       assertZeroOverflow(haCard);
 
-      harvestBlock.querySelector<HTMLButtonElement>('[data-trichome-log-toggle="true"]')!.click();
-      harvestBlock.querySelector<HTMLButtonElement>('[data-harvest-target-toggle="true"]')!.click();
+      requireEl<HTMLButtonElement>(harvestBlock, '[data-trichome-log-toggle="true"]').click();
+      requireEl<HTMLButtonElement>(harvestBlock, '[data-harvest-target-toggle="true"]').click();
       await nextFrame(card);
       expect(harvestBlock.querySelector('[data-trichome-log-form="true"]')).not.toBeNull();
       expect(harvestBlock.querySelector('[data-harvest-target-editor="true"]')).not.toBeNull();
@@ -764,7 +753,7 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       await nextFrame(card);
       assertZeroOverflow(haCard);
 
-      harvestBlock.querySelector<HTMLButtonElement>('[data-harvest-slot-pref="any_time"]')!.click();
+      requireEl<HTMLButtonElement>(harvestBlock, '[data-harvest-slot-pref="any_time"]').click();
       await nextFrame(card);
       expect(serviceCalls).toContainEqual(
         expect.objectContaining({
@@ -778,44 +767,50 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await nextFrame(card);
       expect(harvestBlock.querySelector('[data-harvest-target-editor="true"]')).toBeNull();
-      expect(card.shadowRoot!.activeElement).toBe(
-        harvestBlock.querySelector('[data-harvest-target-toggle="true"]'),
+      expect(root.activeElement).toBe(
+        requireEl<HTMLElement>(harvestBlock, '[data-harvest-target-toggle="true"]'),
       );
       haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await nextFrame(card);
       expect(harvestBlock.querySelector('[data-trichome-log-form="true"]')).toBeNull();
-      expect(card.shadowRoot!.activeElement).toBe(
-        harvestBlock.querySelector('[data-trichome-log-toggle="true"]'),
+      expect(root.activeElement).toBe(
+        requireEl<HTMLElement>(harvestBlock, '[data-trichome-log-toggle="true"]'),
       );
 
       for (const width of [360, 412]) {
         wrapper.style.width = `${width}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
+        assertTooltipClearance(`run harvest @ ${width}px`, root, 1);
 
-        const harvestTip = tipHitbox(harvestBlock.querySelector<HTMLElement>("kc-tooltip")!);
-        const harvestChipRect = harvestBlock
-          .querySelector<HTMLElement>("[data-harvest-window-status]")!
-          .getBoundingClientRect();
+        const harvestTip = tipHitbox(requireEl<HTMLElement>(harvestBlock, "kc-tooltip"));
+        const harvestChipRect = requireEl<HTMLElement>(
+          harvestBlock,
+          "[data-harvest-window-status]",
+        ).getBoundingClientRect();
         expect(rectsOverlap(harvestTip, harvestChipRect)).toBe(false);
 
         expect(
-          harvestBlock.querySelector<HTMLElement>(".run-sec-title")!.getBoundingClientRect().height,
+          requireEl<HTMLElement>(harvestBlock, ".run-sec-title").getBoundingClientRect().height,
         ).toBeLessThanOrEqual(24);
-        const triTitleRect = harvestBlock
-          .querySelector<HTMLElement>(".run-trichome-title")!
-          .getBoundingClientRect();
-        const triBtnRect = harvestBlock
-          .querySelector<HTMLElement>('[data-trichome-log-toggle="true"]')!
-          .getBoundingClientRect();
+        const triTitleRect = requireEl<HTMLElement>(
+          harvestBlock,
+          ".run-trichome-title",
+        ).getBoundingClientRect();
+        const triBtnRect = requireEl<HTMLElement>(
+          harvestBlock,
+          '[data-trichome-log-toggle="true"]',
+        ).getBoundingClientRect();
         expect(Math.abs(triTitleRect.top - triBtnRect.top)).toBeLessThanOrEqual(10);
 
-        const runDayRect = card
-          .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="run_day"]')!
-          .getBoundingClientRect();
-        const phaseDayRect = card
-          .shadowRoot!.querySelector<HTMLElement>('[data-day-btn="phase_day"]')!
-          .getBoundingClientRect();
+        const runDayRect = requireEl<HTMLElement>(
+          root,
+          '[data-day-btn="run_day"]',
+        ).getBoundingClientRect();
+        const phaseDayRect = requireEl<HTMLElement>(
+          root,
+          '[data-day-btn="phase_day"]',
+        ).getBoundingClientRect();
         expect(runDayRect.height).toBeGreaterThanOrEqual(28);
         expect(phaseDayRect.height).toBeGreaterThanOrEqual(28);
         expect(rectsOverlap(runDayRect, phaseDayRect)).toBe(false);
@@ -920,24 +915,24 @@ describe("kraut-control-run-card browser layout & workflows", () => {
     try {
       card.hass = hass;
       const shiftRow = await waitForShadow<HTMLElement>(card, '[data-run-lights-on-shift="true"]');
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
       expect(shiftRow.textContent).toContain("07:30");
       expect(shiftRow.textContent).toContain("09:00");
-      expect(card.shadowRoot!.querySelector('[data-phase-plan-due="true"]')).not.toBeNull();
+      expect(root.querySelector('[data-phase-plan-due="true"]')).not.toBeNull();
       assertZeroOverflow(haCard);
 
-      card.shadowRoot!.querySelector<HTMLButtonElement>('[data-run-tab="plan"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-run-tab="plan"]').click();
       const planBlock = await waitForShadow<HTMLElement>(card, '[data-phase-plan-block="true"]');
       expect(planBlock.querySelector(".run-plan-bar")).not.toBeNull();
       expect(planBlock.querySelectorAll("[data-plan-phase]").length).toBe(5);
       assertZeroOverflow(haCard);
 
-      planBlock.querySelector<HTMLButtonElement>('[data-phase-plan-toggle="true"]')!.click();
+      requireEl<HTMLButtonElement>(planBlock, '[data-phase-plan-toggle="true"]').click();
       await nextFrame(card);
-      const editor = planBlock.querySelector<HTMLElement>('[data-phase-plan-editor="true"]');
-      expect(editor).not.toBeNull();
+      const editor = requireEl<HTMLElement>(planBlock, '[data-phase-plan-editor="true"]');
 
-      const vegInput = editor!.querySelector<HTMLInputElement>('[data-plan-input="vegetative"]')!;
+      const vegInput = requireEl<HTMLInputElement>(editor, '[data-plan-input="vegetative"]');
       vegInput.value = "35";
       vegInput.dispatchEvent(new Event("input"));
       await nextFrame(card);
@@ -946,7 +941,7 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       await nextFrame(card);
       assertZeroOverflow(haCard);
 
-      editor!.querySelector<HTMLButtonElement>('[data-phase-plan-save="true"]')!.click();
+      requireEl<HTMLButtonElement>(editor, '[data-phase-plan-save="true"]').click();
       await nextFrame(card);
       expect(serviceCalls).toContainEqual(
         expect.objectContaining({
@@ -956,10 +951,267 @@ describe("kraut-control-run-card browser layout & workflows", () => {
         }),
       );
 
-      shiftRow.querySelector<HTMLButtonElement>('[data-run-cancel-shift="true"]')!.click();
+      requireEl<HTMLButtonElement>(shiftRow, '[data-run-cancel-shift="true"]').click();
       await nextFrame(card);
-      expect(card.shadowRoot!.querySelector('[data-confirm-action="cancel_shift"]')).not.toBeNull();
+      expect(root.querySelector('[data-confirm-action="cancel_shift"]')).not.toBeNull();
       assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("renders Plan & harvest Finish run (Drying) inline confirm bar with zero overflow at 360px", async () => {
+    const floweringPayload = makeRunPayload({
+      phase: "late_flower",
+      phase_label: "Late Flower / Ripening",
+      harvest_readiness: {
+        reference_basis: "flower_day",
+        current_day: 63,
+        window_start_day: 56,
+        window_end_day: 70,
+        expected_harvest_day: 63,
+        window_status: "in_window",
+        progress_pct: 90,
+        trichome_count: 1,
+        latest_trichomes: {
+          clear_pct: 10,
+          cloudy_pct: 75,
+          amber_pct: 15,
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 84,
+        },
+        trichome_stage: "peak_window",
+        estimated_days_to_target: 0,
+        harvest_slot_preference: "any_time",
+        harvest_ready_marked: true,
+        slot_available: false,
+        slot_open_now: false,
+        drying_readiness_status: "ready",
+        drying_room_temp_c: 19.0,
+        drying_room_rh_pct: 58.0,
+      },
+      entities: {
+        status: "sensor.flower_tent_status",
+        growth_phase: "select.flower_tent_phase",
+      },
+    });
+    const { hass } = createMockHass({ payload: floweringPayload });
+    const card = new KrautControlRunCard();
+    card.setConfig({ growbox: "Flower Tent 1", language: "en", show_header: true });
+    const { cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = hass;
+      const planTab = await waitForShadow<HTMLButtonElement>(card, '[data-run-tab="plan"]');
+      planTab.click();
+      const finishBtn = await waitForShadow<HTMLButtonElement>(
+        card,
+        '[data-harvest-finish-btn="true"]',
+      );
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
+
+      finishBtn.click();
+      const confirmBar = await waitForShadow<HTMLElement>(
+        card,
+        '[data-confirm-action="finish_drying"]',
+      );
+      expect(confirmBar.getAttribute("role")).toBe("alertdialog");
+      expect(finishBtn.getAttribute("aria-expanded")).toBe("true");
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("renders Finish drying optional Dry yield input (German comma valid + non-numeric invalid) with zero overflow at 360px", async () => {
+    const dryingPayload = makeRunPayload({
+      phase: "drying",
+      phase_label: "Drying (60/60)",
+      harvest_readiness: null,
+      phase_plan: null,
+      energy: null,
+      carbon_filter: null,
+      entities: {
+        status: "sensor.dry_tent_status",
+        growth_phase: "select.dry_tent_phase",
+      },
+    });
+    const { hass, serviceCalls } = createMockHass({ payload: dryingPayload });
+    const card = new KrautControlRunCard();
+    card.setConfig({ growbox: "Dry Tent", language: "en", show_header: true });
+    const { cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = hass;
+      await waitForShadow<HTMLElement>(card, '[data-lifecycle-action="finish_curing"]');
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      requireEl<HTMLButtonElement>(root, '[data-lifecycle-action="finish_curing"]').click();
+      const input = await waitForShadow<HTMLInputElement>(card, "#run-dry-yield-input");
+      await nextFrame(card);
+      expect(input.type).toBe("text");
+      expect(input.getAttribute("inputmode")).toBe("decimal");
+      assertZeroOverflow(haCard);
+
+      const confirmBtn = requireEl<HTMLButtonElement>(root, '[data-confirm-yes="finish_curing"]');
+
+      // German decimal comma "120,5" is valid and keeps Confirm enabled
+      input.value = "120,5";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(root.querySelector("#run-dry-yield-err")).toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBe("false");
+      expect(confirmBtn.disabled).toBe(false);
+      assertZeroOverflow(haCard);
+
+      // Invalid non-numeric text "abc" shows #run-dry-yield-err and disables Confirm
+      input.value = "abc";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(root.querySelector("#run-dry-yield-err")).not.toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe("run-dry-yield-err");
+      expect(confirmBtn.disabled).toBe(true);
+      assertZeroOverflow(haCard);
+
+      // Restore valid German decimal comma and confirm submits parsed numeric grams (120.5)
+      input.value = "120,5";
+      input.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      expect(confirmBtn.disabled).toBe(false);
+      confirmBtn.click();
+      await nextFrame(card);
+      expect(serviceCalls).toContainEqual(
+        expect.objectContaining({
+          domain: "kraut_control",
+          service: "finish_run",
+          serviceData: { next_phase: "curing", dry_yield_grams: 120.5 },
+        }),
+      );
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("supports LTR and RTL horizontal tablist keyboard navigation, RTL layout, and phase-plan Escape focus restoration", async () => {
+    const payload = makeRunPayload({
+      entry_id: "e_run_tabs",
+      growbox: "Tabbed Tent",
+      run_id: "run-tabs-1",
+      run_name: "Tabbed Photoperiod Run",
+      phase: "vegetative",
+      phase_label: "Vegetative",
+      energy: makeRunEnergy({
+        assumed_remaining_days: 14,
+        run_energy_entity_id: "sensor.tab_run_e",
+        run_cost_entity_id: "sensor.tab_run_c",
+      }),
+      carbon_filter: makeRunCarbonFilter({ entity_id: "sensor.tab_akf" }),
+      phase_plan: {
+        total_planned_days: 90,
+        is_custom: false,
+        active_phase_due: false,
+        active_planned_days: 28,
+        items: [
+          {
+            phase: "seedling",
+            label: "Seedling",
+            planned_days: 14,
+            actual_days: 14,
+            status: "completed",
+            is_custom: false,
+            due: false,
+          },
+          {
+            phase: "vegetative",
+            label: "Vegetative",
+            planned_days: 28,
+            actual_days: 10,
+            status: "active",
+            is_custom: false,
+            due: false,
+          },
+          {
+            phase: "early_flower",
+            label: "Early Flower",
+            planned_days: 48,
+            actual_days: null,
+            status: "upcoming",
+            is_custom: false,
+            due: false,
+          },
+        ],
+      },
+      entities: {
+        status: "sensor.tab_tent_status",
+        growth_phase: "select.tab_tent_phase",
+      },
+    });
+
+    const card = new KrautControlRunCard();
+    card.setConfig({ growbox: "Tabbed Tent", language: "en", show_header: true });
+    const { wrapper, cleanup } = mountInWrapper(412, card);
+
+    try {
+      card.hass = createMockHass({ payload }).hass;
+      const overviewTab = await waitForShadow<HTMLButtonElement>(card, '[data-run-tab="overview"]');
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      const planTab = requireEl<HTMLButtonElement>(root, '[data-run-tab="plan"]');
+      const energyTab = requireEl<HTMLButtonElement>(root, '[data-run-tab="energy"]');
+
+      // LTR horizontal roving tabindex: ArrowRight advances overview -> plan -> energy; Home returns
+      overviewTab.focus();
+      overviewTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await nextFrame(card);
+      expect(planTab.getAttribute("aria-selected")).toBe("true");
+      expect(planTab.getAttribute("tabindex")).toBe("0");
+      expect(overviewTab.getAttribute("tabindex")).toBe("-1");
+      expect(root.activeElement).toBe(planTab);
+
+      // Phase-plan inline editor closes on Escape and restores focus to its toggle button
+      const planToggle = requireEl<HTMLButtonElement>(root, '[data-phase-plan-toggle="true"]');
+      planToggle.click();
+      await nextFrame(card);
+      expect(root.querySelector('[data-phase-plan-editor="true"]')).not.toBeNull();
+      haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await nextFrame(card);
+      expect(root.querySelector('[data-phase-plan-editor="true"]')).toBeNull();
+      expect(root.activeElement).toBe(planToggle);
+
+      planTab.focus();
+      planTab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await nextFrame(card);
+      expect(energyTab.getAttribute("aria-selected")).toBe("true");
+      expect(root.activeElement).toBe(energyTab);
+
+      energyTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await nextFrame(card);
+      expect(overviewTab.getAttribute("aria-selected")).toBe("true");
+      expect(root.activeElement).toBe(overviewTab);
+
+      // RTL layout & mirrored horizontal keyboard navigation (ArrowLeft moves forward)
+      wrapper.dir = "rtl";
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      expect(getComputedStyle(haCard).direction).toBe("rtl");
+      assertZeroOverflow(haCard);
+      expect(overviewTab.getBoundingClientRect().left).toBeGreaterThan(
+        planTab.getBoundingClientRect().left,
+      );
+
+      overviewTab.focus();
+      overviewTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      await nextFrame(card);
+      expect(planTab.getAttribute("aria-selected")).toBe("true");
+      expect(root.activeElement).toBe(planTab);
+      assertZeroOverflow(haCard);
+
+      planTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await nextFrame(card);
+      expect(overviewTab.getAttribute("aria-selected")).toBe("true");
+      expect(root.activeElement).toBe(overviewTab);
     } finally {
       cleanup();
     }
@@ -1214,12 +1466,13 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       await waitForShadow<HTMLElement>(card, '[data-row-key="light_intensity_mode"]');
       await nextFrame(card);
 
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
-      expect(card.shadowRoot!.querySelector("[data-active-limits-banner]")).not.toBeNull();
-      expect(
-        card.shadowRoot!.querySelector<HTMLElement>("[data-match-count]")?.getAttribute("role"),
-      ).toBe("status");
+      expect(root.querySelector("[data-active-limits-banner]")).not.toBeNull();
+      expect(requireEl<HTMLElement>(root, "[data-match-count]").getAttribute("role")).toBe(
+        "status",
+      );
       for (const sel of [
         "[data-scope-select]",
         "[data-mobile-category-select]",
@@ -1227,13 +1480,22 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         '[data-jump-limit="max_exhaust_speed"]',
         '[data-portability-toggle="e_browser_settings"]',
       ]) {
-        const rect = card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+        const rect = requireEl<HTMLElement>(root, sel).getBoundingClientRect();
         expect(rect.height).toBeGreaterThanOrEqual(24);
       }
 
-      card
-        .shadowRoot!.querySelector<HTMLButtonElement>('[data-jump-limit="max_exhaust_speed"]')!
-        .click();
+      // Search clear button restores focus to the search input
+      const searchInput = requireEl<HTMLInputElement>(root, "[data-settings-search]");
+      searchInput.value = "exhaust";
+      searchInput.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      const clearBtn = requireEl<HTMLButtonElement>(root, "[data-search-clear]");
+      clearBtn.click();
+      await nextFrame(card);
+      expect(searchInput.value).toBe("");
+      expect(root.activeElement).toBe(searchInput);
+
+      requireEl<HTMLButtonElement>(root, '[data-jump-limit="max_exhaust_speed"]').click();
       await waitForShadow<HTMLElement>(card, '[data-pair-id="exhaust_speed"]');
       await nextFrame(card);
 
@@ -1241,13 +1503,13 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         wrapper.style.width = `${width}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        const row = card.shadowRoot!.querySelector<HTMLElement>(
-          '[data-row-key="max_exhaust_speed"]',
-        )!;
-        const tipHalo = tipHitbox(row.querySelector<HTMLElement>("kc-tooltip")!);
-        const decRect = row
-          .querySelector<HTMLElement>('[data-step-dec="number.browser_max_exhaust"]')!
-          .getBoundingClientRect();
+        assertTooltipClearance(`settings paired steppers @ ${width}px`, root, 1);
+        const row = requireEl<HTMLElement>(root, '[data-row-key="max_exhaust_speed"]');
+        const tipHalo = tipHitbox(requireEl<HTMLElement>(row, "kc-tooltip"));
+        const decRect = requireEl<HTMLElement>(
+          row,
+          '[data-step-dec="number.browser_max_exhaust"]',
+        ).getBoundingClientRect();
         expect(rectsOverlap(tipHalo, decRect)).toBe(false);
       }
     } finally {
@@ -1263,15 +1525,14 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       card.hass = buildBrowserSettingsHass();
       await waitForShadow<HTMLElement>(card, '[data-row-key="light_intensity_mode"]');
       await nextFrame(card);
-      const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
 
-      const mobileSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
-        "[data-mobile-category-select]",
-      )!;
+      const mobileSel = requireEl<HTMLSelectElement>(root, "[data-mobile-category-select]");
       mobileSel.value = "group:quiet_hours";
       mobileSel.dispatchEvent(new Event("change"));
       await waitForShadow<HTMLElement>(card, '[data-inline-switch="switch.browser_quiet"]');
-      card.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")!.click();
+      requireEl<HTMLButtonElement>(root, "[data-expert-toggle]").click();
       await waitForShadow<HTMLSelectElement>(card, '[data-option-select="fusion_strategy"]');
       await nextFrame(card);
 
@@ -1280,47 +1541,58 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         '[data-more-info="switch.browser_quiet"]',
       ]) {
         expect(
-          card.shadowRoot!.querySelector<HTMLElement>(sel)!.getBoundingClientRect().height,
+          requireEl<HTMLElement>(root, sel).getBoundingClientRect().height,
         ).toBeGreaterThanOrEqual(24);
       }
 
-      const fusionSel = card.shadowRoot!.querySelector<HTMLSelectElement>(
+      // Mid-run risky option opens alertdialog confirm bar, focuses Cancel, and restores focus on Escape
+      const fusionSel = requireEl<HTMLSelectElement>(
+        root,
         '[data-option-select="fusion_strategy"]',
-      )!;
+      );
       fusionSel.value = "worst_case";
       fusionSel.dispatchEvent(new Event("change"));
-      card
-        .shadowRoot!.querySelector<HTMLButtonElement>(
-          '[data-portability-toggle="e_browser_settings"]',
-        )!
-        .click();
+      const fusionConfirm = await waitForShadow<HTMLElement>(
+        card,
+        '[data-confirm-bar="fusion_strategy"]',
+      );
+      await nextFrame(card);
+      expect(fusionConfirm.getAttribute("role")).toBe("alertdialog");
+      expect(root.activeElement?.hasAttribute("data-confirm-cancel")).toBe(true);
+      assertZeroOverflow(haCard);
+
+      haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await nextFrame(card);
+      expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).toBeNull();
+      expect(root.activeElement).toBe(fusionSel);
+
+      requireEl<HTMLButtonElement>(root, '[data-portability-toggle="e_browser_settings"]').click();
       await waitForShadow<HTMLElement>(card, '[data-portability-drawer="e_browser_settings"]');
       await nextFrame(card);
-      expect(card.shadowRoot!.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
       assertZeroOverflow(haCard);
 
       // File input inside Export/Import drawer is keyboard-focusable (not display: none)
-      const fileInput = card.shadowRoot!.querySelector<HTMLInputElement>("[data-import-file]")!;
+      const fileInput = requireEl<HTMLInputElement>(root, "[data-import-file]");
       expect(getComputedStyle(fileInput).display).not.toBe("none");
       fileInput.focus();
-      expect(card.shadowRoot!.activeElement).toBe(fileInput);
+      expect(root.activeElement).toBe(fileInput);
 
       // Risky import confirm bar uses role="alertdialog", focuses Cancel on open, and restores focus on Escape
-      const ta = card.shadowRoot!.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
+      const ta = requireEl<HTMLTextAreaElement>(root, "[data-import-textarea]");
       ta.value = JSON.stringify({ fusion_strategy: "worst_case" });
       ta.dispatchEvent(new Event("input"));
       await nextFrame(card);
-      card.shadowRoot!.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
+      requireEl<HTMLButtonElement>(root, "[data-import-preview-btn]").click();
       const applyBtn = await waitForShadow<HTMLButtonElement>(card, "[data-import-apply-btn]");
       applyBtn.click();
       const importBar = await waitForShadow<HTMLElement>(card, "[data-import-confirm-bar]");
       await nextFrame(card);
       expect(importBar.getAttribute("role")).toBe("alertdialog");
-      expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-confirm-cancel")).toBe(true);
+      expect(root.activeElement?.hasAttribute("data-import-confirm-cancel")).toBe(true);
       haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await nextFrame(card);
-      expect(card.shadowRoot!.querySelector("[data-import-confirm-bar]")).toBeNull();
-      expect(card.shadowRoot!.activeElement?.hasAttribute("data-import-apply-btn")).toBe(true);
+      expect(root.querySelector("[data-import-confirm-bar]")).toBeNull();
+      expect(root.activeElement?.hasAttribute("data-import-apply-btn")).toBe(true);
 
       // Desktop 740/840/1280px: Master-Detail rail visible, vertical tablist keyboard nav works
       for (const width of [740, 840, 1280]) {
@@ -1329,20 +1601,18 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         assertZeroOverflow(haCard);
       }
 
-      const rail = card.shadowRoot!.querySelector<HTMLElement>(".sh-rail")!;
+      const rail = requireEl<HTMLElement>(root, ".sh-rail");
       expect(getComputedStyle(rail).display).not.toBe("none");
-      const tablist = card.shadowRoot!.querySelector<HTMLElement>('[role="tablist"]')!;
+      const tablist = requireEl<HTMLElement>(root, '[role="tablist"]');
       tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
       await nextFrame(card);
-      expect(card.shadowRoot!.activeElement?.getAttribute("data-nav-tab")).toBe("limits");
+      expect(root.activeElement?.getAttribute("data-nav-tab")).toBe("limits");
       expect(
-        card
-          .shadowRoot!.querySelector<HTMLElement>('[role="tabpanel"]')
-          ?.getAttribute("aria-labelledby"),
+        requireEl<HTMLElement>(root, '[role="tabpanel"]').getAttribute("aria-labelledby"),
       ).toBe("sh-nav-tab-limits");
       tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
       await nextFrame(card);
-      expect(card.shadowRoot!.activeElement?.getAttribute("data-nav-tab")).toBe("changed");
+      expect(root.activeElement?.getAttribute("data-nav-tab")).toBe("changed");
       assertZeroOverflow(haCard);
     } finally {
       cleanup();
@@ -1415,48 +1685,56 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       await waitForShadow<HTMLElement>(card, '[data-settings-active-shift="true"]');
       await nextFrame(card);
 
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
 
       // Harmonized radii: pill header action & scope selector (>= 99px), 10px search/category inputs
       const exportBtnRadius = Number.parseFloat(
-        getComputedStyle(root.querySelector<HTMLElement>("[data-portability-toggle]")!)
-          .borderRadius,
+        getComputedStyle(requireEl<HTMLElement>(root, "[data-portability-toggle]")).borderRadius,
       );
       expect(exportBtnRadius).toBeGreaterThanOrEqual(99);
       const scopeRadius = Number.parseFloat(
-        getComputedStyle(root.querySelector<HTMLElement>("[data-scope-select]")!).borderRadius,
+        getComputedStyle(requireEl<HTMLElement>(root, "[data-scope-select]")).borderRadius,
       );
       expect(scopeRadius).toBeGreaterThanOrEqual(99);
       const searchRadius = Number.parseFloat(
-        getComputedStyle(root.querySelector<HTMLElement>("[data-settings-search]")!).borderRadius,
+        getComputedStyle(requireEl<HTMLElement>(root, "[data-settings-search]")).borderRadius,
       );
       expect(searchRadius).toBeCloseTo(10, 0);
       const mobileCatRadius = Number.parseFloat(
-        getComputedStyle(root.querySelector<HTMLElement>("[data-mobile-category-select]")!)
+        getComputedStyle(requireEl<HTMLElement>(root, "[data-mobile-category-select]"))
           .borderRadius,
       );
       expect(mobileCatRadius).toBeCloseTo(10, 0);
 
       // Streamlined context bar omits duplicate growbox heading when scope dropdown is shown
-      const contextBar = root.querySelector<HTMLElement>('[data-settings-context-bar="true"]')!;
+      const contextBar = requireEl<HTMLElement>(root, '[data-settings-context-bar="true"]');
       expect(contextBar.querySelector(".sh-context-scope")).toBeNull();
-      const openTentBtn = contextBar.querySelector<HTMLButtonElement>(
+      const openTentBtn = requireEl<HTMLButtonElement>(
+        contextBar,
         '[data-open-operational="growbox"]',
-      )!;
+      );
       expect(openTentBtn.textContent).toContain("Open Shift Tent");
 
-      // Expand gradual shift form -> enter valid target & step -> open confirm bar -> check 360/412/1280
-      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+      // Expand gradual shift form -> verify Escape restores focus -> re-open and confirm shift
+      const shiftToggle = requireEl<HTMLButtonElement>(root, '[data-settings-shift-toggle="true"]');
+      shiftToggle.click();
       await waitForShadow<HTMLElement>(card, '[data-settings-shift-panel="true"]');
-      const timeInput = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
+      haCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await nextFrame(card);
+      expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
+      expect(root.activeElement).toBe(shiftToggle);
+
+      shiftToggle.click();
+      await waitForShadow<HTMLElement>(card, '[data-settings-shift-panel="true"]');
+      const timeInput = requireEl<HTMLInputElement>(root, '[data-shift-target-time="true"]');
       timeInput.value = "10:00";
       timeInput.dispatchEvent(new Event("input"));
-      const stepInput = root.querySelector<HTMLInputElement>('[data-shift-step-minutes="true"]')!;
+      const stepInput = requireEl<HTMLInputElement>(root, '[data-shift-step-minutes="true"]');
       stepInput.value = "25";
       stepInput.dispatchEvent(new Event("input"));
       await nextFrame(card);
-      root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-shift-schedule-btn="true"]').click();
       await waitForShadow<HTMLElement>(card, '[data-shift-confirm-bar="true"]');
 
       for (const width of [360, 412, 1280]) {
@@ -1465,7 +1743,7 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         assertZeroOverflow(haCard);
       }
 
-      root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-shift-confirm-yes="true"]').click();
       await nextFrame(card);
       expect(serviceCalls).toContainEqual(
         expect.objectContaining({
@@ -1478,9 +1756,10 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
 
       // Cancel active shift requires inline confirmation bar ([data-shift-cancel-confirm-bar="true"])
       const callsBeforeCancel = serviceCalls.length;
-      const cancelShiftBtn = root.querySelector<HTMLButtonElement>(
+      const cancelShiftBtn = requireEl<HTMLButtonElement>(
+        root,
         '[data-settings-cancel-shift="true"]',
-      )!;
+      );
       cancelShiftBtn.click();
       const cancelConfirmBar = await waitForShadow<HTMLElement>(
         card,
@@ -1493,7 +1772,7 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         await nextFrame(card);
         assertZeroOverflow(haCard);
       }
-      root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+      requireEl<HTMLButtonElement>(root, '[data-shift-cancel-confirm-yes="true"]').click();
       await nextFrame(card);
       expect(serviceCalls).toContainEqual(
         expect.objectContaining({
@@ -1508,137 +1787,62 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
     }
   });
 
-  it("renders Run card Plan & harvest Finish run (Drying) inline confirm bar with zero overflow at 360px", async () => {
-    const floweringPayload = makeRunPayload({
-      phase: "late_flower",
-      phase_label: "Late Flower / Ripening",
-      harvest_readiness: {
-        reference_basis: "flower_day",
-        current_day: 63,
-        window_start_day: 56,
-        window_end_day: 70,
-        expected_harvest_day: 63,
-        window_status: "in_window",
-        progress_pct: 90,
-        trichome_count: 1,
-        latest_trichomes: {
-          clear_pct: 10,
-          cloudy_pct: 75,
-          amber_pct: 15,
-          timestamp_utc: "2026-06-14T12:00:00+00:00",
-          run_day: 84,
-        },
-        trichome_stage: "peak_window",
-        estimated_days_to_target: 0,
-        harvest_slot_preference: "any_time",
-        harvest_ready_marked: true,
-        slot_available: false,
-        slot_open_now: false,
-        drying_readiness_status: "ready",
-        drying_room_temp_c: 19.0,
-        drying_room_rh_pct: 58.0,
-      },
-      entities: {
-        status: "sensor.flower_tent_status",
-        growth_phase: "select.flower_tent_phase",
-      },
-    });
-    const { hass } = createMockHass({ payload: floweringPayload });
-    const card = new KrautControlRunCard();
-    card.setConfig({ growbox: "Flower Tent 1", language: "en", show_header: true });
-    const { cleanup } = mountInWrapper(360, card);
+  it("mirrors RTL Master-Detail layout and switch thumbs with zero overflow and keyboard navigation across 360px and 840px", async () => {
+    const card = new KrautControlSettingsCard();
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(840, card);
+    wrapper.dir = "rtl";
+
     try {
-      card.hass = hass;
-      const planTab = await waitForShadow<HTMLButtonElement>(card, '[data-run-tab="plan"]');
-      planTab.click();
-      const finishBtn = await waitForShadow<HTMLButtonElement>(
+      card.hass = buildBrowserSettingsHass();
+      await waitForShadow<HTMLElement>(card, '[data-row-key="light_intensity_mode"]');
+      await nextFrame(card);
+
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      expect(getComputedStyle(haCard).direction).toBe("rtl");
+      assertZeroOverflow(haCard);
+
+      // Desktop 840px RTL: Master-Detail rail sits on inline-start (right) of detail pane
+      const rail = requireEl<HTMLElement>(root, ".sh-rail");
+      const detail = requireEl<HTMLElement>(root, '[role="tabpanel"]');
+      expect(getComputedStyle(rail).display).not.toBe("none");
+      expect(rail.getBoundingClientRect().left).toBeGreaterThan(
+        detail.getBoundingClientRect().left,
+      );
+
+      // Vertical tablist End / ArrowUp navigation works in RTL
+      const tablist = requireEl<HTMLElement>(root, '[role="tablist"]');
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await nextFrame(card);
+      const lastTabKey = requireAttr(
+        requireEl<HTMLElement>(root, '[role="tab"][aria-selected="true"]'),
+        "data-nav-tab",
+      );
+      expect(root.activeElement?.getAttribute("data-nav-tab")).toBe(lastTabKey);
+
+      tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await nextFrame(card);
+      expect(root.activeElement?.getAttribute("data-nav-tab")).not.toBe(lastTabKey);
+
+      // Mobile 360px RTL: rail hides, ON switch thumb translates negatively (-20px), zero overflow
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      expect(getComputedStyle(rail).display).toBe("none");
+      assertZeroOverflow(haCard);
+
+      const mobileSel = requireEl<HTMLSelectElement>(root, "[data-mobile-category-select]");
+      mobileSel.value = "group:quiet_hours";
+      mobileSel.dispatchEvent(new Event("change"));
+      const quietSwitch = await waitForShadow<HTMLButtonElement>(
         card,
-        '[data-harvest-finish-btn="true"]',
+        '[data-inline-switch="switch.browser_quiet"]',
       );
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
+      await nextFrame(card);
+      const thumb = requireEl<HTMLElement>(quietSwitch, ".sh-switch-thumb");
+      const thumbMatrix = new DOMMatrixReadOnly(getComputedStyle(thumb).transform);
+      expect(thumbMatrix.m41).toBeLessThan(0);
       assertZeroOverflow(haCard);
-
-      finishBtn.click();
-      const confirmBar = await waitForShadow<HTMLElement>(
-        card,
-        '[data-confirm-action="finish_drying"]',
-      );
-      expect(confirmBar.getAttribute("role")).toBe("alertdialog");
-      expect(finishBtn.getAttribute("aria-expanded")).toBe("true");
-      await nextFrame(card);
-      assertZeroOverflow(haCard);
-    } finally {
-      cleanup();
-    }
-  });
-
-  it("renders Run card Finish drying optional Dry yield input (German comma valid + non-numeric invalid) with zero overflow at 360px", async () => {
-    const dryingPayload = makeRunPayload({
-      phase: "drying",
-      phase_label: "Drying (60/60)",
-      harvest_readiness: null,
-      phase_plan: null,
-      energy: null,
-      carbon_filter: null,
-      entities: {
-        status: "sensor.dry_tent_status",
-        growth_phase: "select.dry_tent_phase",
-      },
-    });
-    const { hass, serviceCalls } = createMockHass({ payload: dryingPayload });
-    const card = new KrautControlRunCard();
-    card.setConfig({ growbox: "Dry Tent", language: "en", show_header: true });
-    const { cleanup } = mountInWrapper(360, card);
-    try {
-      card.hass = hass;
-      await waitForShadow<HTMLElement>(card, '[data-lifecycle-action="finish_curing"]');
-      const root = card.shadowRoot!;
-      const haCard = root.querySelector<HTMLElement>("ha-card")!;
-      root.querySelector<HTMLButtonElement>('[data-lifecycle-action="finish_curing"]')!.click();
-      const input = await waitForShadow<HTMLInputElement>(card, "#run-dry-yield-input");
-      await nextFrame(card);
-      expect(input.type).toBe("text");
-      expect(input.getAttribute("inputmode")).toBe("decimal");
-      assertZeroOverflow(haCard);
-
-      const confirmBtn = root.querySelector<HTMLButtonElement>(
-        '[data-confirm-yes="finish_curing"]',
-      )!;
-
-      // German decimal comma "120,5" is valid and keeps Confirm enabled
-      input.value = "120,5";
-      input.dispatchEvent(new Event("input"));
-      await nextFrame(card);
-      expect(root.querySelector("#run-dry-yield-err")).toBeNull();
-      expect(input.getAttribute("aria-invalid")).toBe("false");
-      expect(confirmBtn.disabled).toBe(false);
-      assertZeroOverflow(haCard);
-
-      // Invalid non-numeric text "abc" shows #run-dry-yield-err and disables Confirm
-      input.value = "abc";
-      input.dispatchEvent(new Event("input"));
-      await nextFrame(card);
-      expect(root.querySelector("#run-dry-yield-err")).not.toBeNull();
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(input.getAttribute("aria-describedby")).toBe("run-dry-yield-err");
-      expect(confirmBtn.disabled).toBe(true);
-      assertZeroOverflow(haCard);
-
-      // Restore valid German decimal comma and confirm submits parsed numeric grams (120.5)
-      input.value = "120,5";
-      input.dispatchEvent(new Event("input"));
-      await nextFrame(card);
-      expect(confirmBtn.disabled).toBe(false);
-      confirmBtn.click();
-      await nextFrame(card);
-      expect(serviceCalls).toContainEqual(
-        expect.objectContaining({
-          domain: "kraut_control",
-          service: "finish_run",
-          serviceData: { next_phase: "curing", dry_yield_grams: 120.5 },
-        }),
-      );
     } finally {
       cleanup();
     }

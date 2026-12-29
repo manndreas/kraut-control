@@ -1,6 +1,8 @@
-"""Offline mock AITaskEntity returning structured Markdown synced with Late Flower targets."""
+"""Offline mock AITaskEntity returning deterministic Markdown synced with Late Flower targets."""
 
 from __future__ import annotations
+
+from typing import Final, override
 
 from homeassistant.components.ai_task import (
     AITaskEntity,
@@ -8,12 +10,23 @@ from homeassistant.components.ai_task import (
     GenDataTask,
     GenDataTaskResult,
 )
-from homeassistant.components.conversation import ChatLog
+from homeassistant.components.conversation import AssistantContent, ChatLog
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-_DEMO_RESPONSE = """### Climate & Ripening Assessment
+__all__ = (
+    "PARALLEL_UPDATES",
+    "DemoAdvisorAITaskEntity",
+    "async_setup_entry",
+)
+
+PARALLEL_UPDATES: Final = 0
+
+_DEFAULT_AGENT_ID: Final[str] = "ai_task.demo_advisor"
+
+_DEMO_RESPONSE: Final[str] = """### Climate & Ripening Assessment
 
 - **Canopy climate dialed in:** **22.6 °C** fused air (**23.4 °C** canopy / **21.8 °C** lower), **22.0 °C** leaf (IR), **47.0% RH**, and **1.35 kPa Leaf VPD** sit cleanly inside your Late Flower targets (**22–24 °C**, **42–48% RH** / **52% max**, **1.30–1.60 kPa VPD**).
 - **Botrytis margin is wide:** Dew-point spread (**11.3 °C**) stays well above the **3.5 °C** Late Flower floor, vertical stratification (`ΔT 1.6 °C`) is well mixed, and **Grow Room** intake (**20.8 °C / 46.5% RH**) keeps passive exhaust drying effective.
@@ -39,19 +52,30 @@ _DEMO_RESPONSE = """### Climate & Ripening Assessment
 class DemoAdvisorAITaskEntity(AITaskEntity):
     """Deterministic offline AI Task entity synced with the demo screenshot telemetry."""
 
+    # Keep _attr_name without device_info so HA registers entity_id "ai_task.demo_advisor".
     _attr_name = "Demo Advisor"
     _attr_unique_id = "demo_ai_task_advisor"
     _attr_supported_features = (
         AITaskEntityFeature.GENERATE_DATA | AITaskEntityFeature.SUPPORT_ATTACHMENTS
     )
 
+    @override
     async def _async_generate_data(
         self,
         task: GenDataTask,
         chat_log: ChatLog,
     ) -> GenDataTaskResult:
         """Return the deterministic Late Flower demo analysis."""
-        del task
+        # Fail closed on structured-output schemas instead of returning raw Markdown text.
+        if task.structure is not None:
+            raise HomeAssistantError("Demo Advisor does not support structured output tasks")
+        # Record the assistant turn so HA's ChatLog traces and subscribers observe the reply.
+        chat_log.async_add_assistant_content_without_tools(
+            AssistantContent(
+                agent_id=self.entity_id or _DEFAULT_AGENT_ID,
+                content=_DEMO_RESPONSE,
+            )
+        )
         return GenDataTaskResult(
             conversation_id=chat_log.conversation_id,
             data=_DEMO_RESPONSE,
@@ -61,7 +85,7 @@ class DemoAdvisorAITaskEntity(AITaskEntity):
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Register the offline Demo Advisor AI Task entity."""
     del hass, entry

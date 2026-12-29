@@ -933,7 +933,26 @@ async def test_irrigation_overview_live_safety_sensors_and_lockout_gates(
     rt = orig_data.irrigation_zones[sid]
 
     try:
-        # Nominal live binary sensors allow watering
+        # Nominal live binary sensors allow watering when the zone is idle
+        # (independent of whether wall-clock setup happened inside daytime lights-on)
+        coord.data = replace(
+            orig_data,
+            irrigation_zones={
+                sid: IrrigationZoneRuntime(
+                    config=rt.config,
+                    telemetry=rt.telemetry,
+                    result=replace(
+                        rt.result,
+                        status=IrrigationZoneStatus.IDLE,
+                        state=replace(
+                            rt.result.state,
+                            pulse_started_at=None,
+                            locked_status=None,
+                        ),
+                    ),
+                )
+            },
+        )
         nominal = build_irrigation_overview_response(hass, growbox="Irr Safety Tent", language="en")
         _assert_irrigation_contract(nominal, label="irrigation_safety_nominal")
         assert nominal["zones"][0]["can_water_now"] is True
