@@ -72,12 +72,12 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
 
   mustEl<HTMLButtonElement>(root.getElementById("tab-chapters"), "#tab-chapters").click();
   await waitForTabReady(card);
-  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+  assert.equal(root.querySelectorAll(".chapter-row").length, 16);
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary").click();
   await card.updateComplete;
   const termEls = Array.from(root.querySelectorAll<HTMLElement>("[data-glossary-term]"));
-  assert.equal(termEls.length, 80);
+  assert.equal(termEls.length, 103);
 
   const terms = termEls.map((el) => el.getAttribute("data-glossary-term") || "");
   const sortedCopy = [...terms].sort((a, b) =>
@@ -102,12 +102,12 @@ test("Kraut-Guide: glossary alphabetical sort, category pills, hyphen/umlaut sea
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   const catPills = root.querySelectorAll<HTMLButtonElement>("[data-glossary-cat]");
-  assert.equal(catPills.length, 7); // "Alle" + 6 categories
-  mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="5"]'), "cat 5 pill").click();
+  assert.equal(catPills.length, 8); // "Alle" + 7 categories
+  mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="6"]'), "cat 6 pill").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 11);
   assert.ok(
-    mustEl(root.querySelector("[data-search-count]"), "count").textContent?.includes("11 / 80"),
+    mustEl(root.querySelector("[data-search-count]"), "count").textContent?.includes("11 / 103"),
   );
 
   // Switching HA language to EN preserves category index filter
@@ -1146,27 +1146,49 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
     "mdi:floor-plan",
   );
   assert.equal(
-    root.querySelector('[data-chapter-num="03"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    root.querySelector('[data-chapter-num="02"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:sprout-outline",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="04"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
     "mdi:thermometer-water",
   );
   assert.equal(
     root.querySelector('[data-chapter-num="10"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
+    "mdi:scent",
+  );
+  assert.equal(
+    root.querySelector('[data-chapter-num="15"] .chapter-icon-wrap ha-icon')?.getAttribute("icon"),
     "mdi:function-variant",
   );
+  // 3-part headings and part filter chips render in Chapters mode
+  assert.equal(root.querySelectorAll(".chapter-part-heading").length, 3);
+  mustEl<HTMLButtonElement>(root.querySelector('[data-chapter-part="1"]'), "part II chip").click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".chapter-row").length, 3);
+  assert.equal(root.querySelectorAll(".chapter-part-heading").length, 1);
+  mustEl<HTMLButtonElement>(
+    root.querySelector('[data-chapter-part="all"]'),
+    "all parts chip",
+  ).click();
+  await card.updateComplete;
+  assert.equal(root.querySelectorAll(".chapter-row").length, 16);
+  const legalNote = root.querySelector(".hb-legal-note");
+  assert.ok(legalNote?.textContent?.trim(), "renders neutral handbook legal note");
 
   searchInput.value = "zzznonexistentchapter999";
   searchInput.dispatchEvent(new Event("input"));
   await card.updateComplete;
   assert.equal(root.querySelectorAll(".chapter-row").length, 0);
-  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 11"));
+  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 16"));
   assert.ok(root.querySelector("[data-search-clear]"));
   assert.ok(root.querySelector("[data-search-reset]"));
 
-  // Empty-state reset in Chapters mode clears search and restores all 11 chapters
+  // Empty-state reset in Chapters mode clears search and restores all 16 chapters
   mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "chapters reset").click();
   await card.updateComplete;
   assert.equal(searchInput.value, "");
-  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+  assert.equal(root.querySelectorAll(".chapter-row").length, 16);
 
   // Search clear button clears query in place
   searchInput.value = "zzznonexistentchapter999";
@@ -1175,20 +1197,20 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="glossary"]'), "glossary btn").click();
   await card.updateComplete;
   assert.equal(root.querySelectorAll("[data-glossary-term]").length, 0);
-  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 80"));
+  assert.ok(root.querySelector("[data-search-count]")?.textContent?.includes("0 / 103"));
   assert.ok(!root.innerHTML.includes("↗"));
 
   mustEl<HTMLButtonElement>(root.querySelector("[data-search-clear]"), "clear search btn").click();
   await card.updateComplete;
   assert.equal(searchInput.value, "");
-  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 103);
   // In "All" view, category badges render on rows and precise Ch. NN / Glossary labels appear
-  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 103);
   const vpdRow = mustEl<HTMLElement>(
     root.querySelector('[data-glossary-term="Leaf VPD (kPa)"]'),
     "Leaf VPD row",
   );
-  assert.ok(vpdRow.querySelector(".glossary-row-link")?.textContent?.includes("Ch. 03"));
+  assert.ok(vpdRow.querySelector(".glossary-row-link")?.textContent?.includes("Ch. 04"));
   const advisorRow = mustEl<HTMLElement>(
     root.querySelector('[data-glossary-term="Advisor / Shadow Mode"]'),
     "Advisor row",
@@ -1198,7 +1220,7 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   // Selecting a category hides redundant per-row category badges
   mustEl<HTMLButtonElement>(root.querySelector('[data-glossary-cat="0"]'), "cat 0 pill").click();
   await card.updateComplete;
-  assert.ok(root.querySelectorAll("[data-glossary-term]").length < 80);
+  assert.ok(root.querySelectorAll("[data-glossary-term]").length < 103);
   assert.equal(root.querySelectorAll(".hb-cat-badge").length, 0);
 
   // Empty-state reset in Glossary mode clears BOTH search and category filter
@@ -1209,8 +1231,8 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
   mustEl<HTMLButtonElement>(root.querySelector("[data-search-reset]"), "glossary reset").click();
   await card.updateComplete;
   assert.equal(searchInput.value, "");
-  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
-  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 80);
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 103);
+  assert.equal(root.querySelectorAll(".hb-cat-badge").length, 103);
 
   // Exercise mobile category strip scroll buttons, scroll event, and scrollIntoView
   const catStrip = mustEl<HTMLElement>(root.querySelector(".glossary-cat-pills"), "cat strip");
@@ -1243,11 +1265,11 @@ test("Chapters & Glossary tab switches modes, resets category pills, and handles
     "cat all pill",
   ).click();
   await card.updateComplete;
-  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 80);
+  assert.equal(root.querySelectorAll("[data-glossary-term]").length, 103);
 
   mustEl<HTMLButtonElement>(root.querySelector('[data-hbmode="chapters"]'), "chapters btn").click();
   await card.updateComplete;
-  assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+  assert.equal(root.querySelectorAll(".chapter-row").length, 16);
 });
 
 test("My Setup Settings Finder starts collapsed, filters bilingual/multi-token queries, and resets cleanly", async () => {

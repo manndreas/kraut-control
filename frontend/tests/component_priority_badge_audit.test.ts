@@ -102,7 +102,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
     expect(
       root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]')?.href,
     ).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/10-physics-formulas-and-control-theory.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md",
     );
 
     (badge as unknown as { lang: unknown }).lang = 42;
@@ -115,7 +115,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
     expect(
       root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]')?.href,
     ).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/10-physik-formeln-und-regelungstechnik.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md",
     );
 
     // Invalid position values fall back to "top"
@@ -184,7 +184,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
       expect(consumeFieldGuideDeepLink()).toEqual({
         tab: "chapters",
         handbookMode: "chapters",
-        chapterNum: "10",
+        chapterNum: "15",
         entryId: "entry_tent_alpha",
       });
 
@@ -201,7 +201,7 @@ describe("kc-priority-badge safety stack, normalization, a11y, and lifecycle", (
       expect(consumeFieldGuideDeepLink()).toEqual({
         tab: "chapters",
         handbookMode: "chapters",
-        chapterNum: "10",
+        chapterNum: "15",
       });
 
       // Explicit null fieldGuidePath renders external anchor; clicking stops propagation and closes tooltip

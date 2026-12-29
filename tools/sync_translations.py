@@ -33,8 +33,11 @@ CARD_I18N_OUTPUT_DIR: Final = REPO_ROOT / "frontend" / "src" / "generated" / "i1
 _PLACEHOLDER_RE: Final = re.compile(r"\{([a-zA-Z0-9_]+(?::[^}]+)?)\}")
 _QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""['"]\{[a-zA-Z0-9_]+(?::[^}]+)?\}['"]""")
 _HASSFEST_KEY_RE: Final = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
-# Split literal so repo-wide terminology scans do not flag this validator itself.
-_DISALLOWED_TERM: Final = "ca" + "nna" + "bi" + "s"
+# Split literals so repo-wide terminology scans do not flag this validator itself.
+_DISALLOWED_TERMS_RE: Final = re.compile(
+    r"(?<!s)" + "ca" + "nna" + "b" + r"|" + "ma" + "ri" + "ju" + r"|" + "ma" + "ri" + "hu",
+    re.IGNORECASE,
+)
 
 # (locale JSON section key, TS const export name, TS key type name, TS labels map type name)
 CARD_I18N_SECTIONS: Final[tuple[tuple[str, str, str, str], ...]] = (
@@ -190,7 +193,7 @@ def validate_terminology(paths: list[Path]) -> list[str]:
     errors: list[str] = []
     for path in paths:
         raw = path.read_text(encoding="utf-8")
-        if _DISALLOWED_TERM in raw.lower():
+        if _DISALLOWED_TERMS_RE.search(raw):
             errors.append(f"{_display_path(path)}: disallowed terminology detected")
     return errors
 

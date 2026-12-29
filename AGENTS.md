@@ -90,9 +90,12 @@ make js-check docs-lint simulate test test-browser
    prefer translated `SensorDeviceClass.ENUM` / `TIMESTAMP` sensors over
    free-text states.
 6. **"Kraut" terminology:** User-facing text, docs, and the Field Guide say
-   "kraut", never the botanical genus name. Scientific citations keep their
-   original titles with the genus written as `Ca…is`. The guide test fails on
-   the full term.
+   "kraut" (and "active compounds" / "Wirkstoffe" / `ECS` / `THC`/`CBD`),
+   never the botanical genus name, its `ca…oid`/`ca…diol`/`ca…gerol`/`ca…nol`
+   derivatives, or `ma…na`. Scientific citations keep their original titles
+   with those stems masked via ellipsis (`Ca…is`, `Ca…oid`, `Endoca…oid`,
+   `Ca…diol`, `Ca…gerol`, `Ma…na`). Automated tests enforce this across guides,
+   SVGs, and locale catalogs.
 7. **Hassfest compliance:** Declare every imported
    `homeassistant.components.*` integration in `manifest.json`
    (`dependencies` / `after_dependencies`), never wrap `{placeholder}` tokens in

@@ -79,6 +79,7 @@ export interface FieldGuideUiState {
   phaseChartMetric: PhaseChartMetric;
   handbookMode: HandbookMode;
   search: string;
+  chapterPartIdx: number | null;
   glossaryCategoryIdx: number | null;
   checklistOpenOverride: boolean | null;
   highlightedRecId: string | null;
@@ -95,6 +96,7 @@ export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = {
   phaseChartMetric: "vpd",
   handbookMode: "chapters",
   search: "",
+  chapterPartIdx: null,
   glossaryCategoryIdx: null,
   checklistOpenOverride: null,
   highlightedRecId: null,
@@ -441,6 +443,7 @@ export function syncFieldGuideLayout(args: {
   }
   catStrip.syncObserver();
   if (
+    uiChanged("chapterPartIdx") ||
     uiChanged("glossaryCategoryIdx") ||
     uiChanged("handbookMode") ||
     changed.has("_tab") ||
@@ -663,6 +666,7 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
     loc,
     handbookMode: ui.handbookMode,
     search: ui.search,
+    chapterPartIdx: ui.chapterPartIdx,
     glossaryCategoryIdx: ui.glossaryCategoryIdx,
     docsUrl: args.docsUrl,
     scrollLabels: { left: pre.scrollCatLeft, right: pre.scrollCatRight },
@@ -675,10 +679,15 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
       },
       onResetFilters: () => {
         const patch: Partial<FieldGuideUiState> = { search: "" };
-        if (ui.handbookMode === "glossary") patch.glossaryCategoryIdx = null;
+        if (ui.handbookMode === "glossary") {
+          patch.glossaryCategoryIdx = null;
+        } else {
+          patch.chapterPartIdx = null;
+        }
         patchUi(patch, true);
         args.focusId("in-search");
       },
+      onSelectChapterPart: (chapterPartIdx) => patchUi({ chapterPartIdx }, true),
       onSelectGlossaryCategory: (glossaryCategoryIdx) => patchUi({ glossaryCategoryIdx }, true),
       onScrollCategories: (direction) => args.catStrip.scrollBy(direction),
       onCategoryScroll: () => args.catStrip.updateHints(),

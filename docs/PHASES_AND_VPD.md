@@ -7,9 +7,9 @@ temperature and humidity rules that fight each other.
 
 For deeper horticultural background and full worked equations, see the Field
 Guide chapters
-[02 — Light & Photosynthesis](./guide/en/02-light-and-photosynthesis.md),
-[03 — Climate, VPD & Airflow](./guide/en/03-climate-vpd-and-airflow.md), and
-[10 — Physics, Formulas & Control Theory](./guide/en/10-physics-formulas-and-control-theory.md),
+[03 — Light & Photosynthesis](./guide/en/03-light-and-photosynthesis.md),
+[04 — Climate, VPD & Airflow](./guide/en/04-climate-vpd-and-airflow.md), and
+[15 — Physics, Formulas & Control Theory](./guide/en/15-physics-formulas-and-control-theory.md),
 as well as [Controls & Entities](./CONTROLS.md).
 
 ## Built-In Lifecycle Profiles

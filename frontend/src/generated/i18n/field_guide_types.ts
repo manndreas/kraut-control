@@ -144,6 +144,7 @@ export interface FieldGuideUiStrings {
   hb_chapter_short: string;
   hb_glossary_short: string;
   open_glossary: string;
+  hb_legal_note: string;
   no_matches: string;
   no_glossary_matches: string;
   footer_prefix: string;

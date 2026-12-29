@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 628 402" width="628" height="402" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Nutrient &amp; Salt-Stress Leaf Patterns (Ch. 05)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 628 402" width="628" height="402" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Nutrient &amp; Salt-Stress Leaf Patterns (Ch. 06)">
   
   <rect x="0.75" y="0.75" width="626.5" height="400.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
   <path d="M14 1.5 H614 Q626.5 1.5 626.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
   <line x1="1.5" y1="60" x2="626.5" y2="60" stroke="#dce7de" stroke-width="1"/>
-  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Nutrient &amp; Salt-Stress Leaf Patterns (Ch. 05)</text>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Nutrient &amp; Salt-Stress Leaf Patterns (Ch. 06)</text>
   <text x="20" y="46" font-size="11.5" fill="#4d6352">Mobile deficiencies start on lower leaves (N, Mg, K); immobile ones on upper shoots (Ca, Fe).</text>
 
   <g transform="translate(58, 80)">

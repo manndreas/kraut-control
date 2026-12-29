@@ -284,7 +284,7 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
             assert len(c_loc["points"]) == len(c_en["points"]) >= 2
             assert (guide_root / docs_lang / c_loc["file"]).is_file()
 
-        assert len(data["glossary"]) == len(en_fg["glossary"]) == 80
+        assert len(data["glossary"]) == len(en_fg["glossary"]) == 103
         for g_loc in data["glossary"]:
             for field in ("term", "cat", "def"):
                 assert isinstance(g_loc[field], str) and g_loc[field].strip()
@@ -405,14 +405,22 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     ph_errors = st.validate_json_tree_parity(base_json, [bad_json])
     assert any("placeholder mismatch" in e for e in ph_errors)
 
-    # Disallowed terminology detection
-    bad_term_file = tmp_path / "term.json"
-    bad_term_file.write_text(
-        json.dumps({"note": "Do not mention " + "ca" + "nna" + "bi" + "s here"}),
+    # Disallowed terminology detection (genus, derivatives, and slang; allows "scannable")
+    for sample in (
+        "Do not mention " + "ca" + "nna" + "bi" + "s here",
+        "Avoid " + "ca" + "nna" + "binoid here",
+        "Avoid " + "ma" + "ri" + "juana here",
+    ):
+        bad_term_file = tmp_path / "term.json"
+        bad_term_file.write_text(json.dumps({"note": sample}), encoding="utf-8")
+        assert len(st.validate_terminology([bad_term_file])) == 1
+
+    ok_term_file = tmp_path / "ok.json"
+    ok_term_file.write_text(
+        json.dumps({"note": "Fast, scannable kraut ECS guide (Ca…is / Ca…oid)"}),
         encoding="utf-8",
     )
-    term_errors = st.validate_terminology([bad_term_file])
-    assert len(term_errors) == 1
+    assert st.validate_terminology([ok_term_file]) == []
 
 
 def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
@@ -424,6 +432,8 @@ def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
             "PPFD",
             "SCROG",
             "THCA",
+            "CBDA",
+            "THCV",
             "HVAC",
             "JPEG",
             "JSON",

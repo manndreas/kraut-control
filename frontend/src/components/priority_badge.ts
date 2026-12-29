@@ -1,6 +1,6 @@
 /**
  * Self-explanatory `P0`–`P4` priority badge with a compact 5-tier stack tooltip
- * and offline Field Guide Chapter 10 navigation link.
+ * and offline Field Guide Chapter 15 navigation link.
  */
 
 import { css, html, LitElement, nothing, type TemplateResult } from "lit";
@@ -68,8 +68,8 @@ const _PRIORITY_TIER_BY_CODE: ReadonlyMap<string, PriorityTierSpec> = new Map(
 );
 
 const _EXTERNAL_CHAPTER_URLS = Object.freeze({
-  en: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/10-physics-formulas-and-control-theory.md",
-  de: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/10-physik-formeln-und-regelungstechnik.md",
+  en: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md",
+  de: "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md",
 });
 
 function _normalizePriorityCode(raw: unknown): string {
@@ -381,7 +381,7 @@ export class KrautControlPriorityBadge extends LitElement {
     requestFieldGuideDeepLink({
       tab: "chapters",
       handbookMode: "chapters",
-      chapterNum: "10",
+      chapterNum: "15",
       ...(cleanEntryId ? { entryId: cleanEntryId } : {}),
     });
     const explicitPath = typeof this.fieldGuidePath === "string" ? this.fieldGuidePath.trim() : "";

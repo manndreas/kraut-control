@@ -6,7 +6,7 @@ into safe, deterministic actuator commands on every controller tick.
 - For horticultural targets and VPD science, see
   [PHASES_AND_VPD.md](../PHASES_AND_VPD.md).
 - For psychrometric equations, PI control formulas, and scientific citations,
-  see [10-physics-formulas-and-control-theory.md](../guide/en/10-physics-formulas-and-control-theory.md).
+  see [15-physics-formulas-and-control-theory.md](../guide/en/15-physics-formulas-and-control-theory.md).
 - For architectural rationale and non-goals, see [ADRS.md](./ADRS.md).
 - For actionable contributor invariants and validation gates, see
   [AGENTS.md](../../AGENTS.md).

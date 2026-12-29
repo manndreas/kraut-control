@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Expanded 16-Chapter Bilingual Kraut Field Guide (3-Part Structure):**
+  - Expanded the bilingual Field Guide (`docs/guide/{en,de}/`, dashboard
+    Handbook tab, and `locale/field_guide/{en,de}.json`) from 11 to **16
+    chapters across 3 parts** (*Part I: Cultivation & Harvest* Ch. 00–09,
+    *Part II: Aroma, Processing & Effects* Ch. 10–12, *Part III: Background,
+    Science & Engineering* Ch. 13–15), adding five peer-reviewed chapters:
+    **02 Propagation, Clones & Breeding**, **10 Terpenes, Aroma & Connoisseur
+    Science**, **11 Processing: Hash, Rosin & Edibles**, **12 ECS, Active
+    Compounds & Responsible Use**, and **13 Cultural History, Domestication &
+    Utility Plant**, along with 4 matching chapter SVGs and a 103-term
+    bilingual glossary across 7 categories.
+  - Added **Quick & Simple Summary** (`Kurz & einfach zusammengefasst`)
+    callouts at the top of every chapter, curated **Recommended Standard
+    Works** (9 academic/technical books) in `docs/guide/{en,de}/README.md`,
+    neutral statute-free **legal & safety notices** across relevant chapters
+    and the dashboard Handbook footer, and **3-part section headers + part
+    filter chips** in the Field Guide card's Handbook tab.
 - **Enriched Cockpit Status Card & compact Run Summary in Column 1:**
   - Added the live push WebSocket endpoint `kraut_control/status_telemetry`
     (`kraut_control/subscribe_status_telemetry`) and an optional
@@ -59,7 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   4,129 English and German catalog string pairs (`strings.json`,
   `translations/de.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`),
   hardcoded UI/backend error messages, blueprints, AI Grow Check prompts,
-  Markdown exports, and all 13 bilingual Kraut Field Guide chapters (`docs/guide/{en,de}/`):
+  Markdown exports, and all 16 bilingual Kraut Field Guide chapters (`docs/guide/{en,de}/`):
+  - Tightened automated KrautControl terminology guards across all handbook
+    Markdown files, generated guide SVGs, and locale catalogs (masking
+    botanical genus and derivative stems in scientific citations while using
+    natural KrautControl prose), simplified technical phrasing without losing
+    scientific detail, and streamlined `ch00-tent-airflow-setup.svg` with an
+    integrated 180 cm height-budget ruler.
   - Standardized American English spelling (`mold`, `gray`, `canceled`,
     `midday`, `nighttime`), Home Assistant Sentence case, and German
     HA-standard impersonal tone, DIN 5008 non-breaking spaces/units (`Std.`,

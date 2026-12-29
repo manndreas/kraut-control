@@ -96,7 +96,7 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     expect(deepLink).toEqual({
       tab: "chapters",
       handbookMode: "chapters",
-      chapterNum: "10",
+      chapterNum: "15",
     });
     expect(consumeFieldGuideDeepLink()).toBeNull();
 
@@ -107,7 +107,7 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     learnMoreBtn.click();
     await settle(tip);
     expect(window.location.pathname).toBe("/kraut-control/field-guide");
-    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("10");
+    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("15");
 
     // Explicit relative fieldGuidePath stays inside a custom strategy dashboard (/my-grow/)
     const typedBadge = badge as LitElement & { fieldGuidePath?: string | null };
@@ -119,22 +119,22 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     root.querySelector<HTMLButtonElement>('[data-action="open-priority-guide"]')!.click();
     await settle(tip);
     expect(window.location.pathname).toBe("/my-grow/field-guide");
-    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("10");
+    expect(consumeFieldGuideDeepLink()?.chapterNum).toBe("15");
 
-    // Explicit null fieldGuidePath renders an external GitHub Chapter 10 link instead of a dead 404 route
+    // Explicit null fieldGuidePath renders an external GitHub Chapter 15 link instead of a dead 404 route
     typedBadge.fieldGuidePath = null;
     await settle(badge);
     const extLinkEn = root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]');
     expect(extLinkEn).not.toBeNull();
     expect(extLinkEn?.getAttribute("target")).toBe("_blank");
     expect(extLinkEn?.getAttribute("href")).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/10-physics-formulas-and-control-theory.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/en/15-physics-formulas-and-control-theory.md",
     );
     badge.lang = "de";
     await settle(badge);
     const extLinkDe = root.querySelector<HTMLAnchorElement>('a[data-action="open-priority-guide"]');
     expect(extLinkDe?.getAttribute("href")).toBe(
-      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/10-physik-formeln-und-regelungstechnik.md",
+      "https://github.com/manndreas/kraut-control/blob/main/docs/guide/de/15-physik-formeln-und-regelungstechnik.md",
     );
     typedBadge.fieldGuidePath = undefined;
     badge.lang = "en";
@@ -156,12 +156,12 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     expect(root.querySelector(".kc-prio")).toBeNull();
   });
 
-  it("field-guide deep-link storage validates inputs and hydrates Field Guide Ch. 10", async () => {
-    requestFieldGuideDeepLink({ tab: "chapters", handbookMode: "chapters", chapterNum: "10" });
+  it("field-guide deep-link storage validates inputs and hydrates Field Guide Ch. 15", async () => {
+    requestFieldGuideDeepLink({ tab: "chapters", handbookMode: "chapters", chapterNum: "15" });
     expect(consumeFieldGuideDeepLink()).toEqual({
       tab: "chapters",
       handbookMode: "chapters",
-      chapterNum: "10",
+      chapterNum: "15",
     });
 
     // Reject malformed JSON and invalid tab values safely
@@ -173,8 +173,8 @@ describe("Priority badge, inline markdown, and quiet-hours UX components", () =>
     );
     expect(consumeFieldGuideDeepLink()).toBeNull();
 
-    // End-to-end: mounting Field Guide after deep-link lands on Handbook -> Chapter 10
-    requestFieldGuideDeepLink({ tab: "chapters", handbookMode: "chapters", chapterNum: "10" });
+    // End-to-end: mounting Field Guide after deep-link lands on Handbook -> Chapter 15
+    requestFieldGuideDeepLink({ tab: "chapters", handbookMode: "chapters", chapterNum: "15" });
     const fg = await mountCard(KrautControlFieldGuideCard, {
       config: { initial_tab: "diagnostics" },
     });

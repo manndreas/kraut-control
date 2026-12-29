@@ -127,6 +127,25 @@ export const CHAPTERS_TAB_STYLES = css`
     flex-direction: column;
     border-block-start: 1px solid var(--kc-divider);
   }
+  .chapter-part-heading {
+    margin: 0;
+    padding-block: 9px 7px;
+    padding-inline: 6px;
+    font-size: var(--kc-font-xs);
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--kc-text-muted);
+    background: color-mix(in srgb, var(--primary-color, #03a9f4) 5%, var(--kc-surface-card));
+    border-block-end: 1px solid var(--kc-divider);
+  }
+  .chapter-row + .chapter-part-heading {
+    margin-block-start: 6px;
+    border-block-start: 1px solid var(--kc-divider);
+  }
+  .chapter-row:has(+ .chapter-part-heading) {
+    border-block-end: none;
+  }
   .chapter-row,
   .glossary-row {
     padding-block: 11px;
@@ -237,6 +256,11 @@ export const CHAPTERS_TAB_STYLES = css`
         "link link";
       column-gap: 10px;
       row-gap: 6px;
+    }
+    .chapter-part-heading {
+      background: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
     }
     .chapter-icon-wrap {
       width: 30px;
@@ -363,9 +387,28 @@ export const CHAPTERS_TAB_STYLES = css`
     border-color: var(--kc-primary-icon);
   }
   .hb-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
     margin-block-start: 4px;
     padding-block-start: 12px;
     border-block-start: 1px solid var(--kc-divider);
+  }
+  .hb-legal-note {
+    margin: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--kc-font-xs);
+    line-height: 1.45;
+    color: var(--kc-text-muted);
+    --mdc-icon-size: 15px;
+  }
+  .hb-legal-note ha-icon {
+    flex: 0 0 auto;
+    margin-block-start: 2px;
+    color: var(--kc-text-muted);
   }
   .fg-ext-link.hb-footer-link {
     display: inline-block;
@@ -401,6 +444,11 @@ export const CHAPTERS_TAB_STYLES = css`
       background: Canvas;
       color: ButtonText;
       border: 1px solid ButtonBorder;
+    }
+    .chapter-part-heading {
+      background: Canvas;
+      color: CanvasText;
+      border-color: CanvasText;
     }
     .chapter-icon-wrap {
       border-color: CanvasText;

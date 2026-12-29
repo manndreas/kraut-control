@@ -2,7 +2,7 @@
  * Botanical vector SVG illustrations for the KrautControl Field Guide.
  *
  * Single Source of Truth shared by the Lit Lovelace card (via `unsafeSVG`) and
- * tools/generate_guide_svgs.mjs (overview sheets for Ch. 05 & Ch. 07).
+ * tools/generate_guide_svgs.mjs (overview sheets for Ch. 06 & Ch. 08).
  */
 
 import { escapeHtml } from "../../markdown.ts";

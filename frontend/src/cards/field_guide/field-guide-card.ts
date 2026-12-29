@@ -236,6 +236,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     return {
       tab: this._tab,
       handbookMode: this._ui.handbookMode,
+      chapterPartIdx: this._ui.chapterPartIdx,
       glossaryCategoryIdx: this._ui.glossaryCategoryIdx,
       selectedTentIdx: this._selectedTentIdx,
       selectedTentEntryId: this._selectedTentEntryId,
@@ -265,6 +266,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
     const uiPatch: Partial<FieldGuideUiState> = {};
     if (p.handbookMode !== undefined) uiPatch.handbookMode = p.handbookMode;
+    if (p.chapterPartIdx !== undefined) uiPatch.chapterPartIdx = p.chapterPartIdx;
     if (p.glossaryCategoryIdx !== undefined) uiPatch.glossaryCategoryIdx = p.glossaryCategoryIdx;
     if (p.zoneId !== undefined) uiPatch.zoneId = p.zoneId;
     if (p.symptomId !== undefined) uiPatch.symptomId = p.symptomId;
@@ -394,7 +396,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     this._aiCtrl.setSourcesOpen(false);
     this._aiCtrl.clearCopyState();
     this._clearRecHighlight();
-    this._ui = { ...this._ui, handbookMode: "chapters", search: "" };
+    this._ui = { ...this._ui, handbookMode: "chapters", search: "", chapterPartIdx: null };
     this._persistSessionState();
     void this._ensureTabModule("chapters");
   }
@@ -445,6 +447,7 @@ export class KrautControlFieldGuideCard extends LitElement {
     }
     if (link.chapterNum) {
       uiPatch.search = "";
+      uiPatch.chapterPartIdx = null;
       this._pendingChapterNum = link.chapterNum;
     }
     if (link.entryId || link.growbox) {

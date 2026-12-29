@@ -395,7 +395,7 @@ async def test_phase_tip_custom_recipe_base_phase_alignment_and_manual_mode(
     assert res_recipe["phase"] == GrowthPhase.LATE_FLOWER.value
     assert res_recipe["custom_recipe_name"] == "Finish Dry-Back"
     assert "Finish Dry-Back" in res_recipe["phase_title"]
-    assert "08" in res_recipe["chapter_label"]
+    assert "09" in res_recipe["chapter_label"]
     assert any("Finish Dry-Back" in d["source"] for d in res_recipe["deviations"])
     _assert_valid_phase_tip_payload(res_recipe, label="phase_tip.custom_recipe")
 

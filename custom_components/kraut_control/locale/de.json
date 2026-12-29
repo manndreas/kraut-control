@@ -863,41 +863,61 @@
         "title": "Genetik & Botanik",
         "file": "01-genetik-und-botanik.md"
       },
+      "propagation": {
+        "title": "Vermehrung, Stecklinge & Zucht-Grundlagen",
+        "file": "02-vermehrung-stecklinge-und-zucht.md"
+      },
       "light": {
         "title": "Licht & Photosynthese",
-        "file": "02-licht-und-photosynthese.md"
+        "file": "03-licht-und-photosynthese.md"
       },
       "climate": {
         "title": "Klima, VPD & Luftführung",
-        "file": "03-klima-vpd-und-luftfuehrung.md"
+        "file": "04-klima-vpd-und-luftfuehrung.md"
       },
       "substrates": {
         "title": "Substrate & Wurzelzone",
-        "file": "04-substrate-und-wurzelzone.md"
+        "file": "05-substrate-und-wurzelzone.md"
       },
       "nutrients": {
         "title": "Nährstoffe, pH & EC",
-        "file": "05-naehrstoffe-ph-und-ec.md"
+        "file": "06-naehrstoffe-ph-und-ec.md"
       },
       "training": {
         "title": "Training & Pflanzenführung",
-        "file": "06-training-und-pflanzenfuehrung.md"
+        "file": "07-training-und-pflanzenfuehrung.md"
       },
       "diagnostics": {
         "title": "Diagnose, Schädlinge & IPM",
-        "file": "07-diagnose-schaedlinge-und-ipm.md"
+        "file": "08-diagnose-schaedlinge-und-ipm.md"
       },
       "harvest": {
         "title": "Ernte, Trocknung & Curing",
-        "file": "08-ernte-trocknung-und-curing.md"
+        "file": "09-ernte-trocknung-und-curing.md"
+      },
+      "terpenes": {
+        "title": "Terpene, Aroma & Genusswissenschaft",
+        "file": "10-terpene-aroma-und-genuss.md"
+      },
+      "processing": {
+        "title": "Weiterverarbeitung & Veredelung: Hash, Rosin & Edibles",
+        "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+      },
+      "ecs": {
+        "title": "ECS, Wirkstoffe & verantwortungsvoller Umgang",
+        "file": "12-ecs-wirkstoffe-und-wirkung.md"
+      },
+      "history": {
+        "title": "Kulturgeschichte, Domestizierung & Nutzpflanze",
+        "file": "13-kulturgeschichte-domestizierung-und-nutzpflanze.md"
       },
       "science": {
         "title": "Wissenschaft vs. Bro-Science",
-        "file": "09-wissenschaft-vs-bro-science.md"
+        "file": "14-wissenschaft-vs-bro-science.md"
       },
       "physics": {
         "title": "Physik, Formeln & Regelungstechnik",
-        "file": "10-physik-formeln-und-regelungstechnik.md"
+        "file": "15-physik-formeln-und-regelungstechnik.md"
       }
     },
     "substrates": {
