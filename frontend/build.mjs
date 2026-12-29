@@ -22,6 +22,10 @@ const entryPoint = path.join(repoRoot, "frontend/src/index.ts");
 const outdir = path.join(repoRoot, "custom_components/kraut_control/frontend/bundle");
 const manifestPath = path.join(repoRoot, "custom_components/kraut_control/manifest.json");
 const entryBundleName = "kraut-control-strategy.js";
+/** ECMAScript target passed to esbuild (aligned with `tsconfig.json`). */
+export const ESBUILD_TARGET = Object.freeze(["es2023"]);
+const _BUNDLE_DIR_MODE = 0o755;
+const _BUNDLE_FILE_MODE = 0o644;
 
 const _MARKUP_TAG_NAMES =
   "svg|div|g|defs|linearGradient|radialGradient|clipPath|path|rect|circle|ellipse|polygon|polyline|line|span";
@@ -875,6 +879,21 @@ export function compareDirectories(expectedDir, actualDir) {
   };
 }
 
+function _normalizeBundlePermissions(rootDir) {
+  // `mkdtempSync` creates 0700 dirs; normalize to 0755/0644 so non-owner HA containers and deploy scripts can read the bundle.
+  if (process.platform === "win32") return;
+  fs.chmodSync(rootDir, _BUNDLE_DIR_MODE);
+  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) {
+      _normalizeBundlePermissions(full);
+    } else if (entry.isFile()) {
+      fs.chmodSync(full, _BUNDLE_FILE_MODE);
+    }
+  }
+}
+
 function _swapDirectoryAtomically(stagedDir, targetDir) {
   const backupDir = path.join(
     path.dirname(targetDir),
@@ -954,7 +973,7 @@ export async function runBuild({ check = false, targetOutdir = outdir } = {}) {
       chunkNames: "chunks/[name]-[hash]",
       format: "esm",
       platform: "browser",
-      target: ["es2022"],
+      target: [...ESBUILD_TARGET],
       minify: true,
       legalComments: "none",
       metafile: true,
@@ -986,6 +1005,7 @@ export async function runBuild({ check = false, targetOutdir = outdir } = {}) {
       return true;
     }
 
+    _normalizeBundlePermissions(stagedDir);
     _swapDirectoryAtomically(stagedDir, resolvedTargetOutdir);
 
     const outputs = Object.entries(result.metafile.outputs).sort((a, b) =>
