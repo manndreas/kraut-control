@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import json
 import math
 import os
@@ -30,6 +31,7 @@ from tools._screenshots.fixtures import (
     FixturePreset,
     GrowboxFixtureSpec,
     PostSetupAction,
+    _thaw_value,
     get_fixture_preset,
 )
 from tools._screenshots.imaging import (
@@ -1650,10 +1652,13 @@ async def _apply_post_setup_actions(
             {"state": "unavailable"},
         )
     for domain, service, payload in post_setup.service_calls:
+        thawed_payload: dict[str, object] = {
+            str(key): _thaw_value(val) for key, val in payload.items()
+        }
         await client.http_json(
             "POST",
             f"/api/services/{domain}/{service}",
-            payload,
+            thawed_payload,
         )
 
 
@@ -2218,10 +2223,18 @@ def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
     except ImportError:
         ha_config_entries = None  # type: ignore[assignment]
 
-    # Remove REPO_ROOT from sys.path so Home Assistant resolves `custom_components`
-    # from `config_dir` (which holds both the kraut_control symlink and demo_ai_task).
+    # Remove REPO_ROOT from sys.path and evict pre-imported custom_components
+    # modules so Home Assistant resolves custom_components strictly from
+    # config_dir (which holds both the kraut_control symlink and demo_ai_task).
     repo_str = str(REPO_ROOT)
     sys.path[:] = [p for p in sys.path if p not in ("", repo_str)]
+    for mod_name in tuple(
+        name
+        for name in sys.modules
+        if name == "custom_components" or name.startswith("custom_components.")
+    ):
+        sys.modules.pop(mod_name, None)
+    importlib.invalidate_caches()
 
     # tick=True preserves asyncio, OAuth tokens, Recorder flushes, and coordinator ticks while
     # anchoring wall-clock time to DEMO_FIXED_NOW; monotonic clocks remain untouched.
