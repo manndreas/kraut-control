@@ -1061,6 +1061,7 @@ def build_actuator_overview_response(
     growbox: str | None = None,
     entity_id: str | None = None,
     scope: str = "all",
+    is_admin: bool = True,
 ) -> ActuatorOverviewPayload:
     """Build live regulated-device overview & exclusion state for ``kraut_control/actuator_overview``."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -1187,7 +1188,7 @@ def build_actuator_overview_response(
         "status_entity_id": opt_str(ctx.entity_id("status")),
         "lung_room_status_entity_id": lung_room_status_eid,
         "devices_path": nav.devices_path,
-        "settings_path": nav.settings_path,
+        "settings_path": nav.settings_path if is_admin is True else None,
         "field_guide_path": nav.field_guide_path,
         "excluded_count": excluded_count,
         "manual_hold_count": manual_hold_count,

@@ -13,6 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import VolDictType
 from homeassistant.util.json import JsonObjectType, JsonValueType
 
+from ..auth import async_require_admin_if_user
 from ..coercion import opt_str
 from ..const import (
     DEFAULT_LIGHTS_ON_SHIFT_STEP_MINUTES,
@@ -117,6 +118,7 @@ def _parse_target_time(data: Mapping[str, object]) -> time | None:
 
 async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall) -> None:
     """Exclude or resume one managed tent or Lung-Room actuator on targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     actuator_id = opt_str(call.data.get(ATTR_ACTUATOR_ENTITY_ID))
     excluded = _parse_bool(call.data, ATTR_EXCLUDED, default=True)
     duration_minutes = _parse_duration_minutes(call.data)
@@ -142,6 +144,7 @@ async def _handle_set_actuator_exclusion(hass: HomeAssistant, call: ServiceCall)
 
 async def _handle_shift_lights_on_time(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Start, update, or cancel a gradual daily ``lights_on_time`` shift on targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     cancel = _parse_bool(call.data, ATTR_CANCEL, default=False)
     target_time = _parse_target_time(call.data)
     max_minutes = _parse_max_minutes_per_day(call.data)

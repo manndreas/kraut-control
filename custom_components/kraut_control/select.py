@@ -274,6 +274,7 @@ class KrautControlConfigSelect(KrautControlOptionEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Persist the selected option without reloading the entry."""
+        await self._async_require_admin()
         value = _canonical_str(option)
         if value is None or value not in self.options:
             raise _invalid_option_error(

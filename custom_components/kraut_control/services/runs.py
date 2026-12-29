@@ -14,6 +14,7 @@ from homeassistant.helpers.typing import VolDictType
 from homeassistant.util.json import JsonObjectType, JsonValueType
 from homeassistant.util.yaml import dump as yaml_dump
 
+from ..auth import async_require_admin_if_user
 from ..coercion import opt_str
 from ..const import (
     CONF_BREEDER,
@@ -39,6 +40,7 @@ from ..const import (
     EXPORT_FORMATS,
     HARVEST_SLOT_PREFERENCES,
     MAX_EXPECTED_HARVEST_DAY,
+    MAX_JOURNAL_BODY_LENGTH,
     MIN_EXPECTED_HARVEST_DAY,
     STATISTICS_RESOLUTION_DAY,
     STATISTICS_RESOLUTION_HOUR,
@@ -68,6 +70,7 @@ from .const import (
     ATTR_STATISTICS_RESOLUTION,
 )
 from .targeting import (
+    _bounded_text,
     _resolve_target_coordinators,
     _strict_float,
     _strict_int,
@@ -103,6 +106,13 @@ _MIN_UPDATE_PLANT_COUNT: Final = 0
 _MAX_PLANT_COUNT: Final = 500
 _MIN_DRY_YIELD_GRAMS: Final = 0.0
 _MAX_DRY_YIELD_GRAMS: Final = 10000.0
+_MAX_RUN_TEXT_LENGTH: Final = 256
+_MAX_SUBSTRATE_NOTE_LENGTH: Final = 512
+_MAX_LANGUAGE_LENGTH: Final = 32
+_RUN_TEXT_VALIDATOR: Final = _bounded_text(_MAX_RUN_TEXT_LENGTH)
+_SUBSTRATE_NOTE_VALIDATOR: Final = _bounded_text(_MAX_SUBSTRATE_NOTE_LENGTH)
+_RUN_NOTES_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
+_LANGUAGE_VALIDATOR: Final = _bounded_text(_MAX_LANGUAGE_LENGTH, strict_str=True)
 _DEFAULT_DASHBOARD_FORMAT: Final = "yaml"
 _DASHBOARD_FORMATS: Final[tuple[str, ...]] = ("yaml", "json")
 _DASHBOARD_FORMAT_SET: Final[frozenset[str]] = frozenset(_DASHBOARD_FORMATS)
@@ -273,8 +283,8 @@ def _parse_statistics_resolution(value: object) -> ExportStatisticsResolution:
 
 
 def _parse_run_selection(value: object) -> str:
-    """Validate ``run_selection`` as a string, normalizing blank input to ``latest``."""
-    cleaned = _strict_str(value).strip()
+    """Validate ``run_selection`` as a bounded clean string, normalizing blank to ``latest``."""
+    cleaned = _bounded_text(_MAX_RUN_TEXT_LENGTH, strict_str=True)(value).strip()
     return cleaned or RUN_SELECTION_LATEST
 
 
@@ -306,8 +316,8 @@ def _parse_bool(data: Mapping[str, object], key: str, *, default: bool) -> bool:
 
 
 def _opt_stripped_str(data: Mapping[str, object], key: str) -> str | None:
-    """Return a stripped non-empty string for ``key`` when present and non-null, else ``None``."""
-    raw = _opt_validated(data, key, cv.string)
+    """Return a stripped non-empty bounded string for ``key`` when non-null, else ``None``."""
+    raw = _opt_validated(data, key, _RUN_TEXT_VALIDATOR)
     if raw is None:
         return None
     return raw.strip() or None
@@ -340,12 +350,12 @@ def _parse_metadata_patch(data: Mapping[str, object]) -> _RunMetadataPatch:
     """Validate all fields of an ``update_run_metadata`` call before touching coordinators."""
     return _RunMetadataPatch(
         run_id=_opt_stripped_str(data, ATTR_RUN_ID),
-        run_name=_unset_or_nullable(data, CONF_RUN_NAME, cv.string),
-        cultivar=_unset_or_nullable(data, CONF_CULTIVAR, cv.string),
-        breeder=_unset_or_nullable(data, CONF_BREEDER, cv.string),
+        run_name=_unset_or_nullable(data, CONF_RUN_NAME, _RUN_TEXT_VALIDATOR),
+        cultivar=_unset_or_nullable(data, CONF_CULTIVAR, _RUN_TEXT_VALIDATOR),
+        breeder=_unset_or_nullable(data, CONF_BREEDER, _RUN_TEXT_VALIDATOR),
         genetics_type=_unset_or_validated(data, CONF_GENETICS_TYPE, _parse_genetics_type),
         plant_count=_unset_or_nullable(data, CONF_PLANT_COUNT, _update_plant_count),
-        substrate_note=_unset_or_nullable(data, CONF_SUBSTRATE_NOTE, cv.string),
+        substrate_note=_unset_or_nullable(data, CONF_SUBSTRATE_NOTE, _SUBSTRATE_NOTE_VALIDATOR),
         dry_yield_grams=_unset_or_nullable(data, CONF_DRY_YIELD_GRAMS, _dry_yield_grams),
         expected_harvest_day=_unset_or_nullable(
             data, CONF_EXPECTED_HARVEST_DAY, _expected_harvest_day
@@ -482,12 +492,12 @@ _START_NEW_RUN_FIELDS: Final[VolDictType] = {
     vol.Optional(CONF_INITIAL_PHASE, default=GrowthPhase.SEEDLING.value): vol.In(
         list(_GROWTH_PHASE_VALUES)
     ),
-    vol.Optional(CONF_RUN_NAME): cv.string,
+    vol.Optional(CONF_RUN_NAME): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_GENETICS_TYPE): vol.In(list(_GENETICS_TYPE_VALUES)),
-    vol.Optional(CONF_CULTIVAR): cv.string,
-    vol.Optional(CONF_BREEDER): cv.string,
+    vol.Optional(CONF_CULTIVAR): _RUN_TEXT_VALIDATOR,
+    vol.Optional(CONF_BREEDER): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_PLANT_COUNT): _start_plant_count,
-    vol.Optional(CONF_SUBSTRATE_NOTE): cv.string,
+    vol.Optional(CONF_SUBSTRATE_NOTE): _SUBSTRATE_NOTE_VALIDATOR,
     vol.Optional(CONF_PHASE_DAY, default=DEFAULT_PHASE_DAY): _phase_day,
     vol.Optional(CONF_OPERATING_MODE): vol.In(list(_OPERATING_MODE_VALUES)),
     vol.Optional(ATTR_KEEP_PHASE_PLAN, default=False): cv.boolean,
@@ -506,20 +516,20 @@ _FINISH_RUN_FIELDS: Final[VolDictType] = {
         list(_FINISH_NEXT_PHASE_VALUES)
     ),
     vol.Optional(CONF_DRY_YIELD_GRAMS): _dry_yield_grams,
-    vol.Optional(CONF_RUN_NOTES): cv.string,
+    vol.Optional(CONF_RUN_NOTES): _RUN_NOTES_VALIDATOR,
     vol.Optional(CONF_SAVE_EXPORT): cv.boolean,
 }
 FINISH_RUN_SCHEMA: Final = vol.Schema(_FINISH_RUN_FIELDS)
 
 _UPDATE_RUN_METADATA_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
-    vol.Optional(ATTR_RUN_ID): cv.string,
-    vol.Optional(CONF_RUN_NAME): vol.Any(None, cv.string),
-    vol.Optional(CONF_CULTIVAR): vol.Any(None, cv.string),
-    vol.Optional(CONF_BREEDER): vol.Any(None, cv.string),
+    vol.Optional(ATTR_RUN_ID): _RUN_TEXT_VALIDATOR,
+    vol.Optional(CONF_RUN_NAME): vol.Any(None, _RUN_TEXT_VALIDATOR),
+    vol.Optional(CONF_CULTIVAR): vol.Any(None, _RUN_TEXT_VALIDATOR),
+    vol.Optional(CONF_BREEDER): vol.Any(None, _RUN_TEXT_VALIDATOR),
     vol.Optional(CONF_GENETICS_TYPE): vol.In(list(_GENETICS_TYPE_VALUES)),
     vol.Optional(CONF_PLANT_COUNT): vol.Any(None, _update_plant_count),
-    vol.Optional(CONF_SUBSTRATE_NOTE): vol.Any(None, cv.string),
+    vol.Optional(CONF_SUBSTRATE_NOTE): vol.Any(None, _SUBSTRATE_NOTE_VALIDATOR),
     vol.Optional(CONF_DRY_YIELD_GRAMS): vol.Any(None, _dry_yield_grams),
     vol.Optional(CONF_EXPECTED_HARVEST_DAY): vol.Any(None, _expected_harvest_day),
     vol.Optional(CONF_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
@@ -529,7 +539,7 @@ UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
 _EXPORT_DASHBOARD_FIELDS: Final[VolDictType] = {
     vol.Optional(ATTR_FORMAT, default=_DEFAULT_DASHBOARD_FORMAT): vol.In(list(_DASHBOARD_FORMATS)),
-    vol.Optional(ATTR_LANGUAGE): _strict_str,
+    vol.Optional(ATTR_LANGUAGE): _LANGUAGE_VALIDATOR,
 }
 EXPORT_DASHBOARD_SCHEMA: Final = vol.Schema(_EXPORT_DASHBOARD_FIELDS)
 
@@ -559,18 +569,19 @@ SET_PHASE_PLAN_SCHEMA: Final = vol.Schema(_SET_PHASE_PLAN_FIELDS)
 
 async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     """Archive any active run and start a fresh run on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     data = call.data
     phase = _parse_with_default(
         data, CONF_INITIAL_PHASE, _parse_growth_phase, default=GrowthPhase.SEEDLING
     )
     op_mode = _opt_validated(data, CONF_OPERATING_MODE, _parse_operating_mode)
-    run_name = _opt_validated(data, CONF_RUN_NAME, cv.string)
+    run_name = _opt_validated(data, CONF_RUN_NAME, _RUN_TEXT_VALIDATOR)
     phase_day = _parse_with_default(data, CONF_PHASE_DAY, _phase_day, default=DEFAULT_PHASE_DAY)
     genetics_type = _opt_validated(data, CONF_GENETICS_TYPE, _parse_genetics_type)
-    cultivar = _opt_validated(data, CONF_CULTIVAR, cv.string)
-    breeder = _opt_validated(data, CONF_BREEDER, cv.string)
+    cultivar = _opt_validated(data, CONF_CULTIVAR, _RUN_TEXT_VALIDATOR)
+    breeder = _opt_validated(data, CONF_BREEDER, _RUN_TEXT_VALIDATOR)
     plant_count = _opt_validated(data, CONF_PLANT_COUNT, _start_plant_count)
-    substrate_note = _opt_validated(data, CONF_SUBSTRATE_NOTE, cv.string)
+    substrate_note = _opt_validated(data, CONF_SUBSTRATE_NOTE, _SUBSTRATE_NOTE_VALIDATOR)
     keep_phase_plan = _parse_bool(data, ATTR_KEEP_PHASE_PLAN, default=False)
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(
@@ -589,6 +600,7 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
 
 async def _handle_set_phase_day(hass: HomeAssistant, call: ServiceCall) -> None:
     """Adjust the active phase day (1..365) on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     day = _phase_day(call.data.get(CONF_PHASE_DAY))
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_set_phase_day(day)
@@ -596,11 +608,12 @@ async def _handle_set_phase_day(hass: HomeAssistant, call: ServiceCall) -> None:
 
 async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
     """Archive the active run and enter Drying or Curing on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     data = call.data
     next_phase = _parse_with_default(
         data, CONF_NEXT_PHASE, _parse_finish_next_phase, default=GrowthPhase.DRYING
     )
-    notes = _opt_validated(data, CONF_RUN_NOTES, cv.string)
+    notes = _opt_validated(data, CONF_RUN_NOTES, _RUN_NOTES_VALIDATOR)
     dry_yield_grams = _opt_validated(data, CONF_DRY_YIELD_GRAMS, _dry_yield_grams)
     save_export = _opt_validated(data, CONF_SAVE_EXPORT, cv.boolean)
     for coord in _resolve_target_coordinators(hass, call):
@@ -614,6 +627,7 @@ async def _handle_finish_run(hass: HomeAssistant, call: ServiceCall) -> None:
 
 async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Patch run metadata on the active or specified archived run for targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     patch = _parse_metadata_patch(call.data)
     updated: list[JsonValueType] = []
     for coord in _resolve_target_coordinators(hass, call):
@@ -646,15 +660,20 @@ async def _handle_update_run_metadata(hass: HomeAssistant, call: ServiceCall) ->
 
 async def _handle_export_dashboard(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Return the generated KrautControl Lovelace dashboard config as YAML or JSON."""
+    await async_require_admin_if_user(hass, call.context)
     fmt = _parse_with_default(
         call.data,
         ATTR_FORMAT,
         _parse_dashboard_format,
         default=_DEFAULT_DASHBOARD_FORMAT,
     )
-    raw_language = _opt_validated(call.data, ATTR_LANGUAGE, _strict_str)
+    raw_language = _opt_validated(call.data, ATTR_LANGUAGE, _LANGUAGE_VALIDATOR)
     language = opt_str(raw_language)
-    config: JsonObjectType = build_dashboard_config(hass, language=language)
+    config: JsonObjectType = build_dashboard_config(
+        hass,
+        language=language,
+        include_settings=True,
+    )
     if fmt == "json":
         return {"format": "json", "dashboard": config}
     return {
@@ -691,12 +710,14 @@ async def _handle_export_run_data(hass: HomeAssistant, call: ServiceCall) -> Ser
 
 async def _handle_reset_carbon_filter_wear(hass: HomeAssistant, call: ServiceCall) -> None:
     """Reset carbon filter wear counters on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_reset_carbon_filter_wear()
 
 
 async def _handle_set_phase_plan(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     """Update or reset planned phase durations (days) on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
     data = call.data
     reset_to_defaults = _parse_bool(data, ATTR_RESET_TO_DEFAULTS, default=False)
     phase_days = _parse_phase_plan_days(data)

@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { nothing, render, type SVGTemplateResult, svg, type TemplateResult } from "lit";
 import { describe, test } from "vitest";
 
 import {
@@ -20,7 +21,7 @@ import {
 import { FALLBACK_PHASES, FALLBACK_SUBSTRATES } from "../src/cards/field_guide/fallbacks.ts";
 import {
   clamp,
-  renderChartLegendHtml,
+  renderChartLegend,
   svgLiveRing,
   svgValueTag,
 } from "../src/cards/field_guide/primitives.ts";
@@ -106,14 +107,35 @@ function makeZone(overrides: Partial<LiveZoneReading> = {}): LiveZoneReading {
   };
 }
 
-function parseFragment(markup: string): HTMLDivElement {
+function parseFragment(input: string | TemplateResult | typeof nothing): HTMLDivElement {
   const host = document.createElement("div");
-  host.innerHTML = markup;
+  if (typeof input === "string") {
+    host.innerHTML = input;
+  } else if (input !== nothing) {
+    render(input, host);
+  }
   return host;
 }
 
-function parseSingleSvg(markup: string, label: string): SVGSVGElement {
-  const host = parseFragment(markup);
+function renderToMarkup(input: TemplateResult | typeof nothing): string {
+  if (input === nothing) return "";
+  return parseFragment(input).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function renderSvgChildToMarkup(input: SVGTemplateResult | typeof nothing): string {
+  if (input === nothing) return "";
+  const host = document.createElement("div");
+  render(svg`<svg>${input}</svg>`, host);
+  const svgEl = host.querySelector("svg");
+  assert.ok(svgEl);
+  return svgEl.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function parseSingleSvg(
+  input: string | TemplateResult | typeof nothing,
+  label: string,
+): SVGSVGElement {
+  const host = parseFragment(input);
   const svgs = host.querySelectorAll("svg");
   assert.equal(svgs.length, 1, `${label}: expected exactly 1 <svg> element`);
   const svg = svgs[0];
@@ -186,10 +208,15 @@ function assertFiniteSvgGeometry(svg: Element, label: string): void {
   }
 }
 
-function assertNoXssInjection(markup: string, label: string): HTMLDivElement {
-  assert.ok(!markup.toLowerCase().includes("<script"), `${label}: raw <script> tag in markup`);
-  assert.ok(!markup.toLowerCase().includes("<img"), `${label}: raw <img> tag in markup`);
-  const host = parseFragment(markup);
+function assertNoXssInjection(
+  input: string | TemplateResult | typeof nothing,
+  label: string,
+): HTMLDivElement {
+  const host = parseFragment(input);
+  if (typeof input === "string") {
+    assert.ok(!input.toLowerCase().includes("<script"), `${label}: raw <script> tag in markup`);
+    assert.ok(!input.toLowerCase().includes("<img"), `${label}: raw <img> tag in markup`);
+  }
   assert.equal(
     host.querySelectorAll(FORBIDDEN_XSS_SELECTOR).length,
     0,
@@ -526,15 +553,17 @@ describe("Phase profile chart renderer", () => {
           expectedPhaseLabel: "Frühe Blüte",
         },
       ] as const) {
-        const markup = renderPhaseProfileChartSvg({
-          phases: FALLBACK_PHASES,
-          metric: c.metric,
-          lang: localeCase.lang,
-          sep: localeCase.sep,
-          activePhase: "early_flower",
-          live,
-          t: localeCase.ui,
-        });
+        const markup = renderToMarkup(
+          renderPhaseProfileChartSvg({
+            phases: FALLBACK_PHASES,
+            metric: c.metric,
+            lang: localeCase.lang,
+            sep: localeCase.sep,
+            activePhase: "early_flower",
+            live,
+            t: localeCase.ui,
+          }),
+        );
         const host = parseFragment(markup);
         const scrollWrap = host.querySelector(".targets-chart-scroll");
         assert.ok(scrollWrap, `${c.metric}/${localeCase.lang}: missing scroll wrapper`);
@@ -593,24 +622,26 @@ describe("Phase profile chart renderer", () => {
   });
 
   test("spreads multi-tent live markers and handles empty, single-phase, and fallback inputs", () => {
-    assert.equal(renderPhaseProfileChartSvg({ phases: [] }), "");
+    assert.equal(renderPhaseProfileChartSvg({ phases: [] }), nothing);
     assert.equal(
       renderPhaseProfileChartSvg({ phases: asInvalid<readonly PhaseReference[]>(null) }),
-      "",
+      nothing,
     );
 
-    const multiMarkup = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      lang: "de",
-      sep: ",",
-      liveEntries: [
-        { name: "Flower Tent A", phase: "early_flower", live: makeLive({ vpd: 1.25 }) },
-        { name: "Flower Tent B", phase: "early_flower", live: makeLive({ vpd: 1.4 }) },
-        { name: "Drying Tent", phase: "drying", live: makeLive({ vpd: 0.9 }) },
-      ],
-      t: deLocale.ui,
-    });
+    const multiMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        lang: "de",
+        sep: ",",
+        liveEntries: [
+          { name: "Flower Tent A", phase: "early_flower", live: makeLive({ vpd: 1.25 }) },
+          { name: "Flower Tent B", phase: "early_flower", live: makeLive({ vpd: 1.4 }) },
+          { name: "Drying Tent", phase: "drying", live: makeLive({ vpd: 0.9 }) },
+        ],
+        t: deLocale.ui,
+      }),
+    );
     const multiHost = parseFragment(multiMarkup);
     const multiSvg = parseSingleSvg(multiMarkup, "phase:multi");
     assertFiniteSvgGeometry(multiSvg, "phase:multi");
@@ -647,21 +678,23 @@ describe("Phase profile chart renderer", () => {
         hard_max_rh_pct: 65,
       },
     ];
-    const fallbackMarkup = renderPhaseProfileChartSvg({
-      phases: customPhases,
-      metric: asInvalid<PhaseChartMetric>("unknown"),
-      lang: "fr",
-      activeEntries: [
-        { name: "Tent 1", phase: "custom_long_phase" },
-        { name: "Tent 2", phase: "" },
-      ],
-      liveEntries: [
-        { name: "", phase: "custom_long_phase", live: makeLive({ vpd: 1.78 }) },
-        { name: "NoPhase", live: makeLive({ vpd: 1.2 }) },
-        { name: "Ignored", phase: "missing_phase", live: makeLive({ vpd: 1.2 }) },
-        { name: "NullLive", phase: "unnamed_phase", live: null },
-      ],
-    });
+    const fallbackMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: customPhases,
+        metric: asInvalid<PhaseChartMetric>("unknown"),
+        lang: "fr",
+        activeEntries: [
+          { name: "Tent 1", phase: "custom_long_phase" },
+          { name: "Tent 2", phase: "" },
+        ],
+        liveEntries: [
+          { name: "", phase: "custom_long_phase", live: makeLive({ vpd: 1.78 }) },
+          { name: "NoPhase", live: makeLive({ vpd: 1.2 }) },
+          { name: "Ignored", phase: "missing_phase", live: makeLive({ vpd: 1.2 }) },
+          { name: "NullLive", phase: "unnamed_phase", live: null },
+        ],
+      }),
+    );
     const fallbackHost = parseFragment(fallbackMarkup);
     const fallbackSvg = parseSingleSvg(fallbackMarkup, "phase:fallback");
     assertFiniteSvgGeometry(fallbackSvg, "phase:fallback");
@@ -722,14 +755,16 @@ describe("Substrate VWC corridor chart renderer", () => {
         ariaExpected: "Zone 1: 54,5\u00a0% VWC",
       },
     ] as const) {
-      const markup = renderSubstrateVwcChartSvg({
-        substrates: FALLBACK_SUBSTRATES,
-        lang: localeCase.lang,
-        sep: localeCase.sep,
-        activeSub: "coco_rockwool",
-        liveZones,
-        t: localeCase.ui,
-      });
+      const markup = renderToMarkup(
+        renderSubstrateVwcChartSvg({
+          substrates: FALLBACK_SUBSTRATES,
+          lang: localeCase.lang,
+          sep: localeCase.sep,
+          activeSub: "coco_rockwool",
+          liveZones,
+          t: localeCase.ui,
+        }),
+      );
       const host = parseFragment(markup);
       const box = host.querySelector(".vwc-chart-box");
       assert.ok(box, `vwc/${localeCase.lang}: missing chart box`);
@@ -779,10 +814,10 @@ describe("Substrate VWC corridor chart renderer", () => {
   });
 
   test("handles empty substrates, missing bands, activeEntries, and zone label fallbacks", () => {
-    assert.equal(renderSubstrateVwcChartSvg({ substrates: [] }), "");
+    assert.equal(renderSubstrateVwcChartSvg({ substrates: [] }), nothing);
     assert.equal(
       renderSubstrateVwcChartSvg({ substrates: asInvalid<readonly SubstrateReference[]>(null) }),
-      "",
+      nothing,
     );
 
     const customSubstrates: SubstrateReference[] = [
@@ -859,15 +894,17 @@ describe("Calculator chart renderers (VPD heatmap, DLI bar, Night-spike)", () =>
     );
     assert.deepEqual(enYTicks, ["30%", "50%", "70%", "85%"]);
 
-    const deMarkup = renderVpdHeatmapSvg({
-      airTemp: 25,
-      rh: 52,
-      leafOffset: -1.5,
-      sep: ",",
-      live: { temp: 24.5, rh: 50 },
-      tentName: "Blütezelt 1",
-      t: deLocale.ui,
-    });
+    const deMarkup = renderToMarkup(
+      renderVpdHeatmapSvg({
+        airTemp: 25,
+        rh: 52,
+        leafOffset: -1.5,
+        sep: ",",
+        live: { temp: 24.5, rh: 50 },
+        tentName: "Blütezelt 1",
+        t: deLocale.ui,
+      }),
+    );
     const deHost = parseFragment(deMarkup);
     const deSvg = parseSingleSvg(deMarkup, "vpd:de");
     assert.equal(
@@ -940,12 +977,14 @@ describe("Calculator chart renderers (VPD heatmap, DLI bar, Night-spike)", () =>
     assert.ok(deHost.querySelector(".chart-swatch-ring"));
 
     // Second render must allocate a distinct clipPath ID to avoid ShadowRoot collisions.
-    const enMarkup = renderDliChartSvg({
-      dli: 42.5,
-      targetBand: [40, 50],
-      sep: ".",
-      t: enLocale.ui,
-    });
+    const enMarkup = renderToMarkup(
+      renderDliChartSvg({
+        dli: 42.5,
+        targetBand: [40, 50],
+        sep: ".",
+        t: enLocale.ui,
+      }),
+    );
     const enHost = parseFragment(enMarkup);
     const enSvg = parseSingleSvg(enMarkup, "dli:en");
     const enClipIds = assertSvgIdsAndRefs(enSvg, "dli:en");
@@ -1045,39 +1084,44 @@ describe("Calculator chart renderers (VPD heatmap, DLI bar, Night-spike)", () =>
 });
 
 describe("Chart primitives, non-finite safety, and XSS escaping", () => {
-  test("primitives clamp, svgLiveRing, svgValueTag, and renderChartLegendHtml enforce safety invariants", () => {
+  test("primitives clamp, svgLiveRing, svgValueTag, and renderChartLegend enforce safety invariants", () => {
     assert.equal(clamp(Number.NaN, 10, 20), 10);
     assert.equal(clamp(Number.POSITIVE_INFINITY, 20, 10), 20);
     assert.equal(clamp(Number.NEGATIVE_INFINITY, 20, 10), 10);
     assert.ok(Object.is(clamp(-0, -5, 5), 0), "clamp must normalize -0 to +0");
 
-    assert.equal(svgLiveRing(Number.NaN, 10, 5, "Live"), "");
-    assert.equal(svgLiveRing(10, 10, 0, "Live"), "");
-    assert.equal(svgLiveRing(10, 10, -2, "Live"), "");
-    const ringMarkup = svgLiveRing(-0, -0, 5, "A < B");
+    assert.equal(svgLiveRing(Number.NaN, 10, 5, "Live"), nothing);
+    assert.equal(svgLiveRing(10, 10, 0, "Live"), nothing);
+    assert.equal(svgLiveRing(10, 10, -2, "Live"), nothing);
+    const ringMarkup = renderSvgChildToMarkup(svgLiveRing(-0, -0, 5, "A < B"));
     assert.ok(!ringMarkup.includes("-0.0"));
     assert.ok(ringMarkup.includes("A &lt; B"));
 
     assert.equal(
       svgValueTag({ x: Number.NaN, y: 0, width: 40, height: 14, textY: 10, label: "1.2" }),
-      "",
+      nothing,
     );
-    assert.equal(svgValueTag({ x: 0, y: 0, width: 0, height: 14, textY: 10, label: "1.2" }), "");
-    const tagMarkup = svgValueTag({
-      x: -0,
-      y: -0,
-      width: 40,
-      height: 14,
-      textY: 10,
-      label: "<tag>",
-      rx: Number.POSITIVE_INFINITY,
-      fillOpacity: 5,
-    });
+    assert.equal(
+      svgValueTag({ x: 0, y: 0, width: 0, height: 14, textY: 10, label: "1.2" }),
+      nothing,
+    );
+    const tagMarkup = renderSvgChildToMarkup(
+      svgValueTag({
+        x: -0,
+        y: -0,
+        width: 40,
+        height: 14,
+        textY: 10,
+        label: "<tag>",
+        rx: Number.POSITIVE_INFINITY,
+        fillOpacity: 5,
+      }),
+    );
     assert.ok(!tagMarkup.includes("-0.0"));
     assert.ok(tagMarkup.includes("&lt;tag&gt;"));
 
-    assert.equal(renderChartLegendHtml([]), "");
-    const legendMarkup = renderChartLegendHtml([
+    assert.equal(renderChartLegend([]), nothing);
+    const legendMarkup = renderChartLegend([
       { color: "var(--kc-primary-icon, #0d7db0)", label: "Safe", dot: true },
       { color: "red; background:url(javascript:alert(1))", label: "Blocked" },
       { color: "expression(alert(1))", label: "Blocked 2" },
@@ -1109,11 +1153,13 @@ describe("Chart primitives, non-finite safety, and XSS escaping", () => {
     assertFiniteSvgGeometry(parseSingleSvg(vpdSubMagnus, "vpd:sub-magnus"), "vpd:sub-magnus");
     assert.equal(parseFragment(vpdSubMagnus).querySelector(".calc-chart-val")?.textContent, "—");
 
-    const dliExtreme = renderDliChartSvg({
-      dli: Number.NaN,
-      targetBand: [55, 35],
-      liveDli: -10,
-    });
+    const dliExtreme = renderToMarkup(
+      renderDliChartSvg({
+        dli: Number.NaN,
+        targetBand: [55, 35],
+        liveDli: -10,
+      }),
+    );
     const dliExtremeHost = parseFragment(dliExtreme);
     const dliExtremeSvg = parseSingleSvg(dliExtreme, "dli:non-finite");
     assertFiniteSvgGeometry(dliExtremeSvg, "dli:non-finite");
@@ -1121,12 +1167,14 @@ describe("Chart primitives, non-finite safety, and XSS escaping", () => {
     assert.ok(dliExtreme.includes("Target band (35–55)"), "inverted target band should normalize");
     assert.ok(dliExtreme.includes("Live (0.0)"), "negative live DLI should clamp to 0");
 
-    const nightExtreme = renderNightSpikeChartSvg({
-      dayRh: Number.NaN,
-      nightRh: Number.POSITIVE_INFINITY,
-      tentAh: Number.MAX_VALUE,
-      roomAh: -0,
-    });
+    const nightExtreme = renderToMarkup(
+      renderNightSpikeChartSvg({
+        dayRh: Number.NaN,
+        nightRh: Number.POSITIVE_INFINITY,
+        tentAh: Number.MAX_VALUE,
+        roomAh: -0,
+      }),
+    );
     const nightExtremeSvg = parseSingleSvg(nightExtreme, "night:non-finite");
     assertFiniteSvgGeometry(nightExtremeSvg, "night:non-finite");
     assert.ok(nightExtreme.includes("—"));
@@ -1160,14 +1208,16 @@ describe("Chart primitives, non-finite safety, and XSS escaping", () => {
         flower_vwc_pct: [Number.NaN, 50],
       },
     ];
-    const vwcExtreme = renderSubstrateVwcChartSvg({
-      substrates: invertedSubstrates,
-      liveZones: [
-        makeZone({ substrate: "standard_soil", vwc: Number.NaN }),
-        makeZone({ substrate: "standard_soil", vwc: Number.POSITIVE_INFINITY }),
-        makeZone({ substrate: "standard_soil", vwc: -0 }),
-      ],
-    });
+    const vwcExtreme = renderToMarkup(
+      renderSubstrateVwcChartSvg({
+        substrates: invertedSubstrates,
+        liveZones: [
+          makeZone({ substrate: "standard_soil", vwc: Number.NaN }),
+          makeZone({ substrate: "standard_soil", vwc: Number.POSITIVE_INFINITY }),
+          makeZone({ substrate: "standard_soil", vwc: -0 }),
+        ],
+      }),
+    );
     const vwcExtremeHost = parseFragment(vwcExtreme);
     for (const svg of vwcExtremeHost.querySelectorAll("svg")) {
       assertFiniteSvgGeometry(svg, "vwc:non-finite");

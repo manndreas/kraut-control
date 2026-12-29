@@ -17,14 +17,17 @@ from typing import Any, cast
 import pytest
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control import diagnostics
 from custom_components.kraut_control.const import (
     CONF_BREEDER,
+    CONF_CONTAINER_NAME,
     CONF_CULTIVAR,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_RECIPE_NAME,
     CONF_ROOM_NAME,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
@@ -236,26 +239,41 @@ def test_module_exports_and_to_redact_immutability() -> None:
     assert diagnostics.__all__ == [
         "TO_REDACT",
         "async_get_config_entry_diagnostics",
+        "scrub_sensitive_text",
     ]
     assert isinstance(TO_REDACT, frozenset)
     expected_keys = {
         CONF_BREEDER,
+        CONF_CONTAINER_NAME,
         CONF_CULTIVAR,
+        CONF_NAME,
         CONF_OUTDOOR_HUMIDITY_SENSOR,
         CONF_OUTDOOR_WEATHER_ENTITY,
+        CONF_RECIPE_NAME,
+        CONF_ROOM_NAME,
         CONF_RUN_NAME,
         CONF_RUN_NOTES,
         CONF_SUBSTRATE_NOTE,
+        CONF_ZONE_NAME,
+        "access_token",
+        "api_key",
+        "authorization",
         "body",
+        "camera_label",
         "export_path",
         "file_path",
         "focus",
+        "label",
         "latitude",
         "longitude",
+        "password",
+        "secret",
         "snapshot_paths",
         "tags",
         "text",
         "timelapse_paths",
+        "title",
+        "token",
     }
     assert expected_keys == TO_REDACT
     assert "camera_stream_url" not in TO_REDACT
@@ -423,7 +441,7 @@ async def test_diagnostics_omits_runtime_when_entry_not_loaded(
     )
 
     assert "runtime" not in diag
-    assert diag["entry"]["title"] == "Unloaded Tent"
+    assert diag["entry"]["title"] == REDACTED
     assert diag["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == REDACTED
     assert diag["entry"]["options"][CONF_OUTDOOR_HUMIDITY_SENSOR] == REDACTED
     json.dumps(diag, allow_nan=False)

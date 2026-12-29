@@ -459,22 +459,30 @@ describe("Deep immutability and prototype-safety hardening", () => {
       expect(container.textContent).toContain("820 µmol");
     }
 
-    const phaseChart = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      lang: "constructor",
-      t: enUi,
-    });
-    expect(phaseChart).toContain("Seedling");
-    expect(phaseChart).not.toContain("native code");
+    const phaseHost = document.createElement("div");
+    render(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        lang: "constructor",
+        t: enUi,
+      }),
+      phaseHost,
+    );
+    expect(phaseHost.textContent).toContain("Seedling");
+    expect(phaseHost.innerHTML).not.toContain("native code");
 
-    const subChart = renderSubstrateVwcChartSvg({
-      substrates: FALLBACK_SUBSTRATES,
-      lang: "toString",
-      t: enUi,
-    });
-    expect(subChart).toContain("Standard soil");
-    expect(subChart).not.toContain("native code");
+    const subHost = document.createElement("div");
+    render(
+      renderSubstrateVwcChartSvg({
+        substrates: FALLBACK_SUBSTRATES,
+        lang: "toString",
+        t: enUi,
+      }),
+      subHost,
+    );
+    expect(subHost.textContent).toContain("Standard soil");
+    expect(subHost.innerHTML).not.toContain("native code");
   });
 
   it("serves the frozen fallback singletons from FieldGuideHydrationController when offline", () => {

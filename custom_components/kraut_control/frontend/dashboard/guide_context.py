@@ -681,7 +681,7 @@ def _build_field_guide_kwargs(
     language: str,
     standalone: bool = False,
     sidebar_enabled: bool = True,
-    include_settings: bool = True,
+    include_settings: bool = False,
 ) -> _FieldGuideKwargs:
     """Build keyword arguments for ``build_field_guide_card_config`` and ``_view``."""
     resolved_lang = normalize_language(language)
@@ -770,6 +770,7 @@ def build_field_guide_payload(
     *,
     language: str | None = None,
     growbox: str | None = None,
+    is_admin: bool = False,
 ) -> dict[str, Any]:
     """Build live hydration config for standalone ``custom:kraut-control-field-guide-card``."""
     clean_lang = opt_str(language)
@@ -796,5 +797,6 @@ def build_field_guide_payload(
                 language=resolved_lang,
                 standalone=True,
                 sidebar_enabled=_has_sidebar_dashboard(loaded_entries),
+                include_settings=is_admin is True,
             )
         )

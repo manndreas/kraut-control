@@ -251,10 +251,11 @@ async def test_settings_catalog_empty_minimal_and_progressive_disclosure(
     await hass.async_block_till_done()
 
     # Path reservation ensures a tent named "Settings" does not collide with the built-in tab
-    dash = build_dashboard_config(hass)
+    dash = build_dashboard_config(hass, include_settings=True)
     paths = [v["path"] for v in dash["views"]]
     assert SETTINGS_VIEW_PATH in paths
     assert paths.count(SETTINGS_VIEW_PATH) == 1
+    assert SETTINGS_VIEW_PATH not in [v["path"] for v in build_dashboard_config(hass)["views"]]
 
     # Single view & section strategies support "settings" (and unknown growbox fallback)
     settings_view = build_view_config(hass, view="settings", growbox="Settings", language="de")

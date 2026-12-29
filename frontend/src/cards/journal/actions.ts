@@ -297,6 +297,13 @@ export async function saveRunMetadataService(
   runId: string,
   draft: Readonly<RunMetadataDraft>,
 ): Promise<void> {
+  if (hass?.user?.is_admin === false) {
+    throw new Error(
+      isGermanLang(resolveCardLang(hass))
+        ? "Nur Administratoren können Durchgangs-Metadaten bearbeiten."
+        : "Only administrators can edit run metadata.",
+    );
+  }
   const targetEntityId = _requireNonEmpty(entityId, "entity_id");
   const cleanRunId = _trimStr(runId);
   const serviceData: Record<string, unknown> = {

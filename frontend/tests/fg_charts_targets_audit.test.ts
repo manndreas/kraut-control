@@ -3,14 +3,13 @@
  * prototype safety (`Object.hasOwn`), keyboard/screen-reader accessibility,
  * WCAG 2.1 AA theme-token contrast across Light/Core Light/Dark/Unthemed cards,
  * numerical hardening (`NaN`/`Infinity`/`-0`/inverted/clamped/dense inputs),
- * XSS neutralization under Lit `unsafeHTML`, and DOM/CSS selector parity.
+ * XSS neutralization under Lit DOM rendering, and DOM/CSS selector parity.
  */
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { html, render } from "lit";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
+import { html, nothing, render, type TemplateResult } from "lit";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -127,10 +126,17 @@ function makePlainWsSubstrates(): SubstrateReference[] {
   }));
 }
 
-function mountMarkup(markup: string): HTMLDivElement {
+function mountMarkup(tpl: TemplateResult | typeof nothing): HTMLDivElement {
   const host = document.createElement("div");
-  render(html`${unsafeHTML(markup)}`, host);
+  if (tpl !== nothing) {
+    render(tpl, host);
+  }
   return host;
+}
+
+function renderToMarkup(tpl: TemplateResult | typeof nothing): string {
+  if (tpl === nothing) return "";
+  return mountMarkup(tpl).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
 }
 
 describe("charts_targets.ts prototype safety on WS plain objects and null-prototype fallbacks", () => {
@@ -139,40 +145,48 @@ describe("charts_targets.ts prototype safety on WS plain objects and null-protot
     const wsSubstrates = makePlainWsSubstrates();
 
     for (const protoKey of PROTOTYPE_KEYS) {
-      const wsPhaseMarkup = renderPhaseProfileChartSvg({
-        phases: wsPhases,
-        metric: protoKey as PhaseChartMetric,
-        lang: protoKey,
-        t: enLocale.ui,
-      });
+      const wsPhaseMarkup = renderToMarkup(
+        renderPhaseProfileChartSvg({
+          phases: wsPhases,
+          metric: protoKey as PhaseChartMetric,
+          lang: protoKey,
+          t: enLocale.ui,
+        }),
+      );
       expect(wsPhaseMarkup).toContain("Seedling");
       expect(wsPhaseMarkup).toContain("0.4");
       expect(wsPhaseMarkup).toContain("1.6");
       expect(wsPhaseMarkup).not.toContain("native code");
       expect(wsPhaseMarkup).not.toContain("[object");
 
-      const fbPhaseMarkup = renderPhaseProfileChartSvg({
-        phases: FALLBACK_PHASES,
-        metric: "vpd",
-        lang: protoKey,
-        t: enLocale.ui,
-      });
+      const fbPhaseMarkup = renderToMarkup(
+        renderPhaseProfileChartSvg({
+          phases: FALLBACK_PHASES,
+          metric: "vpd",
+          lang: protoKey,
+          t: enLocale.ui,
+        }),
+      );
       expect(fbPhaseMarkup).toContain("Seedling");
       expect(fbPhaseMarkup).not.toContain("native code");
 
-      const wsSubMarkup = renderSubstrateVwcChartSvg({
-        substrates: wsSubstrates,
-        lang: protoKey,
-        t: enLocale.ui,
-      });
+      const wsSubMarkup = renderToMarkup(
+        renderSubstrateVwcChartSvg({
+          substrates: wsSubstrates,
+          lang: protoKey,
+          t: enLocale.ui,
+        }),
+      );
       expect(wsSubMarkup).toContain("Standard soil");
       expect(wsSubMarkup).not.toContain("native code");
 
-      const fbSubMarkup = renderSubstrateVwcChartSvg({
-        substrates: FALLBACK_SUBSTRATES,
-        lang: protoKey,
-        t: enLocale.ui,
-      });
+      const fbSubMarkup = renderToMarkup(
+        renderSubstrateVwcChartSvg({
+          substrates: FALLBACK_SUBSTRATES,
+          lang: protoKey,
+          t: enLocale.ui,
+        }),
+      );
       expect(fbSubMarkup).toContain("Standard soil");
       expect(fbSubMarkup).not.toContain("native code");
     }
@@ -200,12 +214,16 @@ describe("charts_targets.ts prototype safety on WS plain objects and null-protot
           names: { en: "Seedling" },
         },
       ];
-      const phaseMarkup = renderPhaseProfileChartSvg({
-        phases: wsPhases,
-        metric: protoMetric as PhaseChartMetric,
-        lang: protoLang,
-        t: Object.create({ chart_phase_title: "INHERITED_TITLE" }) as Partial<FieldGuideUiStrings>,
-      });
+      const phaseMarkup = renderToMarkup(
+        renderPhaseProfileChartSvg({
+          phases: wsPhases,
+          metric: protoMetric as PhaseChartMetric,
+          lang: protoLang,
+          t: Object.create({
+            chart_phase_title: "INHERITED_TITLE",
+          }) as Partial<FieldGuideUiStrings>,
+        }),
+      );
       expect(phaseMarkup).toContain("Seedling");
       expect(phaseMarkup).toContain("Phase targets (kPa)");
       expect(phaseMarkup).not.toContain("PROTO_LEAK");
@@ -218,11 +236,13 @@ describe("charts_targets.ts prototype safety on WS plain objects and null-protot
           names: { en: "Standard soil" },
         },
       ];
-      const subMarkup = renderSubstrateVwcChartSvg({
-        substrates: wsSubstrates,
-        lang: protoLang,
-        t: Object.create({ chart_vwc_title: "INHERITED_VWC" }) as Partial<FieldGuideUiStrings>,
-      });
+      const subMarkup = renderToMarkup(
+        renderSubstrateVwcChartSvg({
+          substrates: wsSubstrates,
+          lang: protoLang,
+          t: Object.create({ chart_vwc_title: "INHERITED_VWC" }) as Partial<FieldGuideUiStrings>,
+        }),
+      );
       expect(subMarkup).toContain("Standard soil");
       expect(subMarkup).toContain("Substrate VWC corridors");
       expect(subMarkup).not.toContain("PROTO_LEAK");
@@ -252,12 +272,14 @@ describe("charts_targets.ts prototype safety on WS plain objects and null-protot
       },
     ];
 
-    const phaseMarkup = renderPhaseProfileChartSvg({
-      phases,
-      metric: null as unknown as PhaseChartMetric,
-      lang: "",
-      t: null as unknown as Partial<FieldGuideUiStrings>,
-    });
+    const phaseMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases,
+        metric: null as unknown as PhaseChartMetric,
+        lang: "",
+        t: null as unknown as Partial<FieldGuideUiStrings>,
+      }),
+    );
     expect(phaseMarkup).toContain("English Name");
     expect(phaseMarkup).toContain("fallback_only");
     expect(phaseMarkup).toContain("Phase targets (kPa)");
@@ -266,22 +288,24 @@ describe("charts_targets.ts prototype safety on WS plain objects and null-protot
     expect(phaseMarkup).toContain(">1.6</text>");
     expect(phaseMarkup).not.toContain("null");
 
-    const subMarkup = renderSubstrateVwcChartSvg({
-      substrates: [
-        {
-          ...FALLBACK_SUBSTRATES[0],
-          substrate: "  my_sub  ",
-          names: { de: "   ", en: "  My Soil  " },
-        },
-        {
-          ...FALLBACK_SUBSTRATES[1],
-          substrate: null as unknown as string,
-          names: undefined,
-        },
-      ],
-      lang: "de",
-      t: { chart_vwc_title: "   ", chart_vwc_veg: "", chart_vwc_flower: "   " },
-    });
+    const subMarkup = renderToMarkup(
+      renderSubstrateVwcChartSvg({
+        substrates: [
+          {
+            ...FALLBACK_SUBSTRATES[0],
+            substrate: "  my_sub  ",
+            names: { de: "   ", en: "  My Soil  " },
+          },
+          {
+            ...FALLBACK_SUBSTRATES[1],
+            substrate: null as unknown as string,
+            names: undefined,
+          },
+        ],
+        lang: "de",
+        t: { chart_vwc_title: "   ", chart_vwc_veg: "", chart_vwc_flower: "   " },
+      }),
+    );
     expect(subMarkup).toContain("My Soil");
     expect(subMarkup).toContain("Substrate VWC corridors");
     expect(subMarkup).toContain("Veg VWC");
@@ -366,10 +390,7 @@ describe("charts_targets.ts accessibility, keyboard scroll region, and DOM/CSS p
 
     const shadowHost = document.createElement("div");
     const shadow = shadowHost.attachShadow({ mode: "open" });
-    render(
-      html`${unsafeHTML(phaseMarkup)}${unsafeHTML(phaseMarkup)}${unsafeHTML(vwcMarkup)}${unsafeHTML(vwcMarkup)}`,
-      shadow,
-    );
+    render(html`${phaseMarkup}${phaseMarkup}${vwcMarkup}${vwcMarkup}`, shadow);
 
     // Neither chart emits <defs> or duplicate id attributes across repeated instances.
     const allIds = Array.from(shadow.querySelectorAll("[id]")).map((el) => el.id);
@@ -393,48 +414,56 @@ describe("charts_targets.ts accessibility, keyboard scroll region, and DOM/CSS p
 
 describe("charts_targets.ts WCAG 2.1 AA strokes, text fills, and series color contrast", () => {
   it("uses AA theme tokens for DLI, Day/Night Temp, RH cap, VPD, VWC corridors, and axis labels with valid legend swatches", () => {
-    const dliMarkup = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "dli",
-      t: enLocale.ui,
-    });
+    const dliMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "dli",
+        t: enLocale.ui,
+      }),
+    );
     expect(dliMarkup).toContain('stroke="var(--kc-warn-accent, #af760c)"');
     expect(dliMarkup).toContain("--swatch: var(--kc-warn-accent, #af760c);");
     expect(dliMarkup).toContain('fill="var(--kc-text-muted, #5a5a5a)"');
     expect(dliMarkup).not.toContain("rgba(230, 162, 0");
     expect(dliMarkup).not.toContain("#888");
 
-    const tempMarkup = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "temp",
-      activePhase: "early_veg",
-      t: enLocale.ui,
-    });
+    const tempMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "temp",
+        activePhase: "early_veg",
+        t: enLocale.ui,
+      }),
+    );
     expect(tempMarkup).toContain('stroke="var(--kc-warn-accent, #af760c)"');
     expect(tempMarkup).toContain('stroke="var(--kc-info-accent, #0d7db0)"');
     expect(tempMarkup).toContain('fill="var(--primary-text-color, #212121)"');
     expect(tempMarkup).not.toContain("rgba(230, 126, 0");
 
-    const rhMarkup = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "rh",
-      t: enLocale.ui,
-    });
+    const rhMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "rh",
+        t: enLocale.ui,
+      }),
+    );
     expect(rhMarkup).toContain('stroke="var(--kc-info-accent, #0d7db0)"');
     expect(rhMarkup).toContain('stroke="var(--error-color, #db4437)"');
     expect(rhMarkup).toContain("--swatch: var(--error-color, #db4437);");
     expect(rhMarkup).not.toContain("rgba(244, 67, 54");
 
-    const vpdMarkup = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      liveEntries: [0, 1, 2, 3, 4, 5, 6].map((idx) => ({
-        name: `Tent ${idx}`,
-        phase: "early_flower",
-        live: makeLive({ vpd: 1.0 + idx * 0.08 }),
-      })),
-      t: enLocale.ui,
-    });
+    const vpdMarkup = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        liveEntries: [0, 1, 2, 3, 4, 5, 6].map((idx) => ({
+          name: `Tent ${idx}`,
+          phase: "early_flower",
+          live: makeLive({ vpd: 1.0 + idx * 0.08 }),
+        })),
+        t: enLocale.ui,
+      }),
+    );
     expect(vpdMarkup).toContain('stroke="var(--fg-ok-accent, #2e7d32)"');
     expect(vpdMarkup).toContain("--swatch: var(--kc-primary-icon, #0d7db0);");
     expect(vpdMarkup).toContain(
@@ -446,11 +475,15 @@ describe("charts_targets.ts WCAG 2.1 AA strokes, text fills, and series color co
     expect(vpdMarkup).toContain("#5c6bc0");
     expect(vpdMarkup).not.toContain("var(--secondary-text-color, #888)");
 
-    const vwcMarkup = renderSubstrateVwcChartSvg({
-      substrates: FALLBACK_SUBSTRATES,
-      liveZones: [0, 1, 2, 3, 4, 5].map((idx) => makeZone({ name: `Z${idx}`, vwc: 40 + idx * 4 })),
-      t: enLocale.ui,
-    });
+    const vwcMarkup = renderToMarkup(
+      renderSubstrateVwcChartSvg({
+        substrates: FALLBACK_SUBSTRATES,
+        liveZones: [0, 1, 2, 3, 4, 5].map((idx) =>
+          makeZone({ name: `Z${idx}`, vwc: 40 + idx * 4 }),
+        ),
+        t: enLocale.ui,
+      }),
+    );
     expect(vwcMarkup).toContain('stroke="var(--fg-ok-accent, #2e7d32)"');
     expect(vwcMarkup).toContain('stroke="var(--kc-warn-accent, #af760c)"');
     expect(vwcMarkup).toContain("--dot-color: var(--kc-primary-icon, #0d7db0);");
@@ -562,19 +595,19 @@ describe("charts_targets.ts WCAG 2.1 AA strokes, text fills, and series color co
 });
 
 describe("charts_targets.ts numerical hardening, inverted bands, clamping, and dense layouts", () => {
-  it("returns empty string for empty, nullish, or object-less phase and substrate arrays", () => {
-    expect(renderPhaseProfileChartSvg({ phases: [] })).toBe("");
+  it("returns nothing for empty, nullish, or object-less phase and substrate arrays", () => {
+    expect(renderPhaseProfileChartSvg({ phases: [] })).toBe(nothing);
     expect(
       renderPhaseProfileChartSvg({
         phases: [null, undefined, "bad"] as unknown as readonly PhaseReference[],
       }),
-    ).toBe("");
-    expect(renderSubstrateVwcChartSvg({ substrates: [] })).toBe("");
+    ).toBe(nothing);
+    expect(renderSubstrateVwcChartSvg({ substrates: [] })).toBe(nothing);
     expect(
       renderSubstrateVwcChartSvg({
         substrates: [null, undefined, 42] as unknown as readonly SubstrateReference[],
       }),
-    ).toBe("");
+    ).toBe(nothing);
   });
 
   it("handles NaN, Infinity, -0, short tuples, inverted bands, point bands, and out-of-range values with zero NaN SVG coordinates", () => {
@@ -626,7 +659,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
     ];
 
     for (const metric of ["vpd", "temp", "rh", "dli"] as const) {
-      const markup = renderPhaseProfileChartSvg({
+      const tpl = renderPhaseProfileChartSvg({
         phases: hostilePhases,
         metric,
         activePhase: "inverted_phase",
@@ -661,10 +694,11 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
         t: enLocale.ui,
       });
 
+      const host = mountMarkup(tpl);
+      const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
       expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
       expect(markup).not.toContain("-0.0");
 
-      const host = mountMarkup(markup);
       const svg = host.querySelector("svg");
       assert.ok(svg, `Expected <svg> for ${metric}`);
 
@@ -699,7 +733,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
       names: { en: `Stage ${idx}` },
     }));
 
-    const markup = renderPhaseProfileChartSvg({
+    const tpl = renderPhaseProfileChartSvg({
       phases: manyPhases,
       metric: "vpd",
       liveEntries: [
@@ -710,8 +744,9 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
       t: enLocale.ui,
     });
 
+    const host = mountMarkup(tpl);
+    const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
     expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
-    const host = mountMarkup(markup);
     const circles = Array.from(host.querySelectorAll("g circle"));
     expect(circles.length).toBe(9);
     for (const c of circles) {
@@ -760,7 +795,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
       ),
     ];
 
-    const markup = renderSubstrateVwcChartSvg({
+    const tpl = renderSubstrateVwcChartSvg({
       substrates,
       lang: "en",
       sep: ".",
@@ -776,6 +811,8 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
       t: enLocale.ui,
     });
 
+    const host = mountMarkup(tpl);
+    const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
     expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
     expect(markup).not.toContain("-0.0");
     // Inverted bands normalize cleanly to ascending ranges.
@@ -783,7 +820,6 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
     // Non-finite bands fall back to "—" and omit invalid SVG bars.
     expect(markup).toContain("— / —");
 
-    const host = mountMarkup(markup);
     const rows = Array.from(host.querySelectorAll(".vwc-row"));
     expect(rows.length).toBe(3);
     expect(rows[0].classList.contains("is-active")).toBe(true);
@@ -818,7 +854,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
 });
 
 describe("charts_targets.ts XSS neutralization and live-entry fallback precedence", () => {
-  it("escapes hostile HTML/SVG payloads in all phase, substrate, zone, and UI strings under unsafeHTML", () => {
+  it("escapes hostile HTML/SVG payloads in all phase, substrate, zone, and UI strings under Lit DOM rendering", () => {
     const xss = '"><script>window.__xss=1</script><img src=x onerror=alert(1)>';
     const xssTitle = "</title><svg onload=alert(2)>";
 
@@ -834,7 +870,7 @@ describe("charts_targets.ts XSS neutralization and live-entry fallback precedenc
       chart_vwc_flower: `Flw ${xss}`,
     };
 
-    const phaseMarkup = renderPhaseProfileChartSvg({
+    const phaseTpl = renderPhaseProfileChartSvg({
       phases: [
         {
           ...FALLBACK_PHASES[0],
@@ -848,7 +884,7 @@ describe("charts_targets.ts XSS neutralization and live-entry fallback precedenc
       t: hostileUi,
     });
 
-    const vwcMarkup = renderSubstrateVwcChartSvg({
+    const vwcTpl = renderSubstrateVwcChartSvg({
       substrates: [
         {
           ...FALLBACK_SUBSTRATES[0],
@@ -861,49 +897,57 @@ describe("charts_targets.ts XSS neutralization and live-entry fallback precedenc
       t: hostileUi,
     });
 
-    for (const markup of [phaseMarkup, vwcMarkup]) {
-      expect(markup).not.toContain("<script>");
-      expect(markup).not.toContain("<img ");
-      expect(markup).not.toContain("<svg onload");
+    const templates: ReadonlyArray<TemplateResult | typeof nothing> = [phaseTpl, vwcTpl];
+    for (const tpl of templates) {
+      const host = mountMarkup(tpl);
+      const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
       expect(markup).toContain("&lt;script&gt;");
-      expect(markup).toContain("&quot;&gt;");
-
-      const host = mountMarkup(markup);
       expect(host.querySelector("script")).toBeNull();
       expect(host.querySelector("img")).toBeNull();
       expect(host.querySelector("[onload]")).toBeNull();
       expect(host.querySelector("[onerror]")).toBeNull();
+      for (const el of host.querySelectorAll("*")) {
+        for (const attr of Array.from(el.attributes)) {
+          expect(attr.name.toLowerCase().startsWith("on")).toBe(false);
+        }
+      }
     }
   });
 
   it("handles empty liveEntries fallback, unmatched activePhase, non-finite single live reading, and zero non-null assertions in source", () => {
     // Empty liveEntries falls back to single `live` reading; non-finite live reading is ignored.
-    const fallbackToLive = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      activePhase: "early_flower",
-      liveEntries: [],
-      live: makeLive({ vpd: 1.35, tentName: "Solo Tent" }),
-      t: enLocale.ui,
-    });
+    const fallbackToLive = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        activePhase: "early_flower",
+        liveEntries: [],
+        live: makeLive({ vpd: 1.35, tentName: "Solo Tent" }),
+        t: enLocale.ui,
+      }),
+    );
     expect(fallbackToLive).toContain("Solo Tent");
     expect(fallbackToLive).toContain("1.35 kPa");
 
-    const unmatchedActive = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      activePhase: "does_not_exist",
-      live: makeLive({ vpd: 1.47 }),
-    });
+    const unmatchedActive = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        activePhase: "does_not_exist",
+        live: makeLive({ vpd: 1.47 }),
+      }),
+    );
     expect(unmatchedActive).not.toContain("1.47 kPa");
     expect(unmatchedActive).not.toContain("<g>");
 
-    const nonFiniteSingle = renderPhaseProfileChartSvg({
-      phases: FALLBACK_PHASES,
-      metric: "vpd",
-      activePhase: "early_flower",
-      live: makeLive({ vpd: Number.NaN }),
-    });
+    const nonFiniteSingle = renderToMarkup(
+      renderPhaseProfileChartSvg({
+        phases: FALLBACK_PHASES,
+        metric: "vpd",
+        activePhase: "early_flower",
+        live: makeLive({ vpd: Number.NaN }),
+      }),
+    );
     expect(nonFiniteSingle).not.toContain("NaN");
 
     // Static source check: zero `!` TypeScript non-null assertions or `any` in charts_targets.ts.

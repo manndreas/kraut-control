@@ -150,6 +150,7 @@ from .run import (
     RunPhasePlanPayload,
 )
 from .settings import (
+    IssueReportPayload,
     SettingsCatalogPayload,
     SettingsControlDomain,
     SettingsEntityControl,
@@ -227,6 +228,7 @@ __all__ = [
     "IrrigationSeverity",
     "IrrigationZoneEntities",
     "IrrigationZonePayload",
+    "IssueReportPayload",
     "JournalAiMetadata",
     "JournalCameraMeta",
     "JournalMediaItem",

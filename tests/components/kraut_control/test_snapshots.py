@@ -200,7 +200,7 @@ async def test_diagnostics_and_dashboard_snapshots(
     """Snapshot redacted diagnostics output and generated Lovelace sections dashboard."""
     entry = await setup_snapshot_entry(list(PLATFORMS))
     assert await async_get_config_entry_diagnostics(hass, entry) == snapshot
-    dashboard = build_dashboard_config(hass)
+    dashboard = build_dashboard_config(hass, include_settings=True)
     assert f"/blob/{docs_git_ref()}/docs/guide" in str(dashboard)
     assert _normalize_docs_ref(dashboard) == snapshot
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final, cast
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .auth import async_require_admin_if_user
 from .bindings import has_role_binding
 from .const import SUBENTRY_TYPE_IRRIGATION_ZONE
 from .coordinator import KrautControlCoordinator
@@ -68,6 +70,7 @@ class KrautControlSubentryButtonDescription(ButtonEntityDescription):
     press_fn: Callable[[KrautControlCoordinator, str], Awaitable[None]]
     subentry_type: str | None = None
     available_fn: Callable[[KrautControlCoordinator, str], bool] | None = None
+    require_admin: bool = False
 
 
 BUTTON_DESCRIPTIONS: Final[tuple[KrautControlButtonDescription, ...]] = (
@@ -105,6 +108,7 @@ IRRIGATION_BUTTON_DESCRIPTIONS: Final[tuple[KrautControlSubentryButtonDescriptio
         subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         press_fn=lambda c, sid: c.async_clear_zone_lockout(sid),
         available_fn=_is_irrigation_zone_locked,
+        require_admin=True,
     ),
 )
 
@@ -191,6 +195,49 @@ class KrautControlSubentryButton(KrautControlEntity, ButtonEntity):
         self.entity_description = description
         self._subentry_id = subentry.subentry_id
         self._subentry_type = subentry.subentry_type
+        self._last_authorized_state: str | None = None
+        self._rejected_state: str | None = None
+        self._authorized_context: Context | None = None
+
+    def _raw_button_state(self) -> str | None:
+        """Read ``ButtonEntity.state`` without populating the instance cache."""
+        raw = cast(Any, ButtonEntity.state).func(self)
+        return raw if isinstance(raw, str) else None
+
+    def _is_unverified_admin_user_write(self) -> bool:
+        """Return True when an admin-gated button has an unverified interactive user context."""
+        return (
+            self.entity_description.require_admin
+            and self._context is not None
+            and self._context.user_id is not None
+            and self._context is not self._authorized_context
+        )
+
+    @property  # type: ignore[misc]  # Gate ButtonEntity's pre-auth press timestamp until admin auth passes
+    def state(self) -> str | None:
+        """Return the last authorized press timestamp for admin-gated buttons."""
+        if self._is_unverified_admin_user_write():
+            return self._last_authorized_state
+        raw_state = self._raw_button_state()
+        if raw_state is not None and raw_state == self._rejected_state:
+            return self._last_authorized_state
+        return raw_state
+
+    async def async_internal_added_to_hass(self) -> None:
+        """Sync restored button state as the baseline authorized timestamp."""
+        await super().async_internal_added_to_hass()
+        self._rejected_state = None
+        self._last_authorized_state = self._raw_button_state()
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Defer HA state writes for admin-gated interactive presses until admin auth passes."""
+        if self._is_unverified_admin_user_write():
+            return
+        raw_state = self._raw_button_state()
+        if raw_state is None or raw_state != self._rejected_state:
+            self._last_authorized_state = raw_state
+        super()._async_write_ha_state()
 
     def _active_subentry(self) -> ConfigSubentry | None:
         """Return the backing subentry if it is still attached with the same type."""
@@ -216,7 +263,19 @@ class KrautControlSubentryButton(KrautControlEntity, ButtonEntity):
         return self._is_predicate_met()
 
     async def async_press(self) -> None:
-        """Execute the subentry button action when loaded, attached, and permitted."""
+        """Execute the subentry button action when authorized, loaded, attached, and permitted."""
+        if self.entity_description.require_admin:
+            try:
+                hass = self.hass if self.hass is not None else self.coordinator.hass
+                await async_require_admin_if_user(
+                    hass,
+                    self._context,
+                    entity_id=self.entity_id,
+                )
+            except Unauthorized:
+                # Suppress the press timestamp written by ButtonEntity._async_press_action.
+                self._rejected_state = self._raw_button_state()
+                raise
         # Skip presses while unloading, detached, or blocked by an availability predicate so
         # automations targeting unavailable reset buttons cannot clear active pulse/watchdog state.
         if (
@@ -224,5 +283,23 @@ class KrautControlSubentryButton(KrautControlEntity, ButtonEntity):
             or self._active_subentry() is None
             or not self._is_predicate_met()
         ):
+            if self.entity_description.require_admin:
+                self._rejected_state = self._raw_button_state()
             return
+        if self.entity_description.require_admin:
+            raw_state = self._raw_button_state()
+            was_rejected = self._rejected_state is not None and self._rejected_state == raw_state
+            self._rejected_state = None
+            self._last_authorized_state = raw_state
+            context = self._context
+            if (
+                self.hass is not None
+                and self.entity_id is not None
+                and ((context is not None and context.user_id is not None) or was_rejected)
+            ):
+                self._authorized_context = context
+                try:
+                    super()._async_write_ha_state()
+                finally:
+                    self._authorized_context = None
         await self.entity_description.press_fn(self.coordinator, self._subentry_id)

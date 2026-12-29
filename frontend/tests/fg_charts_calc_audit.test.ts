@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { html, nothing, render, type TemplateResult } from "lit";
 import { describe, test } from "vitest";
 
 import {
@@ -207,23 +208,39 @@ function contrastRatio(a: Rgb, b: Rgb): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-function parseChartContainer(markup: string): { host: HTMLDivElement; svg: SVGSVGElement } {
+function renderChartToMarkup(tpl: TemplateResult | typeof nothing): string {
+  if (tpl === nothing) return "";
   const host = document.createElement("div");
-  host.innerHTML = markup;
+  render(tpl, host);
+  return host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function parseChartContainer(input: string | TemplateResult | typeof nothing): {
+  host: HTMLDivElement;
+  svg: SVGSVGElement;
+  markup: string;
+} {
+  const host = document.createElement("div");
+  if (typeof input === "string") {
+    host.innerHTML = input;
+  } else if (input !== nothing) {
+    render(input, host);
+  }
   const svg = host.querySelector("svg");
   assert.ok(svg, "Expected rendered <svg> inside chart markup");
-  return { host, svg };
+  return { host, svg, markup: host.innerHTML.replace(/<!--[\s\S]*?-->/g, "") };
 }
 
 function assertCleanChartGeometry(
-  markup: string,
+  input: string | TemplateResult | typeof nothing,
   label: string,
 ): {
   host: HTMLDivElement;
   svg: SVGSVGElement;
+  markup: string;
 } {
+  const { host, svg, markup } = parseChartContainer(input);
   assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(markup), `${label}: leaked non-finite token`);
-  const { host, svg } = parseChartContainer(markup);
   assert.equal(svg.getAttribute("role"), "img", `${label}: role="img"`);
   assert.equal(svg.getAttribute("focusable"), "false", `${label}: focusable="false"`);
   const ariaLabel = svg.getAttribute("aria-label") ?? "";
@@ -241,7 +258,7 @@ function assertCleanChartGeometry(
       }
     }
   }
-  return { host, svg };
+  return { host, svg, markup };
 }
 
 describe("Calculator SVG charts: non-finite & extreme numerical guards", () => {
@@ -326,8 +343,10 @@ describe("Calculator SVG charts: non-finite & extreme numerical guards", () => {
     ];
 
     for (const c of cases) {
-      const html = renderVpdHeatmapSvg(c.args);
-      const { host, svg } = assertCleanChartGeometry(html, `VPD:${c.name}`);
+      const { host, svg, markup } = assertCleanChartGeometry(
+        renderVpdHeatmapSvg(c.args),
+        `VPD:${c.name}`,
+      );
       // Plot frame + 110 heatmap cells (+ optional pill rect).
       assert.ok(
         svg.querySelectorAll("rect").length >= 111,
@@ -337,17 +356,17 @@ describe("Calculator SVG charts: non-finite & extreme numerical guards", () => {
       const headerVal = host.querySelector(".calc-chart-val")?.textContent?.trim();
       if (c.expectSim) {
         assert.ok(headerVal?.endsWith("kPa"), `${c.name}: expected kPa header value`);
-        assert.ok(html.includes("chart-swatch-dot"), `${c.name}: sim dot in legend`);
+        assert.ok(markup.includes("chart-swatch-dot"), `${c.name}: sim dot in legend`);
       } else {
         assert.equal(headerVal, "—", `${c.name}: em-dash header when sim point invalid`);
-        assert.ok(!html.includes("chart-swatch-dot"), `${c.name}: omit sim dot in legend`);
+        assert.ok(!markup.includes("chart-swatch-dot"), `${c.name}: omit sim dot in legend`);
         assert.equal(svg.querySelectorAll("line").length, 0, `${c.name}: omit crosshair lines`);
       }
 
       if (c.expectLive) {
-        assert.ok(html.includes("chart-swatch-ring"), `${c.name}: live ring in legend`);
+        assert.ok(markup.includes("chart-swatch-ring"), `${c.name}: live ring in legend`);
       } else {
-        assert.ok(!html.includes("chart-swatch-ring"), `${c.name}: omit live ring`);
+        assert.ok(!markup.includes("chart-swatch-ring"), `${c.name}: omit live ring`);
       }
     }
 
@@ -367,13 +386,19 @@ describe("Calculator SVG charts: non-finite & extreme numerical guards", () => {
 
   test("renderDliChartSvg guards non-finite dli, invalid/inverted targetBand, and negative/non-finite liveDli", () => {
     // Non-finite DLI omits simulation marker and dot while preserving target band and live marker.
-    const nanDli = renderDliChartSvg({
-      dli: Number.NaN,
-      targetBand: [45, 35], // inverted order should normalize to 35–45
-      liveDli: 38.5,
-      tentName: "Bloom",
-    });
-    const { host: nanHost, svg: nanSvg } = assertCleanChartGeometry(nanDli, "DLI:NaN");
+    const {
+      host: nanHost,
+      svg: nanSvg,
+      markup: nanDli,
+    } = assertCleanChartGeometry(
+      renderDliChartSvg({
+        dli: Number.NaN,
+        targetBand: [45, 35], // inverted order should normalize to 35–45
+        liveDli: 38.5,
+        tentName: "Bloom",
+      }),
+      "DLI:NaN",
+    );
     assert.equal(nanHost.querySelector(".calc-chart-val")?.textContent?.trim(), "—");
     assert.equal(nanSvg.querySelectorAll("line").length, 0, "No sim marker needle for NaN DLI");
     assert.ok(!nanDli.includes("chart-swatch-dot"), "No sim dot in legend for NaN DLI");
@@ -390,24 +415,28 @@ describe("Calculator SVG charts: non-finite & extreme numerical guards", () => {
       undefined,
     ];
     for (const band of invalidBands) {
-      const html = renderDliChartSvg({
-        dli: -5,
-        targetBand: band,
-        liveDli: Number.NEGATIVE_INFINITY,
-      });
-      const { host } = assertCleanChartGeometry(html, "DLI:invalid-band");
+      const { host, markup } = assertCleanChartGeometry(
+        renderDliChartSvg({
+          dli: -5,
+          targetBand: band,
+          liveDli: Number.NEGATIVE_INFINITY,
+        }),
+        "DLI:invalid-band",
+      );
       assert.equal(host.querySelector(".calc-chart-val")?.textContent?.trim(), "0.0 mol/m²/d");
-      assert.ok(!html.includes("chart-swatch-outline"));
-      assert.ok(!html.includes("chart-swatch-ring"));
+      assert.ok(!markup.includes("chart-swatch-outline"));
+      assert.ok(!markup.includes("chart-swatch-ring"));
     }
 
     // Right-edge zero-width band [60, 60] and extreme liveDli clamp cleanly within bar bounds.
-    const edgeHtml = renderDliChartSvg({
-      dli: 120,
-      targetBand: [60, 60],
-      liveDli: -8,
-    });
-    const { svg: edgeSvg } = assertCleanChartGeometry(edgeHtml, "DLI:right-edge");
+    const { svg: edgeSvg, markup: edgeHtml } = assertCleanChartGeometry(
+      renderDliChartSvg({
+        dli: 120,
+        targetBand: [60, 60],
+        liveDli: -8,
+      }),
+      "DLI:right-edge",
+    );
     const outlineRect = Array.from(edgeSvg.querySelectorAll("rect")).find(
       (r) => r.getAttribute("fill") === "none",
     );
@@ -522,29 +551,35 @@ describe("Calculator SVG charts: CALC_SLIDER_SPECS SSOT, WCAG AA tokens, and con
   });
 
   test("all rendered strokes, text fills, and legend swatches use AA theme tokens and clear WCAG AA", () => {
-    const vpd = renderVpdHeatmapSvg({
-      airTemp: 25,
-      rh: 55,
-      leafOffset: -1.5,
-      live: { temp: 24, rh: 52 },
-      tentName: "Tent 1",
-      t: enLocale.ui,
-    });
-    const dli = renderDliChartSvg({
-      dli: 38,
-      targetBand: [35, 45],
-      liveDli: 40,
-      tentName: "Tent 1",
-      t: enLocale.ui,
-    });
-    const night = renderNightSpikeChartSvg({
-      dayRh: 52,
-      nightRh: 72,
-      tentAh: 11.8,
-      roomAh: 9.2,
-      t: deLocale.ui,
-      sep: ",",
-    });
+    const vpd = renderChartToMarkup(
+      renderVpdHeatmapSvg({
+        airTemp: 25,
+        rh: 55,
+        leafOffset: -1.5,
+        live: { temp: 24, rh: 52 },
+        tentName: "Tent 1",
+        t: enLocale.ui,
+      }),
+    );
+    const dli = renderChartToMarkup(
+      renderDliChartSvg({
+        dli: 38,
+        targetBand: [35, 45],
+        liveDli: 40,
+        tentName: "Tent 1",
+        t: enLocale.ui,
+      }),
+    );
+    const night = renderChartToMarkup(
+      renderNightSpikeChartSvg({
+        dayRh: 52,
+        nightRh: 72,
+        tentAh: 11.8,
+        roomAh: 9.2,
+        t: deLocale.ui,
+        sep: ",",
+      }),
+    );
 
     for (const [name, markup] of [
       ["VPD", vpd],
@@ -607,7 +642,7 @@ describe("Calculator SVG charts: <defs> uniqueness, XSS escaping, and prototype 
   test("DLI clipPath lives inside <defs> with unique valid NCName IDs across shared ShadowRoot", () => {
     const host = document.createElement("div");
     const shadow = host.attachShadow({ mode: "open" });
-    shadow.innerHTML = `${renderDliChartSvg({ dli: 28 })}${renderDliChartSvg({ dli: 44 })}`;
+    render(html`${renderDliChartSvg({ dli: 28 })}${renderDliChartSvg({ dli: 44 })}`, shadow);
 
     const clipPaths = Array.from(shadow.querySelectorAll("defs > clipPath"));
     assert.equal(clipPaths.length, 2, "Expected both clipPaths wrapped in <defs>");
@@ -669,13 +704,16 @@ describe("Calculator SVG charts: <defs> uniqueness, XSS escaping, and prototype 
       }),
     ];
 
-    for (const markup of charts) {
-      assert.ok(!markup.includes("<script>"), "Must never emit unescaped <script>");
-      assert.ok(!markup.includes("<img "), "Must never emit injected <img>");
-      const { host } = parseChartContainer(markup);
+    for (const tpl of charts) {
+      const { host } = parseChartContainer(tpl);
       assert.equal(host.querySelector("script"), null);
       assert.equal(host.querySelector("img"), null);
       assert.equal(host.querySelector("[onerror]"), null);
+      for (const el of host.querySelectorAll("*")) {
+        for (const attr of Array.from(el.attributes)) {
+          assert.ok(!attr.name.toLowerCase().startsWith("on"), `Injected handler: ${attr.name}`);
+        }
+      }
     }
   });
 
@@ -691,30 +729,36 @@ describe("Calculator SVG charts: <defs> uniqueness, XSS escaping, and prototype 
       proto[key] = "<script>POLLUTED</script>";
     }
     try {
-      const vpd = renderVpdHeatmapSvg({
-        airTemp: 25,
-        rh: 55,
-        leafOffset: -1.5,
-        live: { temp: 24, rh: 52 },
-        tentName: "   ",
-        t: {},
-      });
-      const dli = renderDliChartSvg({
-        dli: 35,
-        liveDli: 36,
-        tentName: null,
-        t: null as unknown as Partial<FieldGuideUiStrings>,
-      });
-      const night = renderNightSpikeChartSvg({
-        dayRh: 52,
-        nightRh: 64,
-        tentAh: 11,
-        roomAh: 9,
-        t: {
-          chart_night_title: "   ",
-          chart_night_rh_panel: 123 as unknown as string,
-        },
-      });
+      const vpd = renderChartToMarkup(
+        renderVpdHeatmapSvg({
+          airTemp: 25,
+          rh: 55,
+          leafOffset: -1.5,
+          live: { temp: 24, rh: 52 },
+          tentName: "   ",
+          t: {},
+        }),
+      );
+      const dli = renderChartToMarkup(
+        renderDliChartSvg({
+          dli: 35,
+          liveDli: 36,
+          tentName: null,
+          t: null as unknown as Partial<FieldGuideUiStrings>,
+        }),
+      );
+      const night = renderChartToMarkup(
+        renderNightSpikeChartSvg({
+          dayRh: 52,
+          nightRh: 64,
+          tentAh: 11,
+          roomAh: 9,
+          t: {
+            chart_night_title: "   ",
+            chart_night_rh_panel: 123 as unknown as string,
+          },
+        }),
+      );
 
       for (const markup of [vpd, dli, night]) {
         assert.ok(!markup.includes("POLLUTED"), "Object.prototype value must not leak");
@@ -733,20 +777,23 @@ describe("Calculator SVG charts: <defs> uniqueness, XSS escaping, and prototype 
   });
 
   test("non-object t argument and comma decimal separator render clean DIN 5008 labels", () => {
-    const html = renderNightSpikeChartSvg({
-      dayRh: 55,
-      nightRh: 76,
-      tentAh: 12.4,
-      roomAh: 12.1,
-      sep: ",",
-      t: "not-an-object" as unknown as Partial<FieldGuideUiStrings>,
-    });
-    const { svg } = assertCleanChartGeometry(html, "Night:de-non-object-t");
-    assert.ok(html.includes("55\u00a0%"));
-    assert.ok(html.includes("76\u00a0%"));
-    assert.ok(html.includes("70\u00a0%"));
-    assert.ok(html.includes("12,4"));
-    assert.ok(html.includes("12,1"));
+    const { svg } = assertCleanChartGeometry(
+      renderNightSpikeChartSvg({
+        dayRh: 55,
+        nightRh: 76,
+        tentAh: 12.4,
+        roomAh: 12.1,
+        sep: ",",
+        t: "not-an-object" as unknown as Partial<FieldGuideUiStrings>,
+      }),
+      "Night:de-non-object-t",
+    );
+    const svgText = svg.textContent ?? "";
+    assert.ok(svgText.includes("55\u00a0%"));
+    assert.ok(svgText.includes("76\u00a0%"));
+    assert.ok(svgText.includes("70\u00a0%"));
+    assert.ok(svgText.includes("12,4"));
+    assert.ok(svgText.includes("12,1"));
     assert.ok(svg.getAttribute("aria-label")?.includes("12,4 g/m³"));
   });
 });

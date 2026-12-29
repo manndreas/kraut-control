@@ -516,6 +516,7 @@ def build_run_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
+    is_admin: bool = True,
 ) -> RunOverviewPayload:
     """Build live run, stability, energy/cost, and carbon-filter payload for ``run-card``."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -661,6 +662,6 @@ def build_run_overview_response(
         "journal_photo_count": journal_photo_count,
         "journal_path": _opt_str(nav.journal_path),
         "devices_path": _opt_str(nav.devices_path),
-        "settings_path": _opt_str(nav.settings_path),
+        "settings_path": _opt_str(nav.settings_path) if is_admin is True else None,
         "server_now_utc": now_utc.isoformat(),
     }

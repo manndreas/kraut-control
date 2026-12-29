@@ -9,6 +9,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .auth import async_require_admin_if_user
 from .coercion import opt_str
 from .const import SUBENTRY_TYPE_LUNG_ROOM
 from .coordinator import KrautControlCoordinator
@@ -177,8 +178,18 @@ class KrautControlOptionEntity(KrautControlEntity):
         # Treat explicit None as unset so switches with default=True match coordinator coercion.
         return self._default_value if raw is None else raw
 
+    async def _async_require_admin(self) -> None:
+        """Reject interactive non-admin writes to CONFIG option entities."""
+        hass = self.hass if self.hass is not None else self.coordinator.hass
+        await async_require_admin_if_user(
+            hass,
+            self._context,
+            entity_id=self.entity_id,
+        )
+
     async def _async_write_value(self, value: object) -> None:
         """Persist an updated setting value to the Lung-Room subentry or ``entry.options``."""
+        await self._async_require_admin()
         if self._is_lung_room_setting:
             if not isinstance(value, (bool, int, float)):
                 msg = (

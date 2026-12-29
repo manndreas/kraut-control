@@ -562,6 +562,7 @@ def build_growbox_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
+    is_admin: bool = True,
 ) -> GrowboxOverviewPayload:
     """Build compact Mission-Control overview payload for ``overview-card``."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -660,7 +661,7 @@ def build_growbox_overview_response(
         "navigation_path": nav.view_path,
         "devices_path": nav.devices_path,
         "journal_path": nav.journal_path,
-        "settings_path": nav.settings_path,
+        "settings_path": nav.settings_path if is_admin is True else None,
         "field_guide_path": nav.field_guide_path,
         "phase": active_phase.value,
         "phase_label": t_or(resolved_lang, f"phases.{active_phase.value}", active_phase.value),

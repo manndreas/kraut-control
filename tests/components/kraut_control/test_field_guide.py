@@ -536,7 +536,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     # German Home Assistant language renders localized Kraut-Guide tab & effective AKF-capped RH
     # Single tent produces main view + 2 subviews (-journal, -devices) + Field Guide + Settings (= 5 views)
     hass.config.language = "de"
-    dash_de = build_dashboard_config(hass)
+    dash_de = build_dashboard_config(hass, include_settings=True)
     paths = [v["path"] for v in dash_de["views"]]
     assert len(paths) == len(set(paths)) == 5
     assert paths[-2] == FIELD_GUIDE_VIEW_PATH
@@ -662,7 +662,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     )
     await hass.async_block_till_done()
 
-    dash_hidden = build_dashboard_config(hass)
+    dash_hidden = build_dashboard_config(hass, include_settings=True)
     assert len(dash_hidden["views"]) == 4
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
     hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
@@ -1386,7 +1386,9 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
     assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
 
     # Field guide payload must also survive None numeric options cleanly
-    fg_payload = build_field_guide_payload(hass, growbox="Fallback Tip Tent", language="en")
+    fg_payload = build_field_guide_payload(
+        hass, growbox="Fallback Tip Tent", language="en", is_admin=True
+    )
     assert_matches_typeddict(fg_payload, FieldGuideConfig, label="fallback_fg_payload")
     assert fg_payload["type"] == "custom:kraut-control-field-guide-card"
     assert fg_payload["settings_view_path"] == "/kraut-control/settings"

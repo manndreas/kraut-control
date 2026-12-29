@@ -569,6 +569,7 @@ def _serialize_zone(
     stored_zone_state: IrrigationZonePersistentState,
     active_phase: GrowthPhase,
     operating_mode: OperatingMode,
+    is_admin: bool = True,
 ) -> IrrigationZonePayload:
     coord = ctx.coordinator
     resolved_lang = ctx.language
@@ -758,12 +759,15 @@ def _serialize_zone(
             "lockout": _opt_str(ctx.entity_id("irrigation_lockout", subentry_id=sid)),
             "nutrient_drift": _opt_str(ctx.entity_id("reservoir_nutrient_drift", subentry_id=sid)),
             "water_now": water_now_eid,
-            "reset_lockout": reset_lockout_eid,
+            "reset_lockout": reset_lockout_eid if is_admin is True else None,
             "actuator": actuator_id,
         },
         "can_water_now": can_water_now,
         "can_reset_lockout": bool(
-            is_locked and reset_lockout_eid and not safety.lockout_condition_active
+            is_admin is True
+            and is_locked
+            and reset_lockout_eid
+            and not safety.lockout_condition_active
         ),
     }
 
@@ -774,6 +778,7 @@ def build_irrigation_overview_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
+    is_admin: bool = True,
 ) -> IrrigationOverviewPayload:
     """Build live multi-zone irrigation & root-zone overview payload."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -808,6 +813,7 @@ def build_irrigation_overview_response(
             ),
             active_phase=active_phase,
             operating_mode=operating_mode,
+            is_admin=is_admin,
         )
         for sub in coord.irrigation_zone_subentries
     ]

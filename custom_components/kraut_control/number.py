@@ -311,6 +311,7 @@ class KrautControlConfigNumber(KrautControlOptionEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Persist the updated tuning value and trigger an evaluation tick."""
+        await self._async_require_admin()
         clamped = _validate_and_clamp_number(
             value,
             entity_key=self.entity_description.key,

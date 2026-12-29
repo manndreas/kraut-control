@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,19 +19,23 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from ..advisors.ai import AI_UPLOAD_MAX_BYTES, AI_UPLOAD_MAX_PHOTOS
+from ..auth import connection_is_admin
 from ..coercion import is_finite_number, is_strict_int, opt_str
 from ..const import (
     DEFAULT_ACTION_HINT_SNOOZE_MINUTES,
     EXPORT_DIR_NAME,
     JOURNAL_TAG_AI_CHECK,
+    MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_TEXT_LENGTH,
 )
 from ..engine import ACTION_HINT_CODE_SET
 from ..i18n import t
+from ..issue_report import async_ensure_installation_type_cached, build_issue_report_url
 from ..lung_room_siblings import lung_room_key
 from ..media_source import store_ephemeral_ai_photo, validate_image_magic_bytes
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..runs.snapshots import unique_run_media
-from ..settings_catalog import SettingValidationError
+from ..settings_catalog import VALID_GROUP_KEYS, SettingValidationError
 from .const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
@@ -43,6 +48,7 @@ from .const import (
     WS_TYPE_GROWBOX_OVERVIEW,
     WS_TYPE_IMPORT_SETTINGS,
     WS_TYPE_IRRIGATION_OVERVIEW,
+    WS_TYPE_ISSUE_REPORT,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
@@ -73,7 +79,7 @@ from .dashboard import (
     build_section_config,
     build_view_config,
 )
-from .schemas import AiUploadPhotoPayload, SaveAiCheckJournalPayload
+from .schemas import AiUploadPhotoPayload, IssueReportPayload, SaveAiCheckJournalPayload
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
     FRONTEND_TOPIC_CONFIG,
@@ -132,6 +138,90 @@ _MAX_DATA_URI_PREFIX_LEN: Final = 128
 _MIN_COLUMN_SPAN: Final = 1
 _MAX_COLUMN_SPAN: Final = 4
 _MAX_INT_STR_DIGITS: Final = 12
+_MAX_LANGUAGE_LENGTH: Final = 32
+_MAX_IDENTIFIER_LENGTH: Final = 256
+_MAX_SELECTOR_LENGTH: Final = 64
+_CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
+_MULTILINE_CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+_DASHBOARD_VIEWS: Final[frozenset[str]] = frozenset(
+    {
+        "overview",
+        "growbox",
+        "journal",
+        "devices",
+        "lung_rooms",
+        "field_guide",
+        "settings",
+    }
+)
+_DASHBOARD_SECTIONS: Final[frozenset[str]] = frozenset(
+    {
+        "overview",
+        "cockpit",
+        "camera",
+        "canopy",
+        "lighting",
+        "light_cycle",
+        "airflow",
+        "actuators",
+        "offsets",
+        "irrigation",
+        "drying_curing",
+        "telemetry",
+        "energy",
+        "journal",
+        "phase_tip",
+        "activity",
+        "field_guide",
+        "lung_room",
+        "settings",
+    }
+)
+_ACTUATOR_SCOPES: Final[frozenset[str]] = frozenset({"all", "tent", "lung_room"})
+_CLIMATE_TARGETS_SCOPES: Final[frozenset[str]] = frozenset({"growbox", "tent", "lung_room"})
+_SETTINGS_CATALOG_SCOPES: Final[frozenset[str]] = (
+    frozenset({"all", "global", "growbox"}) | VALID_GROUP_KEYS
+)
+
+
+def _bounded_ws_str(max_length: int, *, allow_newlines: bool = False) -> Callable[[object], str]:
+    """Validate bounded string length and forbid unsafe ASCII control characters."""
+    pattern = _MULTILINE_CONTROL_CHAR_RE if allow_newlines else _CONTROL_CHAR_RE
+
+    def _validate(value: object) -> str:
+        if not isinstance(value, str):
+            raise vol.Invalid("Expected a string value")
+        if len(value) > max_length:
+            raise vol.Invalid(f"String exceeds maximum length of {max_length} characters")
+        if pattern.search(value) is not None:
+            raise vol.Invalid("String must not contain control characters")
+        return value
+
+    return _validate
+
+
+def _optional_enum_str(allowed: frozenset[str], label: str) -> Callable[[object], str]:
+    """Validate an optional selector string against ``allowed`` (normalizing case and hyphens)."""
+    base = _bounded_ws_str(_MAX_SELECTOR_LENGTH)
+
+    def _validate(value: object) -> str:
+        text = base(value)
+        cleaned = text.strip().lower().replace("-", "_")
+        if cleaned and cleaned not in allowed:
+            raise vol.Invalid(f"Unsupported {label}: {cleaned!r}")
+        return text
+
+    return _validate
+
+
+_LANGUAGE_SCHEMA: Final = _bounded_ws_str(_MAX_LANGUAGE_LENGTH)
+_IDENTIFIER_SCHEMA: Final = _bounded_ws_str(_MAX_IDENTIFIER_LENGTH)
+_SELECTOR_SCHEMA: Final = _bounded_ws_str(_MAX_SELECTOR_LENGTH)
+_VIEW_SCHEMA: Final = _optional_enum_str(_DASHBOARD_VIEWS, "view")
+_SECTION_SCHEMA: Final = _optional_enum_str(_DASHBOARD_SECTIONS, "section")
+_JOURNAL_TEXT_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
+_JOURNAL_BODY_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
 
 type _TimelapseCacheKey = tuple[tuple[str, ...], int]
 
@@ -348,6 +438,8 @@ class WidgetCommandSpec:
     topics: frozenset[FrontendUpdateTopic] = ALL_SUBSCRIPTION_TOPICS
     cache_timelapse: bool = False
     require_admin: bool = False
+    pass_is_admin: bool = False
+    scope_allowlist: frozenset[str] | None = None
     entry_id_resolver: Callable[[HomeAssistant, Mapping[str, object]], str | None] | None = None
     entry_ids_resolver: (
         Callable[[HomeAssistant, Mapping[str, object]], frozenset[str] | None] | None
@@ -359,6 +451,7 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         ws_type=WS_TYPE_FIELD_GUIDE_CONFIG,
         builder=build_field_guide_payload,
         include_entity_id=False,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_PHASE_TIP,
@@ -378,6 +471,8 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         builder=build_actuator_overview_response,
         extra_fields=(("scope", "all"),),
         topics=_TICK_ONLY_TOPICS,
+        pass_is_admin=True,
+        scope_allowlist=_ACTUATOR_SCOPES,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_JOURNAL,
@@ -399,6 +494,7 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         builder=build_climate_targets_response,
         extra_fields=(("scope", "growbox"),),
         topics=_TICK_ONLY_TOPICS,
+        scope_allowlist=_CLIMATE_TARGETS_SCOPES,
         entry_ids_resolver=_resolve_climate_targets_entry_ids,
     ),
     WidgetCommandSpec(
@@ -406,6 +502,7 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_IRRIGATION_OVERVIEW,
         builder=build_irrigation_overview_response,
         topics=_TICK_ONLY_TOPICS,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CURING_OVERVIEW,
@@ -418,18 +515,21 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         subscribe_type=WS_TYPE_SUBSCRIBE_RUN_OVERVIEW,
         builder=build_run_overview_response,
         topics=_TICK_AND_JOURNAL_TOPICS,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_GROWBOX_OVERVIEW,
         subscribe_type=WS_TYPE_SUBSCRIBE_GROWBOX_OVERVIEW,
         builder=build_growbox_overview_response,
         topics=_TICK_AND_JOURNAL_TOPICS,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_STATUS_TELEMETRY,
         subscribe_type=WS_TYPE_SUBSCRIBE_STATUS_TELEMETRY,
         builder=build_status_telemetry_response,
         topics=_TICK_ONLY_TOPICS,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_CAMERA_OVERVIEW,
@@ -446,6 +546,7 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         extra_fields=(("scope", "all"),),
         topics=_CONFIG_ONLY_TOPICS,
         require_admin=True,
+        scope_allowlist=_SETTINGS_CATALOG_SCOPES,
         entry_id_resolver=_resolve_settings_catalog_entry_id,
     ),
 )
@@ -454,13 +555,16 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
 def _widget_command_schema(ws_type: str, spec: WidgetCommandSpec) -> vol.Schema:
     fields: dict[vol.Marker, object] = {
         vol.Required("type"): ws_type,
-        vol.Optional("language"): str,
-        vol.Optional("growbox"): str,
+        vol.Optional("language"): _LANGUAGE_SCHEMA,
+        vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
     }
     if spec.include_entity_id:
-        fields[vol.Optional("entity_id")] = str
+        fields[vol.Optional("entity_id")] = _IDENTIFIER_SCHEMA
     for field_name, _default in spec.extra_fields:
-        fields[vol.Optional(field_name)] = str
+        if field_name == "scope" and spec.scope_allowlist is not None:
+            fields[vol.Optional(field_name)] = _optional_enum_str(spec.scope_allowlist, "scope")
+        else:
+            fields[vol.Optional(field_name)] = _IDENTIFIER_SCHEMA
     return websocket_api.BASE_COMMAND_MESSAGE_SCHEMA.extend(fields)
 
 
@@ -496,6 +600,18 @@ async def _build_with_active_timelapses[T: Mapping[str, object]](
     return builder(hass, **kwargs, active_timelapse_rel_paths=active_tl_paths)
 
 
+def _build_sync_widget_payload(
+    spec: WidgetCommandSpec,
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    kwargs: Mapping[str, object],
+) -> Mapping[str, object]:
+    """Invoke a sync widget builder, re-evaluating live admin status on every build."""
+    if spec.pass_is_admin:
+        return spec.builder(hass, **kwargs, is_admin=connection_is_admin(connection))
+    return spec.builder(hass, **kwargs)
+
+
 def _make_oneshot_handler(
     spec: WidgetCommandSpec,
 ) -> websocket_api.WebSocketCommandHandler:
@@ -523,8 +639,13 @@ def _make_oneshot_handler(
             connection: websocket_api.ActiveConnection,
             msg: dict[str, Any],
         ) -> None:
+            if spec.require_admin and not connection_is_admin(connection):
+                connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+                return
             kwargs = _extract_widget_kwargs(spec, msg)
-            connection.send_result(msg["id"], builder(hass, **kwargs))
+            connection.send_result(
+                msg["id"], _build_sync_widget_payload(spec, hass, connection, kwargs)
+            )
 
         handler = _sync_handler
 
@@ -544,9 +665,13 @@ def _make_subscribe_handler(
         connection: websocket_api.ActiveConnection,
         msg: dict[str, Any],
     ) -> None:
+        if spec.require_admin and not connection_is_admin(connection):
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return
         kwargs = _extract_widget_kwargs(spec, msg)
         resolve_ids = (lambda: ids_resolver(hass, kwargs)) if ids_resolver is not None else None
         resolve_id = None if ids_resolver is not None else (lambda: resolver(hass, kwargs))
+        is_authorized = (lambda: connection_is_admin(connection)) if spec.require_admin else None
         if spec.cache_timelapse:
             tl_cache: _TimelapseCache = {"epoch": 0, "cached_epoch": -1}
 
@@ -564,6 +689,7 @@ def _make_subscribe_handler(
                 on_non_tick_signal=_mark_dirty,
                 resolve_target_entry_id=resolve_id,
                 resolve_target_entry_ids=resolve_ids,
+                is_authorized=is_authorized,
             )
             return
 
@@ -571,10 +697,11 @@ def _make_subscribe_handler(
             hass,
             connection,
             msg["id"],
-            build_payload=lambda: builder(hass, **kwargs),
+            build_payload=lambda: _build_sync_widget_payload(spec, hass, connection, kwargs),
             topics=spec.topics,
             resolve_target_entry_id=resolve_id,
             resolve_target_entry_ids=resolve_ids,
+            is_authorized=is_authorized,
         )
 
     return websocket_api.require_admin(_sub_handler) if spec.require_admin else _sub_handler
@@ -618,7 +745,11 @@ def _ws_handle_dashboard_config(
     """Serve full dashboard, single view, or single section Lovelace configuration."""
     language = opt_str(msg.get("language"))
     growbox = opt_str(msg.get("growbox"))
+    is_admin = connection_is_admin(connection)
     if (section := opt_str(msg.get("section"))) is not None:
+        if section.lower().replace("-", "_") == "settings" and not is_admin:
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return
         room = opt_str(msg.get("room"))
         raw_span = msg.get("column_span")
         col_span = (
@@ -635,10 +766,14 @@ def _ws_handle_dashboard_config(
                 room=room,
                 language=language,
                 column_span=col_span,
+                include_settings=is_admin,
             ),
         )
         return
     if (view := opt_str(msg.get("view"))) is not None:
+        if view.lower().replace("-", "_") == "settings" and not is_admin:
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return
         connection.send_result(
             msg["id"],
             build_view_config(
@@ -646,11 +781,10 @@ def _ws_handle_dashboard_config(
                 view=view,
                 growbox=growbox,
                 language=language,
+                include_settings=is_admin,
             ),
         )
         return
-    ws_user = getattr(connection, "user", None)
-    is_admin = getattr(ws_user, "is_admin", False) is True
     connection.send_result(
         msg["id"],
         build_dashboard_config(hass, language=language, include_settings=is_admin),
@@ -914,6 +1048,9 @@ async def _ws_handle_update_setting(
     msg: dict[str, Any],
 ) -> None:
     """Validate and apply a single scalar setting edit or reset (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
     key = opt_str(msg.get("key"))
     if key is None:
         connection.send_error(msg["id"], "unknown_setting", "Missing setting key.")
@@ -942,6 +1079,9 @@ def _ws_handle_export_settings(
     msg: dict[str, Any],
 ) -> None:
     """Export pure scalar growbox settings without hardware entity IDs (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
     try:
         payload = build_export_settings_response(
             hass,
@@ -963,6 +1103,9 @@ async def _ws_handle_import_settings(
     msg: dict[str, Any],
 ) -> None:
     """Validate, preview, or apply imported scalar growbox settings (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
     raw_settings = msg.get("settings")
     if not isinstance(raw_settings, Mapping):
         connection.send_error(
@@ -989,6 +1132,26 @@ async def _ws_handle_import_settings(
     connection.send_result(msg["id"], payload)
 
 
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_handle_issue_report(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Build a strictly redacted GitHub bug-report URL (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+    await async_ensure_installation_type_cached(hass)
+    url = build_issue_report_url(hass)
+    result: IssueReportPayload = {
+        "url": url,
+        "growbox_count": len(_loaded_entries(hass)),
+    }
+    connection.send_result(msg["id"], result)
+
+
 @dataclass(frozen=True, slots=True)
 class _CustomCommandSpec:
     """Declarative registration spec for non-widget action and dashboard WS commands."""
@@ -1005,11 +1168,11 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_DASHBOARD_CONFIG,
-                vol.Optional("language"): str,
-                vol.Optional("view"): str,
-                vol.Optional("section"): str,
-                vol.Optional("growbox"): str,
-                vol.Optional("room"): str,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
+                vol.Optional("view"): _VIEW_SCHEMA,
+                vol.Optional("section"): _SECTION_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("room"): _IDENTIFIER_SCHEMA,
                 vol.Optional("column_span"): vol.All(
                     _coerce_strict_int,
                     vol.Range(min=_MIN_COLUMN_SPAN, max=_MAX_COLUMN_SPAN),
@@ -1024,7 +1187,7 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
             {
                 vol.Required("type"): WS_TYPE_AI_UPLOAD_PHOTO,
                 vol.Required("data"): str,
-                vol.Optional("language"): str,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),
@@ -1034,14 +1197,14 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
-                vol.Required("text"): str,
-                vol.Optional("body"): str,
+                vol.Required("text"): _JOURNAL_TEXT_SCHEMA,
+                vol.Optional("body"): _JOURNAL_BODY_SCHEMA,
                 vol.Optional("ai_metadata"): dict,
-                vol.Optional("growbox"): str,
-                vol.Optional("entity_id"): str,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("attach_camera_snapshot"): bool,
                 vol.Optional("uploaded_photos"): [str],
-                vol.Optional("language"): str,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),
@@ -1051,12 +1214,12 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_SNOOZE_ACTION_HINT,
-                vol.Required("code"): str,
-                vol.Optional("growbox"): str,
-                vol.Optional("entity_id"): str,
+                vol.Required("code"): _SELECTOR_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("snooze_minutes"): _strict_int_validator,
                 vol.Optional("dismiss"): bool,
-                vol.Optional("language"): str,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),
@@ -1066,12 +1229,12 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_UPDATE_SETTING,
-                vol.Required("key"): str,
+                vol.Required("key"): _IDENTIFIER_SCHEMA,
                 vol.Optional("value"): object,
                 vol.Optional("reset"): bool,
-                vol.Optional("entry_id"): str,
-                vol.Optional("growbox"): str,
-                vol.Optional("language"): str,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),
@@ -1081,9 +1244,9 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_EXPORT_SETTINGS,
-                vol.Optional("entry_id"): str,
-                vol.Optional("growbox"): str,
-                vol.Optional("language"): str,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),
@@ -1095,9 +1258,19 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
                 vol.Required("type"): WS_TYPE_IMPORT_SETTINGS,
                 vol.Required("settings"): dict,
                 vol.Optional("dry_run"): bool,
-                vol.Optional("entry_id"): str,
-                vol.Optional("growbox"): str,
-                vol.Optional("language"): str,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_ISSUE_REPORT,
+        handler=_ws_handle_issue_report,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_ISSUE_REPORT,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),
     ),

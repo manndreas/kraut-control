@@ -1282,14 +1282,22 @@ export class KrautControlJournalCard extends LitElement {
           }),
           lang,
           showFacts: run.status === "completed" || showHeader,
-          editRunOpen: this._composerCtrl.editRunOpen,
-          onToggleEditRun: () => {
-            this._closeEntryMenu(false);
-            this._composerCtrl.toggleEditRun(run);
-          },
+          editRunOpen:
+            this._widget.hass?.user?.is_admin !== false && this._composerCtrl.editRunOpen,
+          onToggleEditRun:
+            this._widget.hass?.user?.is_admin !== false
+              ? () => {
+                  this._closeEntryMenu(false);
+                  this._composerCtrl.toggleEditRun(run);
+                }
+              : undefined,
         })}
 
-        ${renderEditRunPanel(this._composerCtrl, run, L)}
+        ${
+          this._widget.hass?.user?.is_admin !== false
+            ? renderEditRunPanel(this._composerCtrl, run, L)
+            : nothing
+        }
         ${renderComposer({
           composer: this._composerCtrl,
           payload,

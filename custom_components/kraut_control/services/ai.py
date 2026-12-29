@@ -49,6 +49,7 @@ from ..const import (
     AI_MIN_REQUEST_INTERVAL_SECONDS,
     CONF_AI_TASK_ENTITY,
     DOMAIN,
+    MAX_JOURNAL_BODY_LENGTH,
 )
 from ..coordinator import KrautControlCoordinator
 from ..i18n import normalize_language, t
@@ -74,7 +75,7 @@ from .const import (
     ATTR_INCLUDE_SECTIONS,
     ATTR_REFRESH_CONTEXT,
 )
-from .targeting import _resolve_target_coordinators
+from .targeting import _bounded_text, _resolve_target_coordinators
 
 __all__ = [
     "ANALYZE_GROWBOX_SCHEMA",
@@ -118,11 +119,23 @@ class _PreparedAnalyzeRequest:
 
 
 _AI_RATE_LIMIT_KEY: Final[HassKey[dict[str, _RateLimitSlot]]] = HassKey(f"{DOMAIN}_ai_rate_limit")
+_MAX_AI_FOCUS_INPUT_CHARS: Final = 4096
+_MAX_AI_MEDIA_ID_LENGTH: Final = 512
+_MAX_AI_MIME_TYPE_LENGTH: Final = 128
+_AI_FOCUS_VALIDATOR: Final = _bounded_text(_MAX_AI_FOCUS_INPUT_CHARS, allow_newlines=True)
+_AI_FROZEN_CONTEXT_VALIDATOR: Final = _bounded_text(
+    AI_FROZEN_CONTEXT_MAX_CHARS * 2, allow_newlines=True
+)
+_AI_HISTORY_CONTENT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
+_AI_MEDIA_ID_VALIDATOR: Final = _bounded_text(_MAX_AI_MEDIA_ID_LENGTH)
+_AI_MIME_TYPE_VALIDATOR: Final = _bounded_text(_MAX_AI_MIME_TYPE_LENGTH)
 
 _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
     {
-        vol.Required("media_content_id"): cv.string,
-        vol.Optional("media_content_type", default=_DEFAULT_ATTACHMENT_MIME_TYPE): cv.string,
+        vol.Required("media_content_id"): _AI_MEDIA_ID_VALIDATOR,
+        vol.Optional(
+            "media_content_type", default=_DEFAULT_ATTACHMENT_MIME_TYPE
+        ): _AI_MIME_TYPE_VALIDATOR,
     },
     extra=vol.ALLOW_EXTRA,
 )
@@ -130,7 +143,7 @@ _AI_ATTACHMENT_SCHEMA: Final = vol.Schema(
 _AI_HISTORY_ITEM_SCHEMA: Final = vol.Schema(
     {
         vol.Required("role"): vol.In(["user", "assistant"]),
-        vol.Required("content"): cv.string,
+        vol.Required("content"): _AI_HISTORY_CONTENT_VALIDATOR,
     },
     extra=vol.ALLOW_EXTRA,
 )
@@ -148,7 +161,7 @@ def _optional_ai_task_entity(value: object) -> str | None:
 _ANALYZE_GROWBOX_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(CONF_AI_TASK_ENTITY): _optional_ai_task_entity,
-    vol.Optional(ATTR_FOCUS): cv.string,
+    vol.Optional(ATTR_FOCUS): _AI_FOCUS_VALIDATOR,
     vol.Optional(ATTR_CAMERA_SCOPE, default=AI_CAMERA_SCOPE_PRIMARY): vol.In(
         list(AI_CAMERA_SCOPES)
     ),
@@ -165,7 +178,7 @@ _ANALYZE_GROWBOX_FIELDS: Final[VolDictType] = {
         cv.ensure_list,
         [_AI_HISTORY_ITEM_SCHEMA],
     ),
-    vol.Optional(ATTR_FROZEN_CONTEXT): cv.string,
+    vol.Optional(ATTR_FROZEN_CONTEXT): _AI_FROZEN_CONTEXT_VALIDATOR,
     vol.Optional(ATTR_REFRESH_CONTEXT, default=False): cv.boolean,
 }
 ANALYZE_GROWBOX_SCHEMA: Final = vol.Schema(_ANALYZE_GROWBOX_FIELDS)

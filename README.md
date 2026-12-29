@@ -153,6 +153,13 @@ KrautControl operates on standard Home Assistant entities and does not depend on
 - **Automations:** 10 native triggers and conditions (`condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), two importable blueprints (Critical Safety & Outage Alerts and optional read-only AI Grow Check), and service actions for run lifecycle, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
 - **Localization:** English and German (`en` / `de`) across config flows, entities, Activity Log entries, dashboard cards, Settings Hub, Setup Advisor, and Field Guide via centralized JSON catalogs.
 
+### Importable Blueprints
+
+| Blueprint | Purpose | Import |
+| --- | --- | --- |
+| **Critical Safety & Outage Alerts** | Mobile/persistent alerts for leaks, irrigation lockouts, thermal shutoff, mold risk, and sensor outages | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fcritical_safety_alerts.yaml) |
+| **AI Grow Check (Read-Only)** | Scheduled or manual opt-in diagnostics via Home Assistant `ai_task` (respects flowering dark periods) | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fai_grow_check.yaml) |
+
 ## Safety and Scope
 
 > [!IMPORTANT]

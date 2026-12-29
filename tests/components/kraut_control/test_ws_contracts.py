@@ -76,6 +76,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_GROWBOX_OVERVIEW,
     WS_TYPE_IMPORT_SETTINGS,
     WS_TYPE_IRRIGATION_OVERVIEW,
+    WS_TYPE_ISSUE_REPORT,
     WS_TYPE_JOURNAL,
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
@@ -96,6 +97,7 @@ from custom_components.kraut_control.frontend.schemas import (
     FieldGuideConfig,
     GrowboxOverviewPayload,
     IrrigationOverviewPayload,
+    IssueReportPayload,
     JournalPayload,
     LightCyclePayload,
     NavSummaryPayload,
@@ -151,6 +153,7 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
         WS_TYPE_UPDATE_SETTING,
         WS_TYPE_EXPORT_SETTINGS,
         WS_TYPE_IMPORT_SETTINGS,
+        WS_TYPE_ISSUE_REPORT,
     }
 )
 
@@ -802,6 +805,16 @@ async def _validate_settings_and_action_ws_contracts(
     assert_matches_typeddict(
         imp_res, SettingsImportResultPayload, label="import_settings", visited=visited
     )
+
+    issue_res = await _call_ws_command(
+        hass,
+        {
+            "id": 78,
+            "type": WS_TYPE_ISSUE_REPORT,
+            "language": "en",
+        },
+    )
+    assert_matches_typeddict(issue_res, IssueReportPayload, label="issue_report", visited=visited)
 
     upload_payload = await _call_ws_command(
         hass,

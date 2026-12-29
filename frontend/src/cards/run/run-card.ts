@@ -487,10 +487,18 @@ export class KrautControlRunCard extends LitElement {
     this._syncRunCardRegistration();
   }
 
+  private _isAdmin(): boolean {
+    return this._widget.hass?.user?.is_admin !== false;
+  }
+
   set hass(hass: HomeAssistant | null | undefined) {
     if (!hass) {
       this._resetTransientAsyncState();
       this._confirm.close(false);
+    } else if (hass.user?.is_admin === false) {
+      this._confirm.close(false);
+      this._editingPlan = false;
+      this._editingHarvestTarget = false;
     }
     this._widget.setHass(hass);
   }
@@ -783,7 +791,7 @@ export class KrautControlRunCard extends LitElement {
   };
 
   private _requestConfirm = (action: RunConfirmAction): void => {
-    if (this._busyAction !== null) return;
+    if (!this._isAdmin() || this._busyAction !== null) return;
     this._actionError = null;
     this._dryYieldDraft = "";
     const returnPrimary =
@@ -905,7 +913,7 @@ export class KrautControlRunCard extends LitElement {
     const hass = this._widget.hass;
     const data = this._widget.data;
     const targetEid = _resolveTargetEntityId(data);
-    if (!hass || !data || !targetEid || this._busyAction) return;
+    if (!hass || !this._isAdmin() || !data || !targetEid || this._busyAction) return;
     if (action === "reset_plan" && this._savingPlan) return;
 
     const growboxName = _trimmedStr(data.growbox) || _trimmedStr(this._config.growbox);
@@ -1037,6 +1045,7 @@ export class KrautControlRunCard extends LitElement {
     const targetEid = _resolveTargetEntityId(data);
     if (
       !hass ||
+      !this._isAdmin() ||
       !data?.found ||
       !targetEid ||
       this._savingPlan ||
@@ -1130,7 +1139,7 @@ export class KrautControlRunCard extends LitElement {
     const hass = this._widget.hass;
     const data = this._widget.data;
     const targetEid = _resolveTargetEntityId(data);
-    if (!hass || !data?.found || !targetEid || this._savingHarvest) return;
+    if (!hass || !this._isAdmin() || !data?.found || !targetEid || this._savingHarvest) return;
     await this._runServiceAction({
       hass,
       targetEid,
@@ -1255,6 +1264,7 @@ export class KrautControlRunCard extends LitElement {
     hasTabs: boolean,
     lang: string,
     hasTargetEntity: boolean,
+    hasAdminTarget: boolean,
   ): TemplateResult {
     const panelRole = hasTabs ? "tabpanel" : nothing;
     const panelLabelledBy = hasTabs ? `run-tab-${activeTab}` : nothing;
@@ -1277,6 +1287,7 @@ export class KrautControlRunCard extends LitElement {
                   hr,
                   lang,
                   hasTargetEntity,
+                  canManageMetadata: hasAdminTarget,
                   editingHarvestTarget: this._editingHarvestTarget,
                   harvestTargetDraft: this._harvestTargetDraft,
                   savingHarvest: this._savingHarvest,
@@ -1300,7 +1311,7 @@ export class KrautControlRunCard extends LitElement {
                   onSetHarvestSlotPreference: (pref) => void this._setHarvestSlotPreference(pref),
                   onToggleHarvestReady: (checked) => void this._toggleHarvestReady(checked),
                   canFinishDrying:
-                    hasTargetEntity && data.phase !== "drying" && data.phase !== "curing",
+                    hasAdminTarget && data.phase !== "drying" && data.phase !== "curing",
                   isConfirmingFinishDrying: this._confirm.is("finish_drying"),
                   busy: this._busyAction !== null,
                   onRequestFinishDrying: () => this._requestConfirm("finish_drying"),
@@ -1317,7 +1328,7 @@ export class KrautControlRunCard extends LitElement {
               ? renderPhasePlanBlock({
                   plan,
                   isFirstInTab: !hr,
-                  hasTargetEntity,
+                  hasTargetEntity: hasAdminTarget,
                   editingPlan: this._editingPlan,
                   planDraft: this._planDraft,
                   savingPlan: this._savingPlan,
@@ -1399,7 +1410,7 @@ export class KrautControlRunCard extends LitElement {
             ? renderCarbonFilterBlock({
                 akf: data.carbon_filter,
                 lang,
-                hasTargetEntity,
+                hasTargetEntity: hasAdminTarget,
                 isConfirmingReset: this._confirm.is("reset_akf"),
                 busy: this._busyAction !== null,
                 t: this._t,
@@ -1412,7 +1423,7 @@ export class KrautControlRunCard extends LitElement {
         }
 
         ${
-          hasTargetEntity
+          hasAdminTarget
             ? renderLifecycleBlock({
                 phase: data.phase,
                 pendingAction: this._confirm.pending,
@@ -1504,6 +1515,7 @@ export class KrautControlRunCard extends LitElement {
 
     const phaseColor = phaseAccentColor(data.phase);
     const hasTargetEntity = _resolveTargetEntityId(data) !== null;
+    const hasAdminTarget = hasTargetEntity && this._isAdmin();
 
     if (compact) {
       const navPath = this._compactNavigationPath();
@@ -1623,7 +1635,7 @@ export class KrautControlRunCard extends LitElement {
             data.lights_on_shift
               ? renderShiftRow({
                   shift: data.lights_on_shift,
-                  hasTargetEntity,
+                  hasTargetEntity: hasAdminTarget,
                   isConfirmingCancel: this._confirm.is("cancel_shift"),
                   busy: this._busyAction !== null,
                   t: this._t,
@@ -1658,7 +1670,14 @@ export class KrautControlRunCard extends LitElement {
             onSelectTab: this._selectTab,
           })}
 
-          ${this._renderActiveTabPanel(data, activeTab, tabs.length > 1, lang, hasTargetEntity)}
+          ${this._renderActiveTabPanel(
+            data,
+            activeTab,
+            tabs.length > 1,
+            lang,
+            hasTargetEntity,
+            hasAdminTarget,
+          )}
         </div>
       </ha-card>
     `;
