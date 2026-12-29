@@ -457,7 +457,7 @@ async def _async_refresh_export_timelapses(
             camera_groups=camera_groups,
             existing_map=dict(summary.timelapse_paths),
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - best-effort timelapse must not abort archival
         _LOGGER.warning(
             "Automatic timelapse generation failed for %s: %s",
             summary.run_id,
@@ -534,7 +534,7 @@ async def async_maybe_auto_export(
             payload=payload,
             now_utc=now_utc,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - best-effort auto-export must not abort archival
         _LOGGER.warning("Automatic grow run export failed for %s: %s", active_summary.run_id, err)
         return None
 

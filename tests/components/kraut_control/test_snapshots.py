@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 from types import MappingProxyType
+from typing import Final
 from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.components.diagnostics import REDACTED
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNAVAILABLE, Platform
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry, snapshot_platform
 from syrupy.assertion import SnapshotAssertion
@@ -36,6 +40,7 @@ from custom_components.kraut_control.const import (
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
     CONF_ZONE_NAME,
+    DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -45,22 +50,29 @@ from custom_components.kraut_control.diagnostics import async_get_config_entry_d
 from custom_components.kraut_control.docs_links import docs_git_ref
 from custom_components.kraut_control.frontend import build_dashboard_config
 
-from ._helpers import make_growbox_entry
+from ._helpers import async_noop_service, make_growbox_entry
 
-_FROZEN_NOW = "2026-12-09T12:00:00+00:00"
+_FROZEN_NOW: Final = "2026-12-09T12:00:00+00:00"
+# Conditional reset button stays unavailable while no irrigation safety lockout is active.
+_EXPECTED_UNAVAILABLE_SUFFIXES: Final[frozenset[str]] = frozenset({"_reset_irrigation_lockout"})
+_REDACTED_FIXTURE_VALUES: Final[tuple[str, ...]] = (
+    "Snapshot Growbox",
+    "Basement Room",
+    "Main Bed",
+    "Cure Jar 1",
+    "weather.private_home",
+)
+
 type SetupSnapshotEntry = Callable[[list[Platform]], Awaitable[MockConfigEntry]]
 
 
 @pytest.fixture(name="setup_snapshot_entry")
-def setup_snapshot_entry_fixture(
+async def setup_snapshot_entry_fixture(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> SetupSnapshotEntry:
+) -> AsyncIterator[SetupSnapshotEntry]:
     """Create a deterministic, clock-frozen growbox entry with Lung Room, Irrigation, & Jar."""
     freezer.move_to(_FROZEN_NOW)
-
-    async def _noop(_call: ServiceCall) -> None:
-        return None
 
     for dom, srvs in (
         ("light", ("turn_on", "turn_off")),
@@ -69,7 +81,7 @@ def setup_snapshot_entry_fixture(
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     hass.states.async_set("sensor.snap_tent_t", "24.5")
     hass.states.async_set("sensor.snap_tent_h", "50.0")
@@ -86,7 +98,10 @@ def setup_snapshot_entry_fixture(
     hass.states.async_set("sensor.snap_pot1_vwc", "52.0")
     hass.states.async_set("sensor.snap_jar1_rh", "61.0")
 
+    created_entries: list[tuple[MockConfigEntry, tuple[Platform, ...]]] = []
+
     async def _setup(platforms: list[Platform]) -> MockConfigEntry:
+        platform_tuple = tuple(platforms)
         entry = make_growbox_entry(
             entry_id="01KRAUTSNAPSHOTENTRY000000",
             unique_id="snapshot_growbox",
@@ -157,12 +172,70 @@ def setup_snapshot_entry_fixture(
             ],
         )
         entry.add_to_hass(hass)
-        with patch("custom_components.kraut_control.PLATFORMS", tuple(platforms)):
+        with patch("custom_components.kraut_control.PLATFORMS", platform_tuple):
             assert await hass.config_entries.async_setup(entry.entry_id)
             await hass.async_block_till_done()
+        created_entries.append((entry, platform_tuple))
         return entry
 
-    return _setup
+    try:
+        yield _setup
+    finally:
+        for entry, platform_tuple in reversed(created_entries):
+            if (
+                hass.config_entries.async_get_entry(entry.entry_id) is not None
+                and entry.state is ConfigEntryState.LOADED
+            ):
+                with patch("custom_components.kraut_control.PLATFORMS", platform_tuple):
+                    await hass.config_entries.async_unload(entry.entry_id)
+                    await hass.async_block_till_done()
+
+
+def _assert_platform_entities_ready(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    entry_id: str,
+    platform: Platform,
+) -> None:
+    """Enforce pre-snapshot entity completeness, naming, unique ID, and availability guards."""
+    registered = er.async_entries_for_config_entry(entity_registry, entry_id)
+    assert registered, f"Platform {platform} registered zero entities"
+    assert all(entity.domain == platform.value for entity in registered)
+    assert all(entity.platform == DOMAIN for entity in registered)
+    assert all(entity.has_entity_name for entity in registered)
+
+    unique_ids = [entity.unique_id for entity in registered]
+    assert len(unique_ids) == len(set(unique_ids)), f"Duplicate unique_ids on {platform}"
+    assert all(uid.startswith(f"{entry_id}_") for uid in unique_ids)
+
+    missing_states: list[str] = []
+    unexpected_unavailable: list[str] = []
+    expected_unavailable_seen: set[str] = set()
+    for entity in registered:
+        state = hass.states.get(entity.entity_id)
+        if state is None:
+            missing_states.append(entity.entity_id)
+            continue
+        matched_suffix = next(
+            (s for s in _EXPECTED_UNAVAILABLE_SUFFIXES if entity.unique_id.endswith(s)),
+            None,
+        )
+        if state.state == STATE_UNAVAILABLE:
+            if matched_suffix is not None:
+                expected_unavailable_seen.add(matched_suffix)
+            else:
+                unexpected_unavailable.append(entity.entity_id)
+        elif matched_suffix is not None:
+            pytest.fail(
+                f"Expected {entity.entity_id} to be unavailable when inactive, got {state.state!r}"
+            )
+
+    assert not missing_states, f"Registered entities missing live state: {missing_states}"
+    assert not unexpected_unavailable, (
+        f"Entities unexpectedly unavailable before snapshot: {unexpected_unavailable}"
+    )
+    if platform is Platform.BUTTON:
+        assert expected_unavailable_seen == _EXPECTED_UNAVAILABLE_SUFFIXES
 
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
@@ -176,8 +249,10 @@ async def test_platform_entity_snapshots(
 ) -> None:
     """Snapshot every entity state and registry metadata across all 7 platforms."""
     entry = await setup_snapshot_entry([platform])
+    _assert_platform_entities_ready(hass, entity_registry, entry.entry_id, platform)
     await snapshot_platform(hass, entity_registry, snapshot, entry.entry_id)
-    assert await hass.config_entries.async_unload(entry.entry_id)
+    with patch("custom_components.kraut_control.PLATFORMS", (platform,)):
+        assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 def _normalize_docs_ref(obj: object) -> object:
@@ -199,8 +274,18 @@ async def test_diagnostics_and_dashboard_snapshots(
 ) -> None:
     """Snapshot redacted diagnostics output and generated Lovelace sections dashboard."""
     entry = await setup_snapshot_entry(list(PLATFORMS))
-    assert await async_get_config_entry_diagnostics(hass, entry) == snapshot
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert "entry" in diagnostics and "runtime" in diagnostics
+    serialized_diag = json.dumps(diagnostics, allow_nan=False)
+    assert REDACTED in serialized_diag
+    for secret in _REDACTED_FIXTURE_VALUES:
+        assert secret not in serialized_diag, f"Diagnostics leaked redacted value {secret!r}"
+    assert diagnostics == snapshot
+
     dashboard = build_dashboard_config(hass, include_settings=True)
-    assert f"/blob/{docs_git_ref()}/docs/guide" in str(dashboard)
+    serialized_dash = json.dumps(dashboard, allow_nan=False)
+    assert dashboard.get("views"), "Dashboard snapshot must include at least one view"
+    assert f"/blob/{docs_git_ref()}/docs/guide" in serialized_dash
     assert _normalize_docs_ref(dashboard) == snapshot
     assert await hass.config_entries.async_unload(entry.entry_id)

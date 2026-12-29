@@ -56,6 +56,7 @@ from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 from custom_components.kraut_control.models import KrautControlConfigEntry
 
 from ._helpers import (
+    async_noop_service,
     expire_startup_grace,
     get_shared_room,
     has_shared_room,
@@ -63,11 +64,6 @@ from ._helpers import (
     require_state,
     track_service_calls,
 )
-
-
-async def _noop_service(_call: ServiceCall) -> None:
-    """Async no-op service handler avoiding HA executor thread dispatch in tests."""
-    return None
 
 
 def _assert_flow_form(result: Mapping[str, object]) -> str:
@@ -107,11 +103,11 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
 
     calls = track_service_calls(hass)
     if not hass.services.has_service("switch", "turn_on"):
-        hass.services.async_register("switch", "turn_on", _noop_service)
+        hass.services.async_register("switch", "turn_on", async_noop_service)
     if not hass.services.has_service("switch", "turn_off"):
-        hass.services.async_register("switch", "turn_off", _noop_service)
+        hass.services.async_register("switch", "turn_off", async_noop_service)
     if not hass.services.has_service("select", "select_option"):
-        hass.services.async_register("select", "select_option", _noop_service)
+        hass.services.async_register("select", "select_option", async_noop_service)
 
     hass.states.async_set("sensor.adv_t", "24.5")
     hass.states.async_set("sensor.adv_h", "50.0")
@@ -837,13 +833,13 @@ async def _setup_uis_and_quiet_room_tents(
         original_device_class=SensorDeviceClass.POWER,
     )
 
-    hass.services.async_register("fan", "set_percentage", _noop_service)
-    hass.services.async_register("fan", "turn_on", _noop_service)
-    hass.services.async_register("fan", "turn_off", _noop_service)
-    hass.services.async_register("number", "set_value", _noop_service)
-    hass.services.async_register("select", "select_option", _noop_service)
-    hass.services.async_register("switch", "turn_on", _noop_service)
-    hass.services.async_register("switch", "turn_off", _noop_service)
+    hass.services.async_register("fan", "set_percentage", async_noop_service)
+    hass.services.async_register("fan", "turn_on", async_noop_service)
+    hass.services.async_register("fan", "turn_off", async_noop_service)
+    hass.services.async_register("number", "set_value", async_noop_service)
+    hass.services.async_register("select", "select_option", async_noop_service)
+    hass.services.async_register("switch", "turn_on", async_noop_service)
+    hass.services.async_register("switch", "turn_off", async_noop_service)
 
     hass.states.async_set("sensor.fault_t", "18.0")
     hass.states.async_set("sensor.fault_h", "55.0")
@@ -1159,8 +1155,8 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
         select_calls.append(dict(call.data))
 
     hass.services.async_register("select", "select_option", _rec_select)
-    hass.services.async_register("climate", "set_hvac_mode", _noop_service)
-    hass.services.async_register("climate", "set_temperature", _noop_service)
+    hass.services.async_register("climate", "set_hvac_mode", async_noop_service)
+    hass.services.async_register("climate", "set_temperature", async_noop_service)
 
     lung_sub = {
         "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -1286,7 +1282,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop_service)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     ent_reg = er.async_get(hass)
     plug_entry = MockConfigEntry(domain="shelly", title="Smart Plug")
@@ -1466,10 +1462,10 @@ async def _setup_hardening_tents(
         hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
         hass.services.async_register("climate", "set_temperature", _srv_climate)
         hass.services.async_register("select", "select_option", _srv_select)
-        hass.services.async_register("number", "set_value", _noop_service)
-        hass.services.async_register("fan", "turn_on", _noop_service)
-        hass.services.async_register("fan", "turn_off", _noop_service)
-        hass.services.async_register("fan", "set_percentage", _noop_service)
+        hass.services.async_register("number", "set_value", async_noop_service)
+        hass.services.async_register("fan", "turn_on", async_noop_service)
+        hass.services.async_register("fan", "turn_off", async_noop_service)
+        hass.services.async_register("fan", "set_percentage", async_noop_service)
 
     _register_stubs()
 
@@ -3041,8 +3037,8 @@ async def test_post_tick_scheduled_snapshot_runs_outside_tick_lock_and_cancels_o
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
-    hass.services.async_register("switch", "turn_on", _noop_service)
-    hass.services.async_register("switch", "turn_off", _noop_service)
+    hass.services.async_register("switch", "turn_on", async_noop_service)
+    hass.services.async_register("switch", "turn_off", async_noop_service)
 
     hass.states.async_set("sensor.snap_t", "24.0")
     hass.states.async_set("sensor.snap_h", "55.0")

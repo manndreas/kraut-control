@@ -902,7 +902,7 @@ async def _ws_handle_ai_upload_photo(
             t(lang, "backend_widgets.errors.unsupported_or_oversized_image"),
         )
         return
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_AI_UPLOAD_PHOTO)
         return
     result: AiUploadPhotoPayload = {
@@ -973,7 +973,7 @@ async def _ws_handle_save_ai_check_to_journal(
             attach_snapshot=attach_camera,
             uploaded_photos=decoded_uploads or None,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL)
         return
 
@@ -1029,7 +1029,7 @@ async def _ws_handle_snooze_action_hint(
             snooze_minutes=snooze_minutes,
             dismiss=dismiss,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SNOOZE_ACTION_HINT)
         return
     result: _SnoozeActionHintPayload = {
@@ -1065,7 +1065,7 @@ async def _ws_handle_update_setting(
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_UPDATE_SETTING)
         return
     connection.send_result(msg["id"], payload)
@@ -1089,7 +1089,7 @@ def _ws_handle_export_settings(
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_EXPORT_SETTINGS)
         return
     connection.send_result(msg["id"], payload)
@@ -1126,7 +1126,7 @@ async def _ws_handle_import_settings(
             growbox=opt_str(msg.get("growbox")),
             language=opt_str(msg.get("language")),
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
         _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_IMPORT_SETTINGS)
         return
     connection.send_result(msg["id"], payload)

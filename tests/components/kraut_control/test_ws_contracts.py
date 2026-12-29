@@ -5,55 +5,76 @@ from __future__ import annotations
 import base64
 import inspect
 import math
+import re
 import typing
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, TypedDict, cast
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BASE_PHASE,
     CONF_CAMERA_VIEW,
+    CONF_CO2_SENSOR,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
+    CONF_DEHUMIDIFIER,
+    CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_PH_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_RECIPE_NAME,
     CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
     CONF_SENSOR_PLACEMENTS,
     CONF_SOIL_MOISTURE_SENSOR,
     CONF_SUBSTRATE_TYPE,
     CONF_TEMP_SENSORS,
     CONF_TENT_CAMERAS,
+    CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     CONF_ZONE_NAME,
+    EXPORT_DIR_NAME,
+    HARVEST_SLOT_END_OF_DARK,
     JOURNAL_TAG_TRICHOME_CHECK,
     OPT_DAY_TEMP_OFFSET_C,
     OPT_MAX_EXHAUST_PCT,
     SECTION_IRRIGATION_SENSORS,
     SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_VENTILATION,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
     GrowthPhase,
+    IrrigationMode,
+    IrrigationZonePersistentState,
+    IrrigationZoneStatus,
     LimitInfo,
+    OperatingMode,
     PriorityTier,
     SensorPlacement,
     create_lights_on_shift,
@@ -64,6 +85,7 @@ from custom_components.kraut_control.engine.models import (
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.frontend import schemas as ws_schemas
+from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
@@ -108,19 +130,88 @@ from custom_components.kraut_control.frontend.schemas import (
     SettingsExportPayload,
     SettingsImportResultPayload,
     SettingsUpdateResultPayload,
+    StatusAlertConfigPayload,
     StatusTelemetryPayload,
 )
+from custom_components.kraut_control.frontend.subscriptions import async_notify_frontend_update
 from custom_components.kraut_control.frontend.ws_api import WIDGET_COMMAND_SPECS
-from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
+from custom_components.kraut_control.persistence import (
+    JournalMedia,
+    LastRunSummary,
+    PhaseRecord,
+    RunJournalEntry,
+    RunMetadata,
+)
+from custom_components.kraut_control.runs.snapshots import timelapse_rel_path_for_run
 from tools import generate_ws_types as ws_gen
 from tools.generate_ws_types import OUTPUT_PATH, generate_ts_source
 
-from ._helpers import FakeWsConnection, assert_matches_typeddict, create_tent, make_growbox_entry
+from ._helpers import (
+    ContractCoverage as _ContractCoverage,
+)
+from ._helpers import (
+    FakeWsConnection,
+    assert_json_wire_safe,
+    assert_matches_typeddict,
+    create_tent,
+    make_growbox_entry,
+    make_jpeg_bytes,
+    patch_camera_fetch,
+)
 
 _PNG_1X1: Final[bytes] = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
     b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
     b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+_GIF_1X1: Final[bytes] = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+)
+
+# Canary values that must never surface verbatim in any WS response.
+_CONTRACT_FORBIDDEN_SECRETS: Final[tuple[str, ...]] = (
+    "sk-contractSecretApiKey1234567890",
+    "ghp_contractSecretToken1234567890abcd",
+    "rtsp://camuser:campass@10.0.0.42/stream",
+)
+
+# Card-config-only YAML options and single-locale legacy fallbacks never emitted by WS builders.
+_CARD_CONFIG_ONLY_FIELDS: Final[Mapping[type[Any], frozenset[str]]] = MappingProxyType(
+    {
+        FieldGuideConfig: frozenset({"growbox", "initial_tab"}),
+        ws_schemas.SetupAdvisorReport: frozenset(
+            {"capabilities", "recommendations", "setup_stage_label"}
+        ),
+        StatusAlertConfigPayload: frozenset({"icon", "name"}),
+    }
+)
+
+# Closed-domain schema Literal aliases whose full value set must be exercised by live payloads.
+_EXHAUSTED_LITERAL_ALIASES: Final[tuple[typing.TypeAliasType, ...]] = (
+    ws_schemas.ActuatorScope,
+    ws_schemas.CameraCaptureBlockReason,
+    ws_schemas.CameraViewMode,
+    ws_schemas.ClimateProbeMetric,
+    ws_schemas.ClimateTargetsScope,
+    ws_schemas.HarvestReferenceBasis,
+    ws_schemas.HarvestSlotPreference,
+    ws_schemas.IrrigationPulseCapReason,
+    ws_schemas.JournalMediaSource,
+    ws_schemas.JournalRunStatus,
+    ws_schemas.LightsOnShiftDirection,
+    ws_schemas.OverviewActionHintSeverity,
+    ws_schemas.OverviewTimerKind,
+    ws_schemas.RunPhasePlanStatus,
+    ws_schemas.SettingsControlDomain,
+    ws_schemas.SettingsOptionScope,
+    ws_schemas.SettingsOptionValueType,
+    ws_schemas.SettingsSourceKind,
+    ws_schemas.TransitionAction,
+)
+
+# Literal aliases used strictly by user YAML card config (never populated in live WS responses).
+_CARD_CONFIG_ONLY_LITERAL_ALIASES: Final[frozenset[typing.TypeAliasType]] = frozenset(
+    {ws_schemas.FieldGuideTabKey}
 )
 
 _GROWBOX_WIDGET_WS_CONTRACTS: Final[tuple[tuple[str, type[Any], str], ...]] = (
@@ -158,11 +249,14 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
 )
 
 
+type _SampleTag = Literal["a", "b"]
+
+
 class _SampleNested(TypedDict):
     flag: bool
     count: int
     ratio: float
-    kind: Literal["a", "b"]
+    kind: _SampleTag
     opt: NotRequired[str | None]
     note: ReadOnly[NotRequired[str]]
 
@@ -179,6 +273,24 @@ class _SamplePartial(TypedDict, total=False):
     opt: ReadOnly[NotRequired[int]]
 
 
+class _SampleAnyBox(TypedDict):
+    raw: dict[str, Any]
+
+
+class _SampleUnionA(TypedDict):
+    kind: Literal["a"]
+    score: int
+
+
+class _SampleUnionB(TypedDict):
+    kind: Literal["b"]
+    label: str
+
+
+class _SampleUnionHolder(TypedDict):
+    item: _SampleUnionA | _SampleUnionB
+
+
 def _valid_sample_outer(**overrides: Any) -> dict[str, Any]:
     """Return a fresh valid ``_SampleOuter`` payload with optional field overrides."""
     payload: dict[str, Any] = {
@@ -189,6 +301,11 @@ def _valid_sample_outer(**overrides: Any) -> dict[str, Any]:
     }
     payload.update(overrides)
     return payload
+
+
+def _without_volatile_clock(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return ``payload`` without wall-clock fields for deterministic one-shot/push comparison."""
+    return {k: v for k, v in payload.items() if k not in ws_subscriptions._VOLATILE_CLOCK_KEYS}
 
 
 def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
@@ -242,17 +359,48 @@ async def _subscribe_ws_initial_payload(
     return conn.messages[0]["event"]
 
 
+def _all_schema_typeddicts() -> set[type[Any]]:
+    """Return every TypedDict class exported by ``frontend.schemas``."""
+    return {
+        obj
+        for name, obj in inspect.getmembers(ws_schemas)
+        if not name.startswith("_") and typing.is_typeddict(obj)
+    }
+
+
+def _all_schema_literal_aliases() -> set[typing.TypeAliasType]:
+    """Return every PEP 695 ``Literal`` type alias exported by ``frontend.schemas``."""
+    return {
+        obj
+        for name, obj in inspect.getmembers(ws_schemas)
+        if not name.startswith("_")
+        and isinstance(obj, typing.TypeAliasType)
+        and typing.get_origin(obj.__value__) is Literal
+    }
+
+
+def _literal_values(alias: typing.TypeAliasType) -> frozenset[Any]:
+    """Extract the literal member values from a PEP 695 ``type X = Literal[...]`` alias."""
+    return frozenset(typing.get_args(alias.__value__))
+
+
 def test_recursive_typeddict_validator_rejects_type_violations() -> None:
-    """Ensure the recursive validator enforces primitive, Sequence, ReadOnly, and structural rules."""
+    """Ensure the validator enforces types, strict JSON wire safety, coverage, and secret guards."""
     visited: set[type[Any]] = set()
+    coverage = _ContractCoverage()
     # ReadOnly[NotRequired[str]] omitted and Sequence[int] passed as tuple both succeed.
-    assert_matches_typeddict(
+    wire = assert_matches_typeddict(
         _valid_sample_outer(),
         _SampleOuter,
         label="valid_omitted_readonly_opt",
         visited=visited,
+        coverage=coverage,
     )
+    assert '"kind": "a"' in wire
     assert visited == {_SampleOuter, _SampleNested}
+    assert coverage.typeddicts == {_SampleOuter, _SampleNested}
+    assert coverage.non_none_fields[_SampleNested] == {"flag", "count", "ratio", "kind"}
+    assert coverage.literal_values[_SampleTag] == {"a"}
 
     # ReadOnly[NotRequired[str]] present with valid str and Sequence[int] as list both succeed.
     assert_matches_typeddict(
@@ -264,120 +412,103 @@ def test_recursive_typeddict_validator_rejects_type_violations() -> None:
         ),
         _SampleOuter,
         label="valid_present_readonly_opt",
+        coverage=coverage,
     )
+    assert coverage.literal_values[_SampleTag] == {"a", "b"}
+    assert "note" in coverage.non_none_fields[_SampleNested]
 
-    # Reject int where bool is required
-    with pytest.raises(AssertionError, match="expected bool"):
+    # Failed union branches must never pollute coverage.
+    union_cov = _ContractCoverage()
+    assert_matches_typeddict(
+        {"item": {"kind": "b", "label": "ok"}},
+        _SampleUnionHolder,
+        label="union_backtrack",
+        coverage=union_cov,
+    )
+    assert union_cov.typeddicts == {_SampleUnionHolder, _SampleUnionB}
+    assert _SampleUnionA not in union_cov.non_none_fields
+
+    # Reject MappingProxyType, wrong primitive types, non-finite floats, and bad Literals.
+    with pytest.raises(AssertionError, match="expected dict"):
         assert_matches_typeddict(
-            _valid_sample_outer(
-                items=[{"flag": 1, "count": 2, "ratio": 1.0, "kind": "a"}],
-            ),
+            MappingProxyType(_valid_sample_outer()),
             _SampleOuter,
-            label="int_as_bool",
+            label="mapping_proxy_root",
         )
-    # Reject bool where int is required
-    with pytest.raises(AssertionError, match="expected int"):
-        assert_matches_typeddict(
-            _valid_sample_outer(
-                items=[{"flag": True, "count": True, "ratio": 1.0, "kind": "a"}],
-            ),
-            _SampleOuter,
-            label="bool_as_int",
-        )
-    # Reject bool where float is required
-    with pytest.raises(AssertionError, match="expected float"):
-        assert_matches_typeddict(
-            _valid_sample_outer(
-                items=[{"flag": True, "count": 1, "ratio": False, "kind": "a"}],
-            ),
-            _SampleOuter,
-            label="bool_as_float",
-        )
-    # Reject non-finite floats (NaN, +Inf, -Inf) where float is required
-    for bad_float, bad_label in (
-        (math.nan, "nan_as_float"),
-        (math.inf, "pos_inf_as_float"),
-        (-math.inf, "neg_inf_as_float"),
+    for overrides, pattern in (
+        ({"flag": 1}, "expected bool"),
+        ({"count": True}, "expected int"),
+        ({"ratio": False}, "expected float"),
+        ({"ratio": math.nan}, "finite"),
+        ({"ratio": math.inf}, "finite"),
+        ({"ratio": -math.inf}, "finite"),
+        ({"kind": "c"}, "Literal"),
+        ({"note": 123}, "expected str"),
     ):
-        with pytest.raises(AssertionError, match="finite"):
-            assert_matches_typeddict(
-                _valid_sample_outer(
-                    items=[{"flag": True, "count": 1, "ratio": bad_float, "kind": "a"}],
-                ),
-                _SampleOuter,
-                label=bad_label,
-            )
-    # Reject invalid Literal value
-    with pytest.raises(AssertionError, match="Literal"):
+        item = {"flag": True, "count": 1, "ratio": 1.5, "kind": "a", **overrides}
+        with pytest.raises(AssertionError, match=pattern):
+            assert_matches_typeddict(_valid_sample_outer(items=[item]), _SampleOuter, label=pattern)
+
+    # Strict JSON wire-safety rejects NaN and unserializable objects even inside dict[str, Any].
+    for bad_raw in ({"x": math.nan}, {"x": object()}):
+        with pytest.raises(AssertionError, match="strict JSON wire-safe"):
+            assert_matches_typeddict({"raw": bad_raw}, _SampleAnyBox, label="bad_json_any")
+
+    # Secret guards reject explicit secrets and well-known token/API-key/credential patterns.
+    with pytest.raises(AssertionError, match="leaked secret"):
         assert_matches_typeddict(
-            _valid_sample_outer(
-                items=[{"flag": True, "count": 1, "ratio": 1.5, "kind": "c"}],
-            ),
-            _SampleOuter,
-            label="bad_literal",
+            {"req": "contains my-secret-value"},
+            _SamplePartial,
+            label="explicit_secret",
+            forbid_secrets=("my-secret-value",),
         )
-    # Reject str/bytes/bytearray and wrong element types for Sequence[int]
+    for leaked in (
+        "Bearer eyJhbGciOiJIUzI1NiJ9.payload12345.sig12345678",
+        "Basic dXNlcjpwYXNz",
+        "key=sk-testSecretApiKey12345678",
+        "token=ghp_1234567890abcdefghijklmn",
+        "pat=github_pat_1234567890abcdefghijkl",
+        "stream=rtsp://admin:pass@192.168.1.9/live",
+        "url=https://user:secret@example.invalid/hook",
+    ):
+        with pytest.raises(AssertionError, match="secret pattern"):
+            assert_matches_typeddict({"req": leaked}, _SamplePartial, label="leaked_pattern")
+    # Plain UI prose like "Basic monitoring" must not trip the Basic-auth Base64 pattern.
+    assert_matches_typeddict({"req": "Basic monitoring"}, _SamplePartial, label="prose_basic")
+
+    # Reject str/bytes for Sequence, bad partial keys, missing/extra keys, and wrong tuple lengths.
     for bad_seq in ("123", b"123", bytearray(b"123")):
         with pytest.raises(AssertionError, match="expected Sequence"):
-            assert_matches_typeddict(
-                _valid_sample_outer(seq=bad_seq),
-                _SampleOuter,
-                label="str_bytes_as_sequence",
-            )
+            assert_matches_typeddict(_valid_sample_outer(seq=bad_seq), _SampleOuter, label="badseq")
     with pytest.raises(AssertionError, match="expected int"):
-        assert_matches_typeddict(
-            _valid_sample_outer(seq=[1, True]),
-            _SampleOuter,
-            label="bool_in_int_sequence",
-        )
-    # Reject wrong value type on ReadOnly[NotRequired[str]] when key is present
-    with pytest.raises(AssertionError, match="expected str"):
-        assert_matches_typeddict(
-            _valid_sample_outer(
-                items=[{"flag": True, "count": 1, "ratio": 1.5, "kind": "a", "note": 123}],
-            ),
-            _SampleOuter,
-            label="bad_readonly_not_required_value",
-        )
-    # Enforce ReadOnly[Required[T]] and ReadOnly[NotRequired[T]] on total=False TypedDicts
+        assert_matches_typeddict(_valid_sample_outer(seq=[1, True]), _SampleOuter, label="boolseq")
     assert_matches_typeddict({"req": "ok"}, _SamplePartial, label="partial_valid_min")
     assert_matches_typeddict({"req": "ok", "opt": 7}, _SamplePartial, label="partial_valid_full")
     with pytest.raises(AssertionError, match="missing required keys"):
-        assert_matches_typeddict({}, _SamplePartial, label="partial_missing_readonly_required")
+        assert_matches_typeddict({}, _SamplePartial, label="partial_missing_req")
     with pytest.raises(AssertionError, match="expected int"):
-        assert_matches_typeddict(
-            {"req": "ok", "opt": "not_an_int"},
-            _SamplePartial,
-            label="partial_bad_readonly_not_required",
-        )
-    # Reject missing required keys, undeclared extra keys, and wrong tuple length
+        assert_matches_typeddict({"req": "ok", "opt": "x"}, _SamplePartial, label="partial_bad_opt")
     missing_extra = _valid_sample_outer()
     del missing_extra["extra"]
     with pytest.raises(AssertionError, match="missing required keys"):
         assert_matches_typeddict(missing_extra, _SampleOuter, label="missing_key")
     with pytest.raises(AssertionError, match="undeclared extra keys"):
-        assert_matches_typeddict(
-            _valid_sample_outer(unexpected=1),
-            _SampleOuter,
-            label="extra_key",
-        )
+        assert_matches_typeddict(_valid_sample_outer(unexpected=1), _SampleOuter, label="extra_key")
     with pytest.raises(AssertionError, match="expected tuple of length 2"):
-        assert_matches_typeddict(
-            _valid_sample_outer(pair=[1.0]),
-            _SampleOuter,
-            label="short_tuple",
-        )
+        assert_matches_typeddict(_valid_sample_outer(pair=[1.0]), _SampleOuter, label="short_tuple")
 
 
-def test_generated_ws_types_are_in_sync(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Generated ``frontend/src/generated/ws_types.ts`` must match ``frontend/schemas/`` byte-for-byte."""
+def test_generated_ws_types_and_schema_exports_are_in_sync(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Generated ``ws_types.ts`` and ``schemas.__all__`` must match ``frontend/schemas/`` exactly."""
     expected = generate_ts_source()
     actual = OUTPUT_PATH.read_text(encoding="utf-8")
     assert actual == expected, (
         "frontend/src/generated/ws_types.ts is out of sync with frontend/schemas/ — run `make ws-types`"
     )
     assert ws_gen.main(["--check"]) == 0
-    # Verify --check returns non-zero when output drifts without mutating the file
     stale_out = tmp_path / "ws_types.ts"
     stale_out.write_text("// stale\n", encoding="utf-8")
     monkeypatch.setattr(ws_gen, "OUTPUT_PATH", stale_out)
@@ -385,21 +516,27 @@ def test_generated_ws_types_are_in_sync(tmp_path: Path, monkeypatch: pytest.Monk
     assert ws_gen.main(["--check"]) == 1
     assert stale_out.read_text(encoding="utf-8") == "// stale\n"
 
-    # Ensure frontend/schemas/ exposes clean runtime type hints for every exported TypedDict
     all_schemas = _all_schema_typeddicts()
     assert all_schemas, "Expected TypedDict schemas exported from frontend.schemas"
     for td in all_schemas:
-        hints = typing.get_type_hints(td, include_extras=True)
-        assert hints, f"Expected annotations on {td.__name__}"
+        assert typing.get_type_hints(td, include_extras=True), (
+            f"Expected annotations on {td.__name__}"
+        )
 
-
-def _all_schema_typeddicts() -> set[type[Any]]:
-    """Return every TypedDict class exported by ``frontend.schemas``."""
-    return {obj for _, obj in inspect.getmembers(ws_schemas) if typing.is_typeddict(obj)}
+    declared_symbols = {
+        name
+        for name, obj in inspect.getmembers(ws_schemas)
+        if not name.startswith("_")
+        and (isinstance(obj, typing.TypeAliasType) or typing.is_typeddict(obj))
+    }
+    assert ws_schemas.__all__ == sorted(set(ws_schemas.__all__))
+    assert set(ws_schemas.__all__) == declared_symbols
+    exported_ts = set(re.findall(r"^export (?:type|interface) (\w+)\b", expected, re.MULTILINE))
+    assert exported_ts == declared_symbols
 
 
 async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[Any], str]:
-    """Create a flowering tent with dual probes, camera, lung room, irrigation, and curing jar."""
+    """Create a flowering tent with dual probes, camera, lung room, irrigation, curing, & recipe."""
     hass.states.async_set("sensor.t1_top", "26.4")
     hass.states.async_set("sensor.t1_low", "22.0")
     hass.states.async_set("sensor.h1_top", "50.0")
@@ -407,6 +544,8 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
     hass.states.async_set("sensor.room_t", "20.5")
     hass.states.async_set("sensor.room_h", "48.0")
     hass.states.async_set("switch.room_dehum", "off")
+    hass.states.async_set("fan.room_supply", "on", {"percentage": 40})
+    hass.states.async_set("fan.room_extract", "on", {"percentage": 35})
     hass.states.async_set("sensor.vwc_z1", "44.0")
     hass.states.async_set("sensor.res_ec", "1.6")
     hass.states.async_set("sensor.res_ph", "5.9")
@@ -418,20 +557,27 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
     hass.states.async_set("camera.tent_cam", "idle")
     hass.states.async_set("light.led", "on", {"brightness": 204})
     hass.states.async_set("sensor.power_w", "250.0")
+    hass.states.async_set("sensor.tent_ppfd", "720.0")
+    hass.states.async_set("sensor.tent_co2", "950.0")
+    hass.states.async_set("binary_sensor.tent_door", "off")
+    hass.states.async_set("binary_sensor.leak", "off")
     hass.states.async_set("humidifier.hum", "off")
+    hass.states.async_set("switch.tent_dehum", "on")
     hass.states.async_set("number.uis_speed", "4", {"min": 0, "max": 10})
     hass.states.async_set("select.uis_mode", "VPD")
 
     entry = await create_tent(hass, "Contract Tent", with_uis=True)
     name = entry.title
+    existing_bindings = list(entry.data.get(CONF_DEVICE_BINDINGS, ()))
+    existing_bindings.append({"role": CONF_DEHUMIDIFIER, "control": "switch.tent_dehum"})
 
-    # Upgrade entry data & options with multi-probe placements, camera, deviation offset & price.
     hass.config_entries.async_update_entry(
         entry,
         data={
             **entry.data,
             CONF_TEMP_SENSORS: ["sensor.t1_top", "sensor.t1_low"],
             CONF_HUMIDITY_SENSORS: ["sensor.h1_top", "sensor.h1_low"],
+            CONF_DEVICE_BINDINGS: existing_bindings,
         },
         options={
             **entry.options,
@@ -444,6 +590,10 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
             CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_cam", "label": "Canopy Cam"}],
             CONF_CAMERA_VIEW: "auto",
             CONF_AI_TASK_ENTITY: "ai_task.demo",
+            CONF_PPFD_SENSOR: "sensor.tent_ppfd",
+            CONF_CO2_SENSOR: "sensor.tent_co2",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.tent_door",
+            CONF_AUTOFLOWER_HOURS_ON: 20.0,
             OPT_DAY_TEMP_OFFSET_C: 1.5,
             OPT_MAX_EXHAUST_PCT: 55.0,
             CONF_ELECTRICITY_PRICE_PER_KWH: 0.35,
@@ -452,7 +602,7 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
 
-    # Add lung room, irrigation zone, and curing container subentries via real subentry flows.
+    # Add lung room (dual-channel ventilation), irrigation zone, curing container, and phase recipe.
     lr_flow = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": "user"},
@@ -463,6 +613,10 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
             CONF_ROOM_NAME: "Grow Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
             CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+            SECTION_LUNG_ROOM_VENTILATION: {
+                CONF_ROOM_VENTILATION_ENTITY: "fan.room_supply",
+                CONF_ROOM_EXTRACT_FAN: "fan.room_extract",
+            },
             SECTION_LUNG_ROOM_APPLIANCES: {
                 CONF_ROOM_DEHUMIDIFIER: "switch.room_dehum",
             },
@@ -499,12 +653,23 @@ async def _setup_rich_contract_tent(hass: HomeAssistant) -> tuple[ConfigEntry[An
             CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_t",
         },
     )
+    recipe_flow = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_TYPE_PHASE_RECIPE),
+        context={"source": "user"},
+    )
+    await hass.config_entries.subentries.async_configure(
+        str(recipe_flow["flow_id"]),
+        {
+            CONF_RECIPE_NAME: "Custom Bloom",
+            CONF_BASE_PHASE: GrowthPhase.EARLY_FLOWER.value,
+        },
+    )
     await hass.async_block_till_done()
     return entry, name
 
 
 async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
-    """Seed phase plan, journal snapshots, energy, light shift, limits, and action hints."""
+    """Seed run metadata, archived history, timelapses, overrides, limits, and action hints."""
     coord = entry.runtime_data.coordinator
     now_utc = datetime.now(UTC)
 
@@ -516,12 +681,26 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
         trichome_cloudy_pct=80,
         trichome_amber_pct=10,
     )
+
+    # Create real timelapse GIFs on disk so journal & camera cards expose timelapse_url.
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    cur_tl_rel = timelapse_rel_path_for_run(
+        entry.title, coord.stored_state.current_run_id, camera_id="camera.tent_cam", is_primary=True
+    )
+    arch_tl_rel = timelapse_rel_path_for_run(
+        entry.title, "run-000", camera_id="camera.tent_cam", is_primary=True
+    )
+    for rel in (cur_tl_rel, arch_tl_rel):
+        path = export_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(_GIF_1X1)
+
     snap_old = RunJournalEntry(
         entry_id="snap-old",
-        timestamp_utc=now_utc - timedelta(days=5),
-        run_day=10,
+        timestamp_utc=now_utc - timedelta(days=7),
+        run_day=8,
         phase="early_flower",
-        phase_day=10,
+        phase_day=8,
         tags=("snapshot",),
         text="Stacking nicely",
         starred=True,
@@ -530,9 +709,9 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
         leaf_vpd_kpa=1.22,
         media=(
             JournalMedia(
-                file_path="snapshots/contract_tent/run-001/day010.jpg",
-                captured_at=now_utc - timedelta(days=5),
-                slot_key="2026-12-15:solar_noon",
+                file_path="snapshots/contract_tent/run-001/day008.jpg",
+                captured_at=now_utc - timedelta(days=7),
+                slot_key="2026-12-13:solar_noon",
                 camera_id="camera.tent_cam",
                 camera_label="Canopy Cam",
             ),
@@ -559,12 +738,75 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
         ),
     )
     coord.stored_state.current_run_journal.extend([snap_old, snap_new])
+    coord.stored_state.current_run_metadata = RunMetadata(
+        run_name="Winter Harvest",
+        cultivar="Kraut Kush",
+        breeder="Test Lab",
+        plant_count=4,
+        substrate_note="70/30 Coco",
+        expected_harvest_day=70,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+    )
+    coord.stored_state.current_run_phase_history = [
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_VEG.value,
+            started_at=now_utc - timedelta(days=30),
+            ended_at=now_utc - timedelta(days=15),
+            duration_days=15,
+            energy_kwh=40.0,
+        ),
+        PhaseRecord(
+            phase=GrowthPhase.EARLY_FLOWER.value,
+            started_at=now_utc - timedelta(days=15),
+            custom_recipe_name="Custom Bloom",
+            energy_kwh=45.0,
+        ),
+    ]
+    coord.stored_state.run_history = [
+        LastRunSummary(
+            finished_at=now_utc - timedelta(days=40),
+            started_at=now_utc - timedelta(days=120),
+            total_days=80,
+            flower_days=56,
+            total_energy_kwh=120.0,
+            average_stability_score=91.5,
+            run_id="run-000",
+            run_number=1,
+            metadata=RunMetadata(
+                run_name="Autumn Run",
+                cultivar="Northern Kraut",
+                breeder="Alpine Seeds",
+                plant_count=3,
+                substrate_note="Living Soil",
+                dry_yield_grams=240.0,
+                expected_harvest_day=80,
+            ),
+            notes="Smooth finish with clean dry.",
+            timelapse_paths=(("camera.tent_cam", arch_tl_rel),),
+        )
+    ]
+
+    # Mark active custom recipe, curing jar burp timestamp, timed exclusion, and manual hold.
+    coord.stored_state.custom_recipe_subentry_id = next(iter(coord.custom_recipe_subentries))
+    jar_sub_id = next(iter(coord.curing_container_subentries)).subentry_id
+    coord.stored_state.curing_last_burped[jar_sub_id] = now_utc - timedelta(hours=6)
+    coord.override_tracker.restore_exclusions(
+        {"humidifier.hum": now_utc + timedelta(hours=2)},
+        now_utc=now_utc,
+    )
+    coord.override_tracker.restore_holds(
+        {"light.led": now_utc + timedelta(minutes=25)},
+        now_utc=now_utc,
+    )
+
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         carbon_filter_wear_hours=7800.0,
+        run_stability_sum_hours=3600.0,
+        run_stability_hours=40.0,
         lights_on_shift=create_lights_on_shift(
             current_time=coord.controller_config().lights_on_time,
-            target_time=(datetime(2026, 1, 1, 8, 0)).time(),
+            target_time=time(8, 0),
             max_minutes_per_day=30,
             now_utc=now_utc,
         ),
@@ -585,8 +827,10 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
     coord.stored_state.maintenance_pause_until = now_utc + timedelta(minutes=20)
     await coord.async_request_refresh()
     await hass.async_block_till_done()
+    # Set inspection_light_until after refresh so flowering refresh does not immediately clear it.
+    coord.stored_state.inspection_light_until = now_utc + timedelta(minutes=10)
 
-    # Attach an active limit & action hint to coord.data.result so Overview & Actuator limit schemas validate.
+    # Patch tick outputs with limits, binary target_hint, conflict, advisor advice, and action hints.
     assert coord.data is not None
     exhaust_act_id = next(
         aid for aid, adp in coord.adapters.items() if adp.role is ActuatorRole.EXHAUST_FAN
@@ -598,12 +842,12 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
         safety_purge_capped=False,
     )
     base_cmds = coord.data.result.planned_commands or coord.data.result.commands
-    has_exhaust_cmd = any(c.role is ActuatorRole.EXHAUST_FAN for c in base_cmds)
     patched_cmds = tuple(
         replace(c, limit=sample_limit) if c.role is ActuatorRole.EXHAUST_FAN else c
         for c in base_cmds
+        if c.role is not ActuatorRole.DEHUMIDIFIER
     )
-    if not has_exhaust_cmd:
+    if not any(c.role is ActuatorRole.EXHAUST_FAN for c in patched_cmds):
         patched_cmds = (
             *patched_cmds,
             ActuatorCommand(
@@ -616,12 +860,25 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
                 limit=sample_limit,
             ),
         )
+    patched_cmds = (
+        *patched_cmds,
+        ActuatorCommand(
+            actuator_id="switch.tent_dehum",
+            role=ActuatorRole.DEHUMIDIFIER,
+            turn_on=True,
+            level_pct=50.0,
+            priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            reason_key="dehumidify_vpd",
+        ),
+    )
     coord.data = replace(
         coord.data,
         result=replace(
             coord.data.result,
             commands=patched_cmds,
             planned_commands=patched_cmds,
+            climate_conflict="cooling_vs_humidifying",
+            advisor_recommendation="Raise exhaust cap slightly to reduce humidity buildup.",
             limited_actuators=(
                 LimitedActuatorSummary(
                     role=ActuatorRole.EXHAUST_FAN,
@@ -639,6 +896,11 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
                     severity="warning",
                     since_utc=now_utc - timedelta(minutes=30),
                 ),
+                ActionHint(
+                    code="check_filter",
+                    severity="info",
+                    since_utc=now_utc - timedelta(minutes=15),
+                ),
             ),
         ),
     )
@@ -647,34 +909,40 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
 async def _validate_primary_and_ai_ws_contracts(
     hass: HomeAssistant,
     name: str,
-    visited: set[type[Any]],
+    coverage: _ContractCoverage,
 ) -> None:
     """Validate SaveAiCheckJournalPayload, all 13 growbox widget WS commands, and FieldGuideConfig."""
-    save_ai_payload = await _call_ws_command(
-        hass,
-        {
-            "id": 78,
-            "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
-            "growbox": name,
-            "text": "Canopy climate looks balanced",
-            "body": "Detailed AI check notes.",
-            "ai_metadata": {
-                "source": "ai",
-                "ai_task_entity": "ai_task.demo",
-                "language": "en",
-                "focus": "climate",
-                "included_sections": ["climate", "light"],
-                "camera_attached": False,
-                "user_photos_attached": 0,
-                "turn_count": 1,
+    with patch_camera_fetch(make_jpeg_bytes()):
+        save_ai_payload = await _call_ws_command(
+            hass,
+            {
+                "id": 78,
+                "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+                "growbox": name,
+                "text": "Canopy climate looks balanced",
+                "body": "Detailed AI check notes.",
+                "attach_camera_snapshot": True,
+                "uploaded_photos": [
+                    base64.b64encode(_PNG_1X1).decode("ascii"),
+                ],
+                "ai_metadata": {
+                    "source": "ai",
+                    "ai_task_entity": "ai_task.demo",
+                    "language": "en",
+                    "focus": "climate",
+                    "included_sections": ["statistics", "irrigation"],
+                    "camera_attached": True,
+                    "user_photos_attached": 1,
+                    "turn_count": 1,
+                },
             },
-        },
-    )
+        )
     assert_matches_typeddict(
         save_ai_payload,
         SaveAiCheckJournalPayload,
         label="save_ai_check_to_journal",
-        visited=visited,
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
     for idx, (ws_type, schema, label) in enumerate(_GROWBOX_WIDGET_WS_CONTRACTS, start=100):
@@ -682,7 +950,13 @@ async def _validate_primary_and_ai_ws_contracts(
             hass,
             {"id": idx, "type": ws_type, "growbox": name, "language": "en"},
         )
-        assert_matches_typeddict(payload, schema, label=label, visited=visited)
+        assert_matches_typeddict(
+            payload,
+            schema,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
 
     lung_climate_payload = await _call_ws_command(
         hass,
@@ -698,19 +972,224 @@ async def _validate_primary_and_ai_ws_contracts(
         lung_climate_payload,
         ClimateTargetsPayload,
         label="climate_targets(lung_room)",
-        visited=visited,
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
     guide = await _call_ws_command(
         hass,
         {"id": 151, "type": WS_TYPE_FIELD_GUIDE_CONFIG, "language": "en"},
     )
-    assert_matches_typeddict(guide, FieldGuideConfig, label="field_guide_config", visited=visited)
+    assert_matches_typeddict(
+        guide,
+        FieldGuideConfig,
+        label="field_guide_config",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+
+async def _validate_secondary_state_ws_contracts(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    name: str,
+    coverage: _ContractCoverage,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Exercise irrigation states, camera dark blocks, shared lung room, and opposite literals."""
+    coord = entry.runtime_data.coordinator
+    now_utc = datetime.now(UTC)
+
+    # 1) Second tent sharing the same Lung Room populates SettingsGroupPayload.shared_tents
+    #    and Autoflower genetics populates HarvestReferenceBasis="total_day" & earlier light shift.
+    hass.states.async_set("sensor.sib_t", "23.5")
+    hass.states.async_set("sensor.sib_h", "55.0")
+    sib_entry = make_growbox_entry(
+        name="Sibling Tent",
+        temp_sensors=("sensor.sib_t",),
+        humidity_sensors=("sensor.sib_h",),
+        genetics_type="autoflower",
+        initial_phase=GrowthPhase.EARLY_FLOWER.value,
+        lights_on_time="08:00:00",
+        options={
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_cam", "label": "Sib Cam"}],
+            CONF_CAMERA_VIEW: "live",
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Grow Room",
+                "unique_id": "sib_grow_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Grow Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+                    }
+                ),
+            }
+        ],
+    )
+    sib_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sib_entry.entry_id)
+    await hass.async_block_till_done()
+
+    sib_coord = sib_entry.runtime_data.coordinator
+    sib_coord.stored_state.counters = replace(
+        sib_coord.stored_state.counters,
+        lights_on_shift=create_lights_on_shift(
+            current_time=time(8, 0),
+            target_time=time(6, 0),
+            max_minutes_per_day=30,
+            now_utc=now_utc,
+        ),
+    )
+    await sib_coord.async_request_refresh()
+    await hass.async_block_till_done()
+
+    for idx, (ws_type, schema, label, box) in enumerate(
+        (
+            (WS_TYPE_SETTINGS_CATALOG, SettingsCatalogPayload, "shared.settings_catalog", name),
+            (WS_TYPE_RUN_OVERVIEW, RunOverviewPayload, "autoflower.run_overview", "Sibling Tent"),
+            (WS_TYPE_LIGHT_CYCLE, LightCyclePayload, "earlier_shift.light_cycle", "Sibling Tent"),
+            (WS_TYPE_CAMERA_OVERVIEW, CameraOverviewPayload, "live_view.camera", "Sibling Tent"),
+        ),
+        start=210,
+    ):
+        payload = await _call_ws_command(
+            hass, {"id": idx, "type": ws_type, "growbox": box, "language": "en"}
+        )
+        assert_matches_typeddict(
+            payload,
+            schema,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+
+    # 2) Exercise CameraCaptureBlockReason ("dark_period_flowering" & "dark_period") and
+    #    TransitionAction ("on") by advancing frozen UTC time into dark windows.
+    assert coord.data is not None and sib_coord.data is not None
+    orig_data = coord.data
+    freezer.move_to("2026-12-20T23:00:00+00:00")
+    for idx, (ws_type, schema, label, box) in enumerate(
+        (
+            (WS_TYPE_CAMERA_OVERVIEW, CameraOverviewPayload, "dark_flower.camera", name),
+            (WS_TYPE_LIGHT_CYCLE, LightCyclePayload, "dark_flower.light_cycle", name),
+        ),
+        start=220,
+    ):
+        payload = await _call_ws_command(
+            hass, {"id": idx, "type": ws_type, "growbox": box, "language": "en"}
+        )
+        assert_matches_typeddict(
+            payload,
+            schema,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+    sib_coord.stored_state.active_phase = GrowthPhase.LATE_VEG
+    freezer.move_to("2026-12-20T05:00:00+00:00")
+    sib_dark_cam = await _call_ws_command(
+        hass,
+        {"id": 222, "type": WS_TYPE_CAMERA_OVERVIEW, "growbox": "Sibling Tent", "language": "en"},
+    )
+    assert_matches_typeddict(
+        sib_dark_cam,
+        CameraOverviewPayload,
+        label="dark_veg.camera",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+    sib_coord.stored_state.active_phase = GrowthPhase.EARLY_FLOWER
+    freezer.move_to("2026-12-20T12:00:00+00:00")
+
+    # 3) Exercise IrrigationZonePayload lifecycle fields (pulsing, soaking, locked, interval,
+    #    advisor recommendation, budget cap, and watchdog cap).
+    zone_id, zone_rt = next(iter(orig_data.irrigation_zones.items()))
+    zone_variants = (
+        (
+            "pulsing_watchdog",
+            replace(zone_rt.config, pulse_seconds=60.0, max_pulse_watchdog_seconds=30.0),
+            replace(
+                zone_rt.result,
+                status=IrrigationZoneStatus.PULSING,
+                next_transition_utc=now_utc + timedelta(seconds=20),
+                advisor_recommendation="Pulse in progress.",
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=20.0,
+                    pulse_started_at=now_utc - timedelta(seconds=10),
+                    pulse_target_seconds=30.0,
+                    last_completed_watering_at=now_utc - timedelta(hours=3),
+                ),
+            ),
+        ),
+        (
+            "soaking_budget",
+            replace(zone_rt.config, pulse_seconds=20.0, daily_max_seconds=30.0),
+            replace(
+                zone_rt.result,
+                status=IrrigationZoneStatus.SOAKING,
+                next_transition_utc=now_utc + timedelta(minutes=25),
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=25.0,
+                    soak_until=now_utc + timedelta(minutes=25),
+                    last_completed_watering_at=now_utc - timedelta(minutes=5),
+                ),
+            ),
+        ),
+        (
+            "locked_interval",
+            replace(zone_rt.config, mode=IrrigationMode.INTERVAL, interval_hours=6.0),
+            replace(
+                zone_rt.result,
+                status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=180.0,
+                    last_completed_watering_at=now_utc - timedelta(hours=2),
+                    locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+                ),
+            ),
+        ),
+        (
+            "idle_interval",
+            replace(zone_rt.config, mode=IrrigationMode.INTERVAL, interval_hours=6.0),
+            replace(
+                zone_rt.result,
+                status=IrrigationZoneStatus.IDLE,
+                state=IrrigationZonePersistentState(
+                    daily_runtime_seconds=20.0,
+                    last_completed_watering_at=now_utc - timedelta(hours=2),
+                ),
+            ),
+        ),
+    )
+    for idx, (variant_label, cfg_override, res_override) in enumerate(zone_variants, start=230):
+        patched_zone = replace(zone_rt, config=cfg_override, result=res_override)
+        coord.data = replace(orig_data, irrigation_zones={zone_id: patched_zone})
+        irr_payload = await _call_ws_command(
+            hass,
+            {
+                "id": idx,
+                "type": WS_TYPE_IRRIGATION_OVERVIEW,
+                "growbox": name,
+                "language": "en",
+            },
+        )
+        assert_matches_typeddict(
+            irr_payload,
+            IrrigationOverviewPayload,
+            label=f"irrigation.{variant_label}",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+    coord.data = orig_data
 
 
 async def _validate_drying_and_unavailable_ws_contracts(
     hass: HomeAssistant,
-    visited: set[type[Any]],
+    coverage: _ContractCoverage,
 ) -> None:
     """Validate drying overview/curing schemas and unavailable-probe ClimateTargetsPayload."""
     hass.states.async_set("sensor.dry_t", "19.0")
@@ -720,6 +1199,7 @@ async def _validate_drying_and_unavailable_ws_contracts(
         temp_sensors=("sensor.dry_t",),
         humidity_sensors=("sensor.dry_h",),
         initial_phase=GrowthPhase.DRYING.value,
+        operating_mode=OperatingMode.AUTOPILOT.value,
     )
     dry_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(dry_entry.entry_id)
@@ -730,13 +1210,19 @@ async def _validate_drying_and_unavailable_ws_contracts(
             (WS_TYPE_GROWBOX_OVERVIEW, GrowboxOverviewPayload, "drying.growbox_overview"),
             (WS_TYPE_CURING_OVERVIEW, CuringOverviewPayload, "drying.curing_overview"),
         ),
-        start=200,
+        start=250,
     ):
         payload = await _call_ws_command(
             hass,
             {"id": idx, "type": ws_type, "growbox": "Drying Tent", "language": "en"},
         )
-        assert_matches_typeddict(payload, schema, label=label, visited=visited)
+        assert_matches_typeddict(
+            payload,
+            schema,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
 
     # Make drying probe unavailable to exercise ClimateTargetsUnavailable.
     hass.states.async_set("sensor.dry_t", "unavailable")
@@ -745,7 +1231,7 @@ async def _validate_drying_and_unavailable_ws_contracts(
     unavailable_payload = await _call_ws_command(
         hass,
         {
-            "id": 202,
+            "id": 252,
             "type": WS_TYPE_CLIMATE_TARGETS,
             "growbox": "Drying Tent",
             "language": "en",
@@ -755,14 +1241,15 @@ async def _validate_drying_and_unavailable_ws_contracts(
         unavailable_payload,
         ClimateTargetsPayload,
         label="drying.climate_targets_unavailable",
-        visited=visited,
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
 
 async def _validate_settings_and_action_ws_contracts(
     hass: HomeAssistant,
     name: str,
-    visited: set[type[Any]],
+    coverage: _ContractCoverage,
 ) -> None:
     """Validate settings update/export/import, AI photo upload, snooze hint, and dashboard WS."""
     upd_res = await _call_ws_command(
@@ -777,7 +1264,11 @@ async def _validate_settings_and_action_ws_contracts(
         },
     )
     assert_matches_typeddict(
-        upd_res, SettingsUpdateResultPayload, label="update_setting", visited=visited
+        upd_res,
+        SettingsUpdateResultPayload,
+        label="update_setting",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
     exp_res = await _call_ws_command(
         hass,
@@ -789,7 +1280,11 @@ async def _validate_settings_and_action_ws_contracts(
         },
     )
     assert_matches_typeddict(
-        exp_res, SettingsExportPayload, label="export_settings", visited=visited
+        exp_res,
+        SettingsExportPayload,
+        label="export_settings",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
     imp_res = await _call_ws_command(
         hass,
@@ -803,7 +1298,11 @@ async def _validate_settings_and_action_ws_contracts(
         },
     )
     assert_matches_typeddict(
-        imp_res, SettingsImportResultPayload, label="import_settings", visited=visited
+        imp_res,
+        SettingsImportResultPayload,
+        label="import_settings",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
     issue_res = await _call_ws_command(
@@ -814,7 +1313,13 @@ async def _validate_settings_and_action_ws_contracts(
             "language": "en",
         },
     )
-    assert_matches_typeddict(issue_res, IssueReportPayload, label="issue_report", visited=visited)
+    assert_matches_typeddict(
+        issue_res,
+        IssueReportPayload,
+        label="issue_report",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
 
     upload_payload = await _call_ws_command(
         hass,
@@ -825,7 +1330,11 @@ async def _validate_settings_and_action_ws_contracts(
         },
     )
     assert_matches_typeddict(
-        upload_payload, AiUploadPhotoPayload, label="ai_upload_photo", visited=visited
+        upload_payload,
+        AiUploadPhotoPayload,
+        label="ai_upload_photo",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
     snooze_payload = await _call_ws_command(
@@ -839,14 +1348,14 @@ async def _validate_settings_and_action_ws_contracts(
             "dismiss": False,
         },
     )
+    assert_json_wire_safe(snooze_payload, label="snooze_action_hint")
     assert snooze_payload == {"ok": True, "code": "open_window_cool", "dismissed": False}
-    assert snooze_payload["ok"] is True
-    assert snooze_payload["dismissed"] is False
 
     dash_payload = await _call_ws_command(
         hass,
         {"id": 80, "type": WS_TYPE_DASHBOARD_CONFIG, "language": "en"},
     )
+    assert_json_wire_safe(dash_payload, label="dashboard_config.full")
     assert isinstance(dash_payload, Mapping)
     assert isinstance(dash_payload.get("views"), list) and len(dash_payload["views"]) >= 1
 
@@ -860,6 +1369,7 @@ async def _validate_settings_and_action_ws_contracts(
             "language": "en",
         },
     )
+    assert_json_wire_safe(view_payload, label="dashboard_config.view")
     assert isinstance(view_payload, Mapping)
     assert isinstance(view_payload.get("sections"), list) and len(view_payload["sections"]) >= 1
 
@@ -874,6 +1384,7 @@ async def _validate_settings_and_action_ws_contracts(
             "language": "en",
         },
     )
+    assert_json_wire_safe(section_payload, label="dashboard_config.section")
     assert isinstance(section_payload, Mapping)
     assert section_payload.get("type") == "grid"
     assert isinstance(section_payload.get("cards"), list) and len(section_payload["cards"]) >= 1
@@ -881,7 +1392,7 @@ async def _validate_settings_and_action_ws_contracts(
 
 async def _validate_not_found_ws_contracts(
     hass: HomeAssistant,
-    visited: set[type[Any]],
+    coverage: _ContractCoverage,
 ) -> None:
     """Validate all 13 growbox widget WS commands return typed not-found payloads."""
     for idx, (ws_type, td, label) in enumerate(_GROWBOX_WIDGET_WS_CONTRACTS, start=300):
@@ -890,11 +1401,62 @@ async def _validate_not_found_ws_contracts(
             {"id": idx, "type": ws_type, "growbox": "Nonexistent Box", "language": "en"},
         )
         assert nf["found"] is False
-        assert_matches_typeddict(nf, td, label=f"{label}(not_found)", visited=visited)
+        assert_matches_typeddict(
+            nf,
+            td,
+            label=f"{label}(not_found)",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
 
 
-async def test_ws_command_registry_and_subscribe_contracts(hass: HomeAssistant) -> None:
-    """All registered WS commands are tracked and every subscribe command emits a typed payload."""
+def _assert_full_schema_coverage(coverage: _ContractCoverage) -> None:
+    """Assert 100% TypedDict, non-None live field, and closed-domain Literal contract coverage."""
+    all_schemas = _all_schema_typeddicts()
+    unvisited = sorted(td.__name__ for td in (all_schemas - coverage.typeddicts))
+    assert not unvisited, (
+        f"{len(unvisited)}/{len(all_schemas)} schema TypedDicts were not validated: {unvisited}"
+    )
+
+    missing_non_none: dict[str, list[str]] = {}
+    for schema_cls in sorted(all_schemas, key=lambda cls: cls.__name__):
+        hints = typing.get_type_hints(schema_cls, include_extras=True)
+        seen = coverage.non_none_fields.get(schema_cls, set())
+        excluded = _CARD_CONFIG_ONLY_FIELDS.get(schema_cls, frozenset())
+        missing = sorted((set(hints) - excluded) - seen)
+        if missing:
+            missing_non_none[schema_cls.__name__] = missing
+    assert not missing_non_none, (
+        f"Live WS schema TypedDict fields were never validated non-None: {missing_non_none}"
+    )
+
+    missing_literals: dict[str, list[Any]] = {}
+    for alias in _EXHAUSTED_LITERAL_ALIASES:
+        expected = _literal_values(alias)
+        seen_vals = coverage.literal_values.get(alias, set())
+        missing = sorted(expected - seen_vals, key=repr)
+        if missing:
+            missing_literals[alias.__name__] = missing
+    assert not missing_literals, (
+        f"Exhausted Literal aliases missed values in live WS payloads: {missing_literals}"
+    )
+
+    unseen_aliases = sorted(
+        alias.__name__
+        for alias in (_all_schema_literal_aliases() - _CARD_CONFIG_ONLY_LITERAL_ALIASES)
+        if not coverage.literal_values.get(alias)
+    )
+    assert not unseen_aliases, (
+        f"Live schema Literal aliases were never validated with any value: {unseen_aliases}"
+    )
+
+
+async def test_ws_command_registry_and_subscribe_contracts(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All registered WS commands match specs, and subscribe initial payloads match one-shot."""
+    monkeypatch.setattr(ws_subscriptions, "_COALESCE_DELAY_SECONDS", 0.0)
     entry = await create_tent(hass, "Subscribe Contract Tent")
     spec_ws_types = {spec.ws_type for spec in WIDGET_COMMAND_SPECS}
     assert set(_WIDGET_SCHEMA_BY_WS_TYPE) == spec_ws_types, (
@@ -915,77 +1477,148 @@ async def test_ws_command_registry_and_subscribe_contracts(hass: HomeAssistant) 
         "Registered kraut_control/* WS commands drifted from contract suite"
     )
 
-    visited: set[type[Any]] = set()
+    coverage = _ContractCoverage()
     for idx, spec in enumerate(WIDGET_COMMAND_SPECS, start=400):
         if spec.subscribe_type is None:
             continue
         schema, label = _WIDGET_SCHEMA_BY_WS_TYPE[spec.ws_type]
-        payload = await _subscribe_ws_initial_payload(
+        oneshot = await _call_ws_command(
             hass,
             {
                 "id": idx,
+                "type": spec.ws_type,
+                "growbox": entry.title,
+                "language": "en",
+            },
+        )
+        assert_matches_typeddict(
+            oneshot,
+            schema,
+            label=f"oneshot.{label}",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+        initial = await _subscribe_ws_initial_payload(
+            hass,
+            {
+                "id": idx + 100,
                 "type": spec.subscribe_type,
                 "growbox": entry.title,
                 "language": "en",
             },
         )
-        assert_matches_typeddict(payload, schema, label=f"subscribe.{label}", visited=visited)
+        assert_matches_typeddict(
+            initial,
+            schema,
+            label=f"subscribe.{label}",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+        assert _without_volatile_clock(initial) == _without_volatile_clock(oneshot), (
+            f"One-shot vs subscribe initial parity drift for {spec.ws_type}"
+        )
+
+    # Verify a live coalesced push after state change still matches its schema and wire safety.
+    handler, schema_fn = hass.data["websocket_api"][
+        next(
+            spec.subscribe_type
+            for spec in WIDGET_COMMAND_SPECS
+            if spec.ws_type == WS_TYPE_GROWBOX_OVERVIEW and spec.subscribe_type is not None
+        )
+    ]
+    conn = FakeWsConnection(is_admin=True, user_id="push-user")
+    handler(
+        hass,
+        _as_ws_conn(conn),
+        schema_fn(
+            {
+                "id": 999,
+                "type": "kraut_control/subscribe_growbox_overview",
+                "growbox": entry.title,
+                "language": "en",
+            }
+        ),
+    )
+    try:
+        await conn.wait_for_messages(1)
+        hass.states.async_set("sensor.t1", "25.8")
+        await entry.runtime_data.coordinator.async_refresh()
+        async_notify_frontend_update(hass, entry_id=entry.entry_id)
+        await conn.wait_for_messages(2)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    finally:
+        unsub = conn.subscriptions.pop(999, None)
+        if unsub is not None:
+            unsub()
+    assert_matches_typeddict(
+        conn.messages[-1]["event"],
+        GrowboxOverviewPayload,
+        label="subscribe.push.growbox_overview",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
 
     assert {
         _WIDGET_SCHEMA_BY_WS_TYPE[spec.ws_type][0]
         for spec in WIDGET_COMMAND_SPECS
         if spec.subscribe_type is not None
-    } <= visited
+    } <= coverage.typeddicts
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_primary_widgets_and_field_guide_contracts(hass: HomeAssistant) -> None:
     """Primary widget WS commands, AI check save, and field guide conform to typed schemas."""
     entry, name = await _setup_rich_contract_tent(hass)
     await _seed_rich_contract_state(hass, entry)
-    visited: set[type[Any]] = set()
-    await _validate_primary_and_ai_ws_contracts(hass, name, visited)
+    coverage = _ContractCoverage()
+    await _validate_primary_and_ai_ws_contracts(hass, name, coverage)
     assert {
         GrowboxOverviewPayload,
         SaveAiCheckJournalPayload,
         FieldGuideConfig,
-    } <= visited
+    } <= coverage.typeddicts
 
 
 async def test_live_ws_drying_unavailable_and_not_found_contracts(hass: HomeAssistant) -> None:
     """Drying, unavailable-probe, and not-found responses conform to typed schemas."""
-    visited: set[type[Any]] = set()
-    await _validate_drying_and_unavailable_ws_contracts(hass, visited)
-    await _validate_not_found_ws_contracts(hass, visited)
-    assert {GrowboxOverviewPayload, CuringOverviewPayload, ClimateTargetsPayload} <= visited
+    coverage = _ContractCoverage()
+    await _validate_drying_and_unavailable_ws_contracts(hass, coverage)
+    await _validate_not_found_ws_contracts(hass, coverage)
+    assert {GrowboxOverviewPayload, CuringOverviewPayload, ClimateTargetsPayload} <= (
+        coverage.typeddicts
+    )
 
 
 async def test_live_ws_settings_upload_and_action_contracts(hass: HomeAssistant) -> None:
     """Settings mutations, photo upload, snooze hint, and dashboard config conform to schemas."""
     entry, name = await _setup_rich_contract_tent(hass)
     await _seed_rich_contract_state(hass, entry)
-    visited: set[type[Any]] = set()
-    await _validate_settings_and_action_ws_contracts(hass, name, visited)
+    coverage = _ContractCoverage()
+    await _validate_settings_and_action_ws_contracts(hass, name, coverage)
     assert {
         SettingsUpdateResultPayload,
         SettingsExportPayload,
         SettingsImportResultPayload,
         AiUploadPhotoPayload,
-    } <= visited
+    } <= coverage.typeddicts
 
 
-async def test_live_ws_builders_cover_all_schema_typeddicts(hass: HomeAssistant) -> None:
-    """Real backend WS commands must recursively satisfy 100% of ``frontend.schemas`` TypedDicts."""
-    visited: set[type[Any]] = set()
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_live_ws_builders_cover_all_schema_typeddicts(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Live WS commands must cover 100% of schema TypedDicts, live non-None fields, & Literals."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-12-20T12:00:00+00:00")
+    coverage = _ContractCoverage()
     entry, name = await _setup_rich_contract_tent(hass)
     await _seed_rich_contract_state(hass, entry)
 
-    await _validate_primary_and_ai_ws_contracts(hass, name, visited)
-    await _validate_drying_and_unavailable_ws_contracts(hass, visited)
-    await _validate_settings_and_action_ws_contracts(hass, name, visited)
-    await _validate_not_found_ws_contracts(hass, visited)
+    await _validate_primary_and_ai_ws_contracts(hass, name, coverage)
+    await _validate_secondary_state_ws_contracts(hass, entry, name, coverage, freezer)
+    await _validate_drying_and_unavailable_ws_contracts(hass, coverage)
+    await _validate_settings_and_action_ws_contracts(hass, name, coverage)
+    await _validate_not_found_ws_contracts(hass, coverage)
 
-    all_schemas = _all_schema_typeddicts()
-    unvisited = sorted(td.__name__ for td in (all_schemas - visited))
-    assert not unvisited, (
-        f"{len(unvisited)}/{len(all_schemas)} schema TypedDicts were not validated: {unvisited}"
-    )
+    _assert_full_schema_coverage(coverage)

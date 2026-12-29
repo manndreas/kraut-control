@@ -625,7 +625,8 @@ async def _async_fetch_raw_statistics(
         )
 
         recorder = get_instance(hass)
-    except Exception:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - Recorder integration may be disabled or absent
+        _LOGGER.debug("Recorder instance unavailable for export statistics: %s", err)
         return None
     if recorder is None:
         return None
@@ -641,7 +642,7 @@ async def _async_fetch_raw_statistics(
             None,
             {"mean", "min", "max", "change"},
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - Recorder DB errors degrade stats cleanly
         _LOGGER.debug("Recorder statistics query unavailable: %s", err)
         return None
 

@@ -688,7 +688,7 @@ async def _async_attach_timelapses_safe(
             ensure_fresh=True,
             timelapse_enabled=timelapse_enabled,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - optional timelapse refresh must not abort ZIP export
         _LOGGER.warning("Export ZIP timelapse refresh failed for %s: %s", growbox_name, err)
         return False
 

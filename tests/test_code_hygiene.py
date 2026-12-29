@@ -1,7 +1,8 @@
-"""Repository-wide code hygiene guards for stale tracking IDs and ADR links."""
+"""Repository-wide code hygiene guards for stale tracking IDs, ADR links, and skipped tests."""
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 from collections.abc import Iterator
@@ -10,8 +11,11 @@ from typing import Final
 
 import pytest
 
-REPO_ROOT: Final = Path(__file__).resolve().parents[3]
-ADRS_DOC_PATH: Final = REPO_ROOT / "docs" / "dev" / "ADRS.md"
+from tests._paths import CUSTOM_COMPONENT_DIR, DOCS_DIR, FRONTEND_DIR, REPO_ROOT
+
+ADRS_DOC_PATH: Final = DOCS_DIR / "dev" / "ADRS.md"
+FRONTEND_TESTS_DIR: Final = FRONTEND_DIR / "tests"
+PYTHON_TESTS_DIR: Final = REPO_ROOT / "tests"
 SELF_PATH: Final = Path(__file__).resolve()
 
 SCAN_ROOTS: Final[tuple[str, ...]] = (
@@ -21,25 +25,25 @@ SCAN_ROOTS: Final[tuple[str, ...]] = (
     "tests",
 )
 EXCLUDED_DIRS: Final[tuple[Path, ...]] = (
-    REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "bundle",
-    REPO_ROOT / "frontend" / "src" / "generated",
+    CUSTOM_COMPONENT_DIR / "frontend" / "bundle",
+    FRONTEND_DIR / "src" / "generated",
 )
 SKIP_DIR_NAMES: Final[frozenset[str]] = frozenset(
     {"__pycache__", "node_modules", ".git", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
 )
 SOURCE_EXTENSIONS: Final[frozenset[str]] = frozenset(
-    {".py", ".ts", ".mts", ".cts", ".mjs", ".cjs", ".js"}
+    {".py", ".pyi", ".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".js", ".jsx"}
 )
 
 STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
-    ("action_plan_id", re.compile(r"\bAP[- ]?\d+\b")),
+    ("action_plan_id", re.compile(r"\bAP[- \t]?\d+\b")),
     ("roadmap_package_id", re.compile(r"\bP1\d\b")),
-    ("priority_ux_bucket", re.compile(r"\bP\d\s*[-–]\s*P\d\s+UX\b", re.IGNORECASE)),
-    ("review_finding_num", re.compile(r"\b(?:Minor|Nit)\s*#\d+\b", re.IGNORECASE)),
+    ("priority_ux_bucket", re.compile(r"\bP\d[ \t]*[-–][ \t]*P\d[ \t]+UX\b", re.IGNORECASE)),
+    ("review_finding_num", re.compile(r"\b(?:Minor|Nit)[ \t]*#\d+\b", re.IGNORECASE)),
     (
         "stale_review_phrasing",
         re.compile(
-            r"(?<![a-z0-9])review(?:[\s_-]+(?:fixes?|hardening|edge[\s_-]+cases?))(?![a-z0-9])",
+            r"(?<![a-z0-9])review(?:[ \t_-]+(?:fixes?|hardening|edge[ \t_-]+cases?))(?![a-z0-9])",
             re.IGNORECASE,
         ),
     ),
@@ -48,48 +52,95 @@ STALE_ID_RULES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     ("tech_debt_id", re.compile(r"\bTD-\d+\b")),
     ("control_gap_id", re.compile(r"\bCG-\d+\b")),
     ("ux_backlog_id", re.compile(r"\bUX-\d+\b")),
-    ("roadmap_slice", re.compile(r"\bSlice[- ]+\d+(?:\.\d+)?\b")),
-    ("roadmap_stage", re.compile(r"\bStages?[- ]+\d+\b")),
-    ("idea_ref", re.compile(r"\bIdea\s*#\d+\b", re.IGNORECASE)),
+    ("roadmap_slice", re.compile(r"\bSlices?[- \t]+\d+(?:\.\d+)?\b")),
+    ("roadmap_stage", re.compile(r"\bStages?[- \t]+\d+(?:\.\d+)?\b")),
+    ("idea_ref", re.compile(r"\bIdea[ \t]*#\d+\b", re.IGNORECASE)),
     # Cap at 1-2 digits so parenthesized 3-/6-digit CSS hex colors like (#282828) stay allowed.
     (
         "paren_backlog_ref",
-        re.compile(r"\(\s*#[1-9]\d?(?:\s*[,/&]\s*#[1-9]\d?|\s+(?:S\d+|Stage\s*\d+))*\s*\)"),
+        re.compile(
+            r"\([ \t]*#[1-9]\d?(?:[ \t]*[,/&][ \t]*#[1-9]\d?|[ \t]+(?:S\d+|Stage[ \t]*\d+))*[ \t]*\)"
+        ),
     ),
-    ("hash_stage_ref", re.compile(r"#\d+\s+(?:Stages?|S\d+)\b")),
+    ("hash_stage_ref", re.compile(r"#\d+[ \t]+(?:Stages?|S\d+)\b")),
     (
         "audit_comment_marker",
-        re.compile(r"(?:^|\s)(?:#|//)\s*(?:\d+\)\s*)?[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\-\s]"),
+        re.compile(
+            r"(?:^|[ \t])(?:#|//)[ \t]*(?:\d+\)[ \t]*)?[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\- \t]",
+            re.MULTILINE,
+        ),
     ),
     # Anchor bare '*' to line start so JSDoc continuation lines match without flagging multiplication.
     (
         "audit_block_comment_marker",
-        re.compile(r"(?:^\s*\*|/\*\*?)\s*(?:\d+\)\s*)?[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\-]"),
+        re.compile(
+            r"(?:^[ \t]*\*|/\*\*?)[ \t]*(?:\d+\)[ \t]*)?[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\-]",
+            re.MULTILINE,
+        ),
     ),
     (
         "audit_paren_marker",
-        re.compile(r"\([HML]\d{1,2}(?:\s*[/,&]\s*[HML]\d{1,2})*\)"),
+        re.compile(r"\([HML]\d{1,2}(?:[ \t]*[/,&][ \t]*[HML]\d{1,2})*\)"),
     ),
     (
         "audit_docstring_marker",
-        re.compile(r'(?:"""|\'\'\')\s*[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\-]'),
+        re.compile(r'(?:"""|\'\'\')[ \t]*[HML]\d{1,2}(?:/[HML]\d{1,2})*\b[:\-]'),
     ),
     (
         "stale_test_name",
         re.compile(
-            r"\bdef\s+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|ap\d+|p1\d|"
-            r"h\d+|m\d+|l\d+|slice\d+|idea\d+|stage\d+|phase\d+|step\d+)_"
+            r"\bdef[ \t]+test_(?:r\d+|cg\d+|td\d+|ux\d+|xb\d+|ap\d+|p1\d|"
+            r"h\d+|m\d+|l\d+|slice\d+|idea\d+|stage\d+|phase\d+|step\d+)(?=[_(])"
         ),
     ),
     (
         "stale_ts_test_title",
-        re.compile(r"""\b(?:describe|test|it)\(\s*["'`](?:[HML]\d+(?:/[HML]\d+)*)\s*:"""),
+        re.compile(
+            r"""\b(?:describe|test|it)(?:\.(?:only|skip|todo|concurrent|sequential|fails))*"""
+            r"""[ \t]*\(\s*["'`](?:[HML]\d+(?:/[HML]\d+)*)[ \t]*:"""
+        ),
     ),
+)
+
+FRONTEND_SKIP_ONLY_RE: Final = re.compile(
+    r"\b(?:(?:describe|test|it|suite|bench)(?:\.[A-Za-z_]\w*)*\.(?:only|skip|todo)"
+    r"|(?:fdescribe|fit|xdescribe|xit))\b[ \t]*\("
 )
 
 ADR_REF_RE: Final = re.compile(r"\bADR-(\d+)\b")
 # Match ADR table rows ("| **ADR-N** |") rather than incidental bold mentions in prose.
 DOCUMENTED_ADR_RE: Final = re.compile(r"^\|\s*\*\*ADR-(\d+)\*\*\s*\|", re.MULTILINE)
+
+
+def _build_combined_pattern(
+    rules: tuple[tuple[str, re.Pattern[str]], ...],
+) -> re.Pattern[str]:
+    """Compile a single fast pre-filter regex matching any rule in ``rules``."""
+    word_bounded: list[str] = []
+    other: list[str] = []
+    for rule_name, pattern in rules:
+        unsupported = pattern.flags & ~(re.IGNORECASE | re.MULTILINE | re.UNICODE)
+        if unsupported:
+            raise ValueError(f"Unsupported regex flags for {rule_name}: {unsupported!r}")
+        expr = pattern.pattern
+        flag_chars = ""
+        if pattern.flags & re.IGNORECASE:
+            flag_chars += "i"
+        if pattern.flags & re.MULTILINE:
+            flag_chars += "m"
+        if expr.startswith(r"\b"):
+            body = expr[2:]
+            word_bounded.append(f"(?{flag_chars}:{body})" if flag_chars else f"(?:{body})")
+        else:
+            other.append(f"(?{flag_chars}:{expr})" if flag_chars else f"(?:{expr})")
+    parts: list[str] = []
+    if word_bounded:
+        parts.append(r"\b(?:" + "|".join(word_bounded) + ")")
+    parts.extend(other)
+    return re.compile("|".join(parts))
+
+
+_COMBINED_STALE_ID_PATTERN: Final = _build_combined_pattern(STALE_ID_RULES)
 
 
 def _is_excluded_dir(path: Path, excluded_dirs: tuple[Path, ...]) -> bool:
@@ -174,17 +225,135 @@ def _parse_documented_adrs(adrs_text: str) -> set[int]:
 
 def _scan_text_for_stale_ids(text: str) -> list[tuple[int, str, str]]:
     """Return ``(line_number, rule_name, stripped_line)`` matches for stale tracking IDs."""
+    if not _COMBINED_STALE_ID_PATTERN.search(text):
+        return []
+
+    lines = text.split("\n")
+    raw_findings: list[tuple[int, int, str, str]] = []
+    seen: set[tuple[int, str]] = set()
+    for rule_idx, (rule_name, pattern) in enumerate(STALE_ID_RULES):
+        for match in pattern.finditer(text):
+            line_idx = text.count("\n", 0, match.end() - 1)
+            line_no = line_idx + 1
+            key = (line_no, rule_name)
+            if key in seen:
+                continue
+            seen.add(key)
+            raw_findings.append((line_no, rule_idx, rule_name, lines[line_idx].strip()))
+
+    raw_findings.sort(key=lambda item: (item[0], item[1]))
+    return [(line_no, rule_name, snippet) for line_no, _, rule_name, snippet in raw_findings]
+
+
+def _scan_frontend_for_skip_or_only(text: str) -> list[tuple[int, str]]:
+    """Return ``(line_number, stripped_line)`` matches for focused or skipped Vitest tests."""
+    if not FRONTEND_SKIP_ONLY_RE.search(text):
+        return []
+    lines = text.split("\n")
+    findings: list[tuple[int, str]] = []
+    seen_lines: set[int] = set()
+    for match in FRONTEND_SKIP_ONLY_RE.finditer(text):
+        line_idx = text.count("\n", 0, match.start())
+        line_no = line_idx + 1
+        if line_no in seen_lines:
+            continue
+        seen_lines.add(line_no)
+        findings.append((line_no, lines[line_idx].strip()))
+    return findings
+
+
+def _dotted_attr_name(node: ast.AST) -> str | None:
+    """Resolve an ``ast.Name`` / ``ast.Attribute`` chain to a dotted string."""
+    parts: list[str] = []
+    current: ast.AST = node
+    while isinstance(current, ast.Attribute):
+        parts.append(current.attr)
+        current = current.value
+    if not isinstance(current, ast.Name):
+        return None
+    parts.append(current.id)
+    return ".".join(reversed(parts))
+
+
+def _has_non_empty_reason_kwarg(call: ast.Call) -> bool:
+    """Return True when ``call`` supplies a non-empty literal string ``reason=...`` keyword."""
+    for kw in call.keywords:
+        if kw.arg == "reason":
+            return (
+                isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+                and bool(kw.value.value.strip())
+            )
+    return False
+
+
+def _has_non_empty_first_str_arg(call: ast.Call) -> bool:
+    """Return True when ``call`` supplies a non-empty literal string positional arg or ``reason``."""
+    if _has_non_empty_reason_kwarg(call):
+        return True
+    if call.args:
+        first = call.args[0]
+        return (
+            isinstance(first, ast.Constant)
+            and isinstance(first.value, str)
+            and bool(first.value.strip())
+        )
+    return False
+
+
+def _classify_pytest_skip_expr(node: ast.AST, *, allow_runtime_calls: bool) -> str | None:
+    """Return a hygiene rule name if ``node`` is a forbidden pytest skip/xfail marker or call."""
+    if isinstance(node, ast.Call):
+        name = _dotted_attr_name(node.func)
+        if name == "pytest.mark.skip" or (allow_runtime_calls and name == "pytest.skip"):
+            return "unconditional_skip"
+        if name in ("pytest.mark.skipif", "pytest.mark.xfail"):
+            return (
+                None
+                if _has_non_empty_reason_kwarg(node)
+                else f"{name.rsplit('.', 1)[-1]}_missing_reason"
+            )
+        if allow_runtime_calls and name == "pytest.xfail":
+            return None if _has_non_empty_first_str_arg(node) else "xfail_missing_reason"
+        return None
+    name = _dotted_attr_name(node)
+    if name == "pytest.mark.skip":
+        return "unconditional_skip"
+    if name in ("pytest.mark.skipif", "pytest.mark.xfail"):
+        return f"{name.rsplit('.', 1)[-1]}_missing_reason"
+    return None
+
+
+def _scan_python_for_skips_and_reasonless_xfail(text: str) -> list[tuple[int, str, str]]:
+    """Return ``(line_no, rule, snippet)`` for unconditional skips or reasonless skipif/xfail."""
+    tree = ast.parse(text)
+    lines = text.splitlines()
     findings: list[tuple[int, str, str]] = []
-    for line_no, line in enumerate(text.splitlines(), 1):
-        for rule_name, pattern in STALE_ID_RULES:
-            if pattern.search(line):
-                findings.append((line_no, rule_name, line.strip()))
+    seen_calls: set[int] = set()
+
+    def _record(lineno: int, rule: str) -> None:
+        snippet = lines[lineno - 1].strip() if 1 <= lineno <= len(lines) else ""
+        findings.append((lineno, rule, snippet))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            for dec in node.decorator_list:
+                if isinstance(dec, ast.Call):
+                    seen_calls.add(id(dec))
+                if (rule := _classify_pytest_skip_expr(dec, allow_runtime_calls=False)) is not None:
+                    _record(dec.lineno, rule)
+        elif isinstance(node, ast.Call) and id(node) not in seen_calls:
+            if (rule := _classify_pytest_skip_expr(node, allow_runtime_calls=True)) is not None:
+                _record(node.lineno, rule)
+
+    findings.sort(key=lambda item: (item[0], item[1]))
     return findings
 
 
 def test_scan_roots_and_excluded_dirs_exist() -> None:
     """Keep configured scan roots, excluded generated dirs, and ADR index valid and non-stale."""
     assert ADRS_DOC_PATH.is_file(), f"Missing ADR index document: {ADRS_DOC_PATH}"
+    assert FRONTEND_TESTS_DIR.is_dir(), f"Missing frontend tests dir: {FRONTEND_TESTS_DIR}"
     for rel_root in SCAN_ROOTS:
         root = REPO_ROOT / rel_root
         assert root.is_dir() and not root.is_symlink(), f"Invalid scan root: {rel_root}"
@@ -205,11 +374,63 @@ def test_no_stale_tracking_ids_in_source_and_tests() -> None:
             violations.append(f"{rel}:{line_no} [{rule_name}] {snippet}")
 
     assert len(scanned_rel_paths) > 100, "Expected to scan the full Python and TypeScript codebase"
+    for rel_root in SCAN_ROOTS:
+        prefix = f"{rel_root}/"
+        assert any(rel.startswith(prefix) for rel in scanned_rel_paths), (
+            f"Expected at least one scanned file under {rel_root!r}"
+        )
     assert "frontend/build.mjs" in scanned_rel_paths
     assert "vitest.config.ts" in scanned_rel_paths
     assert not violations, (
         "Found stale review/backlog/roadmap IDs in code or tests "
         "(remove tracking tags and keep only 'why' comments):\n" + "\n".join(violations)
+    )
+
+
+def test_no_skipped_or_focused_tests_in_frontend_or_python() -> None:
+    """Forbid committed `.skip`/`.only` Vitest calls and unconditional/reasonless pytest skips."""
+    ts_violations: list[str] = []
+    ts_scanned = 0
+    for path in _iter_source_files(
+        repo_root=FRONTEND_DIR,
+        scan_roots=("tests",),
+        excluded_dirs=(),
+        self_path=None,
+        include_root_files=False,
+    ):
+        ts_scanned += 1
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for line_no, snippet in _scan_frontend_for_skip_or_only(text):
+            ts_violations.append(f"{rel}:{line_no} {snippet}")
+
+    assert ts_scanned > 20, f"Expected > 20 frontend test files, found {ts_scanned}"
+    assert not ts_violations, (
+        "Found focused or skipped frontend tests (.only/.skip/.todo/fit/xit):\n"
+        + "\n".join(ts_violations)
+    )
+
+    py_violations: list[str] = []
+    py_scanned = 0
+    for path in _iter_source_files(
+        repo_root=REPO_ROOT,
+        scan_roots=("tests",),
+        excluded_dirs=(),
+        self_path=SELF_PATH,
+        include_root_files=False,
+    ):
+        if path.suffix.lower() != ".py":
+            continue
+        py_scanned += 1
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for line_no, rule_name, snippet in _scan_python_for_skips_and_reasonless_xfail(text):
+            py_violations.append(f"{rel}:{line_no} [{rule_name}] {snippet}")
+
+    assert py_scanned > 50, f"Expected > 50 Python test files, found {py_scanned}"
+    assert not py_violations, (
+        "Found unconditional pytest skips or reasonless skipif/xfail markers:\n"
+        + "\n".join(py_violations)
     )
 
 
@@ -262,8 +483,10 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         ("review_id", "# Regression for R12-06 timeout"),
         ("roadmap_slice", '"""Tests for Slice 2.1 feature."""'),
         ("roadmap_slice", "# Follow-up from Slice-2 cleanup"),
+        ("roadmap_slice", "# Covers Slices 1 and 2"),
         ("roadmap_stage", '"""Verify Stage 1 saturation behavior."""'),
         ("roadmap_stage", "# Past Stage-2 transition hold"),
+        ("roadmap_stage", "# Stages 1.2 rollout"),
         ("idea_ref", '"""Idea #29 harvest assistant."""'),
         ("paren_backlog_ref", 'test("renders harvest card (#37)", () => {});'),
         ("paren_backlog_ref", '"""Pre-cooling (#8 S1)."""'),
@@ -293,9 +516,12 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         ("stale_test_name", "def test_idea25_baz() -> None:"),
         ("stale_test_name", "async def test_phase7_security() -> None:"),
         ("stale_test_name", "def test_step1_alerts() -> None:"),
+        ("stale_test_name", "def test_cg01() -> None:"),
         ("stale_ts_test_title", 'test("H1/M9/M11: inline edit preserves seconds", () => {});'),
         ("stale_ts_test_title", 'it("M12: resets busy flags on switch", () => {});'),
         ("stale_ts_test_title", 'describe("H3: shared photo unlink", () => {});'),
+        ("stale_ts_test_title", 'it.skip("L3: skipped regression title", () => {});'),
+        ("stale_ts_test_title", 'describe.only("H2/M4: audit suite", () => {});'),
     )
     covered_rules = {expected_rule for expected_rule, _ in synthetic_bad_cases}
     assert covered_rules == set(rule_names), (
@@ -314,6 +540,27 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
     assert [rule for _, rule, _ in _scan_text_for_stale_ids("#5 S2: override")] == [
         "hash_stage_ref"
     ]
+
+    # Verify multiline TypeScript title detection, CRLF handling, and per-line deduplication.
+    multiline_sample = (
+        'describe("suite", () => {\n'
+        "  it(\n"
+        '    "H1/M4: wrapped title across lines",\n'
+        "    () => {},\n"
+        "  );\n"
+        "});\n"
+        "// TD-1 and TD-2 on the same line\n"
+    )
+    assert _scan_text_for_stale_ids(multiline_sample) == [
+        (3, "stale_ts_test_title", '"H1/M4: wrapped title across lines",'),
+        (7, "tech_debt_id", "// TD-1 and TD-2 on the same line"),
+    ]
+    assert _scan_text_for_stale_ids("ok\r\n// TD-14\r\n") == [
+        (2, "tech_debt_id", "// TD-14"),
+    ]
+
+    with pytest.raises(ValueError, match="Unsupported regex flags"):
+        _build_combined_pattern((("bad", re.compile("abc", re.DOTALL)),))
 
     valid_lines = [
         "# See ADR-1 and ADR-15 for architecture rationale.",
@@ -337,6 +584,9 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
         'default_name = "Durchgang #4"',
         "# Phase 1: read sensors and build snapshot",
         "# Phase 4b: dispatch room commands",
+        "# handle minor\n#1. first step",
+        "# consider idea\n#2. follow-up note",
+        "# take a Slice\n1 + 1",
     ]
     for sample in valid_lines:
         matches = _scan_text_for_stale_ids(sample)
@@ -344,6 +594,70 @@ def test_stale_id_scanner_rejects_tracking_tags_and_allows_valid_strings() -> No
 
     paren_pattern = dict(STALE_ID_RULES)["paren_backlog_ref"]
     assert paren_pattern.search("(#1" + " S9" * 100 + "!") is None
+
+
+def test_skip_and_only_scanners_catch_disabled_tests_and_allow_valid_code() -> None:
+    """Verify frontend `.skip`/`.only` and Python skip/xfail scanners catch synthetic violations."""
+    bad_ts = (
+        'describe.only("focused", () => {});\n'
+        'it.skip("skipped", () => {});\n'
+        'test.concurrent.only("focused concurrent", () => {});\n'
+        'test.todo("unfinished");\n'
+        'fit("focused alias", () => {});\n'
+        'xit("skipped alias", () => {});\n'
+    )
+    assert [line for line, _ in _scan_frontend_for_skip_or_only(bad_ts)] == [1, 2, 3, 4, 5, 6]
+
+    valid_ts = (
+        'describe("normal", () => {\n'
+        '  test("runs cleanly", () => {\n'
+        '    const cfg = { skip: true, only: ["a"] };\n'
+        "    expect(cfg.skip).toBe(true);\n"
+        "  });\n"
+        "});\n"
+    )
+    assert _scan_frontend_for_skip_or_only(valid_ts) == []
+
+    bad_py = (
+        "import pytest\n"
+        "@pytest.mark.skip\n"
+        "def test_a(): pass\n"
+        '@pytest.mark.skip(reason="still unconditional")\n'
+        "def test_b(): pass\n"
+        "@pytest.mark.skipif(True)\n"
+        "def test_c(): pass\n"
+        '@pytest.mark.xfail(reason="   ")\n'
+        "def test_d(): pass\n"
+        "@pytest.mark.xfail\n"
+        "def test_e(): pass\n"
+        "def test_f():\n"
+        '    pytest.skip("inline")\n'
+        "    pytest.xfail()\n"
+    )
+    assert [
+        (line, rule) for line, rule, _ in _scan_python_for_skips_and_reasonless_xfail(bad_py)
+    ] == [
+        (2, "unconditional_skip"),
+        (4, "unconditional_skip"),
+        (6, "skipif_missing_reason"),
+        (8, "xfail_missing_reason"),
+        (10, "xfail_missing_reason"),
+        (13, "unconditional_skip"),
+        (14, "xfail_missing_reason"),
+    ]
+
+    valid_py = (
+        "import sys\n"
+        "import pytest\n"
+        '@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX symlinks")\n'
+        "def test_posix_only(): pass\n"
+        '@pytest.mark.xfail(reason="upstream bug #123")\n'
+        "def test_documented_xfail(): pass\n"
+        "def test_string_mentions():\n"
+        '    msg = "@pytest.mark.skip and pytest.skip() in a string"\n'
+        "    assert msg\n"
+    )
+    assert _scan_python_for_skips_and_reasonless_xfail(valid_py) == []
 
 
 def test_iter_source_files_prunes_skipped_excluded_and_symlinks(tmp_path: Path) -> None:

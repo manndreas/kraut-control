@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import sys
-from pathlib import Path
 from types import MappingProxyType, ModuleType
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock, patch
@@ -15,14 +14,14 @@ from homeassistant import config_entries, loader
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import AbortFlow, FlowResultType
 
+from tests._paths import TOOLS_DIR
+
 if TYPE_CHECKING:
     from tools.demo_config.fixtures.demo_ai_task.config_flow import DemoAITaskConfigFlow
 
 _DOMAIN = "demo_ai_task"
 _PKG_NAME = "tools.demo_config.fixtures.demo_ai_task"
-_FIXTURE_DIR = (
-    Path(__file__).resolve().parents[3] / "tools" / "demo_config" / "fixtures" / "demo_ai_task"
-)
+_FIXTURE_DIR = TOOLS_DIR / "demo_config" / "fixtures" / "demo_ai_task"
 
 
 def _load_fixture_modules() -> tuple[ModuleType, ModuleType, type[DemoAITaskConfigFlow]]:

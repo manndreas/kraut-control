@@ -485,7 +485,7 @@ async def _async_capture_ephemeral_camera_frames(
                 raw_bytes,
                 remaining_bytes=remaining,
             )
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001 - skip bad camera frame without aborting AI
             _LOGGER.debug("Skipping AI camera frame %s: %s", cam.entity_id, err)
             continue
         if jpeg_bytes is None:

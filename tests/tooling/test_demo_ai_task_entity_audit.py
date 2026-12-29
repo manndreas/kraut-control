@@ -53,14 +53,14 @@ from custom_components.kraut_control.engine.psychrometrics import (
     compute_psychrometrics,
     evaluate_ventilation_feasibility,
 )
+from tests._paths import TOOLS_DIR
 from tools import capture_screenshots as cs
 
 _LOGGER: Final = logging.getLogger(__name__)
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 _DEMO_AI_TASK_PATH: Final[Path] = (
-    _REPO_ROOT / "tools" / "demo_config" / "fixtures" / "demo_ai_task" / "ai_task.py"
+    TOOLS_DIR / "demo_config" / "fixtures" / "demo_ai_task" / "ai_task.py"
 )
-_DEMO_CONFIG_YAML_PATH: Final[Path] = _REPO_ROOT / "tools" / "demo_config" / "configuration.yaml"
+_DEMO_CONFIG_YAML_PATH: Final[Path] = TOOLS_DIR / "demo_config" / "configuration.yaml"
 _FIXTURE_MODULE_NAME: Final[str] = "_kraut_demo_ai_task_fixture_ai_task"
 
 # Optional Home Assistant conversation integration packages are installed on-demand at runtime

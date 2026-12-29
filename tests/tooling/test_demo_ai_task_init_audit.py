@@ -6,7 +6,6 @@ import importlib.util
 import json
 import sys
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Protocol, cast
 from unittest.mock import AsyncMock, patch
 
@@ -23,9 +22,9 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-_FIXTURE_DIR = (
-    Path(__file__).resolve().parents[3] / "tools" / "demo_config" / "fixtures" / "demo_ai_task"
-)
+from tests._paths import TOOLS_DIR
+
+_FIXTURE_DIR = TOOLS_DIR / "demo_config" / "fixtures" / "demo_ai_task"
 _FIXTURE_INIT_PATH = _FIXTURE_DIR / "__init__.py"
 _FIXTURE_MANIFEST_PATH = _FIXTURE_DIR / "manifest.json"
 

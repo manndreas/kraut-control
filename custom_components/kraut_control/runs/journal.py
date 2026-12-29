@@ -268,7 +268,7 @@ async def _async_backfill_from_statistics(
                     if val is not None:
                         found[key] = val
                         missing.pop(key, None)
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - optional Recorder LTS backfill may fail
         _LOGGER.debug("Recorder statistics backfill unavailable: %s", err)
 
 
@@ -305,7 +305,8 @@ async def async_backfill_climate_context(
         from homeassistant.components.recorder import get_instance
 
         recorder = get_instance(hass)
-    except Exception:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - Recorder integration may be disabled or absent
+        _LOGGER.debug("Recorder instance unavailable for climate backfill: %s", err)
         return None, None, None
     if recorder is None:
         return None, None, None
@@ -334,7 +335,7 @@ async def async_backfill_climate_context(
                 val = _pick_closest_history_value(raw_hist.get(eid) or (), target)
                 if val is not None:
                     found[key] = val
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - Recorder history failure falls back to LTS
         _LOGGER.debug("Recorder history backfill unavailable: %s", err)
 
     # 2) Long-Term Statistics fallback for metrics outside raw history retention

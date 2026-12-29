@@ -14,8 +14,9 @@ from awesomeversion import AwesomeVersion, AwesomeVersionStrategy
 from homeassistant import loader
 from homeassistant.core import HomeAssistant
 
-REPO_ROOT: Final = Path(__file__).resolve().parents[3]
-FIXTURE_DIR: Final = REPO_ROOT / "tools" / "demo_config" / "fixtures" / "demo_ai_task"
+from tests._paths import TOOLS_DIR
+
+FIXTURE_DIR: Final = TOOLS_DIR / "demo_config" / "fixtures" / "demo_ai_task"
 MANIFEST_PATH: Final = FIXTURE_DIR / "manifest.json"
 
 DOMAIN_RE: Final = re.compile(r"^[a-z0-9_]+$")

@@ -41,6 +41,8 @@ from custom_components.kraut_control.flows.selectors import (
     select_field,
 )
 
+from ._helpers import async_noop_listener
+
 
 def _default_value(marker: vol.Required | vol.Optional) -> Any:
     """Return the evaluated default of a Probatio marker."""
@@ -207,10 +209,7 @@ def test_finish_reconfigure_for_config_flow_loaded_and_unloaded() -> None:
         },
     )
 
-    async def _noop_listener(*_args: Any) -> None:
-        return None
-
-    entry.add_update_listener(_noop_listener)
+    entry.add_update_listener(async_noop_listener)
     res_loaded = finish_reconfigure(
         flow,
         entry,
@@ -264,10 +263,7 @@ def test_finish_reconfigure_for_subentry_flow_loaded_and_unloaded() -> None:
         },
     )
 
-    async def _noop_listener(*_args: Any) -> None:
-        return None
-
-    entry.add_update_listener(_noop_listener)
+    entry.add_update_listener(async_noop_listener)
     res_loaded = finish_reconfigure(
         flow,
         entry,

@@ -2817,7 +2817,7 @@ def test_graded_equipment_fixtures_match_kraut_control_schemas_and_demo_yaml() -
     assert cs.DEBUG_FIXTURE_PRESET_NAMES == ("minimal", "basic", "degraded", "full")
 
     # Extract declared entity IDs from tools/demo_config/configuration.yaml.
-    from tests.components.kraut_control.test_demo_config_yaml_audit import (
+    from tests.tooling.test_demo_config_yaml_audit import (
         _declared_entities,
         _load_demo_config,
     )

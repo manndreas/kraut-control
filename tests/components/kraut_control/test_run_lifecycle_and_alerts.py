@@ -73,6 +73,7 @@ from custom_components.kraut_control.trigger import (
 )
 
 from ._helpers import (
+    async_noop_service,
     create_tent,
     expire_startup_grace,
     make_growbox_entry,
@@ -815,9 +816,6 @@ async def _setup_blueprint_alert_tent(
     async def _on_notify(call: ServiceCall) -> None:
         notify_calls.append(dict(call.data))
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     hass.services.async_register("persistent_notification", "create", _on_persistent)
     hass.services.async_register("notify", "send_message", _on_notify)
     for dom, srvs in (
@@ -828,7 +826,7 @@ async def _setup_blueprint_alert_tent(
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     hass.states.async_set("sensor.bp_t", "24.0")
     hass.states.async_set("sensor.bp_h", "55.0")

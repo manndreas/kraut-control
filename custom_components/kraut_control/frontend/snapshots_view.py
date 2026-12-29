@@ -381,7 +381,7 @@ async def _async_ensure_timelapse_safe(
             snapshot_rel_paths=snapshot_rel_paths,
             output_rel_path=output_rel_path,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - optional timelapse refresh must not 500 view
         _LOGGER.warning(
             "On-demand timelapse refresh failed for %s (%s): %s",
             run_id,

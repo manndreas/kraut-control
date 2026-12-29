@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Final, override
 
@@ -55,6 +56,8 @@ _JPEG_MAGIC: Final = b"\xff\xd8\xff"
 _PNG_MAGIC: Final = b"\x89PNG\r\n\x1a\n"
 _RIFF_MAGIC: Final = b"RIFF"
 _WEBP_MAGIC: Final = b"WEBP"
+# Module-level clock hook so tests can control monotonic expiry without patching global time.
+_monotonic: Callable[[], float] = time.monotonic
 
 
 @dataclass(slots=True)
@@ -146,7 +149,7 @@ def purge_expired_ephemeral_photos(hass: HomeAssistant, *, now: float | None = N
     store = hass.data.get(_STORE_KEY)
     if not store:
         return 0
-    ts = float(now) if is_finite_number(now) else time.monotonic()
+    ts = float(now) if is_finite_number(now) else _monotonic()
     expired = [
         tok
         for tok, item in store.items()
@@ -190,7 +193,7 @@ def store_ephemeral_ai_photo(
         token = _generate_unique_token(hass.data.get(_STORE_KEY))
         return (f"{AI_UPLOAD_MEDIA_SOURCE_PREFIX}{token}", mime_type)
 
-    now = time.monotonic()
+    now = _monotonic()
     purge_expired_ephemeral_photos(hass, now=now)
     store = _photo_store(hass)
     normalized_owner = opt_str(owner_id)
