@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
@@ -14,19 +16,39 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .adapters import (
     HardwareAdapter,
     ManualOverrideTracker,
     build_tent_adapters,
 )
-from .coercion import ensure_utc, opt_float, safe_enum, safe_int
+from .cameras import normalize_tent_cameras
+from .coercion import (
+    clamp_finite_float,
+    ensure_utc,
+    opt_float,
+    opt_str,
+    safe_enum,
+    safe_float,
+    safe_int,
+    strict_finite_float,
+)
 from .const import (
+    CONF_CO2_SENSOR,
     CONF_INITIAL_PHASE,
+    CONF_LEAK_SENSOR,
     CONF_MANUAL_HOLD_MINUTES,
+    CONF_MIN_DIM_PERCENT,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_TENT_CAMERAS,
+    CONF_TENT_DOOR_SENSOR,
     DEFAULT_MANUAL_HOLD_MINUTES,
+    DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_PHASE_DAY,
     DEFAULT_SETUP_OVERRIDE_SETTLE_SECONDS,
     DOMAIN,
@@ -49,7 +71,7 @@ from .persistence import (
 )
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
-from .settings_catalog import get_numeric_bounds
+from .settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY, get_numeric_bounds
 
 __all__ = [
     "CONFIG_SCHEMA",
@@ -73,6 +95,124 @@ PLATFORMS: Final[tuple[Platform, ...]] = (
     Platform.BUTTON,
     Platform.CLIMATE,
 )
+
+# Options whose changes refresh the sidebar dashboard without tearing down entities.
+_SIDEBAR_SYNC_OPTION_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        CONF_TENT_CAMERAS,
+        *(
+            key
+            for key, defn in SETTING_DEFINITIONS_BY_OPTION_KEY.items()
+            if defn.value_spec is not None and defn.value_spec.sync_sidebar
+        ),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _SetupSnapshot:
+    """Structural config-entry fingerprint that requires a full entry reload on change."""
+
+    title: str
+    data: dict[str, object]
+    subentries: dict[str, tuple[str, str, dict[str, object]]]
+    manual_hold_minutes: float
+    min_dim_percent: float
+    power_sensor: str | None
+    tent_door_sensor: str | None
+    leak_sensor: str | None
+    co2_sensor: str | None
+    ppfd_sensor: str | None
+    has_calibrated_nominal_ppfd: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _EntrySnapshots:
+    """Cached structural and sidebar-sync snapshots for a loaded config entry."""
+
+    setup: _SetupSnapshot
+    sidebar: dict[str, object]
+
+
+_ENTRY_SNAPSHOTS_KEY: Final[HassKey[dict[str, _EntrySnapshots]]] = HassKey(
+    "kraut_control_entry_snapshots"
+)
+
+
+def _entry_snapshots(hass: HomeAssistant) -> dict[str, _EntrySnapshots]:
+    """Return or initialize the per-instance config-entry snapshot registry."""
+    snapshots = hass.data.get(_ENTRY_SNAPSHOTS_KEY)
+    if snapshots is None:
+        snapshots = {}
+        hass.data[_ENTRY_SNAPSHOTS_KEY] = snapshots
+    return snapshots
+
+
+def _setup_snapshot(entry: ConfigEntry[Any]) -> _SetupSnapshot:
+    """Return the structural inputs setup, adapters, listeners, and platforms depend on."""
+    opts = entry.options
+    nominal_ppfd = strict_finite_float(opts.get(CONF_NOMINAL_PPFD_UMOL))
+    # Normalize structural defaults so saving an OptionsFlow with untouched defaults never
+    # triggers a spurious reload when an omitted key is materialized at its default value.
+    return _SetupSnapshot(
+        title=entry.title,
+        data=copy.deepcopy(dict(entry.data)),
+        subentries={
+            sub_id: (sub.subentry_type, sub.title, copy.deepcopy(dict(sub.data)))
+            for sub_id, sub in sorted(entry.subentries.items())
+        },
+        manual_hold_minutes=_resolve_manual_hold_minutes(opts.get(CONF_MANUAL_HOLD_MINUTES)),
+        min_dim_percent=clamp_finite_float(
+            safe_float(opts.get(CONF_MIN_DIM_PERCENT), DEFAULT_MIN_DIM_PERCENT),
+            minimum=0.0,
+            maximum=100.0,
+        ),
+        power_sensor=opt_str(opts.get(CONF_POWER_SENSOR)),
+        tent_door_sensor=opt_str(opts.get(CONF_TENT_DOOR_SENSOR)),
+        leak_sensor=opt_str(opts.get(CONF_LEAK_SENSOR)),
+        co2_sensor=opt_str(opts.get(CONF_CO2_SENSOR)),
+        ppfd_sensor=opt_str(opts.get(CONF_PPFD_SENSOR)),
+        has_calibrated_nominal_ppfd=nominal_ppfd is not None and nominal_ppfd > 0.0,
+    )
+
+
+def _sidebar_snapshot(entry: ConfigEntry[Any]) -> dict[str, object]:
+    """Return normalized values of live options that affect the sidebar dashboard layout."""
+    opts = entry.options
+    snapshot: dict[str, object] = {}
+    for key in _SIDEBAR_SYNC_OPTION_KEYS:
+        if key == CONF_TENT_CAMERAS:
+            snapshot[key] = normalize_tent_cameras(opts.get(CONF_TENT_CAMERAS))
+            continue
+        defn = SETTING_DEFINITIONS_BY_OPTION_KEY[key]
+        assert defn.value_spec is not None
+        raw = opts.get(key, defn.value_spec.default)
+        if defn.value_spec.value_type == "number":
+            snapshot[key] = safe_float(raw, float(defn.value_spec.default)) + 0.0
+        else:
+            snapshot[key] = copy.deepcopy(raw)
+    return snapshot
+
+
+def _store_entry_snapshots(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    setup: _SetupSnapshot | None = None,
+    sidebar: dict[str, object] | None = None,
+) -> None:
+    """Record the latest structural and sidebar snapshots for ``entry``."""
+    _entry_snapshots(hass)[entry.entry_id] = _EntrySnapshots(
+        setup=_setup_snapshot(entry) if setup is None else setup,
+        sidebar=_sidebar_snapshot(entry) if sidebar is None else sidebar,
+    )
+
+
+def _clear_entry_snapshots(hass: HomeAssistant, entry_id: str) -> None:
+    """Drop cached snapshots for ``entry_id`` on unload, failed setup, or removal."""
+    snapshots = hass.data.get(_ENTRY_SNAPSHOTS_KEY)
+    if snapshots is not None:
+        snapshots.pop(entry_id, None)
 
 
 def _get_runtime_data[T](entry: ConfigEntry[T]) -> KrautControlRuntimeData | None:
@@ -274,6 +414,7 @@ async def _async_cleanup_failed_setup(
         )
     if hasattr(entry, "runtime_data"):
         delattr(entry, "runtime_data")
+    _clear_entry_snapshots(hass, entry.entry_id)
     try:
         await async_sync_sidebar_dashboard(hass)
     except Exception:
@@ -368,6 +509,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: KrautControlConfigEntry)
         await async_sync_sidebar_dashboard(hass)
         # Broadcast globally so sibling growbox cards pick up sidebar/guide/path changes too.
         async_notify_frontend_update(hass, topic="config")
+        # Snapshot right before registering the listener so setup mutations are captured.
+        _store_entry_snapshots(hass, entry)
         # Register reload listener last so setup mutations cannot trigger a reload.
         entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     except BaseException:
@@ -386,6 +529,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
     """Unload a KrautControl ConfigEntry and clean up active listeners."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        _clear_entry_snapshots(hass, entry.entry_id)
         runtime_data = _get_runtime_data(entry)
         if runtime_data is not None:
             await _async_teardown_runtime(
@@ -404,6 +548,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry
 
 async def async_remove_entry[T](hass: HomeAssistant, entry: ConfigEntry[T]) -> None:
     """Remove persisted growbox storage and repair issues when a ConfigEntry is deleted."""
+    _clear_entry_snapshots(hass, entry.entry_id)
     delete_entry_repair_issues(hass, entry.entry_id)
     await KrautControlStore(hass, entry.entry_id).async_remove()
     await async_sync_sidebar_dashboard(hass, removing_entry_id=entry.entry_id)
@@ -411,11 +556,41 @@ async def async_remove_entry[T](hass: HomeAssistant, entry: ConfigEntry[T]) -> N
 
 
 async def _async_reload_entry(hass: HomeAssistant, entry: KrautControlConfigEntry) -> None:
-    """Reload a growbox ConfigEntry unless an in-place CONFIG entity already handled it."""
+    """Apply live option edits in place, or reload when structural entry config changed."""
     runtime_data = _get_runtime_data(entry)
-    if runtime_data is not None and (
-        runtime_data.coordinator.is_unloading
-        or runtime_data.coordinator.consume_reload_suppression()
-    ):
+    if runtime_data is None:
+        await hass.config_entries.async_reload(entry.entry_id)
         return
+
+    coordinator = runtime_data.coordinator
+    if coordinator.is_unloading:
+        return
+
+    snapshots = _entry_snapshots(hass)
+    if coordinator.consume_reload_suppression():
+        # Keep the stored baseline aligned after suppressed in-place data/subentry updates so
+        # a later non-structural OptionsFlow edit does not see a stale structural diff.
+        if entry.entry_id in snapshots:
+            _store_entry_snapshots(hass, entry)
+        return
+
+    prev = snapshots.get(entry.entry_id)
+    current_setup = _setup_snapshot(entry)
+    if prev is not None and current_setup == prev.setup:
+        current_sidebar = _sidebar_snapshot(entry)
+        sidebar_changed = current_sidebar != prev.sidebar
+        _store_entry_snapshots(hass, entry, setup=current_setup, sidebar=current_sidebar)
+        coordinator.bump_state_revision()
+        await coordinator.async_refresh()
+        if coordinator.is_unloading:
+            return
+        if sidebar_changed:
+            await async_sync_sidebar_dashboard(hass)
+        async_notify_frontend_update(
+            hass,
+            entry_id=None if sidebar_changed else entry.entry_id,
+            topic="config",
+        )
+        return
+
     await hass.config_entries.async_reload(entry.entry_id)

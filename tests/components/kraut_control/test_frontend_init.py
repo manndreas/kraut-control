@@ -600,3 +600,49 @@ async def test_export_cleanup_serializes_concurrent_setups_and_recovers(
     assert results[1] is None
     assert cancel_retry_spy.await_count == 2
     assert hass.data.get(frontend_init._EXPORT_CLEANUP_DONE_KEY) is True
+
+
+async def test_lifecycle_listener_coalesces_burst_suppresses_reload_and_cancels_on_stop(
+    hass: HomeAssistant,
+) -> None:
+    """Lifecycle listener debounces burst signals by one tick and cancels pending handle on stop."""
+    with (
+        patch.object(frontend_init, "async_register_static_assets", new=AsyncMock()),
+        patch.object(
+            frontend_init, "async_cleanup_stale_export_temp_files", new=AsyncMock(return_value=0)
+        ),
+        patch.object(frontend_init, "async_sync_sidebar_dashboard", new=AsyncMock()) as sync_mock,
+    ):
+        await async_setup_frontend(hass)
+
+        entry_a = _make_kc_entry(hass, entry_id="burst_a", state=ConfigEntryState.LOADED)
+        entry_b = _make_kc_entry(hass, entry_id="burst_b", state=ConfigEntryState.LOADED)
+
+        # 1) Synchronous burst across multiple entries coalesces into a single sidebar sync.
+        entry_a.mock_state(hass, ConfigEntryState.NOT_LOADED)
+        entry_b.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+        entry_a.mock_state(hass, ConfigEntryState.SETUP_RETRY)
+        await hass.async_block_till_done()
+        sync_mock.assert_awaited_once_with(hass)
+
+        # 2) Same-turn reload (NOT_LOADED -> SETUP_IN_PROGRESS) skips sidebar sync completely.
+        sync_mock.reset_mock()
+        entry_a.mock_state(hass, ConfigEntryState.NOT_LOADED)
+        entry_a.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+        await hass.async_block_till_done()
+        sync_mock.assert_not_awaited()
+
+        # 3) Entering CoreState.stopping before the deferred tick runs suppresses the flush.
+        entry_a.mock_state(hass, ConfigEntryState.NOT_LOADED)
+        hass.set_state(CoreState.stopping)
+        try:
+            await hass.async_block_till_done()
+        finally:
+            hass.set_state(CoreState.running)
+        sync_mock.assert_not_awaited()
+
+        # 4) EVENT_HOMEASSISTANT_STOP cancels a queued call_soon handle synchronously.
+        entry_a.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+        await hass.async_block_till_done()
+        sync_mock.assert_not_awaited()

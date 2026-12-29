@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -126,26 +126,58 @@ def _register_ws_commands_once(hass: HomeAssistant) -> None:
 
 
 def _register_lifecycle_listener(hass: HomeAssistant) -> None:
-    """Sync the sidebar dashboard whenever a KrautControl entry enters a non-running state."""
+    """Sync the sidebar dashboard once a KrautControl entry settles into a non-running state."""
     if hass.data.get(_LIFECYCLE_LISTENER_KEY):
         return
 
+    pending_handle: asyncio.Handle | None = None
+    pending_entries: dict[str, ConfigEntry[Any]] = {}
+
+    @callback
+    def _flush_sidebar_sync() -> None:
+        nonlocal pending_handle
+        pending_handle = None
+        entries = list(pending_entries.values())
+        pending_entries.clear()
+        if hass.is_stopping or not any(entry.state in _UNLOADED_SYNC_STATES for entry in entries):
+            return
+        _ = hass.async_create_task(
+            async_sync_sidebar_dashboard(hass),
+            name=f"{DOMAIN}_sidebar_sync",
+        )
+
     @callback
     def _on_config_entry_changed[T](change: ConfigEntryChange, entry: ConfigEntry[T]) -> None:
-        if hass.is_stopping or entry.domain != DOMAIN:
+        nonlocal pending_handle
+        if (
+            hass.is_stopping
+            or entry.domain != DOMAIN
+            or change is not ConfigEntryChange.UPDATED
+            or entry.state not in _UNLOADED_SYNC_STATES
+        ):
             return
-        if change is ConfigEntryChange.UPDATED and entry.state in _UNLOADED_SYNC_STATES:
-            _ = hass.async_create_task(
-                async_sync_sidebar_dashboard(hass),
-                name=f"{DOMAIN}_sidebar_sync",
-            )
+        # Defer by one loop tick so a reload (NOT_LOADED -> SETUP_IN_PROGRESS in the same
+        # turn) does not tear down and flicker the sidebar panel mid-reload.
+        pending_entries[entry.entry_id] = entry
+        if pending_handle is None:
+            pending_handle = hass.loop.call_soon(_flush_sidebar_sync)
 
-    unsub = async_dispatcher_connect(
+    unsub_dispatcher = async_dispatcher_connect(
         hass,
         SIGNAL_CONFIG_ENTRY_CHANGED,
         _on_config_entry_changed,
     )
-    _bind_stop_cleanup(hass, _LIFECYCLE_LISTENER_KEY, unsub)
+
+    @callback
+    def _unsub() -> None:
+        nonlocal pending_handle
+        if pending_handle is not None:
+            pending_handle.cancel()
+            pending_handle = None
+        pending_entries.clear()
+        unsub_dispatcher()
+
+    _bind_stop_cleanup(hass, _LIFECYCLE_LISTENER_KEY, _unsub)
 
 
 def _register_entity_registry_sync_once(hass: HomeAssistant) -> None:

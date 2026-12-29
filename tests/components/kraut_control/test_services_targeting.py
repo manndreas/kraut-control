@@ -543,11 +543,31 @@ async def test_resolve_target_coordinators_all_target_fields_excludes_and_orderi
     loaded = _loaded_coordinators(hass)
     assert (
         _match_target_entries(
+            hass,
             {"device_id": 123, "entity_id": {"bad": "mapping"}},
-            area_reg=area_reg,
             dev_reg=dev_reg,
             ent_reg=ent_reg,
             loaded=loaded,
         )
         == set()
     )
+
+    # Native TargetSelection expands entity groups and keeps config/diagnostic entities
+    # included during indirect area targeting (primary_entities_only=False).
+    hass.states.async_set(
+        "group.grow_tents",
+        "on",
+        {"entity_id": [status_z_eid, status_a_eid]},
+    )
+    by_group = _resolve_target_coordinators(hass, _call(hass, {"entity_id": "group.grow_tents"}))
+    assert [c.entry.entry_id for c in by_group] == [tent_a.entry_id, tent_z.entry_id]
+
+    area_cfg_only = area_reg.async_create("Config Entity Room")
+    cfg_ent = next(
+        ent
+        for ent in er.async_entries_for_config_entry(ent_reg, tent_z.entry_id)
+        if ent.entity_category is not None
+    )
+    ent_reg.async_update_entity(cfg_ent.entity_id, area_id=area_cfg_only.id)
+    by_cfg_area = _resolve_target_coordinators(hass, _call(hass, {"area_id": area_cfg_only.id}))
+    assert [c.entry.entry_id for c in by_cfg_area] == [tent_z.entry_id]

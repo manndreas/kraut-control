@@ -12,11 +12,15 @@ import sys
 import tomllib
 import types
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, get_args
 
+import homeassistant.components as ha_components
+import homeassistant.generated as ha_generated
 import pytest
 from annotatedyaml.loader import PythonSafeLoader
+from homeassistant import loader as ha_loader
 from homeassistant.core import HomeAssistant
+from homeassistant.generated.entity_platforms import EntityPlatforms
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity import Entity
 from homeassistant.util.yaml import load_yaml_dict
@@ -110,6 +114,19 @@ _CONST_MODULES: Final[tuple[str, ...]] = (
     "frontend/const.py",
     "services/const.py",
 )
+_VALID_IOT_CLASSES: Final[frozenset[str]] = frozenset(
+    {
+        "assumed_state",
+        "calculated",
+        "cloud_polling",
+        "cloud_push",
+        "local_polling",
+        "local_push",
+    }
+)
+_HA_HOOK_COMPONENTS: Final[frozenset[str]] = frozenset({"diagnostics", "repairs", "system_health"})
+# Service-only / selector-only integrations invoked dynamically rather than via Python imports.
+_RUNTIME_ONLY_AFTER_DEPENDENCIES: Final[frozenset[str]] = frozenset({"ai_task"})
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -427,13 +444,111 @@ def test_icons_brand_assets_and_version_metadata_parity() -> None:
                 f"Invalid icon on {section}.{item_key}: {item_spec[icon_key]!r}"
             )
 
-    for asset_name in ("icon.png", "logo.png"):
-        asset = _COMPONENT_DIR / "brand" / asset_name
+    brand_dir = _COMPONENT_DIR / "brand"
+    expected_assets: dict[str, tuple[int, int]] = {
+        "icon.png": (256, 256),
+        "icon@2x.png": (512, 512),
+        "logo.png": (256, 256),
+        "logo@2x.png": (512, 512),
+    }
+    assert sorted(p.name for p in brand_dir.glob("*.png")) == sorted(expected_assets)
+    dimensions: dict[str, tuple[int, int]] = {}
+    for asset_name, expected_size in expected_assets.items():
+        asset = brand_dir / asset_name
+        assert asset.is_file(), f"Missing brand asset: {asset}"
         raw = asset.read_bytes()
-        assert raw.startswith(b"\x89PNG\r\n\x1a\n")
-        assert raw[12:16] == b"IHDR"
+        assert len(raw) >= 24, f"Truncated PNG header: {asset_name}"
+        assert raw.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG signature: {asset_name}"
+        assert raw[12:16] == b"IHDR", f"Missing IHDR chunk: {asset_name}"
         width, height = struct.unpack(">II", raw[16:24])
-        assert (width, height) == (256, 256)
+        assert (width, height) == expected_size, (
+            f"Expected {expected_size[0]}x{expected_size[1]} for {asset_name}, got {width}x{height}"
+        )
+        dimensions[asset_name] = (width, height)
+    for stem in ("icon", "logo"):
+        w1, h1 = dimensions[f"{stem}.png"]
+        w2, h2 = dimensions[f"{stem}@2x.png"]
+        assert (w2, h2) == (w1 * 2, h1 * 2), f"{stem}@2x.png must be exact 2x of {stem}.png"
+
+
+def _imported_ha_components() -> set[str]:
+    """Collect every ``homeassistant.components.<domain>`` imported in the integration ASTs."""
+    imported: set[str] = set()
+    for py_path in sorted(_COMPONENT_DIR.rglob("*.py")):
+        tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                if node.module == "homeassistant.components":
+                    imported.update(alias.name for alias in node.names)
+                elif node.module.startswith("homeassistant.components."):
+                    imported.add(node.module.split(".")[2])
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("homeassistant.components."):
+                        imported.add(alias.name.split(".")[2])
+    return imported
+
+
+def test_manifest_generated_metadata_and_ast_after_dependencies() -> None:
+    """Validate manifest.json against HA generated catalogs and AST component imports."""
+    manifest = _load_json(_COMPONENT_DIR / "manifest.json")
+    gen_dir = Path(ha_generated.__file__).parent
+
+    # Multi-tent freedom requires omitting single_config_entry.
+    assert "single_config_entry" not in manifest
+    assert manifest["config_flow"] is True
+    assert manifest["requirements"] == sorted(manifest["requirements"])
+
+    # Validate integration_type, iot_class, categories, and domain against HA metadata catalogs.
+    valid_integration_types = set(get_args(ha_loader.Manifest.__annotations__["integration_type"]))
+    assert manifest["integration_type"] in valid_integration_types
+    assert manifest["integration_type"] == "service"
+    assert manifest["iot_class"] in _VALID_IOT_CLASSES
+    assert manifest["iot_class"] == "calculated"
+
+    categories_catalog: list[dict[str, Any]] = json.loads(
+        (gen_dir / "integration_categories.json").read_text(encoding="utf-8")
+    )
+    valid_categories = {
+        slug
+        for item in categories_catalog
+        for slug in (
+            item["slug"],
+            *(f"{item['slug']}.{sub['slug']}" for sub in item.get("subcategories", ())),
+        )
+    }
+    manifest_categories: list[str] = manifest["categories"]
+    assert manifest_categories and len(manifest_categories) == len(set(manifest_categories))
+    assert set(manifest_categories) <= valid_categories
+
+    core_integrations = json.loads((gen_dir / "integrations.json").read_text(encoding="utf-8"))
+    core_domains = set(core_integrations["integration"]) | set(core_integrations["helper"])
+    assert manifest["domain"] not in core_domains
+
+    # Validate dependencies and after_dependencies stay sorted, disjoint, real HA components,
+    # and declare every non-platform / non-hook homeassistant.components.* import in code.
+    deps: list[str] = manifest.get("dependencies", [])
+    after_deps: list[str] = manifest.get("after_dependencies", [])
+    assert deps == sorted(set(deps))
+    assert after_deps == sorted(set(after_deps))
+    assert set(deps).isdisjoint(after_deps)
+
+    declared = set(deps) | set(after_deps)
+    ha_comp_dir = Path(ha_components.__file__).parent
+    for dep in sorted(declared):
+        assert (ha_comp_dir / dep / "manifest.json").is_file(), (
+            f"Declared HA dependency {dep!r} not found in homeassistant.components"
+        )
+
+    platform_and_hook_components = {platform.value for platform in EntityPlatforms} | (
+        _HA_HOOK_COMPONENTS
+    )
+    imported_non_platform = _imported_ha_components() - platform_and_hook_components
+    missing = sorted(imported_non_platform - declared)
+    assert not missing, (
+        f"Imported HA components missing from manifest dependencies/after_dependencies: {missing}"
+    )
+    assert declared - imported_non_platform == _RUNTIME_ONLY_AFTER_DEPENDENCIES
 
 
 async def test_services_yaml_strings_and_schema_field_parity(hass: HomeAssistant) -> None:

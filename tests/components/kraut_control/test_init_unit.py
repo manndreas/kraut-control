@@ -31,10 +31,12 @@ from custom_components.kraut_control import (
 )
 from custom_components.kraut_control.adapters import ManualOverrideTracker
 from custom_components.kraut_control.const import (
+    CONF_FUSION_STRATEGY,
     CONF_INITIAL_PHASE,
     CONF_MANUAL_HOLD_MINUTES,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_PROPAGATION_DOME_USED,
     DEFAULT_MANUAL_HOLD_MINUTES,
     DOMAIN,
     OPT_MANUAL_TARGET_RH_PCT,
@@ -705,11 +707,69 @@ async def test_reload_entry_guards_runtime_unloading_and_suppression(hass: HomeA
         reload_spy.assert_not_awaited()
         coordinator.consume_reload_suppression.assert_called_once_with()
 
-    # 4) Active coordinator without suppression -> reloads entry.
+    # 4) Active coordinator without stored snapshot -> reloads entry.
     coordinator.consume_reload_suppression.return_value = False
     with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy:
         await kc_init._async_reload_entry(hass, _as_kc_entry(entry))
         reload_spy.assert_awaited_once_with(entry.entry_id)
+
+    # 5) Stored snapshot matches after non-structural edit -> refreshes live without reload.
+    kc_init._store_entry_snapshots(hass, entry)
+    hass.config_entries.async_update_entry(entry, options={CONF_FUSION_STRATEGY: "median"})
+    coordinator.bump_state_revision = MagicMock()
+    coordinator.async_refresh = AsyncMock()
+    with (
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy,
+        patch(
+            "custom_components.kraut_control.async_sync_sidebar_dashboard",
+            new=AsyncMock(),
+        ) as sidebar_spy,
+        patch("custom_components.kraut_control.async_notify_frontend_update") as notify_spy,
+    ):
+        await kc_init._async_reload_entry(hass, _as_kc_entry(entry))
+        reload_spy.assert_not_awaited()
+        coordinator.bump_state_revision.assert_called_once_with()
+        coordinator.async_refresh.assert_awaited_once_with()
+        sidebar_spy.assert_not_awaited()
+        notify_spy.assert_called_once_with(hass, entry_id=entry.entry_id, topic="config")
+
+    # 6) Unloading mid-refresh aborts post-refresh sidebar/frontend notifications safely.
+    hass.config_entries.async_update_entry(
+        entry,
+        options={CONF_FUSION_STRATEGY: "median", CONF_PROPAGATION_DOME_USED: True},
+    )
+
+    async def _unload_during_refresh() -> None:
+        coordinator.is_unloading = True
+
+    coordinator.async_refresh = AsyncMock(side_effect=_unload_during_refresh)
+    with (
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy,
+        patch(
+            "custom_components.kraut_control.async_sync_sidebar_dashboard",
+            new=AsyncMock(),
+        ) as sidebar_spy,
+        patch("custom_components.kraut_control.async_notify_frontend_update") as notify_spy,
+    ):
+        await kc_init._async_reload_entry(hass, _as_kc_entry(entry))
+        reload_spy.assert_not_awaited()
+        sidebar_spy.assert_not_awaited()
+        notify_spy.assert_not_called()
+
+    # 7) Suppressed reload with a stored snapshot refreshes the baseline snapshot.
+    coordinator.is_unloading = False
+    coordinator.consume_reload_suppression.return_value = True
+    hass.config_entries.async_update_entry(entry, title="In-Place Updated Title")
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy:
+        await kc_init._async_reload_entry(hass, _as_kc_entry(entry))
+        reload_spy.assert_not_awaited()
+    assert kc_init._entry_snapshots(hass)[entry.entry_id].setup.title == "In-Place Updated Title"
+
+    # 8) Clearing snapshots removes the stored entry cleanly (idempotent when already absent).
+    kc_init._clear_entry_snapshots(hass, entry.entry_id)
+    assert entry.entry_id not in kc_init._entry_snapshots(hass)
+    hass.data.pop(kc_init._ENTRY_SNAPSHOTS_KEY, None)
+    kc_init._clear_entry_snapshots(hass, entry.entry_id)
 
 
 async def test_setup_entry_falls_back_on_unknown_enums_and_corrupt_options(

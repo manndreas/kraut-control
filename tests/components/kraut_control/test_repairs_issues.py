@@ -1023,3 +1023,219 @@ def test_sync_pruning_preserves_other_domains_unrelated_ids_and_prefixed_sibling
     )
     assert issue_reg.async_get_issue(DOMAIN, "manual_notice_box") is not None
     assert issue_reg.async_get_issue("other_domain", f"{ISSUE_EMPTY_TANK_PREFIX}box") is not None
+
+
+def test_native_config_entry_and_subentry_binding_and_unregistered_fallback(
+    hass: HomeAssistant,
+) -> None:
+    """Registered entries bind config_entry_id/config_subentry_id; unregistered ones stay safe."""
+    lung_sub = _make_subentry(
+        "lr_sub",
+        SUBENTRY_TYPE_LUNG_ROOM,
+        {
+            CONF_ROOM_TEMP_SENSORS: ["sensor.lr_only_missing", "sensor.shared_entry_and_sub"],
+        },
+    )
+    irr_sub_a = _make_subentry(
+        "iz_sub_a",
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        {
+            CONF_IRRIGATION_ACTUATOR: "valve.iz_a_only",
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.shared_two_subs",
+        },
+    )
+    irr_sub_b = _make_subentry(
+        "iz_sub_b",
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+        {
+            CONF_SOIL_MOISTURE_SENSOR: "sensor.shared_two_subs",
+        },
+    )
+    registered_entry = _make_entry(
+        entry_id="reg_box",
+        title="Registered Box",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.entry_only_missing", "sensor.shared_entry_and_sub"],
+            CONF_DEVICE_BINDINGS: [
+                {"role": "grow_light", "control": "light.reg_missing"},
+            ],
+        },
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.opt_missing",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.reg_cam_missing"}],
+        },
+        subentries=(lung_sub, irr_sub_a, irr_sub_b),
+    )
+    registered_entry.add_to_hass(hass)
+
+    coord = _StubCoordinator(
+        hass=hass,
+        entry=registered_entry,
+        adapters={
+            "number.uis_port": _StubAdapter(
+                role=ActuatorRole.EXHAUST_FAN,
+                mode_entity_id="select.uis_mode",
+                mode_conflict=True,
+            ),
+        },
+    )
+    sync_coordinator_repairs(
+        coord,
+        _make_data(
+            status=ControllerStatus.FAULT_EMPTY_TANK,
+            safety_events=(
+                SafetyEvent(
+                    code="exhaust_fan_failure",
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key="exhaust_fan_zero_wattage_while_active",
+                    target_id="fan.reg_exh",
+                ),
+            ),
+            irrigation_zones={
+                "iz_sub_a": _make_zone_runtime(
+                    "iz_sub_a",
+                    name="Zone A",
+                    locked_status=IrrigationZoneStatus.LOCKED_LEAK,
+                ),
+                "unregistered_zone": _make_zone_runtime(
+                    "unregistered_zone",
+                    name="Ghost Zone",
+                    locked_status=IrrigationZoneStatus.LOCKED_DAILY_CAP,
+                ),
+            },
+        ),
+    )
+
+    issue_reg = ir.async_get(hass)
+
+    # Subentry-exclusive missing entities bind both config_entry_id and config_subentry_id.
+    lr_missing = issue_reg.async_get_issue(
+        DOMAIN, f"{ISSUE_MISSING_ENTITY_PREFIX}reg_box_sensor.lr_only_missing"
+    )
+    assert lr_missing is not None
+    assert lr_missing.config_entry_id == "reg_box"
+    assert lr_missing.config_subentry_id == "lr_sub"
+
+    iz_missing = issue_reg.async_get_issue(
+        DOMAIN, f"{ISSUE_MISSING_ENTITY_PREFIX}reg_box_valve.iz_a_only"
+    )
+    assert iz_missing is not None
+    assert iz_missing.config_entry_id == "reg_box"
+    assert iz_missing.config_subentry_id == "iz_sub_a"
+
+    # Entry-level, option-level, binding-level, camera-level, and shared entities stay entry-bound.
+    for eid in (
+        "sensor.entry_only_missing",
+        "sensor.shared_entry_and_sub",
+        "sensor.shared_two_subs",
+        "light.reg_missing",
+        "sensor.opt_missing",
+        "camera.reg_cam_missing",
+    ):
+        issue = issue_reg.async_get_issue(DOMAIN, f"{ISSUE_MISSING_ENTITY_PREFIX}reg_box_{eid}")
+        assert issue is not None
+        assert issue.config_entry_id == "reg_box"
+        assert issue.config_subentry_id is None
+
+    # Irrigation lockouts bind config_subentry_id only when the zone matches a live subentry.
+    iz_lock = issue_reg.async_get_issue(
+        DOMAIN, f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}reg_box_iz_sub_a"
+    )
+    assert iz_lock is not None
+    assert iz_lock.config_entry_id == "reg_box"
+    assert iz_lock.config_subentry_id == "iz_sub_a"
+
+    ghost_lock = issue_reg.async_get_issue(
+        DOMAIN, f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}reg_box_unregistered_zone"
+    )
+    assert ghost_lock is not None
+    assert ghost_lock.config_entry_id == "reg_box"
+    assert ghost_lock.config_subentry_id is None
+
+    # UIS conflict, empty tank, and power fault all bind config_entry_id natively.
+    for issue_id in (
+        f"{ISSUE_UIS_CONFLICT_PREFIX}reg_box_number.uis_port",
+        f"{ISSUE_EMPTY_TANK_PREFIX}reg_box",
+        f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}reg_box_fan.reg_exh",
+    ):
+        issue = issue_reg.async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.config_entry_id == "reg_box"
+        assert issue.config_subentry_id is None
+
+    # Sibling entry disambiguation honors config_entry_id even when issue.data is None.
+    sibling_entry = _make_entry(entry_id="reg_box_1", title="Sibling")
+    sibling_entry.add_to_hass(hass)
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"{ISSUE_MISSING_ENTITY_PREFIX}reg_box_1_sensor.only_sib",
+        config_entry_id="reg_box_1",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="empty_appliance_tank",
+        data=None,
+    )
+    delete_entry_repair_issues(hass, "reg_box")
+    assert (
+        issue_reg.async_get_issue(DOMAIN, f"{ISSUE_MISSING_ENTITY_PREFIX}reg_box_1_sensor.only_sib")
+        is not None
+    )
+
+    # Unregistered mock entry never raises HomeAssistantError and leaves bindings as None.
+    unregistered = _make_entry(
+        entry_id="unreg_box",
+        title="Unregistered Box",
+        data={CONF_TEMP_SENSORS: ["sensor.unreg_missing"]},
+        subentries=(
+            _make_subentry(
+                "iz_unreg",
+                SUBENTRY_TYPE_IRRIGATION_ZONE,
+                {CONF_IRRIGATION_ACTUATOR: "valve.unreg_missing"},
+            ),
+        ),
+    )
+    unreg_coord = _StubCoordinator(
+        hass=hass,
+        entry=unregistered,
+        adapters={
+            "number.unreg_uis": _StubAdapter(
+                role=ActuatorRole.EXHAUST_FAN,
+                mode_entity_id="select.unreg_mode",
+                mode_conflict=True,
+            ),
+        },
+    )
+    sync_coordinator_repairs(
+        unreg_coord,
+        _make_data(
+            status=ControllerStatus.FAULT_EMPTY_TANK,
+            safety_events=(
+                SafetyEvent(
+                    code="exhaust_fan_failure",
+                    priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+                    message_key="exhaust_fan_zero_wattage_while_active",
+                    target_id="fan.unreg_exh",
+                ),
+            ),
+            irrigation_zones={
+                "iz_unreg": _make_zone_runtime(
+                    "iz_unreg",
+                    name="Unreg Zone",
+                    locked_status=IrrigationZoneStatus.LOCKED_LEAK,
+                ),
+            },
+        ),
+    )
+    for issue_id in (
+        f"{ISSUE_MISSING_ENTITY_PREFIX}unreg_box_sensor.unreg_missing",
+        f"{ISSUE_MISSING_ENTITY_PREFIX}unreg_box_valve.unreg_missing",
+        f"{ISSUE_UIS_CONFLICT_PREFIX}unreg_box_number.unreg_uis",
+        f"{ISSUE_EMPTY_TANK_PREFIX}unreg_box",
+        f"{ISSUE_IRRIGATION_LOCKOUT_PREFIX}unreg_box_iz_unreg",
+        f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}unreg_box_fan.unreg_exh",
+    ):
+        issue = issue_reg.async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.config_entry_id is None
+        assert issue.config_subentry_id is None
