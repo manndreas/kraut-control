@@ -22,11 +22,11 @@ from .models import KrautControlConfigEntry
 __all__ = [
     "BUTTON_DESCRIPTIONS",
     "IRRIGATION_BUTTON_DESCRIPTIONS",
+    "PARALLEL_UPDATES",
     "KrautControlButton",
     "KrautControlButtonDescription",
     "KrautControlSubentryButton",
     "KrautControlSubentryButtonDescription",
-    "PARALLEL_UPDATES",
     "async_setup_entry",
 ]
 

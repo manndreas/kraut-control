@@ -187,7 +187,19 @@ describe("formatting and target-band comparisons", () => {
     expect(bandClass(1.5, [1.0, 1.4], 0.2)).toBe("badge-warn");
     expect(bandClass(1.75, [1.0, 1.5], 0.25)).toBe("badge-warn");
 
+    // Inclusive boundaries tolerate IEEE-754 binary float rounding (e.g. 1.4 + 0.2 === 1.5999999999999999)
+    // while still classifying clearly out-of-band values as danger.
+    expect(bandClass(0.1 + 0.2, [0.1, 0.3], 0.1)).toBe("badge-ok");
+    expect(bandClass(1.6, [1.0, 1.4], 0.2)).toBe("badge-warn");
+    expect(bandClass(0.8, [1.0, 1.4], 0.2)).toBe("badge-warn");
+    expect(bandClass(0.9, [1.1, 1.5], 0.2)).toBe("badge-warn");
+    expect(bandClass(0.3, [0.1, 0.2], 0.1)).toBe("badge-warn");
+    expect(bandClass(5, [1.0, 1.4], 1e10)).toBe("badge-warn");
+
     expect(bandClass(0.5, [1.0, 1.4], 0.2)).toBe("badge-danger");
+    expect(bandClass(0.7999, [1.0, 1.4], 0.2)).toBe("badge-danger");
+    expect(bandClass(0.8999, [1.1, 1.5], 0.2)).toBe("badge-danger");
+    expect(bandClass(1.6001, [1.0, 1.4], 0.2)).toBe("badge-danger");
     expect(bandClass(1.7, [1.0, 1.4], 0.2)).toBe("badge-danger");
     expect(bandClass(0.99, [1.0, 1.4], 0)).toBe("badge-danger");
 

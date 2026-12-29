@@ -350,11 +350,12 @@ export async function downloadGrowZip(
   },
 ): Promise<{ filename: string; bytes: number }> {
   const resolvedLang = lang ?? hass?.locale?.language ?? hass?.language;
-  const hasFetchWithAuth = Boolean(hass && typeof hass.fetchWithAuth === "function");
-  const hasSignedFetch = Boolean(
-    hass && typeof hass.callWS === "function" && typeof fetch === "function",
-  );
-  if (!hasFetchWithAuth && !hasSignedFetch) {
+  if (!hass) {
+    throw new Error(_exportErrorMessage("export_fetch_unavailable", resolvedLang, errorMessages));
+  }
+  const fetchWithAuth = typeof hass.fetchWithAuth === "function" ? hass.fetchWithAuth : null;
+  const hasSignedFetch = typeof hass.callWS === "function" && typeof fetch === "function";
+  if (!fetchWithAuth && !hasSignedFetch) {
     throw new Error(_exportErrorMessage("export_fetch_unavailable", resolvedLang, errorMessages));
   }
   const requestUrl = _buildZipRequestUrl(url, statisticsResolution);
@@ -364,10 +365,10 @@ export async function downloadGrowZip(
   _assertBrowserDownloadAvailable(resolvedLang, errorMessages);
 
   let resp: Response;
-  if (hasFetchWithAuth) {
-    resp = await hass!.fetchWithAuth!(requestUrl);
+  if (fetchWithAuth) {
+    resp = await fetchWithAuth.call(hass, requestUrl);
   } else {
-    const signed = await hass!.callWS<{ path?: unknown }>({
+    const signed = await hass.callWS<{ path?: unknown }>({
       type: "auth/sign_path",
       path: requestUrl,
       expires: _SIGNED_ZIP_TTL_SECONDS,

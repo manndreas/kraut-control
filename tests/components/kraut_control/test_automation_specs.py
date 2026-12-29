@@ -75,16 +75,15 @@ def _all_binary_sensor_descriptions() -> dict[str, BinarySensorEntityDescription
 
 
 def test_exports_and_domain_specs_immutability() -> None:
-    """Verify sorted ``__all__`` exports and read-only domain spec mappings."""
+    """Verify RUF022-sorted ``__all__`` exports and read-only domain spec mappings."""
     expected = (
         "ANY_BINARY_SENSOR_SPECS",
         "AUTOMATION_SPECS",
-        "BinaryAutomationSpec",
         "PROBLEM_DOMAIN_SPECS",
+        "BinaryAutomationSpec",
         "filter_kraut_binary_entities",
     )
     assert automation_mod.__all__ == expected
-    assert list(automation_mod.__all__) == sorted(automation_mod.__all__)
 
     assert PROBLEM_DOMAIN_SPECS[BINARY_SENSOR_DOMAIN] == DomainSpec(
         device_class=BinarySensorDeviceClass.PROBLEM

@@ -72,6 +72,22 @@ def test_real_schema_generation_is_deterministic_and_matches_committed_file() ->
     assert first == OUTPUT_PATH.read_text(encoding="utf-8")
 
 
+def test_real_schema_constrains_user_photos_attached_non_negative() -> None:
+    """Generated schema enforces ``minimum: 0`` for ``ExportAiJournalMetadata.user_photos_attached``."""
+    schema = generate_schema_dict()
+    defs = cast(JsonObject, schema["$defs"])
+
+    ai_meta = cast(JsonObject, defs["ExportAiJournalMetadata"])
+    ai_meta_props = cast(JsonObject, ai_meta["properties"])
+    assert ai_meta_props["user_photos_attached"] == {"type": "integer", "minimum": 0}
+
+    journal_entry = cast(JsonObject, defs["ExportJournalEntry"])
+    journal_props = cast(JsonObject, journal_entry["properties"])
+    assert journal_props["ai_metadata"] == {
+        "anyOf": [{"$ref": "#/$defs/ExportAiJournalMetadata"}, {"type": "null"}]
+    }
+
+
 @pytest.mark.parametrize(
     ("annotation", "expected_schema"),
     [
@@ -202,7 +218,8 @@ def test_deep_qualifier_nesting_avoids_recursion_error() -> None:
         ("str", "date", {"type": "string", "format": "date"}),
         ("str", "$schema", {"type": "string", "format": "uri"}),
         ("int", None, {"type": "integer"}),
-        ("int", "user_photos_attached", {"type": "integer"}),
+        ("int", "unconstrained_count", {"type": "integer"}),
+        ("int", "user_photos_attached", {"type": "integer", "minimum": 0}),
         ("int", "samples", {"type": "integer", "minimum": 0}),
         ("int", "run_number", {"type": "integer", "minimum": 1}),
         ("int", "expected_harvest_day", {"type": "integer", "minimum": 21, "maximum": 240}),

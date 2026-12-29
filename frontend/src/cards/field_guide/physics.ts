@@ -26,6 +26,8 @@ const MIN_VALID_RH_PCT = 1.0;
 const MAX_VALID_RH_PCT = 100.0;
 // Full-spectrum white + 660 nm red grow LED approximation (µmol/m²/s per lux; pure 3500K–4000K white ≈ 0.015).
 const DEFAULT_LUX_FACTOR = 0.0185;
+// Tolerance for IEEE-754 binary float rounding at inclusive band boundaries (e.g. 1.4 + 0.2 < 1.6).
+const BAND_BOUNDARY_EPS = 1e-9;
 
 function _normalizeZero(val: number): number {
   return val === 0 ? 0 : val;
@@ -222,9 +224,11 @@ export function bandClass(
   }
   const lo = Math.min(band[0], band[1]);
   const hi = Math.max(band[0], band[1]);
-  if (val >= lo && val <= hi) return "badge-ok";
+  const bandEps = BAND_BOUNDARY_EPS * Math.max(1, Math.abs(lo), Math.abs(hi));
+  if (val >= lo - bandEps && val <= hi + bandEps) return "badge-ok";
   const safeMargin = _nonNegFinite(margin);
-  if (val >= lo - safeMargin && val <= hi + safeMargin) return "badge-warn";
+  const warnEps = BAND_BOUNDARY_EPS * Math.max(1, Math.abs(lo), Math.abs(hi), safeMargin);
+  if (val >= lo - safeMargin - warnEps && val <= hi + safeMargin + warnEps) return "badge-warn";
   return "badge-danger";
 }
 

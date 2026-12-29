@@ -1957,6 +1957,7 @@ describe("Settings JSON export/import portability drawer", () => {
   }
 
   it("opens drawer with ARIA linkage, copies exact JSON, downloads blob with filename, previews diff & confirms risky imports, and surfaces validation errors", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const copiedTexts: string[] = [];
     let failCopy = false;
     stubClipboard(async (text) => {
@@ -2064,11 +2065,13 @@ describe("Settings JSON export/import portability drawer", () => {
       );
       failCopy = false;
 
-      // Download creates blob URL, sets exact sanitized filename, and emits download toast
+      // Download creates blob URL, sets exact sanitized filename, emits toast, and revokes blob
       mustQuery(root, "[data-export-download]", HTMLButtonElement).click();
       expect(urls.created).toEqual(["blob:port-1"]);
       expect(downloadedFilenames).toEqual(["kraut-control-settings-edit-flow-tent.json"]);
       expect(toasts.messages.at(-1)).toBe("Downloaded settings JSON for Edit Flow Tent.");
+      vi.advanceTimersByTime(1000);
+      expect(urls.revoked).toEqual(["blob:port-1"]);
 
       // Broken JSON surfaces parse error and marks textarea aria-invalid="true"
       const ta = mustQuery(root, "[data-import-textarea]", HTMLTextAreaElement);

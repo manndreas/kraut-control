@@ -1622,3 +1622,112 @@ test("WidgetDataController tracks server_now_utc clock offset, dispatches onSubs
   assert.equal(subscribedHassTicks, 2);
   assert.equal(host.updateCount, updatesBeforeTick + 1);
 });
+
+test("WidgetDataController schedules host.requestUpdate() before onData and handles setHass(null) during subscribe rejection", async () => {
+  const order: string[] = [];
+  const renderState: { pending: Deferred<boolean> | null } = { pending: null };
+  let observedPendingInOnData = false;
+  let postRenderRan = false;
+
+  const finishRender = (): void => {
+    const active = renderState.pending;
+    renderState.pending = null;
+    active?.resolve(true);
+  };
+
+  const host: ReactiveControllerHost = {
+    addController() {},
+    removeController() {},
+    requestUpdate() {
+      order.push("requestUpdate");
+      if (!renderState.pending) {
+        renderState.pending = createDeferred<boolean>();
+      }
+    },
+    get updateComplete(): Promise<boolean> {
+      return renderState.pending ? renderState.pending.promise : Promise.resolve(true);
+    },
+  };
+
+  let watchKey = "initial";
+  const widget = new WidgetDataController<{ v: number }>(host, {
+    subscribeType: "kraut_control/sub_order",
+    fallbackType: "kraut_control/get_order",
+    getParams: () => ({ growbox: "Tent 1" }),
+    getWatchKey: () => {
+      order.push(`getWatchKey:${watchKey}`);
+      return watchKey;
+    },
+    onData: (payload) => {
+      order.push(`onData:${payload.v}`);
+      watchKey = `after-${payload.v}`;
+      observedPendingInOnData = renderState.pending !== null;
+      void host.updateComplete.then(() => {
+        postRenderRan = true;
+      });
+    },
+  });
+
+  // 1) Fallback callWS cold start: skeleton render finishes (pending cleared), then payload arrives
+  const wsDeferred = createDeferred<{ v: number }>();
+  widget.setHass({
+    callWS: <T>() => wsDeferred.promise as Promise<T>,
+  });
+  assert.equal(widget.loading, true);
+  finishRender();
+  order.length = 0;
+
+  wsDeferred.resolve({ v: 1 });
+  await flushMicrotasks();
+  assert.deepEqual(order, ["requestUpdate", "onData:1", "getWatchKey:after-1"]);
+  assert.equal(observedPendingInOnData, true);
+  assert.equal(postRenderRan, false, "updateComplete callback must wait for the new render");
+
+  finishRender();
+  await flushMicrotasks();
+  assert.equal(postRenderRan, true);
+
+  // 2) Live push also invokes requestUpdate() before onData and getWatchKey() after onData
+  const pushCapture = createPushCapture<{ v: number }>();
+  const liveHass: HomeAssistant = {
+    connection: {
+      subscribeMessage: async (cb) => {
+        pushCapture.capture(cb as (ev: unknown) => void);
+        return () => {};
+      },
+    },
+    callWS: async <T>() => ({ v: 0 }) as T,
+  };
+  widget.setHass(liveHass);
+  await flushMicrotasks();
+
+  order.length = 0;
+  observedPendingInOnData = false;
+  postRenderRan = false;
+  pushCapture.emit({ v: 2 });
+  assert.deepEqual(order, ["requestUpdate", "onData:2", "getWatchKey:after-2"]);
+  assert.equal(observedPendingInOnData, true);
+  await flushMicrotasks();
+  assert.equal(postRenderRan, false);
+  finishRender();
+  await flushMicrotasks();
+  assert.equal(postRenderRan, true);
+
+  // 3) setHass(null) while subscribeMessage is pending skips fallback when the subscription rejects
+  const pendingReject = createDeferred<HassUnsubscribeFunc>();
+  let fallbackAfterNullCalls = 0;
+  widget.setHass({
+    connection: {
+      subscribeMessage: () => pendingReject.promise,
+    },
+    callWS: async <T>() => {
+      fallbackAfterNullCalls += 1;
+      return { v: 99 } as T;
+    },
+  });
+  widget.setHass(null);
+  pendingReject.reject(new Error("closed on logout"));
+  await flushMicrotasks();
+  assert.equal(fallbackAfterNullCalls, 0);
+  assert.equal(widget.error, null);
+});

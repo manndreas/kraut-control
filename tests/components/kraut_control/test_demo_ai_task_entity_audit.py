@@ -115,18 +115,24 @@ class _LoadedDemoAITaskEnv:
     chat_log_module: Any
 
 
+def _is_ha_ai_task_module(name: str) -> bool:
+    """Return True for HA ``ai_task`` and ``conversation`` packages or submodules."""
+    return name in (
+        "homeassistant.components.ai_task",
+        "homeassistant.components.conversation",
+    ) or name.startswith(
+        (
+            "homeassistant.components.ai_task.",
+            "homeassistant.components.conversation.",
+        )
+    )
+
+
 @pytest.fixture
 def demo_ai_task_env() -> Iterator[_LoadedDemoAITaskEnv]:
     """Load ``demo_ai_task/ai_task.py`` against real HA ``ai_task`` and restore ``sys.modules``."""
     installed_stubs: list[str] = []
-    preexisting_ha_modules = {
-        name
-        for name in sys.modules
-        if name == "homeassistant.components.ai_task"
-        or name.startswith("homeassistant.components.ai_task.")
-        or name == "homeassistant.components.conversation"
-        or name.startswith("homeassistant.components.conversation.")
-    }
+    preexisting_ha_modules = {name for name in sys.modules if _is_ha_ai_task_module(name)}
 
     for pkg_name in _OPTIONAL_CONVERSATION_PACKAGES:
         root_pkg = pkg_name.partition(".")[0]
@@ -143,7 +149,8 @@ def demo_ai_task_env() -> Iterator[_LoadedDemoAITaskEnv]:
         assert spec is not None and spec.loader is not None
         fixture_mod = importlib.util.module_from_spec(spec)
         sys.modules[_FIXTURE_MODULE_NAME] = fixture_mod
-        # Avoid writing __pycache__ inside tools/demo_config/fixtures/ (un-ignored in .gitignore).
+        # Avoid writing __pycache__ inside tools/demo_config/fixtures/ so
+        # capture_screenshots.py never copies .pyc files verbatim.
         prev_dont_write_bytecode = sys.dont_write_bytecode
         sys.dont_write_bytecode = True
         try:
@@ -161,12 +168,7 @@ def demo_ai_task_env() -> Iterator[_LoadedDemoAITaskEnv]:
         sys.modules.pop(_FIXTURE_MODULE_NAME, None)
         if installed_stubs:
             for name in list(sys.modules):
-                if (
-                    name == "homeassistant.components.ai_task"
-                    or name.startswith("homeassistant.components.ai_task.")
-                    or name == "homeassistant.components.conversation"
-                    or name.startswith("homeassistant.components.conversation.")
-                ) and name not in preexisting_ha_modules:
+                if _is_ha_ai_task_module(name) and name not in preexisting_ha_modules:
                     sys.modules.pop(name, None)
             for pkg_name in installed_stubs:
                 sys.modules.pop(pkg_name, None)

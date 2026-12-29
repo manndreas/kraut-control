@@ -803,7 +803,7 @@ function extractClassTokensFromExpr(
   let ternaryDepth = 0;
   let colonIdx = -1;
   walkCode(expr, 0, (idx, ch, d) => {
-    if (!isTopLevel(d)) return;
+    if (!isTopLevel(d)) return false;
     if (ch === "?" && expr[idx + 1] !== "?" && expr[idx + 1] !== ".") {
       if (questionIdx === -1) questionIdx = idx;
       ternaryDepth++;
@@ -814,6 +814,7 @@ function extractClassTokensFromExpr(
         return true;
       }
     }
+    return false;
   });
   if (questionIdx !== -1 && colonIdx !== -1) {
     return [
@@ -829,12 +830,13 @@ function extractClassTokensFromExpr(
   // Top-level `&&` / `||` / `??`: inspect right-hand operand (and left for `||`/`??`).
   let logicalOp: { op: string; idx: number } | null = null;
   walkCode(expr, 0, (idx, _ch, d) => {
-    if (!isTopLevel(d) || idx >= expr.length - 1) return;
+    if (!isTopLevel(d) || idx >= expr.length - 1) return false;
     const two = expr.slice(idx, idx + 2);
     if (two === "&&" || two === "||" || two === "??") {
       logicalOp = { op: two, idx };
       return true;
     }
+    return false;
   });
   if (logicalOp !== null) {
     const { op, idx } = logicalOp as { op: string; idx: number };

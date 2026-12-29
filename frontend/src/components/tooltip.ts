@@ -249,12 +249,24 @@ export class KrautControlTooltip extends LitElement {
       bubble.classList.add("is-top");
     }
 
+    const isRtl =
+      typeof win.getComputedStyle === "function" && win.getComputedStyle(this).direction === "rtl";
     let shift = 0;
-    if (rect.right > vw - margin) {
-      shift = Math.floor(vw - margin - rect.right);
-    }
-    if (rect.left + shift < margin) {
-      shift = Math.ceil(margin - rect.left);
+    // Clamp inline-end first, then inline-start, so over-wide bubbles pin the reading start edge.
+    if (isRtl) {
+      if (rect.left < margin) {
+        shift = Math.ceil(margin - rect.left);
+      }
+      if (rect.right + shift > vw - margin) {
+        shift = Math.floor(vw - margin - rect.right);
+      }
+    } else {
+      if (rect.right > vw - margin) {
+        shift = Math.floor(vw - margin - rect.right);
+      }
+      if (rect.left + shift < margin) {
+        shift = Math.ceil(margin - rect.left);
+      }
     }
     if (shift !== 0) {
       bubble.style.setProperty("--kc-tip-shift", `${shift}px`);

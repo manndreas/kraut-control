@@ -53,8 +53,9 @@ from custom_components.kraut_control.trigger import (
 
 
 def test_exports_aliases_and_class_metadata() -> None:
-    """Verify sorted ``__all__``, alias parity, metadata, and per-class state isolation."""
+    """Verify RUF022-sorted ``__all__``, alias parity, metadata, and per-class state isolation."""
     expected_exports = (
+        "TRIGGERS",
         "ActionHintActiveTrigger",
         "CondensationRiskTrigger",
         "CuringBurpNeededTrigger",
@@ -66,11 +67,9 @@ def test_exports_aliases_and_class_metadata() -> None:
         "HarvestSlotOpenTrigger",
         "IrrigationLockoutTrigger",
         "PhasePlanDueTrigger",
-        "TRIGGERS",
         "async_get_triggers",
     )
     assert trigger_mod.__all__ == expected_exports
-    assert tuple(sorted(trigger_mod.__all__)) == trigger_mod.__all__
 
     alias_by_key: dict[str, type[EntityTargetStateTriggerBase]] = {
         "condensation_risk": CondensationRiskTrigger,

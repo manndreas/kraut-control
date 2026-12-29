@@ -2828,6 +2828,33 @@ describe("run-card hardening, form ARIA, focus management, handoffs, and edge ca
     assert.ok(scrollCalls[0].target === fullCard);
     assert.deepEqual(scrollCalls[0].options, { behavior: "smooth", block: "start" });
 
+    // 5) Cold-start same-tab handoff ({ tab: "overview", scrollTo: "akf" }) awaits the payload render
+    //    even after the loading skeleton already settled and no tab switch occurs
+    scrollCalls.length = 0;
+    const coldDeferred = createDeferred<RunOverviewPayload>();
+    const coldHass: HomeAssistant = {
+      language: "en",
+      callWS: <T>() => coldDeferred.promise as Promise<T>,
+    };
+    requestRunHandoff({ entryId: "entry_cold_akf", tab: "overview", scrollTo: "akf" });
+    const coldCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Flower Tent 1", language: "en" },
+      hass: coldHass,
+    });
+    assert.ok(
+      requireShadowRoot(coldCard).querySelector(".kc-skeleton"),
+      "Expected loading skeleton to finish rendering before payload arrives",
+    );
+    assert.equal(coldCard.isUpdatePending, false);
+    assert.equal(scrollCalls.length, 0);
+
+    coldDeferred.resolve(makePayload({ entry_id: "entry_cold_akf" }));
+    await settle(coldCard);
+    assert.equal(consumeRunHandoff("entry_cold_akf"), null);
+    assert.equal(scrollCalls.length, 1);
+    assert.equal(scrollCalls[0].target.getAttribute("data-run-section"), "akf");
+    assert.deepEqual(scrollCalls[0].options, { behavior: "smooth", block: "center" });
+
     const origMatchMedia = window.matchMedia;
     vi.stubGlobal(
       "matchMedia",

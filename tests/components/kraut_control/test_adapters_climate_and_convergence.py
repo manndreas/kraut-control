@@ -1684,6 +1684,7 @@ async def test_climate_idle_setback_direction_safety_and_convergence(
         assert calls == []
 
     # Unsupported preset_mode="cool" on heat-only TRV turn_on=False stays 15.0 °C
+    trv_heater = _make_climate_adapter(hass, "climate.trv_heat_only", role=ActuatorRole.HEATER)
     assert (
         trv_heater._idle_setback_ha_temp(
             hass.states.get("climate.trv_heat_only"),

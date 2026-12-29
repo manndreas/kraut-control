@@ -10,9 +10,10 @@ from types import MappingProxyType, ModuleType
 from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant import config_entries, loader
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import AbortFlow, FlowResultType
 
 if TYPE_CHECKING:
     from tools.demo_config.fixtures.demo_ai_task.config_flow import DemoAITaskConfigFlow
@@ -26,7 +27,8 @@ _FIXTURE_DIR = (
 
 def _load_fixture_modules() -> tuple[ModuleType, ModuleType, type[DemoAITaskConfigFlow]]:
     """Import the demo_ai_task fixture modules without writing __pycache__ into fixtures/."""
-    # .gitignore allowlists tools/demo_config/fixtures/**, so avoid emitting untracked .pyc files.
+    # Avoid emitting __pycache__/.pyc files into fixtures/, which capture_screenshots.py
+    # copies verbatim (defense-in-depth alongside .gitignore).
     prev_dont_write = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
@@ -72,8 +74,8 @@ def test_demo_ai_task_flow_metadata_and_handler_registration() -> None:
 async def test_demo_ai_task_flow_creates_entry_immediately_and_aborts_duplicate(
     hass: HomeAssistant,
 ) -> None:
-    """First user init creates Demo Advisor immediately; second aborts as already_configured."""
-    await _register_demo_ai_task_integration(hass)
+    """First user init creates Demo Advisor immediately; duplicates abort cleanly."""
+    _, _, flow_cls = await _register_demo_ai_task_integration(hass)
 
     with patch.object(
         hass.config_entries, "async_setup", new=AsyncMock(return_value=True)
@@ -103,9 +105,17 @@ async def test_demo_ai_task_flow_creates_entry_immediately_and_aborts_duplicate(
         await hass.async_block_till_done()
 
         assert second.get("type") is FlowResultType.ABORT
-        assert second.get("reason") == "already_configured"
+        assert second.get("reason") == "single_instance_allowed"
         assert len(hass.config_entries.async_entries(_DOMAIN)) == 1
         setup_mock.assert_awaited_once()
+
+        # Defense-in-depth: invoking async_step_user directly still aborts via unique_id guard.
+        direct_dup = flow_cls()
+        direct_dup.hass = hass
+        direct_dup.handler = _DOMAIN
+        direct_dup.context = {"source": config_entries.SOURCE_USER}
+        with pytest.raises(AbortFlow, match="already_configured"):
+            await direct_dup.async_step_user(None)
 
 
 async def test_demo_ai_task_flow_recreates_after_removal_and_accepts_mapping_input(

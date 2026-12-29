@@ -58,10 +58,10 @@ from custom_components.kraut_control.identifiers import entity_unique_id
 
 
 def test_exports_aliases_and_class_metadata() -> None:
-    """Verify sorted ``__all__``, alias parity across all specs, and generated class metadata."""
+    """Verify RUF022-sorted ``__all__``, alias parity across specs, and class metadata."""
     expected_all = (
-        "ActionHintActiveCondition",
         "CONDITIONS",
+        "ActionHintActiveCondition",
         "CondensationRiskCondition",
         "CuringBurpNeededCondition",
         "DarkPeriodLightLeakCondition",
@@ -75,7 +75,6 @@ def test_exports_aliases_and_class_metadata() -> None:
         "async_get_conditions",
     )
     assert condition_mod.__all__ == expected_all
-    assert list(condition_mod.__all__) == sorted(condition_mod.__all__)
     for symbol in condition_mod.__all__:
         assert hasattr(condition_mod, symbol)
 

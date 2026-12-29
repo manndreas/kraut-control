@@ -42,8 +42,8 @@ class _DemoAITaskInitModule(Protocol):
 
 def _load_demo_ai_task_init() -> _DemoAITaskInitModule:
     """Load the fixture ``__init__.py`` without emitting ``__pycache__`` into the fixture tree."""
-    # .gitignore allowlists tools/demo_config/fixtures/** after __pycache__/, so normal imports
-    # would leave untracked .pyc files in the fixture directory copied by capture_screenshots.py.
+    # Avoid writing __pycache__/.pyc files into the fixture tree copied verbatim by
+    # capture_screenshots.py (defense-in-depth alongside .gitignore).
     prev_dont_write = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:

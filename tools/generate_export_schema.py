@@ -105,6 +105,7 @@ _NON_NEGATIVE_INT_FIELDS: Final[frozenset[str]] = frozenset(
         "samples",
         "day_samples",
         "night_samples",
+        "user_photos_attached",
     }
 )
 _POSITIVE_INT_FIELDS: Final[frozenset[str]] = frozenset(

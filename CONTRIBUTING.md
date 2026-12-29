@@ -34,14 +34,16 @@ The root [Makefile](./Makefile) wraps the full CI mirror and daily helper
 workflows (individual commands are also summarized in
 [AGENTS.md → Setup & Quick Check](./AGENTS.md#setup--quick-check)):
 
-- **`make sync`:** Auto-format Python and TypeScript (`format`) and regenerate
-  all derived artifacts (`ws-types`, `export-schema`, `i18n-sync`, `svg-gen`,
-  `frontend-build`) after changing `frontend/src/`,
+- **`make sync`:** Auto-format Python and TypeScript (`format`) first, then
+  regenerate all derived artifacts (`ws-types`, `export-schema`, `i18n-sync`,
+  `svg-gen`, `frontend-build`) after changing `frontend/src/`,
   `custom_components/kraut_control/frontend/schemas/`,
   `custom_components/kraut_control/runs/export_schema.py`,
   `custom_components/kraut_control/strings.json`,
   `custom_components/kraut_control/locale/*.json`, or
-  `custom_components/kraut_control/locale/field_guide/*.json`.
+  `custom_components/kraut_control/locale/field_guide/*.json`. (`format` runs
+  before codegen and `frontend-build` so Biome import sorting never
+  invalidates the built bundle.)
 - **`make check` / `make check-ai`:** Run the parallel local CI mirror (`lint`,
   `hygiene`, `mypy`, `export-schema-check`, `i18n-check`, `simulate` in
   parallel with `js-check` and `docs-lint`, followed by `test`). `make check-ai`

@@ -190,19 +190,42 @@ export function rectsOverlap(a: RectBounds, b: RectBounds, tolerancePx = 0): boo
   );
 }
 
-// Matches `.kc-tip-btn::after { inset: -7px; }` in `frontend/src/components/tooltip.ts`.
-const TIP_TOUCH_HALO_PX = 7;
+function parseNegativeInsetPx(raw: string): number {
+  if (!raw || raw === "auto") return 0;
+  const px = Number.parseFloat(raw);
+  return Number.isFinite(px) && px < 0 ? px : 0;
+}
 
-function expandTipRect(r: RectBounds): RectBounds {
+/**
+ * Return an element's effective pointer/touch hitbox in viewport coordinates,
+ * expanding the bounding box by any negative `::after` pseudo-element insets
+ * (e.g. `.kc-tip-btn::after { inset: -7px }` or `.jr-macro-seg::after { inset: -9px 0 }`).
+ */
+export function effectiveHitboxRect(el: HTMLElement): RectBounds {
+  const rect = el.getBoundingClientRect();
+  const after = getComputedStyle(el, "::after");
+  if (
+    after.content === "none" ||
+    after.content === "" ||
+    after.position !== "absolute" ||
+    after.display === "none" ||
+    after.pointerEvents === "none"
+  ) {
+    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+  }
+  const leftInset = parseNegativeInsetPx(after.left);
+  const rightInset = parseNegativeInsetPx(after.right);
+  const topInset = parseNegativeInsetPx(after.top);
+  const bottomInset = parseNegativeInsetPx(after.bottom);
   return {
-    left: r.left - TIP_TOUCH_HALO_PX,
-    right: r.right + TIP_TOUCH_HALO_PX,
-    top: r.top - TIP_TOUCH_HALO_PX,
-    bottom: r.bottom + TIP_TOUCH_HALO_PX,
+    left: rect.left + leftInset,
+    right: rect.right - rightInset,
+    top: rect.top + topInset,
+    bottom: rect.bottom - bottomInset,
   };
 }
 
-/** Return a `<kc-tooltip>` button hitbox including its 7px expanded touch halo. */
+/** Return a `<kc-tooltip>` button hitbox including its expanded `::after` touch halo. */
 export function tipHitbox(tipHost: HTMLElement): RectBounds {
   const btn = tipHost.shadowRoot?.querySelector<HTMLElement>(".kc-tip-btn");
   if (!btn) {
@@ -210,13 +233,13 @@ export function tipHitbox(tipHost: HTMLElement): RectBounds {
       `tipHitbox: missing .kc-tip-btn inside <${tipHost.tagName.toLowerCase()}> shadowRoot`,
     );
   }
-  return expandTipRect(btn.getBoundingClientRect());
+  return effectiveHitboxRect(btn);
 }
 
 /**
- * Verify every visible enabled interactive control meets WCAG 2.5.8 (`>= 24px` height)
- * and every visible `<kc-tooltip>` (`-7px` touch halo) has 0px overlap with sibling
- * tooltips and interactive controls.
+ * Verify every visible enabled interactive control meets WCAG 2.5.8 (`>= 24px` effective
+ * hitbox height, accounting for negative-inset `::after` hit-target expansion) and every
+ * visible `<kc-tooltip>` touch halo has 0px overlap with sibling tooltips and controls.
  */
 export function assertTooltipClearance(
   cardName: string,
@@ -234,7 +257,7 @@ export function assertTooltipClearance(
     if (rect.width <= 0 || rect.height <= 0) continue;
     tipHalos.push({
       label: btn.getAttribute("aria-label") ?? "",
-      halo: expandTipRect(rect),
+      halo: effectiveHitboxRect(btn),
     });
   }
   expect(
@@ -242,18 +265,19 @@ export function assertTooltipClearance(
     `${cardName}: expected at least ${minTooltips} visible <kc-tooltip>`,
   ).toBeGreaterThanOrEqual(minTooltips);
 
-  const controls: Array<{ ctrl: HTMLElement; rect: DOMRect }> = [];
+  const controls: Array<{ ctrl: HTMLElement; hitbox: RectBounds }> = [];
   for (const el of root.querySelectorAll<HTMLElement>("button, a[href], select")) {
     if (el.hasAttribute("disabled")) continue;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) continue;
-    controls.push({ ctrl: el, rect });
+    controls.push({ ctrl: el, hitbox: effectiveHitboxRect(el) });
   }
 
-  for (const { ctrl, rect } of controls) {
+  for (const { ctrl, hitbox } of controls) {
+    const height = hitbox.bottom - hitbox.top;
     expect(
-      rect.height,
-      `${cardName}: control ${describeElement(ctrl)} height ${rect.height.toFixed(1)}px < 24px`,
+      height,
+      `${cardName}: control ${describeElement(ctrl)} effective hitbox height ${height.toFixed(1)}px < 24px`,
     ).toBeGreaterThanOrEqual(24);
   }
 
@@ -268,10 +292,10 @@ export function assertTooltipClearance(
         `${cardName}: tooltip #${i}${labelA} and tooltip #${j}${labelB} halos must not overlap (${fmtRect(tipA.halo)} vs ${fmtRect(tipB.halo)})`,
       ).toBe(false);
     }
-    for (const { ctrl, rect } of controls) {
+    for (const { ctrl, hitbox } of controls) {
       expect(
-        rectsOverlap(tipA.halo, rect, 0.5),
-        `${cardName}: tooltip #${i}${labelA} halo overlaps ${describeElement(ctrl)} (${fmtRect(tipA.halo)} vs ${fmtRect(rect)})`,
+        rectsOverlap(tipA.halo, hitbox, 0.5),
+        `${cardName}: tooltip #${i}${labelA} halo overlaps ${describeElement(ctrl)} (${fmtRect(tipA.halo)} vs ${fmtRect(hitbox)})`,
       ).toBe(false);
     }
   }

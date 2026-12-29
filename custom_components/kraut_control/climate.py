@@ -40,8 +40,8 @@ from .settings_catalog import TUNING_BOUNDS
 from .settings_catalog.specs import TuningBound
 
 __all__ = [
-    "KrautControlClimateEntity",
     "PARALLEL_UPDATES",
+    "KrautControlClimateEntity",
     "async_setup_entry",
 ]
 
@@ -130,7 +130,11 @@ async def async_setup_entry(
 
 
 class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
-    """Growbox climate overview treating manual setpoint edits as temporary phase offsets."""
+    """Growbox climate overview mapping setpoint edits to phase offsets or manual targets (ADR-16).
+
+    Maps thermostat setpoint edits to temporary phase offsets in phase modes and directly
+    to ``manual_target_temp_c`` in ``OperatingMode.MANUAL``.
+    """
 
     _attr_translation_key = _ENTITY_KEY
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS

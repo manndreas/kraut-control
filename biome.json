@@ -3,6 +3,7 @@
   "files": {
     "includes": [
       "frontend/**/*.ts",
+      "frontend/**/*.mts",
       "frontend/**/*.mjs",
       "tools/**/*.mts",
       "tools/**/*.mjs",
@@ -48,13 +49,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "frontend/tests/**/*.ts",
-        "frontend/src/export_client.ts",
-        "frontend/src/controllers/interval.ts",
-        "frontend/src/controllers/media_loader.ts",
-        "frontend/src/controllers/widget_data.ts"
-      ],
+      "includes": ["frontend/tests/**/*.ts"],
       "linter": {
         "rules": {
           "style": {

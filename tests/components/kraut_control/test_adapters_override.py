@@ -122,6 +122,7 @@ async def test_context_attribution_ttl_expiry_and_bounded_fifo(
 
         # 3) Bounded FIFO eviction: issuing > 256 contexts evicts the oldest from tracking.
         first_ctx = tracker.create_command_context()
+        last_ctx = first_ctx
         for _ in range(256):
             last_ctx = tracker.create_command_context()
 

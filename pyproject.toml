@@ -61,6 +61,7 @@ select = [
     "ASYNC",
     "B",
     "BLE",
+    "C4",
     "C901",
     "E4",
     "E7",
@@ -70,8 +71,11 @@ select = [
     "I",
     "LOG",
     "PGH",
+    "PIE",
     "PLE",
+    "PLW",
     "RUF006",
+    "RUF022",
     "RUF100",
     "SLOT",
     "T10",
@@ -95,10 +99,12 @@ enable_error_code = [
     "deprecated",
     "exhaustive-match",
     "ignore-without-code",
+    "possibly-undefined",
     "redundant-self",
     "truthy-bool",
     "truthy-iterable",
     "unimported-reveal",
+    "unused-awaitable",
 ]
 
 [[tool.mypy.overrides]]

@@ -122,6 +122,11 @@ test("SVG generation is deterministic across repeat in-process calls and byte-id
       false,
       `${entry.filename}: no per-process --<seq> suffix drift`,
     );
+    assert.equal(
+      /\bvar\(\s*--/i.test(entry.svg),
+      false,
+      `${entry.filename}: no unresolved CSS custom property var(--...)`,
+    );
 
     const onDisk = fs.readFileSync(entry.targetPath);
     assert.equal(
@@ -163,15 +168,30 @@ test("escXml, parseNumericRange, extractInner, and validateSvgMarkup enforce str
   }
   assert.throws(() => parseNumericRange(null as unknown as string), /Invalid numeric range/);
 
-  // extractInner strips outer <svg>, normalizes --<seq> suffixes, and preserves CSS custom vars.
+  // extractInner strips outer <svg>, normalizes --<seq> suffixes, resolves legacy + --kc-*
+  // surface/border tokens to static palette colors, and leaves unrelated custom vars intact.
   const rawInner = extractInner(
-    '<svg viewBox="0 0 10 10"><rect fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))"/><defs><linearGradient id="fg-n_def--7-bg"/></defs><path fill="url(#fg-n_def--7-bg)" stroke="var(--kc-accent)"/></svg>',
+    '<svg viewBox="0 0 10 10"><rect fill="var(--secondary-background-color, rgba(127,127,127,0.08))" stroke="var(--divider-color, rgba(127,127,127,0.28))"/><rect fill="var(--kc-surface-recessed, rgba(127,127,127,0.06))" stroke="var(--kc-divider, var(--divider-color, rgba(127, 127, 127, 0.24)))"/><rect fill="var(--kc-surface-recessed)" stroke="var(--kc-border-strong, rgba(127, 127, 127, 0.36))"/><defs><linearGradient id="fg-n_def--7-bg"/></defs><path fill="url(#fg-n_def--7-bg)" stroke="var(--kc-accent)"/><path fill="var(--kc-surface-recessed-alt)"/></svg>',
   );
-  assert.ok(rawInner.includes('fill="#f5f9f6"'));
-  assert.ok(rawInner.includes('stroke="#c7d8ca"'));
+  assert.equal((rawInner.match(/fill="#f5f9f6"/g) ?? []).length, 3);
+  assert.equal((rawInner.match(/stroke="#c7d8ca"/g) ?? []).length, 3);
+  assert.equal(rawInner.includes("--secondary-background-color"), false);
+  assert.equal(rawInner.includes("--kc-surface-recessed,"), false);
+  assert.equal(rawInner.includes('var(--kc-surface-recessed)"'), false);
+  assert.equal(rawInner.includes("--divider-color"), false);
+  assert.equal(rawInner.includes("--kc-divider"), false);
+  assert.equal(rawInner.includes("--kc-border-strong"), false);
   assert.ok(rawInner.includes('id="fg-n_def-bg"'));
   assert.ok(rawInner.includes('fill="url(#fg-n_def-bg)"'));
   assert.ok(rawInner.includes('stroke="var(--kc-accent)"'));
+  assert.ok(rawInner.includes('fill="var(--kc-surface-recessed-alt)"'));
+
+  // Live symptom SVGs emitted by svgs.ts resolve cleanly with zero leftover var(--...) tokens.
+  const symptomInner = extractInner(renderSymptomSvg("n_def"));
+  assert.ok(symptomInner.includes('fill="#f5f9f6"'));
+  assert.ok(symptomInner.includes('stroke="#c7d8ca"'));
+  assert.equal(/\bvar\(\s*--/i.test(symptomInner), false);
+
   assert.throws(() => extractInner("<div>not svg</div>"), /Failed to extract inner SVG/);
   assert.throws(() => extractInner(null as unknown as string), /expected string input/);
 
@@ -188,6 +208,10 @@ test("escXml, parseNumericRange, extractInner, and validateSvgMarkup enforce str
     ["<svg></svg>", /standalone <svg/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><path d="MNaN 10"/></svg>\n', /non-finite/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><text>undefined</text></svg>\n', /non-finite/],
+    [
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="var(--kc-surface-recessed, rgba(127,127,127,0.06))"/></svg>\n',
+      /unresolved CSS custom property/,
+    ],
     ['<svg xmlns="http://www.w3.org/2000/svg"><text>A & B</text></svg>\n', /unescaped '&'/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><rect title="A & B"/></svg>\n', /unescaped '&'/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><rect title="a < b"/></svg>\n', /unescaped '<'/],

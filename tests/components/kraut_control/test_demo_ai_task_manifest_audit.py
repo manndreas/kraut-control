@@ -218,6 +218,8 @@ def test_demo_ai_task_manifest_schema_and_fixture_consistency() -> None:
     iot_class = manifest.get("iot_class")
     assert isinstance(iot_class, str) and iot_class in SUPPORTED_IOT_CLASSES
 
+    assert manifest["single_config_entry"] is True
+
     version = manifest.get("version")
     assert isinstance(version, str) and bool(version.strip())
     parsed_version = AwesomeVersion(version, ensure_strategy=HA_VERSION_STRATEGIES)
@@ -241,6 +243,7 @@ async def test_demo_ai_task_manifest_loads_via_ha_loader(
     assert integration.name == "Demo AI Task (Offline)"
     assert integration.config_flow is True
     assert integration.iot_class == "calculated"
+    assert integration.single_config_entry is True
     assert integration.dependencies == ["ai_task"]
     assert integration.version == AwesomeVersion("1.0.0")
 

@@ -702,7 +702,7 @@ def _schedule_orphan_zip_cleanup(
     def _cleanup_orphaned_zip(fut: asyncio.Future[tuple[Path, int]]) -> None:
         if not fut.cancelled() and fut.exception() is None:
             orphan_path, _ = fut.result()
-            hass.async_add_executor_job(_safe_unlink, orphan_path)
+            _ = hass.async_add_executor_job(_safe_unlink, orphan_path)
 
     build_future.add_done_callback(_cleanup_orphaned_zip)
 
@@ -793,7 +793,7 @@ def _schedule_orphan_open_cleanup(
 
     def _on_open_done(fut: asyncio.Future[BinaryIO]) -> None:
         opened_fh = fut.result() if not fut.cancelled() and fut.exception() is None else None
-        hass.async_add_executor_job(_close_and_unlink, opened_fh, tmp_path)
+        _ = hass.async_add_executor_job(_close_and_unlink, opened_fh, tmp_path)
 
     open_future.add_done_callback(_on_open_done)
 
@@ -824,7 +824,7 @@ def _schedule_deferred_close_cleanup(
         if not fut.cancelled():
             # Retrieve any executor read error so asyncio never logs an unretrieved exception.
             fut.exception()
-        hass.async_add_executor_job(_close_and_unlink, fh, tmp_path)
+        _ = hass.async_add_executor_job(_close_and_unlink, fh, tmp_path)
 
     read_future.add_done_callback(_on_read_done)
 

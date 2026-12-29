@@ -330,7 +330,7 @@ def _build_moisture_commands(
             for d in dehum_demands
             if (target := strict_finite_float(d.target_room_dehum_rh_pct)) is not None
         ]
-        resolved_dehum = min(dehum_ceiling, min(dehum_targets)) if dehum_targets else dehum_ceiling
+        resolved_dehum = min((dehum_ceiling, *dehum_targets))
         dehum_cmd = ActuatorCommand(
             actuator_id=targets.dehumidifier_id,
             role=ActuatorRole.DEHUMIDIFIER,

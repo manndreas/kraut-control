@@ -22,6 +22,7 @@ import {
   applyHaTheme,
   assertTooltipClearance,
   assertZeroOverflow,
+  effectiveHitboxRect,
   mountInWrapper,
   nextFrame,
   rectsOverlap,
@@ -70,36 +71,9 @@ function assertTooltipNoOverlap(tipHost: HTMLElement, target: HTMLElement, conte
   expect(targetRect.width, `${context}: target must be visible`).toBeGreaterThan(0);
   expect(targetRect.height, `${context}: target must be visible`).toBeGreaterThan(0);
   expect(
-    rectsOverlap(halo, targetRect, 0.5),
+    rectsOverlap(halo, effectiveHitboxRect(target), 0.5),
     `${context}: tooltip 7px touch halo must not overlap adjacent control`,
   ).toBe(false);
-}
-
-/**
- * Verify all visible enabled controls in the Journal card meet WCAG 2.5.8 (`>= 24px`),
- * accounting for `.jr-macro-seg::after` vertical touch-target expansion (`inset: -9px 0`).
- */
-function assertJournalHitTargets(root: ShadowRoot, context: string): void {
-  for (const el of root.querySelectorAll<HTMLElement>("button, a[href], select")) {
-    if (el.hasAttribute("disabled")) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    if (el.classList.contains("jr-macro-seg")) {
-      const afterStyle = getComputedStyle(el, "::after");
-      const topInset = Number.parseFloat(afterStyle.top) || 0;
-      const bottomInset = Number.parseFloat(afterStyle.bottom) || 0;
-      const effectiveHeight = rect.height - topInset - bottomInset;
-      expect(
-        effectiveHeight,
-        `${context}: .jr-macro-seg effective hitbox height ${effectiveHeight.toFixed(1)}px < 24px`,
-      ).toBeGreaterThanOrEqual(24);
-      continue;
-    }
-    expect(
-      rect.height,
-      `${context}: <${el.tagName.toLowerCase()} class="${el.className}"> height ${rect.height.toFixed(1)}px < 24px`,
-    ).toBeGreaterThanOrEqual(24);
-  }
 }
 
 describe("kraut-control-journal-card browser layout & accessibility", () => {
@@ -542,17 +516,12 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         wrapper.style.width = `${widthPx}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        assertJournalHitTargets(root, `journal@${widthPx}px`);
+        assertTooltipClearance(`journal@${widthPx}px`, root, 1);
         const snapTip = mustQuery<HTMLElement>(root, ".jr-snap-wrap kc-tooltip");
         assertTooltipNoOverlap(
           snapTip,
           mustQuery<HTMLElement>(root, '[data-capture-snapshot="true"]'),
           `journal@${widthPx}px capture-snapshot`,
-        );
-        assertTooltipNoOverlap(
-          snapTip,
-          mustQuery<HTMLElement>(root, '[data-toggle-edit-run="true"]'),
-          `journal@${widthPx}px edit-run`,
         );
       }
 
@@ -563,12 +532,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         wrapper.style.width = `${widthPx}px`;
         await nextFrame(card);
         assertZeroOverflow(haCard);
-        assertJournalHitTargets(root, `journal-export@${widthPx}px`);
-        assertTooltipNoOverlap(
-          mustQuery<HTMLElement>(root, '[data-zip-info-tooltip="true"]'),
-          mustQuery<HTMLElement>(root, '[data-journal-export="zip"]'),
-          `journal-export@${widthPx}px zip`,
-        );
+        assertTooltipClearance(`journal-export@${widthPx}px`, root, 2);
       }
 
       // Composer picked-photo remove button >= 24x24px

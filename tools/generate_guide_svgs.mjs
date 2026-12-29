@@ -387,21 +387,25 @@ function miniFanLeaf(cx, cy, scale = 1, rot = 0, fill = "#429c52", stroke = "#1e
 
 const _SYMPTOM_SEQ_ID_RE = /\bid="(fg-[a-z0-9_]+(?:-[a-z0-9_]+)*)--\d+(-[^"]+)"/gi;
 const _SYMPTOM_SEQ_URL_RE = /\burl\(#(fg-[a-z0-9_]+(?:-[a-z0-9_]+)*)--\d+(-[^)]+)\)/gi;
+const _SYMPTOM_SURFACE_FILL_RE =
+  /\bfill="var\(\s*--(?:kc-surface-recessed|secondary-background-color)(?:\s*,[^"]*)?\s*\)"/g;
+const _SYMPTOM_DIVIDER_STROKE_RE =
+  /\bstroke="var\(\s*--(?:kc-divider|kc-border-strong|divider-color)(?:\s*,[^"]*)?\s*\)"/g;
 
 // Strip outer <svg>, strip per-process `--<seq>` suffixes emitted by `svgs.ts` on repeat
-// renders so in-process rebuilds stay deterministic, and apply static color substitutions.
+// renders so in-process rebuilds stay deterministic, and replace card theme tokens with static
+// palette colors so standalone handbook SVGs never emit unresolved `var(--...)` references.
 export function extractInner(svgMarkup) {
   if (typeof svgMarkup !== "string") {
     throw new Error("Failed to extract inner SVG: expected string input");
   }
   const m = svgMarkup.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
   if (!m) throw new Error("Failed to extract inner SVG");
-  // Keep exact historical CSS-var replacements so committed handbook SVGs remain byte-identical.
   return m[1]
     .replace(_SYMPTOM_SEQ_ID_RE, 'id="$1$2"')
     .replace(_SYMPTOM_SEQ_URL_RE, "url(#$1$2)")
-    .replace('fill="var(--secondary-background-color, rgba(127,127,127,0.08))"', `fill="${C.card}"`)
-    .replace('stroke="var(--divider-color, rgba(127,127,127,0.28))"', `stroke="${C.border}"`);
+    .replace(_SYMPTOM_SURFACE_FILL_RE, `fill="${C.card}"`)
+    .replace(_SYMPTOM_DIVIDER_STROKE_RE, `stroke="${C.border}"`);
 }
 
 /* -------------------------------------------------------------------------- *
@@ -2701,6 +2705,7 @@ export function buildHowItWorks(theme) {
 
 const _VALID_XML_ENTITY_RE = /^&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/;
 const _NON_FINITE_TOKEN_RE = /(?:\b|[MLHVCSQTAZ])(?:NaN|Infinity)\b|\bundefined\b/;
+const _UNRESOLVED_CSS_VAR_RE = /\bvar\(\s*--/i;
 const _SAFE_SVG_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.svg$/i;
 
 function _scanXmlTagEnd(svg, attrStart, tagName, label) {
@@ -2760,6 +2765,9 @@ export function validateSvgMarkup(svg, label = "SVG") {
   }
   if (_NON_FINITE_TOKEN_RE.test(svg)) {
     throw new Error(`${label}: contains non-finite or undefined value`);
+  }
+  if (_UNRESOLVED_CSS_VAR_RE.test(svg)) {
+    throw new Error(`${label}: contains unresolved CSS custom property var(--...)`);
   }
 
   /** @type {string[]} */

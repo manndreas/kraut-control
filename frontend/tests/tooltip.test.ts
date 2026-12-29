@@ -619,10 +619,12 @@ describe("kc-tooltip viewport clamping, flipping, and RTL layout", () => {
     expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-48px");
   });
 
-  it("operates cleanly inside RTL containers with physical viewport clamping", async () => {
+  it("operates cleanly inside RTL containers and pins the right inline-start edge on over-wide overflow", async () => {
     stubViewport(360, 640);
     const rtlContainer = document.createElement("div");
     rtlContainer.dir = "rtl";
+    // happy-dom does not map the HTML dir="rtl" attribute to computed CSS direction; set it explicitly.
+    rtlContainer.style.direction = "rtl";
     const tip = await mountTooltip({
       label: "RTL info",
       text: "Logical alignment tooltip",
@@ -630,11 +632,50 @@ describe("kc-tooltip viewport clamping, flipping, and RTL layout", () => {
     });
     const { btn, bubble } = getTooltipParts(tip);
 
-    mockElementRect(bubble, () => new DOMRect(-20, 80, 180, 40));
+    // Left-only overflow fits within viewport and shifts right to keep left margin (8 - (-20) = 28px)
+    let rect = new DOMRect(-20, 80, 180, 40);
+    mockElementRect(bubble, () => rect);
     btn.click();
     await settle(tip);
     expectOpenState(tip, btn, bubble, true, "plain");
     expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("28px");
+
+    // Centered bubble in RTL needs zero horizontal shift
+    rect = new DOMRect(80, 80, 180, 40);
+    window.dispatchEvent(new Event("resize"));
+    expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("0px");
+
+    // Right-only overflow shifts left to keep right margin (352 - 420 = -68px)
+    rect = new DOMRect(220, 80, 200, 40);
+    window.dispatchEvent(new Event("resize"));
+    expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-68px");
+
+    // Over-wide bubble (width 400 > 344) pins right inline-start edge to vw - margin (352 - 500 = -148px)
+    rect = new DOMRect(100, 100, 400, 40);
+    window.dispatchEvent(new Event("resize"));
+    expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-148px");
+
+    // Over-wide bubble starting past left edge clamps left first, then pins right inline-start edge (352 - 300 = 52px)
+    rect = new DOMRect(-100, 100, 400, 40);
+    window.dispatchEvent(new Event("resize"));
+    expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("52px");
+
+    // Missing window.getComputedStyle (e.g. SSR/minimal view) safely falls back to LTR clamping
+    const origGetComputedStyle = Object.getOwnPropertyDescriptor(window, "getComputedStyle");
+    Object.defineProperty(window, "getComputedStyle", {
+      configurable: true,
+      value: undefined,
+    });
+    registerCleanup(() => {
+      if (origGetComputedStyle) {
+        Object.defineProperty(window, "getComputedStyle", origGetComputedStyle);
+      } else {
+        Reflect.deleteProperty(window, "getComputedStyle");
+      }
+    });
+    rect = new DOMRect(100, 100, 400, 40);
+    window.dispatchEvent(new Event("resize"));
+    expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-92px");
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(tip);

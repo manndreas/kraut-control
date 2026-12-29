@@ -5,7 +5,7 @@ Archive of resolved architectural cleanups moved out of
 on open debt, UX defects, and control-logic gaps. Original `TD-xx` IDs are
 preserved for traceability across git history and [CHANGELOG.md](../../../CHANGELOG.md).
 
-All items below (`TD-01`–`TD-35`, `TD-37`–`TD-38`, `UX-01`–`UX-09`, and
+All items below (`TD-01`–`TD-35`, `TD-37`–`TD-39`, `UX-01`–`UX-09`, and
 `CG-01`–`CG-27`) were completed and hardened across `v0.12.0`–`v0.14.0`.
 Intentionally scoped or parked boundaries are explicitly noted so future
 contributors do not re-litigate them without new evidence.
@@ -114,3 +114,4 @@ contributors do not re-litigate them without new evidence.
 | **TD-38** | Diagram-based engine architecture overview | Added [ENGINE_OVERVIEW.md](../ENGINE_OVERVIEW.md) (linked from [DEVELOPER.md](../DEVELOPER.md)) with 7 code-verified Mermaid diagrams covering the tick lifecycle, `evaluate_tick`, climate plan pipeline, exhaust cascade, appliance staging/latches/Lung-Room interlocks, `P0`–`P4` safety stack, and command dispatch, plus a troubleshooting table and extension checklist. |
 | **CG-25** | Generalized actuator saturation & Lung-Room rollback shortfall fix | Added `engine/capacity.py` (`RoleLoadCounters`, `saturation_active_seconds`, `capacity_states`, `STORAGE_MINOR_VERSION` 16) covering dehumidifier, humidifier, heater, cooler, exhaust, grow light, and Lung-Room ventilation, and updated `reconcile_lung_room_assist` so sustained `>= 30 min` HRV/ERV boost or room-appliance shortfalls no longer erase unmet demand or hide capacity saturation (shipped with `#28`). |
 | **CG-26** | Unreachable `CO2_VALVE` prototype | Removed the coarse, unwired `ActuatorRole.CO2_VALVE` engine prototype during pre-`v1.0` cleanup so no dead/untested gas-dosing branch remains in the engine; future active CO₂ enrichment is tracked solely under [IDEAS.md #8](../IDEAS.md) Stage 2 with a dedicated `P0` gas-safety plan. |
+| **TD-39** | JS/TS language level (`ES2022`) | Aligned `tsconfig.json` (`lib: ["ES2022", "DOM", "DOM.Iterable"]`) with `target: "ES2022"` and `frontend/build.mjs` (`target: ["es2022"]`), closing the previous `ES2022`/`ES2023` mismatch; a future coordinated bump to `ES2023`+ remains optional once the minimum HA frontend/WebView baseline behind `hacs.json` (`2026.12.3`) is settled. |

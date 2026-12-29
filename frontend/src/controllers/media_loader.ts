@@ -364,18 +364,19 @@ export class MediaLoaderController implements ReactiveController {
     }
   }
 
-  private _pickEvictKey(map: Map<string, string>, skipPath: string): string {
+  private _pickEvictEntry(map: Map<string, string>, skipPath: string): readonly [string, string] {
     // Single-pass LRU: evict off-screen entries first while keeping the open Lightbox path pinned.
     // Callers guarantee map.size > MAX_CACHED_OBJECT_URLS (64), so >= 63 candidates always exist.
     const protectedPath = this._options.getProtectedPath?.() ?? null;
-    let fallback = "";
-    for (const candidate of map.keys()) {
+    let fallback: readonly [string, string] = ["", ""];
+    for (const entry of map.entries()) {
+      const candidate = entry[0];
       if (candidate === skipPath || candidate === protectedPath) continue;
       if (!this._visibleElements.has(candidate)) {
-        return candidate;
+        return entry;
       }
-      if (!fallback) {
-        fallback = candidate;
+      if (!fallback[0]) {
+        fallback = entry;
       }
     }
     return fallback;
@@ -388,8 +389,7 @@ export class MediaLoaderController implements ReactiveController {
     revokeBlob: boolean,
   ): void {
     while (map.size > MAX_CACHED_OBJECT_URLS) {
-      const evictKey = this._pickEvictKey(map, skipPath);
-      const evictedUrl = map.get(evictKey)!;
+      const [evictKey, evictedUrl] = this._pickEvictEntry(map, skipPath);
       map.delete(evictKey);
       if (revokeBlob) {
         _revokeObjectUrl(evictedUrl);
@@ -489,8 +489,9 @@ export class MediaLoaderController implements ReactiveController {
 
   private _drainFetchQueue(): void {
     if (!this._options.getHass() || !this._host.isConnected) return;
-    while (this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES && this._fetchQueue.length > 0) {
-      const path = this._fetchQueue.shift()!;
+    while (this._inFlightPaths.size < MAX_CONCURRENT_MEDIA_FETCHES) {
+      const path = this._fetchQueue.shift();
+      if (path === undefined) break;
       this._queuedPaths.delete(path);
       this._inFlightPaths.add(path);
       // Only touch queue state if this fetch still belongs to the active generation.

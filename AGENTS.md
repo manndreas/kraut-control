@@ -27,9 +27,10 @@ source .venv/bin/activate
 
 Full local check (mirrors `.github/workflows/ci.yml`):
 
-- `make sync`: regenerate all derived artifacts (`ws-types`, `export-schema`,
-  `i18n-sync`, `svg-gen`, `frontend-build`) and auto-format Python + TypeScript
-  in one command
+- `make sync`: auto-format Python + TypeScript (`format`) first, then
+  regenerate all derived artifacts (`ws-types`, `export-schema`, `i18n-sync`,
+  `svg-gen`, `frontend-build`) in one command (`format` runs before codegen and
+  `frontend-build` so Biome import sorting never invalidates the built bundle)
 - `make check-changed` (or `QUIET=1 make check-changed`; pass extra flags via
   `CHECK_CHANGED_ARGS`, e.g. `CHECK_CHANGED_ARGS="--browser"` or `--base <ref>`):
   run only checks affected by branch and working-tree changes
@@ -207,9 +208,9 @@ Fence*), not narration:
   1. Ensure `main` is up to date (`git checkout main && git pull --ff-only`)
      and create a topic branch (`git checkout -b <type>/<topic>`).
   2. Implement the change, update `CHANGELOG.md` and affected docs, run
-     `make sync` to regenerate derived artifacts and format code, and pass
-     validation (`make check-ai`, or `make check-full` when UI/browser layout
-     changed).
+     `make sync` to format code first and then regenerate derived artifacts, and
+     pass validation (`make check-ai`, or `make check-full` when UI/browser
+     layout changed).
   3. Commit using Conventional Commits (`feat(scope): …`, `fix(scope): …`,
      `docs: …`, `chore(scope): …`), push (`git push -u origin <branch>`), open
      a PR (`gh pr create`), and arm GitHub auto-merge
