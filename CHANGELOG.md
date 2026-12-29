@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Scheduled HA beta/dev compatibility CI, weekly link checker & release runbook:**
+  - Added `.github/workflows/ha-compat.yml` (weekly + manual compatibility
+    checks against Home Assistant beta/dev), `.github/workflows/link-check.yml`
+    and `.lychee.toml` (weekly external/DOI link checks across docs and Field
+    Guide catalogs), pure-stdlib `tools/{ci,release,scheduled_ci}_helpers.py`
+    with local offline `python3 -m tools.release_helpers dry-run`, and
+    `docs/dev/RELEASING.md`.
 - **Device-level offline fail-safe guidance & Recorder footprint guide:**
   - Added Section 9 (*Device-Level Fail-Safe Protection When Home Assistant Is
     Offline*) to `docs/HARDWARE_RECIPES.md` with vendor-neutral power-on state
@@ -95,6 +102,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Faster non-structural option saves, native repair links & entity-group service targeting:**
+  - Non-structural OptionsFlow edits now refresh coordinator state, frontend
+    cards, and sidebar visibility live without tearing down entities or
+    resetting `ManualOverrideTracker` holds and `StartupGraceTracker` windows
+    (full reloads run only on structural data/subentry/entity-gating changes),
+    and rapid sidebar config-entry bursts coalesce over a 1-tick debounce.
+  - Bound all 5 automated Repair issue types natively to their live
+    `config_entry_id` / `config_subentry_id` in Home Assistant's Repairs UI,
+    wrapped service targeting on HA's native `TargetSelection` (adding
+    entity-group expansion alongside `'all'`/`'none'` sentinels), aligned the
+    frontend toolchain to `ES2023` with `0755`/`0644` bundle permissions, and
+    converged the pure-stdlib developer/deploy `tools/` core (`_atomic_io.py`,
+    `_ha_deploy/` `/api/error_log` → `ha core logs` fallback & rollback hints,
+    `ship_pr.py`, `check_changed.py`, `Makefile` `PYTEST_WORKERS` &
+    `coverage-tools`).
 - **Lower Recorder database footprint (quantized sensors & change-gated volatile writes):**
   - Quantized continuous derived climate, curing, irrigation, and run-energy
     sensors to their display precision (keeping `lifetime_energy` at
