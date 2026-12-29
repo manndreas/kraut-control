@@ -85,9 +85,7 @@ def test_exports_and_domain_specs_immutability() -> None:
     )
     assert automation_mod.__all__ == expected
 
-    assert PROBLEM_DOMAIN_SPECS[BINARY_SENSOR_DOMAIN] == DomainSpec(
-        device_class=BinarySensorDeviceClass.PROBLEM
-    )
+    assert PROBLEM_DOMAIN_SPECS[BINARY_SENSOR_DOMAIN] == DomainSpec(device_class=ANY_DEVICE_CLASS)
     assert ANY_BINARY_SENSOR_SPECS[BINARY_SENSOR_DOMAIN] == DomainSpec(
         device_class=ANY_DEVICE_CLASS
     )
@@ -297,6 +295,42 @@ def test_filter_kraut_binary_entities_precision_and_edge_cases(hass: HomeAssista
         suggested_object_id="empty_uid_sensor",
     )
 
+    # Customized non-problem device_class still matches via exact unique_id
+    custom_dc_entry = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(config_entry.entry_id, "dark_period_light_leak"),
+        config_entry=config_entry,
+        original_device_class=BinarySensorDeviceClass.SAFETY,
+        suggested_object_id="custom_dc_light_leak",
+    )
+
+    # Disabled KrautControl binary sensors must always be excluded
+    disabled_growbox = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(config_entry.entry_id, "device_fault"),
+        config_entry=config_entry,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="disabled_device_fault",
+    )
+    disabled_subentry = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(config_entry.entry_id, "curing_burp_needed", subentry_id=irr_sub_id),
+        config_entry=config_entry,
+        config_subentry_id=irr_sub_id,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+        suggested_object_id="disabled_curing_burp",
+    )
+    disabled_unattached = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        "disabled_orphan_device_fault",
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="disabled_orphan_device_fault",
+    )
+
     # Whitespace-only config_entry_id falls back cleanly to suffix matching
     blank_ce = MockConfigEntry(domain=DOMAIN, entry_id="   ", title="Blank ID")
     blank_ce.add_to_hass(hass)
@@ -314,6 +348,10 @@ def test_filter_kraut_binary_entities_precision_and_edge_cases(hass: HomeAssista
             cond_entry.id,  # Registry UUID must never match as an entity_id
             lung_entry.entity_id,
             irr_entry.entity_id,
+            custom_dc_entry.entity_id,
+            disabled_growbox.entity_id,
+            disabled_subentry.entity_id,
+            disabled_unattached.entity_id,
             growbox_collision.entity_id,
             subentry_collision.entity_id,
             non_binary_entry.entity_id,
@@ -342,12 +380,29 @@ def test_filter_kraut_binary_entities_precision_and_edge_cases(hass: HomeAssista
         unique_id_suffix="_irrigation_lockout",
     ) == {irr_entry.entity_id}
 
-    # Fallback path matches unattached/blank-entry-id valid unique_ids and rejects bare/empty ones
+    # Fallback path matches unattached/blank-entry-id valid unique_ids and excludes disabled/bare/empty
     assert filter_kraut_binary_entities(
         hass,
         candidates,
         unique_id_suffix="_device_fault",
     ) == {unattached_valid.entity_id, blank_ce_entry.entity_id}
+
+    # Disabled subentry sensor is excluded even with exact config/subentry unique_id match
+    assert (
+        filter_kraut_binary_entities(
+            hass,
+            candidates,
+            unique_id_suffix="_curing_burp_needed",
+        )
+        == set()
+    )
+
+    # Customized non-problem device_class still matches via exact unique_id
+    assert filter_kraut_binary_entities(
+        hass,
+        candidates,
+        unique_id_suffix="_dark_period_light_leak",
+    ) == {custom_dc_entry.entity_id}
 
     # Mixed tuple with blank entry drops the invalid entry rather than matching everything
     assert filter_kraut_binary_entities(

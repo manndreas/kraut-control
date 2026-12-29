@@ -177,10 +177,10 @@ def test_build_trigger_class_custom_spec_metadata_and_isolation() -> None:
     assert advisory_cls._to_states == {STATE_ON}
 
 
-def test_entity_filter_enforces_device_class_platform_and_unique_id(
+def test_entity_filter_enforces_platform_unique_id_and_disabled(
     hass: HomeAssistant,
 ) -> None:
-    """Verify domain specs and KrautControl unique_id filtering compose accurately."""
+    """Verify KrautControl unique_id filtering excludes disabled/foreign sensors and allows custom device_class."""
     ent_reg = er.async_get(hass)
     config_entry = MockConfigEntry(domain=DOMAIN, entry_id="tent_filter_unit", title="Filter Tent")
     config_entry.add_to_hass(hass)
@@ -194,12 +194,20 @@ def test_entity_filter_enforces_device_class_platform_and_unique_id(
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_object_id="renamed_tent_fault_alarm",
     )
-    fault_wrong_class = ent_reg.async_get_or_create(
+    fault_custom_class = ent_reg.async_get_or_create(
         BINARY_SENSOR_DOMAIN,
         DOMAIN,
         "orphan_device_fault",
         original_device_class=BinarySensorDeviceClass.RUNNING,
-        suggested_object_id="wrong_class_device_fault",
+        suggested_object_id="custom_class_device_fault",
+    )
+    fault_disabled = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        "disabled_orphan_device_fault",
+        original_device_class=BinarySensorDeviceClass.PROBLEM,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="disabled_device_fault",
     )
     foreign_problem = ent_reg.async_get_or_create(
         BINARY_SENSOR_DOMAIN,
@@ -250,7 +258,8 @@ def test_entity_filter_enforces_device_class_platform_and_unique_id(
 
     candidates = {
         fault_problem.entity_id,
-        fault_wrong_class.entity_id,
+        fault_custom_class.entity_id,
+        fault_disabled.entity_id,
         foreign_problem.entity_id,
         sensor_wrong_domain.entity_id,
         phase_due.entity_id,
@@ -264,8 +273,21 @@ def test_entity_filter_enforces_device_class_platform_and_unique_id(
         hass,
         TriggerConfig(key=f"{DOMAIN}.device_fault", target=target, options={}),
     )
-    assert fault_trigger.entity_filter(candidates) == {fault_problem.entity_id}
+    assert fault_trigger.entity_filter(candidates) == {
+        fault_problem.entity_id,
+        fault_custom_class.entity_id,
+    }
     assert fault_trigger.entity_filter(set()) == set()
+
+    # User-overridden device_class on the config-entry-bound alert sensor still matches.
+    ent_reg.async_update_entity(
+        fault_problem.entity_id,
+        device_class=BinarySensorDeviceClass.SAFETY,
+    )
+    assert fault_trigger.entity_filter(candidates) == {
+        fault_problem.entity_id,
+        fault_custom_class.entity_id,
+    }
 
     phase_trigger = PhasePlanDueTrigger(
         hass,
@@ -392,3 +414,83 @@ async def test_device_targeted_diagnostic_trigger_transitions_and_validation(
         assert len(fired_payloads) == 1
     finally:
         unsub()
+
+
+async def test_trigger_ignores_disabled_entities_and_fires_for_custom_device_class(
+    hass: HomeAssistant,
+) -> None:
+    """Verify disabled alert sensors do not fire triggers while custom device_class sensors do."""
+    config_entry = MockConfigEntry(domain=DOMAIN, entry_id="tent_custom_trig", title="Custom Tent")
+    config_entry.add_to_hass(hass)
+
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={(DOMAIN, config_entry.entry_id)},
+        name="Custom Tent",
+    )
+
+    ent_reg = er.async_get(hass)
+    custom_fault = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(config_entry.entry_id, "device_fault"),
+        config_entry=config_entry,
+        device_id=device.id,
+        original_device_class=BinarySensorDeviceClass.SAFETY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_object_id="custom_dc_fault_sensor",
+    )
+    disabled_leak = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(config_entry.entry_id, "dark_period_light_leak"),
+        config_entry=config_entry,
+        device_id=device.id,
+        original_device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="disabled_leak_sensor",
+    )
+
+    hass.states.async_set(custom_fault.entity_id, STATE_OFF)
+    hass.states.async_set(disabled_leak.entity_id, STATE_OFF)
+
+    fired_entities: list[str] = []
+
+    @callback
+    def record_action(
+        extra_trigger_payload: Mapping[str, object],
+        description: str,
+        context: Context | None = None,
+    ) -> asyncio.Task[None]:
+        del description, context
+        fired_entities.append(str(extra_trigger_payload["entity_id"]))
+        return hass.async_create_task(asyncio.sleep(0))
+
+    fault_trigger = DeviceFaultTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.device_fault",
+            target={"device_id": device.id},
+            options={"behavior": "each"},
+        ),
+    )
+    leak_trigger = DarkPeriodLightLeakTrigger(
+        hass,
+        TriggerConfig(
+            key=f"{DOMAIN}.dark_period_light_leak",
+            target={"device_id": device.id},
+            options={"behavior": "each"},
+        ),
+    )
+    unsub_fault = await fault_trigger.async_attach_runner(record_action)
+    unsub_leak = await leak_trigger.async_attach_runner(record_action)
+    try:
+        hass.states.async_set(disabled_leak.entity_id, STATE_ON)
+        hass.states.async_set(custom_fault.entity_id, STATE_ON)
+        await hass.async_block_till_done()
+        assert fired_entities == [custom_fault.entity_id]
+    finally:
+        unsub_fault()
+        unsub_leak()

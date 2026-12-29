@@ -18,6 +18,7 @@ coverage/
 coverage.xml
 .hypothesis/
 .pytest_cache/
+tests/testing_config/
 .vitest/
 playwright-report/
 test-results/

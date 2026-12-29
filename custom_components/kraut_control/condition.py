@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import ClassVar, Final, override
 
 from homeassistant.const import STATE_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers.condition import Condition, EntityStateConditionBase
 
 from .automation import (
@@ -42,12 +42,19 @@ class _KrautBinaryConditionBase(EntityStateConditionBase):
 
     @override
     def entity_filter(self, entities: set[str]) -> set[str]:
-        """Filter entities by domain/device_class and KrautControl binary sensor unique_id."""
+        """Filter entities by domain and KrautControl binary sensor unique_id."""
         return filter_kraut_binary_entities(
             self._hass,
             super().entity_filter(entities),
             unique_id_suffix=self._unique_id_suffix,
         )
+
+    @override
+    def _check_all_match_state(self, states: list[State]) -> bool:
+        """Fail closed when no enabled matching entities remain instead of vacuous ``all([])``."""
+        if not states:
+            return False
+        return super()._check_all_match_state(states)
 
 
 def _build_condition_class(spec: BinaryAutomationSpec) -> type[EntityStateConditionBase]:

@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -59,3 +60,11 @@ _install_windows_loopback_socketpair()
 def custom_integrations_enabled() -> bool:
     """Enable custom integrations whenever a test uses the ``hass`` fixture."""
     return True
+
+
+@pytest.fixture
+def hass_config_dir(tmp_path: Path) -> str:
+    """Isolate Home Assistant's config directory in ``tmp_path`` for tests using ``hass``."""
+    config_dir = tmp_path / "ha_config"
+    config_dir.mkdir(exist_ok=True)
+    return str(config_dir)
