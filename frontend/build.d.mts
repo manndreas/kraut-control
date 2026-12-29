@@ -17,6 +17,7 @@ export interface RunBuildOptions {
   targetOutdir?: string;
 }
 
+export declare const ESBUILD_TARGET: readonly string[];
 export declare function minifyLitTemplates(source: string): string;
 export declare function parseCliArgs(argv: readonly string[]): CliOptions;
 export declare function compareDirectories(expectedDir: string, actualDir: string): DirectoryDiff;

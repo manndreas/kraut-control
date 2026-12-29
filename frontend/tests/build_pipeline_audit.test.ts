@@ -6,9 +6,16 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "vitest";
 
-import { compareDirectories, minifyLitTemplates, parseCliArgs, runBuild } from "../build.mjs";
+import {
+  compareDirectories,
+  ESBUILD_TARGET,
+  minifyLitTemplates,
+  parseCliArgs,
+  runBuild,
+} from "../build.mjs";
 
 const BUILD_SCRIPT_PATH = path.resolve(import.meta.dirname, "../build.mjs");
+const TSCONFIG_PATH = path.resolve(import.meta.dirname, "../../tsconfig.json");
 
 test("minifyLitTemplates preserves empty CSS custom properties and normal declarations", () => {
   const src = `
@@ -358,6 +365,52 @@ test("runBuild handles concurrent builds, read-only --check staging, path normal
     );
     assert.equal(cwdRes.status, 0, cwdRes.stderr);
     assert.equal(compareDirectories(outA, outOtherCwd).equal, true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("ESBUILD_TARGET stays aligned with tsconfig ES2023 and runBuild writes 0755/0644 bundle permissions", async () => {
+  assert.equal(Object.isFrozen(ESBUILD_TARGET), true);
+  assert.deepEqual([...ESBUILD_TARGET], ["es2023"]);
+
+  const tsconfig = JSON.parse(fs.readFileSync(TSCONFIG_PATH, "utf8")) as {
+    compilerOptions?: { target?: string; lib?: string[] };
+  };
+  assert.equal(tsconfig.compilerOptions?.target, "ES2023");
+  assert.ok(tsconfig.compilerOptions?.lib?.includes("ES2023"));
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kc-build-perms-"));
+  try {
+    const targetDir = path.join(tmpRoot, "bundle");
+    // Simulate a legacy 0700 bundle directory replaced via atomic swap.
+    fs.mkdirSync(targetDir, { mode: 0o700 });
+    if (process.platform !== "win32") {
+      fs.chmodSync(targetDir, 0o700);
+    }
+
+    const built = await runBuild({ check: false, targetOutdir: targetDir });
+    assert.equal(built, true);
+
+    if (process.platform !== "win32") {
+      const bundleMode = fs.statSync(targetDir).mode & 0o777;
+      assert.equal(bundleMode, 0o755);
+      assert.equal(bundleMode & 0o055, 0o055);
+
+      const chunksDir = path.join(targetDir, "chunks");
+      const chunksMode = fs.statSync(chunksDir).mode & 0o777;
+      assert.equal(chunksMode, 0o755);
+
+      const entryMode = fs.statSync(path.join(targetDir, "kraut-control-strategy.js")).mode & 0o777;
+      assert.equal(entryMode, 0o644);
+
+      const chunkFiles = fs.readdirSync(chunksDir);
+      assert.ok(chunkFiles.length > 0);
+      for (const chunkFile of chunkFiles) {
+        const chunkMode = fs.statSync(path.join(chunksDir, chunkFile)).mode & 0o777;
+        assert.equal(chunkMode, 0o644);
+      }
+    }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
