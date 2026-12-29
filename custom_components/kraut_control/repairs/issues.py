@@ -11,10 +11,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
 from ..bindings import (
+    ENTITY_BINDING_DOMAINS,
     collect_referenced_actuator_entities,
     collect_referenced_sensor_entities,
     get_role_control,
+    iter_stored_device_bindings,
 )
+from ..cameras import resolve_configured_cameras
 from ..coercion import opt_str
 from ..const import DOMAIN
 from ..engine import ActuatorRole, ControllerStatus
@@ -120,10 +123,71 @@ def _issue_belongs_to_entry(issue_id: str, issue: ir.IssueEntry, entry_id: str) 
     """Return True when ``issue`` is a managed repair issue owned by ``entry_id``."""
     if not _belongs_to_entry(issue_id, entry_id):
         return False
+    clean_entry_id = entry_id.strip()
+    if issue.config_entry_id is not None and issue.config_entry_id != clean_entry_id:
+        return False
     # Disambiguate entries whose IDs share an underscore-delimited prefix (e.g. "box" vs "box_1").
     if issue.data is not None and (owner_id := opt_str(issue.data.get("entry_id"))) is not None:
-        return owner_id == entry_id.strip()
+        return owner_id == clean_entry_id
     return True
+
+
+def _resolve_issue_binding(
+    hass: HomeAssistant,
+    entry_id: str,
+    *,
+    subentry_id: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Return HA-validated ``(config_entry_id, config_subentry_id)`` binding IDs."""
+    # HA's issue registry raises HomeAssistantError if an entry or subentry is not registered.
+    live_entry = hass.config_entries.async_get_entry(entry_id)
+    if live_entry is None:
+        return None, None
+    clean_subentry_id = opt_str(subentry_id)
+    if clean_subentry_id is not None and clean_subentry_id in live_entry.subentries:
+        return entry_id, clean_subentry_id
+    return entry_id, None
+
+
+def _mapping_references_entity(mapping: Mapping[str, object], entity_id: str) -> bool:
+    """Return True when any entity-binding key in ``mapping`` references ``entity_id``."""
+    for key, val in mapping.items():
+        if key not in ENTITY_BINDING_DOMAINS:
+            continue
+        if opt_str(val) == entity_id:
+            return True
+        if isinstance(val, (list, tuple)) and any(opt_str(item) == entity_id for item in val):
+            return True
+    return False
+
+
+def _entry_top_level_references_entity[T](entry: ConfigEntry[T], entity_id: str) -> bool:
+    """Return True when ``entry.data`` or ``entry.options`` references ``entity_id``."""
+    if _mapping_references_entity(entry.data, entity_id) or _mapping_references_entity(
+        entry.options, entity_id
+    ):
+        return True
+    for binding in iter_stored_device_bindings(entry.data):
+        if entity_id in (
+            binding.control,
+            binding.mode_select,
+            binding.power_switch,
+            binding.power_sensor,
+        ):
+            return True
+    return any(cam.entity_id == entity_id for cam in resolve_configured_cameras(entry.options))
+
+
+def _resolve_missing_entity_subentry_id[T](entry: ConfigEntry[T], entity_id: str) -> str | None:
+    """Return the sole owning subentry ID for ``entity_id``, or ``None`` if entry-scoped/shared."""
+    if _entry_top_level_references_entity(entry, entity_id):
+        return None
+    owners = [
+        sub.subentry_id
+        for sub in entry.subentries.values()
+        if _mapping_references_entity(sub.data, entity_id)
+    ]
+    return owners[0] if len(owners) == 1 else None
 
 
 def _prune_entry_repair_issues(
@@ -212,10 +276,17 @@ def _sync_missing_entity_repairs[T](
         if hass.states.get(entity_id) is None:
             issue_id = f"{ISSUE_MISSING_ENTITY_PREFIX}{entry_id}_{entity_id}"
             active_issue_ids.add(issue_id)
+            config_entry_id, config_subentry_id = _resolve_issue_binding(
+                hass,
+                entry_id,
+                subentry_id=_resolve_missing_entity_subentry_id(entry, entity_id),
+            )
             ir.async_create_issue(
                 hass,
                 DOMAIN,
                 issue_id,
+                config_entry_id=config_entry_id,
+                config_subentry_id=config_subentry_id,
                 is_fixable=True,
                 severity=ir.IssueSeverity.WARNING,
                 translation_key="missing_source_entity",
@@ -249,10 +320,13 @@ def _sync_uis_conflict_repairs[T](
         active_issue_ids.add(issue_id)
         mode_entity = opt_str(adapter.mode_entity_id) or ""
         display_entity = mode_entity or strip_actuator_role_prefix(clean_act_id)
+        config_entry_id, config_subentry_id = _resolve_issue_binding(hass, entry_id)
         ir.async_create_issue(
             hass,
             DOMAIN,
             issue_id,
+            config_entry_id=config_entry_id,
+            config_subentry_id=config_subentry_id,
             is_fixable=True,
             severity=ir.IssueSeverity.WARNING,
             translation_key="ac_infinity_mode_conflict",
@@ -293,10 +367,13 @@ def _sync_empty_tank_repair(
         )
     ]
     appliance_label = t(language, f"repairs.empty_tank_appliances.{appliance_key}")
+    config_entry_id, config_subentry_id = _resolve_issue_binding(hass, entry_id)
     ir.async_create_issue(
         hass,
         DOMAIN,
         tank_issue_id,
+        config_entry_id=config_entry_id,
+        config_subentry_id=config_subentry_id,
         is_fixable=False,
         severity=ir.IssueSeverity.WARNING,
         translation_key="empty_appliance_tank",
@@ -330,10 +407,17 @@ def _sync_irrigation_lockout_repairs(
         zone_name = opt_str(rt.config.name) or clean_zone_id
         raw_reason = locked_status.value
         reason_label = t_or(language, f"repairs.lockout_reasons.{raw_reason}", raw_reason)
+        config_entry_id, config_subentry_id = _resolve_issue_binding(
+            hass,
+            entry_id,
+            subentry_id=clean_zone_id,
+        )
         ir.async_create_issue(
             hass,
             DOMAIN,
             lock_issue_id,
+            config_entry_id=config_entry_id,
+            config_subentry_id=config_subentry_id,
             is_fixable=True,
             severity=ir.IssueSeverity.ERROR,
             translation_key="irrigation_zone_lockout",
@@ -364,10 +448,13 @@ def _sync_power_fault_repairs[T](
     for act_eid in _collect_power_fault_entities(coordinator, data):
         pf_issue_id = f"{ISSUE_ACTUATOR_POWER_FAULT_PREFIX}{entry_id}_{act_eid}"
         active_issue_ids.add(pf_issue_id)
+        config_entry_id, config_subentry_id = _resolve_issue_binding(hass, entry_id)
         ir.async_create_issue(
             hass,
             DOMAIN,
             pf_issue_id,
+            config_entry_id=config_entry_id,
+            config_subentry_id=config_subentry_id,
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key="actuator_no_power",

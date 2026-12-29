@@ -11,10 +11,10 @@ import probatio as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 
 from ..const import DOMAIN
 from ..coordinator import KrautControlCoordinator
@@ -170,12 +170,9 @@ def _add_device_entries(
     loaded: Mapping[str, KrautControlCoordinator],
     matched: set[str],
 ) -> None:
-    """Add any loaded KrautControl config entries linked to ``dev``."""
-    if dev is None:
-        return
-    for entry_id in dev.config_entries:
-        if entry_id in loaded:
-            matched.add(entry_id)
+    """Add the loaded KrautControl config entry owning ``dev``, if any."""
+    if dev is not None and dev.config_entry_id in loaded:
+        matched.add(dev.config_entry_id)
 
 
 def _add_entity_entry(
@@ -188,100 +185,43 @@ def _add_entity_entry(
         matched.add(ent.config_entry_id)
 
 
-def _add_area_entries(
-    area_id: str,
-    dev_reg: dr.DeviceRegistry,
-    ent_reg: er.EntityRegistry,
-    loaded: Mapping[str, KrautControlCoordinator],
-    matched: set[str],
-) -> None:
-    """Add all loaded KrautControl config entries assigned to ``area_id``."""
-    for dev in dr.async_entries_for_area(dev_reg, area_id):
-        _add_device_entries(dev, loaded, matched)
-    for ent in er.async_entries_for_area(ent_reg, area_id):
-        _add_entity_entry(ent, loaded, matched)
-
-
-def _add_floor_entries(
-    floor_id: str,
-    area_reg: ar.AreaRegistry,
-    dev_reg: dr.DeviceRegistry,
-    ent_reg: er.EntityRegistry,
-    loaded: Mapping[str, KrautControlCoordinator],
-    matched: set[str],
-) -> None:
-    """Add all loaded KrautControl config entries belonging to areas on ``floor_id``."""
-    for area in ar.async_entries_for_floor(area_reg, floor_id):
-        _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched)
-
-
-def _add_label_entries(
-    label_id: str,
-    area_reg: ar.AreaRegistry,
-    dev_reg: dr.DeviceRegistry,
-    ent_reg: er.EntityRegistry,
-    loaded: Mapping[str, KrautControlCoordinator],
-    matched: set[str],
-) -> None:
-    """Add all loaded KrautControl config entries matching ``label_id`` via area, device, or entity."""
-    for area in ar.async_entries_for_label(area_reg, label_id):
-        _add_area_entries(area.id, dev_reg, ent_reg, loaded, matched)
-    for dev in dr.async_entries_for_label(dev_reg, label_id):
-        _add_device_entries(dev, loaded, matched)
-    for ent in er.async_entries_for_label(ent_reg, label_id):
-        _add_entity_entry(ent, loaded, matched)
-
-
-def _add_field_value(
-    field: str,
-    val: str,
-    *,
-    area_reg: ar.AreaRegistry,
-    dev_reg: dr.DeviceRegistry,
-    ent_reg: er.EntityRegistry,
-    loaded: Mapping[str, KrautControlCoordinator],
-    matched: set[str],
-) -> None:
-    """Resolve one non-sentinel target value for a known HA target field."""
-    if field == "device_id":
-        _add_device_entries(dev_reg.async_get(val), loaded, matched)
-    elif field == "entity_id":
-        _add_entity_entry(ent_reg.async_get(val), loaded, matched)
-    elif field == "area_id":
-        _add_area_entries(val, dev_reg, ent_reg, loaded, matched)
-    elif field == "floor_id":
-        _add_floor_entries(val, area_reg, dev_reg, ent_reg, loaded, matched)
-    else:
-        _add_label_entries(val, area_reg, dev_reg, ent_reg, loaded, matched)
-
-
 def _match_target_entries(
+    hass: HomeAssistant,
     target_data: Mapping[str, object],
     *,
-    area_reg: ar.AreaRegistry,
     dev_reg: dr.DeviceRegistry,
     ent_reg: er.EntityRegistry,
     loaded: Mapping[str, KrautControlCoordinator],
 ) -> set[str]:
     """Resolve one HA target or exclude mapping to matching loaded config entry IDs."""
-    matched: set[str] = set()
+    # Pre-pass handles case-insensitive 'all'/'none' sentinels and whitespace across every
+    # target field before delegating device/area/floor/label/group expansion to HA Core.
+    cleaned_target: dict[str, list[str]] = {}
     for field in _TARGET_FIELDS:
+        values: list[str] = []
         for val in _as_str_list(target_data.get(field)):
             norm = val.lower()
             if norm == "all":
-                matched.update(loaded)
-                continue
+                return set(loaded)
             if norm == "none":
                 continue
-            _add_field_value(
-                field,
-                val,
-                area_reg=area_reg,
-                dev_reg=dev_reg,
-                ent_reg=ent_reg,
-                loaded=loaded,
-                matched=matched,
-            )
+            values.append(val)
+        if values:
+            cleaned_target[field] = values
+
+    if not cleaned_target:
+        return set()
+
+    selected = async_extract_referenced_entity_ids(
+        hass,
+        TargetSelection(cleaned_target),
+        primary_entities_only=False,
+    )
+    matched: set[str] = set()
+    for device_id in selected.referenced_devices:
+        _add_device_entries(dev_reg.async_get(device_id), loaded, matched)
+    for entity_id in selected.referenced | selected.indirectly_referenced:
+        _add_entity_entry(ent_reg.async_get(entity_id), loaded, matched)
     return matched
 
 
@@ -297,13 +237,12 @@ def _resolve_target_coordinators(
             translation_key="no_target_growbox_found",
         )
 
-    area_reg = ar.async_get(hass)
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
 
     matched_entry_ids = _match_target_entries(
+        hass,
         call.data,
-        area_reg=area_reg,
         dev_reg=dev_reg,
         ent_reg=ent_reg,
         loaded=loaded,
@@ -312,8 +251,8 @@ def _resolve_target_coordinators(
     raw_exclude: object = call.data.get("exclude")
     if matched_entry_ids and isinstance(raw_exclude, Mapping):
         excluded_entry_ids = _match_target_entries(
+            hass,
             raw_exclude,
-            area_reg=area_reg,
             dev_reg=dev_reg,
             ent_reg=ent_reg,
             loaded=loaded,

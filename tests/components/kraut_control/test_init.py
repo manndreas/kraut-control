@@ -42,19 +42,33 @@ from custom_components.kraut_control.adapters import ManualOverrideTracker, Star
 from custom_components.kraut_control.const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_FUSION_STRATEGY,
     CONF_GENETICS_TYPE,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
+    CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_MANUAL_HOLD_MINUTES,
+    CONF_MIN_DIM_PERCENT,
+    CONF_NOMINAL_PPFD_UMOL,
     CONF_OPERATING_MODE,
     CONF_PHASE_DAY,
+    CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_QUIET_MAX_FAN_PCT,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_ROOM_NAME,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHOW_FIELD_GUIDE,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERAS,
+    CONF_TENT_DOOR_SENSOR,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DEFAULT_MANUAL_HOLD_MINUTES,
+    DEFAULT_MIN_DIM_PERCENT,
     DEFAULT_NAME,
     DOMAIN,
     OPT_MANUAL_TARGET_RH_PCT,
@@ -844,4 +858,162 @@ async def test_domain_and_runtime_data_invariants(hass: HomeAssistant) -> None:
     assert isinstance(runtime_data, KrautControlRuntimeData)
     with pytest.raises(FrozenInstanceError):
         setattr(runtime_data, "state", runtime_data.state)
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+
+async def test_non_structural_options_refresh_live_and_preserve_override_tracker(
+    hass: HomeAssistant,
+) -> None:
+    """Non-structural option edits skip reload, preserve holds, and sync sidebar only when needed."""
+    dashboards = _install_lovelace_dashboards(hass)
+    hass.states.async_set("sensor.live_t", "24.0")
+    hass.states.async_set("sensor.live_h", "55.0")
+    entry = make_growbox_entry(
+        name="Live Options Tent",
+        unique_id="live_options_tent",
+        temp_sensors=("sensor.live_t",),
+        humidity_sensors=("sensor.live_h",),
+        exhaust_fan="fan.live_exh",
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+
+    orig_runtime = entry.runtime_data
+    orig_tracker = orig_runtime.override_tracker
+    orig_grace = orig_runtime.startup_grace
+    hold_until = dt_util.utcnow() + timedelta(minutes=20)
+    orig_tracker.restore_holds({"fan.live_exh": hold_until}, now_utc=dt_util.utcnow())
+
+    # 1) Materializing untouched defaults alongside non-structural tuning options skips reload
+    #    and skips unnecessary sidebar sync while refreshing coordinator live.
+    with (
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy,
+        patch(
+            "custom_components.kraut_control.async_sync_sidebar_dashboard",
+            new=AsyncMock(),
+        ) as sidebar_spy,
+        patch(
+            "custom_components.kraut_control.async_notify_frontend_update",
+        ) as notify_spy,
+    ):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                CONF_FUSION_STRATEGY: "median",
+                CONF_QUIET_MAX_FAN_PCT: 35.0,
+                CONF_MANUAL_HOLD_MINUTES: DEFAULT_MANUAL_HOLD_MINUTES,
+                CONF_MIN_DIM_PERCENT: DEFAULT_MIN_DIM_PERCENT,
+                CONF_REGISTER_SIDEBAR_DASHBOARD: True,
+                CONF_SHOW_FIELD_GUIDE: True,
+            },
+        )
+        await hass.async_block_till_done()
+
+    reload_spy.assert_not_awaited()
+    sidebar_spy.assert_not_awaited()
+    assert entry.runtime_data is orig_runtime
+    assert entry.runtime_data.override_tracker is orig_tracker
+    assert entry.runtime_data.startup_grace is orig_grace
+    assert orig_tracker.active_holds() == {"fan.live_exh": hold_until}
+    assert entry.runtime_data.coordinator.controller_config().quiet_max_fan_pct == 35.0
+    assert call(hass, entry_id=entry.entry_id, topic="config") in notify_spy.call_args_list
+
+    # 2) Updating a sidebar-affecting option (e.g. propagation dome or cameras) skips reload
+    #    and invokes async_sync_sidebar_dashboard + global config broadcast.
+    with (
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy,
+        patch(
+            "custom_components.kraut_control.async_sync_sidebar_dashboard",
+            new=AsyncMock(),
+        ) as sidebar_spy,
+        patch(
+            "custom_components.kraut_control.async_notify_frontend_update",
+        ) as notify_spy,
+    ):
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                **entry.options,
+                CONF_PROPAGATION_DOME_USED: True,
+                CONF_TENT_CAMERAS: [{"entity_id": "camera.tent_cam", "label": "Canopy"}],
+            },
+        )
+        await hass.async_block_till_done()
+
+    reload_spy.assert_not_awaited()
+    sidebar_spy.assert_awaited_once_with(hass)
+    assert entry.runtime_data is orig_runtime
+    assert entry.runtime_data.override_tracker is orig_tracker
+    assert call(hass, entry_id=None, topic="config") in notify_spy.call_args_list
+
+    # 3) Toggling sidebar dashboard off via options removes the panel live without reload.
+    assert DASHBOARD_URL_PATH in dashboards
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy:
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
+        )
+        await hass.async_block_till_done()
+    reload_spy.assert_not_awaited()
+    assert DASHBOARD_URL_PATH not in dashboards
+
+    # 4) Suppressed in-place entry.data update keeps the snapshot aligned so a subsequent
+    #    non-structural option update still skips reload.
+    entry.runtime_data.coordinator._sync_active_entry_lights_on_time(
+        dt_util.parse_time("07:00:00") or dt_util.utcnow().time()
+    )
+    await hass.async_block_till_done()
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload_spy:
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_QUIET_MAX_FAN_PCT: 40.0},
+        )
+        await hass.async_block_till_done()
+    reload_spy.assert_not_awaited()
+    assert entry.runtime_data is orig_runtime
+
+    # 5) Structural changes (entity-gating options, adapter/tracker options, entry data/title)
+    #    trigger full reload; tuning positive nominal PPFD stays live once already configured.
+    with patch.object(
+        hass.config_entries,
+        "async_reload",
+        wraps=hass.config_entries.async_reload,
+    ) as reload_spy:
+        # Setting nominal_ppfd_umol from unset -> positive creates DLI capability -> reloads.
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_NOMINAL_PPFD_UMOL: 750.0},
+        )
+        await hass.async_block_till_done()
+        assert reload_spy.await_count == 1
+
+        # Tuning positive nominal_ppfd_umol 750 -> 850 keeps DLI capability -> live refresh.
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_NOMINAL_PPFD_UMOL: 850.0},
+        )
+        await hass.async_block_till_done()
+        assert reload_spy.await_count == 1
+
+        # Adding a capability/listener/adapter option reloads the entry cleanly.
+        for key, value in (
+            (CONF_MIN_DIM_PERCENT, 15.0),
+            (CONF_POWER_SENSOR, "sensor.tent_watts"),
+            (CONF_TENT_DOOR_SENSOR, "binary_sensor.tent_door"),
+            (CONF_LEAK_SENSOR, "binary_sensor.tent_leak"),
+            (CONF_CO2_SENSOR, "sensor.tent_co2"),
+            (CONF_PPFD_SENSOR, "sensor.tent_ppfd"),
+        ):
+            before = reload_spy.await_count
+            hass.config_entries.async_update_entry(entry, options={**entry.options, key: value})
+            await hass.async_block_till_done()
+            assert reload_spy.await_count == before + 1
+
+        # Renaming the entry title or mutating entry.data also reloads.
+        before = reload_spy.await_count
+        hass.config_entries.async_update_entry(entry, title="Renamed Live Tent")
+        await hass.async_block_till_done()
+        assert reload_spy.await_count == before + 1
+
     assert await hass.config_entries.async_unload(entry.entry_id) is True
