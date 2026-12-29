@@ -204,7 +204,7 @@ test("escXml, parseNumericRange, extractInner, and validateSvgMarkup enforce str
   const invalidCases: Array<[string, RegExp]> = [
     ["", /expected non-empty SVG string/],
     [`\uFEFF${validSvg}`, /UTF-8 BOM/],
-    [validSvg.replace("\n", "\r\n"), /LF-only/],
+    [validSvg.replaceAll("\n", "\r\n"), /LF-only/],
     ["<svg></svg>", /standalone <svg/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><path d="MNaN 10"/></svg>\n', /non-finite/],
     ['<svg xmlns="http://www.w3.org/2000/svg"><text>undefined</text></svg>\n', /non-finite/],

@@ -371,9 +371,9 @@ describe("Setup Advisor tab rendering and tent scoping", () => {
     // while Ch. 00 routes to the in-app Handbook tab.
     const footerLinks = Array.from(root.querySelectorAll<HTMLAnchorElement>(".result-footer a"));
     assert.equal(footerLinks.length, 1);
-    assert.ok(footerLinks[0].href.startsWith("https://"));
-    assert.ok(footerLinks[0].href.includes("HARDWARE_RECIPES.md"));
-    assert.ok(!footerLinks[0].href.startsWith("javascript:"));
+    const footerUrl = new URL(footerLinks[0].href);
+    assert.equal(footerUrl.protocol, "https:");
+    assert.ok(footerUrl.pathname.endsWith("/HARDWARE_RECIPES.md"));
     const ch00Btn = mustEl<HTMLButtonElement>(
       root.querySelector('.result-footer button[data-open-chapter="00"]'),
       "in-app ch00 handbook button",

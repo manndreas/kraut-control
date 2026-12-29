@@ -399,7 +399,7 @@ def _append_text(path: Path, content: str) -> None:
     if path.is_symlink():
         raise OSError(f"Refusing to write through symlink: {path}")
     flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW | _O_BINARY
-    fd = os.open(path, flags, 0o666)
+    fd = os.open(path, flags, 0o600)
     payload = content.encode("utf-8", errors="replace")
     with os.fdopen(fd, "r+b") as fh:
         fh.seek(0, os.SEEK_END)

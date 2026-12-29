@@ -452,7 +452,7 @@ def test_generate_all_and_check_all_roundtrip_permissions_and_determinism(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Write and ``--check`` roundtrip produces deterministic, ``0o644``-mode assets cleanly."""
+    """Write and ``--check`` roundtrip produces deterministic, ``0o600``-mode assets cleanly."""
     ws = _setup_isolated_workspace(tmp_path, monkeypatch)
     _install_fake_rsvg(monkeypatch)
     monkeypatch.setattr(sys, "platform", "darwin")
@@ -487,7 +487,7 @@ def test_generate_all_and_check_all_roundtrip_permissions_and_determinism(
     for path in expected_paths:
         st = path.lstat()
         assert stat.S_ISREG(st.st_mode)
-        assert stat.S_IMODE(st.st_mode) == 0o644
+        assert stat.S_IMODE(st.st_mode) == 0o600
         assert list(path.parent.glob("*.tmp")) == []
 
     # Shared icon/logo rasters match byte-for-byte.
@@ -652,7 +652,7 @@ def test_directory_chain_and_target_file_safety_checks(
     assert brand_gen._display_path(external, repo) == external.as_posix()
     brand_gen._write_bytes_atomically(external, b"<svg/>\n", repo_root=repo)
     assert external.read_bytes() == b"<svg/>\n"
-    assert stat.S_IMODE(external.lstat().st_mode) == 0o644
+    assert stat.S_IMODE(external.lstat().st_mode) == 0o600
 
     # 5. Directory creation OSError is wrapped as BrandAssetError.
     def fail_mkdir(self: Path, *_args: object, **_kwargs: object) -> None:

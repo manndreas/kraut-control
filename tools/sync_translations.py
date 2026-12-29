@@ -455,16 +455,22 @@ def _generate_field_guide_types_ts() -> str:
 def _load_locale_catalogs() -> tuple[list[str], dict[str, JsonObject]]:
     """Load and validate all ``locale/*.json`` catalogs, ordering ``en`` first."""
     locale_paths = sorted(LOCALE_DIR.glob("*.json"), key=lambda p: p.name)
-    catalogs: dict[str, JsonObject] = {}
+    seen_codes: set[str] = set()
+    validated_paths: list[tuple[str, Path]] = []
     for path in locale_paths:
         code = path.stem.lower()
         if not _LOCALE_CODE_RE.fullmatch(code):
             raise ValueError(f"{_display_path(path)}: invalid locale code {path.stem!r}")
-        if code in catalogs:
+        if code in seen_codes:
             raise ValueError(
                 f"{_display_path(path)}: duplicate locale code {code!r} (case collision)"
             )
-        catalogs[code] = _load_json_object(path)
+        seen_codes.add(code)
+        validated_paths.append((code, path))
+
+    catalogs: dict[str, JsonObject] = {
+        code: _load_json_object(path) for code, path in validated_paths
+    }
 
     if _DEFAULT_LOCALE not in catalogs:
         raise ValueError(f"locale/{_DEFAULT_LOCALE}.json is required to generate card i18n")

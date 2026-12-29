@@ -76,8 +76,6 @@ _MAX_WS_MESSAGE_BYTES: Final[int] = 4 * 1024 * 1024
 _MAX_ERROR_SNIPPET_CHARS: Final[int] = 400
 _MAX_LOG_TAIL_BYTES: Final[int] = 64 * 1024
 _WS_COMMAND_TIMEOUT_S: Final[float] = 30.0
-_WORLD_WRITABLE_BIT: Final[int] = 0o002
-_FILE_MODE_PUBLIC: Final[int] = 0o644
 _FILE_MODE_PRIVATE: Final[int] = 0o600
 
 _BEARER_SECRET_RE: Final[re.Pattern[str]] = re.compile(r"(?i)\bBearer\s+[^\s\"'`,;)}\]]+")
@@ -391,10 +389,8 @@ def _remove_path_safely(target: Path) -> None:
         target.unlink(missing_ok=True)
 
 
-def _write_bytes_atomically(path: Path, data: bytes, *, mode: int = _FILE_MODE_PUBLIC) -> None:
-    """Write bytes atomically via a same-directory temporary file with explicit permissions."""
-    if mode & _WORLD_WRITABLE_BIT:
-        raise ValueError(f"Refusing world-writable file mode: {oct(mode)}")
+def _write_bytes_atomically(path: Path, data: bytes) -> None:
+    """Write bytes atomically via a same-directory temporary file with owner-only ``0o600`` mode."""
     _ensure_regular_or_missing(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: Path | None = None
@@ -409,7 +405,7 @@ def _write_bytes_atomically(path: Path, data: bytes, *, mode: int = _FILE_MODE_P
             tmp_path = Path(tmp.name)
             tmp.write(data)
             tmp.flush()
-        os.chmod(tmp_path, mode)
+        os.chmod(tmp_path, _FILE_MODE_PRIVATE)
         os.replace(tmp_path, path)
     except BaseException:
         if tmp_path is not None:
@@ -417,15 +413,15 @@ def _write_bytes_atomically(path: Path, data: bytes, *, mode: int = _FILE_MODE_P
         raise
 
 
-def _write_text_atomically(path: Path, content: str, *, mode: int = _FILE_MODE_PUBLIC) -> None:
+def _write_text_atomically(path: Path, content: str) -> None:
     """Write UTF-8 text atomically via :func:`_write_bytes_atomically`."""
-    _write_bytes_atomically(path, content.encode("utf-8"), mode=mode)
+    _write_bytes_atomically(path, content.encode("utf-8"))
 
 
-def _copy_file_atomically(src: Path, dst: Path, *, mode: int = _FILE_MODE_PUBLIC) -> None:
+def _copy_file_atomically(src: Path, dst: Path) -> None:
     """Copy a regular file atomically without following symlinks on source or destination."""
     _ensure_existing_regular_file(src)
-    _write_bytes_atomically(dst, src.read_bytes(), mode=mode)
+    _write_bytes_atomically(dst, src.read_bytes())
 
 
 def _remaining_poll_sleep(deadline: float, interval_s: float) -> float:

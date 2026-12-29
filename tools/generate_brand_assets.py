@@ -116,7 +116,7 @@ _MAX_RASTER_DIM: Final[int] = 16384
 _RSVG_BINARY: Final[str] = "rsvg-convert"
 _RSVG_TIMEOUT_S: Final[float] = 30.0
 _DIR_MODE: Final[int] = 0o755
-_FILE_MODE: Final[int] = 0o644
+_FILE_MODE: Final[int] = 0o600
 _O_NOFOLLOW: Final[int] = int(getattr(os, "O_NOFOLLOW", 0))
 _O_BINARY: Final[int] = int(getattr(os, "O_BINARY", 0))
 
@@ -717,7 +717,7 @@ def _inspect_target_file(path: Path, *, repo_root: Path) -> os.stat_result | Non
 
 
 def _write_bytes_atomically(output_path: Path, content: bytes, *, repo_root: Path) -> None:
-    """Atomically write ``content`` to a regular file with explicit ``0o644`` permissions."""
+    """Atomically write ``content`` to a regular file with explicit owner-only ``0o600`` permissions."""
     _ensure_safe_directory(output_path.parent, repo_root=repo_root)
     _inspect_target_file(output_path, repo_root=repo_root)
     rel = _display_path(output_path, repo_root)

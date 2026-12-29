@@ -152,7 +152,7 @@ class _ExtractionTracker:
         self.count_entry()
         target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
         # O_CREAT | O_EXCL | O_NOFOLLOW blocks symlink races and pre-existing file clobbering.
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW, 0o644)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW, 0o600)
         try:
             with os.fdopen(fd, "wb") as dst:
                 while True:

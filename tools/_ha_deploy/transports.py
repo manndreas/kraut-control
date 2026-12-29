@@ -382,7 +382,7 @@ class LocalTransport:
                 )
             if staged_files.get(check_file) != check_sha256:
                 raise DeployRuntimeError(f"Staged {check_file} SHA-256 verification failed.")
-            os.chmod(staging, 0o755)
+            os.chmod(staging, 0o700)
             # Re-verify parent and target paths right before swapping to narrow TOCTOU symlink swaps.
             target = self._resolve_required_target(parts)
             self._atomic_swap_dirs(target, staging, prev)

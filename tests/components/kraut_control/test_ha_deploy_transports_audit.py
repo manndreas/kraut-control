@@ -395,7 +395,7 @@ class TestLocalTransportSecurityAndEdgeCases:
         transport = transports.LocalTransport(str(ha_config))
         tar_bytes, hashes = _make_sample_tree(tmp_path / "src", version="1.2.3")
 
-        # Verify staging dir is created with 0700 and only opened to 0755 right before swap.
+        # Verify staging dir is created and finalized with owner-only 0700 permissions.
         observed_staging_modes: list[int] = []
         orig_extract = archives.safe_extract_tar
 
@@ -409,7 +409,7 @@ class TestLocalTransportSecurityAndEdgeCases:
             )
         assert observed_staging_modes == [0o700]
         target = ha_config / "custom_components" / "kraut_control"
-        assert stat.S_IMODE(target.stat().st_mode) == 0o755
+        assert stat.S_IMODE(target.stat().st_mode) == 0o700
 
         # Failure BEFORE staging.mkdir leaves staging_created=False cleanly.
         with (

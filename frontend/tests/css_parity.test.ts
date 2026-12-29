@@ -348,11 +348,40 @@ function extractTaggedTemplates(src: string, tags: ReadonlySet<string>): Templat
   return results;
 }
 
+/** Replace `url(...)` functions in linear time without backtracking-prone nested regex quantifiers. */
+function stripCssUrls(cssText: string): string {
+  const lower = cssText.toLowerCase();
+  let out = "";
+  let pos = 0;
+  while (pos < cssText.length) {
+    const start = lower.indexOf("url(", pos);
+    if (start === -1) {
+      out += cssText.slice(pos);
+      break;
+    }
+    out += cssText.slice(pos, start);
+    let depth = 1;
+    let i = start + 4;
+    while (i < cssText.length && depth > 0) {
+      const ch = cssText[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      i++;
+    }
+    if (depth === 0) {
+      out += " ";
+      pos = i;
+    } else {
+      out += cssText.slice(start);
+      break;
+    }
+  }
+  return out;
+}
+
 /** Strip comments, `url(...)`, and string literals from CSS text before token scanning. */
 function cleanCssForScanning(cssText: string): string {
-  return cssText
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/url\((?:[^()]*|\([^()]*\))*\)/gi, " ")
+  return stripCssUrls(cssText.replace(/\/\*[\s\S]*?\*\//g, " "))
     .replace(/"(?:\\.|[^"\\])*"/g, " ")
     .replace(/'(?:\\.|[^'\\])*'/g, " ");
 }

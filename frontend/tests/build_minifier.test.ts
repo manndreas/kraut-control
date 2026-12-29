@@ -272,7 +272,6 @@ test("runBuild supports atomic writes, clean temp teardown, and read-only --chec
     assert.deepEqual(fs.readdirSync(tmpRoot), ["bundle"]);
 
     const entryFile = path.join(targetDir, "kraut-control-strategy.js");
-    assert.ok(fs.existsSync(entryFile));
     const origEntry = fs.readFileSync(entryFile);
     assert.ok(origEntry.toString("utf8").startsWith("// KrautControl Frontend Bundle"));
     const chunksDir = path.join(targetDir, "chunks");

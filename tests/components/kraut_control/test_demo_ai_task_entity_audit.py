@@ -128,6 +128,14 @@ def _is_ha_ai_task_module(name: str) -> bool:
     )
 
 
+def _has_real_package(root_pkg: str) -> bool:
+    """Return True when ``root_pkg`` is genuinely installed (ignoring synthetic ``__spec__=None`` stubs)."""
+    existing = sys.modules.get(root_pkg)
+    if existing is not None:
+        return getattr(existing, "__spec__", None) is not None
+    return importlib.util.find_spec(root_pkg) is not None
+
+
 @pytest.fixture
 def demo_ai_task_env() -> Iterator[_LoadedDemoAITaskEnv]:
     """Load ``demo_ai_task/ai_task.py`` against real HA ``ai_task`` and restore ``sys.modules``."""
@@ -136,7 +144,7 @@ def demo_ai_task_env() -> Iterator[_LoadedDemoAITaskEnv]:
 
     for pkg_name in _OPTIONAL_CONVERSATION_PACKAGES:
         root_pkg = pkg_name.partition(".")[0]
-        if pkg_name not in sys.modules and importlib.util.find_spec(root_pkg) is None:
+        if pkg_name not in sys.modules and not _has_real_package(root_pkg):
             sys.modules[pkg_name] = _make_optional_pkg_stub(pkg_name)
             installed_stubs.append(pkg_name)
 

@@ -738,14 +738,11 @@ def test_remove_path_safely_does_not_traverse_symlinked_directories(tmp_path: Pa
 def test_atomic_write_permissions_symlink_guard_and_abort_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Atomic writes enforce safe modes, block symlinks, and clean up temp files on abort."""
+    """Atomic writes enforce owner-only permissions, block symlinks, and clean up temp files on abort."""
     target = tmp_path / "nested" / "out.bin"
-    cs._write_bytes_atomically(target, b"hello", mode=0o640)
+    cs._write_bytes_atomically(target, b"hello")
     assert target.read_bytes() == b"hello"
-    assert stat.S_IMODE(target.lstat().st_mode) == 0o640
-
-    with pytest.raises(ValueError, match="world-writable"):
-        cs._write_bytes_atomically(target, b"bad", mode=0o666)
+    assert stat.S_IMODE(target.lstat().st_mode) == 0o600
 
     link = tmp_path / "link.bin"
     link.symlink_to(target)
