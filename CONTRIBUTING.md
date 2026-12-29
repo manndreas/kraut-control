@@ -83,9 +83,9 @@ both Windows incompatibilities automatically without modifying your virtual
 environment:
 
 - Home Assistant imports the POSIX-only modules `fcntl` and `resource` during
-  startup. `tests/components/kraut_control/_windows_shims.py` (loaded early via
-  `pyproject.toml`) registers minimal in-memory shims on `win32` before
-  `pytest-homeassistant` imports Home Assistant.
+  startup. `tests/_windows_shims.py` (loaded early via `pyproject.toml`)
+  registers minimal in-memory shims on `win32` before `pytest-homeassistant`
+  imports Home Assistant.
 - `pytest-socket` blocks `socket.socketpair()` on Windows because it is
   implemented through a real loopback connection.
   `tests/components/kraut_control/conftest.py` contains a narrow workaround

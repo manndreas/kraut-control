@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Device-level offline fail-safe guidance & Recorder footprint guide:**
+  - Added Section 9 (*Device-Level Fail-Safe Protection When Home Assistant Is
+    Offline*) to `docs/HARDWARE_RECIPES.md` with vendor-neutral power-on state
+    and hardware fail-safe recommendations per actuator role, backed by 6
+    full-Home-Assistant E2E unload/reload recovery tests and an 11-scenario
+    closed-loop climate simulator regression suite.
+  - Added a **Recorder & Database Footprint** section to `docs/DIAGNOSTICS.md`
+    documenting measured 24-hour entity write budgets and copy-pasteable
+    `recorder: exclude:` recommendations for SD-card / small-SSD setups.
+  - Modularized `tools/capture_screenshots.py` into `tools/_screenshots/` and
+    added `make screenshots-debug` supporting 6 responsive viewports
+    (`360`–`1280 px`) and graded debug equipment fixtures (`minimal`, `basic`,
+    `degraded`, `full`) writing strictly outside `docs/images/screenshots/`.
 - **Redacted "Report issue" button in Settings Hub & one-click Blueprint import badges:**
   - Added an admin-only **Report issue** (`Problem melden`) button in the
     Settings Hub header backed by `issue_report.py` and the
@@ -82,6 +95,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Lower Recorder database footprint (quantized sensors & change-gated volatile writes):**
+  - Quantized continuous derived climate, curing, irrigation, and run-energy
+    sensors to their display precision (keeping `lifetime_energy` at
+    `0.0001 kWh` for `RestoreSensor` accuracy and preserving all dashboard and
+    Grow Report LTS sensors enabled by default), expanded
+    `_unrecorded_attributes = frozenset({MATCH_ALL})` across all sensor,
+    binary-sensor, and switch entity classes, and gated redundant
+    unrecorded-attribute-only state writes on `projected_run_electricity_cost`
+    (`-91%` rows/day; `0` during warmup), `stability_score`,
+    `condensation_risk`, and `lung_room_mold_risk`.
 - **Explicit Admin vs. Non-Admin authorization matrix & diagnostics redaction (`SECURITY.md`):**
   - Enforced administrator authorization on all `EntityCategory.CONFIG`
     entities (`KrautControlOptionEntity`), the `reset_irrigation_lockout`
