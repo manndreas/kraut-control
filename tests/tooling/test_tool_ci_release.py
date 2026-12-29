@@ -6,6 +6,7 @@ import ast
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -16,10 +17,12 @@ from unittest.mock import patch
 import pytest
 from homeassistant.util.yaml import load_yaml_dict
 
-from tools import ci_helpers, release_helpers
+from tools import check_changed, ci_helpers, release_helpers
 
 _SAMPLE_SHA = "a" * 40
 _OTHER_SHA = "b" * 40
+_PINNED_SHA_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+_UPLOAD_ARTIFACT_PIN = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 
 
 def _assert_stdlib_only(script_path: Path) -> None:
@@ -380,6 +383,133 @@ class TestCIHelpers:
                 idx for idx, cmd in enumerate(frontend_runs) if cmd.strip() == codegen_cmd
             )
             assert check_idx < npm_ci_idx, f"{codegen_cmd} must execute before npm ci"
+
+    def test_visual_regression_workflows_and_change_classification(self) -> None:
+        workflows_dir = ci_helpers.REPO_ROOT / ".github" / "workflows"
+
+        # 1. update-visual-baselines.yml security, font pinning, and artifact upload invariants.
+        update_wf = load_yaml_dict(str(workflows_dir / "update-visual-baselines.yml"))
+        assert update_wf["permissions"] == {}
+        assert update_wf["defaults"]["run"]["shell"] == "bash"
+
+        triggers = update_wf.get("on", update_wf.get(True))
+        assert isinstance(triggers, dict)
+        assert set(triggers.keys()) == {"workflow_dispatch"}
+        dispatch_cfg = triggers["workflow_dispatch"]
+        assert dispatch_cfg is None or (
+            isinstance(dispatch_cfg, dict) and "inputs" not in dispatch_cfg
+        ), "update-visual-baselines.yml must use native --ref selection without an inputs override"
+
+        update_job = update_wf["jobs"]["update-baselines"]
+        assert update_job["runs-on"] == "ubuntu-26.04"
+        assert update_job["permissions"] == {"contents": "read"}
+        assert isinstance(update_job.get("timeout-minutes"), int)
+
+        update_steps = update_job["steps"]
+        assert isinstance(update_steps, list) and update_steps
+        for step in update_steps:
+            assert isinstance(step, dict)
+            uses = step.get("uses")
+            if isinstance(uses, str):
+                assert _PINNED_SHA_RE.fullmatch(uses), f"Unpinned action: {uses}"
+                if uses.startswith("actions/checkout@"):
+                    checkout_with = step.get("with", {})
+                    assert checkout_with.get("persist-credentials") is False
+                    assert "ref" not in checkout_with
+            run_script = step.get("run")
+            if isinstance(run_script, str):
+                assert "${{" not in run_script
+
+        update_runs = [str(step.get("run") or "") for step in update_steps]
+        font_step_idx = next(
+            idx
+            for idx, cmd in enumerate(update_runs)
+            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+        )
+        gen_step_idx = next(
+            idx
+            for idx, cmd in enumerate(update_runs)
+            if "visual_regression.browser.test.ts" in cmd and "--update" in cmd
+        )
+        assert font_step_idx < gen_step_idx
+
+        upload_steps = [
+            step
+            for step in update_steps
+            if step.get("uses") == _UPLOAD_ARTIFACT_PIN
+            and step.get("with", {}).get("name") == "visual-regression-baselines-linux"
+        ]
+        assert len(upload_steps) == 1
+        assert upload_steps[0]["with"]["if-no-files-found"] == "error"
+        assert upload_steps[0]["with"]["retention-days"] == 14
+        assert "*-chromium-linux.png" in str(upload_steps[0]["with"]["path"])
+
+        # 2. ci.yml frontend-browser installs deterministic Linux fonts and uploads failure diffs.
+        ci_wf = load_yaml_dict(str(workflows_dir / "ci.yml"))
+        ci_browser_steps = ci_wf["jobs"]["frontend-browser"]["steps"]
+        ci_browser_runs = [str(step.get("run") or "") for step in ci_browser_steps]
+        ci_font_idx = next(
+            idx
+            for idx, cmd in enumerate(ci_browser_runs)
+            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+        )
+        ci_test_idx = next(
+            idx
+            for idx, step in enumerate(ci_browser_steps)
+            if step.get("id") == "browser-tests"
+            and str(step.get("run") or "").strip() == "npm run test:browser"
+        )
+        assert ci_font_idx < ci_test_idx
+
+        diff_steps = [
+            step
+            for step in ci_browser_steps
+            if step.get("uses") == _UPLOAD_ARTIFACT_PIN
+            and step.get("with", {}).get("name") == "visual-regression-diffs"
+        ]
+        assert len(diff_steps) == 1
+        diff_step = diff_steps[0]
+        assert "failure()" in str(diff_step.get("if", ""))
+        assert "steps.browser-tests.outcome == 'failure'" in str(diff_step.get("if", ""))
+        assert diff_step["with"]["include-hidden-files"] is True
+        assert diff_step["with"]["if-no-files-found"] == "ignore"
+        diff_paths = str(diff_step["with"]["path"])
+        assert ".vitest/attachments/**/*.png" in diff_paths
+        assert "frontend/tests/browser/__screenshots__/**/*-diff*.png" in diff_paths
+
+        # 3. ha-compat.yml frontend-browser installs the same deterministic Linux fonts.
+        compat_wf = load_yaml_dict(str(workflows_dir / "ha-compat.yml"))
+        compat_browser_steps = compat_wf["jobs"]["frontend-browser"]["steps"]
+        compat_browser_runs = [str(step.get("run") or "") for step in compat_browser_steps]
+        compat_font_idx = next(
+            idx
+            for idx, cmd in enumerate(compat_browser_runs)
+            if "fonts-liberation" in cmd and "fonts-noto-core" in cmd and "fc-cache -f" in cmd
+        )
+        compat_test_idx = next(
+            idx
+            for idx, cmd in enumerate(compat_browser_runs)
+            if cmd.strip() == "npm run test:browser"
+        )
+        assert compat_font_idx < compat_test_idx
+
+        # 4. Change classification & repository hygiene cover visual regression files.
+        assert check_changed.check_hygiene() == []
+        vr_flags = check_changed.classify_changes(
+            ["frontend/tests/browser/visual_regression.browser.test.ts"]
+        )
+        assert vr_flags["frontend"] is True
+        assert vr_flags["frontend_browser"] is True
+        baseline_flags = check_changed.classify_changes(
+            [
+                "frontend/tests/browser/__screenshots__/visual_regression.browser.test.ts/"
+                "status-light-412-chromium-linux.png"
+            ]
+        )
+        assert baseline_flags["frontend"] is True
+        assert baseline_flags["frontend_browser"] is True
+        wf_flags = check_changed.classify_changes([".github/workflows/update-visual-baselines.yml"])
+        assert wf_flags["python"] is True
 
     def test_cli_main_subcommands(
         self,

@@ -133,6 +133,16 @@ jobs:
         if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
         run: ./node_modules/.bin/playwright install --only-shell chromium
 
+      - name: Install deterministic Linux fonts
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            fonts-liberation \
+            fonts-noto-core
+          if command -v fc-cache >/dev/null 2>&1; then
+            sudo fc-cache -f
+          fi
+
       - name: Run real-Chromium Vitest Browser Mode suite
         run: npm run test:browser
 
