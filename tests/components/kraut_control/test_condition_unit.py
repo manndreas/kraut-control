@@ -147,10 +147,10 @@ async def test_conditions_mapping_immutability_and_shallow_copy(hass: HomeAssist
     assert third == dict(CONDITIONS)
 
 
-def test_entity_filter_enforces_device_class_unique_id_and_preserves_input(
+def test_entity_filter_enforces_unique_id_disabled_and_preserves_input(
     hass: HomeAssistant,
 ) -> None:
-    """Verify ``entity_filter`` checks device_class and unique_id without mutating caller input."""
+    """Verify ``entity_filter`` checks unique_id/disabled state, allows custom device_class, and keeps input intact."""
     ent_reg = er.async_get(hass)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -187,13 +187,26 @@ def test_entity_filter_enforces_device_class_unique_id_and_preserves_input(
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_object_id="lung_room_mold_risk",
     )
-    wrong_device_class_fault = ent_reg.async_get_or_create(
+    customized_dc_fault = ent_reg.async_get_or_create(
         BINARY_SENSOR_DOMAIN,
         DOMAIN,
         entity_unique_id(entry.entry_id, "device_fault"),
         config_entry=entry,
-        original_device_class=BinarySensorDeviceClass.SAFETY,
-        suggested_object_id="wrong_dc_device_fault",
+        original_device_class=BinarySensorDeviceClass.PROBLEM,
+        suggested_object_id="custom_dc_device_fault",
+    )
+    ent_reg.async_update_entity(
+        customized_dc_fault.entity_id,
+        device_class=BinarySensorDeviceClass.SAFETY,
+    )
+    disabled_leak = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(entry.entry_id, "dark_period_light_leak"),
+        config_entry=entry,
+        original_device_class=BinarySensorDeviceClass.PROBLEM,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="disabled_light_leak",
     )
     foreign_problem = ent_reg.async_get_or_create(
         BINARY_SENSOR_DOMAIN,
@@ -230,7 +243,8 @@ def test_entity_filter_enforces_device_class_unique_id_and_preserves_input(
     candidate_set = {
         condensation.entity_id,
         lung_mold.entity_id,
-        wrong_device_class_fault.entity_id,
+        customized_dc_fault.entity_id,
+        disabled_leak.entity_id,
         foreign_problem.entity_id,
         phase_due.entity_id,
         harvest_open.entity_id,
@@ -244,6 +258,9 @@ def test_entity_filter_enforces_device_class_unique_id_and_preserves_input(
         hass, ConditionConfig(target=target, options={"behavior": "any"})
     )
     fault_cond = DeviceFaultCondition(
+        hass, ConditionConfig(target=target, options={"behavior": "any"})
+    )
+    leak_cond = DarkPeriodLightLeakCondition(
         hass, ConditionConfig(target=target, options={"behavior": "any"})
     )
     phase_cond = PhasePlanDueCondition(
@@ -261,15 +278,18 @@ def test_entity_filter_enforces_device_class_unique_id_and_preserves_input(
         assert cond_risk.entity_filter(set()) == set()
         assert candidate_set == candidate_snapshot
 
-        # PROBLEM_DOMAIN_SPECS rejects a binary_sensor whose device_class is not PROBLEM.
-        assert fault_cond.entity_filter(candidate_set) == set()
+        # Customized non-problem device_class still matches via exact unique_id.
+        assert fault_cond.entity_filter(candidate_set) == {customized_dc_fault.entity_id}
+
+        # Disabled KrautControl binary sensors are excluded.
+        assert leak_cond.entity_filter(candidate_set) == set()
 
         # Readiness/advisory conditions match binary_sensors without device_class=PROBLEM.
         assert phase_cond.entity_filter(candidate_set) == {phase_due.entity_id}
         assert harvest_cond.entity_filter(candidate_set) == {harvest_open.entity_id}
         assert drying_cond.entity_filter(candidate_set) == {drying_ready.entity_id}
     finally:
-        for cond in (cond_risk, fault_cond, phase_cond, harvest_cond, drying_cond):
+        for cond in (cond_risk, fault_cond, leak_cond, phase_cond, harvest_cond, drying_cond):
             cond.async_unload()
 
 
@@ -482,3 +502,172 @@ def test_build_condition_class_custom_spec_and_state_isolation() -> None:
     problem_cls._states.add(STATE_OFF)
     assert advisory_cls._states == {STATE_ON}
     assert DeviceFaultCondition._states == {STATE_ON}
+
+
+async def test_behavior_all_and_any_fail_closed_on_empty_disabled_and_match_custom_device_class(
+    hass: HomeAssistant,
+) -> None:
+    """Verify ``behavior='all'`` fails closed on empty/disabled targets and honors custom device_class."""
+    entry_a = MockConfigEntry(domain=DOMAIN, entry_id="all_tent_a", title="All Tent A")
+    entry_b = MockConfigEntry(domain=DOMAIN, entry_id="all_tent_b", title="All Tent B")
+    entry_empty = MockConfigEntry(domain=DOMAIN, entry_id="all_tent_empty", title="Empty Tent")
+    for cfg in (entry_a, entry_b, entry_empty):
+        cfg.add_to_hass(hass)
+
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    dev_a = dev_reg.async_get_or_create(
+        config_entry_id=entry_a.entry_id,
+        identifiers={(DOMAIN, entry_a.entry_id)},
+        name="All Tent A",
+    )
+    dev_b = dev_reg.async_get_or_create(
+        config_entry_id=entry_b.entry_id,
+        identifiers={(DOMAIN, entry_b.entry_id)},
+        name="All Tent B",
+    )
+    dev_empty = dev_reg.async_get_or_create(
+        config_entry_id=entry_empty.entry_id,
+        identifiers={(DOMAIN, entry_empty.entry_id)},
+        name="Empty Tent",
+    )
+
+    # Tent A: customized non-problem device_class alert sensor (enabled).
+    fault_a = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(entry_a.entry_id, "device_fault"),
+        config_entry=entry_a,
+        device_id=dev_a.id,
+        original_device_class=BinarySensorDeviceClass.SAFETY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_object_id="tent_a_device_fault",
+    )
+    # Tent B: disabled alert sensor.
+    fault_b_disabled = ent_reg.async_get_or_create(
+        BINARY_SENSOR_DOMAIN,
+        DOMAIN,
+        entity_unique_id(entry_b.entry_id, "device_fault"),
+        config_entry=entry_b,
+        device_id=dev_b.id,
+        original_device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        disabled_by=er.RegistryEntryDisabler.USER,
+        suggested_object_id="tent_b_device_fault",
+    )
+
+    hass.states.async_set(
+        fault_a.entity_id,
+        STATE_OFF,
+        {ATTR_DEVICE_CLASS: BinarySensorDeviceClass.SAFETY},
+    )
+    # Even if a stale state entry exists for the disabled entity, it must never match.
+    hass.states.async_set(
+        fault_b_disabled.entity_id,
+        STATE_ON,
+        {ATTR_DEVICE_CLASS: BinarySensorDeviceClass.PROBLEM},
+    )
+
+    empty_all = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_empty.id},
+            "options": {"behavior": "all"},
+        },
+    )
+    empty_all_for = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_empty.id},
+            "options": {"behavior": "all", "for": timedelta(minutes=5)},
+        },
+    )
+    empty_any = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_empty.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    disabled_only_all = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_b.id},
+            "options": {"behavior": "all"},
+        },
+    )
+    disabled_only_any = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_b.id},
+            "options": {"behavior": "any"},
+        },
+    )
+    mixed_all = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": [dev_a.id, dev_b.id]},
+            "options": {"behavior": "all"},
+        },
+    )
+    custom_dc_any = await async_from_config(
+        hass,
+        {
+            "condition": f"{DOMAIN}.device_fault",
+            "target": {"device_id": dev_a.id},
+            "options": {"behavior": "any"},
+        },
+    )
+
+    try:
+        # 0 matching entities -> both behavior="all" (with or without `for:`) and "any" return False.
+        assert empty_all(hass) is False
+        assert empty_all_for(hass) is False
+        assert empty_any(hass) is False
+
+        # Only disabled matching entities -> both behavior="all" and "any" return False.
+        assert disabled_only_all(hass) is False
+        assert disabled_only_any(hass) is False
+
+        # Enabled custom-device_class sensor is OFF -> False.
+        assert mixed_all(hass) is False
+        assert custom_dc_any(hass) is False
+
+        # Unavailable / unknown enabled sensor leaves zero included states -> behavior="all" is False.
+        hass.states.async_set(fault_a.entity_id, STATE_UNAVAILABLE)
+        assert mixed_all(hass) is False
+        hass.states.async_set(fault_a.entity_id, STATE_UNKNOWN)
+        assert mixed_all(hass) is False
+
+        # Enabled custom-device_class sensor turns ON -> passes both "all" (disabled peer ignored) and "any".
+        hass.states.async_set(
+            fault_a.entity_id,
+            STATE_ON,
+            {ATTR_DEVICE_CLASS: BinarySensorDeviceClass.SAFETY},
+        )
+        assert mixed_all(hass) is True
+        assert custom_dc_any(hass) is True
+
+        # Re-enabling Tent B with state OFF causes behavior="all" to become False until both are ON.
+        ent_reg.async_update_entity(fault_b_disabled.entity_id, disabled_by=None)
+        hass.states.async_set(fault_b_disabled.entity_id, STATE_OFF)
+        assert mixed_all(hass) is False
+        hass.states.async_set(fault_b_disabled.entity_id, STATE_ON)
+        assert mixed_all(hass) is True
+    finally:
+        for checker in (
+            empty_all,
+            empty_all_for,
+            empty_any,
+            disabled_only_all,
+            disabled_only_any,
+            mixed_all,
+            custom_dc_any,
+        ):
+            checker.async_unload()

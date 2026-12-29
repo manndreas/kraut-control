@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from custom_components.kraut_control.coercion import (
     clamp_finite_float,
     days_since,
@@ -109,10 +111,20 @@ def test_safe_enum_accepts_existing_members_and_valid_strings() -> None:
     assert safe_enum(_SampleIntEnum, "1", _SampleIntEnum.HIGH) is _SampleIntEnum.HIGH
 
 
+def _assert_positive_zero(value: float | None) -> None:
+    """Assert ``value`` is IEEE-754 ``+0.0`` rather than ``-0.0``."""
+    assert value == 0.0
+    assert value is not None
+    assert math.copysign(1.0, value) == 1.0
+
+
 def test_strict_finite_float_and_clamp_finite_float() -> None:
-    """Enforce finite numeric inputs and guard against OverflowError/TypeError."""
+    """Enforce finite numeric inputs, canonicalize ``-0.0``, and guard OverflowError/TypeError."""
     assert strict_finite_float(3) == 3.0
     assert strict_finite_float(-2.5) == -2.5
+    _assert_positive_zero(strict_finite_float(-0.0))
+    _assert_positive_zero(strict_finite_float(0.0))
+    _assert_positive_zero(strict_finite_float(0))
     bad_floats: tuple[object, ...] = (
         True,
         False,
@@ -129,6 +141,11 @@ def test_strict_finite_float_and_clamp_finite_float() -> None:
     assert clamp_finite_float(-5.0, minimum=0.0, maximum=10.0) == 0.0
     assert clamp_finite_float(15.0, minimum=0.0, maximum=10.0) == 10.0
     assert clamp_finite_float(5.0, minimum=0.0) == 5.0
+    _assert_positive_zero(clamp_finite_float(-0.0, minimum=0.0))
+    _assert_positive_zero(clamp_finite_float(-0.0, minimum=-10.0, maximum=10.0))
+    _assert_positive_zero(clamp_finite_float(-5.0, minimum=-0.0, maximum=10.0))
+    _assert_positive_zero(clamp_finite_float(5.0, minimum=-10.0, maximum=-0.0))
+    _assert_positive_zero(clamp_finite_float(float("nan"), minimum=-0.0))
     assert clamp_finite_float(float("nan"), minimum=1.0, maximum=10.0) == 1.0
     assert clamp_finite_float(float("inf"), minimum=1.0, maximum=10.0) == 1.0
     assert clamp_finite_float(float("-inf"), minimum=1.0, maximum=10.0) == 1.0
@@ -143,11 +160,14 @@ def test_strict_finite_float_and_clamp_finite_float() -> None:
 
 
 def test_opt_float_safe_float_and_safe_int_edge_cases() -> None:
-    """Cover whitespace, HA sentinels, non-finite strings, huge ints, and precision."""
+    """Cover whitespace, HA sentinels, ``-0.0``, non-finite strings, huge ints, and precision."""
     assert opt_float(24.5) == 24.5
     assert opt_float(35) == 35.0
     assert opt_float("  24.5  ") == 24.5
     assert safe_float("  2.25 ", 1.5) == 2.25
+    for neg_zero_input in (-0.0, "-0.0", " -0.0 ", "-0", "-1e-400"):
+        _assert_positive_zero(opt_float(neg_zero_input))
+        _assert_positive_zero(safe_float(neg_zero_input, 1.5))
 
     invalid_floats: tuple[object, ...] = (
         None,
@@ -229,9 +249,30 @@ def test_utc_iso_and_days_since_helpers() -> None:
     assert iso_to_dt("2026-06-01T12:00:00Z") == utc_dt
     assert iso_to_dt("  2026-06-01T14:00:00+02:00  ") == utc_dt
     assert iso_to_dt("2026-06-01T12:00:00") == utc_dt
-    bad_isos: tuple[object, ...] = (None, "", "   ", "not-a-date", 12345, True)
+    assert iso_to_dt("9999-12-31T23:59:59+05:00") == datetime(9999, 12, 31, 18, 59, 59, tzinfo=UTC)
+    assert iso_to_dt("0001-01-01T00:00:00-05:00") == datetime(1, 1, 1, 5, 0, 0, tzinfo=UTC)
+    bad_isos: tuple[object, ...] = (
+        None,
+        "",
+        "   ",
+        "not-a-date",
+        12345,
+        True,
+        "9999-12-31T23:59:59-05:00",
+        "0001-01-01T00:00:00+05:00",
+    )
     for bad_iso in bad_isos:
         assert iso_to_dt(bad_iso) is None
+
+    # Extreme offset datetimes overflow UTC conversion in ensure_utc and fall back cleanly in days_since.
+    overflow_max = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone(timedelta(hours=-5)))
+    overflow_min = datetime(1, 1, 1, 0, 0, 0, tzinfo=timezone(timedelta(hours=5)))
+    with pytest.raises(OverflowError):
+        ensure_utc(overflow_max)
+    with pytest.raises(OverflowError):
+        ensure_utc(overflow_min)
+    assert days_since(overflow_max, utc_dt) == 1
+    assert days_since(utc_dt, overflow_min) == 1
 
     # days_since: unknown bounds, clock skew, exact microsecond boundaries, mixed tz, and DST.
     assert days_since(None, utc_dt) == 1
@@ -255,12 +296,12 @@ def test_utc_iso_and_days_since_helpers() -> None:
 
 
 def test_coercion_module_stays_pure() -> None:
-    """Ensure ``coercion.py`` (imported by ``engine/``) has zero HA or asyncio imports."""
+    """Ensure ``coercion.py`` (imported by ``engine/``) has zero HA, asyncio, or voluptuous imports."""
     coercion_path = (
         Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control" / "coercion.py"
     )
     tree = ast.parse(coercion_path.read_text(encoding="utf-8"))
-    forbidden_roots = {"homeassistant", "asyncio", "time"}
+    forbidden_roots = {"homeassistant", "asyncio", "time", "voluptuous"}
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

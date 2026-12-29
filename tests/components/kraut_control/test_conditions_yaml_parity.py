@@ -110,11 +110,11 @@ def test_conditions_yaml_schema_target_filters_and_selector_parity() -> None:
         assert entity_filter["integration"] == DOMAIN
 
         domain_spec = cond_cls._domain_specs[BINARY_SENSOR_DOMAIN]
+        # Runtime DomainSpec relies on exact unique_id matching so customized device_class still works.
+        assert domain_spec.device_class is ANY_DEVICE_CLASS
         if spec.problem_only:
-            assert domain_spec.device_class == BinarySensorDeviceClass.PROBLEM
             assert entity_filter.get("device_class") == BinarySensorDeviceClass.PROBLEM.value
         else:
-            assert domain_spec.device_class is ANY_DEVICE_CLASS
             assert "device_class" not in entity_filter
 
         suffixes = (

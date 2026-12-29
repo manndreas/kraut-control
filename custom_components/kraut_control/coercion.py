@@ -45,7 +45,8 @@ def safe_enum[EnumT: Enum](cls: type[EnumT], raw: object, fallback: EnumT) -> En
 
 def strict_finite_float(raw: object) -> float | None:
     """Return ``float(raw)`` only for finite ``int``/``float`` values (rejecting ``bool``/``str``)."""
-    return float(raw) if is_finite_number(raw) else None
+    # Adding 0.0 canonicalizes IEEE-754 negative zero (-0.0) to +0.0.
+    return float(raw) + 0.0 if is_finite_number(raw) else None
 
 
 def clamp_finite_float(
@@ -56,9 +57,11 @@ def clamp_finite_float(
 ) -> float:
     """Clamp finite ``value`` to ``[minimum, maximum]``, returning ``minimum`` when non-finite."""
     if not is_finite_number(value):
-        return float(minimum)
+        return float(minimum) + 0.0
     clamped = max(float(minimum), float(value))
-    return min(clamped, float(maximum)) if maximum is not None else clamped
+    if maximum is not None:
+        clamped = min(clamped, float(maximum))
+    return clamped + 0.0
 
 
 def ensure_utc(value: datetime) -> datetime:
@@ -82,23 +85,24 @@ def iso_to_dt(value: object) -> datetime | None:
     if text is None:
         return None
     try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
+        # Offset conversion near datetime.min/max (e.g. 9999-12-31T23:59:59-05:00) raises
+        # OverflowError in astimezone(UTC); treat out-of-range timestamps as unparseable.
+        return ensure_utc(datetime.fromisoformat(text))
+    except OverflowError, ValueError:
         return None
-    return ensure_utc(parsed)
 
 
 def opt_float(raw: object) -> float | None:
     """Return finite float parsed from ``raw``, or ``None`` on empty/bool/non-finite."""
     if is_finite_number(raw):
-        return float(raw)
+        return float(raw) + 0.0
     if not isinstance(raw, str):
         return None
     try:
         val = float(raw)
     except ValueError:
         return None
-    return val if math.isfinite(val) else None
+    return val + 0.0 if math.isfinite(val) else None
 
 
 def safe_float(raw: object, default: float) -> float:
@@ -118,8 +122,13 @@ def safe_int(raw: object, default: int) -> int:
 def days_since(start: datetime | None, now: datetime | None) -> int:
     """Return 1-indexed elapsed whole days (day 1 starts at ``start``).
 
-    Clamped to ``>= 1`` against backward clock skew; ``1`` when either bound is unknown.
+    Clamped to ``>= 1`` against backward clock skew; ``1`` when either bound is unknown
+    or overflows UTC conversion.
     """
     if start is None or now is None:
         return 1
-    return max(1, (ensure_utc(now) - ensure_utc(start)).days + 1)
+    try:
+        elapsed_days = (ensure_utc(now) - ensure_utc(start)).days
+    except OverflowError:
+        return 1
+    return max(1, elapsed_days + 1)

@@ -11,9 +11,6 @@ from typing import Final
 from homeassistant.components.binary_sensor.const import (
     DOMAIN as BINARY_SENSOR_DOMAIN,
 )
-from homeassistant.components.binary_sensor.const import (
-    BinarySensorDeviceClass,
-)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.automation import DomainSpec
@@ -29,8 +26,10 @@ __all__ = (
     "filter_kraut_binary_entities",
 )
 
+# Match by exact KrautControl unique_id rather than device_class so alert sensors still match
+# when a user customizes their device_class.
 PROBLEM_DOMAIN_SPECS: Final[Mapping[str, DomainSpec]] = MappingProxyType(
-    {BINARY_SENSOR_DOMAIN: DomainSpec(device_class=BinarySensorDeviceClass.PROBLEM)}
+    {BINARY_SENSOR_DOMAIN: DomainSpec()}
 )
 
 ANY_BINARY_SENSOR_SPECS: Final[Mapping[str, DomainSpec]] = MappingProxyType(
@@ -59,10 +58,12 @@ def _matches_kraut_binary_entry(
     entity_id: str,
     suffixes: tuple[str, ...],
 ) -> bool:
-    """Return True when ``entry`` is a KrautControl binary sensor matching ``suffixes``."""
-    # Check canonical entity_id because EntityRegistry.async_get() also resolves registry UUIDs.
+    """Return True when ``entry`` is an enabled KrautControl binary sensor matching ``suffixes``."""
+    # Check canonical entity_id because EntityRegistry.async_get() also resolves registry UUIDs,
+    # and skip disabled entities so automations do not evaluate user-disabled sensors.
     if (
         entry.entity_id != entity_id
+        or entry.disabled_by is not None
         or entry.platform != DOMAIN
         or entry.domain != BINARY_SENSOR_DOMAIN
         or not entry.unique_id
@@ -118,7 +119,7 @@ class BinaryAutomationSpec:
 
     @property
     def domain_specs(self) -> Mapping[str, DomainSpec]:
-        """Return HA ``DomainSpec`` filter matching this binary sensor's device class."""
+        """Return HA ``DomainSpec`` filter for this binary sensor."""
         return PROBLEM_DOMAIN_SPECS if self.problem_only else ANY_BINARY_SENSOR_SPECS
 
 
