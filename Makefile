@@ -6,6 +6,8 @@ RUFF := $(shell if [ -x "$(VENV)/bin/ruff" ]; then echo "$(VENV)/bin/ruff"; else
 MYPY := $(shell if [ -x "$(VENV)/bin/mypy" ]; then echo "$(VENV)/bin/mypy"; else echo mypy; fi)
 PYTEST := $(shell if [ -x "$(VENV)/bin/pytest" ]; then echo "$(VENV)/bin/pytest"; else echo pytest; fi)
 SCREENSHOT_PYTHON ?= .venv-screenshots/bin/python
+PYTEST_WORKERS ?= auto
+TOOLS_COV_FAIL_UNDER ?= 0
 QUIET ?= 0
 FORCE ?= 0
 
@@ -13,11 +15,11 @@ FORCE ?= 0
 PYTHON_LINT_PATHS := custom_components tests tools tools/demo_config/fixtures/demo_ai_task
 
 ifeq ($(QUIET),1)
-PYTEST_ARGS := -n auto --dist worksteal -q --no-header --tb=short --cov --cov-report=term:skip-covered
+PYTEST_ARGS := -n $(PYTEST_WORKERS) --dist worksteal -q --no-header --tb=short --cov --cov-report=term:skip-covered
 VITEST_CMD := CI=1 ./node_modules/.bin/vitest run --coverage --reporter=dot
 VITEST_BROWSER_CMD := CI=1 ./node_modules/.bin/vitest run --config vitest.browser.config.ts --reporter=dot
 else
-PYTEST_ARGS := -n auto --dist worksteal --cov --cov-report=term
+PYTEST_ARGS := -n $(PYTEST_WORKERS) --dist worksteal --cov --cov-report=term
 VITEST_CMD := ./node_modules/.bin/vitest run --coverage
 VITEST_BROWSER_CMD := ./node_modules/.bin/vitest run --config vitest.browser.config.ts
 endif
@@ -25,7 +27,7 @@ endif
 .PHONY: help \
 	sync check check-ai check-changed check-full pre-push install-hooks ship \
 	deploy-check deploy deploy-official \
-	lint hygiene format mypy test frontend-build js-check test-browser docs-lint \
+	lint hygiene format mypy test coverage-tools frontend-build js-check test-browser docs-lint \
 	svg-gen svg-check brand-assets brand-assets-check \
 	ws-types ws-types-check export-schema export-schema-check i18n-sync i18n-check \
 	simulate screenshots screenshots-debug
@@ -47,7 +49,8 @@ help:
 	@echo "  make hygiene              Run repository hygiene checks (CodeQL workflow, workflow SHA pins, executable bits)"
 	@echo "  make format               Auto-format Python and TypeScript files"
 	@echo "  make mypy                 Run strict mypy type checking across code, tests, and tools"
-	@echo "  make test                 Run pytest in parallel with >= 98% branch coverage gate"
+	@echo "  make test                 Run pytest in parallel with >= 98% branch coverage gate (PYTEST_WORKERS, TEST_ARGS optional)"
+	@echo "  make coverage-tools       Run tooling test suite with separate branch coverage report for tools/ (COVERAGE_TOOLS_ARGS optional)"
 	@echo "  make frontend-build       Compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks"
 	@echo "  make js-check             Verify ws_types, guide SVGs, Biome, tsc, bundle check, JS syntax, and Vitest coverage"
 	@echo "  make test-browser         Run real-Chromium Vitest Browser Mode Lit component tests"
@@ -100,7 +103,7 @@ check:
 	fi; \
 	if [ "$$rc_py" -ne 0 ]; then exit "$$rc_py"; fi; \
 	if [ "$$rc_js" -ne 0 ]; then exit "$$rc_js"; fi
-	@$(MAKE) --no-print-directory QUIET="$(QUIET)" test
+	@$(MAKE) --no-print-directory QUIET="$(QUIET)" PYTEST_WORKERS="$(PYTEST_WORKERS)" test
 
 check-ai:
 	@$(MAKE) --no-print-directory QUIET=1 check
@@ -175,7 +178,12 @@ mypy:
 	$(MYPY)
 
 test:
-	$(PYTEST) $(PYTEST_ARGS)
+	$(PYTEST) $(PYTEST_ARGS) $(TEST_ARGS)
+
+coverage-tools:
+	$(PYTEST) -n $(PYTEST_WORKERS) --dist worksteal tests/tooling/ \
+		--cov=tools --cov-branch --cov-report=term-missing:skip-covered \
+		--cov-fail-under=$(TOOLS_COV_FAIL_UNDER) $(COVERAGE_TOOLS_ARGS)
 
 frontend-build:
 	node frontend/build.mjs

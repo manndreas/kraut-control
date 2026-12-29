@@ -1,18 +1,28 @@
-"""Shared stdlib helpers for AST-driven schema code generators under ``tools/``."""
+"""Shared stdlib helpers for deterministic code generators under ``tools/``."""
 
 from __future__ import annotations
 
 import argparse
 import ast
+import difflib
+import json
 import os
 import stat
-import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
+from tools._atomic_io import write_text_atomic
+
 __all__ = (
+    "build_check_parser",
+    "check_or_write_text",
+    "display_path",
+    "dump_ts_json",
+    "format_diff_preview",
     "is_not_required",
+    "read_regular_utf8_text",
+    "require_regular_file",
     "run_codegen_cli",
 )
 
@@ -20,6 +30,7 @@ _ENCODING: Final[str] = "utf-8"
 _NEWLINE: Final[str] = "\n"
 _EXIT_OK: Final[int] = 0
 _EXIT_ERROR: Final[int] = 1
+_DEFAULT_DIFF_LINES: Final[int] = 40
 
 _NOT_REQUIRED_QUALIFIER: Final[str] = "NotRequired"
 _READ_ONLY_QUALIFIER: Final[str] = "ReadOnly"
@@ -76,7 +87,7 @@ def is_not_required(node: ast.expr) -> bool:
     return False
 
 
-def _build_parser(*, description: str, check_help: str) -> argparse.ArgumentParser:
+def build_check_parser(*, description: str, check_help: str) -> argparse.ArgumentParser:
     """Build a strict CLI argument parser supporting only ``--check`` and ``--help``."""
     # Disable prefix abbreviation so partial flags like ``--ch`` are rejected explicitly.
     parser = argparse.ArgumentParser(description=description, allow_abbrev=False)
@@ -84,12 +95,95 @@ def _build_parser(*, description: str, check_help: str) -> argparse.ArgumentPars
     return parser
 
 
-def _format_display_path(output_path: Path, repo_root: Path) -> str:
-    """Return a POSIX path relative to ``repo_root`` when possible, else ``output_path``."""
+def display_path(path: Path, repo_root: Path, *, basename_fallback: bool = False) -> str:
+    """Return a POSIX path relative to ``repo_root`` when inside it, else fallback."""
     try:
-        return output_path.relative_to(repo_root).as_posix()
+        return path.relative_to(repo_root).as_posix()
     except ValueError:
-        return output_path.as_posix()
+        return path.name if basename_fallback else path.as_posix()
+
+
+def require_regular_file(st: os.stat_result, label: str) -> None:
+    """Reject symlinks and non-regular files (directories, FIFOs, sockets)."""
+    if stat.S_ISLNK(st.st_mode):
+        raise OSError(f"{label}: is a symlink; expected a regular file")
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"{label}: is not a regular file")
+
+
+def read_regular_utf8_text(path: Path, *, label: str) -> str:
+    """Read a regular UTF-8 file without universal-newline translation, rejecting symlinks."""
+    st = path.lstat()
+    require_regular_file(st, label)
+    # newline="" preserves raw CR/CRLF bytes so line-ending drift is never masked.
+    with path.open("r", encoding=_ENCODING, newline="") as handle:
+        return handle.read()
+
+
+def dump_ts_json(payload: object) -> str:
+    """Serialize JSON safely for embedding in a TypeScript ``as const`` literal."""
+    # Escape U+2028/U+2029 so embedded TS literals remain safe across all JS/TS parsers.
+    return (
+        json.dumps(payload, ensure_ascii=False, indent=2)
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def format_diff_preview(
+    current: str,
+    expected: str,
+    *,
+    label: str,
+    max_lines: int = _DEFAULT_DIFF_LINES,
+) -> str:
+    """Return a bounded deterministic unified diff between ``current`` and ``expected``."""
+    diff_lines = list(
+        difflib.unified_diff(
+            current.splitlines(),
+            expected.splitlines(),
+            fromfile=f"a/{label}",
+            tofile=f"b/{label}",
+            lineterm="",
+        )
+    )
+    if not diff_lines:
+        return ""
+    if max_lines > 0 and len(diff_lines) > max_lines:
+        omitted = len(diff_lines) - max_lines
+        diff_lines = [*diff_lines[:max_lines], f"... ({omitted} more diff lines omitted)"]
+    return "\n".join(diff_lines)
+
+
+def check_or_write_text(
+    path: Path,
+    expected: str,
+    *,
+    check_only: bool,
+    label: str,
+    allow_invalid_utf8_drift: bool = False,
+) -> bool:
+    """Verify or atomically update a UTF-8 LF file; return True if already in sync."""
+    try:
+        st: os.stat_result | None = path.lstat()
+    except FileNotFoundError:
+        st = None
+
+    if st is not None:
+        require_regular_file(st, label)
+        try:
+            with path.open("r", encoding=_ENCODING, newline="") as handle:
+                current: str | None = handle.read()
+        except UnicodeDecodeError:
+            if not allow_invalid_utf8_drift:
+                raise
+            current = None
+        if current == expected:
+            return True
+
+    if not check_only:
+        write_text_atomic(path, expected, encoding=_ENCODING, newline=_NEWLINE)
+    return False
 
 
 def _check_existing_mode(
@@ -107,31 +201,6 @@ def _check_existing_mode(
     return None
 
 
-def _write_text_atomically(output_path: Path, content: str) -> None:
-    """Write UTF-8 LF text atomically via a same-directory temp file and ``os.replace``."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        # Stage in output_path.parent so os.replace is an atomic same-filesystem rename.
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=_ENCODING,
-            newline=_NEWLINE,
-            dir=output_path.parent,
-            prefix=f".{output_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp:
-            tmp_path = Path(tmp.name)
-            tmp.write(content)
-            tmp.flush()
-        os.replace(tmp_path, output_path)
-    except BaseException:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def _check_output(
     *,
     output_path: Path,
@@ -139,6 +208,7 @@ def _check_output(
     source_label: str,
     sync_command: str,
     rendered: str,
+    show_diff: bool,
 ) -> int:
     """Verify ``output_path`` is a regular UTF-8 LF file matching ``rendered`` byte-for-byte."""
     # Emit status and ERROR lines to stdout to stay compatible with existing CLI/CI callers.
@@ -169,6 +239,10 @@ def _check_output(
 
     if current != rendered:
         print(f"ERROR: {rel_out} is out of sync with {source_label} — run `{sync_command}`.")
+        if show_diff:
+            preview = format_diff_preview(current, rendered, label=rel_out)
+            if preview:
+                print(preview)
         return _EXIT_ERROR
 
     print(f"OK: {rel_out} is in sync ({len(rendered.splitlines())} lines).")
@@ -193,7 +267,7 @@ def _write_output(*, output_path: Path, rel_out: str, rendered: str) -> int:
         return _EXIT_ERROR
 
     try:
-        _write_text_atomically(output_path, rendered)
+        write_text_atomic(output_path, rendered, encoding=_ENCODING, newline=_NEWLINE)
     except OSError as exc:
         print(f"ERROR: Failed to write {rel_out}: {exc}")
         return _EXIT_ERROR
@@ -212,13 +286,14 @@ def run_codegen_cli(
     source_label: str,
     sync_command: str,
     render: Callable[[], str],
+    show_diff: bool = False,
 ) -> int:
-    """Shared ``--check`` / write CLI entrypoint for deterministic generated files."""
-    parser = _build_parser(description=description, check_help=check_help)
+    """Shared ``--check`` / atomic-write CLI entrypoint for deterministic generated files."""
+    parser = build_check_parser(description=description, check_help=check_help)
     args = parser.parse_args(argv, namespace=_CliArgs())
 
     rendered = render()
-    rel_out = _format_display_path(output_path, repo_root)
+    rel_out = display_path(output_path, repo_root)
     if args.check:
         return _check_output(
             output_path=output_path,
@@ -226,5 +301,6 @@ def run_codegen_cli(
             source_label=source_label,
             sync_command=sync_command,
             rendered=rendered,
+            show_diff=show_diff,
         )
     return _write_output(output_path=output_path, rel_out=rel_out, rendered=rendered)

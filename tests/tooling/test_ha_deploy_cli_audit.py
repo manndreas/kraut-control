@@ -518,12 +518,87 @@ class TestRestartAndVerifyEdgeCases:
         assert "(timeout 0.5s)" in out_ok
         assert "(timeout 0s)" not in out_ok
         assert "Home Assistant vunknown is back online (state=unknown)." in out_ok
-        assert "Found 19 warning/error log line(s)" in out_ok
+        assert (
+            "Found 19 warning/error log line(s) for kraut_control (via /api/error_log):" in out_ok
+        )
+        assert "4 earlier line(s) omitted; showing last 15" in out_ok
         assert "WARNING line 4" not in out_ok
         assert "WARNING line 5" in out_ok
         assert "WARNING line 19" in out_ok
         assert "\x1b" not in out_ok
         assert "\x07" not in out_ok
+
+    def test_restart_via_api_falls_back_to_ha_core_logs_on_404_410(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        spec = _make_spec(tmp_path)
+        transport = MagicMock(spec=models.Transport)
+        api = MagicMock(spec=ha_api.HaApiClient)
+        api.check_config.return_value = (True, None)
+        api.trigger_restart.return_value = False
+        api.get_domain_error_lines.return_value = None
+
+        running = models.HaInstanceInfo(
+            "2026.12.3", "Home", "RUNNING", frozenset({"kraut_control"})
+        )
+
+        # 1. ha core logs succeeds with a matching domain warning (redacting secrets too).
+        transport.run_ha_cli.return_value = (
+            0,
+            "2026-12-24 23:00:03 ERROR [custom_components.kraut_control] Token tok_secret_99 failed\n",
+            "",
+        )
+        with patch("tools._ha_deploy.cli.wait_for_ha_restart", return_value=running):
+            rc = cli.perform_restart_and_verify(
+                spec,
+                api,
+                transport,
+                was_installed=True,
+                timeout_seconds=30.0,
+                secrets=("tok_secret_99",),
+            )
+        assert rc == 0
+        transport.run_ha_cli.assert_called_with(
+            ["core", "logs"], timeout=models.SSH_TIMEOUT_SECONDS
+        )
+        out_fallback = capsys.readouterr().out
+        assert "(via ha core logs)" in out_fallback
+        assert "Token *** failed" in out_fallback
+        assert "tok_secret_99" not in out_fallback
+
+        # 2. ha core logs succeeds with clean output.
+        transport.run_ha_cli.return_value = (
+            0,
+            "2026-12-24 23:00:03 INFO [homeassistant.core] OK\n",
+            "",
+        )
+        with patch("tools._ha_deploy.cli.wait_for_ha_restart", return_value=running):
+            assert (
+                cli.perform_restart_and_verify(
+                    spec, api, transport, was_installed=True, timeout_seconds=30.0
+                )
+                == 0
+            )
+        assert (
+            "Error log check clean: no warnings/errors for kraut_control (via ha core logs)."
+            in (capsys.readouterr().out)
+        )
+
+        # 3. ha core logs unavailable (None), non-zero exit, or raises DeployRuntimeError -> skip NOTE.
+        for side_effect in (
+            [None],
+            [(1, "", "permission denied")],
+            models.DeployRuntimeError("ssh timeout"),
+        ):
+            transport.run_ha_cli.side_effect = side_effect
+            with patch("tools._ha_deploy.cli.wait_for_ha_restart", return_value=running):
+                assert (
+                    cli.perform_restart_and_verify(
+                        spec, api, transport, was_installed=True, timeout_seconds=30.0
+                    )
+                    == 0
+                )
+            assert "Post-restart log check skipped" in capsys.readouterr().out
 
     def test_restart_via_api_degrades_error_log_failure_to_warning(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -1068,3 +1143,141 @@ class TestEndToEndOrchestrationFlows:
                 effective_action="INSTALL",
                 no_backup=False,
             )
+
+    def test_cli_wide_secret_redaction_and_rollback_hints_on_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = tmp_path / "repo"
+        _make_integration_tree(repo / "custom_components" / "kraut_control", version="0.15.0")
+        _make_blueprints_tree(repo, version="0.15.0")
+        spec = _make_spec(repo)
+
+        ha_config = tmp_path / "ha_cfg"
+        _make_integration_tree(ha_config / "custom_components" / "kraut_control", version="0.14.0")
+        _make_blueprints_tree(ha_config, version="0.14.0")
+
+        # 1. _collect_secrets gathers tokens & SSH password (including URL-encoded forms) and ignores blanks.
+        monkeypatch.setenv("GH_TOKEN", "  gh_env_tok+1  ")
+        collected = cli._collect_secrets(
+            {"HA_TOKEN": "ha/tok+2", "SSH_PASSWORD": "   ", "GITHUB_TOKEN": ""},
+            models.DeployConfig(
+                transport="ssh",
+                config_dir="/config",
+                ssh=models.SshConfig(
+                    host="ha.local",
+                    port=22,
+                    user="root",
+                    config_dir="/config",
+                    password="pw!secret",
+                ),
+                ha_api=models.HaApiConfig(origin="https://ha.local:8123", token="cfg_tok_3"),
+            ),
+        )
+        assert "gh_env_tok+1" in collected
+        assert "gh_env_tok%2B1" in collected
+        assert "ha/tok+2" in collected
+        assert "ha%2Ftok%2B2" in collected
+        assert "pw!secret" in collected
+        assert "cfg_tok_3" in collected
+
+        # 2. Deploy failure after pre-deploy backup prints rollback hint and redacts secrets on stderr.
+        env_file = tmp_path / "secret.env"
+        env_file.write_text(
+            f"DEPLOY_TRANSPORT=local\nHA_CONFIG_DIR={ha_config}\nHA_TOKEN=tok_super_secret\n",
+            encoding="utf-8",
+        )
+        with patch.object(
+            transports.LocalTransport,
+            "deploy_archive",
+            side_effect=models.DeployRuntimeError(
+                "swap failed with tok_super_secret and Bearer extra_tok"
+            ),
+        ):
+            rc_deploy_fail = cli.main(
+                spec,
+                ["--env-file", str(env_file), "--no-api", "--apply", "--yes"],
+            )
+        assert rc_deploy_fail == 1
+        err_deploy = capsys.readouterr().err
+        assert "NOTE: Pre-deploy backup is saved at tmp/ha-backups/" in err_deploy
+        assert "--rollback " in err_deploy
+        assert "tok_super_secret" not in err_deploy
+        assert "extra_tok" not in err_deploy
+        assert "Bearer ***" in err_deploy
+
+        # 3. Blueprint deploy failure after integration & blueprint backups prints both recovery hints.
+        orig_deploy_subdir = transports.LocalTransport.deploy_subdir_archive
+
+        def _fail_only_blueprints(
+            self: transports.LocalTransport,
+            rel_subdir: str,
+            archive_bytes: bytes,
+            expected_file_count: int,
+            check_file: str,
+            check_sha256: str,
+        ) -> None:
+            if rel_subdir.startswith("blueprints/"):
+                raise models.DeployRuntimeError("blueprint swap failed")
+            orig_deploy_subdir(
+                self, rel_subdir, archive_bytes, expected_file_count, check_file, check_sha256
+            )
+
+        with patch.object(
+            transports.LocalTransport,
+            "deploy_subdir_archive",
+            autospec=True,
+            side_effect=_fail_only_blueprints,
+        ):
+            rc_bp_fail = cli.main(
+                spec,
+                ["--env-file", str(env_file), "--no-api", "--blueprints", "--apply", "--yes"],
+            )
+        assert rc_bp_fail == 1
+        err_bp = capsys.readouterr().err
+        assert "NOTE: Pre-deploy blueprints backup is saved at tmp/ha-backups/" in err_bp
+        assert "NOTE: Pre-deploy backup is saved at tmp/ha-backups/" in err_bp
+
+        # 3b. Blueprint deploy failure with --no-backup skips backup hints cleanly.
+        _make_integration_tree(ha_config / "custom_components" / "kraut_control", version="0.14.0")
+        with patch.object(
+            transports.LocalTransport,
+            "deploy_subdir_archive",
+            autospec=True,
+            side_effect=_fail_only_blueprints,
+        ):
+            rc_bp_no_bak = cli.main(
+                spec,
+                [
+                    "--env-file",
+                    str(env_file),
+                    "--no-api",
+                    "--blueprints",
+                    "--no-backup",
+                    "--apply",
+                    "--yes",
+                ],
+            )
+        assert rc_bp_no_bak == 1
+        err_bp_no_bak = capsys.readouterr().err
+        assert "NOTE: Pre-deploy" not in err_bp_no_bak
+        assert "ERROR: blueprint swap failed" in err_bp_no_bak
+
+        # 4. Restart failure returning non-zero prints rollback hint when backup was created.
+        _make_integration_tree(ha_config / "custom_components" / "kraut_control", version="0.14.0")
+        with patch("tools._ha_deploy.cli.perform_restart_and_verify", return_value=1):
+            rc_restart_fail = cli.main(
+                spec,
+                ["--env-file", str(env_file), "--no-api", "--apply", "--yes", "--restart"],
+            )
+        assert rc_restart_fail == 1
+        assert "NOTE: Pre-deploy backup is saved at tmp/ha-backups/" in capsys.readouterr().err
+
+        # 5. DeployConfigError also redacts configured secrets.
+        with patch(
+            "tools._ha_deploy.cli._prepare_source_payload",
+            side_effect=models.DeployConfigError("bad cfg mentioning tok_super_secret"),
+        ):
+            assert cli.main(spec, ["--env-file", str(env_file), "--no-api"]) == 2
+        err_cfg = capsys.readouterr().err
+        assert "tok_super_secret" not in err_cfg
+        assert "bad cfg mentioning ***" in err_cfg

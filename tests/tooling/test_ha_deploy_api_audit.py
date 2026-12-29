@@ -618,17 +618,36 @@ class TestApiEndpoints:
         ):
             assert client.trigger_restart() is True
 
-    def test_get_domain_error_lines_redacts_token_from_error_log(self) -> None:
-        token = "tok_log_leak_abc"
+    def test_get_domain_error_lines_redacts_token_and_handles_404_410_and_500(self) -> None:
+        token = "tok_log_leak_abc123"
         client, opener = _make_client(token=token)
+        assert repr(client) == "HaApiClient(origin='https://ha.local:8123')"
+        assert token not in repr(client)
+
         opener.open.return_value = _RecordingResponse(
             200,
-            f"2026-12-24 23:00:03 WARNING [custom_components.kraut_control] Auth failed for {token}\n",
+            f"2026-12-24 23:00:03 WARNING [custom_components.kraut_control] "
+            f"Auth failed for {token} Authorization: Bearer other_secret\n",
         )
         lines = client.get_domain_error_lines("kraut_control")
         assert lines == [
-            "2026-12-24 23:00:03 WARNING [custom_components.kraut_control] Auth failed for ***"
+            "2026-12-24 23:00:03 WARNING [custom_components.kraut_control] "
+            "Auth failed for *** Authorization: Bearer ***"
         ]
+
+        # HTTP 404 and 410 signal /api/error_log is unavailable (returns None for ha core logs fallback).
+        for status_code in (404, 410):
+            opener.open.side_effect = _make_http_error(
+                "https://ha.local:8123/api/error_log", status_code, "Gone"
+            )
+            assert client.get_domain_error_lines("kraut_control") is None
+
+        # Non-404/410 HTTP errors (e.g. 500) still raise DeployRuntimeError.
+        opener.open.side_effect = _make_http_error(
+            "https://ha.local:8123/api/error_log", 500, "Internal Server Error"
+        )
+        with pytest.raises(models.DeployRuntimeError, match="HTTP 500"):
+            client.get_domain_error_lines("kraut_control")
 
 
 class TestLogRecordFiltering:

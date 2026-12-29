@@ -18,18 +18,29 @@ import json
 import os
 import re
 import stat
+import string
 import sys
-import tempfile
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
+REPO_ROOT: Final = Path(__file__).resolve().parent.parent
+if __package__ in {None, ""} and str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools._atomic_io import write_text_atomic  # noqa: E402
+from tools._codegen import (  # noqa: E402
+    build_check_parser,
+    display_path,
+    dump_ts_json,
+    require_regular_file,
+)
+
 type JsonScalar = str | int | float | bool | None
 type JsonValue = JsonScalar | list[JsonValue] | dict[str, JsonValue]
 type JsonObject = dict[str, JsonValue]
 
-REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 COMPONENT_DIR: Final = REPO_ROOT / "custom_components" / "kraut_control"
 STRINGS_PATH: Final = COMPONENT_DIR / "strings.json"
 EN_TRANSLATION_PATH: Final = COMPONENT_DIR / "translations" / "en.json"
@@ -43,12 +54,10 @@ _NEWLINE: Final[str] = "\n"
 _UTF8_BOM: Final[str] = "\ufeff"
 _DEFAULT_LOCALE: Final[str] = "en"
 
-# Match escaped double braces first so literal {{name}} is not counted as a placeholder,
-# while {{{name}}} still captures {name}.
-_PLACEHOLDER_RE: Final = re.compile(r"\{\{|\}\}|\{([a-zA-Z0-9_]+(?::[^}]+)?)\}")
-_QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""['"]\{[a-zA-Z0-9_]+(?::[^}]+)?\}['"]""")
+_QUOTED_PLACEHOLDER_RE: Final = re.compile(r"""(['"])\{[^{}]+\}\1""")
 _HASSFEST_KEY_RE: Final = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
 _LOCALE_CODE_RE: Final = re.compile(r"^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$")
+_FORMATTER: Final = string.Formatter()
 # Split literals so repo-wide terminology scans do not flag this validator itself.
 _DISALLOWED_TERMS_RE: Final = re.compile(
     r"(?<!s)" + "ca" + "nna" + "b" + r"|" + "ma" + "ri" + "ju" + r"|" + "ma" + "ri" + "hu",
@@ -84,18 +93,17 @@ class _CliArgs(argparse.Namespace):
 
 def _display_path(path: Path) -> str:
     """Return POSIX path relative to ``REPO_ROOT`` when inside the repo, else its basename."""
-    try:
-        return path.relative_to(REPO_ROOT).as_posix()
-    except ValueError:
-        return path.name
+    return display_path(path, REPO_ROOT, basename_fallback=True)
+
+
+def _same_path(left: Path, right: Path) -> bool:
+    """Return True when ``left`` and ``right`` refer to the same filesystem path."""
+    return left == right or left.resolve() == right.resolve()
 
 
 def _require_regular_mode(st: os.stat_result, rel: str) -> None:
     """Reject symlinks and non-regular files (directories, FIFOs, sockets)."""
-    if stat.S_ISLNK(st.st_mode):
-        raise OSError(f"{rel}: is a symlink; expected a regular file")
-    if not stat.S_ISREG(st.st_mode):
-        raise OSError(f"{rel}: is not a regular file")
+    require_regular_file(st, rel)
 
 
 def _read_regular_utf8_text(path: Path) -> str:
@@ -115,28 +123,8 @@ def _read_regular_utf8_text(path: Path) -> str:
 
 
 def _write_text_atomically(output_path: Path, content: str) -> None:
-    """Write UTF-8 LF text atomically via a same-directory temp file and ``os.replace``."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        # Stage in output_path.parent so os.replace is an atomic same-filesystem rename.
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding=_ENCODING,
-            newline=_NEWLINE,
-            dir=output_path.parent,
-            prefix=f".{output_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp:
-            tmp_path = Path(tmp.name)
-            tmp.write(content)
-            tmp.flush()
-        os.replace(tmp_path, output_path)
-    except BaseException:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        raise
+    """Write UTF-8 LF text atomically via ``tools._atomic_io.write_text_atomic``."""
+    write_text_atomic(output_path, content, encoding=_ENCODING, newline=_NEWLINE)
 
 
 def _sync_text_file(output_path: Path, expected_text: str, *, check_only: bool) -> bool:
@@ -216,9 +204,39 @@ def _load_json_object(path: Path) -> JsonObject:
     return _parse_json_object(raw, _display_path(path))
 
 
-def _extract_placeholders(text: str) -> Counter[str]:
-    """Return a multiset of format placeholders, ignoring escaped ``{{`` / ``}}`` braces."""
-    return Counter(match for match in _PLACEHOLDER_RE.findall(text) if match)
+def _extract_placeholders(text: str) -> tuple[Counter[str] | None, str | None]:
+    """Parse format placeholders in ``text``, returning ``(counts, syntax_error)``."""
+    counts: Counter[str] = Counter()
+    try:
+        for _, field_name, format_spec, conversion in _FORMATTER.parse(text):
+            if field_name is None:
+                continue
+            token = field_name
+            if conversion:
+                token += f"!{conversion}"
+            if format_spec:
+                token += f":{format_spec}"
+            counts[token] += 1
+    except ValueError as exc:
+        return None, str(exc)
+    return counts, None
+
+
+def _validate_base_placeholders(obj: JsonValue, rel: str, prefix: str = "") -> list[str]:
+    """Validate format placeholder syntax across all strings in the base JSON tree."""
+    errors: list[str] = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            path_label = f"{prefix}.{key}" if prefix else key
+            errors.extend(_validate_base_placeholders(value, rel, path_label))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            errors.extend(_validate_base_placeholders(item, rel, f"{prefix}[{idx}]"))
+    elif isinstance(obj, str):
+        _, syntax_error = _extract_placeholders(obj)
+        if syntax_error is not None:
+            errors.append(f"{rel} [{prefix}]: invalid placeholder syntax: {syntax_error}")
+    return errors
 
 
 def _compare_values(
@@ -231,9 +249,11 @@ def _compare_values(
     if isinstance(base_val, dict) and isinstance(target_val, dict):
         return _compare_mappings(rel, key, base_val, target_val)
     if isinstance(base_val, str) and isinstance(target_val, str):
-        base_ph = _extract_placeholders(base_val)
-        target_ph = _extract_placeholders(target_val)
-        if base_ph != target_ph:
+        base_ph, _ = _extract_placeholders(base_val)
+        target_ph, target_err = _extract_placeholders(target_val)
+        if target_err is not None:
+            return [f"{rel} [{key}]: invalid placeholder syntax: {target_err}"]
+        if base_ph is not None and target_ph is not None and base_ph != target_ph:
             return [
                 f"{rel} [{key}]: placeholder mismatch expected={dict(sorted(base_ph.items()))} "
                 f"got={dict(sorted(target_ph.items()))}"
@@ -317,9 +337,9 @@ def validate_json_tree_parity(base_path: Path, target_paths: Sequence[Path]) -> 
     except (OSError, ValueError) as exc:
         return [str(exc)]
 
-    errors: list[str] = []
+    errors: list[str] = _validate_base_placeholders(base_data, _display_path(base_path))
     for path in target_paths:
-        if path == base_path:
+        if _same_path(path, base_path):
             continue
         try:
             target_data = _load_json_object(path)
@@ -330,8 +350,21 @@ def validate_json_tree_parity(base_path: Path, target_paths: Sequence[Path]) -> 
     return errors
 
 
+def _validate_hassfest_string(value: str, rel: str, path_label: str) -> list[str]:
+    """Validate a single Hassfest leaf translation string."""
+    errors: list[str] = []
+    if not value.strip():
+        errors.append(f"{rel} [{path_label}]: translation value must not be empty")
+    if _QUOTED_PLACEHOLDER_RE.search(value):
+        errors.append(f"{rel} [{path_label}]: quoted placeholder forbidden by Hassfest: {value!r}")
+    _, syntax_error = _extract_placeholders(value)
+    if syntax_error is not None:
+        errors.append(f"{rel} [{path_label}]: invalid placeholder syntax: {syntax_error}")
+    return errors
+
+
 def _validate_hassfest_tree(obj: JsonValue, rel: str, prefix: str = "") -> list[str]:
-    """Recursively validate Hassfest key names and forbid quoted placeholders everywhere."""
+    """Recursively validate Hassfest keys and leaf values across nested dicts and lists."""
     errors: list[str] = []
     if isinstance(obj, dict):
         for key, value in obj.items():
@@ -342,8 +375,12 @@ def _validate_hassfest_tree(obj: JsonValue, rel: str, prefix: str = "") -> list[
     elif isinstance(obj, list):
         for idx, item in enumerate(obj):
             errors.extend(_validate_hassfest_tree(item, rel, f"{prefix}[{idx}]"))
-    elif isinstance(obj, str) and _QUOTED_PLACEHOLDER_RE.search(obj):
-        errors.append(f"{rel} [{prefix}]: quoted placeholder forbidden by Hassfest: {obj!r}")
+    elif isinstance(obj, str):
+        errors.extend(_validate_hassfest_string(obj, rel, prefix))
+    else:
+        errors.append(
+            f"{rel} [{prefix}]: translation value must be a string, got {type(obj).__name__}"
+        )
     return errors
 
 
@@ -416,12 +453,7 @@ def _ts_prop_key(key: str, *, context: str) -> str:
 
 def _dumps_ts_json(payload: object) -> str:
     """Serialize JSON for embedding in a TypeScript module, escaping JS line separators."""
-    # Escape U+2028/U+2029 so embedded TS literals remain safe across all JS/TS parsers.
-    return (
-        json.dumps(payload, ensure_ascii=False, indent=2)
-        .replace("\u2028", "\\u2028")
-        .replace("\u2029", "\\u2029")
-    )
+    return dump_ts_json(payload)
 
 
 def _generate_field_guide_types_ts() -> str:
@@ -615,19 +647,12 @@ def sync_card_i18n(*, check_only: bool = False) -> bool:
 
 def _build_parser() -> argparse.ArgumentParser:
     """Build a strict CLI argument parser supporting only ``--check`` and ``--help``."""
-    # Disable prefix abbreviation so partial flags like ``--ch`` are rejected explicitly.
-    parser = argparse.ArgumentParser(
+    return build_check_parser(
         description=(
             "Sync English translation, generate per-card TS i18n modules, and validate locales."
         ),
-        allow_abbrev=False,
+        check_help="Fail without modifying files if generated translation artifacts are out of sync.",
     )
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="Fail without modifying files if generated translation artifacts are out of sync.",
-    )
-    return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -684,8 +709,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         validate_terminology([STRINGS_PATH, *translation_files, *locale_files, *fg_locale_files])
     )
 
-    if errors:
-        for err in errors:
+    unique_errors = list(dict.fromkeys(errors))
+    if unique_errors:
+        for err in unique_errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
     print("i18n sync & parity check OK")

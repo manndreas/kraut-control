@@ -11,13 +11,14 @@ import os
 import re
 import stat
 import tarfile
-import tempfile
 import zipfile
 import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Final, Protocol
+
+from tools._atomic_io import write_bytes_atomic
 
 from .models import (
     MAX_ARCHIVE_FILES,
@@ -561,23 +562,14 @@ def write_atomic_archive(destination: Path, archive_bytes: bytes) -> None:
     """Atomically write an archive with ``0600`` permissions via an exclusive ``.part`` sibling."""
     if destination.is_symlink():
         raise DeployRuntimeError(f"Refusing to overwrite symlink backup destination: {destination}")
-    part_path: Path | None = None
     try:
-        destination.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        fd, raw_part = tempfile.mkstemp(
+        write_bytes_atomic(
+            destination,
+            archive_bytes,
             prefix=f".{destination.name}.",
             suffix=".part",
-            dir=destination.parent,
         )
-        part_path = Path(raw_part)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(archive_bytes)
-            handle.flush()
-            os.fsync(handle.fileno())
-        part_path.replace(destination)
     except OSError as err:
-        if part_path is not None:
-            part_path.unlink(missing_ok=True)
         raise DeployRuntimeError(f"Failed to write backup archive {destination}: {err}") from err
 
 

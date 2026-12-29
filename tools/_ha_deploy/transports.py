@@ -45,8 +45,11 @@ __all__ = [
 # ASCII C0, DEL, and C1 control ranges (blocks NUL crashes and terminal escape injection).
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROL_RUN_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
-_ANSI_CSI_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_ANSI_OSC_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_ANSI_STRING_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:\x1b[PX^_\]]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)?"
+)
+_ANSI_CSI_RE: Final[re.Pattern[str]] = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]")
+_ANSI_ESC_RE: Final[re.Pattern[str]] = re.compile(r"\x1b[\x20-\x2f]*[\x30-\x7e]")
 _NON_PRINTABLE_OUTPUT_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _WINDOWS_DRIVE_RE: Final[re.Pattern[str]] = re.compile(r"\A[A-Za-z]:")
 _VALID_DOMAIN_RE: Final[re.Pattern[str]] = re.compile(r"\A[a-z0-9](?:[a-z0-9_]*[a-z0-9])?\Z")
@@ -82,18 +85,20 @@ _INSPECT_SECTION_TRANSITIONS: Final[dict[str, str | None]] = {
 }
 
 
+def _strip_escape_sequences(text: str) -> str:
+    without_strings = _ANSI_STRING_RE.sub("", text)
+    without_csi = _ANSI_CSI_RE.sub("", without_strings)
+    return _ANSI_ESC_RE.sub("", without_csi)
+
+
 def _strip_terminal_escapes(text: str) -> str:
-    """Remove ANSI CSI/OSC sequences and non-whitespace control chars (preserving newlines/tabs)."""
-    without_osc = _ANSI_OSC_RE.sub("", text)
-    without_csi = _ANSI_CSI_RE.sub("", without_osc)
-    return _NON_PRINTABLE_OUTPUT_CHAR_RE.sub("", without_csi)
+    """Remove ANSI/VT sequences and non-whitespace control chars (preserving newlines/tabs)."""
+    return _NON_PRINTABLE_OUTPUT_CHAR_RE.sub("", _strip_escape_sequences(text))
 
 
 def _sanitize_error_text(text: str) -> str:
     """Collapse ANSI escapes and control characters into a single-line safe summary."""
-    without_osc = _ANSI_OSC_RE.sub("", text)
-    without_csi = _ANSI_CSI_RE.sub("", without_osc)
-    return _CONTROL_RUN_RE.sub(" ", without_csi).strip()
+    return _CONTROL_RUN_RE.sub(" ", _strip_escape_sequences(text)).strip()
 
 
 def _format_seconds(seconds: float) -> str:
@@ -536,6 +541,9 @@ class SshTransport:
                 env["SSH_ASKPASS_REQUIRE"] = "force"
                 env.setdefault("DISPLAY", ":0")
                 env["_HA_DEPLOY_SSH_PW"] = self._cfg.password
+            else:
+                env.pop("SSH_ASKPASS", None)
+                env.pop("SSH_ASKPASS_REQUIRE", None)
 
             return subprocess.run(
                 cmd,
@@ -567,6 +575,11 @@ class SshTransport:
         raise DeployRuntimeError(
             f"SSH {action} failed (exit {proc.returncode}): {stderr_text or 'no details'}"
         )
+
+    def _emit_remote_warnings(self, stderr_bytes: bytes) -> None:
+        for line in stderr_bytes.decode("utf-8", errors="replace").splitlines():
+            if line.startswith("WARNING:"):
+                print(_sanitize_error_text(self._redact(line)), file=sys.stderr)
 
     def inspect_remote(self, domain: str) -> RemoteState:
         return self.inspect_subdir(f"custom_components/{_validate_domain(domain)}")
@@ -707,16 +720,20 @@ HAD_PREV=0
 SWAP_DONE=0
 
 cleanup() {{
-  if [ "$HAD_PREV" = "1" ] && [ "$SWAP_DONE" = "0" ] && [ ! -e "$TARGET" ] && [ -d "$PREV" ]; then
+  rc=$?
+  trap - EXIT INT TERM HUP
+  set +e
+  if [ "$HAD_PREV" = "1" ] && [ "$SWAP_DONE" = "0" ] && [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ] && [ -d "$PREV" ]; then
     if mv -- "$PREV" "$TARGET"; then
       echo "Restored previous directory after interruption." >&2
     else
       echo "ERROR: Failed to restore previous directory from $PREV" >&2
     fi
   fi
-  if [ "$STAGING_CREATED" = "1" ] && [ "$SWAP_DONE" = "0" ]; then
-    rm -rf -- "$STAGING"
+  if [ "$STAGING_CREATED" = "1" ] && [ "$SWAP_DONE" = "0" ] && {{ [ -e "$STAGING" ] || [ -L "$STAGING" ]; }}; then
+    rm -rf -- "$STAGING" >/dev/null 2>&1 || true
   fi
+  exit "$rc"
 }}
 trap 'cleanup' EXIT
 trap 'exit 130' INT
@@ -766,7 +783,14 @@ fi
 if mv -- "$STAGING" "$TARGET"; then
   SWAP_DONE=1
   if [ "$HAD_PREV" = "1" ]; then
-    rm -rf -- "$PREV"
+    set +e
+    RM_ERR=$(rm -rf -- "$PREV" 2>&1)
+    RM_RC=$?
+    set -e
+    if [ "$RM_RC" -ne 0 ]; then
+      RM_ERR=$(printf '%s' "$RM_ERR" | tr '\r\n' '  ')
+      echo "WARNING: Deployed successfully, but could not remove temporary directory $PREV: ${{RM_ERR:-unknown error}}" >&2
+    fi
   fi
 else
   if [ "$HAD_PREV" = "1" ] && [ -d "$PREV" ]; then
@@ -790,6 +814,7 @@ echo "DEPLOY_OK count=$ACTUAL_COUNT"
             raise DeployRuntimeError(
                 "SSH deploy exited 0 without confirming 'DEPLOY_OK'; check SSH ForceCommand or shell config."
             )
+        self._emit_remote_warnings(proc.stderr)
 
     def run_ha_cli(
         self, subcommand: Sequence[str], *, timeout: float = SSH_TIMEOUT_SECONDS

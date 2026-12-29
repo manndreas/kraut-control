@@ -38,7 +38,11 @@ _HA_LOG_HEADER_RE: Final[re.Pattern[str]] = re.compile(
 _ANSI_ESCAPE_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 _NON_PRINTABLE_LOG_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_AUTH_HEADER_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*(?:bearer|basic|token)\s+|bearer\s+)[^\s,;\"']+"
+)
 _HTTP_METHOD_RE: Final[re.Pattern[str]] = re.compile(r"\A[A-Z]+\Z")
+_ERROR_LOG_UNAVAILABLE_STATUS_CODES: Final[frozenset[int]] = frozenset({404, 410})
 _ERROR_LOG_LEVELS: Final[frozenset[str]] = frozenset({"WARNING", "ERROR", "CRITICAL"})
 _MAX_HA_RESPONSE_BYTES: int = 10 * 1024 * 1024
 _MAX_HA_ERROR_DETAIL_BYTES: Final[int] = 4_096
@@ -222,8 +226,12 @@ class HaApiClient:
             context.verify_mode = ssl.CERT_NONE
         self._opener = _build_ha_opener(context)
 
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(origin={self._cfg.origin!r})"
+
     def _redact(self, text: str) -> str:
-        return text.replace(self._cfg.token, "***")
+        cleaned = text.replace(self._cfg.token, "***")
+        return _AUTH_HEADER_RE.sub(r"\1***", cleaned)
 
     def _request(
         self,
@@ -357,9 +365,21 @@ class HaApiClient:
                 return True
             raise
 
-    def get_domain_error_lines(self, domain: str) -> list[str]:
-        """Return WARNING/ERROR/CRITICAL records mentioning ``domain`` from ``/api/error_log``."""
-        _status, body = self._request("GET", "/api/error_log")
+    def get_domain_error_lines(self, domain: str) -> list[str] | None:
+        """Return WARNING/ERROR/CRITICAL records mentioning ``domain`` from ``/api/error_log``.
+
+        Returns ``None`` when ``/api/error_log`` returns HTTP 404 or 410 (for example on
+        Home Assistant OS / newer Core builds that log to the journal rather than a file).
+        """
+        try:
+            _status, body = self._request("GET", "/api/error_log")
+        except DeployRuntimeError as err:
+            if (
+                isinstance(err.__cause__, urllib.error.HTTPError)
+                and err.__cause__.code in _ERROR_LOG_UNAVAILABLE_STATUS_CODES
+            ):
+                return None
+            raise
         return filter_domain_log_lines(self._redact(body), domain)
 
 

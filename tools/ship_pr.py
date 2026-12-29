@@ -148,7 +148,13 @@ def _run(
     except OSError as exc:
         print(f"ERROR: Failed to execute `{rendered}`: {exc}", file=sys.stderr)
         return _EXIT_ERROR
-    return _normalize_exit_code(proc.returncode)
+    rc = _normalize_exit_code(proc.returncode)
+    if argv[0] == "gh" and rc == _GH_AUTH_EXIT_CODE:
+        print(
+            "ERROR: GitHub CLI authentication required (run `gh auth login`).",
+            file=sys.stderr,
+        )
+    return rc
 
 
 def _capture(
@@ -201,13 +207,32 @@ def _is_valid_branch_name(branch: str) -> bool:
     )
 
 
-def _validate_branch_name(branch: str) -> str:
+def _validate_branch_name(branch: str, *, default_branch: str | None = None) -> str:
     """Reject protected default branches, detached HEAD, or malformed git branch names."""
-    if branch == "HEAD" or branch.lower() in _PROTECTED_BRANCHES_LOWER:
+    if (
+        branch == "HEAD"
+        or branch.lower() in _PROTECTED_BRANCHES_LOWER
+        or (default_branch is not None and branch == default_branch)
+    ):
         raise ShipValidationError(f"Refusing to ship from '{branch}'. Create a topic branch first.")
     if not _is_valid_branch_name(branch):
         raise ShipValidationError(f"Refusing to ship from invalid branch name: {branch!r}.")
     return branch
+
+
+def _origin_default_branch() -> str | None:
+    """Return the remote default branch name from ``refs/remotes/origin/HEAD``, or ``None``."""
+    proc = _capture(
+        ["git", "symbolic-ref", "--quiet", "--short", f"refs/remotes/{_REMOTE_NAME}/HEAD"],
+        timeout=_GIT_QUERY_TIMEOUT_SECONDS,
+    )
+    if proc.returncode != 0:
+        return None
+    ref = proc.stdout.strip()
+    prefix = f"{_REMOTE_NAME}/"
+    if ref.startswith(prefix):
+        return ref.removeprefix(prefix) or None
+    return ref or None
 
 
 def _current_branch() -> str:
@@ -265,7 +290,8 @@ def _existing_pr_url() -> str | None:
     )
     if proc.returncode == _GH_AUTH_EXIT_CODE:
         raise ShipCommandError(
-            proc.stderr.strip() or "GitHub CLI authentication required (run `gh auth login`)."
+            proc.stderr.strip() or "GitHub CLI authentication required (run `gh auth login`).",
+            exit_code=_GH_AUTH_EXIT_CODE,
         )
     if proc.returncode != 0:
         return None
@@ -294,9 +320,13 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-check", action="store_true", help="Skip local validation checks")
     parser.add_argument("--commit", metavar="MSG", help="Stage all changes and commit with MSG")
     parser.add_argument(
-        "--title", help="Pull request title (defaults to commit subject via --fill)"
+        "--title",
+        help="Pull request title (defaults to commit subject via --fill; updates an existing PR)",
     )
-    parser.add_argument("--body", help="Pull request body (defaults to commit body via --fill)")
+    parser.add_argument(
+        "--body",
+        help="Pull request body (defaults to commit body via --fill; updates an existing PR)",
+    )
     parser.add_argument(
         "--no-auto-merge", action="store_true", help="Do not arm `gh pr merge --auto --squash`"
     )
@@ -324,13 +354,18 @@ def _validate_args(args: _CliArgs) -> None:
 def _run_local_checks(args: _CliArgs) -> int:
     """Run requested local sync and validation Make targets with ``QUIET=1``."""
     make_env = os.environ.copy()
-    make_env["QUIET"] = "1"
+    if not make_env.get("QUIET"):
+        make_env["QUIET"] = "1"
     if args.sync:
         sync_rc = _run(
             ["make", "sync"], env=make_env, dry_run=args.dry_run, timeout=_MAKE_TIMEOUT_SECONDS
         )
         if sync_rc != _EXIT_OK:
             return sync_rc
+        if args.commit is None and not args.dry_run and _working_tree_dirty():
+            raise ShipValidationError(
+                "Working tree has uncommitted changes. Commit them or pass --commit MSG."
+            )
     if not args.skip_check:
         check_target = "check-full" if args.full else "check-ai"
         return _run(
@@ -346,6 +381,7 @@ def _commit_if_requested(commit_msg: str | None, *, dry_run: bool) -> int:
     dirty = _working_tree_dirty()
     if commit_msg is not None:
         if not dirty:
+            print("Working tree is clean; skipping commit.")
             return _EXIT_OK
         add_rc = _run(["git", "add", "-A"], dry_run=dry_run, timeout=_GIT_WRITE_TIMEOUT_SECONDS)
         if add_rc != _EXIT_OK:
@@ -362,11 +398,28 @@ def _commit_if_requested(commit_msg: str | None, *, dry_run: bool) -> int:
     return _EXIT_OK
 
 
+def _pr_metadata_flags(title: str | None, body: str | None) -> list[str]:
+    flags: list[str] = []
+    if title is not None:
+        flags.extend(["--title", title])
+    if body is not None:
+        flags.extend(["--body", body])
+    return flags
+
+
 def _ensure_pr(title: str | None, body: str | None, *, dry_run: bool) -> int:
+    metadata_flags = _pr_metadata_flags(title, body)
     pr_url = None if dry_run else _existing_pr_url()
     if pr_url is not None:
         print(f"Using existing open PR: {pr_url}")
-        return _EXIT_OK
+        if not metadata_flags:
+            return _EXIT_OK
+        return _run(
+            ["gh", "pr", "edit", pr_url, *metadata_flags],
+            env=_gh_env(),
+            dry_run=dry_run,
+            timeout=_GH_WRITE_TIMEOUT_SECONDS,
+        )
     create_cmd = ["gh", "pr", "create"]
     if title is not None:
         create_cmd.extend(["--title", title, "--body", body if body is not None else ""])
@@ -379,7 +432,13 @@ def _ensure_pr(title: str | None, body: str | None, *, dry_run: bool) -> int:
 
 def _run_ship(args: _CliArgs) -> int:
     _validate_args(args)
-    branch = _validate_branch_name(_current_branch())
+    raw_branch = _current_branch()
+    default_branch = (
+        None
+        if raw_branch == "HEAD" or raw_branch.lower() in _PROTECTED_BRANCHES_LOWER
+        else _origin_default_branch()
+    )
+    branch = _validate_branch_name(raw_branch, default_branch=default_branch)
 
     active_op = _in_progress_git_operation()
     if active_op is not None:
@@ -403,9 +462,9 @@ def _run_ship(args: _CliArgs) -> int:
     if commit_rc != _EXIT_OK:
         return commit_rc
 
-    # `--` prevents any branch name from ever being parsed as a git push option.
+    # Explicit refs/heads/<branch> + `--` avoids tag/branch ambiguity and option injection.
     push_rc = _run(
-        ["git", "push", "-u", "--", _REMOTE_NAME, branch],
+        ["git", "push", "-u", _REMOTE_NAME, "--", f"{_REFS_HEADS_PREFIX}{branch}"],
         dry_run=args.dry_run,
         timeout=_GIT_WRITE_TIMEOUT_SECONDS,
     )

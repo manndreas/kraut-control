@@ -515,7 +515,7 @@ type Mode = Annotated[Literal["fast", "slow"], "doc"]
 
     assert (
         "export interface GrandChild extends Child {\n"
-        "  req_field: string;\n"
+        "  readonly req_field: string;\n"
         "  opt_field?: number;\n"
         "  explicit_opt?: boolean;\n"
         "}"
@@ -531,7 +531,7 @@ type Mode = Annotated[Literal["fast", "slow"], "doc"]
         "  id: string;\n"
         "  forward: GrandChild | null;\n"
         "  future_ref: Child | null;\n"
-        "  qualified_opt?: string;\n"
+        "  readonly qualified_opt?: string;\n"
         "}"
     ) in ts
     assert "export interface ExplicitMulti extends Base {\n  code: -1 | 0 | 1;\n}" in ts
@@ -619,6 +619,12 @@ type Mode = Annotated[Literal["fast", "slow"], "doc"]
             "from typing import TypedDict\nclass Bad(TypedDict):\n    x: MissingRef\n",
             "Unknown schema type reference: 'MissingRef'",
         ),
+        (
+            "from typing import TypedDict\n"
+            "class KeyObj(TypedDict):\n    id: str\n"
+            "class Bad(TypedDict):\n    m: dict[KeyObj, int]\n",
+            "Unsupported TypeScript Record key type\\(s\\): KeyObj",
+        ),
     ],
 )
 def test_generate_ts_source_rejects_invalid_schema_constructs(
@@ -664,6 +670,42 @@ def test_main_uses_current_schemas_path_and_returns_clean_exit_codes(
     with pytest.raises(SystemExit) as exc_info:
         ws_gen.main(["--invalid-flag"])
     assert exc_info.value.code == 2
+
+
+def test_generate_ts_source_emits_readonly_for_pep705_fields(tmp_path: Path) -> None:
+    """PEP 705 ``ReadOnly[T]`` emits TypeScript ``readonly`` properties across total/optional forms."""
+    _write_schema(
+        tmp_path,
+        "ro.py",
+        """from typing import Annotated, NotRequired, ReadOnly, Required, TypedDict
+
+class ImmutableTotal(TypedDict):
+    name: ReadOnly[str]
+    opt_after: ReadOnly[NotRequired[int]]
+    opt_before: NotRequired[ReadOnly[bool]]
+    annotated: Annotated[ReadOnly[str | None], "doc"]
+
+
+class ImmutablePartial(TypedDict, total=False):
+    maybe_ro: ReadOnly[str]
+    must_ro: ReadOnly[Required[int]]
+""",
+    )
+    ts = ws_gen.generate_ts_source(tmp_path)
+    assert (
+        "export interface ImmutableTotal {\n"
+        "  readonly name: string;\n"
+        "  readonly opt_after?: number;\n"
+        "  readonly opt_before?: boolean;\n"
+        "  readonly annotated: string | null;\n"
+        "}"
+    ) in ts
+    assert (
+        "export interface ImmutablePartial {\n"
+        "  readonly maybe_ro?: string;\n"
+        "  readonly must_ro: number;\n"
+        "}"
+    ) in ts
 
 
 def test_script_entrypoint_bootstraps_sys_path_and_exits_zero(
