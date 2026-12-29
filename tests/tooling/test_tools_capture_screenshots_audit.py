@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import io
 import json
 import os
@@ -23,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import TextIO
+from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -3493,6 +3495,44 @@ async def test_debug_fixture_seeding_recorder_and_multi_fixture_cli(
     assert any(u.endswith("/api/services/input_boolean/turn_on") for u in urls)
     assert any(u.endswith("/api/states/sensor.tent_1_lower_temperature") for u in urls)
     assert any(u.endswith("/api/services/fan/set_percentage") for u in urls)
+    for _, _, call_payload in post_calls:
+        json.dumps(call_payload)
+
+    # Also verify _run_demo_hass evicts pre-loaded custom_components modules.
+    seen_custom_components: list[bool] = []
+
+    def _fake_ha_main() -> int:
+        seen_custom_components.append(
+            any(k == "custom_components" or k.startswith("custom_components.") for k in sys.modules)
+        )
+        return 0
+
+    fake_ha_mod = types.ModuleType("homeassistant.__main__")
+    setattr(fake_ha_mod, "main", _fake_ha_main)
+    fake_tm = types.ModuleType("time_machine")
+    setattr(fake_tm, "travel", lambda *_a, **_kw: contextlib.nullcontext())
+    demo_cfg = tmp_path / "ha_cfg"
+    demo_cfg.mkdir()
+    orig_argv = list(sys.argv)
+    orig_path = list(sys.path)
+    try:
+        with patch.dict(
+            sys.modules,
+            {
+                "homeassistant.__main__": fake_ha_mod,
+                "time_machine": fake_tm,
+                "custom_components": types.ModuleType("custom_components"),
+                "custom_components.kraut_control": types.ModuleType(
+                    "custom_components.kraut_control"
+                ),
+            },
+        ):
+            rc = ss_seeding._run_demo_hass(str(demo_cfg), cs.DEMO_FIXED_NOW.isoformat())
+        assert rc == 0
+        assert seen_custom_components == [False]
+    finally:
+        sys.argv[:] = orig_argv
+        sys.path[:] = orig_path
 
     # Also exercise turn_off branch and empty post_setup no-op.
     await cs._apply_post_setup_actions(client, ss_fixtures.PostSetupAction())
