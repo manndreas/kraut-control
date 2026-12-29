@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from enum import Enum
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 
 import pytest
 from homeassistant.config_entries import ConfigSubentry
@@ -13,7 +13,6 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperat
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
-from custom_components.kraut_control.coercion import opt_str, safe_enum
 from custom_components.kraut_control.const import (
     CONF_BURP_ALERT_RH_PCT,
     CONF_CO2_SENSOR,
@@ -40,17 +39,21 @@ from custom_components.kraut_control.const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
     DEFAULT_LUX_TO_PPFD_FACTOR,
+    DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C,
     DEFAULT_OUTDOOR_STALENESS_SECONDS,
     DEFAULT_SENSOR_STALENESS_SECONDS,
+    MAX_VALID_RH_PCT,
+    MAX_VALID_TEMP_C,
+    MIN_VALID_RH_PCT,
+    MIN_VALID_TEMP_C,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine import (
-    GrowthPhase,
+    FusionStrategy,
     SensorPlacement,
     ZoneKind,
 )
-from custom_components.kraut_control.entity_state import is_missing_or_unavailable
 from custom_components.kraut_control.telemetry import (
     convert_to_celsius,
     is_state_stale,
@@ -67,6 +70,8 @@ from custom_components.kraut_control.telemetry import (
     read_temperature_c,
     resolve_sensor_placement,
 )
+
+_UNSET = object()
 
 
 class _LegacyStrEnum(str, Enum):  # noqa: UP042
@@ -99,21 +104,61 @@ class _PowerAdapterStub:
         return self._power_sensor_entity_id
 
 
-def test_opt_str_safe_enum_and_temperature_conversion() -> None:
-    """Verify string normalization, enum fallback, and F/K -> C unit conversions."""
-    assert opt_str("  sensor.a  ") == "sensor.a"
-    assert opt_str("   ") is None
-    assert opt_str(123) is None
+def _make_state(
+    entity_id: str = "sensor.probe",
+    state: str = "24.0",
+    *,
+    last_changed: object = _UNSET,
+    last_reported: object = _UNSET,
+    last_updated: object = _UNSET,
+) -> State:
+    """Build a real HA State while permitting arbitrary timestamp attributes for edge cases."""
+    obj = State(entity_id, state)
+    if last_changed is not _UNSET:
+        object.__setattr__(obj, "last_changed", last_changed)
+    if last_reported is not _UNSET:
+        object.__setattr__(obj, "last_reported", last_reported)
+    if last_updated is not _UNSET:
+        object.__setattr__(obj, "last_updated", last_updated)
+    return obj
 
-    assert safe_enum(GrowthPhase, "early_flower", GrowthPhase.SEEDLING) is GrowthPhase.EARLY_FLOWER
-    assert safe_enum(GrowthPhase, "invalid_phase", GrowthPhase.SEEDLING) is GrowthPhase.SEEDLING
-    assert safe_enum(GrowthPhase, None, GrowthPhase.SEEDLING) is GrowthPhase.SEEDLING
 
+def _set_state_timestamps(
+    hass: HomeAssistant,
+    entity_id: str,
+    *,
+    last_changed: object = _UNSET,
+    last_reported: object = _UNSET,
+    last_updated: object = _UNSET,
+) -> None:
+    """Attach deterministic timestamps to an existing state without mutating HA internals."""
+    state = hass.states.get(entity_id)
+    assert state is not None
+    if last_changed is not _UNSET:
+        object.__setattr__(state, "last_changed", last_changed)
+    if last_reported is not _UNSET:
+        object.__setattr__(state, "last_reported", last_reported)
+    if last_updated is not _UNSET:
+        object.__setattr__(state, "last_updated", last_updated)
+
+
+def _assert_positive_zero(value: float | None) -> None:
+    assert value == 0.0
+    assert math.copysign(1.0, value) == 1.0
+
+
+def test_convert_to_celsius_units_rounding_and_non_finite() -> None:
+    """Verify F/K/C conversions, 3-decimal rounding, -0.0 canonicalization, and non-finite inputs."""
     assert convert_to_celsius(77.0, UnitOfTemperature.FAHRENHEIT) == 25.0
     assert convert_to_celsius(77.0, "  f  ") == 25.0
     assert convert_to_celsius(77.0, _LegacyStrEnum.FAHRENHEIT) == 25.0
+    assert convert_to_celsius(70.0, UnitOfTemperature.FAHRENHEIT) == 21.111
+    assert convert_to_celsius(32.0, UnitOfTemperature.FAHRENHEIT) == 0.0
+
     assert convert_to_celsius(298.15, UnitOfTemperature.KELVIN) == 25.0
     assert convert_to_celsius(298.15, " °K ") == 25.0
+    assert convert_to_celsius(273.15, UnitOfTemperature.KELVIN) == 0.0
+
     assert convert_to_celsius(24.0, UnitOfTemperature.CELSIUS) == 24.0
     assert convert_to_celsius(24.0, None) == 24.0
     assert convert_to_celsius(24.0, 123) == 24.0
@@ -124,43 +169,41 @@ def test_opt_str_safe_enum_and_temperature_conversion() -> None:
         (31.9999, UnitOfTemperature.FAHRENHEIT),
         (273.14999, UnitOfTemperature.KELVIN),
     ):
-        converted = convert_to_celsius(raw_val, unit)
-        assert converted == 0.0
-        assert math.copysign(1.0, converted) == 1.0
+        _assert_positive_zero(convert_to_celsius(raw_val, unit))
 
     assert math.isnan(convert_to_celsius(float("nan"), UnitOfTemperature.FAHRENHEIT))
-    assert math.isinf(convert_to_celsius(float("inf"), UnitOfTemperature.KELVIN))
+    assert convert_to_celsius(float("inf"), UnitOfTemperature.KELVIN) == float("inf")
+    assert convert_to_celsius(float("-inf"), UnitOfTemperature.CELSIUS) == float("-inf")
 
 
-def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> None:
-    """Verify edge cases across numeric, binary, lux/PPFD, power-unit, and outdoor readers."""
+def test_read_numeric_and_temperature_c_bounds_and_staleness(hass: HomeAssistant) -> None:
+    """Verify numeric parsing, plausibility bounds, unit conversion, and staleness cutoffs."""
+    base_utc = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     hass.states.async_set("sensor.bad_num", "not_a_number")
     hass.states.async_set("sensor.nan_num", "nan")
     hass.states.async_set("sensor.inf_num", "inf")
+    hass.states.async_set("sensor.neg_inf_num", "-inf")
     hass.states.async_set("sensor.neg_zero", "-0.0")
     hass.states.async_set("sensor.unavail_num", STATE_UNAVAILABLE)
+    hass.states.async_set("sensor.unknown_num", STATE_UNKNOWN)
     hass.states.async_set("sensor.ok_temp_k", "298.15", {"unit_of_measurement": "K"})
+    hass.states.async_set("sensor.ok_temp_f", "77.0", {"unit_of_measurement": "°F"})
+    hass.states.async_set("sensor.temp_neg_zero", "-0.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.temp_zero_k", "0", {"unit_of_measurement": "K"})
     hass.states.async_set("sensor.temp_ds18b20_err", "85.0", {"unit_of_measurement": "°C"})
-    hass.states.async_set("sensor.temp_min_edge", "-40.0", {"unit_of_measurement": "°C"})
-    hass.states.async_set("sensor.temp_max_edge", "70.0", {"unit_of_measurement": "°C"})
     hass.states.async_set(
-        "sensor.lux", "20000", {"device_class": "illuminance", "unit_of_measurement": "lx"}
+        "sensor.temp_min_edge", str(MIN_VALID_TEMP_C), {"unit_of_measurement": "°C"}
     )
-    hass.states.async_set("sensor.lux_unit_only", "10000", {"unit_of_measurement": " LUX "})
-    hass.states.async_set("sensor.lux_neg", "-5", {"unit_of_measurement": "lx"})
-    hass.states.async_set("sensor.lux_huge", "1e308", {"unit_of_measurement": "lx"})
-    hass.states.async_set("sensor.ppfd_direct", "650", {"unit_of_measurement": "µmol/m²/s"})
-    hass.states.async_set("sensor.ppfd_neg", "-2.5", {"unit_of_measurement": "µmol/m²/s"})
-    hass.states.async_set("sensor.pwr_kw", "0.25", {"unit_of_measurement": "kW"})
-    hass.states.async_set("sensor.pwr_mw", "500", {"unit_of_measurement": "mW"})
-    hass.states.async_set("sensor.pwr_neg", "-5", {"unit_of_measurement": "W"})
-    hass.states.async_set("binary_sensor.door_on", "on")
-    hass.states.async_set("binary_sensor.door_off", "off")
-    hass.states.async_set("binary_sensor.door_unknown", STATE_UNKNOWN)
-    hass.states.async_set("sensor.out_rh", "48.5", {"device_class": "humidity"})
-    hass.states.async_set("sensor.out_temp", "12.0", {"device_class": "temperature"})
-    hass.states.async_set("input_text.unsupported", "hello")
+    hass.states.async_set(
+        "sensor.temp_max_edge", str(MAX_VALID_TEMP_C), {"unit_of_measurement": "°C"}
+    )
+    hass.states.async_set(
+        "sensor.temp_below_min", str(MIN_VALID_TEMP_C - 0.01), {"unit_of_measurement": "°C"}
+    )
+    hass.states.async_set(
+        "sensor.temp_above_max", str(MAX_VALID_TEMP_C + 0.01), {"unit_of_measurement": "°C"}
+    )
+    _set_state_timestamps(hass, "sensor.ok_temp_k", last_reported=base_utc)
 
     assert read_numeric(hass, None) is None
     assert read_numeric(hass, "   ") is None
@@ -168,51 +211,134 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
     assert read_numeric(hass, "sensor.bad_num") is None
     assert read_numeric(hass, "sensor.nan_num") is None
     assert read_numeric(hass, "sensor.inf_num") is None
+    assert read_numeric(hass, "sensor.neg_inf_num") is None
     assert read_numeric(hass, "sensor.unavail_num") is None
-    neg_zero = read_numeric(hass, "  sensor.neg_zero  ")
-    assert neg_zero == 0.0 and math.copysign(1.0, neg_zero) == 1.0
+    assert read_numeric(hass, "sensor.unknown_num") is None
+    _assert_positive_zero(read_numeric(hass, "  sensor.neg_zero  "))
 
     assert read_temperature_c(hass, "sensor.ok_temp_k") == 25.0
-    assert read_temperature_c(hass, "sensor.temp_min_edge") == -40.0
-    assert read_temperature_c(hass, "sensor.temp_max_edge") == 70.0
+    assert read_temperature_c(hass, "sensor.ok_temp_f") == 25.0
+    _assert_positive_zero(read_temperature_c(hass, "sensor.temp_neg_zero"))
+    assert read_temperature_c(hass, "sensor.temp_min_edge") == MIN_VALID_TEMP_C
+    assert read_temperature_c(hass, "sensor.temp_max_edge") == MAX_VALID_TEMP_C
+    assert read_temperature_c(hass, "sensor.temp_below_min") is None
+    assert read_temperature_c(hass, "sensor.temp_above_max") is None
     assert read_temperature_c(hass, "sensor.temp_zero_k") is None
     assert read_temperature_c(hass, "sensor.temp_ds18b20_err") is None
     assert read_temperature_c(hass, None) is None
 
+    # Staleness guard applies consistently to both read_numeric and read_temperature_c.
+    fresh_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS)
+    stale_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 1)
+    assert read_numeric(hass, "sensor.ok_temp_k", now_utc=fresh_now) == 298.15
+    assert read_numeric(hass, "sensor.ok_temp_k", now_utc=stale_now) is None
+    assert read_temperature_c(hass, "sensor.ok_temp_k", now_utc=fresh_now) == 25.0
+    assert read_temperature_c(hass, "sensor.ok_temp_k", now_utc=stale_now) is None
+
+
+def test_read_ppfd_or_lux_conversion_factors_and_guards(hass: HomeAssistant) -> None:
+    """Verify direct PPFD, lux conversion, factor clamping/fallbacks, darkness, and overflow."""
+    base_utc = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    hass.states.async_set(
+        "sensor.lux", "20000", {"device_class": "illuminance", "unit_of_measurement": "lx"}
+    )
+    hass.states.async_set("sensor.lux_class_only", "10000", {"device_class": "illuminance"})
+    hass.states.async_set("sensor.lux_unit_only", "10000", {"unit_of_measurement": " LUX "})
+    hass.states.async_set("sensor.lux_zero", "-0.0", {"unit_of_measurement": "lx"})
+    hass.states.async_set("sensor.lux_neg", "-5", {"unit_of_measurement": "lx"})
+    hass.states.async_set("sensor.lux_huge", "1e308", {"unit_of_measurement": "lx"})
+    hass.states.async_set("sensor.ppfd_direct", "650", {"unit_of_measurement": "µmol/m²/s"})
+    hass.states.async_set("sensor.ppfd_zero", "-0.0", {"unit_of_measurement": "µmol/m²/s"})
+    hass.states.async_set("sensor.ppfd_neg", "-2.5", {"unit_of_measurement": "µmol/m²/s"})
+    _set_state_timestamps(hass, "sensor.ppfd_direct", last_reported=base_utc)
+
     assert read_ppfd_or_lux(hass, None, {}) is None
     assert read_ppfd_or_lux(hass, "sensor.lux", {CONF_LUX_TO_PPFD_FACTOR: 0.015}) == 300.0
+    assert read_ppfd_or_lux(hass, "sensor.lux_class_only", {CONF_LUX_TO_PPFD_FACTOR: 0.02}) == 200.0
     assert read_ppfd_or_lux(hass, "sensor.lux_unit_only", {CONF_LUX_TO_PPFD_FACTOR: 1e-6}) == 1.0
-    assert read_ppfd_or_lux(
-        hass, "sensor.lux_unit_only", {CONF_LUX_TO_PPFD_FACTOR: -0.02}
-    ) == pytest.approx(round(10000.0 * DEFAULT_LUX_TO_PPFD_FACTOR, 2))
-    assert read_ppfd_or_lux(
-        hass, "sensor.lux_unit_only", {CONF_LUX_TO_PPFD_FACTOR: 0.0}
-    ) == pytest.approx(round(10000.0 * DEFAULT_LUX_TO_PPFD_FACTOR, 2))
+
+    expected_default_10k = round(10000.0 * DEFAULT_LUX_TO_PPFD_FACTOR, 2)
+    for bad_factor in (-0.02, 0.0, float("nan"), float("inf"), float("-inf"), True, "bad", None):
+        assert read_ppfd_or_lux(
+            hass, "sensor.lux_unit_only", {CONF_LUX_TO_PPFD_FACTOR: bad_factor}
+        ) == pytest.approx(expected_default_10k)
+
+    _assert_positive_zero(read_ppfd_or_lux(hass, "sensor.lux_zero", {}))
     assert read_ppfd_or_lux(hass, "sensor.lux_neg", {}) is None
     assert read_ppfd_or_lux(hass, "sensor.lux_huge", {CONF_LUX_TO_PPFD_FACTOR: 1e10}) is None
     assert read_ppfd_or_lux(hass, "sensor.ppfd_direct", {}) == 650.0
+    _assert_positive_zero(read_ppfd_or_lux(hass, "sensor.ppfd_zero", {}))
     assert read_ppfd_or_lux(hass, "sensor.ppfd_neg", {}) is None
+
+    assert (
+        read_ppfd_or_lux(
+            hass,
+            "sensor.ppfd_direct",
+            {},
+            now_utc=base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 1),
+        )
+        is None
+    )
+
+
+def test_read_binary_and_read_binary_with_since(hass: HomeAssistant) -> None:
+    """Verify binary state normalization, UTC timestamp coercion, and overflow fallback."""
+    naive_changed = datetime(2026, 12, 10, 9, 15)
+    overflow_dt = datetime(1, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+
+    hass.states.async_set("binary_sensor.door_on", "on")
+    hass.states.async_set("binary_sensor.door_naive", "on")
+    hass.states.async_set("binary_sensor.door_overflow", "on")
+    hass.states.async_set("binary_sensor.door_off", "off")
+    hass.states.async_set("binary_sensor.door_unknown", STATE_UNKNOWN)
+    hass.states.async_set("binary_sensor.door_unavail", STATE_UNAVAILABLE)
+    _set_state_timestamps(hass, "binary_sensor.door_naive", last_changed=naive_changed)
+    _set_state_timestamps(hass, "binary_sensor.door_overflow", last_changed=overflow_dt)
 
     assert read_binary(hass, None) is False
     assert read_binary(hass, "   ") is False
+    assert read_binary(hass, "binary_sensor.missing") is False
+    assert read_binary(hass, "binary_sensor.door_off") is False
+    assert read_binary(hass, "binary_sensor.door_unknown") is False
+    assert read_binary(hass, "binary_sensor.door_unavail") is False
     assert read_binary(hass, "  binary_sensor.door_on  ") is True
     assert read_binary(hass, "Binary_Sensor.Door_On") is True
-    assert read_binary(hass, "binary_sensor.door_off") is False
-    assert is_missing_or_unavailable(hass, "binary_sensor.door_unknown") is True
-    assert is_missing_or_unavailable(hass, "binary_sensor.door_off") is False
+
     assert read_binary_with_since(hass, None) == (False, None)
     assert read_binary_with_since(hass, "   ") == (False, None)
+    assert read_binary_with_since(hass, "binary_sensor.missing") == (False, None)
     assert read_binary_with_since(hass, "binary_sensor.door_off") == (False, None)
+    assert read_binary_with_since(hass, "binary_sensor.door_unknown") == (False, None)
+
     is_on, since = read_binary_with_since(hass, "  binary_sensor.door_on  ")
     assert is_on is True and since is not None and since.tzinfo is UTC
 
-    # Non-string / empty / duplicate entries in sensor lists are skipped cleanly.
-    samples = read_sensor_list(
-        hass, ["sensor.ok_temp_k", "", 42, "SENSOR.OK_TEMP_K"], is_temperature=True
+    assert read_binary_with_since(hass, "binary_sensor.door_naive") == (
+        True,
+        datetime(2026, 12, 10, 9, 15, tzinfo=UTC),
     )
-    assert len(samples) == 1 and samples[0].value == 25.0
+    assert read_binary_with_since(hass, "binary_sensor.door_overflow") == (True, None)
+
+
+def test_standalone_power_units_and_adapter_deduplication(hass: HomeAssistant) -> None:
+    """Verify unit scaling, availability guards, and case/whitespace adapter deduplication."""
+    hass.states.async_set("sensor.tent_power", "180.5", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.pwr_kw", "0.25", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.pwr_mw", "500", {"unit_of_measurement": "mW"})
+    hass.states.async_set("sensor.pwr_megawatt", "0.001", {"unit_of_measurement": "MW"})
+    hass.states.async_set("sensor.pwr_neg_zero", "-0.0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.pwr_neg", "-5", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.pwr_unavail", STATE_UNAVAILABLE, {"unit_of_measurement": "W"})
 
     assert read_standalone_power_watts_optional(hass, {}, {}) is None
+    assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.missing"}, {})
+        is None
+    )
+    assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_unavail"}, {})
+        is None
+    )
     assert (
         read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_kw"}, {})
         == 250.0
@@ -221,20 +347,16 @@ def test_numeric_binary_ppfd_power_and_outdoor_readers(hass: HomeAssistant) -> N
         read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_mw"}, {}) == 0.5
     )
     assert (
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_megawatt"}, {})
+        == 1000.0
+    )
+    _assert_positive_zero(
+        read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_neg_zero"}, {})
+    )
+    assert (
         read_standalone_power_watts_optional(hass, {CONF_POWER_SENSOR: "sensor.pwr_neg"}, {})
         is None
     )
-
-    out_rh = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_rh"})
-    assert out_rh is not None and out_rh.relative_humidity_pct == 48.5
-    out_temp = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_temp"})
-    assert out_temp is not None and out_temp.temperature_c == 12.0
-    assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "input_text.unsupported"}) is None
-
-
-def test_standalone_power_deduplicates_case_and_whitespace(hass: HomeAssistant) -> None:
-    """Adapter-owned power sensors are skipped regardless of casing or padding."""
-    hass.states.async_set("sensor.tent_power", "180.5", {"unit_of_measurement": "W"})
 
     # Case and whitespace differences must still match the owning adapter to prevent double-counting.
     adapters_lower = {"light.led": _PowerAdapterStub("sensor.tent_power")}
@@ -273,26 +395,58 @@ def test_standalone_power_deduplicates_case_and_whitespace(hass: HomeAssistant) 
 
 
 def test_sensor_placement_and_sensor_list_input_normalization(hass: HomeAssistant) -> None:
-    """Verify placement matching, bare-string/non-iterable guards, and non-finite lux factors."""
+    """Verify placement matching, deduplication, unavailable probes, and input guards."""
     hass.states.async_set("sensor.canopy_t", "24.0", {"unit_of_measurement": "°C"})
-    hass.states.async_set("sensor.lower_t", "22.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.lower_t", "71.6", {"unit_of_measurement": "°F"})
     hass.states.async_set("sensor.hot_spike", "95.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.unavail_t", STATE_UNAVAILABLE, {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.bad_t", "not_a_float", {"unit_of_measurement": "°C"})
 
+    # Blank/non-string/case-duplicate entries are skipped; unavailable probes retain placement index.
     samples = read_sensor_list(
-        hass, ["", "  sensor.canopy_t  ", "sensor.lower_t"], is_temperature=True
+        hass,
+        [
+            "",
+            42,
+            "  sensor.canopy_t  ",
+            "SENSOR.CANOPY_T",
+            "sensor.unavail_t",
+            "sensor.missing_t",
+            "sensor.bad_t",
+            "sensor.lower_t",
+        ],
+        is_temperature=True,
     )
-    assert len(samples) == 2
+    assert len(samples) == 5
     assert samples[0].sensor_id == "sensor.canopy_t"
+    assert samples[0].value == 24.0
     assert samples[0].placement is SensorPlacement.CANOPY
-    assert samples[1].placement is SensorPlacement.LOWER
+    assert samples[0].is_available is True and samples[0].is_stale is False
 
-    # Bare string works; blank strings, bytes, mappings, and non-iterables return empty tuple.
+    for idx, expected_id in ((1, "sensor.unavail_t"), (2, "sensor.missing_t"), (3, "sensor.bad_t")):
+        assert samples[idx].sensor_id == expected_id
+        assert samples[idx].value is None
+        assert samples[idx].placement is SensorPlacement.LOWER
+        assert samples[idx].is_available is False
+        assert samples[idx].is_stale is False
+
+    assert samples[4].sensor_id == "sensor.lower_t"
+    assert samples[4].value == 22.0
+    assert samples[4].placement is SensorPlacement.LOWER
+    assert samples[4].is_available is True
+
+    # Non-temperature channels never convert °F values to Celsius.
+    non_temp = read_sensor_list(hass, ["sensor.lower_t"], is_temperature=False)
+    assert len(non_temp) == 1 and non_temp[0].value == 71.6
+
+    # Bare string works; blank strings, bytes, bytearray, mappings, and non-iterables yield ().
     bare = read_sensor_list(hass, "  sensor.canopy_t  ", is_temperature=True)
     assert len(bare) == 1 and bare[0].value == 24.0
     assert read_sensor_list(hass, "   ") == ()
     assert read_sensor_list(hass, None) == ()
     assert read_sensor_list(hass, 42) == ()
     assert read_sensor_list(hass, b"sensor.canopy_t") == ()
+    assert read_sensor_list(hass, bytearray(b"sensor.canopy_t")) == ()
     assert read_sensor_list(hass, {"sensor.canopy_t": "canopy"}) == ()
 
     # Out-of-range finite probes stay intact so fuse_sensor_samples records rejected_outlier_ids.
@@ -308,7 +462,7 @@ def test_sensor_placement_and_sensor_list_input_normalization(hass: HomeAssistan
     assert resolve_sensor_placement("sensor.b", index=1, sensor_placements=None) is (
         SensorPlacement.LOWER
     )
-    placements = {
+    placements: dict[str, object] = {
         "sensor.exact": SensorPlacement.UPPER,
         "  Sensor.Mixed  ": " MONITOR_ONLY ",
         "sensor.bad": "invalid_place",
@@ -334,120 +488,89 @@ def test_sensor_placement_and_sensor_list_input_normalization(hass: HomeAssistan
         is SensorPlacement.CANOPY
     )
 
-    hass.states.async_set(
-        "sensor.lux_nan", "20000", {"device_class": "illuminance", "unit_of_measurement": "lx"}
+    placed_samples = read_sensor_list(
+        hass,
+        ["sensor.canopy_t", "sensor.lower_t"],
+        is_temperature=True,
+        sensor_placements={"SENSOR.LOWER_T": SensorPlacement.UPPER},
     )
-    ppfd = read_ppfd_or_lux(hass, "sensor.lux_nan", {CONF_LUX_TO_PPFD_FACTOR: float("nan")})
-    assert ppfd is not None and ppfd > 0.0
+    assert placed_samples[0].placement is SensorPlacement.CANOPY
+    assert placed_samples[1].placement is SensorPlacement.UPPER
 
 
 def test_sensor_staleness_detection(hass: HomeAssistant) -> None:
     """Verify staleness timeouts, UTC normalization, fallback timestamps, and clock skew."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-    overflow_dt = datetime(1, 1, 1, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    utc_plus_2 = timezone(timedelta(hours=2))
+    overflow_dt = datetime(1, 1, 1, 0, 0, tzinfo=utc_plus_2)
 
     assert is_state_stale(None, now_utc=now) is False
-    assert is_state_stale(SimpleNamespace(last_reported=now), now_utc=None) is False  # type: ignore[arg-type]
-    assert is_state_stale(SimpleNamespace(last_reported=now), now_utc=overflow_dt) is False  # type: ignore[arg-type]
+    assert is_state_stale(_make_state(last_reported=now), now_utc=None) is False
+    assert is_state_stale(_make_state(last_reported=now), now_utc=overflow_dt) is False
 
     # Non-positive, non-finite, None, and bool timeouts disable staleness detection cleanly.
-    old_state = SimpleNamespace(last_reported=now - timedelta(hours=2))
-    for timeout in (None, 0.0, -30.0, float("nan"), float("inf"), True):
-        assert (
-            is_state_stale(
-                old_state,  # type: ignore[arg-type]
-                now_utc=now,
-                max_staleness_seconds=timeout,
-            )
-            is False
-        )
+    old_state = _make_state(last_reported=now - timedelta(hours=2))
+    for timeout in (None, 0.0, -30.0, float("nan"), float("inf"), float("-inf"), True, False):
+        assert is_state_stale(old_state, now_utc=now, max_staleness_seconds=timeout) is False
 
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=None, last_updated=None),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is False
-    )
+    assert is_state_stale(_make_state(last_reported=None, last_updated=None), now_utc=now) is False
 
-    # Naive timestamps and null-offset tzinfo are normalized as UTC via ensure_utc.
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=datetime(2026, 12, 10, 10, 0)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is True
+    # Naive timestamps, null-offset tzinfo, and non-UTC offsets normalize accurately to UTC.
+    assert is_state_stale(_make_state(last_reported=datetime(2026, 12, 10, 10, 0)), now_utc=now)
+    assert not is_state_stale(
+        _make_state(last_reported=datetime(2026, 12, 10, 11, 30)), now_utc=now
     )
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=datetime(2026, 12, 10, 11, 30)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is False
+    assert is_state_stale(
+        _make_state(last_reported=datetime(2026, 12, 10, 10, 0, tzinfo=_NullOffsetTz())),
+        now_utc=now,
     )
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=datetime(2026, 12, 10, 10, 0, tzinfo=_NullOffsetTz())),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is True
+    assert is_state_stale(
+        _make_state(last_reported=datetime(2026, 12, 10, 12, 30, tzinfo=utc_plus_2)),
+        now_utc=now,
     )
+    # Naive and non-UTC now_utc arguments also normalize cleanly.
+    assert is_state_stale(old_state, now_utc=datetime(2026, 12, 10, 12, 0)) is True
+    assert is_state_stale(old_state, now_utc=datetime(2026, 12, 10, 14, 0, tzinfo=utc_plus_2))
 
-    # Non-UTC aware offsets compare accurately in UTC.
-    utc_plus_2 = timezone(timedelta(hours=2))
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=datetime(2026, 12, 10, 12, 30, tzinfo=utc_plus_2)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is True
+    # Missing, non-datetime, or overflowing last_reported falls back to last_updated.
+    assert is_state_stale(
+        _make_state(last_reported=None, last_updated=now - timedelta(minutes=61)),
+        now_utc=now,
+    )
+    assert not is_state_stale(
+        _make_state(last_reported=None, last_updated=now - timedelta(minutes=59)),
+        now_utc=now,
+    )
+    assert is_state_stale(
+        _make_state(last_reported="bad", last_updated=now - timedelta(minutes=61)),
+        now_utc=now,
+    )
+    assert is_state_stale(
+        _make_state(last_reported=overflow_dt, last_updated=now - timedelta(minutes=61)),
+        now_utc=now,
     )
 
-    # Non-datetime or overflowing last_reported falls back to last_updated.
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported="bad", last_updated=now - timedelta(minutes=61)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is True
+    # Backward clock skew and exact boundary are fresh; strictly past boundary is stale.
+    assert not is_state_stale(_make_state(last_reported=now + timedelta(minutes=5)), now_utc=now)
+    assert not is_state_stale(
+        _make_state(last_reported=now - timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS)),
+        now_utc=now,
     )
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=overflow_dt, last_updated=now - timedelta(minutes=61)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is True
-    )
-
-    # Backward clock skew (timestamp ahead of now_utc) and exact boundary are never stale.
-    assert (
-        is_state_stale(
-            SimpleNamespace(last_reported=now + timedelta(minutes=5)),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is False
-    )
-    assert (
-        is_state_stale(
-            SimpleNamespace(
-                last_reported=now - timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS)
-            ),  # type: ignore[arg-type]
-            now_utc=now,
-        )
-        is False
+    assert is_state_stale(
+        _make_state(
+            last_reported=now - timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 0.001)
+        ),
+        now_utc=now,
     )
 
     hass.states.async_set("sensor.fresh_t", "24.0", {"unit_of_measurement": "°C"})
-    fresh_state = hass.states.get("sensor.fresh_t")
-    assert fresh_state is not None
-    reported = getattr(fresh_state, "last_reported", fresh_state.last_updated)
+    _set_state_timestamps(hass, "sensor.fresh_t", last_reported=now)
 
-    # Fresh at +59 min, stale at +61 min.
     fresh_samples = read_sensor_list(
         hass,
         ["sensor.fresh_t"],
         is_temperature=True,
-        now_utc=reported + timedelta(minutes=59),
+        now_utc=now + timedelta(minutes=59),
     )
     assert fresh_samples[0].is_available is True
     assert fresh_samples[0].is_stale is False
@@ -457,18 +580,15 @@ def test_sensor_staleness_detection(hass: HomeAssistant) -> None:
         hass,
         ["sensor.fresh_t"],
         is_temperature=True,
-        now_utc=reported + timedelta(minutes=61),
+        now_utc=now + timedelta(minutes=61),
     )
     assert stale_samples[0].is_available is False
     assert stale_samples[0].is_stale is True
     assert stale_samples[0].value is None
 
 
-def test_read_growbox_zone_and_lung_room_zone(hass: HomeAssistant) -> None:
-    """Verify full Growbox and Lung-Room zone assembly, contacts, and outlier classification."""
-    t_early = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
-    t_late_naive = datetime(2026, 12, 10, 11, 0)
-
+def test_read_growbox_zone_fusion_contacts_and_defaults(hass: HomeAssistant) -> None:
+    """Verify full Growbox zone assembly, outlier classification, and fallback defaults."""
     hass.states.async_set("sensor.gb_t1", "25.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.gb_t_bad", "95.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.gb_rh1", "55.0", {"unit_of_measurement": "%"})
@@ -511,21 +631,49 @@ def test_read_growbox_zone_and_lung_room_zone(hass: HomeAssistant) -> None:
     assert temp_res.rejected_outlier_ids == ("sensor.gb_t_bad",)
     assert rh_res.degraded is False
 
-    # Lung Room: None subentry returns None.
+    # Minimal options: enum fusion strategy, invalid placements/offsets fall back cleanly, night offset applies.
+    night_env, _, _ = read_growbox_zone(
+        hass,
+        data={
+            CONF_TEMP_SENSORS: ["sensor.gb_t1"],
+            CONF_HUMIDITY_SENSORS: ["sensor.gb_rh1"],
+        },
+        options={
+            CONF_FUSION_STRATEGY: FusionStrategy.AVERAGE,
+            CONF_SENSOR_PLACEMENTS: "not_a_mapping",
+            CONF_DAY_LEAF_TEMP_OFFSET_C: float("nan"),
+            CONF_NIGHT_LEAF_TEMP_OFFSET_C: "bad",
+        },
+        is_lights_on=False,
+        minutes_into_period=60.0,
+    )
+    assert night_env.temperature_c == 25.0
+    assert night_env.leaf_temperature_c == pytest.approx(25.0 + DEFAULT_NIGHT_LEAF_TEMP_OFFSET_C)
+    assert night_env.contact_configured is False
+    assert night_env.contact_open is False
+    assert night_env.contact_open_since_utc is None
+    assert night_env.leak_detected is False
+
+
+def test_read_lung_room_zone_contacts_and_staleness(hass: HomeAssistant) -> None:
+    """Verify Lung-Room zone assembly, earliest open window timestamp, and staleness handling."""
+    base_utc = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    t_early = datetime(2026, 12, 10, 10, 0, tzinfo=UTC)
+    t_late_naive = datetime(2026, 12, 10, 11, 0)
+
     assert read_lung_room_zone(hass, None) is None
 
     hass.states.async_set("sensor.lr_temp", "68.0", {"unit_of_measurement": "°F"})
     hass.states.async_set("sensor.lr_rh", "48.0", {"unit_of_measurement": "%"})
     hass.states.async_set("binary_sensor.win_closed", "off")
-
-    # Inject states with distinct aware/naive/missing last_changed timestamps to verify min().
-    win_early = State("binary_sensor.win_early", "on", last_changed=t_early)
-    win_late = State("binary_sensor.win_late", "on", last_changed=t_late_naive)
-    win_no_ts = State("binary_sensor.win_no_ts", "on")
-    object.__setattr__(win_no_ts, "last_changed", None)
-    hass.states._states_data["binary_sensor.win_early"] = win_early
-    hass.states._states_data["binary_sensor.win_late"] = win_late
-    hass.states._states_data["binary_sensor.win_no_ts"] = win_no_ts
+    hass.states.async_set("binary_sensor.win_early", "on")
+    hass.states.async_set("binary_sensor.win_late", "on")
+    hass.states.async_set("binary_sensor.win_no_ts", "on")
+    _set_state_timestamps(hass, "sensor.lr_temp", last_reported=base_utc)
+    _set_state_timestamps(hass, "sensor.lr_rh", last_reported=base_utc)
+    _set_state_timestamps(hass, "binary_sensor.win_early", last_changed=t_early)
+    _set_state_timestamps(hass, "binary_sensor.win_late", last_changed=t_late_naive)
+    _set_state_timestamps(hass, "binary_sensor.win_no_ts", last_changed=None)
 
     lung_sub = ConfigSubentry(
         subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
@@ -544,7 +692,7 @@ def test_read_growbox_zone_and_lung_room_zone(hass: HomeAssistant) -> None:
             }
         ),
     )
-    lung_env = read_lung_room_zone(hass, lung_sub)
+    lung_env = read_lung_room_zone(hass, lung_sub, now_utc=base_utc + timedelta(minutes=30))
     assert lung_env is not None
     assert lung_env.zone is ZoneKind.LUNG_ROOM
     assert lung_env.temperature_c == 20.0
@@ -552,6 +700,17 @@ def test_read_growbox_zone_and_lung_room_zone(hass: HomeAssistant) -> None:
     assert lung_env.contact_configured is True
     assert lung_env.contact_open is True
     assert lung_env.contact_open_since_utc == t_early
+
+    # Stale Lung-Room temp/RH probes drop to None while window contact remains live.
+    stale_lung = read_lung_room_zone(
+        hass,
+        lung_sub,
+        now_utc=base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 1),
+    )
+    assert stale_lung is not None
+    assert stale_lung.temperature_c is None
+    assert stale_lung.relative_humidity_pct is None
+    assert stale_lung.contact_open is True
 
     # Bare-string CONF_WINDOW_SENSORS reads the full entity ID instead of iterating characters.
     bare_win_sub = ConfigSubentry(
@@ -570,6 +729,45 @@ def test_read_growbox_zone_and_lung_room_zone(hass: HomeAssistant) -> None:
     assert bare_env is not None
     assert bare_env.contact_configured is True
     assert bare_env.contact_open is True
+    assert bare_env.contact_open_since_utc == t_early
+
+    # Configured closed window reports contact_configured=True with contact_open=False.
+    closed_win_sub = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        unique_id="lung_test_closed",
+        title="Room Closed",
+        data=MappingProxyType(
+            {
+                CONF_ROOM_TEMP_SENSORS: ["sensor.lr_temp"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_rh"],
+                CONF_WINDOW_SENSORS: ["binary_sensor.win_closed"],
+            }
+        ),
+    )
+    closed_env = read_lung_room_zone(hass, closed_win_sub)
+    assert closed_env is not None
+    assert closed_env.contact_configured is True
+    assert closed_env.contact_open is False
+    assert closed_env.contact_open_since_utc is None
+
+    # Open window without a valid timestamp keeps contact_open=True and contact_open_since_utc=None.
+    no_ts_win_sub = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        unique_id="lung_test_no_ts",
+        title="Room No TS",
+        data=MappingProxyType(
+            {
+                CONF_ROOM_TEMP_SENSORS: ["sensor.lr_temp"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_rh"],
+                CONF_WINDOW_SENSORS: ["binary_sensor.win_no_ts"],
+            }
+        ),
+    )
+    no_ts_env = read_lung_room_zone(hass, no_ts_win_sub)
+    assert no_ts_env is not None
+    assert no_ts_env.contact_configured is True
+    assert no_ts_env.contact_open is True
+    assert no_ts_env.contact_open_since_utc is None
 
     # Non-iterable CONF_WINDOW_SENSORS degrades cleanly to unconfigured contact.
     no_win_sub = ConfigSubentry(
@@ -602,6 +800,7 @@ def test_outdoor_zone_plausibility_case_and_unit_fallbacks(hass: HomeAssistant) 
     )
     out_f = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "Weather.Mixed_F"})
     assert out_f is not None
+    assert out_f.zone is ZoneKind.OUTDOOR
     assert out_f.temperature_c == 25.0
     assert out_f.relative_humidity_pct == 52.0
 
@@ -658,23 +857,53 @@ def test_outdoor_zone_plausibility_case_and_unit_fallbacks(hass: HomeAssistant) 
     assert out_zero_rh.temperature_c == 20.0
     assert out_zero_rh.relative_humidity_pct is None
 
-    # Mixed-case sensor.* temp, non-numeric sensor.*, and unit-only "%" humidity sensor.
+    # sensor.* temp (°C and °F), humidity (device_class and unit-only "%"), RH edges, and unsupported domains.
     hass.states.async_set(
         "sensor.balcony_temp",
         "14.5",
         {"device_class": "temperature", "unit_of_measurement": "°C"},
     )
+    hass.states.async_set(
+        "sensor.balcony_temp_f",
+        "59.0",
+        {"device_class": "temperature", "unit_of_measurement": "°F"},
+    )
     hass.states.async_set("sensor.balcony_bad", "not_numeric")
+    hass.states.async_set("sensor.out_rh_class", "48.5", {"device_class": "humidity"})
     hass.states.async_set("sensor.balcony_rh_unit", "61.0", {"unit_of_measurement": "%"})
-    hass.states.async_set("sensor.balcony_rh_spike", "255.0", {"unit_of_measurement": "%"})
+    hass.states.async_set(
+        "sensor.balcony_rh_min", str(MIN_VALID_RH_PCT), {"unit_of_measurement": "%"}
+    )
+    hass.states.async_set(
+        "sensor.balcony_rh_max", str(MAX_VALID_RH_PCT), {"unit_of_measurement": "%"}
+    )
+    hass.states.async_set("sensor.balcony_rh_low", "0.9", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.balcony_rh_spike", "100.1", {"unit_of_measurement": "%"})
+    hass.states.async_set("weather.unavail_out", STATE_UNAVAILABLE)
+    hass.states.async_set("input_text.unsupported", "hello")
 
     out_balcony = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "Sensor.Balcony_Temp"})
     assert out_balcony is not None and out_balcony.temperature_c == 14.5
+    out_balcony_f = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.balcony_temp_f"})
+    assert out_balcony_f is not None and out_balcony_f.temperature_c == 15.0
     assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.balcony_bad"}) is None
+    assert read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "input_text.unsupported"}) is None
+
+    out_rh_class = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.out_rh_class"})
+    assert out_rh_class is not None
+    assert out_rh_class.temperature_c is None
+    assert out_rh_class.relative_humidity_pct == 48.5
+
     out_rh_unit = read_outdoor_zone(hass, {CONF_OUTDOOR_WEATHER_ENTITY: "sensor.balcony_rh_unit"})
     assert out_rh_unit is not None
     assert out_rh_unit.temperature_c is None
     assert out_rh_unit.relative_humidity_pct == 61.0
+
+    out_rh_min = read_outdoor_zone(hass, {CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.balcony_rh_min"})
+    assert out_rh_min is not None and out_rh_min.relative_humidity_pct == MIN_VALID_RH_PCT
+    out_rh_max = read_outdoor_zone(hass, {CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.balcony_rh_max"})
+    assert out_rh_max is not None and out_rh_max.relative_humidity_pct == MAX_VALID_RH_PCT
+    assert read_outdoor_zone(hass, {CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.balcony_rh_low"}) is None
 
     # Implausible dedicated humidity sensor does not overwrite valid weather.* humidity.
     out_guarded = read_outdoor_zone(
@@ -688,7 +917,18 @@ def test_outdoor_zone_plausibility_case_and_unit_fallbacks(hass: HomeAssistant) 
     assert out_guarded.temperature_c == 25.0
     assert out_guarded.relative_humidity_pct == 52.0
 
-    # Dedicated outdoor humidity sensor works standalone without a primary outdoor entity.
+    # Dedicated outdoor humidity sensor works when primary weather.* is unavailable or omitted.
+    out_unavail_primary = read_outdoor_zone(
+        hass,
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.unavail_out",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.balcony_rh_unit",
+        },
+    )
+    assert out_unavail_primary is not None
+    assert out_unavail_primary.temperature_c is None
+    assert out_unavail_primary.relative_humidity_pct == 61.0
+
     out_hum_only = read_outdoor_zone(
         hass,
         {CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.balcony_rh_unit"},
@@ -710,12 +950,14 @@ def test_outdoor_zone_plausibility_case_and_unit_fallbacks(hass: HomeAssistant) 
     assert out_merged.relative_humidity_pct == 61.0
 
 
-async def test_optional_probe_staleness_guards_co2_ppfd_outdoor_and_curing_jars(
+def test_optional_probe_staleness_guards_growbox_outdoor_and_curing_jars(
     hass: HomeAssistant,
 ) -> None:
-    """Stale or implausible CO2, PPFD, outdoor weather/sensors, and BLE curing jars return None."""
+    """Stale or implausible tent probes, outdoor sensors, and BLE curing jars degrade to None."""
+    base_utc = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     hass.states.async_set("sensor.st_temp", "24.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.st_rh", "55.0", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.st_ir", "22.0", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.st_co2", "900")
     hass.states.async_set("sensor.st_ppfd", "650")
     hass.states.async_set("weather.st_out", "sunny", {"temperature": 18.0, "humidity": 50.0})
@@ -724,41 +966,73 @@ async def test_optional_probe_staleness_guards_co2_ppfd_outdoor_and_curing_jars(
         "sensor.st_out_rh", "48.0", {"device_class": "humidity", "unit_of_measurement": "%"}
     )
     hass.states.async_set("sensor.st_jar_rh", "62.0", {"unit_of_measurement": "%"})
-    hass.states.async_set("sensor.st_jar_t", "20.0", {"unit_of_measurement": "°C"})
+    hass.states.async_set("sensor.st_jar_t", "68.0", {"unit_of_measurement": "°F"})
     hass.states.async_set("sensor.bad_jar_rh", "255.0", {"unit_of_measurement": "%"})
     hass.states.async_set("sensor.bad_jar_t", "-127.0", {"unit_of_measurement": "°C"})
 
-    ref_state = hass.states.get("sensor.st_co2")
-    assert ref_state is not None
-    reported = getattr(ref_state, "last_reported", ref_state.last_updated)
+    for eid in (
+        "sensor.st_temp",
+        "sensor.st_rh",
+        "sensor.st_ir",
+        "sensor.st_co2",
+        "sensor.st_ppfd",
+        "weather.st_out",
+        "sensor.st_out_t",
+        "sensor.st_out_rh",
+        "sensor.st_jar_rh",
+        "sensor.st_jar_t",
+        "sensor.bad_jar_rh",
+        "sensor.bad_jar_t",
+    ):
+        _set_state_timestamps(hass, eid, last_reported=base_utc)
 
-    # Fresh readings within threshold succeed.
-    fresh_now = reported + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS - 60)
-    gb_fresh, _, _ = read_growbox_zone(
+    # Fresh tent readings within 1h succeed.
+    fresh_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS - 60)
+    gb_fresh, temp_fresh, rh_fresh = read_growbox_zone(
         hass,
         data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
-        options={CONF_CO2_SENSOR: "sensor.st_co2", CONF_PPFD_SENSOR: "sensor.st_ppfd"},
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
+            CONF_CO2_SENSOR: "sensor.st_co2",
+            CONF_PPFD_SENSOR: "sensor.st_ppfd",
+        },
         is_lights_on=True,
         minutes_into_period=30.0,
         now_utc=fresh_now,
     )
+    assert gb_fresh.temperature_c == 24.0
+    assert gb_fresh.relative_humidity_pct == 55.0
+    assert gb_fresh.leaf_temperature_c == 22.0
     assert gb_fresh.co2_ppm == 900.0
     assert gb_fresh.ppfd_umol == 650.0
+    assert temp_fresh.stale_sensor_ids == ()
+    assert rh_fresh.stale_sensor_ids == ()
 
-    # Stale CO2 & PPFD past 1h return None.
-    stale_tent_now = reported + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 60)
-    gb_stale, _, _ = read_growbox_zone(
+    # Stale tent probes past 1h return None and report stale sensor IDs.
+    stale_tent_now = base_utc + timedelta(seconds=DEFAULT_SENSOR_STALENESS_SECONDS + 60)
+    gb_stale, temp_stale, rh_stale = read_growbox_zone(
         hass,
         data={CONF_TEMP_SENSORS: ["sensor.st_temp"], CONF_HUMIDITY_SENSORS: ["sensor.st_rh"]},
-        options={CONF_CO2_SENSOR: "sensor.st_co2", CONF_PPFD_SENSOR: "sensor.st_ppfd"},
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.st_ir",
+            CONF_CO2_SENSOR: "sensor.st_co2",
+            CONF_PPFD_SENSOR: "sensor.st_ppfd",
+        },
         is_lights_on=True,
         minutes_into_period=30.0,
         now_utc=stale_tent_now,
     )
+    assert gb_stale.temperature_c is None
+    assert gb_stale.relative_humidity_pct is None
+    assert gb_stale.leaf_temperature_c is None
     assert gb_stale.co2_ppm is None
     assert gb_stale.ppfd_umol is None
+    assert temp_stale.stale_sensor_ids == ("sensor.st_temp",)
+    assert rh_stale.stale_sensor_ids == ("sensor.st_rh",)
 
-    # Curing jar BLE hygrometers: fresh within 2h, None past 2h, implausible spikes rejected.
+    # Curing jar BLE hygrometers: empty tuple, fresh within 2h, None past 2h, implausible/out-of-range rejected.
+    assert read_curing_containers(hass, (), now_utc=base_utc) == ()
+
     jar_sub = ConfigSubentry(
         subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
         unique_id="jar_stale_test",
@@ -785,39 +1059,71 @@ async def test_optional_probe_staleness_guards_co2_ppfd_outdoor_and_curing_jars(
             }
         ),
     )
+    jar_high_burp = ConfigSubentry(
+        subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+        unique_id="jar_high_burp",
+        title="Jar High Burp",
+        data=MappingProxyType(
+            {
+                CONF_CONTAINER_NAME: "Jar High",
+                CONF_BURP_ALERT_RH_PCT: 105.0,
+            }
+        ),
+    )
     jar_fresh = read_curing_containers(
         hass,
-        (jar_sub, jar_bad),
-        now_utc=reported + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS - 60),
+        (jar_sub, jar_bad, jar_high_burp),
+        now_utc=base_utc + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS - 60),
     )
+    assert jar_fresh[0].container_id == jar_sub.subentry_id
     assert jar_fresh[0].name == "Jar A"
     assert jar_fresh[0].humidity_pct == 62.0
     assert jar_fresh[0].temperature_c == 20.0
     assert jar_fresh[0].burp_alert_rh_pct == 63.0
+
+    assert jar_fresh[1].container_id == jar_bad.subentry_id
     assert jar_fresh[1].name == "Fallback Title"
     assert jar_fresh[1].humidity_pct is None
     assert jar_fresh[1].temperature_c is None
     assert jar_fresh[1].burp_alert_rh_pct == DEFAULT_CURING_JAR_BURP_RH_PCT
 
+    assert jar_fresh[2].humidity_pct is None
+    assert jar_fresh[2].temperature_c is None
+    assert jar_fresh[2].burp_alert_rh_pct == DEFAULT_CURING_JAR_BURP_RH_PCT
+
     jar_stale = read_curing_containers(
         hass,
         (jar_sub,),
-        now_utc=reported + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS + 60),
+        now_utc=base_utc + timedelta(seconds=DEFAULT_CURING_SENSOR_STALENESS_SECONDS + 60),
     )
     assert jar_stale[0].humidity_pct is None
     assert jar_stale[0].temperature_c is None
 
-    # Outdoor weather.* & sensor.*: fresh within 3h, None past 3h.
-    out_fresh_now = reported + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS - 60)
-    out_stale_now = reported + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS + 60)
-    assert (
-        read_outdoor_zone(
-            hass,
-            {CONF_OUTDOOR_WEATHER_ENTITY: "weather.st_out"},
-            now_utc=out_fresh_now,
-        )
-        is not None
+    # Outdoor weather.* & sensor.*: fresh within 3h returns values, stale past 3h drops to None.
+    out_fresh_now = base_utc + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS - 60)
+    out_stale_now = base_utc + timedelta(seconds=DEFAULT_OUTDOOR_STALENESS_SECONDS + 60)
+    out_weather_fresh = read_outdoor_zone(
+        hass,
+        {CONF_OUTDOOR_WEATHER_ENTITY: "weather.st_out"},
+        now_utc=out_fresh_now,
     )
+    assert out_weather_fresh is not None
+    assert out_weather_fresh.zone is ZoneKind.OUTDOOR
+    assert out_weather_fresh.temperature_c == 18.0
+    assert out_weather_fresh.relative_humidity_pct == 50.0
+
+    out_sensor_fresh = read_outdoor_zone(
+        hass,
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "sensor.st_out_t",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.st_out_rh",
+        },
+        now_utc=out_fresh_now,
+    )
+    assert out_sensor_fresh is not None
+    assert out_sensor_fresh.temperature_c == 19.0
+    assert out_sensor_fresh.relative_humidity_pct == 48.0
+
     assert (
         read_outdoor_zone(
             hass,
@@ -837,3 +1143,17 @@ async def test_optional_probe_staleness_guards_co2_ppfd_outdoor_and_curing_jars(
         )
         is None
     )
+
+    # Fresh dedicated humidity sensor still supplies outdoor RH when primary weather.* is stale.
+    _set_state_timestamps(hass, "sensor.st_out_rh", last_reported=out_stale_now)
+    out_partial = read_outdoor_zone(
+        hass,
+        {
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.st_out",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.st_out_rh",
+        },
+        now_utc=out_stale_now,
+    )
+    assert out_partial is not None
+    assert out_partial.temperature_c is None
+    assert out_partial.relative_humidity_pct == 48.0

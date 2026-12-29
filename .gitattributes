@@ -1,1 +1,28 @@
+# Normalize all text files to LF across platforms (matches .editorconfig).
 * text=auto eol=lf
+
+# Built-in Git diff hunk headers for Python defs/classes and Markdown headings.
+*.py diff=python
+*.md diff=markdown
+
+# Mark raster assets explicitly binary so Git never sniffs or rewrites bytes,
+# and clear the inherited eol=lf attribute from `*`.
+*.png binary !eol
+*.jpg binary !eol
+*.jpeg binary !eol
+*.webp binary !eol
+*.gif binary !eol
+*.ico binary !eol
+
+# Collapse deterministically generated artifacts and lockfiles in GitHub PR diffs
+# and exclude them from language statistics. Keep translations/de.json and Syrupy
+# *.ambr contract snapshots uncollapsed so human reviewers inspect their diffs.
+custom_components/kraut_control/frontend/bundle/** linguist-generated=true
+custom_components/kraut_control/translations/en.json linguist-generated=true
+frontend/src/generated/** linguist-generated=true
+docs/schemas/grow-report.v1.schema.json linguist-generated=true
+docs/images/brand/*.svg linguist-generated=true
+docs/images/guide/*.svg linguist-generated=true
+docs/images/how-it-works-*.svg linguist-generated=true
+package-lock.json linguist-generated=true
+uv.lock linguist-generated=true

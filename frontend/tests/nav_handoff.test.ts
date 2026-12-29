@@ -8,6 +8,7 @@ import {
   consumeSettingsHandoff,
   dispatchScrollToRun,
   FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
+  HANDOFF_TTL_MS,
   hasFullRunCard,
   JOURNAL_HANDOFF_STORAGE_KEY,
   KC_SCROLL_TO_RUN_EVENT,
@@ -23,6 +24,7 @@ import {
   requestJournalHandoff,
   requestRunHandoff,
   requestSettingsHandoff,
+  type ScrollToRunDetail,
   SETTINGS_HANDOFF_STORAGE_KEY,
   SETTINGS_VIEW_STATE_STORAGE_KEY,
   saveSettingsViewState,
@@ -46,15 +48,28 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       entryId: "entry_tent_a",
       growbox: "Flower Tent",
     });
+    // Persistent across repeated reads (not one-shot)
+    expect(readLastActiveGrowbox()).toEqual({
+      entryId: "entry_tent_a",
+      growbox: "Flower Tent",
+    });
 
     rememberActiveGrowbox("entry_tent_b", null);
     expect(readLastActiveGrowbox()).toEqual({
       entryId: "entry_tent_b",
     });
 
-    // Empty entryId is ignored without clobbering existing active growbox
+    // Whitespace-only growbox name is omitted rather than persisted
+    rememberActiveGrowbox("entry_tent_c", "   ");
+    expect(readLastActiveGrowbox()).toEqual({
+      entryId: "entry_tent_c",
+    });
+
+    // Empty or nullish entryId is ignored without clobbering existing active growbox
     rememberActiveGrowbox("   ", "Ignored");
-    expect(readLastActiveGrowbox()).toEqual({ entryId: "entry_tent_b" });
+    rememberActiveGrowbox(null, "Ignored");
+    rememberActiveGrowbox(undefined, "Ignored");
+    expect(readLastActiveGrowbox()).toEqual({ entryId: "entry_tent_c" });
   });
 
   it("handles one-shot run-card handoffs with entryId scoping and 30s TTL expiry", () => {
@@ -65,18 +80,26 @@ describe("nav_handoff session bus and active-growbox memory", () => {
 
     // Mismatched tent does NOT steal tent_1's handoff
     expect(consumeRunHandoff("tent_2")).toBeNull();
-    // Matching tent consumes it once
-    expect(consumeRunHandoff("tent_1")).toEqual({
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).not.toBeNull();
+    // Matching tent (including surrounding whitespace) consumes it once
+    expect(consumeRunHandoff("  tent_1  ")).toEqual({
       entryId: "tent_1",
       tab: "plan",
       scrollTo: "harvest",
     });
     expect(consumeRunHandoff("tent_1")).toBeNull();
 
-    // TTL expiry (30s) drops stale handoffs
+    // TTL expiry (30s) drops and cleans up stale handoffs
     requestRunHandoff({ entryId: "tent_1", tab: "energy", scrollTo: "energy" });
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1);
     expect(consumeRunHandoff("tent_1")).toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    // Expired targeted handoffs are also cleaned up when polled by another tent
+    requestRunHandoff({ entryId: "tent_1", tab: "energy" });
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1);
+    expect(consumeRunHandoff("tent_2")).toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
 
     // Unscoped handoff matches any tent
     requestRunHandoff({ tab: "overview", scrollTo: "akf" });
@@ -110,6 +133,11 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       scrollTo: "plan",
     });
 
+    // Unscoped run handoff is consumable even by an unhydrated caller
+    requestRunHandoff({ tab: "overview" });
+    expect(consumeRunHandoff()).toEqual({ tab: "overview" });
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
     requestJournalHandoff({ entryId: "tent_a", tab: "photos", entryKey: "k_1" });
     expect(consumeJournalHandoff()).toBeNull();
     expect(consumeJournalHandoff(null)).toBeNull();
@@ -120,13 +148,18 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       tab: "photos",
       entryKey: "k_1",
     });
+
+    // Unscoped journal handoff is consumable even by an unhydrated caller
+    requestJournalHandoff({ tab: "all" });
+    expect(consumeJournalHandoff(null)).toEqual({ tab: "all" });
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
   });
 
   it("rejects corrupted JSON, invalid enums, missing/non-numeric _ts, and empty handoffs cleanly", () => {
     vi.useFakeTimers();
     vi.setSystemTime(5_000_000);
 
-    // Corrupted JSON never throws and cleans up corrupted handoff entries
+    // Corrupted JSON never throws and cleans up corrupted storage entries
     window.sessionStorage.setItem(ACTIVE_GROWBOX_STORAGE_KEY, "{broken");
     window.sessionStorage.setItem(RUN_HANDOFF_STORAGE_KEY, "{broken");
     window.sessionStorage.setItem(JOURNAL_HANDOFF_STORAGE_KEY, "not-json");
@@ -135,6 +168,7 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     window.sessionStorage.setItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY, "{broken");
 
     expect(readLastActiveGrowbox()).toBeNull();
+    expect(window.sessionStorage.getItem(ACTIVE_GROWBOX_STORAGE_KEY)).toBeNull();
     expect(consumeRunHandoff("tent_1")).toBeNull();
     expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
     expect(consumeJournalHandoff("tent_1")).toBeNull();
@@ -142,11 +176,12 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     expect(consumeSettingsHandoff()).toBeNull();
     expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
     expect(readSettingsViewState()).toBeNull();
+    expect(window.sessionStorage.getItem(SETTINGS_VIEW_STATE_STORAGE_KEY)).toBeNull();
     expect(consumeFieldGuideDeepLink()).toBeNull();
     expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
 
-    // Missing or non-numeric _ts is treated as invalid/expired across all handoff types
-    const badTimestamps: unknown[] = [undefined, null, "5000000", Number.NaN, {}];
+    // Missing, non-numeric, or non-finite _ts is treated as invalid/expired and cleaned up
+    const badTimestamps: unknown[] = [undefined, null, "5000000", true, {}];
     for (const badTs of badTimestamps) {
       const base = badTs === undefined ? {} : { _ts: badTs };
       window.sessionStorage.setItem(
@@ -154,31 +189,50 @@ describe("nav_handoff session bus and active-growbox memory", () => {
         JSON.stringify({ ...base, tab: "plan" }),
       );
       expect(consumeRunHandoff("tent_1")).toBeNull();
+      expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(
         JOURNAL_HANDOFF_STORAGE_KEY,
         JSON.stringify({ ...base, tab: "photos" }),
       );
       expect(consumeJournalHandoff("tent_1")).toBeNull();
+      expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(
         SETTINGS_HANDOFF_STORAGE_KEY,
         JSON.stringify({ ...base, openLimits: true }),
       );
       expect(consumeSettingsHandoff()).toBeNull();
+      expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(
         FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
         JSON.stringify({ ...base, tab: "chapters", chapterNum: "10" }),
       );
       expect(consumeFieldGuideDeepLink()).toBeNull();
+      expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
     }
 
-    // Invalid enum values are stripped or rejected cleanly
+    // Non-finite numeric _ts (JSON float64 overflow -> +/-Infinity) is rejected and cleaned up
+    for (const overflowTs of ["1e309", "-1e309"]) {
+      window.sessionStorage.setItem(RUN_HANDOFF_STORAGE_KEY, `{"_ts":${overflowTs},"tab":"plan"}`);
+      expect(consumeRunHandoff("tent_1")).toBeNull();
+      expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
+      window.sessionStorage.setItem(
+        FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
+        `{"_ts":${overflowTs},"tab":"chapters","chapterNum":"10"}`,
+      );
+      expect(consumeFieldGuideDeepLink()).toBeNull();
+      expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
+    }
+
+    // Invalid enum values are not written on request and are stripped/rejected on read
     requestRunHandoff({
       tab: "bogus" as RunHandoffTab,
       scrollTo: "invalid" as RunHandoffSection,
     });
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
     expect(consumeRunHandoff("tent_1")).toBeNull();
 
     window.sessionStorage.setItem(
@@ -198,6 +252,7 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       JSON.stringify({ _ts: Date.now(), tab: "bogus" }),
     );
     expect(consumeJournalHandoff("tent_1")).toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
 
     window.sessionStorage.setItem(
       FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
@@ -210,19 +265,23 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     );
     expect(consumeFieldGuideDeepLink()).toEqual({ tab: "chapters" });
 
-    // Empty handoff objects & JSON arrays return null cleanly
+    // Empty handoff objects & JSON arrays return null and clean up storage
     for (const emptyPayload of [{ _ts: Date.now() }, { _ts: Date.now(), entryId: "tent_1" }, []]) {
       window.sessionStorage.setItem(RUN_HANDOFF_STORAGE_KEY, JSON.stringify(emptyPayload));
       expect(consumeRunHandoff("tent_1")).toBeNull();
+      expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(JOURNAL_HANDOFF_STORAGE_KEY, JSON.stringify(emptyPayload));
       expect(consumeJournalHandoff("tent_1")).toBeNull();
+      expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(SETTINGS_HANDOFF_STORAGE_KEY, JSON.stringify(emptyPayload));
       expect(consumeSettingsHandoff()).toBeNull();
+      expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
 
       window.sessionStorage.setItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY, JSON.stringify(emptyPayload));
       expect(consumeFieldGuideDeepLink()).toBeNull();
+      expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
     }
   });
 
@@ -282,17 +341,22 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       expect(hasFullRunCard("tent_2")).toBe(false);
       expect(hasFullRunCard()).toBe(false);
 
-      // Unscoped registration (null/undefined) counts for unscoped queries only
-      const unregUnscoped = registerFullRunCard(undefined);
-      cleanups.push(unregUnscoped);
-      expect(eventCount).toBe(7);
+      // Unscoped registrations (undefined/null/whitespace) share one ref-counted bucket
+      const unregUnscoped1 = registerFullRunCard(undefined);
+      const unregUnscoped2 = registerFullRunCard("   ");
+      cleanups.push(unregUnscoped1, unregUnscoped2);
+      expect(eventCount).toBe(8);
       expect(hasFullRunCard()).toBe(true);
       expect(hasFullRunCard(null)).toBe(true);
       expect(hasFullRunCard("   ")).toBe(true);
       expect(hasFullRunCard("tent_1")).toBe(false);
 
-      unregUnscoped();
-      expect(eventCount).toBe(8);
+      unregUnscoped1();
+      expect(eventCount).toBe(9);
+      expect(hasFullRunCard()).toBe(true);
+
+      unregUnscoped2();
+      expect(eventCount).toBe(10);
       expect(hasFullRunCard()).toBe(false);
     } finally {
       for (const cleanup of cleanups) cleanup();
@@ -313,7 +377,8 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     });
 
     expect(consumeJournalHandoff("tent_b")).toBeNull();
-    expect(consumeJournalHandoff("tent_a")).toEqual({
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).not.toBeNull();
+    expect(consumeJournalHandoff("  tent_a  ")).toEqual({
       entryId: "tent_a",
       tab: "photos",
       cameraId: "camera.tent_top",
@@ -322,9 +387,16 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     });
     expect(consumeJournalHandoff("tent_a")).toBeNull();
 
+    // TTL expiry drops and cleans up stale handoffs (even when polled by another tent)
     requestJournalHandoff({ entryId: "tent_a", tab: "all" });
-    vi.advanceTimersByTime(31_000);
-    expect(consumeJournalHandoff("tent_a")).toBeNull();
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1);
+    expect(consumeJournalHandoff("tent_b")).toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    // Unscoped journal handoff matches any tent
+    requestJournalHandoff({ tab: "photos", tag: "deficiency" });
+    expect(consumeJournalHandoff("tent_b")).toEqual({ tab: "photos", tag: "deficiency" });
+    expect(consumeJournalHandoff("tent_b")).toBeNull();
   });
 
   it("handles one-shot settings-card handoffs and persistent settings view state", () => {
@@ -348,8 +420,9 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     expect(consumeSettingsHandoff()).toBeNull();
 
     requestSettingsHandoff({ openLimits: true });
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1);
     expect(consumeSettingsHandoff()).toBeNull();
+    expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
 
     expect(readSettingsViewState()).toBeNull();
     saveSettingsViewState({
@@ -357,6 +430,13 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       navKey: "group:climate_targets",
       showExpert: true,
     });
+    expect(readSettingsViewState()).toEqual({
+      scopeId: "tent_1",
+      navKey: "group:climate_targets",
+      showExpert: true,
+    });
+    // Persistent view state survives repeated reads and outlives the 30s handoff TTL
+    vi.advanceTimersByTime(HANDOFF_TTL_MS * 2);
     expect(readSettingsViewState()).toEqual({
       scopeId: "tent_1",
       navKey: "group:climate_targets",
@@ -378,6 +458,7 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       handbookMode: "chapters",
       chapterNum: "10",
     });
+    expect(consumeFieldGuideDeepLink()).toBeNull();
 
     requestFieldGuideDeepLink({
       tab: "diagnostics",
@@ -393,22 +474,26 @@ describe("nav_handoff session bus and active-growbox memory", () => {
       symptomId: "n_def",
       calcKind: "vpd",
     });
+    expect(consumeFieldGuideDeepLink()).toBeNull();
 
     requestFieldGuideDeepLink({ tab: "targets", entryId: "tent_2" });
-    vi.advanceTimersByTime(31_000);
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1);
     expect(consumeFieldGuideDeepLink()).toBeNull();
+    expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
   });
 
   it("dispatches kc-scroll-to-run window event with optional entryId detail", () => {
-    const received: Array<{ entryId?: string }> = [];
+    const received: ScrollToRunDetail[] = [];
     const onScroll = (ev: Event) => {
-      received.push((ev as CustomEvent<{ entryId?: string }>).detail);
+      received.push((ev as CustomEvent<ScrollToRunDetail>).detail);
     };
     window.addEventListener(KC_SCROLL_TO_RUN_EVENT, onScroll);
     try {
-      dispatchScrollToRun("tent_7");
+      dispatchScrollToRun("  tent_7  ");
       dispatchScrollToRun();
-      expect(received).toEqual([{ entryId: "tent_7" }, {}]);
+      dispatchScrollToRun(null);
+      dispatchScrollToRun("   ");
+      expect(received).toEqual([{ entryId: "tent_7" }, {}, {}, {}]);
     } finally {
       window.removeEventListener(KC_SCROLL_TO_RUN_EVENT, onScroll);
     }
@@ -437,7 +522,8 @@ describe("nav_handoff session bus and active-growbox memory", () => {
     expect(() => requestFieldGuideDeepLink({ tab: "targets" })).not.toThrow();
     expect(consumeFieldGuideDeepLink()).toBeNull();
 
-    getSpy.mockRestore();
-    setSpy.mockRestore();
+    // Verify every write/read actually hit the throwing storage stub
+    expect(setSpy).toHaveBeenCalledTimes(6);
+    expect(getSpy).toHaveBeenCalledTimes(6);
   });
 });

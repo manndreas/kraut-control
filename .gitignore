@@ -9,8 +9,9 @@ build/
 dist/
 *.egg-info/
 
-# Unit test / coverage reports
+# Unit test, coverage & browser test reports
 htmlcov/
+coverage/
 .coverage
 .coverage.*
 .cache
@@ -18,23 +19,28 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 .vitest/
+playwright-report/
+test-results/
+__traces__/
 *.log
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 .venv-screenshots
 env/
 venv/
-node_modules/
+node_modules
 
-# Demo / screenshot runtime artifacts (allowlist only tracked fixture files)
+# Demo / screenshot runtime artifacts (allowlist only tracked fixture files;
+# omit fixtures/** so earlier global rules like __pycache__/ still apply inside fixtures/)
 tools/demo_config/*
 !tools/demo_config/configuration.yaml
 !tools/demo_config/hops_tent*.jpg
 !tools/demo_config/fixtures/
-!tools/demo_config/fixtures/**
 
 # Type checkers & linters
 .mypy_cache/
@@ -42,8 +48,17 @@ tools/demo_config/*
 dmypy.json
 .pyright/
 .ruff_cache/
+*.tsbuildinfo
+
+# Local deploy backups/cache & scratch
+tmp/
 
 # OS / Editor
 .DS_Store
+._*
 Thumbs.db
-tmp/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

@@ -6,7 +6,6 @@
 import { expect, test } from "vitest";
 import { commands } from "vitest/browser";
 
-import "../../src/components/tooltip.ts";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
 import { KrautControlLightCycleCard } from "../../src/cards/light_cycle/light-cycle-card.ts";
@@ -15,6 +14,7 @@ import { KrautControlOverviewCard } from "../../src/cards/overview/overview-card
 import { KrautControlPhaseTipCard } from "../../src/cards/phase_tip/phase-tip-card.ts";
 import { KrautControlRunCard } from "../../src/cards/run/run-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
+import { KrautControlTooltip } from "../../src/components/tooltip.ts";
 import type { NavSummaryPayload } from "../../src/types.ts";
 import {
   createMockHass,
@@ -32,7 +32,9 @@ import {
   makeStatusTelemetryPayload,
 } from "../fixtures/payloads.ts";
 import {
+  assertTooltipClearance,
   assertZeroOverflow,
+  type LitHost,
   mountInWrapper,
   nextFrame,
   rectsOverlap,
@@ -43,6 +45,84 @@ import {
 
 setupBrowserSuite();
 
+function requireShadowRoot(host: HTMLElement): ShadowRoot {
+  const root = host.shadowRoot;
+  if (!root) {
+    throw new Error(`Expected shadowRoot on <${host.tagName.toLowerCase()}>`);
+  }
+  return root;
+}
+
+function requireQuery<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
+  const found = root.querySelector<T>(selector);
+  if (!found) {
+    throw new Error(`Expected element matching "${selector}"`);
+  }
+  return found;
+}
+
+function requireShadow<T extends Element = HTMLElement>(host: HTMLElement, selector: string): T {
+  return requireQuery<T>(requireShadowRoot(host), selector);
+}
+
+function requireInstance<T extends Element>(
+  el: Element | null | undefined,
+  ctor: abstract new (...args: never[]) => T,
+  label: string,
+): T {
+  if (!(el instanceof ctor)) {
+    throw new Error(`Expected ${label} to be an instance of ${ctor.name}`);
+  }
+  return el;
+}
+
+function readMoreInfoEntityId(ev: Event): string {
+  if (!(ev instanceof CustomEvent)) {
+    throw new Error("Expected hass-more-info event to be a CustomEvent");
+  }
+  const detail: unknown = ev.detail;
+  if (
+    typeof detail === "object" &&
+    detail !== null &&
+    "entityId" in detail &&
+    typeof detail.entityId === "string"
+  ) {
+    return detail.entityId;
+  }
+  throw new Error("Expected hass-more-info detail.entityId to be a string");
+}
+
+function readStringArrayProp(msg: Record<string, unknown>, key: string): string[] {
+  const value = msg[key];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+async function waitForCondition(
+  host: LitHost,
+  predicate: () => boolean,
+  description: string,
+  timeoutMs = 2000,
+): Promise<void> {
+  const deadline = performance.now() + Math.max(0, timeoutMs);
+  for (;;) {
+    await nextFrame(host);
+    if (predicate()) {
+      return;
+    }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      break;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(10, remaining)));
+  }
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ${description} in <${host.tagName.toLowerCase()}>`,
+  );
+}
+
 test("kc-tooltip renders within viewport bounds and dismisses on Escape in real Chromium", async () => {
   const host = document.createElement("div");
   host.style.cssText =
@@ -50,43 +130,49 @@ test("kc-tooltip renders within viewport bounds and dismisses on Escape in real 
   host.innerHTML = `<kc-tooltip label="P0" text="P0 Safety Interlock: Emergency thermal cutoff and flowering dark guard protection.">P0</kc-tooltip>`;
   document.body.appendChild(host);
 
-  const tip = host.querySelector("kc-tooltip") as HTMLElement & {
-    updateComplete?: Promise<boolean>;
-  };
-  await nextFrame(tip);
+  try {
+    const tip = requireInstance(
+      host.querySelector("kc-tooltip"),
+      KrautControlTooltip,
+      "kc-tooltip",
+    );
+    await nextFrame(tip);
 
-  const trigger = tip.shadowRoot?.querySelector("button.kc-tip-btn") as HTMLButtonElement | null;
-  const bubble = tip.shadowRoot?.querySelector("[role='tooltip']") as HTMLElement | null;
-  expect(trigger).not.toBeNull();
-  expect(bubble).not.toBeNull();
-  expect(trigger!.getAttribute("aria-expanded")).toBe("false");
+    const trigger = requireShadow<HTMLButtonElement>(tip, "button.kc-tip-btn");
+    const bubble = requireShadow<HTMLElement>(tip, "[role='tooltip']");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
-  trigger!.click();
-  await nextFrame(tip);
+    trigger.click();
+    await nextFrame(tip);
 
-  expect(trigger!.getAttribute("aria-expanded")).toBe("true");
-  expect(bubble!.classList.contains("is-open")).toBe(true);
-  const rect = bubble!.getBoundingClientRect();
-  expect(rect.width).toBeGreaterThan(20);
-  expect(rect.height).toBeGreaterThan(10);
-  expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
-  expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(bubble.classList.contains("is-open")).toBe(true);
+    const rect = bubble.getBoundingClientRect();
+    expect(rect.width).toBeGreaterThan(20);
+    expect(rect.height).toBeGreaterThan(10);
+    expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.top).toBeGreaterThanOrEqual(0);
+    expect(rect.bottom).toBeLessThanOrEqual(window.innerHeight);
 
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await nextFrame(tip);
-  expect(trigger!.getAttribute("aria-expanded")).toBe("false");
-  expect(bubble!.classList.contains("is-open")).toBe(false);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(tip);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(bubble.classList.contains("is-open")).toBe(false);
 
-  // Top-edge tooltip (< 8px from viewport top) automatically flips downward into viewport bounds
-  host.style.top = "4px";
-  trigger!.click();
-  await nextFrame(tip);
-  expect(bubble!.classList.contains("is-bottom")).toBe(true);
-  expect(bubble!.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
-  trigger!.click();
-  await nextFrame(tip);
-
-  host.remove();
+    // Top-edge tooltip (< 8px from viewport top) automatically flips downward into viewport bounds
+    host.style.top = "4px";
+    trigger.click();
+    await nextFrame(tip);
+    expect(bubble.classList.contains("is-bottom")).toBe(true);
+    const flippedRect = bubble.getBoundingClientRect();
+    expect(flippedRect.top).toBeGreaterThanOrEqual(0);
+    expect(flippedRect.bottom).toBeLessThanOrEqual(window.innerHeight);
+    trigger.click();
+    await nextFrame(tip);
+  } finally {
+    host.remove();
+  }
 });
 
 test("kraut-control-climate-chart-card renders real SVG chart geometry and switches metrics", async () => {
@@ -129,11 +215,17 @@ test("kraut-control-climate-chart-card renders real SVG chart geometry and switc
     expect(svgRect.width).toBeGreaterThan(200);
     expect(svgRect.height).toBeGreaterThan(80);
 
-    const tempBtn = card.shadowRoot?.querySelector<HTMLButtonElement>('button[data-metric="temp"]');
-    expect(tempBtn).not.toBeNull();
-    tempBtn!.click();
-    await nextFrame(card);
-    expect(tempBtn!.getAttribute("aria-selected")).toBe("true");
+    const tempBtn = requireShadow<HTMLButtonElement>(card, 'button[data-metric="temp"]');
+    tempBtn.click();
+    await waitForCondition(
+      card,
+      () =>
+        tempBtn.getAttribute("aria-selected") === "true" &&
+        requireShadowRoot(card).querySelector(".cc-chart-stage")?.getAttribute("aria-busy") ===
+          "false",
+      "temp metric selection and series render",
+    );
+    expect(tempBtn.getAttribute("aria-selected")).toBe("true");
   } finally {
     cleanup();
   }
@@ -205,55 +297,55 @@ test("kraut-control-actuators-card desktop 820px grid, 412px narrow, and 360px m
   try {
     card.hass = createMockHass({ language: "de", payload }).hass;
     const head = await waitForShadow<HTMLElement>(card, ".ac-table-head");
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    expect(haCard).not.toBeNull();
-    expect(getComputedStyle(haCard!).display).toBe("block");
-    expect(getComputedStyle(haCard!).overflow).toBe("visible");
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    expect(getComputedStyle(haCard).display).toBe("block");
+    expect(getComputedStyle(haCard).overflow).toBe("visible");
     expect(getComputedStyle(head).display).toBe("grid");
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
-    const rowWithPrio = card.shadowRoot!.querySelector<HTMLElement>(
+    const rowWithPrio = requireShadow<HTMLElement>(
+      card,
       '[data-actuator-id="fan.exhaust"] .ac-reason-cell',
-    )!;
-    const rowWithoutPrio = card.shadowRoot!.querySelector<HTMLElement>(
+    );
+    const rowWithoutPrio = requireShadow<HTMLElement>(
+      card,
       '[data-actuator-id="switch.humidifier"] .ac-reason-cell',
-    )!;
+    );
     expect(
       Math.abs(
         rowWithPrio.getBoundingClientRect().left - rowWithoutPrio.getBoundingClientRect().left,
       ),
     ).toBeLessThanOrEqual(1);
-    const actIcon = card.shadowRoot!.querySelector<HTMLElement>(
+    const actIcon = requireShadow<HTMLElement>(
+      card,
       '[data-actuator-id="fan.exhaust"] .ac-icon-wrap',
-    )!;
-    const sensorIcon = card.shadowRoot!.querySelector<HTMLElement>(".ac-sensor-row .ac-icon-wrap")!;
+    );
+    const sensorIcon = requireShadow<HTMLElement>(card, ".ac-sensor-row .ac-icon-wrap");
     expect(
       Math.abs(actIcon.getBoundingClientRect().left - sensorIcon.getBoundingClientRect().left),
     ).toBeLessThanOrEqual(1);
 
-    const faultChip = card.shadowRoot?.querySelector<HTMLElement>(".ac-status-chip.is-fault");
-    const resumeAllBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-resume-all-btn");
-    expect(faultChip?.textContent).toContain("1 Störung");
-    expect(resumeAllBtn).not.toBeNull();
-    expect(resumeAllBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    const faultChip = requireShadow<HTMLElement>(card, ".ac-status-chip.is-fault");
+    const resumeAllBtn = requireShadow<HTMLButtonElement>(card, ".ac-resume-all-btn");
+    expect(faultChip.textContent).toContain("1 Störung");
+    expect(resumeAllBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
 
-    card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-extend-btn")?.click();
+    requireShadow<HTMLButtonElement>(card, ".ac-extend-btn").click();
     await nextFrame(card);
-    const menuBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".ac-menu-btn");
-    expect(menuBtn).not.toBeNull();
-    expect(menuBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    const menuBtn = requireShadow<HTMLButtonElement>(card, ".ac-menu-btn");
+    expect(menuBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
 
     for (const w of ["760px", "712px", "680px"]) {
       wrapper.style.width = w;
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
     }
 
     for (const w of ["412px", "360px"]) {
       wrapper.style.width = w;
       await nextFrame(card);
       expect(getComputedStyle(head).display).toBe("none");
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
     }
   } finally {
     cleanup();
@@ -271,6 +363,8 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
     hours_off: 12,
     quiet_hours_enabled: true,
     dark_period_light_leak_guard: true,
+    // 12:00 local = exact 50% midpoint of the 24h timeline.
+    server_local_minutes: 720,
   });
 
   const card = new KrautControlLightCycleCard();
@@ -279,10 +373,9 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
   try {
     card.hass = createMockHass({ payload }).hass;
     const svg = await waitForShadow<SVGSVGElement>(card, "svg.lc-svg");
-    const nowLbl = card.shadowRoot?.querySelector<HTMLElement>(".lc-now-lbl");
-    expect(nowLbl).not.toBeNull();
+    const nowLbl = requireShadow<HTMLElement>(card, ".lc-now-lbl");
     const svgRect = svg.getBoundingClientRect();
-    const lblRect = nowLbl!.getBoundingClientRect();
+    const lblRect = nowLbl.getBoundingClientRect();
     expect(svgRect.width).toBeGreaterThan(400);
     expect(svgRect.height).toBeGreaterThan(20);
     expect(
@@ -290,7 +383,7 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
     ).toBeLessThanOrEqual(4);
 
     const axisLabels = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLElement>(".kc-x-lbl") ?? [],
+      requireShadowRoot(card).querySelectorAll<HTMLElement>(".kc-x-lbl"),
     );
     expect(axisLabels.length).toBe(5);
     const lbl06Rect = axisLabels[1].getBoundingClientRect();
@@ -304,10 +397,10 @@ test("kraut-control-light-cycle-card renders 24h SVG geometry and aligned live m
 
     wrapper.style.width = "360px";
     await nextFrame(card);
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    assertZeroOverflow(haCard!);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    assertZeroOverflow(haCard);
     expect(svg.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    expect(card.shadowRoot?.querySelectorAll(".lc-subtrack").length).toBe(2);
+    expect(requireShadowRoot(card).querySelectorAll(".lc-subtrack").length).toBe(2);
   } finally {
     cleanup();
   }
@@ -364,35 +457,38 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
   try {
     card.hass = createMockHass({ language: "de", payload }).hass;
     const grid = await waitForShadow<HTMLElement>(card, ".pt-targets-grid");
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    expect(haCard).not.toBeNull();
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
     expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(4);
     expect(grid.getAttribute("role")).toBe("list");
     expect(grid.getAttribute("aria-label")).toBe("Ziele");
-    expect(card.shadowRoot?.querySelector(".pt-deviations")?.getAttribute("role")).toBe("note");
-    assertZeroOverflow(haCard!);
-    expect(card.shadowRoot?.textContent || "").not.toContain("**Wann weiter:**");
-    expect(card.shadowRoot?.textContent || "").not.toContain("`42–48 %`");
-    expect(card.shadowRoot?.querySelector("img")).toBeNull();
+    expect(requireShadow(card, ".pt-deviations").getAttribute("role")).toBe("note");
+    assertZeroOverflow(haCard);
+    const text = root.textContent ?? "";
+    expect(text).not.toContain("**Wann weiter:**");
+    expect(text).not.toContain("`42–48 %`");
+    expect(root.querySelector("strong")?.textContent).toContain("Brakteen");
+    expect(root.querySelector("code")?.textContent).toBe("42–48 %");
+    expect(root.querySelector("img")).toBeNull();
 
     let moreInfoId = "";
     card.addEventListener("hass-more-info", (ev) => {
-      moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+      moreInfoId = readMoreInfoEntityId(ev);
     });
-    const phaseBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-phase-btn");
-    expect(phaseBtn).not.toBeNull();
-    expect(phaseBtn!.getAttribute("aria-label")).toBe("Späte Blüte – Wachstumsphase wechseln");
-    expect(phaseBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    phaseBtn!.click();
+    const phaseBtn = requireShadow<HTMLButtonElement>(card, ".pt-phase-btn");
+    expect(phaseBtn.getAttribute("aria-label")).toBe("Späte Blüte – Wachstumsphase wechseln");
+    expect(phaseBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    phaseBtn.click();
     expect(moreInfoId).toBe("select.blutezelt_growth_phase");
 
-    const guideBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".pt-guide-btn");
-    const chapterLink = card.shadowRoot?.querySelector<HTMLButtonElement>(
+    const guideBtn = requireShadow<HTMLButtonElement>(card, ".pt-guide-btn");
+    const chapterLink = requireShadow<HTMLButtonElement>(
+      card,
       'button.pt-chapter-link[data-action="open-handbook-chapter"]',
     );
-    expect(guideBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
-    expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    expect(chapterLink!.textContent?.trim()).toContain(
+    expect(guideBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    expect(chapterLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+    expect(chapterLink.textContent?.trim()).toContain(
       "Vollständiges Kapitel lesen: 08 – Ernte, Trocknung & Curing",
     );
 
@@ -400,13 +496,13 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
       wrapper.style.width = width;
       await nextFrame(card);
       expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
-      const devRow = card.shadowRoot?.querySelector<HTMLElement>(".pt-dev-row");
-      expect(getComputedStyle(devRow!).flexDirection).toBe("column");
-      assertZeroOverflow(haCard!);
-      expect(phaseBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      expect(chapterLink!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      const chapterTail = card.shadowRoot?.querySelector<HTMLElement>(".pt-chapter-tail");
-      expect(getComputedStyle(chapterTail!).whiteSpace).toBe("nowrap");
+      const devRow = requireShadow<HTMLElement>(card, ".pt-dev-row");
+      expect(getComputedStyle(devRow).flexDirection).toBe("column");
+      assertZeroOverflow(haCard);
+      expect(phaseBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      expect(chapterLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      const chapterTail = requireShadow<HTMLElement>(card, ".pt-chapter-tail");
+      expect(getComputedStyle(chapterTail).whiteSpace).toBe("nowrap");
     }
   } finally {
     cleanup();
@@ -438,7 +534,7 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
   });
   const { wrapper, cleanup } = mountInWrapper(560, card);
   try {
-    card.hass = createMockHass({
+    const initialHass = createMockHass({
       language: "de",
       payload: {},
       states: {
@@ -463,23 +559,25 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
         "binary_sensor.browser_room_mold": { state: "on", attributes: {} },
       },
     }).hass;
+    card.hass = initialHass;
 
     const haCard = await waitForShadow<HTMLElement>(card, "ha-card.tone-red");
+    const root = requireShadowRoot(card);
     expect(haCard.classList.contains("state-tone-amber")).toBe(true);
-    expect(card.shadowRoot?.querySelectorAll(".st-alert-item").length).toBe(2);
+    expect(root.querySelectorAll(".st-alert-item").length).toBe(2);
     assertZeroOverflow(haCard);
 
-    const titleEl = card.shadowRoot?.querySelector<HTMLElement>(".st-state-title");
+    const titleEl = requireShadow<HTMLElement>(card, ".st-state-title");
     const textOffsetFromCardInnerLeft =
-      titleEl!.getBoundingClientRect().left -
+      titleEl.getBoundingClientRect().left -
       (haCard.getBoundingClientRect().left + haCard.clientLeft);
     expect(Math.abs(textOffsetFromCardInnerLeft - 56)).toBeLessThanOrEqual(1.5);
 
     let moreInfoId = "";
     card.addEventListener("hass-more-info", (ev) => {
-      moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+      moreInfoId = readMoreInfoEntityId(ev);
     });
-    card.shadowRoot?.querySelector<HTMLButtonElement>(".st-primary-btn")?.click();
+    requireShadow<HTMLButtonElement>(card, ".st-primary-btn").click();
     expect(moreInfoId).toBe("sensor.browser_tent_status");
 
     wrapper.style.width = "360px";
@@ -487,9 +585,9 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
     assertZeroOverflow(haCard);
 
     card.hass = {
-      ...card.hass!,
+      ...initialHass,
       states: {
-        ...card.hass!.states,
+        ...initialHass.states,
         "sensor.browser_tent_status": {
           state: "emergency_thermal_cutoff",
           attributes: {
@@ -517,12 +615,11 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
     await nextFrame(card);
     assertZeroOverflow(haCard);
 
-    const hintChip = card.shadowRoot!.querySelector<HTMLElement>("[data-action-hint]")!;
-    const tipBtn = hintChip
-      .querySelector<HTMLElement>("kc-tooltip")!
-      .shadowRoot!.querySelector<HTMLButtonElement>(".kc-tip-btn")!;
-    const snoozeBtn = hintChip.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]')!;
-    const dismissBtn = hintChip.querySelector<HTMLButtonElement>('[data-action="dismiss-hint"]')!;
+    const hintChip = requireShadow<HTMLElement>(card, "[data-action-hint]");
+    const tipHost = requireQuery<HTMLElement>(hintChip, "kc-tooltip");
+    const tipBtn = requireShadow<HTMLButtonElement>(tipHost, ".kc-tip-btn");
+    const snoozeBtn = requireQuery<HTMLButtonElement>(hintChip, '[data-action="snooze-hint"]');
+    const dismissBtn = requireQuery<HTMLButtonElement>(hintChip, '[data-action="dismiss-hint"]');
 
     const tipRect = tipBtn.getBoundingClientRect();
     const snoozeRect = snoozeBtn.getBoundingClientRect();
@@ -534,8 +631,8 @@ test("kraut-control-status-card renders integrated Tier-1 alerts, timers, and ze
     expect(tipRect.right + 7).toBeLessThanOrEqual(snoozeRect.left - 2 + 0.5);
     expect(snoozeRect.right + 2).toBeLessThanOrEqual(dismissRect.left - 2 + 0.5);
 
-    const tailEl = card.shadowRoot!.querySelector<HTMLElement>(".st-title-tail")!;
-    const drillEl = card.shadowRoot!.querySelector<HTMLElement>(".st-drill-icon")!;
+    const tailEl = requireShadow<HTMLElement>(card, ".st-title-tail");
+    const drillEl = requireShadow<HTMLElement>(card, ".st-drill-icon");
     expect(getComputedStyle(tailEl).whiteSpace).toBe("nowrap");
     const tailRect = tailEl.getBoundingClientRect();
     const drillRect = drillEl.getBoundingClientRect();
@@ -605,7 +702,7 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
         if (msg.type === "kraut_control/climate_targets") {
           return targetsPayload;
         }
-        const eid = ((msg.entity_ids as string[] | undefined) ?? ["sensor.browser_rh"])[0];
+        const eid = readStringArrayProp(msg, "entity_ids")[0] ?? "sensor.browser_rh";
         return {
           [eid]: [
             { s: "49.0", lu: (nowMs - 16 * h) / 1000 },
@@ -617,69 +714,67 @@ test("kraut-control-climate-chart-card renders Bullet-Gauge, segmented ranges, t
     }).hass;
 
     const plotSvg = await waitForShadow<SVGSVGElement>(card, "svg.cc-plot-svg");
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    expect(haCard).not.toBeNull();
-    expect(getComputedStyle(haCard!).display).toBe("block");
-    expect(getComputedStyle(haCard!).overflow).toBe("visible");
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    expect(getComputedStyle(haCard).display).toBe("block");
+    expect(getComputedStyle(haCard).overflow).toBe("visible");
     expect(plotSvg.getBoundingClientRect().height).toBeGreaterThanOrEqual(160);
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
-    const bullet = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet");
-    const needle = card.shadowRoot?.querySelector<HTMLElement>(".cc-bullet-needle");
-    expect(bullet!.getBoundingClientRect().width).toBeGreaterThan(200);
-    expect(needle).not.toBeNull();
-    expect(card.shadowRoot?.querySelector(".cc-bullet-ceil-tick")).not.toBeNull();
+    const bullet = requireShadow<HTMLElement>(card, ".cc-bullet");
+    const needle = requireShadow<HTMLElement>(card, ".cc-bullet-needle");
+    expect(bullet.getBoundingClientRect().width).toBeGreaterThan(200);
+    expect(needle.getBoundingClientRect().height).toBeGreaterThan(0);
+    expect(root.querySelector(".cc-bullet-ceil-tick")).not.toBeNull();
 
-    const rangesEl = card.shadowRoot?.querySelector<HTMLElement>(".cc-ranges");
-    const moreInfoBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(".cc-more-info-btn");
+    const rangesEl = requireShadow<HTMLElement>(card, ".cc-ranges");
+    const moreInfoBtn = requireShadow<HTMLButtonElement>(card, ".cc-more-info-btn");
     expect(
       Math.abs(
-        rangesEl!.getBoundingClientRect().height - moreInfoBtn!.getBoundingClientRect().height,
+        rangesEl.getBoundingClientRect().height - moreInfoBtn.getBoundingClientRect().height,
       ),
     ).toBeLessThanOrEqual(1);
 
     let moreInfoId = "";
     card.addEventListener("hass-more-info", (ev) => {
-      moreInfoId = (ev as CustomEvent<{ entityId: string }>).detail.entityId;
+      moreInfoId = readMoreInfoEntityId(ev);
     });
-    moreInfoBtn?.click();
+    moreInfoBtn.click();
     expect(moreInfoId).toBe("sensor.browser_rh");
 
-    const targetSummary = card.shadowRoot!.querySelector<HTMLElement>(".cc-target-summary")!;
+    const targetSummary = requireShadow<HTMLElement>(card, ".cc-target-summary");
     expect(getComputedStyle(targetSummary).overflow).toBe("visible");
-    const targetTip = targetSummary.querySelector<HTMLElement>("kc-tooltip")!;
-    const targetTipBtn =
-      targetTip.shadowRoot!.querySelector<HTMLButtonElement>("button.kc-tip-btn")!;
-    const targetTipBubble = targetTip.shadowRoot!.querySelector<HTMLElement>("[role='tooltip']")!;
+    const targetTip = requireQuery<HTMLElement>(targetSummary, "kc-tooltip");
+    const targetTipBtn = requireShadow<HTMLButtonElement>(targetTip, "button.kc-tip-btn");
+    const targetTipBubble = requireShadow<HTMLElement>(targetTip, "[role='tooltip']");
     targetTipBtn.click();
     await nextFrame(card);
     expect(targetTipBubble.classList.contains("is-open")).toBe(true);
     const bubbleRect = targetTipBubble.getBoundingClientRect();
     expect(bubbleRect.width).toBeGreaterThan(80);
     expect(bubbleRect.height).toBeGreaterThan(20);
+    expect(bubbleRect.left).toBeGreaterThanOrEqual(0);
+    expect(bubbleRect.right).toBeLessThanOrEqual(window.innerWidth);
     targetTipBtn.click();
     await nextFrame(card);
 
     expect(
-      card
-        .shadowRoot!.querySelector<HTMLButtonElement>("button.cc-phase-btn")!
-        .getBoundingClientRect().height,
+      requireShadow<HTMLButtonElement>(card, "button.cc-phase-btn").getBoundingClientRect().height,
     ).toBeGreaterThanOrEqual(24);
 
-    const yTicks = Array.from(card.shadowRoot!.querySelectorAll<HTMLElement>(".cc-y-tick"));
+    const yTicks = Array.from(root.querySelectorAll<HTMLElement>(".cc-y-tick"));
+    expect(yTicks.length).toBeGreaterThanOrEqual(2);
     expect(yTicks[0].classList.contains("is-bottom")).toBe(true);
     expect(yTicks[yTicks.length - 1].classList.contains("is-top")).toBe(true);
     const plotRect = plotSvg.getBoundingClientRect();
-    const dotRect = card
-      .shadowRoot!.querySelector<HTMLElement>(".cc-dot-marker")!
-      .getBoundingClientRect();
+    const dotRect = requireShadow<HTMLElement>(card, ".cc-dot-marker").getBoundingClientRect();
     expect(dotRect.right).toBeLessThanOrEqual(plotRect.right + 1);
     expect(dotRect.left).toBeGreaterThanOrEqual(plotRect.left - 1);
 
     for (const width of ["412px", "360px"]) {
       wrapper.style.width = width;
       await nextFrame(card);
-      assertZeroOverflow(haCard!);
+      assertZeroOverflow(haCard);
     }
   } finally {
     cleanup();
@@ -707,15 +802,18 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     }).hass;
     await waitForShadow(card, ".nav-sub-skel");
 
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    const firstRow = card.shadowRoot?.querySelector<HTMLButtonElement>(
-      'button[data-nav="journal"]',
-    );
-    const loadingRowHeight = firstRow!.getBoundingClientRect().height;
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    const firstRow = requireShadow<HTMLButtonElement>(card, 'button[data-nav="journal"]');
+    const loadingRowHeight = firstRow.getBoundingClientRect().height;
     expect(loadingRowHeight).toBeGreaterThanOrEqual(55);
     expect(loadingRowHeight).toBeLessThanOrEqual(57.5);
 
-    resolvePayload!(
+    if (!resolvePayload) {
+      throw new Error("Expected callWS promise resolver to be captured");
+    }
+    const resolveNavPayload: (v: NavSummaryPayload) => void = resolvePayload;
+    resolveNavPayload(
       makeNavSummaryPayload({
         language: "de",
         run_day: 104,
@@ -728,29 +826,27 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
     );
     await waitForShadow(card, ".nav-badge.is-danger");
 
-    const hydratedRowHeight = firstRow!.getBoundingClientRect().height;
+    const hydratedRowHeight = firstRow.getBoundingClientRect().height;
     expect(Math.abs(hydratedRowHeight - loadingRowHeight)).toBeLessThanOrEqual(1);
 
-    const cardRect = haCard!.getBoundingClientRect();
-    const iconRect = firstRow!
-      .querySelector<HTMLElement>(".nav-icon-wrap")!
-      .getBoundingClientRect();
-    const titleRect = firstRow!.querySelector<HTMLElement>(".nav-title")!.getBoundingClientRect();
+    const cardRect = haCard.getBoundingClientRect();
+    const iconRect = requireQuery<HTMLElement>(firstRow, ".nav-icon-wrap").getBoundingClientRect();
+    const titleRect = requireQuery<HTMLElement>(firstRow, ".nav-title").getBoundingClientRect();
     expect(Math.abs(iconRect.left + iconRect.width / 2 - cardRect.left - 28)).toBeLessThanOrEqual(
       1,
     );
     expect(Math.abs(titleRect.left - cardRect.left - 56)).toBeLessThanOrEqual(1);
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
-    const badge = card.shadowRoot?.querySelector<HTMLElement>(".nav-badge.is-danger");
-    expect(badge?.textContent).toContain("2 Störungen");
-    expect(badge?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:alert-circle-outline");
+    const badge = requireShadow<HTMLElement>(card, ".nav-badge.is-danger");
+    expect(badge.textContent).toContain("2 Störungen");
+    expect(requireQuery(badge, "ha-icon").getAttribute("icon")).toBe("mdi:alert-circle-outline");
 
     wrapper.style.width = "360px";
     await nextFrame(card);
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
-    const focusRuleBoxShadow = Array.from(card.shadowRoot?.adoptedStyleSheets ?? [])
+    const focusRuleBoxShadow = Array.from(root.adoptedStyleSheets)
       .flatMap((sheet) => Array.from(sheet.cssRules))
       .find(
         (rule): rule is CSSStyleRule =>
@@ -782,11 +878,11 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
       }),
     );
     await waitForShadow(card, '[data-nav-akf="replace"]');
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
     wrapper.style.width = "340px";
     await nextFrame(card);
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
     const errCard = new KrautControlNavCard();
     errCard.setConfig({
@@ -804,10 +900,10 @@ test("kraut-control-nav-card matches exact 56px HA tile metrics, zero-CLS skelet
         },
       }).hass;
       await waitForShadow(errCard, ".nav-counter-fallback");
-      const errHaCard = errCard.shadowRoot?.querySelector<HTMLElement>("ha-card");
-      const retryBtn = errCard.shadowRoot?.querySelector<HTMLButtonElement>(".kc-retry-btn");
-      expect(retryBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      assertZeroOverflow(errHaCard!);
+      const errHaCard = requireShadow<HTMLElement>(errCard, "ha-card");
+      const retryBtn = requireShadow<HTMLButtonElement>(errCard, ".kc-retry-btn");
+      expect(retryBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      assertZeroOverflow(errHaCard);
     } finally {
       cleanupErr();
     }
@@ -870,54 +966,56 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     }).hass;
     await waitForShadow(card, ".ov-kpi-grid");
 
-    const haCard = card.shadowRoot?.querySelector<HTMLElement>("ha-card");
-    expect(getComputedStyle(haCard!).overflow).toBe("visible");
-    assertZeroOverflow(haCard!);
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
+    expect(getComputedStyle(haCard).overflow).toBe("visible");
+    assertZeroOverflow(haCard);
 
-    const kpiGrid = card.shadowRoot?.querySelector<HTMLElement>(".ov-kpi-grid");
-    expect(getComputedStyle(kpiGrid!).gridTemplateColumns.split(" ").length).toBe(3);
+    const kpiGrid = requireShadow<HTMLElement>(card, ".ov-kpi-grid");
+    expect(getComputedStyle(kpiGrid).gridTemplateColumns.split(" ").length).toBe(3);
 
-    const headBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(".ov-head-btn")!;
-    const moreBtn = card.shadowRoot!.querySelector<HTMLButtonElement>('[data-alerts-more="1"]')!;
-    const metaBtn = card.shadowRoot!.querySelector<HTMLButtonElement>('[data-meta="light"]')!;
+    const headBtn = requireShadow<HTMLButtonElement>(card, ".ov-head-btn");
+    const moreBtn = requireShadow<HTMLButtonElement>(card, '[data-alerts-more="1"]');
+    const metaBtn = requireShadow<HTMLButtonElement>(card, '[data-meta="light"]');
     expect(headBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     expect(moreBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
     expect(metaBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
 
     moreBtn.click();
     await nextFrame(card);
-    expect(card.shadowRoot?.querySelector("#ov-alert-overflow")).not.toBeNull();
-    assertZeroOverflow(haCard!);
+    expect(root.querySelector("#ov-alert-overflow")).not.toBeNull();
+    assertZeroOverflow(haCard);
 
     wrapper.style.width = "500px";
     await nextFrame(card);
-    const camHeightDesktop = card
-      .shadowRoot!.querySelector<HTMLElement>(".ov-camera-btn")!
-      .getBoundingClientRect().height;
+    const camHeightDesktop = requireShadow<HTMLElement>(
+      card,
+      ".ov-camera-btn",
+    ).getBoundingClientRect().height;
     expect(camHeightDesktop).toBeGreaterThanOrEqual(220);
     expect(camHeightDesktop).toBeLessThanOrEqual(262);
 
     wrapper.style.width = "390px";
     await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    expect(
-      getComputedStyle(card.shadowRoot!.querySelector<HTMLElement>(".ov-kpi-ceil-band")!).display,
-    ).toBe("none");
-    expect(
-      getComputedStyle(card.shadowRoot!.querySelector<HTMLElement>(".ov-kpi-ceil-max")!).display,
-    ).not.toBe("none");
+    assertZeroOverflow(haCard);
+    expect(getComputedStyle(requireShadow<HTMLElement>(card, ".ov-kpi-ceil-band")).display).toBe(
+      "none",
+    );
+    expect(getComputedStyle(requireShadow<HTMLElement>(card, ".ov-kpi-ceil-max")).display).not.toBe(
+      "none",
+    );
 
     wrapper.style.width = "360px";
     await nextFrame(card);
-    assertZeroOverflow(haCard!);
-    expect(getComputedStyle(haCard!).paddingLeft).toBe("11px");
-    expect(
-      getComputedStyle(card.shadowRoot!.querySelector<HTMLElement>(".ov-kpi-target-unit")!).display,
-    ).toBe("none");
+    assertZeroOverflow(haCard);
+    expect(getComputedStyle(haCard).paddingLeft).toBe("11px");
+    expect(getComputedStyle(requireShadow<HTMLElement>(card, ".ov-kpi-target-unit")).display).toBe(
+      "none",
+    );
 
-    const headHeading = card.shadowRoot!.querySelector<HTMLElement>("h2.ov-head-heading")!;
+    const headHeading = requireShadow<HTMLElement>(card, "h2.ov-head-heading");
     expect(headHeading.querySelector(".ov-head-btn")).not.toBeNull();
-    expect(card.shadowRoot?.querySelector(".ov-title")?.getAttribute("role")).toBeNull();
+    expect(requireShadow(card, ".ov-title").getAttribute("role")).toBeNull();
 
     const futureIso = new Date(Date.now() + 14 * 60_000).toISOString();
     card.hass = createMockHass({
@@ -955,38 +1053,40 @@ test("kraut-control-overview-card renders alerts, 3-up KPIs, meta footer, and ca
     card.setConfig({ growbox: "Blütezelt 1", navigation_path: "bluetezelt_1", language: "de-DE" });
     await waitForShadow(card, '[data-alert-primary="sensor_degraded"]');
     await nextFrame(card);
-    assertZeroOverflow(haCard!);
+    assertZeroOverflow(haCard);
 
     expect(
-      card.shadowRoot!.querySelector<HTMLButtonElement>(".ov-alert-main")!.getBoundingClientRect()
-        .height,
+      requireShadow<HTMLButtonElement>(card, ".ov-alert-main").getBoundingClientRect().height,
     ).toBeGreaterThanOrEqual(28);
 
-    const statusTail = card.shadowRoot!.querySelector<HTMLElement>(".ov-title-tail")!;
-    const statusDrill = card.shadowRoot!.querySelector<HTMLElement>(
-      ".ov-status-btn .ov-drill-icon",
-    )!;
+    const statusTail = requireShadow<HTMLElement>(card, ".ov-title-tail");
+    const statusDrill = requireShadow<HTMLElement>(card, ".ov-status-btn .ov-drill-icon");
     expect(getComputedStyle(statusTail).whiteSpace).toBe("nowrap");
     expect(
       Math.abs(statusDrill.getBoundingClientRect().top - statusTail.getBoundingClientRect().top),
     ).toBeLessThan(12);
 
-    const flRect = card
-      .shadowRoot!.querySelector<HTMLButtonElement>('[data-meta="light"]')!
-      .getBoundingClientRect();
-    const frRect = card
-      .shadowRoot!.querySelector<HTMLButtonElement>('[data-meta="stability"]')!
-      .getBoundingClientRect();
+    const flRect = requireShadow<HTMLButtonElement>(
+      card,
+      '[data-meta="light"]',
+    ).getBoundingClientRect();
+    const frRect = requireShadow<HTMLButtonElement>(
+      card,
+      '[data-meta="stability"]',
+    ).getBoundingClientRect();
     if (Math.abs(flRect.top - frRect.top) < 10) {
       expect(frRect.left).toBeGreaterThanOrEqual(flRect.right + 4);
+    } else {
+      expect(rectsOverlap(flRect, frRect)).toBe(false);
     }
 
-    const ctxTips = Array.from(
-      card.shadowRoot?.querySelectorAll<HTMLElement>(".kc-ctx-chips kc-tooltip") ?? [],
-    ).map((el) => tipHitbox(el));
-    const timerBtnRect = card
-      .shadowRoot!.querySelector<HTMLButtonElement>('[data-timer-kind="maintenance_pause"]')!
-      .getBoundingClientRect();
+    const ctxTips = Array.from(root.querySelectorAll<HTMLElement>(".kc-ctx-chips kc-tooltip")).map(
+      (el) => tipHitbox(el),
+    );
+    const timerBtnRect = requireShadow<HTMLButtonElement>(
+      card,
+      '[data-timer-kind="maintenance_pause"]',
+    ).getBoundingClientRect();
     expect(ctxTips.length).toBeGreaterThanOrEqual(2);
     for (const tipRect of ctxTips) {
       expect(rectsOverlap(tipRect, timerBtnRect)).toBe(false);
@@ -1052,7 +1152,7 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
           return targetsPayload;
         }
         if (msg.type === "recorder/statistics_during_period") {
-          const sid = (msg.statistic_ids as string[])[0];
+          const sid = readStringArrayProp(msg, "statistic_ids")[0] ?? "sensor.u1_vpd";
           const base = sid.includes("vpd") ? 1.15 : sid.includes("temp") ? 24.5 : 52.0;
           return {
             [sid]: [
@@ -1062,7 +1162,7 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
             ],
           };
         }
-        const eid = (msg.entity_ids as string[])[0];
+        const eid = readStringArrayProp(msg, "entity_ids")[0] ?? "sensor.u1_vpd";
         const base = eid.includes("vpd") ? 1.15 : eid.includes("temp") ? 24.5 : 52.0;
         return {
           [eid]: [
@@ -1075,24 +1175,41 @@ test("climate-chart-card keeps identical ha-card height across 3 metrics x 3 ran
     }).hass;
 
     await waitForShadow<SVGSVGElement>(card, "svg.cc-plot-svg");
-    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
     expect(getComputedStyle(haCard).overflowAnchor).toBe("none");
 
     const heights: number[] = [];
     const plotLefts: number[] = [];
     for (const metric of ["vpd", "temp", "rh"] as const) {
-      card.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-metric="${metric}"]`)!.click();
-      await nextFrame(card);
+      const metricBtn = requireShadow<HTMLButtonElement>(card, `button[data-metric="${metric}"]`);
+      metricBtn.click();
+      await waitForCondition(
+        card,
+        () =>
+          metricBtn.getAttribute("aria-selected") === "true" &&
+          requireShadowRoot(card).querySelector(".cc-chart-stage")?.getAttribute("aria-busy") ===
+            "false",
+        `metric ${metric} settled`,
+      );
       for (const range of ["6h", "24h", "7d"] as const) {
-        card.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-range="${range}"]`)!.click();
-        await nextFrame(card);
-        await nextFrame(card);
+        const rangeBtn = requireShadow<HTMLButtonElement>(card, `button[data-range="${range}"]`);
+        rangeBtn.click();
+        await waitForCondition(
+          card,
+          () =>
+            rangeBtn.getAttribute("aria-pressed") === "true" &&
+            requireShadowRoot(card).querySelector(".cc-chart-stage")?.getAttribute("aria-busy") ===
+              "false",
+          `metric ${metric} range ${range} settled`,
+        );
         heights.push(Math.round(haCard.getBoundingClientRect().height));
-        const plotEl = card.shadowRoot!.querySelector<HTMLElement>(".cc-plot-wrap");
-        if (plotEl) plotLefts.push(Math.round(plotEl.getBoundingClientRect().left));
+        const plotEl = requireShadow<HTMLElement>(card, ".cc-plot-wrap");
+        plotLefts.push(Math.round(plotEl.getBoundingClientRect().left));
         assertZeroOverflow(haCard);
       }
     }
+    expect(heights.length).toBe(9);
+    expect(plotLefts.length).toBe(9);
     expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
     expect(Math.max(...plotLefts) - Math.min(...plotLefts)).toBeLessThanOrEqual(1);
   } finally {
@@ -1118,10 +1235,12 @@ test("light-cycle-card snaps now cursor to device pixels with symmetric 4px halo
   try {
     card.hass = createMockHass({ payload }).hass;
     const cursor = await waitForShadow<HTMLElement>(card, ".lc-now-cursor");
-    await nextFrame(card);
-    await nextFrame(card);
+    await waitForCondition(
+      card,
+      () => cursor.style.left.endsWith("px"),
+      "now cursor pixel snapping via ResizeObserver",
+    );
 
-    expect(cursor.style.left.endsWith("px")).toBe(true);
     const leftVal = Number.parseFloat(cursor.style.left);
     const dpr = window.devicePixelRatio || 1;
     expect(Math.abs(Math.round(leftVal * dpr) - leftVal * dpr)).toBeLessThan(1e-4);
@@ -1210,24 +1329,34 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays hav
       },
     }).hass;
     await waitForShadow<SVGSVGElement>(chart, "svg.cc-plot-svg");
-    await nextFrame(chart);
-    const haCard = chart.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    await waitForCondition(
+      chart,
+      () =>
+        requireShadowRoot(chart).querySelector(".cc-chart-stage")?.getAttribute("aria-busy") ===
+        "false",
+      "initial VPD chart settled",
+    );
+    const haCard = requireShadow<HTMLElement>(chart, "ha-card");
     const vpdHeight = haCard.getBoundingClientRect().height;
     assertZeroOverflow(haCard);
 
-    chart.shadowRoot!.querySelector<HTMLButtonElement>('button[data-metric="temp"]')!.click();
+    requireShadow<HTMLButtonElement>(chart, 'button[data-metric="temp"]').click();
     await waitForShadow<SVGPathElement>(chart, "path.cc-spread-band");
-    const sensorsBtn = chart.shadowRoot!.querySelector<HTMLButtonElement>(
-      '[data-action="toggle-sensors"]',
-    )!;
+    await waitForCondition(
+      chart,
+      () =>
+        requireShadowRoot(chart).querySelector(".cc-chart-stage")?.getAttribute("aria-busy") ===
+        "false",
+      "temp multi-probe series settled",
+    );
+    const sensorsBtn = requireShadow<HTMLButtonElement>(chart, '[data-action="toggle-sensors"]');
     expect(sensorsBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-    await nextFrame(chart);
     expect(Math.abs(haCard.getBoundingClientRect().height - vpdHeight)).toBeLessThanOrEqual(2);
     assertZeroOverflow(haCard);
 
     sensorsBtn.click();
     await nextFrame(chart);
-    expect(chart.shadowRoot!.querySelectorAll("path.cc-probe-line").length).toBe(2);
+    expect(requireShadowRoot(chart).querySelectorAll("path.cc-probe-line").length).toBe(2);
     assertZeroOverflow(haCard);
 
     const act = new KrautControlActuatorsCard();
@@ -1255,7 +1384,7 @@ test("kraut-control-climate-chart-card & actuators-card multi-probe overlays hav
     }).hass;
     await waitForShadow<HTMLElement>(act, ".ac-sensors-section");
     await nextFrame(act);
-    assertZeroOverflow(act.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(act, "ha-card"));
   } finally {
     cleanup();
   }
@@ -1294,15 +1423,13 @@ test("kraut-control-light-cycle-card renders active lights-on shift banner, canc
   try {
     card.hass = hass;
     const banner = await waitForShadow<HTMLElement>(card, '[data-lights-on-shift="true"]');
-    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
     expect(banner.textContent).toContain("07:00");
     expect(banner.textContent).toContain("10:00");
     expect(banner.textContent).toContain("2/8");
     assertZeroOverflow(haCard);
 
-    const cancelBtn = card.shadowRoot!.querySelector<HTMLButtonElement>(
-      '[data-cancel-shift="true"]',
-    )!;
+    const cancelBtn = requireShadow<HTMLButtonElement>(card, '[data-cancel-shift="true"]');
     expect(cancelBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
     cancelBtn.click();
     await nextFrame(card);
@@ -1349,18 +1476,22 @@ test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without to
   try {
     card.hass = createMockHass({ language: "de", payload }).hass;
     const legendBtn = await waitForShadow<HTMLButtonElement>(card, "button.lc-legend-btn");
-    const haCard = card.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    const root = requireShadowRoot(card);
+    const haCard = requireShadow<HTMLElement>(card, "ha-card");
     await nextFrame(card);
     assertZeroOverflow(haCard);
 
     const legendBtnRect = legendBtn.getBoundingClientRect();
     expect(legendBtnRect.height).toBeGreaterThanOrEqual(24);
-    const adjTip = legendBtn.nextElementSibling as HTMLElement | null;
-    expect(adjTip?.tagName.toLowerCase()).toBe("kc-tooltip");
-    expect(tipHitbox(adjTip!).left).toBeGreaterThanOrEqual(legendBtnRect.right);
+    const adjTip = requireInstance(
+      legendBtn.nextElementSibling,
+      KrautControlTooltip,
+      "adjacent kc-tooltip",
+    );
+    expect(tipHitbox(adjTip).left).toBeGreaterThanOrEqual(legendBtnRect.right);
 
     const legendTipRects = Array.from(
-      card.shadowRoot!.querySelectorAll<HTMLElement>(".lc-legend kc-tooltip"),
+      root.querySelectorAll<HTMLElement>(".lc-legend kc-tooltip"),
     ).map((el) => tipHitbox(el));
     expect(legendTipRects.length).toBeGreaterThanOrEqual(3);
     for (let i = 0; i < legendTipRects.length; i++) {
@@ -1369,8 +1500,8 @@ test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without to
       }
     }
 
-    const barStage = card.shadowRoot!.querySelector<HTMLElement>(".lc-bar-stage")!;
-    const track = card.shadowRoot!.querySelector<HTMLElement>(".lc-now-track")!;
+    const barStage = requireShadow<HTMLElement>(card, ".lc-bar-stage");
+    const track = requireShadow<HTMLElement>(card, ".lc-now-track");
     const stageRect = barStage.getBoundingClientRect();
     for (const frac of [0.31, 0.69, 0.74]) {
       barStage.dispatchEvent(
@@ -1380,10 +1511,10 @@ test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without to
           bubbles: true,
         }),
       );
+      const tip = await waitForShadow<HTMLElement>(card, ".lc-scrub-tip");
+      // One paint frame after updated() ensures _syncScrubTipPosition's --lc-scrub-shift is applied.
       await nextFrame(card);
-      await nextFrame(card);
-      const tip = card.shadowRoot!.querySelector<HTMLElement>(".lc-scrub-tip")!;
-      const tags = card.shadowRoot!.querySelector<HTMLElement>(".lc-scrub-tip-tags")!;
+      const tags = requireShadow<HTMLElement>(card, ".lc-scrub-tip-tags");
       const trackRect = track.getBoundingClientRect();
       const tipRect = tip.getBoundingClientRect();
       expect(tipRect.left).toBeGreaterThanOrEqual(trackRect.left - 1);
@@ -1392,11 +1523,11 @@ test("kraut-control-light-cycle-card enforces >= 24px legend hitboxes without to
       assertZeroOverflow(haCard);
     }
 
-    const srLive = card.shadowRoot!.querySelector<HTMLElement>('[data-sr-live="true"]')!;
+    const srLive = requireShadow<HTMLElement>(card, '[data-sr-live="true"]');
     expect(srLive.textContent?.trim().length).toBeGreaterThan(0);
     haCard.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
     await nextFrame(card);
-    expect(card.shadowRoot!.querySelector(".lc-scrub-tip")).toBeNull();
+    expect(root.querySelector(".lc-scrub-tip")).toBeNull();
     expect(srLive.textContent?.trim()).toBe("");
   } finally {
     cleanup();
@@ -1449,12 +1580,12 @@ test("status, overview, and actuators cards render action hints with snooze and 
       statusCard,
       '[data-action-hint="open_window_dry"]',
     );
-    const statusHaCard = statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+    const statusHaCard = requireShadow<HTMLElement>(statusCard, "ha-card");
     expect(hintChip.classList.contains("is-warning")).toBe(true);
     expect(hintChip.textContent).toContain("Ventilate room to lower RH");
     assertZeroOverflow(statusHaCard);
 
-    hintChip.querySelector<HTMLButtonElement>('[data-action="snooze-hint"]')!.click();
+    requireQuery<HTMLButtonElement>(hintChip, '[data-action="snooze-hint"]').click();
     await nextFrame(statusCard);
     expect(statusMock.wsCalls).toContainEqual(
       expect.objectContaining({
@@ -1503,7 +1634,7 @@ test("status, overview, and actuators cards render action hints with snooze and 
       '[data-action-hint="open_window_dry"]',
     );
     expect(ovHint.textContent).toContain("Ventilate room to lower RH");
-    assertZeroOverflow(overviewCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(overviewCard, "ha-card"));
 
     actuatorsCard.hass = createMockHass({
       payload: makeActuatorsPayload({
@@ -1553,11 +1684,11 @@ test("status, overview, and actuators cards render action hints with snooze and 
     );
     expect(atCap.classList.contains("is-warning")).toBe(true);
     expect(
-      actuatorsCard.shadowRoot!.querySelector(
+      requireShadowRoot(actuatorsCard).querySelector(
         '.ac-capacity-wrap[data-capacity-state="idle_overshoot"]',
       ),
     ).not.toBeNull();
-    assertZeroOverflow(actuatorsCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(actuatorsCard, "ha-card"));
   } finally {
     mountedStatus.cleanup();
     mountedOverview.cleanup();
@@ -1623,25 +1754,31 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
       }),
     }).hass;
     const phasePill = await waitForShadow<HTMLElement>(overviewCard, ".ov-phase-pill");
-    const modePill = overviewCard.shadowRoot!.querySelector<HTMLElement>(".ov-mode-pill")!;
-    const prioPill = overviewCard
-      .shadowRoot!.querySelector<HTMLElement>("kc-priority-badge")!
-      .shadowRoot!.querySelector<HTMLElement>(".kc-prio")!;
+    const modePill = requireShadow<HTMLElement>(overviewCard, ".ov-mode-pill");
+    const prioHost = requireShadow<HTMLElement>(overviewCard, "kc-priority-badge");
+    const prioPill = requireShadow<HTMLElement>(prioHost, ".kc-prio");
     for (const pill of [phasePill, modePill, prioPill]) {
       expect(pill.getBoundingClientRect().height).toBeGreaterThan(0);
     }
 
     const kpiTiles = Array.from(
-      overviewCard.shadowRoot!.querySelectorAll<HTMLElement>(".kc-kpi-tile"),
+      requireShadowRoot(overviewCard).querySelectorAll<HTMLButtonElement>(".kc-kpi-tile"),
     );
-    expect(kpiTiles.length).toBeGreaterThanOrEqual(2);
-    const btnTile = kpiTiles.find((el) => el.tagName === "BUTTON");
-    expect(btnTile).toBeDefined();
-    if (btnTile) {
-      const btnCs = getComputedStyle(btnTile);
+    expect(kpiTiles.length).toBe(3);
+    const enabledTile = kpiTiles.find((el) => el.tagName === "BUTTON" && !el.disabled);
+    const disabledTile = kpiTiles.find((el) => el.tagName === "BUTTON" && el.disabled);
+    expect(enabledTile).toBeDefined();
+    expect(disabledTile).toBeDefined();
+    if (enabledTile && disabledTile) {
+      const btnCs = getComputedStyle(enabledTile);
       expect(btnCs.marginTop).toBe("0px");
       expect(btnCs.justifyContent).not.toBe("center");
       expect(btnCs.alignItems).toBe("stretch");
+      expect(
+        Math.abs(
+          enabledTile.getBoundingClientRect().height - disabledTile.getBoundingClientRect().height,
+        ),
+      ).toBeLessThanOrEqual(1);
     }
 
     navCard.hass = createMockHass({
@@ -1652,9 +1789,9 @@ test("shared pills, polymorphic KPI tiles, RTL logical styles, and prefers-reduc
     }).hass;
     const navBadge = await waitForShadow<HTMLElement>(navCard, ".nav-badge");
     expect(navBadge.getBoundingClientRect().height).toBeGreaterThan(0);
-    const navChevron = navCard.shadowRoot!.querySelector<HTMLElement>(".nav-chevron")!;
+    const navChevron = requireShadow<HTMLElement>(navCard, ".nav-chevron");
     expect(getComputedStyle(navChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
-    assertZeroOverflow(navCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(navCard, "ha-card"));
 
     await commands.setReducedMotion("reduce");
     try {
@@ -1750,12 +1887,14 @@ test("enriched status-card telemetry and compact run-card render with zero overf
         '[data-telemetry-block="true"]',
       );
       expect(telBlock.querySelectorAll(".st-act-chip").length).toBe(3);
-      for (const btn of Array.from(
+      const telButtons = Array.from(
         telBlock.querySelectorAll<HTMLButtonElement>("button.kc-chip, button.st-lung-row"),
-      )) {
+      );
+      expect(telButtons.length).toBeGreaterThanOrEqual(4);
+      for (const btn of telButtons) {
         expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       }
-      assertZeroOverflow(statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+      assertZeroOverflow(requireShadow<HTMLElement>(statusCard, "ha-card"));
 
       const compactCard = await waitForShadow<HTMLElement>(
         runCard,
@@ -1826,16 +1965,334 @@ test("enriched status-card and compact run-card mirror directional icons and kee
     }).hass;
 
     const lungChevron = await waitForShadow<HTMLElement>(statusCard, ".st-lung-chevron");
-    const alertArrow = statusCard.shadowRoot!.querySelector<HTMLElement>(".st-alert-affordance")!;
+    const alertArrow = requireShadow<HTMLElement>(statusCard, ".st-alert-affordance");
     expect(getComputedStyle(lungChevron).scale).toBe("-1 1");
     expect(getComputedStyle(alertArrow).scale).toBe("-1 1");
-    assertZeroOverflow(statusCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(statusCard, "ha-card"));
 
     const runHeadChevron = await waitForShadow<HTMLElement>(runCard, ".run-head-chevron");
     expect(getComputedStyle(runHeadChevron).transform).toBe("matrix(-1, 0, 0, 1, 0, 0)");
-    assertZeroOverflow(runCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!);
+    assertZeroOverflow(requireShadow<HTMLElement>(runCard, "ha-card"));
   } finally {
     mStatus.cleanup();
     mRun.cleanup();
+  }
+});
+
+test("overview, actuators, phase-tip, and light-cycle cards preserve RTL mirroring, LTR clock timeline, tooltip clearance, and zero overflow at 360px", async () => {
+  const overviewCard = new KrautControlOverviewCard();
+  overviewCard.setConfig({ growbox: "RTL Tent", navigation_path: "rtl_tent", language: "en" });
+  const mOverview = mountInWrapper(360, overviewCard);
+  mOverview.wrapper.dir = "rtl";
+
+  const actuatorsCard = new KrautControlActuatorsCard();
+  actuatorsCard.setConfig({ growbox: "RTL Tent", show_header: true, language: "en" });
+  const mActuators = mountInWrapper(360, actuatorsCard);
+  mActuators.wrapper.dir = "rtl";
+
+  const phaseTipCard = new KrautControlPhaseTipCard();
+  phaseTipCard.setConfig({ growbox: "RTL Tent", show_header: true, language: "en" });
+  const mPhaseTip = mountInWrapper(360, phaseTipCard);
+  mPhaseTip.wrapper.dir = "rtl";
+
+  const lightCycleCard = new KrautControlLightCycleCard();
+  lightCycleCard.setConfig({ growbox: "RTL Tent", show_header: true, language: "en" });
+  const mLightCycle = mountInWrapper(360, lightCycleCard);
+  mLightCycle.wrapper.dir = "rtl";
+
+  try {
+    overviewCard.hass = createMockHass({
+      payload: makeOverviewPayload({
+        growbox: "RTL Tent",
+        navigation_path: "rtl_tent",
+        alerts: [
+          {
+            kind: "lung_room_mold_risk",
+            severity: "error",
+            title: "Lung room mold risk",
+            detail: "Room RH above safe ceiling",
+            entity_id: "binary_sensor.rtl_room_mold",
+            navigation_path: "/kraut-control/lung-rooms",
+          },
+        ],
+        camera_entity_id: null,
+      }),
+    }).hass;
+
+    actuatorsCard.hass = createMockHass({
+      payload: makeActuatorsPayload({
+        growbox: "RTL Tent",
+        devices: [
+          makeActuatorDevice({
+            actuator_id: "fan.exhaust",
+            actual_label: "20%",
+            target_label: "55%",
+            is_converged: false,
+            reason_label: "Passive cooling active",
+          }),
+        ],
+      }),
+    }).hass;
+
+    phaseTipCard.hass = createMockHass({
+      payload: makePhaseTipPayload({
+        growbox: "RTL Tent",
+        field_guide_path: "/kraut-control/field-guide",
+        chapter_label: "Read full chapter: 06 – Flowering",
+        chapter_url: "https://example.invalid/ch06.md",
+      }),
+    }).hass;
+
+    lightCycleCard.hass = createMockHass({
+      payload: makeLightCyclePayload({
+        growbox: "RTL Tent",
+        quiet_hours_enabled: true,
+        dark_period_light_leak_guard: true,
+        server_local_minutes: 600,
+      }),
+    }).hass;
+
+    await waitForShadow(overviewCard, ".ov-kpi-grid");
+    const ovCard = requireShadow<HTMLElement>(overviewCard, "ha-card");
+    expect(getComputedStyle(ovCard).direction).toBe("rtl");
+    expect(
+      getComputedStyle(requireShadow(overviewCard, ".ov-chevron:not(.is-more-info)")).scale,
+    ).toBe("-1 1");
+    assertZeroOverflow(ovCard);
+
+    await waitForShadow(actuatorsCard, ".ac-arrow");
+    const acCard = requireShadow<HTMLElement>(actuatorsCard, "ha-card");
+    expect(getComputedStyle(acCard).direction).toBe("rtl");
+    expect(getComputedStyle(requireShadow(actuatorsCard, ".ac-arrow")).scale).toBe("-1 1");
+    assertZeroOverflow(acCard);
+
+    await waitForShadow(phaseTipCard, ".pt-guide-chev");
+    const ptCard = requireShadow<HTMLElement>(phaseTipCard, "ha-card");
+    expect(getComputedStyle(ptCard).direction).toBe("rtl");
+    expect(getComputedStyle(requireShadow(phaseTipCard, ".pt-guide-chev")).scale).toBe("-1 1");
+    expect(
+      getComputedStyle(
+        requireShadow(phaseTipCard, '.pt-chapter-tail ha-icon[icon="mdi:chevron-right"]'),
+      ).scale,
+    ).toBe("-1 1");
+    assertZeroOverflow(ptCard);
+
+    await waitForShadow(lightCycleCard, ".lc-bar-stage");
+    const lcCard = requireShadow<HTMLElement>(lightCycleCard, "ha-card");
+    expect(getComputedStyle(lcCard).direction).toBe("rtl");
+    // 24h timeline intentionally stays LTR inside RTL layouts so clock progression reads left-to-right.
+    expect(getComputedStyle(requireShadow(lightCycleCard, ".lc-bar-stage")).direction).toBe("ltr");
+    assertZeroOverflow(lcCard);
+    assertTooltipClearance("RTL light_cycle@360", lightCycleCard.shadowRoot, 3);
+  } finally {
+    mOverview.cleanup();
+    mActuators.cleanup();
+    mPhaseTip.cleanup();
+    mLightCycle.cleanup();
+  }
+});
+
+test("cockpit cards support keyboard roving tabs, keyboard scrubbing, and Escape focus restoration in Chromium", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const targetsPayload = makeClimateTargetsPayload({
+    growbox: "Kbd Tent",
+    server_now_utc: new Date(nowSec * 1000).toISOString(),
+  });
+  const chartCard = new KrautControlClimateChartCard();
+  chartCard.setConfig({ growbox: "Kbd Tent", default_metric: "vpd", default_range: "24h" });
+  const mChart = mountInWrapper(360, chartCard);
+
+  const lightCard = new KrautControlLightCycleCard();
+  lightCard.setConfig({ growbox: "Kbd Tent", show_header: false });
+  const mLight = mountInWrapper(360, lightCard);
+
+  const actCard = new KrautControlActuatorsCard();
+  actCard.setConfig({ growbox: "Kbd Tent", show_header: false });
+  const mAct = mountInWrapper(412, actCard);
+
+  try {
+    chartCard.hass = createMockHass({
+      states: {
+        "sensor.browser_tent_leaf_vpd": { state: "1.15" },
+        "sensor.browser_tent_temp": { state: "24.5" },
+        "sensor.browser_tent_rh": { state: "54.0" },
+      },
+      callWS: async (msg) => {
+        if (msg.type === "kraut_control/climate_targets") {
+          return targetsPayload;
+        }
+        const eid = readStringArrayProp(msg, "entity_ids")[0] ?? "sensor.browser_tent_leaf_vpd";
+        const base = eid.includes("temp") ? 24.5 : eid.includes("rh") ? 54.0 : 1.15;
+        return {
+          [eid]: [
+            { s: String(base - 0.2), lu: nowSec - 7200 },
+            { s: String(base - 0.1), lu: nowSec - 3600 },
+            { s: String(base), lu: nowSec - 60 },
+          ],
+        };
+      },
+    }).hass;
+
+    lightCard.hass = createMockHass({
+      payload: makeLightCyclePayload({
+        growbox: "Kbd Tent",
+        quiet_hours_enabled: true,
+        dark_period_light_leak_guard: true,
+        server_local_minutes: 600,
+      }),
+    }).hass;
+
+    actCard.hass = createMockHass({
+      payload: makeActuatorsPayload({
+        growbox: "Kbd Tent",
+        excluded_count: 1,
+        devices: [
+          makeActuatorDevice({
+            actuator_id: "fan.exhaust",
+            excluded: true,
+            excluded_until: "2026-12-18T14:00:00Z",
+            control_state: "excluded",
+            control_state_label: "Paused",
+          }),
+        ],
+      }),
+    }).hass;
+
+    // 1. Climate chart roving tablist + keyboard plot scrubbing
+    await waitForShadow<SVGSVGElement>(chartCard, "svg.cc-plot-svg");
+    const chartRoot = requireShadowRoot(chartCard);
+    const chartHaCard = requireShadow<HTMLElement>(chartCard, "ha-card");
+    const vpdTab = requireShadow<HTMLButtonElement>(chartCard, 'button[data-metric="vpd"]');
+    const tempTab = requireShadow<HTMLButtonElement>(chartCard, 'button[data-metric="temp"]');
+    vpdTab.focus();
+    expect(chartRoot.activeElement).toBe(vpdTab);
+    vpdTab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await waitForCondition(
+      chartCard,
+      () =>
+        tempTab.getAttribute("aria-selected") === "true" &&
+        chartRoot.querySelector(".cc-chart-stage")?.getAttribute("aria-busy") === "false",
+      "ArrowRight roving focus to temp tab",
+    );
+    expect(tempTab.getAttribute("tabindex")).toBe("0");
+    expect(vpdTab.getAttribute("tabindex")).toBe("-1");
+    expect(chartRoot.activeElement).toBe(tempTab);
+
+    tempTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    await waitForCondition(
+      chartCard,
+      () =>
+        vpdTab.getAttribute("aria-selected") === "true" &&
+        chartRoot.querySelector(".cc-chart-stage")?.getAttribute("aria-busy") === "false",
+      "Home roving focus back to vpd tab",
+    );
+    expect(chartRoot.activeElement).toBe(vpdTab);
+
+    const plotWrap = requireShadow<HTMLElement>(chartCard, ".cc-plot-wrap");
+    plotWrap.focus();
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    const chartTooltip = await waitForShadow<HTMLElement>(chartCard, ".cc-tooltip");
+    const ttRect = chartTooltip.getBoundingClientRect();
+    const chartRect = chartHaCard.getBoundingClientRect();
+    expect(ttRect.left).toBeGreaterThanOrEqual(chartRect.left - 1);
+    expect(ttRect.right).toBeLessThanOrEqual(chartRect.right + 1);
+    assertZeroOverflow(chartHaCard);
+    plotWrap.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(chartCard);
+    expect(chartRoot.querySelector(".cc-tooltip")).toBeNull();
+
+    // 2. Light cycle slider keyboard scrubbing + Escape dismiss
+    const slider = await waitForShadow<HTMLElement>(lightCard, '.lc-bar-stage[role="slider"]');
+    const lightRoot = requireShadowRoot(lightCard);
+    const lightTrack = requireShadow<HTMLElement>(lightCard, ".lc-now-track");
+    const srLive = requireShadow<HTMLElement>(lightCard, '[data-sr-live="true"]');
+    slider.focus();
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    const scrubTip = await waitForShadow<HTMLElement>(lightCard, ".lc-scrub-tip");
+    await nextFrame(lightCard);
+    expect(slider.getAttribute("aria-valuenow")).toBe("615");
+    expect(srLive.textContent?.trim().length).toBeGreaterThan(0);
+    const trackRect = lightTrack.getBoundingClientRect();
+    const scrubRect = scrubTip.getBoundingClientRect();
+    expect(scrubRect.left).toBeGreaterThanOrEqual(trackRect.left - 1);
+    expect(scrubRect.right).toBeLessThanOrEqual(trackRect.right + 1);
+    assertZeroOverflow(requireShadow<HTMLElement>(lightCard, "ha-card"));
+
+    slider.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }),
+    );
+    await nextFrame(lightCard);
+    expect(slider.getAttribute("aria-valuenow")).toBe("555");
+
+    slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextFrame(lightCard);
+    expect(lightRoot.querySelector(".lc-scrub-tip")).toBeNull();
+    expect(srLive.textContent?.trim()).toBe("");
+
+    // 3. Actuators pause menu Escape closes popover and restores focus to trigger
+    const extendBtn = await waitForShadow<HTMLButtonElement>(actCard, ".ac-extend-btn");
+    const actRoot = requireShadowRoot(actCard);
+    const actHaCard = requireShadow<HTMLElement>(actCard, "ha-card");
+    extendBtn.focus();
+    extendBtn.click();
+    const menuBtn = await waitForShadow<HTMLButtonElement>(actCard, ".ac-menu-btn");
+    expect(menuBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    assertZeroOverflow(actHaCard);
+    actHaCard.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await waitForCondition(
+      actCard,
+      () => actRoot.querySelector(".ac-menu-btn") === null && actRoot.activeElement === extendBtn,
+      "actuators menu Escape close and focus restoration",
+    );
+    expect(actRoot.activeElement).toBe(extendBtn);
+  } finally {
+    mChart.cleanup();
+    mLight.cleanup();
+    mAct.cleanup();
+  }
+});
+
+test("kc-tooltip supports keyboard focus open, Escape focus retention, and prefers-reduced-motion", async () => {
+  const host = document.createElement("div");
+  host.style.cssText = "position: fixed; top: 100px; left: 100px;";
+  host.innerHTML = `<kc-tooltip label="VPD" text="Vapor Pressure Deficit target band">VPD</kc-tooltip>`;
+  document.body.appendChild(host);
+
+  try {
+    const tip = requireInstance(
+      host.querySelector("kc-tooltip"),
+      KrautControlTooltip,
+      "kc-tooltip",
+    );
+    await nextFrame(tip);
+    const tipRoot = requireShadowRoot(tip);
+    const trigger = requireShadow<HTMLButtonElement>(tip, "button.kc-tip-btn");
+    const bubble = requireShadow<HTMLElement>(tip, "[role='tooltip']");
+
+    trigger.focus();
+    await nextFrame(tip);
+    expect(tipRoot.activeElement).toBe(trigger);
+    expect(bubble.classList.contains("is-open")).toBe(true);
+    const rect = bubble.getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(0);
+    expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }),
+    );
+    await nextFrame(tip);
+    expect(bubble.classList.contains("is-open")).toBe(false);
+    expect(tipRoot.activeElement).toBe(trigger);
+
+    await commands.setReducedMotion("reduce");
+    try {
+      expect(window.matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
+      expect(getComputedStyle(trigger).transitionDuration).toBe("0s");
+      expect(getComputedStyle(bubble).transitionDuration).toBe("0s");
+    } finally {
+      await commands.setReducedMotion("no-preference");
+    }
+  } finally {
+    host.remove();
   }
 });

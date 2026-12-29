@@ -156,19 +156,18 @@ def _irrigation_desc(key: str) -> KrautControlSubentryButtonDescription:
 
 
 def test_module_exports_and_description_metadata(hass: HomeAssistant) -> None:
-    """Expose sorted public symbols and preserve stable button keys, categories, and types."""
+    """Expose RUF022-sorted public symbols and preserve stable button keys and categories."""
     expected_exports = [
         "BUTTON_DESCRIPTIONS",
         "IRRIGATION_BUTTON_DESCRIPTIONS",
+        "PARALLEL_UPDATES",
         "KrautControlButton",
         "KrautControlButtonDescription",
         "KrautControlSubentryButton",
         "KrautControlSubentryButtonDescription",
-        "PARALLEL_UPDATES",
         "async_setup_entry",
     ]
     assert button_mod.__all__ == expected_exports
-    assert button_mod.__all__ == sorted(button_mod.__all__)
     assert PARALLEL_UPDATES == 0
 
     assert [d.key for d in BUTTON_DESCRIPTIONS] == [

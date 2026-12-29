@@ -5,9 +5,9 @@
 
 ## Checklist
 
-- [ ] Focused tests added or updated; full local check passes (see `AGENTS.md` → Setup & Quick Check)
-- [ ] Coverage stays `>= 98%`; changed snapshots were reviewed line by line
-- [ ] Strings added to `strings.json` + `translations/{en,de}.json` (and `locale/{en,de}.json` / `locale/field_guide/{en,de}.json` for runtime UI strings)
-- [ ] Files from the `AGENTS.md` Change Checklist updated (docs, Field Guide, JS fallback data, migrations, …)
+- [ ] Focused tests added or updated; local check passes (`make check`, or `make check-full` for UI/browser changes — see `AGENTS.md` → Setup & Quick Check)
+- [ ] Python coverage stays `>= 98%` (statement + branch); changed snapshots were reviewed line by line
+- [ ] UI strings updated under `custom_components/kraut_control/` (`strings.json` + `translations/de.json`; `locale/{en,de}.json` & `locale/field_guide/{en,de}.json` for runtime UI); `make i18n-sync` run for `translations/en.json` & card i18n (or `make sync` to also rebuild the bundle)
+- [ ] Files from the `AGENTS.md` Change Checklist updated (docs, Field Guide, TS fallback data, migrations, derived artifacts via `make sync`, …)
 - [ ] User-facing entry added under `## [Unreleased]` in `CHANGELOG.md`
-- [ ] No safety interlock weakened and flowering dark periods stay protected
+- [ ] No `P0`–`P4` safety interlock weakened and flowering dark periods stay protected

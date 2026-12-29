@@ -61,27 +61,33 @@ stress during flowering dark periods.
 
 - **Setup (Step 2):**
   1. Select the exhaust port's `0–10` level entity (`number.*_on_power_level`)
-     as **Exhaust fan or speed entity** and any `1..N` Cloudray circulation fan
-     `number.*_on_power_level` entities under **Canopy circulation fan(s)**.
-  2. **Automatic UIS mode discovery & same-device auto-grouping:** KrautControl
-     automatically discovers each port's sibling mode `select.*` entity (`On` /
-     `Off` / `Auto` / `VPD` / `Timer to On` / `Timer to Off` / `Cycle` /
-     `Schedule`) on the same Home Assistant device — matching both English and
-     German entity suffixes by stem or port number. Even if you select both a
-     fan's speed `number.*` and its mode `select.*` or same-device power
-     `switch.*` under **Canopy circulation fan(s)**, KrautControl auto-groups
-     them by port/stem into one physical actuator and suppresses duplicate
-     standalone controls. Explicit overrides under **Advanced: Exhaust
-     controller mode, power switch & wattage** or a **Device wiring** subentry
-     take priority when set.
-- **Cross-device wiring (`Device wiring` subentry):** If a fan, light, heater,
-  cooler, humidifier, dehumidifier, or irrigation pump is plugged into a
-  *separate* smart plug (`switch.*`) or third-party power meter (`sensor.*`),
-  add a **Device wiring** subentry under **Settings → Devices & services →
-  KrautControl** to attach `mode_select`, `power_switch` (not allowed on
-  `switch.*` primary controls), `power_sensor`, and an optional display name
-  directly to that physical actuator without creating an extra Home Assistant
-  device.
+     as **Exhaust fan or speed entity**, any `1..N` Cloudray circulation fan
+     `number.*_on_power_level` entities under **Canopy circulation fan(s)**,
+     and — if your LED runs on a UIS port — its `number.*_on_power_level`
+     entity as **Grow light or dimmer**.
+  2. **Automatic UIS mode discovery & same-device auto-grouping:** For any
+     `number.*` speed or dimmer port, KrautControl automatically discovers its
+     sibling mode `select.*` entity (`On` / `Off` / `Auto` / `VPD` / `Timer to
+     On` / `Timer to Off` / `Cycle` / `Schedule`) on the same Home Assistant
+     device — matching both English and German entity suffixes by stem or port
+     number (`AcInfinityUisAdapter`). Even if you select both a fan's speed
+     `number.*` and its mode `select.*` or same-device power `switch.*` under
+     **Canopy circulation fan(s)**, KrautControl auto-groups them by port/stem
+     into one physical actuator and suppresses duplicate standalone controls.
+     Explicit overrides under **Advanced: Grow-light controller mode & power
+     switch**, **Advanced: Exhaust controller mode, power switch & wattage**,
+     or a **Device wiring** subentry (`ModeGuardedAdapter` for non-`number.*`
+     entities) take priority when set.
+- **Cross-device wiring (`Device wiring` subentry):** If a growbox fan, light,
+  heater, cooler, humidifier, dehumidifier, or irrigation pump/valve is plugged
+  into a *separate* smart plug (`switch.*`) or third-party power meter
+  (`sensor.*`), add a **Device wiring** subentry under **Settings → Devices &
+  services → KrautControl** to attach at least one helper — `mode_select`,
+  `power_switch` (not allowed on `switch.*` primary controls), or
+  `power_sensor` — plus an optional display name directly to that physical
+  actuator without creating an extra Home Assistant device. *(Lung-Room
+  actuators use same-device power-sensor auto-discovery instead of **Device
+  wiring** subentries.)*
 - **Conflict guard:** If any UIS port (exhaust, circulation, or light) is
   running an autonomous `Auto` / `VPD` / `Timer` / `Cycle` / `Schedule` loop,
   KrautControl flags a mode conflict on that exact mode entity and provides a
@@ -97,21 +103,21 @@ stress during flowering dark periods.
 - **On/Off AC fan on a smart plug:** Works via `switch.*`, though continuous EC
   speed modulation gives much smoother Leaf-VPD stability and lower noise.
 - **Carbon-filter humidity protection:** Leave **Activated carbon filter
-  installed** enabled in Step 2 so tent exhaust stays below `68% RH` — above
+  installed** enabled in Step 2 to cap tent humidity at `68% RH` — above
   `~60–65% RH`, water vapor increasingly competes with odor compounds in
   activated carbon micropores and degrades adsorption (Rudisill et al., 1992;
   see [Chapter 00](./guide/en/00-planning-and-setup-basics.md#2-exhaust-fan--activated-carbon-filter)).
 - **Automatic power-loss protection:** If an actuator is controlled by a smart
-  plug that exposes a unique `device_class: power` sensor on the same Home
-  Assistant device (or matches by stem/port on a multi-channel device), or if
-  **Exhaust power sensor** is explicitly linked in Step 2 or via a **Device
-  wiring** subentry, KrautControl monitors commanded-on wattage with role-safe
-  thresholds (`< 0.5 W` after `60 s` for growbox exhaust/circulation and
-  Lung-Room ventilation fans so low-speed `1–3 W` EC fans never false-alarm;
-  `< 0.3 W` after `90 s` for thermostatic heaters/coolers and Lung-Room
-  appliances) and raises `device_fault` plus an auto-clearing Repair notice on
-  power loss (respecting `90 s` startup grace, manual holds, exclusions, and
-  shared power strips).
+  plug that exposes a unique `device_class: power` sensor (or Watt-unit sensor)
+  on the same Home Assistant device (or matches by stem/port on a multi-channel
+  device), or if **Exhaust power sensor** is explicitly linked in Step 2 or a
+  growbox actuator's power sensor is linked via a **Device wiring** subentry,
+  KrautControl monitors commanded-on wattage with role-safe thresholds (`< 0.5
+  W` after `60 s` for growbox exhaust/circulation and Lung-Room ventilation
+  fans so low-speed `1–3 W` EC fans never false-alarm; `< 0.3 W` after `90 s`
+  for thermostatic heaters/coolers and Lung-Room appliances) and raises
+  `device_fault` plus an auto-clearing Repair notice on power loss (respecting
+  `90 s` startup grace, manual holds, exclusions, and shared power strips).
 - **Bedroom setups:** Enable **Bedroom quiet hours** under **Configure →
   Control, quiet hours, expert offsets & dashboard** (and toggle it live via
   **Quiet-hours schedule** in **Settings** or on the Growbox device) to cap
@@ -128,23 +134,27 @@ stress during flowering dark periods.
 - **Simple appliance on a smart plug (`switch.*`):** Choose a model with a
   mechanical dial or **auto-restart after power loss** (electronic soft-touch
   units that boot into Standby when power returns will not start via a smart
-  plug). Set the appliance's physical dial to continuous or a low humidity
-  target — KrautControl handles hysteresis, compressor `180 s` min on/off cycle
-  guards, mutual humidifier/dehumidifier exclusion, and dehumidifier heat-trap
+  plug). Set the appliance's physical dial to continuous (or a **low** humidity
+  target on dehumidifiers / a **high** humidity target on humidifiers) —
+  KrautControl handles hysteresis, compressor `180 s` min on/off cycle guards,
+  mutual humidifier/dehumidifier exclusion, and dehumidifier heat-trap
   protection automatically.
-- **Empty / full tank detection:**
+- **Empty / full tank detection (tent appliances):**
   - If the humidifier or dehumidifier is controlled by a smart plug or native
     device that exposes a unique `device_class: power` sensor on the **same Home
     Assistant device**, KrautControl auto-discovers that wattage sensor
     automatically.
-  - If the wattage sensor belongs to a **separate** Home Assistant device (for
-    example a native `humidifier.*` plugged into a third-party smart plug or
-    power meter), link it via a **Device wiring** subentry under **Settings →
-    Devices & services → KrautControl** (**Dedicated power sensor**).
+  - For **tent** appliances whose wattage sensor belongs to a **separate** Home
+    Assistant device (for example a native `humidifier.*` plugged into a
+    third-party smart plug or power meter), link it via a **Device wiring**
+    subentry under **Settings → Devices & services → KrautControl** (**Dedicated
+    power sensor**).
   - If an active tent humidifier or dehumidifier on a non-shared power sensor
     draws `< 2.5 W` after a `90 s` warm-up, KrautControl turns it off to prevent
-    dry-running, flags `device_fault` (*Check appliance water tank*), and raises
-    an auto-clearing Repair notice.
+    dry-running, sets controller status to *Check appliance water tank*, flags
+    `device_fault`, and raises an auto-clearing Repair notice. *(Lung-Room
+    humidifiers and dehumidifiers with a same-device power sensor use the
+    `< 0.3 W` after `90 s` power-loss monitor from Section 3.)*
 
 ## 5. Room Ventilation / HRV (Meltem, Zehnder, Vallox, Brink)
 
@@ -152,7 +162,10 @@ stress during flowering dark periods.
   quick-mode presets `inactive`/`low`/`medium`/`high`/`intensive`), `fan.*`, or
   `number.*` entity as **Room ventilation (fan, speed number, or preset
   select)**. For dual-fan units with an independent extract channel, also link
-  **Secondary room extract fan**.
+  **Secondary room extract fan** (`fan.*`). On Meltem `select.*` units,
+  `inactive` returns control to Individual mode rather than `0 m³/h`, so
+  humidification throttling automatically holds the lowest active preset
+  (`low`) instead of switching to `inactive`.
 - **Heat/moisture recovery & odor negative pressure:** Choose **Heat/moisture
   recovery type** (`none`, `heat_recovery` HRV `~88%` heat / `0%` moisture, or
   `enthalpy` ERV `~82%` heat / `~58%` moisture) and enable **HRV/ERV summer
@@ -171,9 +184,13 @@ stress during flowering dark periods.
   and keep shading covers stationary overnight — while `P1` room mold alerts
   still override up to `100%`.
 - **Standby behavior:** Choose **Release control (house automation resumes)**
-  (default — stops sending commands when all sharing tents enter Standby) or
-  **Apply baseline ventilation state** (opens a follow-up step to pick a real
-  preset such as Meltem `low`, or a `0–100%` standby speed).
+  (default — restores any active pre-override ventilation snapshot once when
+  all sharing tents enter Standby and then stops sending commands) or **Apply
+  baseline ventilation state** (opens a follow-up step to pick a real preset
+  such as Meltem `low` for `select.*` / preset `fan.*`, or a `0–100%` standby
+  speed for percentage `fan.*` / `number.*`). During active runs, short-term
+  ventilation overrides also snapshot and restore prior state automatically once
+  demand clears (unless you take manual control).
 
 ## 6. Native Home Assistant & `go2rtc` Tent Cameras
 
@@ -183,9 +200,10 @@ stress during flowering dark periods.
   extra)** to add up to 3 labeled secondary angles (up to `4` cameras per
   growbox). Switch **Dashboard camera view mode** to **Live stream** (`live`) to
   use Home Assistant's built-in WebRTC/`go2rtc` streaming directly inside
-  `custom:kraut-control-camera-card` (with multi-camera tabs, flowering
-  dark-period protection, recent photo strip, 7-day compare, and timelapse
-  playback) — no third-party Marketplace camera card required.
+  `custom:kraut-control-camera-card` for `camera.*` entities (`image.*` entities
+  display snapshots only) — with multi-camera tabs, flowering dark-period
+  protection, recent photo strip, 7-day compare, and timelapse playback, and no
+  third-party Marketplace camera card required.
 - **RTSP / `go2rtc` cameras (live view + daily snapshots + timelapse + AI Grow
   Check):** Add a Home Assistant **Generic Camera** integration entry with Still
   Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` (or
@@ -209,12 +227,42 @@ stress during flowering dark periods.
   `device_class: temperature` or `device_class: humidity` (e.g. Aqara, Sonoff,
   SwitchBot, Govee, Ruuvi, SHT4x via ESPHome). Hang your primary probe at
   **canopy height**, shaded from direct LED radiation and away from intake vents
-  or humidifier mist plumes. Link `2–3` sensors for automatic fusion, vertical
-  stratification detection, and median outlier rejection (`≥ 3` co-located
-  probes reject single-probe outliers automatically; `2` probes flag wide
-  disagreement via `sensor_degraded`), and assign physical roles under
-  **Configure → Sensor placement**.
+  or humidifier mist plumes. Link `2–3` sensors for automatic fusion and median
+  outlier rejection (`≥ 3` co-located probes reject single-probe outliers
+  automatically); for tent probes, `2` co-located probes flag wide disagreement
+  via `sensor_degraded`, and assigning physical roles under **Configure → Sensor
+  placement** enables vertical stratification detection.
 - **Curing containers (jars / Grove Bags):** Compact BLE hygrometers (Govee
   H5074/H5075, Xiaomi LYWSD03MMC via BTHome, SwitchBot Meter) paired through a
   nearby Home Assistant Bluetooth adapter or ESPHome Bluetooth Proxy and
   attached as **Curing container** subentries.
+
+## 8. Heaters, Coolers, Radiator TRVs, Shading Covers & Irrigation Valves
+
+- **Tent heaters & coolers (Step 3):** Select a `climate.*` or `switch.*` entity
+  as **Tent heater / heat mat**, and a `climate.*`, `switch.*`, or `fan.*`
+  entity as **Tent cooler / AC**. A single dual-mode `climate.*` heat pump or
+  split AC can be assigned to both **Tent heater / heat mat** and **Tent cooler
+  / AC**; `180 s` min on/off cycle guards prevent rapid mode flipping.
+- **Room heaters, split ACs & radiator TRVs (`ClimateActuatorAdapter`):** **Room
+  heater / AC** in a **Lung Room** subentry requires a `climate.*` entity so
+  KrautControl can read its `hvac_modes` (`heat` / `cool` / `dry` / `off`)
+  automatically (a split AC with `dry` mode can also serve as **Room
+  dehumidifier**). Radiator TRVs and thermostats that lack `HVACMode.OFF` are
+  idled safely via automatic temperature setbacks (`15 °C` in `heat` mode,
+  `30 °C` in `cool` mode — clamped to the entity's `min_temp`/`max_temp` and
+  converted automatically on Fahrenheit installations).
+- **Window shading covers (`CoverActuatorAdapter`):** Link `cover.*` shutters or
+  blinds under **Lung Room → Room climate appliances & shading → Window shading
+  cover(s)** together with an **Outdoor weather or reference sensor** (`≥ 24 °C`
+  outdoor gate). During hot-day cooling demand, KrautControl lowers covers to
+  `85%` shading (`15%` open position when `SET_POSITION` is supported, or
+  `close_cover` on binary shutters), re-opens them once cooling ends, and keeps
+  them stationary during **Lung Room quiet hours**.
+- **Irrigation pumps & solenoid valves (`ValveActuatorAdapter` /
+  `SwitchActuatorAdapter`):** In an **Irrigation zone** subentry, assign a
+  dedicated `switch.*` pump or `valve.*` solenoid/motorized valve per zone (`0 s`
+  write-rate-limit guard for crisp short pulses, supporting both binary
+  open/close and proportional `SET_POSITION` valves). Link a **Pump power
+  sensor** for `< 3 W` after `5 s` dry-run lockout and run-energy tracking. See
+  [Irrigation Guide](./IRRIGATION.md).

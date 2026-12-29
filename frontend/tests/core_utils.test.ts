@@ -1,4 +1,4 @@
-import { render } from "lit";
+import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildStandardWsParams,
@@ -27,6 +27,7 @@ import { NAV_CARD_I18N } from "../src/generated/i18n/nav_card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import { escapeHtml, isSafeHttpUrl } from "../src/markdown.ts";
 import { defineElementOnce, registerCustomCard } from "../src/registry.ts";
+import { writeTextToClipboard } from "../src/shared/clipboard.ts";
 import {
   formatClimateContext,
   formatCompactDecimal,
@@ -45,8 +46,21 @@ import {
   resolveAlertMeta,
   resolveStatusSubtitle,
   resolveStatusTimerMeta,
+  type StatusTimerKind,
 } from "../src/shared/status.ts";
-import type { CustomCardRegistration, HomeAssistant } from "../src/types.ts";
+import type { CustomCardRegistration, HomeAssistant, OverviewAlertKind } from "../src/types.ts";
+
+function restoreOwnProperty(
+  target: object,
+  key: PropertyKey,
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor) {
+    Object.defineProperty(target, key, descriptor);
+  } else {
+    Reflect.deleteProperty(target, key);
+  }
+}
 
 describe("registry helpers", () => {
   afterEach(() => {
@@ -72,18 +86,20 @@ describe("registry helpers", () => {
   });
 
   it("initializes window.customCards, adds unique entries, and deduplicates by type", () => {
-    const prevCards = window.customCards;
+    const prevCardsDesc = Object.getOwnPropertyDescriptor(window, "customCards");
     const readCards = (): CustomCardRegistration[] | undefined => window.customCards;
     try {
-      window.customCards = undefined;
+      Reflect.deleteProperty(window, "customCards");
 
-      registerCustomCard({
+      const firstCard: CustomCardRegistration = {
         type: "kc-test-card-a",
         name: "Test Card A",
         description: "First card",
-      });
+      };
+      registerCustomCard(firstCard);
       expect(readCards()).toHaveLength(1);
       expect(readCards()?.[0].type).toBe("kc-test-card-a");
+      expect(readCards()?.[0]).not.toBe(firstCard);
 
       registerCustomCard({
         type: "kc-test-card-a",
@@ -102,7 +118,29 @@ describe("registry helpers", () => {
       expect(readCards()).toHaveLength(2);
       expect(readCards()?.[1].type).toBe("kc-test-card-b");
     } finally {
-      window.customCards = prevCards;
+      restoreOwnProperty(window, "customCards", prevCardsDesc);
+    }
+  });
+
+  it("skips blank card types and prunes pre-existing duplicates in window.customCards", () => {
+    const prevCardsDesc = Object.getOwnPropertyDescriptor(window, "customCards");
+    try {
+      window.customCards = [
+        { type: "kc-dup-card", name: "Keep First", description: "Original" },
+        { type: "kc-other-card", name: "Other", description: "Unrelated" },
+        { type: "kc-dup-card", name: "Drop Second", description: "Duplicate" },
+      ];
+
+      registerCustomCard({ type: "   ", name: "Blank", description: "Ignored" });
+      expect(window.customCards).toHaveLength(3);
+
+      registerCustomCard({ type: "kc-dup-card", name: "New", description: "Ignored" });
+      expect(window.customCards.map((c) => `${c.type}:${c.name}`)).toEqual([
+        "kc-dup-card:Keep First",
+        "kc-other-card:Other",
+      ]);
+    } finally {
+      restoreOwnProperty(window, "customCards", prevCardsDesc);
     }
   });
 
@@ -133,7 +171,8 @@ describe("cards/shared utilities", () => {
       callWS: async () => ({}) as never,
     };
 
-    expect(resolveCardLang(hassWithLocale, "en-GB")).toBe("en-GB");
+    expect(resolveCardLang(hassWithLocale, "  en-GB  ")).toBe("en-GB");
+    expect(resolveCardLang(hassWithLocale, "   ")).toBe("de-DE");
     expect(resolveCardLang(hassWithLocale)).toBe("de-DE");
     expect(resolveCardLang(hassWithLangOnly)).toBe("de_AT");
     expect(resolveCardLang(hassEmpty)).toBe("en");
@@ -155,31 +194,62 @@ describe("cards/shared utilities", () => {
   });
 
   it("calls HA services via callService/callWS and throws localized DE/EN errors when transport is missing", async () => {
-    const directCalls: Array<{ domain: string; service: string; data?: Record<string, unknown> }> =
-      [];
-    await callHaService(
-      {
-        callService: async (domain, service, data) => {
-          directCalls.push({ domain, service, data });
-        },
-        callWS: async () => ({}) as never,
+    const directCalls: Array<{
+      domain: string;
+      service: string;
+      data?: Record<string, unknown>;
+      target?: Record<string, unknown>;
+      argCount: number;
+    }> = [];
+    const directHass: HomeAssistant = {
+      callService: async (domain, service, data, target) => {
+        directCalls.push({
+          domain,
+          service,
+          data,
+          target,
+          argCount: target !== undefined ? 4 : 3,
+        });
       },
+      callWS: async () => ({}) as never,
+    };
+    await callHaService(directHass, "kraut_control", "resume_autopilot", {
+      entity_id: "sensor.box",
+    });
+    await callHaService(
+      directHass,
       "kraut_control",
-      "resume_autopilot",
+      "pause",
+      { duration_min: 15 },
       { entity_id: "sensor.box" },
     );
     expect(directCalls).toEqual([
-      { domain: "kraut_control", service: "resume_autopilot", data: { entity_id: "sensor.box" } },
+      {
+        domain: "kraut_control",
+        service: "resume_autopilot",
+        data: { entity_id: "sensor.box" },
+        target: undefined,
+        argCount: 3,
+      },
+      {
+        domain: "kraut_control",
+        service: "pause",
+        data: { duration_min: 15 },
+        target: { entity_id: "sensor.box" },
+        argCount: 4,
+      },
     ]);
 
     const wsCalls: Array<Record<string, unknown>> = [];
-    await callHaService(
-      {
-        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-          wsCalls.push(msg);
-          return {} as T;
-        },
+    const wsHass: HomeAssistant = {
+      callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+        wsCalls.push(msg);
+        return {} as T;
       },
+    };
+    await callHaService(wsHass, "kraut_control", "resume_autopilot");
+    await callHaService(
+      wsHass,
       "kraut_control",
       "pause",
       { duration_min: 30 },
@@ -189,11 +259,18 @@ describe("cards/shared utilities", () => {
       {
         type: "call_service",
         domain: "kraut_control",
+        service: "resume_autopilot",
+        service_data: {},
+      },
+      {
+        type: "call_service",
+        domain: "kraut_control",
         service: "pause",
         service_data: { duration_min: 30 },
         target: { entity_id: "sensor.box" },
       },
     ]);
+    expect("target" in wsCalls[0]).toBe(false);
 
     await expect(callHaService({} as HomeAssistant, "kraut_control", "pause")).rejects.toThrow(
       "Home Assistant service transport unavailable.",
@@ -209,11 +286,18 @@ describe("cards/shared utilities", () => {
     ).rejects.toThrow("Home-Assistant-Diensttransport nicht verfügbar.");
   });
 
-  it("safely unrefs Node timers and ignores browser/null handles", () => {
+  it("safely unrefs Node timers and ignores browser, null, and throwing handles", () => {
     const unref = vi.fn();
     unrefTimer({ unref });
     expect(unref).toHaveBeenCalledTimes(1);
 
+    expect(() =>
+      unrefTimer({
+        unref() {
+          throw new Error("unref unavailable");
+        },
+      }),
+    ).not.toThrow();
     expect(() => unrefTimer(42)).not.toThrow();
     expect(() => unrefTimer(null)).not.toThrow();
     expect(() => unrefTimer(undefined)).not.toThrow();
@@ -222,17 +306,21 @@ describe("cards/shared utilities", () => {
 
   it("quantizes finite numeric power states to 0.5 W buckets and preserves non-numeric states", () => {
     expect(quantizePowerState(undefined)).toBe("");
+    expect(quantizePowerState("")).toBe("");
+    expect(quantizePowerState("   ")).toBe("");
     expect(quantizePowerState("0")).toBe("0");
+    expect(quantizePowerState("-0.1")).toBe("0");
     expect(quantizePowerState("10.2")).toBe("10");
-    expect(quantizePowerState("10.26")).toBe("10.5");
+    expect(quantizePowerState(" 10.26 ")).toBe("10.5");
     expect(quantizePowerState("10.74")).toBe("10.5");
     expect(quantizePowerState("10.76")).toBe("11");
     expect(quantizePowerState("unavailable")).toBe("unavailable");
     expect(quantizePowerState("unknown")).toBe("unknown");
+    expect(quantizePowerState("NaN")).toBe("NaN");
     expect(quantizePowerState("Infinity")).toBe("Infinity");
   });
 
-  it("dispatches hass-more-info events and skips empty entity IDs", () => {
+  it("dispatches hass-more-info events, trims entity IDs, and skips blank/nullish IDs", () => {
     const host = document.createElement("div");
     const received: Array<{ entityId: string; bubbles: boolean; composed: boolean }> = [];
     host.addEventListener("hass-more-info", (ev: Event) => {
@@ -245,9 +333,12 @@ describe("cards/shared utilities", () => {
     });
 
     dispatchMoreInfo(host, "");
+    dispatchMoreInfo(host, "   ");
+    dispatchMoreInfo(host, null);
+    dispatchMoreInfo(host, undefined);
     expect(received).toHaveLength(0);
 
-    dispatchMoreInfo(host, "sensor.kraut_tent_vpd");
+    dispatchMoreInfo(host, " sensor.kraut_tent_vpd ");
     expect(received).toEqual([
       {
         entityId: "sensor.kraut_tent_vpd",
@@ -267,6 +358,8 @@ describe("cards/shared utilities", () => {
     expect(tCard(CLIMATE_CHART_I18N, "de-DE", "empty_growbox")).toBe("Keine Growbox gefunden.");
     expect(tCard(CLIMATE_CHART_I18N, "en", "empty_growbox")).toBe("No growbox found.");
     expect(tCard(NAV_CARD_I18N, "de", "day_count", { count: 14 })).toBe("Tag 14");
+    expect(tCard(NAV_CARD_I18N, "en", "day_count", { count: "$& {count}" })).toBe("Day $& {count}");
+    expect(tCard(NAV_CARD_I18N, "en", "day_count", {})).toBe("Day {count}");
 
     // Returns the generated readonly catalog directly with zero copying
     const baseDe = resolveCardLabels(CLIMATE_CHART_I18N, "de");
@@ -277,14 +370,17 @@ describe("cards/shared utilities", () => {
   it("formats compact decimals, durations, and Intl locales cleanly", () => {
     expect(formatCompactDecimal(-0.0001, 1, "en")).toBe("0");
     expect(formatCompactDecimal(-0.0001, 2, "de")).toBe("0");
+    expect(formatCompactDecimal(-1.5, 2, "en")).toBe("−1.5");
     expect(formatCompactDecimal(24.999, 1, "en")).toBe("25");
     expect(formatCompactDecimal(1.2, 3, "de")).toBe("1,2");
     expect(formatCompactDecimal(1.0, 2, "en")).toBe("1");
     expect(formatCompactDecimal(1.25, 2, "de")).toBe("1,25");
     expect(formatCompactDecimal(Number.NaN, 1, "en")).toBe("—");
     expect(formatDecimal(12.4, 1, "de")).toBe("12,4");
+    expect(formatDecimal(-12.4, 1, "de")).toBe("−12,4");
     expect(formatPercent(54, 0, "en")).toBe("54%");
     expect(formatPercent(54, 0, "de")).toBe("54\u00a0%");
+    expect(formatPercent(Number.NaN, 0, "en")).toBe("—");
 
     expect(resolveIntlLocale("de")).toBe("de-DE");
     expect(resolveIntlLocale("de-AT")).toBe("de-AT");
@@ -299,17 +395,26 @@ describe("cards/shared utilities", () => {
     expect(formatInteger(1400, "en-US")).toBe("1,400");
     expect(formatInteger(1400, "de-DE")).toBe("1.400");
     expect(formatInteger(1400, "invalid___locale")).toBe("1,400");
+    expect(formatInteger(null, "en-US")).toBe("—");
     expect(formatNumberIntl(1400, { maximumFractionDigits: 0 }, "de-invalid___tag")).toBe("1.400");
-    const sampleDate = Date.parse("2026-06-14T18:30:00.000Z");
+    expect(formatNumberIntl(-1400, { maximumFractionDigits: 0 }, "en-US")).toBe("−1,400");
     expect(
-      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "en-US").length,
-    ).toBeGreaterThan(0);
-    expect(formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "de-invalid___tag")).toBe(
-      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "de-DE"),
-    );
-    expect(formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "invalid___locale")).toBe(
-      formatDateTime(sampleDate, { month: "short", day: "2-digit" }, "en-GB"),
-    );
+      formatNumberIntl(-0.001, { minimumFractionDigits: 2, maximumFractionDigits: 2 }, "en-US"),
+    ).toBe("0.00");
+
+    // Pin timeZone: "UTC" so formatted calendar dates stay deterministic across host timezones.
+    const sampleDate = Date.parse("2026-06-14T18:30:00.000Z");
+    const utcDateOpts: Intl.DateTimeFormatOptions = {
+      month: "short",
+      day: "2-digit",
+      timeZone: "UTC",
+    };
+    expect(formatDateTime(sampleDate, utcDateOpts, "en-US")).toBe("Jun 14");
+    expect(formatDateTime(sampleDate, utcDateOpts, "de-DE")).toBe("14. Juni");
+    expect(formatDateTime(sampleDate, utcDateOpts, "en-GB")).toBe("14 Jun");
+    expect(formatDateTime(sampleDate, utcDateOpts, "de-invalid___tag")).toBe("14. Juni");
+    expect(formatDateTime(sampleDate, utcDateOpts, "invalid___locale")).toBe("14 Jun");
+    expect(formatDateTime(Number.NaN, utcDateOpts, "en-US")).toBe("—");
 
     expect(formatDuration(18 * 60, "en", { style: "spaced", includeDays: true })).toBe("18 min");
     expect(formatDuration(102 * 60, "de", { style: "spaced", includeDays: true })).toBe(
@@ -324,6 +429,7 @@ describe("cards/shared utilities", () => {
     expect(formatDuration(1840, "de", { style: "compact", includeSeconds: true })).toBe(
       "30\u00a0Min. 40\u00a0s",
     );
+    expect(formatDuration(-5, "en", { style: "compact", includeSeconds: true })).toBe("0 s");
     expect(formatDuration(Number.NaN, "en", { style: "compact", includeSeconds: true })).toBe(
       "0 s",
     );
@@ -337,17 +443,25 @@ describe("URL safety and native dialog lightbox helpers", () => {
     expect(isSafeHttpUrl("  https://example.com/trimmed  ")).toBe(true);
     expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeHttpUrl("data:text/html,<script>1</script>")).toBe(false);
+    expect(isSafeHttpUrl("https://user:pass@example.com/path")).toBe(false);
+    expect(isSafeHttpUrl("https://example.com\\path")).toBe(false);
+    expect(isSafeHttpUrl("//example.com/protocol-relative")).toBe(false);
+    expect(isSafeHttpUrl("https://example.com/a\nb")).toBe(false);
     expect(isSafeHttpUrl("https://example.com/with space")).toBe(false);
     expect(isSafeHttpUrl('https://example.com/"quote')).toBe(false);
     expect(isSafeHttpUrl("https://example.com/'single")).toBe(false);
     expect(isSafeHttpUrl("https://example.com/<tag>")).toBe(false);
     expect(isSafeHttpUrl("")).toBe(false);
+    expect(isSafeHttpUrl(null)).toBe(false);
+    expect(isSafeHttpUrl(undefined)).toBe(false);
   });
 
-  it("syncNativeDialogModal uses showModal when available and falls back to open attribute", () => {
+  it("syncNativeDialogModal uses showModal, defers disconnected refs, and falls back to open attribute", async () => {
     syncNativeDialogModal(undefined);
     const dlg = document.createElement("dialog");
     document.body.appendChild(dlg);
+    const deferredDlg = document.createElement("dialog");
+    const noShowModalDlg = document.createElement("dialog");
     try {
       let showCalls = 0;
       dlg.showModal = () => {
@@ -370,8 +484,28 @@ describe("URL safety and native dialog lightbox helpers", () => {
       };
       syncNativeDialogModal(dlg);
       expect(dlg.hasAttribute("open")).toBe(true);
+
+      // Disconnected dialog defers showModal to microtask so Lit ref() fires after DOM insertion
+      let deferredCalls = 0;
+      deferredDlg.showModal = () => {
+        deferredCalls += 1;
+        deferredDlg.setAttribute("open", "");
+      };
+      syncNativeDialogModal(deferredDlg);
+      expect(deferredCalls).toBe(0);
+      document.body.appendChild(deferredDlg);
+      await Promise.resolve();
+      expect(deferredCalls).toBe(1);
+      expect(deferredDlg.hasAttribute("open")).toBe(true);
+
+      // Fallback when showModal is absent (e.g. jsdom)
+      Object.defineProperty(noShowModalDlg, "showModal", { configurable: true, value: undefined });
+      syncNativeDialogModal(noShowModalDlg);
+      expect(noShowModalDlg.hasAttribute("open")).toBe(true);
     } finally {
       dlg.remove();
+      deferredDlg.remove();
+      noShowModalDlg.remove();
     }
   });
 
@@ -382,15 +516,28 @@ describe("URL safety and native dialog lightbox helpers", () => {
     root.appendChild(dlg);
     document.body.appendChild(host);
     try {
+      // Null dialog and non-Tab keys are ignored without preventing default
+      const nullDlgTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+      trapDialogFocus(root, null, nullDlgTab);
+      expect(nullDlgTab.defaultPrevented).toBe(false);
+
+      const nonTab = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+      trapDialogFocus(root, dlg, nonTab);
+      expect(nonTab.defaultPrevented).toBe(false);
+
       // Empty dialog still prevents Tab escape
       const emptyTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
       trapDialogFocus(root, dlg, emptyTab);
       expect(emptyTab.defaultPrevented).toBe(true);
 
-      // Single focusable element keeps focus pinned inside dialog
+      // Single focusable element keeps focus pinned inside dialog (disabled/tabindex=-1 skipped)
       const onlyBtn = document.createElement("button");
       onlyBtn.textContent = "Close";
-      dlg.appendChild(onlyBtn);
+      const disabledBtn = document.createElement("button");
+      disabledBtn.disabled = true;
+      const negTabBtn = document.createElement("button");
+      negTabBtn.tabIndex = -1;
+      dlg.append(onlyBtn, disabledBtn, negTabBtn);
       onlyBtn.focus();
       const singleTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
       trapDialogFocus(root, dlg, singleTab);
@@ -424,11 +571,11 @@ describe("URL safety and native dialog lightbox helpers", () => {
 });
 
 describe("writeTextToClipboard", () => {
-  it("uses navigator.clipboard when available and covers execCommand fallback and failure guards", async () => {
-    const { writeTextToClipboard } = await import("../src/shared/clipboard.ts");
+  it("uses navigator.clipboard when available and falls back to execCommand with focus restoration", async () => {
     const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
-    const origExec = (document as unknown as Record<string, unknown>).execCommand;
-    const origBody = Object.getOwnPropertyDescriptor(document, "body");
+    const origExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const triggerBtn = document.createElement("button");
+    document.body.appendChild(triggerBtn);
     try {
       // 1. Primary Async Clipboard API path
       const written: string[] = [];
@@ -443,48 +590,84 @@ describe("writeTextToClipboard", () => {
       expect(await writeTextToClipboard("hello")).toBe(true);
       expect(written).toEqual(["hello"]);
 
-      // 2. Missing clipboard falls back to execCommand; missing execCommand returns false
+      // 2. Rejected Async Clipboard falls back to execCommand("copy"), cleans up textarea, and restores focus
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async () => {
+            throw new Error("permission denied");
+          },
+        },
+      });
+      const copied: string[] = [];
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: (cmd: string) => {
+          const ta = document.querySelector("textarea");
+          copied.push(`${cmd}:${ta?.value ?? ""}`);
+          return true;
+        },
+      });
+      triggerBtn.focus();
+      expect(document.activeElement).toBe(triggerBtn);
+
+      expect(await writeTextToClipboard("fallback-copy")).toBe(true);
+      expect(copied).toEqual(["copy:fallback-copy"]);
+      expect(document.querySelectorAll("textarea")).toHaveLength(0);
+      expect(document.activeElement).toBe(triggerBtn);
+    } finally {
+      triggerBtn.remove();
+      restoreOwnProperty(navigator, "clipboard", origClipboard);
+      restoreOwnProperty(document, "execCommand", origExec);
+    }
+  });
+
+  it("handles missing execCommand, failed/throwing execCommand, and null document.body safely", async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const origExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const origBody = Object.getOwnPropertyDescriptor(document, "body");
+    try {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
-      (document as unknown as Record<string, unknown>).execCommand = undefined;
+
+      // 1. Missing execCommand returns false
+      Object.defineProperty(document, "execCommand", { configurable: true, value: undefined });
       expect(await writeTextToClipboard("no-exec")).toBe(false);
 
+      // 2. execCommand returning false cleans up the temporary textarea
+      Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+      expect(await writeTextToClipboard("declined")).toBe(false);
+      expect(document.querySelectorAll("textarea")).toHaveLength(0);
+
       // 3. Throwing execCommand returns false and cleans up the temporary textarea
-      (document as unknown as Record<string, unknown>).execCommand = () => {
-        throw new Error("copy blocked");
-      };
+      Object.defineProperty(document, "execCommand", {
+        configurable: true,
+        value: () => {
+          throw new Error("copy blocked");
+        },
+      });
       expect(await writeTextToClipboard("throws")).toBe(false);
-      expect(document.querySelectorAll("textarea").length).toBe(0);
+      expect(document.querySelectorAll("textarea")).toHaveLength(0);
 
       // 4. Null document.body returns false safely
-      (document as unknown as Record<string, unknown>).execCommand = () => true;
+      Object.defineProperty(document, "execCommand", { configurable: true, value: () => true });
       Object.defineProperty(document, "body", { configurable: true, value: null });
       expect(await writeTextToClipboard("no-body")).toBe(false);
     } finally {
-      if (origBody) {
-        Object.defineProperty(document, "body", origBody);
-      } else {
-        delete (document as unknown as Record<string, unknown>).body;
-      }
-      if (origClipboard) {
-        Object.defineProperty(navigator, "clipboard", origClipboard);
-      } else {
-        delete (navigator as unknown as Record<string, unknown>).clipboard;
-      }
-      if (origExec !== undefined) {
-        (document as unknown as Record<string, unknown>).execCommand = origExec;
-      } else {
-        delete (document as unknown as Record<string, unknown>).execCommand;
-      }
+      restoreOwnProperty(document, "body", origBody);
+      restoreOwnProperty(navigator, "clipboard", origClipboard);
+      restoreOwnProperty(document, "execCommand", origExec);
     }
   });
 });
 
-describe("shared card and runtime primitives (format, status, cards/shared, markdown, bullet_gauge)", () => {
+describe("shared card and runtime primitives (format, status, cards/shared, markdown, bullet_gauge, x_axis)", () => {
   it("formats remaining ISO durations, climate context, and wrap-safe trailing words", () => {
     const baseMs = Date.parse("2026-06-01T12:00:00Z");
     expect(formatRemainingFromIso(null, baseMs, "en")).toBeNull();
     expect(formatRemainingFromIso("not-a-date", baseMs, "en")).toBeNull();
     expect(formatRemainingFromIso("2026-06-01T11:59:00Z", baseMs, "en")).toBeNull();
+    expect(formatRemainingFromIso("2026-06-01T12:00:00Z", baseMs, "en")).toBeNull();
+    expect(formatRemainingFromIso("2026-06-01T12:05:00Z", Number.NaN, "en")).toBeNull();
     expect(
       formatRemainingFromIso("2026-06-01T12:00:30Z", baseMs, "en", {
         lessThanMinuteLabel: "< 1 min",
@@ -510,6 +693,13 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
       formatClimateContext({ canopy_temp_c: 24.5, canopy_rh_pct: 61.6, leaf_vpd_kpa: 1.05 }, "de"),
     ).toBe("24,5\u00a0°C · 62\u00a0% rF · 1,05\u00a0kPa");
     expect(formatClimateContext({ canopy_rh_pct: 55 }, "en", "RH%")).toBe("55% RH%");
+    expect(formatClimateContext({ canopy_rh_pct: 55 }, "en", "")).toBe("55%");
+    expect(
+      formatClimateContext(
+        { canopy_temp_c: Number.NaN, canopy_rh_pct: null, leaf_vpd_kpa: Number.POSITIVE_INFINITY },
+        "en",
+      ),
+    ).toBe("");
     expect(formatClimateContext({}, "en")).toBe("");
 
     expect(splitTrailingWordForWrap("  ")).toEqual({ prefix: "", tail: "" });
@@ -534,19 +724,35 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
       severity: "warning",
       icon: "mdi:alert-outline",
     });
+    expect(resolveAlertMeta("toString" as unknown as OverviewAlertKind)).toEqual({
+      severity: "warning",
+      icon: "mdi:alert-outline",
+    });
 
     expect(escalateStatusTone("green", [])).toBe("green");
+    expect(escalateStatusTone("green", undefined)).toBe("green");
     expect(escalateStatusTone("blue", [{ severity: "error" }])).toBe("red");
     expect(escalateStatusTone("green", [{ severity: "warning" }])).toBe("amber");
     expect(escalateStatusTone("orange", [{ severity: "warning" }])).toBe("orange");
+    expect(escalateStatusTone("red", [{ severity: "warning" }])).toBe("red");
 
     const en = STATUS_CARD_I18N.en;
     expect(resolveStatusTimerMeta("maintenance_pause", en)).toEqual({
       icon: "mdi:pause-circle-outline",
       label: en.timer_maintenance_pause,
     });
-    expect(resolveStatusTimerMeta("manual_hold", en).icon).toBe("mdi:hand-back-left-outline");
-    expect(resolveStatusTimerMeta("inspection_light", en).icon).toBe("mdi:flashlight");
+    expect(resolveStatusTimerMeta("manual_hold", en)).toEqual({
+      icon: "mdi:hand-back-left-outline",
+      label: en.timer_manual_hold,
+    });
+    expect(resolveStatusTimerMeta("inspection_light", en)).toEqual({
+      icon: "mdi:flashlight",
+      label: en.timer_inspection_light,
+    });
+    expect(resolveStatusTimerMeta("custom_timer" as StatusTimerKind, en)).toEqual({
+      icon: "mdi:timer-outline",
+      label: "custom_timer",
+    });
 
     expect(
       resolveStatusSubtitle({
@@ -561,10 +767,10 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
       resolveStatusSubtitle({
         state: "manual_override",
         title: "Manual Override",
-        manualOverrideNames: ["Exhaust", ""],
+        manualOverrideNames: ["Exhaust", "", "Heater"],
         labels: en,
       }),
-    ).toBe(`${en.held_prefix} Exhaust`);
+    ).toBe(`${en.held_prefix} Exhaust, Heater`);
     expect(
       resolveStatusSubtitle({
         state: "optimal",
@@ -575,16 +781,36 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     ).toBe("");
     expect(
       resolveStatusSubtitle({
+        state: "cooling_passive",
+        title: "Passive Cooling",
+        reason: "Exhaust ramping up",
+        labels: en,
+      }),
+    ).toBe("Exhaust ramping up");
+    expect(
+      resolveStatusSubtitle({
         state: "unavailable",
         title: "Unavailable",
         labels: en,
         fallbackUnavailable: true,
       }),
     ).toBe(en.unavailable_detail);
+    expect(
+      resolveStatusSubtitle({
+        state: "unavailable",
+        title: "Unavailable",
+        labels: en,
+        fallbackUnavailable: false,
+      }),
+    ).toBe("");
   });
 
-  it("handles buildStandardWsParams, resolveFieldGuidePath, focus helpers, and roving tab navigation", async () => {
+  it("builds standard WS params and resolves field_guide_path precedence", () => {
     expect(buildStandardWsParams("de", {})).toEqual({ language: "de" });
+    expect(buildStandardWsParams("en", { growbox: "  ", entity: " sensor.s " })).toEqual({
+      language: "en",
+      entity_id: "sensor.s",
+    });
     expect(buildStandardWsParams("en", { growbox: "Tent 1", entity: "sensor.s" })).toEqual({
       language: "en",
       growbox: "Tent 1",
@@ -600,7 +826,11 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(resolveFieldGuidePath({}, { field_guide_path: null })).toBeNull();
     expect(resolveFieldGuidePath({}, {})).toBeUndefined();
     expect(resolveFieldGuidePath({}, "hydrated-guide")).toBe("hydrated-guide");
+    expect(resolveFieldGuidePath({}, "   ")).toBeNull();
+    expect(resolveFieldGuidePath({}, null)).toBeNull();
+  });
 
+  it("handles roving tab navigation, RTL mirroring, and post-update focus helpers", async () => {
     expect(resolveNextTabIndex("ArrowRight", 0, 3)).toBe(1);
     expect(resolveNextTabIndex("ArrowLeft", 0, 3)).toBe(2);
     expect(resolveNextTabIndex("ArrowRight", 0, 3, "horizontal", true)).toBe(2);
@@ -657,19 +887,25 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
       rtlWrap.remove();
     }
 
-    const origDocDir = document.documentElement.dir;
-    document.documentElement.dir = "rtl";
+    const prevDocDirAttr = document.documentElement.getAttribute("dir");
+    document.documentElement.setAttribute("dir", "rtl");
     try {
       const docRtlEv = new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true });
       handleRovingTabKeydown(docRtlEv, ["a", "b", "c"], "a", (next) => rtlSelected.push(next));
       expect(rtlSelected).toEqual(["b", "b", "c", "b"]);
     } finally {
-      document.documentElement.dir = origDocDir;
+      if (prevDocDirAttr === null) {
+        document.documentElement.removeAttribute("dir");
+      } else {
+        document.documentElement.setAttribute("dir", prevDocDirAttr);
+      }
     }
+
+    const twoKeys: readonly string[] = ["a", "b"];
     expect(
       handleRovingTabKeydown(
         new KeyboardEvent("keydown", { key: "ArrowRight", ctrlKey: true }),
-        ["a", "b"],
+        twoKeys,
         "a",
         (next) => selected.push(next),
       ),
@@ -677,19 +913,17 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(
       handleRovingTabKeydown(
         new KeyboardEvent("keydown", { key: "ArrowRight" }),
-        ["a", "b"],
-        "z" as "a",
+        twoKeys,
+        "z",
         (next) => selected.push(next),
       ),
     ).toBe(false);
     expect(
-      handleRovingTabKeydown(
-        new KeyboardEvent("keydown", { key: "Tab" }),
-        ["a", "b"],
-        "a",
-        (next) => selected.push(next),
+      handleRovingTabKeydown(new KeyboardEvent("keydown", { key: "Tab" }), twoKeys, "a", (next) =>
+        selected.push(next),
       ),
     ).toBe(false);
+    expect(selected).toEqual(["b"]);
 
     const container = document.createElement("div");
     const shadow = container.attachShadow({ mode: "open" });
@@ -714,11 +948,18 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     focusAfterUpdate(host, ".second", () => false);
     focusFirstAvailable(host, [".first", ".second"]);
     focusFirstAvailable(host, [".second"], () => false);
+    focusAfterUpdate({ ...host, isConnected: false }, ".second");
+    focusFirstAvailable({ ...host, isConnected: false }, [".second"]);
+    focusAfterUpdate({ ...host, updateComplete: Promise.reject(new Error("aborted")) }, ".second");
+    focusFirstAvailable({ ...host, updateComplete: Promise.reject(new Error("aborted")) }, [
+      ".second",
+    ]);
+    await Promise.resolve();
     await Promise.resolve();
     expect(focused).toEqual(["second", "second"]);
   });
 
-  it("renders renderCardHeader, renderDismissibleAlert, and renderBulletGauge templates", () => {
+  it("renders renderCardHeader and renderDismissibleAlert templates", () => {
     const host = document.createElement("div");
 
     render(
@@ -732,10 +973,37 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(host.querySelector(".kc-card-header")).not.toBeNull();
     expect(host.querySelector(".kc-badge")?.textContent).toBe("Tent 1");
 
-    render(renderCardHeader({ icon: "mdi:sprout", title: "Plain Header" }), host);
+    render(
+      renderCardHeader({
+        icon: "mdi:sprout",
+        title: "Custom Badges",
+        growboxBadge: "Ignored",
+        badges: html`<span class="custom-badge">Live</span>`,
+      }),
+      host,
+    );
+    expect(host.querySelector(".custom-badge")?.textContent).toBe("Live");
+    expect(host.querySelector(".kc-badge")).toBeNull();
+
+    render(
+      renderCardHeader({ icon: "mdi:sprout", title: "Plain Header", growboxBadge: "   " }),
+      host,
+    );
     expect(host.querySelector(".kc-card-header-badges")).toBeNull();
 
     let dismissed = 0;
+    render(
+      renderDismissibleAlert({
+        message: "Failed",
+        dismissLabel: "Close",
+        onDismiss: () => {
+          dismissed += 1;
+        },
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-alert.is-error")?.getAttribute("role")).toBe("alert");
+
     render(
       renderDismissibleAlert({
         message: "Saved",
@@ -772,6 +1040,10 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
       host,
     );
     expect(host.querySelector(".kc-alert.is-info")).not.toBeNull();
+  });
+
+  it("renders renderBulletGauge and renderHorizontalAxis templates with clamping and edge alignment", () => {
+    const host = document.createElement("div");
 
     let gaugeClicked = 0;
     render(
@@ -802,9 +1074,20 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(gaugeBtn).not.toBeNull();
     expect(host.querySelector(".kc-gauge-track.test-track .t-inner")).not.toBeNull();
     expect(host.querySelector("button.test-gauge > .t-outer")).not.toBeNull();
-    expect(host.querySelector(".kc-gauge-needle.is-ok")).not.toBeNull();
+    expect(host.querySelector(".kc-gauge-needle.is-ok")?.getAttribute("style")).toContain("50.0%");
     gaugeBtn?.click();
     expect(gaugeClicked).toBe(1);
+
+    render(
+      renderBulletGauge({
+        wrapperClass: "test-gauge-clamped",
+        ariaLabel: "Clamped",
+        needlePct: 120,
+        decimals: 1,
+      }),
+      host,
+    );
+    expect(host.querySelector(".kc-gauge-needle")?.getAttribute("style")).toContain("100.0%");
 
     render(
       renderBulletGauge({
@@ -818,15 +1101,38 @@ describe("shared card and runtime primitives (format, status, cards/shared, mark
     expect(host.querySelector(".kc-gauge-needle")).toBeNull();
 
     render(
+      renderBulletGauge({
+        wrapperClass: "test-gauge-decorative",
+        ariaLabel: "   ",
+        needlePct: Number.NaN,
+      }),
+      host,
+    );
+    const decorative = host.querySelector("div.test-gauge-decorative");
+    expect(decorative?.getAttribute("role")).toBeNull();
+    expect(decorative?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".kc-gauge-needle")).toBeNull();
+
+    render(
       renderHorizontalAxis([
         { pct: 0, label: "00:00", align: "start" },
+        { pct: 25, label: "   ", align: "mid" },
         { pct: 50, label: "12:00", align: "mid" },
+        { pct: Number.NaN, label: "bad", align: "mid" },
         { pct: 100, label: "24:00", align: "end" },
       ]),
       host,
     );
-    expect(host.querySelectorAll(".kc-x-tick").length).toBe(3);
+    expect(host.querySelectorAll(".kc-x-tick")).toHaveLength(4);
     expect(host.querySelector(".kc-x-tick.is-end")).not.toBeNull();
-    expect(host.querySelectorAll(".kc-x-lbl").length).toBe(3);
+    const labels = Array.from(host.querySelectorAll(".kc-x-lbl")).map((el) => ({
+      text: el.textContent,
+      cls: el.className,
+    }));
+    expect(labels).toEqual([
+      { text: "00:00", cls: "kc-x-lbl is-start" },
+      { text: "12:00", cls: "kc-x-lbl is-mid" },
+      { text: "24:00", cls: "kc-x-lbl is-end" },
+    ]);
   });
 });

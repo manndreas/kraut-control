@@ -76,21 +76,30 @@ describe("light_cycle/geometry interval and window splitting", () => {
     ]);
     expect(splitWindowSegments(360, 360)).toEqual([{ startMin: 0, endMin: 1440 }]);
   });
+
+  it("checks segment membership with half-open bounds and negative-minute wrapping", () => {
+    expect(isMinuteInSegments(360, [{ startMin: 360, endMin: 1080 }])).toBe(true);
+    expect(isMinuteInSegments(400, [{ startMin: 360, endMin: 1080 }])).toBe(true);
+    expect(isMinuteInSegments(1080, [{ startMin: 360, endMin: 1080 }])).toBe(false);
+    expect(isMinuteInSegments(-30, [{ startMin: 1380, endMin: 1440 }])).toBe(true);
+  });
 });
 
-describe("light_cycle/geometry cycle layout & timers", () => {
-  it("computes geometry for continuous_dark, continuous_light, and normal modes", () => {
+describe("light_cycle/geometry photoperiod layout", () => {
+  it("computes static layouts for continuous_dark and continuous_light with quiet hours", () => {
     const dark = computeLightCycleGeometry(
       makePayload({ mode: "continuous_dark", quiet_hours_enabled: true }),
     );
-    expect(dark.litSegments).toEqual([]);
-    expect(dark.sunriseSegments).toEqual([]);
-    expect(dark.sunsetSegments).toEqual([]);
-    expect(dark.purgeSegments).toEqual([]);
-    expect(dark.quietSegments).toEqual([
-      { startMin: 1320, endMin: 1440 },
-      { startMin: 0, endMin: 420 },
-    ]);
+    expect(dark).toEqual({
+      litSegments: [],
+      sunriseSegments: [],
+      sunsetSegments: [],
+      purgeSegments: [],
+      quietSegments: [
+        { startMin: 1320, endMin: 1440 },
+        { startMin: 0, endMin: 420 },
+      ],
+    });
 
     const light = computeLightCycleGeometry(
       makePayload({
@@ -100,20 +109,30 @@ describe("light_cycle/geometry cycle layout & timers", () => {
         quiet_hours_end_minutes: 6 * 60,
       }),
     );
-    expect(light.litSegments).toEqual([{ startMin: 0, endMin: 1440 }]);
-    expect(light.quietSegments).toEqual([
-      { startMin: 1380, endMin: 1440 },
-      { startMin: 0, endMin: 360 },
-    ]);
+    expect(light).toEqual({
+      litSegments: [{ startMin: 0, endMin: 1440 }],
+      sunriseSegments: [],
+      sunsetSegments: [],
+      purgeSegments: [],
+      quietSegments: [
+        { startMin: 1380, endMin: 1440 },
+        { startMin: 0, endMin: 360 },
+      ],
+    });
+  });
 
-    // Normal mode with defaults (omitted mode, lights_on_minutes, hours_on, ramps, purge)
+  it("computes normal layouts for default, overnight dimmable, non-dimmable, zero-hour, and shifted schedules", () => {
+    // Omitted mode, lights_on_minutes, hours_on, ramps, and purge fall back to 06:00–24:00 (18/6).
     const defaults = computeLightCycleGeometry({ found: true, language: "en" });
-    expect(defaults.litSegments).toEqual([{ startMin: 360, endMin: 1440 }]);
-    expect(defaults.sunriseSegments).toEqual([]);
-    expect(defaults.sunsetSegments).toEqual([]);
-    expect(defaults.purgeSegments).toEqual([]);
+    expect(defaults).toEqual({
+      litSegments: [{ startMin: 360, endMin: 1440 }],
+      sunriseSegments: [],
+      sunsetSegments: [],
+      purgeSegments: [],
+      quietSegments: [],
+    });
 
-    // Dimmable normal mode wrapping past midnight with ramps and pre-dark purge
+    // Dimmable normal mode wrapping past midnight with ramps and pre-dark purge.
     const overnight = computeLightCycleGeometry(
       makePayload({
         lights_on_minutes: 20 * 60,
@@ -124,15 +143,18 @@ describe("light_cycle/geometry cycle layout & timers", () => {
         pre_dark_purge_minutes: 60,
       }),
     );
-    expect(overnight.litSegments).toEqual([
-      { startMin: 1200, endMin: 1440 },
-      { startMin: 0, endMin: 480 },
-    ]);
-    expect(overnight.sunriseSegments).toEqual([{ startMin: 1200, endMin: 1230 }]);
-    expect(overnight.sunsetSegments).toEqual([{ startMin: 435, endMin: 480 }]);
-    expect(overnight.purgeSegments).toEqual([{ startMin: 420, endMin: 480 }]);
+    expect(overnight).toEqual({
+      litSegments: [
+        { startMin: 1200, endMin: 1440 },
+        { startMin: 0, endMin: 480 },
+      ],
+      sunriseSegments: [{ startMin: 1200, endMin: 1230 }],
+      sunsetSegments: [{ startMin: 435, endMin: 480 }],
+      purgeSegments: [{ startMin: 420, endMin: 480 }],
+      quietSegments: [],
+    });
 
-    // Non-dimmable omits ramps but keeps purge
+    // Non-dimmable lamps omit ramps while retaining the pre-dark purge window.
     const nonDimmable = computeLightCycleGeometry(
       makePayload({
         is_dimmable: false,
@@ -146,12 +168,15 @@ describe("light_cycle/geometry cycle layout & timers", () => {
     expect(nonDimmable.purgeSegments).toEqual([{ startMin: 1425, endMin: 1440 }]);
 
     const zeroHours = computeLightCycleGeometry(makePayload({ hours_on: 0 }));
-    expect(zeroHours.litSegments).toEqual([]);
-    expect(zeroHours.sunriseSegments).toEqual([]);
-    expect(zeroHours.sunsetSegments).toEqual([]);
-    expect(zeroHours.purgeSegments).toEqual([]);
+    expect(zeroHours).toEqual({
+      litSegments: [],
+      sunriseSegments: [],
+      sunsetSegments: [],
+      purgeSegments: [],
+      quietSegments: [],
+    });
 
-    // Active earlier-shift day: effective_hours_on shortens lit, sunset, and purge windows
+    // Active earlier-shift day: effective_hours_on shortens lit, sunset, and purge windows.
     const shifted = computeLightCycleGeometry(
       makePayload({
         lights_on_minutes: 8 * 60,
@@ -164,90 +189,122 @@ describe("light_cycle/geometry cycle layout & timers", () => {
       }),
     );
     expect(shifted.litSegments).toEqual([{ startMin: 480, endMin: 1170 }]);
+    expect(shifted.sunriseSegments).toEqual([{ startMin: 480, endMin: 500 }]);
     expect(shifted.sunsetSegments).toEqual([{ startMin: 1150, endMin: 1170 }]);
     expect(shifted.purgeSegments).toEqual([{ startMin: 1150, endMin: 1170 }]);
     expect(formatRampWindows(shifted)).toBe("08:00–08:20 · 19:10–19:30");
   });
+});
 
-  it("advances live local minutes and computes countdowns to next transition", () => {
-    const anchor = Date.parse("2026-06-14T12:00:00.000Z");
+describe("light_cycle/geometry live clock & transition timers", () => {
+  const anchorMs = Date.parse("2026-06-14T12:00:00.000Z");
 
-    // Uses fetchedAtMs when provided and wraps past midnight
+  it("advances live local minutes from fetchedAtMs or server_now_utc and clamps backward drift", () => {
+    // Uses fetchedAtMs when provided and wraps past midnight.
     expect(
       computeLiveLocalMinutes(
         makePayload({ server_local_minutes: 1430 }),
-        anchor + 25 * 60_000,
-        anchor,
+        anchorMs + 25 * 60_000,
+        anchorMs,
       ),
     ).toBe(15);
 
-    // Falls back to server_now_utc when fetchedAtMs omitted
+    // Falls back to server_now_utc when fetchedAtMs is omitted.
     expect(
       computeLiveLocalMinutes(
         makePayload({
           server_local_minutes: 600,
           server_now_utc: "2026-06-14T12:00:00.000Z",
         }),
-        anchor + 10 * 60_000,
+        anchorMs + 10 * 60_000,
       ),
     ).toBe(610);
 
-    // Clamps backward wall-clock drift to 0 elapsed
+    // Clamps backward wall-clock drift to 0 elapsed minutes.
     expect(
       computeLiveLocalMinutes(
         makePayload({ server_local_minutes: 600 }),
-        anchor - 10 * 60_000,
-        anchor,
+        anchorMs - 10 * 60_000,
+        anchorMs,
       ),
     ).toBe(600);
 
-    // Falls back to normalized baseMin when neither fetchedAtMs nor valid server_now_utc exists
+    // Falls back to normalized base minute when neither fetchedAtMs nor valid server_now_utc exists.
     expect(
       computeLiveLocalMinutes(
         makePayload({ server_local_minutes: -30, server_now_utc: undefined }),
-        anchor,
+        anchorMs,
       ),
     ).toBe(1410);
     expect(
       computeLiveLocalMinutes(
         makePayload({ server_local_minutes: undefined, server_now_utc: "invalid" }),
-        anchor,
+        anchorMs,
         Number.NaN,
       ),
     ).toBe(0);
+  });
 
+  it("computes countdown minutes to the next UTC transition with mode and fallback guards", () => {
     expect(
-      computeMinutesUntilTransition(makePayload({ mode: "continuous_dark" }), anchor),
+      computeMinutesUntilTransition(makePayload({ mode: "continuous_dark" }), anchorMs),
     ).toBeNull();
     expect(
       computeMinutesUntilTransition(
         makePayload({ next_transition_utc: "2026-06-14T13:30:00.000Z" }),
-        anchor,
+        anchorMs,
       ),
     ).toBe(90);
     expect(
       computeMinutesUntilTransition(
         makePayload({ next_transition_utc: "2026-06-14T11:00:00.000Z" }),
-        anchor,
+        anchorMs,
       ),
     ).toBe(0);
     expect(
       computeMinutesUntilTransition(
         makePayload({ next_transition_utc: "bad", minutes_until_transition: 42 }),
-        anchor,
+        anchorMs,
       ),
     ).toBe(42);
     expect(
       computeMinutesUntilTransition(
         makePayload({ next_transition_utc: null, minutes_until_transition: undefined }),
-        anchor,
+        anchorMs,
       ),
     ).toBeNull();
   });
 });
 
+describe("light_cycle/geometry coordinate & cursor geometry", () => {
+  it("maps local minutes to clamped bar percentages", () => {
+    expect(minToPct(-10)).toBe(0);
+    expect(minToPct(0)).toBe(0);
+    expect(minToPct(720)).toBe(50);
+    expect(minToPct(1440)).toBe(100);
+    expect(minToPct(2000)).toBe(100);
+  });
+
+  it("snaps cursor left positions to whole device pixels across DPR 1, 2, and 3", () => {
+    // Fallback before ResizeObserver reports a usable stage width.
+    expect(snapCursorLeftCss(43.26, null, 2, 4)).toBe("clamp(4px, 43.26%, calc(100% - 4px))");
+    expect(snapCursorLeftCss(43.26, null, 2, 0)).toBe("43.26%");
+    expect(snapCursorLeftCss(50, 6, 2, 4)).toBe("clamp(4px, 50.00%, calc(100% - 4px))");
+
+    // 43.26% of 320px = 138.432px -> DPR 1: 138px, DPR 2: 277/2 = 138.5px, DPR 3: 415/3 px.
+    expect(snapCursorLeftCss(43.26, 320, 1, 4)).toBe("138px");
+    expect(snapCursorLeftCss(43.26, 320, 2, 4)).toBe("138.5px");
+    expect(snapCursorLeftCss(43.26, 320, 3, 4)).toBe(`${415 / 3}px`);
+
+    // Clamps to edge insets and falls back to DPR 1 on non-positive DPR.
+    expect(snapCursorLeftCss(0, 320, 2, 4)).toBe("4px");
+    expect(snapCursorLeftCss(100, 320, 2, 4)).toBe("316px");
+    expect(snapCursorLeftCss(50, 321, 0, 4)).toBe("161px");
+  });
+});
+
 describe("light_cycle/geometry formatting helpers", () => {
-  it("formats countdowns, bar X coordinates, HH:MM, ratios, and ramp windows", () => {
+  it("formats countdown minutes in English and German", () => {
     expect(formatCountdownMinutes(-5)).toBe("< 1 min");
     expect(formatCountdownMinutes(0.2, "< 1 Min.", "de")).toBe("< 1 Min.");
     expect(formatCountdownMinutes(18)).toBe("18 min");
@@ -256,23 +313,19 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatCountdownMinutes(120, "< 1\u00a0Min.", "de")).toBe("2\u00a0Std.");
     expect(formatCountdownMinutes(635)).toBe("10 h 35 min");
     expect(formatCountdownMinutes(635, "< 1\u00a0Min.", "de")).toBe("10\u00a0Std. 35\u00a0Min.");
+  });
 
+  it("formats symmetric, asymmetric, hour-scale, and single-sided ramp durations", () => {
     expect(formatRampDuration(20, 20, "en")).toBe("20 min");
     expect(formatRampDuration(20, 20, "de")).toBe("20\u00a0Min.");
     expect(formatRampDuration(15, 30, "en")).toBe("15 / 30 min");
     expect(formatRampDuration(15, 30, "de")).toBe("15 / 30\u00a0Min.");
     expect(formatRampDuration(60, 90, "en")).toBe("1 h / 1 h 30 min");
     expect(formatRampDuration(0, 25, "de")).toBe("25\u00a0Min.");
+    expect(formatRampDuration(25, 0, "en")).toBe("25 min");
+  });
 
-    expect(minToPct(-10)).toBe(0);
-    expect(minToPct(720)).toBe(50);
-    expect(minToPct(1440)).toBe(100);
-    expect(minToPct(2000)).toBe(100);
-
-    expect(isMinuteInSegments(400, [{ startMin: 360, endMin: 1080 }])).toBe(true);
-    expect(isMinuteInSegments(1080, [{ startMin: 360, endMin: 1080 }])).toBe(false);
-    expect(isMinuteInSegments(-30, [{ startMin: 1380, endMin: 1440 }])).toBe(true);
-
+  it("formats HH:MM clock labels, photoperiod ratios, and ramp windows", () => {
     expect(formatHHMM(0)).toBe("00:00");
     expect(formatHHMM(365.9)).toBe("06:05");
     expect(formatHHMM(1440)).toBe("00:00");
@@ -292,13 +345,33 @@ describe("light_cycle/geometry formatting helpers", () => {
     );
     expect(formatRampWindows(bothRamps)).toBe("06:00–06:20 · 17:40–18:00");
 
+    const sunriseOnly = computeLightCycleGeometry(
+      makePayload({
+        lights_on_minutes: 6 * 60,
+        hours_on: 12,
+        sunrise_ramp_minutes: 20,
+        sunset_ramp_minutes: 0,
+      }),
+    );
+    expect(formatRampWindows(sunriseOnly)).toBe("06:00–06:20");
+
+    const sunsetOnly = computeLightCycleGeometry(
+      makePayload({
+        lights_on_minutes: 6 * 60,
+        hours_on: 12,
+        sunrise_ramp_minutes: 0,
+        sunset_ramp_minutes: 25,
+      }),
+    );
+    expect(formatRampWindows(sunsetOnly)).toBe("17:35–18:00");
+
     const noRamps = computeLightCycleGeometry(
       makePayload({ sunrise_ramp_minutes: 0, sunset_ramp_minutes: 0 }),
     );
     expect(formatRampWindows(noRamps)).toBe("");
   });
 
-  it("formats genetics labels and live grow-light readouts", () => {
+  it("formats genetics labels across known and custom values", () => {
     expect(formatGeneticsLabel(null)).toBeNull();
     expect(formatGeneticsLabel("   ")).toBeNull();
     expect(formatGeneticsLabel("autoflower")).toBe("Autoflower");
@@ -306,10 +379,14 @@ describe("light_cycle/geometry formatting helpers", () => {
     expect(formatGeneticsLabel("photoperiod")).toBe("Photoperiod");
     expect(formatGeneticsLabel("Photoperiod", "de")).toBe("Photoperiodisch");
     expect(formatGeneticsLabel("Fast Version")).toBe("Fast Version");
+  });
+});
 
+describe("light_cycle/geometry live grow-light readout", () => {
+  it("formats on, off, dimmed, standby-power, and localized German readouts", () => {
     expect(formatLightLiveReadout(makePayload({ has_grow_light: false }))).toBeNull();
 
-    // On with dimmable percentage & high power (>= 10 W rounded integer)
+    // On with dimmable percentage & high power (>= 10 W rounded integer) via payload language.
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -323,7 +400,21 @@ describe("light_cycle/geometry formatting helpers", () => {
       ),
     ).toEqual({ isOn: true, text: "An · 75\u00a0% · 145 W" });
 
-    // On via is_lights_on fallback, low power (< 10 W with 1 decimal), 0% omitted
+    // Explicit German override formats sub-10 W with decimal comma and NBSP before percent.
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_is_on: true,
+          is_dimmable: true,
+          current_light_pct: 75,
+          current_light_power_w: 4.3,
+        }),
+        "de",
+      ),
+    ).toEqual({ isOn: true, text: "An · 75\u00a0% · 4,3 W" });
+
+    // On via is_lights_on fallback, low power (< 10 W with 1 decimal), 0% omitted.
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -337,19 +428,41 @@ describe("light_cycle/geometry formatting helpers", () => {
       ),
     ).toEqual({ isOn: true, text: "On · 4.3 W" });
 
-    // Off with negligible standby draw (< 0.5 W) omits power
+    // Non-dimmable lamp omits percentage even if current_light_pct is populated, and shows 0 W while on.
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_is_on: true,
+          is_dimmable: false,
+          current_light_pct: 80,
+          current_light_power_w: 0,
+        }),
+      ),
+    ).toEqual({ isOn: true, text: "On · 0.0 W" });
+
+    // Off with negligible standby draw (< 0.5 W) omits power; >= 0.5 W surfaces unexpected load.
     expect(
       formatLightLiveReadout(
         makePayload({
           has_grow_light: true,
           actual_light_is_on: false,
           current_light_pct: 50,
-          current_light_power_w: 0.3,
+          current_light_power_w: 0.49,
         }),
       ),
     ).toEqual({ isOn: false, text: "Off" });
 
-    // Off with notable standby draw (>= 0.5 W) includes power
+    expect(
+      formatLightLiveReadout(
+        makePayload({
+          has_grow_light: true,
+          actual_light_is_on: false,
+          current_light_power_w: 0.5,
+        }),
+      ),
+    ).toEqual({ isOn: false, text: "Off · 0.5 W" });
+
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -359,8 +472,9 @@ describe("light_cycle/geometry formatting helpers", () => {
         }),
       ),
     ).toEqual({ isOn: false, text: "Off · 1.5 W" });
+  });
 
-    // Unavailable lamp never fakes schedule state and reports optional power reading
+  it("formats unavailable lamps without faking schedule state", () => {
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -377,6 +491,7 @@ describe("light_cycle/geometry formatting helpers", () => {
       mismatchSeverity: "warn",
       text: "Unavailable",
     });
+
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -392,6 +507,7 @@ describe("light_cycle/geometry formatting helpers", () => {
       mismatchSeverity: "warn",
       text: "Unavailable · 120 W",
     });
+
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -399,16 +515,19 @@ describe("light_cycle/geometry formatting helpers", () => {
           actual_light_unavailable: true,
           current_light_power_w: 3.24,
         }),
+        "de",
       ),
     ).toEqual({
       isOn: false,
       isUnavailable: true,
       isMismatch: true,
       mismatchSeverity: "warn",
-      text: "Unavailable · 3.2 W",
+      text: "Nicht verfügbar · 3,2 W",
     });
+  });
 
-    // Schedule mismatch detection: flowering light leak (danger), dark-period on (warn), day off (warn)
+  it("flags schedule mismatches and respects thermal-shutoff and inspection overrides", () => {
+    // Flowering light leak -> danger; unprotected dark on -> warn; day off -> warn.
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -418,7 +537,12 @@ describe("light_cycle/geometry formatting helpers", () => {
           dark_period_light_leak_guard: true,
         }),
       ),
-    ).toMatchObject({ isOn: true, isMismatch: true, mismatchSeverity: "danger" });
+    ).toEqual({
+      isOn: true,
+      isMismatch: true,
+      mismatchSeverity: "danger",
+      text: "On",
+    });
 
     expect(
       formatLightLiveReadout(
@@ -429,7 +553,12 @@ describe("light_cycle/geometry formatting helpers", () => {
           dark_period_light_leak_guard: false,
         }),
       ),
-    ).toMatchObject({ isOn: true, isMismatch: true, mismatchSeverity: "warn" });
+    ).toEqual({
+      isOn: true,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: "On",
+    });
 
     expect(
       formatLightLiveReadout(
@@ -440,9 +569,14 @@ describe("light_cycle/geometry formatting helpers", () => {
           thermal_shutoff_active: false,
         }),
       ),
-    ).toMatchObject({ isOn: false, isMismatch: true, mismatchSeverity: "warn" });
+    ).toEqual({
+      isOn: false,
+      isMismatch: true,
+      mismatchSeverity: "warn",
+      text: "Off",
+    });
 
-    // Thermal shutoff explains off-during-day; inspection light explains on-during-dark
+    // Thermal shutoff explains off-during-day; inspection light explains unguarded on-during-dark.
     expect(
       formatLightLiveReadout(
         makePayload({
@@ -465,72 +599,212 @@ describe("light_cycle/geometry formatting helpers", () => {
       ),
     ).toEqual({ isOn: true, text: "On" });
   });
+});
 
-  it("evaluates schedule expectation, prioritized alerts, timeline inspection, and aria summaries", () => {
+describe("light_cycle/geometry schedule expectation & alerts", () => {
+  it("evaluates whether the schedule expects light across modes and omitted fields", () => {
     expect(isScheduleExpectingLight(makePayload({ mode: "continuous_light" }))).toBe(true);
     expect(isScheduleExpectingLight(makePayload({ mode: "continuous_dark" }))).toBe(false);
     expect(isScheduleExpectingLight(makePayload({ mode: "normal", is_lights_on: true }))).toBe(
       true,
     );
+    expect(isScheduleExpectingLight(makePayload({ mode: undefined, is_lights_on: false }))).toBe(
+      false,
+    );
     expect(isScheduleExpectingLight(makePayload({ mode: "normal", is_lights_on: undefined }))).toBe(
       null,
     );
+  });
 
-    // Flowering light-leak alert takes danger severity
-    const leakAlerts = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        is_lights_on: false,
-        actual_light_is_on: true,
-        dark_period_light_leak_guard: true,
-      }),
-    );
-    expect(leakAlerts.map((a) => [a.id, a.severity])).toEqual([["light_leak", "danger"]]);
+  it("evaluates prioritized alerts with severity, icons, localized text, and lamp presence checks", () => {
+    // Flowering light-leak alert takes danger severity.
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: false,
+          actual_light_is_on: true,
+          dark_period_light_leak_guard: true,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "light_leak",
+        severity: "danger",
+        icon: "mdi:lightbulb-alert-outline",
+        text: "Lamp is on during flowering dark period!",
+      },
+    ]);
 
-    // Unprotected dark on -> warn, thermal dim -> warn, inspection -> warn, active purge -> info
-    const multiAlerts = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        is_lights_on: false,
-        actual_light_is_on: true,
-        dark_period_light_leak_guard: false,
-        thermal_dimming_active: true,
-        in_pre_dark_purge: true,
-      }),
-    );
-    expect(multiAlerts.map((a) => a.id)).toEqual(["lamp_on_dark", "thermal_dim", "pre_dark_purge"]);
+    // Unprotected dark on -> warn, thermal dim -> warn, active purge (omitted mode defaults normal) -> info.
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          mode: undefined,
+          has_grow_light: true,
+          is_lights_on: false,
+          actual_light_is_on: true,
+          dark_period_light_leak_guard: false,
+          thermal_dimming_active: true,
+          in_pre_dark_purge: true,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "lamp_on_dark",
+        severity: "warn",
+        icon: "mdi:lightbulb-alert-outline",
+        text: "Lamp is on during scheduled dark period",
+      },
+      {
+        id: "thermal_dim",
+        severity: "warn",
+        icon: "mdi:thermometer-alert",
+        text: "Thermal dimming active",
+      },
+      {
+        id: "pre_dark_purge",
+        severity: "info",
+        icon: "mdi:weather-sunset-down",
+        text: "Pre-dark purge active",
+      },
+    ]);
 
-    // Lamp unavailable & lamp off during day & thermal shutoff + inspection
-    const unavailAlerts = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        actual_light_unavailable: true,
-        inspection_light_active: true,
-      }),
-    );
-    expect(unavailAlerts.map((a) => a.id)).toEqual(["lamp_unavailable", "inspection"]);
+    // Lamp unavailable & inspection light.
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          has_grow_light: true,
+          actual_light_unavailable: true,
+          inspection_light_active: true,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "lamp_unavailable",
+        severity: "warn",
+        icon: "mdi:lightbulb-off-outline",
+        text: "Grow lamp unavailable",
+      },
+      {
+        id: "inspection",
+        severity: "warn",
+        icon: "mdi:flashlight",
+        text: "Inspection light active",
+      },
+    ]);
 
-    const offDayAlerts = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        is_lights_on: true,
-        actual_light_is_on: false,
-      }),
-    );
-    expect(offDayAlerts.map((a) => a.id)).toEqual(["lamp_off_day"]);
+    // Lamp off during scheduled day period (localized to German).
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: true,
+          actual_light_is_on: false,
+        }),
+        "de",
+      ),
+    ).toEqual([
+      {
+        id: "lamp_off_day",
+        severity: "warn",
+        icon: "mdi:lightbulb-off-outline",
+        text: "Lampe ist während der geplanten Tagphase ausgeschaltet",
+      },
+    ]);
 
-    const shutoffAlerts = computeLightCycleAlerts(
-      makePayload({
-        has_grow_light: true,
-        is_lights_on: true,
-        actual_light_is_on: false,
-        thermal_shutoff_active: true,
-        thermal_dimming_active: true,
-      }),
-    );
-    expect(shutoffAlerts.map((a) => a.id)).toEqual(["thermal_shutoff"]);
+    // P0 thermal shutoff supersedes both thermal dimming and day-off lamp mismatch.
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          has_grow_light: true,
+          is_lights_on: true,
+          actual_light_is_on: false,
+          thermal_shutoff_active: true,
+          thermal_dimming_active: true,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "thermal_shutoff",
+        severity: "danger",
+        icon: "mdi:thermometer-alert",
+        text: "Thermal shutoff (P0)",
+      },
+    ]);
 
-    // Timeline minute inspection covers sunrise, sunset, purge, quiet hours, and protected dark
+    // Without a configured grow light, lamp alerts are omitted while room-level alerts still surface.
+    expect(
+      computeLightCycleAlerts(
+        makePayload({
+          has_grow_light: false,
+          actual_light_unavailable: true,
+          actual_light_is_on: true,
+          is_lights_on: false,
+          dark_period_light_leak_guard: true,
+          thermal_dimming_active: true,
+          in_pre_dark_purge: true,
+        }),
+      ).map((a) => a.id),
+    ).toEqual(["thermal_dim", "pre_dark_purge"]);
+  });
+
+  it("filters cockpit-redundant alerts while preserving non-redundant warnings", () => {
+    const busyPayload = makePayload({
+      has_grow_light: true,
+      actual_light_is_on: true,
+      is_lights_on: false,
+      dark_period_light_leak_guard: true,
+      thermal_shutoff_active: true,
+      inspection_light_active: true,
+      in_pre_dark_purge: true,
+    });
+    expect(computeLightCycleAlerts(busyPayload, "en", false).map((a) => a.id)).toEqual([
+      "thermal_shutoff",
+      "light_leak",
+      "inspection",
+      "pre_dark_purge",
+    ]);
+    expect(computeLightCycleAlerts(busyPayload, "en", true)).toEqual([]);
+
+    // lamp_unavailable is suppressed in cockpit mode (surfaced by Cockpit Status device_fault),
+    // while thermal_dim, lamp_on_dark, and lamp_off_day stay visible.
+    const faultPayload = makePayload({
+      has_grow_light: true,
+      actual_light_unavailable: true,
+      thermal_dimming_active: true,
+    });
+    expect(computeLightCycleAlerts(faultPayload, "en", false).map((a) => a.id)).toEqual([
+      "lamp_unavailable",
+      "thermal_dim",
+    ]);
+    expect(computeLightCycleAlerts(faultPayload, "en", true).map((a) => a.id)).toEqual([
+      "thermal_dim",
+    ]);
+
+    const unguardedDarkPayload = makePayload({
+      has_grow_light: true,
+      is_lights_on: false,
+      actual_light_is_on: true,
+      dark_period_light_leak_guard: false,
+    });
+    expect(computeLightCycleAlerts(unguardedDarkPayload, "en", true).map((a) => a.id)).toEqual([
+      "lamp_on_dark",
+    ]);
+
+    const dayOffPayload = makePayload({
+      has_grow_light: true,
+      is_lights_on: true,
+      actual_light_is_on: false,
+    });
+    expect(computeLightCycleAlerts(dayOffPayload, "en", true).map((a) => a.id)).toEqual([
+      "lamp_off_day",
+    ]);
+  });
+});
+
+describe("light_cycle/geometry timeline inspection & aria summaries", () => {
+  it("describes schedule layers for dawn, mid-day, dusk, and plain vs. protected dark minutes", () => {
     const geom = computeLightCycleGeometry(
       makePayload({
         lights_on_minutes: 360,
@@ -543,32 +817,49 @@ describe("light_cycle/geometry formatting helpers", () => {
         quiet_hours_end_minutes: 420,
       }),
     );
-    const dawn = describeTimelineMinute(
-      365,
-      makePayload({ dark_period_light_leak_guard: true }),
-      geom,
-      "en",
-    );
-    expect(dawn.timeText).toBe("06:05");
-    expect(dawn.isLit).toBe(true);
-    expect(dawn.tags).toEqual(["Day period", "Sunrise", "Quiet hours"]);
 
-    const dusk = describeTimelineMinute(1070, makePayload(), geom, "en");
-    expect(dusk.tags).toEqual(["Day period", "Sunset", "Pre-dark purge", "Quiet hours"]);
+    expect(
+      describeTimelineMinute(365, makePayload({ dark_period_light_leak_guard: true }), geom, "en"),
+    ).toEqual({
+      minute: 365,
+      timeText: "06:05",
+      isLit: true,
+      tags: ["Day period", "Sunrise", "Quiet hours"],
+    });
 
-    const nightProtected = describeTimelineMinute(
-      1200,
-      makePayload({ dark_period_light_leak_guard: true }),
-      geom,
-      "en",
-    );
-    expect(nightProtected.isLit).toBe(false);
-    expect(nightProtected.tags).toEqual(["Dark period protected", "Quiet hours"]);
+    // Mid-day minute outside sunrise/sunset/purge/quiet windows carries only the period tag.
+    expect(describeTimelineMinute(720, makePayload(), geom, "en")).toEqual({
+      minute: 720,
+      timeText: "12:00",
+      isLit: true,
+      tags: ["Day period"],
+    });
 
-    const nightPlain = describeTimelineMinute(1200, makePayload(), geom, "en");
-    expect(nightPlain.tags).toEqual(["Dark period", "Quiet hours"]);
+    expect(describeTimelineMinute(1070, makePayload(), geom, "en")).toEqual({
+      minute: 1070,
+      timeText: "17:50",
+      isLit: true,
+      tags: ["Day period", "Sunset", "Pre-dark purge", "Quiet hours"],
+    });
 
-    // Screen-reader aria summaries for normal, protected dark, continuous_dark, continuous_light
+    expect(
+      describeTimelineMinute(1200, makePayload({ dark_period_light_leak_guard: true }), geom, "en"),
+    ).toEqual({
+      minute: 1200,
+      timeText: "20:00",
+      isLit: false,
+      tags: ["Dark period protected", "Quiet hours"],
+    });
+
+    expect(describeTimelineMinute(1200, makePayload(), geom, "en")).toEqual({
+      minute: 1200,
+      timeText: "20:00",
+      isLit: false,
+      tags: ["Dark period", "Quiet hours"],
+    });
+  });
+
+  it("builds complete screen-reader ARIA labels across normal and continuous modes", () => {
     expect(
       buildTimelineAriaLabel(
         makePayload({
@@ -582,7 +873,9 @@ describe("light_cycle/geometry formatting helpers", () => {
         90,
         "en",
       ),
-    ).toContain("Lights off at 00:00 (in 1 h 30 min)");
+    ).toBe(
+      "24 h light cycle, Day period (18/6), 06:00–00:00, Lights off at 00:00 (in 1 h 30 min), 12:00",
+    );
 
     expect(
       buildTimelineAriaLabel(
@@ -597,19 +890,41 @@ describe("light_cycle/geometry formatting helpers", () => {
         null,
         "en",
       ),
-    ).toContain("Dark period protected (18/6), 20:00–08:00, Lights on at 20:00, 14:00");
-
-    expect(
-      buildTimelineAriaLabel(makePayload({ mode: "continuous_dark" }), 600, null, "en"),
-    ).toContain("Continuous dark (0/24)");
-
-    expect(
-      buildTimelineAriaLabel(makePayload({ mode: "continuous_light" }), 600, null, "en"),
-    ).toContain("Continuous light (24/0)");
+    ).toBe(
+      "24 h light cycle, Dark period protected (18/6), 20:00–08:00, Lights on at 20:00, 14:00",
+    );
 
     expect(
       buildTimelineAriaLabel(
         makePayload({
+          is_lights_on: false,
+          lights_on_time: "06:00",
+          lights_off_time: "00:00",
+          next_transition_action: "on",
+        }),
+        359.8,
+        0.2,
+        "en",
+      ),
+    ).toBe(
+      "24 h light cycle, Dark period (18/6), 06:00–00:00, Lights on at 06:00 (in < 1 min), 05:59",
+    );
+
+    expect(buildTimelineAriaLabel(makePayload({ mode: "continuous_dark" }), 600, null, "en")).toBe(
+      "24 h light cycle, Continuous dark (0/24), 10:00",
+    );
+
+    expect(buildTimelineAriaLabel(makePayload({ mode: "continuous_light" }), 600, null, "en")).toBe(
+      "24 h light cycle, Continuous light (24/0), 10:00",
+    );
+
+    // Omitted mode, hours, and switch times fall back to normal 0/24 without stray transition text.
+    expect(
+      buildTimelineAriaLabel(
+        makePayload({
+          mode: undefined,
+          hours_on: undefined,
+          hours_off: undefined,
           is_lights_on: false,
           dark_period_light_leak_guard: false,
           lights_on_time: undefined,
@@ -619,77 +934,6 @@ describe("light_cycle/geometry formatting helpers", () => {
         null,
         "en",
       ),
-    ).toContain("Dark period");
-  });
-
-  it("snaps cursor left positions to whole device pixels across DPR 1, 2, and 3", () => {
-    // Fallback before stage width is measured
-    expect(snapCursorLeftCss(43.26, null, 2, 4)).toBe("clamp(4px, 43.26%, calc(100% - 4px))");
-    expect(snapCursorLeftCss(43.26, null, 2, 0)).toBe("43.26%");
-    expect(snapCursorLeftCss(50, 6, 2, 4)).toBe("clamp(4px, 50.00%, calc(100% - 4px))");
-
-    // DPR 1: integer CSS pixels
-    expect(snapCursorLeftCss(43.26, 320, 1, 4)).toBe("138px");
-    // DPR 2: half-CSS-pixel (whole device pixel) snapping
-    expect(snapCursorLeftCss(43.26, 320, 2, 4)).toBe("138.5px");
-    // DPR 3: 1/3 CSS-pixel snapping -> exact integer device pixel
-    const dpr3 = snapCursorLeftCss(43.26, 320, 3, 4);
-    expect(dpr3.endsWith("px")).toBe(true);
-    const num3 = Number.parseFloat(dpr3);
-    expect(Math.abs(Math.round(num3 * 3) - num3 * 3)).toBeLessThan(1e-6);
-
-    // Clamps to edge insets
-    expect(snapCursorLeftCss(0, 320, 2, 4)).toBe("4px");
-    expect(snapCursorLeftCss(100, 320, 2, 4)).toBe("316px");
-    // Invalid DPR falls back to 1
-    expect(snapCursorLeftCss(50, 321, 0, 4)).toBe("161px");
-  });
-
-  it("filters cockpit-redundant alerts when suppressRedundantAlerts is enabled and localizes DE live readout", () => {
-    const busyPayload = makePayload({
-      has_grow_light: true,
-      actual_light_is_on: true,
-      is_lights_on: false,
-      dark_period_light_leak_guard: true,
-      thermal_shutoff_active: true,
-      inspection_light_active: true,
-      in_pre_dark_purge: true,
-    });
-    const standalone = computeLightCycleAlerts(busyPayload, "en", false);
-    expect(standalone.map((a) => a.id)).toContain("thermal_shutoff");
-    expect(standalone.map((a) => a.id)).toContain("inspection");
-    expect(standalone.map((a) => a.id)).toContain("pre_dark_purge");
-
-    const cockpit = computeLightCycleAlerts(busyPayload, "en", true);
-    expect(cockpit).toEqual([]);
-
-    // lamp_unavailable is also suppressed in cockpit mode (already surfaced by Cockpit Status
-    // device_fault) while thermal_dim remains visible; standalone mode keeps lamp_unavailable.
-    const faultPayload = makePayload({
-      has_grow_light: true,
-      actual_light_unavailable: true,
-      thermal_dimming_active: true,
-    });
-    expect(computeLightCycleAlerts(faultPayload, "en", false).map((a) => a.id)).toEqual([
-      "lamp_unavailable",
-      "thermal_dim",
-    ]);
-    expect(computeLightCycleAlerts(faultPayload, "en", true).map((a) => a.id)).toEqual([
-      "thermal_dim",
-    ]);
-
-    // German readout formats percentage with space and sub-10 W with decimal comma
-    expect(
-      formatLightLiveReadout(
-        makePayload({
-          has_grow_light: true,
-          actual_light_is_on: true,
-          is_dimmable: true,
-          current_light_pct: 75,
-          current_light_power_w: 4.3,
-        }),
-        "de",
-      ),
-    ).toEqual({ isOn: true, text: "An · 75\u00a0% · 4,3 W" });
+    ).toBe("24 h light cycle, Dark period (0/24), 10:00");
   });
 });

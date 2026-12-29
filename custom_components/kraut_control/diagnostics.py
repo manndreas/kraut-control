@@ -140,9 +140,7 @@ def _build_runtime_payload(runtime_data: KrautControlRuntimeData) -> dict[str, A
             "snapshot": data.snapshot,
             "result": data.result,
             "room_arbitration": data.room_arbitration,
-            "irrigation_zones": {
-                zone_id: rt for zone_id, rt in sorted(data.irrigation_zones.items())
-            },
+            "irrigation_zones": dict(sorted(data.irrigation_zones.items())),
         }
     )
 

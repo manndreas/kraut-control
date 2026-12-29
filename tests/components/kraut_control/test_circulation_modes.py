@@ -1,14 +1,16 @@
-"""Tests for canopy circulation breeze variation, proportional stratification boost, and switch gating."""
+"""Tests for canopy circulation modes, breeze variation, stratification boost, and switch gating."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+import math
+from dataclasses import replace
+from datetime import UTC, datetime, time, timedelta, timezone
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.const import STATE_OFF, STATE_ON
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.kraut_control.adapters import (
@@ -20,81 +22,133 @@ from custom_components.kraut_control.const import (
     OPT_CIRCULATION_BREEZE_VARIATION,
 )
 from custom_components.kraut_control.engine import (
+    ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
+    EffectivePhaseTargets,
     GeneticsType,
     GrowthPhase,
+    ManualTargetMode,
+    PersistentCounters,
     PriorityTier,
+    TickResult,
     TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
     evaluate_tick,
     resolve_effective_targets,
+    resolve_manual_targets,
 )
-from custom_components.kraut_control.frontend import build_dashboard_config
+from custom_components.kraut_control.engine.exhaust_and_air import (
+    _compute_breeze_variation_pct,
+)
+from custom_components.kraut_control.frontend import (
+    build_dashboard_config,
+    build_section_config,
+    build_settings_catalog_response,
+)
 from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )
 from custom_components.kraut_control.identifiers import entity_unique_id
 
-from ._helpers import make_growbox_entry, make_tick
+from ._helpers import make_growbox_entry, make_tick, register_recording_services
+
+_BASE_TIME = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)  # sin(phase) = 0
+_PEAK_TIME = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)  # sin(phase) = +1
+_TROUGH_TIME = datetime(2026, 6, 15, 12, 4, 30, tzinfo=UTC)  # sin(phase) = -1
+
+# Deterministic 6-minute (360 s) unipolar breeze wave sampled every 30 s, quantized to 5% steps.
+_EXPECTED_BREEZE_WAVE = (40.0, 40.0, 45.0, 45.0, 45.0, 40.0, 40.0, 35.0, 30.0, 30.0, 30.0, 35.0)
+
+_DEFAULT_CIRC_ACTUATORS = (
+    ActuatorStateSnapshot("fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+)
 
 
-def _veg_snapshot(
+def _circ_snapshot(
     *,
-    now: datetime,
+    now: datetime = _PEAK_TIME,
     local_time: time = time(12, 0),
     phase: GrowthPhase = GrowthPhase.EARLY_VEG,
+    genetics: GeneticsType = GeneticsType.PHOTOPERIOD,
+    targets: EffectivePhaseTargets | None = None,
     temp_c: float = 25.0,
     rh_pct: float = 62.0,
     strat_temp_delta_c: float | None = None,
     strat_rh_delta_pct: float | None = None,
-    actuators: tuple[ActuatorStateSnapshot, ...] = (
-        ActuatorStateSnapshot("fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0),
-    ),
+    lung_temp_c: float | None = None,
+    lung_rh_pct: float | None = None,
+    contact_open: bool = False,
+    actuators: tuple[ActuatorStateSnapshot, ...] = _DEFAULT_CIRC_ACTUATORS,
     config: ControllerConfig | None = None,
+    maintenance_pause_until: datetime | None = None,
+    prev_tick_seconds: float | None = None,
 ) -> TickSnapshot:
-    targets = resolve_effective_targets(
-        phase,
-        genetics=GeneticsType.PHOTOPERIOD,
-        carbon_filter_installed=True,
+    resolved_targets = (
+        targets
+        if targets is not None
+        else resolve_effective_targets(
+            phase,
+            genetics=genetics,
+            carbon_filter_installed=True,
+        )
+    )
+    counters = (
+        PersistentCounters(last_tick_utc=now - timedelta(seconds=prev_tick_seconds))
+        if prev_tick_seconds is not None
+        else None
     )
     return make_tick(
         now,
         local_time=local_time,
-        targets=targets,
+        targets=resolved_targets,
         growbox=ZoneEnvironment(
             zone=ZoneKind.GROWBOX,
             temperature_c=temp_c,
             relative_humidity_pct=rh_pct,
             stratification_temp_delta_c=strat_temp_delta_c,
             stratification_rh_delta_pct=strat_rh_delta_pct,
+            contact_open=contact_open,
         ),
+        lung_temp_c=lung_temp_c,
+        lung_rh_pct=lung_rh_pct,
         actuators=actuators,
+        counters=counters,
         config=config or ControllerConfig(),
+        maintenance_pause_until=maintenance_pause_until,
     )
+
+
+def _circ_cmd(result: TickResult) -> ActuatorCommand:
+    """Return the single circulation-fan command from ``result``, asserting uniqueness."""
+    matches = [cmd for cmd in result.commands if cmd.role is ActuatorRole.CIRCULATION_FAN]
+    assert len(matches) == 1, f"Expected 1 circulation command, got {len(matches)}: {matches}"
+    return matches[0]
+
+
+def _circ_cmds_by_id(result: TickResult) -> dict[str, ActuatorCommand]:
+    """Return all circulation-fan commands in ``result`` keyed by ``actuator_id``."""
+    return {
+        cmd.actuator_id: cmd for cmd in result.commands if cmd.role is ActuatorRole.CIRCULATION_FAN
+    }
 
 
 def test_breeze_variation_deterministic_sinusoid_quantization_and_bounds() -> None:
     """Opt-in P3 breeze variation follows a deterministic 6-min 5%-step wave within bounds."""
-    base_time = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
-
-    # Default OFF stays steady on baseline across the full cycle.
-    off_levels = {
-        next(
-            c
-            for c in evaluate_tick(
-                _veg_snapshot(
-                    now=base_time + timedelta(seconds=offset),
-                    config=ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=75.0),
-                )
-            ).commands
-            if c.role is ActuatorRole.CIRCULATION_FAN
-        ).level_pct
-        for offset in range(0, 360, 30)
-    }
-    assert off_levels == {30.0}
+    cfg_off = ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=75.0)
+    for offset in range(0, 360, 30):
+        cmd_off = _circ_cmd(
+            evaluate_tick(
+                _circ_snapshot(now=_BASE_TIME + timedelta(seconds=offset), config=cfg_off)
+            )
+        )
+        assert cmd_off.priority is PriorityTier.P3_AGRONOMIC_TARGET
+        assert cmd_off.reason_key == "canopy_baseline_breeze"
+        assert cmd_off.turn_on is True
+        assert cmd_off.level_pct == pytest.approx(30.0)
+        assert cmd_off.limit is None
 
     # Opt-in ON modulates deterministically over the 360 s period in 5% increments.
     cfg_on = ControllerConfig(
@@ -103,138 +157,631 @@ def test_breeze_variation_deterministic_sinusoid_quantization_and_bounds() -> No
         circulation_breeze_variation=True,
     )
     wave: list[float] = []
-    reasons: set[str] = set()
     for offset in range(0, 360, 30):
-        res = evaluate_tick(_veg_snapshot(now=base_time + timedelta(seconds=offset), config=cfg_on))
-        cmd = next(c for c in res.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+        cmd = _circ_cmd(
+            evaluate_tick(_circ_snapshot(now=_BASE_TIME + timedelta(seconds=offset), config=cfg_on))
+        )
         assert cmd.priority is PriorityTier.P3_AGRONOMIC_TARGET
+        assert cmd.reason_key == "canopy_breeze_variation"
+        assert cmd.turn_on is True
+        assert cmd.limit is None
         assert cmd.level_pct is not None
-        assert 30.0 <= cmd.level_pct <= 45.0
         assert cmd.level_pct % 5.0 == pytest.approx(0.0)
         wave.append(cmd.level_pct)
-        reasons.add(cmd.reason_key)
 
-    assert reasons == {"canopy_breeze_variation"}
-    assert min(wave) == pytest.approx(30.0)
-    assert max(wave) == pytest.approx(45.0)
-    # Both halves of the period modulate smoothly (second half is not flat-rectified at min_pct).
-    first_half = wave[:6]
-    second_half = wave[6:]
-    assert len(set(first_half)) > 1
-    assert len(set(second_half)) > 1
-    assert max(second_half) > 30.0
+    assert tuple(wave) == _EXPECTED_BREEZE_WAVE
+
     # Identical 360 s later (deterministic, zero randomness).
-    res_next = evaluate_tick(_veg_snapshot(now=base_time + timedelta(seconds=450), config=cfg_on))
-    res_peak = evaluate_tick(_veg_snapshot(now=base_time + timedelta(seconds=90), config=cfg_on))
-    cmd_next = next(c for c in res_next.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    cmd_peak = next(c for c in res_peak.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    cmd_next = _circ_cmd(
+        evaluate_tick(_circ_snapshot(now=_BASE_TIME + timedelta(seconds=450), config=cfg_on))
+    )
+    cmd_peak = _circ_cmd(evaluate_tick(_circ_snapshot(now=_PEAK_TIME, config=cfg_on)))
     assert cmd_next.level_pct == pytest.approx(cmd_peak.level_pct)
     assert cmd_peak.level_pct == pytest.approx(45.0)
 
-    # Zero headroom (min == max) or baseline 0% disables variation cleanly.
-    res_flat = evaluate_tick(
-        _veg_snapshot(
-            now=base_time + timedelta(seconds=90),
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=30.0,
-                circulation_breeze_variation=True,
-            ),
+    # Zero headroom (min == max) and sub-step headroom (< 5 pp) stay on baseline breeze.
+    for max_pct in (30.0, 34.0):
+        cmd_flat = _circ_cmd(
+            evaluate_tick(
+                _circ_snapshot(
+                    now=_PEAK_TIME,
+                    config=ControllerConfig(
+                        min_circulation_pct=30.0,
+                        max_circulation_pct=max_pct,
+                        circulation_breeze_variation=True,
+                    ),
+                )
+            )
         )
-    )
-    cmd_flat = next(c for c in res_flat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_flat.reason_key == "canopy_baseline_breeze"
-    assert cmd_flat.level_pct == pytest.approx(30.0)
+        assert cmd_flat.reason_key == "canopy_baseline_breeze"
+        assert cmd_flat.level_pct == pytest.approx(30.0)
 
-    res_zero = evaluate_tick(
-        _veg_snapshot(
-            now=base_time + timedelta(seconds=90),
-            config=ControllerConfig(
-                min_circulation_pct=0.0,
-                max_circulation_pct=75.0,
-                circulation_breeze_variation=True,
-            ),
+    # Exact 5 pp headroom enables variation across [30, 35]; 10 pp headroom bounds peak at 40%.
+    cfg_step = ControllerConfig(
+        min_circulation_pct=30.0,
+        max_circulation_pct=35.0,
+        circulation_breeze_variation=True,
+    )
+    cmd_step_trough = _circ_cmd(evaluate_tick(_circ_snapshot(now=_TROUGH_TIME, config=cfg_step)))
+    cmd_step_peak = _circ_cmd(evaluate_tick(_circ_snapshot(now=_PEAK_TIME, config=cfg_step)))
+    assert cmd_step_trough.reason_key == "canopy_breeze_variation"
+    assert cmd_step_trough.level_pct == pytest.approx(30.0)
+    assert cmd_step_peak.reason_key == "canopy_breeze_variation"
+    assert cmd_step_peak.level_pct == pytest.approx(35.0)
+
+    cmd_partial = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=40.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
         )
     )
-    cmd_zero = next(c for c in res_zero.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    assert cmd_partial.reason_key == "canopy_breeze_variation"
+    assert cmd_partial.level_pct == pytest.approx(40.0)
+
+    # Baseline 0% disables variation cleanly and leaves the fan OFF.
+    cmd_zero = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                config=ControllerConfig(
+                    min_circulation_pct=0.0,
+                    max_circulation_pct=75.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
     assert cmd_zero.reason_key == "canopy_baseline_breeze"
     assert cmd_zero.turn_on is False
     assert cmd_zero.level_pct == pytest.approx(0.0)
 
 
-def test_breeze_variation_protects_binary_fans_and_respects_all_safety_invariants() -> None:
-    """Binary switch fans never duty-cycle; quiet hours, 20% flower floor, Drying & P1 win."""
-    peak_time = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)  # sin = +1
+def test_multi_fan_binary_protection_and_excluded_spares() -> None:
+    """Multi-fan control protects binary switches, handles zero fans, and isolates excluded spares."""
+    cfg_breeze = ControllerConfig(
+        min_circulation_pct=30.0,
+        max_circulation_pct=75.0,
+        circulation_breeze_variation=True,
+    )
 
-    # 1) Mixed tent: variable fan modulates, binary switch fan stays steady on baseline.
-    res_mixed = evaluate_tick(
-        _veg_snapshot(
-            now=peak_time,
-            actuators=(
-                ActuatorStateSnapshot(
-                    "fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0, is_binary=False
-                ),
-                ActuatorStateSnapshot(
-                    "switch.circ_clip", ActuatorRole.CIRCULATION_FAN, True, 100.0, is_binary=True
-                ),
-            ),
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=75.0,
-                circulation_breeze_variation=True,
-            ),
+    # 1) Multiple variable circulation fans modulate in lockstep.
+    multi_var = (
+        ActuatorStateSnapshot("fan.circ_top", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+        ActuatorStateSnapshot("fan.circ_bottom", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+    )
+    cmds_var = _circ_cmds_by_id(
+        evaluate_tick(_circ_snapshot(now=_PEAK_TIME, actuators=multi_var, config=cfg_breeze))
+    )
+    assert set(cmds_var) == {"fan.circ_top", "fan.circ_bottom"}
+    for cmd in cmds_var.values():
+        assert cmd.reason_key == "canopy_breeze_variation"
+        assert cmd.level_pct == pytest.approx(45.0)
+        assert cmd.turn_on is True
+
+    # 2) Mixed tent: variable fan modulates, binary switch fan holds steady baseline on breeze,
+    #    while both fans receive RH boost commands identically.
+    mixed = (
+        ActuatorStateSnapshot(
+            "fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0, is_binary=False
+        ),
+        ActuatorStateSnapshot(
+            "switch.circ_clip", ActuatorRole.CIRCULATION_FAN, True, 100.0, is_binary=True
+        ),
+    )
+    cmds_mixed = _circ_cmds_by_id(
+        evaluate_tick(_circ_snapshot(now=_PEAK_TIME, actuators=mixed, config=cfg_breeze))
+    )
+    assert cmds_mixed["fan.circ_ec"].reason_key == "canopy_breeze_variation"
+    assert cmds_mixed["fan.circ_ec"].level_pct == pytest.approx(45.0)
+    assert cmds_mixed["switch.circ_clip"].reason_key == "canopy_baseline_breeze"
+    assert cmds_mixed["switch.circ_clip"].level_pct == pytest.approx(30.0)
+    assert cmds_mixed["switch.circ_clip"].turn_on is True
+
+    cmds_mixed_boost = _circ_cmds_by_id(
+        evaluate_tick(
+            _circ_snapshot(now=_PEAK_TIME, rh_pct=69.0, actuators=mixed, config=cfg_breeze)
         )
     )
-    by_id = {c.actuator_id: c for c in res_mixed.commands}
-    assert by_id["fan.circ_ec"].reason_key == "canopy_breeze_variation"
-    assert by_id["fan.circ_ec"].level_pct == pytest.approx(45.0)
-    assert by_id["switch.circ_clip"].reason_key == "canopy_baseline_breeze"
-    assert by_id["switch.circ_clip"].level_pct == pytest.approx(30.0)
-    assert by_id["switch.circ_clip"].turn_on is True
+    for cmd in cmds_mixed_boost.values():
+        assert cmd.reason_key == "humidity_spike_canopy_boost"
+        assert cmd.level_pct == pytest.approx(75.0)
 
-    # 2) Quiet-hours cap strictly bounds breeze peak at quiet_max_circulation_pct.
-    res_quiet = evaluate_tick(
-        _veg_snapshot(
-            now=peak_time,
-            local_time=time(23, 0),
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=75.0,
-                quiet_hours_enabled=True,
-                quiet_max_circulation_pct=35.0,
-                circulation_breeze_variation=True,
-            ),
-        )
-    )
-    cmd_quiet = next(c for c in res_quiet.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_quiet.reason_key == "canopy_breeze_variation"
-    assert cmd_quiet.level_pct == pytest.approx(35.0)
-
-    # 3) Flowering humid 20% anti-stagnation floor never drops below 20% even in wave trough.
-    trough_time = datetime(2026, 6, 15, 12, 4, 30, tzinfo=UTC)  # sin = -1
-    res_flower = evaluate_tick(
-        _veg_snapshot(
-            now=trough_time,
+    # 3) Zero circulation fans emits no circulation commands and never flags circulation cap.
+    res_no_circ = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
             phase=GrowthPhase.LATE_FLOWER,
-            temp_c=23.0,
+            temp_c=22.0,
+            rh_pct=60.0,
+            actuators=(),
+            config=cfg_breeze,
+            prev_tick_seconds=30.0,
+        )
+    )
+    assert _circ_cmds_by_id(res_no_circ) == {}
+    assert res_no_circ.counters.unmet_demand.user_capped_circulation_hours == pytest.approx(0.0)
+    assert ActuatorRole.CIRCULATION_FAN.value not in dict(
+        res_no_circ.counters.limit_binding_seconds
+    )
+
+    # 4) Excluded spare circulation fan does not disturb active fan breeze modulation.
+    with_spare_circ = (
+        ActuatorStateSnapshot("fan.circ_main", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+        ActuatorStateSnapshot(
+            "fan.circ_spare",
+            ActuatorRole.CIRCULATION_FAN,
+            False,
+            0.0,
+            excluded=True,
+            excluded_until=_PEAK_TIME + timedelta(hours=1),
+        ),
+    )
+    cmds_spare_circ = _circ_cmds_by_id(
+        evaluate_tick(_circ_snapshot(now=_PEAK_TIME, actuators=with_spare_circ, config=cfg_breeze))
+    )
+    assert cmds_spare_circ["fan.circ_main"].reason_key == "canopy_breeze_variation"
+    assert cmds_spare_circ["fan.circ_main"].level_pct == pytest.approx(45.0)
+
+    # 5) An excluded spare exhaust fan held OFF must not trigger false heat_boost on circulation;
+    #    by contrast, an actively held primary exhaust fan DOES trigger heat_spike_canopy_boost.
+    hold_until = _PEAK_TIME + timedelta(minutes=15)
+    res_spare_exh = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            temp_c=28.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+                ActuatorStateSnapshot("fan.exh_main", ActuatorRole.EXHAUST_FAN, True, 60.0),
+                ActuatorStateSnapshot(
+                    "fan.exh_spare",
+                    ActuatorRole.EXHAUST_FAN,
+                    False,
+                    0.0,
+                    excluded=True,
+                    manual_hold_until=hold_until,
+                ),
+            ),
+            config=cfg_breeze,
+        )
+    )
+    cmd_spare_exh = _circ_cmd(res_spare_exh)
+    assert cmd_spare_exh.reason_key == "canopy_breeze_variation"
+    assert cmd_spare_exh.level_pct == pytest.approx(45.0)
+
+    res_held_exh = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            temp_c=28.5,
+            rh_pct=55.0,
+            lung_temp_c=20.0,
+            lung_rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot("fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 30.0),
+                ActuatorStateSnapshot(
+                    "fan.exh_main",
+                    ActuatorRole.EXHAUST_FAN,
+                    False,
+                    0.0,
+                    manual_hold_until=hold_until,
+                ),
+            ),
+            config=cfg_breeze,
+        )
+    )
+    cmd_held_exh = _circ_cmd(res_held_exh)
+    assert cmd_held_exh.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_held_exh.reason_key == "heat_spike_canopy_boost"
+    assert cmd_held_exh.level_pct == pytest.approx(75.0)
+
+
+def test_night_quiet_hours_flowering_floor_and_safety_overrides() -> None:
+    """Quiet hours, flowering dark-period 20% floor, P3 boosts, P1 overrides, and manual RH ceiling."""
+    # 1) Quiet hours bounds breeze peak when headroom >= 5 pp and disables wave when < 5 pp.
+    cmd_quiet_wave = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    quiet_hours_enabled=True,
+                    quiet_max_circulation_pct=35.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
+    assert cmd_quiet_wave.reason_key == "canopy_breeze_variation"
+    assert cmd_quiet_wave.level_pct == pytest.approx(35.0)
+
+    cmd_quiet_tight = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    quiet_hours_enabled=True,
+                    quiet_max_circulation_pct=33.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
+    assert cmd_quiet_tight.reason_key == "canopy_baseline_breeze"
+    assert cmd_quiet_tight.level_pct == pytest.approx(30.0)
+
+    # 2) Flowering dark period: humid canopy lifts baseline to 20% floor (modulating [20, 35])
+    #    while grow light remains locked OFF by the dark-period light-leak guard.
+    flower_actuators = (
+        ActuatorStateSnapshot("fan.circ_ec", ActuatorRole.CIRCULATION_FAN, True, 20.0),
+        ActuatorStateSnapshot("light.grow", ActuatorRole.GROW_LIGHT, False, 0.0),
+    )
+    cfg_flower = ControllerConfig(
+        min_circulation_pct=10.0,
+        max_circulation_pct=75.0,
+        circulation_breeze_variation=True,
+    )
+    res_flower_trough = evaluate_tick(
+        _circ_snapshot(
+            now=_TROUGH_TIME,
+            local_time=time(23, 0),
+            phase=GrowthPhase.LATE_FLOWER,
+            temp_c=19.0,  # within LATE_FLOWER night band so cooling does not trigger heat_boost
             rh_pct=48.5,  # >= target_rh.high (48%), below +3% boost and below 52% mold
+            actuators=flower_actuators,
+            config=cfg_flower,
+        )
+    )
+    cmd_flower_trough = _circ_cmd(res_flower_trough)
+    light_cmd = next(c for c in res_flower_trough.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_cmd.turn_on is False
+    assert cmd_flower_trough.reason_key == "canopy_breeze_variation"
+    assert cmd_flower_trough.turn_on is True
+    assert cmd_flower_trough.level_pct == pytest.approx(20.0)
+
+    cmd_flower_peak = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                phase=GrowthPhase.LATE_FLOWER,
+                temp_c=19.0,
+                rh_pct=48.5,
+                actuators=flower_actuators,
+                config=cfg_flower,
+            )
+        )
+    )
+    assert cmd_flower_peak.reason_key == "canopy_breeze_variation"
+    assert cmd_flower_peak.level_pct == pytest.approx(35.0)
+
+    # Even when quiet_max_circulation_pct < 20%, the flowering anti-stagnation floor wins.
+    cmd_flower_quiet = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                phase=GrowthPhase.LATE_FLOWER,
+                temp_c=19.0,
+                rh_pct=48.5,
+                config=ControllerConfig(
+                    min_circulation_pct=10.0,
+                    max_circulation_pct=75.0,
+                    quiet_hours_enabled=True,
+                    quiet_max_circulation_pct=15.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
+    assert cmd_flower_quiet.reason_key == "canopy_baseline_breeze"
+    assert cmd_flower_quiet.level_pct == pytest.approx(20.0)
+
+    # Non-flowering EARLY_VEG does not apply the 20% floor below the +3% RH boost threshold.
+    cmd_veg_low = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_TROUGH_TIME,
+                phase=GrowthPhase.EARLY_VEG,
+                temp_c=25.0,
+                rh_pct=65.5,  # >= target_rh.high (65%), <= 68% boost threshold
+                config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+            )
+        )
+    )
+    assert cmd_veg_low.reason_key == "canopy_baseline_breeze"
+    assert cmd_veg_low.level_pct == pytest.approx(10.0)
+
+    # 3) P3 RH boost uses strict +3% hysteresis (> target_rh.high + 3%) and respects quiet hours.
+    #    Use LATE_VEG (target_rh.high=60%, hard_max=68%) so +3% (63%) stays below the P1 ceiling.
+    cfg_quiet_breeze = ControllerConfig(
+        min_circulation_pct=30.0,
+        max_circulation_pct=75.0,
+        quiet_hours_enabled=True,
+        quiet_max_circulation_pct=35.0,
+        circulation_breeze_variation=True,
+    )
+    cmd_rh_edge = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.LATE_VEG,
+                rh_pct=63.0,  # exact target_rh.high (60%) + 3% hysteresis -> still no boost
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
+    assert cmd_rh_edge.reason_key == "canopy_breeze_variation"
+    assert cmd_rh_edge.level_pct == pytest.approx(45.0)
+
+    res_rh_quiet = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            local_time=time(23, 0),
+            phase=GrowthPhase.LATE_VEG,
+            rh_pct=63.1,
+            config=cfg_quiet_breeze,
+            prev_tick_seconds=30.0,
+        )
+    )
+    cmd_rh_quiet = _circ_cmd(res_rh_quiet)
+    assert cmd_rh_quiet.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_rh_quiet.reason_key == "humidity_spike_canopy_boost"
+    assert cmd_rh_quiet.level_pct == pytest.approx(35.0)
+    assert cmd_rh_quiet.limit is not None
+    assert cmd_rh_quiet.limit.kind == "quiet_hours"
+    assert cmd_rh_quiet.limit.unconstrained_pct == pytest.approx(75.0)
+    assert cmd_rh_quiet.limit.applied_pct == pytest.approx(35.0)
+    assert res_rh_quiet.counters.unmet_demand.user_capped_circulation_hours > 0.0
+    assert dict(res_rh_quiet.counters.limit_binding_seconds)[
+        ActuatorRole.CIRCULATION_FAN.value
+    ] == pytest.approx(30.0)
+
+    # 4) P3 heat_boost (exhaust cooling gradient exhausted) suppresses breeze and respects quiet.
+    res_heat_p3 = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            local_time=time(23, 0),
+            temp_c=28.5,
+            rh_pct=55.0,
+            lung_temp_c=29.0,
+            lung_rh_pct=50.0,
+            config=cfg_quiet_breeze,
+            prev_tick_seconds=30.0,
+        )
+    )
+    cmd_heat_p3 = _circ_cmd(res_heat_p3)
+    assert cmd_heat_p3.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_heat_p3.reason_key == "heat_spike_canopy_boost"
+    assert cmd_heat_p3.level_pct == pytest.approx(35.0)
+    assert cmd_heat_p3.limit is not None
+    assert cmd_heat_p3.limit.kind == "quiet_hours"
+    assert res_heat_p3.counters.unmet_demand.user_capped_circulation_hours > 0.0
+
+    # 5) P1 mold_risk and P1 high_temp_override both bypass quiet hours and report user_max caps.
+    res_mold = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            local_time=time(23, 0),
+            phase=GrowthPhase.LATE_FLOWER,
+            temp_c=22.0,
+            rh_pct=60.0,  # > 52% hard max -> P1 mold
+            config=cfg_quiet_breeze,
+            prev_tick_seconds=30.0,
+        )
+    )
+    cmd_mold = _circ_cmd(res_mold)
+    assert cmd_mold.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert cmd_mold.reason_key == "humidity_spike_canopy_boost"
+    assert cmd_mold.level_pct == pytest.approx(75.0)
+    assert cmd_mold.limit is not None
+    assert cmd_mold.limit.kind == "user_max"
+    assert cmd_mold.limit.unconstrained_pct == pytest.approx(100.0)
+    assert cmd_mold.limit.applied_pct == pytest.approx(75.0)
+    assert res_mold.counters.unmet_demand.user_capped_circulation_hours > 0.0
+
+    res_heat_p1 = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            local_time=time(23, 0),
+            temp_c=35.0,
+            rh_pct=50.0,
+            config=cfg_quiet_breeze,
+            prev_tick_seconds=30.0,
+        )
+    )
+    cmd_heat_p1 = _circ_cmd(res_heat_p1)
+    assert cmd_heat_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert cmd_heat_p1.reason_key == "heat_spike_canopy_boost"
+    assert cmd_heat_p1.level_pct == pytest.approx(75.0)
+    assert cmd_heat_p1.limit is not None
+    assert cmd_heat_p1.limit.kind == "user_max"
+    assert res_heat_p1.counters.unmet_demand.user_capped_circulation_hours > 0.0
+
+    # 6) Manual temp-only mode (control_rh=False) derives anti-stagnation floor and RH boost
+    #    threshold from effective_max_rh_pct - 2% (52 - 2 = 50% in LATE_FLOWER).
+    manual_targets = resolve_manual_targets(
+        resolve_effective_targets(GrowthPhase.LATE_FLOWER, carbon_filter_installed=True),
+        target_mode=ManualTargetMode.TEMP_ONLY,
+        target_temp_c=23.0,
+    )
+    assert manual_targets.control_rh is False
+    assert manual_targets.effective_max_rh_pct == pytest.approx(52.0)
+
+    cmd_manual_floor = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_TROUGH_TIME,
+                targets=manual_targets,
+                temp_c=23.0,
+                rh_pct=50.0,
+                config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+            )
+        )
+    )
+    assert cmd_manual_floor.reason_key == "canopy_baseline_breeze"
+    assert cmd_manual_floor.level_pct == pytest.approx(20.0)
+
+    cmd_manual_boost = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                targets=manual_targets,
+                temp_c=23.0,
+                rh_pct=50.5,
+                config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+            )
+        )
+    )
+    assert cmd_manual_boost.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_manual_boost.reason_key == "humidity_spike_canopy_boost"
+    assert cmd_manual_boost.level_pct == pytest.approx(75.0)
+
+
+def test_drying_curing_and_tending_circulation_caps() -> None:
+    """Drying, Curing, and tending pauses cap airflow while preserving P1 mold anti-stagnation."""
+    # 1) Normal DRYING suppresses breeze variation cleanly with no limit alert.
+    cmd_dry = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    drying_circulation_pct=25.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
+        )
+    )
+    assert cmd_dry.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_dry.reason_key == "drying_gentle_anti_case_hardening"
+    assert cmd_dry.turn_on is True
+    assert cmd_dry.level_pct == pytest.approx(25.0)
+    assert cmd_dry.limit is None
+
+    # 2) DRYING during quiet hours caps below drying_circulation_pct and reports quiet_hours limit
+    #    when a mixing boost is requested.
+    cfg_dry_quiet = ControllerConfig(
+        min_circulation_pct=30.0,
+        max_circulation_pct=75.0,
+        drying_circulation_pct=25.0,
+        quiet_hours_enabled=True,
+        quiet_max_circulation_pct=15.0,
+        circulation_breeze_variation=True,
+    )
+    cmd_dry_quiet = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                config=cfg_dry_quiet,
+            )
+        )
+    )
+    assert cmd_dry_quiet.level_pct == pytest.approx(15.0)
+    assert cmd_dry_quiet.limit is None
+
+    cmd_dry_quiet_boost = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                local_time=time(23, 0),
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                strat_temp_delta_c=4.0,
+                config=cfg_dry_quiet,
+            )
+        )
+    )
+    assert cmd_dry_quiet_boost.reason_key == "drying_gentle_anti_case_hardening"
+    assert cmd_dry_quiet_boost.level_pct == pytest.approx(15.0)
+    assert cmd_dry_quiet_boost.limit is not None
+    assert cmd_dry_quiet_boost.limit.kind == "quiet_hours"
+    assert cmd_dry_quiet_boost.limit.unconstrained_pct == pytest.approx(25.0)
+    assert cmd_dry_quiet_boost.limit.applied_pct == pytest.approx(15.0)
+
+    # 3) DRYING + P1 mold_risk bypasses quiet hours and enforces the 20% anti-stagnation floor.
+    res_dry_mold = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            local_time=time(23, 0),
+            phase=GrowthPhase.DRYING,
+            temp_c=19.0,
+            rh_pct=65.0,  # > 62% hard max -> mold_risk
             config=ControllerConfig(
                 min_circulation_pct=10.0,
                 max_circulation_pct=75.0,
-                circulation_breeze_variation=True,
+                drying_circulation_pct=10.0,
+                quiet_hours_enabled=True,
+                quiet_max_circulation_pct=10.0,
             ),
+            prev_tick_seconds=30.0,
         )
     )
-    cmd_flower = next(c for c in res_flower.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_flower.level_pct == pytest.approx(20.0)
+    cmd_dry_mold = _circ_cmd(res_dry_mold)
+    assert cmd_dry_mold.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert cmd_dry_mold.reason_key == "drying_gentle_anti_case_hardening"
+    assert cmd_dry_mold.level_pct == pytest.approx(20.0)
+    assert cmd_dry_mold.limit is not None
+    assert cmd_dry_mold.limit.kind == "drying_cap"
+    assert cmd_dry_mold.limit.unconstrained_pct == pytest.approx(75.0)
+    assert cmd_dry_mold.limit.applied_pct == pytest.approx(20.0)
+    assert res_dry_mold.counters.unmet_demand.user_capped_circulation_hours > 0.0
 
-    # 4) Drying anti-case-hardening lock suppresses breeze variation completely.
-    res_dry = evaluate_tick(
-        _veg_snapshot(
-            now=peak_time,
-            phase=GrowthPhase.DRYING,
+    # When max_circulation_pct == drying_circulation_pct < 95%, drying mold cap reports user_max.
+    cmd_dry_user_max = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=65.0,
+                config=ControllerConfig(
+                    min_circulation_pct=10.0,
+                    max_circulation_pct=25.0,
+                    drying_circulation_pct=25.0,
+                ),
+            )
+        )
+    )
+    assert cmd_dry_user_max.level_pct == pytest.approx(25.0)
+    assert cmd_dry_user_max.limit is not None
+    assert cmd_dry_user_max.limit.kind == "user_max"
+    assert cmd_dry_user_max.limit.unconstrained_pct == pytest.approx(100.0)
+    assert cmd_dry_user_max.limit.applied_pct == pytest.approx(25.0)
+
+    # 4) CURING enters standby (no tent circulation commands); any active phase target with
+    #    allow_circulation_humidity_boost=False locks to gentle anti-case-hardening.
+    res_curing = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            phase=GrowthPhase.CURING,
             temp_c=19.0,
-            rh_pct=58.0,
+            rh_pct=60.0,
             config=ControllerConfig(
                 min_circulation_pct=30.0,
                 max_circulation_pct=75.0,
@@ -243,80 +790,144 @@ def test_breeze_variation_protects_binary_fans_and_respects_all_safety_invariant
             ),
         )
     )
-    cmd_dry = next(c for c in res_dry.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_dry.reason_key == "drying_gentle_anti_case_hardening"
-    assert cmd_dry.level_pct == pytest.approx(25.0)
+    assert _circ_cmds_by_id(res_curing) == {}
 
-    # 5) P1 mold risk and P3 RH spike suppress breeze variation immediately.
-    res_mold = evaluate_tick(
-        _veg_snapshot(
-            now=peak_time,
-            phase=GrowthPhase.LATE_FLOWER,
-            temp_c=22.0,
-            rh_pct=60.0,  # > 52% hard max -> P1 mold
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=75.0,
-                circulation_breeze_variation=True,
-            ),
+    no_boost_targets = replace(
+        resolve_effective_targets(GrowthPhase.LATE_FLOWER, carbon_filter_installed=True),
+        allow_circulation_humidity_boost=False,
+    )
+    cmd_no_boost = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                targets=no_boost_targets,
+                temp_c=22.0,
+                rh_pct=45.0,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    drying_circulation_pct=25.0,
+                    circulation_breeze_variation=True,
+                ),
+            )
         )
     )
-    cmd_mold = next(c for c in res_mold.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_mold.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
-    assert cmd_mold.reason_key == "humidity_spike_canopy_boost"
-    assert cmd_mold.level_pct == pytest.approx(75.0)
+    assert cmd_no_boost.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_no_boost.reason_key == "drying_gentle_anti_case_hardening"
+    assert cmd_no_boost.level_pct == pytest.approx(25.0)
 
-    res_rh_spike = evaluate_tick(
-        _veg_snapshot(
-            now=peak_time,
-            phase=GrowthPhase.EARLY_VEG,
-            temp_c=25.0,
-            rh_pct=69.0,  # > target_rh.high (65%) + 3%
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=75.0,
-                circulation_breeze_variation=True,
-            ),
+    # 5) Tending pause replaces breeze variation/boosts with steady tending_gentle_breeze
+    #    and respects drying_circulation_pct during Drying.
+    pause_until = _PEAK_TIME + timedelta(minutes=15)
+    cmd_tend_veg = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                strat_temp_delta_c=4.5,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    circulation_breeze_variation=True,
+                ),
+                maintenance_pause_until=pause_until,
+            )
         )
     )
-    cmd_rh = next(c for c in res_rh_spike.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_rh.reason_key == "humidity_spike_canopy_boost"
-    assert cmd_rh.level_pct == pytest.approx(75.0)
+    assert cmd_tend_veg.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert cmd_tend_veg.reason_key == "tending_gentle_breeze"
+    assert cmd_tend_veg.level_pct == pytest.approx(30.0)
+    assert cmd_tend_veg.limit is None
+
+    cmd_tend_dry = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    drying_circulation_pct=20.0,
+                ),
+                maintenance_pause_until=pause_until,
+            )
+        )
+    )
+    assert cmd_tend_dry.reason_key == "tending_gentle_breeze"
+    assert cmd_tend_dry.level_pct == pytest.approx(20.0)
 
 
 def test_proportional_stratification_boost_scaling_and_limit_reporting() -> None:
     """Stratification boost scales +15..+30 pp in 5% steps and surfaces LimitInfo when capped."""
-    now = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)
     cfg = ControllerConfig(
         min_circulation_pct=30.0,
         max_circulation_pct=75.0,
         circulation_breeze_variation=True,  # must yield to stratification boost
     )
 
-    # Mild ΔT = 3.2 °C -> +15 pp (30 -> 45%)
-    res_mild = evaluate_tick(_veg_snapshot(now=now, strat_temp_delta_c=3.2, config=cfg))
-    cmd_mild = next(c for c in res_mild.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    # Exact thresholds (3.0 °C / 10.0% RH) do not trigger stratification (strict >).
+    cmd_at_threshold = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                strat_temp_delta_c=3.0,
+                strat_rh_delta_pct=10.0,
+                config=cfg,
+            )
+        )
+    )
+    assert cmd_at_threshold.reason_key == "canopy_breeze_variation"
+    assert cmd_at_threshold.level_pct == pytest.approx(45.0)
+
+    # Mild ΔT = +3.2 °C -> +15 pp (30 -> 45%)
+    cmd_mild = _circ_cmd(
+        evaluate_tick(_circ_snapshot(now=_PEAK_TIME, strat_temp_delta_c=3.2, config=cfg))
+    )
     assert cmd_mild.reason_key == "stratification_mixing_boost"
     assert cmd_mild.level_pct == pytest.approx(45.0)
     assert cmd_mild.limit is None
 
-    # Moderate ΔT = 4.6 °C -> +25 pp (30 -> 55%)
-    res_mod = evaluate_tick(_veg_snapshot(now=now, strat_temp_delta_c=4.6, config=cfg))
-    cmd_mod = next(c for c in res_mod.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_mod.reason_key == "stratification_mixing_boost"
-    assert cmd_mod.level_pct == pytest.approx(55.0)
+    # Moderate ΔT = ±4.6 °C -> +25 pp (30 -> 55%), symmetric for negative vertical gradient.
+    for delta_c in (4.6, -4.6):
+        cmd_mod = _circ_cmd(
+            evaluate_tick(_circ_snapshot(now=_PEAK_TIME, strat_temp_delta_c=delta_c, config=cfg))
+        )
+        assert cmd_mod.reason_key == "stratification_mixing_boost"
+        assert cmd_mod.level_pct == pytest.approx(55.0)
+        assert cmd_mod.limit is None
 
-    # Severe ΔRH = 22.0% -> +30 pp max step (30 -> 60%)
-    res_sev = evaluate_tick(_veg_snapshot(now=now, strat_rh_delta_pct=22.0, config=cfg))
-    cmd_sev = next(c for c in res_sev.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_sev.reason_key == "stratification_mixing_boost"
-    assert cmd_sev.level_pct == pytest.approx(60.0)
-    assert cmd_sev.limit is None
+    # Severe ΔRH = ±22.0% -> +30 pp max step (30 -> 60%).
+    for delta_rh in (22.0, -22.0):
+        cmd_sev = _circ_cmd(
+            evaluate_tick(_circ_snapshot(now=_PEAK_TIME, strat_rh_delta_pct=delta_rh, config=cfg))
+        )
+        assert cmd_sev.reason_key == "stratification_mixing_boost"
+        assert cmd_sev.level_pct == pytest.approx(60.0)
+        assert cmd_sev.limit is None
 
-    # Quiet hours caps severe stratification (wants 60%, capped at 35% -> LimitInfo quiet_hours)
+    # user_max caps severe stratification (wants 60%, capped at 50%); not a climate-OOB cap.
+    res_max = evaluate_tick(
+        _circ_snapshot(
+            now=_PEAK_TIME,
+            strat_rh_delta_pct=22.0,
+            config=ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=50.0),
+            prev_tick_seconds=30.0,
+        )
+    )
+    cmd_max = _circ_cmd(res_max)
+    assert cmd_max.reason_key == "stratification_mixing_boost"
+    assert cmd_max.level_pct == pytest.approx(50.0)
+    assert cmd_max.limit is not None
+    assert cmd_max.limit.kind == "user_max"
+    assert cmd_max.limit.unconstrained_pct == pytest.approx(60.0)
+    assert cmd_max.limit.applied_pct == pytest.approx(50.0)
+    assert res_max.counters.unmet_demand.user_capped_circulation_hours == pytest.approx(0.0)
+    assert ActuatorRole.CIRCULATION_FAN.value not in dict(res_max.counters.limit_binding_seconds)
+
+    # Quiet hours caps severe stratification (wants 60%, capped at 35% -> LimitInfo quiet_hours).
     res_q = evaluate_tick(
-        _veg_snapshot(
-            now=now,
+        _circ_snapshot(
+            now=_PEAK_TIME,
             local_time=time(23, 0),
             strat_rh_delta_pct=22.0,
             config=ControllerConfig(
@@ -325,127 +936,133 @@ def test_proportional_stratification_boost_scaling_and_limit_reporting() -> None
                 quiet_hours_enabled=True,
                 quiet_max_circulation_pct=35.0,
             ),
+            prev_tick_seconds=30.0,
         )
     )
-    cmd_q = next(c for c in res_q.commands if c.role is ActuatorRole.CIRCULATION_FAN)
+    cmd_q = _circ_cmd(res_q)
     assert cmd_q.reason_key == "stratification_mixing_boost"
     assert cmd_q.level_pct == pytest.approx(35.0)
     assert cmd_q.limit is not None
     assert cmd_q.limit.kind == "quiet_hours"
     assert cmd_q.limit.unconstrained_pct == pytest.approx(60.0)
     assert cmd_q.limit.applied_pct == pytest.approx(35.0)
+    assert res_q.counters.unmet_demand.user_capped_circulation_hours == pytest.approx(0.0)
+    assert ActuatorRole.CIRCULATION_FAN.value not in dict(res_q.counters.limit_binding_seconds)
 
     # Drying lock supersedes stratification boost and reports drying_cap LimitInfo.
-    res_dry_strat = evaluate_tick(
-        _veg_snapshot(
-            now=now,
-            phase=GrowthPhase.DRYING,
-            temp_c=19.0,
-            rh_pct=58.0,
-            strat_temp_delta_c=4.0,
-            config=ControllerConfig(
-                min_circulation_pct=30.0,
-                max_circulation_pct=75.0,
-                drying_circulation_pct=25.0,
-            ),
+    cmd_ds = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                strat_temp_delta_c=4.0,
+                config=ControllerConfig(
+                    min_circulation_pct=30.0,
+                    max_circulation_pct=75.0,
+                    drying_circulation_pct=25.0,
+                ),
+            )
         )
     )
-    cmd_ds = next(c for c in res_dry_strat.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert cmd_ds.reason_key == "drying_gentle_anti_case_hardening"
     assert cmd_ds.level_pct == pytest.approx(25.0)
     assert cmd_ds.limit is not None
     assert cmd_ds.limit.kind == "drying_cap"
+    assert cmd_ds.limit.unconstrained_pct == pytest.approx(75.0)
+    assert cmd_ds.limit.applied_pct == pytest.approx(25.0)
 
 
 def test_autoflower_anti_stagnation_floor_and_non_finite_air_guards() -> None:
     """Autoflower flowering keeps 20% humid floor; non-finite/negative air bounds stay safe."""
-    import math
+    # 1) Autoflower across all flowering phases (dark_period_light_leak_guard=False) still enforces
+    #    the 20% anti-stagnation floor whenever canopy RH reaches target_rh.high.
+    for phase in (GrowthPhase.STRETCH, GrowthPhase.EARLY_FLOWER, GrowthPhase.LATE_FLOWER):
+        auto_targets = resolve_effective_targets(
+            phase,
+            genetics=GeneticsType.AUTOFLOWER,
+            carbon_filter_installed=True,
+        )
+        assert auto_targets.dark_period_light_leak_guard is False
+        cmd_auto = _circ_cmd(
+            evaluate_tick(
+                _circ_snapshot(
+                    now=_PEAK_TIME,
+                    targets=auto_targets,
+                    temp_c=23.0,
+                    rh_pct=auto_targets.target_rh_pct.high + 0.5,
+                    config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+                )
+            )
+        )
+        assert cmd_auto.level_pct == pytest.approx(20.0)
 
-    from custom_components.kraut_control.engine.exhaust_and_air import (
-        _compute_breeze_variation_pct,
-    )
-
-    now = datetime(2026, 6, 15, 12, 1, 30, tzinfo=UTC)
-
-    # 1) Autoflower in LATE_FLOWER (dark_period_light_leak_guard=False) still enforces 20%
-    #    anti-stagnation floor when canopy RH reaches target_rh.high (48%).
-    auto_flower = resolve_effective_targets(
-        GrowthPhase.LATE_FLOWER,
-        genetics=GeneticsType.AUTOFLOWER,
-        carbon_filter_installed=True,
-    )
-    assert auto_flower.dark_period_light_leak_guard is False
-    res_auto = evaluate_tick(
-        make_tick(
-            now,
-            targets=auto_flower,
-            temp_c=23.0,
-            rh_pct=48.5,
-            actuators=(
-                ActuatorStateSnapshot("fan.circ", ActuatorRole.CIRCULATION_FAN, True, 10.0),
-            ),
-            config=ControllerConfig(min_circulation_pct=10.0, max_circulation_pct=75.0),
+    # 2) Negative drying_circulation_pct and NaN/Inf circulation bounds clamp safely.
+    cmd_neg_dry = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                phase=GrowthPhase.DRYING,
+                temp_c=19.0,
+                rh_pct=58.0,
+                config=ControllerConfig(drying_circulation_pct=-15.0),
+            )
         )
     )
-    cmd_auto = next(c for c in res_auto.commands if c.role is ActuatorRole.CIRCULATION_FAN)
-    assert cmd_auto.level_pct == pytest.approx(20.0)
-
-    # 2) Negative drying_circulation_pct and NaN circulation bounds clamp safely (>= 0, finite).
-    res_neg_dry = evaluate_tick(
-        _veg_snapshot(
-            now=now,
-            phase=GrowthPhase.DRYING,
-            temp_c=19.0,
-            rh_pct=58.0,
-            config=ControllerConfig(drying_circulation_pct=-15.0),
-        )
-    )
-    cmd_neg_dry = next(c for c in res_neg_dry.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert cmd_neg_dry.level_pct == pytest.approx(0.0)
     assert cmd_neg_dry.turn_on is False
 
-    res_nan_cfg = evaluate_tick(
-        _veg_snapshot(
-            now=now,
-            config=ControllerConfig(
-                min_circulation_pct=math.nan,
-                max_circulation_pct=math.nan,
-                quiet_max_circulation_pct=math.nan,
-            ),
+    cmd_nan_cfg = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                config=ControllerConfig(
+                    min_circulation_pct=math.nan,
+                    max_circulation_pct=math.inf,
+                    quiet_max_circulation_pct=math.nan,
+                ),
+            )
         )
     )
-    cmd_nan_cfg = next(c for c in res_nan_cfg.commands if c.role is ActuatorRole.CIRCULATION_FAN)
     assert cmd_nan_cfg.level_pct == pytest.approx(30.0)
 
     # 3) Corrupt +inf on one stratification axis does not inflate a mild boost on the other axis.
-    res_inf_strat = evaluate_tick(
-        _veg_snapshot(
-            now=now,
-            strat_temp_delta_c=math.inf,
-            strat_rh_delta_pct=11.0,
-            config=ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=75.0),
+    cmd_inf_strat = _circ_cmd(
+        evaluate_tick(
+            _circ_snapshot(
+                now=_PEAK_TIME,
+                strat_temp_delta_c=math.inf,
+                strat_rh_delta_pct=11.0,
+                config=ControllerConfig(min_circulation_pct=30.0, max_circulation_pct=75.0),
+            )
         )
-    )
-    cmd_inf_strat = next(
-        c for c in res_inf_strat.commands if c.role is ActuatorRole.CIRCULATION_FAN
     )
     assert cmd_inf_strat.reason_key == "stratification_mixing_boost"
     assert cmd_inf_strat.level_pct == pytest.approx(45.0)
 
-    # 4) Breeze helper handles naive datetime, pre-1970 wrap, inverted min>max, and NaN bounds.
+    # 4) Breeze helper handles naive, non-UTC tz-aware, pre-1970, inverted min>max, and NaN inputs.
     naive_peak = datetime(2026, 6, 15, 12, 1, 30)
     assert _compute_breeze_variation_pct(
         now_utc=naive_peak, base_pct=30.0, min_pct=30.0, max_pct=75.0
     ) == pytest.approx(45.0)
+
+    cet_peak = _PEAK_TIME.astimezone(timezone(timedelta(hours=2)))
+    assert _compute_breeze_variation_pct(
+        now_utc=cet_peak, base_pct=30.0, min_pct=30.0, max_pct=75.0
+    ) == pytest.approx(45.0)
+
+    # 1969-12-31T23:55:30Z -> timestamp -270 s -> (-270 % 360) == 90 s (sine peak).
     pre_epoch = _compute_breeze_variation_pct(
         now_utc=datetime(1969, 12, 31, 23, 55, 30, tzinfo=UTC),
         base_pct=30.0,
         min_pct=30.0,
         max_pct=75.0,
     )
-    assert 30.0 <= pre_epoch <= 45.0
+    assert pre_epoch == pytest.approx(45.0)
+
     assert _compute_breeze_variation_pct(
-        now_utc=now, base_pct=math.nan, min_pct=50.0, max_pct=30.0
+        now_utc=_PEAK_TIME, base_pct=math.nan, min_pct=50.0, max_pct=30.0
     ) == pytest.approx(50.0)
 
 
@@ -457,17 +1074,14 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
     # Freeze to daytime local time (US/Pacific 11:01:30) at sine wave peak (t % 360 == 90 s).
     freezer.move_to("2026-06-15T18:01:30+00:00")
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
-    for dom, srvs in (
-        ("light", ("turn_on", "turn_off")),
-        ("fan", ("turn_on", "turn_off", "set_percentage")),
-        ("switch", ("turn_on", "turn_off")),
-    ):
-        for srv in srvs:
-            if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+    register_recording_services(
+        hass,
+        {
+            "light": ("turn_on", "turn_off"),
+            "fan": ("turn_on", "turn_off", "set_percentage"),
+            "switch": ("turn_on", "turn_off"),
+        },
+    )
 
     hass.states.async_set("sensor.circ_t", "24.8")
     hass.states.async_set("sensor.circ_h", "60.0")
@@ -476,15 +1090,21 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
         STATE_ON,
         {"percentage": 30, "supported_features": int(FanEntityFeature.SET_SPEED)},
     )
+    hass.states.async_set("fan.circ_onoff", STATE_ON, {"supported_features": 0})
     hass.states.async_set("switch.circ_bin", STATE_ON)
 
-    # 1) Adapter read_snapshot sets is_binary honestly.
-    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    # 1) Adapter read_snapshot reports is_binary accurately for variable fan, binary fan, and switch.
     var_adapter = FanActuatorAdapter(
         hass,
         actuator_id="fan.circ_var",
         role=ActuatorRole.CIRCULATION_FAN,
         entity_id="fan.circ_var",
+    )
+    onoff_fan_adapter = FanActuatorAdapter(
+        hass,
+        actuator_id="fan.circ_onoff",
+        role=ActuatorRole.CIRCULATION_FAN,
+        entity_id="fan.circ_onoff",
     )
     bin_adapter = SwitchActuatorAdapter(
         hass,
@@ -492,11 +1112,12 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
         role=ActuatorRole.CIRCULATION_FAN,
         entity_id="switch.circ_bin",
     )
-    assert var_adapter.read_snapshot(now_utc=now).is_binary is False
-    assert bin_adapter.read_snapshot(now_utc=now).is_binary is True
+    assert var_adapter.read_snapshot(now_utc=_BASE_TIME).is_binary is False
+    assert onoff_fan_adapter.read_snapshot(now_utc=_BASE_TIME).is_binary is True
+    assert bin_adapter.read_snapshot(now_utc=_BASE_TIME).is_binary is True
 
-    # 2) Entry with variable circulation fan creates the switch, defaults OFF, persists ON,
-    #    appears in Airflow dashboard section, and renders localized reason in Actuators payload.
+    # 2) Entry with variable circulation fan creates the switch, defaults OFF, persists ON/OFF,
+    #    appears in Settings Hub & Airflow section, and renders localized reason in Actuators payload.
     entry_var = make_growbox_entry(
         entry_id="01KRAUTCIRCVAR0000000000",
         name="Variable Circ Tent",
@@ -535,22 +1156,30 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
         is True
     )
 
-    # Main dashboard stays uncluttered (breeze variation lives in Settings Hub & opt-in `section: airflow`).
-    from custom_components.kraut_control.frontend import (
-        build_section_config,
-        build_settings_catalog_response,
-    )
-
+    # Main dashboard stays uncluttered; Settings Hub and opt-in `section: airflow` expose the switch.
     dash = build_dashboard_config(hass, language="en")
     assert breeze_eid not in str(dash)
     airflow_sec = build_section_config(
         hass, section="airflow", growbox="Variable Circ Tent", language="en"
     )
     assert breeze_eid in str(airflow_sec)
+
     settings_hub = build_settings_catalog_response(
         hass, growbox="Variable Circ Tent", language="en"
     )
-    assert breeze_eid in str(settings_hub)
+    breeze_rows = [
+        row
+        for gb in settings_hub["growboxes"]
+        for group in gb["groups"]
+        for row in group["rows"]
+        if row["key"] == "circulation_breeze_variation"
+    ]
+    assert len(breeze_rows) == 1
+    entity_ctrl = breeze_rows[0].get("entity_control")
+    assert entity_ctrl is not None
+    assert entity_ctrl["entity_id"] == breeze_eid
+    assert entity_ctrl["domain"] == "switch"
+    assert breeze_rows[0]["is_modified"] is True
 
     # Actuators overview surfaces localized breeze reason in EN and DE.
     payload_en = build_actuator_overview_response(hass, growbox="Variable Circ Tent", language="en")
@@ -561,26 +1190,66 @@ async def test_breeze_variation_switch_gating_persistence_adapter_flag_and_dashb
     assert dev_en["reason_label"] == "canopy wind-effect variation"
     assert dev_de["reason_label"] == "Umluft-Windvariation"
 
+    # Turn switch back OFF -> persists False and reverts actuator reason to baseline breeze.
+    await hass.services.async_call("switch", "turn_off", {"entity_id": breeze_eid}, blocking=True)
+    await hass.async_block_till_done()
+    assert entry_var.options.get(OPT_CIRCULATION_BREEZE_VARIATION) is False
+    assert (
+        entry_var.runtime_data.coordinator.build_controller_config().circulation_breeze_variation
+        is False
+    )
+    payload_off = build_actuator_overview_response(
+        hass, growbox="Variable Circ Tent", language="en"
+    )
+    dev_off = next(d for d in payload_off["devices"] if d["actuator_id"] == "fan.circ_var")
+    assert dev_off["reason_key"] == "canopy_baseline_breeze"
+
     assert await hass.config_entries.async_unload(entry_var.entry_id)
 
-    # 3) Entry with ONLY a binary switch circulation fan does NOT create the breeze switch.
-    entry_bin = make_growbox_entry(
-        entry_id="01KRAUTCIRCBIN0000000000",
-        name="Binary Circ Tent",
+    # 3) Mixed tent (variable fan + binary switch) DOES create the breeze switch.
+    entry_mixed = make_growbox_entry(
+        entry_id="01KRAUTCIRCMIX0000000000",
+        name="Mixed Circ Tent",
         temp_sensors=("sensor.circ_t",),
         humidity_sensors=("sensor.circ_h",),
         genetics_type="photoperiod",
         initial_phase="early_veg",
         lights_on_time="06:00:00",
         carbon_filter_installed=False,
-        circulation_fans=("switch.circ_bin",),
+        circulation_fans=("switch.circ_bin", "fan.circ_var"),
         operating_mode="autopilot",
         options={},
     )
-    entry_bin.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry_bin.entry_id)
+    entry_mixed.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_mixed.entry_id)
     await hass.async_block_till_done()
 
-    bin_uid = entity_unique_id(entry_bin.entry_id, "circulation_breeze_variation")
-    assert ent_reg.async_get_entity_id("switch", DOMAIN, bin_uid) is None
-    assert await hass.config_entries.async_unload(entry_bin.entry_id)
+    mixed_uid = entity_unique_id(entry_mixed.entry_id, "circulation_breeze_variation")
+    assert ent_reg.async_get_entity_id("switch", DOMAIN, mixed_uid) is not None
+    assert await hass.config_entries.async_unload(entry_mixed.entry_id)
+
+    # 4) Entries with ONLY binary circulation fans (switch.* or on/off fan.*) omit the switch.
+    for entry_id, name, circ_fans in (
+        ("01KRAUTCIRCBIN0000000000", "Binary Switch Tent", ("switch.circ_bin",)),
+        ("01KRAUTCIRCONOFF00000000", "Binary Fan Tent", ("fan.circ_onoff",)),
+    ):
+        entry_bin = make_growbox_entry(
+            entry_id=entry_id,
+            name=name,
+            temp_sensors=("sensor.circ_t",),
+            humidity_sensors=("sensor.circ_h",),
+            genetics_type="photoperiod",
+            initial_phase="early_veg",
+            lights_on_time="06:00:00",
+            carbon_filter_installed=False,
+            circulation_fans=circ_fans,
+            operating_mode="autopilot",
+            options={},
+        )
+        entry_bin.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry_bin.entry_id)
+        await hass.async_block_till_done()
+
+        bin_uid = entity_unique_id(entry_bin.entry_id, "circulation_breeze_variation")
+        assert ent_reg.async_get_entity_id("switch", DOMAIN, bin_uid) is None
+        assert await hass.config_entries.async_unload(entry_bin.entry_id)

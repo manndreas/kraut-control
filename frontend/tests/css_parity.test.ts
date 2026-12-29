@@ -1,10 +1,14 @@
 /**
- * Static CSS-class parity guard across all Lit cards and shared components.
+ * Static CSS-class and design-token parity guard across all Lit cards and shared components.
  *
- * Verifies that every `kc-*` design-system class and every card/component-prefixed
- * class referenced in `html` / `svg` templates is either defined in the component's
- * runtime Lit `static styles` (including lazy tab `TAB_STYLES`) or used strictly
- * as a DOM selector hook in that component's TypeScript code.
+ * Verifies that:
+ * - Every `kc-*` design-system class and every card/component-prefixed class referenced in
+ *   `html` / `svg` templates is defined in the component's runtime Lit `static styles`
+ *   (or that lazy tab's own `TAB_STYLES`, without cross-tab leakage) or used as a DOM hook.
+ * - Every card `styles*.ts` module is wired into its card's runtime styles.
+ * - Every `var(--kc-*)` design token referenced in card/component CSS is defined.
+ * - Every card calling a shared template helper loads the helper's required stylesheet(s).
+ * - `DOM_TEST_HOOK_ALLOWLIST` stays minimal, non-redundant, and referenced by tests.
  */
 
 import fs from "node:fs";
@@ -13,6 +17,9 @@ import { pathToFileURL } from "node:url";
 import type { CSSResultGroup } from "lit";
 import { describe, expect, it } from "vitest";
 
+import { KC_MEDIA_LIGHTBOX_STYLES } from "../src/components/media_lightbox.ts";
+import { KC_STATUS_CHIPS_STYLES } from "../src/components/status_chips.ts";
+import { KC_TRICHOME_STYLES } from "../src/shared/trichome.ts";
 import * as tokenStyles from "../src/styles/tokens.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
@@ -22,13 +29,14 @@ const COMPONENTS_DIR = path.join(SRC_ROOT, "components");
 
 /** Prefixes that must always map to a loaded CSS selector (or explicit JS hook). */
 const CHECKED_CLASS_PREFIX_RE =
-  /^(?:kc|st|ac|cc|lc|pt|ir|cur|run|ov|cam|jr|fg|set|sh|nav|nv|ml|ai|calc|diag|pb|tt|tp|su|ch|tg)-/;
+  /^(?:kc|st|ac|cc|lc|pt|irr|cur|run|ov|cam|jr|fg|sh|nav|ai|calc|diag|prio|kind|vwc|chapter|chart|glossary|metric|mix|tier|slider|symptom|tab|table|badge|deviation|deviations|phase|guide|card|imp|target|tent|zone)-/;
 
 /**
  * Minimal allowlist of semantic SVG / DOM classes intentionally attached purely as
  * stable selector hooks for unit/browser tests (styling comes from sibling `kc-*`
- * classes or SVG attributes). Every entry is verified below to remain referenced
- * in both `frontend/src/` and `frontend/tests/`.
+ * classes or SVG attributes). Every entry is verified below to remain actively
+ * required by a template (not already defined in CSS or JS hooks) and referenced
+ * in `frontend/tests/`.
  */
 const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "ac-capacity-wrap",
@@ -44,7 +52,6 @@ const DOM_TEST_HOOK_ALLOWLIST = new Set<string>([
   "diag-sym-scroll-left",
   "diag-sym-scroll-right",
   "diag-tab",
-  "fg-tab-error",
   "fg-tab-scroll-left",
   "fg-tab-scroll-right",
   "fg-tab-skeleton",
@@ -72,6 +79,32 @@ interface CodeDepth {
   paren: number;
   bracket: number;
   brace: number;
+}
+
+interface LoadedTabCss {
+  cssText: string;
+  classes: Set<string>;
+}
+
+interface LoadedElementCss {
+  baseCssText: string;
+  baseClasses: Set<string>;
+  lazyTabCssByFile: Map<string, LoadedTabCss>;
+  allClasses: Set<string>;
+}
+
+interface LocalBindings {
+  /** RHS expressions for `const` / `let` declarations keyed by variable name. */
+  declarations: Map<string, string[]>;
+  /** Argument expressions passed to `<name>.push(...)` keyed by variable name. */
+  pushedItems: Map<string, string[]>;
+}
+
+interface CardTarget {
+  name: string;
+  dir: string;
+  elementFile: string;
+  sourceFiles: string[];
 }
 
 /** Recursively list all `.ts` files under `dir`. */
@@ -138,6 +171,43 @@ function skipNonCode(src: string, idx: number, includeTemplates = true): number 
   return -1;
 }
 
+/** Strip JS/TS `//` and `/* ... *\/` comments while preserving string and template literals. */
+function stripJsComments(src: string): string {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "/" && src[i + 1] === "/") {
+      const nl = src.indexOf("\n", i + 2);
+      if (nl === -1) break;
+      out += "\n";
+      i = nl + 1;
+      continue;
+    }
+    if (ch === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      out += " ";
+      i = end === -1 ? src.length : end + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const next = skipQuoted(src, i);
+      out += src.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (ch === "`") {
+      const next = skipTemplateLiteral(src, i);
+      out += src.slice(i, next);
+      i = next;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 /** Given index right after `{`, advance past matching `}` respecting strings, comments, templates. */
 function skipBalancedBraces(src: string, start: number): number {
   let i = start;
@@ -184,6 +254,21 @@ function walkCode(
 
 function isTopLevel(d: CodeDepth): boolean {
   return d.paren === 0 && d.bracket === 0 && d.brace === 0;
+}
+
+/** Split a top-level comma-separated argument or array-element list. */
+function splitTopLevelCommas(inner: string): string[] {
+  const items: string[] = [];
+  let segStart = 0;
+  walkCode(inner, 0, (idx, ch, d) => {
+    if (ch === "," && isTopLevel(d)) {
+      items.push(inner.slice(segStart, idx));
+      segStart = idx + 1;
+    }
+    return false;
+  });
+  items.push(inner.slice(segStart));
+  return items;
 }
 
 /**
@@ -263,18 +348,74 @@ function extractTaggedTemplates(src: string, tags: ReadonlySet<string>): Templat
   return results;
 }
 
-/** Extract all CSS class selectors (`.foo-bar`) from raw CSS text. */
-function extractCssClasses(cssText: string): Set<string> {
-  const cleaned = cssText
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/url\((?:[^()]*|\([^()]*\))*\)/gi, " ")
+/** Replace `url(...)` functions in linear time without backtracking-prone nested regex quantifiers. */
+function stripCssUrls(cssText: string): string {
+  const lower = cssText.toLowerCase();
+  let out = "";
+  let pos = 0;
+  while (pos < cssText.length) {
+    const start = lower.indexOf("url(", pos);
+    if (start === -1) {
+      out += cssText.slice(pos);
+      break;
+    }
+    out += cssText.slice(pos, start);
+    let depth = 1;
+    let i = start + 4;
+    while (i < cssText.length && depth > 0) {
+      const ch = cssText[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      i++;
+    }
+    if (depth === 0) {
+      out += " ";
+      pos = i;
+    } else {
+      out += cssText.slice(start);
+      break;
+    }
+  }
+  return out;
+}
+
+/** Strip comments, `url(...)`, and string literals from CSS text before token scanning. */
+function cleanCssForScanning(cssText: string): string {
+  return stripCssUrls(cssText.replace(/\/\*[\s\S]*?\*\//g, " "))
     .replace(/"(?:\\.|[^"\\])*"/g, " ")
     .replace(/'(?:\\.|[^'\\])*'/g, " ");
+}
+
+/** Extract all CSS class selectors (`.foo-bar`) from raw CSS text. */
+function extractCssClasses(cssText: string): Set<string> {
+  const cleaned = cleanCssForScanning(cssText);
   const out = new Set<string>();
   for (const m of cleaned.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
     out.add(m[1]);
   }
   return out;
+}
+
+/**
+ * Extract defined `--kc-*` CSS custom properties and required (fallback-free) `var(--kc-*)`
+ * references from raw CSS text. Optional override hooks with explicit fallbacks (e.g.
+ * `var(--kc-stack-gap, 10px)`) are permitted, while nested fallback-free references such as
+ * `var(--kc-font-s)` inside `var(--kc-md-font-size, var(--kc-font-s))` remain verified.
+ */
+function extractKcCustomProperties(cssText: string): {
+  defined: Set<string>;
+  requiredReferenced: Set<string>;
+} {
+  const cleaned = cleanCssForScanning(cssText);
+  const defined = new Set<string>();
+  const requiredReferenced = new Set<string>();
+  for (const m of cleaned.matchAll(/(--kc-[a-z0-9-]+)\s*:/g)) {
+    defined.add(m[1]);
+  }
+  for (const m of cleaned.matchAll(/var\(\s*(--kc-[a-z0-9-]+)\s*\)/g)) {
+    requiredReferenced.add(m[1]);
+  }
+  return { defined, requiredReferenced };
 }
 
 /** Recursively flatten Lit `CSSResultGroup` values (nested arrays / `CSSResult`) into raw CSS text. */
@@ -289,36 +430,42 @@ function flattenCssText(styles: CSSResultGroup | unknown): string {
   return "";
 }
 
-const loadedCssCache = new Map<string, Set<string>>();
+const loadedCssCache = new Map<string, LoadedElementCss>();
 
 /**
- * Evaluate a LitElement module at runtime to collect all CSS classes defined in its
- * `static styles` as well as any dynamically loaded `TAB_STYLES` from lazy tab imports.
+ * Evaluate a LitElement module at runtime to collect its eager `static styles` separately
+ * from any dynamically loaded lazy tab `TAB_STYLES` (`() => import("./tabs/foo.ts")`).
  */
-async function resolveElementLoadedCssClasses(elementFile: string): Promise<Set<string>> {
+async function resolveElementLoadedCss(elementFile: string): Promise<LoadedElementCss> {
   const cached = loadedCssCache.get(elementFile);
   if (cached) return cached;
 
   const mod = (await import(pathToFileURL(elementFile).href)) as Record<string, unknown>;
-  const cssParts: string[] = [];
+  const baseCssParts: string[] = [];
   for (const exported of Object.values(mod)) {
     if (typeof exported === "function" && "styles" in exported) {
-      cssParts.push(flattenCssText((exported as { styles?: CSSResultGroup }).styles));
+      baseCssParts.push(flattenCssText((exported as { styles?: CSSResultGroup }).styles));
     }
   }
 
   // Also inspect custom elements registered via `defineElementOnce(...)` (e.g. non-exported components)
   // and dynamic lazy tab loaders (`() => import("./tabs/foo.ts")`) exporting `TAB_STYLES`.
-  const src = fs.readFileSync(elementFile, "utf8");
-  for (const m of src.matchAll(
+  const srcNoComments = stripJsComments(fs.readFileSync(elementFile, "utf8"));
+  for (const m of srcNoComments.matchAll(
     /(?:defineElementOnce|customElements\.define)\(\s*["']([^"']+)["']/g,
   )) {
     const ctor = customElements.get(m[1]) as { styles?: CSSResultGroup } | undefined;
     if (ctor && "styles" in ctor) {
-      cssParts.push(flattenCssText(ctor.styles));
+      baseCssParts.push(flattenCssText(ctor.styles));
     }
   }
-  for (const m of src.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)) {
+
+  const baseCssText = baseCssParts.join("\n");
+  const baseClasses = extractCssClasses(baseCssText);
+  const lazyTabCssByFile = new Map<string, LoadedTabCss>();
+  const allClasses = new Set<string>(baseClasses);
+
+  for (const m of srcNoComments.matchAll(/import\(\s*["']([^"']+)["']\s*\)/g)) {
     const spec = m[1];
     if (!spec.startsWith(".")) continue;
     let resolved = path.resolve(path.dirname(elementFile), spec);
@@ -328,58 +475,245 @@ async function resolveElementLoadedCssClasses(elementFile: string): Promise<Set<
     if (!fs.existsSync(resolved)) continue;
     const tabMod = (await import(pathToFileURL(resolved).href)) as Record<string, unknown>;
     if ("TAB_STYLES" in tabMod) {
-      cssParts.push(flattenCssText(tabMod.TAB_STYLES));
+      const tabCssText = flattenCssText(tabMod.TAB_STYLES);
+      const tabClasses = extractCssClasses(tabCssText);
+      lazyTabCssByFile.set(resolved, { cssText: tabCssText, classes: tabClasses });
+      for (const c of tabClasses) allClasses.add(c);
     }
   }
 
-  const classes = extractCssClasses(cssParts.join("\n"));
-  loadedCssCache.set(elementFile, classes);
-  return classes;
+  const result: LoadedElementCss = { baseCssText, baseClasses, lazyTabCssByFile, allClasses };
+  loadedCssCache.set(elementFile, result);
+  return result;
 }
 
-/** Extract local `const foo = <rhs>;` declarations so `class=${foo}` bindings can be resolved. */
-function extractLocalBindings(src: string): Map<string, string[]> {
-  const bindings = new Map<string, string[]>();
-  const declRe = /\bconst\s+([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\s*:[^=]+)?\s*=\s*/g;
-  for (const m of src.matchAll(declRe)) {
-    const name = m[1];
-    const start = (m.index ?? 0) + m[0].length;
-    const end = walkCode(src, start, (_i, ch, d) => ch === ";" && isTopLevel(d));
-    const rhs = src.slice(start, end).trim();
-    if (!rhs) continue;
-    const list = bindings.get(name) ?? [];
-    list.push(rhs);
-    bindings.set(name, list);
+/** Resolve all relative `.ts` files statically imported or re-exported by `filePath`. */
+function extractRelativeStaticImports(filePath: string): Set<string> {
+  const src = stripJsComments(fs.readFileSync(filePath, "utf8"));
+  const dir = path.dirname(filePath);
+  const out = new Set<string>();
+  const importRe = /(?:\b(?:import|export)\b[^"'`]*?\bfrom\s*|\bimport\s+)["'](\.[^"']+)["']/g;
+  for (const m of src.matchAll(importRe)) {
+    let resolved = path.resolve(dir, m[1]);
+    if (!resolved.endsWith(".ts") && fs.existsSync(`${resolved}.ts`)) {
+      resolved = `${resolved}.ts`;
+    }
+    if (fs.existsSync(resolved)) out.add(resolved);
   }
-  return bindings;
+  return out;
+}
+
+/**
+ * Compute per-file available CSS classes for a card so lazy tabs (`TAB_STYLES`) are
+ * verified in isolation and eager card chrome cannot silently rely on lazy tab styles.
+ */
+function resolveCardFileCssScope(
+  target: CardTarget,
+  loaded: LoadedElementCss,
+): Map<string, Set<string>> {
+  const scopeByFile = new Map<string, Set<string>>();
+  if (loaded.lazyTabCssByFile.size === 0) {
+    for (const file of target.sourceFiles) {
+      scopeByFile.set(file, loaded.baseClasses);
+    }
+    return scopeByFile;
+  }
+
+  const dirPrefix = `${target.dir}${path.sep}`;
+
+  // Track which lazy tabs statically import each non-tab helper (e.g. `charts_targets.ts` -> `tabs/targets.ts`).
+  const importingTabsByHelper = new Map<string, Set<string>>();
+  const eagerImports = new Set<string>([target.elementFile]);
+  const visitEager = (file: string): void => {
+    for (const dep of extractRelativeStaticImports(file)) {
+      if (loaded.lazyTabCssByFile.has(dep) || eagerImports.has(dep)) continue;
+      if (dep.startsWith(dirPrefix)) {
+        eagerImports.add(dep);
+        visitEager(dep);
+      }
+    }
+  };
+  visitEager(target.elementFile);
+
+  for (const tabFile of loaded.lazyTabCssByFile.keys()) {
+    const visited = new Set<string>([tabFile]);
+    const walkTab = (file: string): void => {
+      for (const dep of extractRelativeStaticImports(file)) {
+        if (visited.has(dep) || !dep.startsWith(dirPrefix)) continue;
+        visited.add(dep);
+        const set = importingTabsByHelper.get(dep) ?? new Set<string>();
+        set.add(tabFile);
+        importingTabsByHelper.set(dep, set);
+        walkTab(dep);
+      }
+    };
+    walkTab(tabFile);
+  }
+
+  for (const file of target.sourceFiles) {
+    const ownTab = loaded.lazyTabCssByFile.get(file);
+    if (ownTab) {
+      scopeByFile.set(file, new Set([...loaded.baseClasses, ...ownTab.classes]));
+      continue;
+    }
+    const importingTabs = importingTabsByHelper.get(file);
+    if (!eagerImports.has(file) && importingTabs && importingTabs.size === 1) {
+      const [onlyTab] = importingTabs;
+      const tabCss = loaded.lazyTabCssByFile.get(onlyTab);
+      scopeByFile.set(
+        file,
+        tabCss ? new Set([...loaded.baseClasses, ...tabCss.classes]) : loaded.baseClasses,
+      );
+      continue;
+    }
+    scopeByFile.set(file, loaded.baseClasses);
+  }
+  return scopeByFile;
+}
+
+/**
+ * Extract local `const`/`let` bindings and `<ident>.push(...)` array mutations while
+ * skipping comments/strings and handling function type annotations (`: () => void = ...`).
+ */
+function extractLocalBindings(src: string): LocalBindings {
+  const declarations = new Map<string, string[]>();
+  const pushedItems = new Map<string, string[]>();
+
+  const code = stripJsComments(src);
+  let i = 0;
+  while (i < code.length) {
+    const skipped = skipNonCode(code, i);
+    if (skipped !== -1) {
+      i = skipped;
+      continue;
+    }
+    if (!/[a-zA-Z_$]/.test(code[i])) {
+      i++;
+      continue;
+    }
+    const identStart = i;
+    while (i < code.length && /[a-zA-Z0-9_$]/.test(code[i])) i++;
+    const ident = code.slice(identStart, i);
+
+    if (
+      (ident === "const" || ident === "let") &&
+      (identStart === 0 || !/[a-zA-Z0-9_$.]/.test(code[identStart - 1]))
+    ) {
+      let cursor = i;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+      if (cursor < code.length && /[a-zA-Z_$]/.test(code[cursor])) {
+        const nameStart = cursor;
+        while (cursor < code.length && /[a-zA-Z0-9_$]/.test(code[cursor])) cursor++;
+        const varName = code.slice(nameStart, cursor);
+        while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+
+        // Advance past optional TypeScript type annotation (`: Foo` or `: () => void`).
+        if (code[cursor] === ":") {
+          let angleDepth = 0;
+          cursor = walkCode(code, cursor + 1, (idx, ch, d) => {
+            if (isTopLevel(d)) {
+              if (ch === "<") {
+                angleDepth++;
+                return false;
+              }
+              if (ch === ">" && angleDepth > 0 && code[idx - 1] !== "=") {
+                angleDepth--;
+                return false;
+              }
+              if (angleDepth === 0) {
+                if (ch === ";" || ch === "\n") return true;
+                if (ch === "=" && code[idx + 1] !== ">" && code[idx + 1] !== "=") return true;
+              }
+            }
+            return false;
+          });
+        }
+
+        if (code[cursor] === "=" && code[cursor + 1] !== "=" && code[cursor + 1] !== ">") {
+          const rhsStart = cursor + 1;
+          const rhsEnd = walkCode(code, rhsStart, (_idx, ch, d) => ch === ";" && isTopLevel(d));
+          const rhs = code.slice(rhsStart, rhsEnd).trim();
+          if (rhs) {
+            const list = declarations.get(varName) ?? [];
+            list.push(rhs);
+            declarations.set(varName, list);
+          }
+        }
+      }
+      continue;
+    }
+
+    // Capture `<ident>.push(arg1, arg2)` mutations on local class arrays.
+    let dotCursor = i;
+    while (dotCursor < code.length && /\s/.test(code[dotCursor])) dotCursor++;
+    if (code.slice(dotCursor, dotCursor + 5) === ".push") {
+      let openParen = dotCursor + 5;
+      while (openParen < code.length && /\s/.test(code[openParen])) openParen++;
+      if (code[openParen] === "(") {
+        let closeParen = -1;
+        walkCode(code, openParen + 1, (idx, ch, d) => {
+          if (ch === ")" && isTopLevel(d)) {
+            closeParen = idx;
+            return true;
+          }
+          return false;
+        });
+        if (closeParen !== -1) {
+          const args = splitTopLevelCommas(code.slice(openParen + 1, closeParen))
+            .map((a) => a.trim())
+            .filter(Boolean);
+          if (args.length > 0) {
+            const list = pushedItems.get(ident) ?? [];
+            list.push(...args);
+            pushedItems.set(ident, list);
+          }
+        }
+      }
+    }
+  }
+
+  return { declarations, pushedItems };
+}
+
+/** Find matching closing delimiter index for an opening `[` or `(` at index `0` of `expr`. */
+function findMatchingDelimiter(expr: string, openChar: "[" | "(", closeChar: "]" | ")"): number {
+  if (!expr.startsWith(openChar)) return -1;
+  let matchIdx = -1;
+  walkCode(expr, 1, (idx, ch, d) => {
+    if (ch === closeChar && isTopLevel(d)) {
+      matchIdx = idx;
+      return true;
+    }
+    return false;
+  });
+  return matchIdx;
 }
 
 /**
  * Extract static string-literal class names from a single `${...}` expression
  * embedded inside a `class="..."` or unquoted `class=${...}` attribute (handling
- * ternaries, logical `&&`/`||`/`??`, template literals, local `const` bindings,
- * and parenthesized groups without pulling string literals from comparison conditions).
+ * ternaries, logical `&&`/`||`/`??`, template literals, array joins, `_joinClasses(...)` /
+ * `_joinClass(...)` helpers, local `const`/`let` bindings + `.push(...)`, and parenthesized
+ * groups without pulling string literals from comparison conditions).
  */
 function extractClassTokensFromExpr(
   rawExpr: string,
-  localBindings?: ReadonlyMap<string, readonly string[]>,
+  localBindings?: LocalBindings,
   visitedBindings = new Set<string>(),
+  allowRawArray = false,
 ): string[] {
   const expr = rawExpr.trim();
   if (!expr) return [];
 
   // Strip balanced outer parentheses.
   if (expr.startsWith("(") && expr.endsWith(")")) {
-    let wrapsAll = true;
-    walkCode(expr, 0, (idx, ch, d) => {
-      if (ch === ")" && d.paren === 1 && idx < expr.length - 1) {
-        wrapsAll = false;
-        return true;
-      }
-      return false;
-    });
-    if (wrapsAll) {
-      return extractClassTokensFromExpr(expr.slice(1, -1), localBindings, visitedBindings);
+    if (findMatchingDelimiter(expr, "(", ")") === expr.length - 1) {
+      return extractClassTokensFromExpr(
+        expr.slice(1, -1),
+        localBindings,
+        visitedBindings,
+        allowRawArray,
+      );
     }
   }
 
@@ -446,34 +780,50 @@ function extractClassTokensFromExpr(
     return out;
   }
 
-  // Array literal joined into a class list: `["kc-input", cond ? "is-a" : ""].filter(Boolean).join(" ")`.
+  // Array literal joined into a class list (or raw array when resolved from `<ident>.join(" ")`).
   if (expr.startsWith("[")) {
-    let closeBracket = -1;
-    walkCode(expr, 1, (idx, ch, d) => {
-      if (ch === "]" && isTopLevel(d)) {
-        closeBracket = idx;
-        return true;
-      }
-      return false;
-    });
+    const closeBracket = findMatchingDelimiter(expr, "[", "]");
     if (closeBracket !== -1) {
       const tail = expr.slice(closeBracket + 1).trim();
-      if (/^(?:\s*\.filter\([^)]*\))?\s*\.join\(\s*["']\s+["']\s*\)$/.test(tail)) {
-        const inner = expr.slice(1, closeBracket);
-        const items: string[] = [];
-        let segStart = 0;
-        walkCode(inner, 0, (idx, ch, d) => {
-          if (ch === "," && isTopLevel(d)) {
-            items.push(inner.slice(segStart, idx));
-            segStart = idx + 1;
-          }
-          return false;
-        });
-        items.push(inner.slice(segStart));
-        return items.flatMap((item) =>
+      const isJoined = /^(?:\s*\.filter\([^)]*\))?\s*\.join\(\s*["']\s+["']\s*\)$/.test(tail);
+      if (isJoined || (allowRawArray && tail === "")) {
+        return splitTopLevelCommas(expr.slice(1, closeBracket)).flatMap((item) =>
           extractClassTokensFromExpr(item, localBindings, visitedBindings),
         );
       }
+    }
+  }
+
+  // Local array identifier joined into a class list: `rowClasses.join(" ")` / `rowClasses.filter(Boolean).join(" ")`.
+  const identJoinMatch =
+    /^([a-zA-Z_$][a-zA-Z0-9_$]*)(?:\s*\.filter\([^)]*\))?\s*\.join\(\s*["']\s+["']\s*\)$/.exec(
+      expr,
+    );
+  if (identJoinMatch && localBindings) {
+    const name = identJoinMatch[1];
+    if (!visitedBindings.has(name)) {
+      const nextVisited = new Set(visitedBindings);
+      nextVisited.add(name);
+      const fromDecl = (localBindings.declarations.get(name) ?? []).flatMap((rhs) =>
+        extractClassTokensFromExpr(rhs, localBindings, nextVisited, true),
+      );
+      const fromPush = (localBindings.pushedItems.get(name) ?? []).flatMap((arg) =>
+        extractClassTokensFromExpr(arg, localBindings, nextVisited),
+      );
+      return [...fromDecl, ...fromPush];
+    }
+  }
+
+  // Known class-joining helper calls: `_joinClasses(...)` / `_joinClass(...)`.
+  const joinHelperMatch = /^_?joinClass(?:es)?\s*\(/.exec(expr);
+  if (joinHelperMatch) {
+    const openIdx = joinHelperMatch[0].length - 1;
+    const sub = expr.slice(openIdx);
+    const closeRel = findMatchingDelimiter(sub, "(", ")");
+    if (closeRel !== -1 && openIdx + closeRel === expr.length - 1) {
+      return splitTopLevelCommas(sub.slice(1, closeRel)).flatMap((arg) =>
+        extractClassTokensFromExpr(arg, localBindings, visitedBindings),
+      );
     }
   }
 
@@ -482,7 +832,7 @@ function extractClassTokensFromExpr(
   let ternaryDepth = 0;
   let colonIdx = -1;
   walkCode(expr, 0, (idx, ch, d) => {
-    if (!isTopLevel(d)) return;
+    if (!isTopLevel(d)) return false;
     if (ch === "?" && expr[idx + 1] !== "?" && expr[idx + 1] !== ".") {
       if (questionIdx === -1) questionIdx = idx;
       ternaryDepth++;
@@ -493,6 +843,7 @@ function extractClassTokensFromExpr(
         return true;
       }
     }
+    return false;
   });
   if (questionIdx !== -1 && colonIdx !== -1) {
     return [
@@ -508,12 +859,13 @@ function extractClassTokensFromExpr(
   // Top-level `&&` / `||` / `??`: inspect right-hand operand (and left for `||`/`??`).
   let logicalOp: { op: string; idx: number } | null = null;
   walkCode(expr, 0, (idx, _ch, d) => {
-    if (!isTopLevel(d) || idx >= expr.length - 1) return;
+    if (!isTopLevel(d) || idx >= expr.length - 1) return false;
     const two = expr.slice(idx, idx + 2);
     if (two === "&&" || two === "||" || two === "??") {
       logicalOp = { op: two, idx };
       return true;
     }
+    return false;
   });
   if (logicalOp !== null) {
     const { op, idx } = logicalOp as { op: string; idx: number };
@@ -526,9 +878,9 @@ function extractClassTokensFromExpr(
     ];
   }
 
-  // Resolve local `const` bindings (e.g. `const cls = ...; html`<div class=${cls}>``).
+  // Resolve local `const`/`let` bindings (e.g. `const cls = ...; html`<div class=${cls}>``).
   if (localBindings && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(expr) && !visitedBindings.has(expr)) {
-    const rhsList = localBindings.get(expr);
+    const rhsList = localBindings.declarations.get(expr);
     if (rhsList) {
       const nextVisited = new Set(visitedBindings);
       nextVisited.add(expr);
@@ -600,7 +952,7 @@ function extractTemplateClassRefs(filePath: string): ParsedClassRef[] {
 
 /** Extract class names referenced as JS DOM query/classList hooks in a file. */
 function extractJsClassHooks(filePath: string): Set<string> {
-  const src = fs.readFileSync(filePath, "utf8");
+  const src = stripJsComments(fs.readFileSync(filePath, "utf8"));
   const hooks = new Set<string>();
   const selectorCallRe =
     /(?:querySelector(?:All)?|closest|matches)\s*(?:<[^>]*>)?\s*\(\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`)/g;
@@ -624,20 +976,28 @@ function extractJsClassHooks(filePath: string): Set<string> {
   return hooks;
 }
 
+/** Extract `--kc-*` CSS custom properties assigned dynamically via `style.setProperty(...)`. */
+function extractJsSetKcProperties(files: readonly string[]): Set<string> {
+  const props = new Set<string>();
+  for (const file of files) {
+    const src = stripJsComments(fs.readFileSync(file, "utf8"));
+    for (const m of src.matchAll(/setProperty\(\s*["'](--kc-[a-z0-9-]+)["']/g)) {
+      props.add(m[1]);
+    }
+  }
+  return props;
+}
+
 /** Find all card directories under `frontend/src/cards/` and their main element file. */
-function discoverCardTargets(): {
-  name: string;
-  elementFile: string;
-  sourceFiles: string[];
-}[] {
-  const targets: { name: string; elementFile: string; sourceFiles: string[] }[] = [];
+function discoverCardTargets(): CardTarget[] {
+  const targets: CardTarget[] = [];
   for (const entry of fs.readdirSync(CARDS_DIR, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const dir = path.join(CARDS_DIR, entry.name);
     const files = listTsFiles(dir);
     const elementFile = files.find((f) => path.basename(f).endsWith("-card.ts"));
     if (!elementFile) continue;
-    targets.push({ name: entry.name, elementFile, sourceFiles: files });
+    targets.push({ name: entry.name, dir, elementFile, sourceFiles: files });
   }
   return targets.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -666,9 +1026,10 @@ describe("Static CSS-class parity across cards and components", () => {
 
   for (const target of cardTargets) {
     it(`card "${target.name}" defines CSS (or JS hooks) for every prefixed template class`, async () => {
-      const loadedCss = await resolveElementLoadedCssClasses(target.elementFile);
-      expect(loadedCss.size).toBeGreaterThan(0);
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      expect(loaded.baseClasses.size).toBeGreaterThan(0);
 
+      const scopeByFile = resolveCardFileCssScope(target, loaded);
       const jsHooks = new Set<string>();
       const templateRefs: ParsedClassRef[] = [];
 
@@ -681,8 +1042,9 @@ describe("Static CSS-class parity across cards and components", () => {
       const seen = new Set<string>();
       for (const ref of templateRefs) {
         if (!CHECKED_CLASS_PREFIX_RE.test(ref.className)) continue;
+        const availableCss = scopeByFile.get(ref.file) ?? loaded.baseClasses;
         if (
-          loadedCss.has(ref.className) ||
+          availableCss.has(ref.className) ||
           jsHooks.has(ref.className) ||
           DOM_TEST_HOOK_ALLOWLIST.has(ref.className)
         ) {
@@ -696,9 +1058,87 @@ describe("Static CSS-class parity across cards and components", () => {
         }
       }
 
-      expect(missing, `Undefined CSS classes in card "${target.name}"`).toEqual([]);
+      expect(missing, `Undefined or cross-tab-leaked CSS classes in card "${target.name}"`).toEqual(
+        [],
+      );
     });
   }
+
+  it("every card styles*.ts module is wired into its card's runtime styles", async () => {
+    const styleFileRe = /^styles(?:_[a-z0-9_]+)?\.ts$/;
+    const violations: string[] = [];
+    let styleModuleCount = 0;
+
+    for (const target of cardTargets) {
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      const styleFiles = target.sourceFiles.filter((f) => styleFileRe.test(path.basename(f)));
+      for (const styleFile of styleFiles) {
+        styleModuleCount++;
+        const rel = path.relative(REPO_ROOT, styleFile);
+        const mod = (await import(pathToFileURL(styleFile).href)) as Record<string, unknown>;
+        const rawCss = Object.values(mod)
+          .map((v) => flattenCssText(v))
+          .join("\n");
+        const exportedClasses = extractCssClasses(rawCss);
+        if (exportedClasses.size === 0) {
+          violations.push(`${rel}: exports no CSS classes`);
+          continue;
+        }
+        const missingFromRuntime = [...exportedClasses].filter((c) => !loaded.allClasses.has(c));
+        if (missingFromRuntime.length > 0) {
+          violations.push(
+            `${rel}: ${missingFromRuntime.length} selector(s) not loaded by "${target.name}" (e.g. .${missingFromRuntime[0]})`,
+          );
+        }
+      }
+    }
+
+    expect(styleModuleCount).toBeGreaterThanOrEqual(20);
+    expect(violations, "Orphaned or unloaded card style modules detected").toEqual([]);
+  });
+
+  it("every fallback-free var(--kc-*) design token referenced in card and component CSS is defined", async () => {
+    const violations: string[] = [];
+    let checkedTokenCount = 0;
+
+    for (const target of cardTargets) {
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      const jsProps = extractJsSetKcProperties(target.sourceFiles);
+      const baseProps = extractKcCustomProperties(loaded.baseCssText);
+
+      for (const tok of baseProps.requiredReferenced) {
+        checkedTokenCount++;
+        if (!baseProps.defined.has(tok) && !jsProps.has(tok)) {
+          violations.push(`card "${target.name}" (base styles): undefined ${tok}`);
+        }
+      }
+      for (const [tabFile, tabCss] of loaded.lazyTabCssByFile) {
+        const tabProps = extractKcCustomProperties(tabCss.cssText);
+        for (const tok of tabProps.requiredReferenced) {
+          checkedTokenCount++;
+          if (!baseProps.defined.has(tok) && !tabProps.defined.has(tok) && !jsProps.has(tok)) {
+            violations.push(`${path.relative(REPO_ROOT, tabFile)}: undefined ${tok}`);
+          }
+        }
+      }
+    }
+
+    for (const compFile of listTsFiles(COMPONENTS_DIR)) {
+      const loaded = await resolveElementLoadedCss(compFile);
+      if (!loaded.baseCssText) continue;
+      const jsProps = extractJsSetKcProperties([compFile]);
+      const compProps = extractKcCustomProperties(loaded.baseCssText);
+      for (const tok of compProps.requiredReferenced) {
+        checkedTokenCount++;
+        if (!compProps.defined.has(tok) && !jsProps.has(tok)) {
+          violations.push(`${path.relative(REPO_ROOT, compFile)}: undefined ${tok}`);
+        }
+      }
+    }
+
+    expect(checkedTokenCount).toBeGreaterThan(100);
+    expect(violations, "Undefined --kc-* custom properties in runtime CSS").toEqual([]);
+  });
 
   it("shared Lit components and template helpers define CSS for all prefixed classes", async () => {
     const componentFiles = [
@@ -712,12 +1152,22 @@ describe("Static CSS-class parity across cards and components", () => {
         .join("\n"),
     );
 
-    const missing: string[] = [];
-    for (const file of componentFiles) {
-      const loaded = await resolveElementLoadedCssClasses(file);
-      const availableCss = new Set<string>(loaded);
+    const cardImportedFiles = new Map<string, Set<string>>();
+    for (const target of cardTargets) {
+      const imports = new Set<string>();
+      for (const f of target.sourceFiles) {
+        for (const dep of extractRelativeStaticImports(f)) imports.add(dep);
+      }
+      cardImportedFiles.set(target.name, imports);
+    }
 
-      if (loaded.size === 0) {
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    for (const file of componentFiles) {
+      const loaded = await resolveElementLoadedCss(file);
+      const availableCss = new Set<string>(loaded.allClasses);
+
+      if (loaded.baseClasses.size === 0) {
         // Template helper module (e.g. `status_chips.ts`, `media_lightbox.ts`) rendered inside host
         // cards that layer shared `tokens.ts` primitives and host-card styles alongside the helper's CSS.
         for (const c of allTokenCss) availableCss.add(c);
@@ -729,13 +1179,10 @@ describe("Static CSS-class parity across cards and components", () => {
         )) {
           availableCss.add(c);
         }
-        const helperBase = path.basename(file, ".ts");
         for (const target of cardTargets) {
-          const allCardSrc = target.sourceFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-          if (allCardSrc.includes(`components/${helperBase}`)) {
-            for (const c of await resolveElementLoadedCssClasses(target.elementFile)) {
-              availableCss.add(c);
-            }
+          if (cardImportedFiles.get(target.name)?.has(file)) {
+            const hostLoaded = await resolveElementLoadedCss(target.elementFile);
+            for (const c of hostLoaded.allClasses) availableCss.add(c);
           }
         }
       }
@@ -751,24 +1198,36 @@ describe("Static CSS-class parity across cards and components", () => {
         ) {
           continue;
         }
-        missing.push(`${path.relative(REPO_ROOT, ref.file)}:.${ref.className}`);
+        const key = `${path.relative(REPO_ROOT, ref.file)}:.${ref.className}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          missing.push(key);
+        }
       }
     }
 
-    expect(missing).toEqual([]);
+    expect(missing, "Undefined CSS classes in shared components or template helpers").toEqual([]);
   });
 
-  it("extracts class tokens from unquoted Lit bindings, template literals, glued prefixes, array joins, and local const bindings", () => {
+  it("extracts class tokens from unquoted bindings, template literals, _joinClasses, array joins, pushes, and local bindings", () => {
     const sample = `
+      // Comment mentioning class="kc-fake-comment" and const fakeCls = "kc-fake-const";
+      const onClick: () => void = () => {};
       const toneCls = isWarn ? " is-warn" : "";
       const chipCls = \`kc-chip st-status-pill\${toneCls} tone-\${kind}\`;
       const inputCls = ["kc-input", "fg-search-input", hasValue ? "has-clear" : ""]
         .filter(Boolean)
         .join(" ");
+      const rowClasses = ["ac-row"];
+      if (isFault) rowClasses.push("ac-row-fault");
+      const joinedCls = _joinClasses("kc-icon-btn", active && "jr-toggle-icon", extra);
       const tpl = html\`
         <button class=\${cond ? "kc-btn-secondary" : "kc-btn-tonal"}></button>
         <span class=\${chipCls}></span>
         <input class=\${inputCls} />
+        <div class="\${rowClasses.join(" ")}"></div>
+        <button class=\${joinedCls}></button>
+        <span class=\${_joinClass("kc-gauge-track", extra)}></span>
         <span class="ov-kpi-main\${toneCls} kind-\${kind}"></span>
       \`;
     `;
@@ -783,47 +1242,186 @@ describe("Static CSS-class parity across cards and components", () => {
     expect(classes).toContain("kc-input");
     expect(classes).toContain("fg-search-input");
     expect(classes).toContain("has-clear");
+    expect(classes).toContain("ac-row");
+    expect(classes).toContain("ac-row-fault");
+    expect(classes).toContain("kc-icon-btn");
+    expect(classes).toContain("jr-toggle-icon");
+    expect(classes).toContain("kc-gauge-track");
     expect(classes).toContain("ov-kpi-main");
     expect(classes).not.toContain("tone-");
     expect(classes).not.toContain("kind-");
+    expect(classes).not.toContain("kc-fake-comment");
+    expect(classes).not.toContain("kc-fake-const");
+
+    const cssClasses = extractCssClasses(`
+      /* .kc-commented-out { color: red; } */
+      .kc-real:hover { opacity: 0.5; margin: .5em; background: url("img/foo.bar.png"); content: ".kc-quoted"; }
+    `);
+    expect(cssClasses.has("kc-real")).toBe(true);
+    expect(cssClasses.has("kc-commented-out")).toBe(false);
+    expect(cssClasses.has("kc-quoted")).toBe(false);
+    expect(cssClasses.has("bar")).toBe(false);
+
+    const tokenProps = extractKcCustomProperties(`
+      /* var(--kc-commented) */
+      :host { --kc-radius-m: 8px; --kc-font-s: 13px; }
+      .a {
+        border-radius: var(--kc-radius-m);
+        gap: var(--kc-stack-gap, 10px);
+        font-size: var(--kc-md-font-size, var(--kc-font-s));
+      }
+    `);
+    expect(tokenProps.defined.has("--kc-radius-m")).toBe(true);
+    expect(tokenProps.defined.has("--kc-font-s")).toBe(true);
+    expect(tokenProps.requiredReferenced.has("--kc-radius-m")).toBe(true);
+    expect(tokenProps.requiredReferenced.has("--kc-font-s")).toBe(true);
+    expect(tokenProps.requiredReferenced.has("--kc-stack-gap")).toBe(false);
+    expect(tokenProps.requiredReferenced.has("--kc-md-font-size")).toBe(false);
+    expect(tokenProps.requiredReferenced.has("--kc-commented")).toBe(false);
   });
 
-  it("keeps DOM_TEST_HOOK_ALLOWLIST minimal and free of stale entries", () => {
+  it("keeps DOM_TEST_HOOK_ALLOWLIST minimal, non-redundant, and referenced in tests", async () => {
     const testsDir = path.join(REPO_ROOT, "frontend/tests");
     const testFiles = listTsFiles(testsDir).filter(
       (f) => path.basename(f) !== "css_parity.test.ts",
     );
     const allTestsText = testFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-    const allSrcFiles = [...listTsFiles(CARDS_DIR), ...listTsFiles(COMPONENTS_DIR)];
-    const allSrcText = allSrcFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
 
-    const stale: string[] = [];
-    for (const cls of DOM_TEST_HOOK_ALLOWLIST) {
-      if (!allSrcText.includes(cls) || !allTestsText.includes(cls)) {
-        stale.push(cls);
-      }
-    }
-    expect(stale, "Remove unused entries from DOM_TEST_HOOK_ALLOWLIST").toEqual([]);
-  });
-
-  it("every card rendering shared template helpers loads their exported stylesheets", () => {
-    const pairs: { helperImport: string; requiredStyle: string }[] = [
-      { helperImport: "renderStatusContextChips", requiredStyle: "KC_STATUS_CHIPS_STYLES" },
-      { helperImport: "renderMediaLightbox", requiredStyle: "KC_MEDIA_LIGHTBOX_STYLES" },
-      { helperImport: "renderHorizontalAxis", requiredStyle: "KC_X_AXIS_STYLES" },
-      { helperImport: "renderBulletGauge", requiredStyle: "KC_BULLET_GAUGE_STYLES" },
-      { helperImport: "renderTrichomeBar", requiredStyle: "KC_TRICHOME_STYLES" },
-    ];
-    const violations: string[] = [];
+    // Collect only classes genuinely needed from the allowlist (present in a template with a
+    // checked prefix, yet absent from that card/component's loaded CSS and JS hooks).
+    const neededFromAllowlist = new Set<string>();
     for (const target of cardTargets) {
-      const cardSrc = fs.readFileSync(target.elementFile, "utf8");
-      const allSrc = target.sourceFiles.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-      for (const { helperImport, requiredStyle } of pairs) {
-        if (allSrc.includes(helperImport) && !cardSrc.includes(requiredStyle)) {
-          violations.push(`${target.name}: uses ${helperImport} without loading ${requiredStyle}`);
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      const scopeByFile = resolveCardFileCssScope(target, loaded);
+      const jsHooks = new Set<string>();
+      for (const f of target.sourceFiles) {
+        for (const h of extractJsClassHooks(f)) jsHooks.add(h);
+      }
+      for (const f of target.sourceFiles) {
+        const availableCss = scopeByFile.get(f) ?? loaded.baseClasses;
+        for (const ref of extractTemplateClassRefs(f)) {
+          if (!CHECKED_CLASS_PREFIX_RE.test(ref.className)) continue;
+          if (!availableCss.has(ref.className) && !jsHooks.has(ref.className)) {
+            neededFromAllowlist.add(ref.className);
+          }
         }
       }
     }
-    expect(violations).toEqual([]);
+    for (const compFile of [
+      ...listTsFiles(COMPONENTS_DIR),
+      path.join(CARDS_DIR, "shared.ts"),
+      path.join(SRC_ROOT, "shared/trichome.ts"),
+    ]) {
+      const loaded = await resolveElementLoadedCss(compFile);
+      if (loaded.baseClasses.size === 0) continue;
+      const jsHooks = extractJsClassHooks(compFile);
+      for (const ref of extractTemplateClassRefs(compFile)) {
+        if (!CHECKED_CLASS_PREFIX_RE.test(ref.className)) continue;
+        if (!loaded.allClasses.has(ref.className) && !jsHooks.has(ref.className)) {
+          neededFromAllowlist.add(ref.className);
+        }
+      }
+    }
+
+    const issues: string[] = [];
+    for (const cls of DOM_TEST_HOOK_ALLOWLIST) {
+      if (!neededFromAllowlist.has(cls)) {
+        issues.push(`${cls}: redundant (either unused in templates or already styled/JS-hooked)`);
+      }
+      if (!allTestsText.includes(cls)) {
+        issues.push(`${cls}: not referenced in frontend/tests/`);
+      }
+    }
+    expect(issues, "Clean up stale or redundant entries in DOM_TEST_HOOK_ALLOWLIST").toEqual([]);
+  });
+
+  it("every card rendering shared template helpers loads their required stylesheets at runtime", async () => {
+    const pairs: {
+      helper: string;
+      requiredStyles: readonly { name: string; styles: CSSResultGroup }[];
+    }[] = [
+      {
+        helper: "renderStatusContextChips",
+        requiredStyles: [
+          { name: "KC_STATUS_CHIPS_STYLES", styles: KC_STATUS_CHIPS_STYLES },
+          { name: "KC_CHIP_STYLES", styles: tokenStyles.KC_CHIP_STYLES },
+        ],
+      },
+      {
+        helper: "renderMediaLightbox",
+        requiredStyles: [
+          { name: "KC_MEDIA_LIGHTBOX_STYLES", styles: KC_MEDIA_LIGHTBOX_STYLES },
+          { name: "KC_BUTTON_STYLES", styles: tokenStyles.KC_BUTTON_STYLES },
+        ],
+      },
+      {
+        helper: "renderHorizontalAxis",
+        requiredStyles: [{ name: "KC_X_AXIS_STYLES", styles: tokenStyles.KC_X_AXIS_STYLES }],
+      },
+      {
+        helper: "renderBulletGauge",
+        requiredStyles: [
+          { name: "KC_BULLET_GAUGE_STYLES", styles: tokenStyles.KC_BULLET_GAUGE_STYLES },
+        ],
+      },
+      {
+        helper: "renderTrichomeBar",
+        requiredStyles: [{ name: "KC_TRICHOME_STYLES", styles: KC_TRICHOME_STYLES }],
+      },
+      {
+        helper: "renderCardHeader",
+        requiredStyles: [
+          { name: "KC_CARD_CHROME_STYLES", styles: tokenStyles.KC_CARD_CHROME_STYLES },
+        ],
+      },
+      {
+        helper: "renderDismissibleAlert",
+        requiredStyles: [{ name: "KC_ALERT_STYLES", styles: tokenStyles.KC_ALERT_STYLES }],
+      },
+      {
+        helper: "renderCardErrorBox",
+        requiredStyles: [
+          { name: "KC_CARD_CHROME_STYLES", styles: tokenStyles.KC_CARD_CHROME_STYLES },
+        ],
+      },
+      {
+        helper: "renderCardEmptyState",
+        requiredStyles: [
+          { name: "KC_CARD_CHROME_STYLES", styles: tokenStyles.KC_CARD_CHROME_STYLES },
+        ],
+      },
+      {
+        helper: "renderSafeMarkdownHtml",
+        requiredStyles: [{ name: "KC_MARKDOWN_STYLES", styles: tokenStyles.KC_MARKDOWN_STYLES }],
+      },
+      {
+        helper: "renderSafeInlineMarkdownHtml",
+        requiredStyles: [{ name: "KC_MARKDOWN_STYLES", styles: tokenStyles.KC_MARKDOWN_STYLES }],
+      },
+    ];
+
+    const violations: string[] = [];
+    for (const target of cardTargets) {
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      const allSrcNoComments = target.sourceFiles
+        .map((f) => stripJsComments(fs.readFileSync(f, "utf8")))
+        .join("\n");
+      for (const { helper, requiredStyles } of pairs) {
+        if (!new RegExp(`\\b${helper}\\b`).test(allSrcNoComments)) continue;
+        for (const req of requiredStyles) {
+          const reqClasses = extractCssClasses(flattenCssText(req.styles));
+          expect(reqClasses.size, `${req.name} should define CSS classes`).toBeGreaterThan(0);
+          const missing = [...reqClasses].filter((c) => !loaded.baseClasses.has(c));
+          if (missing.length > 0) {
+            violations.push(
+              `${target.name}: uses ${helper} without loading ${req.name} (missing e.g. .${missing[0]})`,
+            );
+          }
+        }
+      }
+    }
+    expect(violations, "Cards missing required stylesheets for shared template helpers").toEqual(
+      [],
+    );
   });
 });

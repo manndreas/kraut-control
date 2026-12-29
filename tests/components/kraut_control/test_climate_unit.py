@@ -257,13 +257,12 @@ def _make_entity(
 
 
 def test_module_exports_and_static_entity_metadata(hass: HomeAssistant) -> None:
-    """Expose sorted ``__all__`` and preserve snapshot-visible ClimateEntity capabilities."""
+    """Expose RUF022-sorted ``__all__`` and preserve snapshot-visible ClimateEntity capabilities."""
     assert climate_mod.__all__ == [
-        "KrautControlClimateEntity",
         "PARALLEL_UPDATES",
+        "KrautControlClimateEntity",
         "async_setup_entry",
     ]
-    assert climate_mod.__all__ == sorted(climate_mod.__all__)
     assert PARALLEL_UPDATES == 0
 
     entity, fake, entry = _make_entity(hass, entry_id="01TESTCLIMATEENTRY000000")

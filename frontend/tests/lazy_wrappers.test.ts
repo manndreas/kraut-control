@@ -1,29 +1,123 @@
 import assert from "node:assert/strict";
-import { describe, test, vi } from "vitest";
+import { afterEach, describe, test, vi } from "vitest";
 
 import {
   createLazyCardClass,
+  type LazyCardSpec,
   type LovelaceCardElement,
   registerAllLazyCards,
 } from "../src/cards/lazy_wrappers.ts";
-import { cardMeta, isDocumentGerman } from "../src/cards/meta.ts";
+import { CARD_METAS, cardMeta, isDocumentGerman } from "../src/cards/meta.ts";
 import type { HomeAssistant } from "../src/types.ts";
-import { settle, waitFor } from "./dom_helper.ts";
+import { createMockHass, type MockHassOptions, settle, waitFor } from "./dom_helper.ts";
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve: (value: T) => void = () => {
+    throw new Error("Deferred resolve invoked before promise executor");
+  };
+  let reject: (reason: unknown) => void = () => {
+    throw new Error("Deferred reject invoked before promise executor");
+  };
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeHass(options: MockHassOptions = {}): HomeAssistant {
+  return createMockHass({ language: "en", ...options }).hass;
+}
+
+type ConfigForm = {
+  schema: Array<{
+    name: string;
+    selector?: {
+      entity?: { integration?: string };
+      select?: { options?: Array<{ value: string; label: string }> };
+    };
+  }>;
+  computeLabel: (s: { name: string }) => string;
+};
+
+type LazyCardStaticMeta = CustomElementConstructor & {
+  getStubConfig?: () => Record<string, unknown>;
+  getConfigForm?: () => ConfigForm;
+};
+
+function getLazyStaticMeta(ctor: CustomElementConstructor | undefined): LazyCardStaticMeta {
+  assert.ok(typeof ctor === "function", "Expected custom element constructor");
+  return ctor as LazyCardStaticMeta;
+}
+
+function getFirstChild(el: Element): Element | null {
+  return el.firstElementChild;
+}
+
+let testTagCounter = 0;
+function nextTag(suffix: string): string {
+  testTagCounter += 1;
+  return `kc-test-lazy-${suffix}-${testTagCounter}`;
+}
+
+function defineLazyCard(
+  suffix: string,
+  overrides: Partial<Omit<LazyCardSpec, "tagName">> & Pick<LazyCardSpec, "load">,
+): { tag: string; ctor: LazyCardStaticMeta } {
+  const tag = nextTag(suffix);
+  const ctor = createLazyCardClass({
+    tagName: tag,
+    card: overrides.card ?? { type: tag, name: `Test ${suffix}`, description: "desc" },
+    stubConfig: overrides.stubConfig ?? (() => ({ type: `custom:${tag}` })),
+    configForm: overrides.configForm,
+    cardSize: overrides.cardSize ?? 2,
+    gridOptions: overrides.gridOptions ?? { columns: 12, rows: "auto" },
+    load: overrides.load,
+  });
+  customElements.define(tag, ctor);
+  return { tag, ctor: getLazyStaticMeta(ctor) };
+}
+
+const INITIAL_DOC_LANG = document.documentElement.lang;
+const INITIAL_NAV_LANG_DESC = Object.getOwnPropertyDescriptor(navigator, "language");
+
+afterEach(() => {
+  document.documentElement.lang = INITIAL_DOC_LANG;
+  if (INITIAL_NAV_LANG_DESC) {
+    Object.defineProperty(navigator, "language", INITIAL_NAV_LANG_DESC);
+  } else {
+    // Delete any own-property override so navigator.language falls back to Navigator.prototype.
+    Reflect.deleteProperty(navigator, "language");
+  }
+});
 
 class FakeInnerCard extends HTMLElement {
+  public callOrder: string[] = [];
   public receivedConfig: Record<string, unknown> | null = null;
-  public receivedHass: HomeAssistant | null = null;
+  public receivedHass: HomeAssistant | undefined;
 
   setConfig(config: Record<string, unknown>): void {
+    this.callOrder.push("setConfig");
     this.receivedConfig = config;
   }
 
-  set hass(value: HomeAssistant) {
+  set hass(value: HomeAssistant | undefined) {
+    this.callOrder.push("hass");
     this.receivedHass = value;
   }
 
-  get hass(): HomeAssistant | null {
+  get hass(): HomeAssistant | undefined {
     return this.receivedHass;
+  }
+
+  connectedCallback(): void {
+    this.callOrder.push("connected");
   }
 
   getCardSize(): number {
@@ -35,235 +129,487 @@ class FakeInnerCard extends HTMLElement {
   }
 }
 
-test("createLazyCardClass forwards config, hass, sizing, and delegates after lazy mount", async () => {
-  let loadCount = 0;
-  const tag = "kc-test-lazy-card-ok";
-  const LazyCtor = createLazyCardClass({
-    tagName: tag,
-    card: { type: tag, name: "Test Lazy", description: "desc" },
-    stubConfig: () => ({ type: `custom:${tag}`, foo: 1 }),
-    cardSize: 3,
-    gridOptions: { columns: "full", rows: "auto" },
-    load: async () => {
-      loadCount += 1;
-      await Promise.resolve();
-      return FakeInnerCard;
-    },
-  });
-  customElements.define(tag, LazyCtor);
+class MinimalInnerCard extends HTMLElement {
+  public receivedConfig: Record<string, unknown> | null = null;
+  public receivedHass: HomeAssistant | undefined;
 
-  const stub = (
-    LazyCtor as unknown as { getStubConfig(): Record<string, unknown> }
-  ).getStubConfig();
-  assert.deepEqual(stub, { type: `custom:${tag}`, foo: 1 });
-
-  const el = document.createElement(tag) as LovelaceCardElement;
-  assert.equal(el.getCardSize?.(), 3);
-  assert.deepEqual(el.getGridOptions?.(), { columns: "full", rows: "auto" });
-
-  const fakeHass: HomeAssistant = {
-    language: "de",
-    callWS: async () => ({}) as never,
-  };
-  el.setConfig({ type: `custom:${tag}`, growbox: "Tent A" });
-  el.hass = fakeHass;
-  assert.equal(el.hass, fakeHass);
-  document.body.appendChild(el);
-  await settle();
-
-  assert.equal(loadCount, 1);
-  assert.equal(el.style.display, "block");
-  assert.equal(el.getCardSize?.(), 9);
-  assert.deepEqual(el.getGridOptions?.(), { columns: 6, rows: 4 });
-
-  const inner = el.firstElementChild as unknown as FakeInnerCard;
-  assert.ok(inner);
-  assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent A" });
-  assert.equal(inner.receivedHass, fakeHass);
-
-  const nextHass: HomeAssistant = { language: "en", callWS: async () => ({}) as never };
-  el.setConfig({ type: `custom:${tag}`, growbox: "Tent B" });
-  el.hass = nextHass;
-  assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent B" });
-  assert.equal(inner.receivedHass, nextHass);
-  assert.equal(el.hass, nextHass);
-
-  // Second instance reuses already-registered impl without re-calling load()
-  const el2 = document.createElement(tag) as LovelaceCardElement;
-  document.body.appendChild(el2);
-  await settle();
-  assert.equal(loadCount, 1);
-  assert.ok(el2.firstElementChild);
-
-  el.remove();
-  el2.remove();
-});
-
-test("createLazyCardClass shows inline error on chunk load failure and recovers on retry", async () => {
-  let attempt = 0;
-  const tag = "kc-test-lazy-card-fail";
-  const LazyCtor = createLazyCardClass({
-    tagName: tag,
-    card: { type: tag, name: "Fail Lazy", description: "desc" },
-    stubConfig: () => ({ type: `custom:${tag}` }),
-    cardSize: 2,
-    gridOptions: { columns: 12, rows: "auto" },
-    load: async () => {
-      attempt += 1;
-      if (attempt === 1) {
-        throw new Error("chunk network error");
-      }
-      return FakeInnerCard;
-    },
-  });
-  customElements.define(tag, LazyCtor);
-
-  const el = document.createElement(tag) as LovelaceCardElement;
-  document.body.appendChild(el);
-  await settle();
-
-  const errEl = el.querySelector(".kc-lazy-error");
-  assert.ok(errEl);
-  assert.ok((errEl.textContent || "").includes("chunk network error"));
-
-  // Retry succeeds because pendingLoad was cleared on error
-  el.setConfig({ type: `custom:${tag}` });
-  await settle();
-  assert.equal(attempt, 2);
-  assert.equal(el.querySelector(".kc-lazy-error"), null);
-  assert.ok(el.firstElementChild);
-  el.remove();
-});
-
-test("createLazyCardClass handles concurrent loads, non-Error throws, minimal inner cards, hass-before-mount, and reconnect", async () => {
-  class MinimalInnerCard extends HTMLElement {
-    public receivedConfig: Record<string, unknown> | null = null;
-    public receivedHass: HomeAssistant | null = null;
-
-    setConfig(config: Record<string, unknown>): void {
-      this.receivedConfig = config;
-    }
-
-    set hass(value: HomeAssistant) {
-      this.receivedHass = value;
-    }
-
-    get hass(): HomeAssistant | null {
-      return this.receivedHass;
-    }
+  setConfig(config: Record<string, unknown>): void {
+    this.receivedConfig = config;
   }
 
-  let loadCount = 0;
-  let releaseLoad!: (ctor: CustomElementConstructor) => void;
-  const tag = "kc-test-lazy-card-concurrent";
-  const LazyCtor = createLazyCardClass({
-    tagName: tag,
-    card: { type: tag, name: "Concurrent Lazy", description: "desc" },
-    stubConfig: () => ({ type: `custom:${tag}` }),
-    cardSize: 5,
-    gridOptions: { columns: 8, rows: "auto" },
-    load: () => {
-      loadCount += 1;
-      return new Promise<CustomElementConstructor>((resolve) => {
-        releaseLoad = resolve;
-      });
-    },
+  set hass(value: HomeAssistant | undefined) {
+    this.receivedHass = value;
+  }
+
+  get hass(): HomeAssistant | undefined {
+    return this.receivedHass;
+  }
+}
+
+describe("createLazyCardClass", () => {
+  test("exposes stubConfig, optional configForm, and defensive pre-mount sizing defaults", () => {
+    const withForm = defineLazyCard("with-form", {
+      stubConfig: () => ({ type: "custom:with-form", foo: 1 }),
+      configForm: () => ({
+        schema: [{ name: "growbox" }],
+        computeLabel: (field: { name: string }) => field.name,
+      }),
+      cardSize: 3,
+      gridOptions: { columns: "full", rows: "auto" },
+      load: async () => FakeInnerCard,
+    });
+
+    assert.equal(typeof withForm.ctor.getStubConfig, "function");
+    assert.deepEqual(withForm.ctor.getStubConfig?.(), { type: "custom:with-form", foo: 1 });
+    assert.equal(typeof withForm.ctor.getConfigForm, "function");
+    assert.deepEqual(
+      withForm.ctor.getConfigForm?.().schema.map((f) => f.name),
+      ["growbox"],
+    );
+
+    const el = document.createElement(withForm.tag) as LovelaceCardElement;
+    assert.equal(el.getCardSize?.(), 3);
+    const grid = el.getGridOptions?.();
+    assert.deepEqual(grid, { columns: "full", rows: "auto" });
+    if (grid) {
+      grid.columns = "mutated";
+    }
+    assert.deepEqual(el.getGridOptions?.(), { columns: "full", rows: "auto" });
+
+    const withoutForm = defineLazyCard("no-form", {
+      cardSize: 4,
+      load: async () => FakeInnerCard,
+    });
+    assert.equal(withoutForm.ctor.getConfigForm, undefined);
   });
-  customElements.define(tag, LazyCtor);
 
-  const elA = document.createElement(tag) as LovelaceCardElement;
-  const elB = document.createElement(tag) as LovelaceCardElement;
-  const hass: HomeAssistant = { language: "en", callWS: async () => ({}) as never };
+  test("buffers detached props, preserves Lovelace upgrade order, delegates after mount, and reuses loaded impl", async () => {
+    let loadCount = 0;
+    const deferred = createDeferred<CustomElementConstructor>();
+    const { tag } = defineLazyCard("ok", {
+      stubConfig: () => ({ type: "custom:lazy-ok", foo: 1 }),
+      cardSize: 3,
+      gridOptions: { columns: "full", rows: "auto" },
+      load: () => {
+        loadCount += 1;
+        return deferred.promise;
+      },
+    });
 
-  // Trigger mount via hass setter on elA and connectedCallback on elB concurrently
-  elA.hass = hass;
-  document.body.appendChild(elA);
-  document.body.appendChild(elB);
-  assert.equal(loadCount, 1);
+    const el = document.createElement(tag) as LovelaceCardElement;
+    const fakeHass = makeHass({ language: "de" });
+    el.setConfig({ type: `custom:${tag}`, growbox: "Tent A" });
+    el.hass = fakeHass;
+    assert.equal(el.hass, fakeHass);
+    await settle();
+    assert.equal(loadCount, 0, "detached element must buffer props without loading");
+    assert.equal(el.firstElementChild, null);
 
-  releaseLoad(MinimalInnerCard);
-  await settle();
+    document.body.appendChild(el);
+    assert.equal(el.style.display, "block");
+    assert.equal(el.style.minHeight, "132px");
+    assert.equal(el.getAttribute("aria-busy"), "true");
+    assert.equal(loadCount, 1);
 
-  assert.equal(loadCount, 1);
-  // MinimalInnerCard omits getCardSize/getGridOptions -> falls back to spec defaults
-  assert.equal(elA.getCardSize?.(), 5);
-  assert.deepEqual(elA.getGridOptions?.(), { columns: 8, rows: "auto" });
-  assert.equal((elA.firstElementChild as unknown as MinimalInnerCard).receivedHass, hass);
-  assert.ok(elB.firstElementChild);
+    deferred.resolve(FakeInnerCard);
+    await settle();
 
-  // Reconnecting an already-mounted card keeps the existing inner element
-  const existingInner = elA.firstElementChild;
-  elA.remove();
-  document.body.appendChild(elA);
-  await settle();
-  assert.equal(elA.firstElementChild, existingInner);
+    assert.equal(loadCount, 1);
+    assert.equal(el.style.minHeight, "");
+    assert.equal(el.getAttribute("aria-busy"), null);
+    assert.equal(el.getCardSize?.(), 9);
+    assert.deepEqual(el.getGridOptions?.(), { columns: 6, rows: 4 });
 
-  elA.remove();
-  elB.remove();
+    const inner = getFirstChild(el);
+    assert.ok(inner instanceof FakeInnerCard);
+    assert.deepEqual(inner.callOrder, ["setConfig", "hass", "connected"]);
+    assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent A" });
+    assert.equal(inner.receivedHass, fakeHass);
 
-  // Non-Error rejection stringifies cleanly
-  const strErrTag = "kc-test-lazy-card-str-err";
-  const StrErrCtor = createLazyCardClass({
-    tagName: strErrTag,
-    card: { type: strErrTag, name: "Str Err", description: "desc" },
-    stubConfig: () => ({ type: `custom:${strErrTag}` }),
-    cardSize: 1,
-    gridOptions: { columns: 6 },
-    load: async () => {
-      throw "offline-string-reason";
-    },
+    const nextHass = makeHass({ language: "en" });
+    el.setConfig({ type: `custom:${tag}`, growbox: "Tent B" });
+    el.hass = nextHass;
+    assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Tent B" });
+    assert.equal(inner.receivedHass, nextHass);
+    assert.equal(el.hass, nextHass);
+
+    el.hass = undefined;
+    assert.equal(inner.receivedHass, undefined);
+    assert.equal(el.hass, undefined);
+
+    // Second instance reuses already-registered impl without re-calling load()
+    const el2 = document.createElement(tag) as LovelaceCardElement;
+    const secondHass = makeHass({ language: "de" });
+    el2.setConfig({ type: `custom:${tag}`, growbox: "Tent C" });
+    el2.hass = secondHass;
+    document.body.appendChild(el2);
+    await settle();
+
+    assert.equal(loadCount, 1);
+    const inner2 = el2.firstElementChild;
+    assert.ok(inner2 instanceof FakeInnerCard);
+    assert.notEqual(inner2, inner);
+    assert.deepEqual(inner2.callOrder, ["setConfig", "hass", "connected"]);
+    assert.deepEqual(inner2.receivedConfig, { type: `custom:${tag}`, growbox: "Tent C" });
+    assert.equal(inner2.receivedHass, secondHass);
+    assert.equal(el2.getCardSize?.(), 9);
   });
-  customElements.define(strErrTag, StrErrCtor);
-  const elErr = document.createElement(strErrTag) as LovelaceCardElement;
-  document.body.appendChild(elErr);
-  await settle();
-  assert.ok(
-    (elErr.querySelector(".kc-lazy-error")?.textContent || "").includes("offline-string-reason"),
-  );
-  elErr.remove();
 
-  // Blank/non-string rejection falls back to localized DE/EN "Unbekannter Fehler" / "Unknown error"
-  const blankErrTag = "kc-test-lazy-card-blank-err";
-  const BlankErrCtor = createLazyCardClass({
-    tagName: blankErrTag,
-    card: { type: blankErrTag, name: "Blank Err", description: "desc" },
-    stubConfig: () => ({ type: `custom:${blankErrTag}` }),
-    cardSize: 1,
-    gridOptions: { columns: 6 },
-    load: async () => {
-      throw { opaque: true };
-    },
+  test("shows inline alert error on chunk load failure and recovers on setConfig retry", async () => {
+    let attempt = 0;
+    const { tag } = defineLazyCard("fail", {
+      card: { type: "fail-card", name: "Fail Lazy", description: "desc" },
+      load: async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw new Error("chunk network error");
+        }
+        return FakeInnerCard;
+      },
+    });
+
+    const el = document.createElement(tag) as LovelaceCardElement;
+    document.body.appendChild(el);
+    await settle();
+
+    assert.equal(el.getAttribute("aria-busy"), null);
+    assert.equal(el.style.minHeight, "");
+    const errEl = el.querySelector('.kc-lazy-error[role="alert"]');
+    assert.ok(errEl);
+    assert.equal(
+      errEl.querySelector("span")?.textContent,
+      `Failed to load ${tag}: chunk network error`,
+    );
+    const retryBtn = errEl.querySelector("button.kc-lazy-retry");
+    assert.ok(retryBtn instanceof HTMLButtonElement);
+    assert.equal(retryBtn.type, "button");
+    assert.equal(retryBtn.getAttribute("aria-label"), "Retry: Fail Lazy");
+
+    // Retry succeeds because pendingLoad was cleared on error and setConfig resets backoff
+    el.setConfig({ type: `custom:${tag}`, growbox: "Recovered Tent" });
+    await settle();
+    assert.equal(attempt, 2);
+    assert.equal(el.querySelector(".kc-lazy-error"), null);
+    const inner = getFirstChild(el);
+    assert.ok(inner instanceof FakeInnerCard);
+    assert.deepEqual(inner.receivedConfig, {
+      type: `custom:${tag}`,
+      growbox: "Recovered Tent",
+    });
   });
-  customElements.define(blankErrTag, BlankErrCtor);
 
-  const elDeErr = document.createElement(blankErrTag) as LovelaceCardElement;
-  elDeErr.setConfig({ language: "de" });
-  document.body.appendChild(elDeErr);
-  await settle();
-  assert.ok(
-    (elDeErr.querySelector(".kc-lazy-error")?.textContent || "").includes("Unbekannter Fehler"),
-  );
-  elDeErr.remove();
+  test("deduplicates concurrent mounts, falls back on minimal inner cards, and preserves inner across reconnect", async () => {
+    let loadCount = 0;
+    const deferred = createDeferred<CustomElementConstructor>();
+    const { tag } = defineLazyCard("concurrent", {
+      cardSize: 5,
+      gridOptions: { columns: 8, rows: "auto" },
+      load: () => {
+        loadCount += 1;
+        return deferred.promise;
+      },
+    });
 
-  const elEnErr = document.createElement(blankErrTag) as LovelaceCardElement;
-  elEnErr.setConfig({ language: "en" });
-  document.body.appendChild(elEnErr);
-  await settle();
-  assert.ok((elEnErr.querySelector(".kc-lazy-error")?.textContent || "").includes("Unknown error"));
-  elEnErr.remove();
+    const elA = document.createElement(tag) as LovelaceCardElement;
+    const elB = document.createElement(tag) as LovelaceCardElement;
+    const hassA = makeHass({ language: "en" });
+    const hassB = makeHass({ language: "de" });
+
+    elA.setConfig({ type: `custom:${tag}`, growbox: "A" });
+    elA.hass = hassA;
+    assert.equal(loadCount, 0, "setting hass while detached must not start chunk import");
+
+    elB.setConfig({ type: `custom:${tag}`, growbox: "B" });
+    elB.hass = hassB;
+    document.body.appendChild(elA);
+    document.body.appendChild(elB);
+    assert.equal(loadCount, 1);
+
+    deferred.resolve(MinimalInnerCard);
+    await settle();
+
+    assert.equal(loadCount, 1);
+    const innerA = elA.firstElementChild;
+    const innerB = elB.firstElementChild;
+    assert.ok(innerA instanceof MinimalInnerCard);
+    assert.ok(innerB instanceof MinimalInnerCard);
+    assert.notEqual(innerA, innerB);
+    assert.deepEqual(innerA.receivedConfig, { type: `custom:${tag}`, growbox: "A" });
+    assert.equal(innerA.receivedHass, hassA);
+    assert.deepEqual(innerB.receivedConfig, { type: `custom:${tag}`, growbox: "B" });
+    assert.equal(innerB.receivedHass, hassB);
+
+    // MinimalInnerCard omits getCardSize/getGridOptions -> falls back to spec defaults
+    assert.equal(elA.getCardSize?.(), 5);
+    assert.deepEqual(elA.getGridOptions?.(), { columns: 8, rows: "auto" });
+
+    // Reconnecting an already-mounted card keeps the existing inner element
+    elA.remove();
+    document.body.appendChild(elA);
+    await settle();
+    assert.equal(elA.firstElementChild, innerA);
+    assert.equal(loadCount, 1);
+  });
+
+  test("propagates a shared in-flight rejection to concurrent instances and allows both to recover", async () => {
+    let attempts = 0;
+    const firstLoad = createDeferred<CustomElementConstructor>();
+    const { tag } = defineLazyCard("concurrent-fail", {
+      load: () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return firstLoad.promise;
+        }
+        return Promise.resolve(FakeInnerCard);
+      },
+    });
+
+    const elA = document.createElement(tag) as LovelaceCardElement;
+    const elB = document.createElement(tag) as LovelaceCardElement;
+    document.body.appendChild(elA);
+    document.body.appendChild(elB);
+    assert.equal(attempts, 1);
+
+    firstLoad.reject(new Error("shared chunk timeout"));
+    await settle();
+
+    assert.ok(
+      (elA.querySelector(".kc-lazy-error")?.textContent ?? "").includes("shared chunk timeout"),
+    );
+    assert.ok(
+      (elB.querySelector(".kc-lazy-error")?.textContent ?? "").includes("shared chunk timeout"),
+    );
+
+    // Retrying elA triggers attempt 2 and registers -impl; elB then mounts without a 3rd load
+    elA.setConfig({ type: `custom:${tag}`, growbox: "A" });
+    await settle();
+    assert.equal(attempts, 2);
+    assert.ok(elA.firstElementChild instanceof FakeInnerCard);
+
+    const retryB = elB.querySelector("button.kc-lazy-retry");
+    assert.ok(retryB instanceof HTMLButtonElement);
+    retryB.click();
+    await settle();
+    assert.equal(attempts, 2);
+    assert.ok(elB.firstElementChild instanceof FakeInnerCard);
+  });
+
+  test("stringifies non-Error throws and localizes opaque error fallbacks in DE and EN", async () => {
+    const strErr = defineLazyCard("str-err", {
+      cardSize: 1,
+      gridOptions: { columns: 6 },
+      load: async () => {
+        throw "offline-string-reason";
+      },
+    });
+    const elStr = document.createElement(strErr.tag) as LovelaceCardElement;
+    document.body.appendChild(elStr);
+    await settle();
+    assert.equal(
+      elStr.querySelector(".kc-lazy-error span")?.textContent,
+      `Failed to load ${strErr.tag}: offline-string-reason`,
+    );
+
+    const blankErr = defineLazyCard("blank-err", {
+      cardSize: 1,
+      gridOptions: { columns: 6 },
+      load: async () => {
+        throw { opaque: true };
+      },
+    });
+
+    const elDe = document.createElement(blankErr.tag) as LovelaceCardElement;
+    elDe.setConfig({ language: "de" });
+    document.body.appendChild(elDe);
+    await settle();
+    assert.equal(
+      elDe.querySelector(".kc-lazy-error span")?.textContent,
+      `Karte ${blankErr.tag} konnte nicht geladen werden: Unbekannter Fehler`,
+    );
+    assert.equal(elDe.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
+
+    const elEn = document.createElement(blankErr.tag) as LovelaceCardElement;
+    elEn.setConfig({ language: "en" });
+    document.body.appendChild(elEn);
+    await settle();
+    assert.equal(
+      elEn.querySelector(".kc-lazy-error span")?.textContent,
+      `Failed to load ${blankErr.tag}: Unknown error`,
+    );
+    assert.equal(elEn.querySelector("button.kc-lazy-retry")?.textContent, "Retry");
+  });
+
+  test("prevents zombie mounts on disconnect-before-resolve and mounts cleanly on reconnect", async () => {
+    let innerConstructed = 0;
+    class TrackedInnerCard extends HTMLElement {
+      public receivedConfig: Record<string, unknown> | null = null;
+      public receivedHass: HomeAssistant | undefined;
+      constructor() {
+        super();
+        innerConstructed += 1;
+      }
+      setConfig(config: Record<string, unknown>): void {
+        this.receivedConfig = config;
+      }
+      set hass(v: HomeAssistant | undefined) {
+        this.receivedHass = v;
+      }
+    }
+
+    const deferred = createDeferred<CustomElementConstructor>();
+    const { tag } = defineLazyCard("zombie-guard", {
+      load: () => deferred.promise,
+    });
+
+    const zEl = document.createElement(tag) as LovelaceCardElement;
+    const hass = makeHass({ language: "en" });
+    document.body.appendChild(zEl);
+    zEl.setConfig({ type: `custom:${tag}`, growbox: "Buffered" });
+    zEl.hass = hass;
+    zEl.remove();
+    assert.equal(zEl.getAttribute("aria-busy"), null);
+
+    deferred.resolve(TrackedInnerCard);
+    await settle();
+    assert.equal(innerConstructed, 0, "disconnected wrapper must not mount zombie inner card");
+    assert.equal(zEl.firstElementChild, null);
+
+    // Reconnecting later mounts immediately from the already-registered impl with buffered props
+    document.body.appendChild(zEl);
+    await settle();
+    assert.equal(innerConstructed, 1);
+    const inner = getFirstChild(zEl);
+    assert.ok(inner instanceof TrackedInnerCard);
+    assert.deepEqual(inner.receivedConfig, { type: `custom:${tag}`, growbox: "Buffered" });
+    assert.equal(inner.receivedHass, hass);
+  });
+
+  test("throttles hass retries during 15s cooldown, auto-retries after expiry, and supports immediate Retry button", async () => {
+    let fakeNow = 500_000;
+    vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+
+    let attempts = 0;
+    const { tag } = defineLazyCard("retry-cooldown", {
+      load: async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("stale chunk hash");
+        }
+        return FakeInnerCard;
+      },
+    });
+
+    const rEl = document.createElement(tag) as LovelaceCardElement;
+    document.body.appendChild(rEl);
+    await settle();
+    assert.equal(attempts, 1);
+
+    const errBox = rEl.querySelector('.kc-lazy-error[role="alert"]');
+    assert.ok(errBox instanceof HTMLElement, "expected alert role on lazy error box");
+    assert.ok(errBox.style.cssText.includes("border-inline-start"));
+    assert.ok(!errBox.style.cssText.includes("border-left"));
+    const errTextSpan = errBox.querySelector("span");
+    assert.ok(errTextSpan instanceof HTMLElement);
+    assert.ok(errTextSpan.style.cssText.includes("overflow-wrap: anywhere"));
+    const styleText = rEl.querySelector("style")?.textContent ?? "";
+    assert.ok(styleText.includes(".kc-lazy-retry:hover"));
+    assert.ok(styleText.includes(".kc-lazy-retry:focus-visible"));
+    const retryBtn = errBox.querySelector("button.kc-lazy-retry");
+    assert.ok(retryBtn instanceof HTMLButtonElement, "expected Retry button in lazy error box");
+
+    // Repeated hass updates within 15s cooldown must NOT storm chunk fetches
+    rEl.hass = makeHass({ language: "en" });
+    fakeNow += 14_999;
+    rEl.hass = makeHass({ language: "en" });
+    await settle();
+    assert.equal(attempts, 1);
+
+    // Clicking Retry immediately clears backoff and mounts inner card
+    retryBtn.click();
+    assert.equal(retryBtn.getAttribute("aria-disabled"), "true");
+    assert.equal(retryBtn.getAttribute("aria-busy"), "true");
+    retryBtn.click();
+    await settle();
+    assert.equal(attempts, 2);
+    assert.equal(rEl.querySelector(".kc-lazy-error"), null);
+    assert.ok(rEl.firstElementChild instanceof FakeInnerCard);
+
+    // Verify automatic hass-driven retry once the 15s cooldown expires
+    let autoAttempts = 0;
+    const autoCard = defineLazyCard("auto-cooldown", {
+      load: async () => {
+        autoAttempts += 1;
+        if (autoAttempts === 1) {
+          throw new Error("transient 502");
+        }
+        return FakeInnerCard;
+      },
+    });
+    const autoEl = document.createElement(autoCard.tag) as LovelaceCardElement;
+    document.body.appendChild(autoEl);
+    await settle();
+    assert.equal(autoAttempts, 1);
+
+    fakeNow += 14_999;
+    autoEl.hass = makeHass({ language: "en" });
+    await settle();
+    assert.equal(autoAttempts, 1);
+
+    fakeNow += 1;
+    autoEl.hass = makeHass({ language: "en" });
+    await settle();
+    assert.equal(autoAttempts, 2);
+    assert.ok(autoEl.firstElementChild instanceof FakeInnerCard);
+  });
+
+  test("localizes lazy error UI from document lang, config.language, and hass.locale.language", async () => {
+    document.documentElement.lang = "de";
+    const deDocCard = defineLazyCard("de-doc-err", {
+      load: async () => {
+        throw new Error("netzwerkfehler");
+      },
+    });
+    const deEl = document.createElement(deDocCard.tag) as LovelaceCardElement;
+    document.body.appendChild(deEl);
+    await settle();
+    const deBox = deEl.querySelector('.kc-lazy-error[role="alert"]');
+    assert.ok(deBox?.textContent?.includes("konnte nicht geladen werden"));
+    assert.equal(deBox?.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
+
+    // Explicit config.language overrides English document.lang on chunk error
+    document.documentElement.lang = "en";
+    const cfgLangCard = defineLazyCard("cfg-lang-err", {
+      load: async () => {
+        throw new Error("chunk 404");
+      },
+    });
+    const cfgLangEl = document.createElement(cfgLangCard.tag) as LovelaceCardElement;
+    cfgLangEl.setConfig({ type: `custom:${cfgLangCard.tag}`, language: "de" });
+    document.body.appendChild(cfgLangEl);
+    await settle();
+    assert.equal(cfgLangEl.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
+
+    // Explicit hass.locale.language overrides English document.lang on chunk error
+    const hassLocaleCard = defineLazyCard("hass-locale-err", {
+      load: async () => {
+        throw new Error("chunk 503");
+      },
+    });
+    const hassLocaleEl = document.createElement(hassLocaleCard.tag) as LovelaceCardElement;
+    hassLocaleEl.hass = makeHass({ locale: { language: "de-AT" }, language: "en" });
+    document.body.appendChild(hassLocaleEl);
+    await settle();
+    assert.ok(
+      hassLocaleEl.querySelector(".kc-lazy-error")?.textContent?.includes("konnte nicht geladen"),
+    );
+    assert.equal(
+      hassLocaleEl.querySelector("button.kc-lazy-retry")?.textContent,
+      "Erneut versuchen",
+    );
+  });
 });
 
 describe("registerAllLazyCards", () => {
-  type ConfigForm = {
-    schema: Array<{
-      name: string;
-      selector?: {
-        entity?: { integration?: string };
-        select?: { options?: Array<{ value: string; label: string }> };
-      };
-    }>;
-    computeLabel: (s: { name: string }) => string;
-  };
   type CardMetadataExpectation = {
     tag: string;
     size: number;
@@ -274,7 +620,7 @@ describe("registerAllLazyCards", () => {
     deSelects?: Record<string, Record<string, string>>;
   };
 
-  const EXPECTED_CARDS: CardMetadataExpectation[] = [
+  const EXPECTED_CARDS: readonly CardMetadataExpectation[] = [
     {
       tag: "kraut-control-status-card",
       size: 2,
@@ -430,6 +776,7 @@ describe("registerAllLazyCards", () => {
         assert.equal(entField.selector?.entity?.integration, "kraut_control");
       }
       assert.equal(enForm.computeLabel({ name: "unknown_field" }), "unknown_field");
+      assert.equal(enForm.computeLabel({ name: "constructor" }), "constructor");
       for (const [k, v] of Object.entries(spec.enLabels ?? {})) {
         assert.equal(enForm.computeLabel({ name: k }), v, `EN label ${k} on ${label}`);
       }
@@ -437,9 +784,10 @@ describe("registerAllLazyCards", () => {
         const selectOpts: Array<{ value: string; label: string }> | undefined = enForm.schema.find(
           (f) => f.name === field,
         )?.selector?.select?.options;
+        assert.ok(Array.isArray(selectOpts), `Missing EN select options for ${field} on ${label}`);
         for (const [val, expectedLabel] of Object.entries(opts)) {
           assert.equal(
-            selectOpts?.find((o) => o.value === val)?.label,
+            selectOpts.find((o) => o.value === val)?.label,
             expectedLabel,
             `EN option ${field}=${val} on ${label}`,
           );
@@ -451,6 +799,12 @@ describe("registerAllLazyCards", () => {
       if (!deForm || !Array.isArray(deForm.schema)) {
         throw new Error(`Missing DE getConfigForm on ${label}`);
       }
+      assert.deepEqual(
+        deForm.schema.map((f) => f.name),
+        spec.fields,
+        `DE schema mismatch on ${label}`,
+      );
+      assert.equal(deForm.computeLabel({ name: "unknown_field" }), "unknown_field");
       for (const [k, v] of Object.entries(spec.deLabels ?? {})) {
         assert.equal(deForm.computeLabel({ name: k }), v, `DE label ${k} on ${label}`);
       }
@@ -458,9 +812,10 @@ describe("registerAllLazyCards", () => {
         const selectOpts: Array<{ value: string; label: string }> | undefined = deForm.schema.find(
           (f) => f.name === field,
         )?.selector?.select?.options;
+        assert.ok(Array.isArray(selectOpts), `Missing DE select options for ${field} on ${label}`);
         for (const [val, expectedLabel] of Object.entries(opts)) {
           assert.equal(
-            selectOpts?.find((o) => o.value === val)?.label,
+            selectOpts.find((o) => o.value === val)?.label,
             expectedLabel,
             `DE option ${field}=${val} on ${label}`,
           );
@@ -471,76 +826,77 @@ describe("registerAllLazyCards", () => {
     }
   };
 
-  test("registers all 14 KrautControl cards once, excludes removed report card, and exposes wrapper metadata", () => {
+  test("registers all 14 KrautControl cards once, matches CARD_METAS, excludes removed report card, and exposes wrapper metadata", () => {
+    // Keep test expectations locked 1:1 to CARD_METAS so new cards cannot bypass coverage
+    assert.deepEqual(
+      EXPECTED_CARDS.map((c) => c.tag).sort(),
+      CARD_METAS.map((m) => m.tagName).sort(),
+    );
+
     registerAllLazyCards();
-    const countAfterFirst = (window.customCards || []).length;
+    const countAfterFirst = (window.customCards ?? []).length;
     // Double-registration guard must not throw or duplicate entries
     registerAllLazyCards();
-    assert.equal((window.customCards || []).length, countAfterFirst);
+    const customCards = window.customCards ?? [];
+    assert.equal(customCards.length, countAfterFirst);
 
     // Removed redundant report-download-card must no longer be registered
     assert.equal(customElements.get("kraut-control-report-download-card"), undefined);
     assert.equal(
-      (window.customCards || []).some((c) => c.type === "kraut-control-report-download-card"),
+      customCards.some((c) => c.type === "kraut-control-report-download-card"),
       false,
     );
 
     for (const spec of EXPECTED_CARDS) {
       const { tag, size } = spec;
-      const ctor = customElements.get(tag) as
-        | (CustomElementConstructor & {
-            getStubConfig?: () => Record<string, unknown>;
-            getConfigForm?: () => ConfigForm;
-          })
-        | undefined;
-      assert.ok(ctor, `Missing customElement ${tag}`);
-      assert.ok(
-        (window.customCards || []).some((c) => c.type === tag),
-        `Missing customCards entry ${tag}`,
-      );
+      const meta = cardMeta(tag);
+      const ctor = getLazyStaticMeta(customElements.get(tag));
 
-      const expectedStub = cardMeta(tag).stubConfig();
-      const stub = ctor.getStubConfig?.();
-      assert.deepEqual(stub, expectedStub, `Stub mismatch on wrapper ${tag}`);
+      const registeredEntries = customCards.filter((c) => c.type === tag);
+      assert.equal(registeredEntries.length, 1, `Expected single customCards entry for ${tag}`);
+      assert.deepEqual(registeredEntries[0], meta.card, `Card Picker entry mismatch for ${tag}`);
+
+      const expectedStub = meta.stubConfig();
+      assert.deepEqual(ctor.getStubConfig?.(), expectedStub, `Stub mismatch on wrapper ${tag}`);
       assertConfigForm(spec, ctor.getConfigForm, tag);
+
+      const docUrl = meta.card.documentationURL;
       assert.ok(
-        typeof cardMeta(tag).card.documentationURL === "string" &&
-          cardMeta(tag).card.documentationURL!.startsWith(
-            "https://github.com/manndreas/kraut-control/",
-          ),
-        `Invalid documentationURL on ${tag}: ${cardMeta(tag).card.documentationURL}`,
+        typeof docUrl === "string" &&
+          docUrl.startsWith("https://github.com/manndreas/kraut-control/"),
+        `Invalid documentationURL on ${tag}: ${String(docUrl)}`,
       );
 
       const el = document.createElement(tag) as LovelaceCardElement;
       assert.equal(el.getCardSize?.(), size);
-      assert.deepEqual(el.getGridOptions?.(), cardMeta(tag).gridOptions);
+      assert.equal(meta.cardSize, size);
+      assert.deepEqual(el.getGridOptions?.(), meta.gridOptions);
     }
   });
 
-  test("lazy-loads every card wrapper and keeps loaded impl metadata in 1:1 parity with cardMeta", async () => {
+  test("lazy-loads every card wrapper and keeps loaded impl metadata and delegation in 1:1 parity with cardMeta", async () => {
     registerAllLazyCards();
-    const mockHass: HomeAssistant = {
+    const mockHass = makeHass({
       language: "en",
       locale: { language: "en" },
       states: {},
-      callWS: async () => ({ found: false, language: "en" }) as never,
-    };
+      payload: { found: false, language: "en" },
+    });
 
     for (const spec of EXPECTED_CARDS) {
       const { tag } = spec;
-      const expectedStub = cardMeta(tag).stubConfig();
+      const meta = cardMeta(tag);
+      const expectedStub = meta.stubConfig();
       const el = document.createElement(tag) as LovelaceCardElement;
 
-      el.setConfig(expectedStub || { type: `custom:${tag}` });
+      el.setConfig(expectedStub);
       el.hass = mockHass;
       document.body.appendChild(el);
       // Dynamic ESM imports for large cards (e.g. field-guide-card) compile on demand on first load
       await waitFor(() => Boolean(el.firstElementChild), undefined, 5000);
 
-      assert.ok(
-        customElements.get(`${tag}-impl`),
-        `Expected lazy impl ${tag}-impl to be registered`,
-      );
+      const implTag = `${tag}-impl`;
+      const implCtor = getLazyStaticMeta(customElements.get(implTag));
       assert.equal(
         el.querySelector(".kc-lazy-error"),
         null,
@@ -548,188 +904,34 @@ describe("registerAllLazyCards", () => {
       );
       const inner = el.firstElementChild as LovelaceCardElement | null;
       assert.ok(inner, `Expected mounted inner element for ${tag}`);
-      // Verify loaded card class stubConfig, gridOptions and configForm stay 1:1 with central cardMeta
-      assert.deepEqual(inner.getGridOptions?.(), cardMeta(tag).gridOptions);
-      const implCtor = customElements.get(`${tag}-impl`) as
-        | (CustomElementConstructor & {
-            getStubConfig?: () => Record<string, unknown>;
-            getConfigForm?: () => ConfigForm;
-          })
-        | undefined;
-      assert.deepEqual(
-        implCtor?.getStubConfig?.(),
-        expectedStub,
-        `Stub mismatch on loaded class ${tag}-impl`,
+      assert.equal(inner.tagName.toLowerCase(), implTag);
+
+      // Verify loaded card class sizing, gridOptions, stubConfig, and configForm stay 1:1 with cardMeta
+      assert.equal(typeof inner.getCardSize, "function", `Missing getCardSize on ${implTag}`);
+      assert.equal(
+        el.getCardSize?.(),
+        inner.getCardSize?.(),
+        `getCardSize delegation mismatch on ${tag}`,
       );
-      assertConfigForm(spec, implCtor?.getConfigForm, `${tag}-impl`);
+      assert.deepEqual(inner.getGridOptions?.(), meta.gridOptions);
+      assert.deepEqual(el.getGridOptions?.(), meta.gridOptions);
+      assert.deepEqual(
+        implCtor.getStubConfig?.(),
+        expectedStub,
+        `Stub mismatch on loaded class ${implTag}`,
+      );
+      assertConfigForm(spec, implCtor.getConfigForm, implTag);
       el.remove();
     }
   });
 });
 
-test("createLazyCardClass prevents zombie mounts on disconnect-before-resolve and throttles chunk errors with Retry button", async () => {
-  // 1) Disconnect before chunk resolves must NOT instantiate inner card or forward hass/config
-  let innerConstructed = 0;
-  class TrackedInnerCard extends HTMLElement {
-    constructor() {
-      super();
-      innerConstructed += 1;
-    }
-    setConfig(): void {}
-    set hass(_v: HomeAssistant) {}
-  }
+describe("isDocumentGerman", () => {
+  test("prioritizes <home-assistant>.hass locale over document.lang and navigator.language", () => {
+    const haEl = document.createElement("home-assistant") as HTMLElement & {
+      hass?: { locale?: { language?: string }; language?: string };
+    };
 
-  let releaseZombie!: (ctor: CustomElementConstructor) => void;
-  const zombieTag = "kc-test-lazy-zombie-guard";
-  customElements.define(
-    zombieTag,
-    createLazyCardClass({
-      tagName: zombieTag,
-      card: { type: zombieTag, name: "Zombie Guard", description: "desc" },
-      stubConfig: () => ({ type: `custom:${zombieTag}` }),
-      cardSize: 2,
-      gridOptions: { columns: 12, rows: "auto" },
-      load: () =>
-        new Promise<CustomElementConstructor>((resolve) => {
-          releaseZombie = resolve;
-        }),
-    }),
-  );
-
-  const zEl = document.createElement(zombieTag) as LovelaceCardElement;
-  document.body.appendChild(zEl);
-  zEl.setConfig({ type: `custom:${zombieTag}` });
-  zEl.hass = { language: "en", callWS: async () => ({}) as never };
-  zEl.remove();
-  releaseZombie(TrackedInnerCard);
-  await settle();
-  assert.equal(innerConstructed, 0, "disconnected wrapper must not mount zombie inner card");
-  assert.equal(zEl.firstElementChild, null);
-
-  // Reconnecting later mounts immediately from the already-registered impl
-  document.body.appendChild(zEl);
-  await settle();
-  assert.equal(innerConstructed, 1);
-  assert.ok(zEl.firstElementChild);
-  zEl.remove();
-
-  // 2) Chunk load failure shows role="alert" + Retry button and throttles repeated hass ticks
-  const fakeNow = 500_000;
-  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
-  try {
-    let attempts = 0;
-    const retryTag = "kc-test-lazy-retry-btn";
-    customElements.define(
-      retryTag,
-      createLazyCardClass({
-        tagName: retryTag,
-        card: { type: retryTag, name: "Retry Btn", description: "desc" },
-        stubConfig: () => ({ type: `custom:${retryTag}` }),
-        cardSize: 2,
-        gridOptions: { columns: 12, rows: "auto" },
-        load: async () => {
-          attempts += 1;
-          if (attempts === 1) {
-            throw new Error("stale chunk hash");
-          }
-          return FakeInnerCard;
-        },
-      }),
-    );
-
-    const rEl = document.createElement(retryTag) as LovelaceCardElement;
-    document.body.appendChild(rEl);
-    await settle();
-    assert.equal(attempts, 1);
-
-    const errBox = rEl.querySelector('.kc-lazy-error[role="alert"]') as HTMLElement | null;
-    assert.ok(errBox, "expected alert role on lazy error box");
-    assert.ok(errBox.style.cssText.includes("border-inline-start"));
-    assert.ok(!errBox.style.cssText.includes("border-left"));
-    const errTextSpan = errBox.querySelector("span") as HTMLElement | null;
-    assert.ok(errTextSpan?.style.cssText.includes("overflow-wrap: anywhere"));
-    const styleText = rEl.querySelector("style")?.textContent ?? "";
-    assert.ok(styleText.includes(".kc-lazy-retry:hover"));
-    assert.ok(styleText.includes(".kc-lazy-retry:focus-visible"));
-    const retryBtn = errBox.querySelector("button.kc-lazy-retry") as HTMLButtonElement | null;
-    assert.ok(retryBtn, "expected Retry button in lazy error box");
-
-    // Repeated hass updates within 15s cooldown must NOT storm chunk fetches
-    rEl.hass = { language: "en", callWS: async () => ({}) as never };
-    rEl.hass = { language: "en", callWS: async () => ({}) as never };
-    await settle();
-    assert.equal(attempts, 1);
-
-    // Clicking Retry immediately clears backoff and mounts inner card
-    retryBtn.click();
-    await settle();
-    assert.equal(attempts, 2);
-    assert.equal(rEl.querySelector(".kc-lazy-error"), null);
-    assert.ok(rEl.firstElementChild);
-    rEl.remove();
-
-    // German document language localizes lazy error text and Retry button label
-    const prevLang = document.documentElement.lang;
-    document.documentElement.lang = "de";
-    try {
-      const deErrTag = "kc-test-lazy-de-err";
-      customElements.define(
-        deErrTag,
-        createLazyCardClass({
-          tagName: deErrTag,
-          card: { type: deErrTag, name: "DE Err", description: "desc" },
-          stubConfig: () => ({ type: `custom:${deErrTag}` }),
-          cardSize: 2,
-          gridOptions: { columns: 12, rows: "auto" },
-          load: async () => {
-            throw new Error("netzwerkfehler");
-          },
-        }),
-      );
-      const deEl = document.createElement(deErrTag) as LovelaceCardElement;
-      document.body.appendChild(deEl);
-      await settle();
-      const deBox = deEl.querySelector('.kc-lazy-error[role="alert"]');
-      assert.ok(deBox?.textContent?.includes("konnte nicht geladen werden"));
-      assert.equal(deBox?.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
-      deEl.remove();
-    } finally {
-      document.documentElement.lang = prevLang;
-    }
-
-    // Explicit config.language or hass.locale.language overrides English document.lang on chunk error
-    const cfgLangTag = "kc-test-lazy-cfg-lang";
-    customElements.define(
-      cfgLangTag,
-      createLazyCardClass({
-        tagName: cfgLangTag,
-        card: { type: cfgLangTag, name: "Cfg Lang Err", description: "desc" },
-        stubConfig: () => ({ type: `custom:${cfgLangTag}` }),
-        cardSize: 2,
-        gridOptions: { columns: 12, rows: "auto" },
-        load: async () => {
-          throw new Error("chunk 404");
-        },
-      }),
-    );
-    const cfgLangEl = document.createElement(cfgLangTag) as LovelaceCardElement;
-    cfgLangEl.setConfig({ type: `custom:${cfgLangTag}`, language: "de" });
-    document.body.appendChild(cfgLangEl);
-    await settle();
-    assert.equal(cfgLangEl.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
-    cfgLangEl.remove();
-  } finally {
-    nowSpy.mockRestore();
-  }
-});
-
-test("isDocumentGerman prioritizes <home-assistant>.hass locale over document.lang and navigator.language", () => {
-  const prevDocLang = document.documentElement.lang;
-  const origNavLang = Object.getOwnPropertyDescriptor(navigator, "language");
-  const haEl = document.createElement("home-assistant") as HTMLElement & {
-    hass?: { locale?: { language?: string }; language?: string };
-  };
-  try {
     // 1) <home-assistant>.hass.locale.language takes precedence over documentElement.lang
     document.documentElement.lang = "en";
     haEl.hass = { locale: { language: "de-CH" } };
@@ -740,8 +942,8 @@ test("isDocumentGerman prioritizes <home-assistant>.hass locale over document.la
     document.documentElement.lang = "de";
     assert.equal(isDocumentGerman(), false);
 
-    // 2) <home-assistant>.hass.language fallback when locale is absent
-    haEl.hass = { language: "de_AT" };
+    // 2) <home-assistant>.hass.language fallback when locale is absent or whitespace-only
+    haEl.hass = { locale: { language: "   " }, language: "de_AT" };
     document.documentElement.lang = "en";
     assert.equal(isDocumentGerman(), true);
 
@@ -752,17 +954,11 @@ test("isDocumentGerman prioritizes <home-assistant>.hass locale over document.la
     document.documentElement.lang = "deu";
     assert.equal(isDocumentGerman(), false);
 
-    // 4) Falls back to navigator.language when documentElement.lang is empty
-    document.documentElement.lang = "";
+    // 4) Falls back to navigator.language when documentElement.lang is empty or whitespace
+    document.documentElement.lang = "   ";
     Object.defineProperty(navigator, "language", { configurable: true, value: "de-DE" });
     assert.equal(isDocumentGerman(), true);
     Object.defineProperty(navigator, "language", { configurable: true, value: "en-GB" });
     assert.equal(isDocumentGerman(), false);
-  } finally {
-    haEl.remove();
-    document.documentElement.lang = prevDocLang;
-    if (origNavLang) {
-      Object.defineProperty(navigator, "language", origNavLang);
-    }
-  }
+  });
 });

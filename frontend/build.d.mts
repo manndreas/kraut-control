@@ -19,8 +19,5 @@ export interface RunBuildOptions {
 
 export declare function minifyLitTemplates(source: string): string;
 export declare function parseCliArgs(argv: readonly string[]): CliOptions;
-export declare function compareDirectories(
-  expectedDir: string,
-  actualDir: string,
-): DirectoryDiff;
+export declare function compareDirectories(expectedDir: string, actualDir: string): DirectoryDiff;
 export declare function runBuild(options?: RunBuildOptions): Promise<boolean>;

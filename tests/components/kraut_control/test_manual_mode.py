@@ -8,6 +8,7 @@ from datetime import UTC, datetime, time, timedelta
 import pytest
 from homeassistant.components.climate import (
     ATTR_HVAC_ACTION,
+    ATTR_HVAC_MODE,
     ATTR_TARGET_TEMP_HIGH,
     ATTR_TARGET_TEMP_LOW,
     HVACAction,
@@ -19,7 +20,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.kraut_control.advisors.ai.context import build_live_context_markdown
+from custom_components.kraut_control.advisors.ai import build_live_context_markdown
 from custom_components.kraut_control.const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
@@ -75,22 +76,35 @@ from custom_components.kraut_control.frontend.field_guide import (
     build_phase_tip_payload,
     compute_tent_guide_deviations,
 )
-from custom_components.kraut_control.frontend.widgets.climate import build_climate_targets_response
-from custom_components.kraut_control.frontend.widgets.curing import build_curing_overview_response
-from custom_components.kraut_control.frontend.widgets.overview import (
+from custom_components.kraut_control.frontend.widgets import (
+    build_climate_targets_response,
+    build_curing_overview_response,
     build_growbox_overview_response,
-)
-from custom_components.kraut_control.frontend.widgets.settings import (
     build_settings_catalog_response,
 )
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.identifiers import entity_unique_id
-from custom_components.kraut_control.runs.export.builder import async_build_growbox_export
-from custom_components.kraut_control.runs.export.markdown import format_export_markdown
+from custom_components.kraut_control.runs.export import (
+    async_build_growbox_export,
+    format_export_markdown,
+)
 from custom_components.kraut_control.system_health import system_health_info
 from tools.simulate_climate import run_simulation
 
-from ._helpers import make_growbox_entry, make_tick
+from ._helpers import make_growbox_entry, make_tick, require_state
+
+
+def _entity_id(entity_reg: er.EntityRegistry, entry_id: str, domain: str, key: str) -> str:
+    """Resolve a required KrautControl entity ID from the entity registry."""
+    eid = entity_reg.async_get_entity_id(domain, DOMAIN, entity_unique_id(entry_id, key))
+    assert eid is not None
+    return eid
+
+
+def _operating_mode(entry: MockConfigEntry) -> OperatingMode:
+    """Read current operating mode cleanly without mypy narrowing across async mutations."""
+    mode: OperatingMode = entry.runtime_data.coordinator.stored_state.operating_mode
+    return mode
 
 
 def _manual_snapshot(
@@ -110,6 +124,8 @@ def _manual_snapshot(
     outdoor: ZoneEnvironment | None = None,
     counters: PersistentCounters | None = None,
     actuators: tuple[ActuatorStateSnapshot, ...] | None = None,
+    leak_detected: bool = False,
+    inspection_light_until: datetime | None = None,
 ) -> TickSnapshot:
     base = resolve_effective_targets(
         phase,
@@ -143,11 +159,13 @@ def _manual_snapshot(
         targets=targets,
         temp_c=temp_c,
         rh_pct=rh_pct,
+        leak_detected=leak_detected,
         lung_room=lung_room,
         outdoor=outdoor,
         actuators=default_acts if actuators is None else actuators,
         counters=counters or PersistentCounters(run_started_at=now, phase_started_at=now),
         config=ControllerConfig(lights_on_time=time(6, 0)),
+        inspection_light_until=inspection_light_until,
         local_dt=now,
     )
 
@@ -163,6 +181,11 @@ def test_rh_pct_for_leaf_vpd_round_trip_and_clamping() -> None:
 
     # Extreme VPD floors at MIN_VALID_RH_PCT
     assert rh_pct_for_leaf_vpd(15.0, 14.0, 5.0) == 1.0
+
+    # Non-finite inputs fail safe to MIN_VALID_RH_PCT; negative VPD clamps to cap
+    assert rh_pct_for_leaf_vpd(24.0, 23.0, float("nan")) == 1.0
+    assert rh_pct_for_leaf_vpd(float("nan"), 23.0, 1.0) == 1.0
+    assert rh_pct_for_leaf_vpd(24.0, 24.0, -0.5, max_rh_pct=68.0) == 68.0
 
 
 def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
@@ -266,6 +289,35 @@ def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
     assert (t_rh_no_akf.target_rh_pct.low, t_rh_no_akf.target_rh_pct.high) == (72.0, 76.0)
     assert t_rh_no_akf.effective_max_rh_pct == 80.0
 
+    # VPD_ONLY floats temperature & direct RH while preserving AKF cap and light-leak guard
+    t_vpd_only_akf = resolve_manual_targets(
+        base_flower,
+        target_mode=ManualTargetMode.VPD_ONLY,
+        target_vpd_kpa=1.1,
+        carbon_filter_installed=True,
+    )
+    assert t_vpd_only_akf.manual_target_mode is ManualTargetMode.VPD_ONLY
+    assert t_vpd_only_akf.control_temperature is False
+    assert t_vpd_only_akf.control_rh is False
+    assert t_vpd_only_akf.vpd_control_24h is True
+    assert t_vpd_only_akf.target_leaf_vpd_kpa is not None
+    assert (t_vpd_only_akf.target_leaf_vpd_kpa.low, t_vpd_only_akf.target_leaf_vpd_kpa.high) == (
+        1.0,
+        1.2,
+    )
+    assert t_vpd_only_akf.effective_max_rh_pct == 68.0
+    assert t_vpd_only_akf.akf_rh_cap_active is True
+    assert t_vpd_only_akf.dark_period_light_leak_guard is True
+
+    t_vpd_only_no_akf = resolve_manual_targets(
+        base_flower,
+        target_mode=ManualTargetMode.VPD_ONLY,
+        target_vpd_kpa=1.1,
+        carbon_filter_installed=False,
+    )
+    assert t_vpd_only_no_akf.effective_max_rh_pct == 75.0
+    assert t_vpd_only_no_akf.akf_rh_cap_active is False
+
     # Non-finite values fall back safely; TEMP_ONLY preserves the 52% LATE_FLOWER mold ceiling
     t_nan = resolve_manual_targets(
         base_flower,
@@ -339,6 +391,65 @@ def test_manual_vpd_only_floats_temperature_runs_24h_and_keeps_p0_p1_safety() ->
     assert cool_cmd.turn_on is True
     assert cool_cmd.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert cool_cmd.level_pct == 29.0
+
+
+def test_manual_mode_preserves_p0_cutoffs_and_dark_period_light_leak_guard() -> None:
+    """Manual mode preserves P0 leak/thermal cutoffs and flowering dark-period light-leak guard."""
+    # 1) P0 emergency leak lockout closes irrigation valves and raises P0 safety event in MANUAL
+    snap_leak = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_RH,
+        temp_c=24.0,
+        rh_pct=55.0,
+        target_temp_c=24.0,
+        target_rh_pct=55.0,
+        leak_detected=True,
+        actuators=(
+            ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+            ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 25.0),
+            ActuatorStateSnapshot("valve.z1", ActuatorRole.IRRIGATION_VALVE, True, 100.0),
+        ),
+    )
+    res_leak = evaluate_tick(snap_leak)
+    assert res_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert res_leak.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    valve_cmd = next(c for c in res_leak.commands if c.role is ActuatorRole.IRRIGATION_VALVE)
+    assert valve_cmd.turn_on is False
+    assert valve_cmd.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert valve_cmd.reason_key == "emergency_leak_lockout"
+    assert any(
+        ev.code == "water_leak_detected" and ev.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+        for ev in res_leak.safety_events
+    )
+
+    # 2) P0 emergency thermal shutoff (>= 43 °C) turns off grow light even in vpd_only (temp axis off)
+    snap_thermal = _manual_snapshot(
+        target_mode=ManualTargetMode.VPD_ONLY,
+        temp_c=44.0,
+        rh_pct=55.0,
+        target_vpd_kpa=1.2,
+    )
+    res_thermal = evaluate_tick(snap_thermal)
+    assert res_thermal.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert res_thermal.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    light_thermal = next(c for c in res_thermal.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_thermal.turn_on is False
+    assert light_thermal.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # 3) Flowering dark-period light-leak guard blocks inspection light in MANUAL mode
+    dark_now = datetime(2026, 12, 10, 22, 0, tzinfo=UTC)
+    snap_dark = _manual_snapshot(
+        target_mode=ManualTargetMode.TEMP_VPD,
+        phase=GrowthPhase.EARLY_FLOWER,
+        temp_c=22.0,
+        rh_pct=50.0,
+        local_time=time(22, 0),
+        inspection_light_until=dark_now + timedelta(minutes=10),
+    )
+    res_dark = evaluate_tick(snap_dark)
+    assert res_dark.is_lights_on is False
+    assert res_dark.status is not ControllerStatus.INSPECTION_LIGHT
+    light_dark = next(c for c in res_dark.commands if c.role is ActuatorRole.GROW_LIGHT)
+    assert light_dark.turn_on is False
 
 
 def test_manual_temp_only_and_rh_only_and_curing_active_control() -> None:
@@ -560,20 +671,14 @@ async def _setup_manual_tent(
     await hass.async_block_till_done()
 
     entity_reg = er.async_get(hass)
-
-    def _eid(domain: str, key: str) -> str:
-        eid = entity_reg.async_get_entity_id(domain, DOMAIN, entity_unique_id(entry.entry_id, key))
-        assert eid is not None
-        return eid
-
     eids = {
-        "op": _eid("select", "operating_mode"),
-        "axis": _eid("select", "manual_target_mode"),
-        "temp": _eid("number", "manual_target_temp"),
-        "rh": _eid("number", "manual_target_rh"),
-        "vpd": _eid("number", "manual_target_vpd"),
-        "climate": _eid("climate", "growbox_climate"),
-        "maint": _eid("button", "maintenance_pause"),
+        "op": _entity_id(entity_reg, entry.entry_id, "select", "operating_mode"),
+        "axis": _entity_id(entity_reg, entry.entry_id, "select", "manual_target_mode"),
+        "temp": _entity_id(entity_reg, entry.entry_id, "number", "manual_target_temp"),
+        "rh": _entity_id(entity_reg, entry.entry_id, "number", "manual_target_rh"),
+        "vpd": _entity_id(entity_reg, entry.entry_id, "number", "manual_target_vpd"),
+        "climate": _entity_id(entity_reg, entry.entry_id, "climate", "growbox_climate"),
+        "maint": _entity_id(entity_reg, entry.entry_id, "button", "maintenance_pause"),
     }
     return entry, eids
 
@@ -585,15 +690,15 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
     entry, eids = await _setup_manual_tent(hass)
     coord = entry.runtime_data.coordinator
 
-    # Seed non-zero PI integral before switching to verify reset on mode change
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
-        **{
-            **{
-                f: getattr(coord.stored_state.counters, f)
-                for f in coord.stored_state.counters.__dataclass_fields__
-            },
-            "climate_loop": ClimateLoopState(pi_integral_error=7.5, cooler_latched=True),
-        }
+    # Seed non-zero PI integral, latch, and learned room gain before switching to verify
+    # mode change clears PI/latches while preserving learned room_to_tent_gain.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=7.5,
+            cooler_latched=True,
+            room_to_tent_gain=0.65,
+        ),
     )
 
     # 1) First switch to manual seeds unset manual targets from late_flower midpoints (23 °C, 45%, 1.45 kPa)
@@ -605,12 +710,13 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
     )
     await hass.async_block_till_done()
 
-    assert coord.stored_state.operating_mode is OperatingMode.MANUAL
+    assert _operating_mode(entry) is OperatingMode.MANUAL
     assert entry.options[OPT_MANUAL_TARGET_TEMP_C] == 23.0
     assert entry.options[OPT_MANUAL_TARGET_RH_PCT] == 45.0
     assert entry.options[OPT_MANUAL_TARGET_VPD_KPA] == 1.45
-    assert coord.stored_state.counters.climate_loop.pi_integral_error < 1.0
+    assert 0.0 <= coord.stored_state.counters.climate_loop.pi_integral_error < 1.0
     assert coord.stored_state.counters.climate_loop.cooler_latched is False
+    assert coord.stored_state.counters.climate_loop.room_to_tent_gain == pytest.approx(0.65)
 
     # System health counts MANUAL as active control
     health = await system_health_info(hass)
@@ -668,12 +774,12 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
         )
 
     # 3) ClimateEntity shows AUTO and edits manual_target_temp directly (not day_temp_offset)
-    clim_state = hass.states.get(eids["climate"])
-    assert clim_state is not None
+    clim_state = require_state(hass, eids["climate"])
     assert clim_state.state == HVACMode.AUTO
     assert clim_state.attributes[ATTR_TARGET_TEMP_LOW] == 25.0
     assert clim_state.attributes[ATTR_TARGET_TEMP_HIGH] == 26.0
 
+    # Bundled hvac_mode=AUTO on set_temperature preserves OperatingMode.MANUAL
     await hass.services.async_call(
         "climate",
         "set_temperature",
@@ -681,11 +787,13 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
             ATTR_ENTITY_ID: eids["climate"],
             ATTR_TARGET_TEMP_LOW: 21.0,
             ATTR_TARGET_TEMP_HIGH: 22.0,
+            ATTR_HVAC_MODE: HVACMode.AUTO,
         },
         blocking=True,
     )
     await hass.async_block_till_done()
     assert entry.options[OPT_MANUAL_TARGET_TEMP_C] == 21.5
+    assert _operating_mode(entry) is OperatingMode.MANUAL
 
     # Switch to vpd_only -> ClimateEntity hides target temp range and rejects set_temperature
     await hass.services.async_call(
@@ -695,8 +803,7 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
         blocking=True,
     )
     await hass.async_block_till_done()
-    clim_vpd = hass.states.get(eids["climate"])
-    assert clim_vpd is not None
+    clim_vpd = require_state(hass, eids["climate"])
     assert clim_vpd.attributes.get(ATTR_TARGET_TEMP_LOW) is None
     assert clim_vpd.attributes.get(ATTR_TARGET_TEMP_HIGH) is None
 
@@ -711,6 +818,43 @@ async def test_manual_mode_ha_entities_smart_seeding_and_climate_entity(
             },
             blocking=True,
         )
+
+    # 4) MANUAL -> ADVISOR clears lingering inspection timer and resets climate loop latches;
+    # ClimateEntity OFF/AUTO transitions cleanly to STANDBY / AUTOPILOT.
+    coord.stored_state.inspection_light_until = datetime(2026, 12, 10, 14, 0, tzinfo=UTC)
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(pi_integral_error=5.0, heater_latched=True),
+    )
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {ATTR_ENTITY_ID: eids["op"], "option": OperatingMode.ADVISOR.value},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert _operating_mode(entry) is OperatingMode.ADVISOR
+    assert coord.stored_state.inspection_light_until is None
+    assert coord.stored_state.counters.climate_loop.heater_latched is False
+    assert require_state(hass, eids["climate"]).state == HVACMode.OFF
+
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {ATTR_ENTITY_ID: eids["climate"], ATTR_HVAC_MODE: HVACMode.AUTO},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert _operating_mode(entry) is OperatingMode.AUTOPILOT
+
+    await hass.services.async_call(
+        "climate",
+        "set_hvac_mode",
+        {ATTR_ENTITY_ID: eids["climate"], ATTR_HVAC_MODE: HVACMode.OFF},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert _operating_mode(entry) is OperatingMode.STANDBY
 
 
 async def test_manual_mode_widgets_dashboard_guide_hub_and_run_lifecycle(
@@ -854,6 +998,9 @@ async def test_manual_mode_widgets_dashboard_guide_hub_and_run_lifecycle(
     row_dis = next(r for r in grp_dis["rows"] if r["key"] == "manual_target_mode")
     assert row_dis["entity_control"] is not None
     assert row_dis["entity_control"]["disabled_in_registry"] is True
+    assert row_dis["is_modified"] is False
+    assert row_dis["value_display"] == row_dis["default_display"]
+    assert coord.build_effective_targets().manual_target_mode is ManualTargetMode.TEMP_VPD
 
     # 3) start_new_run without operating_mode resets MANUAL -> AUTOPILOT
     await hass.async_block_till_done()
@@ -992,17 +1139,11 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
     await hass.async_block_till_done()
 
     entity_reg = er.async_get(hass)
-
-    def _eid(domain: str, key: str) -> str:
-        eid = entity_reg.async_get_entity_id(domain, DOMAIN, entity_unique_id(entry.entry_id, key))
-        assert eid is not None
-        return eid
-
-    op_eid = _eid("select", "operating_mode")
-    axis_eid = _eid("select", "manual_target_mode")
-    rh_eid = _eid("number", "manual_target_rh")
-    night_drop_eid = _eid("number", "manual_night_temp_drop")
-    climate_eid = _eid("climate", "growbox_climate")
+    op_eid = _entity_id(entity_reg, entry.entry_id, "select", "operating_mode")
+    axis_eid = _entity_id(entity_reg, entry.entry_id, "select", "manual_target_mode")
+    rh_eid = _entity_id(entity_reg, entry.entry_id, "number", "manual_target_rh")
+    night_drop_eid = _entity_id(entity_reg, entry.entry_id, "number", "manual_night_temp_drop")
+    climate_eid = _entity_id(entity_reg, entry.entry_id, "climate", "growbox_climate")
 
     await hass.services.async_call(
         "select",
@@ -1031,14 +1172,13 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
 
     # 3) Switching manual_target_mode inside MANUAL resets PI integral & latches
     coord = entry.runtime_data.coordinator
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
-        **{
-            **{
-                f: getattr(coord.stored_state.counters, f)
-                for f in coord.stored_state.counters.__dataclass_fields__
-            },
-            "climate_loop": ClimateLoopState(pi_integral_error=9.5, heater_latched=True),
-        }
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=9.5,
+            heater_latched=True,
+            room_to_tent_gain=0.55,
+        ),
     )
     await hass.services.async_call(
         "select",
@@ -1047,8 +1187,9 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
         blocking=True,
     )
     await hass.async_block_till_done()
-    assert coord.stored_state.counters.climate_loop.pi_integral_error < 1.0
+    assert 0.0 <= coord.stored_state.counters.climate_loop.pi_integral_error < 1.0
     assert coord.stored_state.counters.climate_loop.heater_latched is False
+    assert coord.stored_state.counters.climate_loop.room_to_tent_gain == pytest.approx(0.55)
 
     # 4) Guide targets emit explicit None for disabled axes; Settings Hub shows axis-disabled hints
     guide_tgts = _build_tent_guide_targets(coord.build_effective_targets())
@@ -1066,7 +1207,7 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
     assert "Not regulated" in (rows_m["manual_target_rh"].get("effective_hint") or "")
     assert rows_m["manual_target_vpd"].get("effective_hint") is None
 
-    # 5) ClimateEntity during INSPECTION_LIGHT in vpd_only must NOT falsely report COOLING
+    # 5) ClimateEntity during INSPECTION_LIGHT in vpd_only reports IDLE (never falsely COOLING)
     assert coord.data is not None
     coord.data = replace(
         coord.data,
@@ -1074,9 +1215,8 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
     )
     coord.async_update_listeners()
     await hass.async_block_till_done()
-    clim_insp = hass.states.get(climate_eid)
-    assert clim_insp is not None
-    assert clim_insp.attributes.get(ATTR_HVAC_ACTION) is not HVACAction.COOLING
+    clim_insp = require_state(hass, climate_eid)
+    assert clim_insp.attributes.get(ATTR_HVAC_ACTION) == HVACAction.IDLE
 
     # 6) ClimateEntity.async_set_temperature during dark period with night_temp_drop adds drop back to day target
     await hass.services.async_call(
@@ -1116,7 +1256,7 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
         blocking=True,
     )
     await hass.async_block_till_done()
-    assert entry.runtime_data.coordinator.stored_state.operating_mode == OperatingMode.MANUAL
+    assert _operating_mode(entry) is OperatingMode.MANUAL
     await hass.services.async_call(
         DOMAIN,
         SERVICE_FINISH_RUN,
@@ -1124,8 +1264,8 @@ async def test_manual_mode_edge_cases_ha_lifecycle_curing_guide_and_export(
         blocking=True,
     )
     await hass.async_block_till_done()
-    assert entry.runtime_data.coordinator.stored_state.active_phase == GrowthPhase.DRYING
-    assert entry.runtime_data.coordinator.stored_state.operating_mode == OperatingMode.AUTOPILOT
+    assert entry.runtime_data.coordinator.stored_state.active_phase is GrowthPhase.DRYING
+    assert _operating_mode(entry) is OperatingMode.AUTOPILOT
 
     # DRYING + MANUAL vpd_only keeps 60/60 drying reference bands on curing card checks
     await hass.services.async_call(

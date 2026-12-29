@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
-from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control.const import (
@@ -20,6 +20,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     DEFAULT_APPLIANCE_SATURATION_SECONDS,
+    DEFAULT_MIN_DEW_POINT_SPREAD_C,
     DEFAULT_ROOM_TO_TENT_GAIN,
     MAX_ROOM_TO_TENT_GAIN,
     MIN_ROOM_TO_TENT_GAIN,
@@ -44,10 +45,8 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
+    ProjectedRunCost,
     SharedLungRoomTargets,
-    TickSnapshot,
-    ZoneEnvironment,
-    ZoneKind,
     arbitrate_lung_room,
     estimate_remaining_run_days,
     evaluate_tick,
@@ -55,11 +54,17 @@ from custom_components.kraut_control.engine import (
     resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.energy_forecast import (
+    DEFAULT_AUTOFLOWER_PHASE_DAYS,
     DEFAULT_PHOTOPERIOD_PHASE_DAYS,
+    default_phase_plan_days,
     interpolate_dim_curve_watts,
+    is_phase_plan_due,
     phase_light_index,
+    phase_light_schedule,
+    resolve_phase_plan_days,
 )
 from custom_components.kraut_control.engine.profiles import PHASE_PROFILES
+from custom_components.kraut_control.engine.psychrometrics import dew_point_c
 from custom_components.kraut_control.frontend.widgets.run_overview import (
     build_run_overview_response,
 )
@@ -76,6 +81,7 @@ from custom_components.kraut_control.runs.lifecycle import (
     apply_start_new_run,
     archive_active_cultivation_run,
 )
+from custom_components.kraut_control.sensor import _format_pre_cooling_detail
 
 from ._helpers import make_growbox_entry, make_tick
 
@@ -127,6 +133,9 @@ def test_multiphase_forecast_beats_flat_average_at_day_3_30_and_70() -> None:
                 completed_phase_rates=completed_rates or None,
             )
             assert proj is not None
+            rem = estimate_remaining_run_days(phase, GeneticsType.PHOTOPERIOD, phase_day=p_day)
+            assert proj.assumed_remaining_days == rem
+            assert sum(seg.remaining_days for seg in proj.phase_breakdown) == rem
             # Monotonicity invariant: projected total can never drop below consumed energy.
             assert proj.projected_total_kwh >= round(cumulative_kwh, 2) - 0.01
             assert (
@@ -136,7 +145,6 @@ def test_multiphase_forecast_beats_flat_average_at_day_3_30_and_70() -> None:
             )
 
             if total_day in (3, 30, 70, 91):
-                rem = estimate_remaining_run_days(phase, GeneticsType.PHOTOPERIOD, phase_day=p_day)
                 flat_kwh = cumulative_kwh + (cumulative_kwh / total_day) * rem
                 checkpoints[total_day] = (
                     abs(proj.projected_total_kwh - true_total_kwh),
@@ -217,20 +225,27 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
         ),
     )
 
+    def _step(
+        offset_s: int,
+        step_actuators: tuple[ActuatorStateSnapshot, ...],
+        prev_counters: PersistentCounters,
+    ) -> PersistentCounters:
+        now = t0 + timedelta(seconds=offset_s)
+        return evaluate_tick(
+            make_tick(
+                now,
+                targets=targets,
+                temp_c=24.5,
+                rh_pct=50.0,
+                actuators=step_actuators,
+                counters=prev_counters,
+                config=cfg,
+                local_dt=now,
+            )
+        ).counters
+
     # Tick 1 (+60 s): registers bucket 80% with 0 s stable so far (bucket transition)
-    res1 = evaluate_tick(
-        make_tick(
-            t0 + timedelta(seconds=60),
-            targets=targets,
-            temp_c=24.5,
-            rh_pct=50.0,
-            actuators=actuators,
-            counters=counters,
-            config=cfg,
-            local_dt=t0 + timedelta(seconds=60),
-        )
-    )
-    c1 = res1.counters
+    c1 = _step(60, actuators, counters)
     # Total power = 200 + 30 + 15 + 100 = 345 W over 1/60 h = 0.00575 kWh
     assert c1.energy.energy_kwh_current_run == pytest.approx(0.00575, abs=1e-5)
     assert c1.energy.phase_energy_kwh == pytest.approx(0.00575, abs=1e-5)
@@ -246,19 +261,7 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
     assert c1.energy.light_dim_curve == ()
 
     # Tick 2 (+300 s): stable >= 5 min at bucket 80% -> records 200.0 W
-    res2 = evaluate_tick(
-        make_tick(
-            t0 + timedelta(seconds=360),
-            targets=targets,
-            temp_c=24.5,
-            rh_pct=50.0,
-            actuators=actuators,
-            counters=c1,
-            config=cfg,
-            local_dt=t0 + timedelta(seconds=360),
-        )
-    )
-    c2 = res2.counters
+    c2 = _step(360, actuators, c1)
     assert dict(c2.energy.light_dim_curve) == {80: 200.0}
 
     # Tick 3 (+60 s at 220 W): EMA updates bucket 80% toward 220 W (0.75*200 + 0.25*220 = 205 W)
@@ -273,41 +276,19 @@ def test_per_role_energy_accounting_shared_sensor_unavailable_and_dim_curve() ->
             power_sensor_shared=False,
         ),
     )
-    res3 = evaluate_tick(
-        make_tick(
-            t0 + timedelta(seconds=420),
-            targets=targets,
-            temp_c=24.5,
-            rh_pct=50.0,
-            actuators=actuators_warm,
-            counters=c2,
-            config=cfg,
-            local_dt=t0 + timedelta(seconds=420),
-        )
-    )
-    assert dict(res3.counters.energy.light_dim_curve) == {80: 205.0}
+    c3 = _step(420, actuators_warm, c2)
+    assert dict(c3.energy.light_dim_curve) == {80: 205.0}
 
     # Tick 4 (+60 s with all power sensors unavailable): must NOT advance phase_energy_hours or kWh
-    res4 = evaluate_tick(
-        make_tick(
-            t0 + timedelta(seconds=480),
-            targets=targets,
-            temp_c=24.5,
-            rh_pct=50.0,
-            actuators=(
-                ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0, None),
-            ),
-            counters=res3.counters,
-            config=cfg,
-            local_dt=t0 + timedelta(seconds=480),
-        )
+    c4 = _step(
+        480,
+        (ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 80.0, None),),
+        c3,
     )
-    assert res4.counters.energy.phase_energy_hours == res3.counters.energy.phase_energy_hours
-    assert (
-        res4.counters.energy.energy_kwh_current_run == res3.counters.energy.energy_kwh_current_run
-    )
-    assert res4.counters.energy.light_dim_stable_bucket is None
-    assert dict(res4.counters.energy.light_dim_curve) == {80: 205.0}
+    assert c4.energy.phase_energy_hours == c3.energy.phase_energy_hours
+    assert c4.energy.energy_kwh_current_run == c3.energy.energy_kwh_current_run
+    assert c4.energy.light_dim_stable_bucket is None
+    assert dict(c4.energy.light_dim_curve) == {80: 205.0}
 
 
 def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
@@ -325,7 +306,9 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
         GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.AUTOFLOWER, autoflower_hours_on=20.0
     ) == pytest.approx(20.0)
 
-    # Dim-curve projection
+    # Dim-curve projection with measured role split:
+    # run_avg = 8/3 = 2.6667 kWh/d, light_share = 5.5/8 = 0.6875 -> dim_baseline = 0.8333 kWh/d.
+    # early_flower (12 h @ 100% -> 320 W): 0.8333 + 320*12/1000 = 4.673 kWh/d.
     proj_dim = project_run_electricity_cost(
         current_energy_kwh=8.0,
         elapsed_hours=72.0,
@@ -340,7 +323,12 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     )
     assert proj_dim is not None
     assert proj_dim.forecast_method == "dim_curve"
-    assert any(seg.source == "dim_curve" for seg in proj_dim.phase_breakdown)
+    dim_segments = {seg.phase: seg for seg in proj_dim.phase_breakdown}
+    assert dim_segments["seedling"].source == "current_measured"
+    assert dim_segments["early_flower"].source == "dim_curve"
+    assert dim_segments["early_flower"].projected_daily_kwh == pytest.approx(4.673, abs=0.002)
+    assert dim_segments["drying"].source == "light_index"
+    assert dim_segments["drying"].projected_daily_kwh == pytest.approx(0.833, abs=0.002)
 
     # Prior-run phase_history blending (matching genetics preferred + drying included)
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
@@ -405,9 +393,16 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     )
     assert proj_prior is not None
     assert proj_prior.forecast_method == "phase_history"
-    assert any(seg.source == "prior_history" for seg in proj_prior.phase_breakdown)
+    prior_segments = {seg.phase: seg for seg in proj_prior.phase_breakdown}
+    assert prior_segments["early_veg"].source == "prior_history"
+    assert prior_segments["early_flower"].source == "prior_history"
+    assert prior_segments["drying"].source == "prior_history"
+    # Verify exact 75/25 blend for early_flower (seedling L=6.3 at 18 h @ 35%, run_avg=2.0 ->
+    # baseline=0.5, k=1.5/6.3, model_daily at L=12 = 3.357 -> 0.75 * 4.0 + 0.25 * 3.357 = 3.839).
+    assert prior_segments["early_flower"].projected_daily_kwh == pytest.approx(3.839, abs=0.002)
 
-    # Drying phase without direct rate uses prior drying rate or 20% baseline
+    # Drying phase without direct rate blends prior drying rate (0.75*0.9 + 0.25*0.48 = 0.795)
+    # or falls back to 20% of run average (2.4 * 0.20 = 0.48 kWh/d).
     proj_dry_prior = project_run_electricity_cost(
         current_energy_kwh=200.0,
         elapsed_hours=2000.0,
@@ -419,6 +414,7 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
     )
     assert proj_dry_prior is not None
     assert proj_dry_prior.phase_breakdown[0].source == "prior_history"
+    assert proj_dry_prior.phase_breakdown[0].projected_daily_kwh == pytest.approx(0.795)
 
     proj_dry_fallback = project_run_electricity_cost(
         current_energy_kwh=200.0,
@@ -429,7 +425,8 @@ def test_dim_curve_interpolation_prior_history_and_edge_cases() -> None:
         phase_day=2,
     )
     assert proj_dry_fallback is not None
-    assert proj_dry_fallback.phase_breakdown[0].projected_daily_kwh < 1.0
+    assert proj_dry_fallback.phase_breakdown[0].source == "light_index"
+    assert proj_dry_fallback.phase_breakdown[0].projected_daily_kwh == pytest.approx(0.48)
 
 
 def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAssistant) -> None:
@@ -528,6 +525,20 @@ def test_store_energy_and_gain_roundtrip_and_lifecycle_preservation(hass: HomeAs
     assert dict(clamped.counters.energy.light_dim_curve) == {50: 150.0}
     assert clamped.counters.energy.light_dim_stable_bucket is None
 
+    corrupt_low_gain = {
+        **raw,
+        "counters": {
+            **raw["counters"],
+            "climate_loop": {
+                **raw["counters"]["climate_loop"],
+                "room_to_tent_gain": -1.0,
+            },
+        },
+    }
+    assert StoredGrowboxState.from_dict(
+        corrupt_low_gain
+    ).counters.climate_loop.room_to_tent_gain == pytest.approx(MIN_ROOM_TO_TENT_GAIN)
+
     # Phase transition records phase_energy_kwh on closed PhaseRecord & preserves dim curve / gain
     apply_phase_change(state, now=now, next_phase=GrowthPhase.LATE_VEG)
     assert state.current_run_phase_history[1].energy_kwh == pytest.approx(25.0)
@@ -611,7 +622,9 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
             local_dt=t0 + timedelta(minutes=10),
         )
     )
-    assert res_no_benefit.counters.climate_loop.room_to_tent_gain < 0.75
+    # observed floor = MIN_ROOM_TO_TENT_GAIN (0.30) -> EMA = 0.8 * 0.75 + 0.2 * 0.30 = 0.66
+    assert res_no_benefit.counters.climate_loop.room_to_tent_gain == pytest.approx(0.66)
+    assert res_no_benefit.counters.climate_loop.lung_cool_no_benefit is True
     assert res_no_benefit.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.0)
 
     # 3) Room cooler at_capacity: offset freezes at prev_offset instead of pushing deeper
@@ -640,42 +653,137 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
     )
     assert res_cap.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(1.5)
 
-    # 4) Low gain (< 0.5) tapers extra pre-cool depth vs high gain; hard floors always hold
-    c_low_gain = PersistentCounters(
-        last_tick_utc=t0,
-        climate_loop=ClimateLoopState(
-            pi_integral_error=40.0,
-            exhaust_saturated_seconds=180.0,
-            room_to_tent_gain=MIN_ROOM_TO_TENT_GAIN,
-        ),
-    )
-    c_high_gain = PersistentCounters(
-        last_tick_utc=t0,
-        climate_loop=ClimateLoopState(
-            pi_integral_error=40.0,
-            exhaust_saturated_seconds=180.0,
-            room_to_tent_gain=MAX_ROOM_TO_TENT_GAIN,
-        ),
-    )
-    # Run 60 min (6 steps of 10 min) so both converge to their respective targets
+    # 4) Weak coupling (< 0.5) tapers extra pre-cool depth and high coupling (> 0.5) needs less
+    #    room drop than nominal coupling (0.5); all stay strictly positive on 1.0 °C tent error.
+    def _seed_gain_counters(gain: float) -> PersistentCounters:
+        return PersistentCounters(
+            last_tick_utc=t0,
+            climate_loop=ClimateLoopState(
+                pi_integral_error=40.0,
+                exhaust_saturated_seconds=180.0,
+                room_to_tent_gain=gain,
+            ),
+        )
+
+    c_low_gain = _seed_gain_counters(MIN_ROOM_TO_TENT_GAIN)
+    c_mid_gain = _seed_gain_counters(0.50)
+    c_high_gain = _seed_gain_counters(MAX_ROOM_TO_TENT_GAIN)
+    # Run 60 min (6 steps of 10 min) so all three converge to their respective error targets.
     for step in range(1, 7):
         now = t0 + timedelta(minutes=10 * step)
-        snap_args: dict[str, Any] = {
-            "now_utc": now,
-            "local_time": time(12 + (10 * step) // 60, (10 * step) % 60),
-            "local_dt": now,
-            "operating_mode": OperatingMode.AUTOPILOT,
-            "targets": targets,
-            "growbox": ZoneEnvironment(ZoneKind.GROWBOX, 26.0, 50.0),
-            "lung_room": ZoneEnvironment(ZoneKind.LUNG_ROOM, 22.5, 45.0),
-            "actuators": exh,
-        }
-        c_low_gain = evaluate_tick(TickSnapshot(counters=c_low_gain, **snap_args)).counters
-        c_high_gain = evaluate_tick(TickSnapshot(counters=c_high_gain, **snap_args)).counters
-    assert c_low_gain.climate_loop.lung_cool_setpoint_offset_c < 1.5
-    assert c_high_gain.climate_loop.lung_cool_setpoint_offset_c <= 1.0
+        c_low_gain = evaluate_tick(
+            make_tick(
+                now,
+                targets=targets,
+                temp_c=26.0,
+                rh_pct=50.0,
+                lung_temp_c=22.5,
+                lung_rh_pct=45.0,
+                actuators=exh,
+                counters=c_low_gain,
+                local_dt=now,
+            )
+        ).counters
+        c_mid_gain = evaluate_tick(
+            make_tick(
+                now,
+                targets=targets,
+                temp_c=26.0,
+                rh_pct=50.0,
+                lung_temp_c=22.5,
+                lung_rh_pct=45.0,
+                actuators=exh,
+                counters=c_mid_gain,
+                local_dt=now,
+            )
+        ).counters
+        c_high_gain = evaluate_tick(
+            make_tick(
+                now,
+                targets=targets,
+                temp_c=26.0,
+                rh_pct=50.0,
+                lung_temp_c=22.5,
+                lung_rh_pct=45.0,
+                actuators=exh,
+                counters=c_high_gain,
+                local_dt=now,
+            )
+        ).counters
+    low_offset = c_low_gain.climate_loop.lung_cool_setpoint_offset_c
+    mid_offset = c_mid_gain.climate_loop.lung_cool_setpoint_offset_c
+    high_offset = c_high_gain.climate_loop.lung_cool_setpoint_offset_c
+    assert low_offset == pytest.approx(0.9)
+    assert high_offset == pytest.approx(1.0)
+    assert mid_offset == pytest.approx(1.5)
+    assert 0.0 < low_offset < high_offset < mid_offset
 
-    # 5) Arbiter surfaces pre-cooling metadata when room cooler is engaged with offset > 0
+    # 5) Hard floors hold: neither lung_room_min_temp_c nor room dew-point spread can be breached.
+    cfg_min_floor = ControllerConfig(lung_room_min_temp_c=20.0)
+    c_min_floor = PersistentCounters(
+        last_tick_utc=t0,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=2.3,
+            room_to_tent_gain=0.50,
+        ),
+    )
+    res_min_floor = evaluate_tick(
+        make_tick(
+            t0 + timedelta(minutes=10),
+            targets=targets,
+            temp_c=27.0,
+            rh_pct=58.0,
+            lung_temp_c=22.5,
+            lung_rh_pct=45.0,
+            actuators=exh,
+            counters=c_min_floor,
+            config=cfg_min_floor,
+            local_dt=t0 + timedelta(minutes=10),
+        )
+    )
+    assert res_min_floor.lung_room_demand is not None
+    assert res_min_floor.lung_room_demand.target_room_temp_c == pytest.approx(20.0)
+    assert res_min_floor.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(2.5)
+
+    humid_room_temp_c = 22.5
+    humid_room_rh_pct = 85.0
+    expected_dew_floor = dew_point_c(humid_room_temp_c, humid_room_rh_pct) + (
+        DEFAULT_MIN_DEW_POINT_SPREAD_C
+    )
+    c_dew_floor = PersistentCounters(
+        last_tick_utc=t0,
+        climate_loop=ClimateLoopState(
+            pi_integral_error=40.0,
+            exhaust_saturated_seconds=180.0,
+            lung_cool_assist_latched=True,
+            lung_cool_setpoint_offset_c=2.0,
+            room_to_tent_gain=0.50,
+        ),
+    )
+    res_dew_floor = evaluate_tick(
+        make_tick(
+            t0 + timedelta(minutes=10),
+            targets=targets,
+            temp_c=27.0,
+            rh_pct=58.0,
+            lung_temp_c=humid_room_temp_c,
+            lung_rh_pct=humid_room_rh_pct,
+            actuators=exh,
+            counters=c_dew_floor,
+            local_dt=t0 + timedelta(minutes=10),
+        )
+    )
+    assert res_dew_floor.lung_room_demand is not None
+    assert res_dew_floor.lung_room_demand.target_room_temp_c is not None
+    assert res_dew_floor.lung_room_demand.target_room_temp_c >= round(expected_dew_floor, 1)
+    assert res_dew_floor.counters.climate_loop.lung_cool_setpoint_offset_c == pytest.approx(
+        22.5 - expected_dew_floor, abs=0.01
+    )
+
+    # 6) Arbiter surfaces pre-cooling metadata when room cooler is engaged with offset > 0
     arb = arbitrate_lung_room(
         (
             LungRoomDemand(
@@ -699,8 +807,13 @@ def test_gain_aware_lung_room_precooling_capacity_freeze_and_floors() -> None:
 
 async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detail(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify HA sensors, Run widget, and export payload expose forecast and pre-cooling end-to-end."""
+    # Pin midday UTC so EARLY_FLOWER (06:00-18:00 lights on) is deterministically in day mode.
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+
     hass.states.async_set("sensor.tent_temp", "28.0")
     hass.states.async_set("sensor.tent_rh", "50.0")
     hass.states.async_set("sensor.room_temp", "21.0")
@@ -771,7 +884,9 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     # 1) Projected cost sensor attributes
     proj_state = hass.states.get("sensor.energy_tent_projected_run_electricity_cost")
     assert proj_state is not None
+    assert float(proj_state.state) > 0.0
     assert proj_state.attributes["warmup_complete"] is True
+    assert proj_state.attributes["projected_total_kwh"] > 10.0
     assert proj_state.attributes["forecast_method"] == "light_index"
     assert (
         proj_state.attributes["projected_total_cost_low"]
@@ -811,7 +926,9 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     assert energy["projected_cost_high"] is not None
     assert energy["projected_cost_low"] <= energy["projected_cost"] <= energy["projected_cost_high"]
     roles = energy.get("role_breakdown") or []
+    assert len(roles) == 3
     assert roles[0]["role"] == "grow_light"
+    assert {r["role"] for r in roles} == {"grow_light", "exhaust_fan", "other"}
     assert sum(r["pct"] for r in roles) == pytest.approx(100.0, abs=0.5)
 
     # 4) Export includes phase energy_kwh and role_energy_kwh
@@ -833,24 +950,10 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
         price_per_kwh=0.32,
     )
     assert direct.projection is not None
+    assert direct.warmup_complete is True
+    assert direct.warmup_remaining_hours == 0.0
 
-    # 6) Target-only pre-cooling detail fallback when room is already at target temp
-    from custom_components.kraut_control.sensor import _format_pre_cooling_detail
-
-    assert (
-        _format_pre_cooling_detail(
-            lang="en", room_temp_c=19.0, base_temp_c=19.0, target_temp_c=19.5
-        )
-        == "Pre-cooling Lung Room (19.5 °C) to assist tent"
-    )
-    assert (
-        _format_pre_cooling_detail(
-            lang="de", room_temp_c=None, base_temp_c=None, target_temp_c=None
-        )
-        is None
-    )
-
-    # 7) Standalone 0 W advances phase_energy_hours (valid dark reading), unavailable skips it.
+    # 6) Standalone 0 W advances phase_energy_hours (valid dark reading), unavailable skips it.
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         energy=replace(coord.stored_state.counters.energy, phase_energy_hours=10.0),
@@ -861,7 +964,9 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     hass.states.async_set("sensor.tent_power", "0", {"unit_of_measurement": "W"})
     await coord.async_refresh()
     await hass.async_block_till_done()
-    assert coord.stored_state.counters.energy.phase_energy_hours > 10.0
+    assert coord.stored_state.counters.energy.phase_energy_hours == pytest.approx(
+        10.0 + 1.0 / 6.0, abs=0.01
+    )
 
     hours_after_zero = coord.stored_state.counters.energy.phase_energy_hours
     coord.stored_state.counters = replace(
@@ -873,8 +978,30 @@ async def test_sensor_widget_and_export_surface_forecast_roles_and_precool_detai
     await hass.async_block_till_done()
     assert coord.stored_state.counters.energy.phase_energy_hours == pytest.approx(hours_after_zero)
 
-    # 8) collect_prior_phase_rates does not double-count drying when both phase_history and
-    #    drying_energy_kwh are populated on the same archived run.
+
+def test_format_pre_cooling_detail_and_prior_drying_deduplication() -> None:
+    """Verify pre-cooling detail fallbacks and single-counting of archived drying rates."""
+    assert (
+        _format_pre_cooling_detail(
+            lang="en", room_temp_c=19.0, base_temp_c=19.0, target_temp_c=19.5
+        )
+        == "Pre-cooling Lung Room (19.5 °C) to assist tent"
+    )
+    assert (
+        _format_pre_cooling_detail(
+            lang="de", room_temp_c=19.0, base_temp_c=19.0, target_temp_c=19.5
+        )
+        == "Kühlt Lung Room zur Zelt-Unterstützung vor (19,5\xa0°C)"
+    )
+    assert (
+        _format_pre_cooling_detail(
+            lang="de", room_temp_c=None, base_temp_c=None, target_temp_c=None
+        )
+        is None
+    )
+
+    # collect_prior_phase_rates does not double-count drying when both phase_history and
+    # drying_energy_kwh are populated on the same archived run.
     t0 = datetime(2026, 3, 1, tzinfo=UTC)
     run_with_both = LastRunSummary(
         finished_at=t0 + timedelta(days=90),
@@ -1011,69 +1138,251 @@ def test_lung_cool_no_benefit_latch_persists_across_ticks_clears_and_roundtrips(
     assert StoredGrowboxState.from_dict(raw).counters.climate_loop.lung_cool_no_benefit is False
 
 
-def test_energy_forecast_edge_cases_dim_curve_linear_fit_and_drying_fallback() -> None:
-    """Cover invalid dim buckets, steep/flat linear fits, bad completed rates, and Drying fallback."""
-    from custom_components.kraut_control.engine.energy_forecast import (
-        interpolate_dim_curve_watts,
-        project_run_electricity_cost,
-    )
+def test_phase_plan_defaults_overrides_due_and_remaining_days() -> None:
+    """Cover phase-plan defaults, strict override validation, due checks, and overrun phases."""
+    photo_plan = default_phase_plan_days(GeneticsType.PHOTOPERIOD)
+    auto_plan = default_phase_plan_days(GeneticsType.AUTOFLOWER)
+    assert photo_plan == dict(DEFAULT_PHOTOPERIOD_PHASE_DAYS)
+    assert auto_plan == dict(DEFAULT_AUTOFLOWER_PHASE_DAYS)
+    # Returned dict is a fresh copy so callers cannot mutate the frozen defaults.
+    photo_plan[GrowthPhase.SEEDLING] = 99
+    assert DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.SEEDLING] == 15
 
-    # 1) Dim curve with only out-of-range / non-positive entries returns None
-    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 50.0) is None
-
-    # 2) Steep completed phase rates trigger min_base intercept floor; invalid/unknown entries skipped
-    proj_steep = project_run_electricity_cost(
-        current_energy_kwh=100.0,
-        elapsed_hours=240.0,
-        price_per_kwh=0.35,
-        phase=GrowthPhase.EARLY_FLOWER,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=3,
-        phase_energy_kwh=20.0,
-        phase_energy_hours=48.0,  # direct_daily = 10.0 kWh/d at L=12.0
-        completed_phase_rates={
-            "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
-            "unknown_phase": 4.0,
-            "early_veg": -1.0,
+    # Valid boundary overrides (1 and 365) apply; bools, out-of-range, and unknown keys are ignored.
+    resolved = resolve_phase_plan_days(
+        GeneticsType.PHOTOPERIOD,
+        {
+            "seedling": 1,
+            "early_veg": 365,
+            "late_veg": True,
+            "stretch": False,
+            "early_flower": 0,
+            "late_flower": -5,
+            "drying": 366,
+            "unknown_phase": 10,
         },
     )
-    assert proj_steep is not None
-    assert proj_steep.forecast_method == "phase_history"
-    assert proj_steep.projected_total_kwh >= 100.0
-
-    # 3) Flat light-index completed phases (var_x < 0.5) fall back cleanly to light_share split
-    proj_flat = project_run_electricity_cost(
-        current_energy_kwh=30.0,
-        elapsed_hours=120.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
-        completed_phase_rates={"early_veg": 6.0},
+    assert resolved[GrowthPhase.SEEDLING] == 1
+    assert resolved[GrowthPhase.EARLY_VEG] == 365
+    assert resolved[GrowthPhase.LATE_VEG] == DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.LATE_VEG]
+    assert resolved[GrowthPhase.STRETCH] == DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.STRETCH]
+    assert (
+        resolved[GrowthPhase.EARLY_FLOWER]
+        == DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.EARLY_FLOWER]
     )
-    assert proj_flat is not None
-    assert proj_flat.projected_total_kwh >= 30.0
+    assert (
+        resolved[GrowthPhase.LATE_FLOWER] == DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.LATE_FLOWER]
+    )
+    assert resolved[GrowthPhase.DRYING] == DEFAULT_PHOTOPERIOD_PHASE_DAYS[GrowthPhase.DRYING]
 
-    # 4) Drying without >= 12h direct rate and without role split uses run_avg * baseline factor
-    proj_dry = project_run_electricity_cost(
-        current_energy_kwh=120.0,
+    # is_phase_plan_due is 1-indexed (day == planned is not yet due; day > planned is due)
+    # and returns (False, None) for non-planned phases such as CURING.
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.SEEDLING,
+        phase_day=15,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (False, 15)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.SEEDLING,
+        phase_day=16,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (True, 15)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.SEEDLING,
+        phase_day=11,
+        genetics=GeneticsType.PHOTOPERIOD,
+        custom_plan={"seedling": 10},
+    ) == (True, 10)
+    assert is_phase_plan_due(
+        active_phase=GrowthPhase.CURING,
+        phase_day=30,
+        genetics=GeneticsType.PHOTOPERIOD,
+    ) == (False, None)
+
+    # Overrunning a non-drying phase yields 0 remaining days for the active phase and omits it
+    # from the forecast breakdown, whereas overrunning DRYING retains a 1-day floor.
+    expected_after_seedling = sum(
+        DEFAULT_PHOTOPERIOD_PHASE_DAYS[p] for p in PLAN_PHASES if p is not GrowthPhase.SEEDLING
+    )
+    assert (
+        estimate_remaining_run_days(GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD, phase_day=20)
+        == expected_after_seedling
+    )
+    proj_overrun = project_run_electricity_cost(
+        current_energy_kwh=25.0,
         elapsed_hours=480.0,
         price_per_kwh=0.30,
-        phase=GrowthPhase.DRYING,
+        phase=GrowthPhase.SEEDLING,
         genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=1,
-        phase_energy_kwh=1.0,
-        phase_energy_hours=4.0,  # < 12h -> no direct rate; cur_light_index == 0.0
+        phase_day=20,
     )
-    assert proj_dry is not None
-    assert proj_dry.assumed_remaining_days == 14
-    assert proj_dry.phase_breakdown[0].projected_daily_kwh > 0.0
+    assert proj_overrun is not None
+    assert proj_overrun.assumed_remaining_days == expected_after_seedling
+    assert [seg.phase for seg in proj_overrun.phase_breakdown] == [
+        p.value for p in PLAN_PHASES if p is not GrowthPhase.SEEDLING
+    ]
+
+    assert (
+        estimate_remaining_run_days(GrowthPhase.DRYING, GeneticsType.PHOTOPERIOD, phase_day=25) == 1
+    )
+    assert estimate_remaining_run_days(
+        GrowthPhase.SEEDLING, GeneticsType.PHOTOPERIOD, phase_day=0
+    ) == sum(DEFAULT_PHOTOPERIOD_PHASE_DAYS.values())
+    assert estimate_remaining_run_days(GrowthPhase.CURING, GeneticsType.PHOTOPERIOD) == 0
+
+
+def test_project_run_electricity_cost_warmup_non_finite_and_tariff_guards() -> None:
+    """Cover non-finite input guards, warmup boundaries, zero/negative tariffs, and CURING final."""
+    # Any non-finite scalar input rejects cleanly with None.
+    for bad in (math.nan, math.inf, -math.inf):
+        assert (
+            project_run_electricity_cost(
+                current_energy_kwh=bad,
+                elapsed_hours=48.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
+            is None
+        )
+        assert (
+            project_run_electricity_cost(
+                current_energy_kwh=10.0,
+                elapsed_hours=bad,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
+            is None
+        )
+        assert (
+            project_run_electricity_cost(
+                current_energy_kwh=10.0,
+                elapsed_hours=48.0,
+                price_per_kwh=bad,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
+            is None
+        )
+        assert (
+            project_run_electricity_cost(
+                current_energy_kwh=10.0,
+                elapsed_hours=48.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+                min_warmup_hours=bad,
+            )
+            is None
+        )
+
+    # Warmup gate: < min_warmup_hours or <= 0 kWh returns None; 1 h floor still holds at 0 warmup.
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=10.0,
+            elapsed_hours=23.99,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=10.0,
+            elapsed_hours=24.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is not None
+    )
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=1.0,
+            elapsed_hours=0.5,
+            min_warmup_hours=0.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is None
+    )
+    assert (
+        project_run_electricity_cost(
+            current_energy_kwh=1.0,
+            elapsed_hours=1.0,
+            min_warmup_hours=0.0,
+            price_per_kwh=0.30,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        is not None
+    )
+    for non_positive_kwh in (0.0, -5.0):
+        assert (
+            project_run_electricity_cost(
+                current_energy_kwh=non_positive_kwh,
+                elapsed_hours=48.0,
+                price_per_kwh=0.30,
+                phase=GrowthPhase.EARLY_FLOWER,
+                genetics=GeneticsType.PHOTOPERIOD,
+            )
+            is None
+        )
+
+    # Zero and negative tariffs clamp cost to +0.0 while keeping positive kWh projections.
+    for tariff in (0.0, -0.0, -0.45):
+        proj_free = project_run_electricity_cost(
+            current_energy_kwh=20.0,
+            elapsed_hours=48.0,
+            price_per_kwh=tariff,
+            phase=GrowthPhase.EARLY_FLOWER,
+            genetics=GeneticsType.PHOTOPERIOD,
+        )
+        assert proj_free is not None
+        assert proj_free.projected_total_cost == 0.0
+        assert math.copysign(1.0, proj_free.projected_total_cost) == 1.0
+        assert proj_free.projected_total_cost_low == 0.0
+        assert proj_free.projected_total_cost_high == 0.0
+        assert proj_free.projected_total_kwh > 20.0
+        assert all(seg.projected_cost == 0.0 for seg in proj_free.phase_breakdown)
+
+    # CURING returns actual_final even before 1 h elapsed (avg_daily == 0.0 to avoid exploding rate)
+    # and computes exact daily averages once >= 1 h has elapsed.
+    proj_curing_fresh = project_run_electricity_cost(
+        current_energy_kwh=24.0,
+        elapsed_hours=0.5,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    assert proj_curing_fresh is not None
+    assert proj_curing_fresh.forecast_method == "actual_final"
+    assert proj_curing_fresh.assumed_remaining_days == 0
+    assert proj_curing_fresh.avg_daily_kwh == 0.0
+    assert proj_curing_fresh.avg_daily_cost == 0.0
+    assert proj_curing_fresh.projected_total_cost == 7.2
+    assert proj_curing_fresh.projected_total_cost_low == 7.2
+    assert proj_curing_fresh.projected_total_cost_high == 7.2
+    assert proj_curing_fresh.phase_breakdown == ()
+
+    proj_curing_48h = project_run_electricity_cost(
+        current_energy_kwh=24.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+    )
+    assert proj_curing_48h is not None
+    assert proj_curing_48h.forecast_method == "actual_final"
+    assert proj_curing_48h.avg_daily_kwh == 12.0
+    assert proj_curing_48h.avg_daily_cost == 3.6
 
 
 def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hours() -> None:
     """Non-finite autoflower hours fall back to 18 h; overrides clamp cleanly without -0.0."""
-    from custom_components.kraut_control.engine.energy_forecast import phase_light_schedule
-
     # Non-finite autoflower hours fall back to DEFAULT_AUTOFLOWER_HOURS_ON (18.0 h)
     for bad_hours in (math.nan, math.inf, -math.inf):
         hours, intensity = phase_light_schedule(
@@ -1083,6 +1392,18 @@ def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hour
         )
         assert hours == 18.0
         assert intensity == 100.0
+
+    # Autoflower hours clamp to [1.0, 24.0]
+    assert phase_light_schedule(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=0.0,
+    ) == (1.0, 100.0)
+    assert phase_light_schedule(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.AUTOFLOWER,
+        autoflower_hours_on=30.0,
+    ) == (24.0, 100.0)
 
     # Non-finite overrides fall back to genetics / profile defaults
     assert phase_light_schedule(
@@ -1105,6 +1426,12 @@ def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hour
     assert phase_light_schedule(
         GrowthPhase.EARLY_VEG,
         genetics=GeneticsType.PHOTOPERIOD,
+        hours_on_override=-5.0,
+        intensity_override_pct=-10.0,
+    ) == (0.0, 0.0)
+    assert phase_light_schedule(
+        GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
         hours_on_override=30.0,
         intensity_override_pct=150.0,
     ) == (24.0, 100.0)
@@ -1116,17 +1443,148 @@ def test_phase_light_schedule_sanitizes_overrides_and_non_finite_autoflower_hour
     ) == (0.0, 0.0)
 
 
-def test_dim_curve_inferred_baseline_uncertainty_sigma_and_flat_ols_fallback() -> None:
-    """Cover dim-curve baseline inference, role-split sigma, flat OLS var_x, and invalid curves."""
-    # Invalid-only dim curve returns None even at 0% intensity; bool entries are ignored
+def test_dim_curve_ols_direct_rate_and_uncertainty_sigma_hierarchy() -> None:
+    """Cover dim-curve clamping, 12 h direct-rate gate, OLS fallbacks, and sigma hierarchy."""
+    # 1) Dim-curve interpolation sanitization, unsorted sequence support, clamping, and overflow
+    assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 50.0) is None
     assert interpolate_dim_curve_watts({0: 50.0, 150: 100.0, 50: -10.0}, 0.0) is None
     assert interpolate_dim_curve_watts({True: 100.0, 50: True}, 50.0) is None
-    assert interpolate_dim_curve_watts(((50, 140.0), (100, 300.0)), 75.0) == pytest.approx(220.0)
+    assert interpolate_dim_curve_watts(((100, 300.0), (50, 140.0)), 50.0) == pytest.approx(140.0)
+    assert interpolate_dim_curve_watts(((100, 300.0), (50, 140.0)), 75.0) == pytest.approx(220.0)
+    assert interpolate_dim_curve_watts(((50, 140.0), (100, 300.0)), 120.0) == pytest.approx(300.0)
+    assert interpolate_dim_curve_watts(((50, 140.0),), -10.0) == 0.0
     zero_w = interpolate_dim_curve_watts({50: 140.0}, -0.0)
     assert zero_w == 0.0 and math.copysign(1.0, zero_w) == 1.0
     assert interpolate_dim_curve_watts({1: 1e308}, 100.0) is None
 
-    # Dim curve WITHOUT role_energy_kwh infers dim_baseline from cur_daily_kwh - lamp kWh
+    # 2) Direct phase-rate 12 h gate and DRYING direct-rate precedence over prior history
+    proj_under_12h = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=4.0,
+        phase_energy_hours=11.9,
+    )
+    proj_at_12h = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=48.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=4.0,
+        phase_energy_hours=12.0,
+    )
+    assert proj_under_12h is not None and proj_at_12h is not None
+    assert proj_under_12h.phase_breakdown[0].source == "light_index"
+    assert proj_under_12h.phase_breakdown[0].projected_daily_kwh == pytest.approx(10.0)
+    assert proj_at_12h.phase_breakdown[0].source == "current_measured"
+    assert proj_at_12h.phase_breakdown[0].projected_daily_kwh == pytest.approx(8.0)
+
+    proj_dry_under_12h = project_run_electricity_cost(
+        current_energy_kwh=120.0,
+        elapsed_hours=480.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=1,
+        phase_energy_kwh=1.0,
+        phase_energy_hours=4.0,  # < 12 h -> falls back to run_avg (6.0) * 0.20 = 1.2 kWh/d
+    )
+    assert proj_dry_under_12h is not None
+    assert proj_dry_under_12h.assumed_remaining_days == 14
+    assert proj_dry_under_12h.phase_breakdown[0].source == "light_index"
+    assert proj_dry_under_12h.phase_breakdown[0].projected_daily_kwh == pytest.approx(1.2)
+
+    proj_dry_direct = project_run_electricity_cost(
+        current_energy_kwh=120.0,
+        elapsed_hours=480.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.DRYING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        phase_energy_kwh=1.5,
+        phase_energy_hours=24.0,
+        prior_phase_rates={"drying": 4.0},
+    )
+    assert proj_dry_direct is not None
+    assert proj_dry_direct.phase_breakdown[0].source == "current_measured"
+    assert proj_dry_direct.phase_breakdown[0].projected_daily_kwh == pytest.approx(1.5)
+
+    # 3) OLS edge cases: steep rates (min_base 5% floor), single-point (< 2), flat var_x == 0,
+    #    and negative slope clamped to 0.0.
+    proj_steep = project_run_electricity_cost(
+        current_energy_kwh=100.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.35,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        phase_energy_kwh=20.0,
+        phase_energy_hours=48.0,  # direct_daily = 10.0 kWh/d at L=12.0
+        completed_phase_rates={
+            "seedling": 0.5,  # low rate at L=9.0 -> negative raw intercept -> clamped to min_base
+            "unknown_phase": 4.0,
+            "early_veg": -1.0,
+        },
+    )
+    assert proj_steep is not None
+    assert proj_steep.forecast_method == "phase_history"
+    assert proj_steep.projected_total_kwh > 100.0
+    steep_drying = next(s for s in proj_steep.phase_breakdown if s.phase == "drying")
+    assert steep_drying.projected_daily_kwh == pytest.approx(0.025, abs=0.002)
+
+    # Single completed-phase observation (no direct rate -> len(valid) == 1 < 2) falls back cleanly.
+    proj_single_pt = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=120.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        completed_phase_rates={"early_veg": 6.0},
+    )
+    assert proj_single_pt is not None
+    assert proj_single_pt.forecast_method == "phase_history"
+    assert proj_single_pt.projected_total_kwh > 30.0
+
+    # >= 2 OLS points with identical light index (var_x == 0 < 0.5) fall back to light-share split.
+    proj_flat_two_points = project_run_electricity_cost(
+        current_energy_kwh=30.0,
+        elapsed_hours=120.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=2,
+        phase_energy_kwh=12.0,
+        phase_energy_hours=48.0,
+        completed_phase_rates={"early_veg": 6.0},
+    )
+    assert proj_flat_two_points is not None
+    assert proj_flat_two_points.forecast_method == "phase_history"
+    assert proj_flat_two_points.projected_total_kwh > 30.0
+
+    # Negative OLS slope (e.g., heavy winter heating in seedling) clamps slope to 0.0 -> mean_y.
+    proj_neg_slope = project_run_electricity_cost(
+        current_energy_kwh=100.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_day=3,
+        phase_energy_kwh=8.0,
+        phase_energy_hours=48.0,  # 4.0 kWh/d at L=12.0
+        completed_phase_rates={"seedling": 10.0},  # 10.0 kWh/d at L=9.0 -> negative slope -> 0
+    )
+    assert proj_neg_slope is not None
+    late_flower_seg = next(s for s in proj_neg_slope.phase_breakdown if s.phase == "late_flower")
+    assert late_flower_seg.projected_daily_kwh == pytest.approx(7.0)  # mean(10.0, 4.0)
+
+    # 4) Dim curve WITHOUT role_energy_kwh infers dim_baseline from cur_daily_kwh - lamp kWh
+    #    Seedling (18 h @ 35% -> interp(35) between (30,90) and (100,300) = 105 W -> 1.89 kWh/d);
+    #    cur_daily = 12/3 = 4.0 kWh/d -> inferred baseline = 2.11 kWh/d.
+    #    early_flower (12 h @ 100% -> 300 W -> 3.6 kWh/d): 2.11 + 3.6 = 5.71 kWh/d.
     proj_dim_inferred = project_run_electricity_cost(
         current_energy_kwh=12.0,
         elapsed_hours=72.0,
@@ -1138,10 +1596,19 @@ def test_dim_curve_inferred_baseline_uncertainty_sigma_and_flat_ols_fallback() -
     )
     assert proj_dim_inferred is not None
     assert proj_dim_inferred.forecast_method == "dim_curve"
-    assert any(seg.source == "dim_curve" for seg in proj_dim_inferred.phase_breakdown)
+    dim_inf_ef = next(s for s in proj_dim_inferred.phase_breakdown if s.phase == "early_flower")
+    assert dim_inf_ef.source == "dim_curve"
+    assert dim_inf_ef.projected_daily_kwh == pytest.approx(5.71)
 
-    # Light-index method with measured role split uses narrower +-15% uncertainty than +-20%
-    proj_uncalibrated = project_run_electricity_cost(
+    # 5) Uncertainty sigma hierarchy across all four tiers:
+    #    phase_history (10%) < dim_curve (12%) < light_index w/ role split (15%) < uncalibrated (20%).
+    def _effective_sigma(proj: ProjectedRunCost) -> float:
+        remaining_kwh = proj.projected_total_kwh - 20.0
+        assert remaining_kwh > 0.0
+        half_band_cost = proj.projected_total_cost_high - proj.projected_total_cost
+        return half_band_cost / (remaining_kwh * 0.30)
+
+    proj_uncal = project_run_electricity_cost(
         current_energy_kwh=20.0,
         elapsed_hours=240.0,
         price_per_kwh=0.30,
@@ -1162,53 +1629,32 @@ def test_dim_curve_inferred_baseline_uncertainty_sigma_and_flat_ols_fallback() -
             ("heater", math.nan),
         ),
     )
-    assert proj_uncalibrated is not None and proj_role_split is not None
-    assert proj_role_split.forecast_method == "light_index"
-    band_uncal = (
-        proj_uncalibrated.projected_total_cost_high - proj_uncalibrated.projected_total_cost
-    )
-    band_role = proj_role_split.projected_total_cost_high - proj_role_split.projected_total_cost
-    assert band_role < band_uncal
-
-    # >= 2 OLS points with identical light index (var_x == 0 < 0.5) fall back to light-share split
-    proj_flat_two_points = project_run_electricity_cost(
-        current_energy_kwh=30.0,
-        elapsed_hours=120.0,
-        price_per_kwh=0.30,
-        phase=GrowthPhase.EARLY_VEG,
-        genetics=GeneticsType.PHOTOPERIOD,
-        phase_day=2,
-        phase_energy_kwh=12.0,
-        phase_energy_hours=48.0,
-        completed_phase_rates={"early_veg": 6.0},
-    )
-    assert proj_flat_two_points is not None
-    assert proj_flat_two_points.forecast_method == "phase_history"
-    assert proj_flat_two_points.projected_total_kwh >= 30.0
-
-    # Zero / negative tariff stays finite with 0.0 projected cost; CURING >= 1h computes avg daily
-    proj_free = project_run_electricity_cost(
+    proj_dim_sigma = project_run_electricity_cost(
         current_energy_kwh=20.0,
-        elapsed_hours=48.0,
-        price_per_kwh=-0.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.30,
         phase=GrowthPhase.EARLY_FLOWER,
         genetics=GeneticsType.PHOTOPERIOD,
+        light_dim_curve=((50, 150.0), (100, 300.0)),
     )
-    assert proj_free is not None
-    assert proj_free.projected_total_cost == 0.0
-    assert math.copysign(1.0, proj_free.projected_total_cost) == 1.0
-    assert proj_free.projected_total_kwh > 20.0
-
-    proj_curing_24h = project_run_electricity_cost(
-        current_energy_kwh=24.0,
-        elapsed_hours=48.0,
+    proj_hist_sigma = project_run_electricity_cost(
+        current_energy_kwh=20.0,
+        elapsed_hours=240.0,
         price_per_kwh=0.30,
-        phase=GrowthPhase.CURING,
+        phase=GrowthPhase.EARLY_FLOWER,
         genetics=GeneticsType.PHOTOPERIOD,
+        prior_phase_rates={"late_flower": 3.0, "drying": 0.6},
     )
-    assert proj_curing_24h is not None
-    assert proj_curing_24h.avg_daily_kwh == 12.0
-    assert proj_curing_24h.avg_daily_cost == 3.6
+    assert proj_uncal is not None and proj_role_split is not None
+    assert proj_dim_sigma is not None and proj_hist_sigma is not None
+    assert proj_uncal.forecast_method == "light_index"
+    assert proj_role_split.forecast_method == "light_index"
+    assert proj_dim_sigma.forecast_method == "dim_curve"
+    assert proj_hist_sigma.forecast_method == "phase_history"
+    assert _effective_sigma(proj_hist_sigma) == pytest.approx(0.10, abs=0.01)
+    assert _effective_sigma(proj_dim_sigma) == pytest.approx(0.12, abs=0.01)
+    assert _effective_sigma(proj_role_split) == pytest.approx(0.15, abs=0.01)
+    assert _effective_sigma(proj_uncal) == pytest.approx(0.20, abs=0.01)
 
 
 def test_energy_forecast_overflow_and_non_finite_guards() -> None:
@@ -1303,9 +1749,10 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
     )
     assert proj_dim_overflow is not None
     assert proj_dim_overflow.forecast_method == "light_index"
+    assert all(seg.source != "dim_curve" for seg in proj_dim_overflow.phase_breakdown)
     assert math.isfinite(proj_dim_overflow.projected_total_cost)
 
-    # Overflowing direct phase rate falls back cleanly to run average
+    # Overflowing direct phase rate falls back cleanly to run average (10 kWh / 2 d = 5.0 kWh/d)
     proj_direct_overflow = project_run_electricity_cost(
         current_energy_kwh=10.0,
         elapsed_hours=48.0,
@@ -1316,4 +1763,6 @@ def test_energy_forecast_overflow_and_non_finite_guards() -> None:
         phase_energy_hours=12.0,
     )
     assert proj_direct_overflow is not None
+    assert proj_direct_overflow.phase_breakdown[0].source == "light_index"
+    assert proj_direct_overflow.phase_breakdown[0].projected_daily_kwh == pytest.approx(5.0)
     assert math.isfinite(proj_direct_overflow.projected_total_kwh)

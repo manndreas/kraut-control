@@ -5,11 +5,14 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any, cast
+from types import MappingProxyType
+from typing import Any, Final, cast
 
 import pytest
 
+from custom_components.kraut_control import i18n as i18n_mod
 from custom_components.kraut_control.engine import IrrigationMode
 from custom_components.kraut_control.engine.models import (
     ActuatorRole,
@@ -26,6 +29,7 @@ from custom_components.kraut_control.engine.models import (
 from custom_components.kraut_control.frontend.field_guide import CHAPTERS
 from custom_components.kraut_control.i18n import (
     DEFAULT_LOCALE,
+    SUPPORTED_LOCALES,
     available_locales,
     format_band,
     format_int,
@@ -38,9 +42,20 @@ from custom_components.kraut_control.i18n import (
     t_or,
     t_section,
 )
+from tools import sync_translations as st
 from tools.sync_translations import validate_json_tree_parity, validate_terminology
 
-_LOCALE_DIR = Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control" / "locale"
+_LOCALE_DIR: Final = (
+    Path(__file__).resolve().parents[3] / "custom_components" / "kraut_control" / "locale"
+)
+
+
+def _collect_string_constants(node: ast.AST) -> set[str]:
+    return {
+        sub.value
+        for sub in ast.walk(node)
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+    }
 
 
 def _extract_safety_event_codes(node: ast.Call) -> set[str]:
@@ -69,11 +84,7 @@ def _collect_engine_reason_literals(engine_dir: Path) -> set[str]:
             if isinstance(node, ast.Call):
                 literals.update(_extract_safety_event_codes(node))
             elif isinstance(node, ast.keyword) and node.arg in ("reason_key", "headline_reason"):
-                literals.update(
-                    sub.value
-                    for sub in ast.walk(node.value)
-                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
-                )
+                literals.update(_collect_string_constants(node.value))
             elif (
                 isinstance(node, ast.Return)
                 and isinstance(node.value, ast.Tuple)
@@ -83,13 +94,18 @@ def _collect_engine_reason_literals(engine_dir: Path) -> set[str]:
             ):
                 literals.add(node.value.elts[1].value)
             elif isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and "reason" in target.id:
-                        literals.update(
-                            sub.value
-                            for sub in ast.walk(node.value)
-                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
-                        )
+                if any(
+                    isinstance(target, ast.Name) and "reason" in target.id.lower()
+                    for target in node.targets
+                ):
+                    literals.update(_collect_string_constants(node.value))
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and node.value is not None
+                and isinstance(node.target, ast.Name)
+                and "reason" in node.target.id.lower()
+            ):
+                literals.update(_collect_string_constants(node.value))
     return literals
 
 
@@ -115,7 +131,8 @@ def test_locale_files_parity_placeholders_enums_and_terminology() -> None:
     """Verify EN/DE runtime locale JSON files share exact keys, list lengths, and placeholders."""
     locale_files = sorted(_LOCALE_DIR.glob("*.json"))
     assert {p.stem for p in locale_files} == {"en", "de"}
-    assert available_locales() == ("en", "de")
+    assert available_locales() == SUPPORTED_LOCALES == ("en", "de")
+    assert available_locales()[0] == DEFAULT_LOCALE
 
     assert validate_json_tree_parity(_LOCALE_DIR / "en.json", locale_files) == []
     assert validate_terminology(locale_files) == []
@@ -170,82 +187,92 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     """Verify normalize_language, t, t_or, t_list, t_section, and locale-aware numbers."""
     assert normalize_language("de-AT") == "de"
     assert normalize_language("DE_CH") == "de"
+    assert normalize_language(" de_AT ") == "de"
+    assert normalize_language("de-AT-1996") == "de"
+    assert normalize_language("EN") == "en"
     assert normalize_language("en-US") == "en"
     assert normalize_language("fr") == DEFAULT_LOCALE
+    assert normalize_language("fr-CA") == DEFAULT_LOCALE
     assert normalize_language(None) == DEFAULT_LOCALE
     assert normalize_language("") == DEFAULT_LOCALE
 
+    assert t("en", "dashboard.cockpit") == "{name} · Cockpit"
     assert t("en", "dashboard.cockpit", name="Tent 1") == "Tent 1 · Cockpit"
     assert t("de-DE", "dashboard.activity") == "Aktivität"
     assert t("fr", "dashboard.activity") == "Activity"
 
-    with pytest.raises(KeyError):
-        t("en", "does.not.exist")
-    with pytest.raises(KeyError):
-        t_list("en", "dashboard.activity")
-    with pytest.raises(KeyError):
-        t_section("en", "dashboard.activity")
+    for invalid_str_key in (
+        "",
+        "dashboard.",
+        "does.not.exist",
+        "dashboard.activity.nested",
+        "dashboard",
+        "guide.phase_guidance.seedling",
+    ):
+        with pytest.raises(KeyError):
+            t("en", invalid_str_key)
+
+    for invalid_list_key in ("does.not.exist", "dashboard", "dashboard.activity"):
+        with pytest.raises(KeyError):
+            t_list("en", invalid_list_key)
+
+    for invalid_section_key in (
+        "does.not.exist",
+        "dashboard.activity",
+        "guide.phase_guidance.seedling",
+    ):
+        with pytest.raises(KeyError):
+            t_section("en", invalid_section_key)
 
     assert t_or("de", "logbook.roles.exhaust_fan", "fallback") == "Abluft"
     assert t_or("de", "logbook.roles.unknown_role", "fallback {x}", x="ok") == "fallback ok"
-    assert len(t_list("de", "guide.phase_guidance.seedling")) == 4
+    assert t_or("en", "dashboard", "fallback") == "fallback"
+    assert t_or("en", "guide.phase_guidance.seedling", "fallback") == "fallback"
+
+    seedling_tips = t_list("de", "guide.phase_guidance.seedling")
+    assert isinstance(seedling_tips, tuple)
+    assert len(seedling_tips) == 4
+    assert all(isinstance(tip, str) and tip.strip() for tip in seedling_tips)
+
     dash_section = t_section("en", "dashboard")
     assert "cockpit" in dash_section
-    # Returned sections are read-only proxies so callers cannot corrupt the global catalog.
+    # Returned sections and nested containers are read-only so callers cannot mutate the catalog.
     with pytest.raises(TypeError):
         cast(dict[str, Any], dash_section)["cockpit"] = "CORRUPTED"
     assert t_section("en", "dashboard")["cockpit"] == "{name} · Cockpit"
+    guide_section = t_section("en", "guide")
+    assert isinstance(guide_section["phase_guidance"], MappingProxyType)
+    assert isinstance(guide_section["phase_guidance"]["seedling"], tuple)
 
     assert format_number(24.5, "en") == "24.5"
     assert format_number(24.5, "de") == "24,5"
     assert format_number(24.0, "de") == "24"
+    assert format_number(24.96, "de") == "25"
     assert format_band(0.8, 1.0, "de", decimals=2) == "0,80–1,00"
     assert format_percent(65.0, "en") == "65%"
+    assert format_percent(65.5, "en", decimals=1) == "65.5%"
     assert format_percent(65.5, "de", decimals=1) == "65,5\u00a0%"
+    assert format_percent(-5.0, "de") == "−5\u00a0%"
     assert format_unit(24.5, None, "en") == "24.5"
+    assert format_unit(24.5, "", "de") == "24,5"
     assert format_unit(60.0, "%", "de") == "60\u00a0%"
+    assert format_unit(60.5, "%", "en", decimals=1) == "60.5%"
+    assert format_unit(24.5, "°C", "en", decimals=1) == "24.5 °C"
     assert format_unit(24.5, "°C", "de", decimals=1) == "24,5\u00a0°C"
+    assert format_int(0, "de") == "0"
     assert format_int(7680, "en") == "7,680"
     assert format_int(7680, "de") == "7.680"
+    assert format_int(1_234_567, "en") == "1,234,567"
+    assert format_int(1_234_567, "de") == "1.234.567"
 
-    # JS-only card sections are excluded from the Python runtime catalog; status_card stays loaded.
-    with pytest.raises(KeyError):
-        t_section("en", "settings_card")
+    # Every JS-only card section is excluded from Python runtime catalogs; backend-shared stay.
+    card_section_keys = {section for section, *_ in st.CARD_I18N_SECTIONS}
+    assert i18n_mod._JS_ONLY_CARD_SECTIONS <= card_section_keys
+    for js_only_section in sorted(i18n_mod._JS_ONLY_CARD_SECTIONS):
+        with pytest.raises(KeyError):
+            t_section("en", js_only_section)
     assert "state_optimal" in t_section("en", "status_card")
-
-    # Shared coercion primitives (strict_finite_float, clamp_finite_float, UTC-ISO helpers)
-    from datetime import UTC, datetime, timedelta, timezone
-
-    from custom_components.kraut_control.coercion import (
-        clamp_finite_float,
-        dt_to_iso,
-        ensure_utc,
-        iso_to_dt,
-        strict_finite_float,
-    )
-
-    assert strict_finite_float(3) == 3.0
-    assert strict_finite_float(2.5) == 2.5
-    assert strict_finite_float(True) is None
-    assert strict_finite_float("2.5") is None
-    assert strict_finite_float(float("nan")) is None
-    assert strict_finite_float(float("inf")) is None
-    assert clamp_finite_float(-5.0, minimum=0.0, maximum=10.0) == 0.0
-    assert clamp_finite_float(15.0, minimum=0.0, maximum=10.0) == 10.0
-    assert clamp_finite_float(5.0, minimum=0.0) == 5.0
-    assert clamp_finite_float(float("nan"), minimum=1.0, maximum=10.0) == 1.0
-    assert clamp_finite_float(True, minimum=2.0) == 2.0
-    naive_dt = datetime(2026, 6, 1, 12, 0)
-    assert ensure_utc(naive_dt) == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    tz2 = datetime(2026, 6, 1, 14, 0, tzinfo=timezone(timedelta(hours=2)))
-    assert ensure_utc(tz2) == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    assert dt_to_iso(None) is None
-    assert dt_to_iso(ensure_utc(naive_dt)) == "2026-06-01T12:00:00+00:00"
-    assert iso_to_dt(None) is None
-    assert iso_to_dt("") is None
-    assert iso_to_dt("not-a-date") is None
-    assert iso_to_dt("2026-06-01T12:00:00Z") == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-    assert iso_to_dt("2026-06-01T12:00:00") == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert t_section("en", "light_cycle")
 
 
 def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
@@ -260,6 +287,7 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
     en_zone_ids = [z["id"] for z in en_fg["triage_zones"]]
     en_sym_ids = [[s["id"] for s in z["symptoms"]] for z in en_fg["triage_zones"]]
     en_chap_nums = [c["num"] for c in en_fg["chapters"]]
+    assert en_chap_nums == [c.number for c in CHAPTERS]
     guide_root = _LOCALE_DIR.parents[2] / "docs" / "guide"
 
     for path in fg_files:
@@ -281,7 +309,9 @@ def test_field_guide_locale_catalogs_parity_and_terminology() -> None:
         # Chapters & glossary parity + valid handbook links
         assert [c["num"] for c in data["chapters"]] == en_chap_nums
         for c_en, c_loc in zip(en_fg["chapters"], data["chapters"], strict=True):
+            assert isinstance(c_loc["title"], str) and c_loc["title"].strip()
             assert len(c_loc["points"]) == len(c_en["points"]) >= 2
+            assert all(isinstance(pt, str) and pt.strip() for pt in c_loc["points"])
             assert (guide_root / docs_lang / c_loc["file"]).is_file()
 
         assert len(data["glossary"]) == len(en_fg["glossary"]) == 103
@@ -331,8 +361,6 @@ def test_sync_translations_tool_checks_lists_hassfest_terminology_and_card_i18n(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify Hassfest, locale parity, terminology, and per-card TS i18n guards."""
-    from tools import sync_translations as st
-
     # Repo artifacts must be completely in sync right now
     assert st.main(["--check"]) == 0
     assert st.sync_card_i18n(check_only=True) is True
@@ -475,49 +503,18 @@ def test_no_shouted_all_caps_emphasis_in_strings_or_locales() -> None:
     assert not violations, f"Shouted ALL-CAPS words found (use **bold** instead): {violations}"
 
 
-def test_coercion_type_is_guards_and_i18n_english_miss_single_lookup(
+def test_resolve_raw_lookup_short_circuit_and_default_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify TypeIs guards and single-pass English miss resolution in i18n._resolve_raw."""
-    from collections.abc import Mapping
-
-    from custom_components.kraut_control import i18n as i18n_mod
-    from custom_components.kraut_control.coercion import is_finite_number, is_strict_int
-
-    # is_strict_int accepts non-bool ints and rejects bool/float/str/None
-    good_ints: tuple[object, ...] = (0, 1, -42, 10**9)
-    bad_ints: tuple[object, ...] = (True, False, 1.0, 0.0, "1", None, [], float("nan"))
-    for val in good_ints:
-        assert is_strict_int(val) is True
-    for bad in bad_ints:
-        assert is_strict_int(bad) is False
-
-    # is_finite_number accepts finite ints/floats and rejects bool/NaN/Inf/str/None
-    good_nums: tuple[object, ...] = (0, 7, -3.5, 0.0, 1e6)
-    bad_nums: tuple[object, ...] = (
-        True,
-        False,
-        float("nan"),
-        float("inf"),
-        float("-inf"),
-        "2.5",
-        None,
-        {},
-    )
-    for num in good_nums:
-        assert is_finite_number(num) is True
-    for bad_num in bad_nums:
-        assert is_finite_number(bad_num) is False
-
-    # English lookup misses traverse _CATALOGS["en"] only once; non-English falls back to "en"
+    """Verify _resolve_raw short-circuits on hits and avoids double EN lookups on misses."""
     lookups: list[str] = []
     real_catalogs = i18n_mod._CATALOGS
 
-    class _CountingCatalogs(Mapping[str, Any]):
-        def __getitem__(self, key: str) -> Any:
+    class _CountingCatalogs(Mapping[str, Mapping[str, Any]]):
+        def __getitem__(self, key: str) -> Mapping[str, Any]:
             return real_catalogs[key]
 
-        def __iter__(self) -> Any:
+        def __iter__(self) -> Iterator[str]:
             return iter(real_catalogs)
 
         def __len__(self) -> int:
@@ -528,11 +525,20 @@ def test_coercion_type_is_guards_and_i18n_english_miss_single_lookup(
             return real_catalogs.get(key, default)
 
     monkeypatch.setattr(i18n_mod, "_CATALOGS", _CountingCatalogs())
+
+    assert i18n_mod._resolve_raw("de", "dashboard.activity") == "Aktivität"
+    assert lookups == ["de"]
+
+    lookups.clear()
     assert i18n_mod._resolve_raw("en", "missing.key") is i18n_mod._MISSING
     assert lookups == ["en"]
 
     lookups.clear()
-    assert i18n_mod._resolve_raw("de", "missing.key") is i18n_mod._MISSING
+    assert i18n_mod._resolve_raw("fr", "missing.key") is i18n_mod._MISSING
+    assert lookups == ["en"]
+
+    lookups.clear()
+    assert i18n_mod._resolve_raw("de-AT", "missing.key") is i18n_mod._MISSING
     assert lookups == ["de", "en"]
 
 
@@ -568,10 +574,6 @@ def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify catalog loading, fallback chains, placeholder safety, and numeric edge cases."""
-    from types import MappingProxyType
-
-    from custom_components.kraut_control import i18n as i18n_mod
-
     # Normalization: fast-path loaded codes, whitespace/uppercase, whitespace-only, regional match
     assert normalize_language("de") == "de"
     assert normalize_language("en") == "en"
@@ -599,6 +601,7 @@ def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
     # Negative values, -0 normalization, and non-finite guards across all numeric formatters
     assert format_number(-0.0, "de") == "0"
     assert format_number(-0.04, "de") == "0"
+    assert format_number(-0.04, "en", decimals=1) == "0.0"
     assert format_number(-0.001, "de", decimals=2) == "0,00"
     assert format_number(-0.4, "en", decimals=0) == "0"
     assert format_number(0.0, "de", decimals=2) == "0,00"
@@ -615,6 +618,7 @@ def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
         assert format_number(non_finite, "de", decimals=1) == "—"
         assert format_band(non_finite, 1.0, "en") == "—"
         assert format_band(1.0, non_finite, "de") == "—"
+        assert format_band(non_finite, non_finite, "en") == "—"
         assert format_percent(non_finite, "de") == "—"
         assert format_unit(non_finite, "h", "en", decimals=0) == "—"
         assert format_unit(non_finite, "°C", "de", decimals=1) == "—"
@@ -625,7 +629,14 @@ def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
         json.dumps(
             {
                 "nav_card": {"ignored": "js only"},
-                "section": {"msg": "Hello", "items": ["a", {"nested": "v"}], "bad_list": [1, "x"]},
+                "section": {
+                    "msg": "Hello",
+                    "positional": "l={language} k={key}",
+                    "tags": ["one", "two"],
+                    "items": ["a", {"nested": "v"}],
+                    "bad_list": [1, "x"],
+                },
+                "only_en_section": {"title": "Fallback section"},
             }
         ),
         encoding="utf-8",
@@ -644,10 +655,13 @@ def test_i18n_edge_cases_normalization_catalog_loading_placeholders_and_numbers(
     assert isinstance(loaded["en"]["section"]["items"], tuple)
     assert isinstance(loaded["en"]["section"]["items"][1], MappingProxyType)
 
-    # Regional exact match, fallback to DEFAULT_LOCALE on missing key, and non-str list rejection
+    # Regional exact match, fallback chains across t/t_list/t_section, and non-str list rejection
     monkeypatch.setattr(i18n_mod, "_CATALOGS", loaded)
     assert normalize_language("pt_BR") == "pt-br"
     assert t("pt-BR", "section.only_pt") == "Olá"
     assert t("pt-BR", "section.msg") == "Hello"
+    assert t("en", "section.positional", language="de", key="k1") == "l=de k=k1"
+    assert t_list("pt-BR", "section.tags") == ("one", "two")
+    assert t_section("pt-BR", "only_en_section")["title"] == "Fallback section"
     with pytest.raises(KeyError):
         t_list("en", "section.bad_list")

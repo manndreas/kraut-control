@@ -7,8 +7,10 @@
  * frontend/src/cards/field_guide/ (Single Source of Truth).
  */
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   FALLBACK_PHASES,
   FALLBACK_SUBSTRATES,
@@ -17,18 +19,18 @@ import { svpKpa } from "../frontend/src/cards/field_guide/physics.ts";
 import { renderSymptomSvg } from "../frontend/src/cards/field_guide/svgs.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
-const outDir = path.join(repoRoot, "docs/images/guide");
-const checkOnly = process.argv.includes("--check");
+const DEFAULT_DOCS_IMAGES_DIR = path.join(repoRoot, "docs/images");
+const USAGE = "Usage: node tools/generate_guide_svgs.mjs [--check] [--help]";
 
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-const LAYOUT = {
+const LAYOUT = Object.freeze({
   padX: 20,
   headerH: 60,
   contentTop: 76,
   footerGap: 24,
   footerPadBottom: 14,
-};
-const TYPE = {
+});
+const TYPE = Object.freeze({
   title: 16,
   subtitle: 11.5,
   panelTitle: 12.5,
@@ -36,8 +38,8 @@ const TYPE = {
   body: 10,
   small: 9.5,
   footer: 10,
-};
-const C = {
+});
+const C = Object.freeze({
   bg: "#ffffff",
   card: "#f5f9f6",
   header: "#eef5f0",
@@ -60,31 +62,70 @@ const C = {
   redSoft: "#fce7e7",
   purple: "#6c4899",
   purpleSoft: "#efe8f8",
-};
+});
 
-const SUBSTRATE_BY_KEY = Object.fromEntries(FALLBACK_SUBSTRATES.map((s) => [s.substrate, s]));
+const SUBSTRATE_BY_KEY = new Map(FALLBACK_SUBSTRATES.map((s) => [s.substrate, s]));
 
-function parseNumericRange(rangeStr) {
-  const parts = String(rangeStr)
-    .split(/[–-]/)
-    .map((v) => Number.parseFloat(v.trim()));
-  if (parts.length !== 2 || parts.some((v) => !Number.isFinite(v))) {
-    throw new Error(`Invalid numeric range: ${rangeStr}`);
+function requireSubstrate(key) {
+  const substrate = SUBSTRATE_BY_KEY.get(key);
+  if (!substrate) {
+    throw new Error(`Missing required fallback substrate profile: ${key}`);
   }
-  return parts;
+  return substrate;
 }
 
-function escXml(str) {
-  return String(str)
+const _NUMERIC_RANGE_RE = /^\s*(-?\d+(?:\.\d+)?)\s*[–-]\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+export function parseNumericRange(rangeStr) {
+  if (typeof rangeStr !== "string" && typeof rangeStr !== "number") {
+    throw new Error(`Invalid numeric range: ${String(rangeStr)}`);
+  }
+  const match = _NUMERIC_RANGE_RE.exec(String(rangeStr));
+  if (!match) {
+    throw new Error(`Invalid numeric range: ${String(rangeStr)}`);
+  }
+  const lo = Number(match[1]);
+  const hi = Number(match[2]);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
+    throw new Error(`Invalid numeric range: ${String(rangeStr)}`);
+  }
+  return [lo, hi];
+}
+
+function stripIllegalXmlControls(text) {
+  let hasIllegal = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    // XML 1.0 forbids C0 control chars except TAB (0x09), LF (0x0A), and CR (0x0D).
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) {
+      hasIllegal = true;
+      break;
+    }
+  }
+  if (!hasIllegal) return text;
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      out += text[i];
+    }
+  }
+  return out;
+}
+
+export function escXml(str) {
+  if (str === null || str === undefined) return "";
+  return stripIllegalXmlControls(String(str))
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }
 
 function arrowMarker(id, fill, { size = 6.5, refX = 8, tipX = 9, reverse = false } = {}) {
-  const path = reverse ? `M10 1 L${10 - tipX} 5 L10 9 Z` : `M0 1 L${tipX} 5 L0 9 Z`;
-  return `<marker id="${id}" viewBox="0 0 10 10" refX="${refX}" refY="5" markerWidth="${size}" markerHeight="${size}" orient="auto"><path d="${path}" fill="${fill}"/></marker>`;
+  const d = reverse ? `M10 1 L${10 - tipX} 5 L10 9 Z` : `M0 1 L${tipX} 5 L0 9 Z`;
+  return `<marker id="${id}" viewBox="0 0 10 10" refX="${refX}" refY="5" markerWidth="${size}" markerHeight="${size}" orient="auto"><path d="${d}" fill="${fill}"/></marker>`;
 }
 
 function panelCard({
@@ -124,6 +165,14 @@ function wrapDiagram({
   defs = "",
   badge = "",
 }) {
+  if (
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    !Number.isFinite(contentBottom) ||
+    contentBottom <= 0
+  ) {
+    throw new Error(`Invalid diagram dimensions: width=${width}, contentBottom=${contentBottom}`);
+  }
   const totalHeight = contentBottom + LAYOUT.footerGap + LAYOUT.footerPadBottom;
   const footerY = totalHeight - LAYOUT.footerPadBottom;
   const foot =
@@ -229,13 +278,9 @@ function miniSugarLeaf(cx, cy, len, w, rot, fill, stroke) {
   return `<path d="${d}" transform="translate(${cx}, ${cy}) rotate(${rot})" fill="${fill}" stroke="${stroke}" stroke-width="0.85" stroke-linejoin="round"/>`;
 }
 
-/**
- * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone)
- * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 07).
- */
-function miniColaCluster(cx, cy, scale = 1, tone = "green") {
-  const palettes = {
-    green: {
+const MINI_COLA_PALETTES = Object.freeze(
+  Object.assign(Object.create(null), {
+    green: Object.freeze({
       leaf1: "#2f7a3b",
       leaf2: "#2a7036",
       leaf3: "#398c46",
@@ -249,8 +294,8 @@ function miniColaCluster(cx, cy, scale = 1, tone = "green") {
       bTop: "#64bf70",
       stroke: "#215c2a",
       pistil: "#d97720",
-    },
-    early_amber: {
+    }),
+    early_amber: Object.freeze({
       leaf1: "#3a7d34",
       leaf2: "#33702e",
       leaf3: "#488f3d",
@@ -264,8 +309,8 @@ function miniColaCluster(cx, cy, scale = 1, tone = "green") {
       bTop: "#dbac34",
       stroke: "#5e5c1a",
       pistil: "#d9721e",
-    },
-    late_amber: {
+    }),
+    late_amber: Object.freeze({
       leaf1: "#4d782c",
       leaf2: "#426925",
       leaf3: "#5c8734",
@@ -279,8 +324,8 @@ function miniColaCluster(cx, cy, scale = 1, tone = "green") {
       bTop: "#db962c",
       stroke: "#6e3f0b",
       pistil: "#a84410",
-    },
-    drying_blue: {
+    }),
+    drying_blue: Object.freeze({
       leaf1: "#466e8a",
       leaf2: "#3d627c",
       leaf3: "#527d9c",
@@ -294,9 +339,18 @@ function miniColaCluster(cx, cy, scale = 1, tone = "green") {
       bTop: "#82b0cf",
       stroke: "#325873",
       pistil: "#9e6b43",
-    },
-  };
-  const P = palettes[tone] || palettes.green;
+    }),
+  }),
+);
+
+/**
+ * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone)
+ * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 07).
+ */
+function miniColaCluster(cx, cy, scale = 1, tone = "green") {
+  const P = Object.hasOwn(MINI_COLA_PALETTES, tone)
+    ? MINI_COLA_PALETTES[tone]
+    : MINI_COLA_PALETTES.green;
   return `<g transform="translate(${cx}, ${cy}) scale(${scale})">
     ${miniSugarLeaf(-3.5, 9.2, 14.5, 2.8, -58, P.leaf1, P.leafStroke)}
     ${miniSugarLeaf(3.5, 9.2, 14.5, 2.8, 58, P.leaf2, P.leafStroke)}
@@ -331,14 +385,27 @@ function miniFanLeaf(cx, cy, scale = 1, rot = 0, fill = "#429c52", stroke = "#1e
   </g>`;
 }
 
-// Strip outer <svg> and substitute exact HA CSS-var strings from `svgs.ts` with static colors;
-// standalone SVG <img> embeds cannot resolve Lovelace custom properties.
-function extractInner(svgMarkup) {
+const _SYMPTOM_SEQ_ID_RE = /\bid="(fg-[a-z0-9_]+(?:-[a-z0-9_]+)*)--\d+(-[^"]+)"/gi;
+const _SYMPTOM_SEQ_URL_RE = /\burl\(#(fg-[a-z0-9_]+(?:-[a-z0-9_]+)*)--\d+(-[^)]+)\)/gi;
+const _SYMPTOM_SURFACE_FILL_RE =
+  /\bfill="var\(\s*--(?:kc-surface-recessed|secondary-background-color)(?:\s*,[^"]*)?\s*\)"/g;
+const _SYMPTOM_DIVIDER_STROKE_RE =
+  /\bstroke="var\(\s*--(?:kc-divider|kc-border-strong|divider-color)(?:\s*,[^"]*)?\s*\)"/g;
+
+// Strip outer <svg>, strip per-process `--<seq>` suffixes emitted by `svgs.ts` on repeat
+// renders so in-process rebuilds stay deterministic, and replace card theme tokens with static
+// palette colors so standalone handbook SVGs never emit unresolved `var(--...)` references.
+export function extractInner(svgMarkup) {
+  if (typeof svgMarkup !== "string") {
+    throw new Error("Failed to extract inner SVG: expected string input");
+  }
   const m = svgMarkup.match(/<svg[^>]*>([\s\S]*)<\/svg>/);
   if (!m) throw new Error("Failed to extract inner SVG");
   return m[1]
-    .replace('fill="var(--secondary-background-color, rgba(127,127,127,0.08))"', `fill="${C.card}"`)
-    .replace('stroke="var(--divider-color, rgba(127,127,127,0.28))"', `stroke="${C.border}"`);
+    .replace(_SYMPTOM_SEQ_ID_RE, 'id="$1$2"')
+    .replace(_SYMPTOM_SEQ_URL_RE, "url(#$1$2)")
+    .replace(_SYMPTOM_SURFACE_FILL_RE, `fill="${C.card}"`)
+    .replace(_SYMPTOM_DIVIDER_STROKE_RE, `stroke="${C.border}"`);
 }
 
 /* -------------------------------------------------------------------------- *
@@ -346,6 +413,19 @@ function extractInner(svgMarkup) {
  * -------------------------------------------------------------------------- */
 
 function buildSymptomSheet({ title, subtitle, cols, items }) {
+  if (!Number.isInteger(cols) || cols <= 0) {
+    throw new Error(`Invalid symptom sheet column count: ${cols}`);
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error("Symptom sheet requires at least one item");
+  }
+  const seenIds = new Set();
+  for (const item of items) {
+    if (seenIds.has(item.id)) {
+      throw new Error(`Duplicate symptom ID in sheet "${title}": ${item.id}`);
+    }
+    seenIds.add(item.id);
+  }
   const cellW = cols <= 3 ? 196 : 166;
   const cellH = 148;
   const pad = LAYOUT.padX;
@@ -724,19 +804,24 @@ function phaseStageGlyph(phase, cx, baseY) {
   }
 }
 
+const PHASE_VISUALS = Object.freeze(
+  Object.assign(Object.create(null), {
+    seedling: Object.freeze({ name: "Seedling", dur: "1–2 w", color: "#5db87a" }),
+    early_veg: Object.freeze({ name: "Early Veg", dur: "2–3 w", color: "#3ea35f" }),
+    late_veg: Object.freeze({ name: "Late Veg", dur: "2–3 w", color: "#2b8a4b" }),
+    stretch: Object.freeze({ name: "Stretch", dur: "2–3 w", color: "#4d9132" }),
+    early_flower: Object.freeze({ name: "Early Flower", dur: "3–4 w", color: "#c98b1e" }),
+    late_flower: Object.freeze({ name: "Late Flower", dur: "2–3 w", color: "#b86b1a" }),
+    drying: Object.freeze({ name: "Drying 60/60", dur: "10–14 d", color: "#4e7c9e" }),
+    curing: Object.freeze({ name: "Curing", dur: "3–8 w+", color: "#6c4899" }),
+  }),
+);
+
 function buildCh01Lifecycle() {
-  const phaseVisuals = {
-    seedling: { name: "Seedling", dur: "1–2 w", color: "#5db87a" },
-    early_veg: { name: "Early Veg", dur: "2–3 w", color: "#3ea35f" },
-    late_veg: { name: "Late Veg", dur: "2–3 w", color: "#2b8a4b" },
-    stretch: { name: "Stretch", dur: "2–3 w", color: "#4d9132" },
-    early_flower: { name: "Early Flower", dur: "3–4 w", color: "#c98b1e" },
-    late_flower: { name: "Late Flower", dur: "2–3 w", color: "#b86b1a" },
-    drying: { name: "Drying 60/60", dur: "10–14 d", color: "#4e7c9e" },
-    curing: { name: "Curing", dur: "3–8 w+", color: "#6c4899" },
-  };
   const stages = FALLBACK_PHASES.map((p) => {
-    const vis = phaseVisuals[p.phase] || { name: p.phase, dur: "", color: C.green };
+    const vis = Object.hasOwn(PHASE_VISUALS, p.phase)
+      ? PHASE_VISUALS[p.phase]
+      : { name: p.phase, dur: "", color: C.green };
     return {
       phase: p.phase,
       name: vis.name,
@@ -759,12 +844,12 @@ function buildCh01Lifecycle() {
       return `
   <rect x="${x}" y="76" width="${cardW}" height="160" rx="9" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1.1"/>
   <path d="M${x + 9} 76 H${x + cardW - 9} Q${x + cardW} 76 ${x + cardW} 85 V100 H${x} V85 Q${x} 76 ${x + 9} 76 Z" fill="${st.color}"/>
-  <text x="${cx}" y="92" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">${st.name}</text>
+  <text x="${cx}" y="92" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">${escXml(st.name)}</text>
   ${phaseStageGlyph(st.phase, cx, 151)}
-  <text x="${cx}" y="172" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.ink}">${st.dur}</text>
-  <text x="${cx}" y="190" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">VPD ${st.vpd}</text>
-  <text x="${cx}" y="205" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">RH ${st.rh}</text>
-  <text x="${cx}" y="220" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">DLI ${st.dli}</text>`;
+  <text x="${cx}" y="172" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.ink}">${escXml(st.dur)}</text>
+  <text x="${cx}" y="190" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">VPD ${escXml(st.vpd)}</text>
+  <text x="${cx}" y="205" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">RH ${escXml(st.rh)}</text>
+  <text x="${cx}" y="220" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">DLI ${escXml(st.dli)}</text>`;
     })
     .join("");
 
@@ -1181,9 +1266,9 @@ function buildCh05Dryback() {
 
   const fmtVwc = (s) =>
     `${s.veg_vwc_pct[0]}–${s.veg_vwc_pct[1]}% veg / ${s.flower_vwc_pct[0]}–${s.flower_vwc_pct[1]}% flw`;
-  const cocoLabel = fmtVwc(SUBSTRATE_BY_KEY.coco_rockwool);
-  const livingLabel = fmtVwc(SUBSTRATE_BY_KEY.living_soil);
-  const soilLabel = fmtVwc(SUBSTRATE_BY_KEY.standard_soil);
+  const cocoLabel = escXml(fmtVwc(requireSubstrate("coco_rockwool")));
+  const livingLabel = escXml(fmtVwc(requireSubstrate("living_soil")));
+  const soilLabel = escXml(fmtVwc(requireSubstrate("standard_soil")));
 
   const p = (hr, vwc) => `${xOf(hr).toFixed(1)} ${yOf(vwc).toFixed(1)}`;
 
@@ -1363,8 +1448,8 @@ function buildCh06PhChart() {
     )
     .join("");
 
-  const cocoPhRange = SUBSTRATE_BY_KEY.coco_rockwool.i18n.en.ph_range;
-  const soilPhRange = SUBSTRATE_BY_KEY.standard_soil.i18n.en.ph_range;
+  const cocoPhRange = requireSubstrate("coco_rockwool").i18n.en.ph_range;
+  const soilPhRange = requireSubstrate("standard_soil").i18n.en.ph_range;
   const [cocoPhLo, cocoPhHi] = parseNumericRange(cocoPhRange);
   const [soilPhLo, soilPhHi] = parseNumericRange(soilPhRange);
 
@@ -1373,8 +1458,8 @@ function buildCh06PhChart() {
   <rect x="${xOf(cocoPhLo).toFixed(1)}" y="${topY - 12}" width="${(xOf(cocoPhHi) - xOf(cocoPhLo)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.blueSoft}" opacity="0.72" stroke="${C.blue}" stroke-width="1.2"/>
   <rect x="${xOf(soilPhLo).toFixed(1)}" y="${topY - 12}" width="${(xOf(soilPhHi) - xOf(soilPhLo)).toFixed(1)}" height="${chartBottom - topY + 14}" rx="5" fill="${C.greenSoft}" opacity="0.62" stroke="${C.green}" stroke-width="1.2"/>
 
-  <text x="${xOf(5.65).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.blue}">Coco / Hydro (${cocoPhRange})</text>
-  <text x="${xOf(6.55).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.green}">Soil (${soilPhRange})</text>
+  <text x="${xOf(5.65).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.blue}">Coco / Hydro (${escXml(cocoPhRange)})</text>
+  <text x="${xOf(6.55).toFixed(1)}" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.green}">Soil (${escXml(soilPhRange)})</text>
 
   ${phTicks}
   ${bars}
@@ -1701,7 +1786,6 @@ function buildCh10Terpenes() {
       bp: "~126 °C",
       barW: 118,
       col: C.red,
-      bg: C.redSoft,
     },
     {
       name: "α-Pinene",
@@ -1710,7 +1794,6 @@ function buildCh10Terpenes() {
       bp: "~155 °C",
       barW: 102,
       col: C.orange,
-      bg: C.amberSoft,
     },
     {
       name: "β-Myrcene",
@@ -1719,7 +1802,6 @@ function buildCh10Terpenes() {
       bp: "~167 °C",
       barW: 94,
       col: C.amber,
-      bg: C.amberSoft,
     },
     {
       name: "D-Limonene",
@@ -1728,7 +1810,6 @@ function buildCh10Terpenes() {
       bp: "~176 °C",
       barW: 84,
       col: C.teal,
-      bg: C.tealSoft,
     },
     {
       name: "Linalool",
@@ -1737,7 +1818,6 @@ function buildCh10Terpenes() {
       bp: "~198 °C",
       barW: 66,
       col: C.blue,
-      bg: C.blueSoft,
     },
     {
       name: "β-Caryophyllene",
@@ -1746,7 +1826,6 @@ function buildCh10Terpenes() {
       bp: "~263 °C",
       barW: 36,
       col: C.purple,
-      bg: C.purpleSoft,
     },
   ];
 
@@ -2427,10 +2506,13 @@ function buildCh15ControlTheory() {
  * README Architecture Diagram (Light & Dark parity)                          *
  * -------------------------------------------------------------------------- */
 
-function buildHowItWorks(theme) {
+export function buildHowItWorks(theme) {
+  if (theme !== "light" && theme !== "dark") {
+    throw new Error(`Invalid architecture diagram theme: ${String(theme)}`);
+  }
   const dark = theme === "dark";
   // Colors match the KrautControl brand banner palette (docs/images/brand/logo-banner*.svg).
-  const C = dark
+  const palette = dark
     ? {
         card: "#141B18",
         inner: "#0E1310",
@@ -2475,271 +2557,851 @@ function buildHowItWorks(theme) {
   const monoFont = "Menlo, ui-monospace, SFMono-Regular, monospace";
 
   const fanGlyph = (cx, cy, r) => `
-    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
-    <circle cx="${cx}" cy="${cy}" r="1.7" fill="${C.ink}"/>
-    <path d="M${cx} ${cy - 1.7} C${cx + 3.2} ${cy - 5.6} ${cx + 5.2} ${cy - 2.8} ${cx + 1.4} ${cy - 0.5} M${cx + 1.4} ${cy + 0.8} C${cx + 3.2} ${cy + 5.4} ${cx - 0.4} ${cy + 5.6} ${cx - 0.7} ${cy + 1.4} M${cx - 1.5} ${cy + 0.5} C${cx - 5.6} ${cy - 0.5} ${cx - 4.2} ${cy - 4.2} ${cx - 0.5} ${cy - 1.4}" fill="none" stroke="${C.ink}" stroke-width="1.25" stroke-linecap="round"/>`;
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${palette.inner}" stroke="${palette.borderHi}" stroke-width="1.4"/>
+    <circle cx="${cx}" cy="${cy}" r="1.7" fill="${palette.ink}"/>
+    <path d="M${cx} ${cy - 1.7} C${cx + 3.2} ${cy - 5.6} ${cx + 5.2} ${cy - 2.8} ${cx + 1.4} ${cy - 0.5} M${cx + 1.4} ${cy + 0.8} C${cx + 3.2} ${cy + 5.4} ${cx - 0.4} ${cy + 5.6} ${cx - 0.7} ${cy + 1.4} M${cx - 1.5} ${cy + 0.5} C${cx - 5.6} ${cy - 0.5} ${cx - 4.2} ${cy - 4.2} ${cx - 0.5} ${cy - 1.4}" fill="none" stroke="${palette.ink}" stroke-width="1.25" stroke-linecap="round"/>`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 348" width="680" height="394" font-family="${brandFont}" role="img" aria-label="KrautControl architecture showing Outdoor air, Lung Room, Growbox 1..N, Control Engine P0 to P4, Dashboard, and Manual Hold">
   <defs>
     <pattern id="${pfx}-hatch" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-      <line x1="0" y1="0" x2="0" y2="6" stroke="${C.border}" stroke-width="1.3"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="${palette.border}" stroke-width="1.3"/>
     </pattern>
     <linearGradient id="${pfx}-light" x1="50%" y1="0%" x2="50%" y2="100%">
-      <stop offset="0%" stop-color="${C.sunLine}" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="${C.sunLine}" stop-opacity="0"/>
+      <stop offset="0%" stop-color="${palette.sunLine}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="${palette.sunLine}" stop-opacity="0"/>
     </linearGradient>
     <marker id="${pfx}-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
-      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.muted}"/>
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${palette.muted}"/>
     </marker>
     <marker id="${pfx}-mt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
-      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.mint}"/>
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${palette.mint}"/>
     </marker>
     <marker id="${pfx}-lf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
-      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.leafLine}"/>
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${palette.leafLine}"/>
     </marker>
     <marker id="${pfx}-sn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto">
-      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${C.sunLine}"/>
+      <path d="M1 1.6 L8.4 5 L1 8.4 Z" fill="${palette.sunLine}"/>
     </marker>
   </defs>
 
   <!-- Zone Headers -->
-  <text x="56" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.muted}">Outdoor</text>
-  <text x="218" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.ink}">Lung Room</text>
-  <text x="444" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${C.leaf}">Growbox 1..N</text>
+  <text x="56" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${palette.muted}">Outdoor</text>
+  <text x="218" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${palette.ink}">Lung Room</text>
+  <text x="444" y="24" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.1" fill="${palette.leaf}">Growbox 1..N</text>
 
   <!-- Ground Datum -->
-  <line x1="16" y1="202" x2="584" y2="202" stroke="${C.divider}" stroke-width="1.2"/>
+  <line x1="16" y1="202" x2="584" y2="202" stroke="${palette.divider}" stroke-width="1.2"/>
 
   <!-- Lung Room Architectural Enclosure + Hatched Exterior Wall -->
-  <path d="M118 40 H570 Q578 40 578 48 V202 H118 Z" fill="${C.card}" stroke="${C.border}" stroke-width="1.4"/>
-  <rect x="104" y="40" width="14" height="162" fill="url(#${pfx}-hatch)" stroke="${C.borderHi}" stroke-width="1.4"/>
-  <rect x="102" y="70" width="18" height="36" rx="3" fill="${C.inner}" stroke="${C.mint}" stroke-width="1.5"/>
+  <path d="M118 40 H570 Q578 40 578 48 V202 H118 Z" fill="${palette.card}" stroke="${palette.border}" stroke-width="1.4"/>
+  <rect x="104" y="40" width="14" height="162" fill="url(#${pfx}-hatch)" stroke="${palette.borderHi}" stroke-width="1.4"/>
+  <rect x="102" y="70" width="18" height="36" rx="3" fill="${palette.inner}" stroke="${palette.mint}" stroke-width="1.5"/>
 
   <!-- Outdoor Air Intake -->
-  <g fill="none" stroke="${C.muted}" stroke-width="1.7" stroke-linecap="round">
+  <g fill="none" stroke="${palette.muted}" stroke-width="1.7" stroke-linecap="round">
     <path d="M20 80 Q38 74 56 80 T92 80" marker-end="url(#${pfx}-m)"/>
     <path d="M20 96 Q38 90 56 96 T92 96" marker-end="url(#${pfx}-m)"/>
   </g>
-  <text x="56" y="123" text-anchor="middle" font-size="12.5" font-weight="500" fill="${C.subtle}">Temp · RH</text>
+  <text x="56" y="123" text-anchor="middle" font-size="12.5" font-weight="500" fill="${palette.subtle}">Temp · RH</text>
 
   <!-- Lung Room Appliances (HRV & Climate share y=125 typographic baseline) -->
-  <rect x="138" y="66" width="44" height="42" rx="8" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
-  <path d="M149 77 L171 97 M171 77 L149 97" stroke="${C.mint}" stroke-width="1.8" stroke-linecap="round"/>
-  <text x="160" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.muted}">HRV</text>
+  <rect x="138" y="66" width="44" height="42" rx="8" fill="${palette.inner}" stroke="${palette.borderHi}" stroke-width="1.4"/>
+  <path d="M149 77 L171 97 M171 77 L149 97" stroke="${palette.mint}" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="160" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${palette.muted}">HRV</text>
 
-  <text x="242" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.muted}">Climate</text>
-  <rect x="218" y="134" width="48" height="68" rx="8" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.4"/>
-  <line x1="230" y1="148" x2="254" y2="148" stroke="${C.muted}" stroke-width="1.5" stroke-linecap="round"/>
-  <line x1="230" y1="156" x2="254" y2="156" stroke="${C.muted}" stroke-width="1.5" stroke-linecap="round"/>
-  <path d="M242 167 C242 167 249 177 249 181 A7 7 0 0 1 235 181 C235 177 242 167 242 167 Z" fill="none" stroke="${C.mint}" stroke-width="1.6"/>
+  <text x="242" y="125" text-anchor="middle" font-size="12.5" font-weight="600" fill="${palette.muted}">Climate</text>
+  <rect x="218" y="134" width="48" height="68" rx="8" fill="${palette.inner}" stroke="${palette.borderHi}" stroke-width="1.4"/>
+  <line x1="230" y1="148" x2="254" y2="148" stroke="${palette.muted}" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="230" y1="156" x2="254" y2="156" stroke="${palette.muted}" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M242 167 C242 167 249 177 249 181 A7 7 0 0 1 235 181 C235 177 242 167 242 167 Z" fill="none" stroke="${palette.mint}" stroke-width="1.6"/>
 
   <!-- Conditioned Intake Air Into Growbox -->
-  <line x1="274" y1="172" x2="318" y2="172" stroke="${C.mint}" stroke-width="1.9" stroke-dasharray="4 3" marker-end="url(#${pfx}-mt)"/>
+  <line x1="274" y1="172" x2="318" y2="172" stroke="${palette.mint}" stroke-width="1.9" stroke-dasharray="4 3" marker-end="url(#${pfx}-mt)"/>
 
   <!-- Stacked Offset Frame Behind Growbox (1..N) -->
-  <path d="M342 58 V48 H554 V192 H542" fill="none" stroke="${C.borderHi}" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/>
+  <path d="M342 58 V48 H554 V192 H542" fill="none" stroke="${palette.borderHi}" stroke-width="1.4" stroke-dasharray="4 3" stroke-linejoin="round"/>
 
   <!-- Primary Growbox -->
-  <rect x="328" y="58" width="214" height="144" rx="10" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.6"/>
-  <rect x="324" y="162" width="8" height="20" rx="2.5" fill="${C.inner}" stroke="${C.mint}" stroke-width="1.4"/>
+  <rect x="328" y="58" width="214" height="144" rx="10" fill="${palette.leafLine}" fill-opacity="${palette.leafTintOpacity}" stroke="${palette.leafLine}" stroke-width="1.6"/>
+  <rect x="324" y="162" width="8" height="20" rx="2.5" fill="${palette.inner}" stroke="${palette.mint}" stroke-width="1.4"/>
 
   <!-- Carbon Filter + Fan Impeller + Exhaust -->
-  <rect x="440" y="67" width="34" height="13" rx="3.5" fill="${C.inner}" stroke="${C.borderHi}" stroke-width="1.3"/>
-  <line x1="448" y1="70" x2="448" y2="77" stroke="${C.border}" stroke-width="1.2"/>
-  <line x1="457" y1="70" x2="457" y2="77" stroke="${C.border}" stroke-width="1.2"/>
-  <line x1="466" y1="70" x2="466" y2="77" stroke="${C.border}" stroke-width="1.2"/>
-  <line x1="474" y1="73.5" x2="564" y2="73.5" stroke="${C.muted}" stroke-width="1.7" stroke-linecap="round" marker-end="url(#${pfx}-m)"/>
+  <rect x="440" y="67" width="34" height="13" rx="3.5" fill="${palette.inner}" stroke="${palette.borderHi}" stroke-width="1.3"/>
+  <line x1="448" y1="70" x2="448" y2="77" stroke="${palette.border}" stroke-width="1.2"/>
+  <line x1="457" y1="70" x2="457" y2="77" stroke="${palette.border}" stroke-width="1.2"/>
+  <line x1="466" y1="70" x2="466" y2="77" stroke="${palette.border}" stroke-width="1.2"/>
+  <line x1="474" y1="73.5" x2="564" y2="73.5" stroke="${palette.muted}" stroke-width="1.7" stroke-linecap="round" marker-end="url(#${pfx}-m)"/>
   ${fanGlyph(496, 73.5, 8.5)}
 
   <!-- LED Bar + Light Cone -->
   <polygon points="388,92 468,92 484,126 372,126" fill="url(#${pfx}-light)"/>
-  <line x1="386" y1="90" x2="470" y2="90" stroke="${C.sunLine}" stroke-width="3" stroke-linecap="round"/>
+  <line x1="386" y1="90" x2="470" y2="90" stroke="${palette.sunLine}" stroke-width="3" stroke-linecap="round"/>
 
   <!-- Plant & Pot + Irrigation -->
-  <g transform="translate(428, 158)" fill="none" stroke="${C.leaf}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(428, 158)" fill="none" stroke="${palette.leaf}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M0 14 V-20"/>
     <path d="M0 -3 C-15 -7 -22 -16 -18 -25 C-8 -24 0 -15 0 -3 Z"/>
     <path d="M0 -9 C15 -13 22 -22 18 -31 C8 -30 0 -21 0 -9 Z"/>
-    <path d="M-19 14 H19 L14 44 H-14 Z" stroke="${C.borderHi}" stroke-width="1.5" fill="${C.inner}" fill-opacity="0.55"/>
+    <path d="M-19 14 H19 L14 44 H-14 Z" stroke="${palette.borderHi}" stroke-width="1.5" fill="${palette.inner}" fill-opacity="0.55"/>
   </g>
-  <rect x="492" y="179" width="18" height="23" rx="3.5" fill="${C.water}" fill-opacity="${C.waterTintOpacity}" stroke="${C.water}" stroke-width="1.3"/>
-  <path d="M501 179 V164 H441 V172" fill="none" stroke="${C.water}" stroke-width="1.5" stroke-dasharray="3 2" stroke-linejoin="round"/>
-  <circle cx="428" cy="186" r="2.8" fill="${C.water}"/>
+  <rect x="492" y="179" width="18" height="23" rx="3.5" fill="${palette.water}" fill-opacity="${palette.waterTintOpacity}" stroke="${palette.water}" stroke-width="1.3"/>
+  <path d="M501 179 V164 H441 V172" fill="none" stroke="${palette.water}" stroke-width="1.5" stroke-dasharray="3 2" stroke-linejoin="round"/>
+  <circle cx="428" cy="186" r="2.8" fill="${palette.water}"/>
 
   <!-- Canopy & Lower Probes -->
-  <line x1="328" y1="114" x2="348" y2="114" stroke="${C.ink}" stroke-width="1.5"/>
-  <circle cx="350" cy="114" r="3.2" fill="${C.ink}"/>
-  <line x1="328" y1="140" x2="348" y2="140" stroke="${C.muted}" stroke-width="1.5"/>
-  <circle cx="350" cy="140" r="3.2" fill="${C.muted}"/>
+  <line x1="328" y1="114" x2="348" y2="114" stroke="${palette.ink}" stroke-width="1.5"/>
+  <circle cx="350" cy="114" r="3.2" fill="${palette.ink}"/>
+  <line x1="328" y1="140" x2="348" y2="140" stroke="${palette.muted}" stroke-width="1.5"/>
+  <circle cx="350" cy="140" r="3.2" fill="${palette.muted}"/>
 
   <!-- Control Loop Wiring -->
-  <path d="M56 134 V297 H96" fill="none" stroke="${C.muted}" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
+  <path d="M56 134 V297 H96" fill="none" stroke="${palette.muted}" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
 
-  <line x1="176" y1="202" x2="176" y2="252" stroke="${C.muted}" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
-  <text x="164" y="234" text-anchor="end" font-size="13.5" font-weight="500" fill="${C.muted}">Sensors</text>
+  <line x1="176" y1="202" x2="176" y2="252" stroke="${palette.muted}" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#${pfx}-m)"/>
+  <text x="164" y="234" text-anchor="end" font-size="13.5" font-weight="500" fill="${palette.muted}">Sensors</text>
 
-  <line x1="302" y1="260" x2="302" y2="221" stroke="${C.leafLine}" stroke-width="1.9"/>
-  <path d="M242 208 V221 H428 V208" fill="none" stroke="${C.leafLine}" stroke-width="1.7"/>
-  <line x1="242" y1="217" x2="242" y2="208" stroke="${C.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
-  <line x1="428" y1="217" x2="428" y2="208" stroke="${C.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
-  <circle cx="302" cy="221" r="2.7" fill="${C.leafLine}"/>
-  <text x="314" y="242" text-anchor="start" font-size="13.5" font-weight="600" fill="${C.leaf}">Devices</text>
+  <line x1="302" y1="260" x2="302" y2="221" stroke="${palette.leafLine}" stroke-width="1.9"/>
+  <path d="M242 208 V221 H428 V208" fill="none" stroke="${palette.leafLine}" stroke-width="1.7"/>
+  <line x1="242" y1="217" x2="242" y2="208" stroke="${palette.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
+  <line x1="428" y1="217" x2="428" y2="208" stroke="${palette.leafLine}" stroke-width="1.7" marker-end="url(#${pfx}-lf)"/>
+  <circle cx="302" cy="221" r="2.7" fill="${palette.leafLine}"/>
+  <text x="314" y="242" text-anchor="start" font-size="13.5" font-weight="600" fill="${palette.leaf}">Devices</text>
 
   <!-- Control Engine Card -->
-  <rect x="104" y="260" width="248" height="74" rx="12" fill="${C.card}" stroke="${C.leafLine}" stroke-width="1.5"/>
-  <text x="228" y="285" text-anchor="middle" font-size="15" font-weight="600" letter-spacing="-0.2" fill="${C.ink}">Control Engine</text>
+  <rect x="104" y="260" width="248" height="74" rx="12" fill="${palette.card}" stroke="${palette.leafLine}" stroke-width="1.5"/>
+  <text x="228" y="285" text-anchor="middle" font-size="15" font-weight="600" letter-spacing="-0.2" fill="${palette.ink}">Control Engine</text>
   <g transform="translate(118, 297)">
-    <rect x="0" y="0" width="40" height="25" rx="6" fill="${C.sunLine}" fill-opacity="${C.sunTintOpacity}" stroke="${C.sunLine}" stroke-width="1.3"/>
-    <text x="20" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.sun}">P0</text>
-    <rect x="45" y="0" width="40" height="25" rx="6" fill="${C.sunLine}" fill-opacity="${C.sunTintOpacity}" stroke="${C.sunLine}" stroke-width="1.2" opacity="0.82"/>
-    <text x="65" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.sun}">P1</text>
-    <rect x="90" y="0" width="40" height="25" rx="6" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.3"/>
-    <text x="110" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.leaf}">P2</text>
-    <rect x="135" y="0" width="40" height="25" rx="6" fill="${C.leafLine}" fill-opacity="${C.leafTintOpacity}" stroke="${C.leafLine}" stroke-width="1.3"/>
-    <text x="155" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.leaf}">P3</text>
-    <rect x="180" y="0" width="40" height="25" rx="6" fill="${C.inner}" stroke="${C.border}" stroke-width="1.2"/>
-    <text x="200" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${C.muted}">P4</text>
+    <rect x="0" y="0" width="40" height="25" rx="6" fill="${palette.sunLine}" fill-opacity="${palette.sunTintOpacity}" stroke="${palette.sunLine}" stroke-width="1.3"/>
+    <text x="20" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${palette.sun}">P0</text>
+    <rect x="45" y="0" width="40" height="25" rx="6" fill="${palette.sunLine}" fill-opacity="${palette.sunTintOpacity}" stroke="${palette.sunLine}" stroke-width="1.2" opacity="0.82"/>
+    <text x="65" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${palette.sun}">P1</text>
+    <rect x="90" y="0" width="40" height="25" rx="6" fill="${palette.leafLine}" fill-opacity="${palette.leafTintOpacity}" stroke="${palette.leafLine}" stroke-width="1.3"/>
+    <text x="110" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${palette.leaf}">P2</text>
+    <rect x="135" y="0" width="40" height="25" rx="6" fill="${palette.leafLine}" fill-opacity="${palette.leafTintOpacity}" stroke="${palette.leafLine}" stroke-width="1.3"/>
+    <text x="155" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${palette.leaf}">P3</text>
+    <rect x="180" y="0" width="40" height="25" rx="6" fill="${palette.inner}" stroke="${palette.border}" stroke-width="1.2"/>
+    <text x="200" y="17" text-anchor="middle" font-size="12.5" font-weight="700" font-family="${monoFont}" fill="${palette.muted}">P4</text>
   </g>
 
   <!-- Manual Hold & Dashboard -->
-  <line x1="358" y1="284" x2="442" y2="284" stroke="${C.muted}" stroke-width="1.6" marker-end="url(#${pfx}-m)"/>
-  <line x1="442" y1="306" x2="358" y2="306" stroke="${C.sunLine}" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#${pfx}-sn)"/>
-  <text x="400" y="328" text-anchor="middle" font-size="12.5" font-weight="600" fill="${C.sun}">Manual Hold</text>
+  <line x1="358" y1="284" x2="442" y2="284" stroke="${palette.muted}" stroke-width="1.6" marker-end="url(#${pfx}-m)"/>
+  <line x1="442" y1="306" x2="358" y2="306" stroke="${palette.sunLine}" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#${pfx}-sn)"/>
+  <text x="400" y="328" text-anchor="middle" font-size="12.5" font-weight="600" fill="${palette.sun}">Manual Hold</text>
 
-  <rect x="448" y="260" width="130" height="74" rx="12" fill="${C.card}" stroke="${C.border}" stroke-width="1.4"/>
-  <g transform="translate(472, 297)" fill="none" stroke="${C.ink}" stroke-width="1.5" stroke-linejoin="round">
+  <rect x="448" y="260" width="130" height="74" rx="12" fill="${palette.card}" stroke="${palette.border}" stroke-width="1.4"/>
+  <g transform="translate(472, 297)" fill="none" stroke="${palette.ink}" stroke-width="1.5" stroke-linejoin="round">
     <rect x="-9.5" y="-9.5" width="8" height="19" rx="2"/>
     <rect x="1" y="-9.5" width="9.5" height="8" rx="2"/>
     <rect x="1" y="1.5" width="9.5" height="8" rx="2"/>
   </g>
-  <text x="529" y="302" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.2" fill="${C.ink}">Dashboard</text>
+  <text x="529" y="302" text-anchor="middle" font-size="14.5" font-weight="600" letter-spacing="-0.2" fill="${palette.ink}">Dashboard</text>
 </svg>
 `;
 }
 
 /* -------------------------------------------------------------------------- *
- * Write All 17 Guide SVGs + README Light/Dark Architecture Diagrams          *
+ * SVG Invariant Verification, Output Planning & Atomic/Symlink-Safe I/O      *
  * -------------------------------------------------------------------------- */
 
-const outputs = [
-  ["ch00-tent-airflow-setup.svg", buildCh00TentAirflow()],
-  ["ch01-lifecycle-photoperiod.svg", buildCh01Lifecycle()],
-  ["ch02-propagation-clones-breeding.svg", buildCh02Propagation()],
-  ["ch03-ppfd-dli-distance.svg", buildCh03PpfdDli()],
-  ["ch04-vpd-coupled-climate.svg", buildCh04VpdCoupled()],
-  ["ch05-substrate-dryback-curves.svg", buildCh05Dryback()],
-  ["ch06-ph-nutrient-availability.svg", buildCh06PhChart()],
-  [
-    "nutrient-deficiencies-overview.svg",
-    buildSymptomSheet({
-      title: "Nutrient & Salt-Stress Leaf Patterns (Ch. 06)",
-      subtitle:
-        "Mobile deficiencies start on lower leaves (N, Mg, K); immobile ones on upper shoots (Ca, Fe).",
-      cols: 3,
-      items: [
-        { id: "n_def", title: "Nitrogen (N)", sub: "Lower · uniform yellow", badge: "Mobile" },
-        { id: "mg_def", title: "Magnesium (Mg)", sub: "Lower · green veins", badge: "Mobile" },
-        { id: "k_def", title: "Potassium (K)", sub: "Lower · burnt margins", badge: "Mobile" },
-        {
-          id: "ca_def",
-          title: "Calcium (Ca)",
-          sub: "Upper · rust spots",
-          badge: "Immob.",
-          badgeColor: C.amber,
-          badgeBg: C.amberSoft,
-        },
-        {
-          id: "fe_lock",
-          title: "Iron Lockout (Fe)",
-          sub: "Upper · crisp veins",
-          badge: "Immob.",
-          badgeColor: C.amber,
-          badgeBg: C.amberSoft,
-        },
-        {
-          id: "ec_burn",
-          title: "High EC Burn",
-          sub: "Canopy · 1–3 mm tips",
-          badge: "Salt EC",
-          badgeColor: C.red,
-          badgeBg: C.redSoft,
-        },
-      ],
-    }),
-  ],
-  ["ch07-canopy-training-methods.svg", buildCh07Training()],
-  [
-    "diagnostics-patterns-overview.svg",
-    buildSymptomSheet({
-      title: "Common Indoor Stress, Pest & Mold Patterns (Ch. 08)",
-      subtitle:
-        "Check leaf posture, undersides (30×/60× loupe), and dense bud cores before adjusting fertilizer.",
-      cols: 4,
-      items: [
-        { id: "light_stress", title: "Light / Tacoing", sub: "Upward curl + pale tip" },
-        { id: "n_tox", title: "N Toxicity (Claw)", sub: "Dark glossy · hooked" },
-        { id: "overwater", title: "Overwatering", sub: "Heavy droop · wet pot" },
-        { id: "underwater", title: "Underwatering", sub: "Limp · dry light pot" },
-        { id: "pm", title: "Powdery Mildew", sub: "White flour patches" },
-        { id: "mites", title: "Spider Mites", sub: "Stippling + webbing" },
-        { id: "thrips", title: "Thrips", sub: "Silvery trails + frass" },
-        { id: "botrytis", title: "Botrytis (Bud Rot)", sub: "Grey core · loose leaf" },
-      ],
-    }),
-  ],
-  ["ch09-trichomes-and-6060-drying.svg", buildCh09TrichomesDrying()],
-  ["ch10-terpenes-aroma-volatility.svg", buildCh10Terpenes()],
-  ["ch11-solventless-processing-edibles.svg", buildCh11Processing()],
-  ["ch12-ecs-actives-and-onset.svg", buildCh12Ecs()],
-  ["ch13-history-domestication-timeline.svg", buildCh13History()],
-  ["ch14-evidence-hierarchy.svg", buildCh14Evidence()],
-  ["ch15-priority-stack-and-dewpoint.svg", buildCh15ControlTheory()],
-];
+const _VALID_XML_ENTITY_RE = /^&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/;
+const _NON_FINITE_TOKEN_RE = /(?:\b|[MLHVCSQTAZ])(?:NaN|Infinity)\b|\bundefined\b/;
+const _UNRESOLVED_CSS_VAR_RE = /\bvar\(\s*--/i;
+const _SAFE_SVG_FILENAME_RE = /^[a-z0-9][a-z0-9._-]*\.svg$/i;
 
-const docsImagesDir = path.join(repoRoot, "docs/images");
-const allExpected = [
-  ...outputs.map(([filename, svg]) => [path.join(outDir, filename), svg]),
-  [path.join(docsImagesDir, "how-it-works-light.svg"), buildHowItWorks("light")],
-  [path.join(docsImagesDir, "how-it-works-dark.svg"), buildHowItWorks("dark")],
-];
+function _scanXmlTagEnd(svg, attrStart, tagName, label) {
+  /** @type {string | null} */
+  let quote = null;
+  let lastNonWs = "";
+  let pos = attrStart;
+  const n = svg.length;
 
-if (checkOnly) {
-  const errors = [];
-  for (const [targetPath, expectedSvg] of allExpected) {
-    const rel = path.relative(repoRoot, targetPath);
-    if (!fs.existsSync(targetPath)) {
-      errors.push(`Missing generated SVG: ${rel}`);
+  while (pos < n) {
+    const c = svg[pos];
+    if (quote !== null) {
+      if (c === quote) {
+        quote = null;
+      } else if (c === "&" && !_VALID_XML_ENTITY_RE.test(svg.slice(pos, pos + 16))) {
+        throw new Error(`${label}: unescaped '&' in attribute at offset ${pos}`);
+      } else if (c === "<") {
+        throw new Error(`${label}: unescaped '<' in attribute at offset ${pos}`);
+      }
+      pos += 1;
       continue;
     }
-    const actualSvg = fs.readFileSync(targetPath, "utf8");
-    if (actualSvg !== expectedSvg) {
-      errors.push(`Out-of-sync generated SVG: ${rel}`);
+    if (c === '"' || c === "'") {
+      quote = c;
+      lastNonWs = c;
+      pos += 1;
+      continue;
+    }
+    if (c === "<") {
+      throw new Error(`${label}: unexpected '<' inside tag <${tagName}> at offset ${pos}`);
+    }
+    if (c === ">") {
+      return { endPos: pos, lastNonWs };
+    }
+    if (!/\s/.test(c)) {
+      lastNonWs = c;
+    }
+    pos += 1;
+  }
+
+  throw new Error(`${label}: unclosed tag <${tagName}> at offset ${attrStart}`);
+}
+
+/** Verify standalone SVG XML well-formedness, LF/no-BOM hygiene, unique IDs, and url(#...) refs. */
+export function validateSvgMarkup(svg, label = "SVG") {
+  if (typeof svg !== "string" || svg.length === 0) {
+    throw new Error(`${label}: expected non-empty SVG string`);
+  }
+  if (svg.startsWith("\uFEFF")) {
+    throw new Error(`${label}: unexpected UTF-8 BOM`);
+  }
+  if (svg.includes("\r")) {
+    throw new Error(`${label}: expected LF-only line endings (found CR)`);
+  }
+  if (!svg.startsWith("<svg ") || !svg.endsWith("</svg>\n")) {
+    throw new Error(`${label}: expected standalone <svg ...>...</svg> with trailing LF`);
+  }
+  if (_NON_FINITE_TOKEN_RE.test(svg)) {
+    throw new Error(`${label}: contains non-finite or undefined value`);
+  }
+  if (_UNRESOLVED_CSS_VAR_RE.test(svg)) {
+    throw new Error(`${label}: contains unresolved CSS custom property var(--...)`);
+  }
+
+  /** @type {string[]} */
+  const tagStack = [];
+  const ids = new Set();
+  /** @type {string[]} */
+  const urlRefs = [];
+  let rootElements = 0;
+
+  let i = 0;
+  const n = svg.length;
+  while (i < n) {
+    const ch = svg[i];
+    if (ch === "&") {
+      if (!_VALID_XML_ENTITY_RE.test(svg.slice(i, i + 16))) {
+        throw new Error(`${label}: unescaped '&' or invalid XML entity at offset ${i}`);
+      }
+      i += 1;
+      continue;
+    }
+    if (ch !== "<") {
+      i += 1;
+      continue;
+    }
+    if (svg.startsWith("<!--", i)) {
+      const end = svg.indexOf("-->", i + 4);
+      if (end === -1) {
+        throw new Error(`${label}: unclosed XML comment at offset ${i}`);
+      }
+      if (svg.slice(i + 4, end).includes("--")) {
+        throw new Error(`${label}: illegal '--' inside XML comment at offset ${i}`);
+      }
+      i = end + 3;
+      continue;
+    }
+
+    const isClose = svg[i + 1] === "/";
+    let pos = isClose ? i + 2 : i + 1;
+    const nameStart = pos;
+    while (pos < n && /[A-Za-z0-9_:-]/.test(svg[pos])) pos += 1;
+    const tagName = svg.slice(nameStart, pos);
+    if (!tagName || !/^[A-Za-z_]/.test(tagName)) {
+      throw new Error(`${label}: malformed tag or unescaped '<' at offset ${i}`);
+    }
+
+    const { endPos, lastNonWs } = _scanXmlTagEnd(svg, pos, tagName, label);
+    const attrText = svg.slice(pos, endPos);
+
+    if (isClose) {
+      if (attrText.trim().length > 0) {
+        throw new Error(`${label}: closing tag </${tagName}> cannot carry attributes`);
+      }
+      const expected = tagStack.pop();
+      if (expected !== tagName) {
+        throw new Error(
+          `${label}: mismatched closing tag </${tagName}> (expected </${expected ?? "none"}>)`,
+        );
+      }
+    } else {
+      if (tagStack.length === 0) {
+        rootElements += 1;
+        if (rootElements > 1) {
+          throw new Error(`${label}: multiple root XML elements`);
+        }
+      }
+      for (const m of attrText.matchAll(/\bid=(?:"([^"]+)"|'([^']+)')/g)) {
+        const idVal = m[1] ?? m[2];
+        if (ids.has(idVal)) {
+          throw new Error(`${label}: duplicate SVG id "${idVal}"`);
+        }
+        ids.add(idVal);
+      }
+      for (const m of attrText.matchAll(/\burl\(#([^)]+)\)/g)) {
+        urlRefs.push(m[1]);
+      }
+      if (lastNonWs !== "/") {
+        tagStack.push(tagName);
+      }
+    }
+    i = endPos + 1;
+  }
+
+  if (tagStack.length > 0) {
+    throw new Error(`${label}: unclosed XML tag(s): ${tagStack.join(", ")}`);
+  }
+  for (const ref of urlRefs) {
+    if (!ids.has(ref)) {
+      throw new Error(`${label}: dangling SVG reference url(#${ref})`);
     }
   }
-  const expectedGuideNames = new Set(outputs.map(([filename]) => filename));
-  if (fs.existsSync(outDir)) {
-    for (const entry of fs.readdirSync(outDir)) {
-      if (entry.endsWith(".svg") && !expectedGuideNames.has(entry)) {
-        errors.push(`Unexpected extra SVG in docs/images/guide/: ${entry}`);
+}
+
+export function buildGuideOutputs() {
+  return [
+    ["ch00-tent-airflow-setup.svg", buildCh00TentAirflow()],
+    ["ch01-lifecycle-photoperiod.svg", buildCh01Lifecycle()],
+    ["ch02-propagation-clones-breeding.svg", buildCh02Propagation()],
+    ["ch03-ppfd-dli-distance.svg", buildCh03PpfdDli()],
+    ["ch04-vpd-coupled-climate.svg", buildCh04VpdCoupled()],
+    ["ch05-substrate-dryback-curves.svg", buildCh05Dryback()],
+    ["ch06-ph-nutrient-availability.svg", buildCh06PhChart()],
+    [
+      "nutrient-deficiencies-overview.svg",
+      buildSymptomSheet({
+        title: "Nutrient & Salt-Stress Leaf Patterns (Ch. 06)",
+        subtitle:
+          "Mobile deficiencies start on lower leaves (N, Mg, K); immobile ones on upper shoots (Ca, Fe).",
+        cols: 3,
+        items: [
+          { id: "n_def", title: "Nitrogen (N)", sub: "Lower · uniform yellow", badge: "Mobile" },
+          { id: "mg_def", title: "Magnesium (Mg)", sub: "Lower · green veins", badge: "Mobile" },
+          { id: "k_def", title: "Potassium (K)", sub: "Lower · burnt margins", badge: "Mobile" },
+          {
+            id: "ca_def",
+            title: "Calcium (Ca)",
+            sub: "Upper · rust spots",
+            badge: "Immob.",
+            badgeColor: C.amber,
+            badgeBg: C.amberSoft,
+          },
+          {
+            id: "fe_lock",
+            title: "Iron Lockout (Fe)",
+            sub: "Upper · crisp veins",
+            badge: "Immob.",
+            badgeColor: C.amber,
+            badgeBg: C.amberSoft,
+          },
+          {
+            id: "ec_burn",
+            title: "High EC Burn",
+            sub: "Canopy · 1–3 mm tips",
+            badge: "Salt EC",
+            badgeColor: C.red,
+            badgeBg: C.redSoft,
+          },
+        ],
+      }),
+    ],
+    ["ch07-canopy-training-methods.svg", buildCh07Training()],
+    [
+      "diagnostics-patterns-overview.svg",
+      buildSymptomSheet({
+        title: "Common Indoor Stress, Pest & Mold Patterns (Ch. 08)",
+        subtitle:
+          "Check leaf posture, undersides (30×/60× loupe), and dense bud cores before adjusting fertilizer.",
+        cols: 4,
+        items: [
+          { id: "light_stress", title: "Light / Tacoing", sub: "Upward curl + pale tip" },
+          { id: "n_tox", title: "N Toxicity (Claw)", sub: "Dark glossy · hooked" },
+          { id: "overwater", title: "Overwatering", sub: "Heavy droop · wet pot" },
+          { id: "underwater", title: "Underwatering", sub: "Limp · dry light pot" },
+          { id: "pm", title: "Powdery Mildew", sub: "White flour patches" },
+          { id: "mites", title: "Spider Mites", sub: "Stippling + webbing" },
+          { id: "thrips", title: "Thrips", sub: "Silvery trails + frass" },
+          { id: "botrytis", title: "Botrytis (Bud Rot)", sub: "Grey core · loose leaf" },
+        ],
+      }),
+    ],
+    ["ch09-trichomes-and-6060-drying.svg", buildCh09TrichomesDrying()],
+    ["ch10-terpenes-aroma-volatility.svg", buildCh10Terpenes()],
+    ["ch11-solventless-processing-edibles.svg", buildCh11Processing()],
+    ["ch12-ecs-actives-and-onset.svg", buildCh12Ecs()],
+    ["ch13-history-domestication-timeline.svg", buildCh13History()],
+    ["ch14-evidence-hierarchy.svg", buildCh14Evidence()],
+    ["ch15-priority-stack-and-dewpoint.svg", buildCh15ControlTheory()],
+  ];
+}
+
+export function buildExpectedOutputs({
+  docsImagesDir = DEFAULT_DOCS_IMAGES_DIR,
+  guideDir = path.join(path.resolve(docsImagesDir), "guide"),
+} = {}) {
+  const resolvedDocsImagesDir = path.resolve(docsImagesDir);
+  const resolvedGuideDir = path.resolve(guideDir);
+  const guideOutputs = buildGuideOutputs();
+  const readmeOutputs = [
+    ["how-it-works-light.svg", buildHowItWorks("light")],
+    ["how-it-works-dark.svg", buildHowItWorks("dark")],
+  ];
+
+  /** @type {Array<{ targetPath: string, filename: string, svg: string, kind: "guide" | "readme" }>} */
+  const entries = [];
+  const seenTargets = new Set();
+
+  const register = (dir, filename, svg, kind) => {
+    if (
+      typeof filename !== "string" ||
+      !_SAFE_SVG_FILENAME_RE.test(filename) ||
+      path.basename(filename) !== filename
+    ) {
+      throw new Error(`Unsafe generated SVG filename: ${String(filename)}`);
+    }
+    validateSvgMarkup(svg, filename);
+    const targetPath = path.join(dir, filename);
+    if (seenTargets.has(targetPath)) {
+      throw new Error(`Duplicate generated SVG target path: ${targetPath}`);
+    }
+    seenTargets.add(targetPath);
+    entries.push({ targetPath, filename, svg, kind });
+  };
+
+  for (const [filename, svg] of guideOutputs) {
+    register(resolvedGuideDir, filename, svg, "guide");
+  }
+  for (const [filename, svg] of readmeOutputs) {
+    register(resolvedDocsImagesDir, filename, svg, "readme");
+  }
+
+  return { guideOutputs, readmeOutputs, entries };
+}
+
+function displayPath(targetPath, baseRoot = repoRoot) {
+  const rel = path.relative(baseRoot, targetPath);
+  if (!rel) return ".";
+  if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+    return rel.split(path.sep).join("/");
+  }
+  return targetPath;
+}
+
+function formatErrorMessage(err) {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function inspectPathNoFollow(targetPath) {
+  try {
+    const st = fs.lstatSync(targetPath);
+    if (st.isSymbolicLink()) return { kind: "symlink", error: null };
+    if (st.isDirectory()) return { kind: "dir", error: null };
+    if (st.isFile()) return { kind: "file", error: null };
+    return { kind: "other", error: null };
+  } catch (err) {
+    if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+      return { kind: "missing", error: null };
+    }
+    return { kind: "error", error: err };
+  }
+}
+
+function assertNotFilesystemRoot(resolvedDir, label) {
+  if (resolvedDir === path.dirname(resolvedDir)) {
+    throw new Error(`Refusing to use filesystem root as ${label}: ${resolvedDir}`);
+  }
+}
+
+function isNestedPath(parentDir, childPath) {
+  const rel = path.relative(parentDir, childPath);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function _inspectDirSegment(dirPath, displayRoot) {
+  const check = inspectPathNoFollow(dirPath);
+  if (check.kind === "symlink") {
+    return {
+      status: "invalid",
+      error: `Symlink at output directory: ${displayPath(dirPath, displayRoot)}`,
+    };
+  }
+  if (check.kind === "file" || check.kind === "other") {
+    return {
+      status: "invalid",
+      error: `Non-directory at output directory: ${displayPath(dirPath, displayRoot)}`,
+    };
+  }
+  if (check.kind === "error") {
+    return {
+      status: "invalid",
+      error: `Cannot inspect output directory ${displayPath(dirPath, displayRoot)}: ${formatErrorMessage(check.error)}`,
+    };
+  }
+  return { status: check.kind === "missing" ? "missing" : "dir", error: null };
+}
+
+/** Inspect a directory and optional nested chain via `lstatSync` without following symlinks. */
+function inspectDirectoryChain(baseDir, targetDir, displayRoot) {
+  const baseResult = _inspectDirSegment(baseDir, displayRoot);
+  if (baseResult.status !== "dir" || targetDir === baseDir) {
+    return baseResult;
+  }
+
+  // Walk every relative segment inside `baseDir` so intermediate symlinks cannot be traversed.
+  const relParts = path.relative(baseDir, targetDir).split(path.sep);
+  let cursor = baseDir;
+  for (const part of relParts) {
+    cursor = path.join(cursor, part);
+    const segmentResult = _inspectDirSegment(cursor, displayRoot);
+    if (segmentResult.status !== "dir") {
+      return segmentResult;
+    }
+  }
+  return { status: "dir", error: null };
+}
+
+/** Write UTF-8 LF text atomically via a same-directory exclusive temp file and rename. */
+export function writeFileAtomically(targetPath, content) {
+  if (typeof content !== "string") {
+    throw new Error(`Expected string content for atomic write: ${targetPath}`);
+  }
+  if (content.startsWith("\uFEFF")) {
+    throw new Error(`Refusing to write UTF-8 BOM to: ${targetPath}`);
+  }
+  if (content.includes("\r")) {
+    throw new Error(`Refusing to write non-LF line endings to: ${targetPath}`);
+  }
+  const resolvedTarget = path.resolve(targetPath);
+  const dir = path.dirname(resolvedTarget);
+  const dirState = inspectPathNoFollow(dir);
+  if (dirState.kind === "symlink") {
+    throw new Error(`Refusing to write into symlinked directory: ${dir}`);
+  }
+  if (dirState.kind !== "dir") {
+    throw new Error(`Output directory does not exist or is not a directory: ${dir}`);
+  }
+  const targetState = inspectPathNoFollow(resolvedTarget);
+  if (targetState.kind === "symlink") {
+    throw new Error(`Refusing to overwrite symlink: ${resolvedTarget}`);
+  }
+  if (targetState.kind !== "missing" && targetState.kind !== "file") {
+    throw new Error(`Refusing to overwrite non-regular file: ${resolvedTarget}`);
+  }
+
+  const base = path.basename(resolvedTarget);
+  const tmpPath = path.join(
+    dir,
+    `.${base}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`,
+  );
+  const buf = Buffer.from(content, "utf8");
+  let created = false;
+  try {
+    // O_EXCL prevents following a pre-existing symlink at tmpPath; 0o644 keeps normal file perms.
+    const fd = fs.openSync(
+      tmpPath,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+      0o644,
+    );
+    created = true;
+    try {
+      let offset = 0;
+      while (offset < buf.length) {
+        offset += fs.writeSync(fd, buf, offset, buf.length - offset);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmpPath, resolvedTarget);
+    created = false;
+  } finally {
+    if (created) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Preserve the original write/rename failure as the primary error.
       }
     }
   }
-  if (errors.length > 0) {
-    for (const err of errors) {
-      console.error(`ERROR: ${err}`);
+}
+
+/** Verify all generated handbook and README SVGs without creating or mutating any files. */
+export function checkGeneratedSvgs({
+  docsImagesDir = DEFAULT_DOCS_IMAGES_DIR,
+  guideDir = path.join(path.resolve(docsImagesDir), "guide"),
+  displayRoot = repoRoot,
+  outputs,
+} = {}) {
+  const resolvedDocsImagesDir = path.resolve(docsImagesDir);
+  const resolvedGuideDir = path.resolve(guideDir);
+  assertNotFilesystemRoot(resolvedDocsImagesDir, "output directory");
+  assertNotFilesystemRoot(resolvedGuideDir, "guide directory");
+
+  const planned =
+    outputs ??
+    buildExpectedOutputs({
+      docsImagesDir: resolvedDocsImagesDir,
+      guideDir: resolvedGuideDir,
+    });
+  /** @type {string[]} */
+  const errors = [];
+
+  const docsDirState = inspectDirectoryChain(
+    resolvedDocsImagesDir,
+    resolvedDocsImagesDir,
+    displayRoot,
+  );
+  const guideNested =
+    resolvedGuideDir === resolvedDocsImagesDir ||
+    isNestedPath(resolvedDocsImagesDir, resolvedGuideDir);
+  const guideDirState =
+    guideNested && docsDirState.status === "invalid"
+      ? { status: "invalid", error: null }
+      : guideNested
+        ? inspectDirectoryChain(resolvedDocsImagesDir, resolvedGuideDir, displayRoot)
+        : inspectDirectoryChain(resolvedGuideDir, resolvedGuideDir, displayRoot);
+
+  if (docsDirState.error) errors.push(docsDirState.error);
+  if (guideDirState.error) errors.push(guideDirState.error);
+
+  for (const entry of planned.entries) {
+    const parentState = entry.kind === "guide" ? guideDirState : docsDirState;
+    if (parentState.status === "invalid") {
+      continue;
     }
-    console.error("Run `make svg-gen` to regenerate SVG assets.");
-    process.exit(1);
+    const rel = displayPath(entry.targetPath, displayRoot);
+    if (parentState.status === "missing") {
+      errors.push(`Missing generated SVG: ${rel}`);
+      continue;
+    }
+    const fileState = inspectPathNoFollow(entry.targetPath);
+    if (fileState.kind === "missing") {
+      errors.push(`Missing generated SVG: ${rel}`);
+      continue;
+    }
+    if (fileState.kind === "symlink") {
+      errors.push(`Symlink at generated SVG path: ${rel}`);
+      continue;
+    }
+    if (fileState.kind !== "file") {
+      errors.push(`Non-regular file at generated SVG path: ${rel}`);
+      continue;
+    }
+    let actualBuf;
+    try {
+      actualBuf = fs.readFileSync(entry.targetPath);
+    } catch (err) {
+      errors.push(`Cannot read generated SVG ${rel}: ${formatErrorMessage(err)}`);
+      continue;
+    }
+    const expectedBuf = Buffer.from(entry.svg, "utf8");
+    if (Buffer.compare(actualBuf, expectedBuf) !== 0) {
+      errors.push(`Out-of-sync generated SVG: ${rel}`);
+    }
   }
-  console.log(
-    `Verified ${outputs.length} handbook SVG diagrams and 2 README architecture SVGs are in sync.`,
-  );
-} else {
-  fs.mkdirSync(outDir, { recursive: true });
-  for (const [targetPath, svg] of allExpected) {
-    fs.writeFileSync(targetPath, svg, "utf8");
+
+  const expectedGuideNames = new Set(planned.guideOutputs.map(([filename]) => filename));
+  if (guideDirState.status === "dir") {
+    let dirEntries;
+    try {
+      dirEntries = fs
+        .readdirSync(resolvedGuideDir, { withFileTypes: true })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    } catch (err) {
+      errors.push(
+        `Cannot read guide output directory ${displayPath(resolvedGuideDir, displayRoot)}: ${formatErrorMessage(err)}`,
+      );
+      dirEntries = [];
+    }
+    const guideDisplay = displayPath(resolvedGuideDir, displayRoot);
+    for (const entry of dirEntries) {
+      if (expectedGuideNames.has(entry.name)) {
+        continue;
+      }
+      if (entry.isSymbolicLink()) {
+        errors.push(`Unexpected symlink in ${guideDisplay}/: ${entry.name}`);
+      } else if (entry.name.toLowerCase().endsWith(".svg")) {
+        errors.push(`Unexpected extra SVG in ${guideDisplay}/: ${entry.name}`);
+      }
+    }
   }
-  console.log(
-    `Generated ${outputs.length} handbook SVG diagrams under docs/images/guide/ and 2 README architecture SVGs under docs/images/.`,
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    guideCount: planned.guideOutputs.length,
+    readmeCount: planned.readmeOutputs.length,
+  };
+}
+
+/** Pre-flight validate target paths and write all generated SVGs atomically. */
+export function writeGeneratedSvgs({
+  docsImagesDir = DEFAULT_DOCS_IMAGES_DIR,
+  guideDir = path.join(path.resolve(docsImagesDir), "guide"),
+  displayRoot = repoRoot,
+  outputs,
+} = {}) {
+  const resolvedDocsImagesDir = path.resolve(docsImagesDir);
+  const resolvedGuideDir = path.resolve(guideDir);
+  assertNotFilesystemRoot(resolvedDocsImagesDir, "output directory");
+  assertNotFilesystemRoot(resolvedGuideDir, "guide directory");
+
+  const planned =
+    outputs ??
+    buildExpectedOutputs({
+      docsImagesDir: resolvedDocsImagesDir,
+      guideDir: resolvedGuideDir,
+    });
+
+  const docsDirState = inspectDirectoryChain(
+    resolvedDocsImagesDir,
+    resolvedDocsImagesDir,
+    displayRoot,
   );
+  if (docsDirState.error) {
+    throw new Error(`Refusing to write: ${docsDirState.error}`);
+  }
+  const guideNested =
+    resolvedGuideDir === resolvedDocsImagesDir ||
+    isNestedPath(resolvedDocsImagesDir, resolvedGuideDir);
+  const guideDirState = guideNested
+    ? inspectDirectoryChain(resolvedDocsImagesDir, resolvedGuideDir, displayRoot)
+    : inspectDirectoryChain(resolvedGuideDir, resolvedGuideDir, displayRoot);
+  if (guideDirState.error) {
+    throw new Error(`Refusing to write: ${guideDirState.error}`);
+  }
+
+  // Pre-flight inspect every planned file path before creating or modifying any files on disk.
+  for (const entry of planned.entries) {
+    const parentState = entry.kind === "guide" ? guideDirState : docsDirState;
+    if (parentState.status === "missing") {
+      continue;
+    }
+    const fileState = inspectPathNoFollow(entry.targetPath);
+    const rel = displayPath(entry.targetPath, displayRoot);
+    if (fileState.kind === "symlink") {
+      throw new Error(`Refusing to write through symlink: ${rel}`);
+    }
+    if (fileState.kind === "dir" || fileState.kind === "other") {
+      throw new Error(`Refusing to overwrite non-regular file: ${rel}`);
+    }
+    if (fileState.kind === "error") {
+      throw new Error(`Cannot inspect target SVG ${rel}: ${formatErrorMessage(fileState.error)}`);
+    }
+  }
+
+  fs.mkdirSync(resolvedDocsImagesDir, { recursive: true });
+  fs.mkdirSync(resolvedGuideDir, { recursive: true });
+  for (const entry of planned.entries) {
+    writeFileAtomically(entry.targetPath, entry.svg);
+  }
+
+  return {
+    ok: true,
+    errors: [],
+    guideCount: planned.guideOutputs.length,
+    readmeCount: planned.readmeOutputs.length,
+  };
+}
+
+/** Parse CLI flags accepted by `tools/generate_guide_svgs.mjs`. */
+export function parseCliArgs(argv) {
+  let check = false;
+  let help = false;
+  /** @type {string[]} */
+  const unknownArgs = [];
+
+  for (const arg of argv) {
+    if (arg === "--check") {
+      check = true;
+    } else if (arg === "--help" || arg === "-h") {
+      help = true;
+    } else {
+      unknownArgs.push(arg);
+    }
+  }
+
+  return { check, help, unknownArgs };
+}
+
+export function runGuideSvgGenerator({
+  check = false,
+  docsImagesDir = DEFAULT_DOCS_IMAGES_DIR,
+  guideDir = path.join(path.resolve(docsImagesDir), "guide"),
+  displayRoot = repoRoot,
+  log = console.log,
+  error = console.error,
+} = {}) {
+  const resolvedDocsImagesDir = path.resolve(docsImagesDir);
+  const resolvedGuideDir = path.resolve(guideDir);
+  const outputs = buildExpectedOutputs({
+    docsImagesDir: resolvedDocsImagesDir,
+    guideDir: resolvedGuideDir,
+  });
+
+  if (check) {
+    const result = checkGeneratedSvgs({
+      docsImagesDir: resolvedDocsImagesDir,
+      guideDir: resolvedGuideDir,
+      displayRoot,
+      outputs,
+    });
+    if (!result.ok) {
+      for (const err of result.errors) {
+        error(`ERROR: ${err}`);
+      }
+      error("Run `make svg-gen` to regenerate SVG assets.");
+      return result;
+    }
+    log(
+      `Verified ${result.guideCount} handbook SVG diagrams and ${result.readmeCount} README architecture SVGs are in sync.`,
+    );
+    return result;
+  }
+
+  const result = writeGeneratedSvgs({
+    docsImagesDir: resolvedDocsImagesDir,
+    guideDir: resolvedGuideDir,
+    displayRoot,
+    outputs,
+  });
+  log(
+    `Generated ${result.guideCount} handbook SVG diagrams under ${displayPath(resolvedGuideDir, displayRoot)}/ and ${result.readmeCount} README architecture SVGs under ${displayPath(resolvedDocsImagesDir, displayRoot)}/.`,
+  );
+  return result;
+}
+
+function _isDirectExecution() {
+  if (!process.argv[1]) return false;
+  const resolved = path.resolve(process.argv[1]);
+  let canonical = resolved;
+  try {
+    // Resolve symlinks (e.g. /tmp -> /private/tmp on macOS) to match Node's canonical import.meta.url.
+    canonical = fs.realpathSync(resolved);
+  } catch {
+    // Fall back to lexical resolution when argv[1] does not refer to an on-disk path.
+  }
+  return import.meta.url === pathToFileURL(canonical).href;
+}
+
+// Only auto-run when invoked as CLI; unit tests import functions directly.
+if (_isDirectExecution()) {
+  const { check, help, unknownArgs } = parseCliArgs(process.argv.slice(2));
+  if (unknownArgs.length > 0) {
+    console.error(`ERROR: Unknown argument(s): ${unknownArgs.join(", ")}\n${USAGE}`);
+    process.exitCode = 2;
+  } else if (help) {
+    console.log(USAGE);
+  } else {
+    try {
+      const result = runGuideSvgGenerator({ check });
+      if (!result.ok) {
+        process.exitCode = 1;
+      }
+    } catch (err) {
+      console.error(`ERROR: ${formatErrorMessage(err)}`);
+      process.exitCode = 1;
+    }
+  }
 }

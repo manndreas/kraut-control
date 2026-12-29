@@ -14,14 +14,20 @@ concurrency:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 env:
   # Home Assistant's test helpers dictate the minimum Python version.
   PYTHON_VERSION: "3.14"
+  NODE_VERSION: "26"
 
 jobs:
   changes:
     name: Detect Changes & Hygiene
     runs-on: ubuntu-slim
+    timeout-minutes: 10
     outputs:
       ha_meta: ${{ steps.filter.outputs.ha_meta }}
       python: ${{ steps.filter.outputs.python }}
@@ -53,6 +59,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ha_meta == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
@@ -68,6 +75,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.ha_meta == 'true' && !github.event.repository.private }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
@@ -85,6 +93,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
 
     steps:
       - name: Check out repository
@@ -99,11 +108,27 @@ jobs:
 
       - name: Install ruff from pyproject.toml pin
         run: |
-          RUFF_SPEC="$(python -c "import tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['dependency-groups']['dev']; print(next(d for d in deps if d.startswith('ruff==')))")"
+          set -euo pipefail
+          RUFF_SPEC="$(python - <<'PY'
+          import re
+          import sys
+          import tomllib
+
+          with open("pyproject.toml", "rb") as fh:
+              deps = tomllib.load(fh)["dependency-groups"]["dev"]
+          matches = [d for d in deps if isinstance(d, str) and d.startswith("ruff==")]
+          if len(matches) != 1 or not re.fullmatch(r"ruff==[0-9A-Za-z._+-]+", matches[0]):
+              sys.exit(
+                  f"Expected a single pinned ruff==<version> spec in pyproject.toml, got: {matches!r}"
+              )
+          print(matches[0])
+          PY
+          )"
           python -m pip install --disable-pip-version-check --no-deps "${RUFF_SPEC}"
 
       - name: Run Ruff
         run: |
+          set -euo pipefail
           ruff format --check custom_components tests tools
           ruff check custom_components tests tools
 
@@ -112,6 +137,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docs == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
@@ -128,7 +154,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
+          node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
 
       - name: Install frontend dependencies
@@ -179,6 +205,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.frontend_browser == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 20
 
     steps:
       - name: Check out repository
@@ -189,7 +216,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "26"
+          node-version: ${{ env.NODE_VERSION }}
           cache: "npm"
 
       - name: Install frontend dependencies
@@ -197,7 +224,24 @@ jobs:
 
       - name: Resolve Playwright version
         id: pw-ver
-        run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" >> "${GITHUB_OUTPUT}"
+        run: |
+          set -euo pipefail
+          PW_VERSION="$(node --input-type=module - <<'NODE'
+          import fs from "node:fs";
+          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+          const pkg = lock.packages?.["node_modules/playwright"];
+          const version = typeof pkg?.version === "string" ? pkg.version.trim() : "";
+          if (!/^[0-9][0-9A-Za-z._+-]*$/.test(version)) {
+            console.error(
+              "Could not resolve valid Playwright version from package-lock.json:",
+              pkg?.version,
+            );
+            process.exit(1);
+          }
+          process.stdout.write(version);
+          NODE
+          )"
+          printf 'version=%s\n' "${PW_VERSION}" >> "${GITHUB_OUTPUT}"
 
       - name: Cache Playwright Chromium headless shell
         id: playwright-cache
@@ -207,8 +251,8 @@ jobs:
           key: ${{ runner.os }}-playwright-shell-${{ steps.pw-ver.outputs.version }}
 
       - name: Install Playwright Chromium headless shell
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --only-shell chromium
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: ./node_modules/.bin/playwright install --only-shell chromium
 
       - name: Run real-Chromium Vitest Browser Mode suite
         run: npm run test:browser
@@ -218,6 +262,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.python == 'true' || needs.changes.outputs.docs_only_py == 'true' }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
 
     steps:
       - name: Check out repository
@@ -272,22 +317,85 @@ jobs:
       - frontend-browser
       - pytest
     runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
 
     steps:
       - name: Verify all required CI checks passed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
-          echo "${NEEDS_JSON}" | python3 -c "
-          import json, sys
-          needs = json.load(sys.stdin)
-          failed = False
-          for name, data in needs.items():
-              result = data['result']
-              print(f'{name}: {result}')
-              if name == 'changes':
-                  failed |= result != 'success'
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          expected_jobs = (
+              "changes",
+              "hassfest",
+              "marketplace",
+              "ruff",
+              "frontend-js",
+              "frontend-browser",
+              "pytest",
+          )
+          expected_flags = (
+              "ha_meta",
+              "python",
+              "docs_only_py",
+              "frontend",
+              "frontend_browser",
+              "docs",
+          )
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          if not isinstance(needs, dict):
+              sys.exit("Unexpected NEEDS_JSON payload; expected JSON object.")
+
+          problems: list[str] = []
+          missing = [name for name in expected_jobs if name not in needs]
+          if missing:
+              problems.append(f"missing jobs: {', '.join(missing)}")
+
+          required_jobs: set[str] = {"changes"}
+          changes_data = needs.get("changes")
+          if isinstance(changes_data, dict) and changes_data.get("result") == "success":
+              outputs = changes_data.get("outputs")
+              if not isinstance(outputs, dict):
+                  problems.append("changes outputs missing")
               else:
-                  failed |= result not in ('success', 'skipped')
-          sys.exit(1 if failed else 0)
-          "
+                  bad_flags = [
+                      flag for flag in expected_flags if outputs.get(flag) not in ("true", "false")
+                  ]
+                  if bad_flags:
+                      problems.append(f"invalid changes outputs: {', '.join(bad_flags)}")
+                  else:
+                      is_private = os.environ.get("REPO_PRIVATE", "").lower() == "true"
+                      if outputs["ha_meta"] == "true":
+                          required_jobs.add("hassfest")
+                          if not is_private:
+                              required_jobs.add("marketplace")
+                      if outputs["python"] == "true":
+                          required_jobs.add("ruff")
+                          required_jobs.add("pytest")
+                      if outputs["docs_only_py"] == "true":
+                          required_jobs.add("pytest")
+                      if outputs["frontend"] == "true" or outputs["docs"] == "true":
+                          required_jobs.add("frontend-js")
+                      if outputs["frontend_browser"] == "true":
+                          required_jobs.add("frontend-browser")
+
+          for name, data in needs.items():
+              result = data.get("result") if isinstance(data, dict) else None
+              print(f"{name}: {result}")
+              if name in required_jobs:
+                  if result != "success":
+                      problems.append(f"{name}={result}")
+              elif result not in ("success", "skipped"):
+                  problems.append(f"{name}={result}")
+
+          if problems:
+              print(f"::error::CI Gate failed ({'; '.join(problems)})")
+              sys.exit(1)
+          PY

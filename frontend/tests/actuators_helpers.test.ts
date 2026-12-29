@@ -3,6 +3,7 @@ import {
   formatDeviceStatusDisplay,
   formatRemainingUntil,
   groupActuatorDevices,
+  isFaultDevice,
   quantizeSensorState,
   resolveDeviceEntityId,
   roleAccentColor,
@@ -37,6 +38,7 @@ describe("actuators/helpers", () => {
     ["2026-06-14T12:00:00.000Z", "en", undefined, null],
     ["2026-06-14T12:00:30.000Z", "en", undefined, "1 min"],
     ["2026-06-14T12:00:30.000Z", "en", "< 1 min", "< 1 min"],
+    ["2026-06-14T12:01:00.000Z", "en", "< 1 min", "1 min"],
     ["2026-06-14T12:18:00.000Z", "en", undefined, "18 min"],
     ["2026-06-14T14:00:00.000Z", "en", undefined, "2 h"],
     ["2026-06-14T13:42:00.000Z", "en", undefined, "1 h 42 min"],
@@ -73,12 +75,29 @@ describe("actuators/helpers", () => {
 
   it.each([
     [
-      "unavailable suppresses target and hint",
+      "unavailable flag suppresses target and hint",
       {
         is_unavailable: true,
         actual_label: "Unavailable",
         target_label: "80%",
         target_hint: "Ramp",
+      },
+      {
+        primary: "Unavailable",
+        target: null,
+        hint: null,
+        diverging: false,
+        divergenceKind: "none",
+      },
+    ],
+    [
+      "unavailable control_state suppresses target and hint",
+      {
+        is_unavailable: false,
+        control_state: "unavailable" as const,
+        actual_label: "Unavailable",
+        target_label: "On",
+        target_hint: "Cooling",
       },
       {
         primary: "Unavailable",
@@ -115,14 +134,58 @@ describe("actuators/helpers", () => {
       { primary: "20%", target: "50%", hint: null, diverging: true, divergenceKind: "held" },
     ],
     [
-      "fault divergence on mode_conflict",
+      "held divergence when excluded flag is set",
       {
         actual_label: "20%",
         target_label: "50%",
         is_converged: false,
+        excluded: true,
+        control_state: "active" as const,
+      },
+      { primary: "20%", target: "50%", hint: null, diverging: true, divergenceKind: "held" },
+    ],
+    [
+      "advisory divergence on advisor control_state",
+      {
+        actual_label: "20%",
+        target_label: "60%",
+        is_converged: false,
+        control_state: "advisor" as const,
+      },
+      { primary: "20%", target: "60%", hint: null, diverging: true, divergenceKind: "advisory" },
+    ],
+    [
+      "advisory divergence on standby control_state",
+      {
+        actual_label: "On",
+        target_label: "Off",
+        is_converged: false,
+        control_state: "standby" as const,
+      },
+      { primary: "On", target: "Off", hint: null, diverging: true, divergenceKind: "advisory" },
+    ],
+    [
+      "fault divergence on mode_conflict takes precedence over excluded",
+      {
+        actual_label: "20%",
+        target_label: "50%",
+        is_converged: false,
+        excluded: true,
         control_state: "mode_conflict" as const,
       },
       { primary: "20%", target: "50%", hint: null, diverging: true, divergenceKind: "fault" },
+    ],
+    [
+      "has_command=false suppresses differing target while keeping active hint",
+      {
+        actual_is_on: true,
+        has_command: false,
+        actual_label: "40%",
+        target_label: "80%",
+        is_converged: false,
+        target_hint: "Monitor",
+      },
+      { primary: "40%", target: null, hint: "Monitor", diverging: false, divergenceKind: "none" },
     ],
     [
       "implicit divergence when is_converged is omitted",
@@ -171,87 +234,277 @@ describe("actuators/helpers", () => {
     expect(formatDeviceStatusDisplay(makeDevice(overrides))).toEqual(expected);
   });
 
+  it("classifies unavailable and mode_conflict devices as faults and normal states as non-faults", () => {
+    expect(isFaultDevice(makeDevice({ is_unavailable: true, control_state: "active" }))).toBe(true);
+    expect(isFaultDevice(makeDevice({ is_unavailable: false, control_state: "unavailable" }))).toBe(
+      true,
+    );
+    expect(
+      isFaultDevice(makeDevice({ is_unavailable: false, control_state: "mode_conflict" })),
+    ).toBe(true);
+
+    for (const controlState of [
+      "active",
+      "excluded",
+      "manual_hold",
+      "advisor",
+      "standby",
+    ] as const) {
+      expect(
+        isFaultDevice(makeDevice({ is_unavailable: false, control_state: controlState })),
+      ).toBe(false);
+    }
+  });
+
   it("groups devices by scope and role with shared reason/priority detection", () => {
     expect(groupActuatorDevices([])).toEqual([]);
 
-    const singleScope = groupActuatorDevices([
-      makeDevice({
-        actuator_id: "fan.circ_1",
-        role: "circulation_fan",
-        role_label: "Circulation",
-        reason_label: "Airflow",
-        priority: "P3",
-      }),
-      makeDevice({
-        actuator_id: "fan.circ_2",
-        role: "circulation_fan",
-        role_label: "Circulation",
-        reason_label: "Airflow",
-        priority: "P3",
-      }),
-      makeDevice({
-        actuator_id: "light.main",
-        role: "grow_light",
-        role_label: "Grow Light",
-      }),
-    ]);
-
-    expect(singleScope).toHaveLength(1);
-    expect(singleScope[0].showHeading).toBe(false);
-    expect(singleScope[0].items).toHaveLength(2);
-    expect(singleScope[0].items[0]).toMatchObject({
-      kind: "group",
+    const circ1 = makeDevice({
+      actuator_id: "fan.circ_1",
       role: "circulation_fan",
-      roleLabel: "Circulation",
-      sharedReason: "Airflow",
-      sharedPriority: "P3",
+      role_label: "Circulation",
+      icon: "mdi:fan",
+      reason_label: "Airflow",
+      priority: "P3",
     });
-    expect(singleScope[0].items[1].kind).toBe("single");
+    const circ2 = makeDevice({
+      actuator_id: "fan.circ_2",
+      role: "circulation_fan",
+      role_label: "Circulation",
+      icon: "mdi:fan",
+      reason_label: "Airflow",
+      priority: "P3",
+    });
+    const lightMain = makeDevice({
+      actuator_id: "light.main",
+      role: "grow_light",
+      role_label: "Grow Light",
+    });
 
-    // Multi-scope enables headings; empty scope/role fall back to "tent"/role; mixed reasons clear
-    const multiScope = groupActuatorDevices([
-      makeDevice({
-        actuator_id: "switch.a",
-        scope: "" as ActuatorOverviewDevice["scope"],
-        scope_label: "",
-        role: "",
-        role_label: "",
-      }),
-      makeDevice({
-        actuator_id: "fan.lr_1",
-        scope: "lung_room",
-        scope_label: "Lung Room",
-        role: "dehumidifier",
-        role_label: "",
-        reason_label: "RH high",
-        priority: "P1",
-      }),
-      makeDevice({
-        actuator_id: "fan.lr_2",
-        scope: "lung_room",
-        scope_label: "Lung Room",
-        role: "dehumidifier",
-        role_label: "",
-        reason_label: "Standby",
-        priority: "P4",
-      }),
+    const singleScope = groupActuatorDevices([circ1, circ2, lightMain]);
+    expect(singleScope).toEqual([
+      {
+        scope: "tent",
+        scopeLabel: "Tent",
+        showHeading: false,
+        items: [
+          {
+            kind: "group",
+            role: "circulation_fan",
+            roleLabel: "Circulation",
+            icon: "mdi:fan",
+            devices: [circ1, circ2],
+            sharedReason: "Airflow",
+            sharedPriority: "P3",
+          },
+          {
+            kind: "single",
+            device: lightMain,
+          },
+        ],
+      },
     ]);
 
-    expect(multiScope).toHaveLength(2);
-    expect(multiScope[0].showHeading).toBe(true);
-    expect(multiScope[0].scope).toBe("tent");
-    expect(multiScope[0].scopeLabel).toBe("tent");
-    expect(multiScope[1].scope).toBe("lung_room");
-    expect(multiScope[1].items[0]).toMatchObject({
-      kind: "group",
-      role: "dehumidifier",
-      roleLabel: "dehumidifier",
-      sharedReason: null,
-      sharedPriority: null,
+    // Multi-scope enables headings; empty scope/role fall back to "tent"/actuator_id; mixed reasons clear
+    const blankA = makeDevice({
+      actuator_id: "switch.a",
+      scope: "" as ActuatorOverviewDevice["scope"],
+      scope_label: "",
+      role: "",
+      role_label: "",
     });
+    const blankB = makeDevice({
+      actuator_id: "switch.b",
+      scope: "" as ActuatorOverviewDevice["scope"],
+      scope_label: "",
+      role: "",
+      role_label: "",
+    });
+    const lr1 = makeDevice({
+      actuator_id: "fan.lr_1",
+      scope: "lung_room",
+      scope_label: "Lung Room",
+      role: "dehumidifier",
+      role_label: "",
+      icon: "mdi:air-humidifier-off",
+      reason_label: "RH high",
+      priority: "P1",
+    });
+    const lr2 = makeDevice({
+      actuator_id: "fan.lr_2",
+      scope: "lung_room",
+      scope_label: "Lung Room",
+      role: "dehumidifier",
+      role_label: "",
+      icon: "mdi:air-humidifier-off",
+      reason_label: "Standby",
+      priority: "P4",
+    });
+
+    const multiScope = groupActuatorDevices([blankA, blankB, lr1, lr2]);
+    expect(multiScope).toEqual([
+      {
+        scope: "tent",
+        scopeLabel: "tent",
+        showHeading: true,
+        items: [
+          { kind: "single", device: blankA },
+          { kind: "single", device: blankB },
+        ],
+      },
+      {
+        scope: "lung_room",
+        scopeLabel: "Lung Room",
+        showHeading: true,
+        items: [
+          {
+            kind: "group",
+            role: "dehumidifier",
+            roleLabel: "dehumidifier",
+            icon: "mdi:air-humidifier-off",
+            devices: [lr1, lr2],
+            sharedReason: null,
+            sharedPriority: null,
+          },
+        ],
+      },
+    ]);
   });
 
-  it("suppresses alarming priority badges for idle off devices while keeping active guards", () => {
+  it("clears group sharedPriority when any member's priority badge is suppressed", () => {
+    const activeFan = makeDevice({
+      actuator_id: "fan.exhaust_1",
+      role: "exhaust_fan",
+      role_label: "Exhaust",
+      actual_is_on: true,
+      target_turn_on: true,
+      priority: "P1",
+      reason_key: "mold_guard_purge",
+      reason_label: "Mold guard",
+    });
+    const idleFan = makeDevice({
+      actuator_id: "fan.exhaust_2",
+      role: "exhaust_fan",
+      role_label: "Exhaust",
+      actual_is_on: false,
+      target_turn_on: false,
+      priority: "P1",
+      reason_key: "idle",
+      reason_label: "Mold guard",
+    });
+
+    const mixedSections = groupActuatorDevices([activeFan, idleFan]);
+    expect(mixedSections).toEqual([
+      {
+        scope: "tent",
+        scopeLabel: "Tent",
+        showHeading: false,
+        items: [
+          {
+            kind: "group",
+            role: "exhaust_fan",
+            roleLabel: "Exhaust",
+            icon: "mdi:fan",
+            devices: [activeFan, idleFan],
+            sharedReason: "Mold guard",
+            sharedPriority: null,
+          },
+        ],
+      },
+    ]);
+
+    const idleFan2 = makeDevice({
+      actuator_id: "fan.exhaust_3",
+      role: "exhaust_fan",
+      role_label: "Exhaust",
+      actual_is_on: false,
+      target_turn_on: false,
+      priority: "P1",
+      reason_key: "idle",
+      reason_label: "Idle",
+    });
+    const idleBothSections = groupActuatorDevices([idleFan, idleFan2]);
+    expect(idleBothSections).toEqual([
+      {
+        scope: "tent",
+        scopeLabel: "Tent",
+        showHeading: false,
+        items: [
+          {
+            kind: "group",
+            role: "exhaust_fan",
+            roleLabel: "Exhaust",
+            icon: "mdi:fan",
+            devices: [idleFan, idleFan2],
+            sharedReason: null,
+            sharedPriority: null,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps distinct irrigation zones in separate sections while grouping devices in the same zone", () => {
+    const motherPump1 = makeDevice({
+      actuator_id: "switch.pump_1",
+      scope: "irrigation",
+      scope_label: "Mother Zone",
+      role: "irrigation_valve",
+      role_label: "Irrigation",
+    });
+    const motherPump2 = makeDevice({
+      actuator_id: "switch.pump_2",
+      scope: "irrigation",
+      scope_label: "Mother Zone",
+      role: "irrigation_valve",
+      role_label: "Irrigation",
+    });
+    const seedlingPump = makeDevice({
+      actuator_id: "switch.pump_3",
+      scope: "irrigation",
+      scope_label: "Seedling Zone",
+      role: "irrigation_valve",
+      role_label: "Irrigation",
+    });
+
+    const singleZone = groupActuatorDevices([motherPump1, motherPump2]);
+    expect(singleZone).toEqual([
+      {
+        scope: "irrigation",
+        scopeLabel: "Mother Zone",
+        showHeading: false,
+        items: [
+          {
+            kind: "group",
+            role: "irrigation_valve",
+            roleLabel: "Irrigation",
+            icon: "mdi:fan",
+            devices: [motherPump1, motherPump2],
+            sharedReason: "High VPD",
+            sharedPriority: "P2",
+          },
+        ],
+      },
+    ]);
+
+    const multiZone = groupActuatorDevices([motherPump1, seedlingPump]);
+    expect(multiZone).toEqual([
+      {
+        scope: "irrigation",
+        scopeLabel: "Mother Zone",
+        showHeading: true,
+        items: [{ kind: "single", device: motherPump1 }],
+      },
+      {
+        scope: "irrigation",
+        scopeLabel: "Seedling Zone",
+        showHeading: true,
+        items: [{ kind: "single", device: seedlingPump }],
+      },
+    ]);
+  });
+
+  it("suppresses alarming priority badges for idle off devices while keeping active, fault, and held guards", () => {
     // Inactive humidifier sitting idle should not flash red P1 from global arbiter
     expect(
       shouldShowPriorityBadge(
@@ -288,7 +541,30 @@ describe("actuators/helpers", () => {
         }),
       ),
     ).toBe(true);
-    // Excluded/faulted/manual-hold device keeps badge
+    // Faulted off/idle devices (unavailable or mode_conflict) still surface their badge
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: false,
+          target_turn_on: false,
+          priority: "P1",
+          reason_key: "idle",
+          is_unavailable: true,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowPriorityBadge(
+        makeDevice({
+          actual_is_on: false,
+          target_turn_on: false,
+          priority: "P1",
+          reason_key: "idle",
+          control_state: "mode_conflict",
+        }),
+      ),
+    ).toBe(true);
+    // Excluded/manual-hold device keeps badge
     expect(
       shouldShowPriorityBadge(
         makeDevice({
@@ -302,8 +578,12 @@ describe("actuators/helpers", () => {
     ).toBe(true);
     // Null priority never renders a badge
     expect(shouldShowPriorityBadge(makeDevice({ priority: null }))).toBe(false);
-    // Backend idle/calm reasons (pulse_complete, target_vwc_reached, shading_open, :detail suffixes)
+    // Backend idle/calm reasons (including :detail suffixes) suppress badges when off
     for (const reason of [
+      "optimal",
+      "standby",
+      "standby_monitoring",
+      "dark_period",
       "pulse_complete",
       "target_vwc_reached",
       "shading_open",
@@ -325,7 +605,7 @@ describe("actuators/helpers", () => {
     }
   });
 
-  it("strips role prefixes, resolves entity IDs, quantizes sensor states, and handles advisory/multi-zone states", () => {
+  it("strips role prefixes and resolves device entity IDs", () => {
     expect(stripActuatorRolePrefix("cooler:climate.tent_ac")).toBe("climate.tent_ac");
     expect(stripActuatorRolePrefix("fan.exhaust_1")).toBe("fan.exhaust_1");
     expect(stripActuatorRolePrefix("invalid:nodot")).toBe("invalid:nodot");
@@ -340,68 +620,14 @@ describe("actuators/helpers", () => {
         makeDevice({ actuator_id: "cooler:climate.tent_ac", entity_id: "climate.tent_ac" }),
       ),
     ).toBe("climate.tent_ac");
+  });
 
+  it("quantizes climate probe sensor states to displayed precision", () => {
     expect(quantizeSensorState("24.14", "temp")).toBe("24.1");
     expect(quantizeSensorState("24.16", "temp")).toBe("24.2");
     expect(quantizeSensorState("54.4", "rh")).toBe("54");
     expect(quantizeSensorState("54.6", "rh")).toBe("55");
     expect(quantizeSensorState("unavailable", "temp")).toBe("unavailable");
     expect(quantizeSensorState(undefined, "rh")).toBe("");
-
-    // Advisor and standby divergence renders as advisory rather than active ramping
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_label: "20%",
-          target_label: "60%",
-          is_converged: false,
-          control_state: "advisor",
-        }),
-      ),
-    ).toMatchObject({ diverging: true, divergenceKind: "advisory" });
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          actual_label: "On",
-          target_label: "Off",
-          is_converged: false,
-          control_state: "standby",
-        }),
-      ),
-    ).toMatchObject({ diverging: true, divergenceKind: "advisory" });
-    expect(
-      formatDeviceStatusDisplay(
-        makeDevice({
-          is_unavailable: false,
-          control_state: "unavailable",
-          actual_label: "Unavailable",
-          target_label: "On",
-        }),
-      ),
-    ).toMatchObject({ diverging: false, divergenceKind: "none" });
-
-    // Distinct irrigation zones keep their own headings instead of collapsing under Zone 1
-    const multiIrr = groupActuatorDevices([
-      makeDevice({
-        actuator_id: "switch.pump_1",
-        scope: "irrigation",
-        scope_label: "Mother Zone",
-        role: "irrigation_valve",
-        role_label: "Irrigation",
-      }),
-      makeDevice({
-        actuator_id: "switch.pump_2",
-        scope: "irrigation",
-        scope_label: "Seedling Zone",
-        role: "irrigation_valve",
-        role_label: "Irrigation",
-      }),
-    ]);
-    expect(multiIrr).toHaveLength(2);
-    expect(multiIrr[0].showHeading).toBe(true);
-    expect(multiIrr[0].scope).toBe("irrigation");
-    expect(multiIrr[0].scopeLabel).toBe("Mother Zone");
-    expect(multiIrr[1].scope).toBe("irrigation");
-    expect(multiIrr[1].scopeLabel).toBe("Seedling Zone");
   });
 });

@@ -90,7 +90,7 @@ photos/<run_slug>/<camera_slug>/<file>.jpg  # multi-camera run (camera captures)
 | `statistics_available` | `boolean` | Yes | `true` when Home Assistant Recorder Long-Term Statistics returned data for at least one selected run. |
 | `statistics_source` | `"recorder_lts"` | No | Single source of truth for exported climate time series (Home Assistant Recorder Long-Term Statistics; never mixed with 10-day raw state history). |
 | `statistics_resolution` | `"day" \| "hour"` | No | Granularity used for Recorder queries (`"day"` default in `export_run_data`, `"hour"` default in ZIP bundles). |
-| `statistics_warning` | `string \| null` | No | Honest coverage note emitted when Recorder is unavailable, no sensors exist, configured sensors are missing from Recorder, or average coverage is `< 50%` across the run window. Omitted when no warning applies. |
+| `statistics_warning` | `string \| null` | No | Honest coverage note emitted when Recorder is unavailable, no sensors exist, Recorder returned no rows for the run window, configured sensors are missing from Recorder, or average coverage is `< 50%` across the run window. Omitted when no warning applies. |
 | `setup_advisor` | `ExportSetupAdvisor` | No | Hardware capability matrix (`T0`–`T4`) and warmup-gated upgrade advice (omitted when `include_setup_advisor=False`). |
 | `runs` | `ExportRun[]` | Yes | One or more selected active/archived grow runs. |
 
@@ -188,16 +188,19 @@ via `kraut_control.export_run_data` or the Journal export drawer checkbox):
   growbox's local timezone, `lights_on_time`, `genetics_type` (including
   `autoflower_hours_on`), and historical `phase_history` (including custom
   phase-recipe photoperiods) via `engine/climate_series.py`.
-  `day_night_daily[]` provides per-local-date `day` / `night`
-  `ExportPeriodAggregate` objects (`min`, `mean`, `max`, `samples`).
+  `day_night_daily[]` provides per-local-date (`date`) optional `day` / `night`
+  `ExportPeriodAggregate | null` objects (`min`, `mean`, `max`, `samples`).
   `day_night_summary` reports run-wide `day_min` / `day_mean` / `day_max` /
   `day_samples`, `night_min` / `night_mean` / `night_max` / `night_samples`,
   and `day_night_delta` (`day_mean - night_mean`).
 - **Tabular CSV (`climate.csv` inside ZIP bundles):** Tidy UTF-8 CSV (`\n` line
-  endings, spreadsheet formula-injection triggers escaped) with header
+  endings) with header
   `timestamp_utc,local_date,period,metric,unit,min,mean,max,change` sorted
-  chronologically (`climate.csv` for single-run ZIPs; `<run_slug>/climate.csv`
-  for multi-run `all` ZIPs). Omitted when hourly statistics are disabled or
+  chronologically by `timestamp_utc`, then `metric` (`climate.csv` for
+  single-run ZIPs; `<run_slug>/climate.csv` for multi-run `all` ZIPs). Text
+  cells matching OWASP spreadsheet formula-injection triggers (leading `=`,
+  `+`, `-`, `@`, tab/CR/LF, or leading whitespace before `=`, `+`, `-`, `@`)
+  are prefixed with `'`. Omitted when hourly statistics are disabled or
   unavailable.
 
 ### Markdown Report (`report.md`) Structure
@@ -219,9 +222,9 @@ containing per growbox:
      percentages, followed by `#### Day vs. Night Climate Summary` when hourly
      day/night summaries are present.
    - Optional `#### Notes`, `#### Grow Journal (<N>)` (with `[AI-generated]`
-     provenance and quoted `body` on AI entries, `[Trichomes: ...]` badges,
-     climate context, and photo links), `#### Timelapse`, and
-     `#### Grow Photos (<N>)`.
+     badge and provenance line on AI entries, quoted `body` when present,
+     `[Trichomes: ...]` badges, climate context, and photo links),
+     `#### Timelapse`, and `#### Grow Photos (<N>)`.
 3. `### Setup Capabilities & Hardware Recommendations` (when `setup_advisor` is
    present), with the capability table and either `#### Recommendations for Next Run`
    or a no-upgrade-needed summary once warmup is complete.
@@ -394,20 +397,33 @@ containing per growbox:
   Home Assistant Long-Term Statistics rather than dumping raw state history
   rows.
 - **External AI privacy boundary:** When `kraut_control.analyze_growbox`
-  builds statistics context via `build_ai_export_view`, it projects strictly
-  through the allowlist types (`AiExportGrowbox`, `AiExportRunBase`,
-  `AiExportRunEnergy`, `AiExportMetricStatistics`) in `runs/export_schema.py`.
-  Internal identifiers, disk paths, and bulky series (`entry_id`, `$schema`,
-  `statistics.<metric>.entity_id`, `hourly`, `day_night_daily`, `export_path`,
-  `notes`, `snapshots`, `timelapse_paths`, `role_energy_kwh`, and
-  `expected_harvest_day`) are never included in the AI export view. Hardware
-  capabilities, energy/tariff figures, Lung Room data, irrigation metrics,
-  lights-on camera frames, and recent grower journal notes are only included
-  when explicitly opted in via their dedicated `include_sections` entries.
-  Journal entries carrying `ai_metadata` provenance (rendered with
-  `[AI-generated]` in Markdown reports) and empty photo- or phase-only entries
-  are excluded from the `journal` AI context section by default (which is also
-  capped at the 12 most recent notes) to prevent AI feedback loops.
+  builds statistics context via `build_ai_export_view`
+  (`runs/export/ai_view.py`), it projects strictly through the allowlist types
+  (`AiExportPayload`, `AiExportGrowbox`, `AiExportRun`, `AiExportRunBase`,
+  `AiExportRunEnergy`, `AiExportMetricStatistics`) in `runs/export_schema.py`
+  plus explicit nested key allowlists for `phase_history`, `daily`, and
+  `day_night_summary`. Internal identifiers, tariffs, disk paths, free-form
+  notes/media, and bulky series (such as `entry_id`, `$schema`,
+  `statistics.<metric>.entity_id`, `hourly`, `day_night_daily`,
+  `electricity_price_per_kwh`, `export_path`, `notes`, `journal`,
+  `snapshots`, `timelapse_paths`, `role_energy_kwh`, and
+  `expected_harvest_day`) are never projected into the AI export view. Within
+  that view, energy fields (`AiExportRunEnergy`,
+  `phase_history[*].energy_kwh`, and `statistics.run_energy`), Lung Room
+  metrics (`lung_room_*`), and irrigation metrics (`soil_moisture_*`) are
+  gated strictly on the `energy`, `lung_room`, and `irrigation` sections — so
+  omitting them from `include_sections` keeps their data out of the
+  statistics summary as well. Hardware capabilities (`hardware`), live
+  energy/tariff figures (`energy`), Lung Room context (`lung_room`),
+  irrigation context (`irrigation`), lights-on camera frames (`camera`), and
+  recent grower journal notes (`journal`) are likewise controlled by their
+  dedicated `include_sections` entries (omitting `include_sections` includes
+  all available sections on turn 1, whereas follow-up turns omit `camera` by
+  default and dark periods always block tent cameras). Journal entries
+  carrying `ai_metadata` provenance (rendered with `[AI-generated]` in
+  Markdown reports) and empty photo- or phase-only entries are excluded from
+  the `journal` AI context section by default (which is also capped at the 12
+  most recent notes) to prevent AI feedback loops.
 
 ## Versioning & Compatibility Policy
 

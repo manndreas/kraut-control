@@ -51,12 +51,12 @@ __all__ = (
     "GROWBOX_BINARY_SENSOR_DESCRIPTIONS",
     "IRRIGATION_LOCKOUT_DESCRIPTION",
     "IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION",
+    "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
+    "PARALLEL_UPDATES",
     "KrautControlBinarySensor",
     "KrautControlBinarySensorDescription",
     "KrautControlSubentryBinarySensor",
     "KrautControlSubentryBinarySensorDescription",
-    "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
-    "PARALLEL_UPDATES",
     "async_setup_entry",
 )
 

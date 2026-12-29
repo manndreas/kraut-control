@@ -12,7 +12,7 @@ into safe, deterministic actuator commands on every controller tick.
   [AGENTS.md](../../AGENTS.md).
 
 All constants and thresholds below were verified directly against `const.py`,
-`engine/`, `coordinator/`, and `adapters/`.
+`engine/`, `coordinator/`, `lung_room.py`, and `adapters/`.
 
 ## Modular `engine/` Package Map
 
@@ -23,10 +23,10 @@ All constants and thresholds below were verified directly against `const.py`,
 | `psychrometrics.py`, `fusion.py` | Leaf VPD, Magnus dew point, `g/m³` absolute humidity, single-axis intake feasibility, placement-aware multi-probe fusion & outlier rejection |
 | `photoperiod.py`, `lighting.py` | DST-safe photoperiod windows, gradual lights-on shifts, `is_manual_inspection_light_active`, `evaluate_light_schedule`, thermal dimming/shutoff, PPFD loop, dark-period lamp guards |
 | `climate_needs.py`, `climate_plan.py` | `evaluate_climate_needs` (45 min transitions, sunrise/sunset holds, pre-dark purge, VPD headroom, conflict shares), tending pause plan, and `compute_climate_and_fan_plan` orchestration |
-| `exhaust_and_air.py` | `compute_exhaust_plan` (`P` + dynamic-headroom `PI`, `_select_exhaust_setpoint` cascade, saturation debounce) and `compute_circulation_commands` (stratification mixing, unipolar breeze variation, drying lock) |
+| `exhaust_and_air.py` | `compute_exhaust_plan` (`P` + dynamic-headroom `PI`, `_select_exhaust_setpoint` cascade), `update_exhaust_saturation`, and `compute_circulation_commands` (stratification mixing, unipolar breeze variation, drying lock) |
 | `appliances.py`, `cycle_guards.py` | `compute_heat_limited_light_cut`, `compute_tent_appliance_plan`, midpoint latches, heat-trap guards, and `180 s` min-on/min-off `cycle_guards` |
 | `lung_demand.py`, `arbiter.py`, `lung_reconcile.py` | Per-tent Lung-Room demand (dynamic pre-cooling with learned thermal gain, AH-projected RH targets, CO₂ fresh-air boost), multi-tent `arbitrate_lung_room`, and same-tick `reconcile_lung_room_assist` |
-| `counters.py`, `power_faults.py`, `tick_status.py` | `update_counters` (DLI, carbon-filter wear, drying `60/60`, lamp warmup EMA, role energy, limit timers), `evaluate_actuator_power_faults` & `check_empty_tank_wattage`, `compute_climate_errors`, `resolve_headline_status` |
+| `counters.py`, `power_faults.py`, `tick_status.py` | `update_counters` (DLI, carbon-filter wear, drying `60/60`, lamp warmup EMA, role energy), `evaluate_limited_actuators`, `evaluate_actuator_power_faults` & `check_empty_tank_wattage`, `compute_climate_errors`, `resolve_headline_status` |
 | `capacity.py`, `action_hints.py`, `irrigation.py` | Actuator saturation/oversizing diagnostics, live advisory action hints, and 5-layer crop-steering irrigation state machine |
 | `energy_forecast.py`, `harvest.py`, `climate_series.py` | Phase-plan defaults & phase-aware electricity cost projections, advisory harvest readiness, and DST-safe hourly day/night export series |
 
@@ -71,11 +71,13 @@ until after `tick_lock` is released guarantees slow or hung cameras never delay
 persistence, `P0` cutoffs, irrigation pulse shutoffs, or leak interrupts.
 
 **Why arbitrate the Lung Room before `sync_stored_state`?** Calling
-`reconcile_lung_room_assist` (`engine/lung_reconcile.py`) in the same tick
-ensures a growbox actively heated, cooled, humidified, or dehumidified by its
-shared Lung Room immediately reports honest active status (for example
-`HEATING` / `lung_room_heating_assist`) and rolls back false `unmet_demand`
-increments with zero 1-tick lag.
+`LungRoomDomainCoordinator.async_update_demand` (`lung_room.py`, which runs
+`engine/arbiter.py` and dispatches shared room commands under `room.lock`)
+followed by `reconcile_lung_room_assist` (`engine/lung_reconcile.py`) in the
+same tick ensures a growbox actively heated, cooled, humidified, or
+dehumidified by its shared Lung Room immediately reports honest active status
+(for example `HEATING` / `lung_room_heating_assist`) and rolls back false
+`unmet_demand` increments with zero 1-tick lag.
 
 ---
 
@@ -101,7 +103,7 @@ flowchart TD
     MODE -- "STANDBY or passive CURING" --> SB["_evaluate_standby_tick: telemetry, P0 leak valve lockouts, safe inspection light, freeze stability/unmet"]
     MODE -- "ADVISOR, AUTOPILOT, or MANUAL" --> PLAN["compute_climate_and_fan_plan (honors control_temperature / control_rh / vpd_control_24h)"]
     PLAN --> PF{"OperatingMode == ADVISOR?"}
-    PF -- "Yes" --> ADV["Skip power-fault check, freeze closed-loop state & PPFD target, keep planned_commands, emit ONLY P0 OFF cutoffs"]
+    PF -- "Yes" --> ADV["Skip power-fault check, update_counters from observed hardware (freeze climate_loop, saturation, role_load & PPFD target), keep planned_commands, emit ONLY P0 OFF cutoffs"]
     PF -- "No (AUTOPILOT / MANUAL)" --> AUTO["evaluate_actuator_power_faults + update_counters (DLI, filter wear, latches, warmup EMA, drying 60/60) + emit full commands"]
     SB --> FIN["_finalize_tick_result (compute_action_hints)"]
     ADV --> FIN
@@ -270,8 +272,8 @@ flowchart LR
     subgraph TENT ["Tent Appliance Staging (engine/appliances.py + cycle_guards.py)"]
         COOL["Cooler: cooling_authority_used_up OR dry_cooling_constrained OR exhaust >= 85% cap (or latent dehum if dehum heat-trapped & T >= band.low + 0.5 C) · latch until T <= midpoint"]
         HEAT["Heater: need_heating unless deferred by warm intake (T_lung >= band.low + 0.5 C, exhaust < 75% cap, temp_err > -1.5 C) or sunrise hold; also gentle VPD warming · latch until T >= midpoint"]
-        DEHUM["Dehumidifier: drying_authority_used_up OR exhaust_retaining OR hot_intake_constrained OR exhaust >= 75% cap · blocked by heat-trap if high_temp_override or T + 1.5 C > ceiling without mitigation · latch until VPD/RH midpoint"]
-        HUM["Humidifier: need_humidifying · blocked by mold/filter-cap/pre-dark/drying/VPD-cool · OFF if exhaust > max(min+35%, 65% cap), ON <= cap - 5% (floor min+15%) · latch until VPD/RH midpoint"]
+        DEHUM["Dehumidifier: drying_authority_used_up OR exhaust_retaining OR hot_intake_drying_constrained OR exhaust >= 75% cap · blocked by heat-trap if high_temp_override or T + 1.5 C > ceiling without mitigation · latch until VPD/RH midpoint"]
+        HUM["Humidifier: need_humidifying · blocked by mold/filter-cap/pre-dark/drying/VPD-cool · OFF if exhaust > hum_off_cap = max(min+35%, 65% cap), ON <= hum_off_cap - 5% (floor min+15%) · latch until VPD/RH midpoint"]
         CO2["CO2 fresh-air boost: canopy CO2 < 400 ppm (lights on) or > 1200 ppm (any time) -> up to 50% P3 room ventilation"]
     end
 
@@ -297,7 +299,7 @@ Verified threshold table:
 | **Canopy Circulation** | Baseline `min_circulation_pct` (`30%` default; `20%` anti-stagnation floor when humid in flower/drying or on `mold_risk`); opt-in `P3` **Canopy breeze variation** (unipolar **`+0` to `+15%`** across `[base, min(comfort_max_circ, base + 15%)]`, `6 min` deterministic sine wave quantized to `5%` steps on non-binary fans only); proportional `P3` stratification mixing boost (`+15..+30 pp` in `5%` steps on `\|ΔT\| > 3.0 °C` or `\|ΔRH\| > 10.0%`); boosts to `comfort_max_circ` on `RH > target_rh.high + 3%` (`> effective_max_rh - 2%` in non-RH modes) or exhausted cooling authority (`heat_spike_canopy_boost`); `raw_max_circ` on `P1` mold or high-temp override | Drying anti-case-hardening locks to `drying_circulation_pct` (**25%**, quiet-capped unless `mold_risk`, which enforces the **20%** floor); binary `switch.*` fans never duty-cycle for breeze variation |
 | **P3 Heat-Limited Light Trim** | Opt-in (`heat_limited_light_max_cut_pct` `0–20%`, default `0%`); ramps down `<= 2%/tick` (scaled by `dt`) when `cooling_authority_used_up` and `temp_err >= 0.8 °C` | Holds in `(0, 0.8 °C)`, releases `2%/tick` at `temp_err <= 0 °C`; never overrides `P0`/`P1` light protection or inspection dim; freezes `PPFD_TARGET` closed loop |
 | **CO₂ Fresh-Air Boost** | Active HRV/ERV fresh-air boost: lights-on `< 400 ppm` or any-time `> 1200 ppm` → up to `50%` `P3` room ventilation | Yields to window-open, room mold breach, cold-outdoor guard, humidification throttle, and room quiet-hours ceiling |
-| **Lung-Room Assist & Arbiter** | Cool/dehum assist latched until tent recovers or room hits target; dynamic pre-cooling steps `-0.5 °C / 10 min` (max `-4.0 °C`, triggered at `temp_err >= 0.3 °C` while saturated, tuned by learned `room_to_tent_gain` EMA `[0.30, 1.00]`, freezing deeper steps when cooler is at capacity or shows no tent cooling benefit, floored by `min_room_temp_c` & `2.5 °C` dew-point spread); room heat staged behind tent heater (`temp_err <= -1.0 °C`); room hum staged behind tent hum (blocked, `vpd_err >= 0.20`, or `rh_deficit >= 6%`); shading closes on `req_cool` and outdoor `>= 24 °C` (outside quiet hours) | Window open pauses all room appliances (`P2`); cold-outdoor guard (`-5 °C` deep-frost shutoff for HRV/ERV; unheated chill margin `1.5 °C`); room-wide heating defers cold unrecovered outdoor drying (with room dehum) or caps at `mid_vent_cap` (`min_vent + 60% * (max_vent - min_vent)`) without dehum, bypassed on `P1` mold; `180 s` room cycle guards on separate & dual-mode climate entities |
+| **Lung-Room Assist & Arbiter** | Cool/dehum assist latched until tent recovers or room hits target; dynamic pre-cooling steps `-0.5 °C / 10 min` (max `-4.0 °C`, triggered at `temp_err >= 0.3 °C` while saturated, tuned by learned `room_to_tent_gain` EMA `[0.30, 1.00]`, freezing deeper steps when cooler is at capacity or shows no tent cooling benefit, floored by `min_room_temp_c` & `2.5 °C` dew-point spread); room heat staged behind tent heater (`temp_err <= -1.0 °C`); room hum staged behind tent hum (blocked, `vpd_err >= 0.20`, or `rh_deficit >= 6%`); shading closes on `req_cool` and outdoor `>= 24 °C` (outside quiet hours) | Window open pauses all room appliances (`P2`); cold-outdoor guard (`-5 °C` deep-frost shutoff for HRV/ERV; unheated chill margin `1.5 °C`); room-wide heating defers cold unrecovered outdoor drying (with room dehum) or caps at `mid_vent_cap` (`min_vent + 60% * (max_vent - min_vent)`) without dehum, bypassed on `P1` safety/mold; `180 s` room cycle guards on separate & dual-mode climate entities |
 
 ---
 
@@ -338,9 +340,9 @@ flowchart TD
     HOLD -- "No (or P0/P1)" --> CONV{"Live state already converged?"}
     CONV -- "Yes" --> COAL_C["Coalesce (already_converged), clear failure state"]
     CONV -- "No" --> BACK{"In failure backoff (30 s..120 s)?"}
-    BACK -- "Yes & same direction & P3/P4" --> COAL_B["Coalesce (dispatch_backoff)"]
+    BACK -- "Yes & same ON/OFF, same preset, P3/P4" --> COAL_B["Coalesce (dispatch_backoff)"]
     BACK -- "No" --> RATE{"Within 30 s min_command_interval?"}
-    RATE -- "Yes & same ON/OFF, same preset, no P1/P2+ shift" --> COAL_R["Coalesce (rate_limited)"]
+    RATE -- "Yes & P2-P4, same ON/OFF, same preset, no P2 shift" --> COAL_R["Coalesce (rate_limited)"]
     RATE -- "No" --> SEND["Dispatch HA service call (15 s timeout) with tracked Context ID + 15 s echo window"]
     SEND --> POST["Sync sibling adapters + update activity debouncer (10% continuous delta) + clear hold if P0/P1 succeeded"]
 ```
@@ -385,7 +387,7 @@ Key dispatch and override mechanics:
 | Dehumidifier stays off while tent is humid | `engine/appliances.py` (`_is_dehum_heat_mitigated`, `compute_tent_appliance_plan`) | `dehumidifier_heat_trap_guard` (`high_temp_override` or `T + 1.5 > ceiling`), `dehumidifier_tank_empty_or_idle`, `vpd_headroom_warm` (`abs(vpd_err) <= 0.15 kPa`), exhaust `< 75%` cap |
 | Humidifier turns off while VPD is still high | `engine/appliances.py` (`compute_tent_appliance_plan`) | `humidifier_suspended_for_exhaust` (`desired_exhaust > hum_off_cap`), `pre_dark_purge`, `akf_ceiling_hit`, `humidifier_tank_empty_or_idle`, `vpd_headroom_cool` |
 | Appliance stays ON even after tent returned inside band | `engine/appliances.py` (`compute_tent_appliance_plan`), `engine/cycle_guards.py` (`guarded_binary_command`, `guard_opposing_room_commands`, `guard_shared_climate_command`) | Midpoint hysteresis latch (`climate_loop.{cooler,heater,dehumidifier,humidifier}_latched`, `climate_loop.lung_{cool,dehum}_assist_latched`) or `min_on_cycle_guard` (`180 s`) |
-| Grow light dimmed unexpectedly | `engine/lighting.py` (`evaluate_light_schedule`), `engine/appliances.py` (`compute_heat_limited_light_cut`, `apply_heat_limited_light_dimming`) | `thermal_light_dimming_active` (`P1 > 31 °C`), `canopy_temp_sensor_missing_derating` (`P1 70%`), `heat_limited_light_dimming` (`P3`, `climate_loop.heat_limited_light_cut_pct`), `inspection_light_dim` |
+| Grow light dimmed unexpectedly | `engine/lighting.py` (`evaluate_light_schedule`), `engine/appliances.py` (`compute_heat_limited_light_cut`, `apply_heat_limited_light_dimming`) | `thermal_light_dimming` (`P1 > 31 °C`, event `high_temperature_dimming`), `missing_temp_light_derating` (`P1 70%`, event `canopy_temp_sensor_missing`), `heat_limited_light_dimming` (`P3`, `climate_loop.heat_limited_light_cut_pct`), `inspection_light_dim` |
 | Inspection light or camera snapshot refused | `engine/controller.py` (`_build_tick_context`), `engine/photoperiod.py` (`is_manual_inspection_light_active`), `coordinator/__init__.py` (`camera_capture_block_key`) | `dark_period_light_leak_guard`, `dark_period_flowering_snapshot_blocked`, `dark_period_snapshot_blocked`, `water_leak_detected`, `critical_over_temperature`, Standby |
 | Command planned in engine but hardware did not move | `coordinator/dispatch.py`, `adapters/base.py` (`async_apply`), `adapters/override.py` | `actuator_excluded`, `manual_hold_active`, `already_converged`, `rate_limited` (`30 s`), `dispatch_backoff`, `OperatingMode.ADVISOR` / `STANDBY` |
 | Lung Room chooses unexpected direction with 2+ tents | `engine/arbiter.py` (`_resolve_thermal_demands`, `_resolve_opposing_demands`, `_build_ventilation_commands`) | Strict `PriorityTier` (`P1 > P3`), same-tier thermal error tiebreak (`>= 0.5 °C`), `_PHASE_SENSITIVITY_RANK` (`Drying > Late Flower > … > Seedling`), `window_open_paused` |

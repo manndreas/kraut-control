@@ -31,10 +31,11 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   `custom:kraut-control-overview-card` per growbox:
   - One-tap tent navigation with read-only phase/day and operating-mode pills,
     plus top-first inline-expandable `P0`/`P1` and maintenance alerts
-    (flowering dark-period light leaks, device or sensor faults, tent and
-    Lung-Room condensation/mold risks, irrigation lockouts, offline leak
-    sensors, reservoir EC/pH/water-temperature drift, curing jar burp warnings,
-    and carbon-filter replacement warnings with a `+N more` overflow counter).
+    (flowering dark-period light leaks, device or sensor faults, sensor-fusion
+    degradation, tent and Lung-Room condensation/mold risks, irrigation
+    lockouts, offline leak sensors, reservoir EC/pH/water-temperature drift,
+    curing jar burp warnings, and carbon-filter replacement warnings with a
+    `+N more` overflow counter).
   - Compact controller status with a `P0`–`P4` tooltip, discrete `P3`
     climate-conflict balance chip, *"Limited by your settings"* chip (hidden
     when healthy; escalates to *"Safety purge limited by max cap"* if a
@@ -172,12 +173,15 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     SVGs, live sensor chips, and one-click AI handoff (when AI Check is
     linked).
   - **AI Check** *(shown when at least one growbox links an `ai_task.*`
-    entity)*: Bilingual prompt chips, selectable telemetry sources, ephemeral
+    entity)*: Strictly read-only analysis with bilingual prompt chips, up to
+    `8` selectable telemetry sources (including optional dark-period-guarded
+    lights-on tent camera frames with primary or all-cameras scope), ephemeral
     user photo uploads (up to `3` photos, auto-resized and deleted right after
     analysis), stateless follow-up chat (up to `6` turns via
     `kraut_control.analyze_growbox` over `ai_task.generate_data` with frozen
     turn-1 telemetry and an optional *Refresh live data* toggle), cancelable
-    requests, and explicit **Save to journal**.
+    requests, and explicit **Save to journal** (single answer or full thread,
+    with opt-in uploaded photos or a dark-period-guarded camera snapshot).
   - **Calculators:** Four live-synced calculators — **PPFD ↔ DLI**, **VPD & dew
     point**, **Night & intake** (`g/m³` air exchange), and **EC & RO mix**.
   - **Targets:** Phase & substrate matrices, progression & VWC charts, live
@@ -187,8 +191,9 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     evidence-based upgrade recommendations, warmup progress bar, tent-scoped
     `T0`–`T4` setup matrix, and a searchable **Where is each setting?** finder
     with direct **Settings** tab handoff.
-  - **Handbook:** 11 icon-indexed chapters (`00`–`10`) plus a searchable
-    80-term bilingual glossary with category filters.
+  - **Handbook:** 16 icon-indexed chapters (`00`–`15`) grouped across 3 part
+    filters plus a searchable 103-term bilingual glossary with 7 category
+    filters.
 - **Dedicated Admin-Only Settings Tab (`settings`):** Appended automatically
   for Home Assistant administrators as a top-level `mdi:cog-outline` tab
   hosting `custom:kraut-control-settings-card` (hidden from non-admin users in
@@ -344,6 +349,7 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   ```yaml
   type: custom:kraut-control-status-card
   growbox: Flower Tent 1             # optional when only 1 growbox is configured
+  name: Flower Tent 1                # optional card title override
   show_telemetry: true               # optional (default: false): show stability, CO2, power, Lung Room & actuators
   lung_room_path: /custom/rooms      # optional override (or null to force more-info instead of navigation)
   devices_path: /custom/devices      # optional override for Devices & control alert jumps
@@ -719,7 +725,7 @@ All views adapt automatically to light and dark themes:
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/field-guide-handbook-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset="./images/screenshots/field-guide-handbook-light.webp">
-  <img alt="KrautControl Field Guide handbook and 80-term glossary" src="./images/screenshots/field-guide-handbook-dark.webp">
+  <img alt="KrautControl Field Guide handbook and 103-term glossary" src="./images/screenshots/field-guide-handbook-dark.webp">
 </picture>
 
 ### Settings Hub

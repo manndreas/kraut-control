@@ -1,6 +1,6 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="./docs/images/logo-banner-dark.png"><source media="(prefers-color-scheme: light)" srcset="./docs/images/logo-banner.png"><img alt="KrautControl — Physics-aware growbox control from seedling to jar" src="./docs/images/logo-banner-dark.png"></picture>
 
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.12.3%2B-18BCF2.svg?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 [![HA Marketplace Custom](https://img.shields.io/badge/HA%20Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace)
 [![Release](https://img.shields.io/github/v/release/manndreas/kraut-control)](https://github.com/manndreas/kraut-control/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/manndreas/kraut-control/ci.yml?branch=main&label=CI)](https://github.com/manndreas/kraut-control/actions/workflows/ci.yml)
@@ -24,11 +24,11 @@ The control loop runs locally inside Home Assistant using deterministic psychrom
 - **Leaf-VPD climate control:** Day and night stomatal Leaf VPD targets, dew-point spread monitoring, multi-probe placement (`canopy`, `upper`, `lower`) with vertical stratification mixing, and absolute-humidity (`g/m³`) intake checks across the growbox, Lung Room, and outdoor air so exhaust fans only increase when intake air improves target conditions.
 - **Lighting and DLI:** Photoperiod and autoflower schedules, 24h cycle bar with DST-safe countdowns, gradual lights-on shifts, sunrise/sunset ramps, phase presets or closed-loop PPFD/lux dimming, live DLI calculation, thermal dimming, and a flowering dark-period lockout.
 - **Multi-tent and shared Lung Room:** Supports `1..N` independent growbox config entries with shared-room arbitration across dehumidifiers, AC, heaters, and HRV/ERV units (including summer bypass) so multiple tents do not work against one another.
-- **Irrigation and root zone:** Substrate-aware *Interval* and *Pulse & Soak* steering with per-zone VWC bands, guarded by leak-sensor cutoffs, pulse and daily runtime watchdogs, `ΔVWC` dry-run checks, and reservoir EC, pH, and water-temperature drift alerts.
+- **Irrigation and root zone:** Substrate-aware *Interval* and *Pulse & Soak* steering with per-zone VWC bands, guarded by leak-sensor cutoffs, pulse and daily runtime watchdogs, `ΔVWC` no-response and dry-run checks, and reservoir EC, pH, and water-temperature drift alerts.
 - **Drying (`60/60`) and curing:** Dedicated `60/60` drying profile with 24h equilibrium tracking, advisory **Harvest Readiness** checks (trichome logs and pre-harvest room checks), and BLE curing-jar hygrometer tracking with burp alerts.
 - **Cameras, journal, and reports:** Up to 4 labeled cameras per tent with dark-period lockout, 7-day comparisons, timelapse GIF generation, run tracking with phase plans and power forecasts, and `MD`, `JSON` (`v1` schema), and `ZIP` (`climate.csv` plus photos) exports.
 - **Built-in dashboard and Settings Hub:** Automatically registered Home Assistant `sections` sidebar dashboard with **All Growboxes**, per-tent **Cockpit**, **Lung Rooms**, **Grow Journal**, **Regulated Devices**, live Action Hints, and a searchable admin **Settings Hub**.
-- **Field Guide:** Built-in bilingual (EN / DE) handbook with 27 symptom and pest diagnostics, 4 calculators synced to live tent sensors, an 80-term glossary, a telemetry-based Hardware Advisor, and an opt-in read-only **AI Grow Check**.
+- **Field Guide:** Built-in 16-chapter bilingual (EN / DE) handbook with 27 symptom and pest diagnostics, 4 calculators synced to live tent sensors, a 103-term glossary, a telemetry-based Hardware Advisor, and an opt-in read-only **AI Grow Check**.
 
 ## Architecture and Control Logic
 
@@ -41,8 +41,8 @@ The control loop runs locally inside Home Assistant using deterministic psychrom
 On each evaluation tick, the clock-free deterministic engine fuses sensor readings, resolves active phase targets, and computes actuator states through a fixed 5-tier priority stack where a lower tier cannot override a higher one:
 
 - **P0 — Life, property, and flood safety:** Water-leak lockout, irrigation pulse watchdog, and critical light shutoff at `>= 43 °C`.
-- **P1 — Crop-loss and mold prevention:** Flowering dark-period guard (blocks grow lights and camera snapshots during dark windows), *Botrytis* dew-point and mold ceilings, and thermal dimming starting at `31 °C`.
-- **P2 — Equipment and filter protection:** Compressor cycle guards, irrigation `ΔVWC` and dry-run lockouts, and a `68% RH` carbon-filter humidity ceiling.
+- **P1 — Crop-loss and mold prevention:** Flowering dark-period guard (blocks grow lights, inspection light, and camera snapshots during dark windows), *Botrytis* dew-point and hard RH ceilings (including the `68% RH` carbon-filter ceiling), irrigation daily-cap and `ΔVWC` lockouts, and thermal dimming above `31 °C`.
+- **P2 — Equipment and filter protection:** Compressor cycle guards, empty-tank and actuator power-loss watchdogs, irrigation empty-reservoir/dry-run lockouts, and pre-dark moisture purge.
 - **P3 — Agronomic optimization:** Leaf VPD, day/night temperature, DLI, substrate dryback, and CO₂ fresh-air exchange.
 - **P4 — Comfort and energy:** Quiet hours and passive air exchange before active appliances.
 
@@ -97,7 +97,7 @@ Additional screenshots — including Drying (`60/60`) & Curing Jars, Irrigation 
 
 ## Field Guide
 
-A bilingual growing handbook in English and German covering tent sizing, genetics, lighting, Leaf VPD, substrates, nutrients, training, pest management, harvest, curing, and psychrometric physics. All target ranges match KrautControl's built-in profiles.
+A 16-chapter (Ch. 00–15) bilingual growing handbook in English and German spanning indoor cultivation and harvest, terpenes and solventless processing, ECS physiology, cultural history, science vs. bro-science, and psychrometric control theory. All target ranges match KrautControl's built-in profiles.
 
 - [Kraut Growing Field Guide (English)](./docs/guide/en/README.md)
 - [Kraut-Praxis-Handbuch (Deutsch)](./docs/guide/de/README.md)
@@ -106,7 +106,7 @@ Inside Home Assistant, the **Field Guide** dashboard tab provides interactive to
 
 - **Symptom and pest diagnostics:** 27 illustrated leaf, root, and pest entries paired with current tent readings and differential checks.
 - **Live calculators:** PPFD ↔ DLI, Leaf VPD and dew point, night-spike and `g/m³` air exchange, and EC ↔ PPM / RO water mix, pre-filled from the selected tent.
-- **Targets, glossary, and Hardware Advisor:** Actual-vs.-target progression chart, searchable 80-term glossary, phase tips, and a telemetry-based **My Setup** advisor that highlights measured bottlenecks without recommending specific brands.
+- **Targets, handbook, and Hardware Advisor:** Actual-vs.-target progression chart, searchable 16-chapter handbook and 103-term glossary, phase tips, and a telemetry-based **My Setup** advisor that highlights measured bottlenecks without recommending specific brands.
 - **Opt-in read-only AI Grow Check:** Multi-turn chat via Home Assistant `ai_task` with selectable telemetry sources, camera or temporary photo attachments, and saving responses to the grow journal. Strictly read-only; never actuates hardware.
 
 <picture>
@@ -150,7 +150,7 @@ KrautControl operates on standard Home Assistant entities and does not depend on
 - **Sensors:** Temperature, humidity, IR leaf temperature, soil moisture (VWC), power and energy, CO₂, PPFD or illuminance (`lx` auto-converted), reservoir EC / pH / water temperature, door/window contacts, leak and float sensors, outdoor weather, and BLE jar hygrometers.
 - **Actuators:** `light`, `fan`, `switch`, `number` (`0–10 V` / PWM dimmers), `select` (stepped speeds and dimmers), `humidifier`, `climate`, `valve`, and `cover`.
 - **Composite adapters and wiring:** Built-in adapters for AC Infinity UIS, Meltem room ventilation, and switched dimmers (`switch` plus `0–10 V`/PWM for `0 W` dark-period cutoffs), plus **Device Wiring** subentries to pair any actuator with a separate smart plug or power meter. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md).
-- **Automations:** 10 native triggers and conditions (`condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), an importable critical-alert blueprint, and service actions for run lifecycle, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
+- **Automations:** 10 native triggers and conditions (`condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), two importable blueprints (Critical Safety & Outage Alerts and optional read-only AI Grow Check), and service actions for run lifecycle, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
 - **Localization:** English and German (`en` / `de`) across config flows, entities, Activity Log entries, dashboard cards, Settings Hub, Setup Advisor, and Field Guide via centralized JSON catalogs.
 
 ## Safety and Scope
@@ -173,7 +173,7 @@ KrautControl operates on standard Home Assistant entities and does not depend on
 - [Modular Irrigation & 5-Layer Watchdogs](./docs/IRRIGATION.md) — Interval and Pulse & Soak steering, VWC bands, and flood/dry-run watchdogs
 - [Drying (`60/60`) & Curing Jars](./docs/DRYING_AND_CURING.md) — `60/60` drying equilibrium, BLE jar hygrometers, and burp notifications
 - [Grow Report Export Format (`v1`)](./docs/EXPORT_FORMAT.md) — `MD`, `JSON` (`report.json` schema), and `ZIP` exports, `climate.csv`, and timelapses
-- [Alert Blueprint & Automation Examples](./docs/AUTOMATION_EXAMPLES.md) — Critical safety blueprint, native triggers and conditions, and YAML examples
+- [Alert Blueprints & Automation Examples](./docs/AUTOMATION_EXAMPLES.md) — Critical-safety and optional AI-check blueprints, native triggers and conditions, and YAML examples
 - [Diagnostics, Repairs & Troubleshooting](./docs/DIAGNOSTICS.md) — Fault codes, interactive Repair flows, and common troubleshooting steps
 - [Removing the Integration](./docs/REMOVE_INTEGRATION.md) — Uninstall and cleanup steps
 

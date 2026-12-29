@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import ast
 import json
+import math
+import re
 import typing
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace as dc_replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Protocol, TypeIs
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import urlsplit
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -52,6 +55,7 @@ from custom_components.kraut_control.engine.models import (
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.frontend.export_zip_view import (
+    _build_media_archive_plan,
     _write_export_zip_to_tempfile,
 )
 from custom_components.kraut_control.persistence import (
@@ -70,19 +74,31 @@ from custom_components.kraut_control.runs.export import (
     RUN_SELECTION_LATEST,
     async_build_growbox_export,
     build_ai_export_view,
+    format_export_markdown,
 )
 from custom_components.kraut_control.runs.export.ai_view import (
+    _AI_DAILY_STAT_KEYS,
+    _AI_DAY_NIGHT_SUMMARY_KEYS,
     _AI_GROWBOX_KEYS,
+    _AI_PHASE_BASE_KEYS,
+    _AI_PHASE_ENERGY_KEYS,
     _AI_RUN_BASE_KEYS,
     _AI_RUN_ENERGY_KEYS,
     _AI_STAT_METRIC_KEYS,
+)
+from custom_components.kraut_control.runs.export.markdown import (
+    _append_run_phases_and_stats,
+    _md_code,
 )
 from custom_components.kraut_control.runs.export_schema import (
     AiExportGrowbox,
     AiExportMetricStatistics,
     AiExportPayload,
+    AiExportRun,
     AiExportRunBase,
     AiExportRunEnergy,
+    ExportDailyStatRow,
+    ExportDayNightSummary,
     ExportGeneticsType,
     ExportGrowbox,
     ExportGrowthPhase,
@@ -93,6 +109,7 @@ from custom_components.kraut_control.runs.export_schema import (
     ExportMetricStatistics,
     ExportOperatingMode,
     ExportPayload,
+    ExportPhase,
     ExportRecommendationPriority,
     ExportRun,
     ExportRunStatus,
@@ -105,6 +122,7 @@ from custom_components.kraut_control.runs.export_schema import (
     ExportStatisticsResolution,
     ExportStatisticsSource,
 )
+from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
 from tools import generate_export_schema as schema_gen
 from tools.generate_export_schema import (
     OUTPUT_PATH,
@@ -115,18 +133,39 @@ from tools.generate_export_schema import (
 
 from ._helpers import assert_matches_typeddict, create_tent
 
+type _JsonSchema = Mapping[str, object]
 
-def _resolve_ref(ref: str, root: Mapping[str, Any]) -> Mapping[str, Any]:
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+class _TypedDictMeta(Protocol):
+    __required_keys__: frozenset[str]
+    __optional_keys__: frozenset[str]
+
+
+def _is_typeddict_type(obj: object) -> TypeIs[_TypedDictMeta]:
+    return typing.is_typeddict(obj)
+
+
+def _json_equal(left: object, right: object) -> bool:
+    """Compare JSON values with strict bool vs. int/float separation."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left is right
+    return left == right
+
+
+def _resolve_ref(ref: str, root: _JsonSchema) -> _JsonSchema:
     assert ref.startswith("#/$defs/"), f"Unsupported $ref: {ref}"
     name = ref.removeprefix("#/$defs/")
-    defs = root["$defs"]
+    defs = root.get("$defs")
+    assert isinstance(defs, Mapping), "Missing or invalid $defs mapping in root schema"
     assert name in defs, f"Missing $defs entry: {name}"
     target = defs[name]
     assert isinstance(target, Mapping)
     return target
 
 
-def _matches_json_type(value: Any, expected: str) -> bool:
+def _matches_json_type(value: object, expected: str) -> bool:
     if expected == "null":
         return value is None
     if expected == "boolean":
@@ -134,7 +173,9 @@ def _matches_json_type(value: Any, expected: str) -> bool:
     if expected == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if expected == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
+        return (
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        )
     if expected == "string":
         return isinstance(value, str)
     if expected == "array":
@@ -146,112 +187,163 @@ def _matches_json_type(value: Any, expected: str) -> bool:
 
 def _validate_format(value: str, fmt: str, path: str) -> None:
     if fmt == "date-time":
+        assert "T" in value or "t" in value, f"{path}: date-time must include T separator: {value}"
         parsed = datetime.fromisoformat(value)
         assert parsed.tzinfo is not None, f"{path}: date-time must include timezone offset: {value}"
     elif fmt == "date":
+        assert _ISO_DATE_RE.fullmatch(value), f"{path}: date must match YYYY-MM-DD: {value}"
         date.fromisoformat(value)
     elif fmt == "uri":
-        assert value.startswith(("https://", "http://")), f"{path}: invalid URI: {value}"
+        parts = urlsplit(value)
+        assert (
+            parts.scheme in {"https", "http"}
+            and bool(parts.netloc)
+            and not any(ch.isspace() for ch in value)
+        ), f"{path}: invalid URI: {value}"
     else:
         raise AssertionError(f"{path}: unsupported format: {fmt}")
 
 
 def _validate_object_node(
-    instance: dict[str, Any],
-    schema: Mapping[str, Any],
+    instance: Mapping[str, object],
+    schema: _JsonSchema,
     *,
-    root: Mapping[str, Any],
+    root: _JsonSchema,
     path: str,
 ) -> None:
-    for req_key in schema.get("required", ()):
+    required = schema.get("required", ())
+    assert isinstance(required, Sequence) and not isinstance(required, str)
+    for req_key in required:
+        assert isinstance(req_key, str)
         assert req_key in instance, f"{path}: missing required key {req_key!r}"
     props = schema.get("properties", {})
+    assert isinstance(props, Mapping)
     add_props = schema.get("additionalProperties", True)
     for key, val in instance.items():
         child_path = f"{path}.{key}"
         if key in props:
-            _validate_against_schema(val, props[key], root=root, path=child_path)
+            prop_schema = props[key]
+            assert isinstance(prop_schema, Mapping)
+            _validate_against_schema(val, prop_schema, root=root, path=child_path)
         elif add_props is False:
             raise AssertionError(f"{child_path}: additional property not allowed")
         elif isinstance(add_props, Mapping):
             _validate_against_schema(val, add_props, root=root, path=child_path)
 
 
+def _validate_numeric_bounds(instance: int | float, schema: _JsonSchema, path: str) -> None:
+    if "minimum" in schema:
+        minimum = schema["minimum"]
+        assert isinstance(minimum, (int, float)) and not isinstance(minimum, bool)
+        assert instance >= minimum, f"{path}: {instance} < minimum {minimum}"
+    if "maximum" in schema:
+        maximum = schema["maximum"]
+        assert isinstance(maximum, (int, float)) and not isinstance(maximum, bool)
+        assert instance <= maximum, f"{path}: {instance} > maximum {maximum}"
+
+
 def _validate_scalar_constraints(
-    instance: Any,
-    schema: Mapping[str, Any],
+    instance: object,
+    schema: _JsonSchema,
     path: str,
 ) -> None:
     if "type" in schema:
-        allowed_types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        raw_type = schema["type"]
+        allowed_raw = raw_type if isinstance(raw_type, list) else [raw_type]
+        allowed_types: list[str] = []
+        for item in allowed_raw:
+            assert isinstance(item, str)
+            allowed_types.append(item)
         assert any(_matches_json_type(instance, t) for t in allowed_types), (
             f"{path}: expected type {allowed_types}, got {type(instance).__name__} ({instance!r})"
         )
     if "const" in schema:
-        assert instance == schema["const"], (
+        assert _json_equal(instance, schema["const"]), (
             f"{path}: expected const {schema['const']!r}, got {instance!r}"
         )
     if "enum" in schema:
-        assert instance in schema["enum"], f"{path}: {instance!r} not in enum {schema['enum']!r}"
+        enum_vals = schema["enum"]
+        assert isinstance(enum_vals, list)
+        assert any(_json_equal(instance, candidate) for candidate in enum_vals), (
+            f"{path}: {instance!r} not in enum {enum_vals!r}"
+        )
     if isinstance(instance, str) and "format" in schema:
-        _validate_format(instance, schema["format"], path)
+        fmt = schema["format"]
+        assert isinstance(fmt, str)
+        _validate_format(instance, fmt, path)
     if isinstance(instance, (int, float)) and not isinstance(instance, bool):
-        if "minimum" in schema:
-            assert instance >= schema["minimum"], (
-                f"{path}: {instance} < minimum {schema['minimum']}"
-            )
-        if "maximum" in schema:
-            assert instance <= schema["maximum"], (
-                f"{path}: {instance} > maximum {schema['maximum']}"
-            )
+        _validate_numeric_bounds(instance, schema, path)
 
 
 def _validate_against_schema(
-    instance: Any,
-    schema: Mapping[str, Any],
+    instance: object,
+    schema: _JsonSchema,
     *,
-    root: Mapping[str, Any],
+    root: _JsonSchema,
     path: str = "$",
 ) -> None:
     """Validate an export instance against a JSON Schema Draft 2020-12 document."""
     if "$ref" in schema:
+        ref = schema["$ref"]
+        assert isinstance(ref, str)
         _validate_against_schema(
             instance,
-            _resolve_ref(schema["$ref"], root),
+            _resolve_ref(ref, root),
             root=root,
             path=path,
         )
-        return
 
     if "anyOf" in schema:
+        branches = schema["anyOf"]
+        assert isinstance(branches, list)
         errors: list[str] = []
-        for idx, branch in enumerate(schema["anyOf"]):
+        for idx, branch in enumerate(branches):
+            assert isinstance(branch, Mapping)
             try:
                 _validate_against_schema(instance, branch, root=root, path=f"{path}|anyOf[{idx}]")
-                return
+                break
             except AssertionError as err:
                 errors.append(str(err))
-        raise AssertionError(f"{path}: value {instance!r} matched no anyOf branch: {errors}")
+        else:
+            raise AssertionError(f"{path}: value {instance!r} matched no anyOf branch: {errors}")
 
     _validate_scalar_constraints(instance, schema, path)
 
     if isinstance(instance, list) and "items" in schema:
+        items_schema = schema["items"]
+        assert isinstance(items_schema, Mapping)
         for idx, item in enumerate(instance):
-            _validate_against_schema(item, schema["items"], root=root, path=f"{path}[{idx}]")
+            _validate_against_schema(item, items_schema, root=root, path=f"{path}[{idx}]")
 
     if isinstance(instance, dict):
         _validate_object_node(instance, schema, root=root, path=path)
 
 
-def _assert_payload_matches_typeddicts(payload: Mapping[str, Any]) -> None:
+def _assert_payload_matches_typeddicts(payload: Mapping[str, object]) -> None:
     assert_matches_typeddict(payload, ExportPayload, label="export_payload")
 
 
-def _literal_values(alias: Any) -> set[str]:
+def _literal_values(alias: typing.TypeAliasType) -> set[str]:
     return set(typing.get_args(alias.__value__))
 
 
-def test_generated_export_schema_is_in_sync_and_valid_draft_2020_12(tmp_path: Path) -> None:
+def _collect_refs(node: object) -> set[str]:
+    refs: set[str] = set()
+    if isinstance(node, Mapping):
+        if isinstance(ref := node.get("$ref"), str):
+            refs.add(ref)
+        for val in node.values():
+            refs.update(_collect_refs(val))
+    elif isinstance(node, list):
+        for item in node:
+            refs.update(_collect_refs(item))
+    return refs
+
+
+def test_generated_export_schema_is_in_sync_and_valid_draft_2020_12(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Committed ``docs/schemas/grow-report.v1.schema.json`` must match ``export_schema.py``."""
     expected = generate_schema_json()
     actual = OUTPUT_PATH.read_text(encoding="utf-8")
@@ -266,19 +358,45 @@ def test_generated_export_schema_is_in_sync_and_valid_draft_2020_12(tmp_path: Pa
     assert parsed["properties"]["schema_version"] == {"type": "integer", "const": 1}
     assert parsed["properties"]["$schema"] == {"type": "string", "format": "uri"}
 
-    # Verify --check returns non-zero on drift without mutating the target file.
+    # Every non-AI, non-root export_schema symbol must appear in $defs and every $ref must resolve.
+    expected_defs = {
+        name
+        for name in export_schema_mod.__all__
+        if name != "ExportPayload" and not name.startswith("AiExport")
+    }
+    assert set(parsed["$defs"]) == expected_defs
+    for ref in _collect_refs(parsed):
+        _resolve_ref(ref, parsed)
+
+    # Every exported TypedDict's runtime required/optional keys must match the AST-generated schema.
+    schema_nodes: list[tuple[str, Mapping[str, object], object]] = [
+        ("ExportPayload", parsed, ExportPayload),
+        *[
+            (name, parsed["$defs"][name], getattr(export_schema_mod, name))
+            for name in sorted(expected_defs)
+        ],
+    ]
+    for name, node, runtime_obj in schema_nodes:
+        if not _is_typeddict_type(runtime_obj):
+            continue
+        props = node["properties"]
+        assert isinstance(props, Mapping), f"{name}: missing properties map"
+        expected_fields = runtime_obj.__required_keys__ | runtime_obj.__optional_keys__
+        assert set(props) == expected_fields, f"{name}: properties drift"
+        raw_required = node.get("required", ())
+        assert isinstance(raw_required, list | tuple), f"{name}: invalid required list"
+        assert set(raw_required) == runtime_obj.__required_keys__, f"{name}: required keys drift"
+
+    # Verify --check returns non-zero on drift without mutating, and write mode regenerates cleanly.
     stale_out = tmp_path / "grow-report.v1.schema.json"
     stale_out.write_text("{}\n", encoding="utf-8")
-    orig_out = schema_gen.OUTPUT_PATH
-    orig_root = schema_gen.REPO_ROOT
-    try:
-        schema_gen.OUTPUT_PATH = stale_out
-        schema_gen.REPO_ROOT = tmp_path
-        assert schema_gen.main(["--check"]) == 1
-        assert stale_out.read_text(encoding="utf-8") == "{}\n"
-    finally:
-        schema_gen.OUTPUT_PATH = orig_out
-        schema_gen.REPO_ROOT = orig_root
+    monkeypatch.setattr(schema_gen, "OUTPUT_PATH", stale_out)
+    monkeypatch.setattr(schema_gen, "REPO_ROOT", tmp_path)
+    assert schema_gen.main(["--check"]) == 1
+    assert stale_out.read_text(encoding="utf-8") == "{}\n"
+    assert schema_gen.main([]) == 0
+    assert stale_out.read_text(encoding="utf-8") == expected
+    assert schema_gen.main(["--check"]) == 0
 
     # Verify release-pinned $schema URL helper matches docs_git_ref().
     expected_url = (
@@ -334,6 +452,24 @@ def test_export_schema_enums_and_ai_allowlists_stay_in_sync() -> None:
     assert set(_AI_RUN_ENERGY_KEYS) < set(ExportRun.__annotations__)
     assert set(_AI_STAT_METRIC_KEYS) < set(ExportMetricStatistics.__annotations__)
     assert not (set(_AI_RUN_BASE_KEYS) & set(_AI_RUN_ENERGY_KEYS))
+    # Nested AI allowlists stay strict subsets of their Export* TypedDict counterparts.
+    assert set(_AI_PHASE_BASE_KEYS) < set(ExportPhase.__annotations__)
+    assert set(_AI_PHASE_ENERGY_KEYS) < set(ExportPhase.__annotations__)
+    assert not (set(_AI_PHASE_BASE_KEYS) & set(_AI_PHASE_ENERGY_KEYS))
+    assert set(_AI_DAILY_STAT_KEYS) <= set(ExportDailyStatRow.__annotations__)
+    assert set(_AI_DAY_NIGHT_SUMMARY_KEYS) <= set(ExportDayNightSummary.__annotations__)
+    # Partial AI projection TypedDicts keep total=False and AiExportRun unions base + energy.
+    for partial_ai_td in (
+        AiExportGrowbox,
+        AiExportRunBase,
+        AiExportRunEnergy,
+        AiExportMetricStatistics,
+        AiExportRun,
+    ):
+        assert partial_ai_td.__required_keys__ == frozenset()
+    assert AiExportRun.__optional_keys__ == (
+        set(_AI_RUN_BASE_KEYS) | set(_AI_RUN_ENERGY_KEYS) | {"statistics"}
+    )
     # Sensitive or local-only fields must never enter AI allowlists.
     assert "entry_id" not in _AI_GROWBOX_KEYS
     for forbidden in (
@@ -508,6 +644,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
         )
     assert active_payload["$schema"] == export_schema_url(EXPORT_SCHEMA_VERSION)
     assert active_payload["statistics_available"] is True
+    json.dumps(active_payload, allow_nan=False)
     _validate_against_schema(active_payload, schema, root=schema)
     _assert_payload_matches_typeddicts(active_payload)
 
@@ -518,6 +655,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
         include_lung_room=False,
         include_irrigation=False,
     )
+    assert_matches_typeddict(ai_view, AiExportPayload, label="ai_export_payload_no_energy")
     assert "$schema" not in ai_view
     assert "setup_advisor" not in ai_view
     assert "journal" not in ai_view["runs"][0]
@@ -646,7 +784,7 @@ async def test_real_exports_validate_against_schema_and_key_snapshot(
     assert key_shape == snapshot
 
     # Sanity-check negative validation so the validator actually rejects contract violations.
-    bad_payload: dict[str, Any] = {**active_payload, "schema_version": 2}
+    bad_payload: dict[str, object] = {**active_payload, "schema_version": 2}
     with pytest.raises(AssertionError, match="expected const 1"):
         _validate_against_schema(bad_payload, schema, root=schema)
 
@@ -658,9 +796,6 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
     """Uploaded photos carry source='upload', never enter export timelapses, and never trigger
     multi-camera ZIP folder splitting on single-camera runs.
     """
-    from custom_components.kraut_control.frontend.export_zip_view import _build_media_archive_plan
-    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
-
     hass.config.config_dir = str(tmp_path)
     schema = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
     entry = await create_tent(hass, "Upload Export Tent")
@@ -765,19 +900,15 @@ async def test_upload_media_excluded_from_export_timelapse_and_zip_multi_cam_spl
 
 def test_markdown_code_span_backtick_escaping() -> None:
     """Verify CommonMark inline-code escaping for custom journal tags containing backticks."""
-    from custom_components.kraut_control.runs.export import format_export_markdown
-    from custom_components.kraut_control.runs.export.markdown import _md_code
-
     assert _md_code("watering_feeding") == "`watering_feeding`"
     assert _md_code("a`b") == "``a`b``"
     assert _md_code("`quoted`") == "`` `quoted` ``"
     assert _md_code("x``y") == "```x``y```"
     assert _md_code("`") == "`` ` ``"
 
-    payload: dict[str, Any] = {
-        "schema_version": "1.0",
+    payload: dict[str, object] = {
+        "schema_version": 1,
         "exported_at": "2026-06-15T12:00:00+00:00",
-        "integration_version": "1.0.0",
         "growbox": {
             "entry_id": "e1",
             "name": "Backtick Tent",
@@ -817,10 +948,8 @@ def test_markdown_code_span_backtick_escaping() -> None:
 
 def test_markdown_coverage_pct_rejects_non_finite_and_bool() -> None:
     """Non-finite (NaN/Inf) or boolean coverage_pct values render as an em-dash in Markdown."""
-    from custom_components.kraut_control.runs.export.markdown import _append_run_phases_and_stats
-
     lines: list[str] = []
-    run: dict[str, Any] = {
+    run: dict[str, object] = {
         "statistics": {
             "temp_ok": {"coverage_pct": 98.5, "unit": "°C", "samples": 10},
             "temp_nan": {"coverage_pct": float("nan"), "unit": "°C", "samples": 1},
@@ -922,8 +1051,77 @@ async def test_rich_optional_export_fields_and_ai_view_match_schema_and_typeddic
     assert "timelapse_paths" not in ai_view["runs"][0]
     assert "expected_harvest_day" not in ai_view["runs"][0]
 
-    # Verify JSON Schema maximum bounds are enforced by the validator as well.
-    bad_trichome = json.loads(json.dumps(payload))
+    # Verify strict JSON round-trip (no NaN/Inf) and JSON Schema maximum bounds enforcement.
+    bad_trichome = json.loads(json.dumps(payload, allow_nan=False))
     bad_trichome["runs"][0]["journal"][0]["trichome_reading"]["amber_pct"] = 105
     with pytest.raises(AssertionError, match="> maximum 100"):
         _validate_against_schema(bad_trichome, schema, root=schema)
+
+
+def test_schema_validator_rejects_contract_violations() -> None:
+    """Ensure ``_validate_against_schema`` strictly enforces types, bounds, formats, and refs."""
+    root: dict[str, object] = {
+        "$defs": {
+            "Item": {
+                "type": "object",
+                "required": ["id"],
+                "additionalProperties": False,
+                "properties": {"id": {"type": "integer", "minimum": 1, "maximum": 10}},
+            }
+        }
+    }
+
+    # Bool must never pass as integer/number, and non-finite floats must never pass as number.
+    with pytest.raises(AssertionError, match="expected type"):
+        _validate_against_schema(True, {"type": "integer"}, root=root)
+    for bad_num in (True, float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(AssertionError, match="expected type"):
+            _validate_against_schema(bad_num, {"type": "number"}, root=root)
+
+    # Const and enum separate bool from int (even without a sibling "type" constraint).
+    with pytest.raises(AssertionError, match="expected const 1"):
+        _validate_against_schema(True, {"const": 1}, root=root)
+    with pytest.raises(AssertionError, match="not in enum"):
+        _validate_against_schema(False, {"enum": [0, 1]}, root=root)
+    _validate_against_schema(1.0, {"const": 1}, root=root)
+
+    # Format checks enforce strict RFC 3339 dates/date-times and well-formed HTTP(S) URIs.
+    with pytest.raises(AssertionError, match="timezone offset"):
+        _validate_against_schema(
+            "2026-07-10T12:00:00", {"type": "string", "format": "date-time"}, root=root
+        )
+    with pytest.raises(AssertionError, match="T separator"):
+        _validate_against_schema(
+            "2026-07-10 12:00:00+00:00", {"type": "string", "format": "date-time"}, root=root
+        )
+    with pytest.raises(AssertionError, match="YYYY-MM-DD"):
+        _validate_against_schema("20260710", {"type": "string", "format": "date"}, root=root)
+    with pytest.raises(ValueError):
+        _validate_against_schema("2026-02-30", {"type": "string", "format": "date"}, root=root)
+    for bad_uri in ("ftp://example.com/a", "https://", "https://example.com/bad uri"):
+        with pytest.raises(AssertionError, match="invalid URI"):
+            _validate_against_schema(bad_uri, {"type": "string", "format": "uri"}, root=root)
+
+    # Required, bounds, additionalProperties=False, typed additionalProperties, anyOf, and $ref.
+    with pytest.raises(AssertionError, match="missing required key"):
+        _validate_against_schema({}, {"$ref": "#/$defs/Item"}, root=root)
+    with pytest.raises(AssertionError, match="< minimum 1"):
+        _validate_against_schema({"id": 0}, {"$ref": "#/$defs/Item"}, root=root)
+    with pytest.raises(AssertionError, match="> maximum 10"):
+        _validate_against_schema({"id": 11}, {"$ref": "#/$defs/Item"}, root=root)
+    with pytest.raises(AssertionError, match="additional property not allowed"):
+        _validate_against_schema({"id": 2, "extra": True}, {"$ref": "#/$defs/Item"}, root=root)
+    with pytest.raises(AssertionError, match="expected type"):
+        _validate_against_schema(
+            {"grow_light": "bad"},
+            {"type": "object", "additionalProperties": {"type": "number"}},
+            root=root,
+        )
+    with pytest.raises(AssertionError, match="matched no anyOf branch"):
+        _validate_against_schema(
+            "bad",
+            {"anyOf": [{"$ref": "#/$defs/Item"}, {"type": "null"}]},
+            root=root,
+        )
+    with pytest.raises(AssertionError, match=r"Missing \$defs entry"):
+        _validate_against_schema({}, {"$ref": "#/$defs/DoesNotExist"}, root=root)

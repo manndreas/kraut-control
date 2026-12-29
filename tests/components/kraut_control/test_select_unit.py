@@ -59,6 +59,8 @@ class _LegacyStrEnum(str, Enum):  # noqa: UP042
 class _SpoofedStringObject:
     """Non-string object attempting to spoof a valid option via ``__str__`` and ``__eq__``."""
 
+    __hash__ = None  # type: ignore[assignment]
+
     def __init__(self, text: str) -> None:
         self._text = text
 

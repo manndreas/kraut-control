@@ -135,7 +135,7 @@ def _register_lifecycle_listener(hass: HomeAssistant) -> None:
         if hass.is_stopping or entry.domain != DOMAIN:
             return
         if change is ConfigEntryChange.UPDATED and entry.state in _UNLOADED_SYNC_STATES:
-            hass.async_create_task(
+            _ = hass.async_create_task(
                 async_sync_sidebar_dashboard(hass),
                 name=f"{DOMAIN}_sidebar_sync",
             )

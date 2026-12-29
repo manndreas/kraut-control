@@ -67,13 +67,15 @@ independent thermodynamic degrees of freedom**, **Manual target axes**
   Lung-Room demand (`75%` hard RH ceiling, or `68%` with an activated carbon
   filter and no Seedling dome).
 - **`temp_rh` (Temperature + RH):** Classic climate-chamber control (`±0.5 °C`
-  and `25–80% RH`, `±2% RH` band) without VPD steering, giving explicit higher
-  RH targets at least `4%` headroom above the target band while still enforcing
-  active-phase and carbon-filter (`68%`) `P1` ceilings.
+  and `25–80% RH`, `±2% RH` band) without VPD steering, preserving tighter
+  active-phase RH ceilings when the target fits below them while giving
+  explicit higher RH targets at least `4%` headroom above the target band (and
+  still enforcing active-phase dew-point and carbon-filter `68%` `P1`
+  ceilings).
 - **`vpd_only` (Leaf VPD only):** Floats with ambient temperature (only
   `P1 > 31.0 °C` / `P0 ≥ 43.0 °C` thermal protection engages cooling) while
   actively steering moisture to the 24/7 target VPD (`75%` hard ceiling, or
-  `68%` with an activated carbon filter).
+  `68%` with an activated carbon filter and no Seedling dome).
 - **`rh_only` (RH only):** Pure hygrostat control with coupled psychrometrics
   and ambient temperature floating within `P0`/`P1` thermal bounds.
 - **`temp_only` (Temperature only):** Pure thermostat control with `P1`
@@ -107,10 +109,10 @@ grow-light intensity** (`10–100%`) as `EntityCategory.CONFIG` controls:
   covered probes never cause light bleaching.
 - **Automatic `lx → PPFD` conversion & DLI integration:** Daily Light Integral
   is integrated per tick via `DLI = PPFD × Hours_On × 0.0036` (Faust & Logan,
-  2018) and resets cleanly at `lights_on_time` (falling back to the optional
-  calibrated 100% `nominal_ppfd_umol`, default `750 µmol/m²/s`, scaled by dim
-  level when no light sensor is linked). If a linked light sensor reports in
-  `lx` (`device_class: illuminance`), KrautControl converts illuminance to
+  2018) and resets cleanly at `lights_on_time` (or, when no light sensor is
+  linked and an optional calibrated 100% `nominal_ppfd_umol` is configured in
+  Options — disabled when left blank — scaled by fixture dim level). If a linked
+  light sensor reports in `lx` (`device_class: illuminance`), KrautControl converts illuminance to
   `µmol/m²/s` using the configurable **Lux-to-PPFD conversion factor** (default
   `0.0185`). Because conversion factors depend on lamp spectrum (Thimijan &
   Heins, 1983) and photopic lux meters under-count `660 nm` deep red, `0.0185`
@@ -186,7 +188,7 @@ tent/Lung Room) drop out and flag `sensor_degraded`.
   placement group (`≥ 3` probes), readings deviating more than `±4.0 °C` or
   `±12.0% RH` from the group median (Leys et al., 2013) are rejected; with `2`
   probes or bimodal splits, all readings remain active while flagging
-  `probe_spread_detected` / `sensor_degraded`. Across `≥ 2` distinct vertical
+  `sensor_probe_spread` / `sensor_degraded`. Across `≥ 2` distinct vertical
   placements, wider cross-stratum bounds (`±10.0 °C` / `±30.0% RH`) preserve
   genuine vertical gradients while still catching a fallen or LED-touching
   probe.
@@ -223,9 +225,9 @@ deterministically. A lower tier can never override a higher tier:
    valves and inspection light OFF), irrigation max-pulse watchdog
    (`locked_pulse_watchdog`), critical thermal light shutoff (`≥ 43.0 °C`,
    latched with `3.0 °C` recovery hysteresis requiring `< 40.0 °C`), emergency
-   max exhaust purge, and heater/dehumidifier OFF cutoffs. Bypasses Standby,
-   Advisor, tending, cycle guards, manual holds, and exclusions (for OFF
-   cutoffs).
+   max exhaust purge, and heater/dehumidifier/humidifier OFF cutoffs. Bypasses
+   Standby, Advisor, tending, cycle guards, manual holds, and exclusions (for
+   OFF cutoffs).
 2. **`P1` — Crop-Loss & Mold Prevention:** Flowering dark-period light-leak
    guard, Lung-Room mold ceiling (`≤ 62% RH` default, `100%` HRV/ERV override),
    *Botrytis* dew-point and hard RH ceilings (including the `68% RH`
@@ -297,7 +299,7 @@ appliances, Lung-Room assist, and unmet-demand counters:
   active `temp_band.low − 1.5 °C` base), guided by a learned bounded
   `room_to_tent_gain` EMA (`0.30–1.00`, initial `0.75`), frozen if the room
   cooler is already at capacity (`≥ 30 min`) or a `≥ 0.5 °C` room drop produces
-  no tent cooling, hard-floored by both `lung_room_min_temp_c` and the room
+  no tent cooling, hard-floored by both `min_room_temp_c` and the room
   dew-point condensation margin (`dew_point + 2.5 °C`), and released slowly once
   the tent returns in band.
 - **Day/night transition feed-forward:** For split day/night schedules, the
@@ -367,7 +369,7 @@ appliances, Lung-Room assist, and unmet-demand counters:
     tent heater unless `temp_err ≤ −1.0 °C`) and humidification (staged unless
     blocked, `vpd_err ≥ 0.20 kPa`, or `rh_deficit ≥ 6%`) use error-driven heat
     setpoints and absolute-humidity-projected RH targets
-    (`dehum ≤ max_room_rh − 5%`, `hum ≤ max_room_rh − 3%`), leverage free
+    (`dehum ≤ max_room_rh_pct − 5%`, `hum ≤ max_room_rh_pct − 3%`), leverage free
     outdoor heat/moisture via HRV/ERV, apply room-wide cold-outdoor guards and
     losing-side ventilation boost filtering across tents, pick `min` (cooling
     and RH) / `max` (heating) same-direction setpoints and same-tier thermal
@@ -468,7 +470,7 @@ never exceeds quiet-hours or max-speed ceilings.
 
 - Alduchov, O. A., & Eskridge, R. E. (1996). *Improved Magnus Form Approximation
   of Saturation Vapor Pressure*. Journal of Applied Meteorology, 35(4), 601–609.
-  DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450(1996)035%3C0601:IMFAOS%3E2.0.CO;2).
+  DOI: [10.1175/1520-0450(1996)035<0601:IMFAOS>2.0.CO;2](https://doi.org/10.1175/1520-0450%281996%29035%3C0601:IMFAOS%3E2.0.CO;2).
 - Monteith, J. L., & Unsworth, M. H. (2013). *Principles of Environmental
   Physics: Plants, Animals, and the Atmosphere* (4th ed.). Academic Press. ISBN:
   `978-0-12-386910-4`.

@@ -6,15 +6,19 @@ import csv
 import errno
 import io
 import json
+import math
+import sys
 import zipfile
+from collections.abc import Mapping
 from dataclasses import replace as dc_replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
+import pytest
+from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.http import KEY_HASS
@@ -25,6 +29,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
+    CONF_LIGHTS_ON_TIME,
     CONF_PHOTOPERIOD_HOURS_ON,
     CONF_RECIPE_NAME,
     DOMAIN,
@@ -33,6 +38,7 @@ from custom_components.kraut_control.const import (
     SERVICE_FINISH_RUN,
     SERVICE_START_NEW_RUN,
     SNAPSHOTS_SUBDIR_NAME,
+    SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
 from custom_components.kraut_control.engine import (
@@ -42,6 +48,8 @@ from custom_components.kraut_control.engine import (
 from custom_components.kraut_control.engine.climate_series import (
     HourlyMetricSample,
     PhasePhotoperiodWindow,
+    _aggregate_samples,
+    _select_phase_window,
     aggregate_day_night_series,
     classify_bucket_light_period,
     compute_series_coverage_pct,
@@ -61,10 +69,61 @@ from custom_components.kraut_control.runs.export import (
     format_climate_csv,
     format_export_markdown,
 )
+from custom_components.kraut_control.runs.export.markdown import _fmt_signed_delta
+from custom_components.kraut_control.runs.export.statistics import (
+    _async_query_period_statistics,
+    _build_daily_metric_statistics,
+    _build_hourly_metric_statistics,
+    build_run_phase_windows,
+    build_statistics_warning,
+    resolve_entry_lights_on_time,
+)
+from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
+from custom_components.kraut_control.runs.journal import parse_stat_start_utc
+from custom_components.kraut_control.runs.snapshots import build_timelapse_gif
 from tools.generate_export_schema import OUTPUT_PATH
 
-from ._helpers import create_tent
+from ._helpers import create_tent, invoke_zip_view, make_growbox_entry, status_entity_id
 from .test_export_schema import _assert_payload_matches_typeddicts, _validate_against_schema
+
+
+class _NullOffsetTz(tzinfo):
+    """Minimal tzinfo returning ``None`` offsets to test ``astimezone`` ValueError fallback."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return "NULL"
+
+
+def _make_recorder_mock(
+    *,
+    return_value: object = None,
+    side_effect: object = None,
+) -> MagicMock:
+    """Create a Recorder instance stub with an ``AsyncMock`` executor job method."""
+    fake_rec = MagicMock()
+    if side_effect is not None:
+        fake_rec.async_add_executor_job = AsyncMock(side_effect=side_effect)
+    else:
+        fake_rec.async_add_executor_job = AsyncMock(return_value=return_value)
+    return fake_rec
+
+
+def _require_mapping(value: object) -> Mapping[str, object]:
+    """Assert ``value`` is a ``Mapping`` and narrow its type for strict assertions."""
+    assert isinstance(value, Mapping), f"Expected mapping, got {type(value).__name__}: {value!r}"
+    return value
+
+
+def _require_list(value: object) -> list[object]:
+    """Assert ``value`` is a ``list`` and narrow its type for strict assertions."""
+    assert isinstance(value, list), f"Expected list, got {type(value).__name__}: {value!r}"
+    return value
 
 
 def test_engine_photoperiod_resolution_and_day_night_classification_dst_safe() -> None:
@@ -175,6 +234,15 @@ def test_engine_photoperiod_resolution_and_day_night_classification_dst_safe() -
     )
     assert (
         classify_bucket_light_period(
+            datetime(2026, 3, 27, 6, 0, tzinfo=UTC),
+            lights_on_time=time(6, 30),
+            tz=UTC,
+            phase_windows=windows,
+        )
+        == "day"
+    )
+    assert (
+        classify_bucket_light_period(
             datetime(2026, 3, 27, 7, 0, tzinfo=UTC),
             lights_on_time=time(6, 45),
             tz=UTC,
@@ -200,7 +268,16 @@ def test_engine_photoperiod_resolution_and_day_night_classification_dst_safe() -
 
 def test_engine_day_night_aggregation_coverage_and_sparkline() -> None:
     """Verify pure day/night aggregation, coverage clamping, and Unicode sparklines."""
+    # Pass out-of-order dates to confirm daily_splits always emit chronologically.
     samples = [
+        HourlyMetricSample(
+            start_utc=datetime(2026, 7, 2, 22, 0, tzinfo=UTC),
+            local_date="2026-07-02",
+            period="night",
+            min_val=19.5,
+            mean_val=20.0,
+            max_val=21.0,
+        ),
         HourlyMetricSample(
             start_utc=datetime(2026, 7, 1, 6, 0, tzinfo=UTC),
             local_date="2026-07-01",
@@ -225,35 +302,62 @@ def test_engine_day_night_aggregation_coverage_and_sparkline() -> None:
             mean_val=21.0,
             max_val=22.0,
         ),
-        HourlyMetricSample(
-            start_utc=datetime(2026, 7, 2, 22, 0, tzinfo=UTC),
-            local_date="2026-07-02",
-            period="night",
-            min_val=19.5,
-            mean_val=20.0,
-            max_val=21.0,
-        ),
     ]
     daily_splits, summary = aggregate_day_night_series(samples)
-    assert len(daily_splits) == 2
-    assert daily_splits[0].date == "2026-07-01"
+    assert [split.date for split in daily_splits] == ["2026-07-01", "2026-07-02"]
     assert daily_splits[0].day is not None
+    assert daily_splits[0].day.min_val == 24.0
     assert daily_splits[0].day.mean_val == 25.5
+    assert daily_splits[0].day.max_val == 27.0
+    assert daily_splits[0].day.samples == 2
     assert daily_splits[0].night is not None
+    assert daily_splits[0].night.min_val == 20.0
     assert daily_splits[0].night.mean_val == 21.0
+    assert daily_splits[0].night.max_val == 22.0
+    assert daily_splits[0].night.samples == 1
     assert daily_splits[1].day is None
     assert daily_splits[1].night is not None
+    assert daily_splits[1].night.mean_val == 20.0
+    assert summary.day_min == 24.0
     assert summary.day_mean == 25.5
-    assert summary.night_mean == 20.5
-    assert summary.day_night_delta == 5.0
+    assert summary.day_max == 27.0
     assert summary.day_samples == 2
+    assert summary.night_min == 19.5
+    assert summary.night_mean == 20.5
+    assert summary.night_max == 22.0
     assert summary.night_samples == 2
+    assert summary.day_night_delta == 5.0
+
+    # Day sample lacking mean_val still counts samples but leaves day_night_delta as None.
+    no_mean_day = [
+        HourlyMetricSample(
+            start_utc=datetime(2026, 7, 1, 8, 0, tzinfo=UTC),
+            local_date="2026-07-01",
+            period="day",
+            min_val=23.0,
+            mean_val=None,
+            max_val=25.0,
+        ),
+        HourlyMetricSample(
+            start_utc=datetime(2026, 7, 1, 22, 0, tzinfo=UTC),
+            local_date="2026-07-01",
+            period="night",
+            min_val=20.0,
+            mean_val=21.0,
+            max_val=22.0,
+        ),
+    ]
+    _, no_mean_summary = aggregate_day_night_series(no_mean_day)
+    assert no_mean_summary.day_samples == 1
+    assert no_mean_summary.day_mean is None
+    assert no_mean_summary.day_night_delta is None
 
     # Empty samples -> all None / 0.
     empty_splits, empty_summary = aggregate_day_night_series([])
     assert empty_splits == []
     assert empty_summary.day_night_delta is None
     assert empty_summary.day_samples == 0
+    assert empty_summary.night_samples == 0
 
     # Coverage calculation edge cases.
     t0 = datetime(2026, 7, 1, 0, 0, tzinfo=UTC)
@@ -268,6 +372,12 @@ def test_engine_day_night_aggregation_coverage_and_sparkline() -> None:
             observed_samples=12, start_utc=t0, end_utc=t0 + timedelta(hours=24), resolution="hour"
         )
         == 50.0
+    )
+    assert (
+        compute_series_coverage_pct(
+            observed_samples=1, start_utc=t0, end_utc=t0 + timedelta(minutes=10), resolution="hour"
+        )
+        == 100.0
     )
     assert (
         compute_series_coverage_pct(
@@ -339,15 +449,17 @@ async def test_hourly_export_schema_csv_markdown_and_ai_view(
     ]
 
     # Build 24 hourly rows for canopy_temperature & canopy_humidity (plus 1 malformed start row).
-    temp_rows: list[dict[str, Any]] = [{"start": "bad-ts", "mean": 99.0}]
-    rh_rows: list[dict[str, Any]] = []
+    temp_rows: list[dict[str, object]] = [{"start": "bad-ts", "mean": 99.0}]
+    rh_rows: list[dict[str, object]] = []
     for hour in range(24):
         ts_dt = start + timedelta(hours=hour)
         is_day = 6 <= hour < 20  # 14h recipe starting at 06:00 UTC
         temp_val = 25.0 if is_day else 21.0
         rh_val = 50.0 if is_day else 60.0
         # Mix float epoch and datetime start values to test both HA Recorder formats.
-        start_val: Any = ts_dt.timestamp() if hour % 2 == 0 else ts_dt.replace(tzinfo=None)
+        start_val: float | datetime = (
+            ts_dt.timestamp() if hour % 2 == 0 else ts_dt.replace(tzinfo=None)
+        )
         temp_rows.append(
             {
                 "start": start_val,
@@ -366,8 +478,7 @@ async def test_hourly_export_schema_csv_markdown_and_ai_view(
             }
         )
 
-    fake_rec = MagicMock()
-    fake_rec.async_add_executor_job = AsyncMock(
+    fake_rec = _make_recorder_mock(
         return_value={
             "sensor.series_tent_canopy_temperature": temp_rows,
             "sensor.series_tent_canopy_humidity": rh_rows,
@@ -396,7 +507,9 @@ async def test_hourly_export_schema_csv_markdown_and_ai_view(
     assert payload["statistics_source"] == "recorder_lts"
     assert payload["statistics_resolution"] == "hour"
     # Other tent sensors were omitted -> honest missing-sensor warning (high coverage on present).
-    assert "No Long-Term Statistics found for:" in str(payload.get("statistics_warning"))
+    stats_warning = payload.get("statistics_warning")
+    assert isinstance(stats_warning, str)
+    assert "No Long-Term Statistics found for:" in stats_warning
 
     temp_stat = payload["runs"][0]["statistics"]["canopy_temperature"]
     assert temp_stat["samples"] == 24
@@ -446,29 +559,82 @@ async def test_hourly_export_schema_csv_markdown_and_ai_view(
 
 
 def test_climate_csv_and_markdown_formatting_edge_cases() -> None:
-    """Verify CSV formula sanitization, empty CSV guards, and Markdown day/night edge rows."""
+    """Verify CSV formula sanitization, empty/overflow guards, and Markdown day/night edge rows."""
     end = datetime(2026, 7, 2, 0, 0, tzinfo=UTC)
 
-    # Formula sanitization & empty/non-hourly CSV edge cases.
-    formula_run: dict[str, Any] = {
+    # Formula sanitization (direct & leading whitespace), int/-0.0 formatting, unparseable &
+    # overflowing timestamps, non-string/empty cells, and empty/non-hourly guards.
+    formula_run: dict[str, object] = {
         "statistics": {
             "custom": {
                 "unit": "=CMD()",
                 "hourly": [
-                    {"t": "2026-07-01T00:00:00+00:00", "period": "night", "mean": 1.0},
-                    {"t": "", "period": "night", "mean": 2.0},
+                    {
+                        "t": "2026-07-01T00:00:00+00:00",
+                        "period": "night",
+                        "min": -0.0,
+                        "mean": 42,
+                        "max": True,
+                        "change": float("nan"),
+                    },
+                    {"t": " =1+1", "period": " @HYPERLINK()", "mean": 2.0},
+                    {"t": "0001-01-01T00:00:00+02:00", "period": None, "mean": 3.0},
+                    {"t": "", "period": "night", "mean": 4.0},
                     "not-a-mapping",
+                ],
+            },
+            "plain": {
+                "unit": "",
+                "hourly": [
+                    {"t": "2026-07-01T01:00:00+00:00", "period": "day", "mean": 1.5},
                 ],
             },
             "empty_hourly": {"unit": "%", "hourly": []},
             "bad_metric": "not-a-mapping",
         }
     }
-    sanitized_csv = format_climate_csv(formula_run)
+    sanitized_csv = format_climate_csv(formula_run, local_tz=UTC)
     assert sanitized_csv is not None
-    assert "'=CMD()" in sanitized_csv
+    rows = list(csv.DictReader(io.StringIO(sanitized_csv)))
+    assert len(rows) == 4
+    # Valid timestamps sort ahead of unparsed/overflowing fallback timestamps.
+    assert rows[0]["timestamp_utc"] == "2026-07-01T00:00:00+00:00"
+    assert rows[0]["unit"] == "'=CMD()"
+    assert rows[0]["min"] == "0.0"
+    assert rows[0]["mean"] == "42"
+    assert rows[0]["max"] == ""
+    assert rows[0]["change"] == ""
+    assert rows[1]["metric"] == "plain"
+    assert rows[1]["unit"] == ""
+    # Unparseable & overflowing rows are preserved after parsed rows with formula guards.
+    unparsed_timestamps = [r["timestamp_utc"] for r in rows[2:]]
+    assert "'=1+1" in unparsed_timestamps
+    assert "0001-01-01T00:00:00+02:00" in unparsed_timestamps
+    formula_row = next(r for r in rows if r["timestamp_utc"] == "'=1+1")
+    assert formula_row["period"] == "' @HYPERLINK()"
+    overflow_row = next(r for r in rows if r["timestamp_utc"] == "0001-01-01T00:00:00+02:00")
+    assert overflow_row["period"] == ""
+
+    # Null-offset tzinfo falls back cleanly to UTC date instead of raising ValueError.
+    null_tz_csv = format_climate_csv(
+        {
+            "statistics": {
+                "temp": {
+                    "unit": None,
+                    "hourly": [{"t": "2026-07-01T00:00:00+00:00", "period": "night", "mean": 20.0}],
+                }
+            }
+        },
+        local_tz=_NullOffsetTz(),
+    )
+    assert null_tz_csv is not None
+    null_rows = list(csv.DictReader(io.StringIO(null_tz_csv)))
+    assert null_rows[0]["local_date"] == "2026-07-01"
+    assert null_rows[0]["unit"] == ""
+
     assert format_climate_csv({"statistics": {}}) is None
     assert format_climate_csv({"statistics": None}) is None
+    assert format_climate_csv({"statistics": {"m": {"hourly": [{"t": ""}]}}}) is None
 
     # Edge cases in Markdown day/night table formatting (mean without min/max, None delta).
     edge_md = format_export_markdown(
@@ -536,11 +702,12 @@ async def test_export_statistics_warning_branches(
         run_started_at=start,
         phase_started_at=start,
     )
-    fake_rec = MagicMock()
 
     # 1) Recorder returns empty dict (sensors excluded from Recorder).
-    fake_rec.async_add_executor_job = AsyncMock(return_value={})
-    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
+    with patch(
+        "homeassistant.components.recorder.get_instance",
+        return_value=_make_recorder_mock(return_value={}),
+    ):
         empty_rec_payload = await async_build_growbox_export(
             hass,
             entry,
@@ -551,7 +718,9 @@ async def test_export_statistics_warning_branches(
             now_utc=end,
         )
     assert empty_rec_payload["statistics_available"] is False
-    assert "excluded from Recorder" in str(empty_rec_payload.get("statistics_warning"))
+    empty_warn = empty_rec_payload.get("statistics_warning")
+    assert isinstance(empty_warn, str)
+    assert "excluded from Recorder" in empty_warn
 
     # 2) All discovered metrics present with low (<50%) coverage -> partial coverage only warning.
     ent_reg = er.async_get(hass)
@@ -560,12 +729,14 @@ async def test_export_statistics_warning_branches(
         for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
         if e.domain == "sensor"
     ]
-    low_cov_stats = {
+    single_row_stats = {
         eid: [{"start": start.timestamp(), "min": 20.0, "mean": 22.0, "max": 24.0}]
         for eid in all_tent_eids
     }
-    fake_rec.async_add_executor_job = AsyncMock(return_value=low_cov_stats)
-    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
+    with patch(
+        "homeassistant.components.recorder.get_instance",
+        return_value=_make_recorder_mock(return_value=single_row_stats),
+    ):
         low_cov_payload = await async_build_growbox_export(
             hass,
             entry,
@@ -577,16 +748,16 @@ async def test_export_statistics_warning_branches(
             now_utc=end,
         )
     assert low_cov_payload["statistics_available"] is True
-    assert "Partial Recorder coverage" in str(low_cov_payload.get("statistics_warning"))
-    assert "no Long-Term Statistics found for" not in str(low_cov_payload.get("statistics_warning"))
+    low_cov_warn = low_cov_payload.get("statistics_warning")
+    assert isinstance(low_cov_warn, str)
+    assert "Partial Recorder coverage" in low_cov_warn
+    assert "no Long-Term Statistics found for" not in low_cov_warn
 
-    # 3) All discovered metrics present with >=50% coverage -> no warning at all!
-    full_day_stats = {
-        eid: [{"start": start.timestamp(), "min": 20.0, "mean": 22.0, "max": 24.0}]
-        for eid in all_tent_eids
-    }
-    fake_rec.async_add_executor_job = AsyncMock(return_value=full_day_stats)
-    with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
+    # 3) All discovered metrics present with >=50% coverage -> no warning at all.
+    with patch(
+        "homeassistant.components.recorder.get_instance",
+        return_value=_make_recorder_mock(return_value=single_row_stats),
+    ):
         healthy_payload = await async_build_growbox_export(
             hass,
             entry,
@@ -614,7 +785,9 @@ async def test_export_statistics_warning_branches(
             include_timelapse=False,
             now_utc=end,
         )
-    assert "No KrautControl telemetry sensors" in str(no_ent_payload.get("statistics_warning"))
+    no_ent_warn = no_ent_payload.get("statistics_warning")
+    assert isinstance(no_ent_warn, str)
+    assert "No KrautControl telemetry sensors" in no_ent_warn
 
 
 async def test_zip_endpoint_and_service_statistics_resolution(
@@ -627,6 +800,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
     freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     entry = await create_tent(hass, "Zip Series Tent")
+    status_eid = status_entity_id(hass, entry.entry_id)
     coord = entry.runtime_data.coordinator
     coord.stored_state.counters = dc_replace(
         coord.stored_state.counters,
@@ -643,54 +817,75 @@ async def test_zip_endpoint_and_service_statistics_resolution(
         }
         for h in range(6, 0, -1)
     ]
-    fake_rec = MagicMock()
-    fake_rec.async_add_executor_job = AsyncMock(
+    fake_rec = _make_recorder_mock(
         return_value={"sensor.zip_series_tent_canopy_temperature": hourly_rows}
     )
 
     # 1) Service action defaults to "day", supports "hour".
     with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
-        day_resp: Any = await hass.services.async_call(
-            DOMAIN,
-            SERVICE_EXPORT_RUN_DATA,
-            {
-                ATTR_ENTITY_ID: "sensor.zip_series_tent_controller_status",
-                "run_selection": "current",
-                "format": "json",
-            },
-            blocking=True,
-            return_response=True,
+        day_resp = _require_mapping(
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_EXPORT_RUN_DATA,
+                {
+                    ATTR_ENTITY_ID: status_eid,
+                    "run_selection": "current",
+                    "format": "json",
+                },
+                blocking=True,
+                return_response=True,
+            )
         )
-        assert day_resp["growboxes"][0]["statistics_resolution"] == "day"
-        assert (
-            "hourly" not in day_resp["growboxes"][0]["runs"][0]["statistics"]["canopy_temperature"]
-        )
+        day_gb = _require_mapping(_require_list(day_resp["growboxes"])[0])
+        assert day_gb["statistics_resolution"] == "day"
+        day_run = _require_mapping(_require_list(day_gb["runs"])[0])
+        day_temp = _require_mapping(_require_mapping(day_run["statistics"])["canopy_temperature"])
+        assert "hourly" not in day_temp
 
-        hour_resp: Any = await hass.services.async_call(
-            DOMAIN,
-            SERVICE_EXPORT_RUN_DATA,
-            {
-                ATTR_ENTITY_ID: "sensor.zip_series_tent_controller_status",
-                "run_selection": "current",
-                "format": "markdown",
-                "statistics_resolution": "hour",
-            },
-            blocking=True,
-            return_response=True,
+        hour_resp = _require_mapping(
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_EXPORT_RUN_DATA,
+                {
+                    ATTR_ENTITY_ID: status_eid,
+                    "run_selection": "current",
+                    "format": "markdown",
+                    "statistics_resolution": "hour",
+                },
+                blocking=True,
+                return_response=True,
+            )
         )
-        assert hour_resp["growboxes"][0]["statistics_resolution"] == "hour"
+        hour_gb = _require_mapping(_require_list(hour_resp["growboxes"])[0])
+        assert hour_gb["statistics_resolution"] == "hour"
         assert "markdown" not in hour_resp
-    assert "#### Day vs. Night Climate Summary" in str(hour_resp["content"])
+        hour_content = hour_resp["content"]
+        assert isinstance(hour_content, str)
+        assert "#### Day vs. Night Climate Summary" in hour_content
 
-    # 2) ZIP endpoint: invalid resolution -> 400.
-    view = KrautControlExportZipView()
-    bad_req = make_mocked_request(
-        "GET",
-        f"/api/kraut_control/export_zip/{entry.entry_id}/current?resolution=minute",
-        app={KEY_HASS: hass},
-    )
-    bad_resp = await view.get(bad_req, entry.entry_id, "current")
-    assert bad_resp.status == 400
+        # 2) ZIP HTTP endpoint: invalid resolution -> 400; day omits climate.csv; hour includes it.
+        bad_status, _, _ = await invoke_zip_view(
+            hass, entry.entry_id, "current", query={"resolution": "minute"}
+        )
+        assert bad_status == 400
+
+        day_status, _, day_zip_bytes = await invoke_zip_view(
+            hass, entry.entry_id, "current", query={"resolution": "day"}
+        )
+        assert day_status == 200
+        with zipfile.ZipFile(io.BytesIO(day_zip_bytes)) as zf:
+            assert "climate.csv" not in zf.namelist()
+            assert {"report.md", "report.json"} <= set(zf.namelist())
+
+        hour_status, _, hour_zip_bytes = await invoke_zip_view(
+            hass, entry.entry_id, "current", query={"resolution": "hour"}
+        )
+        assert hour_status == 200
+        with zipfile.ZipFile(io.BytesIO(hour_zip_bytes)) as zf:
+            assert {"report.md", "report.json", "climate.csv"} <= set(zf.namelist())
+            assert "timestamp_utc,local_date,period,metric,unit,min,mean,max,change" in zf.read(
+                "climate.csv"
+            ).decode("utf-8")
 
     # 3) Multi-run ZIP helper writes per-run <run_slug>/climate.csv (including slug collision dedup).
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
@@ -700,7 +895,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
             DOMAIN,
             SERVICE_FINISH_RUN,
             {
-                ATTR_ENTITY_ID: "sensor.zip_series_tent_controller_status",
+                ATTR_ENTITY_ID: status_eid,
                 "next_phase": "drying",
                 "save_export": False,
             },
@@ -710,7 +905,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
             DOMAIN,
             SERVICE_START_NEW_RUN,
             {
-                ATTR_ENTITY_ID: "sensor.zip_series_tent_controller_status",
+                ATTR_ENTITY_ID: status_eid,
                 "initial_phase": "seedling",
             },
             blocking=True,
@@ -797,7 +992,7 @@ async def test_zip_endpoint_and_service_statistics_resolution(
 
     # Duplicate run_id slugs in multi-run ZIP deduplicate cleanly (<slug>_2/climate.csv).
     dup_run = all_hourly["runs"][0]
-    dup_payload: dict[str, Any] = {
+    dup_payload: dict[str, object] = {
         **all_hourly,
         "runs": [dup_run, {**dup_run}],
     }
@@ -819,21 +1014,19 @@ async def test_zip_endpoint_and_service_statistics_resolution(
 
 async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
     """Cover defensive branches in phase-window parsing, hourly stats, and lights_on fallback."""
-    from custom_components.kraut_control.const import SUBENTRY_TYPE_LUNG_ROOM
-    from custom_components.kraut_control.runs.export.statistics import (
-        _build_hourly_metric_statistics,
-    )
-    from custom_components.kraut_control.runs.export.statistics import (
-        build_run_phase_windows as _build_run_phase_windows,
-    )
-    from custom_components.kraut_control.runs.export.statistics import (
-        resolve_entry_lights_on_time as _resolve_entry_lights_on_time,
-    )
-
     entry = await create_tent(hass, "Edge Helper Tent")
-    # Missing/invalid lights_on_time falls back to DEFAULT_LIGHTS_ON_TIME.
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "lights_on_time": "bad-time"})
-    assert _resolve_entry_lights_on_time(entry) == time(6, 0)
+    # Missing/invalid lights_on_time falls back to DEFAULT_LIGHTS_ON_TIME; valid str & time work.
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_LIGHTS_ON_TIME: "bad-time"}
+    )
+    assert resolve_entry_lights_on_time(entry) == time(6, 0)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_LIGHTS_ON_TIME: "07:30:00"}
+    )
+    assert resolve_entry_lights_on_time(entry) == time(7, 30)
+    # Use an unregistered entry for tz-aware time because HA's orjson storage rejects tz-aware time.
+    tz_time_entry = make_growbox_entry(extra_data={CONF_LIGHTS_ON_TIME: time(8, 15, tzinfo=UTC)})
+    assert resolve_entry_lights_on_time(tz_time_entry) == time(8, 15)
 
     # Non-recipe subentry + malformed recipe hours + malformed phase_history & active_phase.
     hass.config_entries.async_add_subentry(
@@ -865,7 +1058,7 @@ async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
             data=MappingProxyType({CONF_RECIPE_NAME: "   ", CONF_PHOTOPERIOD_HOURS_ON: 15.0}),
         ),
     )
-    windows, fb_h, fb_lock = _build_run_phase_windows(
+    windows, fb_h, fb_lock = build_run_phase_windows(
         entry,
         {
             "active_phase": "unknown_phase",
@@ -902,7 +1095,7 @@ async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
     no_valid = _build_hourly_metric_statistics(
         entity_id="sensor.empty",
         unit="°C",
-        rows=[{"start": None, "mean": 20.0}],
+        rows=[{"start": None, "mean": 20.0}, "not-a-mapping"],
         start_time=t0,
         end_time=t0 + timedelta(hours=1),
         lights_on_time=time(6, 0),
@@ -917,14 +1110,6 @@ async def test_export_helper_edge_branches(hass: HomeAssistant) -> None:
 
 def test_climate_series_ignores_empty_samples_and_unsorted_phase_windows() -> None:
     """Empty/non-finite samples are excluded from counts; unsorted phase_windows classify identically."""
-    from custom_components.kraut_control.engine.climate_series import (
-        HourlyMetricSample,
-        PhasePhotoperiodWindow,
-        _aggregate_samples,
-        _select_phase_window,
-        aggregate_day_night_series,
-    )
-
     t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     empty_samples = [
         HourlyMetricSample(t0, "2026-07-01", "day", None, None, None),
@@ -978,8 +1163,6 @@ def test_climate_series_ignores_empty_samples_and_unsorted_phase_windows() -> No
 
 def test_climate_series_dst_transitions_and_phase_window_boundaries() -> None:
     """Verify DST bucket counts across spring/fall shifts and degenerate/overlapping windows."""
-    from custom_components.kraut_control.engine.climate_series import _select_phase_window
-
     berlin = ZoneInfo("Europe/Berlin")
 
     # Overnight 12/12 (20:00 on) preserves exact 12 lit buckets across spring-forward (23h cycle)
@@ -1078,9 +1261,6 @@ def test_climate_series_dst_transitions_and_phase_window_boundaries() -> None:
 
 def test_climate_series_numeric_extremes_sparklines_and_photoperiod_fallbacks() -> None:
     """Verify overflow-free aggregation/sparklines, -0.0 normalization, and non-finite guards."""
-    import math
-    import sys
-
     # Non-finite autoflower/override hours fall back cleanly (matching resolve_effective_targets).
     assert resolve_phase_photoperiod_hours(
         GrowthPhase.EARLY_FLOWER,
@@ -1164,24 +1344,10 @@ def test_climate_series_numeric_extremes_sparklines_and_photoperiod_fallbacks() 
     assert render_unicode_sparkline([]) == ""
 
 
-async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_parser(
+async def test_lts_empty_buckets_local_tz_and_recorder_query_contract(
     hass: HomeAssistant,
-    tmp_path: Path,
 ) -> None:
-    """Empty LTS rows are skipped, local_tz is respected, sum is omitted, writes are atomic."""
-    from zoneinfo import ZoneInfo
-
-    import pytest
-
-    from custom_components.kraut_control.runs.export.statistics import (
-        _async_query_period_statistics,
-        _build_daily_metric_statistics,
-        _build_hourly_metric_statistics,
-    )
-    from custom_components.kraut_control.runs.export.writer import _write_unique_text_file
-    from custom_components.kraut_control.runs.journal import parse_stat_start_utc
-    from custom_components.kraut_control.runs.snapshots import build_timelapse_gif
-
+    """Empty LTS rows are skipped, local_tz is respected, and Recorder queries omit sum."""
     berlin = ZoneInfo("Europe/Berlin")
     # 2026-07-01T22:30:00Z is 2026-07-02T00:30:00+02:00 in Europe/Berlin.
     late_utc = datetime(2026, 7, 1, 22, 30, tzinfo=UTC)
@@ -1242,16 +1408,15 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     # Recorder query omits unused "sum" statistic type.
     captured_types: list[set[str]] = []
 
-    def _capture_stats(*args: Any, **kwargs: Any) -> dict[str, list[dict[str, Any]]]:
-        captured_types.append(set(args[6]))
+    def _capture_stats(*args: object, **_kwargs: object) -> dict[str, list[dict[str, object]]]:
+        raw_types = args[6]
+        assert isinstance(raw_types, set)
+        captured_types.append({str(item) for item in raw_types})
         return {}
 
-    fake_rec = MagicMock()
-    fake_rec.async_add_executor_job = AsyncMock(
-        side_effect=lambda fn, *a, **kw: _capture_stats(*a, **kw)
-    )
+    fake_rec = _make_recorder_mock(side_effect=lambda _fn, *a, **kw: _capture_stats(*a, **kw))
     with patch("homeassistant.components.recorder.get_instance", return_value=fake_rec):
-        await _async_query_period_statistics(
+        ok, stats = await _async_query_period_statistics(
             hass,
             start_time=late_utc,
             end_time=next_utc,
@@ -1259,9 +1424,34 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
             resolution="hour",
             local_tz=berlin,
         )
+    assert ok is True
+    assert stats == {}
     assert captured_types == [{"min", "mean", "max", "change"}]
 
-    # Atomic text write: clean output, collision suffix, and symlink rejection.
+    # Guard rails: inverted window, empty entity map, and unavailable Recorder.
+    assert await _async_query_period_statistics(
+        hass,
+        start_time=next_utc,
+        end_time=late_utc,
+        metric_entities={"canopy_temperature": "sensor.temp"},
+    ) == (True, {})
+    assert await _async_query_period_statistics(
+        hass,
+        start_time=late_utc,
+        end_time=next_utc,
+        metric_entities={},
+    ) == (True, {})
+    with patch("homeassistant.components.recorder.get_instance", return_value=None):
+        assert await _async_query_period_statistics(
+            hass,
+            start_time=late_utc,
+            end_time=next_utc,
+            metric_entities={"canopy_temperature": "sensor.temp"},
+        ) == (False, {})
+
+
+def test_export_atomic_text_writer_and_timelapse_path_safety(tmp_path: Path) -> None:
+    """Verify atomic export file publishing, symlink guards, and timelapse path containment."""
     out_dir = tmp_path / "exports"
     first = _write_unique_text_file(out_dir, "report", "json", '{"ok": 1}')
     second = _write_unique_text_file(out_dir, "report", "json", '{"ok": 2}')
@@ -1269,7 +1459,7 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     assert second.name == "report_2.json"
     assert first.read_text(encoding="utf-8") == '{"ok": 1}'
     assert second.read_text(encoding="utf-8") == '{"ok": 2}'
-    assert [p.name for p in out_dir.iterdir() if p.name.startswith(".tmp_")] == []
+    assert sorted(p.name for p in out_dir.iterdir()) == ["report.json", "report_2.json"]
 
     outside = tmp_path / "outside.txt"
     outside.write_text("keep", encoding="utf-8")
@@ -1292,7 +1482,7 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     ):
         _write_unique_text_file(out_dir, "fail_atomic", "json", "{}")
     assert not (out_dir / "fail_atomic.json").exists()
-    assert [p.name for p in out_dir.iterdir() if p.name.startswith(".export_")] == []
+    assert sorted(p.name for p in out_dir.iterdir()) == ["report.json", "report_2.json", "sym.json"]
 
     # build_timelapse_gif rejects path traversal & symlink frames via verified snapshot target helper.
     snap_root = tmp_path / "snapshots"
@@ -1311,7 +1501,10 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     )
     assert build_timelapse_gif(snap_root, [], "../escape.gif") is None
 
-    # Shared LTS start parser handles finite epoch, aware/naive datetime, and rejects invalid inputs.
+
+def test_parse_stat_start_utc_formats() -> None:
+    """Shared LTS start parser handles finite epoch, aware/naive datetime, and invalid inputs."""
+    late_utc = datetime(2026, 7, 1, 22, 30, tzinfo=UTC)
     assert parse_stat_start_utc(late_utc.timestamp()) == late_utc
     assert parse_stat_start_utc(late_utc) == late_utc
     assert parse_stat_start_utc(late_utc.replace(tzinfo=None)) == late_utc
@@ -1321,23 +1514,13 @@ async def test_lts_empty_buckets_local_tz_sum_omission_atomic_write_and_start_pa
     assert parse_stat_start_utc("not-a-timestamp") is None
 
 
-async def test_markdown_drying_singular_plural_cost_delta_and_localized_zip_errors(
-    hass: HomeAssistant,
-) -> None:
-    """Verify Markdown drying singular/plural, 2-dec cost, Unicode minus, warning labels, and DE ZIP errors."""
-    from aiohttp import web
-
-    from custom_components.kraut_control.runs.export.markdown import _fmt_signed_delta
-    from custom_components.kraut_control.runs.export.statistics import build_statistics_warning
-
-    from ._helpers import make_growbox_entry
-
-    # 1) Markdown drying_days 1 day vs 2 days, 2-decimal estimated_cost, Unicode minus delta.
+def test_markdown_drying_pluralization_cost_and_signed_delta() -> None:
+    """Verify Markdown drying singular/plural, 2-decimal cost, and Unicode minus delta."""
     assert _fmt_signed_delta(-1.25) == "−1.25"
     assert _fmt_signed_delta(1.25) == "+1.25"
     assert _fmt_signed_delta(None) == "—"
 
-    gb_payload: dict[str, Any] = {
+    gb_payload: dict[str, object] = {
         "growbox": {
             "name": "Format Tent",
             "genetics_type": "photoperiod",
@@ -1368,7 +1551,48 @@ async def test_markdown_drying_singular_plural_cost_delta_and_localized_zip_erro
     assert "| Drying | 2 days |" in md
     assert "| Estimated cost | 0.00 EUR |" in md
 
-    # 2) build_statistics_warning uses 'hourly' vs 'daily' bucket labels.
+
+def test_statistics_warning_bucket_labels_and_guards() -> None:
+    """Verify build_statistics_warning guards and hourly vs. daily bucket labels."""
+    assert (
+        build_statistics_warning(
+            include_statistics=False,
+            metric_entities={"canopy_temperature": "sensor.t"},
+            recorder_queried=True,
+            recorder_ok=True,
+            statistics_available=False,
+            observed_keys=set(),
+            coverage_samples=[],
+            resolution="hour",
+        )
+        is None
+    )
+    assert (
+        build_statistics_warning(
+            include_statistics=True,
+            metric_entities={"canopy_temperature": "sensor.t"},
+            recorder_queried=False,
+            recorder_ok=True,
+            statistics_available=False,
+            observed_keys=set(),
+            coverage_samples=[],
+            resolution="day",
+        )
+        is None
+    )
+    unavail_warn = build_statistics_warning(
+        include_statistics=True,
+        metric_entities={"canopy_temperature": "sensor.t"},
+        recorder_queried=True,
+        recorder_ok=False,
+        statistics_available=False,
+        observed_keys=set(),
+        coverage_samples=[],
+        resolution="day",
+    )
+    assert isinstance(unavail_warn, str)
+    assert "Recorder is unavailable" in unavail_warn
+
     hourly_warn = build_statistics_warning(
         include_statistics=True,
         metric_entities={"canopy_temperature": "sensor.t"},
@@ -1379,7 +1603,7 @@ async def test_markdown_drying_singular_plural_cost_delta_and_localized_zip_erro
         coverage_samples=[45.0],
         resolution="hour",
     )
-    assert hourly_warn is not None
+    assert isinstance(hourly_warn, str)
     assert "average 45.0% of expected hourly buckets" in hourly_warn
 
     daily_both_warn = build_statistics_warning(
@@ -1392,11 +1616,13 @@ async def test_markdown_drying_singular_plural_cost_delta_and_localized_zip_erro
         coverage_samples=[40.0],
         resolution="day",
     )
-    assert daily_both_warn is not None
+    assert isinstance(daily_both_warn, str)
     assert "average 40.0% of expected daily buckets" in daily_both_warn
     assert "canopy_humidity" in daily_both_warn
 
-    # 3) KrautControlExportZipView localizes 400/404 responses to hass.config.language.
+
+async def test_zip_endpoint_localized_error_responses(hass: HomeAssistant) -> None:
+    """Verify KrautControlExportZipView localizes 400/404 error bodies to hass.config.language."""
     hass.states.async_set("sensor.zip_de_t", "24.0")
     hass.states.async_set("sensor.zip_de_h", "55.0")
     entry = make_growbox_entry(

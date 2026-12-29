@@ -17,39 +17,99 @@ export {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const LOCALE_DIR = path.join(REPO_ROOT, "custom_components/kraut_control/locale/field_guide");
+const SAFE_LOCALE_FILENAME_RE = /^[a-z0-9_-]+\.json$/i;
+const localeRawCache = new Map<string, string>();
 
-export function loadFieldGuideLocale(lang: "en" | "de"): FieldGuideLocale {
-  return JSON.parse(
-    fs.readFileSync(path.join(LOCALE_DIR, `${lang}.json`), "utf8"),
-  ) as FieldGuideLocale;
-}
-
-const localeFetchMock = (async (input: string | URL | Request) => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  const file = url.split("/").pop()?.split("?")[0] ?? "";
-  const p = path.join(LOCALE_DIR, file);
-  if (!fs.existsSync(p)) {
-    return { ok: false, status: 404 } as Response;
-  }
-  return {
-    ok: true,
-    status: 200,
-    json: async () => JSON.parse(fs.readFileSync(p, "utf8")) as unknown,
-  } as Response;
-}) as typeof fetch;
-
-export function installLocaleFetchMock(): void {
-  globalThis.fetch = localeFetchMock;
-}
-
-// Capture Node's native scheduling and clock primitives before any test installs vi.useFakeTimers(),
-// so settle() and waitFor() never deadlock under fake timers.
+// Capture native Response and scheduling/clock primitives before any test installs
+// fake timers or global stubs so settle(), waitFor(), and locale fetches stay deterministic.
+const NativeResponse = globalThis.Response;
 const nativeSetImmediate =
   typeof globalThis.setImmediate === "function" ? globalThis.setImmediate.bind(globalThis) : null;
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
-const nativeDateNow = Date.now.bind(Date);
+const nativeNow =
+  typeof globalThis.performance?.now === "function"
+    ? globalThis.performance.now.bind(globalThis.performance)
+    : Date.now.bind(Date);
 
-async function flushMicrotasks(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
+function readLocaleRaw(file: string): string | null {
+  const cached = localeRawCache.get(file);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (!SAFE_LOCALE_FILENAME_RE.test(file)) {
+    return null;
+  }
+  const resolved = path.join(LOCALE_DIR, file);
+  try {
+    const raw = fs.readFileSync(resolved, "utf8");
+    localeRawCache.set(file, raw);
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function loadFieldGuideLocale(lang: "en" | "de"): FieldGuideLocale {
+  const raw = readLocaleRaw(`${lang}.json`);
+  if (raw === null) {
+    throw new Error(`Field Guide locale file not found: ${lang}.json`);
+  }
+  // Parse from the cached UTF-8 text so each caller receives an isolated object graph.
+  return JSON.parse(raw) as FieldGuideLocale;
+}
+
+function extractFetchUrl(input: string | URL | Request): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+const localeFetchMock: typeof fetch = async (
+  input: string | URL | Request,
+  init?: RequestInit,
+): Promise<Response> => {
+  const signal =
+    init?.signal ?? (typeof input === "string" || input instanceof URL ? undefined : input.signal);
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  }
+  const url = extractFetchUrl(input);
+  const pathname = url.split(/[?#]/, 1)[0] ?? "";
+  const file = pathname.slice(pathname.lastIndexOf("/") + 1);
+  const raw = readLocaleRaw(file);
+  if (raw === null) {
+    return new NativeResponse(null, {
+      status: 404,
+      statusText: "Not Found",
+    });
+  }
+  return new NativeResponse(raw, {
+    status: 200,
+    statusText: "OK",
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+};
+
+/**
+ * Install the local Field Guide locale `fetch` mock on `globalThis.fetch` and
+ * return an idempotent restore handle.
+ */
+export function installLocaleFetchMock(): () => void {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = localeFetchMock;
+  let restored = false;
+  return () => {
+    if (restored) return;
+    restored = true;
+    if (globalThis.fetch === localeFetchMock) {
+      globalThis.fetch = prevFetch;
+    }
+  };
+}
+
+type UpdateableElement = { updateComplete?: Promise<boolean> };
+
+async function flushMicrotasks(el?: UpdateableElement | null): Promise<void> {
   for (let i = 0; i < 4; i += 1) {
     await Promise.resolve();
     if (el?.updateComplete) {
@@ -58,34 +118,41 @@ async function flushMicrotasks(el?: { updateComplete?: Promise<boolean> } | null
   }
 }
 
-export async function settle(el?: { updateComplete?: Promise<boolean> } | null): Promise<void> {
+export async function settle(el?: UpdateableElement | null): Promise<void> {
   await flushMicrotasks(el);
-  if (nativeSetImmediate) {
-    await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve) => {
+    if (nativeSetImmediate) {
       nativeSetImmediate(resolve);
-    });
-  }
+    } else {
+      nativeSetTimeout(resolve, 0);
+    }
+  });
   await flushMicrotasks(el);
 }
 
 /**
  * Wait deterministically for an async condition (such as Vite on-demand dynamic ESM
  * `import()` or queued `fetchWithAuth` waves) without arbitrary blind `setTimeout` sleeps.
+ * Throws a descriptive timeout error if `predicate` remains false past `timeoutMs`.
  */
 export async function waitFor(
   predicate: () => boolean,
-  el?: { updateComplete?: Promise<boolean> } | null,
+  el?: UpdateableElement | null,
   timeoutMs = 3000,
 ): Promise<void> {
   await settle(el);
   if (predicate()) return;
-  const deadline = nativeDateNow() + timeoutMs;
-  while (!predicate() && nativeDateNow() < deadline) {
+  const safeTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 0;
+  const deadline = nativeNow() + safeTimeoutMs;
+  while (nativeNow() < deadline) {
     await new Promise<void>((resolve) => {
       nativeSetTimeout(resolve, 4);
     });
     await flushMicrotasks(el);
+    if (predicate()) return;
   }
+  const preview = predicate.toString().replace(/\s+/g, " ").trim().slice(0, 120);
+  throw new Error(`waitFor timed out after ${safeTimeoutMs}ms waiting for condition: ${preview}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -97,36 +164,43 @@ const activeCleanups = new Set<() => void>();
 
 /** Remove all nodes mounted via `mountCard` and restore all active `stubObjectUrls` shims. */
 export function cleanupDom(): void {
-  const nodes = Array.from(trackedNodes);
+  const nodes = Array.from(trackedNodes).reverse();
   trackedNodes.clear();
   const cleanups = Array.from(activeCleanups).reverse();
   activeCleanups.clear();
 
+  let hasErr = false;
   let firstErr: unknown;
-  // Unmount tracked nodes BEFORE restoring global stubs so disconnectedCallback() runs
-  // against the test's active URL/DOM shims (proper LIFO teardown).
+  // Unmount tracked nodes in LIFO order BEFORE restoring global stubs so
+  // disconnectedCallback() runs against the test's active URL/DOM shims.
   for (const node of nodes) {
     try {
       if (node.parentNode) {
         node.parentNode.removeChild(node);
       }
     } catch (err) {
-      firstErr ??= err;
+      if (!hasErr) {
+        hasErr = true;
+        firstErr = err;
+      }
     }
   }
   for (const restore of cleanups) {
     try {
       restore();
     } catch (err) {
-      firstErr ??= err;
+      if (!hasErr) {
+        hasErr = true;
+        firstErr = err;
+      }
     }
   }
-  if (firstErr !== undefined) {
+  if (hasErr) {
     throw firstErr;
   }
 }
 
-interface MountCardOptions<TConfig = Record<string, unknown>> {
+export interface MountCardOptions<TConfig = Record<string, unknown>> {
   config?: TConfig;
   hass?: HomeAssistant | null;
   /** Set `false` to skip the initial `settle(card)` wait. Defaults to `true`. */
@@ -179,8 +253,10 @@ export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<
   if (options.config !== undefined && typeof el.setConfig === "function") {
     (el.setConfig as (cfg: TConfig) => void)(options.config);
   }
-  document.body.appendChild(el);
+  // Track before appending so a throwing connectedCallback still gets cleaned up in LIFO order.
+  trackedNodes.delete(el);
   trackedNodes.add(el);
+  document.body.appendChild(el);
   if ("hass" in options) {
     el.hass = options.hass;
   }
@@ -190,45 +266,77 @@ export async function mountCard<T extends MountableCard, TConfig = CardConfigOf<
   return el;
 }
 
-interface ObjectUrlStub {
+export interface ObjectUrlStub {
   created: string[];
   revoked: string[];
   restore: () => void;
 }
 
+interface ObjectUrlStubEntry {
+  create: typeof URL.createObjectURL;
+  revoke: typeof URL.revokeObjectURL;
+}
+
+const objectUrlStubStack: ObjectUrlStubEntry[] = [];
+let baseObjectUrlOriginals: ObjectUrlStubEntry | null = null;
+
 /**
  * Stub `URL.createObjectURL` and `URL.revokeObjectURL` with deterministic tracking
- * and automatic `afterEach` restoration (idempotent `restore()` may also be called early).
+ * and automatic `afterEach` restoration (idempotent `restore()` may also be called early,
+ * including out of order across nested stubs).
  */
 export function stubObjectUrls(
   prefixOrFactory: string | ((obj: Blob | MediaSource, seq: number) => string) = "blob:test-",
 ): ObjectUrlStub {
-  const origCreate = URL.createObjectURL;
-  const origRevoke = URL.revokeObjectURL;
+  if (objectUrlStubStack.length === 0) {
+    baseObjectUrlOriginals = {
+      create: URL.createObjectURL,
+      revoke: URL.revokeObjectURL,
+    };
+  }
   const created: string[] = [];
   const revoked: string[] = [];
   let seq = 0;
   let restored = false;
 
-  URL.createObjectURL = (obj: Blob | MediaSource): string => {
-    seq += 1;
-    const url =
-      typeof prefixOrFactory === "function"
-        ? prefixOrFactory(obj, seq)
-        : `${prefixOrFactory}${seq}`;
-    created.push(url);
-    return url;
+  const entry: ObjectUrlStubEntry = {
+    create: (obj: Blob | MediaSource): string => {
+      seq += 1;
+      const url =
+        typeof prefixOrFactory === "function"
+          ? prefixOrFactory(obj, seq)
+          : `${prefixOrFactory}${seq}`;
+      created.push(url);
+      return url;
+    },
+    revoke: (url: string): void => {
+      revoked.push(url);
+    },
   };
-  URL.revokeObjectURL = (url: string): void => {
-    revoked.push(url);
-  };
+
+  objectUrlStubStack.push(entry);
+  URL.createObjectURL = entry.create;
+  URL.revokeObjectURL = entry.revoke;
 
   const restore = (): void => {
     if (restored) return;
     restored = true;
-    URL.createObjectURL = origCreate;
-    URL.revokeObjectURL = origRevoke;
     activeCleanups.delete(restore);
+    const idx = objectUrlStubStack.lastIndexOf(entry);
+    const wasTop = idx === objectUrlStubStack.length - 1;
+    if (idx !== -1) {
+      objectUrlStubStack.splice(idx, 1);
+    }
+    if (wasTop) {
+      const next = objectUrlStubStack[objectUrlStubStack.length - 1] ?? baseObjectUrlOriginals;
+      if (next) {
+        URL.createObjectURL = next.create;
+        URL.revokeObjectURL = next.revoke;
+      }
+    }
+    if (objectUrlStubStack.length === 0) {
+      baseObjectUrlOriginals = null;
+    }
   };
   activeCleanups.add(restore);
 

@@ -3,7 +3,9 @@
   "files": {
     "includes": [
       "frontend/**/*.ts",
+      "frontend/**/*.mts",
       "frontend/**/*.mjs",
+      "tools/**/*.mts",
       "tools/**/*.mjs",
       "vitest.config.ts",
       "vitest.browser.config.ts",
@@ -27,14 +29,36 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "correctness": {
+        "noUnusedFunctionParameters": "error",
+        "noUnusedImports": "error",
+        "noUnusedPrivateClassMembers": "error",
+        "noUnusedVariables": "error"
+      },
       "style": {
-        "noNonNullAssertion": "off"
+        "noNonNullAssertion": "error"
       },
       "suspicious": {
-        "noExplicitAny": "error"
+        "noExplicitAny": "error",
+        "noFocusedTests": "error",
+        "noSkippedTests": "error",
+        "noTsIgnore": "error",
+        "noVar": "error"
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["frontend/tests/**/*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off"
+          }
+        }
+      }
+    }
+  ],
   "assist": {
     "enabled": true,
     "actions": {

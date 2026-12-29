@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any, cast
+from typing import cast
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.components.fan import FanEntityFeature
 from homeassistant.components.sensor import SensorDeviceClass
@@ -32,9 +34,14 @@ from custom_components.kraut_control.adapters import (
 )
 from custom_components.kraut_control.advisors.capabilities import has_configured_power_telemetry
 from custom_components.kraut_control.advisors.setup import evaluate_setup_advisor
+from custom_components.kraut_control.binding_uniqueness import (
+    check_rebind_actuator_uniqueness,
+    collect_entry_actuator_slots,
+)
 from custom_components.kraut_control.bindings import (
     BINDING_ROLE_CONTROL_DOMAINS,
     ENTITY_BINDING_DOMAINS,
+    TENT_BINDING_ROLES,
     TENT_FORM_ACTUATOR_KEYS,
     DeviceBinding,
     binding_domains,
@@ -49,6 +56,7 @@ from custom_components.kraut_control.bindings import (
     has_role_binding,
     iter_stored_device_bindings,
     normalize_stored_device_bindings,
+    role_option_power_sensor,
     sanitize_aux_slots,
     serialize_device_binding,
     stored_bindings_to_form_defaults,
@@ -61,9 +69,13 @@ from custom_components.kraut_control.const import (
     CONF_BINDING_POWER_SWITCH,
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CIRCULATION_FANS,
+    CONF_CO2_SENSOR,
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
     CONF_COOLER,
     CONF_DEHUMIDIFIER,
     CONF_DEVICE_BINDINGS,
+    CONF_EC_SENSOR,
     CONF_EXHAUST_FAN,
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
@@ -76,15 +88,48 @@ from custom_components.kraut_control.const import (
     CONF_HUMIDIFIER,
     CONF_HUMIDITY_SENSORS,
     CONF_INITIAL_PHASE,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_OPERATING_MODE,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
+    CONF_OUTDOOR_WEATHER_ENTITY,
+    CONF_PH_SENSOR,
     CONF_PHASE_DAY,
     CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
+    CONF_PUMP_POWER_SENSOR,
+    CONF_RESERVOIR_EMPTY_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_HUMIDIFIER,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHADING_COVERS,
+    CONF_SHARED_LUNG_ROOM_SOURCE,
+    CONF_SOIL_MOISTURE_SENSOR,
+    CONF_SUBSTRATE_TYPE,
     CONF_TEMP_SENSORS,
+    CONF_TENT_CAMERAS,
+    CONF_TENT_DOOR_SENSOR,
+    CONF_WATER_TEMP_SENSOR,
+    CONF_WINDOW_SENSORS,
+    CONF_ZONE_NAME,
     DOMAIN,
+    IRRIGATION_MODE_INTERVAL,
     SECTION_ADVANCED_EXHAUST,
     SECTION_ADVANCED_LIGHT,
+    SECTION_LUNG_ROOM_APPLIANCES,
+    SECTION_LUNG_ROOM_VENTILATION,
+    SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.engine.models import (
     ActuatorCommand,
@@ -101,9 +146,95 @@ from custom_components.kraut_control.frontend.widgets.actuators import (
     build_actuator_overview_response,
 )
 from custom_components.kraut_control.models import KrautControlConfigEntry
-from custom_components.kraut_control.repairs.flows import _can_unbind_entity
+from custom_components.kraut_control.repairs.flows import (
+    RebindMissingEntityRepairFlow,
+    _can_unbind_entity,
+    _mutate_entity_in_mapping,
+    _resolve_allowed_domains,
+)
+from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
 
 from ._helpers import make_growbox_entry, register_recording_services
+
+
+def _tent_step1_payload(
+    name: str,
+    *,
+    temp_sensor: str = "sensor.t1",
+    humidity_sensor: str = "sensor.h1",
+) -> dict[str, object]:
+    """Return a valid Step 1 ConfigFlow / Reconfigure payload."""
+    return {
+        CONF_NAME: name,
+        CONF_TEMP_SENSORS: [temp_sensor],
+        CONF_HUMIDITY_SENSORS: [humidity_sensor],
+        CONF_GENETICS_TYPE: "photoperiod",
+        CONF_INITIAL_PHASE: "early_veg",
+        CONF_PHASE_DAY: 1,
+    }
+
+
+def _make_subentry_dict(
+    *,
+    subentry_id: str,
+    subentry_type: str,
+    title: str,
+    unique_id: str,
+    data: Mapping[str, object],
+) -> dict[str, object]:
+    """Build a ``subentries_data`` dictionary for ``make_growbox_entry``."""
+    return {
+        "subentry_id": subentry_id,
+        "subentry_type": subentry_type,
+        "title": title,
+        "unique_id": unique_id,
+        "data": MappingProxyType(dict(data)),
+    }
+
+
+def _make_subentry(
+    *,
+    subentry_id: str,
+    subentry_type: str,
+    title: str,
+    unique_id: str,
+    data: Mapping[str, object],
+) -> ConfigSubentry:
+    """Build a ``ConfigSubentry`` for direct binding resolution tests."""
+    return ConfigSubentry(
+        subentry_id=subentry_id,
+        subentry_type=subentry_type,
+        title=title,
+        unique_id=unique_id,
+        data=MappingProxyType(dict(data)),
+    )
+
+
+def _register_device_entities(
+    hass: HomeAssistant,
+    *,
+    config_entry_id: str,
+    platform: str,
+    device_key: str,
+    device_name: str,
+    entities: Sequence[tuple[str, str, str, SensorDeviceClass | None]],
+) -> None:
+    """Register a mock HA device and its entity-registry entries."""
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=config_entry_id,
+        identifiers={(platform, device_key)},
+        name=device_name,
+    )
+    ent_reg = er.async_get(hass)
+    for domain, unique_id, object_id, device_class in entities:
+        ent_reg.async_get_or_create(
+            domain,
+            platform,
+            unique_id,
+            suggested_object_id=object_id,
+            device_id=dev.id,
+            original_device_class=device_class,
+        )
 
 
 async def test_switched_power_adapter_for_fans(hass: HomeAssistant) -> None:
@@ -191,8 +322,9 @@ async def test_switched_power_adapter_for_fans(hass: HomeAssistant) -> None:
         now_utc=now,
     )
     assert res_fail_safe.dispatched is True
-    assert calls[-1].domain == "switch"
-    assert calls[-1].service == "turn_off"
+    assert [(c.domain, c.service, c.data["entity_id"]) for c in calls] == [
+        ("switch", "turn_off", "switch.clip_plug"),
+    ]
 
 
 async def test_mode_guarded_adapter_and_switched_composition(hass: HomeAssistant) -> None:
@@ -255,9 +387,13 @@ async def test_mode_guarded_adapter_and_switched_composition(hass: HomeAssistant
     )
     p0_res = await adapter.async_apply(p0_off, now_utc=now)
     assert p0_res.dispatched is True
-    assert any(c.domain == "select" and c.data["option"] == "off" for c in calls)
+    mode_off_idx = next(
+        idx for idx, c in enumerate(calls) if c.domain == "select" and c.data["option"] == "off"
+    )
     assert calls[-1].domain == "switch"
     assert calls[-1].service == "turn_off"
+    assert calls[-1].data["entity_id"] == "switch.custom_exh_plug"
+    assert mode_off_idx < len(calls) - 1
 
     # Standalone ModeGuardedAdapter: mode=Off overrides hardware readback, then On restores
     standalone = build_adapter_from_binding(
@@ -322,8 +458,9 @@ async def test_mode_guarded_adapter_and_switched_composition(hass: HomeAssistant
         now_utc=now,
     )
     assert off_res.dispatched is True
-    assert calls[-1].domain == "fan"
-    assert calls[-1].service == "turn_off"
+    assert [(c.domain, c.service, c.data["entity_id"]) for c in calls] == [
+        ("fan", "turn_off", "fan.custom_exh"),
+    ]
 
 
 async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
@@ -332,31 +469,25 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
     """Verify multi-port grouping, fan+relay merge, port-correlated power, and duplicate-control guard."""
     ext_entry = MockConfigEntry(domain="ac_infinity", title="Hardware Mock")
     ext_entry.add_to_hass(hass)
-    dev_reg = dr.async_get(hass)
-    ent_reg = er.async_get(hass)
 
     # 1) Multi-port UIS hub with 2 circulation fans: selecting both speeds + both modes
     #    must group cleanly into 2 AcInfinityUisAdapters (NOT 4!)
-    dev_hub = dev_reg.async_get_or_create(
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("ac_infinity", "uis_hub_bind")},
-        name="UIS Hub",
+        platform="ac_infinity",
+        device_key="uis_hub_bind",
+        device_name="UIS Hub",
+        entities=[
+            entity
+            for port in (1, 2)
+            for entity in (
+                ("number", f"hub_p{port}_speed", f"clip_port{port}_on_power_level", None),
+                ("select", f"hub_p{port}_mode", f"clip_port{port}_mode", None),
+            )
+        ],
     )
     for port in (1, 2):
-        ent_reg.async_get_or_create(
-            "number",
-            "ac_infinity",
-            f"hub_p{port}_speed",
-            suggested_object_id=f"clip_port{port}_on_power_level",
-            device_id=dev_hub.id,
-        )
-        ent_reg.async_get_or_create(
-            "select",
-            "ac_infinity",
-            f"hub_p{port}_mode",
-            suggested_object_id=f"clip_port{port}_mode",
-            device_id=dev_hub.id,
-        )
         hass.states.async_set(
             f"select.clip_port{port}_mode",
             "On",
@@ -364,56 +495,40 @@ async def test_same_device_auto_grouping_duplicate_guard_and_multi_port_power(
         )
 
     # 2) Same-device ESPHome fan + relay switch + power sensor -> 1 SwitchedPowerAdapter
-    dev_esphome = dev_reg.async_get_or_create(
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("esphome", "clip_unit_3")},
-        name="ESPHome Clip 3",
-    )
-    ent_reg.async_get_or_create(
-        "fan",
-        "esphome",
-        "esp_clip3_fan",
-        suggested_object_id="esp_clip3",
-        device_id=dev_esphome.id,
-    )
-    ent_reg.async_get_or_create(
-        "switch",
-        "esphome",
-        "esp_clip3_sw",
-        suggested_object_id="esp_clip3_power",
-        device_id=dev_esphome.id,
-    )
-    ent_reg.async_get_or_create(
-        "sensor",
-        "esphome",
-        "esp_clip3_pw",
-        suggested_object_id="esp_clip3_watt",
-        device_id=dev_esphome.id,
-        original_device_class=SensorDeviceClass.POWER,
+        platform="esphome",
+        device_key="clip_unit_3",
+        device_name="ESPHome Clip 3",
+        entities=(
+            ("fan", "esp_clip3_fan", "esp_clip3", None),
+            ("switch", "esp_clip3_sw", "esp_clip3_power", None),
+            ("sensor", "esp_clip3_pw", "esp_clip3_watt", SensorDeviceClass.POWER),
+        ),
     )
 
     # 3) Multi-outlet smart strip with port-correlated power sensors -> independent switches
-    dev_strip = dev_reg.async_get_or_create(
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("shelly", "dual_strip")},
-        name="Dual Strip",
+        platform="shelly",
+        device_key="dual_strip",
+        device_name="Dual Strip",
+        entities=[
+            entity
+            for port in (1, 2)
+            for entity in (
+                ("switch", f"strip_port{port}_sw", f"strip_port{port}_outlet", None),
+                (
+                    "sensor",
+                    f"strip_port{port}_pw",
+                    f"strip_port{port}_power",
+                    SensorDeviceClass.POWER,
+                ),
+            )
+        ],
     )
-    for port in (1, 2):
-        ent_reg.async_get_or_create(
-            "switch",
-            "shelly",
-            f"strip_port{port}_sw",
-            suggested_object_id=f"strip_port{port}_outlet",
-            device_id=dev_strip.id,
-        )
-        ent_reg.async_get_or_create(
-            "sensor",
-            "shelly",
-            f"strip_port{port}_pw",
-            suggested_object_id=f"strip_port{port}_power",
-            device_id=dev_strip.id,
-            original_device_class=SensorDeviceClass.POWER,
-        )
     assert discover_device_power_sensor(hass, "switch.strip_port1_outlet") == (
         "sensor.strip_port1_power"
     )
@@ -480,23 +595,19 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     """Verify ambiguous same-device grouping, Setup Advisor flag, shared pump, and fallback edges."""
     ext_entry = MockConfigEntry(domain="ac_infinity", title="Hardware Mock")
     ext_entry.add_to_hass(hass)
-    dev_reg = dr.async_get(hass)
-    ent_reg = er.async_get(hass)
 
     # 1) Ambiguous same-device grouping (2 fans + 1 uncorrelated switch on one device)
-    dev_ambig = dev_reg.async_get_or_create(
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("tuya", "ambig_dual_fan")},
-        name="Dual Fan Box",
-    )
-    ent_reg.async_get_or_create(
-        "fan", "tuya", "amb_a", suggested_object_id="box_alpha", device_id=dev_ambig.id
-    )
-    ent_reg.async_get_or_create(
-        "fan", "tuya", "amb_b", suggested_object_id="box_beta", device_id=dev_ambig.id
-    )
-    ent_reg.async_get_or_create(
-        "switch", "tuya", "amb_sw", suggested_object_id="box_master", device_id=dev_ambig.id
+        platform="tuya",
+        device_key="ambig_dual_fan",
+        device_name="Dual Fan Box",
+        entities=(
+            ("fan", "amb_a", "box_alpha", None),
+            ("fan", "amb_b", "box_beta", None),
+            ("switch", "amb_sw", "box_master", None),
+        ),
     )
     ambig_data = {
         CONF_NAME: "Ambig Tent",
@@ -530,18 +641,16 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert any(r.code == "ambiguous_device_binding" for r in report.recommendations)
 
     # Adding an explicit device_binding subentry resolves the ambiguity immediately!
-    sub = ConfigSubentry(
+    sub = _make_subentry(
         subentry_id="01KRAUTBINDINGRESOLVE0000",
         subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         title="Alpha Fan",
         unique_id="device_binding:fan_box_alpha",
-        data=MappingProxyType(
-            {
-                CONF_BINDING_CONTROL_ENTITY: "fan.box_alpha",
-                CONF_BINDING_NAME: "Alpha Fan",
-                CONF_BINDING_POWER_SWITCH: "switch.box_master",
-            }
-        ),
+        data={
+            CONF_BINDING_CONTROL_ENTITY: "fan.box_alpha",
+            CONF_BINDING_NAME: "Alpha Fan",
+            CONF_BINDING_POWER_SWITCH: "switch.box_master",
+        },
     )
     resolved_res = resolve_tent_bindings(hass, data=ambig_data, options={}, subentries=(sub,))
     assert resolved_res.ambiguous_groups == ()
@@ -550,20 +659,18 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert resolved_res.bindings[0].power_switch == "switch.box_master"
     assert resolved_res.bindings[0].name == "Alpha Fan"
 
-    # 5) 1 control + 2 stem-matching switches on the same device -> ambiguous_auxiliaries
-    dev_two_sw = dev_reg.async_get_or_create(
+    # 2) 1 control + 2 stem-matching switches on the same device -> ambiguous_auxiliaries
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("tuya", "one_fan_two_sw")},
-        name="Fan Two Switches",
-    )
-    ent_reg.async_get_or_create(
-        "fan", "tuya", "f2s_fan", suggested_object_id="duo_clip", device_id=dev_two_sw.id
-    )
-    ent_reg.async_get_or_create(
-        "switch", "tuya", "f2s_sw1", suggested_object_id="duo_clip_power", device_id=dev_two_sw.id
-    )
-    ent_reg.async_get_or_create(
-        "switch", "tuya", "f2s_sw2", suggested_object_id="duo_clip_relay", device_id=dev_two_sw.id
+        platform="tuya",
+        device_key="one_fan_two_sw",
+        device_name="Fan Two Switches",
+        entities=(
+            ("fan", "f2s_fan", "duo_clip", None),
+            ("switch", "f2s_sw1", "duo_clip_power", None),
+            ("switch", "f2s_sw2", "duo_clip_relay", None),
+        ),
     )
     two_sw_res = resolve_tent_bindings(
         hass,
@@ -580,64 +687,54 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert two_sw_res.ambiguous_groups[0].reason == "ambiguous_auxiliaries"
     assert len(two_sw_res.bindings) == 3
 
-    # 6) Two irrigation zones sharing one pump where the second adds pump_power_sensor
-    irr_z1 = ConfigSubentry(
+    # 3) Two irrigation zones sharing one pump where the second adds pump_power_sensor
+    irr_z1 = _make_subentry(
         subentry_id="01KRAUTIRRZ1000000000000",
-        subentry_type="irrigation_zone",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Zone 1",
         unique_id="irrigation_zone:zone_1",
-        data=MappingProxyType({"irrigation_actuator": "switch.shared_pump"}),
+        data={CONF_IRRIGATION_ACTUATOR: "switch.shared_pump"},
     )
-    irr_z2 = ConfigSubentry(
+    irr_z2 = _make_subentry(
         subentry_id="01KRAUTIRRZ2000000000000",
-        subentry_type="irrigation_zone",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Zone 2",
         unique_id="irrigation_zone:zone_2",
-        data=MappingProxyType(
-            {
-                "irrigation_actuator": "switch.shared_pump",
-                "pump_power_sensor": "sensor.shared_pump_w",
-            }
-        ),
+        data={
+            CONF_IRRIGATION_ACTUATOR: "switch.shared_pump",
+            CONF_PUMP_POWER_SENSOR: "sensor.shared_pump_w",
+        },
     )
     irr_res = resolve_tent_bindings(hass, data={}, options={}, subentries=(irr_z1, irr_z2))
     assert len(irr_res.bindings) == 1
     assert irr_res.bindings[0].power_sensor == "sensor.shared_pump_w"
     assert irr_res.bindings[0].power_sensor_shared is False
 
-    # 7) Edge cases: empty control in device_binding / irrigation subentry + single-device mode
-    bad_bind_sub = ConfigSubentry(
+    # 4) Empty control in device_binding / irrigation subentries + single-device mode pairing
+    bad_bind_sub = _make_subentry(
         subentry_id="01KRAUTBADBIND0000000000",
         subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
         title="Empty",
         unique_id="device_binding:empty",
-        data=MappingProxyType({CONF_BINDING_POWER_SENSOR: "sensor.unused_w"}),
+        data={CONF_BINDING_POWER_SENSOR: "sensor.unused_w"},
     )
-    bad_irr_sub = ConfigSubentry(
+    bad_irr_sub = _make_subentry(
         subentry_id="01KRAUTBADIRR00000000000",
-        subentry_type="irrigation_zone",
+        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
         title="Empty Zone",
         unique_id="irrigation_zone:empty",
-        data=MappingProxyType({}),
+        data={},
     )
-    dev_single_uis = dev_reg.async_get_or_create(
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("ac_infinity", "single_uis_fallback")},
-        name="Single UIS",
-    )
-    ent_reg.async_get_or_create(
-        "fan",
-        "ac_infinity",
-        "su_fan",
-        suggested_object_id="single_fan_a",
-        device_id=dev_single_uis.id,
-    )
-    ent_reg.async_get_or_create(
-        "select",
-        "ac_infinity",
-        "su_mode",
-        suggested_object_id="unrelated_mode_sel",
-        device_id=dev_single_uis.id,
+        platform="ac_infinity",
+        device_key="single_uis_fallback",
+        device_name="Single UIS",
+        entities=(
+            ("fan", "su_fan", "single_fan_a", None),
+            ("select", "su_mode", "unrelated_mode_sel", None),
+        ),
     )
     hass.states.async_set(
         "select.unrelated_mode_sel",
@@ -658,24 +755,18 @@ async def test_ambiguous_same_device_grouping_and_subentry_binding_edge_cases(
     assert len(single_res.bindings) == 1
     assert single_res.bindings[0].mode_select == "select.unrelated_mode_sel"
 
-    # Non-select sibling + 2 fans + 1 uncorrelated mode select -> ambiguous multiple_controls
-    dev_two_fans_mode = dev_reg.async_get_or_create(
+    # 5) 2 fans + 1 uncorrelated mode select on one device -> ambiguous multiple_controls
+    _register_device_entities(
+        hass,
         config_entry_id=ext_entry.entry_id,
-        identifiers={("ac_infinity", "two_fans_one_mode")},
-        name="Two Fans Mode",
-    )
-    ent_reg.async_get_or_create(
-        "fan", "ac_infinity", "tf_1", suggested_object_id="tf_one", device_id=dev_two_fans_mode.id
-    )
-    ent_reg.async_get_or_create(
-        "fan", "ac_infinity", "tf_2", suggested_object_id="tf_two", device_id=dev_two_fans_mode.id
-    )
-    ent_reg.async_get_or_create(
-        "select",
-        "ac_infinity",
-        "tf_mode",
-        suggested_object_id="tf_shared_mode",
-        device_id=dev_two_fans_mode.id,
+        platform="ac_infinity",
+        device_key="two_fans_one_mode",
+        device_name="Two Fans Mode",
+        entities=(
+            ("fan", "tf_1", "tf_one", None),
+            ("fan", "tf_2", "tf_two", None),
+            ("select", "tf_mode", "tf_shared_mode", None),
+        ),
     )
     hass.states.async_set(
         "select.tf_shared_mode",
@@ -894,6 +985,11 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
     )
     assert created2["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
+    assert len(tent.runtime_data.coordinator.device_binding_subentries) == 2
+    assert (
+        tent.runtime_data.coordinator.adapters["switch.plain_plug"].power_sensor_entity_id
+        == "sensor.circ_left_watts"
+    )
 
     # collect_bindable_control_entities covers grow_light, exhaust, and irrigation zones
     rich_entry = make_growbox_entry(
@@ -902,13 +998,13 @@ async def test_device_binding_subentry_flow_no_extra_device_and_widget_integrati
         exhaust_fan="fan.exh",
         circulation_fans=("fan.circ_1",),
         subentries_data=[
-            {
-                "subentry_id": "01KRAUTRICHIRR0000000000",
-                "subentry_type": "irrigation_zone",
-                "title": "Zone 1",
-                "unique_id": "irrigation_zone:z1",
-                "data": MappingProxyType({"irrigation_actuator": "valve.z1"}),
-            }
+            _make_subentry_dict(
+                subentry_id="01KRAUTRICHIRR0000000000",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                title="Zone 1",
+                unique_id="irrigation_zone:z1",
+                data={CONF_IRRIGATION_ACTUATOR: "valve.z1"},
+            )
         ],
     )
     rich_entry.add_to_hass(hass)
@@ -948,14 +1044,7 @@ async def test_config_flow_harmonized_advanced_light_and_exhaust_slots(
     )
     step2 = await hass.config_entries.flow.async_configure(
         str(step1["flow_id"]),
-        {
-            CONF_NAME: "Harmonized Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-        },
+        _tent_step1_payload("Harmonized Tent"),
     )
     step3 = await hass.config_entries.flow.async_configure(
         str(step2["flow_id"]),
@@ -991,6 +1080,8 @@ async def test_config_flow_harmonized_advanced_light_and_exhaust_slots(
     assert exh_binding.mode_select == "select.exh_mode"
     assert exh_binding.power_switch == "switch.exh_relay"
     assert CONF_GROW_LIGHT_MODE_SELECT not in entry.data
+    assert CONF_GROW_LIGHT_POWER_SWITCH not in entry.data
+    assert CONF_EXHAUST_MODE_SELECT not in entry.data
     assert CONF_EXHAUST_POWER_SWITCH not in entry.data
 
     adapters = entry.runtime_data.coordinator.adapters
@@ -1146,10 +1237,7 @@ def test_canonical_stored_device_bindings_api_and_fallbacks() -> None:
         CONF_HEATER: "climate.heater",
         CONF_COOLER: "climate.cooler_replaced",
     }
-    existing_with_meta = [
-        *normalized,
-    ]
-    rebuilt = form_draft_to_stored_bindings(reconf_draft, existing_bindings=existing_with_meta)
+    rebuilt = form_draft_to_stored_bindings(reconf_draft, existing_bindings=normalized)
     rebuilt_by_role = {b["role"]: b for b in rebuilt}
     # Light preserves custom name, but honors explicit Step 2 clearing of mode/switch
     assert rebuilt_by_role["grow_light"] == {
@@ -1227,14 +1315,7 @@ async def test_config_flow_writes_and_reconfigures_canonical_device_bindings(
     )
     s2 = await hass.config_entries.flow.async_configure(
         str(s1["flow_id"]),
-        {
-            CONF_NAME: "Binding Flow Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-        },
+        _tent_step1_payload("Binding Flow Tent"),
     )
     s3 = await hass.config_entries.flow.async_configure(
         str(s2["flow_id"]),
@@ -1290,14 +1371,7 @@ async def test_config_flow_writes_and_reconfigures_canonical_device_bindings(
     )
     r2 = await hass.config_entries.flow.async_configure(
         str(r1["flow_id"]),
-        {
-            CONF_NAME: "Binding Flow Tent",
-            CONF_TEMP_SENSORS: ["sensor.t1"],
-            CONF_HUMIDITY_SENSORS: ["sensor.h1"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-        },
+        _tent_step1_payload("Binding Flow Tent"),
     )
     r3 = await hass.config_entries.flow.async_configure(
         str(r2["flow_id"]),
@@ -1330,15 +1404,10 @@ async def test_config_flow_writes_and_reconfigures_canonical_device_bindings(
     assert CONF_HEATER not in entry.data
 
 
-async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
+async def test_resolve_tent_bindings_and_repair_flows_on_canonical_bindings(
     hass: HomeAssistant,
 ) -> None:
-    """Verify factory resolution & repair rebind/unbind on canonical v9 device_bindings."""
-    from custom_components.kraut_control.repairs.flows import (
-        _mutate_entity_in_mapping,
-        _resolve_allowed_domains,
-    )
-
+    """Verify factory resolution and repair rebind/unbind on canonical device_bindings."""
     hass.states.async_set("fan.circ_explicit", "on", {"percentage": 40})
     hass.states.async_set("select.circ_mode", "On", {"options": ["Off", "On", "Auto"]})
     hass.states.async_set("switch.circ_plug", "on")
@@ -1347,7 +1416,7 @@ async def test_resolve_tent_bindings_and_repair_flows_on_canonical_v9_bindings(
     hass.states.async_set("sensor.circ_w", "12.0", {"unit_of_measurement": "W"})
 
     canonical_data: dict[str, object] = {
-        CONF_NAME: "V9 Tent",
+        CONF_NAME: "Canonical Tent",
         CONF_TEMP_SENSORS: ["sensor.t1"],
         CONF_HUMIDITY_SENSORS: ["sensor.h1"],
         CONF_DEVICE_BINDINGS: [
@@ -1421,30 +1490,12 @@ async def test_config_flow_and_reconfigure_actuator_uniqueness(
     hass: HomeAssistant,
 ) -> None:
     """ConfigFlow Step 2 & Step 3 reject duplicate actuators within the wizard and on reconfigure."""
-    from custom_components.kraut_control.const import (
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_ROOM_DEHUMIDIFIER,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_ZONE_NAME,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
-
     # 1) Fresh 3-step ConfigFlow rejects duplicates in Step 2 (top-level & collapsible sections)
     step1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     fid = str(step1["flow_id"])
     step2 = await hass.config_entries.flow.async_configure(
         fid,
-        {
-            CONF_NAME: "Unique Tent",
-            CONF_TEMP_SENSORS: ["sensor.u_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.u_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-        },
+        _tent_step1_payload("Unique Tent", temp_sensor="sensor.u_t", humidity_sensor="sensor.u_h"),
     )
     assert step2.get("step_id") == "actuators"
 
@@ -1547,45 +1598,39 @@ async def test_config_flow_and_reconfigure_actuator_uniqueness(
         grow_light="number.r_led",
         exhaust_fan="number.r_exh",
         subentries_data=[
-            {
-                "subentry_id": "sub_lr",
-                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
-                "title": "Reconf Room",
-                "unique_id": "lung_room:reconf_room",
-                "data": MappingProxyType(
-                    {
-                        CONF_ROOM_NAME: "Reconf Room",
-                        CONF_ROOM_TEMP_SENSORS: ["sensor.r_rt"],
-                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r_rh"],
-                        CONF_ROOM_DEHUMIDIFIER: "switch.r_room_dehum",
-                    }
-                ),
-            },
-            {
-                "subentry_id": "sub_irr",
-                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
-                "title": "Bed 1",
-                "unique_id": "irrigation_zone:bed_1",
-                "data": MappingProxyType(
-                    {
-                        CONF_ZONE_NAME: "Bed 1",
-                        CONF_IRRIGATION_ACTUATOR: "switch.r_pump",
-                    }
-                ),
-            },
-            {
-                "subentry_id": "sub_bind",
-                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
-                "title": "Exhaust Wiring",
-                "unique_id": "device_binding:number_r_exh",
-                "data": MappingProxyType(
-                    {
-                        CONF_BINDING_CONTROL_ENTITY: "number.r_exh",
-                        CONF_BINDING_MODE_SELECT: "select.r_exh_mode",
-                        CONF_BINDING_POWER_SWITCH: "switch.r_exh_plug",
-                    }
-                ),
-            },
+            _make_subentry_dict(
+                subentry_id="sub_lr",
+                subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+                title="Reconf Room",
+                unique_id="lung_room:reconf_room",
+                data={
+                    CONF_ROOM_NAME: "Reconf Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.r_rt"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.r_rh"],
+                    CONF_ROOM_DEHUMIDIFIER: "switch.r_room_dehum",
+                },
+            ),
+            _make_subentry_dict(
+                subentry_id="sub_irr",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                title="Bed 1",
+                unique_id="irrigation_zone:bed_1",
+                data={
+                    CONF_ZONE_NAME: "Bed 1",
+                    CONF_IRRIGATION_ACTUATOR: "switch.r_pump",
+                },
+            ),
+            _make_subentry_dict(
+                subentry_id="sub_bind",
+                subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+                title="Exhaust Wiring",
+                unique_id="device_binding:number_r_exh",
+                data={
+                    CONF_BINDING_CONTROL_ENTITY: "number.r_exh",
+                    CONF_BINDING_MODE_SELECT: "select.r_exh_mode",
+                    CONF_BINDING_POWER_SWITCH: "switch.r_exh_plug",
+                },
+            ),
         ],
     )
     reconf_entry.add_to_hass(hass)
@@ -1594,14 +1639,7 @@ async def test_config_flow_and_reconfigure_actuator_uniqueness(
     rc_fid = str(rc["flow_id"])
     rc_s2 = await hass.config_entries.flow.async_configure(
         rc_fid,
-        {
-            CONF_NAME: "Reconf Tent",
-            CONF_TEMP_SENSORS: ["sensor.r_t"],
-            CONF_HUMIDITY_SENSORS: ["sensor.r_h"],
-            CONF_GENETICS_TYPE: "photoperiod",
-            CONF_INITIAL_PHASE: "early_veg",
-            CONF_PHASE_DAY: 1,
-        },
+        _tent_step1_payload("Reconf Tent", temp_sensor="sensor.r_t", humidity_sensor="sensor.r_h"),
     )
     assert rc_s2.get("step_id") == "actuators"
 
@@ -1665,46 +1703,33 @@ def _setup_uniqueness_entries(
     with_alpha_pump: bool = False,
 ) -> tuple[MockConfigEntry, MockConfigEntry]:
     """Create Tent Alpha and Tent Beta entries for subentry and repair uniqueness tests."""
-    from custom_components.kraut_control.const import (
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_SUBSTRATE_TYPE,
-        CONF_ZONE_NAME,
-        IRRIGATION_MODE_INTERVAL,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
-
-    alpha_subentries: list[dict[str, Any]] = [
-        {
-            "subentry_id": "sub_a_bind",
-            "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
-            "title": "Exhaust Wiring",
-            "unique_id": "device_binding:fan_a_exh",
-            "data": MappingProxyType(
-                {
-                    CONF_BINDING_CONTROL_ENTITY: "fan.a_exh",
-                    CONF_BINDING_MODE_SELECT: "select.a_exh_mode",
-                    CONF_BINDING_POWER_SWITCH: "switch.a_exh_plug",
-                }
-            ),
-        },
+    alpha_subentries: list[dict[str, object]] = [
+        _make_subentry_dict(
+            subentry_id="sub_a_bind",
+            subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+            title="Exhaust Wiring",
+            unique_id="device_binding:fan_a_exh",
+            data={
+                CONF_BINDING_CONTROL_ENTITY: "fan.a_exh",
+                CONF_BINDING_MODE_SELECT: "select.a_exh_mode",
+                CONF_BINDING_POWER_SWITCH: "switch.a_exh_plug",
+            },
+        ),
     ]
     if with_alpha_pump:
         alpha_subentries.append(
-            {
-                "subentry_id": "sub_a_irr",
-                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
-                "title": "Alpha Bed",
-                "unique_id": "irrigation_zone:alpha_bed",
-                "data": MappingProxyType(
-                    {
-                        CONF_ZONE_NAME: "Alpha Bed",
-                        CONF_IRRIGATION_ACTUATOR: "switch.a_pump",
-                        CONF_SUBSTRATE_TYPE: "standard_soil",
-                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-                    }
-                ),
-            }
+            _make_subentry_dict(
+                subentry_id="sub_a_irr",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                title="Alpha Bed",
+                unique_id="irrigation_zone:alpha_bed",
+                data={
+                    CONF_ZONE_NAME: "Alpha Bed",
+                    CONF_IRRIGATION_ACTUATOR: "switch.a_pump",
+                    CONF_SUBSTRATE_TYPE: "standard_soil",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                },
+            )
         )
     entry_a = make_growbox_entry(
         name="Tent Alpha",
@@ -1724,20 +1749,18 @@ def _setup_uniqueness_entries(
         humidity_sensors=("sensor.b_h",),
         grow_light="switch.b_led",
         subentries_data=[
-            {
-                "subentry_id": "sub_b_irr",
-                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
-                "title": "Beta Bed",
-                "unique_id": "irrigation_zone:beta_bed",
-                "data": MappingProxyType(
-                    {
-                        CONF_ZONE_NAME: "Beta Bed",
-                        CONF_IRRIGATION_ACTUATOR: "switch.b_pump",
-                        CONF_SUBSTRATE_TYPE: "standard_soil",
-                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
-                    }
-                ),
-            },
+            _make_subentry_dict(
+                subentry_id="sub_b_irr",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                title="Beta Bed",
+                unique_id="irrigation_zone:beta_bed",
+                data={
+                    CONF_ZONE_NAME: "Beta Bed",
+                    CONF_IRRIGATION_ACTUATOR: "switch.b_pump",
+                    CONF_SUBSTRATE_TYPE: "standard_soil",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                },
+            ),
         ],
     )
     entry_a.add_to_hass(hass)
@@ -1749,27 +1772,6 @@ async def test_lung_room_and_irrigation_subentry_actuator_uniqueness_guards(
     hass: HomeAssistant,
 ) -> None:
     """Lung Room and Irrigation subentry flows enforce cross-tent and internal actuator uniqueness."""
-    from custom_components.kraut_control.const import (
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_ROOM_CLIMATE,
-        CONF_ROOM_DEHUMIDIFIER,
-        CONF_ROOM_EXTRACT_FAN,
-        CONF_ROOM_HUMIDIFIER,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_SHARED_LUNG_ROOM_SOURCE,
-        CONF_SUBSTRATE_TYPE,
-        CONF_ZONE_NAME,
-        IRRIGATION_MODE_INTERVAL,
-        SECTION_LUNG_ROOM_APPLIANCES,
-        SECTION_LUNG_ROOM_VENTILATION,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
-
     entry_a, entry_b = _setup_uniqueness_entries(hass)
 
     # 1) LungRoomSubentryFlow: rejects tent collisions & internal duplicates, allows split-AC combo
@@ -1892,13 +1894,6 @@ async def test_device_binding_and_repair_rebind_actuator_uniqueness_guards(
     hass: HomeAssistant,
 ) -> None:
     """Device Wiring validation and Repair rebind enforce cross-slot actuator uniqueness."""
-    from custom_components.kraut_control.binding_uniqueness import (
-        check_rebind_actuator_uniqueness,
-        collect_entry_actuator_slots,
-    )
-    from custom_components.kraut_control.repairs.flows import RebindMissingEntityRepairFlow
-    from custom_components.kraut_control.repairs.issues import CONF_REPLACEMENT_ENTITY
-
     entry_a, _entry_b = _setup_uniqueness_entries(hass, with_alpha_pump=True)
 
     # 1) DeviceBindingSubentryFlow rejects aux collisions (self-pair, tent, wiring, irrigation)
@@ -1986,27 +1981,19 @@ async def test_device_binding_and_repair_rebind_actuator_uniqueness_guards(
 
 def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
     """Verify immutable domain maps, slot sanitization, draft dedup, and corrupt-data safety."""
-    from custom_components.kraut_control.const import (
-        CONF_CONTAINER_HUMIDITY_SENSOR,
-        CONF_OUTDOOR_WEATHER_ENTITY,
-        CONF_PUMP_POWER_SENSOR,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_SHADING_COVERS,
-        CONF_TENT_CAMERAS,
-        SUBENTRY_TYPE_CURING_CONTAINER,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
-
-    # 1) Read-only domain mappings and shared power_sensor key
+    # 1) Read-only domain mappings, role-domain parity, and shared power_sensor key
     assert isinstance(ENTITY_BINDING_DOMAINS, MappingProxyType)
     assert isinstance(BINDING_ROLE_CONTROL_DOMAINS, MappingProxyType)
+    assert tuple(BINDING_ROLE_CONTROL_DOMAINS) == TENT_BINDING_ROLES
+    assert all(len(domains) > 0 for domains in BINDING_ROLE_CONTROL_DOMAINS.values())
     assert ENTITY_BINDING_DOMAINS[CONF_POWER_SENSOR] == ("sensor",)
     assert ENTITY_BINDING_DOMAINS[CONF_BINDING_POWER_SENSOR] == ("sensor",)
     assert set(TENT_FORM_ACTUATOR_KEYS) <= set(ENTITY_BINDING_DOMAINS)
     light_domains = binding_domains(CONF_GROW_LIGHT)
     light_domains.append("custom_mutated")
     assert "custom_mutated" not in ENTITY_BINDING_DOMAINS[CONF_GROW_LIGHT]
+    with pytest.raises(KeyError):
+        binding_domains("nonexistent_binding_key")
 
     # 2) Auxiliary slot sanitization trims whitespace and drops blank / case-colliding entries
     assert sanitize_aux_slots(
@@ -2017,10 +2004,15 @@ def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
     assert sanitize_aux_slots(
         "light.led",
         mode_select=" LIGHT.LED ",
+        power_switch=" LIGHT.LED ",
+    ) == (None, None)
+    assert sanitize_aux_slots(
+        "light.led",
+        mode_select=None,
         power_switch="   ",
     ) == (None, None)
     assert sanitize_aux_slots(
-        "Switch.heater",
+        "  Switch.heater  ",
         mode_select="select.heater_mode",
         power_switch="switch.other_plug",
     ) == ("select.heater_mode", None)
@@ -2033,12 +2025,18 @@ def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
         )
         == []
     )
+    assert normalize_stored_device_bindings({"role": "grow_light", "control": "light.dict"}) == []
+    assert iter_stored_device_bindings({CONF_DEVICE_BINDINGS: "not-a-list"}) == ()
+    assert normalize_stored_device_bindings(
+        ({"role": "grow_light", "control": "light.from_tuple"},)
+    ) == [{"role": "grow_light", "control": "light.from_tuple"}]
+
     rebuilt = form_draft_to_stored_bindings(
         {
             CONF_GROW_LIGHT: "light.main",
-            CONF_CIRCULATION_FANS: ["", "  ", 42, " fan.clip_1 ", "FAN.CLIP_1", "fan.clip_2"],
+            CONF_CIRCULATION_FANS: ("", "  ", 42, " fan.clip_1 ", "FAN.CLIP_1", "fan.clip_2"),
         },
-        existing_bindings=[
+        existing_bindings=(
             {
                 "role": "grow_light",
                 "control": "LIGHT.MAIN",
@@ -2054,7 +2052,7 @@ def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
                 "power_switch": "switch.clip_plug",
                 "power_sensor": "sensor.clip_w",
             },
-        ],
+        ),
     )
     assert rebuilt == [
         {
@@ -2165,4 +2163,221 @@ def test_bindings_immutability_sanitization_and_collector_edge_cases() -> None:
         "sensor.exh_w",
         "sensor.pump_w",
         "sensor.sub_bind_w",
+    ]
+
+
+def test_role_power_sensor_precedence_and_form_defaults_non_leakage() -> None:
+    """Verify binding power_sensor beats option fallback and non-form metadata stays out of defaults."""
+    # Direct role_option_power_sensor contract
+    assert (
+        role_option_power_sensor(ActuatorRole.GROW_LIGHT, {CONF_POWER_SENSOR: " sensor.opt_w "})
+        == "sensor.opt_w"
+    )
+    assert role_option_power_sensor(ActuatorRole.GROW_LIGHT, {CONF_POWER_SENSOR: "   "}) is None
+    assert role_option_power_sensor(ActuatorRole.GROW_LIGHT, None) is None
+    assert (
+        role_option_power_sensor(ActuatorRole.EXHAUST_FAN, {CONF_POWER_SENSOR: "sensor.opt_w"})
+        is None
+    )
+
+    # Binding-level power_sensor overrides option-level CONF_POWER_SENSOR for GROW_LIGHT
+    data = {
+        CONF_DEVICE_BINDINGS: [
+            {
+                "role": "grow_light",
+                "control": "light.main",
+                "name": "Top Bar",
+                "power_sensor": "sensor.binding_led_w",
+            },
+            {
+                "role": "heater",
+                "control": "climate.heat",
+                "name": "Heater",
+                "mode_select": "select.heat_mode",
+                "power_switch": "switch.heat_plug",
+                "power_sensor": "sensor.heat_w",
+            },
+        ]
+    }
+    options = {CONF_POWER_SENSOR: "sensor.option_led_w"}
+    assert get_role_power_sensor(data, ActuatorRole.GROW_LIGHT, options) == "sensor.binding_led_w"
+    assert get_role_control(data, ActuatorRole.CIRCULATION_FAN) is None
+
+    # Non-form metadata (name, grow_light.power_sensor, heater aux) must not leak into form defaults
+    assert stored_bindings_to_form_defaults(data) == {
+        CONF_GROW_LIGHT: "light.main",
+        CONF_HEATER: "climate.heat",
+    }
+
+    # Rebuilding from flat draft preserves heater's non-form aux slots (mode/switch/power/name)
+    rebuilt = form_draft_to_stored_bindings(
+        {CONF_GROW_LIGHT: "light.main", CONF_HEATER: "climate.heat"},
+        existing_bindings=data[CONF_DEVICE_BINDINGS],
+    )
+    assert rebuilt == [
+        {
+            "role": "grow_light",
+            "control": "light.main",
+            "name": "Top Bar",
+            "power_sensor": "sensor.binding_led_w",
+        },
+        {
+            "role": "heater",
+            "control": "climate.heat",
+            "name": "Heater",
+            "mode_select": "select.heat_mode",
+            "power_switch": "switch.heat_plug",
+            "power_sensor": "sensor.heat_w",
+        },
+    ]
+
+
+def test_referenced_entity_collectors_cover_all_critical_optional_and_subentry_keys() -> None:
+    """Verify full critical/optional sensor split, actuator collection, and subentry power isolation."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Full Collector Tent",
+        data={
+            CONF_TEMP_SENSORS: ["sensor.tent_t"],
+            CONF_HUMIDITY_SENSORS: ["sensor.tent_rh"],
+            CONF_DEVICE_BINDINGS: [
+                {
+                    "role": "grow_light",
+                    "control": "light.tent",
+                    "mode_select": "select.tent_led_mode",
+                    "power_switch": "switch.tent_led_plug",
+                    "power_sensor": "sensor.tent_led_w",
+                }
+            ],
+        },
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.leaf_t",
+            CONF_TENT_DOOR_SENSOR: "binary_sensor.door",
+            CONF_LEAK_SENSOR: "binary_sensor.leak",
+            CONF_PPFD_SENSOR: "sensor.ppfd",
+            CONF_CO2_SENSOR: "sensor.co2",
+            CONF_POWER_SENSOR: "sensor.opt_power",
+            CONF_OUTDOOR_WEATHER_ENTITY: "weather.outside",
+            CONF_OUTDOOR_HUMIDITY_SENSOR: "sensor.outside_rh",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.main"}, {"entity_id": "image.side"}],
+        },
+        subentries_data=[
+            _make_subentry_dict(
+                subentry_id="sub_lr",
+                subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+                title="Lung Room",
+                unique_id="lung_room:main",
+                data={
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.lr_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lr_rh"],
+                    CONF_WINDOW_SENSORS: ["binary_sensor.lr_win"],
+                    CONF_ROOM_VENTILATION_ENTITY: "select.lr_vent",
+                    CONF_ROOM_EXTRACT_FAN: "fan.lr_extract",
+                    CONF_ROOM_DEHUMIDIFIER: "humidifier.lr_dehum",
+                    CONF_ROOM_HUMIDIFIER: "humidifier.lr_hum",
+                    CONF_ROOM_CLIMATE: "climate.lr_ac",
+                    CONF_SHADING_COVERS: ["cover.lr_south"],
+                    # Stray power keys on lung_room must be ignored by collect_entry_power_sensors
+                    CONF_PUMP_POWER_SENSOR: "sensor.stray_pump_w",
+                    CONF_BINDING_POWER_SENSOR: "sensor.stray_bind_w",
+                },
+            ),
+            _make_subentry_dict(
+                subentry_id="sub_irr",
+                subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
+                title="Zone 1",
+                unique_id="irrigation_zone:z1",
+                data={
+                    CONF_IRRIGATION_ACTUATOR: "valve.z1",
+                    CONF_SOIL_MOISTURE_SENSOR: "sensor.z1_vwc",
+                    CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.res_empty",
+                    CONF_PUMP_POWER_SENSOR: "sensor.z1_pump_w",
+                    CONF_EC_SENSOR: "sensor.z1_ec",
+                    CONF_PH_SENSOR: "sensor.z1_ph",
+                    CONF_WATER_TEMP_SENSOR: "sensor.z1_water_t",
+                },
+            ),
+            _make_subentry_dict(
+                subentry_id="sub_bind",
+                subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+                title="Wiring",
+                unique_id="device_binding:light_tent",
+                data={
+                    CONF_BINDING_CONTROL_ENTITY: "light.tent",
+                    CONF_BINDING_MODE_SELECT: "select.sub_mode",
+                    CONF_BINDING_POWER_SWITCH: "switch.sub_plug",
+                    CONF_BINDING_POWER_SENSOR: "SENSOR.Z1_PUMP_W",
+                },
+            ),
+            _make_subentry_dict(
+                subentry_id="sub_jar",
+                subentry_type=SUBENTRY_TYPE_CURING_CONTAINER,
+                title="Jar 1",
+                unique_id="curing_container:jar_1",
+                data={
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jar_rh",
+                    CONF_CONTAINER_TEMP_SENSOR: "sensor.jar_t",
+                },
+            ),
+        ],
+    )
+
+    critical_sensors = {
+        "sensor.tent_t",
+        "sensor.tent_rh",
+        "sensor.tent_led_w",
+        "sensor.leaf_t",
+        "binary_sensor.door",
+        "binary_sensor.leak",
+        "sensor.ppfd",
+        "sensor.co2",
+        "sensor.opt_power",
+        "sensor.lr_t",
+        "sensor.lr_rh",
+        "binary_sensor.lr_win",
+        "sensor.stray_pump_w",
+        "sensor.stray_bind_w",
+        "sensor.z1_vwc",
+        "binary_sensor.res_empty",
+        "sensor.z1_pump_w",
+        "sensor.z1_ec",
+        "sensor.z1_ph",
+        "sensor.z1_water_t",
+        "SENSOR.Z1_PUMP_W",
+    }
+    optional_sensors = {
+        "weather.outside",
+        "sensor.outside_rh",
+        "camera.main",
+        "image.side",
+        "sensor.jar_rh",
+        "sensor.jar_t",
+    }
+    assert collect_referenced_sensor_entities(entry, include_optional_auxiliary=False) == (
+        critical_sensors
+    )
+    assert collect_referenced_sensor_entities(entry, include_optional_auxiliary=True) == (
+        critical_sensors | optional_sensors
+    )
+
+    assert collect_referenced_actuator_entities(entry) == {
+        "light.tent",
+        "select.tent_led_mode",
+        "switch.tent_led_plug",
+        "select.lr_vent",
+        "fan.lr_extract",
+        "humidifier.lr_dehum",
+        "humidifier.lr_hum",
+        "climate.lr_ac",
+        "cover.lr_south",
+        "valve.z1",
+        "select.sub_mode",
+        "switch.sub_plug",
+    }
+
+    # Precedence order & case-insensitive dedup; stray power keys on non-matching subentries skipped
+    assert collect_entry_power_sensors(entry) == [
+        "sensor.opt_power",
+        "sensor.tent_led_w",
+        "sensor.z1_pump_w",
     ]

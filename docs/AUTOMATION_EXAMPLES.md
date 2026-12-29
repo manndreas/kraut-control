@@ -69,8 +69,9 @@ Or copy `blueprints/automation/kraut_control/ai_grow_check.yaml` into
 
 Key guardrails and options built into the blueprint:
 
-- **Strictly opt-in & read-only:** Calls `kraut_control.analyze_growbox` and
-  never modifies any growbox controls, setpoints, or `P0`–`P4` safety limits.
+- **Strictly opt-in & read-only:** Targets any KrautControl entity on the
+  growbox (`growbox_entity`), calls `kraut_control.analyze_growbox`, and never
+  modifies any growbox controls, setpoints, or `P0`–`P4` safety limits.
 - **Selectable context (`include_sections`):** Pick which telemetry sections to
   share (`live_climate`, `statistics`, `hardware`, `lung_room`, `irrigation`,
   `energy`, `camera`, `journal` — all 8 enabled by default; unconfigured
@@ -83,8 +84,9 @@ Key guardrails and options built into the blueprint:
   dashboard button or enable the optional `schedule_time`, default `12:00:00`).
 - **Flexible delivery:** Supports an optional `ai_task_entity` override,
   `custom_focus`, sidebar notifications (`create_persistent_notification`,
-  default `true`), `notify.*` entities, and custom `additional_actions` using
-  `{{ ai_title }}`, `{{ ai_report }}`, and `{{ ai_response }}`.
+  default `true`), `notify.*` entities via `notify.send_message`
+  (`notify_entities`), and custom `additional_actions` using `{{ ai_title }}`,
+  `{{ ai_report }}`, and `{{ ai_response }}`.
 
 ## Available KrautControl Triggers & Conditions
 
@@ -135,7 +137,8 @@ Key guardrails and options built into the blueprint:
 - `kraut_control.condensation_risk` — True while a growbox or coupled Lung Room
   reports condensation/mold risk.
 - `kraut_control.dark_period_light_leak` — True while a growbox has an open tent
-  door or a grow light that is on during a photoperiod flowering dark period.
+  door or a grow light that is on during a photoperiod flowering dark period
+  without **Maintenance pause** active.
 - `kraut_control.device_fault` — True while a growbox has an active sensor,
   actuator, Lung Room, mode-conflict, occluded-PPFD, empty/full-tank, or
   actuator/grow-light power fault.
@@ -160,7 +163,7 @@ devices, entities, areas, floors, or labels (`target.device_id`, `entity_id`,
 `area_id`, `floor_id`, `label_id`) and support `options.for` duration holds
 (default `00:00:00`) plus mode-specific `options.behavior`:
 
-- **Triggers (`triggers.yaml`):** `behavior: each` (default) or `first`.
+- **Triggers (`triggers.yaml`):** `behavior: each` (default), `first`, or `all`.
 - **Conditions (`conditions.yaml`):** `behavior: any` (default) or `all`.
 
 ---
@@ -320,8 +323,10 @@ conditions:
 Set `statistics_resolution: hour` to include hourly series and the Day vs. Night
 climate summary (`day` is the default for `export_run_data`). Timelapse GIFs are
 generated or refreshed on disk when both `include_timelapse: true` and
-`save_to_file: true` are set; see [`EXPORT_FORMAT.md`](./EXPORT_FORMAT.md) for
-the output layout and JSON schema:
+`save_to_file: true` are set. Because `kraut_control.export_run_data` returns
+response data (`SupportsResponse.ONLY`), automations and scripts must include
+`response_variable` (exposing `saved_paths`, `content`, and `growboxes`); see
+[`EXPORT_FORMAT.md`](./EXPORT_FORMAT.md) for the output layout and JSON schema:
 
 ```yaml
 action: kraut_control.export_run_data
@@ -334,6 +339,7 @@ data:
   statistics_resolution: hour
   include_timelapse: true
   save_to_file: true
+response_variable: export_result
 ```
 
 ## Example 8 — Capture an On-Demand Grow Snapshot After Tending

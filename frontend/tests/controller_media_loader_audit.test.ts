@@ -111,13 +111,11 @@ class StubIntersectionObserver implements IntersectionObserver {
 
 describe("MediaLoaderController security, memory lifecycle, concurrency, and edge cases", () => {
   const origAbortController = globalThis.AbortController;
-  const origIntersectionObserver = globalThis.IntersectionObserver;
 
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
     globalThis.AbortController = origAbortController;
-    globalThis.IntersectionObserver = origIntersectionObserver;
     StubIntersectionObserver.instances = [];
   });
 
@@ -603,7 +601,7 @@ describe("MediaLoaderController security, memory lifecycle, concurrency, and edg
   });
 
   it("tracks multi-element visibility, prunes recycled/unsafe nodes, guards stale IO callbacks, and handles signed LRU + external overrides", async () => {
-    (globalThis as Record<string, unknown>).IntersectionObserver = StubIntersectionObserver;
+    vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
     const urls = stubObjectUrls("blob:vis-");
 
     const fetchWithAuth = vi.fn(async () => new Response(new Blob(["x"]), { status: 200 }));
@@ -800,16 +798,20 @@ describe("MediaLoaderController security, memory lifecycle, concurrency, and edg
     expect(state.mediaUrls["/api/p1.jpg"]).toBe("/external/p1-keep.jpg");
 
     // 3) observeElements guards (disconnected, no IO & no fallback, null shadowRoot, recycled node)
-    (globalThis as Record<string, unknown>).IntersectionObserver = undefined;
+    vi.stubGlobal("IntersectionObserver", undefined);
     state.connected = false;
     loader.observeElements(() => ["/api/skip.jpg"]);
     state.connected = true;
     loader.observeElements();
 
-    (globalThis as Record<string, unknown>).IntersectionObserver = StubIntersectionObserver;
+    vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
     state.shadowRoot = null;
     loader.observeElements();
-    const io = StubIntersectionObserver.instances.at(-1)!;
+    const io = StubIntersectionObserver.instances.at(-1);
+    expect(io).toBeDefined();
+    if (!io) {
+      throw new Error("Expected StubIntersectionObserver instance");
+    }
 
     const hostEl = document.createElement("div");
     const shadow = hostEl.attachShadow({ mode: "open" });

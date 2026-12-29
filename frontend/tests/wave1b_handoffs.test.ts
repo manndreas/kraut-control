@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KrautControlActuatorsCard } from "../src/cards/actuators/actuators-card.ts";
 import { KrautControlCameraCard } from "../src/cards/camera/camera-card.ts";
@@ -18,7 +18,11 @@ import {
   consumeRunHandoff,
   consumeSettingsHandoff,
   dispatchScrollToRun,
+  FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
+  HANDOFF_TTL_MS,
+  JOURNAL_HANDOFF_STORAGE_KEY,
   KC_SCROLL_TO_RUN_EVENT,
+  RUN_HANDOFF_STORAGE_KEY,
   readLastActiveGrowbox,
   registerFullRunCard,
   rememberActiveGrowbox,
@@ -26,8 +30,9 @@ import {
   requestJournalHandoff,
   requestRunHandoff,
   requestSettingsHandoff,
+  SETTINGS_HANDOFF_STORAGE_KEY,
 } from "../src/shared/nav_handoff.ts";
-import type { FieldGuideConfig, PhaseTipPayload } from "../src/types.ts";
+import type { FieldGuideConfig, PhaseTipPayload, SettingsCatalogPayload } from "../src/types.ts";
 import { waitForTabReady } from "./_field_guide_test_helpers.ts";
 import { createMockHass, mountCard, settle } from "./dom_helper.ts";
 import {
@@ -50,20 +55,133 @@ import {
   makeStatusTelemetryPayload,
 } from "./fixtures/payloads.ts";
 
-describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
+function requireShadowRoot(el: Element): ShadowRoot {
+  const root = el.shadowRoot;
+  if (!root) {
+    throw new Error(`Expected shadowRoot on <${el.tagName.toLowerCase()}>`);
+  }
+  return root;
+}
+
+function requireEl<T extends Element = HTMLElement>(root: ParentNode, selector: string): T {
+  const el = root.querySelector<T>(selector);
+  if (!el) {
+    throw new Error(`Expected element matching "${selector}"`);
+  }
+  return el;
+}
+
+function makeFieldGuideConfig(language: "en" | "de" = "en"): FieldGuideConfig {
+  return {
+    language,
+    settings_view_path: "/kraut-control/settings",
+    phases: [...FALLBACK_PHASES],
+    substrates: [...FALLBACK_SUBSTRATES],
+    tent_contexts: [
+      {
+        entry_id: "tent_a",
+        name: "Tent Alpha",
+        phase: "early_veg",
+        ai_task_entity: "ai_task.grow",
+        journal_view_path: "/kraut-control/alpha-journal",
+        entities: { status: "sensor.alpha_status" },
+      },
+      {
+        entry_id: "tent_b",
+        name: "Tent Beta",
+        phase: "late_flower",
+        ai_task_entity: "ai_task.grow",
+        journal_view_path: "/kraut-control/beta-journal",
+        last_ai_check: {
+          entry_id: "ai_entry_99",
+          timestamp_utc: "2026-06-15T10:00:00Z",
+          run_day: 42,
+          text: "Looks healthy",
+        },
+        entities: { status: "sensor.beta_status" },
+      },
+    ],
+    setup_advisor: [
+      { entry_id: "tent_a", growbox: "Tent Alpha", warmup_complete: true, capabilities: [] },
+      { entry_id: "tent_b", growbox: "Tent Beta", warmup_complete: true, capabilities: [] },
+    ],
+  };
+}
+
+function makeSharedSettingsCatalog(language: "en" | "de" = "en"): SettingsCatalogPayload {
+  const sharedLrGroup = makeSettingsGroup({
+    key: "lung_room",
+    title: "Lung Room",
+    room_key: "basement",
+    shared_tents: ["Tent Alpha", "Tent Beta"],
+    rows: [
+      makeSettingsRow({
+        id: "lr:dehum",
+        key: "lung_room_max_rh",
+        group: "lung_room",
+        label: "Lung room max RH",
+      }),
+    ],
+  });
+
+  return makeSettingsCatalogPayload({
+    language,
+    lung_rooms_path: "/kraut-control/lung-rooms",
+    growboxes: [
+      makeSettingsGrowbox({
+        entry_id: "entry_alpha",
+        name: "Tent Alpha",
+        view_path: "/kraut-control/tent-alpha",
+        groups: [
+          makeSettingsGroup({
+            key: "exhaust",
+            title: "Exhaust",
+            rows: [
+              makeSettingsRow({
+                id: "entry_alpha:max_exhaust_speed",
+                key: "max_exhaust_speed",
+                group: "exhaust",
+                label: "Max exhaust",
+                is_active_limit: true,
+              }),
+            ],
+          }),
+          sharedLrGroup,
+        ],
+      }),
+      makeSettingsGrowbox({
+        entry_id: "entry_beta",
+        name: "Tent Beta",
+        view_path: "/kraut-control/tent-beta",
+        groups: [
+          makeSettingsGroup({
+            key: "auxiliary_safety",
+            title: "Energy & Safety",
+            rows: [
+              makeSettingsRow({
+                id: "entry_beta:electricity_price_per_kwh",
+                key: "electricity_price_per_kwh",
+                group: "auxiliary_safety",
+                label: "Electricity tariff",
+                is_expert: true,
+              }),
+            ],
+          }),
+          sharedLrGroup,
+        ],
+      }),
+    ],
+  });
+}
+
+describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
   const pushedPaths: string[] = [];
 
   beforeEach(() => {
-    window.sessionStorage.clear();
     pushedPaths.length = 0;
     vi.spyOn(window.history, "pushState").mockImplementation((_data, _unused, url) => {
       pushedPaths.push(String(url));
     });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    window.sessionStorage.clear();
   });
 
   it("status-card merges/dedups telemetry AKF alert, remembers active growbox, and gates admin/nav chips", async () => {
@@ -138,7 +256,7 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       },
       hass,
     });
-    const root = card.shadowRoot!;
+    const root = requireShadowRoot(card);
 
     // Active growbox remembered from telemetry
     expect(readLastActiveGrowbox()).toEqual({ entryId: "tent_alpha", growbox: "Alpha Tent" });
@@ -148,8 +266,8 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       'button[data-alert-kind="carbon_filter_replace"]',
     );
     expect(akfAlerts).toHaveLength(1);
-    akfAlerts[0].click();
-    expect(pushedPaths.at(-1)).toBe("/kraut-control/alpha-journal");
+    requireEl<HTMLButtonElement>(root, 'button[data-alert-kind="carbon_filter_replace"]').click();
+    expect(pushedPaths).toEqual(["/kraut-control/alpha-journal"]);
     expect(consumeRunHandoff("tent_alpha")).toEqual({
       entryId: "tent_alpha",
       tab: "overview",
@@ -157,9 +275,8 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
 
     // Admin user gets clickable "Limited by your settings" button -> openLimits handoff
-    const limBtn = root.querySelector<HTMLButtonElement>('button[data-limited-settings="info"]');
-    expect(limBtn).not.toBeNull();
-    limBtn!.click();
+    const limBtn = requireEl<HTMLButtonElement>(root, 'button[data-limited-settings="info"]');
+    limBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({
       scopeId: "tent_alpha",
@@ -167,20 +284,19 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
 
     // Paused devices chip navigates to devices_path
-    const pausedBtn = root.querySelector<HTMLButtonElement>('button[data-paused-count="1"]');
-    expect(pausedBtn).not.toBeNull();
-    pausedBtn!.click();
+    const pausedBtn = requireEl<HTMLButtonElement>(root, 'button[data-paused-count="1"]');
+    pausedBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/alpha-devices");
 
     // Action hint link navigates to journal + queues AKF handoff while preserving Snooze/Dismiss
-    const hintLink = root.querySelector<HTMLButtonElement>(
+    const hintLink = requireEl<HTMLButtonElement>(
+      root,
       '[data-action-hint="check_filter"] button[data-action="navigate-hint"]',
     );
-    expect(hintLink).not.toBeNull();
     expect(
       root.querySelector('[data-action-hint="check_filter"] [data-action="snooze-hint"]'),
     ).not.toBeNull();
-    hintLink!.click();
+    hintLink.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/alpha-journal");
     expect(consumeRunHandoff("tent_alpha")).toEqual({
       entryId: "tent_alpha",
@@ -234,19 +350,18 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Flower Tent 1" },
       hass,
     });
-    const root = card.shadowRoot!;
+    const root = requireShadowRoot(card);
 
-    root.querySelector<HTMLButtonElement>(".ov-alert-main")?.click();
-    expect(pushedPaths.at(-1)).toBe("/kraut-control/ov-journal");
+    requireEl<HTMLButtonElement>(root, ".ov-alert-main").click();
+    expect(pushedPaths).toEqual(["/kraut-control/ov-journal"]);
     expect(consumeRunHandoff("ov_entry")).toEqual({
       entryId: "ov_entry",
       tab: "overview",
       scrollTo: "akf",
     });
 
-    const limBtn = root.querySelector<HTMLButtonElement>('button[data-limited-settings="info"]');
-    expect(limBtn).not.toBeNull();
-    limBtn!.click();
+    const limBtn = requireEl<HTMLButtonElement>(root, 'button[data-limited-settings="info"]');
+    limBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "ov_entry", openLimits: true });
 
@@ -279,16 +394,15 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Flower Tent 1", compact: true },
       hass: createMockHass({ payload: compactPayload }).hass,
     });
-    const compactRoot = compactCard.shadowRoot!;
-    expect(
-      compactRoot.querySelector('[data-compact-journal-counts="true"]')?.textContent?.trim(),
-    ).toBe("29 entries · 5 photos");
-    const akfBtn = compactRoot.querySelector<HTMLButtonElement>('button[data-compact-akf="true"]');
-    expect(akfBtn).not.toBeNull();
-    expect(akfBtn!.querySelector(".run-akf-fill.is-warn")).not.toBeNull();
-    expect(akfBtn!.querySelector(".run-status-icon.is-warn")).not.toBeNull();
-    akfBtn!.click();
-    expect(pushedPaths.at(-1)).toBe("/kraut-control/run-journal");
+    const compactRoot = requireShadowRoot(compactCard);
+    expect(requireEl(compactRoot, '[data-compact-journal-counts="true"]').textContent?.trim()).toBe(
+      "29 entries · 5 photos",
+    );
+    const akfBtn = requireEl<HTMLButtonElement>(compactRoot, 'button[data-compact-akf="true"]');
+    expect(akfBtn.querySelector(".run-akf-fill.is-warn")).not.toBeNull();
+    expect(akfBtn.querySelector(".run-status-icon.is-warn")).not.toBeNull();
+    akfBtn.click();
+    expect(pushedPaths).toEqual(["/kraut-control/run-journal"]);
     expect(consumeRunHandoff("run_tent_1")).toEqual({
       entryId: "run_tent_1",
       tab: "overview",
@@ -296,6 +410,7 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
 
     // Full mode: consumes handoff (switches to energy tab and scrolls section), handles kc-scroll-to-run, and renders admin-only tariff button
+    const protoScrollSpy = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     requestRunHandoff({ entryId: "run_tent_1", tab: "energy", scrollTo: "energy" });
     const fullPayload = makeRunPayload({
       entry_id: "run_tent_1",
@@ -307,13 +422,14 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Flower Tent 1" },
       hass: fullMock.hass,
     });
-    const fullRoot = fullCard.shadowRoot!;
+    const fullRoot = requireShadowRoot(fullCard);
     expect(fullRoot.querySelector('#run-tab-energy[aria-selected="true"]')).not.toBeNull();
-    expect(fullRoot.querySelector('[data-run-section="energy"]')).not.toBeNull();
+    const energySection = requireEl(fullRoot, '[data-run-section="energy"]');
+    expect(protoScrollSpy.mock.instances.includes(energySection)).toBe(true);
+    protoScrollSpy.mockRestore();
 
-    const tariffBtn = fullRoot.querySelector<HTMLButtonElement>('[data-action="edit-tariff"]');
-    expect(tariffBtn).not.toBeNull();
-    tariffBtn!.click();
+    const tariffBtn = requireEl<HTMLButtonElement>(fullRoot, '[data-action="edit-tariff"]');
+    tariffBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({
       scopeId: "run_tent_1",
@@ -360,7 +476,7 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Main Tent" },
       hass: createMockHass({ payload }).hass,
     });
-    const root = card.shadowRoot!;
+    const root = requireShadowRoot(card);
     expect(root.querySelector('#jr-tab-photos[aria-selected="true"]')).not.toBeNull();
     expect(root.querySelector('[data-clear-camera-filter="true"]')).not.toBeNull();
 
@@ -369,15 +485,24 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
 
     const jumpedIds: Array<string | undefined> = [];
     const onJump = (ev: Event) => {
-      jumpedIds.push((ev as CustomEvent<{ entryId?: string }>).detail?.entryId);
+      if (ev instanceof CustomEvent) {
+        const detail: unknown = ev.detail;
+        const entryId =
+          detail !== null &&
+          typeof detail === "object" &&
+          "entryId" in detail &&
+          typeof detail.entryId === "string"
+            ? detail.entryId
+            : undefined;
+        jumpedIds.push(entryId);
+      }
     };
     window.addEventListener(KC_SCROLL_TO_RUN_EVENT, onJump);
     const unregisterRunCard = registerFullRunCard("jr_tent_1");
     try {
       await settle(card);
-      const jumpBtn = root.querySelector<HTMLButtonElement>('[data-jump-to-run="true"]');
-      expect(jumpBtn).not.toBeNull();
-      jumpBtn!.click();
+      const jumpBtn = requireEl<HTMLButtonElement>(root, '[data-jump-to-run="true"]');
+      jumpBtn.click();
       expect(jumpedIds).toEqual(["jr_tent_1"]);
     } finally {
       unregisterRunCard();
@@ -386,15 +511,29 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     await settle(card);
     expect(root.querySelector('[data-jump-to-run="true"]')).toBeNull();
 
-    // 2) Timeline entryKey + tag handoff highlights the target row
-    requestJournalHandoff({ entryId: "jr_tent_1", tab: "all", entryKey: "abc" });
+    // 2) Timeline tag + entryKey handoff filters by tag and highlights the matching row
+    requestJournalHandoff({ entryId: "jr_tent_1", tab: "all", tag: "training", entryKey: "abc" });
     const card2 = await mountCard(KrautControlJournalCard, {
       config: { growbox: "Main Tent" },
       hass: createMockHass({ payload }).hass,
     });
-    const root2 = card2.shadowRoot!;
+    const root2 = requireShadowRoot(card2);
     expect(root2.querySelector('#jr-tab-all[aria-selected="true"]')).not.toBeNull();
-    expect(root2.querySelector('[data-entry-id="abc"]')?.classList.contains("is-highlighted")).toBe(
+    expect(root2.querySelector('[data-clear-tag-filter="true"]')).not.toBeNull();
+    expect(requireEl(root2, '[data-entry-id="abc"]').classList.contains("is-highlighted")).toBe(
+      true,
+    );
+    expect(root2.querySelector('[data-entry-id="snap-0"]')).toBeNull();
+
+    // 3) Conflicting tag + entryKey clears blocking filter so the target entry remains reachable
+    requestJournalHandoff({ entryId: "jr_tent_1", tab: "all", tag: "snapshot", entryKey: "abc" });
+    const card3 = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const root3 = requireShadowRoot(card3);
+    expect(root3.querySelector('[data-clear-tag-filter="true"]')).toBeNull();
+    expect(requireEl(root3, '[data-entry-id="abc"]').classList.contains("is-highlighted")).toBe(
       true,
     );
   });
@@ -417,15 +556,13 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Drying Tent 60/60" },
       hass: createMockHass({ payload }).hass,
     });
-    const root = card.shadowRoot!;
-    expect(root.querySelector(".cur-day-ref")?.textContent?.trim()).toBe("Plan: 12 d");
+    const root = requireShadowRoot(card);
+    expect(requireEl(root, ".cur-day-ref").textContent?.trim()).toBe("Plan: 12 d");
 
-    const openRunBtn = root.querySelector<HTMLButtonElement>('[data-open-run="true"]');
-    expect(openRunBtn?.querySelector(".cur-next-chev")?.getAttribute("icon")).toBe(
-      "mdi:chevron-right",
-    );
-    openRunBtn?.click();
-    expect(pushedPaths.at(-1)).toBe("/kraut-control/dry-journal");
+    const openRunBtn = requireEl<HTMLButtonElement>(root, '[data-open-run="true"]');
+    expect(requireEl(openRunBtn, ".cur-next-chev").getAttribute("icon")).toBe("mdi:chevron-right");
+    openRunBtn.click();
+    expect(pushedPaths).toEqual(["/kraut-control/dry-journal"]);
     expect(consumeRunHandoff("dry_entry")).toEqual({
       entryId: "dry_entry",
       tab: "overview",
@@ -433,10 +570,12 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
   });
 
-  it("camera-card falls back to payload.journal_path and queues photos/all handoffs", async () => {
+  it("camera-card falls back to payload.journal_path and queues photos/all/diagnostics handoffs", async () => {
     const payload = makeCameraPayload({
       entry_id: "cam_entry",
+      growbox: "Flower Tent",
       journal_path: "/kraut-control/cam-journal",
+      field_guide_path: "/kraut-control/field-guide",
       cameras: [makeCameraItem({ entity_id: "camera.tent_top" })],
     });
     const { hass } = createMockHass({
@@ -450,15 +589,12 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Flower Tent" },
       hass,
     });
-    const root = card.shadowRoot!;
+    const root = requireShadowRoot(card);
 
     // Action bar Journal button falls back to payload.journal_path and queues photos + cameraId
-    const jrBtn = root.querySelector<HTMLButtonElement>('[data-action="open-journal"]');
-    expect(jrBtn).not.toBeNull();
-    expect(jrBtn?.querySelector(".cam-journal-chev")?.getAttribute("icon")).toBe(
-      "mdi:chevron-right",
-    );
-    jrBtn!.click();
+    const jrBtn = requireEl<HTMLButtonElement>(root, '[data-action="open-journal"]');
+    expect(requireEl(jrBtn, ".cam-journal-chev").getAttribute("icon")).toBe("mdi:chevron-right");
+    jrBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/cam-journal");
     expect(consumeJournalHandoff("cam_entry")).toEqual({
       entryId: "cam_entry",
@@ -466,12 +602,20 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       cameraId: "camera.tent_top",
     });
 
+    // Diagnostics link queues Field Guide deep-link scoped to this growbox
+    requireEl<HTMLButtonElement>(root, '[data-action="open-diagnostics"]').click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/field-guide");
+    expect(consumeFieldGuideDeepLink()).toEqual({
+      tab: "diagnostics",
+      entryId: "cam_entry",
+      growbox: "Flower Tent",
+    });
+
     // Post-capture toast "Open journal" queues tab: "all"
-    root.querySelector<HTMLButtonElement>('[data-action="capture-snapshot"]')?.click();
+    requireEl<HTMLButtonElement>(root, '[data-action="capture-snapshot"]').click();
     await settle(card);
-    const toastLink = root.querySelector<HTMLButtonElement>('[data-toast-open-journal="true"]');
-    expect(toastLink).not.toBeNull();
-    toastLink!.click();
+    const toastLink = requireEl<HTMLButtonElement>(root, '[data-toast-open-journal="true"]');
+    toastLink.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/cam-journal");
     expect(consumeJournalHandoff("cam_entry")).toEqual({
       entryId: "cam_entry",
@@ -479,78 +623,75 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
   });
 
-  it("phase-tip-card falls back to external chapter link only when field_guide_path is absent or null", async () => {
+  it("phase-tip-card queues Field Guide deep-links when configured and falls back to external chapter link only when field_guide_path is null", async () => {
     const payload: PhaseTipPayload = makePhaseTipPayload({
       entry_id: "pt_entry",
-      field_guide_path: "field-guide",
+      growbox: "Flower Tent",
+      field_guide_path: "/kraut-control/field-guide",
     });
-    const card = await mountCard(KrautControlPhaseTipCard, {
+
+    // 1) Active field_guide_path from payload renders in-app targets + chapter buttons (no external <a>)
+    const inAppCard = await mountCard(KrautControlPhaseTipCard, {
+      config: { growbox: "Flower Tent" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const inAppRoot = requireShadowRoot(inAppCard);
+    expect(inAppRoot.querySelector("a.pt-chapter-link")).toBeNull();
+
+    requireEl<HTMLButtonElement>(inAppRoot, ".pt-guide-btn").click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/field-guide");
+    expect(readLastActiveGrowbox()).toEqual({ entryId: "pt_entry", growbox: "Flower Tent" });
+    expect(consumeFieldGuideDeepLink()).toEqual({
+      tab: "targets",
+      entryId: "pt_entry",
+      growbox: "Flower Tent",
+    });
+
+    requireEl<HTMLButtonElement>(inAppRoot, 'button[data-action="open-handbook-chapter"]').click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/field-guide");
+    expect(consumeFieldGuideDeepLink()).toEqual({
+      tab: "chapters",
+      handbookMode: "chapters",
+      chapterNum: "02",
+      entryId: "pt_entry",
+      growbox: "Flower Tent",
+    });
+
+    // 2) Explicit field_guide_path: null falls back to external chapter link and hides Field Guide button
+    const extCard = await mountCard(KrautControlPhaseTipCard, {
       config: { growbox: "Flower Tent", field_guide_path: null },
       hass: createMockHass({ payload }).hass,
     });
-    const root = card.shadowRoot!;
-    expect(root.querySelector(".pt-guide-btn")).toBeNull();
-    const extLink = root.querySelector<HTMLAnchorElement>("a.pt-chapter-link");
-    expect(extLink).not.toBeNull();
-    expect(extLink!.target).toBe("_blank");
+    const extRoot = requireShadowRoot(extCard);
+    expect(extRoot.querySelector(".pt-guide-btn")).toBeNull();
+    const extLink = requireEl<HTMLAnchorElement>(extRoot, "a.pt-chapter-link");
+    expect(extLink.target).toBe("_blank");
+    expect(extLink.rel).toBe("noopener noreferrer");
   });
 
   it("field-guide-card defaults to last active growbox, consumes entryId/symptomId/calcKind, and queues Setup->Settings & AI->Journal handoffs", async () => {
     rememberActiveGrowbox("tent_b", "Tent Beta");
 
-    const fgConfig: FieldGuideConfig = {
-      language: "en",
-      settings_view_path: "/kraut-control/settings",
-      phases: [...FALLBACK_PHASES],
-      substrates: [...FALLBACK_SUBSTRATES],
-      tent_contexts: [
-        {
-          entry_id: "tent_a",
-          name: "Tent Alpha",
-          phase: "early_veg",
-          ai_task_entity: "ai_task.grow",
-          journal_view_path: "/kraut-control/alpha-journal",
-          entities: { status: "sensor.alpha_status" },
-        },
-        {
-          entry_id: "tent_b",
-          name: "Tent Beta",
-          phase: "late_flower",
-          ai_task_entity: "ai_task.grow",
-          journal_view_path: "/kraut-control/beta-journal",
-          last_ai_check: {
-            entry_id: "ai_entry_99",
-            timestamp_utc: "2026-06-15T10:00:00Z",
-            run_day: 42,
-            text: "Looks healthy",
-          },
-          entities: { status: "sensor.beta_status" },
-        },
-      ],
-      setup_advisor: [
-        { entry_id: "tent_a", growbox: "Tent Alpha", warmup_complete: true, capabilities: [] },
-        { entry_id: "tent_b", growbox: "Tent Beta", warmup_complete: true, capabilities: [] },
-      ],
-    };
+    const fgConfig = makeFieldGuideConfig("en");
 
     const card = await mountCard(KrautControlFieldGuideCard, {
       config: fgConfig,
       hass: createMockHass({ user: { is_admin: true } }).hass,
     });
-    await waitForTabReady(card);
-    const root = card.shadowRoot!;
+    await waitForTabReady(card, { tab: "diagnostics" });
+    const root = requireShadowRoot(card);
 
     // Defaulted to Tent Beta from readLastActiveGrowbox()
-    expect(root.querySelector<HTMLSelectElement>("#sel-tent")?.value).toBe("1");
+    expect(requireEl<HTMLSelectElement>(root, "#sel-tent").value).toBe("1");
 
     // Switch to AI Check tab and click Open journal -> queues entryKey: ai_entry_99
-    root.querySelector<HTMLButtonElement>("#tab-ai_check")?.click();
-    await waitForTabReady(card);
-    const aiOpenJournalBtn = root.querySelector<HTMLButtonElement>("[data-ai-open-journal]");
-    expect(aiOpenJournalBtn?.querySelector(".kc-drill-icon")?.getAttribute("icon")).toBe(
+    requireEl<HTMLButtonElement>(root, "#tab-ai_check").click();
+    await waitForTabReady(card, { tab: "ai_check" });
+    const aiOpenJournalBtn = requireEl<HTMLButtonElement>(root, "[data-ai-open-journal]");
+    expect(requireEl(aiOpenJournalBtn, ".kc-drill-icon").getAttribute("icon")).toBe(
       "mdi:chevron-right",
     );
-    aiOpenJournalBtn?.click();
+    aiOpenJournalBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/beta-journal");
     expect(consumeJournalHandoff("tent_b")).toEqual({
       entryId: "tent_b",
@@ -559,16 +700,15 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
     });
 
     // Switch to Setup tab, open Settings Finder, type query, click Open Settings Hub -> queues scopeId + query
-    root.querySelector<HTMLButtonElement>("#tab-setup")?.click();
-    await waitForTabReady(card);
-    root.querySelector<HTMLElement>(".setup-where-summary")?.click();
+    requireEl<HTMLButtonElement>(root, "#tab-setup").click();
+    await waitForTabReady(card, { tab: "setup" });
+    requireEl(root, ".setup-where-summary").click();
     await settle(card);
-    const finderInput = root.querySelector<HTMLInputElement>("#in-where-search");
-    expect(finderInput).not.toBeNull();
-    finderInput!.value = "quiet";
-    finderInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    const finderInput = requireEl<HTMLInputElement>(root, "#in-where-search");
+    finderInput.value = "quiet";
+    finderInput.dispatchEvent(new Event("input", { bubbles: true }));
     await settle(card);
-    root.querySelector<HTMLButtonElement>("[data-where-open-hub]")?.click();
+    requireEl<HTMLButtonElement>(root, "[data-where-open-hub]").click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({
       scopeId: "tent_b",
@@ -585,16 +725,13 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: fgConfig,
       hass: createMockHass({ user: { is_admin: true } }).hass,
     });
-    await waitForTabReady(diagCard);
-    const diagRoot = diagCard.shadowRoot!;
-    expect(diagRoot.querySelector<HTMLSelectElement>("#sel-tent")?.value).toBe("0");
+    await waitForTabReady(diagCard, { tab: "diagnostics" });
+    const diagRoot = requireShadowRoot(diagCard);
+    expect(requireEl<HTMLSelectElement>(diagRoot, "#sel-tent").value).toBe("0");
     expect(diagRoot.querySelector('#tab-diagnostics[aria-selected="true"]')).not.toBeNull();
-    const botrytisBtn = diagRoot.querySelector<HTMLButtonElement>(
-      'button[data-symptom="botrytis"]',
-    );
-    expect(botrytisBtn).not.toBeNull();
-    expect(botrytisBtn!.getAttribute("aria-pressed")).toBe("true");
-    expect(botrytisBtn!.classList.contains("active")).toBe(true);
+    const botrytisBtn = requireEl<HTMLButtonElement>(diagRoot, 'button[data-symptom="botrytis"]');
+    expect(botrytisBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(botrytisBtn.classList.contains("active")).toBe(true);
 
     // Deep-link with entryId + calcKind switches both tent and active VPD calculator sub-tab
     requestFieldGuideDeepLink({
@@ -606,80 +743,18 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: fgConfig,
       hass: createMockHass({ user: { is_admin: true } }).hass,
     });
-    await waitForTabReady(calcCard);
-    const calcRoot = calcCard.shadowRoot!;
-    expect(calcRoot.querySelector<HTMLSelectElement>("#sel-tent")?.value).toBe("0");
+    await waitForTabReady(calcCard, { tab: "calculators" });
+    const calcRoot = requireShadowRoot(calcCard);
+    expect(requireEl<HTMLSelectElement>(calcRoot, "#sel-tent").value).toBe("0");
     expect(calcRoot.querySelector('#tab-calculators[aria-selected="true"]')).not.toBeNull();
-    const vpdSubTab = calcRoot.querySelector<HTMLButtonElement>('button[data-calc="vpd"]');
-    expect(vpdSubTab).not.toBeNull();
-    expect(vpdSubTab!.getAttribute("aria-pressed")).toBe("true");
-    expect(vpdSubTab!.classList.contains("is-active")).toBe(true);
+    const vpdSubTab = requireEl<HTMLButtonElement>(calcRoot, 'button[data-calc="vpd"]');
+    expect(vpdSubTab.getAttribute("aria-pressed")).toBe("true");
+    expect(vpdSubTab.classList.contains("is-active")).toBe(true);
     expect(calcRoot.querySelector('[data-calc-panel="vpd"]')).not.toBeNull();
   });
 
-  it("settings-card consumes handoffs, persists view state, falls back to active growbox, and renders operational return links", async () => {
-    const sharedLrGroup = makeSettingsGroup({
-      key: "lung_room",
-      title: "Lung Room",
-      room_key: "basement",
-      shared_tents: ["Tent Alpha", "Tent Beta"],
-      rows: [
-        makeSettingsRow({
-          id: "lr:dehum",
-          key: "lung_room_max_rh",
-          group: "lung_room",
-          label: "Lung room max RH",
-        }),
-      ],
-    });
-
-    const catalog = makeSettingsCatalogPayload({
-      lung_rooms_path: "/kraut-control/lung-rooms",
-      growboxes: [
-        makeSettingsGrowbox({
-          entry_id: "entry_alpha",
-          name: "Tent Alpha",
-          view_path: "/kraut-control/tent-alpha",
-          groups: [
-            makeSettingsGroup({
-              key: "exhaust",
-              title: "Exhaust",
-              rows: [
-                makeSettingsRow({
-                  id: "entry_alpha:max_exhaust_speed",
-                  key: "max_exhaust_speed",
-                  group: "exhaust",
-                  label: "Max exhaust",
-                  is_active_limit: true,
-                }),
-              ],
-            }),
-            sharedLrGroup,
-          ],
-        }),
-        makeSettingsGrowbox({
-          entry_id: "entry_beta",
-          name: "Tent Beta",
-          view_path: "/kraut-control/tent-beta",
-          groups: [
-            makeSettingsGroup({
-              key: "auxiliary_safety",
-              title: "Energy & Safety",
-              rows: [
-                makeSettingsRow({
-                  id: "entry_beta:electricity_price_per_kwh",
-                  key: "electricity_price_per_kwh",
-                  group: "auxiliary_safety",
-                  label: "Electricity tariff",
-                  is_expert: true,
-                }),
-              ],
-            }),
-            sharedLrGroup,
-          ],
-        }),
-      ],
-    });
+  it("settings-card consumes row/limits/query/lung_room handoffs, persists view state, falls back to active growbox, and renders operational return links", async () => {
+    const catalog = makeSharedSettingsCatalog("en");
 
     // 1) Row handoff jumps to Tent Beta, reveals hidden expert row, highlights it, and shows Open Tent Beta button
     requestSettingsHandoff({
@@ -691,14 +766,12 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { scope: "all", language: "en" },
       hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
     });
-    const root = card.shadowRoot!;
-    expect(root.querySelector<HTMLSelectElement>("[data-scope-select]")?.value).toBe("entry_beta");
-    const highlightedRow = root.querySelector('[data-row-key="electricity_price_per_kwh"]');
-    expect(highlightedRow).not.toBeNull();
-    expect(highlightedRow!.classList.contains("is-highlighted")).toBe(true);
-    const openTentBtn = root.querySelector<HTMLButtonElement>('[data-open-operational="growbox"]');
-    expect(openTentBtn).not.toBeNull();
-    openTentBtn!.click();
+    const root = requireShadowRoot(card);
+    expect(requireEl<HTMLSelectElement>(root, "[data-scope-select]").value).toBe("entry_beta");
+    const highlightedRow = requireEl(root, '[data-row-key="electricity_price_per_kwh"]');
+    expect(highlightedRow.classList.contains("is-highlighted")).toBe(true);
+    const openTentBtn = requireEl<HTMLButtonElement>(root, '[data-open-operational="growbox"]');
+    openTentBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/tent-beta");
 
     // 2) Remount without new handoff restores persisted view state (Tent Beta + expert enabled)
@@ -706,36 +779,60 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { scope: "all", language: "en" },
       hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
     });
-    expect(card2.shadowRoot!.querySelector<HTMLSelectElement>("[data-scope-select]")?.value).toBe(
-      "entry_beta",
+    const root2 = requireShadowRoot(card2);
+    expect(requireEl<HTMLSelectElement>(root2, "[data-scope-select]").value).toBe("entry_beta");
+    expect(requireEl(root2, "[data-expert-toggle]").getAttribute("aria-pressed")).toBe("true");
+
+    // 3) openLimits handoff switches to Tent Alpha active limits view and clears search query
+    requestSettingsHandoff({ scopeId: "entry_alpha", openLimits: true, query: "ignored" });
+    const limitsCard = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "en" },
+      hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
+    });
+    const limitsRoot = requireShadowRoot(limitsCard);
+    expect(requireEl<HTMLSelectElement>(limitsRoot, "[data-scope-select]").value).toBe(
+      "entry_alpha",
     );
     expect(
-      card2.shadowRoot!.querySelector("[data-expert-toggle]")?.getAttribute("aria-pressed"),
-    ).toBe("true");
+      limitsRoot.querySelector('[data-nav-tab="limits"][aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(limitsRoot.querySelector('[data-smart-view="limits"]')).not.toBeNull();
+    expect(requireEl<HTMLInputElement>(limitsRoot, "[data-settings-search]").value).toBe("");
 
-    // 3) Shared lung_room handoff switches to shared lung room scope and shows Open Lung Rooms button
+    // 4) Query handoff populates the search box and renders matching search results
+    requestSettingsHandoff({ scopeId: "entry_alpha", query: "exhaust" });
+    const queryCard = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "en" },
+      hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
+    });
+    const queryRoot = requireShadowRoot(queryCard);
+    expect(requireEl<HTMLInputElement>(queryRoot, "[data-settings-search]").value).toBe("exhaust");
+    expect(queryRoot.querySelector("[data-search-results]")).not.toBeNull();
+    expect(queryRoot.querySelector('[data-row-key="max_exhaust_speed"]')).not.toBeNull();
+
+    // 5) Shared lung_room handoff switches to shared lung room scope and shows Open Lung Rooms button
     requestSettingsHandoff({ scopeId: "entry_alpha", groupKey: "lung_room" });
     const card3 = await mountCard(KrautControlSettingsCard, {
       config: { scope: "all", language: "en" },
       hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
     });
-    const openLrBtn = card3.shadowRoot!.querySelector<HTMLButtonElement>(
+    const openLrBtn = requireEl<HTMLButtonElement>(
+      requireShadowRoot(card3),
       '[data-open-operational="lung_rooms"]',
     );
-    expect(openLrBtn).not.toBeNull();
-    openLrBtn!.click();
+    openLrBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/lung-rooms");
 
-    // 4) Fresh session without saved view state falls back to readLastActiveGrowbox()
+    // 6) Fresh session without saved view state falls back to readLastActiveGrowbox()
     window.sessionStorage.clear();
     rememberActiveGrowbox("entry_beta", "Tent Beta");
     const card4 = await mountCard(KrautControlSettingsCard, {
       config: { scope: "all", language: "en" },
       hass: createMockHass({ user: { is_admin: true }, payload: catalog }).hass,
     });
-    expect(card4.shadowRoot!.querySelector<HTMLSelectElement>("[data-scope-select]")?.value).toBe(
-      "entry_beta",
-    );
+    expect(
+      requireEl<HTMLSelectElement>(requireShadowRoot(card4), "[data-scope-select]").value,
+    ).toBe("entry_beta");
   });
 
   it("actuators-card wires option-backed limit->settings, at-capacity->setup guide, and admin-only Settings footer", async () => {
@@ -765,26 +862,23 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Alpha Tent", language: "en" },
       hass: mock.hass,
     });
-    const root = card.shadowRoot!;
+    const root = requireShadowRoot(card);
 
     // Option-backed limit button navigates to Settings limits view
-    const limBtn = root.querySelector<HTMLButtonElement>('[data-limit-settings="true"]');
-    expect(limBtn).not.toBeNull();
-    limBtn!.click();
+    const limBtn = requireEl<HTMLButtonElement>(root, '[data-limit-settings="true"]');
+    limBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "act_tent_1", openLimits: true });
 
     // At-capacity button navigates to Field Guide Setup tab
-    const capBtn = root.querySelector<HTMLButtonElement>('[data-capacity-guide="true"]');
-    expect(capBtn).not.toBeNull();
-    capBtn!.click();
+    const capBtn = requireEl<HTMLButtonElement>(root, '[data-capacity-guide="true"]');
+    capBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/field-guide");
     expect(consumeFieldGuideDeepLink()).toEqual({ tab: "setup", entryId: "act_tent_1" });
 
     // Admin-only Settings footer button queues tent scope
-    const settingsBtn = root.querySelector<HTMLButtonElement>('[data-action="open-settings"]');
-    expect(settingsBtn).not.toBeNull();
-    settingsBtn!.click();
+    const settingsBtn = requireEl<HTMLButtonElement>(root, '[data-action="open-settings"]');
+    settingsBtn.click();
     expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "act_tent_1" });
 
@@ -799,7 +893,262 @@ describe("Wave 1B cross-tab handoffs, AKF fixes, and admin gating", () => {
       config: { growbox: "Alpha Tent", scope: "lung_room", language: "en" },
       hass: mock.hass,
     });
-    lrCard.shadowRoot!.querySelector<HTMLButtonElement>('[data-action="open-settings"]')?.click();
+    requireEl<HTMLButtonElement>(
+      requireShadowRoot(lrCard),
+      '[data-action="open-settings"]',
+    ).click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "act_tent_1", groupKey: "lung_room" });
+  });
+
+  it("ignores expired handoffs past the 30s TTL across run, journal, settings, and field-guide cards", async () => {
+    let nowMs = 1_700_000_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => nowMs);
+
+    requestRunHandoff({ entryId: "ttl_tent", tab: "energy", scrollTo: "energy" });
+    requestJournalHandoff({ entryId: "ttl_tent", tab: "photos", tag: "training" });
+    requestSettingsHandoff({ scopeId: "entry_beta", openLimits: true });
+    requestFieldGuideDeepLink({ tab: "calculators", entryId: "tent_b", calcKind: "vpd" });
+
+    // Advance past the one-shot handoff TTL before mounting any destination card
+    nowMs += HANDOFF_TTL_MS + 1;
+
+    const runCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Flower Tent 1" },
+      hass: createMockHass({
+        payload: makeRunPayload({
+          entry_id: "ttl_tent",
+          energy: makeRunEnergy({ tariff_per_kwh: 0.32 }),
+        }),
+      }).hass,
+    });
+    expect(
+      requireShadowRoot(runCard).querySelector('#run-tab-overview[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const journalCard = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: createMockHass({
+        payload: makeJournalPayload({ entry_id: "ttl_tent" }),
+      }).hass,
+    });
+    const journalRoot = requireShadowRoot(journalCard);
+    expect(journalRoot.querySelector('#jr-tab-all[aria-selected="true"]')).not.toBeNull();
+    expect(journalRoot.querySelector('[data-clear-tag-filter="true"]')).toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const settingsCard = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "en" },
+      hass: createMockHass({
+        user: { is_admin: true },
+        payload: makeSharedSettingsCatalog("en"),
+      }).hass,
+    });
+    const settingsRoot = requireShadowRoot(settingsCard);
+    expect(requireEl<HTMLSelectElement>(settingsRoot, "[data-scope-select]").value).toBe(
+      "entry_alpha",
+    );
+    expect(settingsRoot.querySelector('[data-smart-view="limits"]')).toBeNull();
+    expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const fgCard = await mountCard(KrautControlFieldGuideCard, {
+      config: makeFieldGuideConfig("en"),
+      hass: createMockHass({ user: { is_admin: true } }).hass,
+    });
+    await waitForTabReady(fgCard, { tab: "diagnostics" });
+    const fgRoot = requireShadowRoot(fgCard);
+    expect(fgRoot.querySelector('#tab-diagnostics[aria-selected="true"]')).not.toBeNull();
+    expect(requireEl<HTMLSelectElement>(fgRoot, "#sel-tent").value).toBe("0");
+    expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
+  });
+
+  it("handles corrupted/invalid handoff payloads gracefully and isolates targeted handoffs across growboxes and compact cards", async () => {
+    // 1) Corrupted JSON and invalid enum payloads fall back to defaults and clean up storage
+    window.sessionStorage.setItem(RUN_HANDOFF_STORAGE_KEY, "{not-json");
+    window.sessionStorage.setItem(
+      JOURNAL_HANDOFF_STORAGE_KEY,
+      JSON.stringify({ _ts: Date.now(), tab: "invalid_tab" }),
+    );
+    window.sessionStorage.setItem(
+      SETTINGS_HANDOFF_STORAGE_KEY,
+      JSON.stringify({ _ts: Date.now(), scopeId: "nonexistent_scope", groupKey: "unknown" }),
+    );
+    window.sessionStorage.setItem(
+      FIELD_GUIDE_DEEPLINK_STORAGE_KEY,
+      JSON.stringify({
+        _ts: Date.now(),
+        tab: "calculators",
+        entryId: "unknown_tent",
+        calcKind: "not_a_calc",
+      }),
+    );
+
+    const badRunCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Flower Tent 1" },
+      hass: createMockHass({ payload: makeRunPayload({ entry_id: "tent_a" }) }).hass,
+    });
+    expect(
+      requireShadowRoot(badRunCard).querySelector('#run-tab-overview[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const badJournalCard = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass: createMockHass({ payload: makeJournalPayload({ entry_id: "tent_a" }) }).hass,
+    });
+    expect(
+      requireShadowRoot(badJournalCard).querySelector('#jr-tab-all[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const badSettingsCard = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "en" },
+      hass: createMockHass({
+        user: { is_admin: true },
+        payload: makeSharedSettingsCatalog("en"),
+      }).hass,
+    });
+    expect(
+      requireEl<HTMLSelectElement>(requireShadowRoot(badSettingsCard), "[data-scope-select]").value,
+    ).toBe("entry_alpha");
+    expect(window.sessionStorage.getItem(SETTINGS_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    const badFgCard = await mountCard(KrautControlFieldGuideCard, {
+      config: makeFieldGuideConfig("en"),
+      hass: createMockHass({ user: { is_admin: true } }).hass,
+    });
+    await waitForTabReady(badFgCard, { tab: "calculators" });
+    const badFgRoot = requireShadowRoot(badFgCard);
+    expect(badFgRoot.querySelector('#tab-calculators[aria-selected="true"]')).not.toBeNull();
+    expect(requireEl<HTMLSelectElement>(badFgRoot, "#sel-tent").value).toBe("0");
+    expect(badFgRoot.querySelector('[data-calc-panel="dli"]')).not.toBeNull();
+    expect(window.sessionStorage.getItem(FIELD_GUIDE_DEEPLINK_STORAGE_KEY)).toBeNull();
+
+    // 2) Targeted run handoff is preserved by compact run-card and other growbox, then consumed by matching full run-card
+    requestRunHandoff({ entryId: "tent_alpha", tab: "energy", scrollTo: "energy" });
+    const energyPayloadAlpha = makeRunPayload({
+      entry_id: "tent_alpha",
+      energy: makeRunEnergy({ tariff_per_kwh: 0.3 }),
+    });
+    const energyPayloadBeta = makeRunPayload({
+      entry_id: "tent_beta",
+      energy: makeRunEnergy({ tariff_per_kwh: 0.3 }),
+    });
+
+    await mountCard(KrautControlRunCard, {
+      config: { growbox: "Alpha Tent", compact: true },
+      hass: createMockHass({ payload: energyPayloadAlpha }).hass,
+    });
+    const otherRunCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Beta Tent" },
+      hass: createMockHass({ payload: energyPayloadBeta }).hass,
+    });
+    expect(
+      requireShadowRoot(otherRunCard).querySelector('#run-tab-overview[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).not.toBeNull();
+
+    const targetRunCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Alpha Tent" },
+      hass: createMockHass({ payload: energyPayloadAlpha }).hass,
+    });
+    expect(
+      requireShadowRoot(targetRunCard).querySelector('#run-tab-energy[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(RUN_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    // 3) Targeted journal handoff is preserved by mismatched growbox, then consumed by matching growbox
+    requestJournalHandoff({ entryId: "tent_alpha", tab: "photos" });
+    const otherJournalCard = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Beta Tent" },
+      hass: createMockHass({ payload: makeJournalPayload({ entry_id: "tent_beta" }) }).hass,
+    });
+    expect(
+      requireShadowRoot(otherJournalCard).querySelector('#jr-tab-all[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).not.toBeNull();
+
+    const targetJournalCard = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Alpha Tent" },
+      hass: createMockHass({ payload: makeJournalPayload({ entry_id: "tent_alpha" }) }).hass,
+    });
+    expect(
+      requireShadowRoot(targetJournalCard).querySelector('#jr-tab-photos[aria-selected="true"]'),
+    ).not.toBeNull();
+    expect(window.sessionStorage.getItem(JOURNAL_HANDOFF_STORAGE_KEY)).toBeNull();
+  });
+
+  it("renders German (DE) handoff UI labels cleanly across run, curing, settings, and field-guide cards", async () => {
+    // 1) Compact run-card journal counts in DE
+    const runCard = await mountCard(KrautControlRunCard, {
+      config: { growbox: "Blütezelt 1", compact: true, language: "de" },
+      hass: createMockHass({
+        language: "de",
+        payload: makeRunPayload({
+          language: "de",
+          entry_id: "de_tent",
+          journal_entry_count: 29,
+          journal_photo_count: 5,
+        }),
+      }).hass,
+    });
+    expect(
+      requireEl(
+        requireShadowRoot(runCard),
+        '[data-compact-journal-counts="true"]',
+      ).textContent?.trim(),
+    ).toBe("29 Einträge · 5 Fotos");
+
+    // 2) Curing-card planned drying days in DE
+    const curingCard = await mountCard(KrautControlCuringCard, {
+      config: { growbox: "Trockenzelt", language: "de" },
+      hass: createMockHass({
+        language: "de",
+        payload: makeCuringPayload({
+          language: "de",
+          entry_id: "de_dry",
+          drying: makeCuringDrying({
+            drying_day: 6,
+            planned_drying_days: 12,
+            planned_drying_is_custom: true,
+          }),
+        }),
+      }).hass,
+    });
+    expect(requireEl(requireShadowRoot(curingCard), ".cur-day-ref").textContent?.trim()).toBe(
+      "Plan: 12\u00a0T.",
+    );
+
+    // 3) Settings-card openLimits + operational return button in DE
+    requestSettingsHandoff({ scopeId: "entry_alpha", openLimits: true });
+    const settingsCard = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "de" },
+      hass: createMockHass({
+        language: "de",
+        user: { is_admin: true },
+        payload: makeSharedSettingsCatalog("de"),
+      }).hass,
+    });
+    const settingsRoot = requireShadowRoot(settingsCard);
+    expect(
+      requireEl(settingsRoot, '[data-nav-tab="limits"][aria-selected="true"]').textContent,
+    ).toContain("Aktiv begrenzt");
+    expect(
+      requireEl(settingsRoot, '[data-open-operational="growbox"]').textContent?.trim(),
+    ).toContain("Tent Alpha öffnen");
+
+    // 4) Field Guide deep-link in DE switches tent and calculator sub-tab
+    requestFieldGuideDeepLink({ tab: "calculators", entryId: "tent_b", calcKind: "vpd" });
+    const fgCard = await mountCard(KrautControlFieldGuideCard, {
+      config: makeFieldGuideConfig("de"),
+      hass: createMockHass({ language: "de", user: { is_admin: true } }).hass,
+    });
+    await waitForTabReady(fgCard, { tab: "calculators" });
+    const fgRoot = requireShadowRoot(fgCard);
+    expect(requireEl<HTMLSelectElement>(fgRoot, "#sel-tent").value).toBe("1");
+    expect(
+      requireEl<HTMLButtonElement>(fgRoot, 'button[data-calc="vpd"]').getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 });

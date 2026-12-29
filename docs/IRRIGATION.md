@@ -19,8 +19,10 @@ fundamentals, see the Field Guide chapters
 *\*The preset pulse durations (`20 s` / `15 s` / `12 s`) are horticultural
 reference targets (surfaced as Field Guide hints); each zone's actual shot
 duration is configured via `pulse_seconds` (default `20 s`, range `1–600 s`),
-while VWC bands, soak pauses, daytime crop-steering windows, and `ΔVWC`
-watchdog thresholds are enforced directly by the selected substrate preset.*
+while VWC bands (Veg band for **Seedling** through **Late Veg**; Flower band for
+**Stretch**, **Early Flower**, and **Late Flower**), soak pauses, daytime
+crop-steering windows, and `ΔVWC` watchdog thresholds are enforced directly by
+the selected substrate preset.*
 
 - **Root oxygenation & Pulse & Soak physics:** Because oxygen diffuses roughly
   `10,000×` slower through water than through air (Drew, 1997; Marschner, 2012),
@@ -52,10 +54,12 @@ watchdog thresholds are enforced directly by the selected substrate preset.*
   Coco/Perlite fabric pots). Measure your probe `30 min` after a full saturation
   soak and — if the preset upper bound sits above your medium's real field
   capacity — set both `custom_vwc_low_pct` and `custom_vwc_high_pct` (`5–95%`,
-  at least `3%` spread) inside the zone's **Custom VWC band** section so pulses
-  do not drain out the bottom and trip the `ΔVWC` watchdog. Leave both fields
-  blank to follow the phase-aware substrate preset automatically; overridden
-  zones display **Custom `low–high%`** directly on the Irrigation card gauge.
+  at least `3%` spread) inside the zone's **Custom VWC band (optional)** section
+  so pulses do not drain out the bottom and trip the `ΔVWC` watchdog. When set,
+  the custom corridor overrides the substrate preset across both Veg and Flower;
+  leave both fields blank to follow the phase-aware substrate preset
+  automatically. Overridden zones display **Custom `low–high%`** directly on the
+  Irrigation card gauge.
   *(In substrateless DWC/RDWC water culture, skip pulse valves and use
   KrautControl's read-only reservoir EC, pH, and water-temperature monitoring
   instead.)*
@@ -64,9 +68,10 @@ watchdog thresholds are enforced directly by the selected substrate preset.*
 
 One growbox supports `1..N` independent Irrigation Zone subentries, each with
 its own state machine, daily runtime cap, and `ΔVWC` watchdog. To prevent two
-zone controllers from fighting over the same relay, KrautControl enforces a
-**duplicate-actuator guard** across all irrigation zones on all growboxes: each
-zone must bind a dedicated pump or solenoid valve entity.
+controllers from fighting over the same relay, KrautControl enforces a
+**duplicate-actuator guard** across all actuator slots on all growboxes (tent,
+Lung-Room, and other irrigation zones): each zone must bind a dedicated
+`switch.*` or `valve.*` pump or solenoid valve entity.
 
 - **Option A — Individual mini-pumps per pot (recommended for 2–4 plants):**
   Place one small submersible or peristaltic pump per pot inside a shared
@@ -91,31 +96,49 @@ zone must bind a dedicated pump or solenoid valve entity.
    Waters every `interval_hours` (default `24 h`, range `1–168 h`) for
    `pulse_seconds` (default `20 s`, range `1–600 s`), strictly guarded by the
    daytime crop-steering window so plants are never watered in the dark.
-2. **Soil-Moisture Autopilot (`moisture_autopilot`, *Pulse & Soak*):**
-   Waits until substrate moisture drops to or below the phase's lower dryback
+2. **Soil-Moisture Autopilot (`moisture_autopilot`, *Pulse & Soak*, requires
+   `soil_moisture_sensor`):**
+   Waits until substrate moisture drops to or below the active lower dryback
    target (`vwc_band.low`), then applies short pulses separated by preset soak
-   pauses until the upper target VWC (`vwc_band.high`) is reached — preventing
-   channeling and runoff overflow.
+   pauses inside the daytime crop-steering window until the upper target VWC
+   (`vwc_band.high`) is reached — preventing channeling and runoff overflow.
 
 Default safety caps per zone are `max_pulse_watchdog_seconds: 60 s` (`5–900 s`)
 and `daily_max_seconds: 180 s` (`5–3600 s`), both configurable per subentry
 (validated so `max_pulse_watchdog_seconds` and `daily_max_seconds` are never
 smaller than `pulse_seconds`).
 
-- **Post-harvest lockout:** Automatic watering is paused (`standby`) during
-  **Drying (`60/60`)** and **Curing**.
-- **Advisor & Standby modes:** Automatic schedules and *Pulse & Soak* cycles do
-  not start watering in **Advisor** or **Standby** modes (only immediate
-  shutoffs for any KrautControl-started pulse interrupted by a mode switch and
-  safety lockouts are dispatched). **Advisor** mode is strictly read-only and
-  also refuses manual **Water now** pulses, whereas **Standby** still allows
-  explicit confirmation-guarded **Water now** pulses.
-- **Fail-safe leak & soil-moisture sensor supervision:** If a floor
+- **Daytime crop-steering window (`dark_window_blocked`):** Both `interval` and
+  `moisture_autopilot` start automatic pulses only while lights are on and
+  within `[post_lights_on_delay, lights_off − pre_lights_off_cutoff]` for the
+  selected substrate preset (continuously open under `24/0` lighting). When a
+  schedule or dryback trigger is due outside that window, the zone reports
+  `dark_window_blocked` and waits for the next eligible daytime window (resolved
+  DST-safely across clock changes and gradual lights-on shifts).
+- **Post-harvest pause (`standby`):** Automatic watering is paused (`standby`)
+  during **Drying (`60/60`)** and **Curing**; explicit confirmation-guarded
+  **Water now** pulses remain available unless the growbox is in **Advisor**
+  mode.
+- **Growbox operating modes (`Autopilot`, `Manual`, `Advisor`, `Standby`):**
+  Automatic schedules and *Pulse & Soak* cycles run in both **Autopilot** and
+  **Manual** growbox operating modes (growbox **Manual** mode overrides climate
+  targets while keeping active automation enabled). Neither **Advisor** nor
+  **Standby** starts automatic watering (only immediate shutoffs for any
+  KrautControl-started pulse interrupted by a mode switch and safety lockouts
+  are dispatched). **Advisor** mode is strictly read-only — it never dispatches
+  `turn_on` commands, refuses manual **Water now** pulses, and instead surfaces
+  localized watering recommendations on the Irrigation card (plus a
+  `water_manually` live action hint when a zone dries below `vwc_band.low`).
+  **Standby** still allows explicit confirmation-guarded **Water now** pulses.
+- **Fail-safe leak, float & soil-moisture sensor supervision:** If a floor
   `leak_sensor` is configured and currently `unavailable` or `unknown`,
   KrautControl blocks **both automatic and manual (`Water now`) watering** at
   `P1` (`leak_sensor_unavailable`) and aborts any active pulse until the sensor
-  comes back online. Likewise, in **Soil-Moisture Autopilot (*Pulse & Soak*)**
-  mode, if the linked VWC probe goes `unavailable`, `unknown`, stale
+  comes back online (without overwriting an already-latched
+  `locked_empty_reservoir`). An `unavailable` or `unknown`
+  `reservoir_empty_sensor` likewise fails closed by blocking manual **Water
+  now** pulses and lockout resets. In **Soil-Moisture Autopilot (*Pulse &
+  Soak*)** mode, if the linked VWC probe goes `unavailable`, `unknown`, stale
   (`> 60 min`), or out of `[0, 100]%` bounds, the zone switches to
   `sensor_unavailable` with a `P2` alert (`irrigation_vwc_sensor_unavailable`)
   rather than silently staying `idle`, preserving its soak timer and `ΔVWC`
@@ -124,23 +147,31 @@ smaller than `pulse_seconds`).
 ## Five-Layer Flood & Hardware Safety Interlocks
 
 Every automatic and manual watering action is protected by five independent
-layers evaluated in strict `P0 → P1 → P2` safety precedence:
+layers evaluated in strict `P0 → P1 → P2` safety precedence (`locked_leak` →
+`locked_pulse_watchdog` → `locked_daily_cap` → `locked_no_moisture_response` →
+`leak_sensor_unavailable` → `locked_empty_reservoir`):
 
-1. **`P0` Floor Leak-Sensor Cutoff (`locked_leak`):** Any linked `moisture` leak
-   sensor immediately closes all valves/pumps and latches a lockout (paired with
-   the `P1` `leak_sensor_unavailable` fail-safe whenever a configured leak
-   sensor goes offline).
+1. **`P0` Floor Leak-Sensor Cutoff (`locked_leak`):** Any linked floor
+   `leak_sensor` (`binary_sensor.*`, e.g., a `moisture` leak probe) immediately
+   closes all valves/pumps and latches a lockout (paired with the `P1`
+   `leak_sensor_unavailable` fail-safe whenever a configured leak sensor goes
+   offline).
 2. **`P2` Empty-Reservoir & Dry-Run Lockout (`locked_empty_reservoir`):**
    Triggered by a reservoir float switch (`reservoir_empty_sensor`) *or*
-   abnormally low wattage on an optionally linked **Pump power sensor**
-   (`pump_power_sensor`: `< 3 W` after a `5 s` startup grace period).
+   abnormally low wattage on an optionally linked or device-discovered **Pump
+   power sensor** (`pump_power_sensor`: `< 3 W` after a `5 s` startup grace
+   period).
 3. **`P0` Max-Pulse Runtime Watchdog (`locked_pulse_watchdog`):** Hard per-pulse
    cutoff (with a `5 s` monotonic completion grace so normal tick jitter does
    not false-trip) protecting against stuck relays or missed state updates.
 4. **`P1` Reboot-Persisted Daily Runtime Cap (`locked_daily_cap`):** Stored
-   atomically on disk (`Store`) so Home Assistant restarts never reset the daily
-   water budget (resets at local midnight), and continues accumulating runtime
-   even if an external or stuck relay leaves the valve open.
+   atomically on disk (`Store`) before command dispatch so Home Assistant
+   restarts never lose active pulse timestamps or reset the daily water budget,
+   and continues accumulating runtime even if an external or stuck relay leaves
+   the valve open. The daily runtime counter resets monotonically at local
+   midnight, while a latched `locked_daily_cap` (like all safety lockouts)
+   intentionally remains active across midnight until explicitly cleared after
+   inspection.
 5. **`P1` Closed-Loop `ΔVWC` Response Watchdog (`locked_no_moisture_response`):**
    If `N` pulse-and-soak cycles (`2` for Coco/Rockwool, `3` for Standard and
    Living Soil) fail to raise soil moisture by at least `min_delta_vwc_pct`
@@ -165,11 +196,13 @@ scaling cleanly across `1..N` zones with:
 - Clickable **Reservoir EC, pH, and water-temperature** chips with inline
   safe ranges when drifting
 - Tier-1 **offline leak-sensor** and **Advisor** banners, per-zone **lockout**
-  (showing whether a leak or empty tank is still actively blocking reset) and
-  **offline / paused pump-valve** warnings, plus localized **Advisor** actions
+  (showing whether a live leak, empty tank, or offline safety sensor is still
+  actively blocking reset) and **offline / paused pump-valve** warnings, plus
+  localized **Advisor** actions
 - Focus-managed inline confirmation bars (`Escape` cancels) guarding **Water
-  now** (showing budget- or watchdog-capped pulse durations and Standby/Drying
-  cautions) and **Reset lockout**, plus a visual Lovelace Card Picker config form
+  now** (showing budget- or watchdog-capped pulse durations and
+  Standby/Drying/Curing cautions) and **Reset lockout**, plus a visual Lovelace
+  Card Picker config form
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-irrigation-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-irrigation-light.webp"><img alt="KrautControl Irrigation and Root-Zone dashboard card" src="./images/screenshots/dashboard-irrigation-dark.webp" width="560"></picture>
 
@@ -183,9 +216,17 @@ conditions, see
 
 ## Manual Watering, Reservoir Telemetry & Lockout Reset
 
-- **Water now (bounded pulse):** Executes a single pulse bounded by both
-  `max_pulse_watchdog_seconds` and remaining `daily_max_seconds`, closing
-  automatically on the exact second.
+- **Water now (bounded pulse):** Executes a single pulse bounded by
+  `pulse_seconds`, `max_pulse_watchdog_seconds`, and remaining
+  `daily_max_seconds`, closing automatically via a sub-tick wakeup scheduled for
+  the exact pulse end (and clearing any active Manual Hold on the pump/valve
+  once persisted). Refused in read-only **Advisor** mode, during any latched
+  lockout or live floor leak, while `leak_sensor` or `reservoir_empty_sensor` is
+  active or `unavailable`/`unknown`, once the daily budget is exhausted, or
+  while the linked pump/valve (or any wired `power_switch`/`mode_select` helper
+  entity) is `unavailable` or paused in **Devices & control**. Explicit
+  confirmation-guarded pulses remain permitted during **Standby**, **Drying**,
+  **Curing**, and outside the daytime steering window.
 - **Read-Only Reservoir Monitoring:** Optional EC (`mS/cm`), pH, and water
   temperature (`°C`) sensors expose live measurements plus an advisory `P2`
   **Reservoir EC/pH/temp drift** binary alert (`0.4–3.2 mS/cm`, `pH 5.4–6.8`,
@@ -195,8 +236,15 @@ conditions, see
   above `24 °C`, dissolved oxygen drops as root oxygen demand rises and
   *Pythium* zoospores proliferate rapidly (Sutton et al., 2006).
 - **Clearing a Lockout:** Inspect the tent, probes, and reservoir first, then
-  press **Reset irrigation lockout** on the zone device or complete the
-  interactive issue in **Settings → System → Repairs**.
+  use **Reset lockout** on the Irrigation & Root-Zone card, press **Reset
+  irrigation lockout** on the zone device (available only while locked), or
+  complete the interactive issue in **Settings → System → Repairs** (which also
+  works while the entry is unloaded). Resetting fails closed while a floor leak
+  is active, while `leak_sensor` is offline for `locked_leak`, or while
+  `reservoir_empty_sensor` is active or offline for `locked_empty_reservoir`.
+  Clearing `locked_daily_cap` zeroes today's accumulated runtime so the cap does
+  not immediately re-trip; clearing any other lockout preserves today's actual
+  runtime spent so far.
 
 ## Scientific References
 

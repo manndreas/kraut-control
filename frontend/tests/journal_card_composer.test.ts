@@ -1,13 +1,13 @@
 /**
- * KrautControl Journal card composer, dark-period guard, CRUD, edit-run, trichomes, and AI entry tests.
+ * KrautControl Journal card composer, dark-period guard, CRUD, edit-run,
+ * trichomes, AI entry, validation, ARIA, and EN/DE localization tests.
  */
 
-import assert from "node:assert/strict";
-import { describe, expect, it, test } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import type { HomeAssistant } from "../src/types.ts";
+import { MAX_JOURNAL_SNAPSHOT_PATHS, MAX_JOURNAL_TAGS } from "../src/cards/journal/formatters.ts";
+import type { JournalPayload, JournalRunSummary, JournalSnapshotItem } from "../src/types.ts";
 import {
-  dismissFallbackToast,
   KrautControlJournalCard,
   makeJournalPayload,
   makeMediaItem,
@@ -15,202 +15,428 @@ import {
   openEntryMenu,
 } from "./_journal_test_helpers.ts";
 import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
+import { makeJournalSnapshotItem } from "./fixtures/payloads.ts";
 
-test("Lit Journal card submits quick-add notes, hydrates signed photos, filters timeline, and opens lightbox", async () => {
-  const wsCalls: Record<string, unknown>[] = [];
-  const basePayload = makeJournalPayload();
+const activeTestCleanups = new Set<() => void>();
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {
-      "sensor.main_tent_controller_status": { state: "optimal" },
-      "select.main_tent_growth_phase": { state: "early_veg" },
-    },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      wsCalls.push(msg);
-      if (msg.type === "kraut_control/journal") {
-        if (msg.run_id === "run-001") {
-          return makeJournalPayload({
-            selected_run: basePayload.runs[1],
-            timeline: [
-              makeTimelineItem({
-                id: "phase-old",
-                entry_id: "phase-old",
-                timestamp_utc: "2026-01-10T08:00:00+00:00",
-                phase: "early_flower",
-                phase_label: "Early Flower",
-                tags: ["phase_change"],
-                tag_labels: ["Phase Change"],
-                primary_tag: "phase_change",
-                primary_icon: "mdi:flag-outline",
-                text: "",
-              }),
-            ],
-          }) as T;
-        }
-        return basePayload as T;
-      }
-      if (msg.type === "auth/sign_path") {
-        return { path: `${String(msg.path)}?authSig=test-token` } as T;
-      }
-      if (
-        msg.type === "call_service" &&
-        msg.domain === "kraut_control" &&
-        msg.service === "add_journal_entry"
-      ) {
-        return {
-          response: {
-            entry: {
-              entry_id: "new1",
-              snapshot_status: "captured",
-            },
-          },
-        } as T;
-      }
-      return {} as T;
-    },
-  };
-
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
-  });
-
-  const root = card.shadowRoot!;
-  // Timeline tab renders all unified entries (folding bare phase_change into section header);
-  // "With photos" toggle inside Filter drawer filters to media entries
-  assert.equal(root.querySelectorAll(".jr-item").length, 3);
-  (root.querySelector('[data-toggle-search="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  const photosOnlyToggle = root.querySelector(
-    'button[data-toggle-photos-only="true"]',
-  ) as HTMLButtonElement;
-  photosOnlyToggle.click();
-  await settle(card);
-  assert.equal(root.querySelectorAll(".jr-item").length, 2);
-  photosOnlyToggle.click();
-  (root.querySelector('[data-toggle-search="true"]') as HTMLButtonElement).click();
-  await settle(card);
-
-  // Dedicated Photos tab shows the responsive photo grid and hydrates signed photo URLs
-  (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
-  await settle(card);
-  const thumbs = root.querySelectorAll(".jr-photo-img");
-  assert.equal(thumbs.length, 2);
-  assert.ok((thumbs[0].getAttribute("src") || "").includes("authSig=test-token"));
-
-  (root.querySelector('button[data-snap-idx="0"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.ok(root.querySelector(".jr-lightbox-dialog"));
-  (root.querySelector('button[data-close-lightbox="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector(".jr-lightbox-dialog"), null);
-
-  (root.querySelector('button[data-filter="all"]') as HTMLButtonElement).click();
-  (root.querySelector('button[data-toggle-sort="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelectorAll(".jr-item").length, 3);
-
-  // Composer starts collapsed by default
-  assert.equal(root.querySelector("form.jr-composer"), null);
-  (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.ok(root.querySelector("form.jr-composer"));
-
-  // Toggle off default "note" tag, select "training" tag + add a custom tag
-  (root.querySelector('button[data-journal-tag="note"]') as HTMLButtonElement).click();
-  (root.querySelector('button[data-journal-tag="training"]') as HTMLButtonElement).click();
-  (root.querySelector('button[data-photo-mode="capture"]') as HTMLButtonElement).click();
-  const textarea = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
-  textarea.value = "LST branch spread";
-  textarea.dispatchEvent(new Event("input"));
-  await settle(card);
-
-  const toasts: string[] = [];
-  const onToast = (ev: Event): void => {
-    toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
-  };
-  window.addEventListener("hass-notification", onToast);
-  try {
-    const form = root.querySelector("form.jr-composer") as HTMLFormElement;
-    form.dispatchEvent(new Event("submit", { cancelable: true }));
-    await settle(card);
-
-    const addCall = wsCalls.find(
-      (c) => c.type === "call_service" && c.service === "add_journal_entry",
-    );
-    assert.ok(addCall);
-    const svcData = addCall.service_data as Record<string, unknown>;
-    assert.deepEqual(svcData.tags, ["training"]);
-    assert.equal(svcData.text, "LST branch spread");
-    assert.equal(svcData.attach_snapshot, true);
-    // Save confirmation dispatches native HA snackbar toast instead of staying inline
-    assert.ok(toasts.some((m) => m.includes("Journal entry & photo saved.")));
-    assert.equal(root.querySelector(".jr-feedback"), null);
-  } finally {
-    window.removeEventListener("hass-notification", onToast);
-    dismissFallbackToast();
+afterEach(() => {
+  for (const cleanup of [...activeTestCleanups].reverse()) {
+    activeTestCleanups.delete(cleanup);
+    cleanup();
   }
-
-  const runSel = root.querySelector("#jr-run-select");
-  assert.ok(runSel?.classList.contains("kc-select"));
-
-  // Archived run keeps composer collapsed and reveals closing notes + timelapse button in Photos tab
-  const select = root.querySelector("#jr-run-select") as HTMLSelectElement;
-  select.value = "run-001";
-  select.dispatchEvent(new Event("change"));
-  await settle(card);
-
-  assert.equal(root.querySelector("form.jr-composer"), null);
-  assert.ok((root.querySelector(".jr-run-notes")?.textContent || "").includes("Dense harvest"));
-  (root.querySelector('button[data-filter="photos"]') as HTMLButtonElement).click();
-  await settle(card);
-  const tlBtn = root.querySelector('button[data-open-timelapse="true"]') as HTMLButtonElement;
-  assert.ok(tlBtn);
-  tlBtn.click();
-  await settle(card);
-  assert.ok(root.querySelector(".jr-lightbox-dialog"));
 });
 
-test("Lit Journal card enforces flowering dark-period guard in composer UI", async () => {
-  const darkPayload = makeJournalPayload({
-    is_lights_on: false,
-    dark_period_light_leak_guard: true,
-    can_capture_snapshot_now: false,
-  });
+function requireRoot(card: KrautControlJournalCard): ShadowRoot {
+  const root = card.shadowRoot;
+  if (!root) {
+    throw new Error("Expected mounted KrautControlJournalCard to have a shadowRoot");
+  }
+  return root;
+}
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: {},
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") return darkPayload as T;
-      return {} as T;
-    },
+function requireDefined<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be defined`);
+  }
+  return value;
+}
+
+function queryEl<T extends Element>(
+  parent: ParentNode,
+  selector: string,
+  ctor: new (...args: never[]) => T,
+): T {
+  const el = parent.querySelector(selector);
+  if (!(el instanceof ctor)) {
+    throw new Error(`Expected ${ctor.name} matching selector: ${selector}`);
+  }
+  return el;
+}
+
+function getButton(parent: ParentNode, selector: string): HTMLButtonElement {
+  return queryEl(parent, selector, HTMLButtonElement);
+}
+
+function getInput(parent: ParentNode, selector: string): HTMLInputElement {
+  return queryEl(parent, selector, HTMLInputElement);
+}
+
+function getTextarea(parent: ParentNode, selector: string): HTMLTextAreaElement {
+  return queryEl(parent, selector, HTMLTextAreaElement);
+}
+
+function getSelect(parent: ParentNode, selector: string): HTMLSelectElement {
+  return queryEl(parent, selector, HTMLSelectElement);
+}
+
+function getForm(parent: ParentNode, selector: string): HTMLFormElement {
+  return queryEl(parent, selector, HTMLFormElement);
+}
+
+function setInputValue(parent: ParentNode, selector: string, value: string): HTMLInputElement {
+  const input = getInput(parent, selector);
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  return input;
+}
+
+function setTextareaValue(
+  parent: ParentNode,
+  selector: string,
+  value: string,
+): HTMLTextAreaElement {
+  const area = getTextarea(parent, selector);
+  area.value = value;
+  area.dispatchEvent(new Event("input"));
+  return area;
+}
+
+function setSelectValue(parent: ParentNode, selector: string, value: string): HTMLSelectElement {
+  const select = getSelect(parent, selector);
+  select.value = value;
+  select.dispatchEvent(new Event("change"));
+  return select;
+}
+
+function submitForm(parent: ParentNode, selector: string): void {
+  getForm(parent, selector).dispatchEvent(new Event("submit", { cancelable: true }));
+}
+
+function captureToasts(): string[] {
+  const toasts: string[] = [];
+  const onToast = (ev: Event): void => {
+    if (ev instanceof CustomEvent && typeof ev.detail?.message === "string") {
+      toasts.push(ev.detail.message);
+    }
   };
+  window.addEventListener("hass-notification", onToast);
+  activeTestCleanups.add(() => {
+    window.removeEventListener("hass-notification", onToast);
+  });
+  return toasts;
+}
 
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+interface RecordedWsServiceCall {
+  readonly domain: string;
+  readonly service: string;
+  readonly target: Record<string, unknown>;
+  readonly serviceData: Record<string, unknown>;
+}
+
+function getWsServiceCalls(
+  wsCalls: ReadonlyArray<Record<string, unknown>>,
+  service?: string,
+): RecordedWsServiceCall[] {
+  const calls: RecordedWsServiceCall[] = [];
+  for (const msg of wsCalls) {
+    if (msg.type !== "call_service") continue;
+    if (service !== undefined && msg.service !== service) continue;
+    calls.push({
+      domain: typeof msg.domain === "string" ? msg.domain : "",
+      service: typeof msg.service === "string" ? msg.service : "",
+      target: isRecord(msg.target) ? msg.target : {},
+      serviceData: isRecord(msg.service_data) ? msg.service_data : {},
+    });
+  }
+  return calls;
+}
+
+function defaultSelectedRun(payload: JournalPayload): JournalRunSummary {
+  return requireDefined(payload.selected_run, "payload.selected_run");
+}
+
+function timelineEntryIds(root: ShadowRoot): string[] {
+  return Array.from(
+    root.querySelectorAll(".jr-item"),
+    (el) => el.getAttribute("data-entry-id") ?? "",
+  );
+}
+
+describe("Journal card quick-add composer, signed photos, filters, and lightbox", () => {
+  it("submits quick-add notes, hydrates signed photos, filters and sorts timeline, and opens lightbox", async () => {
+    const basePayload = makeJournalPayload();
+    const archivedRun = requireDefined(basePayload.runs[1], "archived run");
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: {
+        "sensor.main_tent_controller_status": { state: "optimal" },
+        "select.main_tent_growth_phase": { state: "early_veg" },
+      },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") {
+          if (msg.run_id === "run-001") {
+            return makeJournalPayload({
+              selected_run: archivedRun,
+              timeline: [
+                makeTimelineItem({
+                  id: "phase-old",
+                  entry_id: "phase-old",
+                  timestamp_utc: "2026-01-10T08:00:00+00:00",
+                  phase: "early_flower",
+                  phase_label: "Early Flower",
+                  tags: ["phase_change"],
+                  tag_labels: ["Phase Change"],
+                  primary_tag: "phase_change",
+                  primary_icon: "mdi:flag-outline",
+                  text: "",
+                }),
+              ],
+            });
+          }
+          return basePayload;
+        }
+        if (msg.type === "auth/sign_path") {
+          return { path: `${String(msg.path)}?authSig=test-token` };
+        }
+        if (
+          msg.type === "call_service" &&
+          msg.domain === "kraut_control" &&
+          msg.service === "add_journal_entry"
+        ) {
+          return {
+            response: {
+              entry: {
+                entry_id: "new1",
+                snapshot_status: "captured",
+              },
+            },
+          };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+
+    const root = requireRoot(card);
+    // Timeline folds bare phase_change into its phase section header, then renders entries newest-first
+    expect(timelineEntryIds(root)).toEqual(["phase-0", "abc", "snap-0"]);
+    getButton(root, '[data-toggle-search="true"]').click();
+    await settle(card);
+    const photosOnlyToggle = getButton(root, 'button[data-toggle-photos-only="true"]');
+    photosOnlyToggle.click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["abc", "snap-0"]);
+    photosOnlyToggle.click();
+    getButton(root, '[data-toggle-search="true"]').click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["phase-0", "abc", "snap-0"]);
+
+    // Dedicated Photos tab shows the responsive photo grid and hydrates signed photo URLs
+    getButton(root, 'button[data-filter="photos"]').click();
+    await settle(card);
+    const thumbs = root.querySelectorAll(".jr-photo-img");
+    expect(thumbs).toHaveLength(2);
+    expect(thumbs[0]?.getAttribute("src")).toContain("authSig=test-token");
+
+    getButton(root, 'button[data-snap-idx="0"]').click();
+    await settle(card);
+    const lightboxDialog = root.querySelector(".jr-lightbox-dialog");
+    expect(lightboxDialog).not.toBeNull();
+    expect(lightboxDialog?.getAttribute("role")).toBe("dialog");
+    getButton(root, 'button[data-close-lightbox="true"]').click();
+    await settle(card);
+    expect(root.querySelector(".jr-lightbox-dialog")).toBeNull();
+
+    // Toggling sort reverses chronological order in timeline view
+    getButton(root, 'button[data-filter="all"]').click();
+    getButton(root, 'button[data-toggle-sort="true"]').click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["phase-0", "snap-0", "abc"]);
+
+    // Composer starts collapsed by default
+    expect(root.querySelector("form.jr-composer")).toBeNull();
+    getButton(root, 'button[data-toggle-composer="true"]').click();
+    await settle(card);
+    expect(root.querySelector("form.jr-composer")).not.toBeNull();
+
+    // Toggle off default "note" tag, select "training", enable live photo capture, and submit
+    getButton(root, 'button[data-journal-tag="note"]').click();
+    getButton(root, 'button[data-journal-tag="training"]').click();
+    getButton(root, 'button[data-photo-mode="capture"]').click();
+    setTextareaValue(root, "#jr-note-input", "LST branch spread");
+    await settle(card);
+
+    const toasts = captureToasts();
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+
+    const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]).toMatchObject({
+      domain: "kraut_control",
+      service: "add_journal_entry",
+      target: { entity_id: "sensor.main_tent_controller_status" },
+      serviceData: {
+        tags: ["training"],
+        text: "LST branch spread",
+        attach_snapshot: true,
+      },
+    });
+    // Save confirmation dispatches native HA snackbar toast instead of staying inline
+    expect(toasts).toContain("Journal entry & photo saved.");
+    expect(root.querySelector(".jr-feedback")).toBeNull();
+    expect(root.querySelector("form.jr-composer")).toBeNull();
+
+    const runSelect = getSelect(root, "#jr-run-select");
+    expect(runSelect.classList.contains("kc-select")).toBe(true);
+
+    // Archived run keeps composer collapsed and reveals closing notes + timelapse button in Photos tab
+    setSelectValue(root, "#jr-run-select", "run-001");
+    await settle(card);
+
+    expect(root.querySelector("form.jr-composer")).toBeNull();
+    expect(root.querySelector(".jr-run-notes")?.textContent).toContain("Dense harvest");
+    getButton(root, 'button[data-filter="photos"]').click();
+    await settle(card);
+    const tlBtn = getButton(root, 'button[data-open-timelapse="true"]');
+    tlBtn.click();
+    await settle(card);
+    expect(root.querySelector(".jr-lightbox-dialog")).not.toBeNull();
+  });
+});
+
+describe("Journal card flowering dark-period light-leak guard", () => {
+  it("blocks live capture in toolbar and composer while keeping existing photo picker allowed", async () => {
+    const darkPayload = makeJournalPayload({
+      is_lights_on: false,
+      dark_period_light_leak_guard: true,
+      can_capture_snapshot_now: false,
+    });
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return darkPayload;
+        if (msg.type === "call_service" && msg.service === "add_journal_entry") {
+          return { response: { entry: { entry_id: "dark-ok", snapshot_status: "none" } } };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+
+    const root = requireRoot(card);
+    // Direct "Snapshot now" button is disabled with tooltip explaining flowering dark guard
+    const snapNowBtn = getButton(root, 'button[data-capture-snapshot="true"]');
+    expect(snapNowBtn.disabled).toBe(true);
+    const snapTooltip = root.querySelector(".jr-snap-wrap kc-tooltip");
+    expect(snapTooltip?.getAttribute("text")).toContain("Flowering dark period");
+    snapNowBtn.click();
+    await settle(card);
+    expect(getWsServiceCalls(wsCalls, "capture_snapshot")).toHaveLength(0);
+
+    getButton(root, 'button[data-toggle-composer="true"]').click();
+    await settle(card);
+    // Live photo capture button must NOT be rendered during dark period
+    expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
+    const guard = root.querySelector('[data-dark-guard="true"]');
+    expect(guard?.textContent).toContain("Flowering dark period");
+
+    // Attaching an existing snapshot via the photo picker remains allowed during dark period
+    const pickerToggle = getButton(root, 'button[data-toggle-photo-picker="true"]');
+    pickerToggle.click();
+    await settle(card);
+    const existingSnapPath = requireDefined(darkPayload.snapshots[0], "snapshot 0").file_path;
+    getButton(root, `[data-pick-snapshot="${existingSnapPath}"]`).click();
+    setTextareaValue(root, "#jr-note-input", "Dark-period note with existing photo");
+    await settle(card);
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+
+    const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]?.serviceData).toMatchObject({
+      text: "Dark-period note with existing photo",
+      attach_snapshot: false,
+      snapshot_paths: [existingSnapPath],
+    });
   });
 
-  const root = card.shadowRoot!;
-  // Direct "Snapshot now" button is disabled with tooltip explaining flowering dark guard
-  const snapNowBtn = root.querySelector(
-    'button[data-capture-snapshot="true"]',
-  ) as HTMLButtonElement;
-  assert.ok(snapNowBtn);
-  assert.equal(snapNowBtn.disabled, true);
-  assert.ok(root.querySelector("kc-tooltip"));
+  it("fails closed mid-compose when live HA status reports lights off under flowering dark guard", async () => {
+    const lightsOnPayload = makeJournalPayload({
+      is_lights_on: true,
+      dark_period_light_leak_guard: true,
+      can_capture_snapshot_now: true,
+    });
 
-  (root.querySelector('button[data-toggle-composer="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  // Live photo capture button must NOT be rendered during dark period
-  assert.equal(root.querySelector('button[data-photo-mode="capture"]'), null);
-  const guard = root.querySelector('[data-dark-guard="true"]');
-  assert.ok(guard);
-  assert.ok((guard.textContent || "").includes("Flowering dark period"));
-  // Attaching an existing snapshot via the photo picker remains allowed during dark period
-  assert.ok(root.querySelector('button[data-toggle-photo-picker="true"]'));
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: {
+        "sensor.main_tent_controller_status": {
+          state: "optimal",
+          attributes: { is_lights_on: true },
+        },
+      },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return lightsOnPayload;
+        if (msg.type === "call_service" && msg.service === "add_journal_entry") {
+          return { response: { entry: { entry_id: "e-failclosed", snapshot_status: "none" } } };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+
+    // Arm live photo attachment while lights are still on
+    getButton(root, 'button[data-toggle-composer="true"]').click();
+    await settle(card);
+    const livePhotoBtn = getButton(root, 'button[data-photo-mode="capture"]');
+    livePhotoBtn.click();
+    await settle(card);
+    expect(livePhotoBtn.getAttribute("aria-pressed")).toBe("true");
+    setTextareaValue(root, "#jr-note-input", "Note during dusk transition");
+    await settle(card);
+
+    // Live HA state flips lights off before the next WS journal push arrives
+    card.hass = {
+      ...hass,
+      states: {
+        "sensor.main_tent_controller_status": {
+          state: "optimal",
+          attributes: { is_lights_on: false },
+        },
+      },
+    };
+    await settle(card);
+
+    // Live capture control disappears immediately and toolbar snapshot button disables
+    expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
+    expect(root.querySelector('[data-dark-guard="true"]')?.textContent).toContain(
+      "Flowering dark period",
+    );
+    expect(getButton(root, 'button[data-capture-snapshot="true"]').disabled).toBe(true);
+
+    // Submitting must NOT attach a live camera snapshot
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+    const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]?.serviceData).toMatchObject({
+      text: "Note during dusk transition",
+      attach_snapshot: false,
+    });
+  });
 });
 
 describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapshots, and export drawer", () => {
@@ -218,6 +444,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
     const fetchedUrls: string[] = [];
     stubObjectUrls("blob:journal-");
 
+    const basePayload = makeJournalPayload();
     const payload = makeJournalPayload({
       export_zip_all_url: "/api/kraut_control/export_zip/entry-1/all",
       phases: [
@@ -237,7 +464,7 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
         },
       ],
       selected_run: {
-        ...makeJournalPayload().selected_run!,
+        ...defaultSelectedRun(basePayload),
         cultivar: "Northern Lights #5",
         breeder: "Sensi",
         plant_count: 2,
@@ -319,984 +546,914 @@ describe("Journal card run metadata, timeline/calendar, backdating, CRUD, snapsh
       },
       fetchWithAuth: async (path: string) => {
         fetchedUrls.push(path);
-        return {
-          ok: true,
+        return new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
           status: 200,
           headers: {
-            get: (k: string) =>
-              k.toLowerCase() === "content-disposition"
-                ? 'attachment; filename="kraut-run-002.zip"'
-                : null,
+            "content-disposition": 'attachment; filename="kraut-run-002.zip"',
           },
-          blob: async () => new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04])]),
-        } as unknown as Response;
+        });
       },
     });
     const card = await mountCard(KrautControlJournalCard, {
       config: { growbox: "Main Tent", show_header: false },
       hass: mock.hass,
     });
-    return { card, root: card.shadowRoot!, wsCalls: mock.wsCalls, fetchedUrls };
+    return { card, root: requireRoot(card), wsCalls: mock.wsCalls, fetchedUrls };
   }
 
   it("keeps run badges/metadata visible without header and filters by macro timeline & calendar", async () => {
-    try {
-      const { card, root } = await mountCrudJournal();
-      expect(root.querySelector('[data-genetics-badge="true"]')?.textContent).toContain(
-        "Photoperiod",
-      );
-      expect(root.querySelector('[data-efficiency-badge="true"]')?.textContent).toContain(
-        "1.15 g/kWh",
-      );
-      expect(root.querySelector('[data-run-meta-line="true"]')?.textContent).toContain(
-        "Northern Lights #5",
-      );
+    const { card, root } = await mountCrudJournal();
+    expect(root.querySelector('[data-genetics-badge="true"]')?.textContent).toContain(
+      "Photoperiod",
+    );
+    expect(root.querySelector('[data-efficiency-badge="true"]')?.textContent).toContain(
+      "1.15 g/kWh",
+    );
+    expect(root.querySelector('[data-run-meta-line="true"]')?.textContent).toContain(
+      "Northern Lights #5",
+    );
 
-      expect(root.querySelector('[data-macro-timeline="true"]')).not.toBeNull();
-      root.querySelector<HTMLButtonElement>('[data-macro-phase="seedling"]')!.click();
-      await settle(card);
-      expect(root.querySelectorAll(".jr-item")).toHaveLength(1);
-      root.querySelector<HTMLButtonElement>('[data-clear-phase-filter="true"]')!.click();
-      await settle(card);
-      expect(root.querySelectorAll(".jr-item")).toHaveLength(3);
+    expect(root.querySelector('[data-macro-timeline="true"]')).not.toBeNull();
+    getButton(root, '[data-macro-phase="seedling"]').click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["phase-0"]);
+    getButton(root, '[data-clear-phase-filter="true"]').click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["abc", "snap-0", "phase-0"]);
 
-      root.querySelector<HTMLButtonElement>('[data-toggle-calendar="true"]')!.click();
-      await settle(card);
-      expect(root.querySelector('[data-calendar-grid="true"]')).not.toBeNull();
-      const calDayBtn = root.querySelector<HTMLButtonElement>("[data-cal-day].has-activity")!;
-      expect(calDayBtn).not.toBeNull();
-      calDayBtn.click();
-      await settle(card);
-      expect(root.querySelector('[data-day-summary="true"]')).not.toBeNull();
-      root.querySelector<HTMLButtonElement>('[data-clear-day-filter="true"]')!.click();
-      await settle(card);
-      expect(root.querySelector('[data-day-summary="true"]')).toBeNull();
-    } finally {
-      dismissFallbackToast();
-    }
+    getButton(root, '[data-toggle-calendar="true"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-calendar-grid="true"]')).not.toBeNull();
+    const calDayBtn = getButton(root, "[data-cal-day].has-activity");
+    calDayBtn.click();
+    await settle(card);
+    expect(root.querySelector('[data-day-summary="true"]')).not.toBeNull();
+    getButton(root, '[data-clear-day-filter="true"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-day-summary="true"]')).toBeNull();
   });
 
   it("edits run metadata inline and submits backdated journal entries with hidden live capture", async () => {
-    try {
-      const { card, root, wsCalls } = await mountCrudJournal();
-      root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
-      await settle(card);
-      const cultivarInput = root.querySelector<HTMLInputElement>("#jr-meta-cultivar")!;
-      cultivarInput.value = "Super Silver Haze";
-      cultivarInput.dispatchEvent(new Event("input"));
-      const genSelect = root.querySelector<HTMLSelectElement>("#jr-meta-genetics")!;
-      genSelect.value = "autoflower";
-      genSelect.dispatchEvent(new Event("change"));
-      root
-        .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
-        .dispatchEvent(new Event("submit", { cancelable: true }));
-      await settle(card);
+    const { card, root, wsCalls } = await mountCrudJournal();
+    const toasts = captureToasts();
 
-      const metaCall = wsCalls.find(
-        (c) => c.type === "call_service" && c.service === "update_run_metadata",
-      );
-      expect(metaCall?.service_data).toMatchObject({
-        cultivar: "Super Silver Haze",
-        genetics_type: "autoflower",
-        run_id: "current",
-      });
+    getButton(root, '[data-toggle-edit-run="true"]').click();
+    await settle(card);
+    setInputValue(root, "#jr-meta-cultivar", "Super Silver Haze");
+    setSelectValue(root, "#jr-meta-genetics", "autoflower");
+    submitForm(root, '[data-edit-run-panel="true"]');
+    await settle(card);
 
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-      await settle(card);
-      expect(root.querySelector('[data-composer-timestamp="true"]')).toBeNull();
-      root.querySelector<HTMLButtonElement>('[data-toggle-backdate="true"]')!.click();
-      await settle(card);
-      const tsInput = root.querySelector<HTMLInputElement>('[data-composer-timestamp="true"]')!;
-      tsInput.value = "2026-06-12T10:15";
-      tsInput.dispatchEvent(new Event("input"));
-      await settle(card);
-      expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
+    const metaCalls = getWsServiceCalls(wsCalls, "update_run_metadata");
+    expect(metaCalls).toHaveLength(1);
+    expect(metaCalls[0]?.serviceData).toMatchObject({
+      cultivar: "Super Silver Haze",
+      genetics_type: "autoflower",
+      run_id: "current",
+    });
+    expect(toasts).toContain("Run metadata saved.");
 
-      const noteArea = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
-      noteArea.value = "Backdated feed note";
-      noteArea.dispatchEvent(new Event("input"));
-      root
-        .querySelector<HTMLFormElement>("form.jr-composer")!
-        .dispatchEvent(new Event("submit", { cancelable: true }));
-      await settle(card);
-      const backdateCall = wsCalls.find(
-        (c) =>
-          c.type === "call_service" &&
-          c.service === "add_journal_entry" &&
-          (c.service_data as Record<string, unknown>).text === "Backdated feed note",
-      );
-      expect(backdateCall).toBeDefined();
-      expect(typeof (backdateCall!.service_data as Record<string, unknown>).timestamp).toBe(
-        "string",
-      );
-    } finally {
-      dismissFallbackToast();
-    }
+    getButton(root, '[data-toggle-composer="true"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-composer-timestamp="true"]')).toBeNull();
+    getButton(root, '[data-toggle-backdate="true"]').click();
+    await settle(card);
+    setInputValue(root, '[data-composer-timestamp="true"]', "2026-06-12T10:15");
+    await settle(card);
+    expect(root.querySelector('button[data-photo-mode="capture"]')).toBeNull();
+
+    setTextareaValue(root, "#jr-note-input", "Backdated feed note");
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+
+    const backdateCalls = getWsServiceCalls(wsCalls, "add_journal_entry").filter(
+      (c) => c.serviceData.text === "Backdated feed note",
+    );
+    expect(backdateCalls).toHaveLength(1);
+    expect(backdateCalls[0]?.serviceData.attach_snapshot).toBe(false);
+    expect(backdateCalls[0]?.serviceData.timestamp).toMatch(/^2026-06-12T\d{2}:\d{2}:\d{2}/);
+    expect(toasts).toContain("Backdated journal entry saved.");
   });
 
   it("supports inline entry edit/delete, direct snapshot capture, and Lightbox photo-only deletion", async () => {
-    try {
-      const { card, root, wsCalls } = await mountCrudJournal();
-      await openEntryMenu(card, "abc");
-      root.querySelector<HTMLButtonElement>('[data-edit-entry="abc"]')!.click();
-      await settle(card);
-      const editArea = root.querySelector<HTMLTextAreaElement>('[data-edit-text="abc"]')!;
-      editArea.value = "Updated topping note";
-      editArea.dispatchEvent(new Event("input"));
-      root
-        .querySelector<HTMLFormElement>('[data-edit-entry-form="abc"]')!
-        .dispatchEvent(new Event("submit", { cancelable: true }));
-      await settle(card);
-      const updateEntryCall = wsCalls.find(
-        (c) => c.type === "call_service" && c.service === "update_journal_entry",
-      );
-      expect((updateEntryCall?.service_data as Record<string, unknown>)?.text).toBe(
-        "Updated topping note",
-      );
+    const { card, root, wsCalls } = await mountCrudJournal();
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-edit-entry="abc"]').click();
+    await settle(card);
+    setTextareaValue(root, '[data-edit-text="abc"]', "Updated topping note");
+    submitForm(root, '[data-edit-entry-form="abc"]');
+    await settle(card);
 
-      await openEntryMenu(card, "abc");
-      root.querySelector<HTMLButtonElement>('[data-delete-entry="abc"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')!.click();
-      await settle(card);
-      expect(
-        wsCalls.some(
-          (c) =>
-            c.type === "call_service" &&
-            c.service === "delete_journal_entry" &&
-            (c.service_data as Record<string, unknown>).entry_id === "abc",
-        ),
-      ).toBe(true);
+    const updateCalls = getWsServiceCalls(wsCalls, "update_journal_entry");
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0]?.serviceData).toMatchObject({
+      entry_id: "abc",
+      text: "Updated topping note",
+    });
 
-      root.querySelector<HTMLButtonElement>('[data-capture-snapshot="true"]')!.click();
-      await settle(card);
-      const snapCall = wsCalls.find(
-        (c) => c.type === "call_service" && c.service === "capture_snapshot",
-      );
-      expect((snapCall?.service_data as Record<string, unknown>)?.allow_dark).toBe(false);
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-delete-entry="abc"]').click();
+    await settle(card);
+    getButton(root, '[data-confirm-entry-yes="abc"]').click();
+    await settle(card);
+    expect(
+      getWsServiceCalls(wsCalls, "delete_journal_entry").some(
+        (c) => c.serviceData.entry_id === "abc",
+      ),
+    ).toBe(true);
 
-      root.querySelector<HTMLButtonElement>('button[data-filter="photos"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('button[data-snap-idx="0"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-lightbox-delete="true"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-confirm-lightbox-yes="true"]')!.click();
-      await settle(card);
-      expect(
-        wsCalls.some(
-          (c) =>
-            c.type === "call_service" &&
-            c.service === "delete_journal_entry" &&
-            (c.service_data as Record<string, unknown>).entry_id === "snap-0",
-        ),
-      ).toBe(true);
-    } finally {
-      dismissFallbackToast();
-    }
+    getButton(root, '[data-capture-snapshot="true"]').click();
+    await settle(card);
+    const snapCalls = getWsServiceCalls(wsCalls, "capture_snapshot");
+    expect(snapCalls).toHaveLength(1);
+    expect(snapCalls[0]?.serviceData).toEqual({ allow_dark: false });
+
+    getButton(root, 'button[data-filter="photos"]').click();
+    await settle(card);
+    getButton(root, 'button[data-snap-idx="0"]').click();
+    await settle(card);
+    getButton(root, '[data-lightbox-delete="true"]').click();
+    await settle(card);
+    getButton(root, '[data-confirm-lightbox-yes="true"]').click();
+    await settle(card);
+    expect(
+      getWsServiceCalls(wsCalls, "delete_journal_entry").some(
+        (c) => c.serviceData.entry_id === "snap-0",
+      ),
+    ).toBe(true);
   });
 
   it("downloads bundled ZIP exports from the Export drawer across hourly/daily resolution and run/all scopes", async () => {
-    try {
-      const { card, root, fetchedUrls } = await mountCrudJournal();
-      root.querySelector<HTMLButtonElement>('[data-toggle-export="true"]')!.click();
-      await settle(card);
-      expect(root.querySelector('[data-export-panel="true"]')).not.toBeNull();
-      const hourlyCheckbox = root.querySelector<HTMLInputElement>('[data-export-hourly="true"]')!;
-      expect(hourlyCheckbox.checked).toBe(true);
-      expect(
-        root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "",
-      ).toContain("climate.csv");
-
-      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
-      await settle(card);
-      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002");
-
-      hourlyCheckbox.checked = false;
-      hourlyCheckbox.dispatchEvent(new Event("change"));
-      await settle(card);
-      expect(
-        root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") || "",
-      ).not.toContain("climate.csv");
-      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
-      await settle(card);
-      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002?resolution=day");
-
-      hourlyCheckbox.checked = true;
-      hourlyCheckbox.dispatchEvent(new Event("change"));
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-export-scope="all"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-journal-export="zip"]')!.click();
-      await settle(card);
-      expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/all");
-    } finally {
-      dismissFallbackToast();
-    }
-  });
-});
-
-test("Lit Journal edit-run panel edits all fields, closes cleanly, handles errors, and renders genetics variants", async () => {
-  let failSave = true;
-  const savedData: Record<string, unknown>[] = [];
-  const minimalRun = {
-    ...makeJournalPayload().selected_run!,
-    run_name: "",
-    active_phase_label: null,
-    genetics_type: null as string | null,
-    cultivar: null,
-    breeder: null,
-    plant_count: null,
-    substrate_note: null,
-    dry_yield_grams: null,
-    average_stability_score: null,
-  };
-  let currentPayload = makeJournalPayload({
-    runs: [minimalRun],
-    selected_run: minimalRun,
-    snapshots: [],
-    timeline: [],
-    has_camera: false,
-  });
-
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") return currentPayload as T;
-      if (msg.type === "call_service" && msg.service === "update_run_metadata") {
-        savedData.push(msg.service_data as Record<string, unknown>);
-        if (failSave) {
-          throw new Error("Metadata write denied");
-        }
-        return {} as T;
-      }
-      return {} as T;
-    },
-  };
-
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
-  });
-  const root = card.shadowRoot!;
-
-  // Minimal run hides genetics badge/gallery and shows default Active + empty-timeline CTA
-  assert.equal(root.querySelector('[data-genetics-badge="true"]'), null);
-  assert.equal(root.querySelector(".jr-gallery-wrap"), null);
-  assert.ok((root.querySelector(".jr-status-inline")?.textContent || "").includes("Active"));
-  assert.ok(
-    (root.querySelector(".kc-empty-state")?.textContent || "").includes("No journal entries"),
-  );
-  assert.ok(root.querySelector('[data-empty-new-entry="true"]'));
-
-  // Open Edit Run panel -> fill every single field to exercise all render_panels input callbacks
-  const toggleBtn = root.querySelector('[data-toggle-edit-run="true"]') as HTMLButtonElement;
-  toggleBtn.click();
-  await settle(card);
-
-  const setInput = (sel: string, val: string): void => {
-    const el = root.querySelector(sel) as HTMLInputElement;
-    el.value = val;
-    el.dispatchEvent(new Event("input"));
-  };
-  setInput("#jr-meta-name", "Autumn Grow");
-  setInput("#jr-meta-cultivar", "Blueberry Muffin");
-  setInput("#jr-meta-breeder", "Humboldt");
-  setInput("#jr-meta-plants", "4");
-  setInput("#jr-meta-substrate", "15 L Coco");
-  setInput("#jr-meta-yield", "210.5");
-  const genSel = root.querySelector("#jr-meta-genetics") as HTMLSelectElement;
-  genSel.value = "autoflower";
-  genSel.dispatchEvent(new Event("change"));
-  await settle(card);
-
-  const form = root.querySelector('[data-edit-run-panel="true"]') as HTMLFormElement;
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
-  await settle(card);
-  assert.ok(
-    (root.querySelector(".jr-feedback.is-error")?.textContent || "").includes(
-      "Metadata write denied",
-    ),
-  );
-  (root.querySelector(".kc-alert-dismiss") as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector(".jr-feedback"), null);
-
-  // Panel closes via both its own close button and the toolbar toggle
-  (root.querySelector('[data-edit-run-panel="true"] .jr-panel-close') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
-  toggleBtn.click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-edit-run-panel="true"]'));
-  toggleBtn.click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
-
-  failSave = false;
-  currentPayload = makeJournalPayload({
-    selected_run: { ...minimalRun, genetics_type: "autoflower" },
-  });
-  card.hass = {
-    ...hass,
-    states: { "sensor.main_tent_controller_status": { state: "warming" } },
-  };
-  await settle(card);
-  const autoBadge = root.querySelector('[data-genetics-badge="true"]');
-  assert.ok(autoBadge?.classList.contains("is-auto"));
-  assert.ok((autoBadge?.textContent || "").includes("Autoflower"));
-
-  currentPayload = makeJournalPayload({
-    selected_run: { ...minimalRun, genetics_type: "landrace" },
-  });
-  card.hass = {
-    ...hass,
-    states: { "sensor.main_tent_controller_status": { state: "cooling" } },
-  };
-  await settle(card);
-  assert.ok(
-    (root.querySelector('[data-genetics-badge="true"]')?.textContent || "").includes("landrace"),
-  );
-
-  assert.equal(savedData.length, 1);
-  assert.equal(savedData[0].run_name, "Autumn Grow");
-  assert.equal(savedData[0].breeder, "Humboldt");
-  assert.equal(savedData[0].plant_count, 4);
-  assert.equal(savedData[0].substrate_note, "15 L Coco");
-  assert.equal(savedData[0].dry_yield_grams, 210.5);
-
-  card.remove();
-});
-
-test("Lit Journal composer handles night-guard notice, archived backdating, and all snapshot_status outcomes", async () => {
-  const statusQueue: (string | undefined)[] = [
-    "dark_period_flowering_guard",
-    "dark_period_guard",
-    undefined,
-  ];
-  const basePayload = makeJournalPayload({
-    is_lights_on: false,
-    dark_period_light_leak_guard: false,
-    can_capture_snapshot_now: false,
-    has_camera: true,
-    snapshots: [],
-  });
-  const archivedRun = basePayload.runs[1];
-
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") {
-        if (msg.run_id === "run-001") {
-          return makeJournalPayload({ selected_run: archivedRun }) as T;
-        }
-        return basePayload as T;
-      }
-      if (msg.type === "call_service" && msg.service === "add_journal_entry") {
-        const nextStatus = statusQueue.shift();
-        return {
-          response: {
-            entry: {
-              entry_id: "e-new",
-              ...(nextStatus ? { snapshot_status: nextStatus } : {}),
-            },
-          },
-        } as T;
-      }
-      return {} as T;
-    },
-  };
-
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
-  });
-  const root = card.shadowRoot!;
-
-  // Snapshot-now button stays mounted in top toolbar with night tooltip even with 0 snapshots
-  assert.ok(root.querySelector('[data-capture-snapshot="true"]'));
-  assert.ok(
-    (root.querySelector(".jr-snap-wrap kc-tooltip")?.getAttribute("text") || "").includes(
-      "Lights off",
-    ),
-  );
-
-  const compToggle = root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement;
-  compToggle.click();
-  await settle(card);
-  assert.ok(
-    (root.querySelector('[data-dark-guard="true"]')?.textContent || "").includes("Lights off"),
-  );
-
-  // Toggle backdate input on active run, then clear and reset back to "Use now"
-  (root.querySelector('[data-toggle-backdate="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  const tsInput = root.querySelector('[data-composer-timestamp="true"]') as HTMLInputElement;
-  tsInput.value = "";
-  tsInput.dispatchEvent(new Event("input"));
-  (root.querySelector('[data-reset-backdate="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-composer-timestamp="true"]'), null);
-
-  // Empty whitespace note submit is ignored
-  const noteArea = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
-  noteArea.value = "   ";
-  noteArea.dispatchEvent(new Event("input"));
-  (root.querySelector("form.jr-composer") as HTMLFormElement).dispatchEvent(
-    new Event("submit", { cancelable: true }),
-  );
-  await settle(card);
-  assert.ok(root.querySelector("form.jr-composer"));
-
-  (root.querySelector("form.jr-composer .jr-panel-close") as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector("form.jr-composer"), null);
-  compToggle.click();
-  await settle(card);
-  compToggle.click();
-  await settle(card);
-  assert.equal(root.querySelector("form.jr-composer"), null);
-
-  // Submit 1: dark_period_flowering_guard warning alert
-  compToggle.click();
-  await settle(card);
-  const submitNote = async (text: string): Promise<void> => {
-    const ta = root.querySelector("#jr-note-input") as HTMLTextAreaElement;
-    ta.value = text;
-    ta.dispatchEvent(new Event("input"));
+    const { card, root, fetchedUrls } = await mountCrudJournal();
+    getButton(root, '[data-toggle-export="true"]').click();
     await settle(card);
-    (root.querySelector("form.jr-composer") as HTMLFormElement).dispatchEvent(
-      new Event("submit", { cancelable: true }),
+    expect(root.querySelector('[data-export-panel="true"]')).not.toBeNull();
+    const hourlyCheckbox = getInput(root, '[data-export-hourly="true"]');
+    expect(hourlyCheckbox.checked).toBe(true);
+    expect(root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text")).toContain(
+      "climate.csv",
     );
+
+    getButton(root, '[data-journal-export="zip"]').click();
     await settle(card);
-  };
-  await submitNote("Night note 1");
-  assert.ok(
-    (root.querySelector(".jr-feedback.is-warn")?.textContent || "").includes("flowering dark"),
-  );
+    expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002");
 
-  // Submit 2: dark_period_guard warning alert
-  compToggle.click();
-  await settle(card);
-  await submitNote("Night note 2");
-  assert.ok((root.querySelector(".jr-feedback.is-warn")?.textContent || "").includes("lights-off"));
+    hourlyCheckbox.checked = false;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
+    expect(
+      root.querySelector('[data-zip-info-tooltip="true"]')?.getAttribute("text") ?? "",
+    ).not.toContain("climate.csv");
+    getButton(root, '[data-journal-export="zip"]').click();
+    await settle(card);
+    expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/run-002?resolution=day");
 
-  // Submit 3: plain saved_ok toast (no inline feedback)
-  const toasts: string[] = [];
-  const onToast = (ev: Event): void => {
-    toasts.push((ev as CustomEvent<{ message: string }>).detail.message);
-  };
-  window.addEventListener("hass-notification", onToast);
-  try {
+    hourlyCheckbox.checked = true;
+    hourlyCheckbox.dispatchEvent(new Event("change"));
+    await settle(card);
+    getButton(root, '[data-export-scope="all"]').click();
+    await settle(card);
+    getButton(root, '[data-journal-export="zip"]').click();
+    await settle(card);
+    expect(fetchedUrls).toContain("/api/kraut_control/export_zip/entry-1/all");
+  });
+});
+
+describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery", () => {
+  it("edits all run metadata fields, recovers cleanly from save errors, and renders genetics variants", async () => {
+    let failSave = true;
+    const baseRun = defaultSelectedRun(makeJournalPayload());
+    const minimalRun: JournalRunSummary = {
+      ...baseRun,
+      run_name: "",
+      active_phase_label: null,
+      genetics_type: null,
+      cultivar: null,
+      breeder: null,
+      plant_count: null,
+      substrate_note: null,
+      dry_yield_grams: null,
+      average_stability_score: null,
+    };
+    let currentPayload = makeJournalPayload({
+      runs: [minimalRun],
+      selected_run: minimalRun,
+      snapshots: [],
+      timeline: [],
+      has_camera: false,
+    });
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return currentPayload;
+        if (msg.type === "call_service" && msg.service === "update_run_metadata") {
+          if (failSave) {
+            throw new Error("Metadata write denied");
+          }
+          return {};
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+    const toasts = captureToasts();
+
+    // Minimal run hides genetics badge/gallery and shows default Active + empty-timeline CTA
+    expect(root.querySelector('[data-genetics-badge="true"]')).toBeNull();
+    expect(root.querySelector(".jr-gallery-wrap")).toBeNull();
+    expect(root.querySelector(".jr-status-inline")?.textContent).toContain("Active");
+    expect(root.querySelector(".kc-empty-state")?.textContent).toContain("No journal entries");
+    expect(root.querySelector('[data-empty-new-entry="true"]')).not.toBeNull();
+
+    // Open Edit Run panel -> fill every single field (including European decimal comma)
+    const toggleBtn = getButton(root, '[data-toggle-edit-run="true"]');
+    toggleBtn.click();
+    await settle(card);
+
+    setInputValue(root, "#jr-meta-name", "Autumn Grow");
+    setInputValue(root, "#jr-meta-cultivar", "Blueberry Muffin");
+    setInputValue(root, "#jr-meta-breeder", "Humboldt");
+    setInputValue(root, "#jr-meta-plants", "4");
+    setInputValue(root, "#jr-meta-substrate", "15 L Coco");
+    setInputValue(root, "#jr-meta-yield", "210,5");
+    setSelectValue(root, "#jr-meta-genetics", "autoflower");
+    await settle(card);
+
+    // First submit fails -> shows dismissible error and keeps panel + draft intact
+    submitForm(root, '[data-edit-run-panel="true"]');
+    await settle(card);
+    expect(root.querySelector(".jr-feedback.is-error")?.textContent).toContain(
+      "Metadata write denied",
+    );
+    expect(root.querySelector('[data-edit-run-panel="true"]')).not.toBeNull();
+    getButton(root, ".kc-alert-dismiss").click();
+    await settle(card);
+    expect(root.querySelector(".jr-feedback")).toBeNull();
+
+    // Retry submit after transient error clears -> succeeds, closes panel, dispatches toast
+    failSave = false;
+    submitForm(root, '[data-edit-run-panel="true"]');
+    await settle(card);
+    expect(root.querySelector('[data-edit-run-panel="true"]')).toBeNull();
+    expect(toasts).toContain("Run metadata saved.");
+
+    // Panel closes cleanly via both its own close button and the toolbar toggle
+    toggleBtn.click();
+    await settle(card);
+    getButton(root, '[data-edit-run-panel="true"] .jr-panel-close').click();
+    await settle(card);
+    expect(root.querySelector('[data-edit-run-panel="true"]')).toBeNull();
+    toggleBtn.click();
+    await settle(card);
+    expect(root.querySelector('[data-edit-run-panel="true"]')).not.toBeNull();
+    toggleBtn.click();
+    await settle(card);
+    expect(root.querySelector('[data-edit-run-panel="true"]')).toBeNull();
+
+    currentPayload = makeJournalPayload({
+      selected_run: { ...minimalRun, genetics_type: "autoflower" },
+    });
+    card.hass = {
+      ...hass,
+      states: { "sensor.main_tent_controller_status": { state: "warming" } },
+    };
+    await settle(card);
+    const autoBadge = root.querySelector('[data-genetics-badge="true"]');
+    expect(autoBadge?.classList.contains("is-auto")).toBe(true);
+    expect(autoBadge?.textContent).toContain("Autoflower");
+
+    currentPayload = makeJournalPayload({
+      selected_run: { ...minimalRun, genetics_type: "landrace" },
+    });
+    card.hass = {
+      ...hass,
+      states: { "sensor.main_tent_controller_status": { state: "cooling" } },
+    };
+    await settle(card);
+    expect(root.querySelector('[data-genetics-badge="true"]')?.textContent).toContain("landrace");
+
+    const metaCalls = getWsServiceCalls(wsCalls, "update_run_metadata");
+    expect(metaCalls).toHaveLength(2);
+    expect(metaCalls[1]?.serviceData).toMatchObject({
+      run_name: "Autumn Grow",
+      cultivar: "Blueberry Muffin",
+      breeder: "Humboldt",
+      genetics_type: "autoflower",
+      plant_count: 4,
+      substrate_note: "15 L Coco",
+      dry_yield_grams: 210.5,
+    });
+  });
+
+  it("handles night-guard notice, archived backdating submit, and all snapshot_status outcomes", async () => {
+    const statusQueue: Array<string | undefined> = [
+      "dark_period_flowering_guard",
+      "dark_period_guard",
+      undefined,
+      "skipped_backdated",
+    ];
+    const basePayload = makeJournalPayload({
+      is_lights_on: false,
+      dark_period_light_leak_guard: false,
+      can_capture_snapshot_now: false,
+      has_camera: true,
+      snapshots: [],
+    });
+    const archivedRun = requireDefined(basePayload.runs[1], "archived run");
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") {
+          if (msg.run_id === "run-001") {
+            return makeJournalPayload({ selected_run: archivedRun });
+          }
+          return basePayload;
+        }
+        if (msg.type === "call_service" && msg.service === "add_journal_entry") {
+          const nextStatus = statusQueue.shift();
+          return {
+            response: {
+              entry: {
+                entry_id: "e-new",
+                ...(nextStatus ? { snapshot_status: nextStatus } : {}),
+              },
+            },
+          };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+    const toasts = captureToasts();
+
+    // Snapshot-now button stays mounted in top toolbar with night tooltip even with 0 snapshots
+    expect(getButton(root, '[data-capture-snapshot="true"]').disabled).toBe(true);
+    expect(root.querySelector(".jr-snap-wrap kc-tooltip")?.getAttribute("text")).toContain(
+      "Lights off",
+    );
+
+    const compToggle = getButton(root, '[data-toggle-composer="true"]');
+    compToggle.click();
+    await settle(card);
+    expect(root.querySelector('[data-dark-guard="true"]')?.textContent).toContain("Lights off");
+
+    // Toggle backdate input on active run, then clear and reset back to "Use now"
+    getButton(root, '[data-toggle-backdate="true"]').click();
+    await settle(card);
+    setInputValue(root, '[data-composer-timestamp="true"]', "");
+    getButton(root, '[data-reset-backdate="true"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-composer-timestamp="true"]')).toBeNull();
+
+    // Empty whitespace note disables submit and emits zero WS calls
+    setTextareaValue(root, "#jr-note-input", "   ");
+    await settle(card);
+    expect(getButton(root, 'form.jr-composer button[type="submit"]').disabled).toBe(true);
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+    expect(getWsServiceCalls(wsCalls, "add_journal_entry")).toHaveLength(0);
+    expect(root.querySelector("form.jr-composer")).not.toBeNull();
+
+    // Close via panel close button and via toolbar toggle
+    getButton(root, "form.jr-composer .jr-panel-close").click();
+    await settle(card);
+    expect(root.querySelector("form.jr-composer")).toBeNull();
+    compToggle.click();
+    await settle(card);
+    compToggle.click();
+    await settle(card);
+    expect(root.querySelector("form.jr-composer")).toBeNull();
+
+    const submitNote = async (text: string): Promise<void> => {
+      setTextareaValue(root, "#jr-note-input", text);
+      await settle(card);
+      submitForm(root, "form.jr-composer");
+      await settle(card);
+    };
+
+    // Submit 1: dark_period_flowering_guard warning alert + warning toast
+    compToggle.click();
+    await settle(card);
+    await submitNote("Night note 1");
+    expect(root.querySelector(".jr-feedback.is-warn")?.textContent).toContain("flowering dark");
+    expect(toasts.at(-1)).toContain("flowering dark");
+
+    // Submit 2: dark_period_guard warning alert + warning toast
+    compToggle.click();
+    await settle(card);
+    await submitNote("Night note 2");
+    expect(root.querySelector(".jr-feedback.is-warn")?.textContent).toContain("lights-off");
+    expect(toasts.at(-1)).toContain("lights-off");
+
+    // Submit 3: plain saved_ok toast (no inline feedback)
     compToggle.click();
     await settle(card);
     await submitNote("Plain note 3");
-    assert.ok(toasts.some((m) => m.includes("Journal entry saved.")));
-  } finally {
-    window.removeEventListener("hass-notification", onToast);
-  }
+    expect(toasts.at(-1)).toBe("Journal entry saved.");
+    expect(root.querySelector(".jr-feedback")).toBeNull();
 
-  // Switch to archived run -> open composer -> pre-fills datetime-local & shows archived hint
-  const runSel = root.querySelector("#jr-run-select") as HTMLSelectElement;
-  runSel.value = "run-001";
-  runSel.dispatchEvent(new Event("change"));
-  await settle(card);
-  (root.querySelector('[data-toggle-composer="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  const archTs = root.querySelector('[data-composer-timestamp="true"]') as HTMLInputElement;
-  assert.ok(archTs.value.length > 0);
-  assert.ok((root.querySelector(".jr-field-hint")?.textContent || "").includes("archived run"));
+    // Switch to archived run -> open composer -> pre-fills datetime-local, shows hint, and submits with run_id
+    setSelectValue(root, "#jr-run-select", "run-001");
+    await settle(card);
+    getButton(root, '[data-toggle-composer="true"]').click();
+    await settle(card);
+    const archTs = getInput(root, '[data-composer-timestamp="true"]');
+    expect(archTs.value.length).toBeGreaterThan(0);
+    expect(root.querySelector(".jr-field-hint")?.textContent).toContain("archived run");
+    await submitNote("Post-harvest cure check");
 
-  card.remove();
-});
-
-test("Lit Journal unified CRUD: edit snapshot/phase entries directly, 1-click star, errors/cancels, and snapshot capture error", async () => {
-  const wsCalls: Record<string, unknown>[] = [];
-  let failUpdate = true;
-  let failDeleteEntry = true;
-  let failCapture = true;
-
-  const payload = makeJournalPayload({
-    timeline: [
-      makeTimelineItem({
-        id: "journal-abc",
-        entry_id: "abc",
-        timestamp_utc: "2026-06-14T12:00:00+00:00",
-        run_day: 14,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        tags: ["training"],
-        tag_labels: ["Training"],
-        primary_tag: "training",
-        primary_icon: "mdi:content-cut",
-        text: "Topped above 4th node",
-      }),
-      makeTimelineItem({
-        id: "journal-snap-1",
-        entry_id: "snap-row-1",
-        timestamp_utc: "2026-06-10T12:00:00+00:00",
-        run_day: 10,
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        tags: ["snapshot"],
-        tag_labels: ["Snapshot"],
-        primary_tag: "snapshot",
-        primary_icon: "mdi:camera-outline",
-        text: "",
-        media: [
-          makeMediaItem({
-            file_path: "snapshots/main_tent/run_002/day010.jpg",
-            image_url:
-              "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
-          }),
-        ],
-      }),
-      makeTimelineItem({
-        id: "journal-phase-recipe",
-        entry_id: "phase-recipe",
-        timestamp_utc: "2026-06-01T08:00:00+00:00",
-        phase: "early_veg",
-        phase_label: "Early Veg",
-        tags: ["phase_change"],
-        tag_labels: ["Phase Change"],
-        primary_tag: "phase_change",
-        primary_icon: "mdi:flag-outline",
-        text: "Coco Heavy Veg",
-      }),
-    ],
+    const archCall = getWsServiceCalls(wsCalls, "add_journal_entry").at(-1);
+    expect(archCall?.serviceData).toMatchObject({
+      run_id: "run-001",
+      text: "Post-harvest cure check",
+      attach_snapshot: false,
+    });
+    expect(typeof archCall?.serviceData.timestamp).toBe("string");
+    expect(toasts.at(-1)).toBe("Backdated journal entry saved.");
   });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      wsCalls.push(msg);
-      if (msg.type === "kraut_control/journal") return payload as T;
-      if (msg.type === "call_service") {
-        if (msg.service === "update_journal_entry" && failUpdate) {
-          throw new Error("Update failed");
+  it("handles unified CRUD for snapshot/phase entries, 1-click star, cancels, and error recovery", async () => {
+    let failUpdate = true;
+    let failDeleteEntry = true;
+    let failCapture = true;
+
+    const payload = makeJournalPayload({
+      timeline: [
+        makeTimelineItem({
+          id: "journal-abc",
+          entry_id: "abc",
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 14,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          tags: ["training"],
+          tag_labels: ["Training"],
+          primary_tag: "training",
+          primary_icon: "mdi:content-cut",
+          text: "Topped above 4th node",
+        }),
+        makeTimelineItem({
+          id: "journal-snap-1",
+          entry_id: "snap-row-1",
+          timestamp_utc: "2026-06-10T12:00:00+00:00",
+          run_day: 10,
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          tags: ["snapshot"],
+          tag_labels: ["Snapshot"],
+          primary_tag: "snapshot",
+          primary_icon: "mdi:camera-outline",
+          text: "",
+          media: [
+            makeMediaItem({
+              file_path: "snapshots/main_tent/run_002/day010.jpg",
+              image_url:
+                "/api/kraut_control/snapshots/entry-1/snapshots/main_tent/run_002/day010.jpg",
+            }),
+          ],
+        }),
+        makeTimelineItem({
+          id: "journal-phase-recipe",
+          entry_id: "phase-recipe",
+          timestamp_utc: "2026-06-01T08:00:00+00:00",
+          phase: "early_veg",
+          phase_label: "Early Veg",
+          tags: ["phase_change"],
+          tag_labels: ["Phase Change"],
+          primary_tag: "phase_change",
+          primary_icon: "mdi:flag-outline",
+          text: "Coco Heavy Veg",
+        }),
+      ],
+    });
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return payload;
+        if (msg.type === "call_service") {
+          if (msg.service === "update_journal_entry" && failUpdate) {
+            throw new Error("Update failed");
+          }
+          if (msg.service === "delete_journal_entry" && failDeleteEntry) {
+            throw new Error("Delete entry failed");
+          }
+          if (msg.service === "capture_snapshot" && failCapture) {
+            throw new Error("Camera offline");
+          }
         }
-        if (msg.service === "delete_journal_entry" && failDeleteEntry) {
-          throw new Error("Delete entry failed");
-        }
-        if (msg.service === "capture_snapshot" && failCapture) {
-          throw new Error("Camera offline");
-        }
-      }
-      return {} as T;
-    },
-  };
-
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
-  });
-  const root = card.shadowRoot!;
-
-  // Phase change entry folds into its phase section header and keeps identical Star / Edit / Delete overflow controls
-  const phaseHeaderEl = root.querySelector('[data-entry-id="phase-recipe"]');
-  assert.ok(phaseHeaderEl?.classList.contains("is-phase-header"));
-  assert.ok((phaseHeaderEl?.textContent || "").includes("Coco Heavy Veg"));
-  await openEntryMenu(card, "phase-recipe");
-  assert.ok(root.querySelector('[data-edit-entry="phase-recipe"]'));
-  assert.ok(root.querySelector('[data-delete-entry="phase-recipe"]'));
-  assert.ok(root.querySelector('[data-star-entry="phase-recipe"]'));
-
-  // Inline entry edit: toggle tag, change timestamp, toggle off via overflow menu edit item
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  (root.querySelector('[data-edit-tag="watering_feeding"]') as HTMLButtonElement).click();
-  const editTs = root.querySelector('[data-edit-ts="abc"]') as HTMLInputElement;
-  editTs.value = "2026-06-14T15:30";
-  editTs.dispatchEvent(new Event("input"));
-  await settle(card);
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
-
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  (
-    root.querySelector(
-      '[data-edit-entry-form="abc"] .jr-form-btns button[type="button"]',
-    ) as HTMLButtonElement
-  ).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-edit-entry-form="abc"]'), null);
-
-  // Whitespace-only edit submit on text-only entry is ignored; valid submit surfaces WS error
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-edit-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  const editArea = root.querySelector('[data-edit-text="abc"]') as HTMLTextAreaElement;
-  editArea.value = "   ";
-  editArea.dispatchEvent(new Event("input"));
-  (root.querySelector('[data-edit-entry-form="abc"]') as HTMLFormElement).dispatchEvent(
-    new Event("submit", { cancelable: true }),
-  );
-  await settle(card);
-  assert.equal(wsCalls.filter((c) => c.service === "update_journal_entry").length, 0);
-
-  editArea.value = "Retry edit";
-  editArea.dispatchEvent(new Event("input"));
-  (root.querySelector('[data-edit-entry-form="abc"]') as HTMLFormElement).dispatchEvent(
-    new Event("submit", { cancelable: true }),
-  );
-  await settle(card);
-  assert.ok(
-    (root.querySelector(".jr-feedback.is-error")?.textContent || "").includes("Update failed"),
-  );
-
-  // Editing a snapshot entry directly works identically (expand custom tag, toggle timelapse, save)
-  failUpdate = false;
-  await openEntryMenu(card, "snap-row-1");
-  (root.querySelector('[data-edit-entry="snap-row-1"]') as HTMLButtonElement).click();
-  await settle(card);
-  (root.querySelector('[data-edit-more-tags="snap-row-1"]') as HTMLButtonElement).click();
-  await settle(card);
-  const snapCustomTag = root.querySelector(
-    '[data-edit-custom-tag="snap-row-1"]',
-  ) as HTMLInputElement;
-  snapCustomTag.value = "pheno-1";
-  snapCustomTag.dispatchEvent(new Event("input"));
-  (root.querySelector('[data-edit-add-tag="snap-row-1"]') as HTMLButtonElement).click();
-  await settle(card);
-  (
-    root.querySelector(
-      '[data-edit-toggle-timelapse="snapshots/main_tent/run_002/day010.jpg"]',
-    ) as HTMLButtonElement
-  ).click();
-  await settle(card);
-  const snapEditText = root.querySelector('[data-edit-text="snap-row-1"]') as HTMLTextAreaElement;
-  snapEditText.value = "Canopy looking vigorous";
-  snapEditText.dispatchEvent(new Event("input"));
-  await settle(card);
-  (root.querySelector('[data-edit-entry-form="snap-row-1"]') as HTMLFormElement).dispatchEvent(
-    new Event("submit", { cancelable: true }),
-  );
-  await settle(card);
-  const snapUpdCall = wsCalls.filter((c) => c.service === "update_journal_entry").at(-1);
-  assert.ok(snapUpdCall);
-  assert.deepEqual((snapUpdCall.service_data as Record<string, unknown>).tags, [
-    "snapshot",
-    "pheno-1",
-  ]);
-  assert.equal(
-    (snapUpdCall.service_data as Record<string, unknown>).text,
-    "Canopy looking vigorous",
-  );
-  assert.deepEqual(
-    (snapUpdCall.service_data as Record<string, unknown>).media_exclude_from_timelapse,
-    {
-      "snapshots/main_tent/run_002/day010.jpg": true,
-    },
-  );
-
-  // Star toggle on any row via overflow menu calls update_journal_entry
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-star-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  const starCall = wsCalls.filter((c) => c.service === "update_journal_entry").at(-1);
-  assert.ok(starCall);
-  assert.equal((starCall.service_data as Record<string, unknown>).entry_id, "abc");
-  assert.equal((starCall.service_data as Record<string, unknown>).starred, true);
-
-  // Inline entry delete: open -> cancel -> open -> toggle off -> open -> confirm error -> confirm success
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  (
-    root.querySelector(
-      '[data-confirm-delete-entry="abc"] .jr-confirm-actions button',
-    ) as HTMLButtonElement
-  ).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-delete-entry="abc"]'), null);
-
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-delete-entry="abc"]'), null);
-
-  await openEntryMenu(card, "abc");
-  (root.querySelector('[data-delete-entry="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  (root.querySelector('[data-confirm-entry-yes="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.ok(
-    (root.querySelector(".jr-feedback.is-error")?.textContent || "").includes(
-      "Delete entry failed",
-    ),
-  );
-
-  failDeleteEntry = false;
-  (root.querySelector('[data-confirm-entry-yes="abc"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-delete-entry="abc"]'), null);
-
-  (root.querySelector('[data-capture-snapshot="true"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.ok(
-    (root.querySelector(".jr-feedback.is-error")?.textContent || "").includes("Camera offline"),
-  );
-
-  failCapture = false;
-  card.remove();
-});
-
-test("Lit Journal renders ai_check entries with AI-generated badge, expandable XSS-safe Markdown body, provenance, and search", async () => {
-  const payload = makeJournalPayload();
-  payload.preset_tags = [
-    ...(payload.preset_tags || []),
-    { id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" },
-  ];
-  payload.timeline = [
-    {
-      id: "journal-ai-1",
-      entry_id: "ai-1",
-      timestamp_utc: "2026-06-15T12:00:00+00:00",
-      run_day: 15,
-      phase: "early_flower",
-      phase_label: "Early Flower",
-      phase_day: 7,
-      tags: ["ai_check"],
-      tag_labels: ["AI Grow Check"],
-      primary_tag: "ai_check",
-      primary_icon: "mdi:creation",
-      text: "Canopy VPD & tip check",
-      body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
-      starred: false,
-      media: [],
-      ai_metadata: {
-        source: "ai",
-        ai_task_entity: "ai_task.local_ollama",
-        language: "en",
-        focus: "Check leaf tips",
-        included_sections: ["live_climate", "hardware"],
-        camera_attached: true,
-        user_photos_attached: 1,
-        turn_count: 2,
+        return {};
       },
-      canopy_temp_c: 24.5,
-      canopy_rh_pct: 54,
-      leaf_vpd_kpa: 1.2,
-    },
-    ...(payload.timeline || []),
-  ];
+    });
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "en" });
-  card.hass = {
-    language: "en",
-    async callWS<T = unknown>(): Promise<T> {
-      return payload as T;
-    },
-  };
-  await mountCard(card);
-  const root = card.shadowRoot!;
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+    const toasts = captureToasts();
 
-  const aiRow = root.querySelector('[data-entry-id="ai-1"]');
-  assert.ok(aiRow);
-  assert.equal(aiRow.getAttribute("data-ai-entry"), "true");
-  assert.ok(aiRow.querySelector('[data-ai-badge="true"]')?.textContent?.includes("AI-generated"));
-  // Body starts collapsed
-  assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
+    // Phase change entry folds into its phase section header and keeps identical overflow controls
+    const phaseHeaderEl = root.querySelector('[data-entry-id="phase-recipe"]');
+    expect(phaseHeaderEl?.classList.contains("is-phase-header")).toBe(true);
+    expect(phaseHeaderEl?.textContent).toContain("Coco Heavy Veg");
+    await openEntryMenu(card, "phase-recipe");
+    expect(root.querySelector('[data-edit-entry="phase-recipe"]')).not.toBeNull();
+    expect(root.querySelector('[data-delete-entry="phase-recipe"]')).not.toBeNull();
+    expect(root.querySelector('[data-star-entry="phase-recipe"]')).not.toBeNull();
 
-  // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
-  const toggleBtn = aiRow.querySelector<HTMLButtonElement>('[data-toggle-body="ai-1"]')!;
-  toggleBtn.click();
-  await card.updateComplete;
-  const bodyEl = root.querySelector('[data-body-content="ai-1"]');
-  assert.ok(bodyEl);
-  assert.ok(bodyEl.querySelector("h4")?.textContent?.includes("Findings"));
-  assert.ok(bodyEl.querySelector("strong")?.textContent?.includes("VPD:"));
-  assert.equal(bodyEl.querySelector("script"), null);
-  assert.equal(bodyEl.querySelector('a[href^="javascript:"]'), null);
+    // Inline entry edit: toggle tag, change timestamp, toggle off via overflow menu edit item
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-edit-entry="abc"]').click();
+    await settle(card);
+    getButton(root, '[data-edit-tag="watering_feeding"]').click();
+    setInputValue(root, '[data-edit-ts="abc"]', "2026-06-14T15:30");
+    await settle(card);
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-edit-entry="abc"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-edit-entry-form="abc"]')).toBeNull();
 
-  // Collapsed provenance details expose model, focus, sections, camera, and turns
-  const provEl = aiRow.querySelector('[data-ai-provenance="ai-1"]');
-  assert.ok(provEl);
-  assert.ok(provEl.textContent?.includes("ai_task.local_ollama"));
-  assert.ok(provEl.textContent?.includes("Check leaf tips"));
-  assert.ok(provEl.textContent?.includes("live_climate, hardware"));
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-edit-entry="abc"]').click();
+    await settle(card);
+    getButton(root, '[data-edit-entry-form="abc"] .jr-form-btns button[type="button"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-edit-entry-form="abc"]')).toBeNull();
 
-  // Search matches inside extended Markdown body
-  root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-  await card.updateComplete;
-  const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
-  searchInput.value = "findings";
-  searchInput.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll('[data-entry-id="ai-1"]').length, 1);
+    // Whitespace-only edit submit on text-only entry is ignored; valid submit surfaces WS error
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-edit-entry="abc"]').click();
+    await settle(card);
+    setTextareaValue(root, '[data-edit-text="abc"]', "   ");
+    submitForm(root, '[data-edit-entry-form="abc"]');
+    await settle(card);
+    expect(getWsServiceCalls(wsCalls, "update_journal_entry")).toHaveLength(0);
 
-  // Collapse body again
-  toggleBtn.click();
-  await card.updateComplete;
-  assert.equal(root.querySelector('[data-body-content="ai-1"]'), null);
+    setTextareaValue(root, '[data-edit-text="abc"]', "Retry edit");
+    submitForm(root, '[data-edit-entry-form="abc"]');
+    await settle(card);
+    expect(root.querySelector(".jr-feedback.is-error")?.textContent).toContain("Update failed");
+
+    // Editing a snapshot entry directly works identically (custom tag, toggle timelapse, save)
+    failUpdate = false;
+    await openEntryMenu(card, "snap-row-1");
+    getButton(root, '[data-edit-entry="snap-row-1"]').click();
+    await settle(card);
+    getButton(root, '[data-edit-more-tags="snap-row-1"]').click();
+    await settle(card);
+    setInputValue(root, '[data-edit-custom-tag="snap-row-1"]', "pheno-1");
+    getButton(root, '[data-edit-add-tag="snap-row-1"]').click();
+    await settle(card);
+    getButton(
+      root,
+      '[data-edit-toggle-timelapse="snapshots/main_tent/run_002/day010.jpg"]',
+    ).click();
+    await settle(card);
+    setTextareaValue(root, '[data-edit-text="snap-row-1"]', "Canopy looking vigorous");
+    await settle(card);
+    submitForm(root, '[data-edit-entry-form="snap-row-1"]');
+    await settle(card);
+
+    const snapUpdCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(snapUpdCall?.serviceData).toMatchObject({
+      tags: ["snapshot", "pheno-1"],
+      text: "Canopy looking vigorous",
+      media_exclude_from_timelapse: {
+        "snapshots/main_tent/run_002/day010.jpg": true,
+      },
+    });
+    expect(root.querySelector(".jr-feedback")).toBeNull();
+
+    // Star toggle on any row via overflow menu calls update_journal_entry
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-star-entry="abc"]').click();
+    await settle(card);
+    const starCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(starCall?.serviceData).toMatchObject({
+      entry_id: "abc",
+      starred: true,
+    });
+
+    // Inline entry delete: open -> cancel -> open -> toggle off -> open -> error -> retry success
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-delete-entry="abc"]').click();
+    await settle(card);
+    getButton(root, '[data-confirm-delete-entry="abc"] .jr-confirm-actions button').click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-delete-entry="abc"]')).toBeNull();
+
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-delete-entry="abc"]').click();
+    await settle(card);
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-delete-entry="abc"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-delete-entry="abc"]')).toBeNull();
+
+    await openEntryMenu(card, "abc");
+    getButton(root, '[data-delete-entry="abc"]').click();
+    await settle(card);
+    getButton(root, '[data-confirm-entry-yes="abc"]').click();
+    await settle(card);
+    expect(root.querySelector(".jr-feedback.is-error")?.textContent).toContain(
+      "Delete entry failed",
+    );
+
+    failDeleteEntry = false;
+    getButton(root, '[data-confirm-entry-yes="abc"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-delete-entry="abc"]')).toBeNull();
+    expect(root.querySelector(".jr-feedback")).toBeNull();
+    expect(getWsServiceCalls(wsCalls, "delete_journal_entry")).toHaveLength(2);
+
+    // Snapshot capture fails once -> shows error -> retry succeeds, clears error, emits toast
+    getButton(root, '[data-capture-snapshot="true"]').click();
+    await settle(card);
+    expect(root.querySelector(".jr-feedback.is-error")?.textContent).toContain("Camera offline");
+
+    failCapture = false;
+    getButton(root, '[data-capture-snapshot="true"]').click();
+    await settle(card);
+    expect(root.querySelector(".jr-feedback")).toBeNull();
+    expect(toasts).toContain("Snapshot captured.");
+    expect(getWsServiceCalls(wsCalls, "capture_snapshot")).toHaveLength(2);
+  });
 });
 
-test("Lit Journal supports trichome_check readouts, composer/edit trichome split, and harvest metadata fields", async () => {
-  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
-  const payload = makeJournalPayload();
-  payload.preset_tags = [
-    ...(payload.preset_tags || []),
-    { id: "trichome_check", label: "Trichome Check", icon: "mdi:magnify" },
-  ];
-  payload.selected_run = {
-    ...payload.selected_run!,
-    expected_harvest_day: 64,
-    harvest_slot_preference: "end_of_dark_period",
-  };
-  payload.timeline = [
-    {
-      id: "journal-tri-1",
-      entry_id: "tri-1",
-      timestamp_utc: "2026-06-15T12:00:00+00:00",
-      run_day: 60,
-      phase: "late_flower",
-      phase_label: "Late Flower",
-      phase_day: 20,
-      tags: ["trichome_check"],
-      tag_labels: ["Trichome Check"],
-      primary_tag: "trichome_check",
-      primary_icon: "mdi:magnify",
-      text: "Top colas mostly cloudy",
-      starred: false,
-      media: [],
-      trichome_reading: { clear_pct: 10, cloudy_pct: 75, amber_pct: 15 },
-      canopy_temp_c: 23.0,
-      canopy_rh_pct: 48,
-      leaf_vpd_kpa: 1.4,
-    },
-    ...(payload.timeline || []),
-  ];
+describe("Journal AI entries and trichome / harvest workflows", () => {
+  it("renders ai_check entries with AI-generated badge, XSS-safe Markdown body, provenance, and search", async () => {
+    const base = makeJournalPayload();
+    const payload = makeJournalPayload({
+      preset_tags: [
+        ...(base.preset_tags ?? []),
+        { id: "ai_check", label: "AI Grow Check", icon: "mdi:creation" },
+      ],
+      timeline: [
+        makeTimelineItem({
+          id: "journal-ai-1",
+          entry_id: "ai-1",
+          timestamp_utc: "2026-06-15T12:00:00+00:00",
+          run_day: 15,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 7,
+          tags: ["ai_check"],
+          tag_labels: ["AI Grow Check"],
+          primary_tag: "ai_check",
+          primary_icon: "mdi:creation",
+          text: "Canopy VPD & tip check",
+          body: "### Findings\n- **VPD:** 1.2 kPa\n<script>window.__xss=1</script>\n[bad](javascript:alert(1))",
+          starred: false,
+          media: [],
+          ai_metadata: {
+            source: "ai",
+            ai_task_entity: "ai_task.local_ollama",
+            language: "en",
+            focus: "Check leaf tips",
+            included_sections: ["live_climate", "hardware"],
+            camera_attached: true,
+            user_photos_attached: 1,
+            turn_count: 2,
+          },
+          canopy_temp_c: 24.5,
+          canopy_rh_pct: 54,
+          leaf_vpd_kpa: 1.2,
+        }),
+        ...(base.timeline ?? []),
+      ],
+    });
 
-  const card = new KrautControlJournalCard();
-  card.setConfig({ growbox: "Main Tent", language: "en" });
-  card.hass = {
-    language: "en",
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "call_service") {
-        serviceCalls.push({
-          service: String(msg.service),
-          data: (msg.service_data as Record<string, unknown>) || {},
-        });
-        return {} as T;
-      }
-      return payload as T;
-    },
-  };
-  await mountCard(card);
-  const root = card.shadowRoot!;
+    const { hass } = createMockHass({
+      language: "en",
+      payload,
+    });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass,
+    });
+    const root = requireRoot(card);
 
-  // 1) Timeline renders 3-segment trichome readout bar
-  const readout = root.querySelector('[data-trichome-reading="tri-1"]');
-  assert.ok(readout);
-  assert.equal(readout.querySelectorAll(".kc-tri-seg").length, 3);
-  assert.ok(readout.textContent?.includes("75%"));
+    const aiRow = requireDefined(root.querySelector('[data-entry-id="ai-1"]'), "ai-1 row");
+    expect(aiRow.getAttribute("data-ai-entry")).toBe("true");
+    expect(aiRow.querySelector('[data-ai-badge="true"]')?.textContent).toContain("AI-generated");
+    // Body starts collapsed with aria-expanded="false"
+    expect(root.querySelector('[data-body-content="ai-1"]')).toBeNull();
+    const toggleBtn = getButton(aiRow, '[data-toggle-body="ai-1"]');
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
 
-  // 2) Composer auto-expands trichome inputs when trichome_check tag is selected and validates sum == 100
-  root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-  await settle(card);
-  root.querySelector<HTMLButtonElement>('[data-journal-tag="trichome_check"]')!.click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-composer-trichomes="true"]'));
+    // Expand Markdown body -> renders safe HTML and neutralizes script/javascript: XSS
+    toggleBtn.click();
+    await settle(card);
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+    const bodyEl = requireDefined(root.querySelector('[data-body-content="ai-1"]'), "ai-1 body");
+    expect(bodyEl.querySelector("h4")?.textContent).toContain("Findings");
+    expect(bodyEl.querySelector("strong")?.textContent).toContain("VPD:");
+    expect(bodyEl.querySelector("script")).toBeNull();
+    expect(bodyEl.querySelector('a[href^="javascript:"]')).toBeNull();
 
-  const noteEl = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
-  noteEl.value = "Second loupe check";
-  noteEl.dispatchEvent(new Event("input"));
-  const clearIn = root.querySelector<HTMLInputElement>('[data-composer-tri="clear"]')!;
-  const cloudyIn = root.querySelector<HTMLInputElement>('[data-composer-tri="cloudy"]')!;
-  const amberIn = root.querySelector<HTMLInputElement>('[data-composer-tri="amber"]')!;
-  clearIn.value = "10";
-  clearIn.dispatchEvent(new Event("input"));
-  cloudyIn.value = "70";
-  cloudyIn.dispatchEvent(new Event("input"));
-  amberIn.value = "10";
-  amberIn.dispatchEvent(new Event("input"));
-  await settle(card);
-  assert.ok(root.querySelector('[data-composer-tri-err="true"]'));
+    // Collapsed provenance details expose model, focus, sections, camera, and turns
+    const provEl = requireDefined(
+      aiRow.querySelector('[data-ai-provenance="ai-1"]'),
+      "ai-1 provenance",
+    );
+    expect(provEl.textContent).toContain("ai_task.local_ollama");
+    expect(provEl.textContent).toContain("Check leaf tips");
+    expect(provEl.textContent).toContain("live_climate, hardware");
+    expect(provEl.textContent).toContain("attached");
+    expect(provEl.textContent).toContain("2");
 
-  // Fix sum to 100 and submit
-  amberIn.value = "20";
-  amberIn.dispatchEvent(new Event("input"));
-  await settle(card);
-  assert.equal(root.querySelector('[data-composer-tri-err="true"]'), null);
-  root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
-  await settle(card);
-  const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-  assert.ok(addCall);
-  assert.equal(addCall!.data.trichome_clear_pct, 10);
-  assert.equal(addCall!.data.trichome_cloudy_pct, 70);
-  assert.equal(addCall!.data.trichome_amber_pct, 20);
+    // Search matches inside extended Markdown body
+    getButton(root, '[data-toggle-search="true"]').click();
+    await settle(card);
+    setInputValue(root, '[data-journal-search="true"]', "findings");
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["ai-1"]);
 
-  // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
-  await openEntryMenu(card, "tri-1");
-  root.querySelector<HTMLButtonElement>('[data-edit-entry="tri-1"]')!.click();
-  await settle(card);
-  const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
-  const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
-  const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
-  assert.equal(editClear.id, "jr-edit-tri-clear-tri-1");
-  assert.equal(editCloudy.id, "jr-edit-tri-cloudy-tri-1");
-  assert.equal(editAmber.id, "jr-edit-tri-amber-tri-1");
-  assert.ok(root.querySelector('label[for="jr-edit-tri-clear-tri-1"]'));
-  assert.ok(root.querySelector('label[for="jr-edit-tri-cloudy-tri-1"]'));
-  assert.ok(root.querySelector('label[for="jr-edit-tri-amber-tri-1"]'));
-  editAmber.value = "99";
-  editAmber.dispatchEvent(new Event("input"));
-  await settle(card);
-  const editTriErr = root.querySelector("#jr-edit-tri-err-tri-1");
-  assert.equal(editTriErr?.getAttribute("role"), "alert");
-  assert.equal(editAmber.getAttribute("aria-invalid"), "true");
-  assert.equal(editAmber.getAttribute("aria-describedby"), "jr-edit-tri-err-tri-1");
-  editAmber.value = "25";
-  editAmber.dispatchEvent(new Event("input"));
-  editCloudy.value = "65";
-  editCloudy.dispatchEvent(new Event("input"));
-  await settle(card);
-  root.querySelector<HTMLFormElement>('[data-edit-entry-form="tri-1"]')!.requestSubmit();
-  await settle(card);
-  const updCall = serviceCalls.find((c) => c.service === "update_journal_entry");
-  assert.ok(updCall);
-  assert.equal(updCall!.data.trichome_clear_pct, 10);
-  assert.equal(updCall!.data.trichome_cloudy_pct, 65);
-  assert.equal(updCall!.data.trichome_amber_pct, 25);
+    // Collapse body again
+    toggleBtn.click();
+    await settle(card);
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('[data-body-content="ai-1"]')).toBeNull();
+  });
 
-  // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
-  root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
-  await settle(card);
-  const dayInput = root.querySelector<HTMLInputElement>("#jr-meta-harvest-day")!;
-  const slotSelect = root.querySelector<HTMLSelectElement>("#jr-meta-harvest-slot")!;
-  assert.equal(dayInput.value, "64");
-  assert.equal(slotSelect.value, "end_of_dark_period");
-  dayInput.value = "66";
-  dayInput.dispatchEvent(new Event("input"));
-  slotSelect.value = "any_time";
-  slotSelect.dispatchEvent(new Event("change"));
-  await settle(card);
-  root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!.click();
-  await settle(card);
-  const metaCall = serviceCalls.find((c) => c.service === "update_run_metadata");
-  assert.ok(metaCall);
-  assert.equal(metaCall!.data.expected_harvest_day, 66);
-  assert.equal(metaCall!.data.harvest_slot_preference, "any_time");
+  it("supports trichome_check readouts, composer/edit trichome validation & save, and harvest metadata fields", async () => {
+    const base = makeJournalPayload();
+    const payload = makeJournalPayload({
+      preset_tags: [
+        ...(base.preset_tags ?? []),
+        { id: "trichome_check", label: "Trichome Check", icon: "mdi:magnify" },
+      ],
+      selected_run: {
+        ...defaultSelectedRun(base),
+        expected_harvest_day: 64,
+        harvest_slot_preference: "end_of_dark_period",
+      },
+      timeline: [
+        makeTimelineItem({
+          id: "journal-tri-1",
+          entry_id: "tri-1",
+          timestamp_utc: "2026-06-15T12:00:00+00:00",
+          run_day: 60,
+          phase: "late_flower",
+          phase_label: "Late Flower",
+          phase_day: 20,
+          tags: ["trichome_check"],
+          tag_labels: ["Trichome Check"],
+          primary_tag: "trichome_check",
+          primary_icon: "mdi:magnify",
+          text: "Top colas mostly cloudy",
+          starred: false,
+          media: [],
+          trichome_reading: { clear_pct: 10, cloudy_pct: 75, amber_pct: 15 },
+          canopy_temp_c: 23.0,
+          canopy_rh_pct: 48,
+          leaf_vpd_kpa: 1.4,
+        }),
+        ...(base.timeline ?? []),
+      ],
+    });
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "call_service") return {};
+        return payload;
+      },
+    });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass,
+    });
+    const root = requireRoot(card);
+
+    // 1) Timeline renders 3-segment trichome readout bar
+    const readout = requireDefined(
+      root.querySelector('[data-trichome-reading="tri-1"]'),
+      "tri-1 readout",
+    );
+    expect(readout.querySelectorAll(".kc-tri-seg")).toHaveLength(3);
+    expect(readout.textContent).toContain("75%");
+
+    // 2) Composer auto-expands trichome inputs when trichome_check tag is selected and validates sum == 100
+    getButton(root, '[data-toggle-composer="true"]').click();
+    await settle(card);
+    getButton(root, '[data-journal-tag="trichome_check"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-composer-trichomes="true"]')).not.toBeNull();
+    expect(root.querySelector("#jr-composer-tri-sum")?.textContent).toBe("Sum: 100%");
+
+    setTextareaValue(root, "#jr-note-input", "Second loupe check");
+    setInputValue(root, '[data-composer-tri="clear"]', "10");
+    setInputValue(root, '[data-composer-tri="cloudy"]', "70");
+    const amberIn = setInputValue(root, '[data-composer-tri="amber"]', "10");
+    await settle(card);
+
+    const composerTriErr = root.querySelector('[data-composer-tri-err="true"]');
+    expect(composerTriErr?.getAttribute("role")).toBe("alert");
+    expect(amberIn.getAttribute("aria-invalid")).toBe("true");
+    expect(amberIn.getAttribute("aria-describedby")).toBe("jr-composer-tri-err");
+    expect(getButton(root, 'form.jr-composer button[type="submit"]').disabled).toBe(true);
+    submitForm(root, "form.jr-composer");
+    await settle(card);
+    expect(getWsServiceCalls(wsCalls, "add_journal_entry")).toHaveLength(0);
+
+    // Fix sum to 100 and submit
+    setInputValue(root, '[data-composer-tri="amber"]', "20");
+    await settle(card);
+    expect(root.querySelector('[data-composer-tri-err="true"]')).toBeNull();
+    expect(amberIn.getAttribute("aria-invalid")).toBe("false");
+    expect(root.querySelector("#jr-composer-tri-sum")?.textContent).toBe("Sum: 100%");
+    getForm(root, "form.jr-composer").requestSubmit();
+    await settle(card);
+
+    const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]?.serviceData).toMatchObject({
+      trichome_clear_pct: 10,
+      trichome_cloudy_pct: 70,
+      trichome_amber_pct: 20,
+    });
+
+    // 3) Inline edit on trichome entry links <label for>/<input id>, exposes role="alert" errors, and saves updated split
+    await openEntryMenu(card, "tri-1");
+    getButton(root, '[data-edit-entry="tri-1"]').click();
+    await settle(card);
+    const editClear = getInput(root, '[data-edit-tri="clear"]');
+    const editCloudy = getInput(root, '[data-edit-tri="cloudy"]');
+    const editAmber = getInput(root, '[data-edit-tri="amber"]');
+    expect(editClear.id).toBe("jr-edit-tri-clear-tri-1");
+    expect(editCloudy.id).toBe("jr-edit-tri-cloudy-tri-1");
+    expect(editAmber.id).toBe("jr-edit-tri-amber-tri-1");
+    expect(root.querySelector('label[for="jr-edit-tri-clear-tri-1"]')).not.toBeNull();
+    expect(root.querySelector('label[for="jr-edit-tri-cloudy-tri-1"]')).not.toBeNull();
+    expect(root.querySelector('label[for="jr-edit-tri-amber-tri-1"]')).not.toBeNull();
+
+    setInputValue(root, '[data-edit-tri="amber"]', "99");
+    await settle(card);
+    const editTriErr = root.querySelector("#jr-edit-tri-err-tri-1");
+    expect(editTriErr?.getAttribute("role")).toBe("alert");
+    expect(editAmber.getAttribute("aria-invalid")).toBe("true");
+    expect(editAmber.getAttribute("aria-describedby")).toBe("jr-edit-tri-err-tri-1");
+
+    setInputValue(root, '[data-edit-tri="amber"]', "25");
+    setInputValue(root, '[data-edit-tri="cloudy"]', "65");
+    await settle(card);
+    getForm(root, '[data-edit-entry-form="tri-1"]').requestSubmit();
+    await settle(card);
+
+    const updCalls = getWsServiceCalls(wsCalls, "update_journal_entry");
+    expect(updCalls).toHaveLength(1);
+    expect(updCalls[0]?.serviceData).toMatchObject({
+      trichome_clear_pct: 10,
+      trichome_cloudy_pct: 65,
+      trichome_amber_pct: 25,
+    });
+
+    // 4) Edit Run metadata drawer pre-fills and submits expected_harvest_day & harvest_slot_preference
+    getButton(root, '[data-toggle-edit-run="true"]').click();
+    await settle(card);
+    const dayInput = getInput(root, "#jr-meta-harvest-day");
+    const slotSelect = getSelect(root, "#jr-meta-harvest-slot");
+    expect(dayInput.value).toBe("64");
+    expect(slotSelect.value).toBe("end_of_dark_period");
+    setInputValue(root, "#jr-meta-harvest-day", "66");
+    setSelectValue(root, "#jr-meta-harvest-slot", "any_time");
+    await settle(card);
+    getButton(root, '[data-save-run-meta="true"]').click();
+    await settle(card);
+
+    const metaCalls = getWsServiceCalls(wsCalls, "update_run_metadata");
+    expect(metaCalls).toHaveLength(1);
+    expect(metaCalls[0]?.serviceData).toMatchObject({
+      expected_harvest_day: 66,
+      harvest_slot_preference: "any_time",
+    });
+  });
 });
 
 describe("Lit Journal unified composer, inline editor, and photos-only filter", () => {
-  const mountUnifiedJournal = async () => {
-    const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
-    let pushCb: ((payload: unknown) => void) | undefined;
-
-    const snapA = {
+  async function mountUnifiedJournal() {
+    const snapA: JournalSnapshotItem = makeJournalSnapshotItem({
       entry_id: "e-plain",
       captured_at: "2026-06-14T12:00:00+00:00",
       file_path: "snapshots/main_tent/run_002/day014_a.jpg",
@@ -1306,12 +1463,12 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
       phase_label: "Early Veg",
       phase_day: 8,
       slot_key: "noon",
-      source: "camera" as const,
+      source: "camera",
       canopy_temp_c: 24.5,
       canopy_rh_pct: 60,
       leaf_vpd_kpa: 1.05,
-    };
-    const snapB = {
+    });
+    const snapB: JournalSnapshotItem = makeJournalSnapshotItem({
       entry_id: "e-snap-b",
       captured_at: "2026-06-13T12:00:00+00:00",
       file_path: "snapshots/main_tent/run_002/day013_b.jpg",
@@ -1321,11 +1478,11 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
       phase_label: "Early Veg",
       phase_day: 7,
       slot_key: "noon",
-      source: "camera" as const,
+      source: "camera",
       canopy_temp_c: 24.0,
       canopy_rh_pct: 62,
       leaf_vpd_kpa: 1.0,
-    };
+    });
     const basePayload = makeJournalPayload({
       snapshots: [snapA, snapB],
       timeline: [
@@ -1365,632 +1522,764 @@ describe("Lit Journal unified composer, inline editor, and photos-only filter", 
       ],
     });
 
-    const hass: HomeAssistant = {
+    const mock = createMockHass<JournalPayload>({
       language: "en",
       states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-      connection: {
-        async subscribeMessage(cb) {
-          pushCb = cb as (payload: unknown) => void;
-          return () => {};
-        },
-      },
-      async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-        if (msg.type === "kraut_control/journal") return basePayload as T;
+      subscribe: "manual",
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return basePayload;
         if (msg.type === "call_service") {
-          serviceCalls.push({
-            service: String(msg.service),
-            data: (msg.service_data || {}) as Record<string, unknown>,
-          });
-          return { response: { entry: { snapshot_status: "none" } } } as T;
+          return { response: { entry: { snapshot_status: "none" } } };
         }
-        return {} as T;
+        return {};
       },
-    };
+    });
 
     const card = await mountCard(KrautControlJournalCard, {
       config: { growbox: "Main Tent", language: "en" },
-      hass: hass,
+      hass: mock.hass,
     });
-    pushCb!(basePayload);
+    mock.pushEvent(basePayload);
     await settle(card);
     return {
       card,
-      root: card.shadowRoot!,
+      root: requireRoot(card),
       snapA,
       snapB,
       basePayload,
-      serviceCalls,
-      push: (payload: unknown) => pushCb!(payload),
+      wsCalls: mock.wsCalls,
+      push: (payload: JournalPayload) => mock.pushEvent(payload),
     };
-  };
+  }
 
-  test("filters timeline with photos-only toggle and clears via filter chip", async () => {
+  it("filters timeline with photos-only toggle and clears via filter chip", async () => {
     const { card, root } = await mountUnifiedJournal();
-    try {
-      root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-      await settle(card);
-      const photosOnlyBtn = root.querySelector<HTMLButtonElement>(
-        '[data-toggle-photos-only="true"]',
-      );
-      assert.ok(photosOnlyBtn);
-      photosOnlyBtn!.click();
-      await settle(card);
-      assert.equal(root.querySelectorAll(".jr-item").length, 1);
-      assert.ok(root.querySelector('[data-entry-id="e-snap-b"]'));
-      root.querySelector<HTMLButtonElement>('[data-clear-photos-filter="true"]')!.click();
-      root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-      await settle(card);
-      assert.equal(root.querySelectorAll(".jr-item").length, 2);
-    } finally {
-      dismissFallbackToast();
-    }
+    getButton(root, '[data-toggle-search="true"]').click();
+    await settle(card);
+    const photosOnlyBtn = getButton(root, '[data-toggle-photos-only="true"]');
+    photosOnlyBtn.click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["e-snap-b"]);
+    getButton(root, '[data-clear-photos-filter="true"]').click();
+    getButton(root, '[data-toggle-search="true"]').click();
+    await settle(card);
+    expect(timelineEntryIds(root)).toEqual(["e-plain", "e-snap-b"]);
   });
 
-  test("composer manages custom tags, Markdown body, trichomes, and photo picker with push reconciliation", async () => {
-    const { card, root, snapA, snapB, basePayload, serviceCalls, push } =
-      await mountUnifiedJournal();
-    try {
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
-      await settle(card);
-      assert.equal(root.querySelector('[data-composer-custom-tag="true"]'), null);
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
-      await settle(card);
+  it("composer manages custom tags, Markdown body, trichomes, and photo picker with push reconciliation", async () => {
+    const { card, root, snapA, snapB, basePayload, wsCalls, push } = await mountUnifiedJournal();
+    getButton(root, '[data-toggle-composer="true"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-composer-custom-tag="true"]')).toBeNull();
+    getButton(root, '[data-toggle-composer-more-tags="true"]').click();
+    await settle(card);
 
-      const compCustomTag = root.querySelector<HTMLInputElement>(
-        '[data-composer-custom-tag="true"]',
-      )!;
-      compCustomTag.value = "ec-check";
-      compCustomTag.dispatchEvent(new Event("input"));
-      await settle(card);
-      compCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
-      await settle(card);
-      assert.ok(root.querySelector('[data-journal-tag="ec-check"]'));
-      // Remove custom tag pill by clicking it
-      root.querySelector<HTMLButtonElement>('[data-journal-tag="ec-check"]')!.click();
-      await settle(card);
-      assert.equal(root.querySelector('[data-journal-tag="ec-check"]'), null);
+    const compCustomTag = setInputValue(root, '[data-composer-custom-tag="true"]', "ec-check");
+    await settle(card);
+    compCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true }));
+    await settle(card);
+    expect(root.querySelector('[data-journal-tag="ec-check"]')).not.toBeNull();
+    // Remove custom tag pill by clicking it
+    getButton(root, '[data-journal-tag="ec-check"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-journal-tag="ec-check"]')).toBeNull();
 
-      // Type another custom tag via add button, leave an uncommitted tag in input for submit flush
-      compCustomTag.value = "runoff";
-      compCustomTag.dispatchEvent(new Event("input"));
-      await settle(card);
-      root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
-      await settle(card);
-      compCustomTag.value = "flush-tag";
-      compCustomTag.dispatchEvent(new Event("input"));
+    // Type another custom tag via add button, leave an uncommitted tag in input for submit flush
+    setInputValue(root, '[data-composer-custom-tag="true"]', "runoff");
+    await settle(card);
+    getButton(root, '[data-composer-add-tag="true"]').click();
+    await settle(card);
+    setInputValue(root, '[data-composer-custom-tag="true"]', "flush-tag");
 
-      // Toggle Markdown body & trichomes buttons directly
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer-body="true"]')!.click();
-      root.querySelector<HTMLButtonElement>('[data-toggle-composer-trichomes="true"]')!.click();
-      await settle(card);
-      const compBody = root.querySelector<HTMLTextAreaElement>('[data-composer-body="true"]')!;
-      compBody.value = "### Runoff\n- EC 1.4";
-      compBody.dispatchEvent(new Event("input"));
+    // Toggle Markdown body & trichomes buttons directly and verify aria-pressed
+    const bodyBtn = getButton(root, '[data-toggle-composer-body="true"]');
+    const triBtn = getButton(root, '[data-toggle-composer-trichomes="true"]');
+    expect(bodyBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(triBtn.getAttribute("aria-pressed")).toBe("false");
+    bodyBtn.click();
+    triBtn.click();
+    await settle(card);
+    expect(bodyBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(triBtn.getAttribute("aria-pressed")).toBe("true");
+    setTextareaValue(root, '[data-composer-body="true"]', "### Runoff\n- EC 1.4");
 
-      // Pick two photos, then remove one via chip remove button and toggle the other via push reconciliation
-      root.querySelector<HTMLButtonElement>('[data-toggle-photo-picker="true"]')!.click();
-      await settle(card);
-      root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapA.file_path}"]`)!.click();
-      root.querySelector<HTMLButtonElement>(`[data-pick-snapshot="${snapB.file_path}"]`)!.click();
-      await settle(card);
-      root
-        .querySelector<HTMLButtonElement>(`[data-remove-picked-photo="${snapA.file_path}"]`)!
-        .click();
-      await settle(card);
-      assert.equal(root.querySelectorAll("[data-picked-path]").length, 1);
+    // Pick two photos, then remove one via chip remove button and prune the other via push reconciliation
+    const pickerToggle = getButton(root, '[data-toggle-photo-picker="true"]');
+    expect(pickerToggle.getAttribute("aria-expanded")).toBe("false");
+    pickerToggle.click();
+    await settle(card);
+    expect(pickerToggle.getAttribute("aria-expanded")).toBe("true");
+    getButton(root, `[data-pick-snapshot="${snapA.file_path}"]`).click();
+    getButton(root, `[data-pick-snapshot="${snapB.file_path}"]`).click();
+    await settle(card);
+    getButton(root, `[data-remove-picked-photo="${snapA.file_path}"]`).click();
+    await settle(card);
+    expect(root.querySelectorAll("[data-picked-path]")).toHaveLength(1);
 
-      // Push removes snapB -> composer reconcile prunes selectedSnapshotPaths cleanly
-      push({ ...basePayload, snapshots: [snapA] });
-      await settle(card);
-      assert.equal(root.querySelectorAll("[data-picked-path]").length, 0);
-      push(basePayload);
-      await settle(card);
+    // Push removes snapB -> composer reconcile prunes selectedSnapshotPaths cleanly
+    push({ ...basePayload, snapshots: [snapA] });
+    await settle(card);
+    expect(root.querySelectorAll("[data-picked-path]")).toHaveLength(0);
+    push(basePayload);
+    await settle(card);
 
-      // Submit composer with body + trichomes + flushed custom tag (even with empty note text!)
-      root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
-      await settle(card);
-      const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-      assert.ok(addCall);
-      assert.deepEqual(addCall!.data.tags, ["note", "runoff", "flush-tag"]);
-      assert.equal(addCall!.data.body, "### Runoff\n- EC 1.4");
-      assert.equal(addCall!.data.trichome_cloudy_pct, 75);
-    } finally {
-      dismissFallbackToast();
-    }
+    // Submit composer with body + trichomes + flushed custom tag (even with empty note text!)
+    getForm(root, "form.jr-composer").requestSubmit();
+    await settle(card);
+    const addCalls = getWsServiceCalls(wsCalls, "add_journal_entry");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]?.serviceData).toMatchObject({
+      tags: ["note", "runoff", "flush-tag"],
+      body: "### Runoff\n- EC 1.4",
+      trichome_clear_pct: 10,
+      trichome_cloudy_pct: 75,
+      trichome_amber_pct: 15,
+    });
   });
 
-  test("inline editor manages custom tags, Markdown body, trichomes, and attached photos with push reconciliation", async () => {
-    const { card, root, snapA, snapB, basePayload, serviceCalls, push } =
-      await mountUnifiedJournal();
-    try {
-      await openEntryMenu(card, "e-plain");
-      root.querySelector<HTMLButtonElement>('[data-edit-entry="e-plain"]')!.click();
-      await settle(card);
+  it("inline editor manages custom tags, Markdown body, trichomes, and attached photos with push reconciliation", async () => {
+    const { card, root, snapA, snapB, basePayload, wsCalls, push } = await mountUnifiedJournal();
+    await openEntryMenu(card, "e-plain");
+    getButton(root, '[data-edit-entry="e-plain"]').click();
+    await settle(card);
 
-      // Remove existing custom tag pill "pheno-old"
-      root.querySelector<HTMLButtonElement>('[data-edit-tag="pheno-old"]')!.click();
-      await settle(card);
+    // Remove existing custom tag pill "pheno-old"
+    getButton(root, '[data-edit-tag="pheno-old"]').click();
+    await settle(card);
 
-      // Expand "+ More tags" in inline editor, add custom tag via comma + leave another uncommitted
-      root.querySelector<HTMLButtonElement>('[data-edit-more-tags="e-plain"]')!.click();
-      await settle(card);
-      const editCustomTag = root.querySelector<HTMLInputElement>(
-        '[data-edit-custom-tag="e-plain"]',
-      )!;
-      editCustomTag.value = "top-bud";
-      editCustomTag.dispatchEvent(new Event("input"));
-      await settle(card);
-      editCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: ",", cancelable: true }));
-      await settle(card);
-      editCustomTag.value = "extra-tag";
-      editCustomTag.dispatchEvent(new Event("input"));
+    // Expand "+ More tags" in inline editor, add custom tag via comma + leave another uncommitted
+    getButton(root, '[data-edit-more-tags="e-plain"]').click();
+    await settle(card);
+    const editCustomTag = setInputValue(root, '[data-edit-custom-tag="e-plain"]', "top-bud");
+    await settle(card);
+    editCustomTag.dispatchEvent(new KeyboardEvent("keydown", { key: ",", cancelable: true }));
+    await settle(card);
+    setInputValue(root, '[data-edit-custom-tag="e-plain"]', "extra-tag");
 
-      // Expand body and trichomes in inline editor
-      root.querySelector<HTMLButtonElement>('[data-edit-toggle-body="e-plain"]')!.click();
-      root.querySelector<HTMLButtonElement>('[data-edit-toggle-trichomes="e-plain"]')!.click();
-      await settle(card);
-      const editBody = root.querySelector<HTMLTextAreaElement>('[data-edit-body="e-plain"]')!;
-      editBody.value = "**Detailed** inline notes";
-      editBody.dispatchEvent(new Event("input"));
-      const editClear = root.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
-      const editCloudy = root.querySelector<HTMLInputElement>('[data-edit-tri="cloudy"]')!;
-      const editAmber = root.querySelector<HTMLInputElement>('[data-edit-tri="amber"]')!;
-      editClear.value = "20";
-      editClear.dispatchEvent(new Event("input"));
-      editCloudy.value = "70";
-      editCloudy.dispatchEvent(new Event("input"));
-      editAmber.value = "10";
-      editAmber.dispatchEvent(new Event("input"));
+    // Expand body and trichomes in inline editor
+    getButton(root, '[data-edit-toggle-body="e-plain"]').click();
+    getButton(root, '[data-edit-toggle-trichomes="e-plain"]').click();
+    await settle(card);
+    setTextareaValue(root, '[data-edit-body="e-plain"]', "**Detailed** inline notes");
+    setInputValue(root, '[data-edit-tri="clear"]', "20");
+    setInputValue(root, '[data-edit-tri="cloudy"]', "70");
+    setInputValue(root, '[data-edit-tri="amber"]', "10");
 
-      // Open inline edit photo picker, attach snapA & snapB, remove snapA, reconcile snapB removal, re-attach snapA
-      root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-plain"]')!.click();
-      await settle(card);
-      root
-        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
-        .click();
-      root
-        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapB.file_path}"]`)!
-        .click();
-      await settle(card);
-      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 2);
-      root
-        .querySelector<HTMLButtonElement>(`[data-edit-remove-photo="${snapA.file_path}"]`)!
-        .click();
-      await settle(card);
-      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 1);
+    // Open inline edit photo picker, attach snapA & snapB, remove snapA, reconcile snapB removal, re-attach snapA
+    getButton(root, '[data-edit-toggle-photos="e-plain"]').click();
+    await settle(card);
+    getButton(root, `[data-edit-pick-snapshot="${snapA.file_path}"]`).click();
+    getButton(root, `[data-edit-pick-snapshot="${snapB.file_path}"]`).click();
+    await settle(card);
+    expect(root.querySelectorAll("[data-edit-media-path]")).toHaveLength(2);
+    getButton(root, `[data-edit-remove-photo="${snapA.file_path}"]`).click();
+    await settle(card);
+    expect(root.querySelectorAll("[data-edit-media-path]")).toHaveLength(1);
 
-      // Push drops snapB -> inline editor reconcile drops orphaned snapB from draft
-      push({ ...basePayload, snapshots: [snapA] });
-      await settle(card);
-      assert.equal(root.querySelectorAll("[data-edit-media-path]").length, 0);
+    // Push drops snapB -> inline editor reconcile drops orphaned snapB from draft
+    push({ ...basePayload, snapshots: [snapA] });
+    await settle(card);
+    expect(root.querySelectorAll("[data-edit-media-path]")).toHaveLength(0);
 
-      // Attach snapA and save
-      root
-        .querySelector<HTMLButtonElement>(`[data-edit-pick-snapshot="${snapA.file_path}"]`)!
-        .click();
-      await settle(card);
-      root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-plain"]')!.requestSubmit();
-      await settle(card);
+    // Attach snapA and save
+    getButton(root, `[data-edit-pick-snapshot="${snapA.file_path}"]`).click();
+    await settle(card);
+    getForm(root, '[data-edit-entry-form="e-plain"]').requestSubmit();
+    await settle(card);
 
-      const updCall = serviceCalls.filter((c) => c.service === "update_journal_entry").at(-1);
-      assert.ok(updCall);
-      assert.deepEqual(updCall!.data.tags, ["note", "top-bud", "extra-tag"]);
-      assert.equal(updCall!.data.body, "**Detailed** inline notes");
-      assert.deepEqual(updCall!.data.snapshot_paths, [snapA.file_path]);
-      assert.equal(updCall!.data.trichome_clear_pct, 20);
-      assert.equal(updCall!.data.trichome_cloudy_pct, 70);
-      assert.equal(updCall!.data.trichome_amber_pct, 10);
-    } finally {
-      dismissFallbackToast();
-    }
+    const updCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(updCall?.serviceData).toMatchObject({
+      tags: ["note", "top-bud", "extra-tag"],
+      body: "**Detailed** inline notes",
+      snapshot_paths: [snapA.file_path],
+      trichome_clear_pct: 20,
+      trichome_cloudy_pct: 70,
+      trichome_amber_pct: 10,
+    });
   });
 });
 
-test("saveRunMetadata sends 'current' for active post-harvest run and run.run_id for archived run", async () => {
-  const metaRunIds: string[] = [];
-  const activeDryRun = {
-    ...makeJournalPayload().selected_run!,
-    run_id: "run-001",
-    selector: "current",
-    status: "active" as const,
-    active_phase: "drying",
-  };
-  const archivedRun = {
-    ...makeJournalPayload().selected_run!,
-    run_id: "run-001",
-    selector: "run-001",
-    status: "completed" as const,
-    active_phase: null,
-    finished_at: "2026-06-20T14:30:45+00:00",
-  };
+describe("Journal composer edge cases, validation limits, concurrency, and EN/DE ARIA", () => {
+  it("saveRunMetadata sends 'current' for active post-harvest run and run.run_id for archived run", async () => {
+    const baseRun = defaultSelectedRun(makeJournalPayload());
+    const activeDryRun: JournalRunSummary = {
+      ...baseRun,
+      run_id: "run-001",
+      selector: "current",
+      status: "active",
+      active_phase: "drying",
+    };
+    const archivedRun: JournalRunSummary = {
+      ...baseRun,
+      run_id: "run-001",
+      selector: "run-001",
+      status: "completed",
+      active_phase: null,
+      finished_at: "2026-06-20T14:30:45+00:00",
+    };
 
-  let activeSelected: typeof activeDryRun | typeof archivedRun = activeDryRun;
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") {
-        activeSelected = msg.run_id === "run-001" ? archivedRun : activeDryRun;
-        return {
-          ...makeJournalPayload(),
-          runs: [activeDryRun, archivedRun],
-          selected_run: activeSelected,
-        } as T;
-      }
-      if (msg.type === "call_service" && msg.service === "update_run_metadata") {
-        metaRunIds.push(String((msg.service_data as Record<string, unknown>).run_id));
-      }
-      return {} as T;
-    },
-  };
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") {
+          const selected = msg.run_id === "run-001" ? archivedRun : activeDryRun;
+          return makeJournalPayload({
+            runs: [activeDryRun, archivedRun],
+            selected_run: selected,
+          });
+        }
+        return {};
+      },
+    });
 
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    settle: false,
-  });
-  try {
-    card.hass = hass;
-    await settle(card);
-    const root = card.shadowRoot!;
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
 
     // 1) Save metadata while active Drying run (sharing run_id="run-001") is selected -> "current"
-    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    getButton(root, '[data-toggle-edit-run="true"]').click();
     await settle(card);
-    root
-      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
+    submitForm(root, '[data-edit-run-panel="true"]');
     await settle(card);
-    assert.deepEqual(metaRunIds, ["current"]);
+    expect(
+      getWsServiceCalls(wsCalls, "update_run_metadata").map((c) => c.serviceData.run_id),
+    ).toEqual(["current"]);
 
     // 2) Switch to archived run-001 and save metadata -> "run-001"
-    const runSelect = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
-    runSelect.value = "run-001";
-    runSelect.dispatchEvent(new Event("change"));
+    setSelectValue(root, "#jr-run-select", "run-001");
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    getButton(root, '[data-toggle-edit-run="true"]').click();
     await settle(card);
-    root
-      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
+    submitForm(root, '[data-edit-run-panel="true"]');
     await settle(card);
-    assert.deepEqual(metaRunIds, ["current", "run-001"]);
-  } finally {
-    dismissFallbackToast();
-  }
-});
+    expect(
+      getWsServiceCalls(wsCalls, "update_run_metadata").map((c) => c.serviceData.run_id),
+    ).toEqual(["current", "run-001"]);
+  });
 
-test("inline edit preserves untouched non-zero seconds, paginates >24 picker photos, and composer resets tags on submit", async () => {
-  const serviceCalls: Array<{ service: string; data: Record<string, unknown> }> = [];
-  const thirtySnaps = Array.from({ length: 30 }, (_, idx) => ({
-    entry_id: idx === 0 ? "e-sec" : `snap-${idx}`,
-    captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:42+00:00`,
-    file_path: `snapshots/main_tent/run_002/p${String(idx + 1).padStart(2, "0")}.jpg`,
-    image_url: `/api/kraut_control/snapshots/entry-1/p${String(idx + 1).padStart(2, "0")}.jpg`,
-    run_day: idx + 1,
-    phase: "early_veg",
-    phase_label: "Early Veg",
-    phase_day: idx + 1,
-    slot_key: "noon",
-    source: "camera" as const,
-    canopy_temp_c: 24.5,
-    canopy_rh_pct: 60,
-    leaf_vpd_kpa: 1.05,
-  }));
-  const payload = makeJournalPayload({
-    snapshots: thirtySnaps,
-    timeline: [
-      makeTimelineItem({
-        id: "j-sec",
-        entry_id: "e-sec",
-        timestamp_utc: "2026-06-14T12:00:42+00:00",
-        text: "Original note with seconds",
-        tags: ["note"],
-        tag_labels: ["Note"],
+  it("preserves untouched non-zero seconds, paginates >24 picker photos, and resets composer tags on submit", async () => {
+    const thirtySnaps: JournalSnapshotItem[] = Array.from({ length: 30 }, (_, idx) =>
+      makeJournalSnapshotItem({
+        entry_id: idx === 0 ? "e-sec" : `snap-${idx}`,
+        captured_at: `2026-06-${String(1 + (idx % 28)).padStart(2, "0")}T12:00:42+00:00`,
+        file_path: `snapshots/main_tent/run_002/p${String(idx + 1).padStart(2, "0")}.jpg`,
+        image_url: `/api/kraut_control/snapshots/entry-1/p${String(idx + 1).padStart(2, "0")}.jpg`,
+        run_day: idx + 1,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        phase_day: idx + 1,
+        slot_key: "noon",
+        source: "camera",
+        canopy_temp_c: 24.5,
+        canopy_rh_pct: 60,
+        leaf_vpd_kpa: 1.05,
       }),
-    ],
-  });
+    );
+    const payload = makeJournalPayload({
+      snapshots: thirtySnaps,
+      timeline: [
+        makeTimelineItem({
+          id: "j-sec",
+          entry_id: "e-sec",
+          timestamp_utc: "2026-06-14T12:00:42+00:00",
+          text: "Original note with seconds",
+          tags: ["note"],
+          tag_labels: ["Note"],
+        }),
+      ],
+    });
 
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    async callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") return payload as T;
-      if (msg.type === "call_service") {
-        serviceCalls.push({
-          service: String(msg.service),
-          data: (msg.service_data || {}) as Record<string, unknown>,
-        });
-        return { response: { entry: { entry_id: "new-1", snapshot_status: "none" } } } as T;
-      }
-      return {} as T;
-    },
-  };
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return payload;
+        if (msg.type === "call_service") {
+          return { response: { entry: { entry_id: "new-1", snapshot_status: "none" } } };
+        }
+        return {};
+      },
+    });
 
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent", language: "en" },
-    hass: hass,
-  });
-  const root = card.shadowRoot!;
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass,
+    });
+    const root = requireRoot(card);
 
-  try {
     // 1) Inline edit text-only save omits timestamp (preserving :42s and live climate)
     await openEntryMenu(card, "e-sec");
-    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
+    getButton(root, '[data-edit-entry="e-sec"]').click();
     await settle(card);
-    const editText = root.querySelector<HTMLTextAreaElement>('[data-edit-text="e-sec"]')!;
-    editText.value = "Fixed typo only";
-    editText.dispatchEvent(new Event("input"));
+    setTextareaValue(root, '[data-edit-text="e-sec"]', "Fixed typo only");
 
     // 2) Inline edit photo picker initially slices 24 and expands via .jr-picker-more
-    root.querySelector<HTMLButtonElement>('[data-edit-toggle-photos="e-sec"]')!.click();
+    getButton(root, '[data-edit-toggle-photos="e-sec"]').click();
     await settle(card);
-    assert.equal(root.querySelectorAll("[data-edit-pick-snapshot]").length, 24);
-    const loadMoreBtn = root.querySelector<HTMLButtonElement>(
-      '[data-edit-picker-load-more="e-sec"]',
-    );
-    assert.ok(loadMoreBtn);
-    assert.ok((root.querySelector(".jr-picker-more")?.textContent || "").includes("24"));
-    assert.ok((root.querySelector(".jr-picker-more")?.textContent || "").includes("30"));
-    loadMoreBtn!.click();
+    expect(root.querySelectorAll("[data-edit-pick-snapshot]")).toHaveLength(24);
+    const loadMoreBtn = getButton(root, '[data-edit-picker-load-more="e-sec"]');
+    expect(root.querySelector(".jr-picker-more")?.textContent).toContain("Showing 24 of 30");
+    loadMoreBtn.click();
     await settle(card);
-    assert.equal(root.querySelectorAll("[data-edit-pick-snapshot]").length, 30);
-    assert.equal(root.querySelector('[data-edit-picker-load-more="e-sec"]'), null);
+    expect(root.querySelectorAll("[data-edit-pick-snapshot]")).toHaveLength(30);
+    expect(root.querySelector('[data-edit-picker-load-more="e-sec"]')).toBeNull();
 
-    root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-sec"]')!.requestSubmit();
+    getForm(root, '[data-edit-entry-form="e-sec"]').requestSubmit();
     await settle(card);
-    const editNoTs = serviceCalls.at(-1);
-    assert.equal(editNoTs?.service, "update_journal_entry");
-    assert.equal(editNoTs?.data.text, "Fixed typo only");
-    assert.equal("timestamp" in (editNoTs?.data || {}), false);
+    const editNoTs = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(editNoTs?.serviceData.text).toBe("Fixed typo only");
+    expect("timestamp" in (editNoTs?.serviceData ?? {})).toBe(false);
 
     // 3) Explicitly editing the datetime-local input DOES send timestamp
     await openEntryMenu(card, "e-sec");
-    root.querySelector<HTMLButtonElement>('[data-edit-entry="e-sec"]')!.click();
+    getButton(root, '[data-edit-entry="e-sec"]').click();
     await settle(card);
-    const editTs = root.querySelector<HTMLInputElement>('[data-edit-ts="e-sec"]')!;
-    editTs.value = "2026-06-14T15:30";
-    editTs.dispatchEvent(new Event("input"));
+    setInputValue(root, '[data-edit-ts="e-sec"]', "2026-06-14T15:30");
     await settle(card);
-    root.querySelector<HTMLFormElement>('[data-edit-entry-form="e-sec"]')!.requestSubmit();
+    getForm(root, '[data-edit-entry-form="e-sec"]').requestSubmit();
     await settle(card);
-    const editWithTs = serviceCalls.at(-1);
-    assert.equal(editWithTs?.service, "update_journal_entry");
-    assert.equal(typeof editWithTs?.data.timestamp, "string");
+    const editWithTs = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(editWithTs?.serviceData.timestamp).toMatch(/^2026-06-14T\d{2}:\d{2}:\d{2}/);
 
-    // 4) Composer resets tags back to ["note"] after submitEntry()
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    // 4) Composer photo picker also paginates 24 -> 30, and composer resets tags back to ["note"] after submit
+    getButton(root, '[data-toggle-composer="true"]').click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-journal-tag="note"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-journal-tag="training"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer-more-tags="true"]')!.click();
+    getButton(root, '[data-toggle-photo-picker="true"]').click();
     await settle(card);
-    const customTagIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
-    customTagIn.value = "flush-test";
-    customTagIn.dispatchEvent(new Event("input"));
-    const noteIn = root.querySelector<HTMLTextAreaElement>("#jr-note-input")!;
-    noteIn.value = "Entry with custom tags";
-    noteIn.dispatchEvent(new Event("input"));
+    expect(root.querySelectorAll("[data-pick-snapshot]")).toHaveLength(24);
+    getButton(root, '[data-picker-load-more="true"]').click();
     await settle(card);
-    root.querySelector<HTMLFormElement>("form.jr-composer")!.requestSubmit();
+    expect(root.querySelectorAll("[data-pick-snapshot]")).toHaveLength(30);
+    getButton(root, '[data-toggle-photo-picker="true"]').click();
     await settle(card);
-    const addCall = serviceCalls.find((c) => c.service === "add_journal_entry");
-    assert.deepEqual(addCall?.data.tags, ["training", "flush-test"]);
+
+    getButton(root, '[data-journal-tag="note"]').click();
+    getButton(root, '[data-journal-tag="training"]').click();
+    getButton(root, '[data-toggle-composer-more-tags="true"]').click();
+    await settle(card);
+    setInputValue(root, '[data-composer-custom-tag="true"]', "flush-test");
+    setTextareaValue(root, "#jr-note-input", "Entry with custom tags");
+    await settle(card);
+    getForm(root, "form.jr-composer").requestSubmit();
+    await settle(card);
+    const addCall = getWsServiceCalls(wsCalls, "add_journal_entry").at(-1);
+    expect(addCall?.serviceData.tags).toEqual(["training", "flush-test"]);
 
     // Re-opening composer shows only default "note" selected, no stale "training" or "flush-test"
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    getButton(root, '[data-toggle-composer="true"]').click();
     await settle(card);
-    assert.equal(
-      root.querySelector('[data-journal-tag="note"]')?.getAttribute("aria-pressed"),
-      "true",
-    );
-    assert.equal(
-      root.querySelector('[data-journal-tag="training"]')?.getAttribute("aria-pressed"),
+    expect(getButton(root, '[data-journal-tag="note"]').getAttribute("aria-pressed")).toBe("true");
+    expect(getButton(root, '[data-journal-tag="training"]').getAttribute("aria-pressed")).toBe(
       "false",
     );
-    assert.equal(root.querySelector('[data-journal-tag="flush-test"]'), null);
-  } finally {
-    dismissFallbackToast();
-  }
-});
-
-test("ComposerController resets busy flags on run switch, guards stale finally via actionGen, and interlocks mutations on updatingEntry", async () => {
-  const pendingResolvers: Array<() => void> = [];
-  const serviceCalls: string[] = [];
-  const basePayload = makeJournalPayload();
-  const archivedPayload = makeJournalPayload({ selected_run: basePayload.runs[1] });
-
-  const hass: HomeAssistant = {
-    language: "en",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    callWS<T = unknown>(msg: Record<string, unknown>): Promise<T> {
-      if (msg.type === "kraut_control/journal") {
-        return Promise.resolve((msg.run_id === "run-001" ? archivedPayload : basePayload) as T);
-      }
-      if (msg.type === "call_service") {
-        serviceCalls.push(String(msg.service));
-        return new Promise<T>((resolve) => {
-          pendingResolvers.push(() => resolve({ response: { entry: { entry_id: "x" } } } as T));
-        });
-      }
-      return Promise.resolve({} as T);
-    },
-  };
-
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
+    expect(root.querySelector('[data-journal-tag="flush-test"]')).toBeNull();
   });
-  const root = card.shadowRoot!;
 
-  try {
+  it("resets busy flags on run switch, guards stale finally via actionGen, and interlocks mutations on updatingEntry", async () => {
+    const pendingResolvers: Array<() => void> = [];
+    activeTestCleanups.add(() => {
+      while (pendingResolvers.length > 0) {
+        pendingResolvers.shift()?.();
+      }
+    });
+
+    const basePayload = makeJournalPayload();
+    const archivedPayload = makeJournalPayload({
+      selected_run: requireDefined(basePayload.runs[1], "archived run"),
+    });
+
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") {
+          return msg.run_id === "run-001" ? archivedPayload : basePayload;
+        }
+        if (msg.type === "call_service") {
+          return new Promise((resolve) => {
+            pendingResolvers.push(() => resolve({ response: { entry: { entry_id: "x" } } }));
+          });
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+
     // 1) Start savingRun on active run, then switch run mid-flight -> busy flag resets immediately
-    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    getButton(root, '[data-toggle-edit-run="true"]').click();
     await settle(card);
-    root
-      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
+    submitForm(root, '[data-edit-run-panel="true"]');
     await settle(card);
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
-      true,
-    );
+    expect(getForm(root, '[data-edit-run-panel="true"]').getAttribute("aria-busy")).toBe("true");
+    expect(getButton(root, '[data-save-run-meta="true"]').disabled).toBe(true);
 
-    const runSelect = root.querySelector<HTMLSelectElement>("#jr-run-select")!;
-    runSelect.value = "run-001";
-    runSelect.dispatchEvent(new Event("change"));
+    setSelectValue(root, "#jr-run-select", "run-001");
     await settle(card);
 
     // On archived run, Edit Run save button is NOT stuck disabled; start a 2nd save
-    root.querySelector<HTMLButtonElement>('[data-toggle-edit-run="true"]')!.click();
+    getButton(root, '[data-toggle-edit-run="true"]').click();
     await settle(card);
-    const saveMetaBtn2 = root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')!;
-    assert.equal(saveMetaBtn2.disabled, false);
-    root
-      .querySelector<HTMLFormElement>('[data-edit-run-panel="true"]')!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(getButton(root, '[data-save-run-meta="true"]').disabled).toBe(false);
+    submitForm(root, '[data-edit-run-panel="true"]');
     await settle(card);
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
-      true,
-    );
+    expect(getButton(root, '[data-save-run-meta="true"]').disabled).toBe(true);
 
-    // Resolving stale request #1 must NOT clear request #2's savingRun busy flag!
-    pendingResolvers.shift()!();
+    // Resolving stale request #1 must NOT clear request #2's savingRun busy flag
+    requireDefined(pendingResolvers.shift(), "stale save resolver #1")();
     await settle(card);
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-save-run-meta="true"]')?.disabled,
-      true,
-    );
-    // Resolving request #2 clears savingRun cleanly
-    pendingResolvers.shift()!();
+    expect(getButton(root, '[data-save-run-meta="true"]').disabled).toBe(true);
+    // Resolving request #2 clears savingRun cleanly and closes the panel
+    requireDefined(pendingResolvers.shift(), "active save resolver #2")();
     await settle(card);
-    assert.equal(root.querySelector('[data-edit-run-panel="true"]'), null);
+    expect(root.querySelector('[data-edit-run-panel="true"]')).toBeNull();
 
     // 2) Interlock: while star toggle (updatingEntry) is in flight, confirm-delete buttons are disabled
     //    and deleteEntry / Escape cancel are blocked
     await openEntryMenu(card, "abc");
-    root.querySelector<HTMLButtonElement>('[data-delete-entry="abc"]')!.click();
+    getButton(root, '[data-delete-entry="abc"]').click();
     await settle(card);
     await openEntryMenu(card, "abc");
-    root.querySelector<HTMLButtonElement>('[data-star-entry="abc"]')!.click();
+    getButton(root, '[data-star-entry="abc"]').click();
     await settle(card);
-    const confirmYes = root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')!;
-    const confirmCancel = root.querySelector<HTMLButtonElement>(
-      '[data-confirm-entry-cancel="abc"]',
-    )!;
-    assert.equal(confirmYes.disabled, true);
-    assert.equal(confirmCancel.disabled, true);
+    expect(getButton(root, '[data-confirm-entry-yes="abc"]').disabled).toBe(true);
+    expect(getButton(root, '[data-confirm-entry-cancel="abc"]').disabled).toBe(true);
     // Escape is ignored while updatingEntry is busy
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     await settle(card);
-    assert.ok(root.querySelector('[data-confirm-delete-entry="abc"]'));
-    // Resolve star toggle -> buttons unlock cleanly
-    pendingResolvers.shift()!();
+    expect(root.querySelector('[data-confirm-delete-entry="abc"]')).not.toBeNull();
+    // Resolve star toggle -> buttons unlock cleanly without emitting any delete call
+    requireDefined(pendingResolvers.shift(), "star resolver")();
     await settle(card);
-    assert.equal(
-      root.querySelector<HTMLButtonElement>('[data-confirm-entry-yes="abc"]')?.disabled,
-      false,
+    expect(getButton(root, '[data-confirm-entry-yes="abc"]').disabled).toBe(false);
+    expect(getWsServiceCalls(wsCalls, "delete_journal_entry")).toHaveLength(0);
+  });
+
+  it("enforces MAX_JOURNAL_TAGS, MAX_JOURNAL_SNAPSHOT_PATHS, capture/picker mutual exclusion, and trichome clearing", async () => {
+    const tenSnaps: JournalSnapshotItem[] = Array.from({ length: 10 }, (_, idx) =>
+      makeJournalSnapshotItem({
+        entry_id: `snap-${idx}`,
+        captured_at: `2026-06-${String(idx + 1).padStart(2, "0")}T12:00:00+00:00`,
+        file_path: `snapshots/main_tent/run_002/p${idx + 1}.jpg`,
+        image_url: `/api/kraut_control/snapshots/entry-1/p${idx + 1}.jpg`,
+        run_day: idx + 1,
+      }),
     );
-    assert.equal(serviceCalls.filter((s) => s === "delete_journal_entry").length, 0);
-  } finally {
-    while (pendingResolvers.length) pendingResolvers.shift()!();
-    dismissFallbackToast();
-  }
-});
+    const payload = makeJournalPayload({
+      snapshots: tenSnaps,
+      timeline: [
+        makeTimelineItem({
+          id: "journal-tri-clear",
+          entry_id: "tri-clear",
+          text: "Had trichomes earlier",
+          tags: ["trichome_check"],
+          tag_labels: ["Trichome Check"],
+          primary_tag: "trichome_check",
+          trichome_reading: { clear_pct: 15, cloudy_pct: 70, amber_pct: 15 },
+        }),
+      ],
+    });
 
-test("inline edit controls expose aria-expanded, custom tags use remove_tag_btn labels, and search placeholder mentions tags", async () => {
-  const payload = makeJournalPayload({
-    timeline: [
-      {
-        id: "e-a11y",
-        entry_id: "e-a11y",
-        timestamp_utc: "2026-06-14T10:00:00+00:00",
-        run_day: 14,
-        phase: "veg",
-        phase_label: "Vegetative",
-        phase_day: 14,
-        tags: ["note", "custom-pheno"],
-        tag_labels: ["Note", "custom-pheno"],
-        primary_tag: "note",
-        primary_icon: "mdi:note-text-outline",
-        text: "A11y check entry",
-        starred: false,
-        canopy_temp_c: null,
-        canopy_rh_pct: null,
-        leaf_vpd_kpa: null,
-        media: [],
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return payload;
+        return { response: { entry: { entry_id: "e-cap", snapshot_status: "none" } } };
       },
-    ],
-  });
-  const { hass } = createMockHass({
-    language: "de",
-    states: { "sensor.main_tent_controller_status": { state: "optimal" } },
-    payload,
+    });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass,
+    });
+    const root = requireRoot(card);
+
+    // 1) Tag cap (MAX_JOURNAL_TAGS = 8): deduplicates case-insensitively, disables unselected presets at cap
+    getButton(root, '[data-toggle-composer="true"]').click();
+    await settle(card);
+    getButton(root, '[data-toggle-composer-more-tags="true"]').click();
+    await settle(card);
+
+    // "note" is already selected; adding "NOTE" (duplicate) must not consume another slot
+    setInputValue(root, '[data-composer-custom-tag="true"]', "NOTE");
+    await settle(card);
+    getButton(root, '[data-composer-add-tag="true"]').click();
+    await settle(card);
+
+    for (let i = 1; i <= MAX_JOURNAL_TAGS - 1; i += 1) {
+      setInputValue(root, '[data-composer-custom-tag="true"]', `tag-${i}`);
+      await settle(card);
+      getButton(root, '[data-composer-add-tag="true"]').click();
+      await settle(card);
+    }
+    // Custom tag input hides at cap and unselected preset pills disable
+    expect(root.querySelector('[data-composer-custom-tag="true"]')).toBeNull();
+    expect(getButton(root, '[data-journal-tag="training"]').disabled).toBe(true);
+    // Removing one custom tag restores the custom tag input and re-enables unselected presets
+    getButton(root, '[data-journal-tag="tag-1"]').click();
+    await settle(card);
+    expect(root.querySelector('[data-composer-custom-tag="true"]')).not.toBeNull();
+    expect(getButton(root, '[data-journal-tag="training"]').disabled).toBe(false);
+
+    // 2) Live photo capture <-> photo picker mutual exclusion & MAX_JOURNAL_SNAPSHOT_PATHS cap
+    const liveBtn = getButton(root, '[data-photo-mode="capture"]');
+    liveBtn.click();
+    await settle(card);
+    expect(liveBtn.getAttribute("aria-pressed")).toBe("true");
+
+    getButton(root, '[data-toggle-photo-picker="true"]').click();
+    await settle(card);
+    for (let i = 0; i < MAX_JOURNAL_SNAPSHOT_PATHS; i += 1) {
+      getButton(root, `[data-pick-snapshot="${tenSnaps[i].file_path}"]`).click();
+      await settle(card);
+    }
+    // Picking snapshots clears live photo mode, caps at 8, disables 9th tile, and updates polite hint
+    expect(liveBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(root.querySelectorAll("[data-picked-path]")).toHaveLength(MAX_JOURNAL_SNAPSHOT_PATHS);
+    expect(getButton(root, `[data-pick-snapshot="${tenSnaps[8].file_path}"]`).disabled).toBe(true);
+    const photoHint = root.querySelector("#jr-composer-photo-hint");
+    expect(photoHint?.getAttribute("aria-live")).toBe("polite");
+    expect(photoHint?.textContent).toContain(
+      `Maximum ${MAX_JOURNAL_SNAPSHOT_PATHS} photos attached`,
+    );
+
+    // Switching back to live photo capture clears picked photos and closes picker
+    liveBtn.click();
+    await settle(card);
+    expect(liveBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelectorAll("[data-picked-path]")).toHaveLength(0);
+    expect(root.querySelector('[data-photo-picker="true"]')).toBeNull();
+
+    // 3) Inline edit clearing all 3 trichome fields sends explicit null values
+    await openEntryMenu(card, "tri-clear");
+    getButton(root, '[data-edit-entry="tri-clear"]').click();
+    await settle(card);
+    setInputValue(root, '[data-edit-tri="clear"]', "");
+    setInputValue(root, '[data-edit-tri="cloudy"]', "");
+    setInputValue(root, '[data-edit-tri="amber"]', "");
+    await settle(card);
+    getForm(root, '[data-edit-entry-form="tri-clear"]').requestSubmit();
+    await settle(card);
+
+    const clearTriCall = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(clearTriCall?.serviceData).toMatchObject({
+      entry_id: "tri-clear",
+      trichome_clear_pct: null,
+      trichome_cloudy_pct: null,
+      trichome_amber_pct: null,
+    });
   });
 
-  const card = await mountCard(KrautControlJournalCard, {
-    config: { growbox: "Main Tent" },
-    hass: hass,
-  });
-  const root = card.shadowRoot!;
+  it("preserves uploaded media attached to an entry during inline edit across WS pushes without timelapse toggles", async () => {
+    const camSnap = makeJournalSnapshotItem({
+      entry_id: "e-mixed",
+      file_path: "snapshots/main_tent/run_002/cam01.jpg",
+      image_url: "/api/kraut_control/snapshots/entry-1/cam01.jpg",
+      source: "camera",
+    });
+    const uploadPath = "uploads/main_tent/run_002/phone_macro.jpg";
+    const basePayload = makeJournalPayload({
+      snapshots: [camSnap],
+      timeline: [
+        makeTimelineItem({
+          id: "journal-mixed",
+          entry_id: "e-mixed",
+          text: "Macro phone upload + camera snap",
+          tags: ["note"],
+          tag_labels: ["Note"],
+          media: [
+            makeMediaItem({
+              file_path: camSnap.file_path,
+              image_url: camSnap.image_url,
+              source: "camera",
+            }),
+            makeMediaItem({
+              file_path: uploadPath,
+              image_url: "/api/kraut_control/snapshots/entry-1/phone_macro.jpg",
+              source: "upload",
+            }),
+          ],
+        }),
+      ],
+    });
 
-  try {
+    const mock = createMockHass<JournalPayload>({
+      language: "en",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      subscribe: "manual",
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return basePayload;
+        return {};
+      },
+    });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: mock.hass,
+    });
+    mock.pushEvent(basePayload);
+    await settle(card);
+    const root = requireRoot(card);
+
+    await openEntryMenu(card, "e-mixed");
+    getButton(root, '[data-edit-entry="e-mixed"]').click();
+    await settle(card);
+
+    // Camera media gets a timelapse toggle; uploaded media does NOT
+    expect(root.querySelectorAll("[data-edit-media-path]")).toHaveLength(2);
+    expect(
+      root.querySelector(`[data-edit-toggle-timelapse="${camSnap.file_path}"]`),
+    ).not.toBeNull();
+    expect(root.querySelector(`[data-edit-toggle-timelapse="${uploadPath}"]`)).toBeNull();
+
+    // Even if a push refreshes snapshots (which only contain camera snaps), uploaded media stays attached
+    mock.pushEvent({ ...basePayload, snapshots: [camSnap] });
+    await settle(card);
+    expect(root.querySelector(`[data-edit-media-path="${uploadPath}"]`)).not.toBeNull();
+
+    getForm(root, '[data-edit-entry-form="e-mixed"]').requestSubmit();
+    await settle(card);
+    const updCall = getWsServiceCalls(mock.wsCalls, "update_journal_entry").at(-1);
+    expect(updCall?.serviceData.snapshot_paths).toEqual([camSnap.file_path, uploadPath]);
+  });
+
+  it("renders German (DE) composer, dark guard, trichome validation, edit-run labels, and ARIA attributes", async () => {
+    const base = makeJournalPayload();
+    const payload = makeJournalPayload({
+      is_lights_on: false,
+      dark_period_light_leak_guard: true,
+      can_capture_snapshot_now: false,
+      preset_tags: [
+        ...(base.preset_tags ?? []),
+        { id: "trichome_check", label: "Trichom-Check", icon: "mdi:magnify" },
+      ],
+      timeline: [
+        makeTimelineItem({
+          id: "e-a11y",
+          entry_id: "e-a11y",
+          timestamp_utc: "2026-06-14T10:00:00+00:00",
+          run_day: 14,
+          phase: "veg",
+          phase_label: "Vegetative",
+          phase_day: 14,
+          tags: ["note", "custom-pheno"],
+          tag_labels: ["Notiz", "custom-pheno"],
+          primary_tag: "note",
+          primary_icon: "mdi:note-text-outline",
+          text: "A11y check entry",
+          starred: false,
+          canopy_temp_c: null,
+          canopy_rh_pct: null,
+          leaf_vpd_kpa: null,
+          media: [],
+        }),
+      ],
+    });
+    const { hass } = createMockHass({
+      language: "de",
+      states: { "sensor.main_tent_controller_status": { state: "optimal" } },
+      payload,
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+
     // Search placeholder includes Tags in German
-    root.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
+    getButton(root, '[data-toggle-search="true"]').click();
     await settle(card);
-    const searchInput = root.querySelector<HTMLInputElement>('[data-journal-search="true"]')!;
-    assert.ok(searchInput.placeholder.includes("Tags"));
+    expect(getInput(root, '[data-journal-search="true"]').placeholder).toContain("Tags");
 
-    // Custom tag pill in composer exposes remove_tag_btn as aria-label and title
-    root.querySelector<HTMLButtonElement>('[data-toggle-composer="true"]')!.click();
+    // Composer ARIA + German labels, dark guard, custom tag remove_tag_btn, and trichome NBSP formatting
+    getButton(root, '[data-toggle-composer="true"]').click();
     await settle(card);
-    const moreTagsBtn = root.querySelector<HTMLButtonElement>(
-      '[data-toggle-composer-more-tags="true"]',
-    )!;
-    assert.equal(moreTagsBtn.getAttribute("aria-expanded"), "false");
+    const composerForm = getForm(root, "form.jr-composer");
+    expect(composerForm.getAttribute("aria-labelledby")).toBe("jr-composer-title");
+    expect(root.querySelector("#jr-composer-title")?.textContent).toContain("Neuer Eintrag");
+    expect(root.querySelector('[data-dark-guard="true"]')?.textContent).toContain(
+      "Blüte-Dunkelphase – Live-Kamera-Foto blockiert",
+    );
+    expect(getButton(root, '[data-toggle-backdate="true"]').textContent).toContain("Rückdatieren");
+
+    const moreTagsBtn = getButton(root, '[data-toggle-composer-more-tags="true"]');
+    expect(moreTagsBtn.getAttribute("aria-expanded")).toBe("false");
     moreTagsBtn.click();
     await settle(card);
-    assert.equal(moreTagsBtn.getAttribute("aria-expanded"), "true");
-    const customIn = root.querySelector<HTMLInputElement>('[data-composer-custom-tag="true"]')!;
-    customIn.value = "eigener-tag";
-    customIn.dispatchEvent(new Event("input"));
+    expect(moreTagsBtn.getAttribute("aria-expanded")).toBe("true");
+
+    setInputValue(root, '[data-composer-custom-tag="true"]', "eigener-tag");
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-composer-add-tag="true"]')!.click();
+    getButton(root, '[data-composer-add-tag="true"]').click();
     await settle(card);
-    const composerCustomBtn = root.querySelector<HTMLButtonElement>(
-      '[data-journal-tag="eigener-tag"]',
-    )!;
-    assert.equal(composerCustomBtn.getAttribute("aria-label"), "Tag entfernen: eigener-tag");
-    assert.equal(composerCustomBtn.getAttribute("title"), "Tag entfernen: eigener-tag");
+    const composerCustomBtn = getButton(root, '[data-journal-tag="eigener-tag"]');
+    expect(composerCustomBtn.getAttribute("aria-label")).toBe("Tag entfernen: eigener-tag");
+    expect(composerCustomBtn.getAttribute("title")).toBe("Tag entfernen: eigener-tag");
+
+    // German trichome labels, NBSP sum label, and role="alert" sum error
+    getButton(root, '[data-toggle-composer-trichomes="true"]').click();
+    await settle(card);
+    expect(root.querySelector('label[for="jr-tri-clear"]')?.textContent).toBe("Klar (%)");
+    expect(root.querySelector('label[for="jr-tri-cloudy"]')?.textContent).toBe("Milchig (%)");
+    expect(root.querySelector('label[for="jr-tri-amber"]')?.textContent).toBe("Bernstein (%)");
+    expect(root.querySelector("#jr-composer-tri-sum")?.textContent).toBe("Summe: 100\u00a0%");
+    setInputValue(root, '[data-composer-tri="amber"]', "5");
+    await settle(card);
+    const deTriErr = root.querySelector('[data-composer-tri-err="true"]');
+    expect(deTriErr?.getAttribute("role")).toBe("alert");
+    expect(deTriErr?.textContent).toBe(
+      "Klar + Milchig + Bernstein müssen zusammen 100\u00a0% ergeben.",
+    );
+
+    // Edit Run panel ARIA and German labels
+    getButton(root, '[data-toggle-edit-run="true"]').click();
+    await settle(card);
+    const editRunForm = getForm(root, '[data-edit-run-panel="true"]');
+    expect(editRunForm.getAttribute("aria-labelledby")).toBe("jr-edit-run-title");
+    expect(root.querySelector("#jr-edit-run-title")?.textContent).toContain("Durchgang bearbeiten");
+    expect(
+      root.querySelector('#jr-meta-genetics option[value="photoperiod"]')?.textContent?.trim(),
+    ).toBe("Photoperiodisch");
+    expect(
+      root
+        .querySelector('#jr-meta-harvest-slot option[value="end_of_dark_period"]')
+        ?.textContent?.trim(),
+    ).toBe("Ende der Dunkelphase (Hinweis)");
 
     // Inline editor toggle item inside overflow menu & photo picker toggle expose aria-expanded
     await openEntryMenu(card, "e-a11y");
-    const editBtn = root.querySelector<HTMLButtonElement>('[data-edit-entry="e-a11y"]')!;
-    assert.equal(editBtn.getAttribute("aria-expanded"), "false");
+    const editBtn = getButton(root, '[data-edit-entry="e-a11y"]');
+    expect(editBtn.getAttribute("aria-expanded")).toBe("false");
     editBtn.click();
     await settle(card);
     await openEntryMenu(card, "e-a11y");
-    assert.equal(
-      root
-        .querySelector<HTMLButtonElement>('[data-edit-entry="e-a11y"]')
-        ?.getAttribute("aria-expanded"),
+    expect(getButton(root, '[data-edit-entry="e-a11y"]').getAttribute("aria-expanded")).toBe(
       "true",
     );
     document.body.click();
     await settle(card);
 
-    const editCustomBtn = root.querySelector<HTMLButtonElement>('[data-edit-tag="custom-pheno"]')!;
-    assert.equal(editCustomBtn.getAttribute("aria-label"), "Tag entfernen: custom-pheno");
-    assert.equal(editCustomBtn.getAttribute("title"), "Tag entfernen: custom-pheno");
+    const editCustomBtn = getButton(root, '[data-edit-tag="custom-pheno"]');
+    expect(editCustomBtn.getAttribute("aria-label")).toBe("Tag entfernen: custom-pheno");
+    expect(editCustomBtn.getAttribute("title")).toBe("Tag entfernen: custom-pheno");
 
-    const editPhotosBtn = root.querySelector<HTMLButtonElement>(
-      '[data-edit-toggle-photos="e-a11y"]',
-    )!;
-    assert.equal(editPhotosBtn.getAttribute("aria-expanded"), "false");
+    const editPhotosBtn = getButton(root, '[data-edit-toggle-photos="e-a11y"]');
+    expect(editPhotosBtn.getAttribute("aria-expanded")).toBe("false");
     editPhotosBtn.click();
     await settle(card);
-    assert.equal(editPhotosBtn.getAttribute("aria-expanded"), "true");
-  } finally {
-    dismissFallbackToast();
-  }
+    expect(editPhotosBtn.getAttribute("aria-expanded")).toBe("true");
+  });
 });

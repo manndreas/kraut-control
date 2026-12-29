@@ -24,8 +24,8 @@ from .identifiers import entity_unique_id
 __all__ = (
     "ANY_BINARY_SENSOR_SPECS",
     "AUTOMATION_SPECS",
-    "BinaryAutomationSpec",
     "PROBLEM_DOMAIN_SPECS",
+    "BinaryAutomationSpec",
     "filter_kraut_binary_entities",
 )
 

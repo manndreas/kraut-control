@@ -395,7 +395,8 @@
           "type": "boolean"
         },
         "user_photos_attached": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         },
         "turn_count": {
           "type": "integer",

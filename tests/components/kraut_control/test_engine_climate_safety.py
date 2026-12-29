@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+import math
+from collections.abc import Sequence
+from datetime import UTC, datetime, time, timedelta, timezone
 
 import pytest
 
 from custom_components.kraut_control.engine import (
+    ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
     ClimateLoopState,
@@ -14,19 +17,107 @@ from custom_components.kraut_control.engine import (
     ControllerStatus,
     CuringContainerSnapshot,
     EnergyCounters,
+    GeneticsType,
     GrowthPhase,
     LightIntensityMode,
+    LightsOnShiftState,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
+    RoleLoadCounters,
+    SharedLungRoomTargets,
+    TickSnapshot,
     ZoneEnvironment,
     ZoneKind,
+    arbitrate_lung_room,
+    evaluate_actuator_power_faults,
     evaluate_tick,
     resolve_effective_targets,
+)
+from custom_components.kraut_control.engine.models import SafetyEvent
+from custom_components.kraut_control.engine.power_faults import check_empty_tank_wattage
+from custom_components.kraut_control.engine.tick_status import (
+    HeadlineSignals,
+    resolve_headline_status,
 )
 from tools.simulate_climate import run_simulation
 
 from ._helpers import full_actuators, make_tick
+
+
+def _require_cmd(commands: Sequence[ActuatorCommand], role: ActuatorRole) -> ActuatorCommand:
+    """Return the unique command for ``role``, failing if missing or duplicated."""
+    matches = [cmd for cmd in commands if cmd.role is role]
+    assert len(matches) == 1, f"Expected 1 command for {role}, got {matches!r}"
+    return matches[0]
+
+
+def _require_event(
+    events: Sequence[SafetyEvent],
+    code: str,
+    *,
+    priority: PriorityTier | None = None,
+    target_id: str | None = None,
+) -> SafetyEvent:
+    """Return a matching safety event, verifying optional priority and target ID."""
+    matches = [
+        ev for ev in events if ev.code == code and (target_id is None or ev.target_id == target_id)
+    ]
+    assert matches, f"Expected safety event {code!r} (target_id={target_id!r}) in {events!r}"
+    event = matches[0]
+    if priority is not None:
+        assert event.priority is priority
+    return event
+
+
+def _make_headline_signals(
+    snapshot: TickSnapshot,
+    *,
+    light_thermal_shutoff: bool = False,
+    leak_detected: bool = False,
+    empty_tank_detected: bool = False,
+    manual_inspection_active: bool = False,
+    lung_window_open: bool = False,
+    in_pre_dark_purge: bool = False,
+    want_cooler: bool = False,
+    need_cooling: bool = False,
+    can_vent_cool: bool = False,
+    want_heater: bool = False,
+    need_heating: bool = False,
+    can_vent_heat_sufficient: bool = False,
+    want_dehum: bool = False,
+    need_drying: bool = False,
+    can_vent_dry: bool = False,
+    mold_risk: bool = False,
+    want_hum: bool = False,
+    need_humidifying: bool = False,
+    has_grow_metrics: bool = True,
+    missing_temp_failsafe: bool = False,
+) -> HeadlineSignals:
+    """Construct ``HeadlineSignals`` with false defaults so tests highlight active flags."""
+    return HeadlineSignals(
+        snapshot=snapshot,
+        light_thermal_shutoff=light_thermal_shutoff,
+        leak_detected=leak_detected,
+        empty_tank_detected=empty_tank_detected,
+        manual_inspection_active=manual_inspection_active,
+        lung_window_open=lung_window_open,
+        in_pre_dark_purge=in_pre_dark_purge,
+        want_cooler=want_cooler,
+        need_cooling=need_cooling,
+        can_vent_cool=can_vent_cool,
+        want_heater=want_heater,
+        need_heating=need_heating,
+        can_vent_heat_sufficient=can_vent_heat_sufficient,
+        want_dehum=want_dehum,
+        need_drying=need_drying,
+        can_vent_dry=can_vent_dry,
+        mold_risk=mold_risk,
+        want_hum=want_hum,
+        need_humidifying=need_humidifying,
+        has_grow_metrics=has_grow_metrics,
+        missing_temp_failsafe=missing_temp_failsafe,
+    )
 
 
 def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
@@ -45,16 +136,45 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     )
     leak_res = evaluate_tick(leak_snap)
     assert leak_res.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
-    by_role = {c.role: c for c in leak_res.commands}
-    assert by_role[ActuatorRole.GROW_LIGHT].turn_on is False
-    assert by_role[ActuatorRole.IRRIGATION_VALVE].turn_on is False
-    assert by_role[ActuatorRole.EXHAUST_FAN].level_pct == 100.0
+    assert leak_res.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert leak_res.reason_key == "water_leak_detected"
+    assert leak_res.counters.thermal_shutoff_latched is True
+    leak_light = _require_cmd(leak_res.commands, ActuatorRole.GROW_LIGHT)
+    leak_valve = _require_cmd(leak_res.commands, ActuatorRole.IRRIGATION_VALVE)
+    leak_exh = _require_cmd(leak_res.commands, ActuatorRole.EXHAUST_FAN)
+    assert leak_light.turn_on is False
+    assert leak_light.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert leak_valve.turn_on is False
+    assert leak_valve.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert leak_valve.reason_key == "emergency_leak_lockout"
+    assert leak_exh.level_pct == 100.0
+    assert leak_exh.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    _require_event(
+        leak_res.safety_events,
+        "water_leak_detected",
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+    )
+    _require_event(
+        leak_res.safety_events,
+        "critical_over_temperature",
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+    )
 
     # Thermal cutoff headline status when no leak is present
     therm_res = evaluate_tick(
         make_tick(now, targets=targets, temp_c=44.0, rh_pct=50.0, actuators=full_actuators(now))
     )
     assert therm_res.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert therm_res.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert therm_res.reason_key == "critical_over_temperature"
+    assert therm_res.counters.thermal_shutoff_latched is True
+    assert _require_cmd(therm_res.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    assert _require_cmd(therm_res.commands, ActuatorRole.HEATER).turn_on is False
+    assert _require_cmd(therm_res.commands, ActuatorRole.COOLER).turn_on is True
+    assert (
+        _require_cmd(therm_res.commands, ActuatorRole.COOLER).priority
+        is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    )
 
     # 2) Timed Maintenance Pause dims light to 15% inspection level & holds gentle exhaust
     maint_res = evaluate_tick(
@@ -68,8 +188,22 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         )
     )
     assert maint_res.status is ControllerStatus.PAUSED_MAINTENANCE
-    maint_cmds = {c.role: c for c in maint_res.commands}
-    assert maint_cmds[ActuatorRole.GROW_LIGHT].level_pct == 15.0
+    assert maint_res.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert maint_res.reason_key == "maintenance_pause"
+    assert _require_cmd(maint_res.commands, ActuatorRole.GROW_LIGHT).level_pct == 15.0
+    assert (
+        _require_cmd(maint_res.commands, ActuatorRole.EXHAUST_FAN).reason_key
+        == "tending_gentle_exhaust"
+    )
+    for paused_role in (
+        ActuatorRole.HUMIDIFIER,
+        ActuatorRole.DEHUMIDIFIER,
+        ActuatorRole.HEATER,
+        ActuatorRole.COOLER,
+    ):
+        paused_cmd = _require_cmd(maint_res.commands, paused_role)
+        assert paused_cmd.turn_on is False
+        assert paused_cmd.reason_key == "paused_tending"
 
     # Door-triggered auto-tending during lights-on
     door_res = evaluate_tick(
@@ -84,6 +218,9 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         )
     )
     assert door_res.status is ControllerStatus.PAUSED_DOOR_OPEN
+    assert door_res.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert door_res.reason_key == "door_open_auto_tending"
+    assert door_res.counters.last_door_open_utc == now
 
     # 3) Min on-time / off-time compressor cycle guards + empty tank wattage fault
     just_switched_on = ActuatorStateSnapshot(
@@ -110,6 +247,17 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         make_tick(now, targets=targets, temp_c=23.5, rh_pct=30.0, actuators=(empty_tank_act,))
     )
     assert empty_res.status is ControllerStatus.FAULT_EMPTY_TANK
+    assert empty_res.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert empty_res.reason_key == "appliance_tank_likely_empty"
+    empty_hum_cmd = _require_cmd(empty_res.commands, ActuatorRole.HUMIDIFIER)
+    assert empty_hum_cmd.turn_on is False
+    assert empty_hum_cmd.reason_key == "humidifier_tank_empty_or_idle"
+    _require_event(
+        empty_res.safety_events,
+        "humidifier_tank_empty_or_idle",
+        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+        target_id="hum.tent",
+    )
 
     # 4) 60/60 Drying: anti-case-hardening circ cap, dehum heat-trap block, & 24h equilibrium
     drying_targets = resolve_effective_targets(GrowthPhase.DRYING)
@@ -131,12 +279,20 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
             ),
         )
     )
-    dry_cmds = {c.role: c for c in dry_res.commands}
-    assert dry_cmds[ActuatorRole.GROW_LIGHT].turn_on is False
-    assert dry_cmds[ActuatorRole.CIRCULATION_FAN].level_pct == 25.0
-    assert dry_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    dry_light = _require_cmd(dry_res.commands, ActuatorRole.GROW_LIGHT)
+    assert dry_light.turn_on is False
+    assert dry_light.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dry_light.reason_key == "drying_light_locked"
+    assert _require_cmd(dry_res.commands, ActuatorRole.CIRCULATION_FAN).level_pct == 25.0
+    assert _require_cmd(dry_res.commands, ActuatorRole.DEHUMIDIFIER).turn_on is False
     assert dry_res.drying_equilibrium_reached is True
     assert dry_res.curing_burp_container_ids == ("jar1",)
+    _require_event(
+        dry_res.safety_events,
+        "curing_burp_needed",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+        target_id="jar1",
+    )
 
     # 5) Advisor mode emits zero live commands while populating recommendation; Standby stays idle
     adv_res = evaluate_tick(
@@ -154,6 +310,7 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
     )
     assert adv_res.status is ControllerStatus.ADVISOR_OBSERVING
     assert adv_res.commands == ()
+    assert adv_res.planned_commands != ()
     assert adv_res.advisor_recommendation is not None
 
     stby_res = evaluate_tick(
@@ -162,6 +319,9 @@ def test_controller_p0_p1_emergencies_tending_drying_and_cycle_guards() -> None:
         )
     )
     assert stby_res.status is ControllerStatus.STANDBY
+    assert stby_res.active_priority is PriorityTier.P4_COMFORT_AND_EFFICIENCY
+    assert stby_res.commands == ()
+    assert stby_res.planned_commands == ()
 
 
 def test_mutual_exclusion_cycle_guards_and_emergency_priorities() -> None:
@@ -185,11 +345,18 @@ def test_mutual_exclusion_cycle_guards_and_emergency_priorities() -> None:
     p0_res = evaluate_tick(
         make_tick(now, targets=targets, temp_c=44.0, rh_pct=62.0, actuators=p0_acts)
     )
-    p0_cmds = {c.role: c for c in p0_res.commands}
-    assert p0_cmds[ActuatorRole.COOLER].turn_on is True
-    assert p0_cmds[ActuatorRole.COOLER].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
-    assert p0_cmds[ActuatorRole.HEATER].turn_on is False
-    assert p0_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is False
+    p0_light = _require_cmd(p0_res.commands, ActuatorRole.GROW_LIGHT)
+    p0_cooler = _require_cmd(p0_res.commands, ActuatorRole.COOLER)
+    p0_heater = _require_cmd(p0_res.commands, ActuatorRole.HEATER)
+    p0_dehum = _require_cmd(p0_res.commands, ActuatorRole.DEHUMIDIFIER)
+    assert p0_light.turn_on is False
+    assert p0_light.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert p0_cooler.turn_on is True
+    assert p0_cooler.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert p0_heater.turn_on is False
+    assert p0_heater.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert p0_dehum.turn_on is False
+    assert p0_dehum.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
     assert not any(ev.code == "grow_light_stuck_on" for ev in p0_res.safety_events)
 
     # 2) P1 Mold Guard forces humidifier OFF (bypasses min_on) while turning dehumidifier ON!
@@ -202,10 +369,12 @@ def test_mutual_exclusion_cycle_guards_and_emergency_priorities() -> None:
     mold_res = evaluate_tick(
         make_tick(now, targets=targets, temp_c=22.0, rh_pct=60.0, actuators=mold_acts)
     )
-    mold_cmds = {c.role: c for c in mold_res.commands}
-    assert mold_cmds[ActuatorRole.HUMIDIFIER].turn_on is False
-    assert mold_cmds[ActuatorRole.HUMIDIFIER].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
-    assert mold_cmds[ActuatorRole.DEHUMIDIFIER].turn_on is True
+    mold_hum = _require_cmd(mold_res.commands, ActuatorRole.HUMIDIFIER)
+    mold_dehum = _require_cmd(mold_res.commands, ActuatorRole.DEHUMIDIFIER)
+    assert mold_hum.turn_on is False
+    assert mold_hum.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert mold_dehum.turn_on is True
+    assert mold_dehum.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # 3) Normal P3 mutual exclusion under min_on_cycle_guard: opposite appliance must wait!
     # Humidifier held ON -> dehumidifier must wait; Dehumidifier held ON -> humidifier must wait
@@ -319,7 +488,10 @@ def test_standby_safety_transition_boundary_and_drying_intervention_guards() -> 
     assert stby_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
     assert stby_leak.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
     assert len(stby_leak.commands) == 1
+    assert stby_leak.commands[0].role is ActuatorRole.IRRIGATION_VALVE
     assert stby_leak.commands[0].turn_on is False
+    assert stby_leak.commands[0].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert stby_leak.commands[0].reason_key == "emergency_leak_lockout"
 
     # 2) Transition-boundary light tick (10s after lights-on) does not raise false wattage alarms.
     boundary_res = evaluate_tick(
@@ -509,12 +681,14 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
         )
     )
     assert hot_adv.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert hot_adv.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
     assert hot_adv.advisor_recommendation is not None
     assert all(
         c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
         for c in hot_adv.commands
     )
-    assert {c.role for c in hot_adv.commands} >= {ActuatorRole.GROW_LIGHT, ActuatorRole.HEATER}
+    assert {c.role for c in hot_adv.commands} == {ActuatorRole.GROW_LIGHT, ActuatorRole.HEATER}
+    assert _require_cmd(hot_adv.planned_commands, ActuatorRole.COOLER).turn_on is True
 
     # 2) Water leak detected -> P0 irrigation valve lockout emitted in Advisor mode
     leak_adv = evaluate_tick(
@@ -529,16 +703,65 @@ def test_advisor_mode_still_emits_p0_emergency_cutoffs() -> None:
         )
     )
     assert leak_adv.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
-    assert any(c.role is ActuatorRole.IRRIGATION_VALVE and not c.turn_on for c in leak_adv.commands)
+    assert leak_adv.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert all(
+        c.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not c.turn_on
+        for c in leak_adv.commands
+    )
+    assert _require_cmd(leak_adv.commands, ActuatorRole.IRRIGATION_VALVE).turn_on is False
+
+    # 3) P1 mold breach in Advisor: zero live commands, frozen closed-loop state, and no false
+    #    actuator power faults for undispatched planned fan commands.
+    late_flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
+    initial_loop = ClimateLoopState(pi_integral_error=1.25, exhaust_saturated_seconds=45.0)
+    initial_sat = (("exhaust_fan", 120.0),)
+    initial_load = (("exhaust_fan", RoleLoadCounters(demand_hours=2.5, saturated_hours=0.5)),)
+    p1_mold_adv = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=late_flower,
+            temp_c=23.0,
+            rh_pct=75.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "fan.exh",
+                    ActuatorRole.EXHAUST_FAN,
+                    True,
+                    30.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(minutes=5),
+                    power_sensor_id="sensor.exh_w",
+                ),
+                ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+            ),
+            counters=PersistentCounters(
+                last_tick_utc=now - timedelta(seconds=30),
+                climate_loop=initial_loop,
+                saturation_active_seconds=initial_sat,
+                role_load=initial_load,
+                ppfd_target_dim_pct=75.0,
+            ),
+        )
+    )
+    assert p1_mold_adv.status is ControllerStatus.ADVISOR_OBSERVING
+    assert p1_mold_adv.commands == ()
+    assert _require_cmd(p1_mold_adv.planned_commands, ActuatorRole.DEHUMIDIFIER).turn_on is True
+    assert p1_mold_adv.advisor_recommendation is not None
+    _require_event(
+        p1_mold_adv.safety_events,
+        "botrytis_mold_ceiling",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    assert not any(ev.code == "exhaust_fan_failure" for ev in p1_mold_adv.safety_events)
+    assert p1_mold_adv.counters.climate_loop == initial_loop
+    assert p1_mold_adv.counters.saturation_active_seconds == initial_sat
+    assert p1_mold_adv.counters.role_load == initial_load
+    assert p1_mold_adv.counters.ppfd_target_dim_pct == 75.0
 
 
 def test_actuator_power_loss_watchdogs() -> None:
     """Verify role-appropriate power-loss thresholds, settle times, and false-alarm guards."""
-    from custom_components.kraut_control.engine import (
-        ActuatorCommand,
-        evaluate_actuator_power_faults,
-    )
-
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     old_change = now - timedelta(seconds=120)
     recent_change = now - timedelta(seconds=30)
@@ -751,13 +974,16 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
             ),
         )
     )
-    nh_cmds = {c.role: c for c in night_hot.commands}
-    assert nh_cmds[ActuatorRole.EXHAUST_FAN].level_pct == 100.0
-    assert nh_cmds[ActuatorRole.EXHAUST_FAN].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
-    assert nh_cmds[ActuatorRole.HEATER].turn_on is False
-    assert nh_cmds[ActuatorRole.HEATER].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
-    assert nh_cmds[ActuatorRole.COOLER].turn_on is True
-    assert nh_cmds[ActuatorRole.COOLER].priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    nh_exh = _require_cmd(night_hot.commands, ActuatorRole.EXHAUST_FAN)
+    nh_heater = _require_cmd(night_hot.commands, ActuatorRole.HEATER)
+    nh_cooler = _require_cmd(night_hot.commands, ActuatorRole.COOLER)
+    assert night_hot.is_lights_on is False
+    assert nh_exh.level_pct == 100.0
+    assert nh_exh.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert nh_heater.turn_on is False
+    assert nh_heater.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert nh_cooler.turn_on is True
+    assert nh_cooler.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # P1 mold_risk outranks P2 manual_hold on an unrelated actuator
     mold_vs_hold = evaluate_tick(
@@ -781,6 +1007,7 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
     )
     assert mold_vs_hold.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert mold_vs_hold.status is ControllerStatus.DEHUMIDIFYING
+    assert mold_vs_hold.reason_key == "mold_ceiling_guard"
 
     # mold_risk with saturated lung room and no dehumidifier must report OUT_OF_RANGE (P1)
     mold_no_hw = evaluate_tick(
@@ -812,6 +1039,7 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
     )
     assert no_sensors.status is ControllerStatus.OUT_OF_RANGE
     assert no_sensors.reason_key == "sensor_degraded"
+    assert no_sensors.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # Cold+humid tent holding exhaust to retain heat (cooler lung room + room heater
     # configured, no tent heater/dehum) must not falsely report passive DEHUMIDIFYING.
@@ -829,6 +1057,7 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
         )
     )
     assert cold_humid_retaining.status is ControllerStatus.OUT_OF_RANGE
+    assert cold_humid_retaining.reason_key == "out_of_range_too_humid"
 
     # Missing or excluded exhaust engages dehumidifier and cooler immediately
     no_exh_dehum = evaluate_tick(
@@ -841,7 +1070,7 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
             actuators=(ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),),
         )
     )
-    assert next(c for c in no_exh_dehum.commands if c.role is ActuatorRole.DEHUMIDIFIER).turn_on
+    assert _require_cmd(no_exh_dehum.commands, ActuatorRole.DEHUMIDIFIER).turn_on is True
 
     excl_exh_cool = evaluate_tick(
         make_tick(
@@ -858,13 +1087,11 @@ def test_safety_hierarchy_status_honesty_and_no_exhaust_actuators() -> None:
             ),
         )
     )
-    assert next(c for c in excl_exh_cool.commands if c.role is ActuatorRole.COOLER).turn_on
+    assert _require_cmd(excl_exh_cool.commands, ActuatorRole.COOLER).turn_on is True
 
 
 def test_drying_pi_scaling_held_heater_exclusion_and_counter_edge_guards() -> None:
     """Verify drying PI dt scaling, manual-hold exclusion, unmet counters, and clock/power guards."""
-    import math
-
     now = datetime(2026, 6, 15, 2, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.LATE_FLOWER)
     drying = resolve_effective_targets(GrowthPhase.DRYING)
@@ -875,6 +1102,7 @@ def test_drying_pi_scaling_held_heater_exclusion_and_counter_edge_guards() -> No
     dry_rh_pi = evaluate_tick(
         make_tick(
             now,
+            local_time=time(12, 0),
             targets=drying,
             temp_c=20.0,
             rh_pct=61.5,
@@ -976,6 +1204,8 @@ def test_drying_pi_scaling_held_heater_exclusion_and_counter_edge_guards() -> No
             counters=PersistentCounters(last_tick_utc=now - timedelta(minutes=10)),
         )
     )
+    assert _require_cmd(active_hw_unmet.commands, ActuatorRole.DEHUMIDIFIER).turn_on is True
+    assert _require_cmd(active_hw_unmet.commands, ActuatorRole.COOLER).turn_on is True
     assert active_hw_unmet.counters.unmet_demand.unmet_dehumidify_hours == 0.0
     assert active_hw_unmet.counters.unmet_demand.unmet_cooling_hours == 0.0
 
@@ -1190,12 +1420,6 @@ def test_canopy_temp_loss_failsafe_during_lights_on() -> None:
 
 def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
     """Missing temperature sensors must never blind pure-RH P1 mold/AKF protection."""
-    from custom_components.kraut_control.engine import (
-        GeneticsType,
-        SharedLungRoomTargets,
-        arbitrate_lung_room,
-    )
-
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     late_flower = resolve_effective_targets(
         GrowthPhase.LATE_FLOWER,
@@ -1253,7 +1477,16 @@ def test_temp_sensor_dropout_still_enforces_rh_mold_and_akf_ceilings() -> None:
             actuators=actuators,
         )
     )
-    assert any(ev.code == "botrytis_mold_ceiling" for ev in res_lower.safety_events)
+    _require_event(
+        res_lower.safety_events,
+        "botrytis_mold_ceiling",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    assert res_lower.status is ControllerStatus.DEHUMIDIFYING
+    assert res_lower.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    lower_dehum = _require_cmd(res_lower.commands, ActuatorRole.DEHUMIDIFIER)
+    assert lower_dehum.turn_on is True
+    assert lower_dehum.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
 
     # 3) Lung-Room temperature sensor dropped while room RH is 85% > 65% ceiling:
     #    P1 lung_room_mold_ceiling, 100% KWL emergency purge, and P1 room dehumidifier must fire.
@@ -1320,12 +1553,17 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
             ),
         )
     )
-    exh_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.EXHAUST_FAN)
-    cool_p1 = next(c for c in res_p1.commands if c.role is ActuatorRole.COOLER)
+    exh_p1 = _require_cmd(res_p1.commands, ActuatorRole.EXHAUST_FAN)
+    cool_p1 = _require_cmd(res_p1.commands, ActuatorRole.COOLER)
     assert exh_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
     assert exh_p1.level_pct is not None and exh_p1.level_pct > 20.0
     assert cool_p1.turn_on is True
     assert cool_p1.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    _require_event(
+        res_p1.safety_events,
+        "high_temperature_dimming",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
     assert res_p1.lung_room_demand is not None
     assert res_p1.lung_room_demand.request_cool is True
     assert res_p1.lung_room_demand.thermal_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
@@ -1354,9 +1592,16 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
             ),
         )
     )
-    light_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.GROW_LIGHT)
-    exh_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.EXHAUST_FAN)
-    cool_p0 = next(c for c in res_p0.commands if c.role is ActuatorRole.COOLER)
+    light_p0 = _require_cmd(res_p0.commands, ActuatorRole.GROW_LIGHT)
+    exh_p0 = _require_cmd(res_p0.commands, ActuatorRole.EXHAUST_FAN)
+    cool_p0 = _require_cmd(res_p0.commands, ActuatorRole.COOLER)
+    assert res_p0.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert res_p0.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    _require_event(
+        res_p0.safety_events,
+        "critical_over_temperature",
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+    )
     assert light_p0.turn_on is False
     assert light_p0.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
     assert exh_p0.level_pct == 90.0
@@ -1398,11 +1643,6 @@ def test_stratified_thermal_override_and_shutoff_engage_exhaust_cooler_and_lung_
 
 def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> None:
     """P2 manual hold/empty tank must never mask P1 failsafe, and P3 actions never mask P2 purge."""
-    from custom_components.kraut_control.engine.tick_status import (
-        HeadlineSignals,
-        resolve_headline_status,
-    )
-
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
     held_snap = make_tick(
@@ -1423,26 +1663,9 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
 
     # 1) P1 missing_temp_failsafe outranks P2 manual hold AND P2 empty tank.
     status, reason, prio = resolve_headline_status(
-        HeadlineSignals(
-            snapshot=held_snap,
-            light_thermal_shutoff=False,
-            leak_detected=False,
+        _make_headline_signals(
+            held_snap,
             empty_tank_detected=True,
-            manual_inspection_active=False,
-            lung_window_open=False,
-            in_pre_dark_purge=False,
-            want_cooler=False,
-            need_cooling=False,
-            can_vent_cool=False,
-            want_heater=False,
-            need_heating=False,
-            can_vent_heat_sufficient=False,
-            want_dehum=False,
-            need_drying=False,
-            can_vent_dry=False,
-            mold_risk=False,
-            want_hum=False,
-            need_humidifying=False,
             has_grow_metrics=False,
             missing_temp_failsafe=True,
         )
@@ -1453,29 +1676,7 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
 
     # Without P1 missing_temp_failsafe, P2 manual hold stays ahead of P2 sensor_degraded.
     status_hold, reason_hold, prio_hold = resolve_headline_status(
-        HeadlineSignals(
-            snapshot=held_snap,
-            light_thermal_shutoff=False,
-            leak_detected=False,
-            empty_tank_detected=False,
-            manual_inspection_active=False,
-            lung_window_open=False,
-            in_pre_dark_purge=False,
-            want_cooler=False,
-            need_cooling=False,
-            can_vent_cool=False,
-            want_heater=False,
-            need_heating=False,
-            can_vent_heat_sufficient=False,
-            want_dehum=False,
-            need_drying=False,
-            can_vent_dry=False,
-            mold_risk=False,
-            want_hum=False,
-            need_humidifying=False,
-            has_grow_metrics=False,
-            missing_temp_failsafe=False,
-        )
+        _make_headline_signals(held_snap, has_grow_metrics=False)
     )
     assert status_hold is ControllerStatus.MANUAL_OVERRIDE
     assert reason_hold == "manual_actuator_hold_active"
@@ -1484,28 +1685,16 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
     # 2) P2 pre_dark_purge outranks P3 active dehumidification/cooling actions.
     plain_snap = make_tick(now, local_time=time(17, 45), targets=flower, temp_c=24.5, rh_pct=56.0)
     status_purge, reason_purge, prio_purge = resolve_headline_status(
-        HeadlineSignals(
-            snapshot=plain_snap,
-            light_thermal_shutoff=False,
-            leak_detected=False,
-            empty_tank_detected=False,
-            manual_inspection_active=False,
-            lung_window_open=False,
+        _make_headline_signals(
+            plain_snap,
             in_pre_dark_purge=True,
             want_cooler=True,
             need_cooling=True,
             can_vent_cool=True,
-            want_heater=False,
-            need_heating=False,
-            can_vent_heat_sufficient=False,
             want_dehum=True,
             need_drying=True,
             can_vent_dry=True,
-            mold_risk=False,
-            want_hum=False,
-            need_humidifying=False,
             has_grow_metrics=True,
-            missing_temp_failsafe=False,
         )
     )
     assert status_purge is ControllerStatus.PRE_DARK_PURGE
@@ -1515,15 +1704,6 @@ def test_headline_status_strict_priority_order_failsafe_and_pre_dark_purge() -> 
 
 def test_empty_tank_uses_appliance_settle_time_and_guards_non_finite_power() -> None:
     """Empty-tank checks must honor 90s appliance settle time and ignore NaN/Inf power readings."""
-    import math
-
-    from custom_components.kraut_control.engine import ActuatorCommand
-    from custom_components.kraut_control.engine.models import SafetyEvent
-    from custom_components.kraut_control.engine.power_faults import (
-        check_empty_tank_wattage,
-        evaluate_actuator_power_faults,
-    )
-
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
     # 75s after switch-on (< 90s appliance settle): must NOT trigger empty-tank fault.
@@ -1724,8 +1904,6 @@ def test_advisor_read_only_curing_inspection_and_command_deduplication() -> None
 
 def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> None:
     """Non-finite thermal, climate, light, PPFD, and debounce inputs fail safe without crashing."""
-    import math
-
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
 
@@ -1744,10 +1922,12 @@ def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> No
         )
     )
     assert nan_thermal.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
-    assert next(c for c in nan_thermal.commands if c.role is ActuatorRole.GROW_LIGHT).turn_on is (
-        False
+    assert _require_cmd(nan_thermal.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    _require_event(
+        nan_thermal.safety_events,
+        "critical_over_temperature",
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
     )
-    assert any(ev.code == "critical_over_temperature" for ev in nan_thermal.safety_events)
 
     # 2) Non-finite growbox temp/RH degrades cleanly to sensor_degraded instead of crashing;
     #    non-finite lung_room RH degrades lung_room_metrics to None (no fake 1% RH room).
@@ -1783,8 +1963,26 @@ def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> No
     assert nan_grow_and_lung.lung_room_demand is not None
     assert nan_grow_and_lung.lung_room_demand.window_open is True
 
+    # Non-finite auxiliary channels (leaf temp, mold RH) sanitize to None while finite air/RH works.
+    nan_aux = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=24.0,
+                relative_humidity_pct=50.0,
+                leaf_temperature_c=math.nan,
+                mold_relative_humidity_pct=math.inf,
+            ),
+            actuators=(ActuatorStateSnapshot("fan.exh", ActuatorRole.EXHAUST_FAN, True, 30.0),),
+        )
+    )
+    assert nan_aux.growbox_metrics is not None
+    assert math.isfinite(nan_aux.growbox_metrics.leaf_vpd_kpa)
+
     # 3) _observed_light_level_pct: non-dimmable relay (level_pct=None -> 100%), NaN skipped when
-    #    another finite ON lamp exists, and all-NaN ON lamp returns None instead of NaN.
+    #    another finite ON lamp exists, and all-NaN ON lamp returns None (0% DLI, never NaN).
     relay_adv = evaluate_tick(
         make_tick(
             now,
@@ -1822,6 +2020,26 @@ def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> No
     )
     assert mixed_nan_adv.counters.accumulated_dli_mol_m2_d == pytest.approx(0.3, abs=1e-4)
 
+    all_nan_adv = evaluate_tick(
+        make_tick(
+            now,
+            operating_mode=OperatingMode.ADVISOR,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot("light.bad", ActuatorRole.GROW_LIGHT, True, math.nan),
+            ),
+            counters=PersistentCounters(
+                accumulated_dli_mol_m2_d=1.5,
+                last_tick_utc=now - timedelta(minutes=10),
+            ),
+            config=ControllerConfig(nominal_ppfd_umol=1000.0),
+        )
+    )
+    assert math.isfinite(all_nan_adv.counters.accumulated_dli_mol_m2_d)
+    assert all_nan_adv.counters.accumulated_dli_mol_m2_d == pytest.approx(1.5)
+
     # 4) Standby with infinite PPFD does not integrate phantom DLI.
     stby_inf_ppfd = evaluate_tick(
         make_tick(
@@ -1839,13 +2057,33 @@ def test_controller_non_finite_sensors_thermal_fallback_and_light_levels() -> No
     )
     assert stby_inf_ppfd.counters.accumulated_dli_mol_m2_d == pytest.approx(2.0)
 
+    # 5) Occluded PPFD sensor (0 µmol while lit in steady state) emits P2 alert and freezes target
+    #    instead of ramping dimmable LEDs to 100% and bleaching the canopy.
+    occluded_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            ppfd_umol=0.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 65.0),),
+            counters=PersistentCounters(ppfd_target_dim_pct=65.0),
+            config=ControllerConfig(light_intensity_mode=LightIntensityMode.PPFD_TARGET),
+        )
+    )
+    _require_event(
+        occluded_res.safety_events,
+        "ppfd_sensor_occluded",
+        priority=PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD,
+    )
+    assert occluded_res.counters.ppfd_target_dim_pct == pytest.approx(65.0)
+    assert _require_cmd(occluded_res.commands, ActuatorRole.GROW_LIGHT).level_pct == pytest.approx(
+        65.0
+    )
+
 
 def test_controller_tz_safety_subtick_wakeups_and_standby_p0_emergencies() -> None:
     """Verify TZ-safe naive/offset timestamps, sub-tick wakeups, and Standby P0 inspection cutoffs."""
-    from datetime import timezone
-
-    from custom_components.kraut_control.engine import LightsOnShiftState
-
     cet = timezone(timedelta(hours=2))
     now_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
@@ -1994,3 +2232,319 @@ def test_controller_tz_safety_subtick_wakeups_and_standby_p0_emergencies() -> No
     assert len(stby_thermal_insp.commands) == 1
     assert stby_thermal_insp.commands[0].turn_on is False
     assert stby_thermal_insp.commands[0].priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # 5) Pending contact debounce deadline (< 30s) pulls next_wakeup_utc to exact debounce expiry.
+    debounce_res = evaluate_tick(
+        make_tick(
+            now_utc,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM,
+                temperature_c=21.0,
+                relative_humidity_pct=45.0,
+                contact_open=True,
+                contact_open_since_utc=now_utc - timedelta(seconds=5),
+            ),
+            config=ControllerConfig(window_open_delay_seconds=15.0),
+        )
+    )
+    assert debounce_res.next_wakeup_utc == now_utc + timedelta(seconds=10)
+
+
+def test_flowering_dark_period_light_leak_guard_and_standby_inspection_lifecycle() -> None:
+    """Guarded flowering dark periods never turn on lights and raise P1 light-leak alerts."""
+    dark_now = datetime(2026, 6, 15, 22, 0, 0, tzinfo=UTC)
+    day_now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)  # 06:00-18:00 lights on
+    light_off = (ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),)
+
+    # 1) Guarded flowering dark period blocks inspection light in both Autopilot and Standby.
+    auto_dark_insp = evaluate_tick(
+        make_tick(
+            dark_now,
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=48.0,
+            actuators=light_off,
+            inspection_light_until=dark_now + timedelta(minutes=10),
+        )
+    )
+    auto_light = _require_cmd(auto_dark_insp.commands, ActuatorRole.GROW_LIGHT)
+    assert auto_light.turn_on is False
+    assert auto_light.reason_key == "dark_period"
+
+    stby_dark_insp = evaluate_tick(
+        make_tick(
+            dark_now,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=48.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=dark_now + timedelta(minutes=10),
+        )
+    )
+    assert stby_dark_insp.status is ControllerStatus.STANDBY
+    stby_dark_light = _require_cmd(stby_dark_insp.commands, ActuatorRole.GROW_LIGHT)
+    assert stby_dark_light.turn_on is False
+    assert stby_dark_light.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert stby_dark_light.reason_key == "dark_period_light_leak_guard"
+
+    # 2) Standby inspection light turns on safely during allowed hours, pulls sub-tick wakeup to
+    #    exact expiry, and commands explicit P2 turn-off on expiration.
+    insp_exp = day_now + timedelta(seconds=12)
+    stby_day_insp = evaluate_tick(
+        make_tick(
+            day_now,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=23.0,
+            rh_pct=48.0,
+            actuators=light_off,
+            inspection_light_until=insp_exp,
+        )
+    )
+    assert stby_day_insp.status is ControllerStatus.INSPECTION_LIGHT
+    assert stby_day_insp.reason_key == "inspection_light_active"
+    assert stby_day_insp.active_priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert stby_day_insp.next_wakeup_utc == insp_exp
+    stby_on_light = _require_cmd(stby_day_insp.commands, ActuatorRole.GROW_LIGHT)
+    assert stby_on_light.turn_on is True
+    assert stby_on_light.level_pct == 15.0
+
+    stby_expired = evaluate_tick(
+        make_tick(
+            day_now,
+            operating_mode=OperatingMode.STANDBY,
+            targets=flower,
+            temp_c=23.0,
+            rh_pct=48.0,
+            actuators=(ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 15.0),),
+            inspection_light_until=day_now - timedelta(seconds=1),
+        )
+    )
+    assert stby_expired.status is ControllerStatus.STANDBY
+    stby_exp_light = _require_cmd(stby_expired.commands, ActuatorRole.GROW_LIGHT)
+    assert stby_exp_light.turn_on is False
+    assert stby_exp_light.priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
+    assert stby_exp_light.reason_key == "inspection_light_expired"
+
+    # 3) Tent door opened in guarded flowering dark period without maintenance pause emits P1
+    #    light-leak alert and never triggers auto-tending or inspection dimming.
+    dark_door = evaluate_tick(
+        make_tick(
+            dark_now,
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=48.0,
+            contact_open=True,
+            actuators=light_off,
+            config=ControllerConfig(auto_tending_enabled=True, inspection_dim_enabled=True),
+        )
+    )
+    assert dark_door.status is not ControllerStatus.PAUSED_DOOR_OPEN
+    assert _require_cmd(dark_door.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    _require_event(
+        dark_door.safety_events,
+        "flowering_dark_period_door_open",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+
+    # Explicit maintenance pause during guarded dark suppresses door alert yet STILL keeps light OFF.
+    dark_maint = evaluate_tick(
+        make_tick(
+            dark_now,
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=48.0,
+            contact_open=True,
+            actuators=light_off,
+            maintenance_pause_until=dark_now + timedelta(minutes=15),
+            config=ControllerConfig(inspection_dim_enabled=True),
+        )
+    )
+    assert dark_maint.status is ControllerStatus.PAUSED_MAINTENANCE
+    assert _require_cmd(dark_maint.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    assert not any(ev.code == "flowering_dark_period_door_open" for ev in dark_maint.safety_events)
+
+    # 4) Observed lamp still ON past 2-min lights-off grace raises P1 flowering_dark_period_light_on
+    #    and grow_light_stuck_on when drawing wattage; within grace suppresses false leak alert.
+    stuck_dark = evaluate_tick(
+        make_tick(
+            dark_now,
+            targets=flower,
+            temp_c=20.0,
+            rh_pct=48.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=240.0,
+                    last_changed_at=dark_now - timedelta(hours=2),
+                ),
+            ),
+        )
+    )
+    assert _require_cmd(stuck_dark.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    _require_event(
+        stuck_dark.safety_events,
+        "flowering_dark_period_light_on",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+    _require_event(
+        stuck_dark.safety_events,
+        "grow_light_stuck_on",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+
+    grace_dark = evaluate_tick(
+        make_tick(
+            datetime(2026, 6, 15, 18, 0, 30, tzinfo=UTC),
+            targets=flower,
+            temp_c=22.0,
+            rh_pct=48.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=240.0,
+                    last_changed_at=datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC),
+                ),
+            ),
+        )
+    )
+    assert _require_cmd(grace_dark.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    assert not any(ev.code == "flowering_dark_period_light_on" for ev in grace_dark.safety_events)
+    assert not any(ev.code == "grow_light_stuck_on" for ev in grace_dark.safety_events)
+
+
+def test_p0_thermal_shutoff_latch_hysteresis_welded_relay_and_tending_overrides() -> None:
+    """Verify P0 thermal latch hysteresis, fail-closed sensor loss, welded relay, and P0 > tending."""
+    now = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+    settled = now - timedelta(minutes=10)
+    latched_counters = PersistentCounters(thermal_shutoff_latched=True)
+
+    # 1) Thermal shutoff hysteresis (43 °C shutoff, 3 °C hysteresis -> 40 °C recovery):
+    #    - 41.0 °C stays latched OFF at P0.
+    still_hot = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=41.0,
+            rh_pct=45.0,
+            actuators=full_actuators(now),
+            counters=latched_counters,
+        )
+    )
+    assert still_hot.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert still_hot.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert still_hot.counters.thermal_shutoff_latched is True
+    assert _require_cmd(still_hot.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+
+    #    - Welded relay drawing 280 W across a subsequent latched tick triggers grow_light_stuck_on.
+    _require_event(
+        still_hot.safety_events,
+        "grow_light_stuck_on",
+        priority=PriorityTier.P1_CROP_AND_MOLD_GUARD,
+    )
+
+    #    - Sensor failure (temp_c=None) while latched fails CLOSED (never unlatches blindly).
+    blind_latched = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=None,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led", ActuatorRole.GROW_LIGHT, False, 0.0, last_changed_at=settled
+                ),
+            ),
+            counters=latched_counters,
+        )
+    )
+    assert blind_latched.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert blind_latched.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert blind_latched.counters.thermal_shutoff_latched is True
+    assert _require_cmd(blind_latched.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+
+    #    - Confirmed cooling below 40 °C (39.5 °C) clears the P0 latch and resumes light.
+    recovered = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=39.5,
+            rh_pct=45.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led", ActuatorRole.GROW_LIGHT, False, 0.0, last_changed_at=settled
+                ),
+            ),
+            counters=latched_counters,
+        )
+    )
+    assert recovered.status is not ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert recovered.counters.thermal_shutoff_latched is False
+    assert _require_cmd(recovered.commands, ActuatorRole.GROW_LIGHT).turn_on is True
+
+    # 2) Lung-room leak triggers P0 leak lockout even when growbox leak sensor is dry.
+    lung_leak_snap = make_tick(
+        now,
+        targets=flower,
+        temp_c=24.0,
+        rh_pct=50.0,
+        lung_room=ZoneEnvironment(
+            ZoneKind.LUNG_ROOM, temperature_c=21.0, relative_humidity_pct=45.0, leak_detected=True
+        ),
+        actuators=full_actuators(now),
+    )
+    lung_leak = evaluate_tick(lung_leak_snap)
+    assert lung_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert lung_leak.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert _require_cmd(lung_leak.commands, ActuatorRole.IRRIGATION_VALVE).turn_on is False
+    _require_event(
+        lung_leak.safety_events,
+        "water_leak_detected",
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+    )
+    # Pure engine determinism: identical TickSnapshot yields byte-for-byte equal TickResult.
+    assert evaluate_tick(lung_leak_snap) == lung_leak
+
+    # 3) P0 emergencies override an active P2 maintenance pause (both leak and thermal shutoff).
+    maint_leak = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            leak_detected=True,
+            actuators=full_actuators(now),
+            maintenance_pause_until=now + timedelta(minutes=20),
+        )
+    )
+    assert maint_leak.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
+    assert maint_leak.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert _require_cmd(maint_leak.commands, ActuatorRole.IRRIGATION_VALVE).turn_on is False
+
+    maint_thermal = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=44.0,
+            rh_pct=50.0,
+            actuators=full_actuators(now),
+            maintenance_pause_until=now + timedelta(minutes=20),
+        )
+    )
+    assert maint_thermal.status is ControllerStatus.EMERGENCY_THERMAL_CUTOFF
+    assert maint_thermal.active_priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+    assert _require_cmd(maint_thermal.commands, ActuatorRole.GROW_LIGHT).turn_on is False
+    assert _require_cmd(maint_thermal.commands, ActuatorRole.EXHAUST_FAN).level_pct == 100.0
+    assert _require_cmd(maint_thermal.commands, ActuatorRole.COOLER).turn_on is True

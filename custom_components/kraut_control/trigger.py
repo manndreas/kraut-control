@@ -17,6 +17,7 @@ from .automation import (
 )
 
 __all__ = (
+    "TRIGGERS",
     "ActionHintActiveTrigger",
     "CondensationRiskTrigger",
     "CuringBurpNeededTrigger",
@@ -28,7 +29,6 @@ __all__ = (
     "HarvestSlotOpenTrigger",
     "IrrigationLockoutTrigger",
     "PhasePlanDueTrigger",
-    "TRIGGERS",
     "async_get_triggers",
 )
 

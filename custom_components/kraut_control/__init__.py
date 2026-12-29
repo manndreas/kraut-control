@@ -186,7 +186,7 @@ def _attach_runtime_hooks(
     @callback
     def _on_hold_refresh() -> None:
         if not coordinator.is_unloading:
-            entry.async_create_task(
+            _ = entry.async_create_task(
                 hass,
                 coordinator.async_request_refresh(),
                 name=f"{DOMAIN}_hold_refresh_{entry.entry_id}",

@@ -7,8 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before opening an issue, check whether it has already been reported.
+        Before opening an issue, check [existing issues](https://github.com/manndreas/kraut-control/issues) and make sure you are on the latest release.
         Review diagnostic files and remove private details before attaching them.
+        Please report security vulnerabilities privately via [Security Advisories](https://github.com/manndreas/kraut-control/security/advisories/new).
 
   - type: textarea
     id: summary
@@ -34,7 +35,7 @@ body:
     id: setup
     attributes:
       label: Configured sensors and actuators (if relevant)
-      description: Mention the entity domains or hardware adapters involved (for example AC Infinity UIS, smart plug humidifier, room ventilation).
+      description: Mention the active growth phase and any entity domains or hardware adapters involved (for example AC Infinity UIS, smart plug humidifier, room ventilation).
     validations:
       required: false
 
@@ -42,7 +43,7 @@ body:
     id: environment
     attributes:
       label: Versions
-      description: Both versions are shown under Settings → Devices & services → KrautControl.
+      description: Home Assistant version is under **Settings → About**; KrautControl version is under **Settings → Devices & services → KrautControl**.
       placeholder: |
         Home Assistant: 2026.x.y
         KrautControl: 0.x.y
@@ -53,6 +54,9 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostics or relevant log excerpt (optional)
-      description: Attach the integration diagnostics and, if possible, a debug log (see SUPPORT.md → Enabling Debug Logging).
+      description: >-
+        Attach the integration diagnostics (**Settings → Devices & services →
+        KrautControl → ⋮ → Download diagnostics**) and, if possible, a debug log
+        (see [SUPPORT.md → Enabling Debug Logging](https://github.com/manndreas/kraut-control/blob/main/SUPPORT.md#enabling-debug-logging)).
     validations:
       required: false

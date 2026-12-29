@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from datetime import timedelta
 from types import MappingProxyType
-from typing import Any
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import (
     CONF_NAME,
 )
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
@@ -45,6 +46,14 @@ from custom_components.kraut_control.const import (
     SECTION_LUNG_ROOM_VENTILATION,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.coordinator import (
+    GrowboxCoordinatorData,
+    KrautControlCoordinator,
+)
+from custom_components.kraut_control.coordinator.tick import TickInputs
+from custom_components.kraut_control.engine import LungRoomArbitrationResult, TickResult
+from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
+from custom_components.kraut_control.models import KrautControlConfigEntry
 
 from ._helpers import (
     expire_startup_grace,
@@ -56,6 +65,23 @@ from ._helpers import (
 )
 
 
+async def _noop_service(_call: ServiceCall) -> None:
+    """Async no-op service handler avoiding HA executor thread dispatch in tests."""
+    return None
+
+
+def _assert_flow_form(result: Mapping[str, object]) -> str:
+    """Assert a config/subentry flow step returned an error-free form and return its flow_id."""
+    assert result.get("type") == FlowResultType.FORM, result
+    assert not result.get("errors"), result
+    return str(result["flow_id"])
+
+
+def _assert_flow_created(result: Mapping[str, object]) -> None:
+    """Assert a config/subentry flow step completed by creating an entry or subentry."""
+    assert result.get("type") == FlowResultType.CREATE_ENTRY, result
+
+
 async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hold(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
@@ -63,6 +89,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     """Verify Advisor/Standby never shuts off external pumps, shared-pump dedup, & room vent hold."""
     from homeassistant.core import Context
 
+    await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-10T12:00:00+00:00")
     from custom_components.kraut_control.const import (
         CONF_DAILY_MAX_SECONDS,
@@ -80,11 +107,11 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
 
     calls = track_service_calls(hass)
     if not hass.services.has_service("switch", "turn_on"):
-        hass.services.async_register("switch", "turn_on", lambda _c: None)
+        hass.services.async_register("switch", "turn_on", _noop_service)
     if not hass.services.has_service("switch", "turn_off"):
-        hass.services.async_register("switch", "turn_off", lambda _c: None)
+        hass.services.async_register("switch", "turn_off", _noop_service)
     if not hass.services.has_service("select", "select_option"):
-        hass.services.async_register("select", "select_option", lambda _c: None)
+        hass.services.async_register("select", "select_option", _noop_service)
 
     hass.states.async_set("sensor.adv_t", "24.5")
     hass.states.async_set("sensor.adv_h", "50.0")
@@ -96,8 +123,8 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     )
 
     s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    fid = str(s1["flow_id"])
-    await hass.config_entries.flow.async_configure(
+    fid = _assert_flow_form(s1)
+    s2 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_NAME: "Shadow Irrigation Tent",
@@ -108,7 +135,8 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             CONF_PHASE_DAY: 1,
         },
     )
-    await hass.config_entries.flow.async_configure(
+    _assert_flow_form(s2)
+    s3 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_LIGHTS_ON_TIME: "00:00:00",
@@ -116,10 +144,12 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             CONF_CIRCULATION_FANS: [],
         },
     )
+    _assert_flow_form(s3)
     done = await hass.config_entries.flow.async_configure(
         fid,
         {CONF_OPERATING_MODE: "advisor"},
     )
+    _assert_flow_created(done)
     entry = done.get("result")
     assert entry is not None
 
@@ -127,8 +157,8 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
         (entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
-        str(iz["flow_id"]),
+    iz_done = await hass.config_entries.subentries.async_configure(
+        _assert_flow_form(iz),
         {
             CONF_ZONE_NAME: "Zone A",
             CONF_IRRIGATION_ACTUATOR: "switch.ext_pump",
@@ -142,10 +172,9 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             },
         },
     )
+    _assert_flow_created(iz_done)
     # Attach a legacy second zone sharing switch.ext_pump directly (pre-guard configs still
     # benefit from runtime shared-pump deduplication in coordinator dispatch).
-    from types import MappingProxyType
-
     hass.config_entries.async_add_subentry(
         entry,
         config_entries.ConfigSubentry(
@@ -172,8 +201,8 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
         (entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
-        str(lr["flow_id"]),
+    lr_step = await hass.config_entries.subentries.async_configure(
+        _assert_flow_form(lr),
         {
             CONF_ROOM_NAME: "Shadow Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.adv_rt"],
@@ -187,10 +216,11 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
             },
         },
     )
-    await hass.config_entries.subentries.async_configure(
-        str(lr["flow_id"]),
+    lr_done = await hass.config_entries.subentries.async_configure(
+        _assert_flow_form(lr_step),
         {CONF_STANDBY_BASELINE_PRESET: "low"},
     )
+    _assert_flow_created(lr_done)
     await hass.async_block_till_done()
 
     # Advisor mode must not shut off externally running pumps or overwrite HRV state.
@@ -226,6 +256,7 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
         context=Context(user_id="grower"),
     )
     await hass.async_block_till_done()
+    assert room_rt.override_tracker.is_on_hold("select.adv_hrv") is True
     calls_before = len(calls)
     hass.states.async_set("sensor.adv_h", "62.0")
     await coord.async_refresh()
@@ -243,8 +274,6 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
     coord.override_tracker.clear_hold()
     calls_before_pump = len(calls)
     # Mark Zone B recently watered so only Zone A pulses
-    from homeassistant.util import dt as dt_util
-
     from custom_components.kraut_control.engine import IrrigationZonePersistentState
 
     coord.stored_state.irrigation_zones[z_b.subentry_id] = IrrigationZonePersistentState(
@@ -263,12 +292,10 @@ async def test_advisor_irrigation_non_interference_shared_pump_and_room_vent_hol
 
 async def test_appliance_and_pump_power_sensors_end_to_end(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify humidifier/dehumidifier tank-empty and pump dry-run wattage end-to-end."""
-    from datetime import timedelta
-
     from homeassistant.helpers import issue_registry as ir
-    from homeassistant.util import dt as dt_util
 
     from custom_components.kraut_control.bindings import collect_referenced_sensor_entities
     from custom_components.kraut_control.const import (
@@ -277,7 +304,6 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
         CONF_PUMP_POWER_SENSOR,
         CONF_SUBSTRATE_TYPE,
         CONF_ZONE_NAME,
-        DOMAIN,
         IRRIGATION_MODE_INTERVAL,
         SUBENTRY_TYPE_IRRIGATION_ZONE,
     )
@@ -285,6 +311,9 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
         IrrigationZonePersistentState,
         IrrigationZoneStatus,
     )
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
 
     hass.states.async_set("sensor.pwr_t", "24.5", {"unit_of_measurement": "°C"})
     hass.states.async_set("sensor.pwr_rh", "40.0", {"unit_of_measurement": "%"})
@@ -364,8 +393,7 @@ async def test_appliance_and_pump_power_sensors_end_to_end(
     assert coord.data.irrigation_zones[zone_sub.subentry_id].result.status is (
         IrrigationZoneStatus.LOCKED_EMPTY_RESERVOIR
     )
-    fault_state = hass.states.get("binary_sensor.power_tent_device_or_sensor_fault")
-    assert fault_state is not None
+    fault_state = require_state(hass, "binary_sensor.power_tent_device_or_sensor_fault")
     assert fault_state.state == "on"
     assert "empty_tank" in fault_state.attributes["fault_reasons"]
     assert "sensor.pwr_dehum_missing_w" in fault_state.attributes["affected_entities"]
@@ -384,11 +412,11 @@ async def _setup_iso_tent_a(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> tuple[
-    config_entries.ConfigEntry,
-    Any,
+    KrautControlConfigEntry,
+    KrautControlCoordinator,
     list[tuple[str, str]],
     dict[str, bool],
-    Callable[[ServiceCall], Coroutine[Any, Any, None]],
+    Callable[[ServiceCall], Coroutine[object, object, None]],
 ]:
     """Create Iso Tent A with irrigation zone, Conflict Room, and service call recorders."""
     await hass.config.async_set_time_zone("UTC")
@@ -439,8 +467,8 @@ async def _setup_iso_tent_a(
     hass.states.async_set("switch.room_other_dehum", "off")
 
     s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    fid = str(s1["flow_id"])
-    await hass.config_entries.flow.async_configure(
+    fid = _assert_flow_form(s1)
+    s2 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_NAME: "Iso Tent A",
@@ -451,7 +479,8 @@ async def _setup_iso_tent_a(
             CONF_PHASE_DAY: 5,
         },
     )
-    await hass.config_entries.flow.async_configure(
+    _assert_flow_form(s2)
+    s3 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_GROW_LIGHT: "light.iso_led",
@@ -460,10 +489,12 @@ async def _setup_iso_tent_a(
             CONF_CIRCULATION_FANS: [],
         },
     )
+    _assert_flow_form(s3)
     done_a = await hass.config_entries.flow.async_configure(
         fid,
         {CONF_OPERATING_MODE: "autopilot"},
     )
+    _assert_flow_created(done_a)
     entry_a = done_a.get("result")
     assert entry_a is not None
 
@@ -471,8 +502,8 @@ async def _setup_iso_tent_a(
         (entry_a.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
-        str(irr["flow_id"]),
+    irr_done = await hass.config_entries.subentries.async_configure(
+        _assert_flow_form(irr),
         {
             CONF_ZONE_NAME: "Iso Bed",
             CONF_IRRIGATION_ACTUATOR: "valve.iso_bed",
@@ -486,12 +517,13 @@ async def _setup_iso_tent_a(
             },
         },
     )
+    _assert_flow_created(irr_done)
     lr_a = await hass.config_entries.subentries.async_init(
         (entry_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
-        str(lr_a["flow_id"]),
+    lr_a_done = await hass.config_entries.subentries.async_configure(
+        _assert_flow_form(lr_a),
         {
             CONF_ROOM_NAME: "Conflict Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
@@ -504,6 +536,7 @@ async def _setup_iso_tent_a(
             },
         },
     )
+    _assert_flow_created(lr_a_done)
     await hass.async_block_till_done()
 
     loaded_a = hass.config_entries.async_get_entry(entry_a.entry_id)
@@ -533,6 +566,8 @@ async def test_service_failure_isolation_priority_order_and_delayed_save(
     hass.states.async_set("light.iso_led", "off")
     hass.states.async_set("valve.iso_bed", "open", {"supported_features": 0})
     coord_a.override_tracker.clear_hold()
+    # Reset adapter write-guard state so setup dispatches do not throttle this tick via
+    # real time.monotonic() without patching the monotonic clock.
     for adapter in coord_a.adapters.values():
         adapter._last_write_monotonic = None
         adapter._last_applied_command = None
@@ -587,8 +622,8 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
     # Conflicting hardware under the same room name preserves canonical targets and surfaces
     # lung_room_config_mismatch.
     s2 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    fid2 = str(s2["flow_id"])
-    await hass.config_entries.flow.async_configure(
+    fid2 = _assert_flow_form(s2)
+    s2_step1 = await hass.config_entries.flow.async_configure(
         fid2,
         {
             CONF_NAME: "Iso Tent B",
@@ -599,7 +634,8 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
             CONF_PHASE_DAY: 5,
         },
     )
-    await hass.config_entries.flow.async_configure(
+    _assert_flow_form(s2_step1)
+    s2_step2 = await hass.config_entries.flow.async_configure(
         fid2,
         {
             CONF_LIGHTS_ON_TIME: "00:00:00",
@@ -607,10 +643,12 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
             CONF_CIRCULATION_FANS: [],
         },
     )
+    _assert_flow_form(s2_step2)
     done_b = await hass.config_entries.flow.async_configure(
         fid2,
         {CONF_OPERATING_MODE: "autopilot"},
     )
+    _assert_flow_created(done_b)
     entry_b = done_b.get("result")
     assert entry_b is not None
 
@@ -619,12 +657,12 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
         context={"source": config_entries.SOURCE_USER},
     )
     lr_b_details = await hass.config_entries.subentries.async_configure(
-        str(lr_b_pick["flow_id"]),
+        _assert_flow_form(lr_b_pick),
         {CONF_SHARED_LUNG_ROOM_SOURCE: SHARED_LUNG_ROOM_NEW},
     )
     # UI flow blocks accidental duplicate room name on a separate new room
     dup_err = await hass.config_entries.subentries.async_configure(
-        str(lr_b_details["flow_id"]),
+        _assert_flow_form(lr_b_details),
         {
             CONF_ROOM_NAME: "Conflict Room",
             CONF_ROOM_TEMP_SENSORS: ["sensor.iso_rt"],
@@ -637,6 +675,7 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
             },
         },
     )
+    assert dup_err.get("type") == FlowResultType.FORM
     assert dup_err.get("errors") == {CONF_ROOM_NAME: "name_already_exists"}
 
     # Simulate a legacy/storage-level conflicting subentry directly to verify runtime mismatch guard
@@ -665,18 +704,17 @@ async def test_lung_room_duplicate_name_guard_and_config_mismatch_fault(
     await coord_a.async_refresh()
     assert "lung_room_config_mismatch" in coord_a.data.device_fault_reasons
 
-    await hass.config_entries.async_unload(entry_b.entry_id)
+    assert await hass.config_entries.async_unload(entry_b.entry_id) is True
     assert coord_a.domain_arbiter.has_config_mismatch(coord_a.room_key) is False
 
 
 async def _setup_uis_and_quiet_room_tents(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> tuple[Any, Any, Any, Any]:
+) -> tuple[MockConfigEntry, MockConfigEntry, KrautControlCoordinator, KrautControlCoordinator]:
     """Set up sibling growboxes sharing a Lung Room with UIS and smart-plug power sensors."""
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
@@ -799,13 +837,13 @@ async def _setup_uis_and_quiet_room_tents(
         original_device_class=SensorDeviceClass.POWER,
     )
 
-    hass.services.async_register("fan", "set_percentage", lambda _c: None)
-    hass.services.async_register("fan", "turn_on", lambda _c: None)
-    hass.services.async_register("fan", "turn_off", lambda _c: None)
-    hass.services.async_register("number", "set_value", lambda _c: None)
-    hass.services.async_register("select", "select_option", lambda _c: None)
-    hass.services.async_register("switch", "turn_on", lambda _c: None)
-    hass.services.async_register("switch", "turn_off", lambda _c: None)
+    hass.services.async_register("fan", "set_percentage", _noop_service)
+    hass.services.async_register("fan", "turn_on", _noop_service)
+    hass.services.async_register("fan", "turn_off", _noop_service)
+    hass.services.async_register("number", "set_value", _noop_service)
+    hass.services.async_register("select", "select_option", _noop_service)
+    hass.services.async_register("switch", "turn_on", _noop_service)
+    hass.services.async_register("switch", "turn_off", _noop_service)
 
     hass.states.async_set("sensor.fault_t", "18.0")
     hass.states.async_set("sensor.fault_h", "55.0")
@@ -967,7 +1005,15 @@ async def test_end_to_end_uis_conflict_and_power_loss_fault_repairs(
         )
         is None
     )
+    assert (
+        issue_reg.async_get_issue(
+            DOMAIN,
+            f"{ISSUE_UIS_CONFLICT_PREFIX}{entry_a.entry_id}_number.fault_circ_on_power_level",
+        )
+        is None
+    )
     fault_cool = require_state(hass, "binary_sensor.fault_tent_a_device_or_sensor_fault")
+    assert "controller_mode_conflict" not in fault_cool.attributes["fault_reasons"]
     assert "cooler_no_power" in fault_cool.attributes["fault_reasons"]
     assert (
         issue_reg.async_get_issue(
@@ -1055,12 +1101,7 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
     from homeassistant.components.sensor import SensorDeviceClass
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import issue_registry as ir
-    from pytest_homeassistant.common import MockConfigEntry
 
-    from custom_components.kraut_control.const import (
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_STANDBY_RELEASE_POLICY,
-    )
     from custom_components.kraut_control.coordinator.config import parse_time_value as _parse_time
     from custom_components.kraut_control.engine import OperatingMode
     from custom_components.kraut_control.repairs import ISSUE_ACTUATOR_POWER_FAULT_PREFIX
@@ -1112,14 +1153,14 @@ async def test_dual_role_exclusion_and_shared_room_standby_guards(
         {"options": ["inactive", "low", "medium", "high", "intensive"]},
     )
 
-    select_calls: list[dict[str, Any]] = []
+    select_calls: list[dict[str, object]] = []
 
-    async def _rec_select(call: Any) -> None:
+    async def _rec_select(call: ServiceCall) -> None:
         select_calls.append(dict(call.data))
 
     hass.services.async_register("select", "select_option", _rec_select)
-    hass.services.async_register("climate", "set_hvac_mode", lambda _c: None)
-    hass.services.async_register("climate", "set_temperature", lambda _c: None)
+    hass.services.async_register("climate", "set_hvac_mode", _noop_service)
+    hass.services.async_register("climate", "set_temperature", _noop_service)
 
     lung_sub = {
         "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
@@ -1227,8 +1268,6 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify cold-boot dimmable entity cleanup, heat-only TRV typing, and Lung-Room assist status."""
-    from pytest_homeassistant.common import MockConfigEntry
-
     from custom_components.kraut_control.advisors.capabilities import grow_light_dimmable_status
     from custom_components.kraut_control.entity_cleanup import (
         cleanup_orphaned_dimmable_light_entities,
@@ -1239,9 +1278,6 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-12-15T12:00:00+00:00")
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     for dom, srvs in (
         ("light", ("turn_on", "turn_off")),
         ("climate", ("set_hvac_mode", "set_temperature")),
@@ -1250,7 +1286,7 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, _noop_service)
 
     ent_reg = er.async_get(hass)
     plug_entry = MockConfigEntry(domain="shelly", title="Smart Plug")
@@ -1378,11 +1414,16 @@ async def test_cold_boot_dimmable_cleanup_and_lung_room_assist_end_to_end(
 async def _setup_hardening_tents(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> tuple[Any, Any, Any, list[str], dict[str, bool]]:
+) -> tuple[
+    MockConfigEntry,
+    MockConfigEntry,
+    LungRoomDomainCoordinator,
+    list[str],
+    dict[str, bool],
+]:
     """Set up dual-tent shared-room + UIS light + irrigation fixture for coordinator hardening tests."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
-    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
@@ -1401,7 +1442,6 @@ async def _setup_hardening_tents(
         SUBENTRY_TYPE_IRRIGATION_ZONE,
         SUBENTRY_TYPE_PHASE_RECIPE,
     )
-    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T22:05:00+00:00")  # Dark period when lights_on=06:00 (12/12)
@@ -1420,19 +1460,16 @@ async def _setup_hardening_tents(
             raise HomeAssistantError("kwl offline")
         room_call_order.append(f"{call.domain}.{call.service}:{call.data.get('entity_id')}")
 
-    async def _srv_noop(_call: ServiceCall) -> None:
-        return None
-
     def _register_stubs() -> None:
         hass.services.async_register("switch", "turn_on", _srv_switch)
         hass.services.async_register("switch", "turn_off", _srv_switch)
         hass.services.async_register("climate", "set_hvac_mode", _srv_climate)
         hass.services.async_register("climate", "set_temperature", _srv_climate)
         hass.services.async_register("select", "select_option", _srv_select)
-        hass.services.async_register("number", "set_value", _srv_noop)
-        hass.services.async_register("fan", "turn_on", _srv_noop)
-        hass.services.async_register("fan", "turn_off", _srv_noop)
-        hass.services.async_register("fan", "set_percentage", _srv_noop)
+        hass.services.async_register("number", "set_value", _noop_service)
+        hass.services.async_register("fan", "turn_on", _noop_service)
+        hass.services.async_register("fan", "turn_off", _noop_service)
+        hass.services.async_register("fan", "set_percentage", _noop_service)
 
     _register_stubs()
 
@@ -1776,7 +1813,7 @@ async def test_tick_lock_serializes_concurrent_watering_and_non_finite_recipe_ha
     gate = asyncio.Event()
     in_tick = asyncio.Event()
 
-    async def _slow_tick(coord: Any) -> Any:
+    async def _slow_tick(coord: KrautControlCoordinator) -> GrowboxCoordinatorData:
         in_tick.set()
         await gate.wait()
         return await orig_exec(coord)
@@ -1785,7 +1822,7 @@ async def test_tick_lock_serializes_concurrent_watering_and_non_finite_recipe_ha
         "custom_components.kraut_control.coordinator.async_execute_tick",
         side_effect=_slow_tick,
     ):
-        tick_task = asyncio.create_task(coord_a._async_update_data())
+        tick_task = asyncio.create_task(coord_a.async_refresh())
         await in_tick.wait()
         water_task = asyncio.create_task(coord_a.async_water_zone_now(zone_sub.subentry_id))
         await asyncio.sleep(0)
@@ -1802,12 +1839,16 @@ async def test_tick_lock_serializes_concurrent_watering_and_non_finite_recipe_ha
     )
 
     # Non-finite durations, inverted recipe bands, boundary temp clamping, bad recipe phase
+    now_utc = dt_util.utcnow()
     await coord_a.async_start_maintenance_pause(minutes=float("inf"))
     assert coord_a.stored_state.maintenance_pause_until is not None
+    assert coord_a.stored_state.maintenance_pause_until > now_utc
     await coord_a.async_set_actuator_exclusion(
         "fan.r4_exh", excluded=True, duration_minutes=float("nan")
     )
-    assert "fan.r4_exh" in coord_a.stored_state.excluded_actuators
+    excl_until = coord_a.stored_state.excluded_actuators.get("fan.r4_exh")
+    assert excl_until is not None
+    assert excl_until > now_utc
 
     recipe_sub = next(iter(coord_a.custom_recipe_subentries.values()))
     prof = profile_from_recipe_subentry(recipe_sub)
@@ -1839,7 +1880,6 @@ async def test_unloading_conflicting_tent_reconciles_surviving_room_config(
     from homeassistant.config_entries import ConfigSubentry
 
     from custom_components.kraut_control.adapters import ManualOverrideTracker
-    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
     domain_arbiter = LungRoomDomainCoordinator.async_get(hass)
     sub_conflict_1 = ConfigSubentry(
@@ -1885,6 +1925,8 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
 
     from custom_components.kraut_control.frontend import build_dashboard_config
 
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
     track_service_calls(hass)
     hass.states.async_set("sensor.rl_ta", "24.5")
     hass.states.async_set("sensor.rl_ha", "48.0")
@@ -2004,7 +2046,7 @@ async def test_multi_tent_shared_lung_room_override_survives_reload(
 async def _setup_safety_guard_tent(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-) -> tuple[MockConfigEntry, Any, str]:
+) -> tuple[MockConfigEntry, KrautControlCoordinator, str]:
     """Create Safety Guard Tent with irrigation bed, curing jar, and leak/aux sensors."""
     from homeassistant.config_entries import ConfigSubentry
 
@@ -2106,7 +2148,6 @@ async def test_live_leak_guard_toctou_locks_and_fail_closed_watering(
     """Verify live leak camera guard, TOCTOU lock validation, and fail-closed manual watering."""
     import asyncio
 
-    import pytest
     from homeassistant.exceptions import ServiceValidationError
 
     from custom_components.kraut_control.adapters import (
@@ -2377,13 +2418,13 @@ async def test_priority_dispatch_sorting_and_stale_aux_sensor_faults(
 
 async def test_coordinator_unload_drains_inflight_tick_and_coalesces_critical_events(
     hass: HomeAssistant,
-    monkeypatch: Any,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unload waits for in-flight ticks, coalesces critical events, and leaks no timers/saves."""
     import asyncio
-    from unittest.mock import AsyncMock
+    from unittest.mock import MagicMock
 
-    import pytest
     from homeassistant.helpers.update_coordinator import UpdateFailed
 
     from custom_components.kraut_control.const import CONF_TENT_DOOR_SENSOR
@@ -2391,6 +2432,8 @@ async def test_coordinator_unload_drains_inflight_tick_and_coalesces_critical_ev
 
     from ._helpers import register_recording_services
 
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
     calls = register_recording_services(
         hass,
         {"fan": ("turn_on", "turn_off", "set_percentage")},
@@ -2445,13 +2488,17 @@ async def test_coordinator_unload_drains_inflight_tick_and_coalesces_critical_ev
     proceed_tick = asyncio.Event()
     orig_arbitrate = tick_mod.arbitrate_lung_room
 
-    async def _blocking_arbitrate(c: Any, inp: Any, result: Any) -> Any:
+    async def _blocking_arbitrate(
+        c: KrautControlCoordinator,
+        inp: TickInputs,
+        result: TickResult,
+    ) -> tuple[TickResult, LungRoomArbitrationResult | None]:
         in_tick.set()
         await proceed_tick.wait()
         return await orig_arbitrate(c, inp, result)
 
     monkeypatch.setattr(tick_mod, "arbitrate_lung_room", _blocking_arbitrate)
-    delay_save_spy = AsyncMock()
+    delay_save_spy = MagicMock()
     monkeypatch.setattr(coord.store, "async_delay_save", delay_save_spy)
     calls.clear()
 
@@ -2494,17 +2541,10 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
     """Shared lung room mutates in-place and concurrent register/unregister leaves no zombies."""
     import asyncio
     from datetime import UTC, datetime
-    from types import MappingProxyType
 
     from homeassistant.config_entries import ConfigSubentry
 
     from custom_components.kraut_control.adapters import ManualOverrideTracker
-    from custom_components.kraut_control.const import (
-        CONF_ROOM_NAME,
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_STANDBY_RELEASE_POLICY,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
     from custom_components.kraut_control.engine import (
         GrowthPhase,
         LungRoomDemand,
@@ -2512,12 +2552,11 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
         PriorityTier,
         StandbyReleasePolicy,
     )
-    from custom_components.kraut_control.lung_room import LungRoomDomainCoordinator
 
     standby_started = asyncio.Event()
     release_standby = asyncio.Event()
 
-    async def _slow_fan(_call: Any) -> None:
+    async def _slow_fan(_call: ServiceCall) -> None:
         standby_started.set()
         await release_standby.wait()
 
@@ -2604,17 +2643,19 @@ async def test_lung_room_inplace_mutation_and_concurrent_register_unregister(
     assert not has_shared_room(arbiter, room_key)
 
 
-def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_factory(
+async def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_factory(
     hass: HomeAssistant,
 ) -> None:
     """Malformed option/subentry numeric values fall back safely without raising ValueError/TypeError."""
     from datetime import UTC, datetime
-    from types import MappingProxyType
 
-    import pytest
     from homeassistant.config_entries import ConfigSubentry
 
-    from custom_components.kraut_control.adapters.discovery import resolve_tent_bindings
+    from custom_components.kraut_control.adapters import (
+        ManualOverrideTracker,
+        StartupGraceTracker,
+        resolve_tent_bindings,
+    )
     from custom_components.kraut_control.const import (
         CONF_BASE_PHASE,
         CONF_DAILY_MAX_SECONDS,
@@ -2634,9 +2675,13 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
         CONF_QUIET_MAX_FAN_PCT,
         CONF_TARGET_LIGHT_INTENSITY_PCT,
         CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
+        DEFAULT_DAILY_MAX_SECONDS,
+        DEFAULT_INTERVAL_HOURS,
         DEFAULT_LUX_TO_PPFD_FACTOR,
+        DEFAULT_MAX_PULSE_WATCHDOG_SECONDS,
         DEFAULT_MIN_DIM_PERCENT,
         DEFAULT_MIN_ODOR_EXHAUST_PCT,
+        DEFAULT_PULSE_SECONDS,
         DEFAULT_SUNRISE_RAMP_MINUTES,
         OPT_MAX_EXHAUST_PCT,
         OPT_MIN_EXHAUST_PCT,
@@ -2653,7 +2698,10 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
     )
     from custom_components.kraut_control.coordinator.irrigation import evaluate_all_irrigation_zones
     from custom_components.kraut_control.engine import PhotoperiodWindow
-    from custom_components.kraut_control.persistence import StoredGrowboxState
+    from custom_components.kraut_control.persistence import (
+        KrautControlStore,
+        StoredGrowboxState,
+    )
     from custom_components.kraut_control.telemetry import read_ppfd_or_lux
 
     malformed_opts = {
@@ -2671,7 +2719,22 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
         name="Malformed Opts Tent",
         grow_light="light.mal_led",
         options=malformed_opts,
+        subentries_data=[
+            {
+                "data": {
+                    CONF_IRRIGATION_ACTUATOR: "switch.mal_pump",
+                    CONF_INTERVAL_HOURS: None,
+                    CONF_PULSE_SECONDS: "",
+                    CONF_MAX_PULSE_WATCHDOG_SECONDS: True,
+                    CONF_DAILY_MAX_SECONDS: "nan",
+                },
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Bad Zone",
+                "unique_id": "bad_zone",
+            }
+        ],
     )
+    entry.add_to_hass(hass)
     cfg = build_controller_config(entry, None, room_has_heater=False)
     assert cfg.sunrise_ramp_minutes == DEFAULT_SUNRISE_RAMP_MINUTES
     assert cfg.min_dim_percent == DEFAULT_MIN_DIM_PERCENT
@@ -2718,44 +2781,41 @@ def test_safe_numeric_option_coercion_across_config_irrigation_telemetry_and_fac
     res = resolve_tent_bindings(hass, data=entry.data, options=malformed_opts)
     assert res.bindings[0].min_dim_percent == DEFAULT_MIN_DIM_PERCENT
 
-    # Irrigation zone evaluation tolerates None/""/True numeric config values
-    bad_irr = ConfigSubentry(
-        data=MappingProxyType(
-            {
-                CONF_IRRIGATION_ACTUATOR: "switch.mal_pump",
-                CONF_INTERVAL_HOURS: None,
-                CONF_PULSE_SECONDS: "",
-                CONF_MAX_PULSE_WATCHDOG_SECONDS: True,
-                CONF_DAILY_MAX_SECONDS: "nan",
-            }
-        ),
-        subentry_type=SUBENTRY_TYPE_IRRIGATION_ZONE,
-        title="Bad Zone",
-        unique_id="bad_zone",
+    # Irrigation zone evaluation tolerates None/""/True/"nan" numeric config values
+    grace = StartupGraceTracker(hass)
+    coord = KrautControlCoordinator(
+        hass,
+        entry=entry,
+        store=KrautControlStore(hass, entry.entry_id),
+        state=state,
+        startup_grace=grace,
+        override_tracker=ManualOverrideTracker(hass, startup_grace=grace),
+        adapters={},
+        domain_arbiter=LungRoomDomainCoordinator(hass, startup_grace=grace),
     )
-
-    class _MinimalCoord:
-        def __init__(self) -> None:
-            self.hass = hass
-            self.entry = entry
-            self.irrigation_zone_subentries = (bad_irr,)
-            self.adapters: dict[str, Any] = {}
-            self.stored_state = state
-
-    runtimes, _ = evaluate_all_irrigation_zones(
-        _MinimalCoord(),  # type: ignore[arg-type]
-        now_utc=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
-        dt_seconds=30.0,
-        targets=targets,
-        photoperiod=PhotoperiodWindow(
-            is_lights_on=True,
-            in_pre_dark_purge=False,
-            minutes_into_period=60.0,
-            minutes_until_transition=600.0,
-        ),
-        tent_leak_detected=False,
-    )
-    assert bad_irr.subentry_id in runtimes
+    try:
+        bad_irr_id = coord.irrigation_zone_subentries[0].subentry_id
+        runtimes, _ = evaluate_all_irrigation_zones(
+            coord,
+            now_utc=datetime(2026, 12, 20, 12, 0, tzinfo=UTC),
+            dt_seconds=30.0,
+            targets=targets,
+            photoperiod=PhotoperiodWindow(
+                is_lights_on=True,
+                in_pre_dark_purge=False,
+                minutes_into_period=60.0,
+                minutes_until_transition=600.0,
+            ),
+            tent_leak_detected=False,
+        )
+        assert bad_irr_id in runtimes
+        irr_cfg = runtimes[bad_irr_id].config
+        assert irr_cfg.interval_hours == DEFAULT_INTERVAL_HOURS
+        assert irr_cfg.pulse_seconds == DEFAULT_PULSE_SECONDS
+        assert irr_cfg.max_pulse_watchdog_seconds == DEFAULT_MAX_PULSE_WATCHDOG_SECONDS
+        assert irr_cfg.daily_max_seconds == DEFAULT_DAILY_MAX_SECONDS
+    finally:
+        await coord.async_shutdown()
 
 
 async def test_cold_boot_unavailable_light_preserves_dimmable_entities(
@@ -2858,3 +2918,194 @@ async def test_coordinator_shutdown_entry_cancels_refresh_timer_and_debouncer(
     assert coord._debounced_refresh._shutdown_requested is True
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_in_place_option_update_manual_pi_reset_and_camera_dark_policy(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """In-place option updates avoid reload, reset/rollback Manual PI state, and enforce dark camera policy."""
+    from dataclasses import replace
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.kraut_control.const import (
+        OPT_MANUAL_TARGET_MODE,
+        OPT_MANUAL_TARGET_TEMP_C,
+    )
+    from custom_components.kraut_control.engine import (
+        ControllerStatus,
+        ManualTargetMode,
+        OperatingMode,
+    )
+
+    await hass.config.async_set_time_zone("UTC")
+    # 02:00 UTC is dark period for early_veg (lights_on 06:00-00:00), where flowering guard is off.
+    freezer.move_to("2026-06-15T02:00:00+00:00")
+    hass.states.async_set("sensor.opt_t", "23.0")
+    hass.states.async_set("sensor.opt_h", "55.0")
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTOPTIONUPD00000001",
+        unique_id="option_update_tent",
+        name="Option Update Tent",
+        temp_sensors=("sensor.opt_t",),
+        humidity_sensors=("sensor.opt_h",),
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+        operating_mode="manual",
+        options={OPT_MANUAL_TARGET_MODE: ManualTargetMode.TEMP_RH.value},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id) is True
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    assert coord.stored_state.operating_mode is OperatingMode.MANUAL
+
+    # Non-flowering dark period blocks scheduled capture unless allow_dark=True.
+    assert coord.camera_capture_block_key(allow_dark=False) == "dark_period_snapshot_blocked"
+    assert coord.camera_capture_block_key(allow_dark=True) is None
+
+    # Latched thermal shutoff reports P0 emergency reason even during dark period.
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        thermal_shutoff_latched=True,
+    )
+    assert coord.active_p0_emergency_reason() == ControllerStatus.EMERGENCY_THERMAL_CUTOFF.value
+    coord.stored_state.counters = replace(
+        coord.stored_state.counters,
+        thermal_shutoff_latched=False,
+    )
+
+    # Seed non-zero climate PI integral; switching OPT_MANUAL_TARGET_MODE resets it in-place
+    # without reloading the entry and triggers sidebar dashboard sync.
+    seeded_loop = replace(coord.stored_state.counters.climate_loop, pi_integral_error=4.5)
+    coord.stored_state.counters = replace(coord.stored_state.counters, climate_loop=seeded_loop)
+    with patch(
+        "custom_components.kraut_control.coordinator.async_sync_sidebar_dashboard",
+        new=AsyncMock(),
+    ) as mock_sidebar_sync:
+        await coord.async_update_option_value(
+            OPT_MANUAL_TARGET_MODE,
+            ManualTargetMode.TEMP_VPD.value,
+        )
+        assert mock_sidebar_sync.await_count == 1
+    assert entry.runtime_data.coordinator is coord
+    assert entry.options[OPT_MANUAL_TARGET_MODE] == ManualTargetMode.TEMP_VPD.value
+    assert coord.stored_state.counters.climate_loop.pi_integral_error == 0.0
+
+    # If persisting the PI reset fails, stored counters roll back and entry.options stays intact.
+    seeded_again = replace(coord.stored_state.counters.climate_loop, pi_integral_error=3.25)
+    coord.stored_state.counters = replace(coord.stored_state.counters, climate_loop=seeded_again)
+    with (
+        patch.object(coord.store, "async_save", new=AsyncMock(side_effect=OSError("disk full"))),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await coord.async_update_option_value(
+            OPT_MANUAL_TARGET_MODE,
+            ManualTargetMode.TEMP_RH.value,
+        )
+    assert coord.stored_state.counters.climate_loop.pi_integral_error == 3.25
+    assert entry.options[OPT_MANUAL_TARGET_MODE] == ManualTargetMode.TEMP_VPD.value
+
+    # Setting and unsetting a numeric option mutates entry.options in-place without reloading.
+    await coord.async_update_option_value(OPT_MANUAL_TARGET_TEMP_C, 25.5)
+    assert entry.options[OPT_MANUAL_TARGET_TEMP_C] == 25.5
+    await coord.async_update_option_value(OPT_MANUAL_TARGET_TEMP_C, None, unset=True)
+    assert OPT_MANUAL_TARGET_TEMP_C not in entry.options
+    assert entry.runtime_data.coordinator is coord
+
+    assert await hass.config_entries.async_unload(entry.entry_id) is True
+
+
+async def test_post_tick_scheduled_snapshot_runs_outside_tick_lock_and_cancels_on_unload(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Deferred scheduled snapshots run after tick_lock releases, and cancel cleanly on unload."""
+    import asyncio
+
+    from custom_components.kraut_control.const import (
+        CONF_CAMERA_SNAPSHOTS_PER_DAY,
+        CONF_IRRIGATION_ACTUATOR,
+        CONF_IRRIGATION_MODE,
+        CONF_RESERVOIR_EMPTY_SENSOR,
+        CONF_SUBSTRATE_TYPE,
+        CONF_TENT_CAMERAS,
+        CONF_ZONE_NAME,
+        IRRIGATION_MODE_INTERVAL,
+        SUBENTRY_TYPE_IRRIGATION_ZONE,
+    )
+
+    from ._helpers import patch_camera_fetch
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+    hass.services.async_register("switch", "turn_on", _noop_service)
+    hass.services.async_register("switch", "turn_off", _noop_service)
+
+    hass.states.async_set("sensor.snap_t", "24.0")
+    hass.states.async_set("sensor.snap_h", "55.0")
+    hass.states.async_set("camera.snap_cam", "idle")
+    hass.states.async_set("switch.snap_pump", "off")
+    hass.states.async_set("binary_sensor.snap_res_empty", "off")
+
+    camera_started = asyncio.Event()
+    release_camera = asyncio.Event()
+
+    async def _blocking_fetch(_hass: HomeAssistant, _entity_id: str) -> bytes | None:
+        camera_started.set()
+        await release_camera.wait()
+        return None
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTSNAPTASK000000001",
+        unique_id="snap_task_tent",
+        name="Snap Task Tent",
+        temp_sensors=("sensor.snap_t",),
+        humidity_sensors=("sensor.snap_h",),
+        initial_phase="early_veg",
+        lights_on_time="06:00:00",
+        operating_mode="autopilot",
+        options={
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.snap_cam"}],
+            CONF_CAMERA_SNAPSHOTS_PER_DAY: 4,
+        },
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Snap Zone",
+                "unique_id": "snap_zone",
+                "data": {
+                    CONF_ZONE_NAME: "Snap Zone",
+                    CONF_IRRIGATION_ACTUATOR: "switch.snap_pump",
+                    CONF_SUBSTRATE_TYPE: "standard_soil",
+                    CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                    CONF_RESERVOIR_EMPTY_SENSOR: "binary_sensor.snap_res_empty",
+                },
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+
+    with patch_camera_fetch(new=_blocking_fetch):
+        assert await hass.config_entries.async_setup(entry.entry_id) is True
+        coord = entry.runtime_data.coordinator
+        await asyncio.wait_for(camera_started.wait(), timeout=2.0)
+
+        # While slow camera I/O is blocked, tick_lock is already released so urgent events run.
+        assert coord.tick_lock.locked() is False
+        assert coord._scheduled_snapshot_task is not None
+        assert not coord._scheduled_snapshot_task.done()
+
+        # Flipping the watched reservoir-empty sensor immediately refreshes while snapshot is pending.
+        hass.states.async_set("binary_sensor.snap_res_empty", "on")
+        await asyncio.sleep(0)
+        await coord.async_refresh()
+        zone_id = coord.irrigation_zone_subentries[0].subentry_id
+        assert coord.data.irrigation_zones[zone_id].telemetry.reservoir_empty is True
+
+        # Unload cancels the blocked scheduled snapshot task cleanly without hanging.
+        assert await hass.config_entries.async_unload(entry.entry_id) is True
+        assert coord._scheduled_snapshot_task is None
+        assert coord.is_unloading is True

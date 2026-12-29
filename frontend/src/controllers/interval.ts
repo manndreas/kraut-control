@@ -44,13 +44,17 @@ function _isPromiseLike(value: unknown): value is PromiseLike<unknown> {
 export class IntervalController implements ReactiveController {
   private readonly _host: IntervalHost;
   private _connected = true;
-  private _id: ReturnType<typeof setInterval> | null = null;
   private _gen = 0;
-  private _ms = 0;
-  private _callback: (() => void) | null = null;
-  private _pauseWhenHidden = false;
-  private _onVisible: (() => void) | null = null;
-  private _visibilityTarget: Document | null = null;
+  private _active: {
+    readonly id: ReturnType<typeof setInterval>;
+    readonly ms: number;
+    readonly tick: { callback: () => void; pauseWhenHidden: boolean };
+  } | null = null;
+  private _visibility: {
+    readonly doc: Document;
+    readonly listener: () => void;
+    onVisible: () => void;
+  } | null = null;
 
   constructor(host: IntervalHost) {
     this._host = host;
@@ -59,12 +63,12 @@ export class IntervalController implements ReactiveController {
 
   /** True while an interval is scheduled. */
   get running(): boolean {
-    return this._id !== null;
+    return this._active !== null;
   }
 
   /** Period of the active interval in ms, or 0 when stopped. */
   get intervalMs(): number {
-    return this._ms;
+    return this._active ? this._active.ms : 0;
   }
 
   private _isHostConnected(): boolean {
@@ -80,32 +84,36 @@ export class IntervalController implements ReactiveController {
     }
   }
 
-  private readonly _handleVisibilityChange = (): void => {
-    if (!this._isHostConnected()) {
-      this.stop();
-      return;
-    }
-    if (!_isDocumentHidden()) {
-      this._invoke(this._onVisible!);
-    }
-  };
-
   private _detachVisibilityListener(): void {
-    if (this._visibilityTarget) {
-      this._visibilityTarget.removeEventListener("visibilitychange", this._handleVisibilityChange);
-      this._visibilityTarget = null;
+    if (this._visibility) {
+      this._visibility.doc.removeEventListener("visibilitychange", this._visibility.listener);
+      this._visibility = null;
     }
   }
 
   private _syncVisibilityListener(onVisible: (() => void) | null): void {
-    this._onVisible = onVisible;
     const doc = typeof document !== "undefined" ? document : null;
     if (onVisible && doc) {
-      if (this._visibilityTarget !== doc) {
-        this._detachVisibilityListener();
-        doc.addEventListener("visibilitychange", this._handleVisibilityChange);
-        this._visibilityTarget = doc;
+      if (this._visibility?.doc === doc) {
+        this._visibility.onVisible = onVisible;
+        return;
       }
+      this._detachVisibilityListener();
+      const binding = {
+        doc,
+        onVisible,
+        listener: (): void => {
+          if (!this._isHostConnected()) {
+            this.stop();
+            return;
+          }
+          if (!_isDocumentHidden()) {
+            this._invoke(binding.onVisible);
+          }
+        },
+      };
+      doc.addEventListener("visibilitychange", binding.listener);
+      this._visibility = binding;
     } else {
       this._detachVisibilityListener();
     }
@@ -120,14 +128,15 @@ export class IntervalController implements ReactiveController {
     const periodMs = Math.min(ms, MAX_INTERVAL_MS);
     const pauseWhenHidden = options?.pauseWhenHidden ?? false;
     const onVisible = options?.onVisible ?? null;
-    if (this._id !== null && this._ms === periodMs) {
-      this._callback = callback;
-      this._pauseWhenHidden = pauseWhenHidden;
+    if (this._active !== null && this._active.ms === periodMs) {
+      this._active.tick.callback = callback;
+      this._active.tick.pauseWhenHidden = pauseWhenHidden;
       this._syncVisibilityListener(onVisible);
       return;
     }
     this.stop();
     const gen = ++this._gen;
+    const tick = { callback, pauseWhenHidden };
     const id = setInterval(() => {
       // Ignore late ticks from superseded or stopped handles.
       if (gen !== this._gen) {
@@ -137,28 +146,22 @@ export class IntervalController implements ReactiveController {
         this.stop();
         return;
       }
-      if (this._pauseWhenHidden && _isDocumentHidden()) {
+      if (tick.pauseWhenHidden && _isDocumentHidden()) {
         return;
       }
-      this._invoke(this._callback!);
+      this._invoke(tick.callback);
     }, periodMs);
-    this._id = id;
-    this._ms = periodMs;
-    this._callback = callback;
-    this._pauseWhenHidden = pauseWhenHidden;
+    this._active = { id, ms: periodMs, tick };
     unrefTimer(id);
     this._syncVisibilityListener(onVisible);
   }
 
   stop(): void {
     this._gen += 1;
-    if (this._id !== null) {
-      clearInterval(this._id);
-      this._id = null;
+    if (this._active !== null) {
+      clearInterval(this._active.id);
+      this._active = null;
     }
-    this._ms = 0;
-    this._callback = null;
-    this._pauseWhenHidden = false;
     this._syncVisibilityListener(null);
   }
 

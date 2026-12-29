@@ -8,8 +8,6 @@ import { html, LitElement } from "lit";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
-import "../../src/components/tooltip.ts";
-import "../../src/components/priority_badge.ts";
 import { KrautControlActuatorsCard } from "../../src/cards/actuators/actuators-card.ts";
 import { KrautControlCameraCard } from "../../src/cards/camera/camera-card.ts";
 import { KrautControlClimateChartCard } from "../../src/cards/climate_chart/climate-chart-card.ts";
@@ -24,6 +22,8 @@ import { KrautControlPhaseTipCard } from "../../src/cards/phase_tip/phase-tip-ca
 import { KrautControlRunCard } from "../../src/cards/run/run-card.ts";
 import { KrautControlSettingsCard } from "../../src/cards/settings/settings-card.ts";
 import { KrautControlStatusCard } from "../../src/cards/status/status-card.ts";
+import { KrautControlPriorityBadge } from "../../src/components/priority_badge.ts";
+import { KrautControlTooltip } from "../../src/components/tooltip.ts";
 import { defineElementOnce } from "../../src/registry.ts";
 import { KC_CHIP_STYLES, KC_TOKENS } from "../../src/styles/tokens.ts";
 import {
@@ -66,6 +66,7 @@ import {
   mountInWrapper,
   nextFrame,
   parseCssColor,
+  type RgbColor,
   rectsOverlap,
   setupBrowserSuite,
   tipHitbox,
@@ -74,7 +75,15 @@ import {
 
 setupBrowserSuite();
 
-type RgbColor = [number, number, number];
+const THEME_CASES = [
+  { dark: false, mode: "Light" },
+  { dark: true, mode: "Dark" },
+] as const;
+
+const CORE_THEME_CASES = [
+  { dark: false, mode: "HA Core Light (#e5e5e5)" },
+  { dark: true, mode: "HA Core Dark" },
+] as const;
 
 class KcChipProbeElement extends LitElement {
   static override styles = [KC_TOKENS, KC_CHIP_STYLES];
@@ -93,15 +102,79 @@ function fmtRgb([r, g, b]: RgbColor): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+function clampUnit(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+}
+
+function requireElement<T extends Element>(el: T | null | undefined, label: string): T {
+  expect(el, `${label}: element missing`).not.toBeNull();
+  expect(el, `${label}: element missing`).not.toBeUndefined();
+  if (!el) {
+    throw new Error(`${label}: element missing`);
+  }
+  return el;
+}
+
+function requireShadow(host: Element, label?: string): ShadowRoot {
+  const root = host.shadowRoot;
+  const ctx = label ?? `<${host.tagName.toLowerCase()}>`;
+  expect(root, `${ctx}: shadowRoot missing`).not.toBeNull();
+  if (!root) {
+    throw new Error(`${ctx}: shadowRoot missing`);
+  }
+  return root;
+}
+
+function queryRequired<T extends Element = HTMLElement>(
+  root: ParentNode,
+  selector: string,
+  label?: string,
+): T {
+  const el = root.querySelector<T>(selector);
+  const msg = label ? `${label}: missing "${selector}"` : `Missing required element "${selector}"`;
+  expect(el, msg).not.toBeNull();
+  if (!el) {
+    throw new Error(msg);
+  }
+  return el;
+}
+
+function requireById(root: ShadowRoot, id: string, label?: string): HTMLElement {
+  const el = root.getElementById(id);
+  const msg = label ? `${label}: missing #${id}` : `Missing required element #${id}`;
+  expect(el, msg).not.toBeNull();
+  if (!el) {
+    throw new Error(msg);
+  }
+  return el;
+}
+
+/** Assert `el` is rendered (`visibility: visible` and no `display: none` ancestor across Shadow DOM). */
+function assertElementVisible(el: Element, label: string): void {
+  expect(getComputedStyle(el).visibility, `${label}: expected visibility "visible"`).toBe(
+    "visible",
+  );
+  let cur: Element | null = el;
+  while (cur) {
+    expect(
+      getComputedStyle(cur).display,
+      `${label}: element or ancestor <${cur.tagName.toLowerCase()}> is display: none`,
+    ).not.toBe("none");
+    if (cur.parentElement) {
+      cur = cur.parentElement;
+    } else {
+      const root = cur.getRootNode();
+      cur = root instanceof ShadowRoot ? root.host : null;
+    }
+  }
+}
+
 /** Measure effective opacity along `el` up to `document.body` (crossing Shadow DOM). */
 function effectiveOpacity(el: Element): number {
   let op = 1;
   let cur: Element | null = el;
   while (cur) {
-    const raw = Number.parseFloat(getComputedStyle(cur).opacity);
-    if (Number.isFinite(raw)) {
-      op *= raw;
-    }
+    op *= clampUnit(Number.parseFloat(getComputedStyle(cur).opacity));
     if (cur.parentElement) {
       cur = cur.parentElement;
     } else {
@@ -119,10 +192,11 @@ function assertTextContrast(
   label: string,
   minRatio = 4.5,
 ): number {
-  expect(el, `${label}: element missing`).not.toBeNull();
-  const bg = effectiveBackgroundColor(el!, cardBg);
-  const rawFg = parseCssColor(getComputedStyle(el!).color);
-  const fg = compositeOver([rawFg[0], rawFg[1], rawFg[2], rawFg[3] * effectiveOpacity(el!)], bg);
+  const target = requireElement(el, label);
+  assertElementVisible(target, label);
+  const bg = effectiveBackgroundColor(target, cardBg);
+  const rawFg = parseCssColor(getComputedStyle(target).color);
+  const fg = compositeOver([rawFg[0], rawFg[1], rawFg[2], rawFg[3] * effectiveOpacity(target)], bg);
   const ratio = contrastRatio(fg, bg);
   expect(
     ratio,
@@ -148,13 +222,39 @@ function assertFillContrast(
   label: string,
   minRatio = 3.0,
 ): number {
-  expect(el, `${label}: element missing`).not.toBeNull();
-  const rawFill = parseCssColor(getComputedStyle(el!).backgroundColor);
-  const fill = compositeOver(rawFill, parentBg);
+  const target = requireElement(el, label);
+  assertElementVisible(target, label);
+  const rawFill = parseCssColor(getComputedStyle(target).backgroundColor);
+  const fill = compositeOver(
+    [rawFill[0], rawFill[1], rawFill[2], rawFill[3] * effectiveOpacity(target)],
+    parentBg,
+  );
   const ratio = contrastRatio(fill, parentBg);
   expect(
     ratio,
     `${label}: fill contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fill=${fmtRgb(fill)} on bg=${fmtRgb(parentBg)})`,
+  ).toBeGreaterThanOrEqual(minRatio);
+  return ratio;
+}
+
+/** Assert WCAG 2.1 AA non-text contrast (`>= 3.0:1`) for an SVG element's computed stroke. */
+function assertStrokeContrast(
+  el: Element | null,
+  bg: RgbColor,
+  label: string,
+  minRatio = 3.0,
+): number {
+  const target = requireElement(el, label);
+  assertElementVisible(target, label);
+  const style = getComputedStyle(target);
+  const rawStroke = parseCssColor(style.stroke);
+  const strokeAlpha =
+    rawStroke[3] * clampUnit(Number.parseFloat(style.strokeOpacity)) * effectiveOpacity(target);
+  const fg = compositeOver([rawStroke[0], rawStroke[1], rawStroke[2], strokeAlpha], bg);
+  const ratio = contrastRatio(fg, bg);
+  expect(
+    ratio,
+    `${label}: stroke contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (stroke=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
   ).toBeGreaterThanOrEqual(minRatio);
   return ratio;
 }
@@ -166,13 +266,49 @@ function assertColorContrast(
   label: string,
   minRatio = 3.0,
 ): number {
-  const fg = compositeOver(parseCssColor(cssColor), bg);
+  const trimmed = cssColor.trim();
+  expect(trimmed, `${label}: CSS color must not be empty`).not.toBe("");
+  const fg = compositeOver(parseCssColor(trimmed), bg);
   const ratio = contrastRatio(fg, bg);
   expect(
     ratio,
     `${label}: color contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
   ).toBeGreaterThanOrEqual(minRatio);
   return ratio;
+}
+
+/** Assert WCAG 2.1 AA contrast (`>= 4.5:1`) for an input/textarea `::placeholder` pseudo-element. */
+function assertPlaceholderContrast(
+  el: HTMLInputElement | HTMLTextAreaElement | null,
+  cardBg: RgbColor,
+  label: string,
+  minRatio = 4.5,
+): number {
+  const target = requireElement(el, label);
+  assertElementVisible(target, label);
+  const bg = effectiveBackgroundColor(target, cardBg);
+  const phStyle = getComputedStyle(target, "::placeholder");
+  const rawFg = parseCssColor(phStyle.color);
+  // Factor in both ::placeholder's own UA/author opacity and ancestor opacity.
+  const effectiveAlpha =
+    rawFg[3] * clampUnit(Number.parseFloat(phStyle.opacity)) * effectiveOpacity(target);
+  const fg = compositeOver([rawFg[0], rawFg[1], rawFg[2], effectiveAlpha], bg);
+  const ratio = contrastRatio(fg, bg);
+  expect(
+    ratio,
+    `${label}: placeholder contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
+  ).toBeGreaterThanOrEqual(minRatio);
+  return ratio;
+}
+
+/** Apply real HA Core Light (`--secondary-background-color: #e5e5e5`) or Dark theme variables. */
+function applyHaCoreTheme(dark: boolean): RgbColor {
+  const cardBg = applyHaTheme(dark);
+  if (!dark) {
+    // Real HA Core Light uses #e5e5e5 (darker than _helpers.ts's #f0f0f0) for secondary surfaces.
+    document.documentElement.style.setProperty("--secondary-background-color", "#e5e5e5");
+  }
+  return cardBg;
 }
 
 function makeRichSettingsPayload() {
@@ -242,9 +378,11 @@ function makeRichSettingsPayload() {
   });
 }
 
-function makeRichFieldGuideConfig(localeBaseUrl: string) {
+type FieldGuideCardConfig = Parameters<KrautControlFieldGuideCard["setConfig"]>[0];
+
+function makeRichFieldGuideConfig(localeBaseUrl: string): FieldGuideCardConfig {
   return {
-    type: "custom:kraut-control-field-guide-card" as const,
+    type: "custom:kraut-control-field-guide-card",
     language: "en",
     available_locales: ["en", "de"],
     locale_base_url: localeBaseUrl,
@@ -256,12 +394,12 @@ function makeRichFieldGuideConfig(localeBaseUrl: string) {
         genetics: "photoperiod",
         is_lights_on: true,
         targets: {
-          day_temp_c: [24, 25] as [number, number],
-          night_temp_c: [20, 21] as [number, number],
-          rh_pct: [48, 52] as [number, number],
+          day_temp_c: [24, 25],
+          night_temp_c: [20, 21],
+          rh_pct: [48, 52],
           max_rh_pct: 58,
-          vpd_kpa: [1.2, 1.4] as [number, number],
-          dli: [40, 50] as [number, number],
+          vpd_kpa: [1.2, 1.4],
+          dli: [40, 50],
           dp_spread_c: 3.0,
           hours_on: 12,
         },
@@ -345,135 +483,144 @@ function makeRichFieldGuideConfig(localeBaseUrl: string) {
 }
 
 describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)", () => {
-  it("verifies overview card and priority badges in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies overview card and priority badges in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       // 1. Overview card: header pills, status banner, error/warn alerts, toned KPI tiles, priority badge
       const ov = new KrautControlOverviewCard();
       ov.setConfig({ growbox: "Flower Tent 1", navigation_path: "flower_1", language: "en" });
       const mOv = mountInWrapper(480, ov);
-      ov.hass = createMockHass({
-        payload: makeOverviewPayload({
-          camera_entity_id: null,
-          metrics: {
-            temp: {
-              value: 28.5,
-              unit: "°C",
-              target_band: [22.0, 26.0],
-              status: "above",
-              entity_id: "sensor.t_temp",
+      try {
+        ov.hass = createMockHass({
+          payload: makeOverviewPayload({
+            camera_entity_id: null,
+            metrics: {
+              temp: {
+                value: 28.5,
+                unit: "°C",
+                target_band: [22.0, 26.0],
+                status: "above",
+                entity_id: "sensor.t_temp",
+              },
+              rh: {
+                value: 56.0,
+                unit: "%",
+                target_band: [40.0, 50.0],
+                hard_max: 52.0,
+                status: "above_ceiling",
+                entity_id: "sensor.t_rh",
+              },
+              vpd: {
+                value: 0.75,
+                unit: "kPa",
+                target_band: [1.1, 1.5],
+                status: "below",
+                entity_id: "sensor.t_vpd",
+              },
             },
-            rh: {
-              value: 56.0,
-              unit: "%",
-              target_band: [40.0, 50.0],
-              hard_max: 52.0,
-              status: "above_ceiling",
-              entity_id: "sensor.t_rh",
-            },
-            vpd: {
-              value: 0.75,
-              unit: "kPa",
-              target_band: [1.1, 1.5],
-              status: "below",
-              entity_id: "sensor.t_vpd",
-            },
-          },
-        }),
-      }).hass;
-      await waitForShadow(ov, ".ov-kpi.is-above_ceiling");
-      const ovRoot = ov.shadowRoot!;
-      assertTextContrast(ovRoot.querySelector(".ov-title"), cardBg, `${mode} overview title`);
-      assertTextContrast(
-        ovRoot.querySelector(".ov-phase-pill"),
-        cardBg,
-        `${mode} overview phase pill`,
-      );
-      assertTextContrast(
-        ovRoot.querySelector(".ov-mode-pill"),
-        cardBg,
-        `${mode} overview mode pill`,
-      );
-      assertTextContrast(
-        ovRoot.querySelector(".ov-status-title"),
-        cardBg,
-        `${mode} overview status title`,
-      );
-      assertTextContrast(
-        ovRoot.querySelector(".ov-status-reason"),
-        cardBg,
-        `${mode} overview status reason`,
-      );
-      assertTextContrast(
-        ovRoot.querySelector(".kc-alert-row-title"),
-        cardBg,
-        `${mode} overview alert title`,
-      );
-      assertTextContrast(
-        ovRoot.querySelector(".kc-alert-row-detail"),
-        cardBg,
-        `${mode} overview alert detail`,
-      );
-      assertIconContrast(
-        ovRoot.querySelector(".kc-alert-row-icon"),
-        cardBg,
-        `${mode} overview alert icon`,
-      );
-      for (const cls of [".ov-kpi.is-above", ".ov-kpi.is-above_ceiling", ".ov-kpi.is-below"]) {
-        const tile = ovRoot.querySelector<HTMLElement>(cls)!;
+          }),
+        }).hass;
+        await waitForShadow(ov, ".ov-kpi.is-above_ceiling");
+        const ovRoot = requireShadow(ov, `${mode} overview`);
+        assertTextContrast(ovRoot.querySelector(".ov-title"), cardBg, `${mode} overview title`);
         assertTextContrast(
-          tile.querySelector(".ov-kpi-label"),
+          ovRoot.querySelector(".ov-phase-pill"),
           cardBg,
-          `${mode} overview ${cls} label`,
+          `${mode} overview phase pill`,
         );
         assertTextContrast(
-          tile.querySelector(".ov-kpi-val"),
+          ovRoot.querySelector(".ov-mode-pill"),
           cardBg,
-          `${mode} overview ${cls} val`,
+          `${mode} overview mode pill`,
         );
         assertTextContrast(
-          tile.querySelector(".ov-kpi-target"),
+          ovRoot.querySelector(".ov-status-title"),
           cardBg,
-          `${mode} overview ${cls} target`,
+          `${mode} overview status title`,
+        );
+        assertTextContrast(
+          ovRoot.querySelector(".ov-status-reason"),
+          cardBg,
+          `${mode} overview status reason`,
+        );
+        assertTextContrast(
+          ovRoot.querySelector(".kc-alert-row-title"),
+          cardBg,
+          `${mode} overview alert title`,
+        );
+        assertTextContrast(
+          ovRoot.querySelector(".kc-alert-row-detail"),
+          cardBg,
+          `${mode} overview alert detail`,
         );
         assertIconContrast(
-          tile.querySelector(".ov-kpi-status-icon"),
+          ovRoot.querySelector(".kc-alert-row-icon"),
           cardBg,
-          `${mode} overview ${cls} icon`,
+          `${mode} overview alert icon`,
         );
+        for (const cls of [".ov-kpi.is-above", ".ov-kpi.is-above_ceiling", ".ov-kpi.is-below"]) {
+          const tile = queryRequired<HTMLElement>(ovRoot, cls, `${mode} overview`);
+          assertTextContrast(
+            tile.querySelector(".ov-kpi-label"),
+            cardBg,
+            `${mode} overview ${cls} label`,
+          );
+          assertTextContrast(
+            tile.querySelector(".ov-kpi-val"),
+            cardBg,
+            `${mode} overview ${cls} val`,
+          );
+          assertTextContrast(
+            tile.querySelector(".ov-kpi-target"),
+            cardBg,
+            `${mode} overview ${cls} target`,
+          );
+          assertIconContrast(
+            tile.querySelector(".ov-kpi-status-icon"),
+            cardBg,
+            `${mode} overview ${cls} icon`,
+          );
+        }
+        const prioBadge = queryRequired(ovRoot, "kc-priority-badge", `${mode} overview`);
+        const prioRoot = requireShadow(prioBadge, `${mode} overview priority badge`);
+        assertTextContrast(
+          prioRoot.querySelector(".kc-prio"),
+          cardBg,
+          `${mode} priority badge text`,
+        );
+      } finally {
+        mOv.cleanup();
       }
-      const prioRoot = ovRoot.querySelector("kc-priority-badge")!.shadowRoot!;
-      assertTextContrast(prioRoot.querySelector(".kc-prio"), cardBg, `${mode} priority badge text`);
+
       for (const tier of ["P0", "P1", "P2", "P3", "P4"] as const) {
-        const badgeHost = document.createElement("kc-priority-badge") as HTMLElement & {
-          priority: string;
-          updateComplete?: Promise<boolean>;
-        };
+        const badgeHost = new KrautControlPriorityBadge();
         badgeHost.priority = tier;
         const mBadge = mountInWrapper(200, badgeHost);
-        await nextFrame(badgeHost);
-        const bRoot = badgeHost.shadowRoot!;
-        const pill = bRoot.querySelector<HTMLElement>(".kc-prio")!;
-        assertTextContrast(pill, cardBg, `${mode} priority ${tier} text`);
-        assertFillContrast(
-          bRoot.querySelector(".kc-prio-dot"),
-          effectiveBackgroundColor(pill, cardBg),
-          `${mode} priority ${tier} dot`,
-        );
-        mBadge.cleanup();
+        try {
+          await nextFrame(badgeHost);
+          const bRoot = requireShadow(badgeHost, `${mode} priority ${tier}`);
+          const pill = queryRequired<HTMLElement>(bRoot, ".kc-prio", `${mode} priority ${tier}`);
+          assertTextContrast(pill, cardBg, `${mode} priority ${tier} text`);
+          assertFillContrast(
+            bRoot.querySelector(".kc-prio-dot"),
+            effectiveBackgroundColor(pill, cardBg),
+            `${mode} priority ${tier} dot`,
+          );
+        } finally {
+          mBadge.cleanup();
+        }
       }
-      mOv.cleanup();
-    }
-  });
+    },
+  );
 
-  it("verifies status and nav cards in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies status and nav cards in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
-      // 1. Status card: state title/reason, status accent bar, alerts, warning action hint
+      // 1. Status card: state title/reason, status accent bar, alerts, warning & info action hints
       const st = new KrautControlStatusCard();
       st.setConfig({
         entity: "sensor.st_status",
@@ -493,66 +640,70 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         ],
       });
       const mSt = mountInWrapper(480, st);
-      st.hass = createMockHass({
-        states: {
-          "sensor.st_status": {
-            state: "dehumidifying",
-            attributes: {
-              status_reason: "Mold & dew-point guard active",
-              active_priority: "P1",
-              action_hints: [
-                {
-                  code: "open_window_dry",
-                  severity: "warning",
-                  title: "Ventilate room to lower RH",
-                  detail: "Outdoor air is drier.",
-                },
-                {
-                  code: "check_filter",
-                  severity: "info",
-                  title: "Check carbon filter",
-                  detail: "Approaching wear limit.",
-                },
-              ],
+      try {
+        st.hass = createMockHass({
+          states: {
+            "sensor.st_status": {
+              state: "dehumidifying",
+              attributes: {
+                status_reason: "Mold & dew-point guard active",
+                active_priority: "P1",
+                action_hints: [
+                  {
+                    code: "open_window_dry",
+                    severity: "warning",
+                    title: "Ventilate room to lower RH",
+                    detail: "Outdoor air is drier.",
+                  },
+                  {
+                    code: "check_filter",
+                    severity: "info",
+                    title: "Check carbon filter",
+                    detail: "Approaching wear limit.",
+                  },
+                ],
+              },
             },
+            "binary_sensor.st_fault": {
+              state: "on",
+              attributes: { fault_summary: "Exhaust fan offline" },
+            },
+            "binary_sensor.st_info": { state: "on", attributes: {} },
           },
-          "binary_sensor.st_fault": {
-            state: "on",
-            attributes: { fault_summary: "Exhaust fan offline" },
-          },
-          "binary_sensor.st_info": { state: "on", attributes: {} },
-        },
-      }).hass;
-      await waitForShadow(st, '[data-action-hint="open_window_dry"]');
-      const stRoot = st.shadowRoot!;
-      assertTextContrast(stRoot.querySelector(".st-state-title"), cardBg, `${mode} status title`);
-      assertTextContrast(stRoot.querySelector(".st-reason"), cardBg, `${mode} status reason`);
-      assertTextContrast(
-        stRoot.querySelector(".kc-alert-row-title"),
-        cardBg,
-        `${mode} status alert title`,
-      );
-      assertTextContrast(
-        stRoot.querySelector(".kc-alert-row-detail"),
-        cardBg,
-        `${mode} status alert detail`,
-      );
-      assertIconContrast(
-        stRoot.querySelector(".kc-alert-row.sev-info .kc-alert-row-icon"),
-        cardBg,
-        `${mode} status info alert icon`,
-      );
-      assertTextContrast(
-        stRoot.querySelector('[data-action-hint="open_window_dry"]'),
-        cardBg,
-        `${mode} status warn hint`,
-      );
-      assertColorContrast(
-        getComputedStyle(stRoot.querySelector("ha-card")!).getPropertyValue("--kc-status-accent"),
-        cardBg,
-        `${mode} status accent bar`,
-      );
-      mSt.cleanup();
+        }).hass;
+        await waitForShadow(st, '[data-action-hint="open_window_dry"]');
+        const stRoot = requireShadow(st, `${mode} status`);
+        assertTextContrast(stRoot.querySelector(".st-state-title"), cardBg, `${mode} status title`);
+        assertTextContrast(stRoot.querySelector(".st-reason"), cardBg, `${mode} status reason`);
+        assertTextContrast(
+          stRoot.querySelector(".kc-alert-row-title"),
+          cardBg,
+          `${mode} status alert title`,
+        );
+        assertTextContrast(
+          stRoot.querySelector(".kc-alert-row-detail"),
+          cardBg,
+          `${mode} status alert detail`,
+        );
+        assertIconContrast(
+          stRoot.querySelector(".kc-alert-row.sev-info .kc-alert-row-icon"),
+          cardBg,
+          `${mode} status info alert icon`,
+        );
+        assertTextContrast(
+          stRoot.querySelector('[data-action-hint="open_window_dry"]'),
+          cardBg,
+          `${mode} status warn hint`,
+        );
+        const stCard = queryRequired(stRoot, "ha-card", `${mode} status`);
+        assertColorContrast(
+          getComputedStyle(stCard).getPropertyValue("--kc-status-accent"),
+          cardBg,
+          `${mode} status accent bar`,
+        );
+      } finally {
+        mSt.cleanup();
+      }
 
       // 2. Nav card: row title/subtitle + danger & warning pills
       const nav = new KrautControlNavCard();
@@ -563,165 +714,173 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         language: "en",
       });
       const mNav = mountInWrapper(420, nav);
-      nav.hass = createMockHass({
-        payload: makeNavSummaryPayload({
-          devices_fault: 2,
-          devices_paused: 1,
-          carbon_filter_status: "warning",
-          carbon_filter_wear_pct: 84,
-        }),
-      }).hass;
-      await waitForShadow(nav, ".nav-badge.is-danger");
-      const navRoot = nav.shadowRoot!;
-      assertTextContrast(navRoot.querySelector(".nav-title"), cardBg, `${mode} nav title`);
-      assertTextContrast(navRoot.querySelector(".nav-sub"), cardBg, `${mode} nav subtitle`);
-      assertTextContrast(
-        navRoot.querySelector(".nav-badge.is-danger"),
-        cardBg,
-        `${mode} nav danger badge`,
-      );
-      assertTextContrast(
-        navRoot.querySelector(".nav-badge.is-warn"),
-        cardBg,
-        `${mode} nav warn badge`,
-      );
-      mNav.cleanup();
-    }
-  });
+      try {
+        nav.hass = createMockHass({
+          payload: makeNavSummaryPayload({
+            devices_fault: 2,
+            devices_paused: 1,
+            carbon_filter_status: "warning",
+            carbon_filter_wear_pct: 84,
+          }),
+        }).hass;
+        await waitForShadow(nav, ".nav-badge.is-danger");
+        const navRoot = requireShadow(nav, `${mode} nav`);
+        assertTextContrast(navRoot.querySelector(".nav-title"), cardBg, `${mode} nav title`);
+        assertTextContrast(navRoot.querySelector(".nav-sub"), cardBg, `${mode} nav subtitle`);
+        assertTextContrast(
+          navRoot.querySelector(".nav-badge.is-danger"),
+          cardBg,
+          `${mode} nav danger badge`,
+        );
+        assertTextContrast(
+          navRoot.querySelector(".nav-badge.is-warn"),
+          cardBg,
+          `${mode} nav warn badge`,
+        );
+      } finally {
+        mNav.cleanup();
+      }
+    },
+  );
 
-  it("verifies actuators and light cycle cards in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies actuators and light cycle cards in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       // 1. Actuators card: fault chip, paused pill, capacity saturation pill, device rows, sensor fault
       const ac = new KrautControlActuatorsCard();
       ac.setConfig({ growbox: "Contrast Tent", show_header: true, language: "en" });
       const mAc = mountInWrapper(760, ac);
-      ac.hass = createMockHass({
-        payload: makeActuatorsPayload({
-          excluded_count: 1,
-          devices: [
-            makeActuatorDevice({
-              control_state: "excluded",
-              control_state_label: "Paused",
-              excluded: true,
-              capacity_state: "at_capacity",
-            }),
-            makeActuatorDevice({
-              actuator_id: "humidifier.dehum",
-              name: "Dehumidifier",
-              role: "dehumidifier",
-              is_unavailable: true,
-              control_state: "unavailable",
-              control_state_label: "Unavailable",
-              actual_label: "Unavailable",
-              priority: "P1",
-            }),
-          ],
-          sensors: [makeActuatorSensor({ is_unavailable: true, value_label: "Unavailable" })],
-        }),
-      }).hass;
-      await waitForShadow(ac, ".ac-status-chip.is-fault");
-      const acRoot = ac.shadowRoot!;
-      assertTextContrast(
-        acRoot.querySelector(".ac-status-chip.is-fault"),
-        cardBg,
-        `${mode} actuators fault chip`,
-      );
-      assertTextContrast(
-        acRoot.querySelector(".ac-ctrl-pill"),
-        cardBg,
-        `${mode} actuators paused pill`,
-      );
-      assertTextContrast(
-        acRoot.querySelector(".ac-capacity-wrap"),
-        cardBg,
-        `${mode} actuators capacity pill`,
-      );
-      assertTextContrast(
-        acRoot.querySelector(".ac-resume-all-btn"),
-        cardBg,
-        `${mode} actuators resume button`,
-      );
-      assertTextContrast(
-        acRoot.querySelector(".ac-sensor-val.is-fault"),
-        cardBg,
-        `${mode} actuators sensor fault`,
-      );
-      mAc.cleanup();
+      try {
+        ac.hass = createMockHass({
+          payload: makeActuatorsPayload({
+            excluded_count: 1,
+            devices: [
+              makeActuatorDevice({
+                control_state: "excluded",
+                control_state_label: "Paused",
+                excluded: true,
+                capacity_state: "at_capacity",
+              }),
+              makeActuatorDevice({
+                actuator_id: "humidifier.dehum",
+                name: "Dehumidifier",
+                role: "dehumidifier",
+                is_unavailable: true,
+                control_state: "unavailable",
+                control_state_label: "Unavailable",
+                actual_label: "Unavailable",
+                priority: "P1",
+              }),
+            ],
+            sensors: [makeActuatorSensor({ is_unavailable: true, value_label: "Unavailable" })],
+          }),
+        }).hass;
+        await waitForShadow(ac, ".ac-status-chip.is-fault");
+        const acRoot = requireShadow(ac, `${mode} actuators`);
+        assertTextContrast(
+          acRoot.querySelector(".ac-status-chip.is-fault"),
+          cardBg,
+          `${mode} actuators fault chip`,
+        );
+        assertTextContrast(
+          acRoot.querySelector(".ac-ctrl-pill"),
+          cardBg,
+          `${mode} actuators paused pill`,
+        );
+        assertTextContrast(
+          acRoot.querySelector(".ac-capacity-wrap"),
+          cardBg,
+          `${mode} actuators capacity pill`,
+        );
+        assertTextContrast(
+          acRoot.querySelector(".ac-resume-all-btn"),
+          cardBg,
+          `${mode} actuators resume button`,
+        );
+        assertTextContrast(
+          acRoot.querySelector(".ac-sensor-val.is-fault"),
+          cardBg,
+          `${mode} actuators sensor fault`,
+        );
+      } finally {
+        mAc.cleanup();
+      }
 
       // 2. Light cycle card: title, badges, shift banner, now marker, legend & axis labels
       const lc = new KrautControlLightCycleCard();
       lc.setConfig({ growbox: "Flower Tent", show_header: true, language: "en" });
       const mLc = mountInWrapper(540, lc);
-      lc.hass = createMockHass({
-        payload: makeLightCyclePayload({
-          quiet_hours_enabled: true,
-          dark_period_light_leak_guard: true,
-          lights_on_shift: {
-            start_time: "06:00",
-            current_time: "07:00",
-            target_time: "09:00",
-            max_minutes_per_day: 30,
-            direction: "later",
-            completed_steps: 2,
-            total_steps: 6,
-          },
-        }),
-      }).hass;
-      await waitForShadow(lc, '[data-lights-on-shift="true"]');
-      const lcRoot = lc.shadowRoot!;
-      assertTextContrast(
-        lcRoot.querySelector(".kc-card-title"),
-        cardBg,
-        `${mode} light_cycle title`,
-      );
-      assertTextContrast(lcRoot.querySelector(".kc-badge"), cardBg, `${mode} light_cycle badge`);
-      assertTextContrast(
-        lcRoot.querySelector('[data-lights-on-shift="true"]'),
-        cardBg,
-        `${mode} light_cycle shift banner`,
-      );
-      assertIconContrast(
-        lcRoot.querySelector('[data-lights-on-shift="true"] ha-icon'),
-        cardBg,
-        `${mode} light_cycle shift banner icon`,
-      );
-      assertTextContrast(
-        lcRoot.querySelector(".lc-now-lbl"),
-        cardBg,
-        `${mode} light_cycle now label`,
-      );
-      assertTextContrast(
-        lcRoot.querySelector(".lc-legend-btn"),
-        cardBg,
-        `${mode} light_cycle legend btn`,
-      );
-      assertTextContrast(
-        lcRoot.querySelector(".kc-x-lbl"),
-        cardBg,
-        `${mode} light_cycle axis label`,
-      );
-      mLc.cleanup();
-    }
-  });
+      try {
+        lc.hass = createMockHass({
+          payload: makeLightCyclePayload({
+            quiet_hours_enabled: true,
+            dark_period_light_leak_guard: true,
+            lights_on_shift: {
+              start_time: "06:00",
+              current_time: "07:00",
+              target_time: "09:00",
+              max_minutes_per_day: 30,
+              direction: "later",
+              completed_steps: 2,
+              total_steps: 6,
+            },
+          }),
+        }).hass;
+        await waitForShadow(lc, '[data-lights-on-shift="true"]');
+        const lcRoot = requireShadow(lc, `${mode} light_cycle`);
+        assertTextContrast(
+          lcRoot.querySelector(".kc-card-title"),
+          cardBg,
+          `${mode} light_cycle title`,
+        );
+        assertTextContrast(lcRoot.querySelector(".kc-badge"), cardBg, `${mode} light_cycle badge`);
+        assertTextContrast(
+          lcRoot.querySelector('[data-lights-on-shift="true"]'),
+          cardBg,
+          `${mode} light_cycle shift banner`,
+        );
+        assertIconContrast(
+          lcRoot.querySelector('[data-lights-on-shift="true"] ha-icon'),
+          cardBg,
+          `${mode} light_cycle shift banner icon`,
+        );
+        assertTextContrast(
+          lcRoot.querySelector(".lc-now-lbl"),
+          cardBg,
+          `${mode} light_cycle now label`,
+        );
+        assertTextContrast(
+          lcRoot.querySelector(".lc-legend-btn"),
+          cardBg,
+          `${mode} light_cycle legend btn`,
+        );
+        assertTextContrast(
+          lcRoot.querySelector(".kc-x-lbl"),
+          cardBg,
+          `${mode} light_cycle axis label`,
+        );
+      } finally {
+        mLc.cleanup();
+      }
+    },
+  );
 
-  it("verifies climate chart card in Light and Dark HA themes", async () => {
+  it.each(THEME_CASES)("verifies climate chart card in $mode HA theme", async ({ dark, mode }) => {
     const nowSec = Math.floor(Date.now() / 1000);
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
-      const cardBg = applyHaTheme(dark);
+    const cardBg = applyHaTheme(dark);
 
-      // Climate chart card: danger banner, metric tabs, segmented ranges, bullet gauge, SVG line, empty box
-      const cc = new KrautControlClimateChartCard();
-      cc.setConfig({
-        growbox: "Contrast Tent",
-        show_header: true,
-        default_metric: "rh",
-        language: "en",
-      });
-      const mCc = mountInWrapper(560, cc);
+    // Climate chart card: danger banner, metric tabs, segmented ranges, bullet gauge, SVG line, empty box
+    const cc = new KrautControlClimateChartCard();
+    cc.setConfig({
+      growbox: "Contrast Tent",
+      show_header: true,
+      default_metric: "rh",
+      language: "en",
+    });
+    const mCc = mountInWrapper(560, cc);
+    try {
       const targets = makeClimateTargetsPayload({
         live: { vpd_kpa: 1.15, temp_c: 24.5, rh_pct: 66.0 },
         targets: {
@@ -757,7 +916,7 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
               },
       }).hass;
       await waitForShadow(cc, "path.cc-line");
-      const ccRoot = cc.shadowRoot!;
+      const ccRoot = requireShadow(cc, `${mode} chart`);
       assertTextContrast(
         ccRoot.querySelector(".kc-alert-banner.is-danger"),
         cardBg,
@@ -793,7 +952,8 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         cardBg,
         `${mode} chart inactive range btn`,
       );
-      const ccTrackBg = effectiveBackgroundColor(ccRoot.querySelector(".kc-gauge-track")!, cardBg);
+      const ccTrack = queryRequired(ccRoot, ".kc-gauge-track", `${mode} chart`);
+      const ccTrackBg = effectiveBackgroundColor(ccTrack, cardBg);
       assertFillContrast(
         ccRoot.querySelector(".cc-bullet-needle"),
         ccTrackBg,
@@ -804,186 +964,189 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         ccTrackBg,
         `${mode} chart ceil tick`,
       );
-      const plotBg = effectiveBackgroundColor(ccRoot.querySelector(".cc-plot-svg")!, cardBg);
-      assertColorContrast(
-        getComputedStyle(ccRoot.querySelector("path.cc-line")!).stroke,
-        plotBg,
-        `${mode} chart SVG line`,
-      );
+      const plotSvg = queryRequired(ccRoot, ".cc-plot-svg", `${mode} chart`);
+      const plotBg = effectiveBackgroundColor(plotSvg, cardBg);
+      assertStrokeContrast(ccRoot.querySelector("path.cc-line"), plotBg, `${mode} chart SVG line`);
       assertTextContrast(ccRoot.querySelector(".cc-y-tick"), cardBg, `${mode} chart Y tick`);
       assertTextContrast(ccRoot.querySelector(".kc-x-lbl"), cardBg, `${mode} chart X label`);
-      ccRoot.querySelector<HTMLButtonElement>('button[data-metric="temp"]')!.click();
+      queryRequired<HTMLButtonElement>(
+        ccRoot,
+        'button[data-metric="temp"]',
+        `${mode} chart`,
+      ).click();
       await waitForShadow(cc, ".kc-empty-box");
       assertTextContrast(ccRoot.querySelector(".kc-empty-box"), cardBg, `${mode} chart empty box`);
+    } finally {
       mCc.cleanup();
     }
   });
 
-  it("verifies irrigation and curing cards in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies irrigation and curing cards in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       // 1. Irrigation card: lockout alert, zone title, VWC gauge needle, drift chip, tonal water CTA
       const irr = new KrautControlIrrigationCard();
       irr.setConfig({ growbox: "Flower Tent", show_header: true, language: "en" });
       const mIrr = mountInWrapper(480, irr);
-      irr.hass = createMockHass({
-        payload: makeIrrigationPayload({
-          zones: [
-            makeIrrigationZone({
-              zone_id: "z1",
-              nutrient_drift: true,
-              water_temp: {
-                value: 25.8,
-                min: 16,
-                max: 24,
-                unit: "°C",
-                status: "high",
-                entity_id: "sensor.wtemp",
-              },
-            }),
-            makeIrrigationZone({
-              zone_id: "z2",
-              name: "Bed 2",
-              is_locked: true,
-              severity: "error",
-              status: "locked_no_moisture_response",
-              status_label: "Locked",
-              lockout_reason: "No VWC rise after watering",
-              vwc_pct: 38.0,
-              target_vwc_band: [45, 58],
-              can_water_now: false,
-              can_reset_lockout: true,
-            }),
-          ],
-        }),
-      }).hass;
-      await waitForShadow(irr, ".irr-gauge-needle");
-      const irrRoot = irr.shadowRoot!;
-      assertTextContrast(
-        irrRoot.querySelector('[data-lockout-banner="z2"]'),
-        cardBg,
-        `${mode} irrigation lockout banner`,
-      );
-      assertIconContrast(
-        irrRoot.querySelector('[data-lockout-banner="z2"] ha-icon'),
-        cardBg,
-        `${mode} irrigation lockout icon`,
-      );
-      assertTextContrast(
-        irrRoot.querySelector(".irr-zone-name"),
-        cardBg,
-        `${mode} irrigation zone name`,
-      );
-      assertTextContrast(
-        irrRoot.querySelector('[data-chip="water_temp"].is-drift'),
-        cardBg,
-        `${mode} irrigation drift chip`,
-      );
-      assertTextContrast(
-        irrRoot.querySelector('[data-water-now="z1"]'),
-        cardBg,
-        `${mode} irrigation water CTA`,
-      );
-      const irrTrackBg = effectiveBackgroundColor(
-        irrRoot.querySelector(".irr-gauge-track")!,
-        cardBg,
-      );
-      assertFillContrast(
-        irrRoot.querySelector(".irr-gauge-needle"),
-        irrTrackBg,
-        `${mode} irrigation VWC needle`,
-      );
-      assertFillContrast(
-        irrRoot.querySelector(".irr-gauge-needle.is-dry"),
-        irrTrackBg,
-        `${mode} irrigation dry VWC needle`,
-      );
-      mIrr.cleanup();
+      try {
+        irr.hass = createMockHass({
+          payload: makeIrrigationPayload({
+            zones: [
+              makeIrrigationZone({
+                zone_id: "z1",
+                nutrient_drift: true,
+                water_temp: {
+                  value: 25.8,
+                  min: 16,
+                  max: 24,
+                  unit: "°C",
+                  status: "high",
+                  entity_id: "sensor.wtemp",
+                },
+              }),
+              makeIrrigationZone({
+                zone_id: "z2",
+                name: "Bed 2",
+                is_locked: true,
+                severity: "error",
+                status: "locked_no_moisture_response",
+                status_label: "Locked",
+                lockout_reason: "No VWC rise after watering",
+                vwc_pct: 38.0,
+                target_vwc_band: [45, 58],
+                can_water_now: false,
+                can_reset_lockout: true,
+              }),
+            ],
+          }),
+        }).hass;
+        await waitForShadow(irr, ".irr-gauge-needle");
+        const irrRoot = requireShadow(irr, `${mode} irrigation`);
+        assertTextContrast(
+          irrRoot.querySelector('[data-lockout-banner="z2"]'),
+          cardBg,
+          `${mode} irrigation lockout banner`,
+        );
+        assertIconContrast(
+          irrRoot.querySelector('[data-lockout-banner="z2"] ha-icon'),
+          cardBg,
+          `${mode} irrigation lockout icon`,
+        );
+        assertTextContrast(
+          irrRoot.querySelector(".irr-zone-name"),
+          cardBg,
+          `${mode} irrigation zone name`,
+        );
+        assertTextContrast(
+          irrRoot.querySelector('[data-chip="water_temp"].is-drift'),
+          cardBg,
+          `${mode} irrigation drift chip`,
+        );
+        assertTextContrast(
+          irrRoot.querySelector('[data-water-now="z1"]'),
+          cardBg,
+          `${mode} irrigation water CTA`,
+        );
+        const irrTrack = queryRequired(irrRoot, ".irr-gauge-track", `${mode} irrigation`);
+        const irrTrackBg = effectiveBackgroundColor(irrTrack, cardBg);
+        assertFillContrast(
+          irrRoot.querySelector(".irr-gauge-needle"),
+          irrTrackBg,
+          `${mode} irrigation VWC needle`,
+        );
+        assertFillContrast(
+          irrRoot.querySelector(".irr-gauge-needle.is-dry"),
+          irrTrackBg,
+          `${mode} irrigation dry VWC needle`,
+        );
+      } finally {
+        mIrr.cleanup();
+      }
 
       // 2. Curing card: burp banner, error/ok status pills, RH value, bullet gauge needle & burp tick, log CTA
       const cur = new KrautControlCuringCard();
       cur.setConfig({ growbox: "Dry Tent", show_header: true, language: "en" });
       const mCur = mountInWrapper(480, cur);
-      cur.hass = createMockHass({
-        payload: makeCuringPayload({
-          drying: makeCuringDrying(),
-          containers: [
-            makeCuringContainer({
-              container_id: "jar1",
-              burp_needed: true,
-              rh_status: "burp_needed",
-            }),
-            makeCuringContainer({
-              container_id: "jar2",
-              name: "Jar 2",
-              humidity_pct: 60.2,
-              burp_needed: false,
-              rh_status: "in_band",
-            }),
-          ],
-        }),
-      }).hass;
-      await waitForShadow(cur, ".cur-gauge-needle");
-      const curRoot = cur.shadowRoot!;
-      assertTextContrast(
-        curRoot.querySelector('[data-burp-banner="true"]'),
-        cardBg,
-        `${mode} curing burp banner`,
-      );
-      assertIconContrast(
-        curRoot.querySelector('[data-burp-banner="true"] ha-icon'),
-        cardBg,
-        `${mode} curing burp banner icon`,
-      );
-      assertTextContrast(
-        curRoot.querySelector('[data-jar-status-pill="jar1"]'),
-        cardBg,
-        `${mode} curing error pill`,
-      );
-      assertTextContrast(
-        curRoot.querySelector('[data-jar-status-pill="jar2"]'),
-        cardBg,
-        `${mode} curing ok pill`,
-      );
-      assertTextContrast(
-        curRoot.querySelector('[data-jar-rh="jar1"]'),
-        cardBg,
-        `${mode} curing jar RH`,
-      );
-      assertTextContrast(
-        curRoot.querySelector('[data-log-burp="true"]'),
-        cardBg,
-        `${mode} curing log CTA`,
-      );
-      const curTrackBg = effectiveBackgroundColor(
-        curRoot.querySelector(".cur-gauge .kc-gauge-track")!,
-        cardBg,
-      );
-      assertFillContrast(
-        curRoot.querySelector(".cur-gauge-needle"),
-        curTrackBg,
-        `${mode} curing RH needle`,
-      );
-      assertFillContrast(
-        curRoot.querySelector(".cur-gauge-burp-tick"),
-        curTrackBg,
-        `${mode} curing burp tick`,
-      );
-      mCur.cleanup();
-    }
-  });
+      try {
+        cur.hass = createMockHass({
+          payload: makeCuringPayload({
+            drying: makeCuringDrying(),
+            containers: [
+              makeCuringContainer({
+                container_id: "jar1",
+                burp_needed: true,
+                rh_status: "burp_needed",
+              }),
+              makeCuringContainer({
+                container_id: "jar2",
+                name: "Jar 2",
+                humidity_pct: 60.2,
+                burp_needed: false,
+                rh_status: "in_band",
+              }),
+            ],
+          }),
+        }).hass;
+        await waitForShadow(cur, ".cur-gauge-needle");
+        const curRoot = requireShadow(cur, `${mode} curing`);
+        assertTextContrast(
+          curRoot.querySelector('[data-burp-banner="true"]'),
+          cardBg,
+          `${mode} curing burp banner`,
+        );
+        assertIconContrast(
+          curRoot.querySelector('[data-burp-banner="true"] ha-icon'),
+          cardBg,
+          `${mode} curing burp banner icon`,
+        );
+        assertTextContrast(
+          curRoot.querySelector('[data-jar-status-pill="jar1"]'),
+          cardBg,
+          `${mode} curing error pill`,
+        );
+        assertTextContrast(
+          curRoot.querySelector('[data-jar-status-pill="jar2"]'),
+          cardBg,
+          `${mode} curing ok pill`,
+        );
+        assertTextContrast(
+          curRoot.querySelector('[data-jar-rh="jar1"]'),
+          cardBg,
+          `${mode} curing jar RH`,
+        );
+        assertTextContrast(
+          curRoot.querySelector('[data-log-burp="true"]'),
+          cardBg,
+          `${mode} curing log CTA`,
+        );
+        const curTrack = queryRequired(curRoot, ".cur-gauge .kc-gauge-track", `${mode} curing`);
+        const curTrackBg = effectiveBackgroundColor(curTrack, cardBg);
+        assertFillContrast(
+          curRoot.querySelector(".cur-gauge-needle"),
+          curTrackBg,
+          `${mode} curing RH needle`,
+        );
+        assertFillContrast(
+          curRoot.querySelector(".cur-gauge-burp-tick"),
+          curTrackBg,
+          `${mode} curing burp tick`,
+        );
+      } finally {
+        mCur.cleanup();
+      }
+    },
+  );
 
-  it("verifies phase tip card in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
-      const cardBg = applyHaTheme(dark);
+  it.each(THEME_CASES)("verifies phase tip card in $mode HA theme", async ({ dark, mode }) => {
+    const cardBg = applyHaTheme(dark);
 
-      // Phase tip card: title, phase chip, target KPI tiles, deviation note, info VWC chip, guide button & link
-      const pt = new KrautControlPhaseTipCard();
-      pt.setConfig({ growbox: "Flower Tent", show_header: true, language: "en" });
-      const mPt = mountInWrapper(640, pt);
+    // Phase tip card: title, phase chip, target KPI tiles, deviation note, info VWC chip, guide button & link
+    const pt = new KrautControlPhaseTipCard();
+    pt.setConfig({ growbox: "Flower Tent", show_header: true, language: "en" });
+    const mPt = mountInWrapper(640, pt);
+    try {
       pt.hass = createMockHass({
         payload: makePhaseTipPayload({
           deviations: [
@@ -1000,7 +1163,7 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         }),
       }).hass;
       await waitForShadow(pt, ".pt-target-tile");
-      const ptRoot = pt.shadowRoot!;
+      const ptRoot = requireShadow(pt, `${mode} phase_tip`);
       assertTextContrast(ptRoot.querySelector(".kc-card-title"), cardBg, `${mode} phase_tip title`);
       assertTextContrast(
         ptRoot.querySelector(".pt-phase-btn"),
@@ -1028,250 +1191,282 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         cardBg,
         `${mode} phase_tip chapter link`,
       );
+    } finally {
       mPt.cleanup();
     }
   });
 });
 
 describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
-  it("verifies camera and run cards in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies camera and run cards in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       // 1. Camera card: header, phase chip, dark-guard stage, multi-camera tabs, tonal & secondary actions
       const cam = new KrautControlCameraCard();
       cam.setConfig({ growbox: "Flower Tent", journal_path: "journal", language: "en" });
       const mCam = mountInWrapper(540, cam);
-      cam.hass = createMockHass({
-        payload: makeCameraPayload({
-          is_lights_on: false,
-          can_capture_snapshot_now: false,
-          capture_block_reason: "dark_period_flowering",
-          cameras: [
-            makeCameraItem({ entity_id: "camera.cam_a", label: "Top Cam" }),
-            makeCameraItem({ entity_id: "camera.cam_b", label: "Side Cam", has_timelapse: false }),
-          ],
-        }),
-        states: { "sensor.flower_tent_status": { state: "optimal" } },
-      }).hass;
-      await waitForShadow(cam, '[data-camera-tabs="true"]');
-      const camRoot = cam.shadowRoot!;
-      assertTextContrast(camRoot.querySelector(".cam-title"), cardBg, `${mode} camera title`);
-      assertTextContrast(
-        camRoot.querySelector(".cam-phase-chip"),
-        cardBg,
-        `${mode} camera phase chip`,
-      );
-      assertTextContrast(
-        camRoot.querySelector('[data-camera-tabs="true"] .kc-seg-btn[aria-selected="true"]'),
-        cardBg,
-        `${mode} camera active tab`,
-      );
-      assertTextContrast(
-        camRoot.querySelector('[data-camera-tabs="true"] .kc-seg-btn[aria-selected="false"]'),
-        cardBg,
-        `${mode} camera inactive tab`,
-      );
-      assertTextContrast(
-        camRoot.querySelector('[data-action="toggle-compare"]'),
-        cardBg,
-        `${mode} camera compare btn`,
-      );
-      mCam.cleanup();
+      try {
+        cam.hass = createMockHass({
+          payload: makeCameraPayload({
+            is_lights_on: false,
+            can_capture_snapshot_now: false,
+            capture_block_reason: "dark_period_flowering",
+            cameras: [
+              makeCameraItem({ entity_id: "camera.cam_a", label: "Top Cam" }),
+              makeCameraItem({
+                entity_id: "camera.cam_b",
+                label: "Side Cam",
+                has_timelapse: false,
+              }),
+            ],
+          }),
+          states: { "sensor.flower_tent_status": { state: "optimal" } },
+        }).hass;
+        await waitForShadow(cam, '[data-camera-tabs="true"]');
+        const camRoot = requireShadow(cam, `${mode} camera`);
+        assertTextContrast(camRoot.querySelector(".cam-title"), cardBg, `${mode} camera title`);
+        assertTextContrast(
+          camRoot.querySelector(".cam-phase-chip"),
+          cardBg,
+          `${mode} camera phase chip`,
+        );
+        assertTextContrast(
+          camRoot.querySelector('[data-camera-tabs="true"] .kc-seg-btn[aria-selected="true"]'),
+          cardBg,
+          `${mode} camera active tab`,
+        );
+        assertTextContrast(
+          camRoot.querySelector('[data-camera-tabs="true"] .kc-seg-btn[aria-selected="false"]'),
+          cardBg,
+          `${mode} camera inactive tab`,
+        );
+        assertTextContrast(
+          camRoot.querySelector('[data-action="toggle-compare"]'),
+          cardBg,
+          `${mode} camera compare btn`,
+        );
+      } finally {
+        mCam.cleanup();
+      }
 
       // 2. Run card: run name, AKF replace error alert, tabs, warn KPI tile, AKF status bar fill, reset CTA
       const run = new KrautControlRunCard();
       run.setConfig({ growbox: "Flower Tent", show_header: true, language: "en" });
       const mRun = mountInWrapper(540, run);
-      run.hass = createMockHass({
-        payload: makeRunPayload({
-          stability_current_pct: 79.5,
-          stability_level: "warn",
-          carbon_filter: makeRunCarbonFilter({
-            wear_hours: 7680,
-            wear_pct: 96.0,
-            status: "replace",
+      try {
+        run.hass = createMockHass({
+          payload: makeRunPayload({
+            stability_current_pct: 79.5,
+            stability_level: "warn",
+            carbon_filter: makeRunCarbonFilter({
+              wear_hours: 7680,
+              wear_pct: 96.0,
+              status: "replace",
+            }),
           }),
-        }),
-      }).hass;
-      await waitForShadow(run, ".run-akf-fill");
-      const runRoot = run.shadowRoot!;
-      assertTextContrast(runRoot.querySelector(".run-name"), cardBg, `${mode} run name`);
-      assertTextContrast(
-        runRoot.querySelector('[data-akf-alert="replace"]'),
-        cardBg,
-        `${mode} run AKF alert`,
-      );
-      assertIconContrast(
-        runRoot.querySelector('[data-akf-alert="replace"] ha-icon'),
-        cardBg,
-        `${mode} run AKF alert icon`,
-      );
-      assertTextContrast(
-        runRoot.querySelector(".run-tab-btn.is-active"),
-        cardBg,
-        `${mode} run active tab`,
-      );
-      assertTextContrast(
-        runRoot.querySelector(".run-tab-btn:not(.is-active)"),
-        cardBg,
-        `${mode} run inactive tab`,
-      );
-      assertTextContrast(
-        runRoot.querySelector(".run-kpi-tile.is-warn .kc-kpi-val"),
-        cardBg,
-        `${mode} run warn KPI val`,
-      );
-      assertTextContrast(
-        runRoot.querySelector('[data-lifecycle-action="reset_akf"]'),
-        cardBg,
-        `${mode} run reset AKF btn`,
-      );
-      const akfTrackBg = effectiveBackgroundColor(runRoot.querySelector(".run-akf-track")!, cardBg);
-      assertFillContrast(
-        runRoot.querySelector(".run-akf-fill"),
-        akfTrackBg,
-        `${mode} run AKF bar fill`,
-      );
-      mRun.cleanup();
-    }
-  });
+        }).hass;
+        await waitForShadow(run, ".run-akf-fill");
+        const runRoot = requireShadow(run, `${mode} run`);
+        assertTextContrast(runRoot.querySelector(".run-name"), cardBg, `${mode} run name`);
+        assertTextContrast(
+          runRoot.querySelector('[data-akf-alert="replace"]'),
+          cardBg,
+          `${mode} run AKF alert`,
+        );
+        assertIconContrast(
+          runRoot.querySelector('[data-akf-alert="replace"] ha-icon'),
+          cardBg,
+          `${mode} run AKF alert icon`,
+        );
+        assertTextContrast(
+          runRoot.querySelector(".run-tab-btn.is-active"),
+          cardBg,
+          `${mode} run active tab`,
+        );
+        assertTextContrast(
+          runRoot.querySelector(".run-tab-btn:not(.is-active)"),
+          cardBg,
+          `${mode} run inactive tab`,
+        );
+        assertTextContrast(
+          runRoot.querySelector(".run-kpi-tile.is-warn .kc-kpi-val"),
+          cardBg,
+          `${mode} run warn KPI val`,
+        );
+        assertTextContrast(
+          runRoot.querySelector('[data-lifecycle-action="reset_akf"]'),
+          cardBg,
+          `${mode} run reset AKF btn`,
+        );
+        const akfTrack = queryRequired(runRoot, ".run-akf-track", `${mode} run`);
+        const akfTrackBg = effectiveBackgroundColor(akfTrack, cardBg);
+        assertFillContrast(
+          runRoot.querySelector(".run-akf-fill"),
+          akfTrackBg,
+          `${mode} run AKF bar fill`,
+        );
+      } finally {
+        mRun.cleanup();
+      }
+    },
+  );
 
-  it("verifies journal and settings cards in Light and Dark HA themes", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "verifies journal and settings cards in $mode HA theme",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       // 1. Journal card: tabs, active/inactive filter buttons, AI badge, tag chips, tonal add CTA
       const jr = new KrautControlJournalCard();
       jr.setConfig({ growbox: "Main Tent", language: "en" });
       const mJr = mountInWrapper(640, jr);
-      const runSummary = makeJournalRunSummary({ run_id: "run-1", run_name: "Contrast Run" });
-      jr.hass = createMockHass({
-        payload: makeJournalPayload({
-          runs: [runSummary],
-          selected_run: { ...runSummary },
-          timeline: [
-            makeJournalTimelineItem({
-              id: "ai-entry",
-              entry_id: "ai-entry",
-              tags: ["ai_check", "defoliation"],
-              tag_labels: ["AI Grow Check", "Defoliation"],
-              primary_tag: "ai_check",
-              primary_icon: "mdi:creation",
-              text: "Canopy VPD looks balanced.",
-              ai_metadata: { source: "ai", ai_task_entity: "ai_task.local" },
-            }),
-          ],
-        }),
-      }).hass;
-      await waitForShadow(jr, '[data-toggle-search="true"]');
-      const jrRoot = jr.shadowRoot!;
-      assertTextContrast(
-        jrRoot.querySelector(".jr-filter-btn:not(.is-active)"),
-        cardBg,
-        `${mode} journal inactive filter btn`,
-      );
-      jrRoot.querySelector<HTMLButtonElement>('[data-toggle-search="true"]')!.click();
-      await nextFrame(jr);
-      assertTextContrast(
-        jrRoot.querySelector(".jr-run-identity"),
-        cardBg,
-        `${mode} journal identity`,
-      );
-      assertTextContrast(
-        jrRoot.querySelector('.jr-tabs .kc-seg-btn[aria-selected="true"]'),
-        cardBg,
-        `${mode} journal active tab`,
-      );
-      assertTextContrast(
-        jrRoot.querySelector('.jr-tabs .kc-seg-btn[aria-selected="false"]'),
-        cardBg,
-        `${mode} journal inactive tab`,
-      );
-      assertTextContrast(
-        jrRoot.querySelector(".jr-filter-btn.is-active"),
-        cardBg,
-        `${mode} journal active filter btn`,
-      );
-      assertTextContrast(
-        jrRoot.querySelector(".jr-item-text"),
-        cardBg,
-        `${mode} journal entry text`,
-      );
-      assertTextContrast(jrRoot.querySelector(".jr-ai-badge"), cardBg, `${mode} journal AI badge`);
-      assertTextContrast(
-        jrRoot.querySelector(".jr-extra-tag-pill"),
-        cardBg,
-        `${mode} journal extra tag pill`,
-      );
-      assertTextContrast(
-        jrRoot.querySelector('[data-toggle-composer="true"]'),
-        cardBg,
-        `${mode} journal tonal add CTA`,
-      );
-      mJr.cleanup();
+      try {
+        const runSummary = makeJournalRunSummary({ run_id: "run-1", run_name: "Contrast Run" });
+        jr.hass = createMockHass({
+          payload: makeJournalPayload({
+            runs: [runSummary],
+            selected_run: { ...runSummary },
+            timeline: [
+              makeJournalTimelineItem({
+                id: "ai-entry",
+                entry_id: "ai-entry",
+                tags: ["ai_check", "defoliation"],
+                tag_labels: ["AI Grow Check", "Defoliation"],
+                primary_tag: "ai_check",
+                primary_icon: "mdi:creation",
+                text: "Canopy VPD looks balanced.",
+                ai_metadata: { source: "ai", ai_task_entity: "ai_task.local" },
+              }),
+            ],
+          }),
+        }).hass;
+        await waitForShadow(jr, '[data-toggle-search="true"]');
+        const jrRoot = requireShadow(jr, `${mode} journal`);
+        assertTextContrast(
+          jrRoot.querySelector(".jr-filter-btn:not(.is-active)"),
+          cardBg,
+          `${mode} journal inactive filter btn`,
+        );
+        queryRequired<HTMLButtonElement>(
+          jrRoot,
+          '[data-toggle-search="true"]',
+          `${mode} journal`,
+        ).click();
+        await nextFrame(jr);
+        assertTextContrast(
+          jrRoot.querySelector(".jr-run-identity"),
+          cardBg,
+          `${mode} journal identity`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector('.jr-tabs .kc-seg-btn[aria-selected="true"]'),
+          cardBg,
+          `${mode} journal active tab`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector('.jr-tabs .kc-seg-btn[aria-selected="false"]'),
+          cardBg,
+          `${mode} journal inactive tab`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector(".jr-filter-btn.is-active"),
+          cardBg,
+          `${mode} journal active filter btn`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector(".jr-item-text"),
+          cardBg,
+          `${mode} journal entry text`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector(".jr-ai-badge"),
+          cardBg,
+          `${mode} journal AI badge`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector(".jr-extra-tag-pill"),
+          cardBg,
+          `${mode} journal extra tag pill`,
+        );
+        assertTextContrast(
+          jrRoot.querySelector('[data-toggle-composer="true"]'),
+          cardBg,
+          `${mode} journal tonal add CTA`,
+        );
+      } finally {
+        mJr.cleanup();
+      }
 
       // 2. Settings card: active-limits banner & jump chip, expert toggle, row labels/badges, desktop rail
-      window.sessionStorage.clear();
       const sh = new KrautControlSettingsCard();
       sh.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
       const mSh = mountInWrapper(840, sh);
-      sh.hass = createMockHass({
-        user: { is_admin: true },
-        states: { "number.a11y_max_exhaust": { state: "80" } },
-        payload: makeRichSettingsPayload(),
-      }).hass;
-      await waitForShadow(sh, '[data-jump-limit="max_exhaust_speed"]');
-      sh.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")!.click();
-      await waitForShadow(sh, "[data-expert-badge]");
-      const shRoot = sh.shadowRoot!;
-      assertTextContrast(
-        shRoot.querySelector("[data-active-limits-banner]"),
-        cardBg,
-        `${mode} settings limits banner`,
-      );
-      assertTextContrast(
-        shRoot.querySelector(".sh-limit-jump"),
-        cardBg,
-        `${mode} settings limit jump chip`,
-      );
-      assertTextContrast(
-        shRoot.querySelector(".sh-expert-toggle.is-active"),
-        cardBg,
-        `${mode} settings active expert chip`,
-      );
-      assertTextContrast(
-        shRoot.querySelector(".sh-row-label"),
-        cardBg,
-        `${mode} settings row label`,
-      );
-      assertTextContrast(shRoot.querySelector(".sh-row-desc"), cardBg, `${mode} settings row desc`);
-      assertTextContrast(
-        shRoot.querySelector("[data-active-limit-badge]"),
-        cardBg,
-        `${mode} settings limit badge`,
-      );
-      assertTextContrast(
-        shRoot.querySelector("[data-modified-badge]"),
-        cardBg,
-        `${mode} settings modified badge`,
-      );
-      assertTextContrast(
-        shRoot.querySelector("[data-expert-badge]"),
-        cardBg,
-        `${mode} settings expert badge`,
-      );
-      assertTextContrast(
-        shRoot.querySelector(".sh-rail-item.is-active"),
-        cardBg,
-        `${mode} settings active rail tab`,
-      );
-      mSh.cleanup();
+      try {
+        sh.hass = createMockHass({
+          user: { is_admin: true },
+          states: { "number.a11y_max_exhaust": { state: "80" } },
+          payload: makeRichSettingsPayload(),
+        }).hass;
+        await waitForShadow(sh, '[data-jump-limit="max_exhaust_speed"]');
+        const shRoot = requireShadow(sh, `${mode} settings`);
+        queryRequired<HTMLButtonElement>(
+          shRoot,
+          "[data-expert-toggle]",
+          `${mode} settings`,
+        ).click();
+        await waitForShadow(sh, "[data-expert-badge]");
+        assertTextContrast(
+          shRoot.querySelector("[data-active-limits-banner]"),
+          cardBg,
+          `${mode} settings limits banner`,
+        );
+        assertTextContrast(
+          shRoot.querySelector(".sh-limit-jump"),
+          cardBg,
+          `${mode} settings limit jump chip`,
+        );
+        assertTextContrast(
+          shRoot.querySelector(".sh-expert-toggle.is-active"),
+          cardBg,
+          `${mode} settings active expert chip`,
+        );
+        assertTextContrast(
+          shRoot.querySelector(".sh-row-label"),
+          cardBg,
+          `${mode} settings row label`,
+        );
+        assertTextContrast(
+          shRoot.querySelector(".sh-row-desc"),
+          cardBg,
+          `${mode} settings row desc`,
+        );
+        assertTextContrast(
+          shRoot.querySelector("[data-active-limit-badge]"),
+          cardBg,
+          `${mode} settings limit badge`,
+        );
+        assertTextContrast(
+          shRoot.querySelector("[data-modified-badge]"),
+          cardBg,
+          `${mode} settings modified badge`,
+        );
+        assertTextContrast(
+          shRoot.querySelector("[data-expert-badge]"),
+          cardBg,
+          `${mode} settings expert badge`,
+        );
+        assertTextContrast(
+          shRoot.querySelector(".sh-rail-item.is-active"),
+          cardBg,
+          `${mode} settings active rail tab`,
+        );
+      } finally {
+        mSh.cleanup();
+      }
 
       // 3. Settings gradual lights-on shift & context bar contrast in Light and Dark themes
-      window.sessionStorage.clear();
       const shShift = new KrautControlSettingsCard();
       shShift.setConfig({
         type: "custom:kraut-control-settings-card",
@@ -1279,102 +1474,109 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         language: "en",
       });
       const mShShift = mountInWrapper(840, shShift);
-      shShift.hass = createMockHass({
-        user: { is_admin: true },
-        payload: makeSettingsCatalogPayload({
-          growboxes: [
-            makeSettingsGrowbox({
-              entry_id: "e_a11y_shift",
-              name: "Light Tent",
-              status_entity_id: "sensor.light_tent_status",
-              view_path: "/kraut-control/light-tent",
-              active_lights_on_shift: {
-                start_time: "06:00",
-                current_time: "07:00",
-                target_time: "09:00",
-                max_minutes_per_day: 30,
-                direction: "later",
-                completed_steps: 2,
-                total_steps: 6,
-              },
-              groups: [
-                makeSettingsGroup({
-                  key: "light_photoperiod",
-                  title: "Light & Photoperiod",
-                  icon: "mdi:white-balance-sunny",
-                  rows: [
-                    makeSettingsRow({
-                      id: "e_a11y_shift:lights_on_time",
-                      key: "lights_on_time",
-                      group: "light_photoperiod",
-                      label: "Lights-on time",
-                      description: "Configured daily start.",
-                      value_display: "07:00",
-                      default_display: "06:00",
-                      entry_id: "e_a11y_shift",
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
-        }),
-      }).hass;
-      await waitForShadow(shShift, '[data-settings-active-shift="true"]');
-      const shShiftRoot = shShift.shadowRoot!;
-      shShiftRoot.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
-      await waitForShadow(shShift, '[data-settings-shift-panel="true"]');
-      const stepIn = shShiftRoot.querySelector<HTMLInputElement>(
-        '[data-shift-step-minutes="true"]',
-      )!;
-      stepIn.value = "";
-      stepIn.dispatchEvent(new Event("input"));
-      await nextFrame(shShift);
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-context-nav-btn"),
-        cardBg,
-        `${mode} settings context nav btn`,
-      );
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-shift-active-text"),
-        cardBg,
-        `${mode} settings active shift summary`,
-      );
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-shift-cancel-btn"),
-        cardBg,
-        `${mode} settings active shift cancel btn`,
-      );
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-shift-toggle-btn"),
-        cardBg,
-        `${mode} settings shift toggle btn`,
-      );
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-shift-hint"),
-        cardBg,
-        `${mode} settings shift hint`,
-      );
-      assertTextContrast(
-        shShiftRoot.querySelector(".sh-shift-error"),
-        cardBg,
-        `${mode} settings shift error`,
-      );
-      mShShift.cleanup();
-    }
-  });
+      try {
+        shShift.hass = createMockHass({
+          user: { is_admin: true },
+          payload: makeSettingsCatalogPayload({
+            growboxes: [
+              makeSettingsGrowbox({
+                entry_id: "e_a11y_shift",
+                name: "Light Tent",
+                status_entity_id: "sensor.light_tent_status",
+                view_path: "/kraut-control/light-tent",
+                active_lights_on_shift: {
+                  start_time: "06:00",
+                  current_time: "07:00",
+                  target_time: "09:00",
+                  max_minutes_per_day: 30,
+                  direction: "later",
+                  completed_steps: 2,
+                  total_steps: 6,
+                },
+                groups: [
+                  makeSettingsGroup({
+                    key: "light_photoperiod",
+                    title: "Light & Photoperiod",
+                    icon: "mdi:white-balance-sunny",
+                    rows: [
+                      makeSettingsRow({
+                        id: "e_a11y_shift:lights_on_time",
+                        key: "lights_on_time",
+                        group: "light_photoperiod",
+                        label: "Lights-on time",
+                        description: "Configured daily start.",
+                        value_display: "07:00",
+                        default_display: "06:00",
+                        entry_id: "e_a11y_shift",
+                      }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+        }).hass;
+        await waitForShadow(shShift, '[data-settings-active-shift="true"]');
+        const shShiftRoot = requireShadow(shShift, `${mode} settings shift`);
+        queryRequired<HTMLButtonElement>(
+          shShiftRoot,
+          '[data-settings-shift-toggle="true"]',
+          `${mode} settings shift`,
+        ).click();
+        await waitForShadow(shShift, '[data-settings-shift-panel="true"]');
+        const stepIn = queryRequired<HTMLInputElement>(
+          shShiftRoot,
+          '[data-shift-step-minutes="true"]',
+          `${mode} settings shift`,
+        );
+        stepIn.value = "";
+        stepIn.dispatchEvent(new Event("input"));
+        await nextFrame(shShift);
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-context-nav-btn"),
+          cardBg,
+          `${mode} settings context nav btn`,
+        );
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-shift-active-text"),
+          cardBg,
+          `${mode} settings active shift summary`,
+        );
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-shift-cancel-btn"),
+          cardBg,
+          `${mode} settings active shift cancel btn`,
+        );
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-shift-toggle-btn"),
+          cardBg,
+          `${mode} settings shift toggle btn`,
+        );
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-shift-hint"),
+          cardBg,
+          `${mode} settings shift hint`,
+        );
+        assertTextContrast(
+          shShiftRoot.querySelector(".sh-shift-error"),
+          cardBg,
+          `${mode} settings shift error`,
+        );
+      } finally {
+        mShShift.cleanup();
+      }
+    },
+  );
 
-  it("verifies field guide tabs in Light and Dark HA themes", async () => {
+  it.each(THEME_CASES)("verifies field guide tabs in $mode HA theme", async ({ dark, mode }) => {
     const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_contrast/");
     try {
-      for (const dark of [false, true] as const) {
-        window.sessionStorage?.clear();
-        const mode = dark ? "Dark" : "Light";
-        const cardBg = applyHaTheme(dark);
+      const cardBg = applyHaTheme(dark);
 
-        const fg = new KrautControlFieldGuideCard();
-        fg.setConfig(makeRichFieldGuideConfig("/__browser_fg_contrast"));
-        const mFg = mountInWrapper(820, fg);
+      const fg = new KrautControlFieldGuideCard();
+      fg.setConfig(makeRichFieldGuideConfig("/__browser_fg_contrast"));
+      const mFg = mountInWrapper(820, fg);
+      try {
         fg.hass = createMockHass({
           states: {
             "sensor.fg_status": { state: "optimal", attributes: { is_lights_on: true } },
@@ -1387,8 +1589,12 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
           },
         }).hass;
         await waitForShadow(fg, ".diag-workspace");
-        const fgRoot = fg.shadowRoot!;
-        fgRoot.querySelector<HTMLButtonElement>('[data-zone="flowers"]')?.click();
+        const fgRoot = requireShadow(fg, `${mode} field_guide`);
+        queryRequired<HTMLButtonElement>(
+          fgRoot,
+          '[data-zone="flowers"]',
+          `${mode} field_guide`,
+        ).click();
         await waitForShadow(fg, ".diag-live-chip");
         assertTextContrast(fgRoot.querySelector(".fg-title"), cardBg, `${mode} field_guide title`);
         assertTextContrast(
@@ -1408,7 +1614,7 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         );
 
         // Calculators tab
-        fgRoot.getElementById("tab-calculators")!.click();
+        requireById(fgRoot, "tab-calculators", `${mode} field_guide`).click();
         await waitForShadow(fg, ".calc-status-pill");
         assertTextContrast(
           fgRoot.querySelector(".calc-status-pill"),
@@ -1422,7 +1628,7 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         );
 
         // Targets tab
-        fgRoot.getElementById("tab-targets")!.click();
+        requireById(fgRoot, "tab-targets", `${mode} field_guide`).click();
         await waitForShadow(fg, ".targets-active-pill");
         assertTextContrast(
           fgRoot.querySelector(".targets-active-pill"),
@@ -1436,7 +1642,7 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         );
 
         // Setup tab: normal + danger recommendation chips, priority & tier badges
-        fgRoot.getElementById("tab-setup")!.click();
+        requireById(fgRoot, "tab-setup", `${mode} field_guide`).click();
         await waitForShadow(fg, ".setup-rec-link.is-danger");
         assertTextContrast(
           fgRoot.querySelector(".setup-rec-link:not(.is-danger)"),
@@ -1460,7 +1666,7 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         );
 
         // Chapters tab: segmented mode switcher
-        fgRoot.getElementById("tab-chapters")!.click();
+        requireById(fgRoot, "tab-chapters", `${mode} field_guide`).click();
         await waitForShadow(fg, ".hb-mode-btn.is-active");
         assertTextContrast(
           fgRoot.querySelector(".hb-mode-btn.is-active"),
@@ -1472,7 +1678,7 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
           cardBg,
           `${mode} field_guide chapters inactive mode`,
         );
-
+      } finally {
         mFg.cleanup();
       }
     } finally {
@@ -1490,125 +1696,154 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
       // 1. Journal: .kc-btn-secondary (.jr-filter-btn.is-active) & .kc-icon-btn (.jr-meta-edit-btn.is-active)
       const jr = new KrautControlJournalCard();
       jr.setConfig({ growbox: "Hover Tent", language: "en" });
-      mountInWrapper(760, jr);
-      jr.hass = createMockHass({ payload: makeJournalPayload() }).hass;
-      await waitForShadow(jr, '[data-toggle-search="true"]');
-      const jrRoot = jr.shadowRoot!;
-      const activeFilterBtn = jrRoot.querySelector<HTMLButtonElement>(
-        '[data-toggle-search="true"]',
-      )!;
-      const activeIconBtn = jrRoot.querySelector<HTMLButtonElement>(
-        '[data-toggle-edit-run="true"]',
-      )!;
-      const neutralIconBtn = jrRoot.querySelector<HTMLButtonElement>(".jr-sort-icon-btn")!;
+      const mJr = mountInWrapper(760, jr);
+      try {
+        jr.hass = createMockHass({ payload: makeJournalPayload() }).hass;
+        await waitForShadow(jr, '[data-toggle-search="true"]');
+        const jrRoot = requireShadow(jr, "hover journal");
+        const activeFilterBtn = queryRequired<HTMLButtonElement>(
+          jrRoot,
+          '[data-toggle-search="true"]',
+          "hover journal",
+        );
+        const activeIconBtn = queryRequired<HTMLButtonElement>(
+          jrRoot,
+          '[data-toggle-edit-run="true"]',
+          "hover journal",
+        );
+        const neutralIconBtn = queryRequired<HTMLButtonElement>(
+          jrRoot,
+          ".jr-sort-icon-btn",
+          "hover journal",
+        );
 
-      // Neutral .kc-btn-secondary receives hover styling before activation
-      const neuFilterBefore = getComputedStyle(activeFilterBtn).backgroundColor;
-      await userEvent.hover(activeFilterBtn);
-      await nextFrame(jr);
-      expect(getComputedStyle(activeFilterBtn).backgroundColor).not.toBe(neuFilterBefore);
-      await userEvent.unhover(activeFilterBtn);
+        // Neutral .kc-btn-secondary receives hover styling before activation
+        const neuFilterBefore = getComputedStyle(activeFilterBtn).backgroundColor;
+        await userEvent.hover(activeFilterBtn);
+        await nextFrame(jr);
+        expect(getComputedStyle(activeFilterBtn).backgroundColor).not.toBe(neuFilterBefore);
+        await userEvent.unhover(activeFilterBtn);
 
-      activeFilterBtn.click();
-      activeIconBtn.click();
-      await nextFrame(jr);
-      expect(activeFilterBtn.classList.contains("is-active")).toBe(true);
-      expect(activeIconBtn.classList.contains("is-active")).toBe(true);
+        activeFilterBtn.click();
+        activeIconBtn.click();
+        await nextFrame(jr);
+        expect(activeFilterBtn.classList.contains("is-active")).toBe(true);
+        expect(activeIconBtn.classList.contains("is-active")).toBe(true);
 
-      const actFilterBefore = {
-        bg: getComputedStyle(activeFilterBtn).backgroundColor,
-        border: getComputedStyle(activeFilterBtn).borderColor,
-        color: getComputedStyle(activeFilterBtn).color,
-      };
-      await userEvent.hover(activeFilterBtn);
-      await nextFrame(jr);
-      expect(getComputedStyle(activeFilterBtn).backgroundColor).toBe(actFilterBefore.bg);
-      expect(getComputedStyle(activeFilterBtn).borderColor).toBe(actFilterBefore.border);
-      expect(getComputedStyle(activeFilterBtn).color).toBe(actFilterBefore.color);
+        const actFilterBefore = {
+          bg: getComputedStyle(activeFilterBtn).backgroundColor,
+          border: getComputedStyle(activeFilterBtn).borderColor,
+          color: getComputedStyle(activeFilterBtn).color,
+        };
+        await userEvent.hover(activeFilterBtn);
+        await nextFrame(jr);
+        expect(getComputedStyle(activeFilterBtn).backgroundColor).toBe(actFilterBefore.bg);
+        expect(getComputedStyle(activeFilterBtn).borderColor).toBe(actFilterBefore.border);
+        expect(getComputedStyle(activeFilterBtn).color).toBe(actFilterBefore.color);
 
-      const actIconBefore = {
-        bg: getComputedStyle(activeIconBtn).backgroundColor,
-        border: getComputedStyle(activeIconBtn).borderColor,
-        color: getComputedStyle(activeIconBtn).color,
-      };
-      const neuIconBefore = getComputedStyle(neutralIconBtn).backgroundColor;
-      await userEvent.hover(activeIconBtn);
-      await nextFrame(jr);
-      expect(getComputedStyle(activeIconBtn).backgroundColor).toBe(actIconBefore.bg);
-      expect(getComputedStyle(activeIconBtn).borderColor).toBe(actIconBefore.border);
-      expect(getComputedStyle(activeIconBtn).color).toBe(actIconBefore.color);
-      await userEvent.hover(neutralIconBtn);
-      await nextFrame(jr);
-      expect(getComputedStyle(neutralIconBtn).backgroundColor).not.toBe(neuIconBefore);
-      await userEvent.unhover(neutralIconBtn);
+        const actIconBefore = {
+          bg: getComputedStyle(activeIconBtn).backgroundColor,
+          border: getComputedStyle(activeIconBtn).borderColor,
+          color: getComputedStyle(activeIconBtn).color,
+        };
+        const neuIconBefore = getComputedStyle(neutralIconBtn).backgroundColor;
+        await userEvent.hover(activeIconBtn);
+        await nextFrame(jr);
+        expect(getComputedStyle(activeIconBtn).backgroundColor).toBe(actIconBefore.bg);
+        expect(getComputedStyle(activeIconBtn).borderColor).toBe(actIconBefore.border);
+        expect(getComputedStyle(activeIconBtn).color).toBe(actIconBefore.color);
+        await userEvent.hover(neutralIconBtn);
+        await nextFrame(jr);
+        expect(getComputedStyle(neutralIconBtn).backgroundColor).not.toBe(neuIconBefore);
+        await userEvent.unhover(neutralIconBtn);
+      } finally {
+        mJr.cleanup();
+      }
 
       // 2. Settings: .sh-link-btn.is-active, button.kc-chip.is-filter.is-active, button.kc-chip.is-warn
       const sh = new KrautControlSettingsCard();
       sh.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
-      mountInWrapper(840, sh);
-      sh.hass = createMockHass({
-        user: { is_admin: true },
-        states: { "number.a11y_max_exhaust": { state: "80" } },
-        payload: makeRichSettingsPayload(),
-      }).hass;
-      const shLinkBtn = await waitForShadow<HTMLButtonElement>(
-        sh,
-        '[data-portability-toggle="e_a11y_set"]',
-      );
-      const shExpertChip = sh.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")!;
-      const shWarnChip = sh.shadowRoot!.querySelector<HTMLButtonElement>(".sh-limit-jump")!;
-      shLinkBtn.click();
-      shExpertChip.click();
-      await nextFrame(sh);
-      expect(shLinkBtn.classList.contains("is-active")).toBe(true);
-      expect(shExpertChip.classList.contains("is-active")).toBe(true);
+      const mSh = mountInWrapper(840, sh);
+      try {
+        sh.hass = createMockHass({
+          user: { is_admin: true },
+          states: { "number.a11y_max_exhaust": { state: "80" } },
+          payload: makeRichSettingsPayload(),
+        }).hass;
+        const shLinkBtn = await waitForShadow<HTMLButtonElement>(
+          sh,
+          '[data-portability-toggle="e_a11y_set"]',
+        );
+        const shRoot = requireShadow(sh, "hover settings");
+        const shExpertChip = queryRequired<HTMLButtonElement>(
+          shRoot,
+          "[data-expert-toggle]",
+          "hover settings",
+        );
+        const shWarnChip = queryRequired<HTMLButtonElement>(
+          shRoot,
+          ".sh-limit-jump",
+          "hover settings",
+        );
+        shLinkBtn.click();
+        shExpertChip.click();
+        await nextFrame(sh);
+        expect(shLinkBtn.classList.contains("is-active")).toBe(true);
+        expect(shExpertChip.classList.contains("is-active")).toBe(true);
 
-      const shLinkBefore = {
-        bg: getComputedStyle(shLinkBtn).backgroundColor,
-        border: getComputedStyle(shLinkBtn).borderColor,
-      };
-      await userEvent.hover(shLinkBtn);
-      await nextFrame(sh);
-      expect(getComputedStyle(shLinkBtn).backgroundColor).toBe(shLinkBefore.bg);
-      expect(getComputedStyle(shLinkBtn).borderColor).toBe(shLinkBefore.border);
+        const shLinkBefore = {
+          bg: getComputedStyle(shLinkBtn).backgroundColor,
+          border: getComputedStyle(shLinkBtn).borderColor,
+        };
+        await userEvent.hover(shLinkBtn);
+        await nextFrame(sh);
+        expect(getComputedStyle(shLinkBtn).backgroundColor).toBe(shLinkBefore.bg);
+        expect(getComputedStyle(shLinkBtn).borderColor).toBe(shLinkBefore.border);
 
-      const expertBefore = {
-        bg: getComputedStyle(shExpertChip).backgroundColor,
-        border: getComputedStyle(shExpertChip).borderColor,
-      };
-      await userEvent.hover(shExpertChip);
-      await nextFrame(sh);
-      expect(getComputedStyle(shExpertChip).backgroundColor).toBe(expertBefore.bg);
-      expect(getComputedStyle(shExpertChip).borderColor).toBe(expertBefore.border);
+        const expertBefore = {
+          bg: getComputedStyle(shExpertChip).backgroundColor,
+          border: getComputedStyle(shExpertChip).borderColor,
+        };
+        await userEvent.hover(shExpertChip);
+        await nextFrame(sh);
+        expect(getComputedStyle(shExpertChip).backgroundColor).toBe(expertBefore.bg);
+        expect(getComputedStyle(shExpertChip).borderColor).toBe(expertBefore.border);
 
-      const warnBefore = {
-        bg: getComputedStyle(shWarnChip).backgroundColor,
-        border: getComputedStyle(shWarnChip).borderColor,
-      };
-      await userEvent.hover(shWarnChip);
-      await nextFrame(sh);
-      expect(getComputedStyle(shWarnChip).backgroundColor).toBe(warnBefore.bg);
-      expect(getComputedStyle(shWarnChip).borderColor).toBe(warnBefore.border);
-      await userEvent.unhover(shWarnChip);
+        const warnBefore = {
+          bg: getComputedStyle(shWarnChip).backgroundColor,
+          border: getComputedStyle(shWarnChip).borderColor,
+        };
+        await userEvent.hover(shWarnChip);
+        await nextFrame(sh);
+        expect(getComputedStyle(shWarnChip).backgroundColor).toBe(warnBefore.bg);
+        expect(getComputedStyle(shWarnChip).borderColor).toBe(warnBefore.border);
+        await userEvent.unhover(shWarnChip);
+      } finally {
+        mSh.cleanup();
+      }
 
       // 3. Curing: button.kc-chip.is-warn preserves warn fill/border on hover
       const cur = new KrautControlCuringCard();
       cur.setConfig({ growbox: "Hover Dry", language: "en" });
-      mountInWrapper(480, cur);
-      cur.hass = createMockHass({ payload: makeCuringPayload() }).hass;
-      const errChip = await waitForShadow<HTMLButtonElement>(
-        cur,
-        'button.kc-chip.is-warn[data-jar-status-pill="jar1"]',
-      );
-      const errBefore = {
-        bg: getComputedStyle(errChip).backgroundColor,
-        border: getComputedStyle(errChip).borderColor,
-      };
-      await userEvent.hover(errChip);
-      await nextFrame(cur);
-      expect(getComputedStyle(errChip).backgroundColor).toBe(errBefore.bg);
-      expect(getComputedStyle(errChip).borderColor).toBe(errBefore.border);
-      await userEvent.unhover(errChip);
+      const mCur = mountInWrapper(480, cur);
+      try {
+        cur.hass = createMockHass({ payload: makeCuringPayload() }).hass;
+        const errChip = await waitForShadow<HTMLButtonElement>(
+          cur,
+          'button.kc-chip.is-warn[data-jar-status-pill="jar1"]',
+        );
+        const errBefore = {
+          bg: getComputedStyle(errChip).backgroundColor,
+          border: getComputedStyle(errChip).borderColor,
+        };
+        await userEvent.hover(errChip);
+        await nextFrame(cur);
+        expect(getComputedStyle(errChip).backgroundColor).toBe(errBefore.bg);
+        expect(getComputedStyle(errChip).borderColor).toBe(errBefore.border);
+        await userEvent.unhover(errChip);
+      } finally {
+        mCur.cleanup();
+      }
 
       // 3b. Status card: semantic actuator chips preserve semantic colors on hover (never clobbered to primary blue)
       const stHover = new KrautControlStatusCard();
@@ -1666,12 +1901,17 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           stHover,
           "button.st-act-chip.tone-error",
         );
-        const stWarnChip = stHover.shadowRoot!.querySelector<HTMLButtonElement>(
+        const stRoot = requireShadow(stHover, "hover status");
+        const stWarnChip = queryRequired<HTMLButtonElement>(
+          stRoot,
           "button.st-act-chip.tone-warn",
-        )!;
-        const stIdleChip = stHover.shadowRoot!.querySelector<HTMLButtonElement>(
+          "hover status",
+        );
+        const stIdleChip = queryRequired<HTMLButtonElement>(
+          stRoot,
           "button.st-act-chip.tone-idle",
-        )!;
+          "hover status",
+        );
         // Hovering tone-error / tone-warn intensifies semantic accent rather than flipping to primary blue
         const idleBgBefore = getComputedStyle(stIdleChip).backgroundColor;
         await userEvent.hover(stIdleChip);
@@ -1679,15 +1919,15 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         expect(getComputedStyle(stIdleChip).backgroundColor).not.toBe(idleBgBefore);
         await userEvent.hover(stErrChip);
         await nextFrame(stHover);
-        // Error border stays red-dominant (R > B), never clobbered to primary blue
+        // Error border remains visible (alpha > 0) and red-dominant (R > B), never clobbered to primary blue
         const errBorder = parseCssColor(getComputedStyle(stErrChip).borderColor);
-        expect(errBorder).not.toBeNull();
-        expect(errBorder![0]).toBeGreaterThan(errBorder![2]);
+        expect(errBorder[3]).toBeGreaterThan(0);
+        expect(errBorder[0]).toBeGreaterThan(errBorder[2]);
         await userEvent.hover(stWarnChip);
         await nextFrame(stHover);
         const warnBorder = parseCssColor(getComputedStyle(stWarnChip).borderColor);
-        expect(warnBorder).not.toBeNull();
-        expect(warnBorder![0]).toBeGreaterThan(warnBorder![2]);
+        expect(warnBorder[3]).toBeGreaterThan(0);
+        expect(warnBorder[0]).toBeGreaterThan(warnBorder[2]);
         await userEvent.unhover(stWarnChip);
       } finally {
         mStHover.cleanup();
@@ -1696,53 +1936,67 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
       // 4. Climate chart: .kc-seg-btn.is-active vs inactive sibling on hover
       const cc = new KrautControlClimateChartCard();
       cc.setConfig({ growbox: "Hover Tent", default_metric: "vpd", default_range: "24h" });
-      mountInWrapper(560, cc);
-      cc.hass = createMockHass({
-        callWS: async (msg) =>
-          msg.type === "kraut_control/climate_targets" ? makeClimateTargetsPayload() : {},
-      }).hass;
-      const activeSeg = await waitForShadow<HTMLButtonElement>(
-        cc,
-        ".cc-ranges .kc-seg-btn.is-active",
-      );
-      const inactiveSeg = cc.shadowRoot!.querySelector<HTMLButtonElement>(
-        ".cc-ranges .kc-seg-btn:not(.is-active)",
-      )!;
-      const actSegBgBefore = getComputedStyle(activeSeg).backgroundColor;
-      const inactSegBgBefore = getComputedStyle(inactiveSeg).backgroundColor;
-      await userEvent.hover(activeSeg);
-      await nextFrame(cc);
-      expect(getComputedStyle(activeSeg).backgroundColor).toBe(actSegBgBefore);
-      await userEvent.hover(inactiveSeg);
-      await nextFrame(cc);
-      expect(getComputedStyle(inactiveSeg).backgroundColor).not.toBe(inactSegBgBefore);
-      await userEvent.unhover(inactiveSeg);
+      const mCc = mountInWrapper(560, cc);
+      try {
+        cc.hass = createMockHass({
+          callWS: async (msg) =>
+            msg.type === "kraut_control/climate_targets" ? makeClimateTargetsPayload() : {},
+        }).hass;
+        const activeSeg = await waitForShadow<HTMLButtonElement>(
+          cc,
+          ".cc-ranges .kc-seg-btn.is-active",
+        );
+        const ccRoot = requireShadow(cc, "hover chart");
+        const inactiveSeg = queryRequired<HTMLButtonElement>(
+          ccRoot,
+          ".cc-ranges .kc-seg-btn:not(.is-active)",
+          "hover chart",
+        );
+        const actSegBgBefore = getComputedStyle(activeSeg).backgroundColor;
+        const inactSegBgBefore = getComputedStyle(inactiveSeg).backgroundColor;
+        await userEvent.hover(activeSeg);
+        await nextFrame(cc);
+        expect(getComputedStyle(activeSeg).backgroundColor).toBe(actSegBgBefore);
+        await userEvent.hover(inactiveSeg);
+        await nextFrame(cc);
+        expect(getComputedStyle(inactiveSeg).backgroundColor).not.toBe(inactSegBgBefore);
+        await userEvent.unhover(inactiveSeg);
+      } finally {
+        mCc.cleanup();
+      }
 
       // 5. Overview: toned button.kc-kpi-tile (.is-above_ceiling) vs neutral (.is-in_range) on hover
       const ov = new KrautControlOverviewCard();
       ov.setConfig({ growbox: "Hover Tent", navigation_path: "hover", language: "en" });
-      mountInWrapper(480, ov);
-      ov.hass = createMockHass({ payload: makeOverviewPayload({ camera_entity_id: null }) }).hass;
-      const tonedTile = await waitForShadow<HTMLButtonElement>(
-        ov,
-        "button.kc-kpi-tile.ov-kpi.is-above_ceiling",
-      );
-      const neutralTile = ov.shadowRoot!.querySelector<HTMLButtonElement>(
-        "button.kc-kpi-tile.ov-kpi.is-in_range",
-      )!;
-      const tonedBefore = {
-        bg: getComputedStyle(tonedTile).backgroundColor,
-        border: getComputedStyle(tonedTile).borderColor,
-      };
-      const neutralBefore = getComputedStyle(neutralTile).backgroundColor;
-      await userEvent.hover(tonedTile);
-      await nextFrame(ov);
-      expect(getComputedStyle(tonedTile).backgroundColor).toBe(tonedBefore.bg);
-      expect(getComputedStyle(tonedTile).borderColor).toBe(tonedBefore.border);
-      await userEvent.hover(neutralTile);
-      await nextFrame(ov);
-      expect(getComputedStyle(neutralTile).backgroundColor).not.toBe(neutralBefore);
-      await userEvent.unhover(neutralTile);
+      const mOv = mountInWrapper(480, ov);
+      try {
+        ov.hass = createMockHass({ payload: makeOverviewPayload({ camera_entity_id: null }) }).hass;
+        const tonedTile = await waitForShadow<HTMLButtonElement>(
+          ov,
+          "button.kc-kpi-tile.ov-kpi.is-above_ceiling",
+        );
+        const ovRoot = requireShadow(ov, "hover overview");
+        const neutralTile = queryRequired<HTMLButtonElement>(
+          ovRoot,
+          "button.kc-kpi-tile.ov-kpi.is-in_range",
+          "hover overview",
+        );
+        const tonedBefore = {
+          bg: getComputedStyle(tonedTile).backgroundColor,
+          border: getComputedStyle(tonedTile).borderColor,
+        };
+        const neutralBefore = getComputedStyle(neutralTile).backgroundColor;
+        await userEvent.hover(tonedTile);
+        await nextFrame(ov);
+        expect(getComputedStyle(tonedTile).backgroundColor).toBe(tonedBefore.bg);
+        expect(getComputedStyle(tonedTile).borderColor).toBe(tonedBefore.border);
+        await userEvent.hover(neutralTile);
+        await nextFrame(ov);
+        expect(getComputedStyle(neutralTile).backgroundColor).not.toBe(neutralBefore);
+        await userEvent.unhover(neutralTile);
+      } finally {
+        mOv.cleanup();
+      }
     } finally {
       await commands.setReducedMotion("no-preference");
     }
@@ -1756,93 +2010,178 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
       // 1. Field Guide Setup: .setup-rec-link >= 26px
       const fg = new KrautControlFieldGuideCard();
       fg.setConfig({ ...makeRichFieldGuideConfig("/__browser_fg_targets"), initial_tab: "setup" });
-      mountInWrapper(680, fg);
-      fg.hass = createMockHass().hass;
-      const recLink = await waitForShadow<HTMLButtonElement>(fg, ".setup-rec-link");
-      expect(recLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(26);
+      const mFg = mountInWrapper(680, fg);
+      try {
+        fg.hass = createMockHass().hass;
+        const recLink = await waitForShadow<HTMLButtonElement>(fg, ".setup-rec-link");
+        expect(recLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(26);
+      } finally {
+        mFg.cleanup();
+      }
 
       // 2. Settings: .sh-limit-jump >= 28px
       const sh = new KrautControlSettingsCard();
       sh.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
-      mountInWrapper(680, sh);
-      sh.hass = createMockHass({
-        user: { is_admin: true },
-        states: { "number.a11y_max_exhaust": { state: "80" } },
-        payload: makeRichSettingsPayload(),
-      }).hass;
-      const limitJump = await waitForShadow<HTMLButtonElement>(sh, ".sh-limit-jump");
-      expect(limitJump.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      const mSh = mountInWrapper(680, sh);
+      try {
+        sh.hass = createMockHass({
+          user: { is_admin: true },
+          states: { "number.a11y_max_exhaust": { state: "80" } },
+          payload: makeRichSettingsPayload(),
+        }).hass;
+        const limitJump = await waitForShadow<HTMLButtonElement>(sh, ".sh-limit-jump");
+        expect(limitJump.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      } finally {
+        mSh.cleanup();
+      }
 
       // 3. Plain clickable button.kc-chip.is-compact >= 24px (vs static span.kc-chip.is-compact >= 22px)
-      const probe = document.createElement("kc-chip-probe-el") as KcChipProbeElement;
-      mountInWrapper(320, probe);
-      const compactBtn = await waitForShadow<HTMLButtonElement>(
-        probe,
-        '[data-probe="btn-compact"]',
-      );
-      const compactSpan = probe.shadowRoot!.querySelector<HTMLElement>(
-        '[data-probe="span-compact"]',
-      )!;
-      expect(compactBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
-      expect(compactSpan.getBoundingClientRect().height).toBeGreaterThanOrEqual(22);
-      expect(compactSpan.getBoundingClientRect().height).toBeLessThan(24);
+      const probe = new KcChipProbeElement();
+      const mProbe = mountInWrapper(320, probe);
+      try {
+        const compactBtn = await waitForShadow<HTMLButtonElement>(
+          probe,
+          '[data-probe="btn-compact"]',
+        );
+        const probeRoot = requireShadow(probe, "chip probe");
+        const compactSpan = queryRequired<HTMLElement>(
+          probeRoot,
+          '[data-probe="span-compact"]',
+          "chip probe",
+        );
+        expect(compactBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+        expect(compactSpan.getBoundingClientRect().height).toBeGreaterThanOrEqual(22);
+        expect(compactSpan.getBoundingClientRect().height).toBeLessThan(24);
+      } finally {
+        mProbe.cleanup();
+      }
     } finally {
       restoreFetch();
     }
   });
 
   it("keeps plain <kc-tooltip> open when hovering onto its bubble (WCAG 1.4.13), clears data-open on disconnect, and checks card tooltip clearance", async () => {
-    for (const dark of [false, true] as const) {
+    for (const { dark, mode } of THEME_CASES) {
       const cardBg = applyHaTheme(dark);
       const host = document.createElement("div");
       host.style.cssText = "position:fixed;top:140px;left:180px;";
-      host.innerHTML = `<kc-tooltip label="VPD" text="Leaf VPD controls transpiration balance in real Chromium."></kc-tooltip>`;
+      const tip = new KrautControlTooltip();
+      tip.label = "VPD";
+      tip.text = "Leaf VPD controls transpiration balance in real Chromium.";
+      host.appendChild(tip);
       document.body.appendChild(host);
+      try {
+        await nextFrame(tip);
+        const tipRoot = requireShadow(tip, `${mode} kc-tooltip`);
+        const trigger = queryRequired<HTMLButtonElement>(
+          tipRoot,
+          "button.kc-tip-btn",
+          `${mode} kc-tooltip`,
+        );
+        const bubble = queryRequired<HTMLElement>(tipRoot, "#kc-tip-bubble", `${mode} kc-tooltip`);
 
-      const tip = host.querySelector("kc-tooltip") as HTMLElement & {
-        updateComplete?: Promise<boolean>;
-      };
-      await nextFrame(tip);
-      const trigger = tip.shadowRoot!.querySelector<HTMLButtonElement>("button.kc-tip-btn")!;
-      const bubble = tip.shadowRoot!.querySelector<HTMLElement>("#kc-tip-bubble")!;
+        // Hover trigger -> tooltip opens with AA contrast
+        await userEvent.hover(trigger);
+        await nextFrame(tip);
+        expect(tip.hasAttribute("data-open")).toBe(true);
+        expect(bubble.classList.contains("is-open")).toBe(true);
+        assertTextContrast(bubble, cardBg, `${mode} kc-tooltip bubble`);
 
-      // Hover trigger -> tooltip opens with AA contrast
-      await userEvent.hover(trigger);
-      await nextFrame(tip);
-      expect(tip.hasAttribute("data-open")).toBe(true);
-      expect(bubble.classList.contains("is-open")).toBe(true);
-      assertTextContrast(bubble, cardBg, `${dark ? "Dark" : "Light"} kc-tooltip bubble`);
+        // Move pointer onto tooltip bubble -> must stay open (WCAG 1.4.13 Hoverable)
+        await userEvent.hover(bubble);
+        await nextFrame(tip);
+        expect(tip.hasAttribute("data-open")).toBe(true);
+        expect(bubble.classList.contains("is-open")).toBe(true);
 
-      // Move pointer onto tooltip bubble -> must stay open (WCAG 1.4.13 Hoverable)
-      await userEvent.hover(bubble);
-      await nextFrame(tip);
-      expect(tip.hasAttribute("data-open")).toBe(true);
-      expect(bubble.classList.contains("is-open")).toBe(true);
-
-      // Disconnect while open -> data-open removed cleanly
-      tip.remove();
-      expect(tip.hasAttribute("data-open")).toBe(false);
-      host.remove();
+        // Disconnect while open -> data-open removed cleanly
+        tip.remove();
+        expect(tip.hasAttribute("data-open")).toBe(false);
+      } finally {
+        host.remove();
+      }
     }
 
     // Verify real-card tooltip clearance helper across representative tooltip-bearing cards
     applyHaTheme(false);
     const lc = new KrautControlLightCycleCard();
     lc.setConfig({ growbox: "Clearance Tent", show_header: false, language: "en" });
-    mountInWrapper(412, lc);
-    lc.hass = createMockHass({
-      payload: makeLightCyclePayload({
-        quiet_hours_enabled: true,
-        dark_period_light_leak_guard: true,
-      }),
-    }).hass;
-    await waitForShadow(lc, "button.lc-legend-btn");
-    assertTooltipClearance("light_cycle@412", lc.shadowRoot, 3);
+    const mLc = mountInWrapper(412, lc);
+    try {
+      lc.hass = createMockHass({
+        payload: makeLightCyclePayload({
+          quiet_hours_enabled: true,
+          dark_period_light_leak_guard: true,
+        }),
+      }).hass;
+      await waitForShadow(lc, "button.lc-legend-btn");
+      assertTooltipClearance("light_cycle@412", lc.shadowRoot, 3);
+    } finally {
+      mLc.cleanup();
+    }
   });
 
-  it("clears WCAG 2.1 AA contrast in Light & Dark themes for enriched status-card telemetry and compact run-card", async () => {
-    for (const dark of [false, true] as const) {
-      const mode = dark ? "Dark" : "Light";
+  it("enforces keyboard :focus-visible outline contrast (WCAG 2.1 SC 1.4.11) and prefers-reduced-motion transition suppression", async () => {
+    const focusThemes = [
+      { label: "Light", apply: () => applyHaTheme(false) },
+      { label: "HA Core Light (#e5e5e5)", apply: () => applyHaCoreTheme(false) },
+      { label: "Dark", apply: () => applyHaTheme(true) },
+    ] as const;
+
+    for (const theme of focusThemes) {
+      const cardBg = theme.apply();
+      const probe = new KcChipProbeElement();
+      const mProbe = mountInWrapper(320, probe);
+      try {
+        const compactBtn = await waitForShadow<HTMLButtonElement>(
+          probe,
+          '[data-probe="btn-compact"]',
+        );
+        // Real keyboard Tab triggers genuine browser :focus-visible matching.
+        await userEvent.tab();
+        await nextFrame(probe);
+        expect(
+          compactBtn.matches(":focus-visible"),
+          `${theme.label}: button must match :focus-visible`,
+        ).toBe(true);
+        const focusStyle = getComputedStyle(compactBtn);
+        expect(focusStyle.outlineStyle, `${theme.label}: focus outline must be visible`).not.toBe(
+          "none",
+        );
+        expect(Number.parseFloat(focusStyle.outlineWidth)).toBeGreaterThanOrEqual(2);
+        assertColorContrast(
+          focusStyle.outlineColor,
+          cardBg,
+          `${theme.label} :focus-visible outline`,
+        );
+      } finally {
+        mProbe.cleanup();
+      }
+    }
+
+    // Verify prefers-reduced-motion: reduce suppresses transitions on <kc-tooltip>
+    applyHaTheme(false);
+    await commands.setReducedMotion("reduce");
+    const tip = new KrautControlTooltip();
+    tip.label = "Reduced Motion";
+    tip.text = "Tooltip transition suppression check.";
+    const mTip = mountInWrapper(240, tip);
+    try {
+      await nextFrame(tip);
+      expect(window.matchMedia("(prefers-reduced-motion: reduce)").matches).toBe(true);
+      const tipRoot = requireShadow(tip, "reduced-motion kc-tooltip");
+      const btn = queryRequired<HTMLButtonElement>(tipRoot, ".kc-tip-btn", "reduced-motion");
+      const bubble = queryRequired<HTMLElement>(tipRoot, "#kc-tip-bubble", "reduced-motion");
+      expect(getComputedStyle(btn).transitionDuration).toBe("0s");
+      expect(getComputedStyle(bubble).transitionDuration).toBe("0s");
+    } finally {
+      mTip.cleanup();
+      await commands.setReducedMotion("no-preference");
+    }
+  });
+
+  it.each(THEME_CASES)(
+    "clears WCAG 2.1 AA contrast in $mode theme for enriched status-card telemetry and compact run-card",
+    async ({ dark, mode }) => {
       const cardBg = applyHaTheme(dark);
 
       const statusCard = new KrautControlStatusCard();
@@ -1935,7 +2274,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         }).hass;
 
         await waitForShadow(statusCard, '[data-telemetry-block="true"]');
-        const sRoot = statusCard.shadowRoot!;
+        const sRoot = requireShadow(statusCard, `${mode} status telemetry`);
         for (const sel of [
           '[data-telemetry="stability"] .st-metric-val',
           '[data-telemetry="stability"] .st-metric-sub',
@@ -1960,7 +2299,9 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         ]) {
           assertIconContrast(sRoot.querySelector(iconSel), cardBg, `${mode} status ${iconSel}`);
         }
-        for (const chip of Array.from(sRoot.querySelectorAll<HTMLElement>(".st-act-chip"))) {
+        const actuatorChips = Array.from(sRoot.querySelectorAll<HTMLElement>(".st-act-chip"));
+        expect(actuatorChips, `${mode} status expected all 5 actuator chips`).toHaveLength(5);
+        for (const chip of actuatorChips) {
           const tone = chip.dataset.actuatorTone ?? "unknown";
           assertTextContrast(chip, cardBg, `${mode} status actuator chip (${tone})`);
           assertTextContrast(
@@ -1976,7 +2317,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         }
 
         await waitForShadow(runCard, 'ha-card[data-run-compact="true"]');
-        const rRoot = runCard.shadowRoot!;
+        const rRoot = requireShadow(runCard, `${mode} compact run`);
         assertTextContrast(
           rRoot.querySelector('[data-compact-akf="true"] .run-compact-akf-stat'),
           cardBg,
@@ -1991,15 +2332,14 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
         mStatus.cleanup();
         mRun.cleanup();
       }
-    }
-  });
+    },
+  );
 
-  it("maintains WCAG 2.1 AA contrast over --kc-surface-recessed, zero-overflow/0px tooltip halo clearance, and actuators sensor grid alignment", async () => {
-    const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_wave2b");
-    try {
-      for (const dark of [false, true]) {
-        window.sessionStorage?.clear?.();
-        const mode = dark ? "Dark" : "Light";
+  it.each(THEME_CASES)(
+    "maintains WCAG 2.1 AA contrast over --kc-surface-recessed, zero-overflow/0px tooltip halo clearance, and actuators sensor grid alignment in $mode theme",
+    async ({ dark, mode }) => {
+      const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_wave2b");
+      try {
         const cardBg = applyHaTheme(dark);
 
         // 1. Lung Room climate-chart-card with multi-tent room_diagnostics
@@ -2096,7 +2436,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
               ],
             },
           });
-          lungChart.hass = {
+          lungChart.hass = createMockHass({
             language: "en",
             states: {
               "sensor.basement_temp": { state: "20.8" },
@@ -2108,16 +2448,16 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
               "sensor.t1_d": { state: "1.2" },
               "sensor.t2_d": { state: "-0.4" },
             },
-            callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-              if (msg.type === "kraut_control/climate_targets") return lungPayload as T;
-              return {
-                "sensor.basement_temp": [
-                  { s: "20.4", lu: (nowMs - 7_200_000) / 1000 },
-                  { s: "20.8", lu: (nowMs - 60_000) / 1000 },
-                ],
-              } as T;
-            },
-          };
+            callWS: async (msg) =>
+              msg.type === "kraut_control/climate_targets"
+                ? lungPayload
+                : {
+                    "sensor.basement_temp": [
+                      { s: "20.4", lu: (nowMs - 7_200_000) / 1000 },
+                      { s: "20.8", lu: (nowMs - 60_000) / 1000 },
+                    ],
+                  },
+          }).hass;
 
           lungStatus.hass = createMockHass({
             states: {
@@ -2186,7 +2526,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
 
           // Verify Lung Room climate-chart contrast, zero-overflow & 0px tooltip halo clearance at 360px & 412px
           await waitForShadow(lungChart, '[data-room-diag="true"]');
-          const cRoot = lungChart.shadowRoot!;
+          const cRoot = requireShadow(lungChart, `${mode} lung chart`);
           for (const sel of [
             ".cc-tab .cc-tab-name",
             ".cc-tab .cc-tab-val",
@@ -2204,7 +2544,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
 
           // Verify Lung Room status-card context_links contrast & zero-overflow at 360px & 412px
           await waitForShadow(lungStatus, ".st-context-link-btn");
-          const lsRoot = lungStatus.shadowRoot!;
+          const lsRoot = requireShadow(lungStatus, `${mode} lung status`);
           assertTextContrast(
             lsRoot.querySelector(".st-context-link-btn"),
             cardBg,
@@ -2218,7 +2558,7 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
 
           // Verify Cockpit status-card rich alerts + Lung Room sibling tooltip clearance at 360px & 412px
           await waitForShadow(cockpitStatus, ".st-lung-tip");
-          const csRoot = cockpitStatus.shadowRoot!;
+          const csRoot = requireShadow(cockpitStatus, `${mode} cockpit status`);
           assertTextContrast(
             csRoot.querySelector(".st-alert-item .kc-alert-row-title"),
             cardBg,
@@ -2235,31 +2575,47 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           await waitForShadow(fg, "#in-ai-focus");
           await fg._runAiCheck();
           await waitForShadow(fg, ".ai-bubble.is-assistant");
-          const fgRoot = fg.shadowRoot!;
+          const fgRoot = requireShadow(fg, `${mode} field guide`);
           assertTextContrast(
             fgRoot.querySelector(".ai-bubble.is-assistant"),
             cardBg,
             `${mode} field guide AI assistant bubble`,
           );
-          const aiChip = fgRoot.querySelector<HTMLElement>(".ai-chip");
-          expect(aiChip).not.toBeNull();
+          const aiChip = queryRequired<HTMLElement>(
+            fgRoot,
+            ".ai-chip",
+            `${mode} field guide AI prompt chip`,
+          );
           assertTextContrast(aiChip, cardBg, `${mode} field guide AI prompt chip`);
           // Switch to Diagnostics tab and verify .diag-detail contrast
-          fgRoot.querySelector<HTMLButtonElement>("#tab-diagnostics")!.click();
+          requireById(fgRoot, "tab-diagnostics", `${mode} field guide`).click();
           const diagDetail = await waitForShadow<HTMLElement>(fg, ".diag-detail");
           assertTextContrast(diagDetail, cardBg, `${mode} field guide diagnostics detail`);
 
           // Verify Actuators CLIMATE SENSORS grid column alignment at 720px and zero-overflow at 360px
           await waitForShadow(ac, ".ac-sensor-row");
-          const acRoot = ac.shadowRoot!;
+          const acRoot = requireShadow(ac, `${mode} actuators`);
           await nextFrame(ac);
-          const sensorRow = acRoot.querySelector<HTMLElement>(".ac-sensor-row")!;
+          const sensorRow = queryRequired<HTMLElement>(
+            acRoot,
+            ".ac-sensor-row",
+            `${mode} actuators`,
+          );
           expect(getComputedStyle(sensorRow).display).toBe("grid");
           const tableCols = acRoot.querySelectorAll<HTMLElement>(".ac-table-head > div");
-          const actualHdr = tableCols[1]!;
-          const reasonHdr = tableCols[3]!;
-          const sensorVal = sensorRow.querySelector<HTMLElement>(".ac-sensor-val")!;
-          const sensorPlace = sensorRow.querySelector<HTMLElement>(".ac-sensor-placement")!;
+          expect(tableCols.length).toBeGreaterThanOrEqual(4);
+          const actualHdr = requireElement(tableCols[1], `${mode} actuators actual header`);
+          const reasonHdr = requireElement(tableCols[3], `${mode} actuators reason header`);
+          const sensorVal = queryRequired<HTMLElement>(
+            sensorRow,
+            ".ac-sensor-val",
+            `${mode} actuators`,
+          );
+          const sensorPlace = queryRequired<HTMLElement>(
+            sensorRow,
+            ".ac-sensor-placement",
+            `${mode} actuators`,
+          );
           expect(
             Math.abs(
               sensorVal.getBoundingClientRect().left - actualHdr.getBoundingClientRect().left,
@@ -2280,51 +2636,19 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           mFg.cleanup();
           mAc.cleanup();
         }
+      } finally {
+        restoreFetch();
       }
-    } finally {
-      restoreFetch();
-    }
-  });
+    },
+  );
 });
 
 describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 360px layouts", () => {
-  function applyHaCoreTheme(dark: boolean): RgbColor {
-    const cardBg = applyHaTheme(dark);
-    if (!dark) {
-      const root = document.documentElement;
-      root.style.setProperty("--ha-card-background", "#ffffff");
-      root.style.setProperty("--card-background-color", "#ffffff");
-      root.style.setProperty("--secondary-background-color", "#e5e5e5");
-      root.style.setProperty("--primary-text-color", "#212121");
-      root.style.setProperty("--secondary-text-color", "#727272");
-    }
-    return cardBg;
-  }
-
-  function assertPlaceholderContrast(
-    el: HTMLInputElement | HTMLTextAreaElement | null,
-    cardBg: RgbColor,
-    label: string,
-    minRatio = 4.5,
-  ): number {
-    expect(el, `${label}: element missing`).not.toBeNull();
-    const bg = effectiveBackgroundColor(el!, cardBg);
-    const rawFg = parseCssColor(getComputedStyle(el!, "::placeholder").color);
-    const fg = compositeOver(rawFg, bg);
-    const ratio = contrastRatio(fg, bg);
-    expect(
-      ratio,
-      `${label}: placeholder contrast ${ratio.toFixed(2)}:1 < ${minRatio}:1 (fg=${fmtRgb(fg)} on bg=${fmtRgb(bg)})`,
-    ).toBeGreaterThanOrEqual(minRatio);
-    return ratio;
-  }
-
-  it("enforces WCAG AA contrast on --kc-surface-recessed and --kc-surface-input controls in real HA Core Light (#e5e5e5) and Dark", async () => {
-    const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_core_contrast/");
-    try {
-      for (const dark of [false, true] as const) {
-        window.sessionStorage?.clear();
-        const mode = dark ? "HA Core Dark" : "HA Core Light (#e5e5e5)";
+  it.each(CORE_THEME_CASES)(
+    "enforces WCAG AA contrast on --kc-surface-recessed and --kc-surface-input controls in $mode",
+    async ({ dark, mode }) => {
+      const restoreFetch = installFieldGuideLocaleFetchMock("/__browser_fg_core_contrast/");
+      try {
         const cardBg = applyHaCoreTheme(dark);
 
         // 1. Settings Hub: search input (--kc-surface-input), steppers (.sh-step-btn / .sh-num-input), and .sh-note-info
@@ -2375,7 +2699,7 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
             }),
           }).hass;
           const searchInput = await waitForShadow<HTMLInputElement>(sh, "[data-settings-search]");
-          const shRoot = sh.shadowRoot!;
+          const shRoot = requireShadow(sh, `${mode} settings`);
           assertTextContrast(searchInput, cardBg, `${mode} settings search text`);
           assertPlaceholderContrast(searchInput, cardBg, `${mode} settings search placeholder`);
           assertIconContrast(
@@ -2437,7 +2761,6 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           mFgAi.cleanup();
         }
 
-        window.sessionStorage?.clear();
         const fgEmpty = new KrautControlFieldGuideCard();
         fgEmpty.setConfig({
           type: "custom:kraut-control-field-guide-card",
@@ -2532,7 +2855,7 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           yieldInput.value = "abc";
           yieldInput.dispatchEvent(new Event("input"));
           const yieldErr = await waitForShadow<HTMLElement>(run, ".run-confirm-yield-err");
-          const runRoot = run.shadowRoot!;
+          const runRoot = requireShadow(run, `${mode} run`);
           assertTextContrast(
             runRoot.querySelector(".run-plan-field-lbl"),
             cardBg,
@@ -2623,10 +2946,12 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
             }),
           }).hass;
           const limitDrill = await waitForShadow<HTMLElement>(ac, "ha-icon.ac-limit-drill");
-          const acRoot = ac.shadowRoot!;
-          const monitorChip = acRoot.querySelector<HTMLElement>(
+          const acRoot = requireShadow(ac, `${mode} actuators`);
+          const monitorChip = queryRequired<HTMLElement>(
+            acRoot,
             ".ac-placement-chip.is-monitor_only",
-          )!;
+            `${mode} actuators`,
+          );
           assertIconContrast(limitDrill, cardBg, `${mode} actuators .ac-limit-drill`);
           assertTextContrast(
             acRoot.querySelector(".ac-limit-chip"),
@@ -2661,7 +2986,17 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
             },
           }).hass;
           const diagLink = await waitForShadow<HTMLElement>(cam, ".cam-diag-link");
-          const fsBtn = cam.shadowRoot!.querySelector<HTMLElement>(".cam-fullscreen-btn")!;
+          const camRoot = requireShadow(cam, `${mode} camera`);
+          const fsBtn = queryRequired<HTMLElement>(
+            camRoot,
+            ".cam-fullscreen-btn",
+            `${mode} camera`,
+          );
+          // Fullscreen button is positioned over sibling .cam-stage rather than inside it, so sample .cam-stage's real bg.
+          const stageBg = effectiveBackgroundColor(
+            queryRequired<HTMLElement>(camRoot, ".cam-stage", `${mode} camera`),
+            cardBg,
+          );
           assertTextContrast(diagLink, cardBg, `${mode} camera .cam-diag-link`);
           assertIconContrast(
             diagLink.querySelector("ha-icon:not(.kc-drill-icon)"),
@@ -2675,12 +3010,12 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           );
           assertIconContrast(
             fsBtn.querySelector("ha-icon"),
-            [17, 22, 28],
+            stageBg,
             `${mode} camera .cam-fullscreen-btn icon`,
           );
           assertColorContrast(
             getComputedStyle(fsBtn).borderTopColor,
-            [17, 22, 28],
+            stageBg,
             `${mode} camera .cam-fullscreen-btn border`,
           );
         } finally {
@@ -2704,7 +3039,11 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
             cur,
             '[data-empty-drying-containers="true"]',
           );
-          const addBtn = emptyRow.querySelector<HTMLElement>('[data-add-curing-container="true"]')!;
+          const addBtn = queryRequired<HTMLElement>(
+            emptyRow,
+            '[data-add-curing-container="true"]',
+            `${mode} curing`,
+          );
           assertTextContrast(
             emptyRow.querySelector(".cur-empty-jars-hint"),
             cardBg,
@@ -2724,11 +3063,11 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         } finally {
           mCur.cleanup();
         }
+      } finally {
+        restoreFetch();
       }
-    } finally {
-      restoreFetch();
-    }
-  });
+    },
+  );
 
   it("enforces >=24px height and 0px <kc-tooltip> halo overlap on Status .kc-ctx-hint-link/.kc-ctx-chip-wrap and Actuators .ac-limit-wrap at 360px/412px", async () => {
     applyHaCoreTheme(false);
@@ -2818,19 +3157,31 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         await nextFrame(statusCard);
         await nextFrame(actCard);
 
-        const sRoot = statusCard.shadowRoot!;
+        const sRoot = requireShadow(statusCard, `status @ ${width}px`);
         assertZeroOverflow(sRoot.querySelector("ha-card"));
-        const chipWrap = sRoot.querySelector<HTMLElement>(".kc-ctx-chip-wrap")!;
-        const chipBtn = chipWrap.querySelector<HTMLElement>("button")!;
-        const chipTip = chipWrap.querySelector<HTMLElement>("kc-tooltip")!;
+        const chipWrap = queryRequired<HTMLElement>(
+          sRoot,
+          ".kc-ctx-chip-wrap",
+          `status @ ${width}px`,
+        );
+        const chipBtn = queryRequired<HTMLElement>(chipWrap, "button", `status @ ${width}px`);
+        const chipTip = queryRequired<HTMLElement>(chipWrap, "kc-tooltip", `status @ ${width}px`);
         expect(chipBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
         expect(
           rectsOverlap(tipHitbox(chipTip), chipBtn.getBoundingClientRect(), 0.5),
           `status @ ${width}px: .kc-ctx-chip-wrap tooltip halo overlaps button`,
         ).toBe(false);
 
-        const hintLink = sRoot.querySelector<HTMLElement>(".kc-ctx-hint-link")!;
-        const hintTip = sRoot.querySelector<HTMLElement>("[data-action-hint] kc-tooltip")!;
+        const hintLink = queryRequired<HTMLElement>(
+          sRoot,
+          ".kc-ctx-hint-link",
+          `status @ ${width}px`,
+        );
+        const hintTip = queryRequired<HTMLElement>(
+          sRoot,
+          "[data-action-hint] kc-tooltip",
+          `status @ ${width}px`,
+        );
         expect(hintLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
         expect(
           rectsOverlap(tipHitbox(hintTip), hintLink.getBoundingClientRect(), 0.5),
@@ -2838,13 +3189,13 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         ).toBe(false);
         assertTooltipClearance(`status ctx chips @ ${width}px`, sRoot, 2);
 
-        const aRoot = actCard.shadowRoot!;
+        const aRoot = requireShadow(actCard, `actuators @ ${width}px`);
         assertZeroOverflow(aRoot.querySelector("ha-card"));
         const limitWraps = Array.from(aRoot.querySelectorAll<HTMLElement>(".ac-limit-wrap"));
         expect(limitWraps.length).toBeGreaterThanOrEqual(2);
         for (const wrap of limitWraps) {
-          const btn = wrap.querySelector<HTMLElement>("button")!;
-          const tip = wrap.querySelector<HTMLElement>("kc-tooltip")!;
+          const btn = queryRequired<HTMLElement>(wrap, "button", `actuators @ ${width}px`);
+          const tip = queryRequired<HTMLElement>(wrap, "kc-tooltip", `actuators @ ${width}px`);
           expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
           expect(
             rectsOverlap(tipHitbox(tip), btn.getBoundingClientRect(), 0.5),
@@ -2958,7 +3309,7 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           ],
         },
       });
-      lungChart.hass = {
+      lungChart.hass = createMockHass({
         language: "de",
         states: {
           "sensor.rtl_room_temp": { state: "21.4" },
@@ -2970,16 +3321,16 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
           "sensor.rtl_wz_delta": { state: "1.2" },
           "sensor.rtl_dry_delta": { state: "-0.4" },
         },
-        callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
-          if (msg.type === "kraut_control/climate_targets") return rtlLungPayload as T;
-          return {
-            "sensor.rtl_room_temp": [
-              { s: "21.0", lu: (nowMs - 7_200_000) / 1000 },
-              { s: "21.4", lu: (nowMs - 60_000) / 1000 },
-            ],
-          } as T;
-        },
-      };
+        callWS: async (msg) =>
+          msg.type === "kraut_control/climate_targets"
+            ? rtlLungPayload
+            : {
+                "sensor.rtl_room_temp": [
+                  { s: "21.0", lu: (nowMs - 7_200_000) / 1000 },
+                  { s: "21.4", lu: (nowMs - 60_000) / 1000 },
+                ],
+              },
+      }).hass;
 
       settingsCard.hass = createMockHass({
         language: "de",
@@ -3042,14 +3393,22 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
       // Verify Lung Room status-card RTL + 360px zero overflow
       await waitForShadow(lungStatus, ".st-context-link-btn");
       await nextFrame(lungStatus);
-      const lsCard = lungStatus.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const lsCard = queryRequired<HTMLElement>(
+        requireShadow(lungStatus, "RTL lung status"),
+        "ha-card",
+        "RTL lung status",
+      );
       expect(getComputedStyle(lsCard).direction).toBe("rtl");
       assertZeroOverflow(lsCard);
 
       // Verify Lung Room climate-chart-card RTL + long German multi-tent chip + 360px zero overflow
       const roomDiag = await waitForShadow<HTMLElement>(lungChart, '[data-room-diag="true"]');
       await nextFrame(lungChart);
-      const lcCard = lungChart.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const lcCard = queryRequired<HTMLElement>(
+        requireShadow(lungChart, "RTL lung chart"),
+        "ha-card",
+        "RTL lung chart",
+      );
       expect(getComputedStyle(lcCard).direction).toBe("rtl");
       const diagText = (roomDiag.textContent || "").replace(/\s+/g, " ").trim();
       expect(diagText).toContain("Δ Wohnzimmer-Zelt Groß");
@@ -3059,17 +3418,25 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
 
       // Verify Settings Hub RTL shift form, cancel confirm bar, & context return link @ 360px
       await waitForShadow(settingsCard, '[data-open-operational="growbox"]');
-      const shRoot = settingsCard.shadowRoot!;
-      const shCard = shRoot.querySelector<HTMLElement>("ha-card")!;
+      const shRoot = requireShadow(settingsCard, "RTL settings");
+      const shCard = queryRequired<HTMLElement>(shRoot, "ha-card", "RTL settings");
       expect(getComputedStyle(shCard).direction).toBe("rtl");
       assertZeroOverflow(shCard);
 
-      shRoot.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+      queryRequired<HTMLButtonElement>(
+        shRoot,
+        '[data-settings-shift-toggle="true"]',
+        "RTL settings",
+      ).click();
       await waitForShadow(settingsCard, '[data-settings-shift-panel="true"]');
       await nextFrame(settingsCard);
       assertZeroOverflow(shCard);
 
-      shRoot.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!.click();
+      queryRequired<HTMLButtonElement>(
+        shRoot,
+        '[data-settings-cancel-shift="true"]',
+        "RTL settings",
+      ).click();
       await waitForShadow(settingsCard, '[data-shift-cancel-confirm-bar="true"]');
       await nextFrame(settingsCard);
       assertZeroOverflow(shCard);
@@ -3079,7 +3446,11 @@ describe("Real HA Core Light (#e5e5e5) & Dark contrast, tooltip halos, and RTL 3
         runCard,
         '[data-lifecycle-action="finish_curing"]',
       );
-      const runHaCard = runCard.shadowRoot!.querySelector<HTMLElement>("ha-card")!;
+      const runHaCard = queryRequired<HTMLElement>(
+        requireShadow(runCard, "RTL run"),
+        "ha-card",
+        "RTL run",
+      );
       expect(getComputedStyle(runHaCard).direction).toBe("rtl");
       finishCuringBtn.click();
       const dryYieldInput = await waitForShadow<HTMLInputElement>(runCard, "#run-dry-yield-input");

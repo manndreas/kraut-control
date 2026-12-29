@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import os
 import re
+import secrets
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
 
 from .archives import (
     build_clean_tar_gz,
@@ -23,6 +27,8 @@ from .archives import (
     write_atomic_archive,
 )
 from .models import (
+    MAX_ARCHIVE_BYTES,
+    MAX_ARCHIVE_FILES,
     SSH_TIMEOUT_SECONDS,
     DeployConfigError,
     DeployRuntimeError,
@@ -30,8 +36,31 @@ from .models import (
     SshConfig,
 )
 
+__all__ = [
+    "LocalTransport",
+    "SshTransport",
+    "parse_remote_inspect_output",
+]
+
+# ASCII C0, DEL, and C1 control ranges (blocks NUL crashes and terminal escape injection).
+_CONTROL_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL_RUN_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+_ANSI_CSI_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ANSI_OSC_RE: Final[re.Pattern[str]] = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_NON_PRINTABLE_OUTPUT_CHAR_RE: Final[re.Pattern[str]] = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_WINDOWS_DRIVE_RE: Final[re.Pattern[str]] = re.compile(r"\A[A-Za-z]:")
+_VALID_DOMAIN_RE: Final[re.Pattern[str]] = re.compile(r"\A[a-z0-9](?:[a-z0-9_]*[a-z0-9])?\Z")
+_VALID_HEX_DIGEST_RE: Final[re.Pattern[str]] = re.compile(r"\A[0-9a-f]+\Z")
+_SLUG_UNSAFE_RE: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._-]")
+
+_MAX_MANIFEST_BYTES: Final[int] = 256 * 1024
+_MAX_SSH_ERROR_CHARS: Final[int] = 1_000
+_MAX_SLUG_CHARS: Final[int] = 64
+_O_NOFOLLOW: Final[int] = getattr(os, "O_NOFOLLOW", 0)
+_O_NONBLOCK: Final[int] = getattr(os, "O_NONBLOCK", 0)
+
 # Shared POSIX snippet selecting a SHA-256 tool without silent fallback.
-_POSIX_RESOLVE_HASH_CMD = """
+_POSIX_RESOLVE_HASH_CMD: Final[str] = """
 HASH_CMD=""
 if command -v sha256sum >/dev/null 2>&1; then
   HASH_CMD="sha256sum"
@@ -45,7 +74,7 @@ else
 fi
 """.strip()
 
-_INSPECT_SECTION_TRANSITIONS: dict[str, str | None] = {
+_INSPECT_SECTION_TRANSITIONS: Final[dict[str, str | None]] = {
     "MANIFEST_BEGIN": "manifest",
     "MANIFEST_END": None,
     "FILES_BEGIN": "files",
@@ -53,28 +82,217 @@ _INSPECT_SECTION_TRANSITIONS: dict[str, str | None] = {
 }
 
 
+def _strip_terminal_escapes(text: str) -> str:
+    """Remove ANSI CSI/OSC sequences and non-whitespace control chars (preserving newlines/tabs)."""
+    without_osc = _ANSI_OSC_RE.sub("", text)
+    without_csi = _ANSI_CSI_RE.sub("", without_osc)
+    return _NON_PRINTABLE_OUTPUT_CHAR_RE.sub("", without_csi)
+
+
+def _sanitize_error_text(text: str) -> str:
+    """Collapse ANSI escapes and control characters into a single-line safe summary."""
+    without_osc = _ANSI_OSC_RE.sub("", text)
+    without_csi = _ANSI_CSI_RE.sub("", without_osc)
+    return _CONTROL_RUN_RE.sub(" ", without_csi).strip()
+
+
+def _format_seconds(seconds: float) -> str:
+    return f"{int(seconds)}s" if seconds.is_integer() else f"{seconds:g}s"
+
+
+def _validate_positive_timeout(value: float, *, name: str) -> float:
+    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+        raise DeployConfigError(f"{name} must be a finite positive number of seconds.")
+    return float(value)
+
+
+def _validate_domain(domain: str) -> str:
+    if not _VALID_DOMAIN_RE.fullmatch(domain):
+        raise DeployConfigError(f"Invalid integration domain: {domain!r}")
+    return domain
+
+
+def _validate_rel_subdir(rel_subdir: str) -> tuple[str, ...]:
+    if (
+        not rel_subdir
+        or "\\" in rel_subdir
+        or _CONTROL_CHAR_RE.search(rel_subdir)
+        or _WINDOWS_DRIVE_RE.match(rel_subdir)
+    ):
+        raise DeployConfigError(f"Invalid target subdirectory: {rel_subdir!r}")
+    parts = tuple(rel_subdir.split("/"))
+    for part in parts:
+        # Reject hidden, flag-like, traversal, and drive-prefixed segments so swaps cannot hit
+        # .storage, staging dirs, or paths outside HA config root.
+        if (
+            not part
+            or part != part.strip()
+            or part.startswith((".", "-", ":"))
+            or part.endswith(".")
+            or ".." in part
+            or _WINDOWS_DRIVE_RE.match(part)
+        ):
+            raise DeployConfigError(f"Invalid target subdirectory: {rel_subdir!r}")
+    return parts
+
+
+def _validate_check_file(check_file: str) -> str:
+    if (
+        not check_file
+        or "\\" in check_file
+        or _CONTROL_CHAR_RE.search(check_file)
+        or _WINDOWS_DRIVE_RE.match(check_file)
+    ):
+        raise DeployConfigError(f"Invalid check_file path: {check_file!r}")
+    for part in check_file.split("/"):
+        if not part or part in {".", ".."} or _WINDOWS_DRIVE_RE.match(part):
+            raise DeployConfigError(f"Invalid check_file path: {check_file!r}")
+    return check_file
+
+
+def _validate_deploy_inputs(
+    rel_subdir: str,
+    archive_bytes: bytes,
+    expected_file_count: int,
+    check_file: str,
+    check_sha256: str,
+) -> tuple[str, ...]:
+    parts = _validate_rel_subdir(rel_subdir)
+    if isinstance(expected_file_count, bool) or not (1 <= expected_file_count <= MAX_ARCHIVE_FILES):
+        raise DeployConfigError(
+            f"expected_file_count must be an integer between 1 and {MAX_ARCHIVE_FILES}, "
+            f"got {expected_file_count!r}."
+        )
+    _validate_check_file(check_file)
+    if not _VALID_HEX_DIGEST_RE.fullmatch(check_sha256):
+        raise DeployConfigError(f"Invalid check_sha256 digest: {check_sha256!r}")
+    if len(archive_bytes) > MAX_ARCHIVE_BYTES:
+        raise DeployRuntimeError(
+            f"Archive exceeds maximum allowed size ({MAX_ARCHIVE_BYTES} bytes)."
+        )
+    return parts
+
+
+def _validate_destination_archive(destination_archive: Path) -> None:
+    raw = str(destination_archive)
+    if not raw.strip() or _CONTROL_CHAR_RE.search(raw):
+        raise DeployConfigError(f"Invalid backup archive path: {raw!r}")
+    if destination_archive.is_symlink():
+        raise DeployRuntimeError(
+            f"Refusing to overwrite symlink backup destination: {destination_archive}"
+        )
+
+
+def _validate_ha_cli_subcommand(
+    subcommand: Sequence[str], timeout: float
+) -> tuple[tuple[str, ...], float]:
+    if isinstance(subcommand, str) or not subcommand:
+        raise DeployConfigError("HA CLI subcommand must be a non-empty sequence of arguments.")
+    validated_args: list[str] = []
+    for arg in subcommand:
+        if not arg or _CONTROL_CHAR_RE.search(arg):
+            raise DeployConfigError(f"Invalid HA CLI argument: {arg!r}")
+        validated_args.append(arg)
+    return tuple(validated_args), _validate_positive_timeout(timeout, name="timeout")
+
+
+def _validate_local_config_dir(config_dir: str) -> Path:
+    if not config_dir.strip() or _CONTROL_CHAR_RE.search(config_dir):
+        raise DeployConfigError(f"Invalid local HA config directory: {config_dir!r}")
+    path = Path(config_dir)
+    if path.is_symlink():
+        raise DeployConfigError(
+            f"Invalid local HA config directory: symbolic link is not allowed: {path}"
+        )
+    return path
+
+
 def _safe_staging_slug(rel_subdir: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]", "-", rel_subdir.strip("/"))
+    return _SLUG_UNSAFE_RE.sub("-", rel_subdir)[:_MAX_SLUG_CHARS]
+
+
+def _normalize_posix_dir(path: str) -> str:
+    return "/" if path == "/" else path.rstrip("/")
+
+
+def _join_posix(base: str, rel: str) -> str:
+    prefix = "" if base == "/" else base.rstrip("/")
+    return f"{prefix}/{rel}"
+
+
+def _build_posix_ancestor_checks(config_dir: str, parts: tuple[str, ...]) -> str:
+    checks: list[str] = []
+    for depth in range(1, len(parts)):
+        rel_ancestor = "/".join(parts[:depth])
+        ancestor_q = shlex.quote(_join_posix(config_dir, rel_ancestor))
+        checks.append(f'[ ! -L {ancestor_q} ] || {{ echo "ANCESTOR_IS_SYMLINK" >&2; exit 4; }}')
+        checks.append(
+            f"if [ -e {ancestor_q} ] && [ ! -d {ancestor_q} ]; then "
+            f'echo "ANCESTOR_NOT_DIRECTORY" >&2; exit 5; fi'
+        )
+    return "\n".join(checks)
+
+
+def _write_askpass_helper(directory: Path) -> Path:
+    helper = directory / "askpass.sh"
+    fd = os.open(helper, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(
+            "#!/bin/sh\n"
+            'case "${1:-}" in *yes/no*|*fingerprint*|*"continue connecting"*) exit 1 ;; esac\n'
+            "printf '%s\\n' \"$_HA_DEPLOY_SSH_PW\"\n"
+        )
+    os.chmod(helper, 0o700)
+    return helper
 
 
 class LocalTransport:
     """Deploy directly to a mounted or local Home Assistant config directory."""
 
     def __init__(self, config_dir: str) -> None:
-        self._config_dir = Path(config_dir)
+        self._config_dir = _validate_local_config_dir(config_dir)
 
     def describe_target(self) -> str:
         return f"local:{self._config_dir}"
 
-    def inspect_remote(self, domain: str) -> RemoteState:
-        return self.inspect_subdir(f"custom_components/{domain}")
-
-    def inspect_subdir(self, rel_subdir: str) -> RemoteState:
+    def _resolve_required_target(self, parts: tuple[str, ...]) -> Path:
+        if self._config_dir.is_symlink():
+            raise DeployRuntimeError(f"Refusing symlink HA config directory: {self._config_dir}")
         if not self._config_dir.is_dir():
             raise DeployRuntimeError(f"HA config directory not found: {self._config_dir}")
-        target = self._config_dir / rel_subdir
+        cursor = self._config_dir
+        for part in parts[:-1]:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise DeployRuntimeError(f"Refusing to traverse symlink parent directory: {cursor}")
+            if cursor.exists() and not cursor.is_dir():
+                raise DeployRuntimeError(f"Parent path exists but is not a directory: {cursor}")
+        target = cursor / parts[-1]
         if target.is_symlink():
             raise DeployRuntimeError(f"Refusing to overwrite symlink target: {target}")
+        return target
+
+    def _resolve_backup_target(self, parts: tuple[str, ...]) -> Path | None:
+        if self._config_dir.is_symlink():
+            raise DeployRuntimeError(f"Refusing symlink HA config directory: {self._config_dir}")
+        if not self._config_dir.is_dir():
+            return None
+        cursor = self._config_dir
+        for part in parts[:-1]:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise DeployRuntimeError(f"Refusing to traverse symlink parent directory: {cursor}")
+        target = cursor / parts[-1]
+        if target.is_symlink() or not target.is_dir():
+            return None
+        return target
+
+    def inspect_remote(self, domain: str) -> RemoteState:
+        return self.inspect_subdir(f"custom_components/{_validate_domain(domain)}")
+
+    def inspect_subdir(self, rel_subdir: str) -> RemoteState:
+        parts = _validate_rel_subdir(rel_subdir)
+        target = self._resolve_required_target(parts)
         if not target.exists():
             return RemoteState(installed=False, version=None, files={})
         if not target.is_dir():
@@ -82,16 +300,22 @@ class LocalTransport:
         version = _read_optional_manifest_version(target / "manifest.json")
         try:
             files = collect_directory_hashes(target, allow_symlinks=True)
+            return RemoteState(installed=True, version=version, files=files)
         except (DeployConfigError, OSError) as err:
-            raise DeployRuntimeError(f"Failed to inspect target directory {target}: {err}") from err
-        return RemoteState(installed=True, version=version, files=files)
+            raise DeployRuntimeError(
+                f"Failed to inspect target directory {target}: {_sanitize_error_text(str(err))}"
+            ) from err
 
     def backup_remote(self, domain: str, destination_archive: Path) -> bool:
-        return self.backup_subdir(f"custom_components/{domain}", destination_archive)
+        return self.backup_subdir(
+            f"custom_components/{_validate_domain(domain)}", destination_archive
+        )
 
     def backup_subdir(self, rel_subdir: str, destination_archive: Path) -> bool:
-        target = self._config_dir / rel_subdir
-        if not target.is_dir() or target.is_symlink():
+        parts = _validate_rel_subdir(rel_subdir)
+        _validate_destination_archive(destination_archive)
+        target = self._resolve_backup_target(parts)
+        if target is None:
             return False
         try:
             files = {
@@ -99,9 +323,14 @@ class LocalTransport:
                 for rel, digest in collect_directory_hashes(target, allow_symlinks=True).items()
                 if digest != "symlink"
             }
+            if not files:
+                # Skip writing an empty un-restorable archive for empty or symlink-only directories.
+                return False
             archive_bytes = build_clean_tar_gz(target, files)
         except (DeployConfigError, OSError) as err:
-            raise DeployRuntimeError(f"Failed to create local backup of {target}: {err}") from err
+            raise DeployRuntimeError(
+                f"Failed to create local backup of {target}: {_sanitize_error_text(str(err))}"
+            ) from err
         write_atomic_archive(destination_archive, archive_bytes)
         return True
 
@@ -113,7 +342,7 @@ class LocalTransport:
         manifest_sha256: str,
     ) -> None:
         self.deploy_subdir_archive(
-            f"custom_components/{domain}",
+            f"custom_components/{_validate_domain(domain)}",
             archive_bytes,
             expected_file_count,
             "manifest.json",
@@ -128,23 +357,23 @@ class LocalTransport:
         check_file: str,
         check_sha256: str,
     ) -> None:
-        if not self._config_dir.is_dir():
-            raise DeployRuntimeError(f"HA config directory not found: {self._config_dir}")
-        target = self._config_dir / rel_subdir
-        if target.is_symlink():
-            raise DeployRuntimeError(f"Refusing to overwrite symlink target: {target}")
+        parts = _validate_deploy_inputs(
+            rel_subdir, archive_bytes, expected_file_count, check_file, check_sha256
+        )
+        target = self._resolve_required_target(parts)
         if target.exists() and not target.is_dir():
             raise DeployRuntimeError(f"Refusing to overwrite non-directory target: {target}")
 
         slug = _safe_staging_slug(rel_subdir)
-        stamp = f"{os.getpid()}-{time.time_ns()}"
+        stamp = f"{os.getpid()}-{time.time_ns()}-{secrets.token_hex(6)}"
         # Stage directly under config_dir (never inside custom_components/ or blueprints/) for atomic swap.
         staging = self._config_dir / f".ha-deploy-staging-{slug}-{stamp}"
         prev = self._config_dir / f".ha-deploy-prev-{slug}-{stamp}"
+        staging_created = False
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            staging.mkdir(parents=False, exist_ok=False)
-            os.chmod(staging, 0o755)
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            staging.mkdir(mode=0o700, parents=False, exist_ok=False)
+            staging_created = True
             safe_extract_tar(io.BytesIO(archive_bytes), staging)
             staged_files = collect_directory_hashes(staging)
             if len(staged_files) != expected_file_count:
@@ -153,15 +382,24 @@ class LocalTransport:
                 )
             if staged_files.get(check_file) != check_sha256:
                 raise DeployRuntimeError(f"Staged {check_file} SHA-256 verification failed.")
+            os.chmod(staging, 0o700)
+            # Re-verify parent and target paths right before swapping to narrow TOCTOU symlink swaps.
+            target = self._resolve_required_target(parts)
             self._atomic_swap_dirs(target, staging, prev)
-        except OSError as err:
+        except (DeployConfigError, OSError) as err:
             raise DeployRuntimeError(f"Local deploy failed: {err}") from err
         finally:
-            if staging.exists():
+            if staging_created and not staging.is_symlink() and staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
 
     @staticmethod
     def _atomic_swap_dirs(target: Path, staging: Path, prev: Path) -> None:
+        if target.is_symlink():
+            raise DeployRuntimeError(f"Refusing to overwrite symlink target: {target}")
+        if target.exists() and not target.is_dir():
+            raise DeployRuntimeError(f"Refusing to overwrite non-directory target: {target}")
+        if prev.is_symlink() or prev.exists():
+            raise DeployRuntimeError(f"Refusing to overwrite existing backup path: {prev}")
         had_prev = False
         if target.exists():
             target.rename(prev)
@@ -169,20 +407,22 @@ class LocalTransport:
         try:
             staging.rename(target)
         except OSError as err:
-            restored = False
-            if had_prev and prev.exists():
+            if had_prev:
+                restored = False
                 try:
                     prev.rename(target)
                     restored = True
                 except OSError:
                     restored = False
-            note = (
-                "previous directory was restored"
-                if restored
-                else f"manual recovery needed from {prev}"
-            )
+                note = (
+                    "previous directory was restored"
+                    if restored
+                    else f"manual recovery needed from {prev}"
+                )
+            else:
+                note = "no previous directory existed"
             raise DeployRuntimeError(f"Atomic swap failed ({note}): {err}") from err
-        if had_prev and prev.exists():
+        if had_prev:
             try:
                 shutil.rmtree(prev)
             except OSError as err:
@@ -194,16 +434,26 @@ class LocalTransport:
     def run_ha_cli(
         self, subcommand: Sequence[str], *, timeout: float = SSH_TIMEOUT_SECONDS
     ) -> tuple[int, str, str] | None:
-        del subcommand, timeout
+        _validate_ha_cli_subcommand(subcommand, timeout)
         return None
 
 
 def _read_optional_manifest_version(manifest_path: Path) -> str | None:
-    if not manifest_path.is_file() or manifest_path.is_symlink():
+    if manifest_path.is_symlink():
         return None
     try:
-        return _parse_manifest_version(manifest_path.read_text(encoding="utf-8"))
-    except UnicodeDecodeError, OSError:
+        fd = os.open(manifest_path, os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None
+            raw = handle.read(_MAX_MANIFEST_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > _MAX_MANIFEST_BYTES:
+        return None
+    try:
+        return _parse_manifest_version(raw.decode("utf-8"))
+    except UnicodeDecodeError:
         return None
 
 
@@ -223,6 +473,12 @@ class SshTransport:
             "-T",
             "-o",
             "RequestTTY=no",
+            "-o",
+            "ForwardAgent=no",
+            "-o",
+            "ForwardX11=no",
+            "-o",
+            "ClearAllForwardings=yes",
             "-p",
             str(self._cfg.port),
             "-o",
@@ -265,22 +521,17 @@ class SshTransport:
         stdin_bytes: bytes | None = None,
         timeout: float = SSH_TIMEOUT_SECONDS,
     ) -> subprocess.CompletedProcess[bytes]:
+        validated_timeout = _validate_positive_timeout(timeout, name="timeout")
         cmd = [*self._base_ssh_cmd(), remote_command]
         env = os.environ.copy()
+        env.pop("_HA_DEPLOY_SSH_PW", None)
         temp_askpass_dir: tempfile.TemporaryDirectory[str] | None = None
         try:
             if self._cfg.password:
                 # Native OpenSSH SSH_ASKPASS keeps stdin clean for binary tar.gz streaming.
                 temp_askpass_dir = tempfile.TemporaryDirectory(prefix="ha-deploy-askpass-")
                 os.chmod(temp_askpass_dir.name, 0o700)
-                helper = Path(temp_askpass_dir.name) / "askpass.sh"
-                helper.write_text(
-                    "#!/bin/sh\n"
-                    'case "${1:-}" in *yes/no*) exit 1 ;; esac\n'
-                    "printf '%s\\n' \"$_HA_DEPLOY_SSH_PW\"\n",
-                    encoding="utf-8",
-                )
-                os.chmod(helper, 0o700)
+                helper = _write_askpass_helper(Path(temp_askpass_dir.name))
                 env["SSH_ASKPASS"] = str(helper)
                 env["SSH_ASKPASS_REQUIRE"] = "force"
                 env.setdefault("DISPLAY", ":0")
@@ -291,14 +542,19 @@ class SshTransport:
                 input=stdin_bytes,
                 capture_output=True,
                 env=env,
-                timeout=timeout,
+                timeout=validated_timeout,
                 start_new_session=bool(self._cfg.password) and os.name == "posix",
                 check=False,
             )
         except FileNotFoundError as err:
             raise DeployRuntimeError("OpenSSH 'ssh' executable was not found on PATH.") from err
         except subprocess.TimeoutExpired as err:
-            raise DeployRuntimeError(f"SSH command timed out after {int(timeout)}s.") from err
+            raise DeployRuntimeError(
+                f"SSH command timed out after {_format_seconds(validated_timeout)}."
+            ) from err
+        except OSError as err:
+            detail = _sanitize_error_text(self._redact(str(err))) or type(err).__name__
+            raise DeployRuntimeError(f"Failed to execute OpenSSH 'ssh': {detail}") from err
         finally:
             if temp_askpass_dir is not None:
                 temp_askpass_dir.cleanup()
@@ -306,22 +562,28 @@ class SshTransport:
     def _check_ssh_rc(self, proc: subprocess.CompletedProcess[bytes], action: str) -> None:
         if proc.returncode == 0:
             return
-        stderr_text = self._redact(proc.stderr.decode("utf-8", errors="replace").strip())
+        stderr_raw = self._redact(proc.stderr.decode("utf-8", errors="replace"))
+        stderr_text = _sanitize_error_text(stderr_raw)[:_MAX_SSH_ERROR_CHARS]
         raise DeployRuntimeError(
             f"SSH {action} failed (exit {proc.returncode}): {stderr_text or 'no details'}"
         )
 
     def inspect_remote(self, domain: str) -> RemoteState:
-        return self.inspect_subdir(f"custom_components/{domain}")
+        return self.inspect_subdir(f"custom_components/{_validate_domain(domain)}")
 
     def inspect_subdir(self, rel_subdir: str) -> RemoteState:
-        config_q = shlex.quote(self._cfg.config_dir)
-        target_q = shlex.quote(f"{self._cfg.config_dir}/{rel_subdir.strip('/')}")
+        parts = _validate_rel_subdir(rel_subdir)
+        config_dir = _normalize_posix_dir(self._cfg.config_dir)
+        config_q = shlex.quote(config_dir)
+        target_q = shlex.quote(_join_posix(config_dir, rel_subdir))
+        ancestor_checks = _build_posix_ancestor_checks(config_dir, parts)
+        # Allow HAOS /config -> /homeassistant root symlink while blocking symlinks inside it.
         script = f"""
 set -efu
 CONFIG_DIR={config_q}
 TARGET={target_q}
 [ -d "$CONFIG_DIR" ] || {{ echo "CONFIG_DIR_MISSING" >&2; exit 3; }}
+{ancestor_checks}
 [ ! -L "$TARGET" ] || {{ echo "TARGET_IS_SYMLINK" >&2; exit 4; }}
 if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then
   echo "TARGET_NOT_DIRECTORY" >&2
@@ -334,15 +596,15 @@ fi
 echo "STATUS=PRESENT"
 if [ -f "$TARGET/manifest.json" ] && [ ! -L "$TARGET/manifest.json" ]; then
   echo "MANIFEST_BEGIN"
-  cat "$TARGET/manifest.json"
+  cat -- "$TARGET/manifest.json"
   echo ""
   echo "MANIFEST_END"
 fi
 {_POSIX_RESOLVE_HASH_CMD}
 echo "FILES_BEGIN"
 (
-  cd "$TARGET"
-  RAW_LIST=$(find . -type f ! -path '*/__pycache__/*' ! -name '*.pyc' ! -name '*.pyo' ! -name '.DS_Store' ! -name 'Thumbs.db')
+  cd -- "$TARGET"
+  RAW_LIST=$(find . \\( -type d \\( -name '__pycache__' -o -name '__MACOSX' \\) -prune \\) -o -type f ! -name '*.[Pp][Yy][Cc]' ! -name '*.[Pp][Yy][Oo]' ! -name '.DS_Store' ! -name 'Thumbs.db' ! -name '._*' -print)
   if [ -n "$RAW_LIST" ]; then
     FILE_LIST=$(printf '%s\n' "$RAW_LIST" | sort)
     printf '%s\n' "$FILE_LIST" | while IFS= read -r f; do
@@ -358,18 +620,28 @@ echo "FILES_END"
 """
         proc = self._run_ssh(f"sh -c {shlex.quote(script)}")
         self._check_ssh_rc(proc, "remote preflight")
-        return parse_remote_inspect_output(proc.stdout.decode("utf-8", errors="replace"))
+        try:
+            return parse_remote_inspect_output(proc.stdout.decode("utf-8", errors="replace"))
+        except DeployRuntimeError as err:
+            raise DeployRuntimeError(self._redact(str(err))) from err
 
     def backup_remote(self, domain: str, destination_archive: Path) -> bool:
-        return self.backup_subdir(f"custom_components/{domain}", destination_archive)
+        return self.backup_subdir(
+            f"custom_components/{_validate_domain(domain)}", destination_archive
+        )
 
     def backup_subdir(self, rel_subdir: str, destination_archive: Path) -> bool:
-        target_q = shlex.quote(f"{self._cfg.config_dir}/{rel_subdir.strip('/')}")
+        parts = _validate_rel_subdir(rel_subdir)
+        _validate_destination_archive(destination_archive)
+        config_dir = _normalize_posix_dir(self._cfg.config_dir)
+        target_q = shlex.quote(_join_posix(config_dir, rel_subdir))
+        ancestor_checks = _build_posix_ancestor_checks(config_dir, parts)
         script = f"""
 set -efu
+{ancestor_checks}
 TARGET={target_q}
 [ -d "$TARGET" ] && [ ! -L "$TARGET" ] || exit 10
-COPYFILE_DISABLE=1 tar -czf - --exclude='__pycache__' --exclude='*.pyc' --exclude='*.pyo' --exclude='.DS_Store' --exclude='Thumbs.db' --exclude='._*' -C "$TARGET" .
+COPYFILE_DISABLE=1 tar -czf - --exclude='__pycache__' --exclude='__MACOSX' --exclude='*.[Pp][Yy][Cc]' --exclude='*.[Pp][Yy][Oo]' --exclude='.DS_Store' --exclude='Thumbs.db' --exclude='._*' -C "$TARGET" .
 """
         proc = self._run_ssh(f"sh -c {shlex.quote(script)}")
         if proc.returncode == 10:
@@ -387,7 +659,7 @@ COPYFILE_DISABLE=1 tar -czf - --exclude='__pycache__' --exclude='*.pyc' --exclud
         manifest_sha256: str,
     ) -> None:
         self.deploy_subdir_archive(
-            f"custom_components/{domain}",
+            f"custom_components/{_validate_domain(domain)}",
             archive_bytes,
             expected_file_count,
             "manifest.json",
@@ -402,56 +674,73 @@ COPYFILE_DISABLE=1 tar -czf - --exclude='__pycache__' --exclude='*.pyc' --exclud
         check_file: str,
         check_sha256: str,
     ) -> None:
-        clean_rel = rel_subdir.strip("/")
-        parent_rel = Path(clean_rel).parent.as_posix()
-        config_q = shlex.quote(self._cfg.config_dir)
-        parent_q = shlex.quote(
-            f"{self._cfg.config_dir}/{parent_rel}" if parent_rel != "." else self._cfg.config_dir
+        parts = _validate_deploy_inputs(
+            rel_subdir, archive_bytes, expected_file_count, check_file, check_sha256
         )
-        target_q = shlex.quote(f"{self._cfg.config_dir}/{clean_rel}")
-        slug_q = shlex.quote(_safe_staging_slug(clean_rel))
+        config_dir = _normalize_posix_dir(self._cfg.config_dir)
+        parent_dir = _join_posix(config_dir, "/".join(parts[:-1])) if len(parts) > 1 else config_dir
+        slug = _safe_staging_slug(rel_subdir)
+        # Client-generated nanosecond + CSPRNG nonce stays POSIX/BusyBox-compatible and collision-free.
+        nonce = f"{time.time_ns()}-{secrets.token_hex(6)}"
+        config_q = shlex.quote(config_dir)
+        parent_q = shlex.quote(parent_dir)
+        target_q = shlex.quote(_join_posix(config_dir, rel_subdir))
+        staging_prefix_q = shlex.quote(_join_posix(config_dir, f".ha-deploy-staging-{slug}-"))
+        prev_prefix_q = shlex.quote(_join_posix(config_dir, f".ha-deploy-prev-{slug}-"))
+        nonce_q = shlex.quote(nonce)
         check_file_q = shlex.quote(check_file)
         sha_q = shlex.quote(check_sha256)
+        ancestor_checks = _build_posix_ancestor_checks(config_dir, parts)
         script = f"""
 set -efu
 CONFIG_DIR={config_q}
 PARENT_DIR={parent_q}
 TARGET={target_q}
-SLUG={slug_q}
 EXPECTED_COUNT={expected_file_count}
 CHECK_FILE={check_file_q}
 EXPECTED_CHECK_SHA={sha_q}
-STAMP="$$-$(date +%s)"
-STAGING="$CONFIG_DIR/.ha-deploy-staging-$SLUG-$STAMP"
-PREV="$CONFIG_DIR/.ha-deploy-prev-$SLUG-$STAMP"
+STAMP="$$-"{nonce_q}
+STAGING={staging_prefix_q}"$STAMP"
+PREV={prev_prefix_q}"$STAMP"
+STAGING_CREATED=0
 HAD_PREV=0
 SWAP_DONE=0
 
 cleanup() {{
   if [ "$HAD_PREV" = "1" ] && [ "$SWAP_DONE" = "0" ] && [ ! -e "$TARGET" ] && [ -d "$PREV" ]; then
-    if mv "$PREV" "$TARGET"; then
+    if mv -- "$PREV" "$TARGET"; then
       echo "Restored previous directory after interruption." >&2
     else
       echo "ERROR: Failed to restore previous directory from $PREV" >&2
     fi
   fi
-  rm -rf "$STAGING"
+  if [ "$STAGING_CREATED" = "1" ] && [ "$SWAP_DONE" = "0" ]; then
+    rm -rf -- "$STAGING"
+  fi
 }}
-trap cleanup EXIT INT TERM HUP
+trap 'cleanup' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 [ -d "$CONFIG_DIR" ] || {{ echo "Config directory missing: $CONFIG_DIR" >&2; exit 1; }}
+{ancestor_checks}
 [ ! -L "$TARGET" ] || {{ echo "Refusing to overwrite symlink: $TARGET" >&2; exit 1; }}
 if [ -e "$TARGET" ] && [ ! -d "$TARGET" ]; then
   echo "Refusing to overwrite non-directory target: $TARGET" >&2
   exit 1
 fi
-mkdir -p "$PARENT_DIR"
-mkdir "$STAGING"
-chmod 0755 "$STAGING"
+mkdir -p -- "$PARENT_DIR"
+mkdir -m 0700 -- "$STAGING"
+STAGING_CREATED=1
 tar -xzof - -C "$STAGING"
 
-[ -f "$STAGING/$CHECK_FILE" ] || {{ echo "Staged archive missing $CHECK_FILE" >&2; exit 1; }}
-ACTUAL_COUNT=$(find "$STAGING" -type f | wc -l | tr -d ' ')
+if [ -n "$(find "$STAGING" ! -type d ! -type f)" ]; then
+  echo "Staged archive contains unsupported non-regular entry" >&2
+  exit 1
+fi
+[ -f "$STAGING/$CHECK_FILE" ] && [ ! -L "$STAGING/$CHECK_FILE" ] || {{ echo "Staged archive missing $CHECK_FILE" >&2; exit 1; }}
+ACTUAL_COUNT=$(find "$STAGING" -type f | wc -l | tr -d ' \t')
 if [ "$ACTUAL_COUNT" != "$EXPECTED_COUNT" ]; then
   echo "Staged file count mismatch: expected $EXPECTED_COUNT, got $ACTUAL_COUNT" >&2
   exit 1
@@ -464,18 +753,24 @@ if [ "$ACTUAL_SHA" != "$EXPECTED_CHECK_SHA" ]; then
   exit 1
 fi
 
+chmod -- 0755 "$STAGING"
+[ ! -L "$TARGET" ] || {{ echo "Refusing to overwrite symlink: $TARGET" >&2; exit 1; }}
+if [ -e "$PREV" ] || [ -L "$PREV" ]; then
+  echo "Refusing to overwrite existing backup path: $PREV" >&2
+  exit 1
+fi
 if [ -d "$TARGET" ]; then
-  mv "$TARGET" "$PREV"
+  mv -- "$TARGET" "$PREV"
   HAD_PREV=1
 fi
-if mv "$STAGING" "$TARGET"; then
+if mv -- "$STAGING" "$TARGET"; then
   SWAP_DONE=1
   if [ "$HAD_PREV" = "1" ]; then
-    rm -rf "$PREV"
+    rm -rf -- "$PREV"
   fi
 else
   if [ "$HAD_PREV" = "1" ] && [ -d "$PREV" ]; then
-    if mv "$PREV" "$TARGET"; then
+    if mv -- "$PREV" "$TARGET"; then
       echo "Atomic swap failed; restored previous directory" >&2
     else
       echo "Atomic swap failed; FAILED to restore previous directory from $PREV" >&2
@@ -489,7 +784,9 @@ echo "DEPLOY_OK count=$ACTUAL_COUNT"
 """
         proc = self._run_ssh(f"sh -c {shlex.quote(script)}", stdin_bytes=archive_bytes)
         self._check_ssh_rc(proc, "atomic deploy")
-        if b"DEPLOY_OK " not in proc.stdout:
+        expected_marker = f"DEPLOY_OK count={expected_file_count}"
+        stdout_lines = proc.stdout.decode("utf-8", errors="replace").splitlines()
+        if expected_marker not in stdout_lines:
             raise DeployRuntimeError(
                 "SSH deploy exited 0 without confirming 'DEPLOY_OK'; check SSH ForceCommand or shell config."
             )
@@ -497,7 +794,8 @@ echo "DEPLOY_OK count=$ACTUAL_COUNT"
     def run_ha_cli(
         self, subcommand: Sequence[str], *, timeout: float = SSH_TIMEOUT_SECONDS
     ) -> tuple[int, str, str] | None:
-        args_str = " ".join(shlex.quote(arg) for arg in subcommand)
+        validated_args, validated_timeout = _validate_ha_cli_subcommand(subcommand, timeout)
+        args_str = " ".join(shlex.quote(arg) for arg in validated_args)
         # Non-login SSH sessions on HAOS add-ons miss SUPERVISOR_TOKEN unless loaded from profile/s6.
         script = (
             "[ -r /etc/profile ] && . /etc/profile >/dev/null 2>&1 || true; "
@@ -507,17 +805,17 @@ echo "DEPLOY_OK count=$ACTUAL_COUNT"
             'if [ -z "${HASSIO_TOKEN:-}" ] && [ -r /run/s6/container_environment/HASSIO_TOKEN ]; then '
             "HASSIO_TOKEN=$(cat /run/s6/container_environment/HASSIO_TOKEN); export HASSIO_TOKEN; "
             "fi; "
-            f"command -v ha >/dev/null 2>&1 || exit 127; ha {args_str}"
+            f"command -v ha >/dev/null 2>&1 || exit 127; exec ha {args_str}"
         )
-        proc = self._run_ssh(f"sh -c {shlex.quote(script)}", timeout=timeout)
+        proc = self._run_ssh(f"sh -c {shlex.quote(script)}", timeout=validated_timeout)
         if proc.returncode == 127:
             return None
         if proc.returncode == 255:
             self._check_ssh_rc(proc, "ha CLI execution")
         return (
             proc.returncode,
-            self._redact(proc.stdout.decode("utf-8", errors="replace")),
-            self._redact(proc.stderr.decode("utf-8", errors="replace")),
+            _strip_terminal_escapes(self._redact(proc.stdout.decode("utf-8", errors="replace"))),
+            _strip_terminal_escapes(self._redact(proc.stderr.decode("utf-8", errors="replace"))),
         )
 
 
@@ -528,16 +826,21 @@ def parse_remote_inspect_output(output: str) -> RemoteState:
         raise DeployRuntimeError(
             "Remote inspection returned empty output; check SSH ForceCommand or shell configuration."
         )
-    if lines[0].strip() == "STATUS=MISSING":
+    header = lines[0].strip()
+    if header == "STATUS=MISSING":
         return RemoteState(installed=False, version=None, files={})
-    if lines[0].strip() != "STATUS=PRESENT":
-        raise DeployRuntimeError(f"Unexpected remote inspection output: {lines[0]!r}")
+    if header != "STATUS=PRESENT":
+        safe_header = _sanitize_error_text(lines[0])[:200]
+        raise DeployRuntimeError(f"Unexpected remote inspection output: {safe_header!r}")
 
     manifest_lines: list[str] = []
     files: dict[str, str] = {}
     section: str | None = None
+    saw_files_section = False
     for line in lines[1:]:
         if line in _INSPECT_SECTION_TRANSITIONS:
+            if line == "FILES_END" and section == "files":
+                saw_files_section = True
             section = _INSPECT_SECTION_TRANSITIONS[line]
         elif section == "manifest":
             manifest_lines.append(line)
@@ -546,17 +849,31 @@ def parse_remote_inspect_output(output: str) -> RemoteState:
             if rel_path:
                 files[rel_path] = digest.lstrip("\\")
 
+    if section is not None or not saw_files_section:
+        raise DeployRuntimeError(
+            "Remote inspection output was truncated before completion; check SSH connection."
+        )
+
     version = _parse_manifest_version("\n".join(manifest_lines).strip())
-    return RemoteState(installed=True, version=version, files=files)
+    try:
+        return RemoteState(installed=True, version=version, files=files)
+    except DeployConfigError as err:
+        safe_err = _sanitize_error_text(str(err))
+        raise DeployRuntimeError(
+            f"Remote inspection returned invalid file metadata: {safe_err}"
+        ) from err
 
 
 def _parse_manifest_version(manifest_text: str) -> str | None:
     if not manifest_text:
         return None
     try:
-        parsed = json.loads(manifest_text)
+        parsed: object = json.loads(manifest_text)
     except json.JSONDecodeError:
         return None
-    if isinstance(parsed, dict) and isinstance(parsed.get("version"), str):
-        return parsed["version"].strip() or None
-    return None
+    if not isinstance(parsed, dict):
+        return None
+    raw_version = parsed.get("version")
+    if not isinstance(raw_version, str) or _CONTROL_CHAR_RE.search(raw_version):
+        return None
+    return raw_version.strip() or None

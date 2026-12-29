@@ -23,8 +23,20 @@ export interface CalcSliderSpec<K extends CalcSliderKey = CalcSliderKey> {
   readonly step: number;
 }
 
+type CalcSliderSpecMap = { readonly [K in CalcSliderKey]: CalcSliderSpec<K> };
+type AiSectionKey = keyof FieldGuideUiStrings["ai_sources"];
+
+function _freezeSliderSpecs<T extends CalcSliderSpecMap>(specs: T): Readonly<T> {
+  // Null-prototype frozen map blocks Object.prototype key leaks and runtime mutation.
+  const map = Object.create(null) as Record<string, CalcSliderSpec>;
+  for (const key of Object.keys(specs) as CalcSliderKey[]) {
+    map[key] = Object.freeze({ ...specs[key] });
+  }
+  return Object.freeze(map) as Readonly<T>;
+}
+
 /** Single Source of Truth for all 13 calculator slider defaults, bounds, steps, and session keys. */
-export const CALC_SLIDER_SPECS = {
+export const CALC_SLIDER_SPECS = _freezeSliderSpecs({
   ppfd: { key: "ppfd", sessionKey: "_ppfd", defaultVal: 750, min: 100, max: 1400, step: 10 },
   targetDli: {
     key: "targetDli",
@@ -87,27 +99,70 @@ export const CALC_SLIDER_SPECS = {
     max: 100,
     step: 1,
   },
-} as const satisfies { [K in CalcSliderKey]: CalcSliderSpec<K> };
+} as const satisfies CalcSliderSpecMap);
 
-export const CALC_SLIDER_LIST: readonly CalcSliderSpec[] = Object.values(CALC_SLIDER_SPECS);
+export const CALC_SLIDER_LIST: readonly CalcSliderSpec[] = Object.freeze(
+  Object.values(CALC_SLIDER_SPECS),
+);
 
-export const VALID_CALC_KINDS: readonly CalculatorKey[] = ["dli", "vpd", "night", "ec"];
+const _CALC_KIND_KEYS = {
+  dli: true,
+  vpd: true,
+  night: true,
+  ec: true,
+} as const satisfies Readonly<Record<CalculatorKey, true>>;
 
-const DEFAULT_AI_SECTIONS = ["live_climate", "statistics", "hardware"] as const;
+export const VALID_CALC_KINDS: readonly CalculatorKey[] = Object.freeze(
+  Object.keys(_CALC_KIND_KEYS) as CalculatorKey[],
+);
 
+// Matches backend base sections always returned by available_ai_sections() in advisors/ai/context.py.
+const DEFAULT_AI_SECTIONS: readonly AiSectionKey[] = Object.freeze([
+  "live_climate",
+  "statistics",
+  "hardware",
+]);
+
+// Keep synced with backend AI_UPLOAD_MAX_PHOTOS (advisors/ai/history.py) and AI_CONVERSATION_MAX_TURNS (const.py).
 export const AI_MAX_PHOTOS = 3;
 export const AI_MAX_TURNS = 6;
 
-export function resolveAvailableAiSections(ctx: TentContext): string[] {
-  return Array.isArray(ctx.ai_sections) && ctx.ai_sections.length > 0
-    ? ctx.ai_sections
-    : [...DEFAULT_AI_SECTIONS];
+const _SYMPTOM_PLACEHOLDER_RE = /\{(cause|symptom)\}/g;
+
+export function resolveAvailableAiSections(
+  ctx: Pick<TentContext, "ai_sections"> | null | undefined,
+): string[] {
+  if (!Array.isArray(ctx?.ai_sections)) {
+    return [...DEFAULT_AI_SECTIONS];
+  }
+  const seen = new Set<string>();
+  const sections: string[] = [];
+  for (const raw of ctx.ai_sections) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed in Object.prototype) continue;
+    const token = trimmed.toLowerCase();
+    if (token in Object.prototype || seen.has(token)) continue;
+    seen.add(token);
+    sections.push(token);
+  }
+  return sections.length > 0 ? sections : [...DEFAULT_AI_SECTIONS];
 }
 
-export function buildSymptomPromptText(symptom: TriageSymptom, t: FieldGuideUiStrings): string {
-  const tpl = t.ai_prompts?.symptom_text;
+export function buildSymptomPromptText(
+  symptom: Pick<TriageSymptom, "cause" | "label">,
+  t?: Pick<FieldGuideUiStrings, "ai_prompts"> | null,
+): string {
+  const cause = typeof symptom.cause === "string" ? symptom.cause.trim() : "";
+  const label = typeof symptom.label === "string" ? symptom.label.trim() : "";
+  const rawTpl = t?.ai_prompts?.symptom_text;
+  const tpl = typeof rawTpl === "string" ? rawTpl.trim() : "";
   if (tpl) {
-    return tpl.replace("{cause}", symptom.cause).replace("{symptom}", symptom.label);
+    // Single-pass function replacer avoids `$`-pattern expansion and cross-placeholder substitution.
+    return tpl.replace(_SYMPTOM_PLACEHOLDER_RE, (_match, key: string) =>
+      key === "cause" ? cause : label,
+    );
   }
-  return `${symptom.cause} (${symptom.label})`;
+  if (cause && label) return `${cause} (${label})`;
+  return cause || label;
 }

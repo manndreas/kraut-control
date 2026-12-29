@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.kraut_control.cameras import (
     camera_display_label,
@@ -29,18 +32,23 @@ from custom_components.kraut_control.const import (
     DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     DOMAIN,
     EXPORT_DIR_NAME,
+    HARVEST_SLOT_ANY_TIME,
+    HARVEST_SLOT_END_OF_DARK,
     MAX_CAMERA_LABEL_LENGTH,
+    MAX_EXPECTED_HARVEST_DAY,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TAG_LENGTH,
     MAX_JOURNAL_TAGS_PER_ENTRY,
     MAX_RUN_HISTORY,
     MAX_SNAPSHOTS_PER_RUN,
+    MIN_EXPECTED_HARVEST_DAY,
     STORAGE_MINOR_VERSION,
     STORAGE_VERSION,
 )
 from custom_components.kraut_control.engine import RoleLoadCounters
 from custom_components.kraut_control.engine.irrigation import (
+    _LOCKOUT_SPECS,
     IrrigationZonePersistentState,
     IrrigationZoneStatus,
 )
@@ -62,6 +70,7 @@ from custom_components.kraut_control.identifiers import (
 )
 from custom_components.kraut_control.persistence import (
     MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
+    AiJournalMetadata,
     JournalMedia,
     KrautControlStore,
     LastRunSummary,
@@ -69,6 +78,7 @@ from custom_components.kraut_control.persistence import (
     RunJournalEntry,
     RunMetadata,
     StoredGrowboxState,
+    TrichomeReading,
     async_migrate_entry,
     bound_run_journal,
     compute_yield_grams_per_kwh,
@@ -77,10 +87,59 @@ from custom_components.kraut_control.persistence import (
     seed_initial_run_state,
     sort_dedup_journal,
 )
+from custom_components.kraut_control.persistence.codec import (
+    _LOCKED_ZONE_STATUSES,
+    deserialize_stored_state,
+    serialize_stored_state,
+)
+from custom_components.kraut_control.persistence.codec.counters import (
+    lights_on_shift_from_dict,
+    lights_on_shift_to_dict,
+    parse_action_hint_state,
+    parse_climate_loop,
+    parse_energy_counters,
+    parse_light_dim_curve,
+    parse_persistent_counters,
+    parse_role_energy_pairs,
+    persistent_counters_to_dict,
+)
+from custom_components.kraut_control.persistence.codec.primitives import (
+    harvest_slot_pref,
+    optional_harvest_day,
+    parse_hhmm,
+    parse_str_dt_pairs,
+    parse_str_float_pairs,
+    parse_str_int_pairs,
+    signed_float,
+)
+from custom_components.kraut_control.persistence.codec.runs import (
+    _deterministic_migrated_id,
+    _legacy_snapshot_from_dict,
+    ai_metadata_from_dict,
+    ai_metadata_to_dict,
+    journal_entry_from_dict,
+    journal_entry_to_dict,
+    journal_media_from_dict,
+    journal_media_to_dict,
+    needs_v1_2_journal_migration,
+    parse_phase_plan,
+    parse_run_counter,
+    parse_trichome_values,
+    phase_record_to_dict,
+    run_metadata_to_dict,
+    run_summary_from_dict,
+    run_summary_to_dict,
+    trichome_reading_from_dict,
+    trichome_reading_to_dict,
+)
 from custom_components.kraut_control.persistence.store import (
     _PRESET_TAG_MAP,
     is_migrated_legacy_snapshot,
     primary_journal_tag,
+)
+from custom_components.kraut_control.runs.entry_runs import (
+    async_clear_irrigation_lockout,
+    async_load_live_entry_state,
 )
 from custom_components.kraut_control.runs.lifecycle import apply_phase_change
 
@@ -339,7 +398,13 @@ async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssist
     assert reloaded_sub6w.counters.energy.energy_kwh_current_run == pytest.approx(0.00004)
 
     await store.async_remove()
-    after_remove = await store.async_load()
+    after_remove = await store.async_load(
+        default_phase=GrowthPhase.LATE_FLOWER,
+        default_mode=OperatingMode.ADVISOR,
+    )
+    assert after_remove.active_phase is GrowthPhase.LATE_FLOWER
+    assert after_remove.operating_mode is OperatingMode.ADVISOR
+    assert after_remove.counters.energy.energy_kwh_current_run == 0.0
     assert after_remove.counters.run_started_at is None
 
 
@@ -477,7 +542,7 @@ async def test_config_entry_migration_minor_upgrade_and_unsupported_versions(
 async def test_store_multi_run_history_phase_records_and_cache_safety(
     hass: HomeAssistant,
 ) -> None:
-    """Verify bounded multi-run history, phase timelines, frozen summary cache, and seeding."""
+    """Verify bounded multi-run history, phase timelines, unaliased serialization, and seeding."""
     store = KrautControlStore(hass, "entry_history")
     t_start = datetime(2026, 8, 1, 6, 0, tzinfo=UTC)
     t_mid = datetime(2026, 9, 1, 6, 0, tzinfo=UTC)
@@ -492,6 +557,8 @@ async def test_store_multi_run_history_phase_records_and_cache_safety(
             PhaseRecord(phase="early_veg", started_at=t_mid, custom_recipe_name="Custom Veg"),
         ],
     )
+    assert state.current_run_id == "run-003"
+    assert StoredGrowboxState(run_counter=0).current_run_id == "run-001"
     for idx in range(1, MAX_RUN_HISTORY + 5):
         state.append_archived_run(
             LastRunSummary(
@@ -584,7 +651,7 @@ async def test_store_multi_run_history_phase_records_and_cache_safety(
     await store.async_save(state)
     await store.async_remove()
 
-    # Frozen run summaries hit the codec LRU cache without sharing mutable nested dicts
+    # Repeated to_dict() calls serialize fresh run-summary dicts without aliasing nested containers
     now = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     archived = LastRunSummary(
         finished_at=now,
@@ -797,18 +864,6 @@ def test_store_counters_roundtrip_clamping_and_phase_resets() -> None:
 
 def test_counters_codec_corrupt_shapes_bounds_and_sanitization() -> None:
     """Verify counter codec bounds, corrupt-shape safety, and strict JSON sanitization."""
-    from custom_components.kraut_control.persistence.codec.counters import (
-        lights_on_shift_from_dict,
-        lights_on_shift_to_dict,
-        parse_action_hint_state,
-        parse_climate_loop,
-        parse_energy_counters,
-        parse_light_dim_curve,
-        parse_persistent_counters,
-        parse_role_energy_pairs,
-        persistent_counters_to_dict,
-    )
-
     # Non-dict, bool, float/Inf, invalid string, and tiny-watt entries in dim curves
     assert parse_light_dim_curve(None) == ()
     assert parse_light_dim_curve(["50"]) == ()
@@ -1315,6 +1370,9 @@ async def test_v1_1_to_v1_2_lossless_journal_migration_and_idempotence(
     assert len(linked.media) == 1
     assert linked.media[0].file_path == "snapshots/t/run_001/linked.jpg"
     assert linked.media[0].camera_id == "camera.top"
+    assert "j-unknown" in by_id
+    assert by_id["j-unknown"].tags == ("custom_legacy_tag",)
+    assert by_id["j-unknown"].category == "note"
 
     standalone = [e for e in migrated.current_run_journal if e.entry_id.startswith("snap-")]
     assert len(standalone) == 1
@@ -1629,12 +1687,7 @@ async def test_store_migration_save_resilience_readonly_and_multicam_retention(
     hass: HomeAssistant,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Verify async_load OSError guard, read-only load, single-write lockout clear, & multi-cam retention."""
-    from custom_components.kraut_control.runs.entry_runs import (
-        async_clear_irrigation_lockout,
-        async_load_live_entry_state,
-    )
-
+    """Verify async_load save error guards, read-only load, single-write clear, & multi-cam cap."""
     t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
     v1_1_raw: dict[str, object] = {
         "active_phase": "early_veg",
@@ -1652,14 +1705,15 @@ async def test_store_migration_save_resilience_readonly_and_multicam_retention(
         "current_run_journal": [],
     }
 
-    # OSError during migration auto-save logs a warning without crashing async_load
+    # OSError and HomeAssistantError during migration auto-save log a warning without failing load
     err_store = KrautControlStore(hass, "entry_mig_oserr")
     await err_store._store.async_save(v1_1_raw)
-    caplog.clear()
-    with patch.object(err_store, "async_save", new=AsyncMock(side_effect=OSError("read-only fs"))):
-        loaded = await err_store.async_load()
-    assert len(loaded.current_run_journal) == 1
-    assert "Failed to persist migrated v1.2 store" in caplog.text
+    for err in (OSError("read-only fs"), HomeAssistantError("storage unavailable")):
+        caplog.clear()
+        with patch.object(err_store, "async_save", new=AsyncMock(side_effect=err)):
+            loaded = await err_store.async_load()
+        assert len(loaded.current_run_journal) == 1
+        assert "Failed to persist migrated v1.2 store" in caplog.text
 
     # async_load_live_entry_state on unloaded entry uses persist_migration=False
     unloaded_entry = make_growbox_entry(
@@ -1752,9 +1806,12 @@ async def test_store_migration_save_resilience_readonly_and_multicam_retention(
 async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
     hass: HomeAssistant,
     tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify lifecycle evictions in finish_run and phase transitions unlink unreferenced JPEGs."""
     t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
+    # Pin UTC after t0 + 53d so new finish/phase-change entries deterministically evict older ones.
+    freezer.move_to(datetime(2026, 9, 1, 12, 0, tzinfo=UTC))
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
     snaps_dir = export_dir / "snapshots" / "cleanup_tent" / "run_001"
@@ -1887,21 +1944,6 @@ async def test_store_lifecycle_evictions_unlink_orphan_jpegs(
 
 def test_runs_codec_validation_bounds_and_sanitization() -> None:
     """Verify strict bool/float bounds, UTC fallback normalization, and JSON sanitization."""
-    from custom_components.kraut_control.const import MAX_JOURNAL_SNAPSHOT_PATHS
-    from custom_components.kraut_control.persistence.codec.runs import (
-        ai_metadata_from_dict,
-        journal_entry_from_dict,
-        journal_media_from_dict,
-        needs_v1_2_journal_migration,
-        parse_phase_plan,
-        parse_run_counter,
-        parse_trichome_values,
-        phase_record_to_dict,
-        run_metadata_to_dict,
-        run_summary_from_dict,
-        run_summary_to_dict,
-    )
-
     # needs_v1_2_journal_migration detects archived-only legacy snapshot lists
     assert needs_v1_2_journal_migration({"run_history": [{"snapshots": []}]}) is True
     assert needs_v1_2_journal_migration({"run_history": ["corrupt", {"journal": []}]}) is False
@@ -2085,12 +2127,6 @@ def test_runs_codec_validation_bounds_and_sanitization() -> None:
 
 def test_runs_codec_legacy_and_hybrid_journal_migration_edge_cases() -> None:
     """Verify hybrid v1.1/v1.2 migration preserves edits, skips corrupt items, and folds metadata."""
-    from custom_components.kraut_control.persistence.codec.runs import (
-        _deterministic_migrated_id,
-        _legacy_snapshot_from_dict,
-        journal_entry_from_dict,
-    )
-
     t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
     assert _legacy_snapshot_from_dict("not-a-dict") is None
     assert _legacy_snapshot_from_dict({"file_path": "a.jpg", "phase": "early_veg"}) is None
@@ -2215,13 +2251,6 @@ def test_runs_codec_legacy_and_hybrid_journal_migration_edge_cases() -> None:
 
 def test_stored_state_codec_lockouts_and_corrupt_payloads() -> None:
     """Verify lockout registry parity, corrupt root/map handling, strict bools, and date guards."""
-    from custom_components.kraut_control.engine.irrigation import _LOCKOUT_SPECS
-    from custom_components.kraut_control.persistence.codec import (
-        _LOCKED_ZONE_STATUSES,
-        deserialize_stored_state,
-        serialize_stored_state,
-    )
-
     assert _LOCKED_ZONE_STATUSES == frozenset(_LOCKOUT_SPECS)
     assert _LOCKED_ZONE_STATUSES == frozenset(
         status for status in IrrigationZoneStatus if status.value.startswith("locked_")
@@ -2363,11 +2392,6 @@ def test_stored_state_codec_lockouts_and_corrupt_payloads() -> None:
 
 def test_stored_state_codec_zone_sanitization_and_roundtrip_symmetry() -> None:
     """Verify serializer scrubs invalid zone/map fields symmetrically with deserializer."""
-    from custom_components.kraut_control.persistence.codec import (
-        deserialize_stored_state,
-        serialize_stored_state,
-    )
-
     t0 = datetime(2026, 10, 1, 8, 0, tzinfo=UTC)
     dirty = StoredGrowboxState(
         custom_recipe_subentry_id="   ",
@@ -2441,18 +2465,18 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
     """Verify tag/media normalization, UTC safety, legacy-upload retention, and yield guards."""
     # Preset tag lookup table is immutable at runtime
     with pytest.raises(TypeError):
-        cast(Any, _PRESET_TAG_MAP)["custom"] = "custom"
+        cast(dict[str, str], _PRESET_TAG_MAP)["custom"] = "custom"
 
     # normalize_journal_tags rejects non-sequences/bytes, skips non-str/blanks, dedups & bounds
     assert normalize_journal_tags(None) == ()
-    assert normalize_journal_tags(cast(Any, b"note")) == ()
-    assert normalize_journal_tags(cast(Any, bytearray(b"note"))) == ()
-    assert normalize_journal_tags(cast(Any, {"note": 1})) == ()
-    assert normalize_journal_tags(cast(Any, 123)) == ()
+    assert normalize_journal_tags(cast(Sequence[str], b"note")) == ()
+    assert normalize_journal_tags(cast(Sequence[str], bytearray(b"note"))) == ()
+    assert normalize_journal_tags(cast(Sequence[str], {"note": 1})) == ()
+    assert normalize_journal_tags(cast(Sequence[str], 123)) == ()
     assert normalize_journal_tags("  TRAINING  ") == ("training",)
 
     long_tag = "x" * (MAX_JOURNAL_TAG_LENGTH + 10)
-    many_tags: list[Any] = [
+    many_tags: list[object] = [
         123,
         "   ",
         "NOTE",
@@ -2462,7 +2486,7 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
         long_tag,
         *[f"tag-{i}" for i in range(MAX_JOURNAL_TAGS_PER_ENTRY + 4)],
     ]
-    normalized = normalize_journal_tags(many_tags)
+    normalized = normalize_journal_tags(cast(Sequence[str], many_tags))
     assert normalized[:3] == ("note", "Pheno A", "x" * MAX_JOURNAL_TAG_LENGTH)
     assert len(normalized) == MAX_JOURNAL_TAGS_PER_ENTRY
 
@@ -2542,6 +2566,15 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
         media=(JournalMedia(file_path="s.jpg", captured_at=utc_dt),),
     )
     assert is_migrated_legacy_snapshot(newline_entry) is False
+    empty_media_entry = RunJournalEntry(
+        entry_id="snap-deadbeef",
+        timestamp_utc=utc_dt,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        text="No media attached",
+    )
+    assert is_migrated_legacy_snapshot(empty_media_entry) is False
 
     # Empty journal partition returns empty lists; legacy upload bucket is isolated from cameras
     assert partition_bounded_journal([]) == ([], [])
@@ -2598,8 +2631,8 @@ def test_store_tags_media_utc_retention_and_yield_invariants() -> None:
     assert state.update_archived_run(replace(summary, run_id="run-999")) is False
 
     # compute_yield_grams_per_kwh rejects bools, non-positive, non-finite, and division overflow
-    assert compute_yield_grams_per_kwh(cast(Any, True), 10.0) is None
-    assert compute_yield_grams_per_kwh(100.0, cast(Any, True)) is None
+    assert compute_yield_grams_per_kwh(cast(float, True), 10.0) is None
+    assert compute_yield_grams_per_kwh(100.0, cast(float, True)) is None
     assert compute_yield_grams_per_kwh(-5.0, 10.0) is None
     assert compute_yield_grams_per_kwh(10.0, -5.0) is None
     assert compute_yield_grams_per_kwh(float("inf"), 10.0) is None
@@ -2620,7 +2653,7 @@ def test_seed_initial_run_state_utc_clamping_and_partial_counters() -> None:
     assert huge_state.counters.phase_started_at == expected_now - timedelta(days=364)
 
     bool_state = StoredGrowboxState(active_phase=GrowthPhase.EARLY_VEG)
-    assert seed_initial_run_state(bool_state, phase_day=cast(Any, True), now_utc=naive_now) is True
+    assert seed_initial_run_state(bool_state, phase_day=cast(int, True), now_utc=naive_now) is True
     assert bool_state.counters.phase_started_at == expected_now
 
     # Partial counters preserve run_started_at <= phase_started_at
@@ -2674,15 +2707,19 @@ async def test_store_delay_sanitization_callbacks_and_concurrent_saves(
     await store.async_save(state)
     assert save_events == 1
 
-    # async_delay_save clamps negative delays and rejects NaN/Inf/bool delays
+    # async_delay_save clamps negative delays, rejects NaN/Inf/bool, and serializes at flush time
     with patch.object(store._store, "async_delay_save", new=MagicMock()) as delay_mock:
         store.async_delay_save(state, delay=-10.0)
         assert delay_mock.call_args.kwargs["delay"] == 0.0
+        deferred_serializer = delay_mock.call_args.args[0]
+        state.run_counter = 7
+        assert deferred_serializer()["run_counter"] == 7
+
         store.async_delay_save(state, delay=float("nan"))
         assert delay_mock.call_args.kwargs["delay"] == DEFAULT_STORAGE_SAVE_DELAY_SECONDS
         store.async_delay_save(state, delay=float("inf"))
         assert delay_mock.call_args.kwargs["delay"] == DEFAULT_STORAGE_SAVE_DELAY_SECONDS
-        store.async_delay_save(state, delay=cast(Any, True))
+        store.async_delay_save(state, delay=cast(float, True))
         assert delay_mock.call_args.kwargs["delay"] == DEFAULT_STORAGE_SAVE_DELAY_SECONDS
 
     # Concurrent async_save calls serialize cleanly and leave the latest state durable
@@ -2693,3 +2730,208 @@ async def test_store_delay_sanitization_callbacks_and_concurrent_saves(
     assert reloaded.run_counter == 3
     assert reloaded.current_run_metadata.run_name == "Latest"
     await store.async_remove()
+
+
+def test_primitives_codec_parsing_bounds_and_normalization() -> None:
+    """Verify primitive codec parsers for HH:MM times, signed floats, harvest fields, and maps."""
+    # parse_hhmm rejects None/blank/non-str/invalid strings and truncates seconds to minutes
+    assert parse_hhmm(None) is None
+    assert parse_hhmm("   ") is None
+    assert parse_hhmm(123) is None
+    assert parse_hhmm("99:99") is None
+    assert parse_hhmm("06:30") == time(6, 30)
+    assert parse_hhmm("06:30:45") == time(6, 30)
+
+    # signed_float preserves sign, normalizes -0.0 to +0.0, and falls back to 0.0 on invalid input
+    assert signed_float(-3.5) == pytest.approx(-3.5)
+    assert signed_float(4.25) == pytest.approx(4.25)
+    neg_zero = signed_float(-0.0)
+    assert neg_zero == 0.0 and math.copysign(1.0, neg_zero) == 1.0
+    assert signed_float(None) == 0.0
+    assert signed_float("bad") == 0.0
+    assert signed_float(True) == 0.0
+    assert signed_float(float("nan")) == 0.0
+    assert signed_float(float("inf")) == 0.0
+
+    # optional_harvest_day enforces [MIN_EXPECTED_HARVEST_DAY, MAX_EXPECTED_HARVEST_DAY]
+    assert optional_harvest_day(MIN_EXPECTED_HARVEST_DAY) == MIN_EXPECTED_HARVEST_DAY
+    assert optional_harvest_day(MAX_EXPECTED_HARVEST_DAY) == MAX_EXPECTED_HARVEST_DAY
+    assert optional_harvest_day(MIN_EXPECTED_HARVEST_DAY - 1) is None
+    assert optional_harvest_day(MAX_EXPECTED_HARVEST_DAY + 1) is None
+    assert optional_harvest_day(True) is None
+    assert optional_harvest_day("70") is None
+
+    # harvest_slot_pref normalizes valid preferences and falls back to any_time
+    assert harvest_slot_pref(f"  {HARVEST_SLOT_END_OF_DARK.upper()}  ") == HARVEST_SLOT_END_OF_DARK
+    assert harvest_slot_pref(HARVEST_SLOT_ANY_TIME) == HARVEST_SLOT_ANY_TIME
+    assert harvest_slot_pref("unknown_slot") == HARVEST_SLOT_ANY_TIME
+    assert harvest_slot_pref(None) == HARVEST_SLOT_ANY_TIME
+    assert harvest_slot_pref(42) == HARVEST_SLOT_ANY_TIME
+
+    # Pair parsers reject non-mappings and drop tiny positives that round down to zero
+    assert parse_str_float_pairs(None) == ()
+    assert parse_str_float_pairs(["not", "a", "mapping"]) == ()
+    assert parse_str_float_pairs(
+        {"tiny": 0.001, "neg": -2.0, "ok": 1.236, "high": 50.0, "   ": 5.0},
+        ndigits=2,
+        max_val=10.0,
+        positive_only=True,
+    ) == (("high", 10.0), ("ok", 1.24))
+    assert parse_str_dt_pairs(None) == ()
+    assert parse_str_int_pairs(None) == ()
+
+
+def test_runs_codec_media_ai_trichomes_and_corrupt_journal_entries() -> None:
+    """Verify media upload inference, AI/trichome codecs, phase energy, and corrupt journal skips."""
+    t0 = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
+
+    # phase_record_to_dict serializes valid non-negative energy_kwh rounded to 4 decimals
+    assert (
+        phase_record_to_dict(PhaseRecord(phase="early_veg", started_at=t0, energy_kwh=12.34567))[
+            "energy_kwh"
+        ]
+        == 12.3457
+    )
+    assert (
+        phase_record_to_dict(PhaseRecord(phase="early_veg", started_at=t0, energy_kwh=0.0))[
+            "energy_kwh"
+        ]
+        == 0.0
+    )
+
+    # Media source resolves explicit uploads, infers upload from legacy slots, and honors flags
+    upload_explicit = journal_media_from_dict(
+        {"file_path": "u1.jpg", "captured_at": t0.isoformat(), "source": "upload"}
+    )
+    assert upload_explicit is not None and upload_explicit.source == "upload"
+    upload_dumped = journal_media_to_dict(upload_explicit)
+    assert upload_dumped["source"] == "upload"
+
+    upload_inferred = journal_media_from_dict(
+        {"file_path": "u2.jpg", "captured_at": t0.isoformat(), "slot_key": "journal_upload"}
+    )
+    assert upload_inferred is not None and upload_inferred.source == "upload"
+
+    ai_upload_inferred = journal_media_from_dict(
+        {"file_path": "u3.jpg", "captured_at": t0.isoformat(), "slot_key": "ai_upload"}
+    )
+    assert ai_upload_inferred is not None and ai_upload_inferred.source == "upload"
+
+    cam_media = JournalMedia(file_path="cam.jpg", captured_at=t0)
+    assert "source" not in journal_media_to_dict(cam_media)
+    assert journal_media_to_dict(cam_media, always_include_source=True)["source"] == "camera"
+
+    # ai_metadata_to_dict / ai_metadata_from_dict roundtrip, optional omission, and strict bounds
+    assert ai_metadata_from_dict("not-a-mapping") is None
+    minimal_ai_dict = ai_metadata_to_dict(AiJournalMetadata(user_photos_attached=-2, turn_count=0))
+    assert minimal_ai_dict == {
+        "source": "ai",
+        "camera_attached": False,
+        "user_photos_attached": 0,
+        "turn_count": 1,
+    }
+
+    full_ai = AiJournalMetadata(
+        ai_task_entity="ai_task.local_llm",
+        language="en",
+        focus="canopy health",
+        included_sections=("climate", "vpd"),
+        camera_attached=True,
+        user_photos_attached=2,
+        turn_count=3,
+    )
+    full_ai_dict = ai_metadata_to_dict(full_ai)
+    assert full_ai_dict == {
+        "source": "ai",
+        "ai_task_entity": "ai_task.local_llm",
+        "language": "en",
+        "focus": "canopy health",
+        "included_sections": ["climate", "vpd"],
+        "camera_attached": True,
+        "user_photos_attached": 2,
+        "turn_count": 3,
+    }
+    bounded_ai = ai_metadata_from_dict(
+        {
+            "ai_task_entity": "ai_task.very_long_entity",
+            "language": "de-DE",
+            "focus": "trichomes",
+            "included_sections": ["climate", "disallowed", "climate", 123],
+            "camera_attached": True,
+            "user_photos_attached": 10,
+            "turn_count": 20,
+        },
+        allowed_sections=frozenset({"climate", "vpd"}),
+        max_task_entity_length=12,
+        max_language_length=2,
+        max_user_photos=3,
+        max_turns=5,
+    )
+    assert bounded_ai == AiJournalMetadata(
+        source="ai",
+        ai_task_entity="ai_task.very",
+        language="de",
+        focus="trichomes",
+        included_sections=("climate",),
+        camera_attached=True,
+        user_photos_attached=3,
+        turn_count=5,
+    )
+
+    # Trichome serialization clamping, invalid sum rejection, and dict parsing
+    assert trichome_reading_to_dict(
+        TrichomeReading(clear_pct=-5, cloudy_pct=50, amber_pct=120)
+    ) == {"clear_pct": 0, "cloudy_pct": 50, "amber_pct": 100}
+    assert parse_trichome_values(30, 30, 30) is None
+    assert trichome_reading_from_dict("not-a-dict") is None
+    assert trichome_reading_from_dict(
+        {"clear_pct": 10, "cloudy_pct": 70, "amber_pct": 20}
+    ) == TrichomeReading(clear_pct=10, cloudy_pct=70, amber_pct=20)
+
+    # Full journal entry roundtrip with AI metadata, trichome reading, body, and upload media
+    rich_entry = RunJournalEntry(
+        entry_id="rich-1",
+        timestamp_utc=t0,
+        run_day=60,
+        phase="late_flower",
+        phase_day=25,
+        tags=("ai_review", "trichomes"),
+        text="AI harvest check",
+        body="Mostly cloudy trichomes with 20% amber.",
+        media=(upload_explicit,),
+        ai_metadata=full_ai,
+        trichome_reading=TrichomeReading(clear_pct=10, cloudy_pct=70, amber_pct=20),
+    )
+    rich_dict = journal_entry_to_dict(rich_entry)
+    assert rich_dict["ai_metadata"] == full_ai_dict
+    assert rich_dict["trichome_reading"] == {"clear_pct": 10, "cloudy_pct": 70, "amber_pct": 20}
+    reloaded_rich = journal_entry_from_dict(rich_dict, fallback_idx=1)
+    assert reloaded_rich == rich_entry
+
+    # journal_entry_from_dict rejects non-dict, missing ts/phase, and empty content;
+    # StoredGrowboxState.from_dict drops those corrupt items cleanly while keeping valid entries.
+    assert journal_entry_from_dict("not-a-dict", fallback_idx=1) is None
+    assert (
+        journal_entry_from_dict({"timestamp_utc": "bad", "phase": "early_veg"}, fallback_idx=1)
+        is None
+    )
+    assert journal_entry_from_dict({"timestamp_utc": t0.isoformat()}, fallback_idx=1) is None
+    assert (
+        journal_entry_from_dict(
+            {"timestamp_utc": t0.isoformat(), "phase": "early_veg", "tags": ["note"], "text": "  "},
+            fallback_idx=1,
+        )
+        is None
+    )
+
+    state_with_corrupt_journal = StoredGrowboxState.from_dict(
+        {
+            "current_run_journal": [
+                "not-a-dict",
+                {"timestamp_utc": "bad", "phase": "early_veg", "text": "missing ts"},
+                {"timestamp_utc": t0.isoformat(), "phase": "early_veg", "text": "   "},
+                rich_dict,
+            ]
+        }
+    )
+    assert state_with_corrupt_journal.current_run_journal == [rich_entry]

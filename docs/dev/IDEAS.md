@@ -57,7 +57,7 @@ and post-`v1.0` subsystems.
 | **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` | — |
 | **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Plan: `plans/2026-12-28_UI_REDESIGN_MATERIAL3.md`; prerequisites `TD-41`, `TD-43`; meltem-ha `#15` (pilot) |
 | **P3** | **#54** | Cockpit / UX | Priority badge tooltip: show the explanation of the inactive `P0`–`P4` tiers on hover/focus/tap | `S` | `Low` | `kc-priority-badge` (status, actuators, overview cards); Stage 2 per-tier live state `M` |
-| **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 04/05, EC calculator, run metadata; related `#3` |
+| **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
@@ -117,7 +117,7 @@ and post-`v1.0` subsystems.
 ### 5. Multi-Plant Irrigation: VWC Overrides, Duplicate-Actuator Guard & Shared Master Pump Queue
 
 - **Status:** Stages 1 & 2 shipped (multi-plant topology docs in
-  [docs/IRRIGATION.md](../IRRIGATION.md) & Field Guide Ch. 04, hard
+  [docs/IRRIGATION.md](../IRRIGATION.md) & Field Guide Ch. 05, hard
   duplicate-actuator guard across all irrigation zones, and optional per-zone
   `custom_vwc_low_pct` / `custom_vwc_high_pct` overrides surfaced in the
   Irrigation card); Stage 3 (shared `master_pump` & sequential zone queue)
@@ -195,7 +195,7 @@ and post-`v1.0` subsystems.
 - **Remaining scope:**
   1. **Local bundled JSON assets:** Serve additional per-language locale JSON
      files locally via `StaticPathConfig` (versioned with
-     `?v={_MANIFEST_VERSION}`) so adding languages does not bloat the JS
+     `?v={metadata.version_token}`) so adding languages does not bloat the JS
      bundle.
   2. **On-demand loading & RTL:** Lazy-load only the active browser locale in
      the frontend (fallback to `en`, `dir="rtl"` styling for RTL locales).
@@ -205,7 +205,7 @@ and post-`v1.0` subsystems.
   - Never fetch translation assets from remote CDNs/GitHub at runtime (100%
     local & offline; `ADR-4`) and do not stuff custom frontend trees into
     Hassfest-validated `strings.json`.
-  - Keep the 11 full-length handbook Markdown chapters under `docs/guide/` in
+  - Keep the 16 full-length handbook Markdown chapters under `docs/guide/` in
     EN + DE (linking other locales cleanly to EN for deep-dive reading) so
     long-form maintenance stays sustainable.
 - **Open questions:**
@@ -216,7 +216,7 @@ and post-`v1.0` subsystems.
 
 - **Priority:** `P4` · **Effort:** Stage 1 `S` · Stage 2 `M` · Stage 3 `L` ·
   **Risk:** Stage 1 `Low` · Stage 2–3 `Medium` (public hosting & upkeep)
-- **Current state:** `tools/capture_screenshots.py` (~2,800 lines) already
+- **Current state:** `tools/capture_screenshots.py` (~3,600 lines) already
   boots real pinned HA (`tools/demo_config/`), completes onboarding, creates
   two growboxes, Lung Room, irrigation zone, and curing jars, and seeds journal
   and 24 h Recorder history — ~70% of a demo exists, wired only for fixed-clock
@@ -259,8 +259,9 @@ and post-`v1.0` subsystems.
 - **Why inline editing is rejected:** `ADR-13` keeps hardware binding in native
   flows so entity-selector validation and `P0`–`P4` safety bounds cannot be
   bypassed; the binding rules (`bindings.py`, `binding_uniqueness.py`,
-  `flows/subentry.py`, ~5k lines) would be duplicated; the frontend has no
-  entity-picker precedent; rebinding a running actuator is safety-relevant.
+  `flows/subentry.py`, `flows/subentry_schemas.py`, ~3.7k lines) would be
+  duplicated; the frontend has no entity-picker precedent; rebinding a running
+  actuator is safety-relevant.
 - **Open questions:** Can HA's Reconfigure/Subentry flows be opened by direct
   URL, or does a link only reach the integration page?
 
@@ -559,9 +560,9 @@ and post-`v1.0` subsystems.
     note field, and the extended note appears behind a toggle
     (`body_toggle_add`, `render_form_parts.ts` `renderBodyField`); in the
     timeline the body is collapsed behind a show/hide control
-    (`body_show` / `body_hide`, `render_items.ts` ~L497, L620).
+    (`body_show` / `body_hide`, `render_items.ts` `_renderBodyDisclosure`).
   - There is **no title field**. The "title" of an entry in the timeline is the
-    first **tag** label (`tagLabels[0]`) or, without tags, "Day N"
+    first **tag** label (`tagEntries[0].label`) or, without tags, "Day N"
     (`render_items.ts`). Tags (max 8, 32 chars) therefore double as category and
     headline.
   - Semantics differ between consumers: the short `text` is the primary line
@@ -667,7 +668,7 @@ and post-`v1.0` subsystems.
   "6 entries · 30 photos" line with compact badges and make the grow name a bit
   larger, as on the "Geräte & Regelung" card.
 - **Current state (code analysis):** `renderRunIdentityHeader` in
-  `cards/run/render_lifecycle.ts` (compact mode, ~L525-600) builds a header with
+  `cards/run/render_lifecycle.ts` (compact mode) builds a header with
   a phase icon badge and three text lines in `.run-titles`: the grow name
   (`.run-name`, `var(--kc-font-subhead, 0.9375rem)`, weight 600), a day line
   (`Day N · Phase day X/Y`, `.run-days-row`), and a third muted line
@@ -787,7 +788,7 @@ and post-`v1.0` subsystems.
     the status, actuators, and overview cards) renders a rich `<kc-tooltip>`
     with the header, a list of all five tiers (dot, code, short label
     `prio_pX_short`), **only the active tier's** long text (`prio_pX` or the
-    `detail` property), and the field guide link (chapter 10).
+    `detail` property), and the field guide link (chapter 15).
   - The inactive rows are plain `<li>` elements without interaction; their
     explanations (`prio_p0`..`prio_p4`) already exist in
     `generated/i18n/status_card.ts` (EN/DE), so no new texts are needed.
@@ -805,7 +806,7 @@ and post-`v1.0` subsystems.
     the pointer moves.
   - **Stage 2 (optional, `M`):** per-tier live status in the rows (e.g.
     "P0: no alarm", "P2: compressor guard, 3 min remaining"). Needs a WS payload
-    extension (`schemas/` → `ws_types.ts`) and is more valuable for
+    extension (`frontend/schemas/` → `ws_types.ts`) and is more valuable for
     understanding *why* a lower tier is not acting.
 - **Assessment (score `B`):**
   - Pros: makes the non-negotiable `P0`–`P4` hierarchy understandable without
@@ -831,9 +832,9 @@ and post-`v1.0` subsystems.
   fertilizer are known. Allow combining products from different
   manufacturers.
 - **Current state (2026-12-28):**
-  - Guide chapter 05 (*Nutrients, pH & EC*) is deliberately brand-neutral and
+  - Guide chapter 06 (*Nutrients, pH & EC*) is deliberately brand-neutral and
     anti-marketing; it recommends starting at `50–70 %` of the manufacturer
-    schedule, since many charts assume `1,000+ µmol/m²/s` with CO₂. Chapter 04
+    schedule, since many charts assume `1,000+ µmol/m²/s` with CO₂. Chapter 05
     covers substrates and the built-in substrate profiles.
   - The field guide has an EC calculator; irrigation zones have a
     `substrate_type`, runs only a free-text `substrate_note`; tank EC/pH are

@@ -344,22 +344,21 @@ def _make_harvest_eval(
 
 
 def test_module_exports_descriptions_and_invariants(hass: HomeAssistant) -> None:
-    """Verify sorted exports, description metadata, recorder hygiene, and callback invariants."""
+    """Verify RUF022-sorted exports, description metadata, recorder hygiene, and callbacks."""
     expected_exports = (
         "CURING_BURP_DESCRIPTION",
         "GROWBOX_BINARY_SENSOR_DESCRIPTIONS",
         "IRRIGATION_LOCKOUT_DESCRIPTION",
         "IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION",
+        "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
+        "PARALLEL_UPDATES",
         "KrautControlBinarySensor",
         "KrautControlBinarySensorDescription",
         "KrautControlSubentryBinarySensor",
         "KrautControlSubentryBinarySensorDescription",
-        "LUNG_ROOM_MOLD_RISK_DESCRIPTION",
-        "PARALLEL_UPDATES",
         "async_setup_entry",
     )
     assert binary_sensor_mod.__all__ == expected_exports
-    assert list(binary_sensor_mod.__all__) == sorted(binary_sensor_mod.__all__)
     assert PARALLEL_UPDATES == 0
     assert KrautControlBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
     assert KrautControlSubentryBinarySensor._unrecorded_attributes == frozenset({MATCH_ALL})
