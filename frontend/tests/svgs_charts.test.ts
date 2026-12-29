@@ -117,9 +117,24 @@ function parseFragment(input: string | TemplateResult | typeof nothing): HTMLDiv
   return host;
 }
 
+function serializeWithoutComments(root: Element): string {
+  const clone = root.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+  const comments: Comment[] = [];
+  let current = walker.nextNode();
+  while (current !== null) {
+    comments.push(current as Comment);
+    current = walker.nextNode();
+  }
+  for (const comment of comments) {
+    comment.remove();
+  }
+  return clone.innerHTML;
+}
+
 function renderToMarkup(input: TemplateResult | typeof nothing): string {
   if (input === nothing) return "";
-  return parseFragment(input).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+  return serializeWithoutComments(parseFragment(input));
 }
 
 function renderSvgChildToMarkup(input: SVGTemplateResult | typeof nothing): string {
@@ -128,7 +143,7 @@ function renderSvgChildToMarkup(input: SVGTemplateResult | typeof nothing): stri
   render(svg`<svg>${input}</svg>`, host);
   const svgEl = host.querySelector("svg");
   assert.ok(svgEl);
-  return svgEl.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+  return serializeWithoutComments(svgEl);
 }
 
 function parseSingleSvg(

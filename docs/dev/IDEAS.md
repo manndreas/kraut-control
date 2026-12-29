@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`, `#63`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -40,7 +40,6 @@ and post-`v1.0` subsystems.
 | **P2** | **#47** | Release / DX | Release checklist for maintainers and agents (idea only, not yet written) | `S` | `Low` | Related: `TD-41` (screenshots), `TD-42` (release scripts), `#7` (Marketplace submission) |
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
-| **P2** | **#63** | Support / DX | "Report a problem" button: prefilled GitHub issue with versions and a redacted diagnostics summary | `S` | `Low` | cross-repo; meltem-ha `#27` |
 | **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
 | **P2** | **#67** | Sensing | Temperature/RH calibration offsets per sensor with a guided salt test (NaCl ≈ 75 % RH, MgCl₂ ≈ 33 % RH) | `S`–`M` | `Medium` | proposal 2026-12-28; today only nominal PPFD can be calibrated |
 | **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
@@ -996,22 +995,6 @@ and post-`v1.0` subsystems.
 - **Next step:** decide the option in the joint redesign phases 0–3; start
   with tokens (low risk), then primitives.
 
-### 63. "Report a Problem" Button with a Prefilled GitHub Issue
-
-- **Priority:** `P2` · **Effort:** `S` · **Risk:** `Low` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#27`)
-- **Idea:**
-  - A button (Settings Hub, diagnostics area, or repairs) that opens a new
-    GitHub issue with a prefilled template: integration version, HA version,
-    installation type, configured modules (growbox, Lung Room, irrigation,
-    camera, AI), active faults and repairs.
-  - Points the user to the full diagnostics download for attaching.
-- **Assessment (score `B+`):**
-  - Pros: fewer round trips on issues; small effort; reuses diagnostics data.
-  - Cons / risks: must never include personal or sensitive data in the URL
-    (no API keys, camera URLs, entity or room names unless opted in); URL
-    length limits (short summary, diagnostics attached separately).
-- **Open questions:** Where to place it? Include names (opt-in)?
-
 ### 64. "What's New" Hint After Updates
 
 - **Priority:** `P3` · **Effort:** `S`–`M` · **Risk:** `Low` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#28`)
@@ -1183,7 +1166,7 @@ and post-`v1.0` subsystems.
 - **Assessment (score `B+`):**
   - Pros: catches wrong bindings, dead plugs, swapped entities, and
     undersized devices right after setup or after hardware changes; useful
-    for support (attach to issues, `#63`); complements the capacity
+    for support (attach to issues via archived `#63`); complements the capacity
     diagnostics.
   - Cons / risks: real switching, so `P0` guards must stay authoritative (no
     grow light in the flowering dark period, no irrigation pulse without the

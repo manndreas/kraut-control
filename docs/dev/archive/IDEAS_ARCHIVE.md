@@ -41,6 +41,7 @@ Original idea numbers are preserved so references from
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `v0.14.0` |
 | **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `v0.14.0` |
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `v0.14.0` |
+| **63** | "Report a Problem" Button with a Redacted Prefilled GitHub Issue | `S` | `Unreleased` (PR `#119`) |
 
 ---
 
@@ -546,3 +547,15 @@ Original idea numbers are preserved so references from
   12 legacy flat tent actuator keys in `entry.data` into canonical
   `entry.data["device_bindings"]` (`CONFIG_ENTRY_MINOR_VERSION = 9`, `ADR-12`)
   while preserving the concise 3-step `ConfigFlow` UI (Invariant #1).
+
+### 63. "Report a Problem" Button with a Prefilled GitHub Issue
+
+- **Status:** `Implemented` (`Unreleased`, PR `#119`)
+- **Effort:** `S`
+- **Summary:** Added `issue_report.py` (import-time warmed manifest metadata,
+  lazy `system_info` caching, deterministic `Growbox 1..N` / `Room 1..M`
+  anonymization, active repairs by `translation_key` only, progressive
+  compaction capped at `4096` characters), exposed via the admin-only
+  `kraut_control/issue_report` WebSocket command (`IssueReportPayload`) and a
+  **Report issue** (`Problem melden`) action button in the Settings Hub header
+  opening the validated GitHub issue URL with `noopener,noreferrer`.

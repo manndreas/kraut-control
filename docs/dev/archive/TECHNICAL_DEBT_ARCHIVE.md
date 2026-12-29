@@ -5,8 +5,8 @@ Archive of resolved architectural cleanups moved out of
 on open debt, UX defects, and control-logic gaps. Original `TD-xx` IDs are
 preserved for traceability across git history and [CHANGELOG.md](../../../CHANGELOG.md).
 
-All items below (`TD-01`–`TD-35`, `TD-37`–`TD-39`, `UX-01`–`UX-09`, and
-`CG-01`–`CG-27`) were completed and hardened across `v0.12.0`–`v0.14.0`.
+All items below (`TD-01`–`TD-35`, `TD-37`–`TD-39`, `TD-54`, `UX-01`–`UX-09`, and
+`CG-01`–`CG-27`) were completed and hardened across `v0.12.0`–`Unreleased`.
 Intentionally scoped or parked boundaries are explicitly noted so future
 contributors do not re-litigate them without new evidence.
 
@@ -115,3 +115,4 @@ contributors do not re-litigate them without new evidence.
 | **CG-25** | Generalized actuator saturation & Lung-Room rollback shortfall fix | Added `engine/capacity.py` (`RoleLoadCounters`, `saturation_active_seconds`, `capacity_states`, `STORAGE_MINOR_VERSION` 16) covering dehumidifier, humidifier, heater, cooler, exhaust, grow light, and Lung-Room ventilation, and updated `reconcile_lung_room_assist` so sustained `>= 30 min` HRV/ERV boost or room-appliance shortfalls no longer erase unmet demand or hide capacity saturation (shipped with `#28`). |
 | **CG-26** | Unreachable `CO2_VALVE` prototype | Removed the coarse, unwired `ActuatorRole.CO2_VALVE` engine prototype during pre-`v1.0` cleanup so no dead/untested gas-dosing branch remains in the engine; future active CO₂ enrichment is tracked solely under [IDEAS.md #8](../IDEAS.md) Stage 2 with a dedicated `P0` gas-safety plan. |
 | **TD-39** | JS/TS language level (`ES2022`) | Aligned `tsconfig.json` (`lib: ["ES2022", "DOM", "DOM.Iterable"]`) with `target: "ES2022"` and `frontend/build.mjs` (`target: ["es2022"]`), closing the previous `ES2022`/`ES2023` mismatch; a future coordinated bump to `ES2023`+ remains optional once the minimum HA frontend/WebView baseline behind `hacs.json` (`2026.12.3`) is settled. |
+| **TD-54** | Security review & hardening (HTTP, WebSocket, DOM sinks, auth, redaction) | Shipped in PR `#119`: enforced an explicit Admin vs. Non-Admin matrix (`auth.py`) across `KrautControlOptionEntity`, `reset_irrigation_lockout`, 9 administrative services, WS `settings` views/subscriptions, and matching dashboard card controls (keeping daily grow controls and 6 tending services operational for non-admin users); added bounded text validation, 64-subscription per-connection cap, fail-closed `include_settings=False` defaults, and live per-push `is_admin` revocation; replaced the 5 chart SVG `unsafeHTML` sinks with safe Lit `svg` templates and enforced a static DOM-sink allowlist guard over the 12 remaining sanitized-Markdown / static-SVG sites; expanded `diagnostics.py` redaction with user-chosen titles/labels and value-level secret/URL/path scrubbing; added consolidated `test_security_surface.py` and documented the full permission & threat model in `SECURITY.md`. |

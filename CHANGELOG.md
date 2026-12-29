@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Redacted "Report issue" button in Settings Hub & one-click Blueprint import badges:**
+  - Added an admin-only **Report issue** (`Problem melden`) button in the
+    Settings Hub header backed by `issue_report.py` and the
+    `kraut_control/issue_report` WebSocket command, generating a strictly
+    redacted, multi-entry-anonymized prefilled GitHub bug-report URL (capped at
+    `4096` characters without exposing user titles, entity IDs, notes, secrets,
+    or host paths).
+  - Added My Home Assistant one-click blueprint import badges in `README.md`
+    for both shipped automation blueprints (`critical_safety_alerts.yaml` and
+    `ai_grow_check.yaml`).
 - **Expanded 16-Chapter Bilingual Kraut Field Guide (3-Part Structure):**
   - Expanded the bilingual Field Guide (`docs/guide/{en,de}/`, dashboard
     Handbook tab, and `locale/field_guide/{en,de}.json`) from 11 to **16
@@ -72,6 +82,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Explicit Admin vs. Non-Admin authorization matrix & diagnostics redaction (`SECURITY.md`):**
+  - Enforced administrator authorization on all `EntityCategory.CONFIG`
+    entities (`KrautControlOptionEntity`), the `reset_irrigation_lockout`
+    button (checked before any state or timestamp write), 9 administrative
+    domain services (`export_dashboard_config`, `start_new_run`, `finish_run`,
+    `set_phase_day`, `set_phase_plan`, `update_run_metadata`,
+    `reset_carbon_filter_wear`, `shift_lights_on_time`,
+    `set_actuator_exclusion`), standalone `view/section="settings"` WebSocket
+    requests, and matching dashboard card controls — while keeping daily grow
+    controls (`KrautControlClimateEntity`, `KrautControlGrowthPhaseSelect`,
+    `KrautControlOperatingModeSelect`, and journal/snapshot/AI/export services)
+    operational for authenticated non-admin users.
+  - Expanded diagnostics redaction to scrub user-chosen growbox/room/zone/jar/camera
+    titles and labels plus sensitive URLs, tokens, API keys, and host paths
+    from diagnostics downloads.
+- **Home Assistant `2027.1` readiness (`climate`, `Store`, `<ha-camera-stream>`):**
+  - Migrated all 9 deprecated `homeassistant.components.climate` constants to
+    Home Assistant `2027.1` enum APIs (`ClimateEntityCapabilityAttribute`,
+    `ClimateEntityStateAttribute`, `ClimateService`, `ClimateServiceArgument`).
+  - Replaced private `Store._*` cleanup mutations in `__init__.py` with a
+    public `KrautControlStore.close()` lifecycle API backed by
+    `Store.make_read_only()`, and added registration/writability detection plus
+    `@error` fallback to live-preview polling around `<ha-camera-stream>`.
 - **Comprehensive EN/DE copy, terminology & handbook review:** Audited all
   English and German catalog string pairs (`strings.json`,
   `translations/de.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`),
@@ -97,6 +130,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Automation condition fail-closed behavior & `coercion.py` edge cases:**
+  - Fixed custom binary-sensor automation conditions (`behavior: all`)
+    evaluating vacuously to `True` on empty or disabled targets, excluded
+    disabled entities from both triggers and conditions, and relaxed
+    `PROBLEM_DOMAIN_SPECS` so alert sensors still match by exact `unique_id`
+    even if a user customizes their `device_class`.
+  - Guarded `coercion.iso_to_dt()` and `days_since()` against UTC-conversion
+    `OverflowError` on boundary ISO-8601 timestamps and canonicalized IEEE-754
+    `-0.0` to `+0.0`.
+- **WebSocket & DOM-sink security hardening:**
+  - Capped WebSocket subscriptions at `64` per connection, flipped
+    `include_settings` defaults to fail-closed `False`, added bounded clean
+    string and allowlist validation across services and WebSocket handlers, and
+    re-evaluated admin permissions live on every subscription push.
+  - Replaced the remaining 5 Field Guide chart `unsafeHTML` sinks with safe
+    Lit `svg` templates and enforced a static CI DOM-sink allowlist guard
+    covering the 12 remaining sanitized-Markdown / static-SVG call sites.
 - **Safety, engine-parity & UI-reference accuracy across strings, blueprints & Field Guide:**
   Corrected misleading or outdated descriptions across UI strings, Settings
   Finder paths, blueprints, the bilingual glossary, and handbook chapters
