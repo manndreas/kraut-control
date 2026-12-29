@@ -284,7 +284,7 @@ describe("Lit Field Guide card core rendering, calculator sync, and Setup Adviso
     );
     assert.ok(
       mustEl(root.querySelector("[data-search-count]"), "search count").textContent?.includes(
-        "/ 80",
+        "/ 103",
       ),
     );
 
@@ -1288,7 +1288,7 @@ test("Field Guide lazy-loads tab chunks with skeleton, isolates chunk errors wit
     await waitForTabReady(card);
     assert.equal(chaptersCalls, 2);
     assert.equal(Boolean(root.querySelector(".fg-tab-error")), false);
-    assert.equal(root.querySelectorAll(".chapter-row").length, 11);
+    assert.equal(root.querySelectorAll(".chapter-row").length, 16);
 
     // 3. Symptom -> AI Check handoff loads deferred ai_check chunk and focuses #in-ai-focus
     mustEl<HTMLButtonElement>(root.getElementById("tab-diagnostics"), "#tab-diagnostics").click();

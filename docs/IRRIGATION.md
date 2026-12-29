@@ -5,8 +5,8 @@ more **Irrigation Zone** subentries to a growbox (`1..N` zones per tent).
 
 For substrate selection, pot sizing, watering technique, and nutrient/pH/EC
 fundamentals, see the Field Guide chapters
-[04 — Substrates & Root Zone](./guide/en/04-substrates-and-root-zone.md) and
-[05 — Nutrients, pH & EC](./guide/en/05-nutrients-ph-and-ec.md).
+[05 — Substrates & Root Zone](./guide/en/05-substrates-and-root-zone.md) and
+[06 — Nutrients, pH & EC](./guide/en/06-nutrients-ph-and-ec.md).
 
 ## Substrate Presets
 
@@ -38,9 +38,9 @@ watchdog thresholds are enforced directly by the selected substrate preset.*
   Ca/Mg-buffered coco.
 - **Evidence-based dryback steering:** Controlled late-flower drought stress
   (down to `−1.5 MPa` leaf water potential in week `7`) increased major
-  cannabinoid concentrations (`+12–13%`) without yield loss in one controlled
+  active-compound concentrations (`+12–13%`) without yield loss in one controlled
   trial (Caplan et al., 2019), whereas newer indoor trials show that **moderate,
-  repeatable drybacks** save water while preserving flower and cannabinoid
+  repeatable drybacks** save water while preserving flower and active-compound
   yields — while severe drought down to visible wilting impairs photosynthesis
   and delivers no agronomic gain (Massuela et al., 2026). Aim for moderate
   drybacks rather than wilting stress.
@@ -212,7 +212,7 @@ conditions, see
   Technology, 82(3), 241–245.
   DOI: [10.1016/S0960-8524(01)00189-4](https://doi.org/10.1016/S0960-8524%2801%2900189-4).
 - Caplan, D., Dixon, M., & Zheng, Y. (2019). *Increasing Inflorescence Dry
-  Weight and Cannabinoid Content in Medical Ca…is Using Controlled Drought
+  Weight and Ca…oid Content in Medical Ca…is Using Controlled Drought
   Stress*. HortScience, 54(5), 964–969.
   DOI: [10.21273/hortsci13510-18](https://doi.org/10.21273/hortsci13510-18).
 - Massuela, D. C., Munz, S., Hartung, J., Pieters, A., Asch, F., &

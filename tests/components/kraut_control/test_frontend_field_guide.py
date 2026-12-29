@@ -83,7 +83,7 @@ def _assert_strict_json(payload: object) -> None:
 def test_lookup_tables_are_immutable_and_complete() -> None:
     """Lookup tables use ``MappingProxyType`` and cover every chapter and growth phase."""
     assert isinstance(CHAPTERS, tuple)
-    assert len(CHAPTERS) == 11
+    assert len(CHAPTERS) == 16
     assert isinstance(_CHAPTER_MAP, MappingProxyType)
     assert isinstance(_PHASE_CHAPTER, MappingProxyType)
 

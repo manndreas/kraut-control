@@ -58,21 +58,26 @@ test("SVG helpers render valid markup for all zones and all 27 symptoms", () => 
   }
 });
 
-test("Generated handbook SVG diagrams exist for all chapters 00-10", () => {
+test("Generated handbook SVG diagrams exist for all chapters 00-15", () => {
   const guideDir = path.resolve(import.meta.dirname, "../../docs/images/guide");
   const expectedFiles = [
     "ch00-tent-airflow-setup.svg",
     "ch01-lifecycle-photoperiod.svg",
-    "ch02-ppfd-dli-distance.svg",
-    "ch03-vpd-coupled-climate.svg",
-    "ch04-substrate-dryback-curves.svg",
-    "ch05-ph-nutrient-availability.svg",
+    "ch02-propagation-clones-breeding.svg",
+    "ch03-ppfd-dli-distance.svg",
+    "ch04-vpd-coupled-climate.svg",
+    "ch05-substrate-dryback-curves.svg",
+    "ch06-ph-nutrient-availability.svg",
     "nutrient-deficiencies-overview.svg",
-    "ch06-canopy-training-methods.svg",
+    "ch07-canopy-training-methods.svg",
     "diagnostics-patterns-overview.svg",
-    "ch08-trichomes-and-6060-drying.svg",
-    "ch09-evidence-hierarchy.svg",
-    "ch10-priority-stack-and-dewpoint.svg",
+    "ch09-trichomes-and-6060-drying.svg",
+    "ch10-terpenes-aroma-volatility.svg",
+    "ch11-solventless-processing-edibles.svg",
+    "ch12-ecs-actives-and-onset.svg",
+    "ch13-history-domestication-timeline.svg",
+    "ch14-evidence-hierarchy.svg",
+    "ch15-priority-stack-and-dewpoint.svg",
   ];
   for (const name of expectedFiles) {
     const content = fs.readFileSync(path.join(guideDir, name), "utf8");
@@ -399,18 +404,18 @@ test("Handbook SVGs stay in sync with FALLBACK_PHASES/SUBSTRATES and DLI clipPat
   assert.ok(ch01.includes("VPD 1.2–1.4"), "ch01 Early Flower VPD must match FALLBACK_PHASES");
   assert.ok(ch01.includes("RH 55–60%"), "ch01 Drying RH must match FALLBACK_PHASES");
 
-  const ch04 = fs.readFileSync(path.join(guideDir, "ch04-substrate-dryback-curves.svg"), "utf8");
+  const ch05 = fs.readFileSync(path.join(guideDir, "ch05-substrate-dryback-curves.svg"), "utf8");
   assert.ok(
-    ch04.includes("50–68% veg / 35–62% flw"),
-    "ch04 Coco VWC must match SUBSTRATE_PROFILES",
+    ch05.includes("50–68% veg / 35–62% flw"),
+    "ch05 Coco VWC must match SUBSTRATE_PROFILES",
   );
   assert.ok(
-    ch04.includes("48–60% veg / 45–56% flw"),
-    "ch04 Living Soil VWC must match SUBSTRATE_PROFILES",
+    ch05.includes("48–60% veg / 45–56% flw"),
+    "ch05 Living Soil VWC must match SUBSTRATE_PROFILES",
   );
 
-  const ch05 = fs.readFileSync(path.join(guideDir, "ch05-ph-nutrient-availability.svg"), "utf8");
-  assert.ok(ch05.includes("Coco / Hydro (5.6–6.2)"), "ch05 Coco pH must match FALLBACK_SUBSTRATES");
+  const ch06 = fs.readFileSync(path.join(guideDir, "ch06-ph-nutrient-availability.svg"), "utf8");
+  assert.ok(ch06.includes("Coco / Hydro (5.6–6.2)"), "ch06 Coco pH must match FALLBACK_SUBSTRATES");
 
   // clipPath IDs must be unique across multiple DLI charts in one DOM
   const dli1 = renderDliChartSvg({ dli: 30 });

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 422" width="840" height="422" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Propagation, Clones &amp; Breeding Basics (Ch. 02)">
+  
+  <rect x="0.75" y="0.75" width="838.5" height="420.5" rx="14" fill="#ffffff" stroke="#c7d8ca" stroke-width="1.5"/>
+  <path d="M14 1.5 H826 Q838.5 1.5 838.5 14 V60 H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="#eef5f0"/>
+  <line x1="1.5" y1="60" x2="838.5" y2="60" stroke="#dce7de" stroke-width="1"/>
+  <text x="20" y="27" font-size="16" font-weight="700" fill="#1a2d1f">Propagation, Clones &amp; Breeding Basics (Ch. 02)</text>
+  <text x="20" y="46" font-size="11.5" fill="#4d6352">Controlled rooting timeline, HLVd blade hygiene, and what F1, F2, IBL, S1, and BX mean in practice.</text>
+
+  <!-- Left Panel: Clone Microclimate & Rooting Timeline -->
+  <rect x="20" y="76" width="402" height="308" rx="10" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="221" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Clone Rooting Timeline &amp; Microclimate</text>
+  
+  <rect x="34" y="114" width="374" height="44" rx="8" fill="#ffffff" stroke="#dce7de" stroke-width="1"/>
+  <rect x="44" y="124" width="72" height="24" rx="6" fill="#def2f1" stroke="#1a807d" stroke-width="1.1"/>
+  <text x="80" y="139.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1a807d">Days 1–4</text>
+  <text x="126" y="132.5" font-size="10" font-weight="700" fill="#1a2d1f">Closed Humidity Dome</text>
+  <text x="126" y="147.5" font-size="8.6" fill="#4d6352">24–25 °C · 75–85% RH · 100–180 µmol/m²/s (6.5–12 DLI)</text>
+  <rect x="34" y="166" width="374" height="44" rx="8" fill="#ffffff" stroke="#dce7de" stroke-width="1"/>
+  <rect x="44" y="176" width="72" height="24" rx="6" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.1"/>
+  <text x="80" y="191.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#2274b5">Days 5–9</text>
+  <text x="126" y="184.5" font-size="10" font-weight="700" fill="#1a2d1f">Gradual Venting &amp; Daily Wipe</text>
+  <text x="126" y="199.5" font-size="8.6" fill="#4d6352">Crack vents to stimulate root pull · wipe lid moisture</text>
+  <rect x="34" y="218" width="374" height="44" rx="8" fill="#ffffff" stroke="#dce7de" stroke-width="1"/>
+  <rect x="44" y="228" width="72" height="24" rx="6" fill="#dff0e4" stroke="#257a40" stroke-width="1.1"/>
+  <text x="80" y="243.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#257a40">Days 10–14</text>
+  <text x="126" y="236.5" font-size="10" font-weight="700" fill="#1a2d1f">White Roots → Harden Off</text>
+  <text x="126" y="251.5" font-size="8.6" fill="#4d6352">Remove dome · 1–2 d veg acclimation · transplant</text>
+
+  <rect x="34" y="274" width="374" height="98" rx="8" fill="#ffffff" stroke="#dce7de"/>
+  <text x="48" y="292" font-size="11" font-weight="700" fill="#257a40">Evidence-Backed Cloning &amp; Hygiene Rules</text>
+  <text x="48" y="309" font-size="8.8" fill="#4d6352">• Keep 3 intact leaves — clipping cuts rooting 71% → 53% (Caplan et al., 2018)</text>
+  <text x="48" y="324" font-size="8.8" fill="#4d6352">• 0.2% IBA gel beats 0.2% willow extract (2.1× rate · 1.6× root quality)</text>
+  <text x="48" y="339" font-size="8.8" fill="#c23b3b">• Sanitize blades in 0.5–1.0% NaOCl bleach (alcohol fails vs. HLVd)</text>
+  <line x1="48" y1="348" x2="394" y2="348" stroke="#dce7de" stroke-width="1"/>
+  <text x="48" y="362" font-size="8.5" fill="#6d8272">Seeds: dry (4–8%) · dark · 4–8 °C · warm sealed before opening.</text>
+
+  <!-- Right Panel: Breeding Shorthand -->
+  <rect x="438" y="76" width="382" height="308" rx="10" fill="#ffffff" stroke="#dce7de" stroke-width="1.2"/>
+  <text x="629" y="98" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1a2d1f">Breeding Generations &amp; Shorthand</text>
+  
+  <rect x="454" y="114" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="119" width="38" height="22" rx="5" fill="#f5f9f6" stroke="#6d8272" stroke-width="1.1"/>
+  <text x="481" y="133.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#6d8272">P</text>
+  <text x="510" y="133.5" font-size="8.8" fill="#1a2d1f">Parent lines — stable parents yield predictable crosses</text>
+  <rect x="454" y="152" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="157" width="38" height="22" rx="5" fill="#dff0e4" stroke="#257a40" stroke-width="1.1"/>
+  <text x="481" y="171.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#257a40">F1</text>
+  <text x="510" y="171.5" font-size="8.8" fill="#1a2d1f">1st cross (A × B) — uniform + hybrid vigor if P is stable</text>
+  <rect x="454" y="190" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="195" width="38" height="22" rx="5" fill="#fef4de" stroke="#c98212" stroke-width="1.1"/>
+  <text x="481" y="209.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#c98212">F2</text>
+  <text x="510" y="209.5" font-size="8.8" fill="#1a2d1f">F1 × F1 — peak phenotype spread; ideal for pheno-hunting</text>
+  <rect x="454" y="228" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="233" width="38" height="22" rx="5" fill="#def2f1" stroke="#1a807d" stroke-width="1.1"/>
+  <text x="481" y="247.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#1a807d">IBL</text>
+  <text x="510" y="247.5" font-size="8.8" fill="#1a2d1f">Inbred line (≥ F5–F7) — true-breeding seed consistency</text>
+  <rect x="454" y="266" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="271" width="38" height="22" rx="5" fill="#efe8f8" stroke="#6c4899" stroke-width="1.1"/>
+  <text x="481" y="285.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#6c4899">S1</text>
+  <text x="510" y="285.5" font-size="8.8" fill="#1a2d1f">Selfed female (A × A) — all female, yet NOT exact clones</text>
+  <rect x="454" y="304" width="350" height="32" rx="7" fill="#f5f9f6" stroke="#dce7de" stroke-width="1"/>
+  <rect x="462" y="309" width="38" height="22" rx="5" fill="#e1f0fb" stroke="#2274b5" stroke-width="1.1"/>
+  <text x="481" y="323.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#2274b5">BX</text>
+  <text x="510" y="323.5" font-size="8.8" fill="#1a2d1f">Backcross to parent — reinforces target mother genetics</text>
+  <text x="629" y="357" text-anchor="middle" font-size="8.8" fill="#4d6352">Feminized seeds (3 mM STS) reverse XX females to produce X-only pollen.</text>
+  <text x="629" y="371" text-anchor="middle" font-size="8.8" fill="#c23b3b">Never consume silver-treated plants — reserve strictly for seeds.</text>
+  
+  <text x="20" y="408" font-size="10" fill="#6d8272">KrautControl Field Guide · Open botanical &amp; physics reference (100% local deterministic targets).</text>
+</svg>

@@ -149,7 +149,7 @@ make screenshots     # regenerate README light/dark screenshots using .venv-scre
   --phase late_flower --hours 48`).
 - **Handbook & Architecture SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
   Renders the static handbook overview sheets in
-  [docs/images/guide/](../images/guide) (chapters `00–10`) from
+  [docs/images/guide/](../images/guide) (chapters `00–11`) from
   `frontend/src/cards/field_guide/svgs.ts` as well as the light/dark README
   architecture diagrams (`docs/images/how-it-works-{light,dark}.svg`). CI
   verifies that all generated SVGs stay in sync.

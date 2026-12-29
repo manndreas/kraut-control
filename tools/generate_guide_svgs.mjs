@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generate unified Light/Dark-safe botanical & scientific SVG diagrams under
- * docs/images/guide/ for all handbook chapters (Ch. 00–10).
+ * docs/images/guide/ for all handbook chapters (Ch. 00–15).
  *
  * Pulls symptom art, psychrometrics, and phase/substrate targets directly from
  * frontend/src/cards/field_guide/ (Single Source of Truth).
@@ -114,19 +114,36 @@ function drawAxes({ x, yTop, yBottom, width, strokeWidth = 1.3 }) {
   );
 }
 
-function wrapDiagram({ width, contentBottom, title, subtitle, footer, body, defs = "" }) {
+function wrapDiagram({
+  width,
+  contentBottom,
+  title,
+  subtitle,
+  footer,
+  body,
+  defs = "",
+  badge = "",
+}) {
   const totalHeight = contentBottom + LAYOUT.footerGap + LAYOUT.footerPadBottom;
   const footerY = totalHeight - LAYOUT.footerPadBottom;
   const foot =
     footer ||
     "KrautControl Field Guide · Open botanical & physics reference (100% local deterministic targets).";
+  const badgeMarkup = badge
+    ? (() => {
+        const bw = Math.max(96, Math.round(badge.length * 6.4 + 22));
+        const bx = width - LAYOUT.padX - bw;
+        return `\n  <rect x="${bx}" y="17" width="${bw}" height="24" rx="12" fill="${C.greenSoft}" stroke="${C.border}" stroke-width="1.1"/>
+  <text x="${bx + bw / 2}" y="32.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="${C.green}">${escXml(badge)}</text>`;
+      })()
+    : "";
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${totalHeight}" width="${width}" height="${totalHeight}" font-family="${FONT}" role="img" aria-label="${escXml(title)}">
   ${defs ? `<defs>${defs}</defs>` : ""}
   <rect x="0.75" y="0.75" width="${width - 1.5}" height="${totalHeight - 1.5}" rx="14" fill="${C.bg}" stroke="${C.border}" stroke-width="1.5"/>
   <path d="M14 1.5 H${width - 14} Q${width - 1.5} 1.5 ${width - 1.5} 14 V${LAYOUT.headerH} H1.5 V14 Q1.5 1.5 14 1.5 Z" fill="${C.header}"/>
   <line x1="1.5" y1="${LAYOUT.headerH}" x2="${width - 1.5}" y2="${LAYOUT.headerH}" stroke="${C.borderSoft}" stroke-width="1"/>
   <text x="${LAYOUT.padX}" y="27" font-size="${TYPE.title}" font-weight="700" fill="${C.ink}">${escXml(title)}</text>
-  <text x="${LAYOUT.padX}" y="46" font-size="${TYPE.subtitle}" fill="${C.muted}">${escXml(subtitle)}</text>
+  <text x="${LAYOUT.padX}" y="46" font-size="${TYPE.subtitle}" fill="${C.muted}">${escXml(subtitle)}</text>${badgeMarkup}
 ${body}
   <text x="${LAYOUT.padX}" y="${footerY}" font-size="${TYPE.footer}" fill="${C.subtle}">${escXml(foot)}</text>
 </svg>
@@ -160,6 +177,41 @@ function iconWarn(cx, cy, color = C.amber) {
   </g>`;
 }
 
+/** Crisp 3-blade rotor icon for oscillating clip fans and inline EC blowers. */
+function iconFanRotor(
+  cx,
+  cy,
+  r = 12,
+  { fill = C.tealSoft, stroke = C.teal, blades = C.teal } = {},
+) {
+  const b = (r * 0.72).toFixed(1);
+  const c1 = (r * 0.56).toFixed(1);
+  const c2 = (r * 0.24).toFixed(1);
+  const blade = `<path d="M0 0 C${c2} -${c1} ${c1} -${b} 0 -${b} C-${c2} -${c1} -${c2} -${c2} 0 0 Z" fill="${blades}"/>`;
+  return `<g transform="translate(${cx}, ${cy})">
+    <circle cx="0" cy="0" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
+    <circle cx="0" cy="0" r="${(r * 0.82).toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="0.6" stroke-dasharray="2 1.8" opacity="0.55"/>
+    ${blade}
+    <g transform="rotate(120)">${blade}</g>
+    <g transform="rotate(240)">${blade}</g>
+    <circle cx="0" cy="0" r="${(r * 0.19).toFixed(1)}" fill="#ffffff" stroke="${stroke}" stroke-width="1.1"/>
+  </g>`;
+}
+
+/** Crisp water-drop / humidity mini-icon. */
+function iconDrop(cx, cy, r = 4.6, color = C.blue) {
+  return `<path d="M${cx} ${(cy - r * 1.35).toFixed(1)} C${(cx + r * 0.95).toFixed(1)} ${(cy - r * 0.1).toFixed(1)} ${(cx + r * 0.95).toFixed(1)} ${(cy + r * 0.95).toFixed(1)} ${cx} ${(cy + r * 0.95).toFixed(1)} C${(cx - r * 0.95).toFixed(1)} ${(cy + r * 0.95).toFixed(1)} ${(cx - r * 0.95).toFixed(1)} ${(cy - r * 0.1).toFixed(1)} ${cx} ${(cy - r * 1.35).toFixed(1)} Z" fill="${color}"/>`;
+}
+
+/** Crisp thermometer mini-icon. */
+function iconThermo(cx, cy, color = C.blue) {
+  return `<g transform="translate(${cx}, ${cy})">
+    <path d="M-1.8 -5.5 A1.8 1.8 0 0 1 1.8 -5.5 V1.2 A3.2 3.2 0 1 1 -1.8 1.2 Z" fill="none" stroke="${color}" stroke-width="1.25"/>
+    <circle cx="0" cy="3.6" r="1.7" fill="${color}"/>
+    <line x1="0" y1="-2.2" x2="0" y2="3.2" stroke="${color}" stroke-width="1.25" stroke-linecap="round"/>
+  </g>`;
+}
+
 function miniSugarLeaf(cx, cy, len, w, rot, fill, stroke) {
   const d = [
     "M0 0",
@@ -179,7 +231,7 @@ function miniSugarLeaf(cx, cy, len, w, rot, fill, stroke) {
 
 /**
  * Calm, closed 6-bract nested botanical kraut cola (Variant 1: Nested Bract Cone)
- * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 06).
+ * for chapter diagrams (Ch. 00, Ch. 01 & Ch. 07).
  */
 function miniColaCluster(cx, cy, scale = 1, tone = "green") {
   const palettes = {
@@ -290,7 +342,7 @@ function extractInner(svgMarkup) {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 05 & Ch. 07 Overview Posters (Single Source of Truth from svgs.ts)     *
+ * Ch. 06 & Ch. 08 Overview Posters (Single Source of Truth from svgs.ts)     *
  * -------------------------------------------------------------------------- */
 
 function buildSymptomSheet({ title, subtitle, cols, items }) {
@@ -337,136 +389,278 @@ function buildSymptomSheet({ title, subtitle, cols, items }) {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 00 — Tent Architecture & Coupled Lung-Room Airflow                     *
+ * Ch. 00 — Tent Architecture, Coupled Airflow & Vertical Height Budget       *
  * -------------------------------------------------------------------------- */
 
 function buildCh00TentAirflow() {
   const defs = `
-    ${arrowMarker("arr-b", C.blue)}
-    ${arrowMarker("arr-t", C.teal, { size: 6 })}
-    ${arrowMarker("arr-o", C.orange)}
+    ${arrowMarker("arr-b", C.blue, { size: 6.5 })}
+    ${arrowMarker("arr-t", C.teal, { size: 5.8 })}
+    ${arrowMarker("arr-o", C.orange, { size: 6.5 })}
+    <linearGradient id="tent-wall" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#eaf1ec"/>
+      <stop offset="10%" stop-color="#f8fbf9"/>
+      <stop offset="90%" stop-color="#f8fbf9"/>
+      <stop offset="100%" stop-color="#eaf1ec"/>
+    </linearGradient>
     <linearGradient id="led-beam" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#f7d154" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#f7d154" stop-opacity="0.02"/>
+      <stop offset="0%" stop-color="#f6cc44" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#f6cc44" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#f6cc44" stop-opacity="0.01"/>
     </linearGradient>
     <linearGradient id="pot-grad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#785b45"/>
-      <stop offset="100%" stop-color="#523d2d"/>
+      <stop offset="0%" stop-color="#6e533e"/>
+      <stop offset="100%" stop-color="#473426"/>
     </linearGradient>
+    <linearGradient id="akf-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#58665e"/>
+      <stop offset="45%" stop-color="#3f4d45"/>
+      <stop offset="100%" stop-color="#2c3831"/>
+    </linearGradient>
+    <pattern id="akf-mesh" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.05" fill="#d9e4dd" opacity="0.28"/>
+    </pattern>
   `;
 
-  const principles = [
-    ["1.", "Bottom intake → top filter", "follows natural warm air rise"],
-    ["2.", "Gentle oscillating airflow", "breaks humid leaf micro-layer"],
-    ["3.", "Shaded canopy sensor", "no direct LED radiation bias"],
-    ["4.", "Carbon cap ≤ 68% RH", "preserves activated carbon"],
-    ["5.", "Floor leak sensor (P0)", "instant pump cutoff on spill"],
-  ]
-    .map(([num, head, desc], i) => {
-      const y = 216 + i * 38;
+  // Height budget bands aligned 1:1 with the 180 cm tent cutaway (y = 108..404)
+  const heightBands = [
+    { y1: 108, y2: 154, cm: "~25 cm", label: "Filter & duct", color: "#526358", bg: "#eef2ef" },
+    { y1: 154, y2: 190, cm: "~15 cm", label: "LED fixture", color: C.amber, bg: "#fef8ea" },
+    { y1: 190, y2: 244, cm: "30–40 cm", label: "Safe LED gap", color: C.orange, bg: "#fdf1e8" },
+    {
+      y1: 244,
+      y2: 348,
+      cm: "~75 cm",
+      label: "Usable plant",
+      sub: "1.5–2.5× stretch",
+      color: C.green,
+      bg: C.greenSoft,
+      highlight: true,
+    },
+    { y1: 348, y2: 404, cm: "~30 cm", label: "Pot & tray", color: "#73543d", bg: "#f4ede7" },
+  ];
+
+  const rulerX = 556;
+  const rulerW = 100;
+  const heightRulerMarkup = heightBands
+    .map((b) => {
+      const midY = (b.y1 + b.y2) / 2;
+      const h = b.y2 - b.y1;
+      const guideLine = `<line x1="546" y1="${b.y1}" x2="${rulerX}" y2="${b.y1}" stroke="${C.border}" stroke-width="0.9" stroke-dasharray="2.5 2"/>`;
+      const textBlock = b.highlight
+        ? `<text x="${rulerX + 12}" y="${midY - 8}" font-size="12" font-weight="800" fill="${b.color}">${escXml(b.cm)}</text>
+           <text x="${rulerX + 12}" y="${midY + 7}" font-size="10.2" font-weight="700" fill="${C.ink}">${escXml(b.label)}</text>
+           <text x="${rulerX + 12}" y="${midY + 21}" font-size="9.2" fill="${C.muted}">${escXml(b.sub)}</text>`
+        : `<text x="${rulerX + 12}" y="${midY - 1.5}" font-size="10.5" font-weight="700" fill="${b.color}">${escXml(b.cm)}</text>
+           <text x="${rulerX + 12}" y="${midY + 11.5}" font-size="9.5" fill="${C.muted}">${escXml(b.label)}</text>`;
       return `
-  <text x="638" y="${y}" font-size="10.5" font-weight="700" fill="${C.ink}">${num}</text>
-  <text x="653" y="${y}" font-size="10.5" font-weight="600" fill="${C.ink}">${escXml(head)}</text>
-  <text x="653" y="${y + 14}" font-size="${TYPE.small}" fill="${C.subtle}">${escXml(desc)}</text>`;
+  ${guideLine}
+  <rect x="${rulerX}" y="${b.y1 + 1.5}" width="${rulerW}" height="${h - 3}" rx="5" fill="${b.bg}" stroke="${b.highlight ? C.green : C.borderSoft}" stroke-width="${b.highlight ? 1.3 : 0.9}"/>
+  <rect x="${rulerX}" y="${b.y1 + 1.5}" width="4.5" height="${h - 3}" rx="2" fill="${b.color}"/>
+  ${textBlock}`;
     })
     .join("");
 
+  // LED diode accents along bar bottom (warm white + 660 nm red dots)
+  const ledDots = Array.from({ length: 13 }, (_, i) => {
+    const dx = 286 + i * 17;
+    const isRed = i % 3 === 1;
+    return `<circle cx="${dx}" cy="189.2" r="${isRed ? 1.6 : 1.35}" fill="${isRed ? "#e0483e" : "#ffe27a"}"/>`;
+  }).join("");
+
+  // Flexible exhaust duct ribs from top tent port (x=496,y=108) over ruler to exhaust card (x=674,y=84)
+  const ductRibs = [518, 536, 554, 572, 590, 608, 626, 644]
+    .map(
+      (rx) =>
+        `<line x1="${rx}" y1="78.5" x2="${rx}" y2="89.5" stroke="#b84d14" stroke-width="1" opacity="0.45"/>`,
+    )
+    .join("");
+
   const body = `
-  <!-- Lung Room Left -->
-  <rect x="20" y="76" width="196" height="318" rx="12" fill="${C.blueSoft}" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
-  <text x="118" y="99" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.blue}">Lung Room (Intake)</text>
-  <text x="118" y="116" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">T_room · RH_room · AH (g/m³)</text>
+  <!-- ==================== ZONE 1: LUNG ROOM (LEFT) ==================== -->
+  <rect x="20" y="74" width="178" height="356" rx="12" fill="${C.blueSoft}" stroke="#9ec5e3" stroke-width="1.4" stroke-dasharray="5 3"/>
+  <text x="109" y="97" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.blue}">Lung Room</text>
+  <text x="109" y="113" text-anchor="middle" font-size="9.8" fill="${C.muted}">Supplies all intake air</text>
 
-  <rect x="34" y="132" width="168" height="60" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="152" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Dehumidifier / HRV</text>
-  <text x="118" y="168" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">RH ≤ 62% mold ceiling</text>
-  <text x="118" y="183" text-anchor="middle" font-size="${TYPE.body}" fill="${C.blue}">Pre-conditions intake air</text>
+  <!-- Card 1: Baseline Climate -->
+  <rect x="31" y="126" width="156" height="72" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  ${iconThermo(45, 145, C.blue)}
+  <text x="56" y="148" font-size="10.8" font-weight="700" fill="${C.ink}">Room Climate</text>
+  <text x="41" y="167" font-size="9.8" fill="${C.muted}">19–23 °C · 45–55% RH</text>
+  <text x="41" y="184" font-size="9.6" font-weight="600" fill="${C.blue}">Dehumidifier ≤ 62% RH</text>
 
-  <rect x="34" y="204" width="168" height="48" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
-  <text x="118" y="224" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Room Sensor + Window</text>
-  <text x="118" y="240" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">ΔAH = AH_tent − AH_room</text>
+  <!-- Card 2: Room Sensor -->
+  <rect x="31" y="210" width="156" height="68" rx="8" fill="#ffffff" stroke="#b5d3eb" stroke-width="1.1"/>
+  ${iconDrop(45, 229, 4.3, C.teal)}
+  <text x="56" y="232" font-size="10.8" font-weight="700" fill="${C.ink}">Room Sensor</text>
+  <text x="41" y="250" font-size="9.8" fill="${C.muted}">Measures intake T &amp; RH</text>
+  <text x="41" y="266" font-size="9.5" fill="${C.subtle}">Guides exhaust &amp; venting</text>
 
-  <rect x="34" y="264" width="168" height="60" rx="8" fill="#ffffff" stroke="#9ec5e3" stroke-width="1.1"/>
-  <text x="118" y="284" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.blue}">Passive Intake</text>
-  <text x="118" y="300" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">Light-trapped bottom vent</text>
-  <text x="118" y="315" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">Negative pressure (−ΔP)</text>
+  <!-- Card 3: Passive Intake Info -->
+  <rect x="31" y="290" width="156" height="60" rx="8" fill="#ffffff" stroke="#9ec5e3" stroke-width="1.2"/>
+  <text x="109" y="311" text-anchor="middle" font-size="10.8" font-weight="700" fill="${C.blue}">Passive Intake</text>
+  <text x="109" y="328" text-anchor="middle" font-size="9.6" fill="${C.muted}">Light-trapped bottom vent</text>
+  <text x="109" y="342" text-anchor="middle" font-size="9.3" fill="${C.subtle}">1.5–2× exhaust duct area</text>
 
-  <!-- Growbox Cross-Section Center -->
-  <rect x="248" y="76" width="328" height="318" rx="10" fill="#fafcfa" stroke="#2d4433" stroke-width="2.4"/>
-  <text x="412" y="97" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Growbox (Negative Pressure)</text>
+  <!-- Cool Intake Air Label & Blue Arrow -->
+  <text x="109" y="399" text-anchor="middle" font-size="10" font-weight="700" fill="${C.blue}">Cool intake air</text>
+  <text x="109" y="414" text-anchor="middle" font-size="9.2" fill="${C.muted}">Pulled in by exhaust (−ΔP)</text>
 
-  <!-- Passive Intake Arrow cleanly at bottom vent below text -->
-  <rect x="243" y="347" width="10" height="22" rx="2" fill="#e1f0fb" stroke="${C.blue}" stroke-width="1.2"/>
-  <path d="M192 358 H292" stroke="${C.blue}" stroke-width="2.6" fill="none" marker-end="url(#arr-b)"/>
+  <!-- ==================== ZONE 2: GROWBOX CUTAWAY (CENTER) ==================== -->
+  <text x="234" y="100" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.ink}">Growbox Cutaway</text>
+  <text x="348" y="100" font-size="10" font-weight="600" fill="${C.blue}">(Negative Pressure)</text>
 
-  <!-- Top Carbon Filter + Inline EC Fan -->
-  <rect x="266" y="104" width="104" height="34" rx="8" fill="#3f4d45" stroke="#243029" stroke-width="1.3"/>
-  <text x="318" y="125" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="#ffffff">Carbon Filter</text>
-  <rect x="384" y="102" width="92" height="38" rx="8" fill="${C.greenSoft}" stroke="${C.green}" stroke-width="1.4"/>
-  <text x="430" y="119" text-anchor="middle" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">EC Exhaust</text>
-  <text x="430" y="133" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">25–100% PWM</text>
-  <line x1="370" y1="121" x2="383" y2="121" stroke="#2d4433" stroke-width="3"/>
+  <!-- Tent Outer Shell + Reflective Mylar Interior + Frame Poles -->
+  <rect x="232" y="108" width="314" height="298" rx="9" fill="url(#tent-wall)" stroke="#243829" stroke-width="2.5"/>
+  <rect x="237" y="113" width="304" height="288" rx="6" fill="none" stroke="#c8d8cd" stroke-width="1"/>
+  <circle cx="239" cy="115" r="2.6" fill="#5b6e61"/>
+  <circle cx="539" cy="115" r="2.6" fill="#5b6e61"/>
+  <circle cx="239" cy="399" r="2.6" fill="#5b6e61"/>
+  <circle cx="539" cy="399" r="2.6" fill="#5b6e61"/>
 
-  <!-- Exhaust Duct Out Right -->
-  <path d="M476 121 H614" stroke="${C.orange}" stroke-width="2.8" fill="none" marker-end="url(#arr-o)"/>
-  <rect x="624" y="76" width="196" height="76" rx="10" fill="${C.amberSoft}" stroke="#e3b768" stroke-width="1.3"/>
-  <text x="722" y="101" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.orange}">Warm / Humid Exhaust</text>
-  <text x="722" y="120" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">Vented outside or to</text>
-  <text x="722" y="135" text-anchor="middle" font-size="${TYPE.body}" fill="${C.muted}">filtered room extraction</text>
+  <!-- LED Hanger Ropes anchored to top frame pole (rendered behind filter/duct) -->
+  <line x1="280" y1="110" x2="280" y2="178" stroke="#6c7d71" stroke-width="1.3" stroke-dasharray="3 2"/>
+  <line x1="494" y1="110" x2="494" y2="178" stroke="#6c7d71" stroke-width="1.3" stroke-dasharray="3 2"/>
 
-  <!-- LED Light Bar + Cone -->
-  <polygon points="311,180 513,180 551,296 273,296" fill="url(#led-beam)"/>
-  <rect x="307" y="168" width="210" height="12" rx="4" fill="#3a454d" stroke="#1e272e" stroke-width="1.2"/>
-  <rect x="317" y="177" width="190" height="3" rx="1" fill="#f5c43d"/>
-  <rect x="309" y="149" width="206" height="15" rx="4" fill="#fafcfa" opacity="0.92"/>
-  <text x="412" y="160" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.amber}">Dimmable LED · 30–50 cm · PPFD / DLI</text>
+  <!-- TOP LAYER: Carbon Filter + Collar + Inline EC Fan -->
+  <line x1="270" y1="110" x2="270" y2="120" stroke="#5b6e61" stroke-width="1.6"/>
+  <line x1="336" y1="110" x2="336" y2="120" stroke="#5b6e61" stroke-width="1.6"/>
+  <rect x="248" y="120" width="108" height="32" rx="7" fill="url(#akf-grad)" stroke="#1e2922" stroke-width="1.3"/>
+  <rect x="256" y="122" width="92" height="28" rx="4" fill="url(#akf-mesh)"/>
+  <rect x="248" y="120" width="8" height="32" rx="3" fill="#707f76" stroke="#1e2922" stroke-width="1"/>
+  <rect x="348" y="120" width="8" height="32" rx="3" fill="#707f76" stroke="#1e2922" stroke-width="1"/>
+  <text x="302" y="134" text-anchor="middle" font-size="10.2" font-weight="700" fill="#ffffff">Carbon Filter</text>
+  <text x="302" y="146" text-anchor="middle" font-size="8.8" fill="#d9ece0">Keep ≤ 68% RH</text>
 
-  <!-- Upward Thermal/Moisture Convection Arrows routed cleanly around LED bar -->
-  <path d="M289 226 Q280 186 291 148" stroke="${C.orange}" stroke-width="1.8" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
-  <path d="M538 198 Q549 162 484 136" stroke="${C.orange}" stroke-width="1.8" stroke-dasharray="3 2.5" fill="none" marker-end="url(#arr-o)"/>
+  <!-- Sealed duct clamp -->
+  <rect x="356" y="128" width="13" height="16" rx="2" fill="#88998e" stroke="#243829" stroke-width="1.1"/>
+  <line x1="362.5" y1="128" x2="362.5" y2="144" stroke="#243829" stroke-width="1"/>
 
-  <!-- Botanical Canopy Plant + Tapered Pot -->
-  <path d="M343 336 L351 384 Q352 386 355 386 H469 Q472 386 473 384 L481 336 Z" fill="url(#pot-grad)" stroke="#3d2c20" stroke-width="1.4" stroke-linejoin="round"/>
-  <rect x="339" y="332" width="146" height="6" rx="2.5" fill="#82634b" stroke="#3d2c20" stroke-width="1.2"/>
-  <text x="412" y="366" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f7f1eb">Root Zone · VWC / Drip</text>
+  <!-- Inline EC Exhaust Fan -->
+  <path d="M369 129 L379 119 H452 L462 129 V143 L452 153 H379 L369 143 Z" fill="${C.greenSoft}" stroke="${C.green}" stroke-width="1.4" stroke-linejoin="round"/>
+  ${iconFanRotor(385, 136, 9.2, { fill: "#ffffff", stroke: C.green, blades: C.green })}
+  <text x="426" y="133" text-anchor="middle" font-size="10.2" font-weight="700" fill="${C.green}">EC Exhaust</text>
+  <text x="426" y="145.5" text-anchor="middle" font-size="8.6" fill="${C.muted}">25–50% quiet</text>
 
-  <!-- Main stem, branches & lower fan-leaf petioles -->
-  <path d="M412 332 V254 M412 314 L369 282 M412 314 L455 282 M412 296 L389 270 M412 296 L435 270" stroke="#225c2b" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M412 322 Q393 316 373 306 M412 322 Q431 316 451 306" stroke="#225c2b" stroke-width="1.9" stroke-linecap="round" fill="none"/>
-  ${miniFanLeaf(371, 304, 0.95, -34, "#398a47")}
-  ${miniFanLeaf(453, 304, 0.95, 34, "#398a47")}
-  ${miniFanLeaf(412, 292, 1.02, 0, "#439951")}
-  ${miniColaCluster(367, 277, 0.88)}
-  ${miniColaCluster(457, 277, 0.88)}
-  ${miniColaCluster(389, 261, 0.82)}
-  ${miniColaCluster(435, 261, 0.82)}
-  ${miniColaCluster(412, 247, 1.0)}
+  <!-- Overhead Flex Exhaust Duct -->
+  <path d="M462 136 H486 Q496 136 496 126 V94 Q496 84 506 84 H660" fill="none" stroke="${C.amberSoft}" stroke-width="11" stroke-linecap="round"/>
+  <path d="M462 136 H486 Q496 136 496 126 V94 Q496 84 506 84 H660" fill="none" stroke="${C.orange}" stroke-width="11" stroke-linecap="round" opacity="0.18"/>
+  ${ductRibs}
+  <path d="M464 136 H486 Q496 136 496 126 V94 Q496 84 506 84 H662" fill="none" stroke="${C.orange}" stroke-width="2.5" marker-end="url(#arr-o)"/>
+  <rect x="486" y="104" width="20" height="8" rx="2" fill="#e8ddd0" stroke="#7d4a1e" stroke-width="1.1"/>
 
-  <!-- Circulation Fans rendered AFTER plant so both arrowheads stay 100% unobstructed -->
-  <circle cx="274" cy="252" r="13" fill="${C.tealSoft}" stroke="${C.teal}" stroke-width="1.4"/>
-  <text x="274" y="255.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="${C.teal}">FAN</text>
-  <path d="M290 252 Q332 243 370 252" stroke="${C.teal}" stroke-width="1.7" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
+  <!-- LED LAYER: Ratchet Pulleys + Bar LED + PAR Cone -->
+  <circle cx="280" cy="166" r="2.7" fill="#ffffff" stroke="#526358" stroke-width="1.1"/>
+  <circle cx="494" cy="166" r="2.7" fill="#ffffff" stroke="#526358" stroke-width="1.1"/>
+  <polygon points="280,191 496,191 532,326 244,326" fill="url(#led-beam)"/>
 
-  <circle cx="550" cy="308" r="13" fill="${C.tealSoft}" stroke="${C.teal}" stroke-width="1.4"/>
-  <text x="550" y="311.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="${C.teal}">FAN</text>
-  <path d="M534 308 Q506 316 476 309" stroke="${C.teal}" stroke-width="1.7" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
+  <rect x="274" y="178" width="228" height="10" rx="3.5" fill="#323e47" stroke="#1b2329" stroke-width="1.2"/>
+  <rect x="278" y="187" width="220" height="4.5" rx="1.5" fill="#525f69"/>
+  ${ledDots}
+  <rect x="294" y="158" width="186" height="16.5" rx="8.2" fill="#ffffff" stroke="#e5c878" stroke-width="1"/>
+  <text x="387" y="169.5" text-anchor="middle" font-size="9.6" font-weight="700" fill="${C.amber}">Dimmable LED · 30–40 cm gap</text>
 
-  <!-- Shaded Canopy Sensor Badge (cleanly right of canopy) -->
-  <rect x="478" y="206" width="88" height="36" rx="6" fill="#ffffff" stroke="${C.green}" stroke-width="1.3"/>
-  <text x="522" y="222" text-anchor="middle" font-size="${TYPE.body}" font-weight="700" fill="${C.green}">Canopy Sensor</text>
-  <text x="522" y="235" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">Shaded · Leaf VPD</text>
+  <!-- Upward Warm Convection Arrows -->
+  <path d="M273 246 Q264 206 265 162" stroke="${C.orange}" stroke-width="1.9" stroke-dasharray="3.5 2.5" fill="none" marker-end="url(#arr-o)"/>
+  <path d="M521 206 Q532 178 511 156" stroke="${C.orange}" stroke-width="1.9" stroke-dasharray="3.5 2.5" fill="none" marker-end="url(#arr-o)"/>
 
-  <!-- Right Side Safety & Sensor Legend Card -->
-  ${panelCard({ x: 624, y: 166, width: 196, height: 228, stroke: C.border, title: "Key Setup Principles", titleX: 638, titleY: 191, titleAnchor: "" })}
-  ${principles}
+  <!-- Shaded Canopy Sensor with Radiation Shield -->
+  <line x1="494" y1="191" x2="494" y2="213" stroke="#6c7d71" stroke-width="1" stroke-dasharray="2 2"/>
+  <path d="M479 221 Q494 210 509 221 Z" fill="#ffffff" stroke="${C.green}" stroke-width="1.2"/>
+  <rect x="451" y="221" width="86" height="33" rx="6" fill="#ffffff" stroke="${C.green}" stroke-width="1.25"/>
+  <text x="494" y="235" text-anchor="middle" font-size="9.6" font-weight="700" fill="${C.green}">Canopy Sensor</text>
+  <text x="494" y="248" text-anchor="middle" font-size="8.8" fill="${C.muted}">Shaded · Leaf VPD</text>
+
+  <!-- BOTTOM LAYER: Drain Tray + Leak Sensor + Pot -->
+  <path d="M312 387 L317 397 H520 L525 387" fill="#e6f0ec" stroke="#5d786a" stroke-width="1.3" stroke-linejoin="round"/>
+
+  <!-- Leak Sensor in Drain Tray -->
+  <rect x="454" y="370" width="74" height="19" rx="5" fill="${C.redSoft}" stroke="${C.red}" stroke-width="1.2"/>
+  <circle cx="462.5" cy="379.5" r="2.5" fill="${C.red}"/>
+  <text x="469.5" y="382.5" font-size="8.6" font-weight="700" fill="${C.red}">Leak Sensor</text>
+  <line x1="478" y1="389" x2="478" y2="395" stroke="${C.red}" stroke-width="1.3"/>
+  <line x1="496" y1="389" x2="496" y2="395" stroke="${C.red}" stroke-width="1.3"/>
+
+  <!-- Tapered Pot -->
+  <path d="M325 349 L333 394 Q334 396 337 396 H439 Q442 396 443 394 L451 349 Z" fill="url(#pot-grad)" stroke="#38281c" stroke-width="1.4" stroke-linejoin="round"/>
+  <rect x="321" y="344" width="134" height="6.5" rx="2.5" fill="#7d5e47" stroke="#38281c" stroke-width="1.2"/>
+  <text x="388" y="376" text-anchor="middle" font-size="10.5" font-weight="700" fill="#faf4ee">Pot &amp; Root Zone</text>
+
+  <!-- Botanical Canopy Plant (aligned to ~75 cm usable zone y=244..348) -->
+  <path d="M388 344 V266 M388 324 L348 292 M388 324 L428 292 M388 304 L365 278 M388 304 L411 278" stroke="#225c2b" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M388 332 Q370 326 351 317 M388 332 Q406 326 425 317" stroke="#225c2b" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+  ${miniFanLeaf(349, 315, 0.88, -34, "#398a47")}
+  ${miniFanLeaf(427, 315, 0.88, 34, "#398a47")}
+  ${miniFanLeaf(388, 302, 0.94, 0, "#439951")}
+  ${miniColaCluster(346, 287, 0.82)}
+  ${miniColaCluster(430, 287, 0.82)}
+  ${miniColaCluster(365, 271, 0.78)}
+  ${miniColaCluster(411, 271, 0.78)}
+  ${miniColaCluster(388, 258, 0.95)}
+
+  <!-- Oscillating Circulation Fans -->
+  ${iconFanRotor(258, 274, 12.5)}
+  <path d="M249 258 A17 17 0 0 1 267 258" fill="none" stroke="${C.teal}" stroke-width="1.1" stroke-dasharray="2 1.5"/>
+  <path d="M275 274 Q309 264 342 273" stroke="${C.teal}" stroke-width="1.9" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
+
+  ${iconFanRotor(520, 320, 12.5)}
+  <path d="M511 304 A17 17 0 0 1 529 304" fill="none" stroke="${C.teal}" stroke-width="1.1" stroke-dasharray="2 1.5"/>
+  <path d="M503 320 Q478 329 452 321" stroke="${C.teal}" stroke-width="1.9" stroke-dasharray="4 3" fill="none" marker-end="url(#arr-t)"/>
+
+  <!-- Passive Intake Light-Trap S-Baffle & Cool Intake Arrow -->
+  <rect x="218" y="362" width="22" height="28" rx="4" fill="#d9ecfa" stroke="${C.blue}" stroke-width="1.3"/>
+  <path d="M224 364 V375 M233 377 V388" stroke="${C.blue}" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M168 376 H298" stroke="${C.blue}" stroke-width="2.9" fill="none" marker-end="url(#arr-b)"/>
+
+  <!-- ==================== ZONE 2B: VERTICAL HEIGHT BUDGET ==================== -->
+  <text x="${rulerX + rulerW / 2}" y="101" text-anchor="middle" font-size="9.8" font-weight="700" fill="${C.ink}">Height Budget</text>
+  ${heightRulerMarkup}
+  <line x1="546" y1="404" x2="${rulerX}" y2="404" stroke="${C.border}" stroke-width="0.9" stroke-dasharray="2.5 2"/>
+  <rect x="232" y="411" width="424" height="20" rx="6" fill="${C.header}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <text x="444" y="424.5" text-anchor="middle" font-size="9.8" font-weight="700" fill="${C.ink}">180 cm tent → ~75 cm usable plant height  <tspan font-weight="500" fill="${C.muted}">(160 cm tent → ~55 cm)</tspan></text>
+
+  <!-- ==================== ZONE 3: EXHAUST & SIMPLE KEY (RIGHT) ==================== -->
+  <rect x="674" y="74" width="186" height="78" rx="10" fill="${C.amberSoft}" stroke="#e3b768" stroke-width="1.3"/>
+  <text x="767" y="98" text-anchor="middle" font-size="${TYPE.panelTitle}" font-weight="700" fill="${C.orange}">Warm / Humid Exhaust</text>
+  <text x="767" y="118" text-anchor="middle" font-size="10" fill="${C.muted}">Vent outdoors or to HRV</text>
+  <text x="767" y="135" text-anchor="middle" font-size="10" fill="${C.muted}">Route away from intake</text>
+
+  <!-- Combined Airflow & Setup Key (4 crisp, spacious points — zero duplication) -->
+  ${panelCard({ x: 674, y: 164, width: 186, height: 266, stroke: C.border, title: "How It Works", titleX: 688, titleY: 188, titleAnchor: "" })}
+
+  <!-- 1. Cool Intake -->
+  <line x1="688" y1="214" x2="714" y2="214" stroke="${C.blue}" stroke-width="2.6" marker-end="url(#arr-b)"/>
+  <text x="723" y="217" font-size="10.5" font-weight="700" fill="${C.ink}">Cool bottom intake</text>
+  <text x="688" y="233" font-size="9.5" fill="${C.muted}">Light-trapped vent pulls in</text>
+  <text x="688" y="246" font-size="9.5" fill="${C.muted}">fresh room air via −ΔP</text>
+
+  <!-- 2. Gentle Mixing -->
+  <line x1="688" y1="274" x2="714" y2="274" stroke="${C.teal}" stroke-width="2" stroke-dasharray="4 2.5" marker-end="url(#arr-t)"/>
+  <text x="723" y="277" font-size="10.5" font-weight="700" fill="${C.ink}">Gentle air mixing</text>
+  <text x="688" y="293" font-size="9.5" fill="${C.muted}">Oscillating fans break up</text>
+  <text x="688" y="306" font-size="9.5" fill="${C.muted}">humid pockets in canopy</text>
+
+  <!-- 3. Warm Exhaust -->
+  <line x1="688" y1="334" x2="714" y2="334" stroke="${C.orange}" stroke-width="2.4" stroke-dasharray="3.5 2" marker-end="url(#arr-o)"/>
+  <text x="723" y="337" font-size="10.5" font-weight="700" fill="${C.ink}">Warm top exhaust</text>
+  <text x="688" y="353" font-size="9.5" fill="${C.muted}">Warm air rises through</text>
+  <text x="688" y="366" font-size="9.5" fill="${C.muted}">carbon filter (≤ 68% RH)</text>
+
+  <!-- 4. Sensors & Safety -->
+  <circle cx="696" cy="393" r="4" fill="${C.green}"/>
+  <circle cx="708" cy="393" r="4" fill="${C.red}"/>
+  <text x="723" y="396" font-size="10.5" font-weight="700" fill="${C.ink}">Sensors &amp; safety</text>
+  <text x="688" y="412" font-size="9.5" fill="${C.muted}">Shaded VPD probe + RCD,</text>
+  <text x="688" y="425" font-size="9.5" fill="${C.muted}">drip loop &amp; leak cutoff</text>
   `;
 
   return wrapDiagram({
-    width: 840,
-    contentBottom: 394,
-    title: "Growbox Architecture & Coupled Lung-Room Airflow (Ch. 00)",
+    width: 880,
+    contentBottom: 438,
+    title: "Growbox Setup, Airflow & Height Budget",
     subtitle:
-      "Passive bottom intake, shaded canopy probes, oscillating air mixing, and top-mounted carbon filter + EC exhaust.",
+      "Cool intake at the bottom, gentle mixing at canopy level, warm exhaust through the top filter, and 180 cm clearance.",
+    badge: "Ch. 00 · Setup",
     defs,
     body,
   });
@@ -611,10 +805,131 @@ function buildCh01Lifecycle() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 02 — PPFD Footprint, Hanging Distance & DLI Curves                     *
+ * Ch. 02 — Clones, Rooting Microclimate & Breeding Generations               *
  * -------------------------------------------------------------------------- */
 
-function buildCh02PpfdDli() {
+function buildCh02Propagation() {
+  const stages = [
+    {
+      days: "Days 1–4",
+      title: "Closed Humidity Dome",
+      detail: "24–25 °C · 75–85% RH · 100–180 µmol/m²/s (6.5–12 DLI)",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      days: "Days 5–9",
+      title: "Gradual Venting & Daily Wipe",
+      detail: "Crack vents to stimulate root pull · wipe lid moisture",
+      col: C.blue,
+      bg: C.blueSoft,
+    },
+    {
+      days: "Days 10–14",
+      title: "White Roots → Harden Off",
+      detail: "Remove dome · 1–2 d veg acclimation · transplant",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+  ];
+
+  const stagesSvg = stages
+    .map((s, i) => {
+      const y = 114 + i * 52;
+      return `
+  <rect x="34" y="${y}" width="374" height="44" rx="8" fill="${C.bg}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <rect x="44" y="${y + 10}" width="72" height="24" rx="6" fill="${s.bg}" stroke="${s.col}" stroke-width="1.1"/>
+  <text x="80" y="${y + 25.5}" text-anchor="middle" font-size="9.2" font-weight="700" fill="${s.col}">${escXml(s.days)}</text>
+  <text x="126" y="${y + 18.5}" font-size="${TYPE.body}" font-weight="700" fill="${C.ink}">${escXml(s.title)}</text>
+  <text x="126" y="${y + 33.5}" font-size="8.6" fill="${C.muted}">${escXml(s.detail)}</text>`;
+    })
+    .join("");
+
+  const gens = [
+    {
+      code: "P",
+      text: "Parent lines — stable parents yield predictable crosses",
+      col: C.subtle,
+      bg: C.card,
+    },
+    {
+      code: "F1",
+      text: "1st cross (A × B) — uniform + hybrid vigor if P is stable",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+    {
+      code: "F2",
+      text: "F1 × F1 — peak phenotype spread; ideal for pheno-hunting",
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+    {
+      code: "IBL",
+      text: "Inbred line (≥ F5–F7) — true-breeding seed consistency",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      code: "S1",
+      text: "Selfed female (A × A) — all female, yet NOT exact clones",
+      col: C.purple,
+      bg: C.purpleSoft,
+    },
+    {
+      code: "BX",
+      text: "Backcross to parent — reinforces target mother genetics",
+      col: C.blue,
+      bg: C.blueSoft,
+    },
+  ];
+
+  const gensSvg = gens
+    .map((g, i) => {
+      const y = 114 + i * 38;
+      return `
+  <rect x="454" y="${y}" width="350" height="32" rx="7" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <rect x="462" y="${y + 5}" width="38" height="22" rx="5" fill="${g.bg}" stroke="${g.col}" stroke-width="1.1"/>
+  <text x="481" y="${y + 19.5}" text-anchor="middle" font-size="9.2" font-weight="700" fill="${g.col}">${escXml(g.code)}</text>
+  <text x="510" y="${y + 19.5}" font-size="8.8" fill="${C.ink}">${escXml(g.text)}</text>`;
+    })
+    .join("");
+
+  const body = `
+  <!-- Left Panel: Clone Microclimate & Rooting Timeline -->
+  ${panelCard({ x: 20, y: 76, width: 402, height: 308, title: "Clone Rooting Timeline &amp; Microclimate" })}
+  ${stagesSvg}
+
+  <rect x="34" y="274" width="374" height="98" rx="8" fill="${C.bg}" stroke="${C.borderSoft}"/>
+  <text x="48" y="292" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Evidence-Backed Cloning &amp; Hygiene Rules</text>
+  <text x="48" y="309" font-size="8.8" fill="${C.muted}">• Keep 3 intact leaves — clipping cuts rooting 71% → 53% (Caplan et al., 2018)</text>
+  <text x="48" y="324" font-size="8.8" fill="${C.muted}">• 0.2% IBA gel beats 0.2% willow extract (2.1× rate · 1.6× root quality)</text>
+  <text x="48" y="339" font-size="8.8" fill="${C.red}">• Sanitize blades in 0.5–1.0% NaOCl bleach (alcohol fails vs. HLVd)</text>
+  <line x1="48" y1="348" x2="394" y2="348" stroke="${C.borderSoft}" stroke-width="1"/>
+  <text x="48" y="362" font-size="8.5" fill="${C.subtle}">Seeds: dry (4–8%) · dark · 4–8 °C · warm sealed before opening.</text>
+
+  <!-- Right Panel: Breeding Shorthand -->
+  ${panelCard({ x: 438, y: 76, width: 382, height: 308, fill: "#ffffff", title: "Breeding Generations &amp; Shorthand" })}
+  ${gensSvg}
+  <text x="629" y="357" text-anchor="middle" font-size="8.8" fill="${C.muted}">Feminized seeds (3 mM STS) reverse XX females to produce X-only pollen.</text>
+  <text x="629" y="371" text-anchor="middle" font-size="8.8" fill="${C.red}">Never consume silver-treated plants — reserve strictly for seeds.</text>
+  `;
+
+  return wrapDiagram({
+    width: 840,
+    contentBottom: 384,
+    title: "Propagation, Clones & Breeding Basics (Ch. 02)",
+    subtitle:
+      "Controlled rooting timeline, HLVd blade hygiene, and what F1, F2, IBL, S1, and BX mean in practice.",
+    body,
+  });
+}
+
+/* -------------------------------------------------------------------------- *
+ * Ch. 03 — PPFD Footprint, Hanging Distance & DLI Curves                     *
+ * -------------------------------------------------------------------------- */
+
+function buildCh03PpfdDli() {
   const px0 = 426;
   const py0 = 334;
   const pw = 374;
@@ -734,7 +1049,7 @@ function buildCh02PpfdDli() {
   return wrapDiagram({
     width: 840,
     contentBottom: 376,
-    title: "PPFD Distribution, LED Distance & Daily Light Integral (Ch. 02)",
+    title: "PPFD Distribution, LED Distance & Daily Light Integral (Ch. 03)",
     subtitle:
       "Matching instantaneous canopy PPFD (µmol/m²/s) and photoperiod (18 h vs. 12 h) to daily photon budget (DLI).",
     defs,
@@ -743,10 +1058,10 @@ function buildCh02PpfdDli() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 03 — Leaf VPD Heatmap & Coupled 3-Zone Air Mass Transfer (g/m³)        *
+ * Ch. 04 — Leaf VPD Heatmap & Coupled 3-Zone Air Mass Transfer (g/m³)        *
  * -------------------------------------------------------------------------- */
 
-function buildCh03VpdCoupled() {
+function buildCh04VpdCoupled() {
   const temps = [18, 20, 22, 24, 26, 28, 30];
   const rhs = [80, 70, 60, 50, 40];
   const leafOffset = -1.5;
@@ -843,7 +1158,7 @@ function buildCh03VpdCoupled() {
   return wrapDiagram({
     width: 840,
     contentBottom: 382,
-    title: "Leaf VPD Map & Coupled 3-Zone Psychrometrics (Ch. 03)",
+    title: "Leaf VPD Map & Coupled 3-Zone Psychrometrics (Ch. 04)",
     subtitle:
       "Fans only ramp for drying or cooling when intake air actually carries less water vapor (g/m³) or heat.",
     defs,
@@ -852,10 +1167,10 @@ function buildCh03VpdCoupled() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 04 — Substrate Dryback Curves (Soil vs. Living Soil vs. Coco/Rockwool) *
+ * Ch. 05 — Substrate Dryback Curves (Soil vs. Living Soil vs. Coco/Rockwool) *
  * -------------------------------------------------------------------------- */
 
-function buildCh04Dryback() {
+function buildCh05Dryback() {
   const x0 = 66;
   const yTop = 78;
   const h = 212;
@@ -983,7 +1298,7 @@ function buildCh04Dryback() {
   return wrapDiagram({
     width: 840,
     contentBottom: 382,
-    title: "Substrate VWC Dryback & Pulse-and-Soak Profiles (Ch. 04)",
+    title: "Substrate VWC Dryback & Pulse-and-Soak Profiles (Ch. 05)",
     subtitle:
       "48-hour moisture steering comparison — pulses run only inside the daytime window (post lights-on delay to pre lights-off cutoff).",
     body,
@@ -991,10 +1306,10 @@ function buildCh04Dryback() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 05 — pH Nutrient Availability Chart                                    *
+ * Ch. 06 — pH Nutrient Availability Chart                                    *
  * -------------------------------------------------------------------------- */
 
-function buildCh05PhChart() {
+function buildCh06PhChart() {
   const x0 = 152;
   const w = 652;
   const phMin = 4.5;
@@ -1069,7 +1384,7 @@ function buildCh05PhChart() {
   return wrapDiagram({
     width: 840,
     contentBottom: Math.round(chartBottom + 42),
-    title: "pH Nutrient Availability Chart — Soil vs. Coco / Hydro (Ch. 05)",
+    title: "pH Nutrient Availability Chart — Soil vs. Coco / Hydro (Ch. 06)",
     subtitle:
       "Gentle natural pH drift inside the target corridor unlocks all macro- and micronutrients without lockout.",
     body,
@@ -1077,10 +1392,10 @@ function buildCh05PhChart() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 06 — Canopy Training Methods (LST, Topping, SCROG, Lollipopping)       *
+ * Ch. 07 — Canopy Training Methods (LST, Topping, SCROG, Lollipopping)       *
  * -------------------------------------------------------------------------- */
 
-function buildCh06Training() {
+function buildCh07Training() {
   // 4 equal cards across x=20..820: 4*191 + 3*12 = 800
   const cardW = 191;
   const cx = 95.5;
@@ -1197,7 +1512,7 @@ function buildCh06Training() {
   return wrapDiagram({
     width: 840,
     contentBottom: 324,
-    title: "Canopy Management & Plant Training Methods (Ch. 06)",
+    title: "Canopy Management & Plant Training Methods (Ch. 07)",
     subtitle:
       "Flat canopies equalize PPFD across every cola and maximize under-canopy airflow to prevent Botrytis.",
     body: panels,
@@ -1205,10 +1520,10 @@ function buildCh06Training() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 08 — Trichome Maturity & 60/60 Drying / Curing Window                  *
+ * Ch. 09 — Trichome Maturity & 60/60 Drying / Curing Window                  *
  * -------------------------------------------------------------------------- */
 
-function buildCh08TrichomesDrying() {
+function buildCh09TrichomesDrying() {
   const defs = `
     <radialGradient id="tr-clear" cx="38%" cy="32%" r="65%">
       <stop offset="0%" stop-color="#ffffff"/>
@@ -1264,7 +1579,7 @@ function buildCh08TrichomesDrying() {
     {
       x: 159,
       label: "Cloudy / Milky",
-      sub: "Peak cannabinoid",
+      sub: "Peak potency",
       headFill: "url(#tr-cloudy)",
       headStroke: "#637a69",
       stalkFill: "url(#tr-stalk-cloudy)",
@@ -1365,7 +1680,7 @@ function buildCh08TrichomesDrying() {
   return wrapDiagram({
     width: 840,
     contentBottom: 378,
-    title: "Trichome Harvest Cues & 60/60 Drying / Curing Window (Ch. 08)",
+    title: "Trichome Harvest Cues & 60/60 Drying / Curing Window (Ch. 09)",
     subtitle:
       "Checking calyx trichomes under 60× magnification and stabilizing buds at 18–20 °C / 55–60% RH.",
     defs,
@@ -1374,10 +1689,493 @@ function buildCh08TrichomesDrying() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 09 — Scientific Evidence Scale & Myth Check Overview                   *
+ * Ch. 10 — Terpenes, Aroma Volatility & Vaporization Corridor                *
  * -------------------------------------------------------------------------- */
 
-function buildCh09Evidence() {
+function buildCh10Terpenes() {
+  const compounds = [
+    {
+      name: "3MBT (Prenylthiol)",
+      cls: "VSC (Sulfur)",
+      note: "Skunk / Gas",
+      bp: "~126 °C",
+      barW: 118,
+      col: C.red,
+      bg: C.redSoft,
+    },
+    {
+      name: "α-Pinene",
+      cls: "Monoterpene",
+      note: "Pine / Resin",
+      bp: "~155 °C",
+      barW: 102,
+      col: C.orange,
+      bg: C.amberSoft,
+    },
+    {
+      name: "β-Myrcene",
+      cls: "Monoterpene",
+      note: "Earthy / Mango",
+      bp: "~167 °C",
+      barW: 94,
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+    {
+      name: "D-Limonene",
+      cls: "Monoterpene",
+      note: "Citrus Zest",
+      bp: "~176 °C",
+      barW: 84,
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      name: "Linalool",
+      cls: "Monoterpene alcohol",
+      note: "Lavender",
+      bp: "~198 °C",
+      barW: 66,
+      col: C.blue,
+      bg: C.blueSoft,
+    },
+    {
+      name: "β-Caryophyllene",
+      cls: "Sesquiterpene",
+      note: "Pepper / Clove",
+      bp: "~263 °C",
+      barW: 36,
+      col: C.purple,
+      bg: C.purpleSoft,
+    },
+  ];
+
+  const rowsSvg = compounds
+    .map((item, i) => {
+      const y = 121 + i * 36;
+      return `
+  <rect x="34" y="${y}" width="374" height="31" rx="7" fill="${C.card}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <text x="44" y="${y + 13.5}" font-size="${TYPE.body}" font-weight="700" fill="${C.ink}">${escXml(item.name)}</text>
+  <text x="44" y="${y + 25.5}" font-size="8.6" fill="${C.muted}">${escXml(item.cls)} · ${escXml(item.note)}</text>
+  <rect x="218" y="${y + 10.5}" width="124" height="10" rx="5" fill="${C.borderSoft}"/>
+  <rect x="218" y="${y + 10.5}" width="${item.barW}" height="10" rx="5" fill="${item.col}"/>
+  <text x="398" y="${y + 19}" text-anchor="end" font-size="${TYPE.small}" font-weight="700" fill="${item.col}">${escXml(item.bp)}</text>`;
+    })
+    .join("");
+
+  const tempBands = [
+    {
+      temp: "160–175 °C",
+      desc: "Top notes lift off first (VSCs &amp; monoterpenes)",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      temp: "180–195 °C",
+      desc: "Balanced sweet spot (THCA → THC + full aroma)",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+    {
+      temp: "200–215 °C",
+      desc: "Full extraction + sesquiterpenes (spicy/dense)",
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+    {
+      temp: "> 230 °C",
+      desc: "Charring (&gt; 230 °C) &amp; combustion (&gt; 600 °C)",
+      col: C.red,
+      bg: C.redSoft,
+    },
+  ];
+
+  const bandsSvg = tempBands
+    .map((b, i) => {
+      const y = 123 + i * 34;
+      return `
+  <rect x="454" y="${y}" width="76" height="24" rx="6" fill="${b.bg}" stroke="${b.col}" stroke-width="1.1"/>
+  <text x="492" y="${y + 15.5}" text-anchor="middle" font-size="9.2" font-weight="700" fill="${b.col}">${escXml(b.temp)}</text>
+  <text x="540" y="${y + 15.5}" font-size="${TYPE.small}" fill="${C.ink}">${b.desc}</text>`;
+    })
+    .join("");
+
+  const body = `
+  <!-- Left Panel: Aroma Volatility & 1 atm Boiling Points -->
+  ${panelCard({ x: 20, y: 76, width: 402, height: 308, title: "Aroma Volatility &amp; Boiling Points (1 atm)" })}
+  <text x="218" y="113" font-size="8.6" font-weight="600" fill="${C.subtle}">Evaporation / Loss Risk</text>
+  <text x="398" y="113" text-anchor="end" font-size="8.6" font-weight="600" fill="${C.subtle}">1 atm BP</text>
+  ${rowsSvg}
+  <text x="221" y="357" text-anchor="middle" font-size="${TYPE.small}" fill="${C.muted}">Light top notes (VSCs &amp; monoterpenes) escape first in warm rooms.</text>
+  <text x="221" y="371" text-anchor="middle" font-size="${TYPE.small}" fill="${C.subtle}">True 1 atm values — not vacuum distillation shortcuts (e.g. 119 °C).</text>
+
+  <!-- Right Panel: Temperature Windows & Aroma Protection -->
+  ${panelCard({ x: 438, y: 76, width: 382, height: 308, fill: "#ffffff", title: "Vaporization Windows &amp; Aroma Protection" })}
+  ${bandsSvg}
+
+  <rect x="454" y="269" width="350" height="101" rx="8" fill="${C.card}" stroke="${C.borderSoft}"/>
+  <text x="468" y="289" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Protecting Aroma from Late Flower to Jar</text>
+  <text x="468" y="308" font-size="${TYPE.small}" fill="${C.muted}">•</text>
+  <text x="478" y="308" font-size="${TYPE.small}" fill="${C.muted}">Late flower: 22–24 °C day / 18–20 °C night · moderate DLI</text>
+  <text x="468" y="325" font-size="${TYPE.small}" fill="${C.muted}">•</text>
+  <text x="478" y="325" font-size="${TYPE.small}" fill="${C.muted}">Slow 60/60 dry: 18–20 °C · 55–60% RH · 0/24 dark · 10–14 d</text>
+  <text x="468" y="342" font-size="${TYPE.small}" fill="${C.muted}">•</text>
+  <text x="478" y="342" font-size="${TYPE.small}" fill="${C.muted}">Storage: whole buds · 58–62% RH (a<tspan dy="2" font-size="6.8">w</tspan><tspan dy="-2"> 0.58–0.62) · 15–20 °C</tspan></text>
+  <text x="468" y="358" font-size="8.6" fill="${C.subtle}">Vaporizers work at 175–210 °C via vapor pressure below boiling.</text>
+  `;
+
+  return wrapDiagram({
+    width: 840,
+    contentBottom: 384,
+    title: "Terpenes, Sulfur Aromatics & Flavor Physics (Ch. 10)",
+    subtitle:
+      "Why light VSCs and monoterpenes vanish first, and how cool late flower, 60/60 drying, and temperature protect flavor.",
+    body,
+  });
+}
+
+/* -------------------------------------------------------------------------- *
+ * Ch. 11 — Solventless Processing (Hash, Rosin) & Edible Onset               *
+ * -------------------------------------------------------------------------- */
+
+function buildCh11Processing() {
+  const screens = [
+    {
+      um: "220 / 160 µm",
+      role: "Work / coarse screens (> 160 µm)",
+      desc: "Traps leaf &amp; stem debris",
+      col: C.subtle,
+      bg: C.card,
+    },
+    {
+      um: "120 / 90 / 73 µm",
+      role: "Prime mature heads (73–120 µm)",
+      desc: "Cleanest aromatic hash / pale rosin",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+    {
+      um: "45 µm",
+      role: "Smaller mature heads (45–73 µm)",
+      desc: "Strong yield &amp; all-round rosin input",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      um: "25 µm",
+      role: "Fine heads / stalks (25–45 µm)",
+      desc: "Best for culinary infusions",
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+  ];
+
+  const screensSvg = screens
+    .map((s, i) => {
+      const y = 114 + i * 39;
+      return `
+  <rect x="34" y="${y}" width="374" height="33" rx="7" fill="${C.bg}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <rect x="42" y="${y + 5}" width="88" height="23" rx="5" fill="${s.bg}" stroke="${s.col}" stroke-width="1.1"/>
+  <text x="86" y="${y + 19.5}" text-anchor="middle" font-size="8.6" font-weight="700" fill="${s.col}">${escXml(s.um)}</text>
+  <text x="140" y="${y + 15}" font-size="9.2" font-weight="700" fill="${C.ink}">${escXml(s.role)}</text>
+  <text x="140" y="${y + 27}" font-size="8.5" fill="${C.muted}">${s.desc}</text>`;
+    })
+    .join("");
+
+  // Exact timeline scale: x=456 (0 h) to x=802 (8 h+) => 43.25 px per hour
+  const routes = [
+    {
+      label: "Vaporizing",
+      meta: "Onset 1–5 min · Peak 15–30 min · 2–4 h",
+      xStart: 457,
+      wTotal: 172,
+      xPeak: 467,
+      wPeak: 12,
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      label: "Sublingual (Ch. 12)",
+      meta: "Onset 15–45 min · Peak 1–2 h · 3–6 h",
+      xStart: 467,
+      wTotal: 249,
+      xPeak: 499,
+      wPeak: 43,
+      col: C.blue,
+      bg: C.blueSoft,
+    },
+    {
+      label: "Edibles (Oral)",
+      meta: "Onset 30–90 min · Peak 2–4 h · 4–8+ h",
+      xStart: 478,
+      wTotal: 324,
+      xPeak: 542,
+      wPeak: 87,
+      col: C.purple,
+      bg: C.purpleSoft,
+    },
+  ];
+
+  const routesSvg = routes
+    .map((r, i) => {
+      const y = 122 + i * 44;
+      return `
+  <text x="456" y="${y}" font-size="9.4" font-weight="700" fill="${C.ink}">${escXml(r.label)}</text>
+  <text x="802" y="${y}" text-anchor="end" font-size="8.2" fill="${C.muted}">${escXml(r.meta)}</text>
+  <rect x="456" y="${y + 7}" width="346" height="14" rx="7" fill="${C.borderSoft}"/>
+  <rect x="${r.xStart}" y="${y + 7}" width="${r.wTotal}" height="14" rx="7" fill="${r.bg}" stroke="${r.col}" stroke-width="1"/>
+  <rect x="${r.xPeak}" y="${y + 9}" width="${r.wPeak}" height="10" rx="5" fill="${r.col}"/>`;
+    })
+    .join("");
+
+  const body = `
+  <!-- Left Panel: Solventless Trichome Screens & Rosin -->
+  ${panelCard({ x: 20, y: 76, width: 402, height: 308, title: "Trichome Micron Screens &amp; Rosin Physics" })}
+  ${screensSvg}
+
+  <rect x="34" y="276" width="374" height="94" rx="8" fill="${C.bg}" stroke="${C.borderSoft}"/>
+  <text x="48" y="295" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Rosin &amp; Solventless Corridors</text>
+  <text x="48" y="313" font-size="9" fill="${C.muted}">• Input humidity: 58–62% RH (dry buds soak resin back up)</text>
+  <text x="48" y="329" font-size="9" fill="${C.muted}">• Hash rosin: 70–85 °C (25–37 µm) · Flower: 85–100 °C (90–120 µm)</text>
+  <text x="48" y="345" font-size="9" fill="${C.muted}">• Dry bubble hash thin for 5–10 d (15–18 °C) until a<tspan dy="2" font-size="6.8">w</tspan><tspan dy="-2" dx="2">&lt; 0.60</tspan></text>
+  <text x="48" y="361" font-size="8.6" fill="${C.red}">• Strictly solventless — never use butane/propane (BHO) indoors.</text>
+
+  <!-- Right Panel: Route Onset & Edible Safety -->
+  ${panelCard({ x: 438, y: 76, width: 382, height: 308, fill: "#ffffff", title: "Onset &amp; Duration by Route (Ch. 11 &amp; 12)" })}
+  ${routesSvg}
+  <text x="456" y="246" font-size="8.3" fill="${C.subtle}">0 h</text>
+  <text x="542" y="246" text-anchor="middle" font-size="8.3" fill="${C.subtle}">2 h</text>
+  <text x="629" y="246" text-anchor="middle" font-size="8.3" fill="${C.subtle}">4 h</text>
+  <text x="716" y="246" text-anchor="middle" font-size="8.3" fill="${C.subtle}">6 h</text>
+  <text x="802" y="246" text-anchor="end" font-size="8.3" fill="${C.subtle}">8 h+</text>
+  <text x="629" y="259" text-anchor="middle" font-size="8" fill="${C.subtle}">Light bar = total duration · Dark bar = peak window</text>
+
+  <rect x="454" y="268" width="350" height="102" rx="8" fill="${C.card}" stroke="${C.borderSoft}"/>
+  <text x="468" y="287" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.purple}">Edible Activation &amp; Safe Dosing</text>
+  <text x="468" y="305" font-size="9" fill="${C.muted}">• Decarb first: 110–120 °C · 30–45 min · infuse into fat/oil</text>
+  <text x="468" y="321" font-size="9" fill="${C.muted}">• Slow gut uptake delays onset; liver 11-OH-THC intensifies effect</text>
+  <text x="468" y="337" font-size="9" fill="${C.muted}">• Start low (2.5–5 mg) · wait ≥ 2 h before taking more</text>
+  <text x="468" y="353" font-size="8.8" fill="${C.red}">• Label mg/serving · refrigerate oil · lock from kids &amp; pets</text>
+  `;
+
+  return wrapDiagram({
+    width: 840,
+    contentBottom: 384,
+    title: "Solventless Processing & Edible Pharmacokinetics (Ch. 11)",
+    subtitle:
+      "Trichome micron separation, rosin temperature corridors, and why gut absorption & liver 11-OH-THC reshape edibles.",
+    body,
+  });
+}
+
+/* -------------------------------------------------------------------------- *
+ * Ch. 12 — ECS, Active Compounds & Biphasic Curve                             *
+ * -------------------------------------------------------------------------- */
+
+function buildCh12Ecs() {
+  const actives = [
+    {
+      name: "Δ⁹-THC",
+      badge: "Intoxicating",
+      desc: "Partial CB1/CB2 agonist · euphoria, appetite, altered perception",
+      col: C.purple,
+      bg: C.purpleSoft,
+    },
+    {
+      name: "CBD",
+      badge: "Non-intox.",
+      desc: "CB1 negative allosteric modulator · 5-HT₁A / TRPV1 targets",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+    {
+      name: "CBG",
+      badge: "Non-intox.",
+      desc: "From CBGA precursor · α₂-adrenergic &amp; 5-HT₁A (early research)",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      name: "CBN",
+      badge: "Very mild",
+      desc: "Oxidative THC aging product · weak CB1 activity (thin sleep data)",
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+  ];
+
+  const activesSvg = actives
+    .map((c, i) => {
+      const y = 178 + i * 48;
+      return `
+  <rect x="34" y="${y}" width="374" height="41" rx="7" fill="${C.bg}" stroke="${C.borderSoft}" stroke-width="1"/>
+  <text x="44" y="${y + 16.5}" font-size="10.2" font-weight="700" fill="${c.col}">${escXml(c.name)}</text>
+  <rect x="316" y="${y + 6}" width="82" height="17" rx="8.5" fill="${c.bg}" stroke="${c.col}" stroke-width="0.9"/>
+  <text x="357" y="${y + 17.5}" text-anchor="middle" font-size="8.2" font-weight="700" fill="${c.col}">${escXml(c.badge)}</text>
+  <text x="44" y="${y + 32.5}" font-size="8.6" fill="${C.muted}">${c.desc}</text>`;
+    })
+    .join("");
+
+  const body = `
+  <!-- Left Panel: ECS Receptors & Major Plant Actives -->
+  ${panelCard({ x: 20, y: 76, width: 402, height: 308, title: "ECS Receptors &amp; Major Active Compounds" })}
+
+  <rect x="34" y="114" width="181" height="52" rx="8" fill="${C.blueSoft}" stroke="${C.blue}" stroke-width="1.1"/>
+  <text x="46" y="132" font-size="10" font-weight="700" fill="${C.blue}">CB1 Receptors (CNS)</text>
+  <text x="46" y="146" font-size="8.4" fill="${C.ink}">Brain: memory, mood, motor</text>
+  <text x="46" y="158" font-size="8.2" fill="${C.muted}">Retrograde brake (AEA / 2-AG)</text>
+
+  <rect x="227" y="114" width="181" height="52" rx="8" fill="${C.greenSoft}" stroke="${C.green}" stroke-width="1.1"/>
+  <text x="239" y="132" font-size="10" font-weight="700" fill="${C.green}">CB2 Receptors (Immune)</text>
+  <text x="239" y="146" font-size="8.4" fill="${C.ink}">Immune &amp; peripheral tissue</text>
+  <text x="239" y="158" font-size="8.2" fill="${C.muted}">Inflammatory modulation</text>
+
+  ${activesSvg}
+
+  <!-- Right Panel: Biphasic Curve & Harm Reduction -->
+  ${panelCard({ x: 438, y: 76, width: 382, height: 308, fill: "#ffffff", title: "Biphasic THC Curve &amp; CB1 Recovery" })}
+
+  <!-- Axes for Biphasic Dose-Response -->
+  <rect x="454" y="114" width="350" height="136" rx="8" fill="${C.card}" stroke="${C.borderSoft}"/>
+  <line x1="484" y1="224" x2="788" y2="224" stroke="${C.subtle}" stroke-width="1.2"/>
+  <line x1="484" y1="128" x2="484" y2="224" stroke="${C.subtle}" stroke-width="1.2"/>
+  <line x1="484" y1="186" x2="788" y2="186" stroke="${C.border}" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="476" y="140" text-anchor="end" font-size="8" fill="${C.green}">Calm</text>
+  <text x="476" y="189" text-anchor="end" font-size="8" fill="${C.subtle}">0</text>
+  <text x="476" y="220" text-anchor="end" font-size="8" fill="${C.red}">Anx.</text>
+  <path d="M 488 186 C 525 130, 585 128, 635 160 C 680 188, 725 218, 780 220" fill="none" stroke="${C.purple}" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="566" cy="138" r="5" fill="${C.green}"/>
+  <text x="566" y="128" text-anchor="middle" font-size="8.5" font-weight="700" fill="${C.green}">Low–Mod. Sweet Spot</text>
+  <circle cx="742" cy="215" r="5" fill="${C.red}"/>
+  <text x="748" y="196" text-anchor="middle" font-size="8.5" font-weight="700" fill="${C.red}">High Dose Flip</text>
+  <text x="530" y="241" text-anchor="middle" font-size="8.3" fill="${C.muted}">Low Dose</text>
+  <text x="635" y="241" text-anchor="middle" font-size="8.3" fill="${C.muted}">Moderate</text>
+  <text x="748" y="241" text-anchor="middle" font-size="8.3" fill="${C.muted}">High THC Dose →</text>
+
+  <rect x="454" y="264" width="350" height="106" rx="8" fill="${C.card}" stroke="${C.borderSoft}"/>
+  <text x="468" y="283" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.ink}">Tolerance &amp; Lower-Risk Principles</text>
+  <text x="468" y="301" font-size="8.9" fill="${C.muted}">• Daily heavy use: ~20% cortical CB1 dip → recovers in ~4 wk break</text>
+  <text x="468" y="317" font-size="8.9" fill="${C.muted}">• Vaporize smoke-free (no tobacco) · avoid high-potency daily use</text>
+  <text x="468" y="333" font-size="8.9" fill="${C.muted}">• Check CYP450 interactions (oral CBD inhibits liver enzymes)</text>
+  <text x="468" y="349" font-size="8.9" fill="${C.red}">• Never drive impaired · abstain in youth, pregnancy &amp; psychosis risk</text>
+  `;
+
+  return wrapDiagram({
+    width: 840,
+    contentBottom: 384,
+    title: "The ECS, Active Compounds & Responsible Use (Ch. 12)",
+    subtitle:
+      "How CB1/CB2 receptors, major active compounds, biphasic dosing, and reversible tolerance work in the human body.",
+    footer: "KrautControl Field Guide · Open biological & lower-risk scientific reference.",
+    body,
+  });
+}
+
+/* -------------------------------------------------------------------------- *
+ * Ch. 13 — Cultural History, Domestication & Utility Plant Timeline          *
+ * -------------------------------------------------------------------------- */
+
+function buildCh13History() {
+  const eras = [
+    {
+      date: "~10,000 BCE",
+      title: "East Asian Domestication",
+      l1: "Single Neolithic origin",
+      l2: "~12,000 BP · fiber &amp; resin",
+      l3: "(Ren et al., 2021)",
+      col: C.green,
+      bg: C.greenSoft,
+    },
+    {
+      date: "~2,000–500 BCE",
+      title: "Split &amp; Pamir Rituals",
+      l1: "Hemp vs. resin (~4,000 BP)",
+      l2: "Jirzankal (~500 BCE)",
+      l3: "(Ren et al., 2019)",
+      col: C.teal,
+      bg: C.tealSoft,
+    },
+    {
+      date: "16th–19th c.",
+      title: "Sail &amp; Apothecary",
+      l1: "Ship ropes &amp; sailcloth",
+      l2: "O'Shaughnessy (1839)",
+      l3: "Western pharmacopoeias",
+      col: C.blue,
+      bg: C.blueSoft,
+    },
+    {
+      date: "1925–1964",
+      title: "Prohibition → THC",
+      l1: "Prohibitions (1925–61)",
+      l2: "Hemp &amp; research stalled",
+      l3: "Δ⁹-THC isolated (1964)",
+      col: C.amber,
+      bg: C.amberSoft,
+    },
+    {
+      date: "1970s–Today",
+      title: "ECS &amp; Modern Science",
+      l1: "Landrace hybrids",
+      l2: "Anandamide &amp; 2-AG (92/95)",
+      l3: "Genomics &amp; chemotypes",
+      col: C.purple,
+      bg: C.purpleSoft,
+    },
+  ];
+
+  const cardsSvg = eras
+    .map((e, i) => {
+      const x = 34 + i * 156;
+      const cx = x + 72;
+      return `
+  <circle cx="${cx}" cy="126" r="6" fill="${e.col}" stroke="#ffffff" stroke-width="2"/>
+  <rect x="${x}" y="140" width="144" height="118" rx="8" fill="${C.bg}" stroke="${e.col}" stroke-width="1.1"/>
+  <rect x="${x + 8}" y="148" width="128" height="20" rx="5" fill="${e.bg}"/>
+  <text x="${cx}" y="161.5" text-anchor="middle" font-size="8.8" font-weight="700" fill="${e.col}">${escXml(e.date)}</text>
+  <text x="${cx}" y="184" text-anchor="middle" font-size="9.0" font-weight="700" fill="${C.ink}">${e.title}</text>
+  <text x="${cx}" y="204" text-anchor="middle" font-size="8.5" fill="${C.muted}">${e.l1}</text>
+  <text x="${cx}" y="220" text-anchor="middle" font-size="8.5" fill="${C.muted}">${e.l2}</text>
+  <text x="${cx}" y="238" text-anchor="middle" font-size="8.2" fill="${C.subtle}">${e.l3}</text>`;
+    })
+    .join("");
+
+  const body = `
+  <!-- Full-Width Historical Timeline Panel -->
+  ${panelCard({ x: 20, y: 76, width: 800, height: 308, title: '12,000 Years of <tspan font-style="italic">Ca…is sativa</tspan> — From East Asian Steppe to Modern Science' })}
+  <line x1="70" y1="126" x2="770" y2="126" stroke="${C.border}" stroke-width="2.5" stroke-linecap="round"/>
+  ${cardsSvg}
+
+  <!-- Bottom Two-Path Comparison Strip -->
+  <rect x="34" y="274" width="380" height="94" rx="8" fill="${C.bg}" stroke="${C.green}" stroke-width="1.1"/>
+  <text x="48" y="294" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.green}">Fiber &amp; Seed Hemp (Utility Lineage)</text>
+  <text x="48" y="313" font-size="9" fill="${C.muted}">• Selected for tall stalks, bast fibers, large oil-rich seeds &amp; low THC</text>
+  <text x="48" y="330" font-size="9" fill="${C.muted}">• Historical ropes, sails, Han-era paper &amp; durable woven cloth</text>
+  <text x="48" y="347" font-size="9" fill="${C.muted}">• Today: hempcrete, insulation, bio-composites &amp; omega-3 food</text>
+
+  <rect x="426" y="274" width="380" height="94" rx="8" fill="${C.bg}" stroke="${C.purple}" stroke-width="1.1"/>
+  <text x="440" y="294" font-size="${TYPE.cardTitle}" font-weight="700" fill="${C.purple}">Resin &amp; Indoor Cultivars (Secondary-Metabolite Lineage)</text>
+  <text x="440" y="313" font-size="9" fill="${C.muted}">• Selected for branchy habit, dense flowers &amp; glandular trichomes</text>
+  <text x="440" y="330" font-size="9" fill="${C.muted}">• Global landrace crosses created modern indoor hybrid diversity</text>
+  <text x="440" y="347" font-size="9" fill="${C.muted}">• Historical “Indica/Sativa” labels reflect geography, not fixed chemistry</text>
+  `;
+
+  return wrapDiagram({
+    width: 840,
+    contentBottom: 384,
+    title: "Cultural History, Domestication & Utility Plant (Ch. 13)",
+    subtitle:
+      "Archaeobotany, whole-genome domestication history, seafaring utility, and the path to modern ECS & plant science.",
+    footer: "KrautControl Field Guide · Open botanical, archaeobotanical & scientific reference.",
+    body,
+  });
+}
+
+/* -------------------------------------------------------------------------- *
+ * Ch. 14 — Scientific Evidence Scale & Myth Check Overview                   *
+ * -------------------------------------------------------------------------- */
+
+function buildCh14Evidence() {
   const myths = [
     {
       name: "48h Dark Period",
@@ -1490,7 +2288,7 @@ function buildCh09Evidence() {
   return wrapDiagram({
     width: 840,
     contentBottom: 370,
-    title: "Evidence Hierarchy & Common Growing Myths (Ch. 09)",
+    title: "Evidence Hierarchy & Common Growing Myths (Ch. 14)",
     subtitle:
       "Separating reproducible plant physiology and controlled split-tent data from unverified bro-science.",
     body,
@@ -1498,10 +2296,10 @@ function buildCh09Evidence() {
 }
 
 /* -------------------------------------------------------------------------- *
- * Ch. 10 — 5-Tier Safety Priority Stack (P0–P4) & Night-Spike Dew Point      *
+ * Ch. 15 — 5-Tier Safety Priority Stack (P0–P4) & Night-Spike Dew Point      *
  * -------------------------------------------------------------------------- */
 
-function buildCh10ControlTheory() {
+function buildCh15ControlTheory() {
   const tiers = [
     {
       code: "P0",
@@ -1618,7 +2416,7 @@ function buildCh10ControlTheory() {
   return wrapDiagram({
     width: 840,
     contentBottom: 376,
-    title: "Safety Priority Stack (P0–P4) & Dew-Point Margin Control (Ch. 10)",
+    title: "Safety Priority Stack (P0–P4) & Dew-Point Margin Control (Ch. 15)",
     subtitle:
       "Lower tiers can never override higher safety tiers — 100% deterministic physics with zero AI in the control loop.",
     body,
@@ -1820,20 +2618,21 @@ function buildHowItWorks(theme) {
 }
 
 /* -------------------------------------------------------------------------- *
- * Write All 12 Guide SVGs + README Light/Dark Architecture Diagrams          *
+ * Write All 17 Guide SVGs + README Light/Dark Architecture Diagrams          *
  * -------------------------------------------------------------------------- */
 
 const outputs = [
   ["ch00-tent-airflow-setup.svg", buildCh00TentAirflow()],
   ["ch01-lifecycle-photoperiod.svg", buildCh01Lifecycle()],
-  ["ch02-ppfd-dli-distance.svg", buildCh02PpfdDli()],
-  ["ch03-vpd-coupled-climate.svg", buildCh03VpdCoupled()],
-  ["ch04-substrate-dryback-curves.svg", buildCh04Dryback()],
-  ["ch05-ph-nutrient-availability.svg", buildCh05PhChart()],
+  ["ch02-propagation-clones-breeding.svg", buildCh02Propagation()],
+  ["ch03-ppfd-dli-distance.svg", buildCh03PpfdDli()],
+  ["ch04-vpd-coupled-climate.svg", buildCh04VpdCoupled()],
+  ["ch05-substrate-dryback-curves.svg", buildCh05Dryback()],
+  ["ch06-ph-nutrient-availability.svg", buildCh06PhChart()],
   [
     "nutrient-deficiencies-overview.svg",
     buildSymptomSheet({
-      title: "Nutrient & Salt-Stress Leaf Patterns (Ch. 05)",
+      title: "Nutrient & Salt-Stress Leaf Patterns (Ch. 06)",
       subtitle:
         "Mobile deficiencies start on lower leaves (N, Mg, K); immobile ones on upper shoots (Ca, Fe).",
       cols: 3,
@@ -1868,11 +2667,11 @@ const outputs = [
       ],
     }),
   ],
-  ["ch06-canopy-training-methods.svg", buildCh06Training()],
+  ["ch07-canopy-training-methods.svg", buildCh07Training()],
   [
     "diagnostics-patterns-overview.svg",
     buildSymptomSheet({
-      title: "Common Indoor Stress, Pest & Mold Patterns (Ch. 07)",
+      title: "Common Indoor Stress, Pest & Mold Patterns (Ch. 08)",
       subtitle:
         "Check leaf posture, undersides (30×/60× loupe), and dense bud cores before adjusting fertilizer.",
       cols: 4,
@@ -1888,9 +2687,13 @@ const outputs = [
       ],
     }),
   ],
-  ["ch08-trichomes-and-6060-drying.svg", buildCh08TrichomesDrying()],
-  ["ch09-evidence-hierarchy.svg", buildCh09Evidence()],
-  ["ch10-priority-stack-and-dewpoint.svg", buildCh10ControlTheory()],
+  ["ch09-trichomes-and-6060-drying.svg", buildCh09TrichomesDrying()],
+  ["ch10-terpenes-aroma-volatility.svg", buildCh10Terpenes()],
+  ["ch11-solventless-processing-edibles.svg", buildCh11Processing()],
+  ["ch12-ecs-actives-and-onset.svg", buildCh12Ecs()],
+  ["ch13-history-domestication-timeline.svg", buildCh13History()],
+  ["ch14-evidence-hierarchy.svg", buildCh14Evidence()],
+  ["ch15-priority-stack-and-dewpoint.svg", buildCh15ControlTheory()],
 ];
 
 const docsImagesDir = path.join(repoRoot, "docs/images");

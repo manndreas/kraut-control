@@ -863,41 +863,61 @@
         "title": "Genetics & Botany",
         "file": "01-genetics-and-botany.md"
       },
+      "propagation": {
+        "title": "Propagation, Clones & Breeding Basics",
+        "file": "02-propagation-clones-and-breeding.md"
+      },
       "light": {
         "title": "Light & Photosynthesis",
-        "file": "02-light-and-photosynthesis.md"
+        "file": "03-light-and-photosynthesis.md"
       },
       "climate": {
         "title": "Climate, VPD & Airflow",
-        "file": "03-climate-vpd-and-airflow.md"
+        "file": "04-climate-vpd-and-airflow.md"
       },
       "substrates": {
         "title": "Substrates & Root Zone",
-        "file": "04-substrates-and-root-zone.md"
+        "file": "05-substrates-and-root-zone.md"
       },
       "nutrients": {
         "title": "Nutrients, pH & EC",
-        "file": "05-nutrients-ph-and-ec.md"
+        "file": "06-nutrients-ph-and-ec.md"
       },
       "training": {
         "title": "Training & Canopy Management",
-        "file": "06-training-and-canopy.md"
+        "file": "07-training-and-canopy.md"
       },
       "diagnostics": {
         "title": "Diagnostics, Pests & IPM",
-        "file": "07-diagnostics-pests-and-ipm.md"
+        "file": "08-diagnostics-pests-and-ipm.md"
       },
       "harvest": {
         "title": "Harvest, Drying & Curing",
-        "file": "08-harvest-drying-and-curing.md"
+        "file": "09-harvest-drying-and-curing.md"
+      },
+      "terpenes": {
+        "title": "Terpenes, Aroma & Connoisseur Science",
+        "file": "10-terpenes-aroma-and-connoisseur-science.md"
+      },
+      "processing": {
+        "title": "Post-Harvest Processing: Hash, Rosin & Edibles",
+        "file": "11-processing-hash-rosin-and-edibles.md"
+      },
+      "ecs": {
+        "title": "The ECS, Active Compounds & Responsible Use",
+        "file": "12-ecs-actives-and-effects.md"
+      },
+      "history": {
+        "title": "Cultural History, Domestication & Utility Plant",
+        "file": "13-cultural-history-domestication-and-hemp.md"
       },
       "science": {
         "title": "Science vs. Bro-Science",
-        "file": "09-science-vs-bro-science.md"
+        "file": "14-science-vs-bro-science.md"
       },
       "physics": {
         "title": "Physics, Formulas & Control Theory",
-        "file": "10-physics-formulas-and-control-theory.md"
+        "file": "15-physics-formulas-and-control-theory.md"
       }
     },
     "substrates": {

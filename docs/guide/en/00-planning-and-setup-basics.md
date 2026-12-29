@@ -4,15 +4,16 @@
 
 **Reading time:** ~6 min · **Related tech doc:** [Setup Guide](../../SETUP.md)
 
-Before you germinate a single seed or buy your first sensor, half an hour of careful planning prevents most of the headaches indoor growers run into later. Most climate battles, cramped canopies, loud fans, and unexpected odor problems start with a mismatched tent size, an unsuitable room, or undersized hardware. This opening chapter walks through the practical fundamentals of choosing your growbox dimensions, planning vertical clearance, picking a room that works *with* your setup rather than against it, sizing your LED and exhaust fan properly, and the safety rules that matter most — rounded off with a practical starter checklist.
+Half an hour of clear planning before germinating your first seed prevents most indoor growing headaches. Climate swings, cramped canopies, loud fans, and odor leaks rarely come from the plant — they almost always trace back to a mismatched tent size, a difficult room, or undersized gear. This chapter covers the practical basics: growbox dimensions, usable height, room placement (Lung Room), LED and exhaust sizing, a no-fluff starter checklist, and core safety rules.
 
 > [!TIP]
-> **At a Glance (TL;DR)**
+> **Quick & Simple Summary**
 >
-> - **Vertical height matters as much as floor area:** Plan for `180–200 cm` tent height whenever space allows — pot, hanging LED, carbon filter, and safe lamp distance quickly eat `80–100 cm`.
-> - **Match plant count to canopy area, not pot count:** One well-trained plant can easily fill `60 × 60 cm` or `80 × 80 cm`; crowding too many pots causes shading and invites mold.
-> - **Oversize your EC exhaust fan and run it slow (`25–50%`):** A larger fan dimmed down moves the same air at a fraction of the noise, maintains steady negative pressure, and leaves headroom for hot summer days.
-> - **Your Lung Room sets your climate floor:** Without active conditioning, a tent can never be meaningfully cooler or hold less absolute moisture (`g/m³`) than the intake air surrounding it.
+> - **Height matters just as much as floor space:** Choose `180–200 cm` tent height whenever space allows — pot, LED, carbon filter, and safe lamp distance quickly take up `80–100 cm`.
+> - **Give plants room to breathe:** One well-trained plant easily fills `60 × 60 cm` or `80 × 80 cm`; crowding too many pots blocks light and invites mold.
+> - **Buy a larger EC exhaust fan and run it low (`25–50%`):** A bigger fan on a low setting moves the same air almost silently, keeps odors locked inside, and leaves reserve power for hot days.
+> - **Your surrounding room (Lung Room) sets the baseline:** Without active cooling or dehumidification, a tent cannot get noticeably cooler or drier than the intake air around it.
+> - **Safety first:** Use an RCD/GFCI-protected circuit, add cable drip loops, check for light leaks upfront, and never mix bleach with acids.
 
 ## On This Page
 
@@ -45,7 +46,7 @@ Picking a growbox is a balance between your available space, your target harvest
 
 Your choice between **photoperiod** and **autoflower** kraut affects how you plan tent space right from day one:
 
-- **Single-tent perpetual rhythm:** Because autoflowers grow and bloom on a fixed `18/6` or `20/4` light schedule regardless of age, you can stagger seedlings and flowering autoflowers in the *same* tent (just elevate the younger pot so both canopies sit at appropriate PPFD — note that relative humidity (`RH`) then becomes a compromise around `50–55%`, so fresh seedlings benefit from a small humidity dome at first). Photoperiod plants require the entire tent to run `12/12` simultaneously, so perpetual photoperiod harvesting usually uses a separate small veg/mother tent (`60 × 60 cm`) alongside a main bloom tent.
+- **Single-tent perpetual rhythm:** Autoflowers grow and bloom on `18/6` or `20/4` at every age, so seedlings and flowering plants can share the *same* tent. Just raise the younger pot so both canopies sit at an appropriate light intensity (PPFD). Relative humidity (`RH`) then becomes a compromise around `50–55%`, so fresh seedlings benefit from a small humidity dome at first. Photoperiod plants require the entire tent to run `12/12` at once, so perpetual photoperiod runs usually pair a small veg/mother tent (`60 × 60 cm`) with a main bloom tent.
 - **Canopy fill & plant count:** With photoperiod kraut, even **one single plant** can fill an `80 × 80 cm` tent if you veg it `5–6 weeks` and train it flat. Autoflowers switch to flower automatically after `3–5 weeks`, so filling an `80 × 80` or `100 × 100 cm` tent cleanly usually favors `2–4` plants.
 
 ## Do Not Forget Vertical Clearance
@@ -83,7 +84,7 @@ Aim for **`300–400 W` per `m²`** of high-efficiency full-spectrum white + `66
 
 ### 2. Exhaust Fan & Activated Carbon Filter
 
-A quick, reliable baseline for air exchange is refreshing the tent volume **`1–2×` per minute**, plus roughly `30–40%` for static pressure drop across the carbon filter and duct bends — choosing an EC fan whose free-air max rating sits `2–3×` above that demand lets it deliver the baseline quietly at `25–50%` with summer cooling headroom:
+A solid baseline for air exchange is refreshing the tent volume **`1–2×` per minute**, plus roughly `30–40%` extra for airflow resistance across the carbon filter and duct bends. Choosing an EC fan rated `2–3×` above that baseline lets it handle daily ventilation quietly at `25–50%` while keeping summer cooling headroom:
 
 - **`60 × 60` to `80 × 80 cm`:** `100 mm` or `125 mm` EC inline fan (`~250–400 m³/h` max), run quietly at `25–50%`.
 - **`100 × 100 cm` (`300–400 W`):** `150 mm` EC inline fan (`~500–650 m³/h` max), run quietly at `25–50%`.
@@ -115,11 +116,11 @@ A growbox is a 24/7 appliance that combines water, heat, and chemicals in a smal
 - **Fire safety:** Use only equipment with independent third-party safety certification (e.g., UL, ETL, GS, or TÜV — `CE` alone is only a manufacturer self-declaration), never bury drivers or plugs under insulation or fabric, and mount a **smoke detector** near the tent.
 - **Check light-tightness upfront:** Before your first run, inspect the zipped tent in a bright room (or with the LED on in a dark room) for pinhole leaks at zippers, seams, and intake vents, and tape over glowing indicator LEDs on in-tent gear (and disable any camera IR night-vision) — light leaks during `12/12` darkness can trigger revegging or hermaphroditism in photoperiod kraut.
 - **Chemicals:** Handle pH-Down (typically phosphoric or nitric acid) and bleach with gloves and eye protection, store them out of children's reach, and **never mix bleach with acids** — it releases toxic chlorine gas.
-- **Laws & people around you:** Rules for home cultivation differ widely between countries and regions (e.g., plant counts, possession limits, storage). Check the rules that apply to you before you start, follow them, and make sure children, pets, and unauthorized people cannot access plants, harvest, or chemicals.
+- **Local rules & people around you:** Regulations governing cultivation, possession, sharing, and storage differ widely across countries and regions and change frequently. Always verify the current rules where you live before starting, follow them strictly, and ensure children, pets, and unauthorized people cannot access plants, harvest, or chemicals.
 
 ## How KrautControl Helps
 
-- **Progressive Disclosure Setup:** KrautControl's 3-step wizard works out of the box with just tent temperature and RH sensors (plus optional light and exhaust) — you only add optional Lung Rooms, irrigation zones, cameras, or curing containers when your setup grows.
+- **Step-by-Step Setup (Only as Complex as Needed):** KrautControl's 3-step wizard works right away with just tent temperature and RH sensors (plus optional light and exhaust) — add optional Lung Rooms, irrigation zones, cameras, or curing containers only when your setup grows.
 - **Advisor (Shadow) Mode for First Runs:** Start in **Advisor Mode** to watch KrautControl's climate recommendations live before handing over full actuator automation.
 - **My Setup & Hardware Advisor (`T0`–`T4`):** Inside the Field Guide, **My Setup** classifies every subsystem from `T0` (not configured) and `T1` (monitor only) through `T2` (on/off) and `T3` (stepped) up to `T4` (variable / closed-loop) and unlocks evidence-based upgrade recommendations after `72 h` of live climate telemetry.
 - **Bedroom Quiet Hours & Multi-Tent:** Run anything from a single `60 × 60 cm` bedroom box (with quiet-hour fan ceilings) to a multi-tent perpetual fleet sharing one automatically arbitrated Lung Room.

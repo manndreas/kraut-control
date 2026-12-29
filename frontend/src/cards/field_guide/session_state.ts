@@ -28,6 +28,7 @@ export interface FieldGuideSessionSnapshot extends CalcSessionFields {
   tab: FieldGuideTabKey;
   calcKind: CalculatorKey;
   handbookMode: HandbookMode;
+  chapterPartIdx: number | null;
   glossaryCategoryIdx: number | null;
   selectedTentIdx: number;
   selectedTentEntryId?: string | null;
@@ -89,6 +90,14 @@ export function readFieldGuideSession(
     }
     if (saved.handbookMode === "chapters" || saved.handbookMode === "glossary") {
       patch.handbookMode = saved.handbookMode;
+    }
+    if (
+      saved.chapterPartIdx === null ||
+      (typeof saved.chapterPartIdx === "number" &&
+        Number.isInteger(saved.chapterPartIdx) &&
+        saved.chapterPartIdx >= 0)
+    ) {
+      patch.chapterPartIdx = saved.chapterPartIdx;
     }
     if (
       saved.glossaryCategoryIdx === null ||

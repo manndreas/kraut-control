@@ -4,15 +4,16 @@
 
 **Lesezeit:** ~6 Min. · **Passende Tech-Doku:** [Setup-Guide](../../SETUP.md)
 
-Schon bevor der erste Samen keimt oder der erste Sensor ins Zelt kommt, erspart eine halbe Stunde sorgfältige Planung die meisten späteren Probleme. Ein ständig entgleisendes Klima, ein zu dichtes Blätterdach, brummende Lüfter und Geruchsbelästigung haben ihre Ursache selten bei der Pflanze selbst, sondern bei einer unpassenden Zeltgröße, einem ungünstigen Stellplatz oder zu knapp bemessener Technik. Dieses Einstiegskapitel vermittelt die praktischen Grundlagen zu Growbox-Maßen, nutzbarer Höhe, Stellplatz (Lung Room), LED- und Abluft-Dimensionierung sowie die wichtigsten Sicherheitsregeln – ergänzt um eine praxisnahe Starter-Checkliste.
+Noch bevor der erste Samen keimt oder der erste Sensor ins Zelt kommt, erspart eine halbe Stunde gute Planung die meisten späteren Probleme. Ein instabiles Klima, ein zu dichtes Blätterdach, laute Lüfter oder Geruch in der Wohnung liegen selten an der Pflanze – fast immer passen Zeltgröße, Stellplatz oder Technik nicht zusammen. Dieses Kapitel klärt die wichtigsten Grundlagen: Growbox-Maße, nutzbare Höhe, Stellplatz (Lung Room), LED- und Abluftgröße, Starter-Checkliste und Sicherheitsregeln.
 
 > [!TIP]
-> **Kurzfassung (TL;DR)**
+> **Kurz & einfach zusammengefasst**
 >
-> - **Die Zelthöhe ist genauso wichtig wie die Grundfläche:** Wenn möglich, `180–200 cm` Höhe einplanen – Topf, LED, Aktivkohlefilter und der nötige Lampenabstand kosten schnell `80–100 cm`.
-> - **Pflanzenzahl nach Fläche, nicht nach Töpfen planen:** Eine gut trainierte Pflanze füllt `60 × 60 cm` oder `80 × 80 cm` mühelos; zu eng gestellte Töpfe sorgen für Verschattung und erhöhen das Schimmelrisiko.
-> - **EC-Abluft lieber eine Nummer größer wählen und gedimmt betreiben (`25–50 %`):** Ein gedimmter großer Lüfter fördert dieselbe Luftmenge bei einem Bruchteil der Lautstärke, hält zuverlässigen Unterdruck und lässt genug Leistungsreserve für heiße Sommertage.
-> - **Der Lung Room gibt das Grundklima vor:** Ohne aktive Klimatisierung kann ein Zelt weder nennenswert kühler sein noch weniger absolute Feuchte (`g/m³`) enthalten als die angesaugte Raumluft.
+> - **Höhe schlägt Breite:** Wenn Platz da ist, lieber `180–200 cm` Zelthöhe wählen – Topf, Lampe, Aktivkohlefilter und Lampenabstand brauchen schnell `80–100 cm`.
+> - **Weniger Töpfe, mehr Licht und Luft:** Eine gut trainierte Pflanze füllt `60 × 60 cm` oder `80 × 80 cm` problemlos; zu viele Töpfe auf engem Raum nehmen sich Licht weg und fördern Schimmel.
+> - **Abluft lieber größer kaufen und leise drosseln (`25–50 %`):** Ein größerer EC-Lüfter auf niedriger Stufe bewegt dieselbe Luftmenge fast geräuschlos, hält Gerüche sicher im Zelt und hat Reserve für heiße Tage.
+> - **Der Umgebungsraum (Lung Room) setzt das Grundklima:** Ohne eigene Kühlung oder Entfeuchtung wird es im Zelt nie spürbar kühler oder trockener als in dem Raum, aus dem die Luft angesaugt wird.
+> - **Sicherheit zuerst:** Immer über einen FI-Schutzschalter betreiben, Stromkabel mit Tropfschlaufe verlegen, vorab auf Lichtlecks prüfen und niemals Bleichlauge mit Säuren mischen.
 
 ## Auf dieser Seite
 
@@ -45,7 +46,7 @@ Die ideale Zeltgröße hängt vom vorhandenen Platz, dem gewünschten Rhythmus u
 
 Die Entscheidung zwischen **photoperiodischem** Kraut und **Autoflowers** beeinflusst die Zeltplanung vom ersten Tag an:
 
-- **Dauerbetrieb in einem Zelt:** Da Autoflowers in jeder Wachstumsphase unter `18/6` oder `20/4` wachsen und blühen, lassen sich Sämlinge und blühende Pflanzen zeitversetzt im *selben* Zelt ziehen (die jüngere Pflanze einfach höher stellen, damit beide einen passenden PPFD-Wert erhalten – die relative Luftfeuchtigkeit (`rF`) bleibt dabei ein Kompromiss um `50–55 %`, weshalb frische Sämlinge anfangs von einer kleinen Anzuchthaube profitieren). Photoperiodisches Kraut benötigt im gesamten Zelt gleichzeitig `12/12`, sodass für einen fortlaufenden Zyklus meist ein separates kleines Vegi-/Mutterzelt (`60 × 60 cm`) neben dem Blütezelt nötig ist.
+- **Dauerbetrieb in einem Zelt:** Autoflowers wachsen und blühen in jeder Phase unter `18/6` oder `20/4`. Deshalb können Sämlinge und blühende Pflanzen zeitversetzt im *selben* Zelt stehen: Die jüngere Pflanze einfach höher stellen, damit beide die passende Lichtstärke (PPFD) bekommen. Die relative Luftfeuchtigkeit (`rF`) ist dann ein Kompromiss um `50–55 %`, weshalb frische Sämlinge anfangs von einer kleinen Anzuchthaube profitieren. Photoperiodisches Kraut braucht im gesamten Zelt gleichzeitig `12/12` – für einen laufenden Zyklus ist daher meist ein separates kleines Vegi-/Mutterzelt (`60 × 60 cm`) neben dem Blütezelt nötig.
 - **Flächenausnutzung & Pflanzenzahl:** Bei photoperiodischem Kraut füllt selbst **eine einzige Pflanze** problemlos `80 × 80 cm`, wenn sie `5–6 Wochen` in der Wachstumsphase (Vegi) flach in die Breite trainiert wird. Autoflowers wechseln nach `3–5 Wochen` automatisch in die Blüte – für `80 × 80` oder `100 × 100 cm` sind daher meist `2–4` Pflanzen sinnvoll.
 
 ## Die nutzbare Höhe nicht unterschätzen
@@ -71,19 +72,19 @@ Wichtig dabei: Kraut wächst in den ersten drei Blütewochen (dem sogenannten St
 Der Raum rund um die Growbox – der sogenannte **Lung Room** – stellt die gesamte Zuluft bereit und nimmt in der Regel auch die Wärme und Feuchtigkeit der Abluft wieder auf:
 
 - **Wohn- oder Arbeitszimmer (`19–23 °C`, `45–55 % rF`):** Ganzjährig das dankbarste Klima. Der Fokus liegt hier auf leisen EC-Lüftern und einer zuverlässigen Geruchsfilterung.
-- **Unbeheizter Keller (`14–18 °C`, `60–75 % rF`):** Im Hochsommer angenehm kühl, im Winter und in der Spätblüte jedoch eine Herausforderung. Die Töpfe sollten unbedingt gegen den kalten Betonboden isoliert werden (z. B. mit Styrodur oder Holz, da kalte Wurzeln unter `~16–18 °C` Wachstum und Phosphoraufnahme ausbremsen), und für die Blüte empfiehlt sich ein Raum-Luftentfeuchter.
-- **Dachgeschoss / Südseite:** Starke Temperaturschwankungen – lässt sich dieser Standort nicht vermeiden, sollten aktive Kühlung oder Verschattung eingeplant und die Lichtphase im Sommer **in die Nacht gelegt** werden, damit LED-Abwärme und Nachmittagssonne nicht zusammenfallen.
-- **Geschlossener Schrank ohne Luftaustausch:** Hohe Gefahr eines Luftkurzschlusses, bei dem die **warme, feuchte Abluft direkt wieder angesaugt wird**. Die Abluft sollte daher immer von der Zuluft weggeführt werden – idealerweise aus dem Raum hinaus oder in die Nähe einer kontrollierten Wohnraumlüftung (KWL mit WRG/ERV) bzw. eines gekippten Fensters *(niemals Abluft aus Räumen mit offenem Kamin, Kaminofen oder raumluftabhängiger Gastherme nach außen führen – Gefahr von Abgasrückschlag)*.
+- **Unbeheizter Keller (`14–18 °C`, `60–75 % rF`):** Im Hochsommer angenehm kühl, im Winter und in der Spätblüte jedoch anspruchsvoll. Die Töpfe unbedingt vom kalten Betonboden isolieren (z. B. mit Styrodur oder Holz), denn unter `~16–18 °C` bremsen kalte Wurzeln Wachstum und Phosphoraufnahme stark aus. Für die Blüte empfiehlt sich ein Raum-Luftentfeuchter.
+- **Dachgeschoss / Südseite:** Starke Temperaturschwankungen – wenn kein anderer Platz möglich ist, aktive Kühlung oder Verschattung einplanen und die Lichtphase im Sommer **in die Nacht legen**, damit LED-Abwärme und Nachmittagssonne nicht zusammenfallen.
+- **Geschlossener Schrank ohne Luftaustausch:** Hohe Gefahr eines Luftkurzschlusses – die **warme, feuchte Abluft wird direkt wieder angesaugt**. Die Abluft deshalb immer von der Zuluft wegführen: idealerweise aus dem Raum hinaus oder in die Nähe einer Wohnraumlüftung (KWL mit Wärmerückgewinnung WRG/ERV) bzw. eines gekippten Fensters *(niemals Abluft aus Räumen mit offenem Kamin, Kaminofen oder raumluftabhängiger Gastherme nach außen leiten – Gefahr von Abgasrückschlag)*.
 
 ## LED-Licht & Abluft richtig dimensionieren
 
 ### 1. LED-Leistung passend zur Fläche
 
-Als Faustregel gelten **`300–400 W` pro `m²`** mit effizienten Vollspektrum-LEDs samt `660 nm`-Rotanteil (`≥ 2,5 µmol/J` Systemeffizienz; Kusuma et al., 2020). Entscheidend ist dabei nicht die bloße Wattzahl, sondern der resultierende Photonenfluss (PPF, rund `800–1.100 µmol/s` pro `m²`) bei deutlich geringerer Strahlungswärme als bei älteren NDL-/HID-Lampen (Nelson & Bugbee, 2014; Both et al., 2017). Eine dimmbare Balken-LED („Bar-Style“), die fast bis an die Zeltwände reicht, leuchtet die Ecken deutlich gleichmäßiger aus als ein kleines, mittig hängendes Einzelpanel.
+Als Faustregel gelten **`300–400 W` pro `m²`** mit effizienten Vollspektrum-LEDs samt `660 nm`-Rotanteil (`≥ 2,5 µmol/J` Systemeffizienz; Kusuma et al., 2020). Entscheidend ist dabei nicht die bloße Wattzahl, sondern der nutzbare Lichtstrom (PPF, rund `800–1.100 µmol/s` pro `m²`) bei deutlich weniger Strahlungswärme als bei älteren NDL-/HID-Lampen (Nelson & Bugbee, 2014; Both et al., 2017). Eine dimmbare Balken-LED („Bar-Style“), die fast bis an die Zeltwände reicht, leuchtet die Ecken deutlich gleichmäßiger aus als ein kleines, mittig hängendes Einzelpanel.
 
 ### 2. Abluft & Aktivkohlefilter (AKF)
 
-Als bewährter Richtwert gilt ein **ein- bis zweifacher Luftwechsel pro Minute**, zuzüglich etwa `30–40 %` Aufschlag für den Druckverlust durch AKF und Schlauchbögen – wählt man die Freiluft-Maximalleistung des EC-Lüfters rund doppelt bis dreimal so hoch, deckt er diesen Grundbedarf flüsterleise bei `25–50 %` ab und behält Reserve für Sommertage:
+Als Richtwert für den Grundbedarf gilt ein **ein- bis zweifacher Luftwechsel pro Minute**, plus rund `30–40 %` Aufschlag für den Widerstand von AKF und Schlauchbögen. Wählt man einen EC-Lüfter, dessen Freiluft-Maximalleistung etwa doppelt bis dreimal so hoch liegt, schafft er diesen Grundbedarf flüsterleise bei `25–50 %` und hat noch Reserve für heiße Sommertage:
 
 - **`60 × 60` bis `80 × 80 cm`:** `100 mm`- oder `125 mm`-EC-Rohrventilator (max. `~250–400 m³/h`), läuft flüsterleise bei `25–50 %`.
 - **`100 × 100 cm` (`300–400 W`):** `150 mm`-EC-Rohrventilator (max. `~500–650 m³/h`), läuft entspannt bei `25–50 %`.
@@ -115,11 +116,11 @@ Eine Growbox ist ein Dauerverbraucher, bei dem Wasser, Wärme und Chemikalien au
 - **Brandschutz:** Nur Geräte mit unabhängigen Sicherheitsprüfzeichen (z. B. GS, TÜV oder VDE – `CE` allein ist lediglich eine Hersteller-Selbstdeklaration) verwenden, Treiber und Stecker nicht abdecken oder unter Dämmmaterial bzw. Stoff vergraben und einen **Rauchmelder** in der Nähe des Zeltes anbringen.
 - **Lichtdichtheit vorab prüfen:** Vor dem ersten Durchgang das geschlossene Zelt bei Raumlicht (oder mit eingeschalteter LED im dunklen Raum) auf Lichtlecks an Reißverschlüssen, Nähten und Zuluftöffnungen kontrollieren sowie leuchtende Status-LEDs an Geräten im Zelt abkleben (und etwaige Kamera-IR-Nachtsicht deaktivieren) – Störlicht in der `12/12`-Dunkelphase kann bei photoperiodischem Kraut Revegging oder Zwitterbildung auslösen.
 - **Chemikalien:** pH-Minus (meist Phosphor- oder Salpetersäure) und Chlorbleiche (Bleichlauge) nur mit Handschuhen und Schutzbrille verwenden, kindersicher lagern und **niemals Bleichlauge mit Säuren mischen** – dabei entsteht giftiges Chlorgas.
-- **Gesetze & Mitmenschen:** Die Rechtslage zum privaten Anbau unterscheidet sich je nach Land und Region stark (z. B. Pflanzenzahl, Besitzmengen, Aufbewahrung). Vor dem Start über die vor Ort geltenden Vorschriften informieren, diese konsequent einhalten und sicherstellen, dass Kinder, Haustiere und Unbefugte keinen Zugang zu Pflanzen, Ernte oder Chemikalien haben.
+- **Rechtslage & Mitmenschen:** Regeln zu Anbau, Besitz, Weitergabe und Aufbewahrung unterscheiden sich je nach Land und Region stark und ändern sich regelmäßig. Informiere dich vorab eigenverantwortlich über die aktuell geltenden Bestimmungen an deinem Wohnort und stelle sicher, dass Kinder, Haustiere und Unbefugte keinen Zugang zu Pflanzen, Ernte oder Chemikalien haben.
 
 ## So hilft KrautControl
 
-- **Schrittweiser Ausbau (Progressive Disclosure):** Der 3-Schritte-Assistent ist schon mit Temperatur- und rF-Sensor im Zelt (sowie optional Licht und Abluft) sofort einsatzbereit – Lung Room, Bewässerungszonen, Kamera oder Curing-Behälter lassen sich nach Bedarf ergänzen, wenn das Setup wächst.
+- **Schrittweiser Ausbau (nur so komplex wie nötig):** Der 3-Schritte-Assistent ist schon mit Temperatur- und rF-Sensor im Zelt (sowie optional Licht und Abluft) sofort einsatzbereit – Lung Room, Bewässerungszonen, Kamera oder Curing-Behälter lassen sich jederzeit ergänzen, wenn das Setup wächst.
 - **Advisor (Schattenmodus) für den ersten Durchgang:** Alle Klima-Empfehlungen lassen sich risikofrei im Schattenbetrieb beobachten, bevor KrautControl die aktive Steuerung der Geräte übernimmt.
 - **Mein Setup & Hardware-Empfehlungen (`T0`–`T4`):** Im Kraut-Guide stuft **Mein Setup** jedes Subsystem von `T0` (nicht vorhanden) und `T1` (nur Messung) über `T2` (An/Aus) und `T3` (mehrstufig) bis `T4` (stufenlos / Regelkreis) ein und liefert ab `72 Std.` Betriebsdaten evidenzbasierte Upgrade-Empfehlungen.
 - **Schlafzimmer-Nachtruhe & Multi-Zelt:** Von einer leisen `60 × 60 cm`-Box mit Drehzahlbegrenzung für die Nachtruhe bis zur mehrteiligen Daueranlage am gemeinsamen, automatisch koordinierten Lung Room skaliert KrautControl nahtlos mit.

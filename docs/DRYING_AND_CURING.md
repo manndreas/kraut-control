@@ -6,7 +6,9 @@ both stages.
 
 For trichome maturity evaluation, wet vs. dry trimming, and a step-by-step
 harvest workflow, see Field Guide
-[08 — Harvest, Drying & Curing](./guide/en/08-harvest-drying-and-curing.md).
+[09 — Harvest, Drying & Curing](./guide/en/09-harvest-drying-and-curing.md)
+(and [10 — Terpenes, Aroma & Connoisseur Science](./guide/en/10-terpenes-aroma-and-connoisseur-science.md)
+for aroma chemistry, volatile preservation, and sensory evaluation).
 
 > **Why is it called `60/60`?** The term comes from the classic US slow-drying
 > rule of thumb: **`60 °F` (`≈ 15.6 °C`) and `60%` relative humidity** (drying
@@ -71,7 +73,7 @@ cultivation metrics.
 4. **Dehumidifier Heat-Trap Prevention:**
    In-tent compressor dehumidifiers release sensible + latent condensation heat
    that can push a small drying tent past `21–23 °C` and rapidly volatilize
-   monoterpenes such as myrcene, limonene, and pinene while cannabinoids remain
+   monoterpenes such as myrcene, limonene, and pinene while resin actives remain
    comparatively stable (Loreto & Schnitzler, 2010; Chen et al., 2021; Addo et
    al., 2024). KrautControl suppresses non-mold in-tent dehumidifier activation
    whenever projected waste heat would breach the drying ceiling
@@ -196,7 +198,7 @@ drying tents without a grow light):
   Trends in Plant Science, 15(3), 154–166.
   DOI: [10.1016/j.tplants.2009.12.006](https://doi.org/10.1016/j.tplants.2009.12.006).
 - Chen, C., Wongso, I., Putnam, D. H., Khir, R., & Pan, Z.-L. (2021). *Effect of
-  hot air and infrared drying on the retention of cannabidiol and terpenes in
+  hot air and infrared drying on the retention of ca…diol and terpenes in
   industrial hemp (Ca…is sativa L.)*. Industrial Crops and Products, 172,
   114051.
   DOI: [10.1016/j.indcrop.2021.114051](https://doi.org/10.1016/j.indcrop.2021.114051).
@@ -206,7 +208,7 @@ drying tents without a grow light):
   quality*. Industrial Crops and Products, 218, 119015.
   DOI: [10.1016/j.indcrop.2024.119015](https://doi.org/10.1016/j.indcrop.2024.119015).
 - Das, P. C., Vista, A. R., Tabil, L. G., & Baik, O.-D. (2022). *Postharvest
-  Operations of Ca…is and Their Effect on Cannabinoid Content: A Review*.
+  Operations of Ca…is and Their Effect on Ca…oid Content: A Review*.
   Bioengineering, 9(8), 364.
   DOI: [10.3390/bioengineering9080364](https://doi.org/10.3390/bioengineering9080364).
 - Fontana, A. J., Jr. (2007). *Minimum Water Activity Limits for Growth of
@@ -229,6 +231,6 @@ drying tents without a grow light):
   DOI: [10.3389/fpls.2020.583605](https://doi.org/10.3389/fpls.2020.583605).
 - Zamengo, L., Bettin, C., Badocco, D., Di Marco, V., Miolo, G., & Frison, G.
   (2019). *The role of time and storage conditions on the composition of hashish
-  and marijuana samples: A four-year study*. Forensic Science International,
+  and ma…na samples: A four-year study*. Forensic Science International,
   298, 131–137.
   DOI: [10.1016/j.forsciint.2019.02.058](https://doi.org/10.1016/j.forsciint.2019.02.058).

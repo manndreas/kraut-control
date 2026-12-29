@@ -493,7 +493,7 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       expect(catWrap!.classList.contains("can-scroll-right")).toBe(true);
       assertZeroOverflow(haCard);
 
-      // Empty search shows clear & reset buttons; reset restores all 80 terms
+      // Empty search shows clear & reset buttons; reset restores all 103 terms
       hbSearch!.value = "zzz_no_match";
       hbSearch!.dispatchEvent(new Event("input"));
       await nextFrame(card);
@@ -501,7 +501,7 @@ describe("kraut-control-field-guide-card responsive @container layout, SVGs, and
       expect(resetBtn).not.toBeNull();
       resetBtn!.click();
       await nextFrame(card);
-      expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(80);
+      expect(card.shadowRoot?.querySelectorAll("[data-glossary-term]").length).toBe(103);
       assertZeroOverflow(haCard);
     } finally {
       cleanupAll();

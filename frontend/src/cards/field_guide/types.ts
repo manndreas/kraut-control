@@ -41,6 +41,8 @@ export interface TriageZone {
 
 export interface HandbookChapter {
   readonly num: string;
+  readonly part?: string;
+  readonly part_short?: string;
   readonly title: string;
   readonly file: string;
   readonly keywords?: string;

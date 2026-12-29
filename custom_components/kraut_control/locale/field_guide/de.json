@@ -146,6 +146,7 @@
     "hb_chapter_short": "Kap. {num}",
     "hb_glossary_short": "Glossar",
     "open_glossary": "Vollständiges Glossar auf GitHub öffnen",
+    "hb_legal_note": "Hinweis: Rein sachliche Gartenbau- & Wissenschaftsinformation – Anbau, Weiterverarbeitung, Besitz und Konsum unterliegen regional unterschiedlichen Regeln. Bitte vorab lokal informieren.",
     "no_matches": "Keine passenden Kapitel gefunden.",
     "no_glossary_matches": "Keine passenden Glossar-Begriffe gefunden.",
     "footer_prefix": "KrautControl ist kostenlos & Open Source · Entwicklung unterstützen:",
@@ -369,7 +370,7 @@
           ],
           "action": "Basisdünger in Vegi/Frühblüte moderat erhöhen; in der Spätblüte keinen starken Stickstoff-Schub mehr geben.",
           "confused": "Natürliche Herbstfärbung (Seneszenz) in den letzten 2 Blütewochen oder Schwefel-Mangel (startet an **neuen** oberen Blättern statt unten).",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "mg_def",
@@ -383,7 +384,7 @@
           ],
           "action": "Zuerst pH korrigieren, dann 0,5–1,0 g/L Bittersalz (MgSO₄·7H₂O) oder ausgewogenes Cal-Mag ergänzen.",
           "confused": "Eisen-Lockout (Fe – leuchtend gelb an **neuen** oberen Trieben, während Mg unten/in der Mitte startet).",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "k_def",
@@ -397,7 +398,7 @@
           ],
           "action": "Liegt der Drain-EC > 0,6 mS/cm über dem Gieß-EC, mit milderer Nährlösung und leichtem Drain gießen. Sonst Basis-/Blütedünger leicht anheben.",
           "confused": "EC-/Salzbrand durch Überdüngung (immer zuerst Drain-EC prüfen!) oder Lichtstress oben.",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "p_def",
@@ -411,7 +412,7 @@
           ],
           "action": "Erst den Wurzelraum erwärmen und den pH-Wert stabilisieren, bevor die Phosphorgabe erhöht wird.",
           "confused": "Harmlose genetische Violettfärbung (Anthocyane) bei kühlen Nächten (< 19 °C) ohne Vitalitätsverlust.",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         }
       ]
     },
@@ -431,7 +432,7 @@
           ],
           "action": "Blatt-VPD ins Zielband bringen, pH prüfen (≥ 5,8 Kokos / ≥ 6,2 Erde) und Basiswasser mit Cal-Mag auf 0,3–0,4 mS/cm aufhärten.",
           "confused": "Weichhautmilben (Neuaustrieb mit 60×+ prüfen), pH-Schwankungen / Multi-Lockout oder Spinnmilben-Saugpunkte.",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "fe_lock",
@@ -445,7 +446,7 @@
           ],
           "action": "Gieß-pH ins Zielband senken (5,7–6,0 Kokos / 6,2–6,5 Erde) – extra Eisen ist nach pH-Korrektur meist gar nicht nötig.",
           "confused": "Schwefel-Mangel (S – gleichmäßig blass-hellgrün ohne messerscharf grüne Adern) oder Mg-Mangel (startet unten).",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "light_stress",
@@ -459,7 +460,7 @@
           ],
           "action": "LED 10–15 % dimmen oder 5–10 cm höher hängen; in KrautControl „Maximale Lichtintensität“ und Phasen-Ziel-DLI prüfen.",
           "confused": "Hitzestress/hoher VPD ohne zu hohe PPFD oder Rostmilben (Unterseiten/Stängel mit 60×+ prüfen).",
-          "chapter": "02-licht-und-photosynthese.md"
+          "chapter": "03-licht-und-photosynthese.md"
         },
         {
           "id": "s_def",
@@ -473,7 +474,7 @@
           ],
           "action": "Zuerst pH stabilisieren, dann 0,5 g/L Bittersalz (Magnesiumsulfat) oder einen vollständigen Basisdünger ergänzen.",
           "confused": "Stickstoff-Mangel (N – startet an **alten** unteren Blättern) oder Eisen-Lockout (Fe – leuchtend gelb mit scharf grünen Adern).",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "ph_fluct",
@@ -487,7 +488,7 @@
           ],
           "action": "**Keine** zusätzlichen Booster geben! Den Wurzel-pH behutsam mit einer sauber eingestellten, moderaten Basis-Nährlösung korrigieren und den Neuaustrieb beobachten.",
           "confused": "Kalzium- (Ca) + Magnesium-Mangel (Mg), Kalium-Mangel (K) oder Salzbrand – das Korrigieren des pH löst meist alle Symptome gemeinsam.",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         }
       ]
     },
@@ -506,7 +507,7 @@
           ],
           "action": "Stickstoff sofort reduzieren und nach dem Stretch sauber auf die Blütedüngung umstellen.",
           "confused": "Windbrand (Krallen **nur** an Blättern direkt im Luftstrahl eines Ventilators statt gleichmäßig an der gesamten Pflanze).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "overwater",
@@ -520,7 +521,7 @@
           ],
           "action": "Gießen pausieren, bis der VWC-Wert sauber ins untere Band fällt; das Intervall oder das Dryback-/VWC-Band in der Bewässerungszone erweitern.",
           "confused": "Unterwässerung (federleichter Topf & papierdünne Blätter) oder Pythium-Wurzelfäule (plötzliches Welken + faulige Wurzeln).",
-          "chapter": "04-substrate-und-wurzelzone.md"
+          "chapter": "05-substrate-und-wurzelzone.md"
         },
         {
           "id": "ec_burn",
@@ -533,7 +534,7 @@
           ],
           "action": "Gieß-EC um 15–25 % senken; in Kokos/mineralischer Erde mit milder Nährlösung auf ca. 15 % Drain gießen.",
           "confused": "Kalium-Mangel (K – verbrennt ganze Blattränder statt nur die äußersten 1–3 mm der Spitzen).",
-          "chapter": "05-naehrstoffe-ph-und-ec.md"
+          "chapter": "06-naehrstoffe-ph-und-ec.md"
         },
         {
           "id": "underwater",
@@ -547,7 +548,7 @@
           ],
           "action": "Langsam in 2–3 kleinen, zeitversetzten Gaben gießen, damit das Substrat wieder gleichmäßig Wasser aufnimmt; die Pflanzen richten sich meist binnen 1–3 Std. wieder auf.",
           "confused": "Überwässerung (schwerer, nasser Topf mit prallen abwärts gekrümmten Blättern) oder Pythium-Wurzelfäule (Welken trotz nassen Substrats).",
-          "chapter": "04-substrate-und-wurzelzone.md"
+          "chapter": "05-substrate-und-wurzelzone.md"
         },
         {
           "id": "pythium",
@@ -561,7 +562,7 @@
           ],
           "action": "Wurzelraum/Tank auf 18–20 °C kühlen, Belüftung und Dryback verbessern, Tanks lichtdicht machen und nützliche Bacillus-amyloliquefaciens-Kulturen einsetzen.",
           "confused": "Einfache Überwässerung (kein fauliger Geruch, weiße Wurzeln), Unterwässerung oder Fusarium-Stamm-/Gefäßfäule (braune innere Leitbündel im unteren Stängel, nicht heilbar).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "wind_burn",
@@ -574,7 +575,7 @@
           ],
           "action": "Umluftventilator indirekt über die Zeltwände oder über das Blätterdach ausrichten und „Maximale Umluftstufe“ senken, sodass sich die Blätter nur sanft bewegen.",
           "confused": "Stickstoff-Überschuss (N – betrifft die **gesamte** Pflanze gleichmäßig mit dunkelgrün glänzendem Laub).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "damping_off",
@@ -588,7 +589,7 @@
           ],
           "action": "Ein umgefallener Sämling ist nicht zu retten – sauber neu starten mit nur leicht feuchtem (nie nassem), sterilem Anzuchtsubstrat, 24–25 °C und belüfteter Haube.",
           "confused": "Spargelnder Sämling durch schwaches / zu hoch hängendes Licht (Stiel bleibt prall und grün, kippt nur wegen Überlänge).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         }
       ]
     },
@@ -608,7 +609,7 @@
           ],
           "action": "Umluft kurz ausschalten, einen Beutel über die befallene Blüte stülpen und sie mit einer in 70-%-Isopropanol desinfizierten Schere großzügig herausschneiden, rF auf 42–48 % senken und täglich kontrollieren.",
           "confused": "Normales spätes Vergilben (gesunde Zuckerblätter sitzen fest und riechen nie muffig/pilzig).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "hlvd",
@@ -622,7 +623,7 @@
           ],
           "action": "Positive Pflanzen entsorgen, harzfreie Werkzeuge 1–2 Min. in frisch verdünnter Bleichlauge (~0,5–1,0 % aktives Natriumhypochlorit, Etikett prüfen; nie mit Säuren mischen) desinfizieren und mit getestetem Material oder Samen neu starten.",
           "confused": "Chronischer Wurzelsauerstoffmangel / Pythium, anhaltender pH-Lockout oder schwache Stecklingsgenetik.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "pm",
@@ -636,7 +637,7 @@
           ],
           "action": "Befallene Blätter vorsichtig entfernen und sofort eintüten, Umluft sowie Abluft verbessern und niemals Öle auf ausgebildete Blüten sprühen.",
           "confused": "Eingetrocknete Kalk- oder Spritzflecken (lassen sich nicht mehlig abwischen und breiten sich nicht aus).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "hermie",
@@ -650,7 +651,7 @@
           ],
           "action": "Störlicht sofort abdichten. Einzelne späte „Bananen“ mit feuchter Pinzette entfernen; bei frühem, starkem Befall Pflanze aus dem Zelt nehmen, um die übrigen Pflanzen vor Samenbildung zu schützen.",
           "confused": "Geschwollene weibliche Brakteen an den Achseln (tropfenförmig mit zwei weißen/braunen Härchen – völlig normal).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "foxtailing",
@@ -664,7 +665,7 @@
           ],
           "action": "Bei lokalen Spitzen-Foxtails LED um 10–15 % dimmen und Zelt auf 22–24 °C kühlen. Erntereife an älteren inneren Brakteen statt an frischen Foxtail-Spitzen prüfen.",
           "confused": "Genetisches Foxtailing bei manchen Haze-/Landsorten-Genetiken (harmlos und gleichmäßig an der ganzen Pflanze).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         }
       ]
     },
@@ -683,7 +684,7 @@
           ],
           "action": "Bti (Bacillus thuringiensis israelensis), Steinernema-feltiae-Nematoden (12–25 °C Substrat) oder Stratiolaelaps-scimitus-Bodenraubmilben einsetzen und die Substratoberfläche leicht abtrocknen lassen.",
           "confused": "Geflügelte Wurzelläuse (Rhopalosiphum rufiabdominale – bei 30× an zwei Hinterleibsröhrchen erkennbar), Weiße Fliegen oder harmlose Frucht-/Uferfliegen.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "mites",
@@ -696,7 +697,7 @@
           ],
           "action": "Temperatur senken und Raubmilben ans Klima anpassen (Neoseiulus californicus bei trockener Blüte < 60 % rF und Wärme; Phytoseiulus persimilis nur bei 20–27 °C und ≥ 60 % rF). Keine Öle oder Schwefel auf Blüten sprühen.",
           "confused": "Thripse (silbrige Fraßbahnen + schwarze Kotpünktchen statt feiner Saugpunkte & Gespinste) oder frühe Ca-Flecken.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "thrips",
@@ -709,21 +710,21 @@
           ],
           "action": "Neoseiulus (Amblyseius) cucumeris (≥ 65–70 % rF) oder Amblyseius swirskii (20–32 °C, ≥ 60 % rF) bzw. Orius (Achtung: Diapause-Risiko bei 12/12) am Laub mit Steinernema feltiae oder Stratiolaelaps scimitus im Substrat kombinieren.",
           "confused": "Spinnmilben-Saugpunkte (feine Punkte ohne silbrige Bahnen) oder beginnender Echter Mehltau.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "broad_mites",
           "label": "Glänzend verdrehter Neuaustrieb oder bronzefarbene, hochgerollte Blätter (von unten)",
           "cause": "Weichhautmilben / Rostmilben",
           "tag": "Versteckter Schädling",
-          "why": "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops cannabicola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel.",
+          "why": "Diese mikroskopisch kleinen Milben (Polyphagotarsonemus latus, Aculops ca…cola) kommen fast immer mit Stecklingen; ihr Schadbild ähnelt Herbizidschäden oder Kalzium-Mangel.",
           "check": [
             "Neuaustrieb und Stängel mit 60×+ oder USB-Mikroskop prüfen – eine 30×-Lupe reicht meist nicht.",
             "Ohne sichtbare Milben zuerst pH-/Ca-Probleme ausschließen."
           ],
           "action": "Betroffene Pflanzen isolieren und stark befallene entfernen. Präventiv/früh Raubmilben (A. swirskii, A. andersoni oder N. californicus) ausbringen oder – ausschließlich in der Vegi – Netzschwefel anwenden (niemals in der Blüte und mind. 3–4 Wochen Abstand zu Ölen halten).",
           "confused": "Kalzium-Mangel (Ca), pH-Schwankung oder Hitze-/Licht-Tacoing – immer ab 60× Vergrößerung abklären.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "aphids",
@@ -736,7 +737,7 @@
           ],
           "action": "Kolonien mechanisch abstreifen oder abspülen, überschüssigen Stickstoff reduzieren, Florfliegenlarven (Chrysoperla carnea) einsetzen oder Kaliseife ausschließlich in der Vegi verwenden.",
           "confused": "Wurzelläuse (Rhopalosiphum rufiabdominale im Substrat/an Abflusslöchern), Larven der Weißen Fliege oder Trauermücken.",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         },
         {
           "id": "whiteflies",
@@ -749,7 +750,7 @@
           ],
           "action": "Gelbtafeln auf Blätterdachhöhe aufhängen, Umluft verbessern und Schlupfwespen (Encarsia formosa, 20–27 °C) oder A. swirskii (20–32 °C, ≥ 60 % rF) ausbringen (Kaliseife nur in der Vegi).",
           "confused": "Trauermücken (schwarze Mücken direkt über feuchter Erde statt weißer Fliegen unter den Blättern).",
-          "chapter": "07-diagnose-schaedlinge-und-ipm.md"
+          "chapter": "08-diagnose-schaedlinge-und-ipm.md"
         }
       ]
     }
@@ -757,123 +758,210 @@
   "chapters": [
     {
       "num": "00",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
       "title": "Planung & Setup-Basics",
       "file": "00-planung-und-setup-basics.md",
       "keywords": "planning setup tent growbox size height clearance lung room led watt ppf exhaust akf carbon filter aktivkohlefilter unterdruck negative pressure zuluft intake lichtdicht light leak sicherheit safety starter checklist checkliste zelt zeltgröße höhe planung abluft t0 t4 control tiers regelungsstufen advisor",
       "points": [
-        "180–200 cm Zelthöhe einplanen – Aktivkohlefilter, LED, Lampenabstand und Topf beanspruchen schnell 80–100 cm.",
-        "LED rund 300–400 W/m² (≥ 2,5 µmol/J) wählen und EC-Abluft größer dimensionieren, damit sie bei 25–50 % leise Unterdruck hält und die AKF-rF unter 68 % bleibt.",
-        "Der Lung Room bestimmt die absolute Feuchte- und Temperaturbasis der Zuluft; rechteckige Zelte (120 × 60 cm) halten jede Pflanze bequem in Griffweite."
+        "Lieber 180–200 cm Zelthöhe einplanen – Topf, Lampe, Aktivkohlefilter und Lampenabstand brauchen schnell 80–100 cm.",
+        "LED mit rund 300–400 W/m² (≥ 2,5 µmol/J) und eine größere EC-Abluft wählen: gedimmt auf 25–50 % läuft sie fast geräuschlos, hält Unterdruck und bleibt unter 68 % rF am Filter.",
+        "Der Umgebungsraum (Lung Room) setzt das Grundklima der Zuluft; rechteckige Zelte (120 × 60 cm) halten jede Pflanze bequem in Griffweite."
       ]
     },
     {
       "num": "01",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
       "title": "Genetik & Botanik",
       "file": "01-genetik-und-botanik.md",
       "keywords": "genotype phenotype chemotype photoperiod autoflower autoflower1 selbstblüher seeds samen germination keimung clone mother hermie zwitter light leak störlicht nir kamera stress genetics genetik phänotyp steckling",
       "points": [
-        "Phänotyp = Genetik + Umwelt + G × E – identische Klone prägen sich je nach Klima und Umgebung unterschiedlich aus.",
-        "Photoperiodisches Kraut blüht bei ununterbrochener 12/12-Dunkelheit; Autoflowers blühen altersabhängig nach ca. 3–5 Wochen (18/6 oder 20/4).",
-        "Störlicht (inkl. 850-nm-Kamera-Nachtsicht-LEDs) vor der Umstellung auf 12/12 komplett ausschließen, um Blühverzögerung und Zwitterbildung zu vermeiden."
+        "Genetik setzt das Limit, das Klima holt es heraus – selbst identische Stecklinge entwickeln sich je nach Licht und Temperatur sichtbar unterschiedlich.",
+        "Photoperiodische Pflanzen blühen erst bei 12 Std. ununterbrochener Dunkelheit (12/12); Autoflowers starten nach ca. 3–5 Wochen von selbst (18/6 oder 20/4).",
+        "Störlicht in der Blüte komplett aussperren (auch 850-nm-Kamera-Nachtsicht-LEDs), sonst drohen Blühverzögerung oder Zwitterbildung."
       ]
     },
     {
       "num": "02",
-      "title": "Licht & Photosynthese",
-      "file": "02-licht-und-photosynthese.md",
-      "keywords": "light par epar ppfd dli spectrum led lux co2 saturation liebig uv far-red dimming distance photoperiod autoflower shift licht spektrum fernrot dimmen abstand photoperiode sättigung",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Vermehrung, Stecklinge & Zucht-Grundlagen",
+      "file": "02-vermehrung-stecklinge-und-zucht.md",
+      "keywords": "propagation vermehrung clones klone cuttings stecklinge mother mutterpflanze rooting bewurzeln iba auxin dome anzuchthaube breeding zucht pollination bestäubung f1 f2 ibl s1 bx backcross feminized feminisiert sts silberthiosulfat pheno hunting phäno seeds samen lagerung hlvd bleichlauge dioecious zweihäusig",
       "points": [
-        "DLI (mol/m²/d) = PPFD × Lichtstunden × 0,0036 – Autoflowers benötigen für denselben DLI deutlich niedrigere PPFD-Werte als 12/12-Pflanzen.",
-        "Effiziente Vollspektrum-Weiß-LEDs mit 660-nm-Rot (≥ 2,5 µmol/J) durchdringen Blattgewebe und Blätterdach tief (Grünlicht); zusätzliches UV-A/UV-B bringt keinen belegten Cannabinoid-Gewinn.",
-        "Einzelne Blätter flachen ab ~800–1.000 µmol/m²/s ab, während der Gesamtertrag weiter steigen kann – für Heimzelte sind ~850–1.000 µmol/m²/s bei 12/12 (bzw. ~600–770 µmol/m²/s bei 18/6) der sinnvolle Sweet Spot."
+        "Stecklinge liefern genetisch identische Kopien einer photoperiodischen Mutterpflanze; mit 3 unbeschnittenen Blättern, IBA-Auxin, 24–25 °C und Haube wurzeln sie in 7–14 Tagen.",
+        "Werkzeuge zwischen verschiedenen Pflanzen unbedingt in frischer NaOCl-Bleichlauge (~0,5–1,0 %) desinfizieren – Alkohol inaktiviert das Hop Latent Viroid (HLVd) nicht.",
+        "Zuchtkürzel klar lesen (F1, F2, IBL, S1, BX, STS-Feminisierung ohne Konsum) und Saatgut trocken, dunkel und kühl bei 4–8 °C lagern."
       ]
     },
     {
       "num": "03",
-      "title": "Klima, VPD & Luftführung",
-      "file": "03-klima-vpd-und-luftfuehrung.md",
-      "keywords": "climate vpd leaf temp humidity rh dew point airflow boundary layer grenzschicht dif hrv wrg erv kwl stratification schichtung breeze windvariation akf carbon filter aktivkohlefilter mold schimmel lung room klima luftfeuchte blatttemperatur taupunkt abluft umluft canopy_priority blätterdach-priorität",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Licht & Photosynthese",
+      "file": "03-licht-und-photosynthese.md",
+      "keywords": "light par epar ppfd dli spectrum led lux co2 saturation liebig uv far-red dimming distance photoperiod autoflower shift licht spektrum fernrot dimmen abstand photoperiode sättigung",
       "points": [
-        "Unter LEDs liegen gut gewässerte, transpirierende Blätter tagsüber meist 1,0–2,0 °C (Standard −1,5 °C) unter der Lufttemperatur und gleichen sich nachts wieder an (~0 °C Differenz).",
-        "Taupunktabstand in der Blüte ≥ 3,0 °C (Spätblüte ≥ 3,5 °C) und sanfte Umluft (~0,3–0,5 m/s) halten, um die Grenzschicht zu durchbrechen und Nacht-Kondensation zu verhindern.",
-        "Aktivkohlefilter schützen: Ab ~60 % rF steigt der Verschleiß stark, daher Abluft-rF dauerhaft ≤ 68 % halten."
+        "Es zählt die tägliche Lichtmenge (DLI = PPFD × Lichtstunden × 0,0036) – Autoflowers unter 18/6 brauchen für dieselbe Tagesdosis deutlich weniger PPFD als 12/12-Pflanzen.",
+        "Moderne Vollspektrum-Weiß-LEDs mit 660-nm-Rot (≥ 2,5 µmol/J) leuchten tief ins Blätterdach; zusätzliche UV-A/UV-B-Lampen bringen keinen belegten Wirkstoff-Gewinn.",
+        "Sinnvoller Hobby-Bereich in der Blüte ohne extra CO₂: rund 850–1.000 µmol/m²/s bei 12/12 (bzw. 600–770 µmol/m²/s bei 18/6); lieber im Herstellerabstand aufhängen und dimmen."
       ]
     },
     {
       "num": "04",
-      "title": "Substrate & Wurzelzone",
-      "file": "04-substrate-und-wurzelzone.md",
-      "keywords": "soil living soil coco kokos rockwool hydro dwc rdwc cec kak oxygen dryback crop steering vwc root erde steinwolle wurzel gießen überwässerung pot topf stofftopf fabric umtopfen transplant drain runoff perlit perlite pufferung buffering cal-mag pythium sensor",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Klima, VPD & Luftführung",
+      "file": "04-klima-vpd-und-luftfuehrung.md",
+      "keywords": "climate vpd leaf temp humidity rh dew point airflow boundary layer grenzschicht dif hrv wrg erv kwl stratification schichtung breeze windvariation akf carbon filter aktivkohlefilter mold schimmel lung room klima luftfeuchte blatttemperatur taupunkt abluft umluft canopy_priority blätterdach-priorität",
       "points": [
-        "Überwässerung ist fast immer Sauerstoffmangel an den Wurzeln durch zu häufiges Gießen.",
-        "Living Soil bevorzugt gleichmäßige 45–60 % VWC ohne Drain; Kokos und Steinwolle spielen ihre Stärke mit moderatem Pulse-&-Soak-Dryback aus.",
-        "Wurzel- und Tanktemperatur bei 18–22 °C für hohen gelösten Sauerstoff und geringes Pythium-Risiko halten."
+        "Temperatur und Luftfeuchte gehören zusammen: Gut gewässerte Blätter liegen unter LEDs tagsüber meist 1,0–2,0 °C (Standard −1,5 °C) unter der Lufttemperatur und gleichen sich nachts wieder an.",
+        "Schimmel entsteht vor allem direkt nach Licht-Aus: In der Blüte mindestens 3,0 °C (Spätblüte ≥ 3,5 °C) Taupunktabstand und sanfte Umluft (~0,3–0,5 m/s) halten.",
+        "Aktivkohlefilter trocken halten: Ab 60 % rF verschleißt Aktivkohle deutlich schneller – mit Filter die Abluft dauerhaft unter 68 % rF halten."
       ]
     },
     {
       "num": "05",
-      "title": "Nährstoffe, pH & EC",
-      "file": "05-naehrstoffe-ph-und-ec.md",
-      "keywords": "nutrients npk calcium kalzium magnesium cal-mag calmag ph ec lockout osmosis osmose ro drain runoff mulder deficiency mangel dünger nährstoffe silica silikat alkalinity alkalinität karbonathärte kh wasserhärte hardness bittersalz epsom ammonium nitrat flush spülen ppm chelate chelat edta dtpa eddha chloramine chloramin vitamin c slurry pour-through",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Substrate & Wurzelzone",
+      "file": "05-substrate-und-wurzelzone.md",
+      "keywords": "soil living soil coco kokos rockwool hydro dwc rdwc cec kak oxygen dryback crop steering vwc root erde steinwolle wurzel gießen überwässerung pot topf stofftopf fabric umtopfen transplant drain runoff perlit perlite pufferung buffering cal-mag pythium sensor",
       "points": [
-        "Vor dem Nachdüngen immer pH und Drain-EC prüfen – meist liegt ein Lockout oder Salzstau vor.",
-        "Mobile Nährstoffe (N, P, K, Mg) zeigen sich an alten Blättern unten; immobile (Ca, Fe, S, B, Mn, Zn) an jungen Trieben oben.",
-        "Weiches Wasser oder Osmosewasser (< 0,2 mS/cm) mit Cal-Mag aufhärten; sehr hartes Wasser (> 0,7 mS/cm oder hohe Alkalinität) mit RO verschneiden."
+        "Wurzeln brauchen Luft: „Überwässerung“ heißt fast immer zu häufiges Gießen, nicht zu viel Wasser auf einmal.",
+        "Living Soil immer gleichmäßig feucht (45–60 % VWC) und ohne Drain halten; Kokos und Steinwolle spielen ihre Stärke mit moderatem Pulse-&-Soak-Dryback und 10–20 % Drain aus.",
+        "Wurzel- und Tanktemperatur bei 18–22 °C halten – für viel gelösten Sauerstoff und geringes Pythium-Wurzelfäule-Risiko."
       ]
     },
     {
       "num": "06",
-      "title": "Training & Pflanzenführung",
-      "file": "06-training-und-pflanzenfuehrung.md",
-      "keywords": "training lst hst topping fim mainlining manifolding scrog sog lollipopping defoliation pruning beschneiden apical dominance canopy blätterdach support net netz entlaubung stützen strigolactones strigolaktone hlvd bleiche bleach dif stretch popcorn schwazzing supercropping thigmomorphogenesis thigmomorphogenese gravimorphism gravimorphismus windvariation breeze",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Nährstoffe, pH & EC",
+      "file": "06-naehrstoffe-ph-und-ec.md",
+      "keywords": "nutrients npk calcium kalzium magnesium cal-mag calmag ph ec lockout osmosis osmose ro drain runoff mulder deficiency mangel dünger nährstoffe silica silikat alkalinity alkalinität karbonathärte kh wasserhärte hardness bittersalz epsom ammonium nitrat flush spülen ppm chelate chelat edta dtpa eddha chloramine chloramin vitamin c slurry pour-through",
       "points": [
-        "Ein ebenes Blätterdach hält alle Hauptblüten im selben produktiven Lichtbereich und sorgt für gleichmäßigere Blütenqualität.",
-        "LST funktioniert bei photoperiodischem Kraut und Autoflowers nahezu ohne Erholungspause; Photoperioden bei ca. 60–70 % Flächenfüllung umstellen.",
-        "Gezielt für Luftstrom und Gleichmäßigkeit auslichten (Lollipopping der unteren 25–30 % um Blütetag 18–21) – radikales Entlauben steigert den Gesamtertrag nicht zuverlässig."
+        "Vor dem Nachdüngen immer pH und Drain-EC messen – die meisten scheinbaren „Mängel“ sind ein pH-Lockout oder Salzstau.",
+        "Mobile Nährstoffe (N, P, K, Mg) zeigen sich zuerst an unteren, alten Blättern; immobile (Ca, Fe, S, B, Mn, Zn) an oberen, jungen Trieben.",
+        "Weiches Wasser oder Osmosewasser (< 0,2 mS/cm) mit Cal-Mag aufhärten; sehr hartes Wasser (> 0,7 mS/cm oder hohe Alkalinität) mit RO verschneiden."
       ]
     },
     {
       "num": "07",
-      "title": "Diagnose, Schädlinge & IPM",
-      "file": "07-diagnose-schaedlinge-und-ipm.md",
-      "keywords": "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips thripse whiteflies weiße fliege aphids blattläuse root aphids wurzelläuse powdery mildew botrytis bud rot blütenfäule root rot wurzelfäule fusarium pythium hlvd viroid beneficials nützlinge bti nematodes nematoden deficiency mangel schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Training & Pflanzenführung",
+      "file": "07-training-und-pflanzenfuehrung.md",
+      "keywords": "training lst hst topping fim mainlining manifolding scrog sog lollipopping defoliation pruning beschneiden apical dominance canopy blätterdach support net netz entlaubung stützen strigolactones strigolaktone hlvd bleiche bleach dif stretch popcorn schwazzing supercropping thigmomorphogenesis thigmomorphogenese gravimorphism gravimorphismus windvariation breeze",
       "points": [
-        "Fremde Stecklinge 10–14 Tage isolieren und Blattunterseiten wöchentlich mit 30×-Lupe prüfen (60×–100× bei Verdacht auf Weichhaut-/Rostmilben).",
-        "Niemals Öle, Schwefel oder Spritzmittel auf ausgebildete Blüten – in der Blüte nur klimaangepasste Nützlinge (Bti, Nematoden, Raubmilben) und sauberes Klima nutzen.",
-        "Von Botrytis befallene Blüten sofort eintüten, großzügig herausschneiden und Spätblüte-rF auf 42–48 % senken; Werkzeuge gegen HLVd in ~0,5–1,0 % NaOCl-Bleichlauge (nicht Alkohol) desinfizieren."
+        "Ein flaches, ebenes Blätterdach hält alle Hauptblüten im selben starken Lichtbereich und sorgt für gleichmäßige Blütenqualität.",
+        "Sanftes Herunterbinden (LST) klappt bei Photoperioden und Autoflowers ohne Wachstumsstopp; Photoperioden bei ca. 60–70 % Flächenfüllung auf 12/12 umstellen.",
+        "Gezielt für Luftstrom auslichten (Lollipopping der unteren 25–30 % um Blütetag 18–21) – radikales Kahlschneiden steigert den Gesamtertrag nicht zuverlässig."
       ]
     },
     {
       "num": "08",
-      "title": "Ernte, Trocknung & Curing",
-      "file": "08-ernte-trocknung-und-curing.md",
-      "keywords": "harvest trichomes drying 60/60 curing water activity wasseraktivität burp burpen lüften jars glas gläser grove bag storage terpenes ernte trocknung trichome lagerung boveda integra feuchtepack humidity pack astm restfeuchte moisture content nasstrimm trockentrimm wet trim dry trim bud wash cbn",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Diagnose, Schädlinge & IPM",
+      "file": "08-diagnose-schaedlinge-und-ipm.md",
+      "keywords": "diagnostics pests ipm fungus gnats spider mites broad mites russet mites thrips thripse whiteflies weiße fliege aphids blattläuse root aphids wurzelläuse powdery mildew botrytis bud rot blütenfäule root rot wurzelfäule fusarium pythium hlvd viroid beneficials nützlinge bti nematodes nematoden deficiency mangel schädlinge schimmel trauermücken spinnmilben weichhautmilben rostmilben mehltau",
       "points": [
-        "Trichome auf geschwollenen Brakteen („Kelchen“) prüfen, nicht auf Zuckerblättern: milchig + 10–30 % bernsteinfarben ist der bewährte Richtwert.",
-        "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,6 °C / 60 % rF; Wohnraum-Ziel 18–20 °C, 55–60 % rF, 0/24 dunkel, indirekte Umluft) über 10–14 Tage verhindert Heugeruch und schützt Terpene.",
-        "Wasseraktivität aw 0,58–0,62 (58–62 % rF im Glas nach 12–24 Std. Ausgleich, sicher in ASTM 0,55–0,65); Gläser bei ≥ 64 % rF kurz lüften."
+        "Fremde Stecklinge 10–14 Tage isolieren und Blattunterseiten wöchentlich mit 30×-Lupe prüfen (60×–100× bei Verdacht auf Weichhaut-/Rostmilben).",
+        "Niemals Öle, Schwefel oder Spritzmittel auf ausgebildete Blüten – in der Blüte helfen nur klimaangepasste Nützlinge (Bti, Nematoden, Raubmilben) und sauberes Klima.",
+        "Von Botrytis befallene Blüten sofort eintüten, großzügig herausschneiden und Spätblüte-rF auf 42–48 % senken; Scheren gegen HLVd in ~0,5–1,0 % NaOCl-Bleichlauge (nicht Alkohol) desinfizieren."
       ]
     },
     {
       "num": "09",
-      "title": "Wissenschaft vs. Bro-Science",
-      "file": "09-wissenschaft-vs-bro-science.md",
-      "keywords": "science bro-science myth flush flushing darkness ice water pk booster uv-a uv-b indica sativa chemotype chemotyp molasses melasse white ash weiße asche schwazzing defoliation entlaubung dryback drainage drainageschicht blähton clay pebbles stem splitting stamm spalten cbn trichomes trichome light saturation lichtsättigung wissenschaft mythos spülen dunkelheit blurple autoflower 24/0 anthocyane anthocyanins",
+      "part": "Teil I – Anbau & Ernte",
+      "part_short": "Anbau & Ernte",
+      "title": "Ernte, Trocknung & Curing",
+      "file": "09-ernte-trocknung-und-curing.md",
+      "keywords": "harvest trichomes drying 60/60 curing water activity wasseraktivität burp burpen lüften jars glas gläser grove bag storage terpenes ernte trocknung trichome lagerung boveda integra feuchtepack humidity pack astm restfeuchte moisture content nasstrimm trockentrimm wet trim dry trim bud wash cbn",
       "points": [
-        "48–72 Std. Dunkelheit vor der Ernte, Eiswasser und extreme PK- oder UV-Zusätze bringen keinen belegten Nutzen, erhöhen aber Schimmel-, Stress- oder Kostenrisiken.",
-        "Peer-Review-Daten zeigen: Spülen mit reinem Wasser bringt keinen Wirkstoff- oder Terpengewinn und mindert über mehrere Wochen Blütenertrag sowie Gesamt-Cannabinoide – Aschefarbe folgt der Verbrennung, Milde einer sauberen 60/60-Trocknung und Curing.",
-        "EC in den letzten 7–10 Tagen sanft absenken und auf DLI, Blatt-VPD, gesunde Wurzeln, maßvolles Auslichten und sorgfältige Trocknung setzen."
+        "Reife immer an den Blütenkelchen (Brakteen) prüfen, nicht an Zuckerblättern: milchig + 10–30 % bernsteinfarben ist der bewährte Richtwert.",
+        "Langsame 60/60-Trocknung (US-Faustformel: 60 °F ≈ 15,6 °C / 60 % rF; Wohnraum-Ziel 18–20 °C, 55–60 % rF, 0/24 dunkel, indirekte Umluft) über 10–14 Tage verhindert Heugeruch und schützt Terpene.",
+        "Im Glas bei 58–62 % rF (aw 0,58–0,62 nach 12–24 Std. Ausgleich, sicher in ASTM 0,55–0,65) reifen lassen und ab ≥ 64 % rF kurz lüften."
       ]
     },
     {
       "num": "10",
+      "part": "Teil II – Aroma, Weiterverarbeitung & Wirkung",
+      "part_short": "Aroma & Wirkung",
+      "title": "Terpene, Aroma & Genusswissenschaft",
+      "file": "10-terpene-aroma-und-genuss.md",
+      "keywords": "terpenes terpene monoterpenes sesquiterpenes aroma flavor flavorants geschmack duft myrcene myrcen limonene limonen pinene pinen linalool terpinolene terpinolen caryophyllene caryophyllen caryophyllenoxid caryophyllene oxide humulene humulen vsc 3mbt prenylthiol sulfur schwefel thiol ester lactone skatol skatole skunk gas flavonoids flavonoide anthocyanins anthocyane decarboxylation decarboxylierung thca cbda cbn cb2 vaporization verdampfen vaporizer pyrolysis pyrolyse oxidation boiling point siedepunkt entourage sensory sensorik connoisseur feinschmecker",
+      "points": [
+        "Aroma ist mehr als nur Terpene: Leichte Monoterpene liefern frische Kopfnoten, doch für typische „Skunk-/Gas“- und exotische Noten sorgen oft winzige Spuren von Schwefelverbindungen (VSCs) und Estern.",
+        "Kühle Spätblüte (22–24 °C / 18–20 °C), langsame 60/60-Trocknung und kühle, luftdichte Dunkellagerung ganzer Blüten schützen vor Verdunstung und Oxidation.",
+        "Roh liegen Wirkstoffe als Säuren (THCA, CBDA) vor und werden erst durch Wärme aktiv; sanftes Verdampfen (~175–210 °C) schont feine Aromen, während Verkohlung (> 230 °C) und Verbrennung (> 600 °C) sie größtenteils zerstören."
+      ]
+    },
+    {
+      "num": "11",
+      "part": "Teil II – Aroma, Weiterverarbeitung & Wirkung",
+      "part_short": "Aroma & Wirkung",
+      "title": "Weiterverarbeitung & Veredelung: Hash, Rosin & Edibles",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md",
+      "keywords": "processing weiterverarbeitung veredelung solventless lösungsmittelfrei dry sift kief sieb mikron micron ice water eiswasser bubble hash hasch rosin press pressen trim trimm edibles infusion butter öl oil mct decarboxylation decarboxylierung 11-oh-thc 11-hydroxy-thc first pass dosing dosierung kitchen safety küchensicherheit botulism botulismus",
+      "points": [
+        "Im Haushalt ausschließlich sicher und lösungsmittelfrei arbeiten: Dry Sift, Ice-Water-Hash (Trichomköpfe 40–110 µm), Rosin-Pressen und Küchen-Infusionen statt brennbarer Gase.",
+        "Für Rosin entscheidet die Eingangsfeuchte (58–62 % rF) und schonende Hitze (Hash 70–85 °C, Blüten 85–100 °C); Bubble Hash vorher vollständig trocknen (aw < 0,60).",
+        "Edibles brauchen Decarboxylierung (110–120 °C) und Fett; langsame Magen-Darm-Aufnahme verzögert den Beginn (30–90 Min., Dauer 4–8+ Std.) und hepatisches 11-OH-THC intensiviert die Wirkung – mit 2,5–5 mg starten, ≥ 2 Std. warten und kindersicher beschriften."
+      ]
+    },
+    {
+      "num": "12",
+      "part": "Teil II – Aroma, Weiterverarbeitung & Wirkung",
+      "part_short": "Aroma & Wirkung",
+      "title": "ECS, Wirkstoffe & verantwortungsvoller Umgang",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md",
+      "keywords": "ecs system wirkstoffe actives cb1 cb2 receptors rezeptoren anandamide anandamid aea 2-ag retrograde thc cbd cbg cbn thcv biphasic biphasisch tolerance toleranz downregulation pause cyp450 drug interactions wechselwirkungen safer use lower risk driving fahrtüchtigkeit youth jugendschutz",
+      "points": [
+        "Das körpereigene ECS (CB1 im Gehirn, CB2 im Immunsystem, Anandamid & 2-AG) steuert Synapsen rückwärts im Gleichgewicht.",
+        "Δ⁹-THC wirkt biphasisch (niedrige Dosen entspannen oft, hohe können Unruhe auslösen); CBD und CBG berauschen nicht; tägliche Toleranz bildet sich nach ~4 Wochen Pause kortikal weitgehend zurück.",
+        "Rauchfrei verdampfen (kein Tabak), niemals unter Einfluss fahren, Medikamenten-Wechselwirkungen (CYP450) prüfen und bei Jugend, Psychose-Risiko (THC) sowie Schwangerschaft/Stillzeit (alle Wirkstoffe inkl. CBD) verzichten."
+      ]
+    },
+    {
+      "num": "13",
+      "part": "Teil III – Hintergrund, Wissenschaft & Technik",
+      "part_short": "Hintergrund & Technik",
+      "title": "Kulturgeschichte, Domestizierung & Nutzpflanze",
+      "file": "13-kulturgeschichte-domestizierung-und-nutzpflanze.md",
+      "keywords": "history geschichte kulturgeschichte domestication domestizierung archaeobotany archäobotanik east asia ostasien tibet pamir jirzankal hemp nutzhanf fiber faser seafaring seefahrt ropes paper papier hempcrete hanfkalk pharmacopoeia medizin prohibition mechoulam landrace landrasse indica sativa",
+      "points": [
+        "Genomstudien führen alle kultivierten Linien auf eine frühe Domestizierung vor rund 12.000 Jahren in Ostasien zurück; Faserhanf und Harzlinien trennten sich vor etwa 4.000 Jahren.",
+        "Jahrtausendelang prägte Hanf Seefahrt, Textilien, Papier und historische Medizin, während chemische Funde im Pamir-Gebirge gezielte rituelle Inhalation schon um 500 v. Chr. belegen.",
+        "Auf Prohibition im 20. Jahrhundert folgten THC-Isolierung (1964), ECS-Entdeckung (1990er) und globale Landrassen-Hybriden – historische Indica/Sativa-Labels sind heute kaum noch trennscharf."
+      ]
+    },
+    {
+      "num": "14",
+      "part": "Teil III – Hintergrund, Wissenschaft & Technik",
+      "part_short": "Hintergrund & Technik",
+      "title": "Wissenschaft vs. Bro-Science",
+      "file": "14-wissenschaft-vs-bro-science.md",
+      "keywords": "science bro-science myth flush flushing darkness ice water pk booster uv-a uv-b indica sativa chemotype chemotyp molasses melasse white ash weiße asche schwazzing defoliation entlaubung dryback drainage drainageschicht blähton clay pebbles stem splitting stamm spalten cbn trichomes trichome light saturation lichtsättigung wissenschaft mythos spülen dunkelheit blurple autoflower 24/0 anthocyane anthocyanins",
+      "points": [
+        "Riskante Last-Minute-Tricks wie 48–72 Std. Dunkelheit, Eiswasser, Nägel im Stamm oder extreme PK-/UV-Zusätze haben keinen belegten Nutzen, erhöhen aber Schimmel-, Stress- oder Kostenrisiken.",
+        "Studien zeigen: Wochenlanges Spülen mit reinem Wasser verbessert Geschmack und Milde nicht, mindert aber Ertrag und Gesamt-Wirkstoffe – Milde entsteht durch geduldige 60/60-Trocknung und Curing.",
+        "In den letzten 7–10 Tagen den EC sanft absenken und auf die echten Hebel setzen: Genetik, gleichmäßiger DLI, stabiler Blatt-VPD, gesunde Wurzeln und sorgfältige Trocknung."
+      ]
+    },
+    {
+      "num": "15",
+      "part": "Teil III – Hintergrund, Wissenschaft & Technik",
+      "part_short": "Hintergrund & Technik",
       "title": "Physik, Formeln & Regelungstechnik",
-      "file": "10-physik-formeln-und-regelungstechnik.md",
+      "file": "15-physik-formeln-und-regelungstechnik.md",
       "keywords": "physics math formulas magnus alduchov eskridge vpd dew point absolute humidity luftfeuchte ideal gas hrv wrg erv pi controller anti windup hysteresis hysterese cycle guard mindestlaufzeit breeze windvariation fusion median carbon filter aktivkohlefilter akf wear verschleiss thermal dimming thermisches dimmen arbiter deterministic offline physik formeln mathe regelungstechnik taupunkt",
       "points": [
-        "100 % lokale, offline-fähige, deterministische Psychrometrie (Alduchov-Eskridge 1996 Magnus, Blatt-VPD, ideales Gasgesetz g/m³, WRG-/ERV-Bilanz) – ohne Black-Box-KI in der Regelung.",
-        "Der PI-Abluftregler friert das Integral ein (bedingtes Anti-Windup), sobald Zeltluft die Lung-Room-Grenzen erreicht; Mittelpunkt-Hysterese und 180-s-Mindestlaufzeiten schützen Kompressoren und Relais.",
-        "Zweistufiger Median-Ausreißerfilter (≥ 3 Sonden), quadratischer AKF-Verschleiß ab 60 % rF, thermisches Dimmen (31–43 °C, 3,0 °C Hysterese) und P0–P4-Arbitrierung mit Rechenbeispielen."
+        "100 % lokale, nachvollziehbare Physik ohne Cloud und ohne Black-Box-KI: Alduchov-Eskridge-Magnus, Blatt-VPD, absolute Feuchte (g/m³) und WRG-/ERV-Bilanz.",
+        "Schutz vor Fehlmessungen und Gerätetaktung: Median-Filter gegen defekte Sonden (≥ 3 Sonden), bedingtes PI-Anti-Windup am Lung-Room-Limit, Mittelpunkt-Hysterese und 180-s-Mindestlaufzeiten.",
+        "Sicherheit gewinnt immer: quadratischer AKF-Verschleiß ab 60 % rF, thermisches Lichtdimmen (31–43 °C, 3,0 °C Hysterese) und feste P0–P4-Prioritäten mit Rechenbeispielen."
       ]
     }
   ],
@@ -882,7 +970,7 @@
       "term": "Absolute Luftfeuchte (g/m³)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Tatsächliche Masse an Wasserdampf pro Kubikmeter Luft, unabhängig von der Temperatur. Entscheidet darüber, ob Zuluft ein wärmeres Zelt physikalisch überhaupt entfeuchten kann.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Aktivkohlefilter (AKF)",
@@ -894,31 +982,31 @@
       "term": "Grenzschicht (Boundary Layer)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Dünne Schicht aus feuchter, CO₂-armer stehender Luft direkt an der Blattoberfläche; eine sanfte Umluft (~0,3–0,5 m/s) durchbricht sie, sodass die Stomata effizient transpirieren und CO₂ aufnehmen können.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Taupunkt & Taupunktabstand (°C)",
       "cat": "Klima, Psychrometrie & Luftführung",
-      "def": "Temperatur, bei der Luft 100 % rF erreicht und Wasserdampf zu flüssigem Wasser kondensiert. Ein Abstand (Blatttemp. − Taupunkt) von mindestens 2,5–3,5 °C verhindert Kondensation und Botrytis an den Blüten.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "def": "Temperatur, bei der Luft 100 % rF erreicht und Wasserdampf zu flüssigem Wasser kondensiert. Ein Abstand (T_Blatt − T_Taupunkt) von mindestens 2,5–3,5 °C verhindert Kondensation und Botrytis an den Blüten.",
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
-      "term": "DIF (Tag − Nacht)",
+      "term": "DIF (T_Tag − T_Nacht)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Differenz zwischen Tag- und Nachttemperatur am Blätterdach. Ein geringer DIF (~2 °C) im Stretch dämpft bei vielen Zierpflanzen das Höhenwachstum (bei Kraut begünstigt ein kleiner positiver DIF den Blütenertrag, während stark negativer DIF Triebe nicht verkürzt) und verhindert starke Nacht-rF-Spitzen.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Enthalpiewärmetauscher (ERV)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Wärmetauscher, der sowohl Wärme (ca. 80–85 %) als auch einen großen Teil der Feuchte (ca. 50–65 %) zurückgewinnt – verhindert zu trockene Winterluft, reduziert jedoch die Entfeuchtungsleistung im Sommer.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "00-planung-und-setup-basics.md"
     },
     {
       "term": "Wärmetauscher mit Wärmerückgewinnung (WRG)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Kreuzgegenstrom-Wärmetauscher, der ca. 85–90 % der Raumwärme erhält, aber fast 100 % der Feuchte abführt – ideal, um im Winter feuchte Räume ohne starkes Auskühlen zu entfeuchten.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "00-planung-und-setup-basics.md"
     },
     {
       "term": "KWL (Kontrollierte Wohnraumlüftung)",
@@ -930,7 +1018,7 @@
       "term": "Blatt-VPD (kPa)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Dampfdruckdefizit zwischen dem wassergesättigten Blattinneren (bei Blatttemperatur, unter LEDs meist ca. 1,5 °C kühler als die Umgebungsluft) und der Zeltluft – der Hauptantrieb der Transpiration.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Lung Room",
@@ -942,7 +1030,7 @@
       "term": "Magnus-Formel",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Psychrometrische Gleichung (auf Basis der Alduchov-Eskridge-Konstanten), mit der KrautControl Sättigungsdampfdruck, Blatt-VPD und Taupunkt lokal berechnet.",
-      "file": "10-physik-formeln-und-regelungstechnik.md"
+      "file": "15-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Unterdruck (Negative Pressure)",
@@ -954,31 +1042,31 @@
       "term": "Nacht-rF-Spike",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Rascher Anstieg der relativen Luftfeuchte nach Licht-Aus, weil abkühlende Luft bei konstantem Wassergehalt (g/m³) weniger Wasserdampf aufnehmen kann; wird durch den Pre-Dark-Purge abgefedert.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Relative Luftfeuchte (rF, %)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Anteil des vorhandenen Wasserdampfs an der maximal möglichen Aufnahmemenge bei der aktuellen Temperatur – steigt beim Abkühlen stets an, selbst wenn keine zusätzliche Feuchtigkeit hinzukommt.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Sättigungsdampfdruck (SVP)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Maximaler Wasserdampf-Partialdruck in gesättigter Luft bei einer bestimmten Temperatur (kPa); steigt exponentiell mit der Temperatur und bildet die Basis für die Berechnung des Blatt-VPD.",
-      "file": "10-physik-formeln-und-regelungstechnik.md"
+      "file": "15-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Stomata (Spaltöffnungen)",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Mikroskopische Poren auf der Blattunterseite für die CO₂-Aufnahme und Wasserabgabe; sie öffnen sich bei Licht und schließen sich nachts oder bei extremem VPD.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Transpiration",
       "cat": "Klima, Psychrometrie & Luftführung",
       "def": "Verdunstung von Wasser über die Stomata; zieht Wasser und immobile Nährstoffe wie Kalzium durch das Xylem nach oben und kühlt zugleich die Blätter.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Autoflower",
@@ -990,31 +1078,31 @@
       "term": "Dunkelphasen-Störlichtschutz",
       "cat": "Licht & Photoperiode",
       "def": "Strikte Sicherheitsregel in KrautControl, die Grow-Licht, Inspektionslicht und Kamera-Snapshots während photoperiodischer Blüte-Dunkelphasen blockiert, um Zwitterbildung oder ein Zurückfallen in die Wachstumsphase (Revegging) zu verhindern.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "01-genetik-und-botanik.md"
     },
     {
       "term": "DLI (Tageslichtintegral, mol/m²/d)",
       "cat": "Licht & Photoperiode",
       "def": "Gesamte tägliche Dosis photosynthetisch wirksamer Photonen am Blätterdach: PPFD × Lichtstunden × 0,0036.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Foxtailing (Fuchsschwanzbildung)",
       "cat": "Licht & Photoperiode",
       "def": "Turmartiges Übereinanderwachsen neuer Brakteen auf reifenden Blüten; kann eine harmlose Sorteneigenschaft oder eine Stressreaktion auf Hitze und zu hohe PPFD sein.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Lichtsättigungspunkt",
       "cat": "Licht & Photoperiode",
       "def": "Einzelblatt-PPFD-Bereich (typischerweise ca. 1.000–1.400 µmol/m²/s bei normalem Raum-CO₂; Abflachung schon ab ~800–1.000 µmol/m²/s), oberhalb dessen die Photosynthese des einzelnen Blattes kaum noch steigt – der Gesamtertrag kann zwar weiter zunehmen, das Risiko für Lichtstress und Lichtbrand wächst aber deutlich.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "PAR / ePAR (400–700 / 400–750 nm)",
       "cat": "Licht & Photoperiode",
       "def": "Photosynthetisch aktive Strahlung (Wellenlängenbereich für die Photosynthese); ePAR schließt Fernrot (700–750 nm, Emerson-Effekt) mit ein.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Photoperiodisch",
@@ -1026,271 +1114,409 @@
       "term": "PPFD (µmol/m²/s)",
       "cat": "Licht & Photoperiode",
       "def": "Momentane Photonenflussdichte auf Höhe des Blätterdachs; die Zielwerte richten sich je nach täglicher Lichtdauer nach dem angestrebten DLI.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Sonnenauf- & -untergangsrampe",
       "cat": "Licht & Photoperiode",
       "def": "Sanfte Dimmkurve dimmbarer LEDs beim Ein- und Ausschalten, die Temperatur- und Feuchteübergänge abmildert und den Stomata einen ruhigen Übergang ermöglicht.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Tacoing / Lichtstress",
       "cat": "Licht & Photoperiode",
       "def": "Nach oben eingerollte Blattränder („Kanu-Form“) und aufgehellte Spitzen infolge zu hoher PPFD, Strahlungswärme oder eines zu hohen VPD.",
-      "file": "02-licht-und-photosynthese.md"
+      "file": "03-licht-und-photosynthese.md"
     },
     {
       "term": "Apikaldominanz",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Zusammenspiel aus Auxin, hemmenden Strigolaktonen, fördernden Cytokininen und der Zuckerversorgung, mit dem der Haupttrieb untere Seitentriebe bremst; lässt sich durch LST oder Topping durchbrechen.",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
     },
     {
       "term": "Brakteen",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Kleine blattartige Hüllen um jede Einzelblüte (umgangssprachlich „Kelche“); hier sitzen die Drüsentrichome besonders dicht.",
       "file": "01-genetik-und-botanik.md"
     },
     {
       "term": "Chemotyp",
-      "cat": "Botanik & Pflanzenführung",
-      "def": "Vererbtes biochemisches Profil aus Cannabinoid-Verhältnis (Chemotypen I–V, vom THCA-dominanten Typ I bis zum cannabinoidfreien Typ V) und Terpenen – deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Vererbtes biochemisches Profil aus Wirkstoff-Verhältnis (Chemotypen I–V, vom THCA-dominanten Typ I bis zum wirkstofffreien Typ V) und Terpenen – deutlich aussagekräftiger als pauschale „Indica/Sativa“-Etiketten.",
       "file": "01-genetik-und-botanik.md"
     },
     {
       "term": "Entlaubung (Defoliation)",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Gezieltes Entfernen einzelner überlappender Fächerblätter für mehr Luftstrom und Lichtdurchdringung (maßvoll um Blütetag 21) – radikales Entlauben („Schwazzing“) steigert den Gesamtertrag nicht belegt.",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
+    },
+    {
+      "term": "Zweihäusig (Diözisch)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Getrennte männliche und weibliche Pflanzenindividuen mit Windbestäubung – typisch für Ca…is sativa.",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
+    },
+    {
+      "term": "F1 / F2 / IBL / S1 / BX",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Zuchtkürzel für Generationen: F1 erste Kreuzung zweier Elternlinien, F2 starke Aufspaltung aus F1 × F1, IBL über viele Generationen stabilisierte Inzuchtlinie, S1 Selbstbestäubung einer weiblichen Pflanze (keine Klone) und BX Rückkreuzung auf ein Elternteil.",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
     },
     {
       "term": "Genotyp vs. Phänotyp",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Der Genotyp (G) ist der feste DNA-Bauplan; der Phänotyp (P = G + E + G × E) ist die tatsächliche Ausprägung unter den jeweiligen Umweltbedingungen im Zelt (E).",
       "file": "01-genetik-und-botanik.md"
     },
     {
+      "term": "IBA (Indol-3-buttersäure)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Bewährtes synthetisches Auxin-Bewurzelungshormon für Stecklinge, das in kontrollierten Versuchen deutlich besser bewurzelt als Weidenextrakt.",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
+    },
+    {
+      "term": "Nutzhanf (Faser- & Samenhanf)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Auf lange Bastfasern, große Samen und sehr niedrigen THC-Gehalt (≤ 0,2–0,3 %, in der Schweiz bis 1,0 %, je nach Region) selektierte Linie von Ca…is sativa – seit Jahrtausenden genutzt für Seile, Textilien, Papier, Hanfkalk und Lebensmittel.",
+      "file": "13-kulturgeschichte-domestizierung-und-nutzpflanze.md"
+    },
+    {
+      "term": "Landrasse (Landrace)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Regional über Generationen an lokale Klimabedingungen angepasste Ausgangspopulation – historische genetische Basis vieler moderner Indoor-Hybriden.",
+      "file": "13-kulturgeschichte-domestizierung-und-nutzpflanze.md"
+    },
+    {
       "term": "Lollipopping",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Entfernen schwacher, tief beschatteter unterer Triebe (untere 25–30 %) um Blütetag 18–21 für bessere Luftzirkulation, weniger luftige „Popcorn“-Blüten und gleichmäßigere Blütenqualität.",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
     },
     {
       "term": "LST / Topping / Mainlining",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Low-Stress-Training (sanftes Biegen und Herunterbinden), Topping (Kappen der Hauptspitze über einem Nodium) und Mainlining (symmetrischer Grundaufbau).",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
+    },
+    {
+      "term": "Mutterpflanze & Steckling (Klon)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Dauerhaft unter 18/6 gehaltene photoperiodische Spenderpflanze, deren bewurzelte Seitentriebe genetisch zu 100 % identische Kopien liefern.",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
     },
     {
       "term": "Nodium (Blattknoten)",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Stelle am Stängel, an der Blätter und Seitentriebe entspringen; der Internodienabstand spiegelt Lichtstärke und DIF wider.",
       "file": "01-genetik-und-botanik.md"
     },
     {
+      "term": "Phäno-Hunting",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Gezielte Selektion aus mehreren Samenpflanzen derselben Zuchtlinie, um den individuell besten „Keeper“ nach Vitalität, Resistenz, Wuchs und Curing-Aroma zu finden.",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
+    },
+    {
       "term": "SCROG / SOG",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Screen of Green (wenige Pflanzen flächig unter einem Netz) vs. Sea of Green (viele kleine Pflanzen, die früh mit minimaler Vegi in die Blüte geschickt werden).",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
     },
     {
       "term": "Seneszenz (Herbstfärbung)",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Natürliches Vergilben oder Violettfärben älterer Fächerblätter in den letzten 2–3 Blütewochen, während die Pflanze ausreift und mobile Nährstoffe aus den Blättern abzieht.",
       "file": "01-genetik-und-botanik.md"
     },
     {
       "term": "Stretch",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "Rasches Höhenwachstum (1,5×–2,5×, bei streckfreudigen Sorten bis 3×) durch Gibberelline in den ersten 2–3 Wochen nach Einleitung der Blüte.",
       "file": "01-genetik-und-botanik.md"
     },
     {
+      "term": "STS (Silberthiosulfat)",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
+      "def": "Ethylen-Hemmstoff, der genetisch weibliche Pflanzen (XX) gezielt zur Bildung rein weiblichen Pollens anregt (Grundlage feminisierten Saatguts; behandelte Pflanzen niemals konsumieren).",
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
+    },
+    {
       "term": "Supercropping",
-      "cat": "Botanik & Pflanzenführung",
+      "cat": "Botanik, Vermehrung & Pflanzenführung",
       "def": "High-Stress-Technik, bei der die Innenfasern eines zu hohen Triebs vorsichtig weichgedrückt werden, sodass er um ca. 90° waagerecht umgelegt werden kann, ohne die äußere Haut zu beschädigen.",
-      "file": "06-training-und-pflanzenfuehrung.md"
+      "file": "07-training-und-pflanzenfuehrung.md"
     },
     {
       "term": "Puffern (Kokos)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Einweichen von rohem Kokos-Substrat in Cal-Mag-Lösung vor dem Einpflanzen, damit die Bindungsplätze mit Ca²⁺ und Mg²⁺ gesättigt sind, statt diese später der Nährlösung zu entziehen.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Cal-Mag",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Nährstoffzusatz mit Kalzium (Ca) und Magnesium (Mg), häufig nötig bei weichem Wasser, Osmosewasser, Kokos-Substrat und leistungsstarken Vollspektrum-LEDs.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "KAK / CEC (Kationenaustauschkapazität)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Fähigkeit eines Substrats, positiv geladene Nährstoff-Ionen (Ca²⁺, Mg²⁺, K⁺) zu binden und abzupuffern; hoch in Erde und Kokos, nahezu null in Steinwolle.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Crop Steering",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Gezielte Steuerung über Bewässerungszeiten, Pulsmengen und Dryback-Tiefe hin zu vegetativem Wachstum (geringere Drybacks) oder generativem Blütenaufbau (tiefere Drybacks).",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Dryback",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Kontrollierter Rückgang der Substratfeuchte (VWC) zwischen zwei Bewässerungszyklen, um frischen Sauerstoff in den Wurzelraum zu ziehen.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "EC (mS/cm) & PPM",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Elektrische Leitfähigkeit als Maß für gelöste Nährsalze; PPM-Skalen unterscheiden sich je nach Messgerät (500, 640 oder 700 × EC), daher ist EC die eindeutigere Messgröße.",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "Living Soil",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Biologisch aktives organisches Substrat oder Erdbeet, in dem Mikroorganismen und Mykorrhiza feste Dünger aufschließen; bevorzugt gleichmäßige Feuchte (45–60 % VWC) ohne Drain.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Lockout (Nährstoffsperre)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Zustand, in dem Wurzeln vorhandene Nährstoffe nicht mehr aufnehmen können – meist verursacht durch einen falschen pH-Wert, Salzstau (zu hoher EC) oder Nährstoff-Antagonismus.",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "Mobile vs. immobile Nährstoffe",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Mobile Elemente (N, P, K, Mg) verlagert die Pflanze von alten Blättern nach oben (Mängel beginnen unten); immobile Elemente (Ca, Fe, S, B, Mn, Zn) bleiben fest gebunden (Mängel beginnen oben).",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "Nährstoffbrand (Blattspitzen)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Trockene, braun-gelbe Blattspitzen durch zu hohen osmotischen Druck (hoher EC-Wert) oder zu tiefen Dryback, der Salze in der Wurzelzone aufkonzentriert.",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "Perlit & Substratbelüftung",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Geblähtes Vulkanglas (20–30 % Beimischung in Erde oder Kokos) für hohe Luftporosität, guten Wasserabfluss und Schutz vor Sauerstoffmangel an den Wurzeln.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "pH-Wert",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Maß für den Säure- bzw. Basengehalt der Nährlösung (6,0–6,8 in Erde, 5,6–6,2 in Kokos, 5,5–6,0 in Steinwolle/Hydro); außerhalb dieses Fensters fallen wichtige Nährstoffe aus oder werden blockiert.",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "RO- / Osmosewasser",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Membrangefiltertes Wasser nahe 0,0 mS/cm EC; wird oft mit Leitungswasser auf eine saubere Basis von 0,2–0,4 mS/cm verschnitten und senkt zugleich eine zu hohe Karbonathärte (Alkalinität).",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "Wurzelzonentemperatur",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Temperatur von Substrat oder Nährlösungstank (ideal 18–22 °C); kalte Töpfe bremsen die Phosphoraufnahme, warme Tanks (> 24 °C) verlieren gelösten Sauerstoff und fördern Pythium.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Drain / Runoff",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Überschüssige Nährlösung (10–20 %), die bei mineralisch gedüngter Erde oder Kokos unten aus dem Topf abläuft, um überschüssige Salze auszuspülen und EC sowie pH im Wurzelraum zu kontrollieren.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Drain-EC & Drain-pH",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Kontrollmessung des Ablaufwassers im Vergleich zum Gießwasser: Ein deutlich höherer Drain-EC warnt vor Salzstau; ein stark abweichender Drain-pH weist auf Probleme in der Wurzelzone hin.",
-      "file": "05-naehrstoffe-ph-und-ec.md"
+      "file": "06-naehrstoffe-ph-und-ec.md"
     },
     {
       "term": "VWC (Volumetrischer Wassergehalt, %)",
       "cat": "Substrate, Bewässerung & Nährstoffe",
       "def": "Wasseranteil am Substratvolumen, gemessen über Bodenfeuchtesonden für den Pulse-&-Soak-Autopiloten; günstige kapazitive Sonden sollten substratspezifisch kalibriert werden.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "60/60-Trocknung",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Klassische US-Faustformel (60 °F ≈ 15,6 °C / 60 % rF) für langsames Trocknen über 10–14 Tage; KrautControl nutzt wohnraumtaugliche 18–20 °C und 55–60 % rF im selben Trocknungs-VPD-Fenster.",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "file": "09-ernte-trocknung-und-curing.md"
     },
     {
       "term": "aw (Wasseraktivität)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Frei verfügbares Wasser für Mikroorganismen in getrockneten Blüten (aw = Gleichgewichts-rF / 100 nach 12–24 Std. im Glas; nicht identisch mit Gewichts-% Restfeuchte); ASTM-Sicherheitskorridor 0,55–0,65, Curing-Ziel 0,58–0,62 (58–62 % rF).",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "file": "09-ernte-trocknung-und-curing.md"
     },
     {
       "term": "Botrytis (Grauschimmel / Budrot)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Aggressiver Schimmelpilz tief im Inneren dichter Spätblüte-Colas bei einer rF über ca. 60 % oder bei Taupunkt-Kondensation (freiem Oberflächenwasser).",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Burpen (Lüften)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Kurzes Öffnen luftdichter Curing-Gläser (10–15 Min.) in den ersten Wochen, sobald die Luftfeuchtigkeit im Glas auf ≥ 64 % rF steigt.",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "file": "09-ernte-trocknung-und-curing.md"
     },
     {
       "term": "Case Hardening",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Zu schnelles Trocknen (< 5 Tage in warmer oder trockener Luft), wodurch die Außenschicht zu schnell austrocknet und verhärtet, während im Inneren Restfeuchte und Chlorophyll eingeschlossen bleiben.",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "file": "09-ernte-trocknung-und-curing.md"
     },
     {
       "term": "Chlorose & Nekrose",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Chlorose bezeichnet die Vergilbung durch Chlorophyll-Abbau (noch lebendes Gewebe); Nekrose ist braunes, abgestorbenes Gewebe, das sich nicht mehr regeneriert.",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "08-diagnose-schaedlinge-und-ipm.md"
     },
     {
       "term": "Curing (Reifung im Glas)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Mehrwöchige, kontrollierte Nachreifung getrockneter Blüten in luftdichten Gläsern bei 58–62 % rF (aw 0,58–0,62) für Feuchteausgleich, Chlorophyll-Abbau und Terpenerhalt.",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "file": "09-ernte-trocknung-und-curing.md"
     },
     {
       "term": "Trauermücken (Fungus Gnats)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Kleine dunkle Mücken über dauerfeuchter Erde, deren Larven feine Wurzeln anfressen; lassen sich durch sauberen Dryback, Gelbtafeln, Bti, SF-Nematoden oder Stratiolaelaps-scimitus-Bodenraubmilben bekämpfen.",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "08-diagnose-schaedlinge-und-ipm.md"
     },
     {
       "term": "HLVd (Hop Latent Viroid, HpLVd)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Systemisches Viroid, übertragen vor allem über unsterile Scheren oder infizierte Stecklinge; führt zu spröden Ästen, Kümmerwuchs und schwacher Harzbildung („Dudding“; Werkzeuge mit ~0,5–1,0 % NaOCl-Bleichlauge statt Alkohol desinfizieren).",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "02-vermehrung-stecklinge-und-zucht.md"
     },
     {
       "term": "IPM (Integrierter Pflanzenschutz)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Mehrstufiges Konzept aus Quarantäne, sauberen Werkzeugen, Gelb-/Blautafeln, wöchentlicher Kontrolle der Blattunterseiten und Nützlingen – vor dem Einsatz von Spritzmitteln.",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "08-diagnose-schaedlinge-und-ipm.md"
     },
     {
       "term": "Echter Mehltau (PM)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Oberflächlicher Pilzbefall (Golovinomyces) mit weißem, mehlartigem Belag – braucht anders als Botrytis kein freies Wasser und wird durch stehende Luft sowie starke Tag-Nacht-rF-Schwankungen begünstigt.",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "08-diagnose-schaedlinge-und-ipm.md"
     },
     {
       "term": "Spinnmilben (Spider Mites)",
       "cat": "Diagnose, Schädlinge & Ernte",
       "def": "Winzige saugende Spinnentiere, die warm-trockene Zelte bevorzugen und feine helle Sprenkel auf der Blattoberseite sowie zarte Gespinste an den Triebspitzen hinterlassen.",
-      "file": "07-diagnose-schaedlinge-und-ipm.md"
+      "file": "08-diagnose-schaedlinge-und-ipm.md"
     },
     {
       "term": "Trichome",
       "cat": "Diagnose, Schädlinge & Ernte",
-      "def": "Mikroskopische gestielte Harzdrüsen auf Brakteen und Zuckerblättern, deren Köpfe von klar über milchig bis bernsteinfarben reifen (Erntereife stets an Brakteen prüfen, da Zuckerblätter 1–2 Wochen früher reifen).",
-      "file": "08-ernte-trocknung-und-curing.md"
+      "def": "Mikroskopische gestielte Harzdrüsen auf Brakteen und Zuckerblättern (~40–110 µm Kopfdurchmesser), deren Köpfe von klar über milchig bis bernsteinfarben reifen (Erntereife stets an Brakteen prüfen, da Zuckerblätter 1–2 Wochen früher reifen).",
+      "file": "09-ernte-trocknung-und-curing.md"
+    },
+    {
+      "term": "11-Hydroxy-THC (11-OH-THC)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Stark aktiver Lebermetabolit, der beim Schlucken von Δ⁹-THC (Edibles) im First-Pass-Metabolismus entsteht und den oft spürbar intensiveren Wirkcharakter erklärt (während die langsame Magen-Darm-Aufnahme den verzögerten Beginn nach 30–90 Min. und die lange Dauer von 4–8+ Std. bestimmt).",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+    },
+    {
+      "term": "Biphasische Dosis-Wirkung",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Typisches Verhalten von Δ⁹-THC, bei dem niedrige Dosen oft entspannend wirken, höhere Dosen denselben Effekt jedoch in Unruhe oder Nervosität umkehren können.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "CB1- & CB2-Rezeptoren",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Zentrale Bindungsstellen des ECS: CB1 überwiegend im Gehirn (Wahrnehmung, Gedächtnis, Motorik), CB2 primär auf Immunzellen und in peripheren Geweben.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "CBD, CBG & CBN",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Wichtige Neben- bzw. Begleitwirkstoffe: CBD und CBG wirken nicht berauschend über regulierende Rezeptorwege; CBN entsteht durch oxidative Alterung von Δ⁹-THC und wirkt nur sehr schwach.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "CYP450-Wechselwirkungen",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Hemmung wichtiger Leber-Abbauenzyme (CYP2C19, CYP2C9, CYP3A4) vor allem durch orales CBD (während THC über diese Wege abgebaut wird), was Blutspiegel bestimmter Medikamente verändern kann – bei Dauermedikation ärztlich abklären.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "Decarboxylierung",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Wärmeaktivierung roher Wirkstoffsäuren (THCA → Δ⁹-THC, CBDA → CBD) durch Abspaltung von CO₂ ab ca. 100–120 °C; unverzichtbar vor Edibles, beim Trocknen bei 18–20 °C praktisch inaktiv.",
+      "file": "10-terpene-aroma-und-genuss.md"
+    },
+    {
+      "term": "Dry Sift & Ice-Water-Hash",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Lösungsmittelfreie mechanische Harzabtrennung durch Kälte und feine Siebe (trocken gesiebt oder im 0–2 °C Eiswasserbad; Bubble Hash vor Lagerung oder Pressen immer vollständig trocknen).",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+    },
+    {
+      "term": "ECS (Endo-Ca…oid-System)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Körpereigenes biologisches Regulationsnetzwerk aus Rezeptoren (CB1, CB2), endogenen Botenstoffen (Anandamid, 2-AG) und Abbau-Enzymen zur retrograden Feinsteuerung von Synapsen.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "Entourage-Effekt",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Mögliches Zusammenspiel von Harz-Wirkstoffen und Aromastoffen; belegt u. a. klinisch für hochdosiertes D-Limonen gegen akute THC-Nervosität sowie präklinisch für β-Caryophyllen am CB2-Rezeptor, aber ohne starre Wirkungsgarantien.",
+      "file": "10-terpene-aroma-und-genuss.md"
+    },
+    {
+      "term": "First-Pass-Metabolismus",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Erste Leberpassage oral aufgenommener Wirkstoffe vor dem Eintritt in den großen Blutkreislauf; wandelt geschlucktes Δ⁹-THC teilweise in 11-OH-THC um.",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+    },
+    {
+      "term": "Siebgröße (µm / Mikron)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Maschenweite von Siebrahmen und Filterbeuteln in Mikrometern (1 µm = 0,001 mm); reife Trichomköpfe landen meist zwischen 45 und 120 µm.",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+    },
+    {
+      "term": "Rosin (Lösungsmittelfreies Pressen)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Rein mechanisch durch Wärme (70–100 °C) und Druck aus Blüten (58–62 % rF) oder Hash gewonnenes Konzentrat ohne brennbare Lösungsmittel.",
+      "file": "11-weiterverarbeitung-hash-rosin-und-edibles.md"
+    },
+    {
+      "term": "Terpene (Mono- & Sesquiterpene)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Aromatische Duftstoffe aus Drüsentrichomen; leichte Monoterpene (Myrcen, Limonen, Pinen) liefern frische Kopfnoten und verfliegen bei Wärme zuerst, schwerere Sesquiterpene (β-Caryophyllen, Humulen) bleiben länger stabil.",
+      "file": "10-terpene-aroma-und-genuss.md"
+    },
+    {
+      "term": "Toleranz & CB1-Downregulation",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Vorübergehende Absenkung verfügbarer CB1-Rezeptoren im Gehirn bei täglichem starkem Konsum (~20 % im Kortex), die sich nach etwa 4 Wochen Pause in kortikalen Regionen weitgehend zurückbildet.",
+      "file": "12-ecs-wirkstoffe-und-wirkung.md"
+    },
+    {
+      "term": "VSCs (Flüchtige Schwefelverbindungen)",
+      "cat": "Aroma, Weiterverarbeitung & Wirkung",
+      "def": "Extrem geruchsintensive Spurenduftstoffe im ppt-Bereich (wie 3-Methyl-2-buten-1-thiol, 3MBT), die markante „Skunk-/Gas“-Noten prägen; steigen erst in der späten Blüte stark an und nehmen nach dem Curing bereits nach rund 1 Woche bis wenigen Wochen Lagerung messbar ab.",
+      "file": "10-terpene-aroma-und-genuss.md"
     },
     {
       "term": "Advisor-Modus (Schattenmodus)",
@@ -1301,7 +1527,7 @@
     {
       "term": "Autopilot / Manuell / Advisor / Standby",
       "cat": "KrautControl-Konzepte",
-      "def": "Die vier Betriebsmodi von KrautControl: Autopilot regelt nach dem Phasenprofil, Manuell steuert direkt nach eigenen Temp.-/rF-/VPD-Zielwerten, Advisor berechnet ausschließlich Empfehlungen ohne aktive Eingriffe und Standby pausiert die Regelung sauber zwischen zwei Durchgängen.",
+      "def": "Die vier Betriebsmodi von KrautControl: Autopilot regelt nach dem Phasenprofil, Manuell steuert direkt nach eigenen Temperatur-/rF-/VPD-Zielwerten, Advisor berechnet ausschließlich Empfehlungen ohne aktive Eingriffe und Standby pausiert die Regelung sauber zwischen zwei Durchgängen.",
       "file": "glossar.md"
     },
     {
@@ -1314,7 +1540,7 @@
       "term": "Hysterese & Totband",
       "cat": "KrautControl-Konzepte",
       "def": "Bewusster Puffer zwischen Ein- und Ausschaltschwelle (in KrautControl u. a. Mittelpunkt-Latching, Totbänder von 0,5 °C bzw. 0,5 g/m³ und 180-s-Mindesteinschalt-/-ausschaltzeiten), der ständiges Takten von Relais, Kompressoren und Ventilatoren verhindert.",
-      "file": "10-physik-formeln-und-regelungstechnik.md"
+      "file": "15-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Manuelle Übersteuerung (Manual Override Hold)",
@@ -1326,25 +1552,25 @@
       "term": "PI-Regler & Anti-Windup",
       "cat": "KrautControl-Konzepte",
       "def": "Proportional-Integral-Abluftregler mit dynamischer Lüfterreserve, der dauerhafte Klimaabweichungen sanft ausregelt und den Integralanteil bedingt einfriert, sobald die physikalischen Grenzen des Lung Rooms (≤ 1,2 °C / ≤ 0,6 g/m³) oder die Lüfter-Obergrenze erreicht sind.",
-      "file": "10-physik-formeln-und-regelungstechnik.md"
+      "file": "15-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Pre-Dark-Purge",
       "cat": "KrautControl-Konzepte",
       "def": "Psychrometrischer Abluftschub in den letzten 20 Min. vor Licht-Aus (proportional bis 70 % bei trockenerer Zuluft in g/m³), sobald die prognostizierte Nacht-rF das Zielband überschreiten würde.",
-      "file": "03-klima-vpd-und-luftfuehrung.md"
+      "file": "04-klima-vpd-und-luftfuehrung.md"
     },
     {
       "term": "Prioritäten-Hierarchie (P0–P4)",
       "cat": "KrautControl-Konzepte",
       "def": "Strikte deterministische Sicherheitsordnung von P0 (Leck-/Überhitzungs-Notaus), P1 (Schimmel-/Hitzedimmen) und P2 (Geräte-/Filterschutz) bis P3 (VPD/Klima) und P4 (Nachtruhe/Komfort).",
-      "file": "10-physik-formeln-und-regelungstechnik.md"
+      "file": "15-physik-formeln-und-regelungstechnik.md"
     },
     {
       "term": "Pulse & Soak",
       "cat": "KrautControl-Konzepte",
       "def": "Sensorgeführte Bewässerung mit kurzen, dosierten Pulsen und festen Einwirkpausen inklusive ΔVWC-Reaktionsprüfung.",
-      "file": "04-substrate-und-wurzelzone.md"
+      "file": "05-substrate-und-wurzelzone.md"
     },
     {
       "term": "Nachtruhe & Stabilitätswert",

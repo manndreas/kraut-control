@@ -134,7 +134,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
         assert chapter_url(chapter.key, "de").endswith(f"/de/{de_file}")
 
     md_files = sorted(_GUIDE_DIR.rglob("*.md"))
-    assert len(md_files) == 27
+    assert len(md_files) == 37
 
     # Verify EN/DE dedicated glossary structural parity and JS card sync
     en_gloss = (_GUIDE_DIR / "en" / "glossary.md").read_text(encoding="utf-8")
@@ -143,8 +143,8 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     de_cats = [line for line in de_gloss.splitlines() if line.startswith("## ")]
     en_terms = [line for line in en_gloss.splitlines() if line.startswith("- **")]
     de_terms = [line for line in de_gloss.splitlines() if line.startswith("- **")]
-    assert len(en_cats) == len(de_cats) == 6
-    assert len(en_terms) == len(de_terms) == 80
+    assert len(en_cats) == len(de_cats) == 7
+    assert len(en_terms) == len(de_terms) == 103
     assert "./glossary.md" in (_GUIDE_DIR / "en" / "README.md").read_text(encoding="utf-8")
     assert "./glossar.md" in (_GUIDE_DIR / "de" / "README.md").read_text(encoding="utf-8")
 
@@ -224,10 +224,13 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     assert "export function estimateRhAtTemp(" in ts_physics
     assert "export function calcRoMix(" in ts_physics
     assert 'data-dlimode="dli_to_ppfd"' in ts_calc
-    disallowed_term = "ca" + "nna" + "bi" + "s"
+    disallowed_terms_re = re.compile(
+        r"(?<!s)" + "ca" + "nna" + "b" + r"|" + "ma" + "ri" + "ju" + r"|" + "ma" + "ri" + "hu",
+        re.IGNORECASE,
+    )
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
-        assert disallowed_term not in text.lower(), f"Disallowed term in {md_file}"
+        assert not disallowed_terms_re.search(text), f"Disallowed term in {md_file}"
         slugs = {_gfm_slug(m.group(1)) for m in _HEADING_RE.finditer(text)}
         for _, target in _LINK_RE.findall(text):
             if target.startswith(("http://", "https://")):
@@ -244,35 +247,38 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
                         for m in _HEADING_RE.finditer(resolved.read_text(encoding="utf-8"))
                     }
                     assert frag in target_slugs, f"Broken cross-file anchor {target} in {md_file}"
+    for svg_file in sorted((_REPO_ROOT / "docs" / "images" / "guide").glob("*.svg")):
+        svg_text = svg_file.read_text(encoding="utf-8")
+        assert not disallowed_terms_re.search(svg_text), f"Disallowed term in {svg_file}"
 
-    # Verify Chapter 02 PPFD tables match exact ppfd_from_dli() calculations
+    # Verify Chapter 03 PPFD tables match exact ppfd_from_dli() calculations
     flw_dli = PHASE_PROFILES[GrowthPhase.EARLY_FLOWER].target_dli_mol_m2_d
     assert flw_dli is not None
     ppfd_12h_lo = ppfd_from_dli(flw_dli.low, 12.0)
     ppfd_12h_hi = ppfd_from_dli(flw_dli.high, 12.0)
     ppfd_18h_lo = ppfd_from_dli(flw_dli.low, 18.0)
     ppfd_18h_hi = ppfd_from_dli(flw_dli.high, 18.0)
-    for lang_code, ch02 in (
-        ("en", _GUIDE_DIR / "en" / "02-light-and-photosynthesis.md"),
-        ("de", _GUIDE_DIR / "de" / "02-licht-und-photosynthese.md"),
+    for lang_code, ch03 in (
+        ("en", _GUIDE_DIR / "en" / "03-light-and-photosynthesis.md"),
+        ("de", _GUIDE_DIR / "de" / "03-licht-und-photosynthese.md"),
     ):
         expected_12h = f"{format_int(ppfd_12h_lo, lang_code)}–{format_int(ppfd_12h_hi, lang_code)}"
         expected_18h = f"{format_int(ppfd_18h_lo, lang_code)}–{format_int(ppfd_18h_hi, lang_code)}"
-        ch02_text = ch02.read_text(encoding="utf-8")
-        assert expected_12h in ch02_text
-        assert expected_18h in ch02_text
+        ch03_text = ch03.read_text(encoding="utf-8")
+        assert expected_12h in ch03_text
+        assert expected_18h in ch03_text
 
-    # Verify Chapter 10 (EN & DE) stays in sync with real psychrometric & photometric constants
-    ch10_en = (_GUIDE_DIR / "en" / "10-physics-formulas-and-control-theory.md").read_text(
+    # Verify Chapter 15 (EN & DE) stays in sync with real psychrometric & photometric constants
+    ch15_en = (_GUIDE_DIR / "en" / "15-physics-formulas-and-control-theory.md").read_text(
         encoding="utf-8"
     )
-    ch10_de = (_GUIDE_DIR / "de" / "10-physik-formeln-und-regelungstechnik.md").read_text(
+    ch15_de = (_GUIDE_DIR / "de" / "15-physik-formeln-und-regelungstechnik.md").read_text(
         encoding="utf-8"
     )
-    ch10_de_plain = ch10_de.replace("{,}", ",")
+    ch15_de_plain = ch15_de.replace("{,}", ",")
     for token in ("0.61094", "17.625", "243.04", "2166.74", "0.0185"):
-        assert token in ch10_en
-        assert token.replace(".", ",") in ch10_de_plain
+        assert token in ch15_en
+        assert token.replace(".", ",") in ch15_de_plain
 
 
 def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
@@ -698,7 +704,7 @@ def test_field_guide_card_fallback_data_matches_python_profiles() -> None:
     assert "60 °F" in en_fg_text and "60\u00a0°F" in de_fg_text
     assert "drying_checklist_title" in targets_ts
     assert "deviations_title" in targets_ts
-    assert "10-physics-formulas-and-control-theory.md" in en_fg_text
+    assert "15-physics-formulas-and-control-theory.md" in en_fg_text
     assert "https://github.com/sponsors/manndreas" in card_ts
     assert "https://ko-fi.com/manndreas" in card_ts
 

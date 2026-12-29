@@ -123,7 +123,7 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     `custom:kraut-control-actuators-card` (`scope: tent`, `column_span: 2`)
     grouped by role — showing composite HRV supply/extract rows, state-aware
     **Actual → Target** display, localized reason, interactive `P0`–`P4`
-    tooltip linking to Field Guide Ch. 10, compact **"Limited"** (1-tap
+    tooltip linking to Field Guide Ch. 15, compact **"Limited"** (1-tap
     `more-info` or admin **Settings** jump), **"At capacity"** (linking to
     Field Guide **My Setup**), and **"Short-cycling / oversized"** chips,
     pause/extend/resume controls (`30 min`, `2 h`, `24 h`, or *Until resumed*),
@@ -348,7 +348,7 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   lung_room_path: /custom/rooms      # optional override (or null to force more-info instead of navigation)
   devices_path: /custom/devices      # optional override for Devices & control alert jumps
   journal_path: /custom/journal      # optional override for Run & journal alert jumps
-  field_guide_path: /lovelace/guide  # optional override for P0–P4 Handbook Ch. 10 link
+  field_guide_path: /lovelace/guide  # optional override for P0–P4 Handbook Ch. 15 link
   context_links:                     # optional Lung Room quick-jump chips back to linked growboxes
     - label: Flower Tent 1
       path: /kraut-control/flower_tent_1
@@ -548,7 +548,7 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   growbox: Flower Tent 1             # optional when only 1 growbox is configured
   show_camera: true                  # optional (default: true)
   navigation_path: flower_tent_1     # optional custom-dashboard view path override
-  field_guide_path: /lovelace/guide  # optional override for P0–P4 Handbook Ch. 10 link
+  field_guide_path: /lovelace/guide  # optional override for P0–P4 Handbook Ch. 15 link
   ```
 
 - **KrautControl Tent Camera (`custom:kraut-control-camera-card`):**
