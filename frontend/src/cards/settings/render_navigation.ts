@@ -5,6 +5,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import type { SettingsGroupPayload, SettingsGrowboxPayload } from "../../types.ts";
 import { handleRovingTabKeydown } from "../shared.ts";
@@ -13,15 +14,17 @@ import {
   findSharedLungRoomForGroup,
   isRowActiveLimit,
   orderGroupsIntoBuckets,
+  type RailBucketSpec,
   type SettingsScopeOption,
   type SharedLungRoomScope,
 } from "./helpers.ts";
 import type { SettingsTranslate } from "./portability_controller.ts";
+import { portabilityDrawerId } from "./render_portability.ts";
 import { renderUnconfiguredGroups } from "./render_sections.ts";
 
-interface TopChromeContext {
+export interface TopChromeContext {
   showHeader: boolean;
-  integrationUrl?: string;
+  integrationUrl?: string | null;
   scopeOptions: readonly SettingsScopeOption[];
   activeScopeId: string;
   activeGrowbox: SettingsGrowboxPayload | null;
@@ -32,7 +35,7 @@ interface TopChromeContext {
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
 }
 
-interface SearchToolbarContext {
+export interface SearchToolbarContext {
   query: string;
   showExpert: boolean;
   hiddenExpertCount: number;
@@ -46,14 +49,14 @@ interface SearchToolbarContext {
 
 export interface RailData {
   navBuckets: {
-    bucket: ReturnType<typeof orderGroupsIntoBuckets>[number]["bucket"];
+    bucket: RailBucketSpec;
     groups: SettingsGroupPayload[];
   }[];
   sharedLungRoomJump: SharedLungRoomScope | null;
   tabIds: string[];
 }
 
-interface CategoryRailContext {
+export interface CategoryRailContext {
   railData: RailData;
   activeNavId: string;
   scopeModifiedCount: number;
@@ -66,34 +69,148 @@ interface CategoryRailContext {
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
 }
 
-function handleRailKeydown(
+const _SAFE_DOM_ID_RE = /^[a-zA-Z0-9_-]+$/;
+const _RESERVED_NAV_KEYS: ReadonlySet<string> = new Set(["limits", "changed"]);
+
+function _cleanString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _safeNonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
+function _fnv1a32(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Build the stable, token-safe DOM id for a category rail tab (`aria-labelledby` target
+ * for `#sh-detail-panel`). Preserves `sh-nav-tab-<key>` for safe non-reserved keys.
+ */
+export function navTabDomId(navId: string): string {
+  if (navId === "limits") return "sh-nav-tab-limits";
+  if (navId === "changed") return "sh-nav-tab-changed";
+  const rawKey =
+    typeof navId === "string" ? (navId.startsWith("group:") ? navId.slice(6) : navId) : "";
+  if (_SAFE_DOM_ID_RE.test(rawKey) && !_RESERVED_NAV_KEYS.has(rawKey)) {
+    return `sh-nav-tab-${rawKey}`;
+  }
+  // Hash raw untrimmed key so distinct unsafe/reserved keys stay collision-free single tokens.
+  const slug = rawKey.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "group";
+  return `sh-nav-tab-grp-${slug}-${_fnv1a32(rawKey)}`;
+}
+
+function _safeIntegrationUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  // Fail closed to root-relative HA paths (`/...`), rejecting schemes, protocol-relative `//`, and whitespace.
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || /\s/.test(trimmed)) {
+    return null;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    // Reject C0/DEL/C1 control chars and backslashes (`/\` protocol-relative open redirect).
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
+function _sharedJumpLabel(jump: SharedLungRoomScope | null): string {
+  if (!jump) return "";
+  return _cleanString(jump.name) || _cleanString(jump.roomKey) || jump.scopeId;
+}
+
+function _buildTabIds(
+  navBuckets: readonly RailData["navBuckets"][number][],
+  showLimitsTab: boolean,
+): string[] {
+  const tabIds: string[] = [];
+  if (showLimitsTab) tabIds.push("limits");
+  tabIds.push("changed");
+  for (const { groups } of navBuckets) {
+    for (const grp of groups) {
+      const rawKey = typeof grp.key === "string" ? grp.key : "";
+      tabIds.push(`group:${rawKey}`);
+    }
+  }
+  return tabIds;
+}
+
+function _handleRailKeydown(
   ev: KeyboardEvent,
   navIds: readonly string[],
   activeNavId: string,
   onSelectNav: (navId: string) => void,
 ): void {
-  const currentKey = navIds.includes(activeNavId) ? activeNavId : navIds[0];
-  if (!currentKey) return;
-  const tablist = ev.currentTarget as HTMLElement | null;
+  const focusedNavId =
+    (ev.target as Element).closest<HTMLElement>('[role="tab"]')?.getAttribute("data-nav-tab") ?? "";
+  const currentKey = navIds.includes(focusedNavId)
+    ? focusedNavId
+    : navIds.includes(activeNavId)
+      ? activeNavId
+      : navIds[0];
+  const tablist = ev.currentTarget as HTMLElement;
   handleRovingTabKeydown(
     ev,
     navIds,
     currentKey,
     (nextId, nextIdx) => {
       onSelectNav(nextId);
-      tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx]?.focus();
+      tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIdx]?.focus();
     },
     "both",
   );
 }
 
-function renderScopeActions(ctx: TopChromeContext): TemplateResult {
+function _renderPortabilityToggle(
+  box: SettingsGrowboxPayload,
+  drawerOpen: boolean,
+  t: SettingsTranslate,
+  onTogglePortability: (box: SettingsGrowboxPayload) => void,
+): TemplateResult {
+  const entryId = typeof box.entry_id === "string" ? box.entry_id : "";
+  const boxName = _cleanString(box.name);
+  const ariaLabel = boxName
+    ? drawerOpen
+      ? t("export_import_close_for", { growbox: boxName })
+      : t("export_import_for", { growbox: boxName })
+    : undefined;
+  return html`
+    <button
+      type="button"
+      class="kc-btn-secondary sh-link-btn ${drawerOpen ? "is-active" : ""}"
+      aria-expanded=${drawerOpen ? "true" : "false"}
+      aria-controls=${drawerOpen ? portabilityDrawerId(entryId) : nothing}
+      aria-label=${ariaLabel ?? nothing}
+      data-portability-toggle=${entryId}
+      @click=${() => onTogglePortability(box)}
+    >
+      <ha-icon icon="mdi:swap-vertical" aria-hidden="true"></ha-icon>
+      <span>${drawerOpen ? t("export_import_close") : t("export_import_btn")}</span>
+    </button>
+  `;
+}
+
+function _renderScopeActions(
+  ctx: TopChromeContext,
+  scopeOptions: readonly SettingsScopeOption[],
+  safeIntegrationUrl: string | null,
+): TemplateResult {
   const {
-    scopeOptions,
     activeScopeId,
     activeGrowbox,
     drawerOpen,
-    integrationUrl,
     t,
     onSelectScope,
     onTogglePortability,
@@ -108,49 +225,34 @@ function renderScopeActions(ctx: TopChromeContext): TemplateResult {
                 class="kc-select sh-scope-select"
                 aria-label=${t("scope_selector_label")}
                 data-scope-select
-                .value=${activeScopeId}
-                @change=${(ev: Event) => onSelectScope((ev.target as HTMLSelectElement).value)}
+                .value=${live(activeScopeId)}
+                @change=${(ev: Event) => onSelectScope((ev.currentTarget as HTMLSelectElement).value)}
               >
-                ${scopeOptions.map(
-                  (opt) => html`
+                ${scopeOptions.map((opt) => {
+                  const modifiedCount = _safeNonNegativeInt(opt.modifiedCount);
+                  const label = _cleanString(opt.label) || opt.id;
+                  return html`
                     <option value=${opt.id} ?selected=${opt.id === activeScopeId}>
-                      ${opt.modifiedCount > 0 ? `${opt.label} (${opt.modifiedCount})` : opt.label}
+                      ${modifiedCount > 0 ? `${label} (${modifiedCount})` : label}
                     </option>
-                  `,
-                )}
+                  `;
+                })}
               </select>
             `
           : nothing
       }
       ${
         activeGrowbox
-          ? html`
-              <button
-                type="button"
-                class="kc-btn-secondary sh-link-btn ${drawerOpen ? "is-active" : ""}"
-                aria-expanded=${drawerOpen ? "true" : "false"}
-                aria-controls=${drawerOpen ? `sh-drawer-${activeGrowbox.entry_id}` : nothing}
-                aria-label=${
-                  drawerOpen
-                    ? t("export_import_close_for", { growbox: activeGrowbox.name })
-                    : t("export_import_for", { growbox: activeGrowbox.name })
-                }
-                data-portability-toggle=${activeGrowbox.entry_id}
-                @click=${() => onTogglePortability(activeGrowbox)}
-              >
-                <ha-icon icon="mdi:swap-vertical" aria-hidden="true"></ha-icon>
-                <span>${drawerOpen ? t("export_import_close") : t("export_import_btn")}</span>
-              </button>
-            `
+          ? _renderPortabilityToggle(activeGrowbox, drawerOpen, t, onTogglePortability)
           : nothing
       }
       ${
-        integrationUrl
+        safeIntegrationUrl
           ? html`
               <a
                 class="kc-btn-secondary sh-link-btn"
-                href=${integrationUrl}
-                @click=${(ev: MouseEvent) => onDeepLinkClick(ev, integrationUrl)}
+                href=${safeIntegrationUrl}
+                @click=${(ev: MouseEvent) => onDeepLinkClick(ev, safeIntegrationUrl)}
               >
                 <ha-icon icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
                 <span>${t("open_integration_short")}</span>
@@ -163,19 +265,23 @@ function renderScopeActions(ctx: TopChromeContext): TemplateResult {
 }
 
 export function renderTopChrome(ctx: TopChromeContext): TemplateResult | typeof nothing {
+  const scopeOptions = Array.isArray(ctx.scopeOptions) ? ctx.scopeOptions : [];
+  const safeIntegrationUrl = _safeIntegrationUrl(ctx.integrationUrl);
+  const hasCompactControls = scopeOptions.length >= 2 || Boolean(ctx.activeGrowbox);
   if (!ctx.showHeader) {
-    if (ctx.scopeOptions.length < 2 && !ctx.activeGrowbox) return nothing;
-    return html`<div class="sh-compact-actions">${renderScopeActions(ctx)}</div>`;
+    if (!hasCompactControls) return nothing;
+    return html`<div class="sh-compact-actions">${_renderScopeActions(ctx, scopeOptions, safeIntegrationUrl)}</div>`;
   }
+  const hasActions = hasCompactControls || Boolean(safeIntegrationUrl);
   return html`
     <div class="kc-card-header sh-card-header">
       <div class="sh-header-main">
-        <div class="kc-card-title">
+        <div class="kc-card-title" role="heading" aria-level="2">
           <ha-icon icon="mdi:cog-outline" aria-hidden="true"></ha-icon>
           <span>${ctx.t("heading")}</span>
         </div>
       </div>
-      ${renderScopeActions(ctx)}
+      ${hasActions ? _renderScopeActions(ctx, scopeOptions, safeIntegrationUrl) : nothing}
     </div>
   `;
 }
@@ -192,8 +298,13 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
     onClearSearch,
     onToggleExpert,
   } = ctx;
-  const hasQuery = query.length > 0;
-  const showExpertBtn = hiddenExpertCount > 0 || showExpert;
+  const safeQuery = typeof query === "string" ? query : "";
+  const hasQuery = safeQuery.length > 0;
+  const isSearching = safeQuery.trim().length > 0;
+  const safeHiddenExpertCount = _safeNonNegativeInt(hiddenExpertCount);
+  const safeShownCount = _safeNonNegativeInt(shownCount);
+  const safeTotalCount = _safeNonNegativeInt(totalCount);
+  const showExpertBtn = safeHiddenExpertCount > 0 || showExpert;
 
   return html`
     <div class="sh-toolbar">
@@ -205,9 +316,11 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
             class="kc-input sh-search-input ${hasQuery ? "has-clear" : ""}"
             placeholder=${t("search_placeholder")}
             aria-label=${t("search_placeholder")}
+            autocomplete="off"
+            spellcheck="false"
             data-settings-search
-            .value=${query}
-            @input=${(ev: Event) => onQueryChange((ev.target as HTMLInputElement).value)}
+            .value=${live(safeQuery)}
+            @input=${(ev: Event) => onQueryChange((ev.currentTarget as HTMLInputElement).value)}
           />
           ${
             hasQuery
@@ -233,19 +346,28 @@ export function renderSearchAndExpertBar(ctx: SearchToolbarContext): TemplateRes
                   type="button"
                   class="kc-chip is-filter sh-expert-toggle ${showExpert ? "is-active" : ""}"
                   aria-pressed=${showExpert ? "true" : "false"}
-                  aria-label=${t("show_expert_aria", { count: hiddenExpertCount })}
-                  ?disabled=${hasQuery}
+                  aria-describedby="sh-expert-toggle-desc"
+                  ?disabled=${isSearching}
                   data-expert-toggle
                   @click=${onToggleExpert}
                 >
                   <ha-icon icon="mdi:tune-vertical-variant" aria-hidden="true"></ha-icon>
-                  <span>${t("show_expert_toggle", { count: hiddenExpertCount })}</span>
+                  <span>${t("show_expert_toggle", { count: safeHiddenExpertCount })}</span>
                 </button>
+                <span id="sh-expert-toggle-desc" class="kc-sr-only">
+                  ${t("show_expert_aria", { count: safeHiddenExpertCount })}
+                </span>
               `
             : nothing
         }
-        <span class="sh-count-pill" role="status" aria-live="polite" data-match-count>
-          ${t("search_results", { shown: shownCount, total: totalCount })}
+        <span
+          class="sh-count-pill"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-match-count
+        >
+          ${t("search_results", { shown: safeShownCount, total: safeTotalCount })}
         </span>
       </div>
     </div>
@@ -257,11 +379,12 @@ export function renderActiveLimitsBanner(
   t: SettingsTranslate,
   onJump: (item: ActiveLimitJumpItem) => void,
 ): TemplateResult | typeof nothing {
-  if (items.length === 0) return nothing;
+  if (!Array.isArray(items) || items.length === 0) return nothing;
   const heading =
     items.length === 1
       ? t("active_limits_banner_one")
       : t("active_limits_banner_many", { count: items.length });
+  const disambiguateScope = new Set(items.map((item) => item.scopeId)).size > 1;
   return html`
     <div
       class="kc-alert is-warn sh-limits-banner"
@@ -274,19 +397,26 @@ export function renderActiveLimitsBanner(
         <div class="sh-limits-content">
           <span class="sh-limits-heading">${heading}</span>
           <div class="sh-limits-chips">
-            ${items.map(
-              (item) => html`
+            ${items.map((item) => {
+              const label = _cleanString(item.row.label) || _cleanString(item.row.key);
+              const valueDisplay = _cleanString(item.row.value_display);
+              const chipText = valueDisplay ? `${label} (${valueDisplay})` : label;
+              const scopeLabel = disambiguateScope ? _cleanString(item.scopeLabel) : "";
+              // Prefix with visible chip text so WCAG 2.5.3 holds when disambiguating cross-scope chips.
+              const ariaLabel = scopeLabel ? `${chipText} — ${scopeLabel}` : undefined;
+              return html`
                 <button
                   type="button"
                   class="kc-chip is-compact is-warn sh-limit-jump"
+                  aria-label=${ariaLabel ?? nothing}
                   data-jump-limit=${item.row.key}
                   @click=${() => onJump(item)}
                 >
-                  <span>${item.row.label} (${item.row.value_display})</span>
+                  <span>${chipText}</span>
                   <ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
                 </button>
-              `,
-            )}
+              `;
+            })}
           </div>
         </div>
       </div>
@@ -300,13 +430,15 @@ export function collectRailData(
   scopeActiveLimitCount: number,
   forceShowLimitsTab = false,
 ): RailData {
-  const buckets = orderGroupsIntoBuckets(growbox.groups);
+  const safeGroups = Array.isArray(growbox.groups) ? growbox.groups : [];
+  const safeSharedLungRooms = Array.isArray(sharedLungRooms) ? sharedLungRooms : [];
+  const buckets = orderGroupsIntoBuckets(safeGroups);
   let sharedLungRoomJump: SharedLungRoomScope | null = null;
   const navBuckets: RailData["navBuckets"] = [];
   for (const { bucket, groups } of buckets) {
     const ownGroups: SettingsGroupPayload[] = [];
     for (const grp of groups) {
-      const sharedLr = findSharedLungRoomForGroup(grp, sharedLungRooms);
+      const sharedLr = findSharedLungRoomForGroup(grp, safeSharedLungRooms);
       if (sharedLr) {
         sharedLungRoomJump = sharedLr;
       } else {
@@ -318,15 +450,12 @@ export function collectRailData(
     }
   }
 
-  const tabIds: string[] = [];
-  if (scopeActiveLimitCount > 0 || forceShowLimitsTab) tabIds.push("limits");
-  tabIds.push("changed");
-  for (const { groups } of navBuckets) {
-    for (const grp of groups) {
-      tabIds.push(`group:${grp.key}`);
-    }
-  }
-  return { navBuckets, sharedLungRoomJump, tabIds };
+  const showLimitsTab = _safeNonNegativeInt(scopeActiveLimitCount) > 0 || forceShowLimitsTab;
+  return {
+    navBuckets,
+    sharedLungRoomJump,
+    tabIds: _buildTabIds(navBuckets, showLimitsTab),
+  };
 }
 
 export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
@@ -340,8 +469,15 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
     onSelectNav,
     onSelectScope,
   } = ctx;
-  const { navBuckets, sharedLungRoomJump, tabIds } = railData;
-  const showLimitsTab = scopeActiveLimitCount > 0 || forceShowLimitsTab;
+  const navBuckets = Array.isArray(railData.navBuckets) ? railData.navBuckets : [];
+  const sharedLungRoomJump = railData.sharedLungRoomJump ?? null;
+  const safeModifiedCount = _safeNonNegativeInt(scopeModifiedCount);
+  const safeActiveLimitCount = _safeNonNegativeInt(scopeActiveLimitCount);
+  const showLimitsTab = safeActiveLimitCount > 0 || forceShowLimitsTab;
+  // Derive roving tab order from the actually rendered tabs so DOM indices never drift.
+  const renderedTabIds = _buildTabIds(navBuckets, showLimitsTab);
+  const focusTabId = renderedTabIds.includes(activeNavId) ? activeNavId : renderedTabIds[0];
+  const sharedJumpName = _sharedJumpLabel(sharedLungRoomJump);
 
   return html`
     <aside class="sh-rail" aria-label=${t("nav_categories_label")}>
@@ -350,28 +486,28 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
         role="tablist"
         aria-orientation="vertical"
         aria-label=${t("nav_categories_label")}
-        @keydown=${(ev: KeyboardEvent) => handleRailKeydown(ev, tabIds, activeNavId, onSelectNav)}
+        @keydown=${(ev: KeyboardEvent) => _handleRailKeydown(ev, renderedTabIds, activeNavId, onSelectNav)}
       >
-        <div class="sh-rail-section-label">${t("nav_section_overview")}</div>
+        <div class="sh-rail-section-label" aria-hidden="true">${t("nav_section_overview")}</div>
         ${
           showLimitsTab
             ? html`
                 <button
                   type="button"
-                  id="sh-nav-tab-limits"
+                  id=${navTabDomId("limits")}
                   role="tab"
-                  tabindex=${activeNavId === "limits" ? "0" : "-1"}
+                  tabindex=${focusTabId === "limits" ? "0" : "-1"}
                   aria-selected=${activeNavId === "limits" ? "true" : "false"}
                   aria-controls="sh-detail-panel"
-                  class="sh-rail-item ${scopeActiveLimitCount > 0 ? "is-warn" : ""} ${activeNavId === "limits" ? "is-active" : ""}"
+                  class="sh-rail-item ${safeActiveLimitCount > 0 ? "is-warn" : ""} ${activeNavId === "limits" ? "is-active" : ""}"
                   data-nav-tab="limits"
                   @click=${() => onSelectNav("limits")}
                 >
                   <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
                   <span class="sh-rail-label">${t("nav_active_limits")}</span>
                   ${
-                    scopeActiveLimitCount > 0
-                      ? html`<span class="kc-chip is-compact is-warn sh-rail-count">${scopeActiveLimitCount}</span>`
+                    safeActiveLimitCount > 0
+                      ? html`<span class="kc-chip is-compact is-warn sh-rail-count">${safeActiveLimitCount}</span>`
                       : nothing
                   }
                 </button>
@@ -380,9 +516,9 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
         }
         <button
           type="button"
-          id="sh-nav-tab-changed"
+          id=${navTabDomId("changed")}
           role="tab"
-          tabindex=${activeNavId === "changed" ? "0" : "-1"}
+          tabindex=${focusTabId === "changed" ? "0" : "-1"}
           aria-selected=${activeNavId === "changed" ? "true" : "false"}
           aria-controls="sh-detail-panel"
           class="sh-rail-item ${activeNavId === "changed" ? "is-active" : ""}"
@@ -392,37 +528,42 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
           <ha-icon icon="mdi:delta" aria-hidden="true"></ha-icon>
           <span class="sh-rail-label">${t("nav_changed")}</span>
           ${
-            scopeModifiedCount > 0
-              ? html`<span class="kc-chip is-compact sh-rail-count">${scopeModifiedCount}</span>`
+            safeModifiedCount > 0
+              ? html`<span class="kc-chip is-compact sh-rail-count">${safeModifiedCount}</span>`
               : nothing
           }
         </button>
 
         ${navBuckets.map(
           ({ bucket, groups }) => html`
-            <div class="sh-rail-section-label">${t(bucket.labelKey)}</div>
+            <div class="sh-rail-section-label" aria-hidden="true">${t(bucket.labelKey)}</div>
             ${groups.map((grp) => {
-              const navId = `group:${grp.key}`;
-              const limitCount = grp.rows.filter((r) => isRowActiveLimit(r)).length;
+              const rawKey = typeof grp.key === "string" ? grp.key : "";
+              const navId = `group:${rawKey}`;
+              const title = _cleanString(grp.title) || rawKey.trim();
+              const icon = _cleanString(grp.icon) || "mdi:cog-outline";
+              const rows = Array.isArray(grp.rows) ? grp.rows : [];
+              const limitCount = rows.filter((r) => isRowActiveLimit(r)).length;
+              const modifiedCount = _safeNonNegativeInt(grp.modified_count);
               return html`
                 <button
                   type="button"
-                  id=${`sh-nav-tab-${grp.key}`}
+                  id=${navTabDomId(navId)}
                   role="tab"
-                  tabindex=${activeNavId === navId ? "0" : "-1"}
+                  tabindex=${focusTabId === navId ? "0" : "-1"}
                   aria-selected=${activeNavId === navId ? "true" : "false"}
                   aria-controls="sh-detail-panel"
                   class="sh-rail-item ${activeNavId === navId ? "is-active" : ""}"
                   data-nav-tab=${navId}
                   @click=${() => onSelectNav(navId)}
                 >
-                  <ha-icon icon=${grp.icon} aria-hidden="true"></ha-icon>
-                  <span class="sh-rail-label">${grp.title}</span>
+                  <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
+                  <span class="sh-rail-label">${title}</span>
                   ${
                     limitCount > 0
                       ? html`<span class="kc-chip is-compact is-warn sh-rail-count">${limitCount}</span>`
-                      : grp.modified_count > 0
-                        ? html`<span class="kc-chip is-compact sh-rail-count">${grp.modified_count}</span>`
+                      : modifiedCount > 0
+                        ? html`<span class="kc-chip is-compact sh-rail-count">${modifiedCount}</span>`
                         : nothing
                   }
                 </button>
@@ -444,7 +585,7 @@ export function renderCategoryRail(ctx: CategoryRailContext): TemplateResult {
                 >
                   <ha-icon icon="mdi:home-thermometer-outline" aria-hidden="true"></ha-icon>
                   <span class="sh-rail-label">
-                    ${t("open_shared_lung_room", { name: sharedLungRoomJump.name })}
+                    ${t("open_shared_lung_room", { name: sharedJumpName })}
                   </span>
                   <ha-icon class="kc-drill-icon" icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
                 </button>
@@ -469,8 +610,12 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
     onSelectNav,
     onSelectScope,
   } = ctx;
-  const { navBuckets, sharedLungRoomJump } = railData;
-  const showLimitsOption = scopeActiveLimitCount > 0 || forceShowLimitsTab;
+  const navBuckets = Array.isArray(railData.navBuckets) ? railData.navBuckets : [];
+  const sharedLungRoomJump = railData.sharedLungRoomJump ?? null;
+  const safeModifiedCount = _safeNonNegativeInt(scopeModifiedCount);
+  const safeActiveLimitCount = _safeNonNegativeInt(scopeActiveLimitCount);
+  const showLimitsOption = safeActiveLimitCount > 0 || forceShowLimitsTab;
+  const sharedJumpName = _sharedJumpLabel(sharedLungRoomJump);
 
   return html`
     <div class="sh-mobile-nav">
@@ -479,8 +624,8 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
           class="kc-select sh-mobile-cat-select"
           aria-label=${t("nav_categories_label")}
           data-mobile-category-select
-          .value=${activeNavId}
-          @change=${(ev: Event) => onSelectNav((ev.target as HTMLSelectElement).value)}
+          .value=${live(activeNavId)}
+          @change=${(ev: Event) => onSelectNav((ev.currentTarget as HTMLSelectElement).value)}
         >
           <optgroup label=${t("nav_section_overview")}>
             ${
@@ -488,8 +633,8 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
                 ? html`
                     <option value="limits" ?selected=${activeNavId === "limits"}>
                       ${
-                        scopeActiveLimitCount > 0
-                          ? `${t("nav_active_limits")} (${scopeActiveLimitCount})`
+                        safeActiveLimitCount > 0
+                          ? `${t("nav_active_limits")} (${safeActiveLimitCount})`
                           : t("nav_active_limits")
                       }
                     </option>
@@ -498,8 +643,8 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
             }
             <option value="changed" ?selected=${activeNavId === "changed"}>
               ${
-                scopeModifiedCount > 0
-                  ? `${t("nav_changed")} (${scopeModifiedCount})`
+                safeModifiedCount > 0
+                  ? `${t("nav_changed")} (${safeModifiedCount})`
                   : t("nav_changed")
               }
             </option>
@@ -507,16 +652,17 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
           ${navBuckets.map(
             ({ bucket, groups }) => html`
               <optgroup label=${t(bucket.labelKey)}>
-                ${groups.map(
-                  (grp) => html`
-                    <option
-                      value=${`group:${grp.key}`}
-                      ?selected=${activeNavId === `group:${grp.key}`}
-                    >
-                      ${grp.modified_count > 0 ? `${grp.title} (${grp.modified_count})` : grp.title}
+                ${groups.map((grp) => {
+                  const rawKey = typeof grp.key === "string" ? grp.key : "";
+                  const navId = `group:${rawKey}`;
+                  const title = _cleanString(grp.title) || rawKey.trim();
+                  const modifiedCount = _safeNonNegativeInt(grp.modified_count);
+                  return html`
+                    <option value=${navId} ?selected=${activeNavId === navId}>
+                      ${modifiedCount > 0 ? `${title} (${modifiedCount})` : title}
                     </option>
-                  `,
-                )}
+                  `;
+                })}
               </optgroup>
             `,
           )}
@@ -527,11 +673,12 @@ export function renderMobileCategoryBar(ctx: CategoryRailContext): TemplateResul
                 <button
                   type="button"
                   class="kc-btn-secondary sh-link-btn"
+                  aria-label=${t("open_shared_lung_room", { name: sharedJumpName })}
                   data-jump-scope=${sharedLungRoomJump.scopeId}
                   @click=${() => onSelectScope(sharedLungRoomJump.scopeId)}
                 >
                   <ha-icon icon="mdi:home-thermometer-outline" aria-hidden="true"></ha-icon>
-                  <span>${sharedLungRoomJump.name}</span>
+                  <span>${sharedJumpName}</span>
                 </button>
               `
             : nothing

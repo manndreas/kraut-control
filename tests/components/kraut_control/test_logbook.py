@@ -2,27 +2,44 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.logbook import (
+    LOGBOOK_ENTRY_CONTEXT_ID,
     LOGBOOK_ENTRY_ENTITY_ID,
     LOGBOOK_ENTRY_ICON,
     LOGBOOK_ENTRY_MESSAGE,
     LOGBOOK_ENTRY_NAME,
     LazyEventPartialState,
 )
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.components.logbook.models import async_event_to_row
+from homeassistant.core import (
+    Event,
+    HomeAssistant,
+    ServiceCall,
+    callback,
+)
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 
 from custom_components.kraut_control.activity_log import (
     ActivityDebouncer,
+    ActuatorActivityTracker,
+    async_fire_activity_event,
     async_fire_command_event,
     command_state_transition,
     format_attribution_name,
     is_manual_command_reason,
+    resolve_device_and_status_entity,
+)
+from custom_components.kraut_control.adapters import (
+    LightActuatorAdapter,
+    ManualOverrideTracker,
+    RoomVentilationAdapter,
+    SwitchedPowerAdapter,
 )
 from custom_components.kraut_control.const import (
     CONF_LEAK_SENSOR,
@@ -44,6 +61,7 @@ from custom_components.kraut_control.engine.models import (
     PriorityTier,
 )
 from custom_components.kraut_control.frontend import build_dashboard_config
+from custom_components.kraut_control.identifiers import growbox_device_identifier
 from custom_components.kraut_control.logbook import (
     async_describe_events,
     format_activity_message,
@@ -51,6 +69,20 @@ from custom_components.kraut_control.logbook import (
 )
 
 from ._helpers import get_shared_room, make_growbox_entry
+
+
+def _capture_events(
+    hass: HomeAssistant,
+    event_type: str,
+) -> tuple[list[Event[Mapping[str, Any]]], Callable[[], None]]:
+    """Subscribe a ``@callback`` listener and return ``(captured_events, unsubscribe)``."""
+    captured: list[Event[Mapping[str, Any]]] = []
+
+    @callback
+    def _on_event(event: Event[Mapping[str, Any]]) -> None:
+        captured.append(event)
+
+    return captured, hass.bus.async_listen(event_type, _on_event)
 
 
 def _cmd(
@@ -348,16 +380,27 @@ def test_command_state_transition_and_locale_formatting() -> None:
         {"kind": "maintenance", "detail": "30"},
         language="fr",
     )
-    assert format_activity_message({"kind": "resume_autopilot"}, language=None)
-    assert format_activity_message({"kind": "run_started", "to_state": "seedling"}, language="ar")
-    assert format_activity_message(
-        {"kind": "run_finished", "to_state": "drying"}, language="xx-UNKNOWN"
+    assert (
+        format_activity_message({"kind": "resume_autopilot"}, language=None)
+        == "Autopilot resumed (holds & pauses cleared)"
     )
-    assert "6800 h" in format_activity_message(
-        {"kind": "carbon_filter_replaced", "detail": "6800"}, language="en"
+    assert (
+        format_activity_message({"kind": "run_started", "to_state": "seedling"}, language="ar")
+        == "New grow run started (Seedling / clone)"
     )
-    assert "6800\u00a0Std." in format_activity_message(
-        {"kind": "carbon_filter_replaced", "detail": "6800"}, language="de"
+    assert (
+        format_activity_message(
+            {"kind": "run_finished", "to_state": "drying"}, language="xx-UNKNOWN"
+        )
+        == "Grow run finished → Drying (60/60)"
+    )
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": "6800"}, language="en")
+        == "Carbon filter replaced (reset from 6800 h)"
+    )
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": "6800"}, language="de")
+        == "Aktivkohlefilter gewechselt (von 6800\u00a0Std. zurückgesetzt)"
     )
     assert (
         format_activity_message(
@@ -369,8 +412,11 @@ def test_command_state_transition_and_locale_formatting() -> None:
 
 async def test_logbook_platform_and_end_to_end_activity_events(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify coordinator + Lung-Room events describe cleanly and dashboard has logbook card."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
 
     async def _noop(_call: ServiceCall) -> None:
         return None
@@ -393,13 +439,7 @@ async def test_logbook_platform_and_end_to_end_activity_events(
     hass.states.async_set("cover.lb_shade", "open")
     hass.states.async_set("binary_sensor.lb_leak", "off")
 
-    captured: list[Event[dict[str, Any]]] = []
-
-    @callback
-    def _on_activity(event: Event[dict[str, Any]]) -> None:
-        captured.append(event)
-
-    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
+    captured, unsub = _capture_events(hass, EVENT_KRAUT_CONTROL_ACTIVITY)
     try:
         entry = make_growbox_entry(
             entry_id="01KRAUTLOGBOOKENTRY00000",
@@ -470,12 +510,12 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         kinds = {e.data.get("kind") for e in captured}
         assert {"actuator", "phase_change", "maintenance", "resume_autopilot", "safety"} <= kinds
 
-        registered: dict[str, Callable[[LazyEventPartialState], dict[str, Any]]] = {}
+        registered: dict[str, Callable[[LazyEventPartialState], dict[str, object]]] = {}
 
         def _register(
             domain: str,
             event_type: str,
-            cb: Callable[[LazyEventPartialState], dict[str, Any]],
+            cb: Callable[[LazyEventPartialState], dict[str, object]],
         ) -> None:
             assert domain == DOMAIN
             registered[event_type] = cb
@@ -485,11 +525,12 @@ async def test_logbook_platform_and_end_to_end_activity_events(
         describer = registered[EVENT_KRAUT_CONTROL_ACTIVITY]
 
         for ev in captured:
-            fake_lazy = SimpleNamespace(data=ev.data, context_id=ev.context.id)
-            row = describer(fake_lazy)  # type: ignore[arg-type]
+            lazy_ev = LazyEventPartialState(async_event_to_row(ev), {})
+            row = describer(lazy_ev)
             assert row[LOGBOOK_ENTRY_NAME]
             assert row[LOGBOOK_ENTRY_MESSAGE]
             assert str(row[LOGBOOK_ENTRY_ICON]).startswith("mdi:")
+            assert row[LOGBOOK_ENTRY_CONTEXT_ID] == ev.context.id
             if "entity_id" in ev.data:
                 assert row[LOGBOOK_ENTRY_ENTITY_ID] == ev.data["entity_id"]
 
@@ -567,13 +608,7 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
     hass.states.async_set("fan.lb2_kwl", "on", {"percentage": 30, "supported_features": 1})
     hass.states.async_set("switch.lb2_pump", "off")
 
-    captured: list[Event[dict[str, Any]]] = []
-
-    @callback
-    def _on_activity(event: Event[dict[str, Any]]) -> None:
-        captured.append(event)
-
-    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
+    captured, unsub = _capture_events(hass, EVENT_KRAUT_CONTROL_ACTIVITY)
     try:
         entry = make_growbox_entry(
             entry_id="01KRAUTLOGBOOKENTRY00002",
@@ -706,15 +741,16 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
 
 async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify Meltem inactive avoids false 0% and expired holds annotate resumed commands."""
-    from custom_components.kraut_control.adapters.composite import RoomVentilationAdapter
-    from custom_components.kraut_control.adapters.override import ManualOverrideTracker
     from custom_components.kraut_control.const import (
         CONF_MAX_ROOM_RH_PCT,
         CONF_ROOM_VENTILATION_ENTITY,
     )
 
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     tracker = ManualOverrideTracker(hass)
 
@@ -836,8 +872,7 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
         {"options": ["inactive", "low", "medium", "high", "intensive"]},
     )
 
-    captured: list[Event] = []
-    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, captured.append)
+    captured, unsub = _capture_events(hass, EVENT_KRAUT_CONTROL_ACTIVITY)
     try:
         entry = make_growbox_entry(
             name="Hold Release Tent",
@@ -965,10 +1000,10 @@ def test_attribution_name_manual_detection_and_command_formatting() -> None:
 
 async def test_device_activity_context_attribution_hybrid_and_manual(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify HA ContextAugmenter attributes full and debounced service calls to KrautControl."""
     from homeassistant.components.logbook.const import CONTEXT_DOMAIN, CONTEXT_NAME
-    from homeassistant.components.logbook.models import async_event_to_row
     from homeassistant.components.logbook.processor import (
         ContextAugmenter,
         EntityNameCache,
@@ -977,12 +1012,14 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
     )
     from homeassistant.const import EVENT_STATE_CHANGED
 
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
     hass.config.language = "de"
 
-    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+    recorded_calls: list[ServiceCall] = []
 
     async def _apply_state(call: ServiceCall) -> None:
-        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+        recorded_calls.append(call)
         entity_id = call.data.get("entity_id")
         if call.domain == "fan" and call.service == "set_percentage" and entity_id:
             hass.states.async_set(
@@ -992,7 +1029,7 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
                 context=call.context,
             )
         elif call.domain == "light" and call.service == "turn_on" and entity_id:
-            attrs: dict[str, Any] = {"supported_color_modes": ["brightness"]}
+            attrs: dict[str, object] = {"supported_color_modes": ["brightness"]}
             if "brightness_pct" in call.data:
                 attrs["brightness"] = round(call.data["brightness_pct"] * 2.55)
             hass.states.async_set(entity_id, "on", attrs, context=call.context)
@@ -1016,13 +1053,18 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
     hass.states.async_set("fan.ctx_exh", "on", {"percentage": 30, "supported_features": 1})
     hass.states.async_set("light.ctx_led", "off", {"supported_color_modes": ["brightness"]})
 
-    activity_events: list[Event[dict[str, Any]]] = []
-    command_events: list[Event[dict[str, Any]]] = []
-    state_events: list[Event[Any]] = []
+    activity_events, unsub_activity = _capture_events(hass, EVENT_KRAUT_CONTROL_ACTIVITY)
+    command_events, unsub_command = _capture_events(hass, EVENT_KRAUT_CONTROL_COMMAND)
+    state_events: list[Event[Mapping[str, Any]]] = []
+
+    @callback
+    def _on_state_changed(event: Event[Any]) -> None:
+        state_events.append(event)
+
     unsubs = [
-        hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, activity_events.append),
-        hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, command_events.append),
-        hass.bus.async_listen(EVENT_STATE_CHANGED, state_events.append),
+        unsub_activity,
+        unsub_command,
+        hass.bus.async_listen(EVENT_STATE_CHANGED, _on_state_changed),
     ]
 
     try:
@@ -1049,13 +1091,13 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
         coord = entry.runtime_data.coordinator
 
         external_events: dict[
-            Any, tuple[str, Callable[[LazyEventPartialState], dict[str, Any]]]
+            Any, tuple[str, Callable[[LazyEventPartialState], dict[str, object]]]
         ] = {}
 
         def _reg(
             domain: str,
             event_type: str,
-            cb: Callable[[LazyEventPartialState], dict[str, Any]],
+            cb: Callable[[LazyEventPartialState], dict[str, object]],
         ) -> None:
             external_events[event_type] = (domain, cb)
 
@@ -1075,10 +1117,12 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
 
         # 1) Initial fan command emitted EVENT_KRAUT_CONTROL_ACTIVITY sharing Context with fan call
         fan_calls = [
-            c for c in recorded_calls if c[0] == "fan" and c[2].get("entity_id") == "fan.ctx_exh"
+            c
+            for c in recorded_calls
+            if c.domain == "fan" and c.data.get("entity_id") == "fan.ctx_exh"
         ]
         assert fan_calls
-        first_fan_ctx = fan_calls[0][3]
+        first_fan_ctx = fan_calls[0].context
         assert first_fan_ctx.origin_event is not None
         assert first_fan_ctx.origin_event.event_type == EVENT_KRAUT_CONTROL_ACTIVITY
         matching_act = [e for e in activity_events if e.context.id == first_fan_ctx.id]
@@ -1103,7 +1147,9 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
         state_events.clear()
         fan_adapter = coord.adapters["fan.ctx_exh"]
         fan_adapter._last_write_monotonic = -1000.0
-        current_pct = int(hass.states.get("fan.ctx_exh").attributes["percentage"])  # type: ignore[union-attr]
+        fan_state = hass.states.get("fan.ctx_exh")
+        assert fan_state is not None
+        current_pct = int(fan_state.attributes["percentage"])
         nudge_pct = current_pct + 4 if current_pct <= 90 else current_pct - 4
         nudge_cmd = _cmd(
             actuator_id="fan.ctx_exh",
@@ -1123,8 +1169,10 @@ async def test_device_activity_context_attribution_hybrid_and_manual(
         assert len(command_events) == 1
         assert "entity_id" not in command_events[0].data
         assert "device_id" not in command_events[0].data
-        assert recorded_calls and recorded_calls[0][3].id == command_events[0].context.id
-        assert recorded_calls[0][3].origin_event.event_type == EVENT_KRAUT_CONTROL_COMMAND
+        assert recorded_calls
+        assert recorded_calls[0].context.id == command_events[0].context.id
+        assert recorded_calls[0].context.origin_event is not None
+        assert recorded_calls[0].context.origin_event.event_type == EVENT_KRAUT_CONTROL_COMMAND
 
         nudge_state_ev = next(
             e
@@ -1186,19 +1234,13 @@ async def test_composite_ventilation_and_repair_context_attribution(
     hass: HomeAssistant,
 ) -> None:
     """Verify SwitchedDimmer, RoomVentilation restore/standby, and UIS repair attribution."""
-    from custom_components.kraut_control.adapters.composite import (
-        RoomVentilationAdapter,
-        SwitchedPowerAdapter,
-    )
-    from custom_components.kraut_control.adapters.entities import LightActuatorAdapter
-    from custom_components.kraut_control.adapters.override import ManualOverrideTracker
     from custom_components.kraut_control.engine import StandbyReleasePolicy
     from custom_components.kraut_control.repairs import AcInfinityConflictRepairFlow
 
-    recorded_calls: list[tuple[str, str, dict[str, Any], Any]] = []
+    recorded_calls: list[ServiceCall] = []
 
     async def _record(call: ServiceCall) -> None:
-        recorded_calls.append((call.domain, call.service, dict(call.data), call.context))
+        recorded_calls.append(call)
 
     for dom, srvs in (
         ("light", ("turn_on", "turn_off")),
@@ -1242,8 +1284,8 @@ async def test_composite_ventilation_and_repair_context_attribution(
     assert res.dispatched is True
     assert len(hook_contexts) == 1
     assert len(recorded_calls) == 2
-    assert recorded_calls[0][3].id == hook_contexts[0]
-    assert recorded_calls[1][3].id == hook_contexts[0]
+    assert recorded_calls[0].context.id == hook_contexts[0]
+    assert recorded_calls[1].context.id == hook_contexts[0]
 
     # 2) RoomVentilationAdapter transient restore & standby baseline invoke before_dispatch
     hass.states.async_set(
@@ -1258,8 +1300,7 @@ async def test_composite_ventilation_and_repair_context_attribution(
         primary_entity_id="select.ctx_kwl",
         override_tracker=tracker,
     )
-    cmd_events: list[Event[dict[str, Any]]] = []
-    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_COMMAND, cmd_events.append)
+    cmd_events, unsub = _capture_events(hass, EVENT_KRAUT_CONTROL_COMMAND)
     try:
         recorded_calls.clear()
         vent.capture_transient_snapshot()
@@ -1276,7 +1317,7 @@ async def test_composite_ventilation_and_repair_context_attribution(
         await hass.async_block_till_done()
         assert restored is True
         assert len(cmd_events) == 1
-        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+        assert recorded_calls[-1].context.id == cmd_events[0].context.id
 
         recorded_calls.clear()
         cmd_events.clear()
@@ -1295,7 +1336,7 @@ async def test_composite_ventilation_and_repair_context_attribution(
         await hass.async_block_till_done()
         assert standby_ok is True
         assert len(cmd_events) == 1
-        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+        assert recorded_calls[-1].context.id == cmd_events[0].context.id
 
         # 3) AC Infinity repair confirmation emits manual command event sharing select context
         hass.states.async_set("select.uis_mode", "Auto", {"options": ["Off", "On", "Auto"]})
@@ -1312,11 +1353,12 @@ async def test_composite_ventilation_and_repair_context_attribution(
         flow.hass = hass
         result = await flow.async_step_init(user_input={})
         await hass.async_block_till_done()
-        assert result["type"] == "create_entry"
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        assert result.get("errors") is None
         assert len(cmd_events) == 1
         assert cmd_events[0].data.get("manual") is True
         assert cmd_events[0].data.get("name") == "Zelt 2"
-        assert recorded_calls[-1][3].id == cmd_events[0].context.id
+        assert recorded_calls[-1].context.id == cmd_events[0].context.id
     finally:
         unsub()
 
@@ -1393,3 +1435,492 @@ def test_format_shift_rate_detail_and_lights_on_shift_localization() -> None:
         language="de",
     )
     assert "manual step" in msg_passthrough
+
+    # Huge integers exceeding IEEE-754 float range or Python's int-string digit limit fall back cleanly
+    huge_float_overflow = "9" * 400 + " min/d"
+    assert _format_shift_rate_detail(huge_float_overflow, "de") == huge_float_overflow
+    huge_digit_overflow = "9" * 5000 + " min/d"
+    assert _format_shift_rate_detail(huge_digit_overflow, "de") == huge_digit_overflow
+
+
+def test_activity_debouncer_copy_and_edge_thresholds() -> None:
+    """Verify debouncer cloning, threshold sanitization, and negative-zero/NaN level handling."""
+    nan_deb = ActivityDebouncer(min_delta_pct=float("nan"))
+    assert _try_log(nan_deb, _cmd(level_pct=40.0)) is True
+    assert _try_log(nan_deb, _cmd(level_pct=45.0)) is False
+    assert _try_log(nan_deb, _cmd(level_pct=50.0)) is True
+
+    zero_deb = ActivityDebouncer(min_delta_pct=-5.0)
+    assert _try_log(zero_deb, _cmd(level_pct=-0.0)) is True
+    assert _try_log(zero_deb, _cmd(level_pct=0.0)) is True  # delta 0.0 >= 0.0
+
+    # Clone preserves history independently from the original debouncer
+    clone = nan_deb.copy()
+    assert _try_log(clone, _cmd(level_pct=54.0)) is False
+    assert _try_log(clone, _cmd(level_pct=65.0)) is True
+    # Original still has 50.0 recorded, so 54.0 is suppressed and 60.0 logs
+    assert _try_log(nan_deb, _cmd(level_pct=54.0)) is False
+    assert _try_log(nan_deb, _cmd(level_pct=60.0)) is True
+
+    # Non-finite level_pct is normalized to None without crashing
+    assert _try_log(nan_deb, _cmd(actuator_id="fan.nan", level_pct=float("nan"))) is True
+    assert _try_log(nan_deb, _cmd(actuator_id="fan.nan", level_pct=float("inf"))) is False
+
+
+async def test_activity_tracker_hold_lifecycle_and_device_resolution(
+    hass: HomeAssistant,
+) -> None:
+    """Verify tracker copy/forget/emit paths, blank-ID resolution, and payload sanitization."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    src = ActuatorActivityTracker(logged_manual_holds={"fan.a", "fan.b"})
+    src.pending_hold_release_log.add("fan.c")
+    src.debouncer.record_logged_command(_cmd(actuator_id="fan.a", level_pct=40.0))
+
+    dst = ActuatorActivityTracker()
+    dst.copy_hold_state_from(src)
+    assert dst.logged_manual_holds == {"fan.a", "fan.b"}
+    assert dst.pending_hold_release_log == {"fan.c"}
+    assert dst.debouncer.will_log_command(_cmd(actuator_id="fan.a", level_pct=44.0)) is False
+
+    # Mutating copy does not affect source; forget_actuator clears only the targeted actuator
+    dst.forget_actuator("fan.a")
+    assert "fan.a" not in dst.logged_manual_holds
+    assert "fan.b" in dst.logged_manual_holds
+    assert dst.debouncer.will_log_command(_cmd(actuator_id="fan.a", level_pct=44.0)) is True
+    assert "fan.a" in src.logged_manual_holds
+
+    # Coalesced write clears pending hold-release flag without advancing debouncer
+    dst.note_dispatch(
+        _cmd(actuator_id="fan.c", level_pct=50.0),
+        dispatched=False,
+        coalesced=True,
+        log_full=True,
+    )
+    assert dst.resumed_from_hold("fan.c") is False
+    assert dst.debouncer.will_log_command(_cmd(actuator_id="fan.c", level_pct=50.0)) is True
+
+    # retain_holds drops holds cleared mid-tick by P0/P1 overrides
+    dst.retain_holds({"fan.b"})
+    assert dst.logged_manual_holds == {"fan.b"}
+
+    # emit_new_manual_holds with announce=False records holds & clears debouncer silently
+    activity_events, unsub_act = _capture_events(hass, EVENT_KRAUT_CONTROL_ACTIVITY)
+    command_events, unsub_cmd = _capture_events(hass, EVENT_KRAUT_CONTROL_COMMAND)
+    try:
+        hold_until = now + timedelta(minutes=30)
+        dst.debouncer.record_logged_command(_cmd(actuator_id="fan.silent", level_pct=50.0))
+        dst.emit_new_manual_holds(
+            hass,
+            active_holds={"fan.silent": hold_until},
+            adapters={},
+            now_utc=now,
+            name="Tent 1",
+            status_eid="sensor.tent_1_status",
+            device_id=None,
+            announce=False,
+        )
+        await hass.async_block_till_done()
+        assert not activity_events
+        assert dst.logged_manual_holds == {"fan.silent"}
+        assert (
+            dst.debouncer.will_log_command(_cmd(actuator_id="fan.silent", level_pct=50.0)) is True
+        )
+
+        # Second call with announce=True skips already-logged fan.silent and announces new fan.new
+        dst.emit_new_manual_holds(
+            hass,
+            active_holds={"fan.silent": hold_until, "fan.new": hold_until},
+            adapters={},
+            now_utc=now,
+            name="Tent 1",
+            status_eid="sensor.tent_1_status",
+            device_id=None,
+            announce=True,
+        )
+        await hass.async_block_till_done()
+        assert len(activity_events) == 1
+        assert activity_events[0].data["target_entity_id"] == "fan.new"
+        assert "role" not in activity_events[0].data
+
+        # Blank IDs fail closed in resolve_device_and_status_entity
+        assert resolve_device_and_status_entity(hass, entry_id="   ", status_key="status") == (
+            None,
+            None,
+        )
+        entry = make_growbox_entry(entry_id="01KRAUTDEVRES00000000001", name="Resolve Tent")
+        entry.add_to_hass(hass)
+        dev_reg = dr.async_get(hass)
+        device = dev_reg.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={growbox_device_identifier(entry.entry_id)},
+            name="Resolve Tent",
+        )
+        assert resolve_device_and_status_entity(
+            hass,
+            entry_id=entry.entry_id,
+            status_key="status",
+            subentry_id="   ",
+        ) == (None, None)
+        assert resolve_device_and_status_entity(
+            hass,
+            entry_id=entry.entry_id,
+            status_key="  ",
+        ) == (device.id, None)
+
+        # is_manual_command_reason handles blank/None and ':detail' qualifiers
+        assert is_manual_command_reason(None) is False
+        assert is_manual_command_reason("   ") is False
+        assert is_manual_command_reason("manual_water_now_pulse:zone_1") is True
+        assert (
+            is_manual_command_reason("tending_gentle_exhaust:custom", maintenance_pause_active=True)
+            is True
+        )
+
+        # Payload sanitization normalizes -0.0/finite floats and drops non-finites/bools/blanks
+        activity_events.clear()
+        async_fire_activity_event(
+            hass,
+            name="Tent 1",
+            kind="actuator",
+            reason_key="passive_exhaust_cooling",
+            from_state=-0.0,
+            to_state=42.5,
+        )
+        async_fire_activity_event(
+            hass,
+            name="Tent 1",
+            kind="actuator",
+            reason_key="passive_exhaust_cooling",
+            from_state=float("nan"),
+            to_state=True,
+        )
+        async_fire_command_event(
+            hass,
+            name="Tent 1",
+            role="irrigation_valve",
+            reason_key="manual_water_now_pulse",
+            target_entity_id=None,
+            detail="Zone A",
+            manual=True,
+        )
+        async_fire_command_event(hass, name="   ", role="", reason_key=None, detail="  ")
+        await hass.async_block_till_done()
+
+        assert activity_events[0].data["from_state"] == 0.0
+        assert activity_events[0].data["to_state"] == 42.5
+        assert "from_state" not in activity_events[1].data
+        assert "to_state" not in activity_events[1].data
+        assert command_events[0].data == {
+            "name": "Tent 1",
+            "role": "irrigation_valve",
+            "reason_key": "manual_water_now_pulse",
+            "detail": "Zone A",
+            "manual": True,
+        }
+        assert command_events[1].data == {}
+
+        # async_apply_tracked_command with blank entry_id falls back to command event
+        hass.states.async_set("light.blank_entry", "off", {"supported_color_modes": ["brightness"]})
+
+        async def _noop(_call: ServiceCall) -> None:
+            return None
+
+        hass.services.async_register("light", "turn_on", _noop)
+        light_adapter = LightActuatorAdapter(
+            hass,
+            actuator_id="light.blank_entry",
+            role=ActuatorRole.GROW_LIGHT,
+            entity_id="light.blank_entry",
+        )
+        activity_events.clear()
+        command_events.clear()
+        write_res = await dst.async_apply_tracked_command(
+            hass,
+            light_adapter,
+            _cmd(
+                actuator_id="light.blank_entry",
+                role=ActuatorRole.GROW_LIGHT,
+                turn_on=True,
+                level_pct=50.0,
+                reason_key="photoperiod_day",
+            ),
+            None,
+            now_utc=now,
+            name="Tent 1",
+            entry_id="   ",
+        )
+        await hass.async_block_till_done()
+        assert write_res.dispatched is True
+        assert not activity_events
+        assert len(command_events) == 1
+    finally:
+        unsub_act()
+        unsub_cmd()
+
+
+def test_format_activity_message_all_event_kinds_and_fallbacks() -> None:
+    """Verify localization and defensive fallbacks across every activity kind and helper."""
+    from custom_components.kraut_control.logbook import _safe_t
+
+    # _safe_t returns fallback on missing keys and bad format parameters
+    assert _safe_t("en", "logbook.templates.does_not_exist", "fallback") == "fallback"
+    assert _safe_t("en", "logbook.templates.manual_hold", "fallback", wrong=1) == "fallback"
+
+    # Generic actuator fallbacks, scalar details, and binary off/opened/stopped actions
+    assert format_activity_message({"kind": "actuator", "to_state": "off"}, language="en") == (
+        "Actuator turned off"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator", "role": "shading_cover", "to_state": "opened"},
+            language="en",
+        )
+        == "Shading cover opened"
+    )
+    assert (
+        format_activity_message(
+            {
+                "kind": "actuator",
+                "role": "irrigation_valve",
+                "to_state": "off",
+                "detail": 2,
+            },
+            language="en",
+        )
+        == "Irrigation 2: stopped"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator", "role": "humidifier", "to_state": "on", "detail": 12.5},
+            language="en",
+        )
+        == "Humidifier 12.5 turned on"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator", "role": "humidifier", "to_state": "on", "detail": -0.0},
+            language="en",
+        )
+        == "Humidifier 0 turned on"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator", "role": "humidifier", "to_state": "on", "detail": True},
+            language="en",
+        )
+        == "Humidifier turned on"
+    )
+
+    # Manual hold fallback when neither role nor target_entity_id is set
+    assert format_activity_message({"kind": "manual_hold"}, language="en") == (
+        "Manual override detected on Actuator (— min hold)"
+    )
+
+    # Actuator exclusion: resumed, timed, indefinite, and missing detail
+    assert (
+        format_activity_message(
+            {
+                "kind": "actuator_exclusion",
+                "role": "exhaust_fan",
+                "reason_key": "actuator_resumed",
+            },
+            language="en",
+        )
+        == "Exhaust fan resumed under Autopilot control"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator_exclusion", "role": "heater", "detail": "45"},
+            language="en",
+        )
+        == "Heater paused from automation (45 min; P0 safety stays active)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "actuator_exclusion", "role": "heater", "detail": "indefinite"},
+            language="en",
+        )
+        == "Heater paused from automation until resumed (P0 safety stays active)"
+    )
+    assert (
+        format_activity_message({"kind": "actuator_exclusion"}, language="en")
+        == "Actuator paused from automation until resumed (P0 safety stays active)"
+    )
+
+    # Safety without reason_key (with and without priority)
+    assert format_activity_message({"kind": "safety", "priority": "P0"}, language="en") == (
+        "Safety alert (P0)"
+    )
+    assert format_activity_message({"kind": "safety"}, language="en") == "Safety alert"
+
+    # Action hints: normal, specialized tank copy (humidifier/dehumidifier), and missing reason
+    assert (
+        format_activity_message(
+            {"kind": "action_hint", "reason_key": "check_filter"},
+            language="en",
+        )
+        == "Action hint: Check carbon filter"
+    )
+    hum_hint = format_activity_message(
+        {
+            "kind": "action_hint",
+            "reason_key": "refill_or_empty_appliance",
+            "detail": "humidifier",
+        },
+        language="en",
+    )
+    dehum_hint = format_activity_message(
+        {
+            "kind": "action_hint",
+            "reason_key": "refill_or_empty_appliance",
+            "detail": "dehumidifier",
+        },
+        language="en",
+    )
+    generic_tank_hint = format_activity_message(
+        {"kind": "action_hint", "reason_key": "refill_or_empty_appliance", "detail": "other"},
+        language="en",
+    )
+    assert hum_hint != generic_tank_hint
+    assert dehum_hint != generic_tank_hint
+    assert hum_hint != dehum_hint
+    assert format_activity_message({"kind": "action_hint"}, language="en") == "Action hint: —"
+
+    # Gradual lights-on shift completed & cancelled
+    assert (
+        format_activity_message(
+            {"kind": "lights_on_shift_completed", "to_state": "18:00"},
+            language="en",
+        )
+        == "Gradual lights-on shift completed (18:00)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "lights_on_shift_cancelled", "from_state": "06:00", "to_state": "12:00"},
+            language="en",
+        )
+        == "Gradual lights-on shift canceled (kept 12:00 instead of 06:00)"
+    )
+
+    # Missing phase key renders em-dash placeholder
+    assert format_activity_message({"kind": "phase_change"}, language="en") == (
+        "Growth phase changed: — → —"
+    )
+
+    # Carbon filter detail: numeric int/float, decimal string, None/bool, non-finite string, text
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": 6800}, language="en")
+        == "Carbon filter replaced (reset from 6800 h)"
+    )
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": 6800.5}, language="en")
+        == "Carbon filter replaced (reset from 6800.5 h)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "carbon_filter_replaced", "detail": "6800.5"}, language="de"
+        )
+        == "Aktivkohlefilter gewechselt (von 6800,5\u00a0Std. zurückgesetzt)"
+    )
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": None}, language="en")
+        == "Carbon filter replaced (reset from 0 h)"
+    )
+    assert (
+        format_activity_message({"kind": "carbon_filter_replaced", "detail": "nan"}, language="en")
+        == "Carbon filter replaced (reset from 0 h)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "carbon_filter_replaced", "detail": "unknown"}, language="en"
+        )
+        == "Carbon filter replaced (reset from unknown h)"
+    )
+
+    # Journal entries: with category + detail, without detail, and empty category fallback
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "watering_feeding", "detail": "EC 1.4"},
+            language="en",
+        )
+        == "Journal (Watering / Feeding): EC 1.4"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "reason_key": "training"},
+            language="en",
+        )
+        == "Journal (Training)"
+    )
+    assert (
+        format_activity_message(
+            {"kind": "journal_entry", "detail": "All healthy"},
+            language="en",
+        )
+        == "Journal (Note): All healthy"
+    )
+
+    # Unknown kind with no reason_key falls back to readable kind
+    assert format_activity_message({"kind": "custom_milestone"}, language="en") == (
+        "custom milestone"
+    )
+
+
+def test_logbook_describers_handle_missing_fields_and_command_events(
+    hass: HomeAssistant,
+) -> None:
+    """Verify activity and command event describers handle omitted fields and corrupt payloads."""
+    hass.config.language = "en"
+    registered: dict[str, Callable[[LazyEventPartialState], dict[str, object]]] = {}
+
+    def _register(
+        domain: str,
+        event_type: str,
+        cb: Callable[[LazyEventPartialState], dict[str, object]],
+    ) -> None:
+        assert domain == DOMAIN
+        registered[event_type] = cb
+
+    async_describe_events(hass, _register)
+    act_describer = registered[EVENT_KRAUT_CONTROL_ACTIVITY]
+    cmd_describer = registered[EVENT_KRAUT_CONTROL_COMMAND]
+
+    # Activity event without entity_id and unknown kind uses default icon and omits entity_id
+    act_ev: Event[Mapping[str, Any]] = Event(
+        EVENT_KRAUT_CONTROL_ACTIVITY,
+        {"name": "Tent 1", "kind": "unknown_kind", "reason_key": ""},
+    )
+    act_row = act_describer(LazyEventPartialState(async_event_to_row(act_ev), {}))
+    assert act_row[LOGBOOK_ENTRY_NAME] == "KrautControl · Tent 1"
+    assert act_row[LOGBOOK_ENTRY_ICON] == "mdi:greenhouse"
+    assert LOGBOOK_ENTRY_ENTITY_ID not in act_row
+
+    # Command event with role vs without role (including manual attribution)
+    cmd_with_role: Event[Mapping[str, Any]] = Event(
+        EVENT_KRAUT_CONTROL_COMMAND,
+        {"name": "Tent 1", "role": "exhaust_fan", "reason_key": "passive_exhaust_cooling"},
+    )
+    row_with_role = cmd_describer(LazyEventPartialState(async_event_to_row(cmd_with_role), {}))
+    assert row_with_role[LOGBOOK_ENTRY_NAME] == "KrautControl · Tent 1"
+    assert row_with_role[LOGBOOK_ENTRY_ICON] == "mdi:fan"
+    assert row_with_role[LOGBOOK_ENTRY_MESSAGE] == (
+        "Exhaust fan adjusted (exhausting heat with cooler intake air)"
+    )
+
+    cmd_without_role: Event[Mapping[str, Any]] = Event(
+        EVENT_KRAUT_CONTROL_COMMAND,
+        {"name": "Tent 1", "manual": True},
+    )
+    row_without_role = cmd_describer(
+        LazyEventPartialState(async_event_to_row(cmd_without_role), {})
+    )
+    assert row_without_role[LOGBOOK_ENTRY_NAME] == "KrautControl · Tent 1 (Manual)"
+    assert row_without_role[LOGBOOK_ENTRY_ICON] == "mdi:greenhouse"
+    assert row_without_role[LOGBOOK_ENTRY_MESSAGE] == "command sent"
+
+    # Corrupt non-mapping payload falls back cleanly instead of raising AttributeError
+    corrupt_lazy = LazyEventPartialState(async_event_to_row(cmd_without_role), {})
+    setattr(corrupt_lazy, "data", ["not-a-mapping"])
+    corrupt_row = cmd_describer(corrupt_lazy)
+    assert corrupt_row[LOGBOOK_ENTRY_NAME] == "KrautControl"
+    assert corrupt_row[LOGBOOK_ENTRY_MESSAGE] == "command sent"

@@ -93,7 +93,9 @@ export function createMockHass<TPayload = unknown>(
   const wsCalls: Array<Record<string, unknown>> = [];
   const serviceCalls: RecordedServiceCall[] = [];
   const subMessages: Array<Record<string, unknown>> = [];
-  let activeSub: ((event: TPayload) => void) | null = null;
+  // Track listeners individually so a stale unsubscribe or rejected initial payload
+  // cannot tear down a newer subscription or trigger callbacks after disposal.
+  const activeSubs = new Set<(event: TPayload) => void>();
   let didUnsubscribe = false;
 
   const resolvePayload = async (msg: Record<string, unknown>): Promise<TPayload> => {
@@ -117,22 +119,35 @@ export function createMockHass<TPayload = unknown>(
       ): Promise<() => void> => {
         subMessages.push(msg);
         didUnsubscribe = false;
-        activeSub = cb as unknown as (event: TPayload) => void;
+        let disposed = false;
+        const listener = (event: TPayload): void => {
+          cb(event as unknown as T);
+        };
+        activeSubs.add(listener);
         if (mode !== "manual" && options.payload !== undefined) {
-          const initial = await resolvePayload(msg);
+          let initial: TPayload;
+          try {
+            initial = await resolvePayload(msg);
+          } catch (err) {
+            disposed = true;
+            activeSubs.delete(listener);
+            throw err;
+          }
           if (mode === "microtask") {
             queueMicrotask(() => {
-              if (activeSub) {
-                cb(initial as unknown as T);
+              if (!disposed) {
+                listener(initial);
               }
             });
-          } else {
-            cb(initial as unknown as T);
+          } else if (!disposed) {
+            listener(initial);
           }
         }
         return () => {
+          if (disposed) return;
+          disposed = true;
+          activeSubs.delete(listener);
           didUnsubscribe = true;
-          activeSub = null;
         };
       },
     };
@@ -147,7 +162,7 @@ export function createMockHass<TPayload = unknown>(
     ...(language !== undefined ? { language } : {}),
     ...(locale !== undefined ? { locale } : {}),
     ...(options.user !== undefined ? { user: options.user } : {}),
-    ...(options.states !== undefined ? { states: options.states } : { states: {} }),
+    states: options.states ?? {},
     ...(connection !== undefined ? { connection } : {}),
     ...(options.fetchWithAuth !== undefined ? { fetchWithAuth: options.fetchWithAuth } : {}),
     ...(options.formatEntityState !== undefined
@@ -163,15 +178,15 @@ export function createMockHass<TPayload = unknown>(
     ...(options.callService === null
       ? {}
       : {
+          // Forward full argument tuple so optional HA flags (notifyOnError, returnResponse)
+          // reach custom callService spies intact.
           callService: async (
-            domain: string,
-            service: string,
-            serviceData?: Record<string, unknown>,
-            target?: Record<string, unknown>,
+            ...args: Parameters<NonNullable<HomeAssistant["callService"]>>
           ): Promise<unknown> => {
+            const [domain, service, serviceData, target] = args;
             serviceCalls.push({ domain, service, serviceData, target });
             if (options.callService) {
-              return await options.callService(domain, service, serviceData, target);
+              return await options.callService(...args);
             }
             return undefined;
           },
@@ -183,9 +198,11 @@ export function createMockHass<TPayload = unknown>(
     wsCalls,
     serviceCalls,
     subMessages,
-    unsubscribed: () => didUnsubscribe,
+    unsubscribed: () => didUnsubscribe && activeSubs.size === 0,
     pushEvent: (event: TPayload) => {
-      activeSub?.(event);
+      for (const listener of [...activeSubs]) {
+        listener(event);
+      }
     },
   };
 }
@@ -442,14 +459,19 @@ export function makeCameraItem(
         note: "Frosty tips",
       }),
       makeCameraSnapshotItem({
+        entry_id: "snap-d33",
+        captured_at: "2026-05-19T12:00:00+00:00",
         run_day: 33,
+        phase_day: 11,
         file_path: "snaps/d33.jpg",
         image_url: "/api/snaps/d33.jpg",
       }),
     ],
     compare_snapshot: makeCameraSnapshotItem({
+      entry_id: "snap-d27",
       captured_at: "2026-05-13T12:00:00+00:00",
       run_day: 27,
+      phase_day: 5,
       file_path: "snaps/d27.jpg",
       image_url: "/api/snaps/d27.jpg",
     }),

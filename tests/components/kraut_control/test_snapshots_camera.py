@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
+import math
+import os
 import sys
+import time as time_mod
 import types
+import zipfile
+from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import replace as dc_replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
@@ -22,40 +29,145 @@ from homeassistant.exceptions import ServiceValidationError
 from PIL import Image
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.cameras import (
+    ConfiguredCamera,
+    resolve_configured_cameras,
+)
 from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_CAMERA_TIMELAPSE_GIF,
+    CONF_IRRIGATION_ACTUATOR,
+    CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_TENT_CAMERAS,
+    CONF_ZONE_NAME,
     DOMAIN,
     EXPORT_DIR_NAME,
     MAX_SNAPSHOTS_PER_RUN,
     SERVICE_CAPTURE_SNAPSHOT,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
+    SERVICE_UPDATE_JOURNAL_ENTRY,
+    SNAPSHOT_FAILURE_COOLDOWN_SECONDS,
+    SUBENTRY_TYPE_IRRIGATION_ZONE,
 )
-from custom_components.kraut_control.engine.models import GrowthPhase
+from custom_components.kraut_control.coordinator import KrautControlCoordinator
+from custom_components.kraut_control.engine.models import (
+    ControllerConfig,
+    ControllerStatus,
+    GrowthPhase,
+    OperatingMode,
+    PersistentCounters,
+    TickResult,
+    ZoneEnvironment,
+    ZoneKind,
+)
 from custom_components.kraut_control.engine.photoperiod import (
     PhotoperiodWindow,
     evaluate_photoperiod_window,
 )
 from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
+from custom_components.kraut_control.frontend.export_zip_view import (
+    _build_media_archive_plan,
+    _snapshot_zip_arcname,
+    _write_export_zip_to_tempfile,
+)
+from custom_components.kraut_control.frontend.snapshots_view import (
+    _find_run_snapshots_for_timelapse,
+    collect_entry_allowed_snapshot_paths,
+)
+from custom_components.kraut_control.frontend.widgets.camera import (
+    build_camera_overview_response,
+)
+from custom_components.kraut_control.models import KrautControlConfigEntry
 from custom_components.kraut_control.persistence import (
     JournalMedia,
     LastRunSummary,
     RunJournalEntry,
     StoredGrowboxState,
+    bound_run_journal,
+)
+from custom_components.kraut_control.runs.export import (
+    RUN_SELECTION_CURRENT,
+    async_attach_export_timelapses,
+    async_build_growbox_export,
+    format_export_markdown,
+)
+from custom_components.kraut_control.runs.snapshot_service import (
+    _async_sync_one_camera_timelapse,
+    _remaining_timelapse_paths_for_camera,
+    _resolve_archived_camera_role,
+    _resolve_archived_primary_camera_id,
+    async_capture_snapshot,
+    async_commit_journal_entry_with_cleanup,
+    async_maybe_capture_scheduled_snapshot,
+    async_sync_affected_camera_timelapses,
+    find_persisted_archived_timelapse,
+    has_due_scheduled_snapshot,
+    prune_archived_timelapses_below_threshold,
+    update_archived_timelapse_fields,
 )
 from custom_components.kraut_control.runs.snapshots import (
+    MAX_CAMERA_SNAPSHOT_BYTES,
+    ProjectedRunMedia,
+    _encode_and_write_unique_jpeg,
+    _publish_unique_temp_file,
+    _resolve_verified_snapshot_target,
+    _safe_path_slug,
     async_capture_run_snapshot,
+    async_ensure_run_timelapse,
     async_fetch_camera_bytes,
+    async_generate_run_timelapse,
+    async_generate_run_timelapses_by_camera,
+    async_save_uploaded_journal_photo,
     build_timelapse_gif,
+    delete_snapshot_file_safe,
     encode_snapshot_jpeg,
+    ensure_run_timelapse_sync,
+    filter_timelapse_media,
+    group_media_by_camera,
+    group_snapshot_paths_by_camera,
+    is_timelapse_fresh,
     select_due_snapshot_slot,
     unique_run_media,
+    unreferenced_media_paths,
+    unreferenced_state_evicted_paths,
+    unreferenced_state_media_paths,
 )
 
-from ._helpers import make_growbox_entry, make_jpeg_bytes, patch_camera_fetch
+from ._helpers import (
+    create_tent,
+    make_growbox_entry,
+    make_jpeg_bytes,
+    patch_camera_fetch,
+    register_recording_services,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _MultiCamSetup:
+    """Typed return bundle for ``_setup_multicam_tent``."""
+
+    entry: KrautControlConfigEntry
+    coordinator: KrautControlCoordinator
+    export_dir: Path
+    now_utc: datetime
+    valid_jpeg_a: bytes
+    valid_jpeg_b: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _SeededMultiCam:
+    """Typed return bundle for ``_seed_multicam_two_frames_each``."""
+
+    entry: KrautControlConfigEntry
+    coordinator: KrautControlCoordinator
+    export_dir: Path
+    now_utc: datetime
+    side_snap_1: ProjectedRunMedia
+    top_snap_2_entry_id: str
+    side_snap_2_entry_id: str
+    side_snap_2_path: str
 
 
 def test_select_due_snapshot_slot_scheduling_and_dark_guards() -> None:
@@ -567,8 +679,10 @@ async def test_fetch_camera_bytes_and_capture_errors(hass: HomeAssistant, tmp_pa
     # another test already imported the real module, otherwise via sys.modules; the real module
     # may not even import in CI. Patch both so the fake wins in either order.
     fake_cam_mod = types.ModuleType("homeassistant.components.camera")
-    fake_cam_mod.async_get_image = AsyncMock(  # type: ignore[attr-defined]
-        return_value=SimpleNamespace(content=png_bytes)
+    setattr(
+        fake_cam_mod,
+        "async_get_image",
+        AsyncMock(return_value=SimpleNamespace(content=png_bytes)),
     )
     with (
         patch.dict(sys.modules, {"homeassistant.components.camera": fake_cam_mod}),
@@ -684,7 +798,7 @@ async def _setup_photo_tent(
     freezer: FrozenDateTimeFactory,
     tmp_path: Path,
     *,
-    options: dict[str, Any] | None = None,
+    options: Mapping[str, object] | None = None,
 ) -> MockConfigEntry:
     """Set up a flowering Photo Tent config entry at 2026-12-10 12:30 UTC."""
     hass.config.config_dir = str(tmp_path)
@@ -737,6 +851,7 @@ async def test_camera_snapshots_options_schedule_dark_guards_and_cooldown(
 
     # 2) Configure camera + 1 daily snapshot + timelapse GIF via OptionsFlow camera step
     init_res = await hass.config_entries.options.async_init(entry.entry_id)
+    assert init_res.get("type") is FlowResultType.MENU
     cam_form = await hass.config_entries.options.async_configure(
         init_res["flow_id"],
         {"next_step_id": "camera"},
@@ -993,26 +1108,6 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
     tmp_path: Path,
 ) -> None:
     """Verify snapshot safety, size/symlink guards, atomic writes, and timelapse cleanup."""
-    from custom_components.kraut_control.engine.models import (
-        ControllerConfig,
-        ControllerStatus,
-        OperatingMode,
-        PersistentCounters,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.runs.snapshot_service import (
-        _async_sync_one_camera_timelapse,
-        async_capture_snapshot,
-        async_maybe_capture_scheduled_snapshot,
-    )
-    from custom_components.kraut_control.runs.snapshots import (
-        MAX_CAMERA_SNAPSHOT_BYTES,
-        _encode_and_write_unique_jpeg,
-        delete_snapshot_file_safe,
-    )
-
     hass.config.config_dir = str(tmp_path)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
 
@@ -1141,8 +1236,6 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         )
 
     # Manual capture shares the scheduled guard (Standby / latched shutoff count as dark)
-    from dataclasses import replace as dc_replace
-
     orig_counters = coord.stored_state.counters
     with patch.object(coord, "is_currently_lights_on", return_value=True):
         assert coord.camera_capture_block_key() is None
@@ -1189,9 +1282,11 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         ):
             rec_ok = await async_capture_snapshot(coord)
         assert rec_ok is not None
-        assert notified >= 1
+        assert notified == 1
 
         # Simulate run change during camera fetch -> discarded & deleted from disk
+        raced_paths: list[str] = []
+
         async def _capture_during_run_change(*_args: object, **_kwargs: object) -> JournalMedia:
             r = await async_capture_run_snapshot(
                 hass,
@@ -1202,6 +1297,7 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
                 now_utc=now_utc + timedelta(seconds=5),
             )
             assert r is not None
+            raced_paths.append(r.file_path)
             coord.stored_state.run_counter += 1
             return r
 
@@ -1215,6 +1311,8 @@ async def test_snapshot_safety_standby_p0_atomic_writes_and_symlink_guards(
         ):
             rec_raced = await async_capture_snapshot(coord)
         assert rec_raced is None
+        assert len(raced_paths) == 1
+        assert not (export_dir / raced_paths[0]).exists()
     finally:
         unsub()
 
@@ -1242,10 +1340,8 @@ async def _setup_multicam_tent(
     hass: HomeAssistant,
     tmp_path: Path,
     freezer: FrozenDateTimeFactory,
-) -> tuple[Any, Any, Path, datetime, bytes, bytes]:
+) -> _MultiCamSetup:
     """Set up a two-camera growbox frozen in pre-lights-on dark period during initial setup."""
-    from ._helpers import create_tent
-
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-07-15T04:00:00+00:00")
     hass.config.config_dir = str(tmp_path)
@@ -1255,7 +1351,7 @@ async def _setup_multicam_tent(
 
     hass.states.async_set("camera.top", "idle")
     hass.states.async_set("image.side", "2026-07-15T11:00:00+00:00")
-    entry = await create_tent(hass, "MultiCam Tent")
+    entry: KrautControlConfigEntry = await create_tent(hass, "MultiCam Tent")
     hass.config_entries.async_update_entry(
         entry,
         options={
@@ -1271,30 +1367,25 @@ async def _setup_multicam_tent(
     await hass.async_block_till_done()
     coord = entry.runtime_data.coordinator
     now_utc = datetime(2026, 7, 15, 11, 0, tzinfo=UTC)
-    return entry, coord, export_dir, now_utc, valid_jpeg_a, valid_jpeg_b
+    return _MultiCamSetup(
+        entry=entry,
+        coordinator=coord,
+        export_dir=export_dir,
+        now_utc=now_utc,
+        valid_jpeg_a=valid_jpeg_a,
+        valid_jpeg_b=valid_jpeg_b,
+    )
 
 
 async def _seed_multicam_two_frames_each(
     hass: HomeAssistant,
     tmp_path: Path,
     freezer: FrozenDateTimeFactory,
-) -> tuple[Any, Any, Path, datetime, Any, str, str, str]:
+) -> _SeededMultiCam:
     """Set up MultiCam Tent and capture 2 snapshots per camera (camera.top & image.side)."""
-    from custom_components.kraut_control.engine.models import (
-        ControllerConfig,
-        ControllerStatus,
-        PersistentCounters,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.runs.snapshot_service import (
-        async_maybe_capture_scheduled_snapshot,
-    )
-
-    entry, coord, export_dir, now_utc, valid_jpeg_a, valid_jpeg_b = await _setup_multicam_tent(
-        hass, tmp_path, freezer
-    )
+    setup = await _setup_multicam_tent(hass, tmp_path, freezer)
+    coord = setup.coordinator
+    now_utc = setup.now_utc
     lit_win = PhotoperiodWindow(
         is_lights_on=True,
         minutes_into_period=300.0,
@@ -1316,7 +1407,7 @@ async def _seed_multicam_two_frames_each(
     )
 
     async def _fetch_both(_hass: HomeAssistant, eid: str) -> bytes | None:
-        return valid_jpeg_a if eid == "camera.top" else valid_jpeg_b
+        return setup.valid_jpeg_a if eid == "camera.top" else setup.valid_jpeg_b
 
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
@@ -1367,15 +1458,15 @@ async def _seed_multicam_two_frames_each(
     top_snap0 = top_snaps[0]
     side_snap0 = side_snaps[0]
     assert isinstance(top_snap0, dict) and isinstance(side_snap0, dict)
-    return (
-        entry,
-        coord,
-        export_dir,
-        now_utc,
-        side_snap_1,
-        str(top_snap0["entry_id"]),
-        str(side_snap0["entry_id"]),
-        str(side_snap0["file_path"]),
+    return _SeededMultiCam(
+        entry=setup.entry,
+        coordinator=coord,
+        export_dir=setup.export_dir,
+        now_utc=now_utc,
+        side_snap_1=side_snap_1,
+        top_snap_2_entry_id=str(top_snap0["entry_id"]),
+        side_snap_2_entry_id=str(side_snap0["entry_id"]),
+        side_snap_2_path=str(side_snap0["file_path"]),
     )
 
 
@@ -1385,21 +1476,11 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify shared flowering dark guard, independent per-camera cooldowns, and manual capture."""
-    from custom_components.kraut_control.engine.models import (
-        ControllerConfig,
-        ControllerStatus,
-        PersistentCounters,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.runs.snapshot_service import (
-        async_maybe_capture_scheduled_snapshot,
-    )
-
-    _entry, coord, _export_dir, now_utc, valid_jpeg_a, valid_jpeg_b = await _setup_multicam_tent(
-        hass, tmp_path, freezer
-    )
+    setup = await _setup_multicam_tent(hass, tmp_path, freezer)
+    coord = setup.coordinator
+    now_utc = setup.now_utc
+    valid_jpeg_a = setup.valid_jpeg_a
+    valid_jpeg_b = setup.valid_jpeg_b
     local_dt = now_utc
     lit_win = PhotoperiodWindow(
         is_lights_on=True,
@@ -1450,7 +1531,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
             is False
         )
         assert mock_fetch_blocked.await_count == 0
-        with pytest.raises(ServiceValidationError):
+        with pytest.raises(ServiceValidationError) as dark_err:
             await hass.services.async_call(
                 DOMAIN,
                 SERVICE_CAPTURE_SNAPSHOT,
@@ -1462,19 +1543,16 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
                 blocking=True,
                 return_response=True,
             )
+        assert dark_err.value.translation_key == "dark_period_flowering_snapshot_blocked"
 
     # 2) Independent per-camera failure cooldowns: camera.top fails, image.side still succeeds!
     async def _fetch_top_fails(_hass: HomeAssistant, eid: str) -> bytes | None:
         return None if eid == "camera.top" else valid_jpeg_b
 
-    mono_clock = [10_000.0]
+    before_fail = time_mod.monotonic()
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(side_effect=_fetch_top_fails),
-        patch(
-            "custom_components.kraut_control.runs.snapshot_service.time",
-            SimpleNamespace(monotonic=lambda: mono_clock[0]),
-        ),
     ):
         did_capture = await async_maybe_capture_scheduled_snapshot(
             coord,
@@ -1486,8 +1564,11 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
             growbox_env=env,
             result=tick_res,
         )
+    after_fail = time_mod.monotonic()
     assert did_capture is True
-    assert coord.last_snapshot_failure_for_camera("camera.top") == 10_000.0
+    top_fail = coord.last_snapshot_failure_for_camera("camera.top")
+    assert top_fail is not None
+    assert before_fail <= top_fail <= after_fail
     assert coord.last_snapshot_failure_for_camera("image.side") is None
     snaps_after_1 = unique_run_media(coord.stored_state.current_run_journal)
     assert len(snaps_after_1) == 1
@@ -1501,12 +1582,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
     with (
         patch.object(coord, "camera_capture_block_key", return_value=None),
         patch_camera_fetch(valid_jpeg_a) as mock_fetch_cd,
-        patch(
-            "custom_components.kraut_control.runs.snapshot_service.time",
-            SimpleNamespace(monotonic=lambda: mono_clock[0]),
-        ),
     ):
-        mono_clock[0] = 10_060.0
         assert (
             await async_maybe_capture_scheduled_snapshot(
                 coord,
@@ -1522,7 +1598,10 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
         )
         assert mock_fetch_cd.await_count == 0
 
-        mono_clock[0] = 10_950.0
+        coord.set_snapshot_failure_for_camera(
+            "camera.top",
+            top_fail - SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 1.0,
+        )
         after_cd = now_utc + timedelta(seconds=950)
         assert (
             await async_maybe_capture_scheduled_snapshot(
@@ -1569,7 +1648,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
             blocking=True,
             return_response=True,
         )
-        with pytest.raises(ServiceValidationError):
+        with pytest.raises(ServiceValidationError) as unknown_cam_err:
             await hass.services.async_call(
                 DOMAIN,
                 SERVICE_CAPTURE_SNAPSHOT,
@@ -1580,6 +1659,7 @@ async def test_multi_camera_dark_guard_independent_cooldowns_and_manual_capture(
                 blocking=True,
                 return_response=True,
             )
+        assert unknown_cam_err.value.translation_key == "camera_not_configured"
     assert isinstance(resp_top, dict)
     top_snaps = resp_top["snapshots"]
     assert isinstance(top_snaps, list) and isinstance(top_snaps[0], dict)
@@ -1596,36 +1676,14 @@ async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify per-camera timelapses, exclude_from_timelapse pruning, Markdown, and ZIP folders."""
-    import zipfile
-
-    from custom_components.kraut_control.cameras import resolve_configured_cameras
-    from custom_components.kraut_control.const import SERVICE_UPDATE_JOURNAL_ENTRY
-    from custom_components.kraut_control.frontend.export_zip_view import (
-        _build_media_archive_plan,
-        _snapshot_zip_arcname,
-        _write_export_zip_to_tempfile,
-    )
-    from custom_components.kraut_control.frontend.snapshots_view import (
-        _find_run_snapshots_for_timelapse,
-        collect_entry_allowed_snapshot_paths,
-    )
-    from custom_components.kraut_control.runs.export import (
-        RUN_SELECTION_CURRENT,
-        async_attach_export_timelapses,
-        async_build_growbox_export,
-        format_export_markdown,
-    )
-
-    (
-        entry,
-        coord,
-        export_dir,
-        now_utc,
-        side_snap_1,
-        _top_snap_2_entry_id,
-        side_snap_2_entry_id,
-        side_snap_2_path,
-    ) = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+    seeded = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+    entry = seeded.entry
+    coord = seeded.coordinator
+    export_dir = seeded.export_dir
+    now_utc = seeded.now_utc
+    side_snap_1 = seeded.side_snap_1
+    side_snap_2_entry_id = seeded.side_snap_2_entry_id
+    side_snap_2_path = seeded.side_snap_2_path
 
     # Export builds per-camera timelapses
     export_payload = await async_build_growbox_export(
@@ -1814,23 +1872,13 @@ async def test_multi_camera_archived_run_update_timelapse_rebuild_and_helpers(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify archived-run edit/timelapse rebuild, historical camera grouping, & missing-ID errors."""
-    from custom_components.kraut_control.cameras import resolve_configured_cameras
-    from custom_components.kraut_control.const import SERVICE_UPDATE_JOURNAL_ENTRY
-    from custom_components.kraut_control.frontend.snapshots_view import (
-        _find_run_snapshots_for_timelapse,
-    )
-    from custom_components.kraut_control.runs.snapshots import group_snapshot_paths_by_camera
-
-    (
-        entry,
-        coord,
-        export_dir,
-        now_utc,
-        _side_snap_1,
-        top_snap_2_entry_id,
-        side_snap_2_entry_id,
-        _side_snap_2_path,
-    ) = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+    seeded = await _seed_multicam_two_frames_each(hass, tmp_path, freezer)
+    entry = seeded.entry
+    coord = seeded.coordinator
+    export_dir = seeded.export_dir
+    now_utc = seeded.now_utc
+    top_snap_2_entry_id = seeded.top_snap_2_entry_id
+    side_snap_2_entry_id = seeded.side_snap_2_entry_id
     await coord.async_update_journal_entry(
         entry_id=side_snap_2_entry_id,
         exclude_from_timelapse=True,
@@ -1899,10 +1947,12 @@ async def test_multi_camera_archived_run_update_timelapse_rebuild_and_helpers(
     )
     assert grouped == [("camera.historical", False, ["h1.jpg", "h2.jpg"])]
 
-    with pytest.raises(ServiceValidationError):
+    with pytest.raises(ServiceValidationError) as missing_entry_err:
         await coord.async_update_journal_entry(entry_id="missing-id", starred=True)
-    with pytest.raises(ServiceValidationError):
+    assert missing_entry_err.value.translation_key == "journal_entry_not_found"
+    with pytest.raises(ServiceValidationError) as missing_run_err:
         await coord.async_update_journal_entry(entry_id="missing-id", run_id="run-999")
+    assert missing_run_err.value.translation_key == "run_not_found"
 
 
 async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cleanly(
@@ -1911,17 +1961,6 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Slow camera HTTP fetches must not block tick persistence, command dispatch, or leak ticks."""
-    import asyncio
-
-    from custom_components.kraut_control.const import (
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_LEAK_SENSOR,
-        CONF_TENT_CAMERAS,
-        CONF_ZONE_NAME,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
-    from custom_components.kraut_control.engine import ControllerStatus
-
     hass.config.config_dir = str(tmp_path)
     await hass.config.async_set_time_zone("UTC")
     # Start in dark period so async_setup() completes before we arm the slow-fetch hook.
@@ -1960,16 +1999,7 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
     assert await hass.config_entries.async_setup(entry.entry_id)
     coord = entry.runtime_data.coordinator
 
-    light_calls: list[str] = []
-
-    async def _rec_on(call: Any) -> None:
-        light_calls.append(f"on:{call.data['entity_id']}")
-
-    async def _rec_off(call: Any) -> None:
-        light_calls.append(f"off:{call.data['entity_id']}")
-
-    hass.services.async_register("switch", "turn_on", _rec_on)
-    hass.services.async_register("switch", "turn_off", _rec_off)
+    switch_calls = register_recording_services(hass, {"switch": ("turn_on", "turn_off")})
 
     # Advance past 18/6 solar noon (06:00 + 9h = 15:00) and refresh temp/RH so sensors stay fresh.
     freezer.move_to("2026-12-10T15:30:00+00:00")
@@ -1995,7 +2025,10 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
         # Tick already persisted state, dispatched grow light ON, and released tick_lock while
         # the slow camera HTTP fetch is still waiting in its background task.
         assert not coord.tick_lock.locked()
-        assert "on:switch.dec_light" in light_calls
+        assert any(
+            call.service == "turn_on" and call.data["entity_id"] == "switch.dec_light"
+            for call in switch_calls
+        )
         assert coord.stored_state.current_run_journal == []
 
         # A second overlapping tick does NOT spawn a duplicate camera fetch task.
@@ -2007,7 +2040,10 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
         hass.states.async_set("switch.dec_valve", "on")
         await coord.async_refresh()
         assert coord.data.result.status is ControllerStatus.EMERGENCY_LEAK_LOCKOUT
-        assert "off:switch.dec_valve" in light_calls
+        assert any(
+            call.service == "turn_off" and call.data["entity_id"] == "switch.dec_valve"
+            for call in switch_calls
+        )
 
         # Roll over the active run mid-fetch; when fetch resolves, the orphan JPEG is deleted.
         hass.states.async_set("binary_sensor.dec_leak", "off")
@@ -2038,10 +2074,6 @@ async def test_scheduled_snapshot_runs_decoupled_after_tick_lock_and_unloads_cle
 
 def test_update_archived_timelapse_fields_plural_map_transitions() -> None:
     """Verify plural timelapse_paths transitions for primary/secondary cameras and removals."""
-    from custom_components.kraut_control.runs.snapshot_service import (
-        update_archived_timelapse_fields,
-    )
-
     now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
     base = LastRunSummary(
         finished_at=now,
@@ -2122,9 +2154,6 @@ def test_snapshot_source_separation_bucket_quota_codec_and_gif_path_guard(
     tmp_path: Path,
 ) -> None:
     """Verify upload bucket isolation, legacy camera folding, codec round-trip, and GIF path guard."""
-    from custom_components.kraut_control.persistence import bound_run_journal
-    from custom_components.kraut_control.runs.snapshots import group_media_by_camera
-
     export_dir = tmp_path / EXPORT_DIR_NAME
     now = datetime(2026, 7, 10, 12, 0, tzinfo=UTC)
 
@@ -2243,10 +2272,6 @@ async def test_snapshot_ring_buffer_eviction_cleanup_and_note_preserves_timelaps
     tmp_path: Path,
 ) -> None:
     """Verify ring-buffer JPEG eviction cleanup, upload gallery exclusion, and text edit timelapse."""
-    from custom_components.kraut_control.frontend.widgets.camera import (
-        build_camera_overview_response,
-    )
-
     hass.config.config_dir = str(tmp_path)
     await hass.config.async_set_time_zone("UTC")
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
@@ -2427,15 +2452,6 @@ async def test_reordered_cameras_preserve_archived_timelapses_and_corrupt_rebuil
     """Reordering cameras in Options must not overwrite/delete another camera's archived GIF,
     and failed rebuilds (<2 decodable frames) must remove stale GIFs from disk & archive.
     """
-    from custom_components.kraut_control.const import CONF_TENT_CAMERAS, EXPORT_DIR_NAME
-    from custom_components.kraut_control.persistence import (
-        JournalMedia,
-        LastRunSummary,
-        RunJournalEntry,
-    )
-
-    from ._helpers import make_growbox_entry
-
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.reorder_t", "24.0")
     hass.states.async_set("sensor.reorder_h", "55.0")
@@ -2578,19 +2594,6 @@ async def test_eviction_cleanup_preserves_jpeg_still_referenced_in_archived_run(
     tmp_path: Path,
 ) -> None:
     """Active-run ring-buffer eviction must not delete JPEGs still referenced in run_history."""
-    from custom_components.kraut_control.const import (
-        CONF_TENT_CAMERAS,
-        EXPORT_DIR_NAME,
-        MAX_SNAPSHOTS_PER_RUN,
-    )
-    from custom_components.kraut_control.persistence import (
-        JournalMedia,
-        LastRunSummary,
-        RunJournalEntry,
-    )
-
-    from ._helpers import make_growbox_entry
-
     hass.config.config_dir = str(tmp_path)
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to(datetime(2026, 7, 22, 12, 0, tzinfo=UTC))
@@ -2687,23 +2690,11 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Snapshot failure cooldown uses monotonic time so wall-clock jumps neither bypass nor stall."""
-    from custom_components.kraut_control.const import SNAPSHOT_FAILURE_COOLDOWN_SECONDS
-    from custom_components.kraut_control.engine import (
-        ControllerConfig,
-        ControllerStatus,
-        PersistentCounters,
-        TickResult,
-        ZoneEnvironment,
-        ZoneKind,
-    )
-    from custom_components.kraut_control.runs.snapshot_service import (
-        async_maybe_capture_scheduled_snapshot,
-        has_due_scheduled_snapshot,
-    )
-
-    entry, coord, _export_dir, now_utc, valid_jpeg_a, _valid_jpeg_b = await _setup_multicam_tent(
-        hass, tmp_path, freezer
-    )
+    setup = await _setup_multicam_tent(hass, tmp_path, freezer)
+    entry = setup.entry
+    coord = setup.coordinator
+    now_utc = setup.now_utc
+    valid_jpeg_a = setup.valid_jpeg_a
     lit_win = PhotoperiodWindow(
         is_lights_on=True,
         minutes_into_period=300.0,
@@ -2723,16 +2714,10 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
         counters=PersistentCounters(),
         is_lights_on=True,
     )
-    mono_clock = [5_000.0]
 
-    with (
-        patch.object(coord, "camera_capture_block_key", return_value=None),
-        patch(
-            "custom_components.kraut_control.runs.snapshot_service.time",
-            SimpleNamespace(monotonic=lambda: mono_clock[0]),
-        ),
-    ):
-        # 1) Both cameras fail at monotonic t=5000.0; stored timestamps are floats.
+    with patch.object(coord, "camera_capture_block_key", return_value=None):
+        # 1) Both cameras fail; stored timestamps are real monotonic floats.
+        before_fail = time_mod.monotonic()
         with patch_camera_fetch(None):
             assert (
                 await async_maybe_capture_scheduled_snapshot(
@@ -2747,11 +2732,13 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
                 )
                 is False
             )
-        assert coord.last_snapshot_failure_for_camera("camera.top") == 5_000.0
-        assert coord.last_snapshot_failure_for_camera("image.side") == 5_000.0
+        after_fail = time_mod.monotonic()
+        top_fail = coord.last_snapshot_failure_for_camera("camera.top")
+        side_fail = coord.last_snapshot_failure_for_camera("image.side")
+        assert top_fail is not None and before_fail <= top_fail <= after_fail
+        assert side_fail is not None and before_fail <= side_fail <= after_fail
 
-        # 2) Forward NTP wall-clock jump (+2h) while monotonic elapsed is 60s cannot bypass cooldown.
-        mono_clock[0] = 5_060.0
+        # 2) Forward NTP wall-clock jump (+2h) while monotonic cooldown is active cannot bypass it.
         jumped_forward = now_utc + timedelta(hours=2)
         assert (
             has_due_scheduled_snapshot(
@@ -2782,7 +2769,14 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
             assert mock_fetch_blocked.await_count == 0
 
         # 3) Backward NTP wall-clock jump (-1h) after monotonic cooldown elapses still retries cleanly.
-        mono_clock[0] = 5_000.0 + SNAPSHOT_FAILURE_COOLDOWN_SECONDS + 1.0
+        coord.set_snapshot_failure_for_camera(
+            "camera.top",
+            top_fail - SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 1.0,
+        )
+        coord.set_snapshot_failure_for_camera(
+            "image.side",
+            side_fail - SNAPSHOT_FAILURE_COOLDOWN_SECONDS - 1.0,
+        )
         jumped_backward = now_utc - timedelta(hours=1)
         assert (
             has_due_scheduled_snapshot(
@@ -2813,5 +2807,914 @@ async def test_scheduled_snapshot_failure_cooldown_uses_monotonic_clock(
             assert mock_fetch_retry.await_count == 2
         assert coord.last_snapshot_failure_for_camera("camera.top") is None
         assert coord.last_snapshot_failure_for_camera("image.side") is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_snapshot_slot_four_per_day_slugs_and_invalid_inputs() -> None:
+    """Verify 4/day photoperiod & 24h slot windows, path slugs, and invalid input guards."""
+    # _safe_path_slug falls back on blank or punctuation/emoji-only input, preserving literal "unknown".
+    assert _safe_path_slug("   ", fallback="growbox") == "growbox"
+    assert _safe_path_slug("🌿🔥!!!", fallback="growbox") == "growbox"
+    assert _safe_path_slug("unknown", fallback="growbox") == "unknown"
+
+    win_mid = PhotoperiodWindow(True, 360.0, 360.0, False)
+    win_24h = PhotoperiodWindow(True, 1440.0, 1440.0, False)
+
+    # Boolean cadences, non-finite numbers, negative windows, and malformed dates return None.
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=True,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_mid,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_mid,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=math.nan,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=PhotoperiodWindow(True, math.nan, 360.0, False),
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=PhotoperiodWindow(True, -5.0, 360.0, False),
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    for bad_date in ("", "not-a-date", "2026-1-5"):
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=1,
+                active_phase=GrowthPhase.EARLY_VEG,
+                photoperiod=win_mid,
+                local_time=time(12, 0),
+                local_date=bad_date,
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(),
+                hours_on=12.0,
+            )
+            is None
+        )
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=1,
+                active_phase=GrowthPhase.SEEDLING,
+                photoperiod=win_24h,
+                local_time=time(12, 30),
+                local_date=bad_date,
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(),
+                hours_on=24.0,
+            )
+            is None
+        )
+
+    # Malformed cycle_start_date falls through cleanly to local_date.
+    win_bad_cycle = PhotoperiodWindow(True, 360.0, 360.0, False, cycle_start_date="bad-date")
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=1,
+            active_phase=GrowthPhase.EARLY_VEG,
+            photoperiod=win_bad_cycle,
+            local_time=time(12, 0),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        == "2026-12-10:solar_noon"
+    )
+
+    # 4/day in 24h continuous lighting covers all 4 six-hour windows and deduplicates.
+    for clock_t, expected_slot in (
+        (time(1, 0), "2026-12-10:slot_1"),
+        (time(7, 0), "2026-12-10:slot_2"),
+        (time(13, 0), "2026-12-10:slot_3"),
+        (time(20, 0), "2026-12-10:slot_4"),
+    ):
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=4,
+                active_phase=GrowthPhase.SEEDLING,
+                photoperiod=win_24h,
+                local_time=clock_t,
+                local_date="2026-12-10",
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(),
+                hours_on=24.0,
+            )
+            == expected_slot
+        )
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=4,
+                active_phase=GrowthPhase.SEEDLING,
+                photoperiod=win_24h,
+                local_time=clock_t,
+                local_date="2026-12-10",
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(expected_slot,),
+                hours_on=24.0,
+            )
+            is None
+        )
+
+    # 4/day in photoperiod (12h = 720m): delays past sunrise ramp, distributes 4 slots, deduplicates.
+    assert (
+        select_due_snapshot_slot(
+            snapshots_per_day=4,
+            active_phase=GrowthPhase.LATE_VEG,
+            photoperiod=PhotoperiodWindow(True, 30.0, 690.0, False),
+            local_time=time(6, 30),
+            local_date="2026-12-10",
+            sunrise_ramp_minutes=20.0,
+            captured_slot_keys=(),
+            hours_on=12.0,
+        )
+        is None
+    )
+    for elapsed_m, expected_slot in (
+        (100.0, "2026-12-10:slot_1"),
+        (300.0, "2026-12-10:slot_2"),
+        (500.0, "2026-12-10:slot_3"),
+        (650.0, "2026-12-10:slot_4"),
+    ):
+        win = PhotoperiodWindow(True, elapsed_m, 720.0 - elapsed_m, False)
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=4,
+                active_phase=GrowthPhase.LATE_VEG,
+                photoperiod=win,
+                local_time=time(12, 0),
+                local_date="2026-12-10",
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(),
+                hours_on=12.0,
+            )
+            == expected_slot
+        )
+        assert (
+            select_due_snapshot_slot(
+                snapshots_per_day=4,
+                active_phase=GrowthPhase.LATE_VEG,
+                photoperiod=win,
+                local_time=time(12, 0),
+                local_date="2026-12-10",
+                sunrise_ramp_minutes=20.0,
+                captured_slot_keys=(expected_slot,),
+                hours_on=12.0,
+            )
+            is None
+        )
+
+
+def test_snapshot_encoding_i16_resize_pixel_limits_and_atomic_publish_fallback(
+    tmp_path: Path,
+) -> None:
+    """Verify 16-bit scaling, max_width downscaling, pixel limits, publish fallback, & path guards."""
+    # 16-bit grayscale PNG scales down to 8-bit mid-gray instead of clamping to pure white.
+    buf16 = io.BytesIO()
+    Image.new("I;16", (24, 16), 32768).save(buf16, format="PNG")
+    jpg16 = encode_snapshot_jpeg(buf16.getvalue())
+    with Image.open(io.BytesIO(jpg16)) as decoded16:
+        assert decoded16.mode == "RGB"
+        pixel = decoded16.getpixel((12, 8))
+        assert isinstance(pixel, tuple)
+        assert 100 <= pixel[0] <= 155
+
+    # max_width downscales preserving aspect ratio and validates quality/max_width bounds.
+    wide_png = make_jpeg_bytes(mode="RGB", size=(400, 200), color=(40, 120, 80), fmt="PNG")
+    resized_jpg = encode_snapshot_jpeg(wide_png, quality=80, max_width=100)
+    with Image.open(io.BytesIO(resized_jpg)) as decoded_resized:
+        assert decoded_resized.size == (100, 50)
+
+    for bad_quality in (0, 101, True):
+        with pytest.raises(ValueError, match="JPEG quality"):
+            encode_snapshot_jpeg(wide_png, quality=bad_quality)
+    for bad_width in (0, -10, True):
+        with pytest.raises(ValueError, match="max_width"):
+            encode_snapshot_jpeg(wide_png, max_width=bad_width)
+
+    # Pixel-area ceiling and Pillow DecompressionBombError fail closed with ValueError.
+    with (
+        patch(
+            "custom_components.kraut_control.runs.snapshots.MAX_SNAPSHOT_IMAGE_PIXELS",
+            100,
+        ),
+        pytest.raises(ValueError, match="maximum allowed pixel count"),
+    ):
+        encode_snapshot_jpeg(wide_png)
+
+    with (
+        patch(
+            "custom_components.kraut_control.runs.snapshots.Image.open",
+            side_effect=Image.DecompressionBombError("bomb"),
+        ),
+        pytest.raises(ValueError, match="maximum allowed pixel count"),
+    ):
+        encode_snapshot_jpeg(wide_png)
+
+    # _publish_unique_temp_file falls back when os.link raises OSError and cleans up on replace fail.
+    tmp_src = tmp_path / "stage.tmp"
+    tmp_src.write_bytes(b"payload-1")
+    target_ok = tmp_path / "published.jpg"
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.os.link",
+        side_effect=OSError("hardlink unsupported"),
+    ):
+        _publish_unique_temp_file(tmp_src, target_ok)
+    assert target_ok.read_bytes() == b"payload-1"
+
+    tmp_src_2 = tmp_path / "stage2.tmp"
+    tmp_src_2.write_bytes(b"payload-2")
+    target_fail = tmp_path / "failed.jpg"
+    with (
+        patch(
+            "custom_components.kraut_control.runs.snapshots.os.link",
+            side_effect=OSError("hardlink unsupported"),
+        ),
+        patch(
+            "custom_components.kraut_control.runs.snapshots.os.replace",
+            side_effect=OSError("replace failed"),
+        ),
+        pytest.raises(OSError, match="replace failed"),
+    ):
+        _publish_unique_temp_file(tmp_src_2, target_fail)
+    assert not target_fail.exists()
+
+    # _encode_and_write_unique_jpeg rejects unsafe base_name and exhausted collision attempts.
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    for bad_base in ("", ".", "..", "a/b", "a\\b", "a\x00b", " padded "):
+        with pytest.raises(ValueError, match="outside snapshots root"):
+            _encode_and_write_unique_jpeg(wide_png, export_dir, "snapshots/t/run_001", bad_base)
+
+    _encode_and_write_unique_jpeg(wide_png, export_dir, "snapshots/t/run_001", "dup")
+    _encode_and_write_unique_jpeg(wide_png, export_dir, "snapshots/t/run_001", "dup")
+    with (
+        patch(
+            "custom_components.kraut_control.runs.snapshots._MAX_UNIQUE_FILENAME_ATTEMPTS",
+            2,
+        ),
+        pytest.raises(OSError, match="Exhausted unique snapshot filename attempts"),
+    ):
+        _encode_and_write_unique_jpeg(wide_png, export_dir, "snapshots/t/run_001", "dup")
+    assert not list((export_dir / "snapshots/t/run_001").glob(".snap_*.tmp"))
+
+    # build_timelapse_gif validates positive integer parameters.
+    with pytest.raises(ValueError, match="max_width"):
+        build_timelapse_gif(export_dir, [], "snapshots/t/run_001/tl.gif", max_width=0)
+    with pytest.raises(ValueError, match="frame_duration_ms"):
+        build_timelapse_gif(export_dir, [], "snapshots/t/run_001/tl.gif", frame_duration_ms=0)
+    with pytest.raises(ValueError, match="max_frames"):
+        build_timelapse_gif(export_dir, [], "snapshots/t/run_001/tl.gif", max_frames=1)
+
+    # _resolve_verified_snapshot_target rejects malformed paths & symlinked directories.
+    for bad_rel in (
+        "",
+        "snapshots/t/a\x00.jpg",
+        "snapshots\\t\\a.jpg",
+        "snapshots//a.jpg",
+        "snapshots/./a.jpg",
+        "snapshots/../a.jpg",
+    ):
+        assert _resolve_verified_snapshot_target(export_dir, bad_rel) is None
+
+    sym_dir = export_dir / "snapshots" / "symdir"
+    sym_dir.symlink_to(tmp_path, target_is_directory=True)
+    assert _resolve_verified_snapshot_target(export_dir, "snapshots/symdir/a.jpg") is None
+
+    # delete_snapshot_file_safe handles missing files and unlink OSError cleanly.
+    assert delete_snapshot_file_safe(export_dir, "snapshots/t/run_001/does_not_exist.jpg") is False
+    with patch.object(Path, "unlink", side_effect=OSError("permission denied")):
+        assert delete_snapshot_file_safe(export_dir, "snapshots/t/run_001/dup.jpg") is False
+
+
+async def test_timelapse_freshness_ensure_async_upload_and_media_projection_helpers(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Verify timelapse freshness/caching/timeouts, photo uploads, and media projection helpers."""
+    hass.config.config_dir = str(tmp_path)
+    export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+
+    rel_1 = "snapshots/fresh_tent/run_001/f1.jpg"
+    rel_2 = "snapshots/fresh_tent/run_001/f2.jpg"
+    tl_rel = "snapshots/fresh_tent/run_001/timelapse.gif"
+    snap_dir = export_dir / "snapshots/fresh_tent/run_001"
+    snap_dir.mkdir(parents=True)
+    (export_dir / rel_1).write_bytes(make_jpeg_bytes(color=(30, 120, 40)))
+    (export_dir / rel_2).write_bytes(make_jpeg_bytes(color=(80, 180, 60)))
+
+    # Missing, empty, stale, and <2-frame timelapses are not fresh.
+    assert is_timelapse_fresh(export_dir, tl_rel, [rel_1, rel_2]) is False
+    (export_dir / tl_rel).write_bytes(b"")
+    assert is_timelapse_fresh(export_dir, tl_rel, [rel_1, rel_2]) is False
+    (export_dir / tl_rel).unlink()
+
+    assert ensure_run_timelapse_sync(export_dir, [rel_1], tl_rel) == (None, False)
+    assert ensure_run_timelapse_sync(export_dir, [rel_1, rel_2], tl_rel) == (tl_rel, True)
+    # Set snapshot mtime older than GIF so freshness is deterministic across filesystems.
+    os.utime(export_dir / rel_1, (1_700_000_000, 1_700_000_000))
+    os.utime(export_dir / rel_2, (1_700_000_000, 1_700_000_000))
+    os.utime(export_dir / tl_rel, (1_700_000_100, 1_700_000_100))
+    assert is_timelapse_fresh(export_dir, tl_rel, [rel_1, rel_2]) is True
+    assert is_timelapse_fresh(export_dir, tl_rel, [rel_1]) is False
+    assert ensure_run_timelapse_sync(export_dir, [rel_1, rel_2], tl_rel) == (tl_rel, False)
+
+    # Make snapshot newer than GIF -> stale -> async_ensure_run_timelapse rebuilds.
+    os.utime(export_dir / rel_2, (1_700_000_200, 1_700_000_200))
+    assert is_timelapse_fresh(export_dir, tl_rel, [rel_1, rel_2]) is False
+
+    assert await async_ensure_run_timelapse(
+        hass,
+        growbox_name="Fresh Tent",
+        run_id="run-001",
+        snapshot_rel_paths=[rel_1],
+    ) == (None, False)
+    assert await async_ensure_run_timelapse(
+        hass,
+        growbox_name="Fresh Tent",
+        run_id="run-001",
+        snapshot_rel_paths=[rel_1, rel_2],
+    ) == (tl_rel, True)
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.asyncio.wait_for",
+        new=AsyncMock(side_effect=TimeoutError),
+    ):
+        assert await async_ensure_run_timelapse(
+            hass,
+            growbox_name="Fresh Tent",
+            run_id="run-001",
+            snapshot_rel_paths=[rel_1, rel_2],
+            timeout_seconds=0.5,
+        ) == (None, False)
+    with patch(
+        "custom_components.kraut_control.runs.snapshots.ensure_run_timelapse_sync",
+        side_effect=RuntimeError("executor failure"),
+    ):
+        assert await async_ensure_run_timelapse(
+            hass,
+            growbox_name="Fresh Tent",
+            run_id="run-001",
+            snapshot_rel_paths=[rel_1, rel_2],
+        ) == (None, False)
+
+    # async_save_uploaded_journal_photo handles empty, corrupt, and valid payloads.
+    assert (
+        await async_save_uploaded_journal_photo(
+            hass,
+            raw_bytes=b"",
+            growbox_name="Fresh Tent",
+            run_id="run-001",
+            run_day=1,
+            now_utc=now,
+        )
+        is None
+    )
+    assert (
+        await async_save_uploaded_journal_photo(
+            hass,
+            raw_bytes=b"corrupt",
+            growbox_name="Fresh Tent",
+            run_id="run-001",
+            run_day=1,
+            now_utc=now,
+        )
+        is None
+    )
+    uploaded = await async_save_uploaded_journal_photo(
+        hass,
+        raw_bytes=make_jpeg_bytes(fmt="PNG"),
+        growbox_name="Fresh Tent",
+        run_id="run-001",
+        run_day=2,
+        now_utc=now,
+    )
+    assert uploaded is not None
+    assert uploaded.source == "upload"
+    assert uploaded.exclude_from_timelapse is True
+    assert uploaded.slot_key == "journal_upload"
+    assert uploaded.file_path.endswith("_upload.jpg")
+    assert (export_dir / uploaded.file_path).is_file()
+
+    # async_generate_run_timelapse (<2) and async_generate_run_timelapses_by_camera isolation.
+    assert (
+        await async_generate_run_timelapse(
+            hass,
+            growbox_name="Fresh Tent",
+            run_id="run-001",
+            snapshot_rel_paths=[rel_1],
+        )
+        is None
+    )
+    tl_map = await async_generate_run_timelapses_by_camera(
+        hass,
+        growbox_name="Fresh Tent",
+        run_id="run-001",
+        camera_groups=[
+            ("camera.single", False, [rel_1]),
+            ("camera.main", True, [rel_1, rel_2]),
+        ],
+    )
+    assert tl_map == {"camera.main": tl_rel}
+
+    # unique_run_media ranks canonical entry (starred > text > tags) and OR-s exclude flag.
+    shared_entries = [
+        RunJournalEntry(
+            entry_id="bare",
+            timestamp_utc=now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=rel_1,
+                    captured_at=now,
+                    camera_id="camera.hist",
+                    camera_label=None,
+                    exclude_from_timelapse=True,
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="starred-note",
+            timestamp_utc=now + timedelta(minutes=1),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("note",),
+            text="Best canopy angle",
+            starred=True,
+            media=(
+                JournalMedia(
+                    file_path=rel_1,
+                    captured_at=now,
+                    camera_id="camera.hist",
+                    camera_label="Historic Cam",
+                    exclude_from_timelapse=False,
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="cam-2",
+            timestamp_utc=now + timedelta(minutes=2),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=rel_2,
+                    captured_at=now + timedelta(minutes=2),
+                    camera_id="camera.hist",
+                    camera_label="Historic Cam",
+                ),
+            ),
+        ),
+    ]
+    projected = unique_run_media(shared_entries)
+    assert [m.entry_id for m in projected] == ["starred-note", "cam-2"]
+    assert projected[0].starred is True
+    assert projected[0].exclude_from_timelapse is True
+
+    # filter_timelapse_media deduplicates repeated paths and skips excluded/upload items.
+    assert filter_timelapse_media([*projected, projected[1]]) == [rel_2]
+
+    # group_media_by_camera supports precomputed_media and fills missing label from later frames.
+    pre_media = [
+        ProjectedRunMedia(
+            entry_id="e1",
+            file_path=rel_1,
+            captured_at=now,
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            source="camera",
+            camera_id="camera.hist",
+            camera_label=None,
+            slot_key=None,
+            exclude_from_timelapse=False,
+            starred=False,
+            text="",
+            tags=("snapshot",),
+            canopy_temp_c=None,
+            canopy_rh_pct=None,
+            leaf_vpd_kpa=None,
+        ),
+        ProjectedRunMedia(
+            entry_id="e2",
+            file_path=rel_2,
+            captured_at=now + timedelta(minutes=1),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            source="camera",
+            camera_id="camera.hist",
+            camera_label="Late Label",
+            slot_key=None,
+            exclude_from_timelapse=False,
+            starred=False,
+            text="",
+            tags=("snapshot",),
+            canopy_temp_c=None,
+            canopy_rh_pct=None,
+            leaf_vpd_kpa=None,
+        ),
+    ]
+    buckets = group_media_by_camera([], precomputed_media=pre_media)
+    assert len(buckets) == 1
+    assert buckets[0].label == "Late Label"
+
+    # group_snapshot_paths_by_camera skips non-camera sources and duplicates.
+    cfg_cams = (
+        ConfiguredCamera(
+            entity_id="camera.main", label="Main", slug="camera_main", is_primary=True
+        ),
+    )
+    assert group_snapshot_paths_by_camera(
+        [
+            {"file_path": rel_1, "camera_id": "camera.main", "source": "upload"},
+            {"file_path": rel_2, "camera_id": "camera.main", "source": "camera"},
+            {"file_path": rel_2, "camera_id": "camera.main", "source": "camera"},
+        ],
+        configured_cameras=cfg_cams,
+    ) == [("camera.main", True, [rel_2])]
+
+    # Empty candidate fast paths for unreferenced_* helpers.
+    empty_state = StoredGrowboxState()
+    assert unreferenced_media_paths([], []) == []
+    assert unreferenced_state_media_paths([], empty_state) == []
+    assert unreferenced_state_evicted_paths([], empty_state) == []
+
+
+def test_archived_timelapse_resolution_and_pruning_helpers() -> None:
+    """Verify archived primary/secondary timelapse ownership resolution and threshold pruning."""
+    now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
+    sec_only = (("camera.side", "snapshots/t/r1/timelapse_camera_side.gif"),)
+    assert (
+        _resolve_archived_primary_camera_id(sec_only, fallback_primary_cam_id="camera.side") is None
+    )
+    assert (
+        _resolve_archived_primary_camera_id(sec_only, fallback_primary_cam_id="camera.top")
+        == "camera.top"
+    )
+
+    tl_entries = (
+        ("primary", "snapshots/t/r1/timelapse.gif"),
+        ("camera.side", "snapshots/t/r1/timelapse_camera_side.gif"),
+    )
+    assert (
+        find_persisted_archived_timelapse(
+            tl_entries, effective_cam_id="camera.side", is_primary=False
+        )
+        == "snapshots/t/r1/timelapse_camera_side.gif"
+    )
+    assert (
+        find_persisted_archived_timelapse(
+            tl_entries, effective_cam_id="camera.top", is_primary=True
+        )
+        == "snapshots/t/r1/timelapse.gif"
+    )
+    assert (
+        find_persisted_archived_timelapse(
+            (("camera.old", "snapshots/t/r1/timelapse.gif"),),
+            effective_cam_id="camera.new",
+            is_primary=True,
+        )
+        == "snapshots/t/r1/timelapse.gif"
+    )
+    assert (
+        find_persisted_archived_timelapse(
+            tl_entries, effective_cam_id="camera.unknown", is_primary=False
+        )
+        is None
+    )
+
+    # Legacy camera_id=None resolves to primary timelapse; secondary camera never steals primary GIF.
+    assert _resolve_archived_camera_role(
+        snapshot_camera_id=None,
+        fallback_primary_cam_id="camera.top",
+        existing_tl_paths=tl_entries,
+    ) == ("camera.top", True, "snapshots/t/r1/timelapse.gif", "camera.top")
+    assert _resolve_archived_camera_role(
+        snapshot_camera_id="camera.top",
+        fallback_primary_cam_id="camera.top",
+        existing_tl_paths=tl_entries,
+    ) == ("camera.top", True, "snapshots/t/r1/timelapse.gif", "camera.top")
+    assert _resolve_archived_camera_role(
+        snapshot_camera_id="camera.extra",
+        fallback_primary_cam_id="camera.top",
+        existing_tl_paths=tl_entries,
+    ) == ("camera.extra", False, None, "camera.top")
+
+    # _remaining_timelapse_paths_for_camera with effective_cam_id=None selects unassigned legacy media.
+    legacy_media = unique_run_media(
+        [
+            RunJournalEntry(
+                entry_id="leg-1",
+                timestamp_utc=now,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/t/r1/leg1.jpg",
+                        captured_at=now,
+                        camera_id=None,
+                    ),
+                ),
+            ),
+            RunJournalEntry(
+                entry_id="named-1",
+                timestamp_utc=now + timedelta(minutes=1),
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/t/r1/named1.jpg",
+                        captured_at=now + timedelta(minutes=1),
+                        camera_id="camera.side",
+                    ),
+                ),
+            ),
+        ],
+        camera_only=True,
+    )
+    assert _remaining_timelapse_paths_for_camera(
+        legacy_media, effective_cam_id=None, primary_cam_id=None
+    ) == ["snapshots/t/r1/leg1.jpg"]
+
+    # prune_archived_timelapses_below_threshold deduplicates repeated IDs and clears <2-frame keys.
+    arch = LastRunSummary(
+        finished_at=now,
+        total_days=10,
+        flower_days=0,
+        total_energy_kwh=5.0,
+        run_id="run-001",
+        journal=(
+            RunJournalEntry(
+                entry_id="only-one",
+                timestamp_utc=now,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                tags=("snapshot",),
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/t/r1/one.jpg",
+                        captured_at=now,
+                        camera_id="camera.side",
+                    ),
+                ),
+            ),
+        ),
+        timelapse_paths=(
+            ("camera.side", "snapshots/t/r1/timelapse_camera_side.gif"),
+            ("camera.top", "snapshots/t/r1/timelapse.gif"),
+        ),
+    )
+    pruned = prune_archived_timelapses_below_threshold(
+        arch,
+        affected_camera_ids=("camera.side", "camera.side"),
+        primary_cam_id="camera.top",
+    )
+    assert dict(pruned.timelapse_paths) == {"camera.top": "snapshots/t/r1/timelapse.gif"}
+
+
+async def test_scheduled_snapshot_mid_capture_dark_abort_and_persistence_rollback(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify mid-capture safety abort, store-save rollbacks, and backward-clock eviction cleanup."""
+    setup = await _setup_multicam_tent(hass, tmp_path, freezer)
+    entry = setup.entry
+    coord = setup.coordinator
+    export_dir = setup.export_dir
+    now_utc = setup.now_utc
+    valid_jpeg_a = setup.valid_jpeg_a
+    lit_win = PhotoperiodWindow(True, 300.0, 780.0, False)
+    targets = coord.build_effective_targets()
+    cfg = ControllerConfig()
+    env = ZoneEnvironment(zone=ZoneKind.GROWBOX, temperature_c=24.5, relative_humidity_pct=56.0)
+    tick_res = TickResult(
+        status=ControllerStatus.OPTIMAL,
+        reason_key="test",
+        active_priority=coord.data.result.active_priority,
+        commands=(),
+        safety_events=(),
+        next_wakeup_utc=now_utc + timedelta(seconds=30),
+        counters=PersistentCounters(),
+        is_lights_on=True,
+    )
+
+    # 1) Entering STANDBY mid-capture after camera #1 aborts camera #2 immediately.
+    fetched_ids: list[str] = []
+
+    async def _fetch_then_standby(_hass: HomeAssistant, eid: str) -> bytes | None:
+        fetched_ids.append(eid)
+        coord.stored_state.operating_mode = OperatingMode.STANDBY
+        return valid_jpeg_a
+
+    with (
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch_camera_fetch(side_effect=_fetch_then_standby),
+    ):
+        assert (
+            await async_maybe_capture_scheduled_snapshot(
+                coord,
+                now_utc=now_utc,
+                local_dt=now_utc,
+                photo_win=lit_win,
+                targets=targets,
+                cfg=cfg,
+                growbox_env=env,
+                result=tick_res,
+            )
+            is True
+        )
+    assert fetched_ids == ["camera.top"]
+    coord.stored_state.operating_mode = OperatingMode.AUTOPILOT
+
+    # 2) Store save failure rolls back current_run_journal and deletes the orphan JPEG on disk.
+    before_journal = list(coord.stored_state.current_run_journal)
+    before_files = set((export_dir / "snapshots").rglob("*.jpg"))
+    with (
+        patch.object(coord, "camera_capture_block_key", return_value=None),
+        patch_camera_fetch(valid_jpeg_a),
+        patch.object(coord.store, "async_save", new=AsyncMock(side_effect=OSError("disk full"))),
+        pytest.raises(OSError, match="disk full"),
+    ):
+        await async_capture_snapshot(coord, camera_entity_id="camera.top")
+    assert coord.stored_state.current_run_journal == before_journal
+    assert set((export_dir / "snapshots").rglob("*.jpg")) == before_files
+
+    # 3) Entry immediately evicted by backward clock jump past cap is rolled back and unlinked.
+    base_ts = now_utc - timedelta(days=5)
+    coord.stored_state.current_run_journal = [
+        RunJournalEntry(
+            entry_id=f"fill-{idx:04d}",
+            timestamp_utc=base_ts + timedelta(minutes=idx),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=f"snapshots/multicam_tent/run_001/fill_{idx:04d}.jpg",
+                    captured_at=base_ts + timedelta(minutes=idx),
+                    camera_id="camera.top",
+                    slot_key=f"2026-07-10:slot_{idx}",
+                ),
+            ),
+        )
+        for idx in range(MAX_SNAPSHOTS_PER_RUN)
+    ]
+    orphan_rel = "snapshots/multicam_tent/run_001/backdated_orphan.jpg"
+    orphan_file = export_dir / orphan_rel
+    orphan_file.parent.mkdir(parents=True, exist_ok=True)
+    orphan_file.write_bytes(valid_jpeg_a)
+    backdated_entry = RunJournalEntry(
+        entry_id="backdated-001",
+        timestamp_utc=base_ts - timedelta(days=30),
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("snapshot",),
+        media=(
+            JournalMedia(
+                file_path=orphan_rel,
+                captured_at=base_ts - timedelta(days=30),
+                camera_id="camera.top",
+                slot_key="2026-06-10:slot_0",
+            ),
+        ),
+    )
+    committed = await async_commit_journal_entry_with_cleanup(
+        coord,
+        entry=backdated_entry,
+        media_path=orphan_rel,
+        expected_run_id=coord.stored_state.current_run_id,
+        primary_id="camera.top",
+    )
+    assert committed is False
+    assert not orphan_file.exists()
+    assert all(e.entry_id != "backdated-001" for e in coord.stored_state.current_run_journal)
+
+    # 4) Archived timelapse save failure rolls back run_history; sync deduplicates repeated IDs.
+    arch_p1 = "snapshots/multicam_tent/run_000/a1.jpg"
+    arch_p2 = "snapshots/multicam_tent/run_000/a2.jpg"
+    arch_tl = "snapshots/multicam_tent/run_000/timelapse.gif"
+    (export_dir / arch_p1).parent.mkdir(parents=True, exist_ok=True)
+    (export_dir / arch_p1).write_bytes(make_jpeg_bytes(color=(30, 100, 50)))
+    (export_dir / arch_p2).write_bytes(make_jpeg_bytes(color=(60, 160, 90)))
+    (export_dir / arch_tl).write_bytes(b"GIF89a")
+    arch_journal = (
+        RunJournalEntry(
+            entry_id="a1",
+            timestamp_utc=now_utc - timedelta(days=2),
+            run_day=1,
+            phase="early_veg",
+            phase_day=1,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=arch_p1,
+                    captured_at=now_utc - timedelta(days=2),
+                    camera_id="camera.top",
+                ),
+            ),
+        ),
+        RunJournalEntry(
+            entry_id="a2",
+            timestamp_utc=now_utc - timedelta(days=1),
+            run_day=2,
+            phase="early_veg",
+            phase_day=2,
+            tags=("snapshot",),
+            media=(
+                JournalMedia(
+                    file_path=arch_p2,
+                    captured_at=now_utc - timedelta(days=1),
+                    camera_id="camera.top",
+                ),
+            ),
+        ),
+    )
+    original_arch = LastRunSummary(
+        finished_at=now_utc - timedelta(hours=1),
+        total_days=2,
+        flower_days=0,
+        total_energy_kwh=2.0,
+        run_id="run-000",
+        run_number=1,
+        journal=arch_journal,
+        timelapse_paths=(),
+    )
+    coord.stored_state.run_history.append(original_arch)
+
+    with (
+        patch.object(coord.store, "async_save", new=AsyncMock(side_effect=OSError("arch fail"))),
+        pytest.raises(OSError, match="arch fail"),
+    ):
+        await _async_sync_one_camera_timelapse(
+            coord,
+            target_is_active=False,
+            target_run_id="run-000",
+            gb_name="MultiCam Tent",
+            effective_cam_id="camera.top",
+            is_primary=True,
+            remaining_paths=[arch_p1, arch_p2],
+            existing_tl_path=arch_tl,
+        )
+    assert coord.find_archived_run("run-000") == original_arch
+
+    sync_res = await async_sync_affected_camera_timelapses(
+        coord,
+        target_is_active=False,
+        target_run_id="run-000",
+        affected_camera_ids=("camera.top", "camera.top"),
+        remaining_journal=arch_journal,
+        existing_archived_tl_paths=(("camera.top", arch_tl),),
+    )
+    assert sync_res == {"camera.top": arch_tl}
 
     assert await hass.config_entries.async_unload(entry.entry_id)

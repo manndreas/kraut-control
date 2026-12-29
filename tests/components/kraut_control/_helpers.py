@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import math
 import types
 import typing
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
-from typing import Any, Literal, NotRequired, ReadOnly, Required
+from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, cast
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
@@ -18,6 +20,7 @@ from homeassistant.components.http import KEY_HASS
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_NAME, EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from PIL import Image
 from pytest_homeassistant.common import MockConfigEntry
@@ -76,8 +79,17 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.frontend.export_zip_view import KrautControlExportZipView
 from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.lung_room import _SharedRoomRuntime
 
-_DEFAULT_TICK_NOW = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+_DEFAULT_TICK_NOW: Final = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+
+def _require_entity_sequence(name: str, value: Sequence[str]) -> list[str]:
+    """Validate that a sensor/fan sequence argument is not an accidental bare string."""
+    if isinstance(value, (str, bytes, bytearray)):
+        msg = f"{name} must be a sequence of entity IDs, not {type(value).__name__}: {value!r}"
+        raise TypeError(msg)
+    return list(value)
 
 
 def _build_entry_device_bindings(
@@ -87,13 +99,23 @@ def _build_entry_device_bindings(
     circulation_fans: Sequence[str],
 ) -> list[dict[str, str]]:
     """Build canonical ``device_bindings`` for ``make_growbox_entry``."""
+    circ_list = _require_entity_sequence("circulation_fans", circulation_fans)
     if device_bindings is not None:
+        conflicting = [k for k, v in single_fields.items() if v is not None]
+        if circ_list:
+            conflicting.append(CONF_CIRCULATION_FANS)
+        if conflicting:
+            msg = (
+                "Cannot combine explicit device_bindings with flat actuator kwargs: "
+                f"{', '.join(conflicting)}"
+            )
+            raise ValueError(msg)
         return normalize_stored_device_bindings(list(device_bindings))
     draft: dict[str, Any] = {
         key: value for key, value in single_fields.items() if value is not None
     }
-    if circulation_fans:
-        draft[CONF_CIRCULATION_FANS] = list(circulation_fans)
+    if circ_list:
+        draft[CONF_CIRCULATION_FANS] = circ_list
     return form_draft_to_stored_bindings(draft)
 
 
@@ -151,8 +173,8 @@ def make_growbox_entry(
 
     data: dict[str, Any] = {
         CONF_NAME: name,
-        CONF_TEMP_SENSORS: list(temp_sensors),
-        CONF_HUMIDITY_SENSORS: list(humidity_sensors),
+        CONF_TEMP_SENSORS: _require_entity_sequence("temp_sensors", temp_sensors),
+        CONF_HUMIDITY_SENSORS: _require_entity_sequence("humidity_sensors", humidity_sensors),
         CONF_GENETICS_TYPE: genetics_type,
         CONF_INITIAL_PHASE: initial_phase,
         CONF_PHASE_DAY: phase_day,
@@ -183,7 +205,7 @@ def make_growbox_entry(
 
 def register_recording_services(
     hass: HomeAssistant,
-    domains_and_services: dict[str, tuple[str, ...]],
+    domains_and_services: Mapping[str, Sequence[str]],
 ) -> list[ServiceCall]:
     """Register recording stub services for the given domains and return captured calls."""
     calls: list[ServiceCall] = []
@@ -227,7 +249,7 @@ async def create_tent(
     name: str,
     *,
     with_uis: bool = False,
-) -> Any:
+) -> ConfigEntry[Any]:
     """Create a fully configured growbox config entry via the real config + options flows."""
     hass.states.async_set("sensor.t1", "24.5")
     hass.states.async_set("sensor.h1", "52.0")
@@ -239,8 +261,9 @@ async def create_tent(
         hass.states.async_set("select.uis_mode", "VPD")
 
     s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert s1.get("type") == FlowResultType.FORM, s1
     fid = str(s1.get("flow_id"))
-    await hass.config_entries.flow.async_configure(
+    s2 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_NAME: name,
@@ -251,6 +274,7 @@ async def create_tent(
             CONF_PHASE_DAY: 14,
         },
     )
+    assert s2.get("type") == FlowResultType.FORM and not s2.get("errors"), s2
     act_input: dict[str, Any] = {
         CONF_GROW_LIGHT: "light.led",
         CONF_LIGHTS_ON_TIME: "06:00:00",
@@ -260,7 +284,8 @@ async def create_tent(
     if with_uis:
         act_input[CONF_EXHAUST_FAN] = "number.uis_speed"
         act_input[SECTION_ADVANCED_EXHAUST] = {CONF_EXHAUST_MODE_SELECT: "select.uis_mode"}
-    await hass.config_entries.flow.async_configure(fid, act_input)
+    s3 = await hass.config_entries.flow.async_configure(fid, act_input)
+    assert s3.get("type") == FlowResultType.FORM and not s3.get("errors"), s3
 
     done = await hass.config_entries.flow.async_configure(
         fid,
@@ -269,15 +294,18 @@ async def create_tent(
             CONF_OPERATING_MODE: "autopilot",
         },
     )
+    assert done.get("type") == FlowResultType.CREATE_ENTRY, done
     entry = done.get("result")
     assert entry is not None
 
     opt_menu = await hass.config_entries.options.async_init(entry.entry_id)
+    assert opt_menu.get("type") == FlowResultType.MENU, opt_menu
     opt_aux = await hass.config_entries.options.async_configure(
         str(opt_menu.get("flow_id")),
         {"next_step_id": "auxiliary_sensors"},
     )
-    await hass.config_entries.options.async_configure(
+    assert opt_aux.get("type") == FlowResultType.FORM, opt_aux
+    opt_done = await hass.config_entries.options.async_configure(
         str(opt_aux.get("flow_id")),
         {
             CONF_LEAK_SENSOR: "binary_sensor.leak",
@@ -287,6 +315,7 @@ async def create_tent(
             },
         },
     )
+    assert opt_done.get("type") == FlowResultType.CREATE_ENTRY, opt_done
     await hass.async_block_till_done()
     return entry
 
@@ -412,7 +441,7 @@ class FakeWsConnection:
     """In-memory stand-in for ``websocket_api.ActiveConnection`` (no TCP socket required)."""
 
     def __init__(self, *, is_admin: bool | None = True, user_id: str = "u1") -> None:
-        self.user: Any = (
+        self.user: SimpleNamespace | None = (
             None if is_admin is None else SimpleNamespace(id=user_id, is_admin=is_admin)
         )
         self.events: list[str] = []
@@ -447,8 +476,6 @@ class FakeWsConnection:
         async with asyncio.timeout(2.0):
             while len(self.messages) < count:
                 self.message_event.clear()
-                if len(self.messages) >= count:
-                    return
                 await self.message_event.wait()
 
 
@@ -524,26 +551,34 @@ async def setup_journal_tent(
 class CaptureStreamRequest:
     """Minimal aiohttp-like Request stub capturing ``StreamResponse`` chunks."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        query: Mapping[str, str] | None = None,
+    ) -> None:
         self.app: dict[Any, Any] = {KEY_HASS: hass}
         self.headers: dict[str, str] = {}
+        self.query: dict[str, str] = dict(query) if query is not None else {}
 
 
 async def invoke_zip_view(
     hass: HomeAssistant,
     entry_id: str,
     run_selection: str,
+    *,
+    query: Mapping[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
     """Invoke ``KrautControlExportZipView`` in memory and return ``(status, headers, body)``."""
     view = KrautControlExportZipView()
-    req = CaptureStreamRequest(hass)
+    req = CaptureStreamRequest(hass, query=query)
     chunks: list[bytes] = []
 
     async def _fake_prepare(self: web.StreamResponse, request: Any) -> Any:
         del request
         return None
 
-    async def _fake_write(self: web.StreamResponse, data: bytes) -> None:
+    async def _fake_write(self: web.StreamResponse, data: bytes | bytearray | memoryview) -> None:
         chunks.append(bytes(data))
 
     async def _fake_eof(self: web.StreamResponse) -> None:
@@ -557,7 +592,7 @@ async def invoke_zip_view(
         resp = await view.get(req, entry_id, run_selection)  # type: ignore[arg-type]
 
     if isinstance(resp, web.Response):
-        body = resp.body if isinstance(resp.body, (bytes, bytearray)) else b""
+        body = resp.body if isinstance(resp.body, (bytes, bytearray, memoryview)) else b""
         return resp.status, dict(resp.headers), bytes(body)
     return resp.status, dict(resp.headers), b"".join(chunks)
 
@@ -567,8 +602,14 @@ def patch_camera_fetch(
     *,
     side_effect: Any = None,
     new: Any = None,
-) -> Any:
+) -> AbstractContextManager[Any]:
     """Patch ``runs.snapshots.async_fetch_camera_bytes`` with an ``AsyncMock`` or custom callable."""
+    if new is not None and (data is not None or side_effect is not None):
+        msg = "Cannot combine 'new' with 'data' or 'side_effect' in patch_camera_fetch"
+        raise ValueError(msg)
+    if data is not None and side_effect is not None:
+        msg = "Cannot combine 'data' with 'side_effect' in patch_camera_fetch"
+        raise ValueError(msg)
     target = "custom_components.kraut_control.runs.snapshots.async_fetch_camera_bytes"
     if new is not None:
         return patch(target, new=new)
@@ -577,34 +618,57 @@ def patch_camera_fetch(
     return patch(target, new=AsyncMock(return_value=data))
 
 
+def _expire_monotonic_window(obj: Any) -> None:
+    """Backdate an object's ``_started_monotonic`` past its configured grace/settle window."""
+    clock = getattr(obj, "_monotonic", None)
+    if callable(clock):
+        window = max(
+            float(getattr(obj, "_grace_seconds", 0.0) or 0.0),
+            float(getattr(obj, "_settle_seconds", 0.0) or 0.0),
+            10_000.0,
+        )
+        obj._started_monotonic = float(clock()) - window - 1.0
+    else:
+        obj._started_monotonic = -10_000.0
+
+
 def expire_startup_grace(
     *targets: Any,
     include_override_settle: bool = False,
     clear_pending_echoes: bool = False,
 ) -> None:
     """Expire startup grace (and optionally override-settle) windows for deterministic tests."""
+    assert targets, "expire_startup_grace requires at least one target"
     for target in targets:
+        matched = False
         grace = getattr(target, "startup_grace", None)
         if grace is not None and hasattr(grace, "_started_monotonic"):
-            grace._started_monotonic = -10_000.0
+            _expire_monotonic_window(grace)
+            matched = True
         if include_override_settle:
             tracker = getattr(target, "override_tracker", None)
             if tracker is not None and hasattr(tracker, "_started_monotonic"):
-                tracker._started_monotonic = -10_000.0
+                _expire_monotonic_window(tracker)
                 if clear_pending_echoes:
                     tracker._pending_echo_by_entity.clear()
+                matched = True
         if hasattr(target, "_started_monotonic"):
-            target._started_monotonic = -10_000.0
+            _expire_monotonic_window(target)
             if clear_pending_echoes and hasattr(target, "_pending_echo_by_entity"):
                 target._pending_echo_by_entity.clear()
+            matched = True
+        assert matched, (
+            f"expire_startup_grace target {target!r} exposes no startup_grace, "
+            "override_tracker, or _started_monotonic window"
+        )
 
 
-def get_shared_room(target: Any, room_key: str | None = None) -> Any:
+def get_shared_room(target: Any, room_key: str | None = None) -> _SharedRoomRuntime:
     """Return the active ``_SharedRoomRuntime`` for a coordinator or domain arbiter."""
     arbiter = getattr(target, "domain_arbiter", target)
     key = room_key if room_key is not None else getattr(target, "room_key", None)
     assert key is not None, "Expected a non-None room_key"
-    return arbiter._rooms[key]
+    return cast(_SharedRoomRuntime, arbiter._rooms[key])
 
 
 def has_shared_room(target: Any, room_key: str) -> bool:
@@ -685,9 +749,9 @@ def _validate_primitive(value: Any, tp: Any, *, label: str) -> None:
         )
         return
     if tp is float:
-        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
-            f"{label}: expected float|int (not bool), got {value!r} ({type(value).__name__})"
-        )
+        assert (
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        ), f"{label}: expected float|int (finite, not bool), got {value!r} ({type(value).__name__})"
         return
     if tp is str:
         assert isinstance(value, str), (
@@ -735,6 +799,14 @@ def _validate_value(
         for idx, item in enumerate(value):
             _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
         return
+    if origin is Sequence:
+        assert isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)), (
+            f"{label}: expected Sequence, got {type(value).__name__}"
+        )
+        item_tp = args[0] if args else Any
+        for idx, item in enumerate(value):
+            _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+        return
     if origin is tuple:
         _validate_tuple(value, args, label=label, visited=visited)
         return
@@ -749,6 +821,21 @@ def _validate_value(
     _validate_primitive(value, tp, label=label)
 
 
+def _key_requirement_override(hint: Any) -> Literal["required", "optional"] | None:
+    """Inspect wrapper qualifiers for explicit ``Required`` / ``NotRequired`` markers."""
+    tp = hint
+    while True:
+        origin = typing.get_origin(tp)
+        if origin is NotRequired:
+            return "optional"
+        if origin is Required:
+            return "required"
+        if origin in (ReadOnly, typing.Annotated):
+            tp = typing.get_args(tp)[0]
+            continue
+        return None
+
+
 def assert_matches_typeddict(
     payload: Mapping[str, Any],
     schema: type[Any],
@@ -757,18 +844,22 @@ def assert_matches_typeddict(
     visited: set[type[Any]] | None = None,
 ) -> None:
     """Recursively assert that ``payload`` conforms to ``schema`` and every nested annotation."""
-    assert isinstance(payload, Mapping), (
-        f"{label}: expected Mapping for {schema.__name__}, got {type(payload).__name__}"
+    resolved_schema = _unwrap_annotation(schema)
+    assert typing.is_typeddict(resolved_schema), (
+        f"{label}: expected TypedDict schema, got {schema!r}"
     )
-    hints = typing.get_type_hints(schema, include_extras=True)
-    base_optional = set(getattr(schema, "__optional_keys__", ()))
+    assert isinstance(payload, Mapping), (
+        f"{label}: expected Mapping for {resolved_schema.__name__}, got {type(payload).__name__}"
+    )
+    hints = typing.get_type_hints(resolved_schema, include_extras=True)
+    base_optional = set(getattr(resolved_schema, "__optional_keys__", ()))
     required: set[str] = set()
     optional: set[str] = set()
     for key, hint in hints.items():
-        origin = typing.get_origin(hint)
-        if origin is NotRequired:
+        override = _key_requirement_override(hint)
+        if override == "optional":
             optional.add(key)
-        elif origin is Required:
+        elif override == "required":
             required.add(key)
         elif key in base_optional:
             optional.add(key)
@@ -782,7 +873,7 @@ def assert_matches_typeddict(
     assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
 
     local_visited = visited if visited is not None else set()
-    local_visited.add(schema)
+    local_visited.add(resolved_schema)
     for key, val in payload.items():
         _validate_value(val, hints[key], label=f"{label}.{key}", visited=local_visited)
 
@@ -793,8 +884,9 @@ async def create_growbox_entry(
 ) -> ConfigEntry[object]:
     """Create a minimal growbox config entry via the 3-step config flow."""
     s1 = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert s1.get("type") == FlowResultType.FORM, s1
     fid = str(s1.get("flow_id"))
-    await hass.config_entries.flow.async_configure(
+    s2 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_NAME: name,
@@ -805,7 +897,8 @@ async def create_growbox_entry(
             CONF_PHASE_DAY: 10,
         },
     )
-    await hass.config_entries.flow.async_configure(
+    assert s2.get("type") == FlowResultType.FORM and not s2.get("errors"), s2
+    s3 = await hass.config_entries.flow.async_configure(
         fid,
         {
             CONF_GROW_LIGHT: "light.led",
@@ -814,10 +907,12 @@ async def create_growbox_entry(
             CONF_CIRCULATION_FANS: ["fan.clip"],
         },
     )
+    assert s3.get("type") == FlowResultType.FORM and not s3.get("errors"), s3
     done = await hass.config_entries.flow.async_configure(
         fid,
         {CONF_OPERATING_MODE: "autopilot"},
     )
+    assert done.get("type") == FlowResultType.CREATE_ENTRY, done
     entry = done.get("result")
     assert entry is not None
     return entry

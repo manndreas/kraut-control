@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import math
+from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from types import MappingProxyType, SimpleNamespace
-from typing import Any
+from typing import cast
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.bindings import ENTITY_BINDING_DOMAINS
 from custom_components.kraut_control.const import (
     CONF_AI_TASK_ENTITY,
     CONF_AUTO_EXPORT_FORMAT,
@@ -40,6 +45,7 @@ from custom_components.kraut_control.const import (
     CONF_DAILY_MAX_SECONDS,
     CONF_DAY_TEMP_HIGH_C,
     CONF_DAY_TEMP_LOW_C,
+    CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
@@ -106,20 +112,30 @@ from custom_components.kraut_control.const import (
     DEFAULT_NOMINAL_PPFD_UMOL,
     DOMAIN,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    OPT_DAY_TEMP_OFFSET_C,
     OPT_LIGHT_INTENSITY_MODE,
+    OPT_MAX_CIRCULATION_PCT,
     OPT_MAX_EXHAUST_PCT,
+    OPT_MIN_CIRCULATION_PCT,
+    OPT_MIN_EXHAUST_PCT,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
+from custom_components.kraut_control.coordinator.config import update_entry_in_place
 from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
+    FusionStrategy,
+    GrowthPhase,
     LightsOnShiftState,
     LimitInfo,
+    OperatingMode,
+    SubstrateType,
     VentilationRecoveryType,
+    get_substrate_profile,
 )
 from custom_components.kraut_control.engine.models import LimitedActuatorSummary
 from custom_components.kraut_control.frontend import (
@@ -136,19 +152,53 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_SUBSCRIBE_SETTINGS_CATALOG,
     WS_TYPE_UPDATE_SETTING,
 )
-from custom_components.kraut_control.i18n import t_section
+from custom_components.kraut_control.frontend.subscriptions import (
+    FRONTEND_TOPIC_CONFIG,
+    FRONTEND_TOPIC_JOURNAL,
+    FRONTEND_TOPIC_TICK,
+    _WidgetSubscription,
+    async_notify_frontend_update,
+)
+from custom_components.kraut_control.frontend.widgets.common import resolve_limit_setting_key
+from custom_components.kraut_control.frontend.widgets.settings import (
+    async_import_settings_action,
+    async_update_setting_action,
+    build_export_settings_response,
+    format_entity_list,
+    read_entity_id_list,
+)
+from custom_components.kraut_control.i18n import format_unit, t_section
+from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.number import (
+    LUNG_ROOM_NUMBER_DESCRIPTIONS,
+    NUMBER_DESCRIPTIONS,
+)
+from custom_components.kraut_control.select import SELECT_DESCRIPTIONS
 from custom_components.kraut_control.settings_catalog import (
     EXPORTABLE_SETTING_KEYS,
     GLOBAL_GROUP_SPEC,
     GROWBOX_GROUP_SPECS,
     SETTING_DEFINITIONS,
     SETTING_DEFINITIONS_BY_KEY,
+    SETTING_DEFINITIONS_BY_OPTION_KEY,
+    SETTINGS_EXPORT_SCHEMA_VERSION,
+    TUNING_BOUNDS,
+    VALID_GROUP_KEYS,
+    SettingDefinition,
     SettingValidationError,
+    SettingValueSpec,
     get_numeric_bounds,
     get_setting_spec,
     is_setting_equal,
+    normalize_options_mapping,
     normalize_time_str,
     validate_setting_value,
+)
+from custom_components.kraut_control.settings_catalog.specs import _index_unique
+from custom_components.kraut_control.settings_catalog.validation import _validate_numeric_value
+from custom_components.kraut_control.switch import (
+    LUNG_ROOM_SWITCH_DESCRIPTIONS,
+    SWITCH_DESCRIPTIONS,
 )
 
 from ._helpers import FakeWsConnection, create_tent, make_growbox_entry
@@ -713,8 +763,6 @@ async def test_settings_catalog_ws_enforces_require_admin(hass: HomeAssistant) -
     assert gb_only["growboxes"][0]["entry_id"] == entry.entry_id
 
     # Disabled registry entity check via entity_registry on a live switch
-    from custom_components.kraut_control.identifiers import entity_unique_id
-
     ent_reg = er.async_get(hass)
     sw_uid = entity_unique_id(entry.entry_id, "quiet_hours_enabled")
     sw_eid = ent_reg.async_get_entity_id("switch", DOMAIN, sw_uid)
@@ -730,21 +778,13 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
     hass: HomeAssistant,
 ) -> None:
     """Cover binary hardware, multi-tent all-off global, non-relevant limits, and helper edges."""
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        format_entity_list as _format_entity_list,
-    )
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        read_entity_id_list as _read_entity_id_list,
-    )
-    from custom_components.kraut_control.i18n import format_unit
-
     en_hub = t_section("en", "settings_hub")
-    assert _read_entity_id_list("sensor.one") == ["sensor.one"]
-    assert _read_entity_id_list(None) == []
+    assert read_entity_id_list("sensor.one") == ["sensor.one"]
+    assert read_entity_id_list(None) == []
     assert format_unit(12.5, None, "en", decimals=1) == "12.5"
     assert format_unit(55.0, "%", "en", decimals=0) == "55%"
     assert format_unit(55.0, "%", "de", decimals=0) == "55\u00a0%"
-    assert _format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
+    assert format_entity_list(hass, [], en_hub) == en_hub["values"]["not_set"]
 
     hass.states.async_set("sensor.bin_t", "23.0")
     hass.states.async_set("sensor.bin_h", "55.0")
@@ -908,22 +948,6 @@ async def test_settings_catalog_edge_branches_binary_hardware_and_fallbacks(
 
 def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None:
     """Entity descriptions, options schemas, and catalog specs must never drift."""
-    from custom_components.kraut_control.bindings import (
-        ENTITY_BINDING_DOMAINS,
-    )
-    from custom_components.kraut_control.number import (
-        LUNG_ROOM_NUMBER_DESCRIPTIONS,
-        NUMBER_DESCRIPTIONS,
-    )
-    from custom_components.kraut_control.settings_catalog import (
-        SETTING_DEFINITIONS_BY_KEY,
-        normalize_options_mapping,
-    )
-    from custom_components.kraut_control.switch import (
-        LUNG_ROOM_SWITCH_DESCRIPTIONS,
-        SWITCH_DESCRIPTIONS,
-    )
-
     assert SETTING_DEFINITIONS_BY_KEY["day_temp_offset"].decimals == 1
     assert SETTING_DEFINITIONS_BY_KEY["fusion_strategy"].enum_section == "fusion_strategy"
     assert SETTING_DEFINITIONS_BY_KEY["auto_export_format"].enum_section == "export_format"
@@ -948,6 +972,12 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
         assert spec.option_key == sw_desc.option_key
         assert spec.default is sw_desc.default_value
 
+    for sel_desc in SELECT_DESCRIPTIONS:
+        spec = get_setting_spec(sel_desc.key)
+        assert spec.option_key == sel_desc.option_key
+        assert str(spec.default) == sel_desc.default_value
+        assert list(spec.options) == sel_desc.options
+
     # Entity-binding keys must NEVER appear in editable/exportable scalar catalogs
     binding_keys = set(ENTITY_BINDING_DOMAINS)
     scalar_keys = tuple(defn.key for defn in SETTING_DEFINITIONS if defn.value_spec is not None)
@@ -957,6 +987,8 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
         assert val_spec.option_key not in binding_keys
 
     # Value helpers & validator error paths
+    assert get_numeric_bounds("day_temp_offset") == (-5.0, 5.0, 0.5)
+    assert get_numeric_bounds("lux_to_ppfd_factor") == (0.005, 0.05, 0.001)
     with pytest.raises(KeyError):
         get_setting_spec("temp_sensors")
     with pytest.raises(KeyError):
@@ -1006,16 +1038,6 @@ def test_settings_catalog_single_source_of_truth_parity_and_validators() -> None
 
 def test_settings_validation_boundary_and_type_invariants() -> None:
     """Validate strict ASCII time parsing, IEEE-754 bounds, huge ints, and typed equality."""
-    import math
-
-    from custom_components.kraut_control.const import OPT_DAY_TEMP_OFFSET_C
-    from custom_components.kraut_control.engine.models import FusionStrategy
-    from custom_components.kraut_control.settings_catalog import (
-        SettingValueSpec,
-        normalize_options_mapping,
-    )
-    from custom_components.kraut_control.settings_catalog.validation import _validate_numeric_value
-
     # Time parsing trims ASCII horizontal space only and rejects Unicode digits & newlines
     assert normalize_time_str(" 22:30 ") == "22:30:00"
     assert normalize_time_str("\t07:15:45\t") == "07:15:45"
@@ -1425,7 +1447,7 @@ async def test_settings_hub_export_and_import_ws_preview_and_apply(
         exp_schema({"id": 1, "type": WS_TYPE_EXPORT_SETTINGS, "growbox": "Portable Tent"}),
     )
     export_payload = admin.results[-1][1]
-    assert export_payload["schema_version"] == 1
+    assert export_payload["schema_version"] == SETTINGS_EXPORT_SCHEMA_VERSION
     assert export_payload["growbox"] == "Portable Tent"
     assert export_payload["diff"]["electricity_price_per_kwh"] == pytest.approx(0.45)
     assert export_payload["diff"]["quiet_hours_start"] == "21:00"
@@ -1769,16 +1791,6 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
     hass: HomeAssistant,
 ) -> None:
     """Subscriptions resolve target entry_id up front, scope settings_catalog, and recover on error."""
-    from unittest.mock import patch
-
-    from custom_components.kraut_control.frontend.subscriptions import (
-        FRONTEND_TOPIC_CONFIG,
-        FRONTEND_TOPIC_JOURNAL,
-        FRONTEND_TOPIC_TICK,
-        _WidgetSubscription,
-        async_notify_frontend_update,
-    )
-
     box_a = await create_tent(hass, "Scope Box A")
     box_b = await create_tent(hass, "Scope Box B")
 
@@ -1874,7 +1886,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         release_first = asyncio.Event()
         call_count = 0
 
-        async def _flaky_builder() -> dict[str, Any]:
+        async def _flaky_builder() -> dict[str, object]:
             nonlocal call_count
             call_count += 1
             if call_count == 1:
@@ -1886,7 +1898,7 @@ async def test_subscription_scoping_startup_entry_id_and_exception_rerun_recover
         async_conn = FakeWsConnection(is_admin=True)
         sub = _WidgetSubscription(
             hass,
-            async_conn,  # type: ignore[arg-type]
+            cast(websocket_api.ActiveConnection, async_conn),
             msg_id=201,
             async_build_payload=_flaky_builder,
             topics=frozenset({FRONTEND_TOPIC_CONFIG}),
@@ -1926,19 +1938,6 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     hass: HomeAssistant,
 ) -> None:
     """Import rejects contradictory min > max pairs and reload-required unset_on_default unsets."""
-    from dataclasses import replace as dc_replace
-    from unittest.mock import patch
-
-    from custom_components.kraut_control.const import (
-        OPT_MAX_CIRCULATION_PCT,
-        OPT_MAX_EXHAUST_PCT,
-        OPT_MIN_CIRCULATION_PCT,
-        OPT_MIN_EXHAUST_PCT,
-    )
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        async_update_setting_action,
-    )
-
     entry = await create_tent(hass, "Coupled Bounds Tent")
     hass.config_entries.async_update_entry(
         entry,
@@ -2066,7 +2065,7 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
         options={**entry.options, CONF_NOMINAL_PPFD_UMOL: 900.0},
     )
     orig_defn = SETTING_DEFINITIONS_BY_KEY["nominal_ppfd_umol"]
-    reload_unset_defn = dc_replace(orig_defn, requires_reload=True)
+    reload_unset_defn = replace(orig_defn, requires_reload=True)
     patched_map = {**SETTING_DEFINITIONS_BY_KEY, "nominal_ppfd_umol": reload_unset_defn}
     with patch(
         "custom_components.kraut_control.frontend.widgets.settings.actions.SETTING_DEFINITIONS_BY_KEY",
@@ -2084,8 +2083,6 @@ async def test_settings_import_coupled_min_max_validation_and_reload_unset_on_de
     assert CONF_NOMINAL_PPFD_UMOL not in entry.options
 
     # 5. update_entry_in_place consumes reload suppression cleanly on no-op or error.
-    from custom_components.kraut_control.coordinator.config import update_entry_in_place
-
     coord = entry.runtime_data.coordinator
     assert (
         update_entry_in_place(hass, entry, options=dict(entry.options), coordinator=coord) is False
@@ -2120,17 +2117,6 @@ async def test_settings_hub_per_device_power_sensors_camera_export_and_substrate
     hass: HomeAssistant,
 ) -> None:
     """Verify per-device power sensors, camera-less auto-export visibility, and substrate pulse default."""
-    from custom_components.kraut_control.const import (
-        CONF_BINDING_CONTROL_ENTITY,
-        CONF_BINDING_NAME,
-        CONF_BINDING_POWER_SENSOR,
-        CONF_DEVICE_BINDINGS,
-        CONF_PULSE_SECONDS,
-        CONF_PUMP_POWER_SENSOR,
-        SUBENTRY_TYPE_DEVICE_BINDING,
-    )
-    from custom_components.kraut_control.engine import SubstrateType, get_substrate_profile
-
     hass.states.async_set("sensor.drift_t", "24.0")
     hass.states.async_set("sensor.drift_h", "55.0")
     hass.states.async_set("light.drift_led", "on", {"supported_color_modes": ["brightness"]})
@@ -2232,11 +2218,6 @@ async def test_settings_hub_standalone_nominal_ppfd_disabled_select_live_akf_and
     hass: HomeAssistant,
 ) -> None:
     """Verify standalone nominal PPFD, disabled select hint, live AKF targets, and DE DIN 5008 %."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.engine import GrowthPhase
-    from custom_components.kraut_control.identifiers import entity_unique_id
-
     for eid, state, attrs in (
         ("sensor.rev_t1", "24.0", {}),
         ("sensor.rev_h1", "55.0", {}),
@@ -2340,8 +2321,6 @@ async def test_settings_hub_ux_redesign_metadata_active_limits_inactive_groups_a
     hass: HomeAssistant,
 ) -> None:
     """Verify is_active_limit, inactive_group, and shared Lung Room deduplication metadata."""
-    from custom_components.kraut_control.engine import OperatingMode
-
     for eid, state, attrs in (
         ("sensor.ux_t1", "24.5", {}),
         ("sensor.ux_h1", "56.0", {}),
@@ -2465,17 +2444,6 @@ async def test_sidebar_sync_driven_by_catalog_without_duplicate_notifications(
     hass: HomeAssistant,
 ) -> None:
     """Verify catalog-driven sidebar sync, single notify/sync per update, and limit key SSOT."""
-    from unittest.mock import AsyncMock, patch
-
-    from custom_components.kraut_control.const import CONF_AUTOFLOWER_HOURS_ON
-    from custom_components.kraut_control.engine import ActuatorRole, LimitInfo
-    from custom_components.kraut_control.frontend.widgets.common import (
-        resolve_limit_setting_key,
-    )
-    from custom_components.kraut_control.frontend.widgets.settings import (
-        async_update_setting_action,
-    )
-
     hass.states.async_set("sensor.sync_t", "24.0")
     hass.states.async_set("sensor.sync_h", "55.0")
     entry = make_growbox_entry(
@@ -2560,15 +2528,6 @@ async def test_localized_validation_and_settings_action_errors_de(
     hass: HomeAssistant,
 ) -> None:
     """Verify validation.py and settings/actions.py emit German error strings for language='de'."""
-    from custom_components.kraut_control.frontend.widgets.settings.actions import (
-        async_import_settings_action,
-        async_update_setting_action,
-        build_export_settings_response,
-    )
-    from custom_components.kraut_control.settings_catalog.validation import (
-        normalize_time_str,
-    )
-
     # 1) validation.py localized errors
     with pytest.raises(SettingValidationError) as err_time_type:
         normalize_time_str(123, language="de")
@@ -2674,10 +2633,12 @@ async def test_localized_validation_and_settings_action_errors_de(
     assert "PPFD-/Lux-Sensor" in err_ppfd.value.message
 
 
-async def test_settings_catalog_exposes_active_lights_on_shift(hass: HomeAssistant) -> None:
+async def test_settings_catalog_exposes_active_lights_on_shift(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
     """Settings catalog exposes active_lights_on_shift when a gradual shift is active."""
-    from datetime import UTC, datetime
-    from unittest.mock import patch
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=UTC))
 
     hass.states.async_set("sensor.shift_cat_t", "24.0")
     hass.states.async_set("sensor.shift_cat_h", "55.0")
@@ -2757,9 +2718,7 @@ async def test_settings_catalog_exposes_active_lights_on_shift(hass: HomeAssista
         coord.data = orig_data
 
     # Completing a shift during a coordinator tick emits topic="config" for Settings Hub live push
-    from custom_components.kraut_control.engine import LightsOnShiftState
-
-    past_due = datetime(2025, 1, 1, 6, 0, tzinfo=UTC)
+    past_due = datetime(2026, 6, 14, 6, 0, tzinfo=UTC)
     coord.stored_state.counters = replace(
         coord.stored_state.counters,
         lights_on_shift=LightsOnShiftState(
@@ -2867,12 +2826,6 @@ async def test_settings_catalog_preserves_distinct_emoji_lung_room_keys(
 
 def test_settings_catalog_specs_immutability_and_invariants() -> None:
     """Catalog lookup tables are immutable and every definition obeys group/scope/keyword rules."""
-    from custom_components.kraut_control.settings_catalog import (
-        SETTING_DEFINITIONS_BY_OPTION_KEY,
-        TUNING_BOUNDS,
-        VALID_GROUP_KEYS,
-    )
-
     # All derived lookup tables are read-only MappingProxyType instances
     for mapping in (
         SETTING_DEFINITIONS_BY_KEY,
@@ -2881,14 +2834,17 @@ def test_settings_catalog_specs_immutability_and_invariants() -> None:
     ):
         assert isinstance(mapping, MappingProxyType)
         with pytest.raises(TypeError):
-            mapping["injected"] = None  # type: ignore[index]
+            cast(dict[str, object], mapping)["injected"] = None
 
+    assert SETTINGS_EXPORT_SCHEMA_VERSION == 1
     assert len(VALID_GROUP_KEYS) == len(GROWBOX_GROUP_SPECS)
     optional_groups = {spec.key for spec in GROWBOX_GROUP_SPECS if spec.optional}
     for lang in ("en", "de"):
         assert set(t_section(lang, "settings_hub")["add_hints"]) == optional_groups
 
     valid_all_groups = {GLOBAL_GROUP_SPEC.key, *VALID_GROUP_KEYS}
+    expected_numeric_option_keys: set[str] = set()
+    expected_exportable: list[str] = []
     for defn in SETTING_DEFINITIONS:
         assert defn.group in valid_all_groups
         spec = defn.value_spec
@@ -2904,154 +2860,240 @@ def test_settings_catalog_specs_immutability_and_invariants() -> None:
             assert spec.scope == "lung_room"
         else:
             assert spec.scope == "growbox"
+            expected_exportable.append(defn.key)
+        if spec.value_type in ("number", "int"):
+            expected_numeric_option_keys.add(spec.option_key)
+            assert get_numeric_bounds(defn.key) == (
+                spec.min_value,
+                spec.max_value,
+                spec.step,
+            )
+            assert TUNING_BOUNDS[spec.option_key] == (spec.min_value, spec.max_value)
+
+    assert set(TUNING_BOUNDS) == expected_numeric_option_keys
+    assert EXPORTABLE_SETTING_KEYS == tuple(expected_exportable)
 
 
 def test_settings_catalog_spec_dataclasses_reject_invalid_definitions() -> None:
     """SettingValueSpec, SettingDefinition, and unique indexing fail fast on malformed specs."""
-    from custom_components.kraut_control.settings_catalog.specs import (
-        SettingDefinition,
-        SettingValueSpec,
-        _index_unique,
-    )
-
     with pytest.raises(ValueError, match="Duplicate test key"):
         _index_unique([("dup", 1), ("dup", 2)], label="test key")
 
-    invalid_value_specs: tuple[dict[str, Any], ...] = (
-        {"option_key": "  ", "value_type": "bool", "default": False},
+    invalid_value_specs: tuple[tuple[str, Callable[[], SettingValueSpec]], ...] = (
+        (
+            "non-empty",
+            lambda: SettingValueSpec(option_key="  ", value_type="bool", default=False),
+        ),
         # Numeric / int invariant failures
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-            "options": ("a",),
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-            "store_as_int": True,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": None,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": 0.0,
-            "max_value": float("inf"),
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": 10.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 5.0,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 0.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "int",
-            "default": 5.0,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "int",
-            "default": True,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": True,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": float("nan"),
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
-        {
-            "option_key": "k",
-            "value_type": "number",
-            "default": 11.0,
-            "min_value": 0.0,
-            "max_value": 10.0,
-            "step": 1.0,
-        },
+        (
+            "cannot define select options",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+                options=("a",),
+            ),
+        ),
+        (
+            "cannot define select options",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+                store_as_int=True,
+            ),
+        ),
+        (
+            "requires finite min_value, max_value, and step",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=None,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            "requires finite min_value, max_value, and step",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=0.0,
+                max_value=float("inf"),
+                step=1.0,
+            ),
+        ),
+        (
+            r"min_value .* must be < max_value",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=10.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            r"step .* must be > 0",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=5.0,
+                min_value=0.0,
+                max_value=10.0,
+                step=0.0,
+            ),
+        ),
+        (
+            "requires an int default",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="int",
+                default=5.0,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            "requires an int default",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="int",
+                default=True,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            "requires a finite numeric default",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=True,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            "requires a finite numeric default",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=float("nan"),
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
+        (
+            "outside",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="number",
+                default=11.0,
+                min_value=0.0,
+                max_value=10.0,
+                step=1.0,
+            ),
+        ),
         # Select invariant failures
-        {
-            "option_key": "k",
-            "value_type": "select",
-            "default": "a",
-            "options": ("a", "b"),
-            "min_value": 0.0,
-        },
-        {"option_key": "k", "value_type": "select", "default": "a", "options": ()},
-        {"option_key": "k", "value_type": "select", "default": "a", "options": ("a", "a")},
-        {
-            "option_key": "k",
-            "value_type": "select",
-            "default": 1,
-            "options": ("01", "2"),
-            "store_as_int": True,
-        },
-        {
-            "option_key": "k",
-            "value_type": "select",
-            "default": True,
-            "options": ("0", "1"),
-            "store_as_int": True,
-        },
-        {
-            "option_key": "k",
-            "value_type": "select",
-            "default": 3,
-            "options": ("0", "1"),
-            "store_as_int": True,
-        },
-        {"option_key": "k", "value_type": "select", "default": "c", "options": ("a", "b")},
+        (
+            "cannot define numeric bounds",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="select",
+                default="a",
+                options=("a", "b"),
+                min_value=0.0,
+            ),
+        ),
+        (
+            "requires non-empty unique options",
+            lambda: SettingValueSpec(option_key="k", value_type="select", default="a", options=()),
+        ),
+        (
+            "requires non-empty unique options",
+            lambda: SettingValueSpec(
+                option_key="k", value_type="select", default="a", options=("a", "a")
+            ),
+        ),
+        (
+            "canonical digit strings",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="select",
+                default=1,
+                options=("01", "2"),
+                store_as_int=True,
+            ),
+        ),
+        (
+            "must be an int present in options",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="select",
+                default=True,
+                options=("0", "1"),
+                store_as_int=True,
+            ),
+        ),
+        (
+            "must be an int present in options",
+            lambda: SettingValueSpec(
+                option_key="k",
+                value_type="select",
+                default=3,
+                options=("0", "1"),
+                store_as_int=True,
+            ),
+        ),
+        (
+            "must be in options",
+            lambda: SettingValueSpec(
+                option_key="k", value_type="select", default="c", options=("a", "b")
+            ),
+        ),
         # Bool / time invariant failures
-        {"option_key": "k", "value_type": "bool", "default": True, "min_value": 0.0},
-        {"option_key": "k", "value_type": "bool", "default": True, "options": ("a",)},
-        {"option_key": "k", "value_type": "bool", "default": 1},
-        {"option_key": "k", "value_type": "time", "default": "25:00"},
-        {"option_key": "k", "value_type": "time", "default": 1200},
+        (
+            "cannot define bounds or select options",
+            lambda: SettingValueSpec(
+                option_key="k", value_type="bool", default=True, min_value=0.0
+            ),
+        ),
+        (
+            "cannot define bounds or select options",
+            lambda: SettingValueSpec(
+                option_key="k", value_type="bool", default=True, options=("a",)
+            ),
+        ),
+        (
+            "requires a bool default",
+            lambda: SettingValueSpec(option_key="k", value_type="bool", default=1),
+        ),
+        (
+            r"must be HH:MM\[:SS\]",
+            lambda: SettingValueSpec(option_key="k", value_type="time", default="25:00"),
+        ),
+        (
+            r"must be HH:MM\[:SS\]",
+            lambda: SettingValueSpec(option_key="k", value_type="time", default=1200),
+        ),
     )
-    for kwargs in invalid_value_specs:
-        with pytest.raises(ValueError):
-            SettingValueSpec(**kwargs)
+    for expected_error, make_spec in invalid_value_specs:
+        with pytest.raises(ValueError, match=expected_error):
+            make_spec()
 
     # SettingDefinition invariant failures
     with pytest.raises(ValueError, match="non-empty"):

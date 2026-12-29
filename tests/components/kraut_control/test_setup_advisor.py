@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import ast
+import json
+import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import cast
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.fan import FanEntityFeature
+from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.advisors.capabilities import (
@@ -20,35 +27,64 @@ from custom_components.kraut_control.advisors.capabilities import (
     TIER_VARIABLE,
 )
 from custom_components.kraut_control.advisors.setup import (
+    ADVISOR_STATUS_BOTTLENECK,
+    ADVISOR_STATUS_NONE,
+    ADVISOR_STATUS_NOT_NEEDED,
+    ADVISOR_STATUS_ROOM_OK,
+    IMPORTANCE_CORE,
+    IMPORTANCE_HIGH,
+    IMPORTANCE_NOT_NEEDED,
+    IMPORTANCE_OPTIONAL,
+    IMPORTANCE_SITUATIONAL,
+    STAGE_FULL,
+    STAGE_MONITORING,
+    STAGE_PRECISION,
+    STAGE_STARTER,
     build_capability_matrix,
     evaluate_setup_advisor,
+    serialize_setup_advisor_reports,
 )
+from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
+from custom_components.kraut_control.advisors.setup.models import HardwareRecommendation
 from custom_components.kraut_control.const import (
+    CONF_AUTO_EXPORT_FORMAT,
+    CONF_AUTO_EXPORT_ON_FINISH,
     CONF_CO2_SENSOR,
     CONF_EC_SENSOR,
+    CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
     CONF_LEAK_SENSOR,
+    CONF_OUTDOOR_HUMIDITY_SENSOR,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
+    CONF_PROPAGATION_DOME_USED,
+    CONF_PUMP_POWER_SENSOR,
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SENSOR_PLACEMENTS,
     CONF_SHADING_COVERS,
+    CONF_TEMP_SENSORS,
     CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_SENSOR,
     CONF_ZONE_NAME,
+    EXPORT_FORMAT_JSON,
+    EXPORT_FORMAT_MARKDOWN,
     IRRIGATION_MODE_INTERVAL,
     IRRIGATION_MODE_MOISTURE_AUTOPILOT,
+    SETUP_ADVISOR_WARMUP_HOURS,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
 from custom_components.kraut_control.engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
@@ -59,12 +95,15 @@ from custom_components.kraut_control.engine import (
     evaluate_tick,
     resolve_effective_targets,
 )
+from custom_components.kraut_control.engine.capacity import lung_room_role_load_key
 from custom_components.kraut_control.engine.models import UnmetDemandCounters
 from custom_components.kraut_control.persistence import StoredGrowboxState
 from custom_components.kraut_control.runs.export import (
     async_build_growbox_export,
+    async_save_export_file,
     format_export_markdown,
 )
+from custom_components.kraut_control.telemetry import read_outdoor_zone
 
 from ._helpers import make_growbox_entry, make_tick
 
@@ -90,8 +129,8 @@ def test_engine_tracks_unmet_demand_hours_and_store_roundtrip() -> None:
     )
     ud = res.counters.unmet_demand
     assert ud.observed_hours == pytest.approx(10.0 / 60.0, abs=1e-3)
-    assert ud.unmet_dehumidify_hours > 0.1
-    assert ud.unmet_cooling_hours > 0.1
+    assert ud.unmet_dehumidify_hours == pytest.approx(10.0 / 60.0, abs=1e-3)
+    assert ud.unmet_cooling_hours == pytest.approx(10.0 / 60.0, abs=1e-3)
     assert ud.unmet_heating_hours == 0.0
 
     # Store roundtrip + missing unmet_demand defaults cleanly
@@ -194,14 +233,14 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
         active_phase=GrowthPhase.SEEDLING,
     )
     codes = {r.code for r in rep_seedling.recommendations}
-    assert {
+    assert codes == {
         "add_leak_sensor",
         "add_dehumidifier",
         "add_dome_or_humidifier",
         "add_heater",
         "upgrade_dimmable_light",
         "add_lung_room_sensors",
-    } <= codes
+    }
 
     # In Early Flower with dimmable LED + on/off exhaust -> recommends EC exhaust & humidifier
     dim_tent = make_growbox_entry(
@@ -312,12 +351,12 @@ def test_capability_matrix_tiers_and_recommendations_across_scenarios(
     )
     assert rep_ok.warmup_complete is True
     assert rep_ok.recommendations == ()
+    assert rep_ok.setup_stage == STAGE_FULL
     eq_caps = {c.key: c for c in rep_ok.capabilities}
     assert eq_caps["light"].tier == TIER_VARIABLE
+    assert eq_caps["exhaust"].tier == TIER_VARIABLE
     assert eq_caps["irrigation"].tier == TIER_VARIABLE
     assert eq_caps["lung_room"].tier == TIER_VARIABLE
-    assert rep_ok.warmup_complete is True
-    assert rep_ok.recommendations == ()
 
 
 async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> None:
@@ -379,7 +418,7 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
     md_ok = format_export_markdown([payload_ok])
     assert "no hardware upgrade needed ✓" in md_ok
 
-    # German locale formats decimals with comma in both warmup note and recommendation rationale
+    # Warmup state exposes fractional observed_hours; German rationale formats decimals with a comma
     rep_de_warm = evaluate_setup_advisor(
         hass,
         entry,
@@ -400,17 +439,13 @@ async def test_export_includes_setup_advisor_section(hass: HomeAssistant) -> Non
 
 async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     hass: HomeAssistant,
-    tmp_path: pytest.TempPathFactory,
+    tmp_path: Path,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify start_new_run with auto-export uses pre-reset unmet_demand for the archived run."""
-    import json
-    from pathlib import Path
-
-    from custom_components.kraut_control.const import (
-        CONF_AUTO_EXPORT_FORMAT,
-        CONF_AUTO_EXPORT_ON_FINISH,
-        EXPORT_FORMAT_JSON,
-    )
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
+    # Pin UTC clock so the post-reset coordinator refresh sees zero elapsed time under CPU load.
+    freezer.move_to(now)
 
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set("sensor.ar_t", "24.0")
@@ -439,7 +474,6 @@ async def test_start_new_run_auto_export_preserves_previous_unmet_demand(
     await hass.async_block_till_done()
 
     coord = entry.runtime_data.coordinator
-    now = datetime(2026, 6, 20, 12, 0, tzinfo=UTC)
     coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=30),
         phase_started_at=now - timedelta(days=10),
@@ -475,13 +509,6 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     tmp_path: Path,
 ) -> None:
     """Verify outdoor weather redaction, unique export filenames, & TRV hvac_modes."""
-    from custom_components.kraut_control.const import (
-        CONF_OUTDOOR_WEATHER_ENTITY,
-        EXPORT_FORMAT_MARKDOWN,
-    )
-    from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.runs.export import async_save_export_file
-
     hass.config.config_dir = str(tmp_path)
 
     # 1) Diagnostics redacts outdoor_weather_entity (location-identifying reference)
@@ -535,7 +562,7 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
     assert caps_fallback["cooling"].tier == TIER_VARIABLE
 
     # 3) Collision-safe same-second export filenames
-    sample_payload: dict[str, Any] = {
+    sample_payload: dict[str, object] = {
         "exported_at": "2026-12-12T12:00:00+00:00",
         "growbox": {
             "name": "Diag Tent",
@@ -582,10 +609,6 @@ async def test_diagnostics_redaction_export_filenames_and_trv_hvac_modes(
 
 def test_setup_advisor_uis_circulation_and_auto_power_details(hass: HomeAssistant) -> None:
     """Verify Setup Advisor detects auto-discovered UIS controller guard and smart-plug power."""
-    from homeassistant.components.sensor import SensorDeviceClass
-    from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import entity_registry as er
-
     ac_entry = MockConfigEntry(domain="ac_infinity", title="AC Infinity")
     ac_entry.add_to_hass(hass)
     dev_reg = dr.async_get(hass)
@@ -674,22 +697,6 @@ def test_setup_advisor_two_axis_tiers_drying_phase_stages_and_72h_coupling(
     hass: HomeAssistant,
 ) -> None:
     """Verify T0-T4 tiers, 10-step UIS classification, drying-tent importance, stages & 72h status."""
-    from custom_components.kraut_control.advisors.setup import (
-        ADVISOR_STATUS_BOTTLENECK,
-        ADVISOR_STATUS_NOT_NEEDED,
-        ADVISOR_STATUS_ROOM_OK,
-        IMPORTANCE_CORE,
-        IMPORTANCE_HIGH,
-        IMPORTANCE_NOT_NEEDED,
-        IMPORTANCE_OPTIONAL,
-        IMPORTANCE_SITUATIONAL,
-        STAGE_FULL,
-        STAGE_MONITORING,
-        STAGE_PRECISION,
-        STAGE_STARTER,
-        serialize_setup_advisor_reports,
-    )
-
     # 10-step AC Infinity UIS number entity (0..10 step 1) -> T3 Stepped; 0..100 -> T4 Variable
     hass.states.async_set("number.uis_exh", "4", {"min": 0, "max": 10, "step": 1})
     hass.states.async_set("number.pwm_led", "80", {"min": 0, "max": 100, "step": 1})
@@ -817,20 +824,6 @@ def test_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     hass: HomeAssistant,
 ) -> None:
     """Verify crash-safe tiers, registry fallback, drying cooling, and hardware completeness."""
-    from homeassistant.components.sensor import SensorDeviceClass
-    from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.advisors.setup import (
-        ADVISOR_STATUS_BOTTLENECK,
-        ADVISOR_STATUS_NONE,
-        ADVISOR_STATUS_ROOM_OK,
-    )
-    from custom_components.kraut_control.const import (
-        CONF_PUMP_POWER_SENSOR,
-        CONF_ROOM_EXTRACT_FAN,
-    )
-
     # Fan with supported_features=None or invalid string & bad number attrs must NOT crash
     hass.states.async_set("fan.none_feats", "on", {"supported_features": None})
     hass.states.async_set("fan.bad_feats", "on", {"supported_features": "invalid"})
@@ -1013,7 +1006,7 @@ def test_setup_advisor_cold_boot_drying_cooling_and_hardware_completeness(
     veg_caps = {c.key: c for c in rep_veg_hot.capabilities}
     assert veg_caps["light"].advisor_status == ADVISOR_STATUS_BOTTLENECK
     assert veg_caps["cooling"].advisor_status == ADVISOR_STATUS_NONE
-    assert veg_caps["lung_room"].advisor_status != ADVISOR_STATUS_ROOM_OK
+    assert veg_caps["lung_room"].advisor_status == ADVISOR_STATUS_NONE
     assert veg_caps["heating"].advisor_status == ADVISOR_STATUS_ROOM_OK
 
     # observed_hours=0 is never warmup_complete (even warmup=0); ratio clamps <= 100%
@@ -1044,8 +1037,6 @@ def test_setup_advisor_detects_saturated_humidifier_and_cooling_capacity_bottlen
     hass: HomeAssistant,
 ) -> None:
     """Verify Setup Advisor flags configured humidifiers/coolers running at capacity."""
-    from custom_components.kraut_control.advisors.setup import ADVISOR_STATUS_BOTTLENECK
-
     hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
     hass.states.async_set("fan.ec_exh", "on", {"supported_features": 1, "percentage": 40})
     hass.states.async_set("humidifier.tent_hum", "on")
@@ -1110,15 +1101,6 @@ async def test_outdoor_humidity_sensor_telemetry_advisor_and_redaction(
     hass: HomeAssistant,
 ) -> None:
     """Verify outdoor_humidity_sensor merging, Setup Advisor KWL hint, and diagnostics redaction."""
-    from custom_components.kraut_control.const import (
-        CONF_OUTDOOR_HUMIDITY_SENSOR,
-        CONF_OUTDOOR_WEATHER_ENTITY,
-        CONF_ROOM_NAME,
-        CONF_ROOM_VENTILATION_ENTITY,
-    )
-    from custom_components.kraut_control.diagnostics import async_get_config_entry_diagnostics
-    from custom_components.kraut_control.telemetry import read_outdoor_zone
-
     hass.states.async_set(
         "sensor.outdoor_t",
         "14.5",
@@ -1278,9 +1260,6 @@ def test_capacity_and_oversizing_setup_advisor_recommendations(
     hass: HomeAssistant,
 ) -> None:
     """Verify Setup Advisor saturation & 7-day oversizing recommendations."""
-    from custom_components.kraut_control.advisors.setup import ADVISOR_STATUS_BOTTLENECK
-    from custom_components.kraut_control.engine import RoleLoadCounters
-
     hass.states.async_set("fan.ec_exh", "on", {"percentage": 60, "supported_features": 1})
     hass.states.async_set("light.dim_led", "on", {"supported_color_modes": ["brightness"]})
     hass.states.async_set("switch.dehum", "on")
@@ -1428,15 +1407,6 @@ def test_setup_advisor_pluralizes_fans_and_irrigation_zones_en_and_de(
     hass: HomeAssistant,
 ) -> None:
     """Setup Advisor renders singular '1 fan'/'1 zone' vs plural '2 fans'/'2 zones' in EN & DE."""
-    from custom_components.kraut_control.const import (
-        CONF_EC_SENSOR,
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_ZONE_NAME,
-        IRRIGATION_MODE_INTERVAL,
-        IRRIGATION_MODE_MOISTURE_AUTOPILOT,
-    )
-
     hass.states.async_set("fan.circ_1", "on", {"supported_features": 1, "percentage": 40})
     hass.states.async_set("fan.circ_2", "on", {"supported_features": 1, "percentage": 40})
 
@@ -1574,12 +1544,6 @@ def test_setup_advisor_pluralizes_fans_and_irrigation_zones_en_and_de(
 
 def test_setup_recommendations_lookup_immutability_exports_and_locale_parity() -> None:
     """Verify recommendation lookup tables are read-only and every code is localized in EN & DE."""
-    import ast
-    import json
-    from typing import cast
-
-    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
-
     assert rec_mod.__all__ == ["evaluate_setup_advisor"]
     assert isinstance(rec_mod._RECOMMENDATION_SUBSYSTEM, MappingProxyType)
     assert isinstance(rec_mod._PRIORITY_ORDER, MappingProxyType)
@@ -1589,6 +1553,7 @@ def test_setup_recommendations_lookup_immutability_exports_and_locale_parity() -
         cast(dict[str, int], rec_mod._PRIORITY_ORDER)["P5"] = 5
 
     # Extract every recommendation code emitted in recommendations.py via AST.
+    assert rec_mod.__file__ is not None
     rec_path = Path(rec_mod.__file__)
     tree = ast.parse(rec_path.read_text(encoding="utf-8"))
     local_str_vars: dict[str, set[str]] = {}
@@ -1653,13 +1618,6 @@ def test_setup_advisor_numeric_guards_overflow_bool_and_lung_room_saturation(
     hass: HomeAssistant,
 ) -> None:
     """Verify NaN/Inf/negative/-0.0/bool/overflow safety across counters, warmup, and oversizing."""
-    import math
-    from typing import cast
-
-    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
-    from custom_components.kraut_control.const import SETUP_ADVISOR_WARMUP_HOURS
-    from custom_components.kraut_control.engine.capacity import lung_room_role_load_key
-
     # Direct helper guards: NaN, ±Inf, negative, -0.0, bool, non-numeric, and huge ints
     for bad in (
         float("nan"),
@@ -1838,13 +1796,6 @@ def test_setup_advisor_sensor_placement_defensive_parsing_and_canopy_probe_check
     hass: HomeAssistant,
 ) -> None:
     """Verify bare-str and malformed sensor lists/placements are handled safely."""
-    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
-    from custom_components.kraut_control.const import (
-        CONF_HUMIDITY_SENSORS,
-        CONF_SENSOR_PLACEMENTS,
-        CONF_TEMP_SENSORS,
-    )
-
     assert rec_mod._extract_sensor_ids(" sensor.t1 ") == ["sensor.t1"]
     assert rec_mod._extract_sensor_ids("   ") == []
     assert rec_mod._extract_sensor_ids([" sensor.t1 ", "", 123, None]) == ["sensor.t1"]
@@ -1933,26 +1884,6 @@ def test_setup_advisor_priority_ordering_dedup_cooling_caps_stages_and_hints(
     hass: HomeAssistant,
 ) -> None:
     """Verify P0-P4 sorting, deduplication, cooling cap paths, stages, stratification, & hints."""
-    from homeassistant.helpers import device_registry as dr
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.advisors.setup import (
-        ADVISOR_STATUS_BOTTLENECK,
-        ADVISOR_STATUS_NONE,
-        STAGE_FULL,
-        STAGE_MONITORING,
-        STAGE_PRECISION,
-        STAGE_STARTER,
-    )
-    from custom_components.kraut_control.advisors.setup import recommendations as rec_mod
-    from custom_components.kraut_control.advisors.setup.models import (
-        HardwareRecommendation,
-    )
-    from custom_components.kraut_control.const import (
-        CONF_PROPAGATION_DOME_USED,
-        CONF_SENSOR_PLACEMENTS,
-    )
-
     # Direct unit test for _finalize_recommendations: stable P0-P4 ordering + duplicate removal
     finalized = rec_mod._finalize_recommendations(
         (

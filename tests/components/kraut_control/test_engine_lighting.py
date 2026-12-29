@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from custom_components.kraut_control.engine import (
+    LIGHT_LEAK_EVENT_CODES,
     ActuatorRole,
     ActuatorStateSnapshot,
     ControllerConfig,
@@ -16,7 +18,9 @@ from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
     LightIntensityMode,
+    LimitInfo,
     LungRoomDemand,
+    LungRoomStatus,
     OperatingMode,
     PersistentCounters,
     PriorityTier,
@@ -38,6 +42,7 @@ from custom_components.kraut_control.engine.photoperiod import (
     compute_next_light_transition_utc,
     evaluate_photoperiod_window,
     integrate_dli_step,
+    resolve_local_cycle_anchors,
 )
 
 from ._helpers import full_actuators, make_tick
@@ -66,9 +71,11 @@ def test_manual_inspection_light_active_single_source_rules() -> None:
 
     assert _active() is True
     assert _active(until=None) is False
+    assert _active(until=now) is False
     assert _active(until=now - timedelta(seconds=1)) is False
     # Curing tents are parked in Standby but still need their inspection light.
     assert _active(mode=OperatingMode.STANDBY) is True
+    assert _active(mode=OperatingMode.MANUAL) is True
     assert _active(mode=OperatingMode.ADVISOR) is False
     # Guarded flowering dark period cancels the timer; unguarded darkness does not.
     assert _active(lit=False, guard=True) is False
@@ -84,17 +91,28 @@ def test_manual_inspection_light_active_single_source_rules() -> None:
 def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
     """Verify overnight wrap, sunrise/sunset dead-zone ramps, thermal cutoff, and dark guards."""
     assert is_time_in_window(time(23, 0), time(22, 0), time(7, 0)) is True
+    assert is_time_in_window(time(22, 0), time(22, 0), time(7, 0)) is True
+    assert is_time_in_window(time(7, 0), time(22, 0), time(7, 0)) is False
     assert is_time_in_window(time(12, 0), time(22, 0), time(7, 0)) is False
+    assert is_time_in_window(time(8, 0), time(8, 0), time(16, 0)) is True
     assert is_time_in_window(time(12, 0), time(8, 0), time(16, 0)) is True
+    assert is_time_in_window(time(16, 0), time(8, 0), time(16, 0)) is False
+    assert is_time_in_window(time(7, 59), time(8, 0), time(16, 0)) is False
     assert is_time_in_window(time(12, 0), time(8, 0), time(8, 0)) is True
 
     # 24/0 and locked-off edge cases
     win_24 = evaluate_photoperiod_window(time(3, 0), lights_on_time=time(6, 0), hours_on=24.0)
     assert win_24.is_lights_on is True
+    assert win_24.minutes_into_period == 1440.0
+    assert win_24.minutes_until_transition == 1440.0
+    assert win_24.in_pre_dark_purge is False
     win_off = evaluate_photoperiod_window(
         time(12, 0), lights_on_time=time(6, 0), hours_on=12.0, lock_light_off=True
     )
     assert win_off.is_lights_on is False
+    assert win_off.minutes_into_period == 1440.0
+    assert win_off.minutes_until_transition == 1440.0
+    assert win_off.in_pre_dark_purge is False
 
     # Sunrise midpoint (10 min into 20-min ramp with min_dim=10% -> 55%)
     win_sunrise = evaluate_photoperiod_window(time(6, 10), lights_on_time=time(6, 0), hours_on=12.0)
@@ -105,6 +123,7 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
     assert dec_sunrise.turn_on is True
     assert dec_sunrise.level_pct == pytest.approx(55.0)
     assert dec_sunrise.reason_key == "sunrise_ramp"
+    assert dec_sunrise.limit == LimitInfo("light_min_dim", 50.0, 55.0)
 
     # Sunset + pre-dark purge (10 min before lights-off at 18:00)
     win_sunset = evaluate_photoperiod_window(
@@ -117,6 +136,7 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
     )
     assert dec_sunset.level_pct == pytest.approx(55.0)
     assert dec_sunset.reason_key == "sunset_ramp"
+    assert dec_sunset.limit == LimitInfo("light_min_dim", 50.0, 55.0)
 
     # Thermal linear dimming at 37 °C (halfway between 31 and 43 °C -> 55%) & P0 shutoff at 43.5 °C
     win_midday = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
@@ -158,7 +178,9 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
         dark_period_light_leak_guard=True,
         tent_door_open=False,
     )
+    assert len(events_on_zero_w) == 1
     assert events_on_zero_w[0].code == "grow_light_no_power"
+    assert events_on_zero_w[0].priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
 
     events_dark_faults = evaluate_light_and_dark_guards(
         scheduled_on=False,
@@ -263,7 +285,7 @@ def test_contact_debounce_window_and_door_delays_and_dark_leak_immediacy() -> No
 
 
 def test_lamp_on_during_guarded_dark_period_raises_light_leak_event() -> None:
-    """B1: an observed-on lamp in a guarded flowering dark period is an engine safety event."""
+    """An observed-on lamp in a guarded flowering dark period raises a safety event."""
     now = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)
     cfg = ControllerConfig(lights_on_time=time(6, 0))
     flower_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
@@ -303,8 +325,9 @@ def test_lamp_on_during_guarded_dark_period_raises_light_leak_event() -> None:
         targets=resolve_effective_targets(GrowthPhase.EARLY_VEG)
     )
     # Lights switch off at 18:00 (12h from 06:00): the tick still seeing the lamp on right after
-    # the boundary must not raise a false alarm, a lamp still on later must.
-    assert "flowering_dark_period_light_on" not in _tick(local=time(18, 1))
+    # the boundary must not raise a false alarm; once the 2-minute grace expires, it must.
+    assert "flowering_dark_period_light_on" not in _tick(local=time(18, 1, 59))
+    assert "flowering_dark_period_light_on" in _tick(local=time(18, 2))
     assert "flowering_dark_period_light_on" in _tick(local=time(18, 10))
 
 
@@ -345,6 +368,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
         ),
     )
     assert dec_hold.level_pct == pytest.approx(40.0)
+    assert dec_hold.ppfd_target_dim_pct == pytest.approx(40.0)
+    assert dec_hold.ppfd_occluded is False
 
     dec_up = evaluate_light_schedule(
         win_mid,
@@ -358,6 +383,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
         ),
     )
     assert 40.0 < dec_up.level_pct <= 42.0
+    assert dec_up.ppfd_target_dim_pct == pytest.approx(dec_up.level_pct)
+    assert dec_up.ppfd_occluded is False
 
     dec_down = evaluate_light_schedule(
         win_mid,
@@ -371,6 +398,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
         ),
     )
     assert 38.0 <= dec_down.level_pct < 40.0
+    assert dec_down.ppfd_target_dim_pct == pytest.approx(dec_down.level_pct)
+    assert dec_down.ppfd_occluded is False
 
     dec_shadow_cap = evaluate_light_schedule(
         win_mid,
@@ -384,6 +413,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
         ),
     )
     assert dec_shadow_cap.level_pct == pytest.approx(60.0)
+    assert dec_shadow_cap.ppfd_target_dim_pct == pytest.approx(60.0)
+    assert dec_shadow_cap.ppfd_occluded is True
 
     dec_frozen = evaluate_light_schedule(
         win_mid,
@@ -398,6 +429,8 @@ def test_grow_light_phase_preset_and_ppfd_target_slew_and_shadow_clamp() -> None
         ),
     )
     assert dec_frozen.level_pct == pytest.approx(35.0)
+    assert dec_frozen.ppfd_target_dim_pct == pytest.approx(35.0)
+    assert dec_frozen.ppfd_occluded is False
 
 
 def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
@@ -501,8 +534,6 @@ def test_circulation_quiet_hours_mold_override_and_inspection_status() -> None:
 
 def test_lung_room_status_enum_branches_in_arbiter() -> None:
     """Exercise all LungRoomStatus enum branches in arbitrate_lung_room."""
-    from custom_components.kraut_control.engine import LungRoomStatus
-
     full_room = SharedLungRoomTargets(
         ventilation_id="fan.rv",
         dehumidifier_id="hum.dehum",
@@ -873,6 +904,9 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
         )
     )
     assert weak_res.counters.ppfd_target_dim_pct == pytest.approx(90.0)
+    assert next(
+        c for c in weak_res.commands if c.role is ActuatorRole.GROW_LIGHT
+    ).level_pct == pytest.approx(90.0)
     assert not any(ev.code == "ppfd_sensor_occluded" for ev in weak_res.safety_events)
 
     occ_res = evaluate_tick(
@@ -891,12 +925,23 @@ def test_ppfd_ceiling_occlusion_shared_power_standby_stability_and_arbiter_setpo
     assert any(ev.code == "ppfd_sensor_occluded" for ev in occ_res.safety_events)
 
     # Overlapping sunrise & sunset ramps on ultra-short custom window pick min(sunrise, sunset)
+    short_win_sunrise = evaluate_photoperiod_window(
+        time(6, 10), lights_on_time=time(6, 0), hours_on=0.5
+    )
+    short_dec_sunrise = evaluate_light_schedule(
+        short_win_sunrise,
+        LightScheduleParams(hours_on=0.5, sunrise_ramp_minutes=25.0, sunset_ramp_minutes=25.0),
+    )
+    assert short_dec_sunrise.reason_key == "sunrise_ramp"
+    assert short_dec_sunrise.level_pct == pytest.approx(46.0)
+
     short_win = evaluate_photoperiod_window(time(6, 20), lights_on_time=time(6, 0), hours_on=0.5)
     short_dec = evaluate_light_schedule(
         short_win,
         LightScheduleParams(hours_on=0.5, sunrise_ramp_minutes=25.0, sunset_ramp_minutes=25.0),
     )
     assert short_dec.reason_key == "sunset_ramp"
+    assert short_dec.level_pct == pytest.approx(46.0)
 
     # 2) Inspection light expiring in dark period & shared power sensor:
     # zero false grow_light_stuck_on, zero false empty_tank, and deduplicated kWh.
@@ -1082,11 +1127,6 @@ def test_inspection_light_never_interrupts_photoperiod_flower_dark_period(
 
 def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> None:
     """Verify advisor power faults, photo_is_lights_on, quiet-hours early returns, and DST."""
-    from zoneinfo import ZoneInfo
-
-    from custom_components.kraut_control.engine import SharedLungRoomTargets
-    from custom_components.kraut_control.engine.photoperiod import compute_next_light_transition_utc
-
     now = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
 
     # 1) Advisor mode skips power-loss watchdog against un-dispatched advisory commands
@@ -1202,9 +1242,6 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
 
 def test_standby_inspection_dark_transition_zero_dim_dli_and_dst_window() -> None:
     """Regression tests for standby inspection, dark transition, zero dim, DLI, and DST edge cases."""
-    import math
-    from zoneinfo import ZoneInfo
-
     flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
     veg = resolve_effective_targets(GrowthPhase.EARLY_VEG)
 
@@ -1457,8 +1494,6 @@ def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass
 
 def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guards() -> None:
     """Scheduler enforces flowering dark guard directly; wattage guards inspect all grow lights."""
-    from custom_components.kraut_control.engine import LIGHT_LEAK_EVENT_CODES
-
     win_dark = evaluate_photoperiod_window(time(22, 0), lights_on_time=time(6, 0), hours_on=12.0)
     win_day = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
 
@@ -1629,10 +1664,6 @@ def test_lighting_module_exports_light_leak_codes_and_guard_helper() -> None:
 
 def test_photoperiod_dst_anchors_naive_inputs_purge_bounds_and_dli_edges() -> None:
     """Verify DST gap/fold anchors, naive UTC normalization, purge sanitization, and DLI edges."""
-    from zoneinfo import ZoneInfo
-
-    from custom_components.kraut_control.engine.photoperiod import resolve_local_cycle_anchors
-
     # 1) Pre-midnight DST spring-forward gap (America/Nuuk 2026-03-28 23:00 -> 2026-03-29 00:00):
     #    at 2026-03-29 00:00-01:00 with lights_on=23:30, yesterday's nonexistent 23:30 springs to
     #    00:30-01:00 (30 min in the future); anchors must preserve anchor_utc <= now_utc < next_on_utc.
@@ -2031,3 +2062,503 @@ def test_light_power_and_dark_guards_fail_closed_and_handle_thermal_transitions(
         )
     )
     assert any(ev.code == "grow_light_stuck_on" for ev in skew_res.safety_events)
+
+
+def test_light_limits_ramp_near_ceiling_ppfd_bounds_and_occlusion_threshold() -> None:
+    """Verify light LimitInfo branches across ramps, PPFD bounds, manual mode, and occlusion."""
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+    band = seedling.target_ppfd_umol
+    assert band is not None
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
+
+    # 1) Ramp near top (delta 0.5% < DEFAULT_LIMIT_MIN_DELTA_PCT=1.0%) emits no limit badge.
+    win_late_sunrise = evaluate_photoperiod_window(
+        time(6, 19), lights_on_time=time(6, 0), hours_on=18.0
+    )
+    dec_near_top = evaluate_light_schedule(
+        win_late_sunrise,
+        LightScheduleParams(hours_on=18.0, min_dim_percent=10.0, sunrise_ramp_minutes=20.0),
+    )
+    assert dec_near_top.level_pct == pytest.approx(95.5)
+    assert dec_near_top.reason_key == "sunrise_ramp"
+    assert dec_near_top.limit is None
+    assert dec_near_top.ppfd_out_of_band is False
+
+    # 2) PPFD_TARGET clamped at min_dim with excess PPFD reports light_min_dim & out-of-band.
+    dec_ppfd_min = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            min_dim_percent=15.0,
+            measured_ppfd_umol=band.high + 100.0,
+            target_ppfd_band=band,
+            current_light_pct=15.0,
+            ppfd_target_dim_pct=15.0,
+        ),
+    )
+    assert dec_ppfd_min.level_pct == pytest.approx(15.0)
+    assert dec_ppfd_min.limit == LimitInfo("light_min_dim", 0.0, 15.0)
+    assert dec_ppfd_min.ppfd_out_of_band is True
+
+    # 3) PPFD_TARGET clamped at max_dim < 100% with low PPFD reports light_max & out-of-band.
+    dec_ppfd_max = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            max_dim_percent=85.0,
+            measured_ppfd_umol=band.low - 100.0,
+            target_ppfd_band=band,
+            current_light_pct=85.0,
+            ppfd_target_dim_pct=85.0,
+        ),
+    )
+    assert dec_ppfd_max.level_pct == pytest.approx(85.0)
+    assert dec_ppfd_max.limit == LimitInfo("light_max", 100.0, 85.0)
+    assert dec_ppfd_max.ppfd_out_of_band is True
+
+    # 4) MANUAL_PERCENT reports light_max when low PPFD hits max_dim, never light_min_dim.
+    dec_manual_min = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.MANUAL_PERCENT,
+            min_dim_percent=15.0,
+            max_dim_percent=15.0,
+            measured_ppfd_umol=band.high + 100.0,
+            target_ppfd_band=band,
+        ),
+    )
+    assert dec_manual_min.limit is None
+    assert dec_manual_min.ppfd_out_of_band is False
+
+    dec_manual_max = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.MANUAL_PERCENT,
+            max_dim_percent=85.0,
+            measured_ppfd_umol=band.low - 100.0,
+            target_ppfd_band=band,
+        ),
+    )
+    assert dec_manual_max.limit == LimitInfo("light_max", 100.0, 85.0)
+    assert dec_manual_max.ppfd_out_of_band is True
+
+    # 5) Negative PPFD freezes loop without raising occlusion; 10.1 µmol/m²/s clears occlusion.
+    dec_neg_ppfd = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            measured_ppfd_umol=-5.0,
+            target_ppfd_band=band,
+            current_light_pct=50.0,
+            ppfd_target_dim_pct=50.0,
+        ),
+    )
+    assert dec_neg_ppfd.level_pct == pytest.approx(50.0)
+    assert dec_neg_ppfd.ppfd_occluded is False
+    assert dec_neg_ppfd.limit is None
+
+    dec_above_occ = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            measured_ppfd_umol=10.1,
+            target_ppfd_band=band,
+            current_light_pct=50.0,
+            ppfd_target_dim_pct=50.0,
+        ),
+    )
+    assert dec_above_occ.ppfd_occluded is False
+    assert dec_above_occ.level_pct > 50.0
+
+
+def test_missing_temp_derating_preserves_lower_levels_and_freezes_ppfd_loop() -> None:
+    """Missing-temp derating never lifts lower levels and freezes PPFD windup while blind."""
+    seedling = resolve_effective_targets(GrowthPhase.SEEDLING)
+    band = seedling.target_ppfd_umol
+    assert band is not None
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=18.0)
+
+    # 1) PHASE_PRESET below cap (35% < 70%) keeps 35% at P3 while flagging derating active.
+    dec_preset = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            intensity_mode=LightIntensityMode.PHASE_PRESET,
+            phase_default_pct=35.0,
+            missing_temp_light_cap_pct=70.0,
+        ),
+    )
+    assert dec_preset.turn_on is True
+    assert dec_preset.level_pct == pytest.approx(35.0)
+    assert dec_preset.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dec_preset.reason_key == "phase_light_preset"
+    assert dec_preset.missing_temp_derating_active is True
+
+    # 2) Sunrise ramp below cap (28% < 70%) stays on ramp at P3 and never jumps to 70%.
+    win_early = evaluate_photoperiod_window(time(6, 4), lights_on_time=time(6, 0), hours_on=18.0)
+    dec_ramp = evaluate_light_schedule(
+        win_early,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            min_dim_percent=10.0,
+            sunrise_ramp_minutes=20.0,
+            missing_temp_light_cap_pct=70.0,
+        ),
+    )
+    assert dec_ramp.level_pct == pytest.approx(28.0)
+    assert dec_ramp.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dec_ramp.reason_key == "sunrise_ramp"
+    assert dec_ramp.missing_temp_derating_active is True
+
+    # 3) PPFD_TARGET freezes ppfd_target_dim_pct both above and below missing_temp_light_cap_pct.
+    dec_ppfd_capped = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            measured_ppfd_umol=50.0,
+            target_ppfd_band=band,
+            current_light_pct=80.0,
+            ppfd_target_dim_pct=80.0,
+            missing_temp_light_cap_pct=70.0,
+        ),
+    )
+    assert dec_ppfd_capped.level_pct == pytest.approx(70.0)
+    assert dec_ppfd_capped.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dec_ppfd_capped.reason_key == "missing_temp_light_derating"
+    assert dec_ppfd_capped.missing_temp_derating_active is True
+    assert dec_ppfd_capped.ppfd_target_dim_pct == pytest.approx(80.0)
+
+    dec_ppfd_under = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=18.0,
+            canopy_temp_c=None,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            measured_ppfd_umol=50.0,
+            target_ppfd_band=band,
+            current_light_pct=50.0,
+            ppfd_target_dim_pct=50.0,
+            missing_temp_light_cap_pct=70.0,
+        ),
+    )
+    assert dec_ppfd_under.level_pct == pytest.approx(50.0)
+    assert dec_ppfd_under.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dec_ppfd_under.reason_key == "ppfd_closed_loop"
+    assert dec_ppfd_under.missing_temp_derating_active is True
+    assert dec_ppfd_under.ppfd_target_dim_pct == pytest.approx(50.0)
+
+
+def test_thermal_shutoff_hysteresis_and_ppfd_target_dark_vs_lock_persistence() -> None:
+    """Verify P0 thermal hysteresis boundaries and PPFD target persistence across dark vs lock."""
+    win_mid = evaluate_photoperiod_window(time(12, 0), lights_on_time=time(6, 0), hours_on=12.0)
+    win_dark = evaluate_photoperiod_window(time(22, 0), lights_on_time=time(6, 0), hours_on=12.0)
+
+    # Unlatched at 42.9 °C dims (P1); at 43.0 °C trips P0 shutoff.
+    dec_pre_trip = evaluate_light_schedule(
+        win_mid, LightScheduleParams(hours_on=12.0, canopy_temp_c=42.9)
+    )
+    assert dec_pre_trip.turn_on is True
+    assert dec_pre_trip.thermal_dimming_active is True
+    assert dec_pre_trip.thermal_shutoff_active is False
+
+    dec_trip = evaluate_light_schedule(
+        win_mid, LightScheduleParams(hours_on=12.0, canopy_temp_c=43.0)
+    )
+    assert dec_trip.turn_on is False
+    assert dec_trip.thermal_shutoff_active is True
+    assert dec_trip.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+
+    # Latched stays cut off at 41.5 °C and exact 40.0 °C recovery threshold (preserving PPFD target).
+    for latched_temp in (41.5, 40.0):
+        dec_latched = evaluate_light_schedule(
+            win_mid,
+            LightScheduleParams(
+                hours_on=12.0,
+                canopy_temp_c=latched_temp,
+                thermal_shutoff_latched=True,
+                intensity_mode=LightIntensityMode.PPFD_TARGET,
+                ppfd_target_dim_pct=62.5,
+            ),
+        )
+        assert dec_latched.turn_on is False
+        assert dec_latched.thermal_shutoff_active is True
+        assert dec_latched.ppfd_target_dim_pct == pytest.approx(62.5)
+
+    # Strictly below 40.0 °C (39.9 °C) clears P0 latch and resumes under P1 thermal dimming.
+    dec_cleared = evaluate_light_schedule(
+        win_mid,
+        LightScheduleParams(
+            hours_on=12.0,
+            canopy_temp_c=39.9,
+            thermal_shutoff_latched=True,
+        ),
+    )
+    assert dec_cleared.turn_on is True
+    assert dec_cleared.thermal_shutoff_active is False
+    assert dec_cleared.thermal_dimming_active is True
+    assert dec_cleared.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+
+    # Normal dark period preserves learned PPFD target; drying/curing lock clears it.
+    dec_night = evaluate_light_schedule(
+        win_dark,
+        LightScheduleParams(
+            hours_on=12.0,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            ppfd_target_dim_pct=62.5,
+        ),
+    )
+    assert dec_night.turn_on is False
+    assert dec_night.priority is PriorityTier.P3_AGRONOMIC_TARGET
+    assert dec_night.reason_key == "dark_period"
+    assert dec_night.ppfd_target_dim_pct == pytest.approx(62.5)
+
+    dec_locked = evaluate_light_schedule(
+        win_dark,
+        LightScheduleParams(
+            hours_on=12.0,
+            lock_light_off=True,
+            intensity_mode=LightIntensityMode.PPFD_TARGET,
+            ppfd_target_dim_pct=62.5,
+        ),
+    )
+    assert dec_locked.turn_on is False
+    assert dec_locked.priority is PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert dec_locked.reason_key == "drying_light_locked"
+    assert dec_locked.ppfd_target_dim_pct is None
+
+
+def test_dimmed_wattage_fault_scaling_and_power_guard_settle_and_hold_rules() -> None:
+    """Verify dimmed wattage scaling, exact power thresholds, settle delay, and held-light skips."""
+    # 1) Dimmed wattage floor scales proportionally down to 1.5 W to prevent false ramp alarms.
+    assert (
+        evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=1.5,
+            target_level_pct=10.0,
+            lamp_fault_min_watts=5.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+        == ()
+    )
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=1.4,
+            target_level_pct=10.0,
+            lamp_fault_min_watts=5.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+    ] == ["grow_light_no_power"]
+
+    assert (
+        evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=2.5,
+            target_level_pct=50.0,
+            lamp_fault_min_watts=5.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+        == ()
+    )
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=2.4,
+            target_level_pct=50.0,
+            lamp_fault_min_watts=5.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+    ] == ["grow_light_no_power"]
+
+    # Exact ghost-power boundary (3.0 W ok, 3.1 W stuck-on); shared sensor suppresses stuck-on
+    # at night yet still catches zero wattage when scheduled ON.
+    assert (
+        evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=3.0,
+            ghost_power_max_watts=3.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+        == ()
+    )
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=3.1,
+            ghost_power_max_watts=3.0,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+    ] == ["grow_light_stuck_on"]
+    assert [
+        ev.code
+        for ev in evaluate_light_and_dark_guards(
+            scheduled_on=True,
+            observed_power_w=0.0,
+            power_sensor_shared=True,
+            dark_period_light_leak_guard=False,
+            tent_door_open=False,
+        )
+    ] == ["grow_light_no_power"]
+
+    # 2) Dark-period guard boundaries: 1.999m quiet, 2.0m & None alert, maintenance suppresses both.
+    assert (
+        evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=None,
+            dark_period_light_leak_guard=True,
+            tent_door_open=False,
+            in_dark_period=True,
+            observed_light_on=True,
+            minutes_into_period=1.999,
+        )
+        == ()
+    )
+    for mins in (2.0, None):
+        assert [
+            ev.code
+            for ev in evaluate_light_and_dark_guards(
+                scheduled_on=False,
+                observed_power_w=None,
+                dark_period_light_leak_guard=True,
+                tent_door_open=False,
+                in_dark_period=True,
+                observed_light_on=True,
+                minutes_into_period=mins,
+            )
+        ] == ["flowering_dark_period_light_on"]
+    assert (
+        evaluate_light_and_dark_guards(
+            scheduled_on=False,
+            observed_power_w=None,
+            dark_period_light_leak_guard=True,
+            tent_door_open=True,
+            maintenance_pause_active=True,
+            in_dark_period=True,
+            observed_light_on=True,
+            minutes_into_period=10.0,
+        )
+        == ()
+    )
+
+    # 3) Settle delay (120s) and held-actuator exclusions in multi-lamp growbox ticks.
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    flower = resolve_effective_targets(GrowthPhase.EARLY_FLOWER, genetics=GeneticsType.PHOTOPERIOD)
+
+    settling_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(seconds=60),
+                ),
+            ),
+        )
+    )
+    assert not any(ev.code == "grow_light_no_power" for ev in settling_res.safety_events)
+
+    settled_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.led",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(seconds=120),
+                ),
+            ),
+        )
+    )
+    assert any(ev.code == "grow_light_no_power" for ev in settled_res.safety_events)
+
+    held_suppressed_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.held",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                    manual_hold_until=now + timedelta(minutes=15),
+                ),
+                ActuatorStateSnapshot(
+                    "light.healthy",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=240.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+        )
+    )
+    assert not any(ev.code == "grow_light_no_power" for ev in held_suppressed_res.safety_events)
+
+    held_does_not_mask_sibling_res = evaluate_tick(
+        make_tick(
+            now,
+            targets=flower,
+            temp_c=24.0,
+            rh_pct=50.0,
+            actuators=(
+                ActuatorStateSnapshot(
+                    "light.held",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                    manual_hold_until=now + timedelta(minutes=15),
+                ),
+                ActuatorStateSnapshot(
+                    "light.burnt",
+                    ActuatorRole.GROW_LIGHT,
+                    True,
+                    100.0,
+                    power_w=0.0,
+                    last_changed_at=now - timedelta(minutes=10),
+                ),
+            ),
+        )
+    )
+    assert any(
+        ev.code == "grow_light_no_power" for ev in held_does_not_mask_sibling_res.safety_events
+    )

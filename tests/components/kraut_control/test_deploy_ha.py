@@ -6,6 +6,8 @@ import hashlib
 import http.client
 import io
 import json
+import os
+import runpy
 import shlex
 import ssl
 import stat
@@ -23,6 +25,33 @@ import pytest
 
 from tools import deploy_ha
 from tools._ha_deploy import archives, cli, config, ha_api, models, sources, transports
+
+_DEPLOY_ENV_VARS = (
+    "DEPLOY_TRANSPORT",
+    "HA_HOST",
+    "HA_PORT",
+    "HA_SCHEME",
+    "HA_URL",
+    "HA_TOKEN",
+    "HA_VERIFY_TLS",
+    "HA_CA_BUNDLE",
+    "HA_CONFIG_DIR",
+    "SSH_HOST",
+    "SSH_PORT",
+    "SSH_USER",
+    "SSH_KEY_PATH",
+    "SSH_PASSWORD",
+    "SSH_STRICT_HOST_KEY_CHECKING",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_deploy_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clear deployment-related environment variables so tests do not depend on host shell state."""
+    for var in _DEPLOY_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
 
 
 def _make_integration_tree(
@@ -61,6 +90,26 @@ def _make_blueprints_tree(root: Path, *, version: str = "0.14.0") -> Path:
     return bp_dir
 
 
+def _make_spec(
+    repo_root: Path,
+    *,
+    blueprints_relpath: str | None = "blueprints/automation/kraut_control",
+    bundle_check_cmd: tuple[str, ...] = (),
+    frontend_build_cmd: tuple[str, ...] = (),
+) -> models.DeploySpec:
+    return models.DeploySpec(
+        domain="kraut_control",
+        display_name="KrautControl",
+        github_repo="manndreas/kraut-control",
+        release_asset_prefix="kraut-control",
+        source_relpath="custom_components/kraut_control",
+        blueprints_relpath=blueprints_relpath,
+        bundle_check_cmd=bundle_check_cmd,
+        frontend_build_cmd=frontend_build_cmd,
+        repo_root=repo_root,
+    )
+
+
 def _build_release_zip(
     zip_path: Path,
     *,
@@ -83,15 +132,21 @@ def _build_release_zip(
     return zip_path
 
 
+def _make_http_error(url: str, code: int, msg: str, body: bytes = b"") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(url, code, msg, http.client.HTTPMessage(), io.BytesIO(body))
+
+
 class _FakeHttpResponse:
-    """Minimal context-manager HTTP response double for HaApiClient tests."""
+    """Minimal context-manager HTTP response double for urllib opener tests."""
 
-    def __init__(self, status: int, text: str) -> None:
+    def __init__(self, status: int, body: str | bytes) -> None:
         self.status = status
-        self._text = text
+        self._body = body.encode("utf-8") if isinstance(body, str) else body
 
-    def read(self, _size: int = -1) -> bytes:
-        return self._text.encode("utf-8")
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._body
+        return self._body[:size]
 
     def __enter__(self) -> _FakeHttpResponse:
         return self
@@ -100,8 +155,44 @@ class _FakeHttpResponse:
         return None
 
 
+class TestModelsAndSpec:
+    """Tests for DeploySpec validation and shared model helpers."""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"domain": "bad-domain"}, "Invalid integration domain"),
+            ({"github_repo": "not-a-repo"}, "Invalid github_repo"),
+            ({"release_asset_prefix": "bad prefix!"}, "Invalid release_asset_prefix"),
+            ({"source_relpath": ""}, "Invalid source_relpath"),
+            ({"source_relpath": "/abs/path"}, "Invalid source_relpath"),
+            ({"source_relpath": "../escape"}, "Invalid source_relpath"),
+            ({"blueprints_relpath": "../escape"}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "other/path"}, "Invalid blueprints_relpath"),
+        ],
+    )
+    def test_deploy_spec_rejects_invalid_fields(self, kwargs: dict[str, Any], match: str) -> None:
+        base: dict[str, Any] = {
+            "domain": "kraut_control",
+            "display_name": "KrautControl",
+            "github_repo": "manndreas/kraut-control",
+            "release_asset_prefix": "kraut-control",
+            "source_relpath": "custom_components/kraut_control",
+        }
+        base.update(kwargs)
+        with pytest.raises(models.DeployConfigError, match=match):
+            models.DeploySpec(**base)
+
+    def test_deploy_spec_paths_and_file_diff(self, tmp_path: Path) -> None:
+        spec = _make_spec(tmp_path)
+        assert spec.backup_dir == tmp_path / "tmp" / "ha-backups"
+        assert spec.release_cache_dir == tmp_path / "tmp" / "ha-releases"
+        assert not models.FileDiff((), (), ()).has_changes
+        assert models.FileDiff(("a.py",), (), ()).has_changes
+
+
 class TestEnvAndConfig:
-    """Tests for .env parsing and deployment config validation."""
+    """Tests for .env parsing, deployment config validation, and version comparison."""
 
     def test_parse_env_text_handles_quotes_escapes_comments_bom_and_export(self) -> None:
         raw = (
@@ -138,7 +229,7 @@ class TestEnvAndConfig:
         with pytest.raises(models.DeployConfigError, match=match):
             config.parse_env_text(bad_env)
 
-    def test_load_env_values_prefers_file_over_shell_fallback(self, tmp_path: Path) -> None:
+    def test_load_env_values_file_precedence_and_missing_handling(self, tmp_path: Path) -> None:
         env_file = tmp_path / ".env"
         env_file.write_text("SSH_HOST=from-file.local\nHA_TOKEN=\n", encoding="utf-8")
         values = config.load_env_values(
@@ -154,7 +245,13 @@ class TestEnvAndConfig:
         assert values["HA_TOKEN"] == ""
         assert values["SSH_USER"] == "from-shell"
 
-    def test_load_env_values_missing_explicit_file_raises(self, tmp_path: Path) -> None:
+        fallback_only = config.load_env_values(
+            tmp_path / "absent.env",
+            explicit_env_file=False,
+            fallback_environ={"SSH_HOST": "env-only.local"},
+        )
+        assert fallback_only == {"SSH_HOST": "env-only.local"}
+
         with pytest.raises(models.DeployConfigError, match="does not exist"):
             config.load_env_values(tmp_path / "missing.env", explicit_env_file=True)
 
@@ -174,6 +271,7 @@ class TestEnvAndConfig:
                 "HA_HOST": "ha.example.local",
                 "HA_PORT": "8123",
                 "HA_TOKEN": "eyJ0eXAiOiJKV1Qi.abc_123-xyz",
+                "HA_VERIFY_TLS": "yes",
                 "HA_CA_BUNDLE": "~/ca.pem",
                 "SSH_HOST": "192.168.1.50",
                 "SSH_PORT": "2222",
@@ -192,8 +290,10 @@ class TestEnvAndConfig:
         assert cfg.ha_api.verify_tls is True
         assert cfg.ha_api.ca_bundle == str(ca_file)
 
-    def test_build_deploy_config_supports_ha_url_and_ssh_host_fallback(self) -> None:
-        cfg = config.build_deploy_config(
+    def test_build_deploy_config_supports_ha_url_ipv6_and_local_transport(
+        self, tmp_path: Path
+    ) -> None:
+        cfg_url = config.build_deploy_config(
             {
                 "HA_HOST": "homeassistant.local",
                 "HA_URL": "http://192.168.1.20:8123",
@@ -201,22 +301,58 @@ class TestEnvAndConfig:
                 "HA_VERIFY_TLS": "false",
             }
         )
-        assert cfg.ssh is not None
-        assert cfg.ssh.host == "homeassistant.local"
-        assert cfg.ha_api is not None
-        assert cfg.ha_api.origin == "http://192.168.1.20:8123"
-        assert cfg.ha_api.verify_tls is False
+        assert cfg_url.ssh is not None
+        assert cfg_url.ssh.host == "homeassistant.local"
+        assert cfg_url.ha_api is not None
+        assert cfg_url.ha_api.origin == "http://192.168.1.20:8123"
+        assert cfg_url.ha_api.verify_tls is False
+
+        cfg_ipv6_url = config.build_deploy_config(
+            {
+                "SSH_HOST": "[fd00::1]",
+                "HA_URL": "https://[fd00::2]",
+                "HA_TOKEN": "tok_ipv6",
+            }
+        )
+        assert cfg_ipv6_url.ssh is not None
+        assert cfg_ipv6_url.ssh.host == "fd00::1"
+        assert cfg_ipv6_url.ha_api is not None
+        assert cfg_ipv6_url.ha_api.origin == "https://[fd00::2]"
+
+        cfg_ipv6_host = config.build_deploy_config(
+            {
+                "HA_HOST": "fd00::3",
+                "HA_TOKEN": "tok_ipv6",
+            }
+        )
+        assert cfg_ipv6_host.ha_api is not None
+        assert cfg_ipv6_host.ha_api.origin == "https://[fd00::3]:8123"
+
+        cfg_local = config.build_deploy_config(
+            {"DEPLOY_TRANSPORT": "local", "HA_CONFIG_DIR": str(tmp_path)}
+        )
+        assert cfg_local.transport == "local"
+        assert cfg_local.ssh is None
+        assert cfg_local.config_dir == str(tmp_path)
 
     @pytest.mark.parametrize(
         ("env", "match"),
         [
             ({"DEPLOY_TRANSPORT": "ftp"}, "DEPLOY_TRANSPORT"),
             ({"DEPLOY_TRANSPORT": "local"}, "HA_CONFIG_DIR"),
+            ({"SSH_HOST": ""}, "Set SSH_HOST"),
             ({"SSH_HOST": "ha.local", "HA_CONFIG_DIR": "relative/path"}, "absolute POSIX"),
             ({"SSH_HOST": "ha.local", "SSH_USER": "-oProxyCommand=id"}, "SSH_USER"),
             ({"SSH_HOST": "ha.local", "SSH_STRICT_HOST_KEY_CHECKING": "no"}, "not permitted"),
             ({"SSH_HOST": "ha.local", "SSH_PORT": "99999"}, "1 to 65535"),
+            ({"SSH_HOST": "ha.local", "SSH_PORT": "abc"}, "1 to 65535"),
+            ({"SSH_HOST": "ha.local", "SSH_PORT": "0"}, "1 to 65535"),
+            ({"SSH_HOST": "ha.local", "SSH_KEY_PATH": "/nonexistent/key"}, "SSH_KEY_PATH"),
             ({"SSH_HOST": "ha.local", "HA_TOKEN": "bad token!"}, "HA_TOKEN"),
+            (
+                {"SSH_HOST": "ha.local", "HA_URL": "ftp://ha.local", "HA_TOKEN": "tok"},
+                "plain http:// or https://",
+            ),
             (
                 {"SSH_HOST": "ha.local", "HA_URL": "https://user:pw@ha.local", "HA_TOKEN": "tok"},
                 "credentials",
@@ -236,6 +372,9 @@ class TestEnvAndConfig:
             ({"SSH_HOST": "192.168.1.50:2222"}, "without port"),
             ({"SSH_HOST": ":::"}, "without port"),
             ({"SSH_HOST": "[fd00::1"}, "valid hostname"),
+            ({"SSH_HOST": "[ha.local]"}, "valid hostname"),
+            ({"SSH_HOST": "999.999.999.999"}, "valid hostname"),
+            ({"SSH_HOST": "-bad.local"}, "valid hostname"),
             ({"SSH_HOST": "ha.local", "HA_TOKEN": "tok"}, "HA_URL or HA_HOST"),
             (
                 {
@@ -255,6 +394,15 @@ class TestEnvAndConfig:
                 },
                 "Invalid boolean",
             ),
+            (
+                {
+                    "SSH_HOST": "ha.local",
+                    "HA_HOST": "ha.local",
+                    "HA_TOKEN": "tok",
+                    "HA_CA_BUNDLE": "/nonexistent/ca.pem",
+                },
+                "HA_CA_BUNDLE",
+            ),
         ],
     )
     def test_build_deploy_config_rejects_invalid_values(
@@ -263,11 +411,7 @@ class TestEnvAndConfig:
         with pytest.raises(models.DeployConfigError, match=match):
             config.build_deploy_config(env)
 
-
-class TestVersioningAndArchives:
-    """Tests for version comparison, packaging filters, and archive extraction safety."""
-
-    def test_compare_versions_handles_semver_prereleases_and_ha_betas(self, tmp_path: Path) -> None:
+    def test_compare_versions_handles_semver_prereleases_ha_betas_and_fallback(self) -> None:
         assert config.compare_versions("0.14.0", "0.13.0") == 1
         assert config.compare_versions("0.14.0", "0.15.0") == -1
         assert config.compare_versions("0.15.0", "0.15.0-rc.1") == 1
@@ -277,43 +421,27 @@ class TestVersioningAndArchives:
         assert config.compare_versions("2026.12.10b0", "2026.12.3") == 1
         assert config.compare_versions("0.14.0", "0.14.0") == 0
 
-        src_dir = _make_integration_tree(tmp_path / "src", version="0.14.0")
-        files = archives.collect_directory_hashes(src_dir)
-        payload = models.SourcePayload(
-            source_kind="release",
-            source_label="GitHub Release v0.14.0",
-            version="0.14.0",
-            domain="kraut_control",
-            root_dir=src_dir,
-            files=files,
-        )
-        diff_changed = models.FileDiff(added=(), modified=("__init__.py",), removed=())
-        diff_same = models.FileDiff(added=(), modified=(), removed=())
+        # Non-SemVer strings fall back to deterministic lexicographical comparison.
+        assert config.compare_versions("alpha", "alpha") == 0
+        assert config.compare_versions("alpha", "beta") == -1
+        assert config.compare_versions("beta", "alpha") == 1
+        with pytest.raises(models.DeployConfigError, match="Unrecognized version"):
+            config.parse_semver("not-semver")
 
-        assert (
-            cli.classify_action(payload, models.RemoteState(False, None, {}), diff_changed)
-            == "INSTALL"
-        )
-        assert (
-            cli.classify_action(payload, models.RemoteState(True, "0.14.0", files), diff_same)
-            == "UP-TO-DATE"
-        )
-        assert (
-            cli.classify_action(payload, models.RemoteState(True, "0.13.0", {}), diff_changed)
-            == "UPDATE"
-        )
-        assert (
-            cli.classify_action(payload, models.RemoteState(True, "0.15.0", {}), diff_changed)
-            == "DOWNGRADE"
-        )
-        assert (
-            cli.classify_action(payload, models.RemoteState(True, "0.14.0", {}), diff_changed)
-            == "SYNC"
-        )
 
-    def test_collect_directory_hashes_excludes_noise_and_rejects_symlinks(
+class TestArchives:
+    """Tests for directory hashing, manifest/hacs readers, packaging, and safe archive extraction."""
+
+    def test_collect_directory_hashes_filters_noise_handles_symlinks_and_non_regular_files(
         self, tmp_path: Path
     ) -> None:
+        assert archives._is_excluded_path(Path("pkg/__pycache__/mod.py")) is True
+        assert archives._is_excluded_path(Path("._appledouble")) is True
+        assert archives._is_excluded_path(Path("mod.pyo")) is True
+
+        with pytest.raises(models.DeployConfigError, match="does not exist"):
+            archives.collect_directory_hashes(tmp_path / "missing")
+
         src = _make_integration_tree(
             tmp_path / "src",
             extra_files={
@@ -321,6 +449,7 @@ class TestVersioningAndArchives:
                 "stale.pyc": "pyc",
                 ".DS_Store": "macos",
                 "Thumbs.db": "win",
+                "._resource": "appledouble",
             },
         )
         hashes = archives.collect_directory_hashes(src)
@@ -328,14 +457,87 @@ class TestVersioningAndArchives:
         assert not any("__pycache__" in k or k.endswith(".pyc") for k in hashes)
         assert ".DS_Store" not in hashes
         assert "Thumbs.db" not in hashes
+        assert "._resource" not in hashes
 
-        (src / "evil_link").symlink_to(src / "manifest.json")
+        # Symlinked root is rejected by default.
+        sym_root = tmp_path / "sym_root"
+        sym_root.symlink_to(src)
+        with pytest.raises(models.DeployConfigError, match="Symbolic link"):
+            archives.collect_directory_hashes(sym_root)
+
+        # Symlinked file inside source: rejected by default, recorded as 'symlink' when allowed.
+        file_link = src / "evil_link"
+        file_link.symlink_to(src / "manifest.json")
         with pytest.raises(models.DeployConfigError, match="Symbolic link"):
             archives.collect_directory_hashes(src)
+        allowed = archives.collect_directory_hashes(src, allow_symlinks=True)
+        assert allowed["evil_link"] == "symlink"
+        file_link.unlink()
 
-    def test_safe_extract_zip_blocks_traversal_symlinks_special_modes_and_bombs(
-        self, tmp_path: Path
-    ) -> None:
+        # Symlinked directory inside source: rejected by default, skipped when allowed.
+        other_dir = tmp_path / "other_dir"
+        other_dir.mkdir()
+        dir_link = src / "link_dir"
+        dir_link.symlink_to(other_dir)
+        with pytest.raises(models.DeployConfigError, match="Symbolic link"):
+            archives.collect_directory_hashes(src)
+        assert "link_dir" not in archives.collect_directory_hashes(src, allow_symlinks=True)
+        dir_link.unlink()
+
+        # Non-regular file (FIFO) on POSIX: rejected by default, skipped when allowed.
+        fifo_path = src / "named_pipe"
+        os.mkfifo(fifo_path)
+        with pytest.raises(models.DeployConfigError, match="Unsupported non-regular file"):
+            archives.collect_directory_hashes(src)
+        assert "named_pipe" not in archives.collect_directory_hashes(src, allow_symlinks=True)
+        fifo_path.unlink()
+
+    def test_read_manifest_and_min_ha_version_edge_cases(self, tmp_path: Path) -> None:
+        empty_dir = tmp_path / "empty"
+        empty_dir.mkdir()
+        with pytest.raises(models.DeployConfigError, match="Missing manifest.json"):
+            archives.read_manifest(empty_dir)
+
+        (empty_dir / "manifest.json").write_text("{bad json", encoding="utf-8")
+        with pytest.raises(models.DeployConfigError, match="Invalid JSON"):
+            archives.read_manifest(empty_dir)
+
+        (empty_dir / "manifest.json").write_text("[]", encoding="utf-8")
+        with pytest.raises(models.DeployConfigError, match="Expected JSON object"):
+            archives.read_manifest(empty_dir)
+
+        assert archives.read_min_ha_version(empty_dir) is None
+        (empty_dir / "hacs.json").write_text("{invalid", encoding="utf-8")
+        assert archives.read_min_ha_version(empty_dir) is None
+        (empty_dir / "hacs.json").write_text(json.dumps({"homeassistant": "  "}), encoding="utf-8")
+        assert archives.read_min_ha_version(empty_dir) is None
+        (empty_dir / "hacs.json").write_text(
+            json.dumps({"homeassistant": "2026.12.3"}), encoding="utf-8"
+        )
+        assert archives.read_min_ha_version(empty_dir) == "2026.12.3"
+
+    def test_safe_extract_zip_valid_and_security_rejections(self, tmp_path: Path) -> None:
+        valid_zip = tmp_path / "valid.zip"
+        with zipfile.ZipFile(valid_zip, "w") as zf:
+            zf.writestr("./", "")
+            zf.writestr("subdir/", "")
+            zf.writestr("subdir/hello.txt", "world")
+        out_ok = tmp_path / "out_ok"
+        archives.safe_extract_zip(valid_zip, out_ok)
+        assert (out_ok / "subdir" / "hello.txt").read_text(encoding="utf-8") == "world"
+
+        abs_zip = tmp_path / "abs.zip"
+        with zipfile.ZipFile(abs_zip, "w") as zf:
+            zf.writestr("/etc/passwd", "nope")
+        with pytest.raises(models.DeployRuntimeError, match="absolute path"):
+            archives.safe_extract_zip(abs_zip, tmp_path / "out_abs")
+
+        drive_zip = tmp_path / "drive.zip"
+        with zipfile.ZipFile(drive_zip, "w") as zf:
+            zf.writestr("C:\\Windows\\win.ini", "nope")
+        with pytest.raises(models.DeployRuntimeError, match="absolute path"):
+            archives.safe_extract_zip(drive_zip, tmp_path / "out_drive")
+
         bad_zip = tmp_path / "traversal.zip"
         with zipfile.ZipFile(bad_zip, "w") as zf:
             zf.writestr("../escape.txt", "boom")
@@ -345,7 +547,7 @@ class TestVersioningAndArchives:
         sym_zip = tmp_path / "symlink.zip"
         with zipfile.ZipFile(sym_zip, "w") as zf:
             info = zipfile.ZipInfo("link")
-            info.external_attr = (stat.S_IFLNK | 0o777) << 16
+            info.external_attr = (stat.S_IFLNK | 0o755) << 16
             zf.writestr(info, "/etc/passwd")
         with pytest.raises(models.DeployRuntimeError, match="symlink"):
             archives.safe_extract_zip(sym_zip, tmp_path / "out2")
@@ -369,14 +571,36 @@ class TestVersioningAndArchives:
         with pytest.raises(models.DeployRuntimeError, match="Failed to extract zip"):
             archives.safe_extract_zip(corrupt_zip, tmp_path / "out5")
 
-    def test_safe_extract_tar_and_deploy_spec_validation(self, tmp_path: Path) -> None:
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        # Defensive escape check when resolve() points outside dest_resolved.
+        with (
+            patch.object(Path, "is_relative_to", return_value=False),
+            pytest.raises(models.DeployRuntimeError, match="escapes target directory"),
+        ):
+            archives._resolve_safe_member_target(tmp_path.resolve(), "normal.txt", is_symlink=False)
+
+    def test_safe_extract_tar_security_and_error_cases(self, tmp_path: Path) -> None:
+        buf_valid = io.BytesIO()
+        with tarfile.open(fileobj=buf_valid, mode="w:gz") as tar:
+            dot_info = tarfile.TarInfo(name=".")
+            dot_info.type = tarfile.DIRTYPE
+            tar.addfile(dot_info)
+            sub_info = tarfile.TarInfo(name="nested")
+            sub_info.type = tarfile.DIRTYPE
+            tar.addfile(sub_info)
+            f_info = tarfile.TarInfo(name="nested/file.txt")
+            f_info.size = 2
+            tar.addfile(f_info, io.BytesIO(b"ok"))
+        out_ok = tmp_path / "tar_ok"
+        archives.safe_extract_tar(io.BytesIO(buf_valid.getvalue()), out_ok)
+        assert (out_ok / "nested" / "file.txt").read_bytes() == b"ok"
+
+        buf_trav = io.BytesIO()
+        with tarfile.open(fileobj=buf_trav, mode="w:gz") as tar:
             info = tarfile.TarInfo(name="../escape.txt")
             info.size = 4
             tar.addfile(info, io.BytesIO(b"boom"))
         with pytest.raises(models.DeployRuntimeError, match="traversal"):
-            archives.safe_extract_tar(io.BytesIO(buf.getvalue()), tmp_path / "out1")
+            archives.safe_extract_tar(io.BytesIO(buf_trav.getvalue()), tmp_path / "out1")
 
         buf_sym = io.BytesIO()
         with tarfile.open(fileobj=buf_sym, mode="w:gz") as tar:
@@ -386,6 +610,14 @@ class TestVersioningAndArchives:
             tar.addfile(info)
         with pytest.raises(models.DeployRuntimeError, match="symlink"):
             archives.safe_extract_tar(io.BytesIO(buf_sym.getvalue()), tmp_path / "out2")
+
+        buf_fifo = io.BytesIO()
+        with tarfile.open(fileobj=buf_fifo, mode="w:gz") as tar:
+            info = tarfile.TarInfo(name="pipe")
+            info.type = tarfile.FIFOTYPE
+            tar.addfile(info)
+        with pytest.raises(models.DeployRuntimeError, match="special tar entry"):
+            archives.safe_extract_tar(io.BytesIO(buf_fifo.getvalue()), tmp_path / "out_fifo")
 
         buf_count = io.BytesIO()
         with tarfile.open(fileobj=buf_count, mode="w:gz") as tar:
@@ -398,27 +630,64 @@ class TestVersioningAndArchives:
                 io.BytesIO(buf_count.getvalue()), tmp_path / "out3", max_files=2
             )
 
-        real_src = _make_integration_tree(tmp_path / "real_root")
-        sym_root = tmp_path / "sym_root"
-        sym_root.symlink_to(real_src)
-        with pytest.raises(models.DeployConfigError, match="Symbolic link"):
-            archives.collect_directory_hashes(sym_root)
+        with pytest.raises(models.DeployRuntimeError, match="Failed to extract tar"):
+            archives.safe_extract_tar(io.BytesIO(b"not-a-tar"), tmp_path / "out_corrupt")
 
-        with pytest.raises(models.DeployConfigError, match="Invalid integration domain"):
-            models.DeploySpec("bad-domain", "Bad", "owner/repo", "bad", "custom_components/bad")
-        with pytest.raises(models.DeployConfigError, match="Invalid blueprints_relpath"):
-            models.DeploySpec(
-                "kraut_control",
-                "KrautControl",
-                "manndreas/kraut-control",
-                "kraut-control",
-                "custom_components/kraut_control",
-                blueprints_relpath="../escape",
-            )
+    def test_write_atomic_archive_and_sanitize_backup_edge_cases(self, tmp_path: Path) -> None:
+        dest = tmp_path / "backups" / "out.tar.gz"
+        with (
+            patch.object(Path, "replace", side_effect=OSError("disk full")),
+            pytest.raises(models.DeployRuntimeError, match="Failed to write backup archive"),
+        ):
+            archives.write_atomic_archive(dest, b"payload")
+        assert not list(dest.parent.glob("*.part"))
+
+        with pytest.raises(models.DeployRuntimeError, match="was empty"):
+            archives.sanitize_and_validate_tar_gz_backup(b"")
+
+        empty_tar = io.BytesIO()
+        with tarfile.open(fileobj=empty_tar, mode="w:gz"):
+            pass
+        with pytest.raises(models.DeployRuntimeError, match="contains no entries"):
+            archives.sanitize_and_validate_tar_gz_backup(empty_tar.getvalue())
+
+        # Directory-only backup (no regular files, no symlinks) passes through cleanly.
+        dir_only_tar = io.BytesIO()
+        with tarfile.open(fileobj=dir_only_tar, mode="w:gz") as tar:
+            d_info = tarfile.TarInfo("sub")
+            d_info.type = tarfile.DIRTYPE
+            tar.addfile(d_info)
+        assert (
+            archives.sanitize_and_validate_tar_gz_backup(dir_only_tar.getvalue())
+            == dir_only_tar.getvalue()
+        )
+
+        # Backup with symlink + directory + regular file + special entry strips link and special.
+        mixed_tar = io.BytesIO()
+        with tarfile.open(fileobj=mixed_tar, mode="w:gz") as tar:
+            d_info = tarfile.TarInfo("sub")
+            d_info.type = tarfile.DIRTYPE
+            tar.addfile(d_info)
+            m_info = tarfile.TarInfo("manifest.json")
+            m_data = b'{"domain":"kraut_control","version":"0.14.0"}\n'
+            m_info.size = len(m_data)
+            tar.addfile(m_info, io.BytesIO(m_data))
+            s_info = tarfile.TarInfo("stray_link")
+            s_info.type = tarfile.SYMTYPE
+            s_info.linkname = "/etc/passwd"
+            tar.addfile(s_info)
+            f_info = tarfile.TarInfo("stray_fifo")
+            f_info.type = tarfile.FIFOTYPE
+            tar.addfile(f_info)
+
+        cleaned = archives.sanitize_and_validate_tar_gz_backup(mixed_tar.getvalue())
+        with tarfile.open(fileobj=io.BytesIO(cleaned), mode="r:gz") as out_tar:
+            names = [m.name for m in out_tar.getmembers()]
+        assert names == ["sub", "manifest.json"]
 
 
-class TestLocalAndSshTransports:
-    """Tests for LocalTransport and POSIX shell execution of SshTransport scripts."""
+class TestLocalTransport:
+    """Tests for LocalTransport inspect, backup, deploy, atomic swap, and error paths."""
 
     def test_local_transport_install_update_backup_rollback_and_broken_install_repair(
         self, tmp_path: Path
@@ -433,6 +702,8 @@ class TestLocalAndSshTransports:
             deploy_ha.SPEC, repo_root=repo_v1, skip_build_check=True
         )
         transport = transports.LocalTransport(str(ha_config))
+        assert transport.describe_target() == f"local:{ha_config}"
+        assert transport.run_ha_cli(["core", "check"]) is None
 
         cc_dir = ha_config / "custom_components"
         cc_dir.mkdir()
@@ -443,6 +714,7 @@ class TestLocalAndSshTransports:
         broken_file.unlink()
 
         assert transport.inspect_remote("kraut_control").installed is False
+        assert transport.backup_remote("kraut_control", backup_dir / "unused.tar.gz") is False
 
         tar_v1 = archives.build_clean_tar_gz(payload_v1.root_dir, payload_v1.files)
         transport.deploy_archive(
@@ -501,7 +773,76 @@ class TestLocalAndSshTransports:
         assert "new_module.py" not in state3.files
         assert "frontend/bundle/chunks/chunk-0.14.0.js" in state3.files
 
-    def test_local_transport_atomic_swap_rollback_and_smb_rmtree_warning(
+    def test_local_transport_error_paths_and_verification_checks(self, tmp_path: Path) -> None:
+        missing_transport = transports.LocalTransport(str(tmp_path / "no_such_dir"))
+        with pytest.raises(models.DeployRuntimeError, match="HA config directory not found"):
+            missing_transport.inspect_remote("kraut_control")
+        with pytest.raises(models.DeployRuntimeError, match="HA config directory not found"):
+            missing_transport.deploy_archive("kraut_control", b"", 1, "abc")
+
+        ha_config = tmp_path / "ha_config"
+        cc_dir = ha_config / "custom_components"
+        cc_dir.mkdir(parents=True)
+        real_dir = tmp_path / "real_dir"
+        real_dir.mkdir()
+        sym_target = cc_dir / "kraut_control"
+        sym_target.symlink_to(real_dir)
+
+        transport = transports.LocalTransport(str(ha_config))
+        with pytest.raises(models.DeployRuntimeError, match="symlink target"):
+            transport.inspect_remote("kraut_control")
+        with pytest.raises(models.DeployRuntimeError, match="symlink target"):
+            transport.deploy_archive("kraut_control", b"", 1, "abc")
+        assert transport.backup_remote("kraut_control", tmp_path / "b.tar.gz") is False
+        sym_target.unlink()
+
+        file_target = cc_dir / "kraut_control"
+        file_target.write_text("not a dir", encoding="utf-8")
+        with pytest.raises(models.DeployRuntimeError, match="non-directory target"):
+            transport.deploy_archive("kraut_control", b"", 1, "abc")
+        file_target.unlink()
+
+        src = _make_integration_tree(tmp_path / "src", version="0.14.0")
+        files = archives.collect_directory_hashes(src)
+        tar_bytes = archives.build_clean_tar_gz(src, files)
+
+        with pytest.raises(models.DeployRuntimeError, match="Staged file count mismatch"):
+            transport.deploy_archive("kraut_control", tar_bytes, 999, files["manifest.json"])
+        with pytest.raises(models.DeployRuntimeError, match="SHA-256 verification failed"):
+            transport.deploy_archive("kraut_control", tar_bytes, len(files), "0" * 64)
+        assert not list(ha_config.glob(".ha-deploy-*"))
+
+        with (
+            patch("tools._ha_deploy.transports.os.chmod", side_effect=OSError("EPERM")),
+            pytest.raises(models.DeployRuntimeError, match="Local deploy failed"),
+        ):
+            transport.deploy_archive("kraut_control", tar_bytes, len(files), files["manifest.json"])
+        assert not list(ha_config.glob(".ha-deploy-*"))
+
+        # Corrupt UTF-8 manifest returns version=None; OSError in hashing wraps as DeployRuntimeError.
+        installed_dir = _make_integration_tree(cc_dir / "kraut_control", version="0.14.0")
+        (installed_dir / "manifest.json").write_bytes(b"\xff\xfe")
+        assert transport.inspect_remote("kraut_control").version is None
+
+        with (
+            patch(
+                "tools._ha_deploy.transports.collect_directory_hashes",
+                side_effect=OSError("permission denied"),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="Failed to inspect"),
+        ):
+            transport.inspect_remote("kraut_control")
+
+        with (
+            patch(
+                "tools._ha_deploy.transports.build_clean_tar_gz",
+                side_effect=OSError("disk error"),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="Failed to create local backup"),
+        ):
+            transport.backup_remote("kraut_control", tmp_path / "fail.tar.gz")
+
+    def test_local_transport_atomic_swap_rollback_manual_recovery_and_rmtree_warning(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         ha_config = tmp_path / "ha_config"
@@ -513,13 +854,13 @@ class TestLocalAndSshTransports:
 
         orig_rename = Path.rename
 
-        def _failing_rename(self: Path, dest: Path) -> Path:
+        def _fail_staging_rename(self: Path, dest: Path) -> Path:
             if self == staging:
                 raise OSError("simulated rename failure")
             return orig_rename(self, dest)
 
         with (
-            patch.object(Path, "rename", _failing_rename),
+            patch.object(Path, "rename", _fail_staging_rename),
             pytest.raises(models.DeployRuntimeError, match="previous directory was restored"),
         ):
             transports.LocalTransport._atomic_swap_dirs(target, staging, prev)
@@ -529,9 +870,27 @@ class TestLocalAndSshTransports:
             == "0.14.0"
         )
 
+        # When both staging -> target and prev -> target fail, report manual recovery path.
+        def _fail_staging_and_restore(self: Path, dest: Path) -> Path:
+            if self in {staging, prev}:
+                raise OSError("simulated double rename failure")
+            return orig_rename(self, dest)
+
+        with (
+            patch.object(Path, "rename", _fail_staging_and_restore),
+            pytest.raises(models.DeployRuntimeError, match="manual recovery needed"),
+        ):
+            transports.LocalTransport._atomic_swap_dirs(target, staging, prev)
+        # Restore target for the subsequent SMB rmtree warning check.
+        prev.rename(target)
+
         with patch("tools._ha_deploy.transports.shutil.rmtree", side_effect=OSError("EBUSY")):
             transports.LocalTransport._atomic_swap_dirs(target, staging, prev)
         assert "WARNING: Deployed successfully, but could not remove" in capsys.readouterr().err
+
+
+class TestSshTransport:
+    """Tests for SshTransport POSIX scripts, askpass, CLI wrapping, and output parsing."""
 
     def test_ssh_transport_posix_scripts_work_for_integration_and_blueprints(
         self, tmp_path: Path
@@ -564,6 +923,7 @@ class TestLocalAndSshTransports:
 
         with patch.object(transport, "_run_ssh", side_effect=_fake_run_ssh):
             assert transport.inspect_remote("kraut_control").installed is False
+            assert transport.backup_remote("kraut_control", tmp_path / "none.tar.gz") is False
 
             src_v1 = _make_integration_tree(
                 tmp_path / "src_v1",
@@ -581,7 +941,6 @@ class TestLocalAndSshTransports:
             assert inspected.version == "0.14.0"
             assert inspected.files == files_v1
 
-            # Also verify subdir inspection, atomic deploy, and backup for blueprints.
             bp_rel = "blueprints/automation/kraut_control"
             assert transport.inspect_subdir(bp_rel).installed is False
             bp_src = _make_blueprints_tree(tmp_path / "bp_src", version="0.14.0")
@@ -610,11 +969,6 @@ class TestLocalAndSshTransports:
             assert broken.installed is True
             assert broken.version is None
 
-        with pytest.raises(models.DeployRuntimeError, match="Unexpected remote inspection"):
-            transports.parse_remote_inspect_output("GARBAGE")
-        with pytest.raises(models.DeployRuntimeError, match="empty output"):
-            transports.parse_remote_inspect_output("")
-
         with (
             patch.object(
                 transport,
@@ -624,6 +978,60 @@ class TestLocalAndSshTransports:
             pytest.raises(models.DeployRuntimeError, match="DEPLOY_OK"),
         ):
             transport.deploy_archive("kraut_control", b"ignored", 1, "abc")
+
+    def test_ssh_transport_command_flags_and_subprocess_errors(self) -> None:
+        key_only = transports.SshTransport(
+            models.SshConfig(
+                host="ha.local",
+                port=22,
+                user="root",
+                config_dir="/config",
+                key_path="/tmp/id_ed25519",
+            )
+        )
+        key_cmd = key_only._base_ssh_cmd()
+        assert "-i" in key_cmd
+        assert "IdentitiesOnly=yes" in key_cmd
+        assert "BatchMode=yes" in key_cmd
+        assert "PubkeyAuthentication=no" not in key_cmd
+        assert key_only._redact("plain text") == "plain text"
+
+        key_and_pw = transports.SshTransport(
+            models.SshConfig(
+                host="ha.local",
+                port=22,
+                user="root",
+                config_dir="/config",
+                key_path="/tmp/id_ed25519",
+                password="pw",
+            )
+        )
+        both_cmd = key_and_pw._base_ssh_cmd()
+        assert "BatchMode=no" in both_cmd
+        assert "PubkeyAuthentication=no" not in both_cmd
+
+        with patch(
+            "tools._ha_deploy.transports.subprocess.run",
+            return_value=subprocess.CompletedProcess(["ssh"], 0, b"ok", b""),
+        ) as mock_run:
+            proc = key_only._run_ssh("true")
+        assert proc.returncode == 0
+        assert mock_run.call_args.kwargs["start_new_session"] is False
+
+        with (
+            patch("tools._ha_deploy.transports.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(models.DeployRuntimeError, match="not found on PATH"),
+        ):
+            key_only._run_ssh("true")
+
+        with (
+            patch(
+                "tools._ha_deploy.transports.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(["ssh"], 5),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="timed out after 5s"),
+        ):
+            key_only._run_ssh("true", timeout=5.0)
 
     def test_ssh_transport_askpass_guards_and_backup_validation(self, tmp_path: Path) -> None:
         ssh_cfg = models.SshConfig(
@@ -719,11 +1127,18 @@ class TestLocalAndSshTransports:
         ):
             transport.backup_remote("kraut_control", tmp_path / "bad.tar.gz")
 
-    def test_ssh_transport_run_ha_cli_redacts_and_handles_ssh_errors(self) -> None:
+    def test_ssh_transport_run_ha_cli_and_inspect_output_parsing(self) -> None:
         ssh_cfg = models.SshConfig(
             host="ha.local", port=22, user="root", config_dir="/config", password="pw!"
         )
         transport = transports.SshTransport(ssh_cfg)
+        with patch.object(
+            transport,
+            "_run_ssh",
+            return_value=subprocess.CompletedProcess(["ssh"], 127, b"", b""),
+        ):
+            assert transport.run_ha_cli(["core", "check"]) is None
+
         with patch.object(
             transport,
             "_run_ssh",
@@ -742,9 +1157,35 @@ class TestLocalAndSshTransports:
         ):
             transport.run_ha_cli(["core", "check"])
 
+        # Output parsing edge cases: stray lines, malformed file rows, non-string manifest version.
+        with pytest.raises(models.DeployRuntimeError, match="Unexpected remote inspection"):
+            transports.parse_remote_inspect_output("GARBAGE")
+        with pytest.raises(models.DeployRuntimeError, match="empty output"):
+            transports.parse_remote_inspect_output("")
+
+        parsed = transports.parse_remote_inspect_output(
+            "\n".join(
+                [
+                    "STATUS=PRESENT",
+                    "IGNORED_NOISE",
+                    "MANIFEST_BEGIN",
+                    '{"version": 123}',
+                    "MANIFEST_END",
+                    "FILES_BEGIN",
+                    "malformed_without_tab",
+                    "deadbeef\t",
+                    "\\abc123\tmanifest.json",
+                    "FILES_END",
+                ]
+            )
+        )
+        assert parsed.installed is True
+        assert parsed.version is None
+        assert parsed.files == {"manifest.json": "abc123"}
+
 
 class TestOfficialReleaseAndLocalSources:
-    """Tests for --release via GitHub Releases ZIP, offline Git tags, blueprints, and local build."""
+    """Tests for --release via GitHub Releases ZIP, offline Git tags, rollback, and local build."""
 
     def test_github_release_downloads_verifies_digest_blueprints_and_recovers_cache(
         self, tmp_path: Path
@@ -763,12 +1204,14 @@ class TestOfficialReleaseAndLocalSources:
                     {
                         "tag_name": "v0.14.0",
                         "assets": [
+                            "ignore-non-dict",
+                            {"name": "other.zip"},
                             {
                                 "name": "kraut-control-v0.14.0.zip",
                                 "size": len(zip_bytes),
                                 "digest": f"sha256:{zip_sha}",
                                 "browser_download_url": "https://github.com/manndreas/kraut-control/releases/download/v0.14.0/kraut-control-v0.14.0.zip",
-                            }
+                            },
                         ],
                     }
                 ).encode("utf-8")
@@ -777,13 +1220,15 @@ class TestOfficialReleaseAndLocalSources:
                 return zip_bytes
             raise AssertionError(f"Unexpected URL: {req.full_url}")
 
-        cache_dir = tmp_path / "cache"
+        spec = _make_spec(tmp_path / "repo")
         env_values = {"GITHUB_TOKEN": "env-gh-token"}
+        extract_dir = tmp_path / "extract1"
+        # Pre-create release extract dir to exercise clean re-extraction path.
+        (extract_dir / "release-v0.14.0").mkdir(parents=True)
         payload1 = sources.prepare_github_release_payload(
-            deploy_ha.SPEC,
+            spec,
             "latest",
-            tmp_path / "extract1",
-            cache_dir=cache_dir,
+            extract_dir,
             env_values=env_values,
             opener=_fake_opener,
             include_blueprints=True,
@@ -792,11 +1237,11 @@ class TestOfficialReleaseAndLocalSources:
         assert "critical_safety_alerts.yaml" in payload1.blueprint_files
         assert len(calls) == 2
 
+        # Second call reuses the verified cached ZIP without re-downloading.
         payload2 = sources.prepare_github_release_payload(
-            deploy_ha.SPEC,
+            spec,
             "latest",
             tmp_path / "extract2",
-            cache_dir=cache_dir,
             env_values=env_values,
             opener=_fake_opener,
         )
@@ -804,21 +1249,46 @@ class TestOfficialReleaseAndLocalSources:
         assert payload2.blueprint_files == {}
         assert len(calls) == 3
 
-        (cache_dir / "kraut-control-v0.14.0.zip").write_bytes(b"corrupt")
+        # Corrupted cached ZIP is unlinked and re-downloaded transparently.
+        cached_zip = spec.release_cache_dir / "kraut-control-v0.14.0.zip"
+        cached_zip.write_bytes(b"corrupt")
         payload3 = sources.prepare_github_release_payload(
-            deploy_ha.SPEC,
+            spec,
             "latest",
             tmp_path / "extract3",
-            cache_dir=cache_dir,
             env_values=env_values,
             opener=_fake_opener,
         )
         assert payload3.version == "0.14.0"
         assert len(calls) == 5
 
+        # Oversized cached ZIP is also evicted and re-downloaded.
+        with patch("tools._ha_deploy.sources.MAX_ARCHIVE_BYTES", len(zip_bytes) - 1):
+            payload4 = sources._try_cached_release(
+                spec,
+                cached_zip,
+                tmp_path / "extract4",
+                sources._ReleaseAsset(
+                    url="https://github.com/x", expected_size=None, expected_sha256=None
+                ),
+                "v0.14.0",
+            )
+        assert payload4 is None
+        assert not cached_zip.exists()
+
     def test_github_release_rejects_traversal_tag_untrusted_urls_and_redirects(
         self, tmp_path: Path
     ) -> None:
+        with pytest.raises(models.DeployConfigError, match="Invalid release version"):
+            sources._normalize_release_tag("not-a-semver")
+
+        with pytest.raises(models.DeployRuntimeError, match="missing a valid 'tag_name'"):
+            sources._validate_github_tag_name("", "latest")
+        with pytest.raises(models.DeployRuntimeError, match="unexpected literal tag_name"):
+            sources._validate_github_tag_name("latest", "latest")
+        with pytest.raises(models.DeployRuntimeError, match="tag mismatch"):
+            sources._validate_github_tag_name("v0.13.0", "v0.14.0")
+
         def _evil_tag_opener(req: urllib.request.Request, timeout: float) -> bytes:
             del req, timeout
             return json.dumps({"tag_name": "../../etc/evil", "assets": []}).encode("utf-8")
@@ -855,6 +1325,11 @@ class TestOfficialReleaseAndLocalSources:
                 opener=_evil_url_opener,
             )
 
+        with pytest.raises(models.DeployRuntimeError, match="trusted HTTPS ZIP"):
+            sources._select_release_asset(
+                deploy_ha.SPEC, {"tag_name": "v0.14.0", "assets": "not-a-list"}, "v0.14.0"
+            )
+
         handler = sources.SafeGitHubRedirectHandler()
         req = urllib.request.Request(
             "https://api.github.com/repos/manndreas/kraut-control/zipball/v0.14.0",
@@ -871,6 +1346,32 @@ class TestOfficialReleaseAndLocalSources:
         assert redirected is not None
         assert not redirected.has_header("Authorization")
 
+        same_origin = handler.redirect_request(
+            req,
+            None,
+            302,
+            "Found",
+            {},
+            "https://api.github.com/repos/manndreas/kraut-control/zipball/v0.14.0",
+        )
+        assert same_origin is not None
+        assert same_origin.get_header("Authorization") == "Bearer secret"
+
+        with patch.object(
+            urllib.request.HTTPRedirectHandler, "redirect_request", return_value=None
+        ):
+            assert (
+                handler.redirect_request(
+                    req,
+                    None,
+                    302,
+                    "Found",
+                    {},
+                    "https://codeload.github.com/manndreas/kraut-control/legacy.zip/v0.14.0",
+                )
+                is None
+            )
+
         with pytest.raises(models.DeployRuntimeError, match="untrusted or non-HTTPS"):
             handler.redirect_request(req, None, 302, "Found", {}, "http://github.com/downgrade")
 
@@ -879,14 +1380,25 @@ class TestOfficialReleaseAndLocalSources:
         assert "FileHandler" not in handler_names
         assert "FTPHandler" not in handler_names
 
-    def test_github_release_zipball_fallback_404_and_version_mismatch(self, tmp_path: Path) -> None:
+        # Verify default opener path and max_bytes enforcement in _read_bounded_http_response.
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = _FakeHttpResponse(200, b"123456")
+        with patch("tools._ha_deploy.sources._build_github_opener", return_value=mock_opener):
+            assert sources._read_bounded_http_response(req, 5.0, max_bytes=10) == b"123456"
+            with pytest.raises(models.DeployRuntimeError, match="exceeds maximum allowed size"):
+                sources._read_bounded_http_response(req, 5.0, max_bytes=4)
+
+    def test_github_release_zipball_fallback_errors_and_integrity_checks(
+        self, tmp_path: Path
+    ) -> None:
         zipball = _build_release_zip(
             tmp_path / "zipball.zip", version="0.13.0", prefix="manndreas-kraut-control-abc123/"
         )
         zipball_bytes = zipball.read_bytes()
 
-        def _fake_opener(req: urllib.request.Request, timeout: float) -> bytes:
+        def _zipball_opener(req: urllib.request.Request, timeout: float) -> bytes:
             del timeout
+            assert req.headers["Authorization"] == "Bearer zipball-tok"
             if "/releases/tags/v0.13.0" in req.full_url:
                 return json.dumps(
                     {
@@ -902,21 +1414,103 @@ class TestOfficialReleaseAndLocalSources:
             "0.13.0",
             tmp_path / "extract",
             cache_dir=tmp_path / "cache",
-            opener=_fake_opener,
+            env_values={"GH_TOKEN": "zipball-tok"},
+            opener=_zipball_opener,
             include_blueprints=True,
         )
         assert payload.version == "0.13.0"
         assert "critical_safety_alerts.yaml" in payload.blueprint_files
 
-        def _not_found(req: urllib.request.Request, timeout: float) -> bytes:
-            del timeout
-            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)  # type: ignore[arg-type]
-
+        # HTTP 404, HTTP 500, network error, invalid JSON, and unexpected JSON payload.
         with pytest.raises(models.DeployRuntimeError, match="was not found"):
             sources.prepare_github_release_payload(
-                deploy_ha.SPEC, "v9.9.9", tmp_path / "ext404", opener=_not_found
+                deploy_ha.SPEC,
+                "v9.9.9",
+                tmp_path / "ext404",
+                opener=lambda req, _t: (_ for _ in ()).throw(
+                    _make_http_error(req.full_url, 404, "Not Found")
+                ),
             )
 
+        with pytest.raises(models.DeployRuntimeError, match="HTTP 500"):
+            sources.prepare_github_release_payload(
+                deploy_ha.SPEC,
+                "v0.14.0",
+                tmp_path / "ext500",
+                opener=lambda req, _t: (_ for _ in ()).throw(
+                    _make_http_error(req.full_url, 500, "Server Error")
+                ),
+            )
+
+        with pytest.raises(models.DeployRuntimeError, match="Unable to reach GitHub"):
+            sources.prepare_github_release_payload(
+                deploy_ha.SPEC,
+                "v0.14.0",
+                tmp_path / "extnet",
+                opener=lambda _req, _t: (_ for _ in ()).throw(urllib.error.URLError("offline")),
+            )
+
+        with pytest.raises(models.DeployRuntimeError, match="invalid JSON"):
+            sources.prepare_github_release_payload(
+                deploy_ha.SPEC,
+                "v0.14.0",
+                tmp_path / "extbadjson",
+                opener=lambda _req, _t: b"{not json",
+            )
+
+        with pytest.raises(models.DeployRuntimeError, match="Unexpected response payload"):
+            sources.prepare_github_release_payload(
+                deploy_ha.SPEC,
+                "v0.14.0",
+                tmp_path / "extbadpayload",
+                opener=lambda _req, _t: b"[]",
+            )
+
+        # Download error after metadata succeeds.
+        def _dl_fail_opener(req: urllib.request.Request, timeout: float) -> bytes:
+            del timeout
+            if "/releases/tags/" in req.full_url:
+                return json.dumps(
+                    {
+                        "tag_name": "v0.14.0",
+                        "assets": [
+                            {
+                                "name": "kraut-control-v0.14.0.zip",
+                                "browser_download_url": "https://github.com/manndreas/kraut-control/releases/download/v0.14.0/kraut-control-v0.14.0.zip",
+                            }
+                        ],
+                    }
+                ).encode("utf-8")
+            raise urllib.error.URLError("connection reset")
+
+        with pytest.raises(models.DeployRuntimeError, match="Failed to download release archive"):
+            sources.prepare_github_release_payload(
+                deploy_ha.SPEC,
+                "v0.14.0",
+                tmp_path / "ext_dl_fail",
+                cache_dir=tmp_path / "cache_dl_fail",
+                opener=_dl_fail_opener,
+            )
+
+        # Asset size and SHA-256 verification failures.
+        with pytest.raises(models.DeployRuntimeError, match="size mismatch"):
+            sources._verify_downloaded_asset(
+                b"abc",
+                sources._ReleaseAsset(
+                    "https://github.com/x", expected_size=10, expected_sha256=None
+                ),
+                "v0.14.0",
+            )
+        with pytest.raises(models.DeployRuntimeError, match="SHA-256 mismatch"):
+            sources._verify_downloaded_asset(
+                b"abc",
+                sources._ReleaseAsset(
+                    "https://github.com/x", expected_size=3, expected_sha256="0" * 64
+                ),
+                "v0.14.0",
+            )
+
+        # Version mismatch between release tag and manifest.json.
         bad_zip = _build_release_zip(tmp_path / "mismatch.zip", version="9.9.9")
         bad_bytes = bad_zip.read_bytes()
 
@@ -936,16 +1530,71 @@ class TestOfficialReleaseAndLocalSources:
                 ).encode("utf-8")
             return bad_bytes
 
+        cache_bad = tmp_path / "cache_bad"
         with pytest.raises(models.DeployRuntimeError, match="integrity mismatch"):
             sources.prepare_github_release_payload(
                 deploy_ha.SPEC,
                 "v0.14.0",
                 tmp_path / "extract_bad",
-                cache_dir=tmp_path / "cache_bad",
+                cache_dir=cache_bad,
                 opener=_bad_opener,
             )
+        assert not list(cache_bad.glob("*.part"))
 
-    def test_git_release_with_blueprints_and_local_build_errors(self, tmp_path: Path) -> None:
+    def test_locate_extracted_root_and_verified_payload_errors(self, tmp_path: Path) -> None:
+        # Nested single directory containing manifest.json directly.
+        nested = tmp_path / "nested_root" / "wrapper"
+        _make_integration_tree(nested, version="0.14.0")
+        base, integ = sources._locate_extracted_root(tmp_path / "nested_root", "kraut_control")
+        assert base == nested
+        assert integ == nested
+
+        # Archive missing manifest.json anywhere.
+        empty_root = tmp_path / "empty_root"
+        empty_root.mkdir()
+        with pytest.raises(models.DeployRuntimeError, match="does not contain"):
+            sources._locate_extracted_root(empty_root, "kraut_control")
+
+        # Domain mismatch, missing version, missing blueprints dir, empty blueprints dir.
+        wrong_domain = _make_integration_tree(tmp_path / "wrong_dom", domain="other_domain")
+        with pytest.raises(models.DeployConfigError, match="Manifest domain mismatch"):
+            sources._build_verified_payload(
+                deploy_ha.SPEC, wrong_domain, source_kind="local", source_label="test"
+            )
+
+        no_ver = _make_integration_tree(tmp_path / "no_ver")
+        (no_ver / "manifest.json").write_text(
+            json.dumps({"domain": "kraut_control"}), encoding="utf-8"
+        )
+        with pytest.raises(models.DeployConfigError, match="missing a 'version'"):
+            sources._build_verified_payload(
+                deploy_ha.SPEC, no_ver, source_kind="local", source_label="test"
+            )
+
+        valid_dir = _make_integration_tree(tmp_path / "valid_integ")
+        bp_missing_root = tmp_path / "no_bp_root"
+        bp_missing_root.mkdir()
+        with pytest.raises(models.DeployConfigError, match="Blueprints directory not found"):
+            sources._build_verified_payload(
+                deploy_ha.SPEC,
+                valid_dir,
+                source_kind="local",
+                source_label="test",
+                blueprints_root=bp_missing_root,
+            )
+
+        bp_empty_root = tmp_path / "empty_bp_root"
+        (bp_empty_root / "blueprints" / "automation" / "kraut_control").mkdir(parents=True)
+        with pytest.raises(models.DeployConfigError, match="No blueprint files found"):
+            sources._build_verified_payload(
+                deploy_ha.SPEC,
+                valid_dir,
+                source_kind="local",
+                source_label="test",
+                blueprints_root=bp_empty_root,
+            )
+
+    def test_git_release_rollback_and_local_build_paths(self, tmp_path: Path) -> None:
         fake_git = tmp_path / "fake_git"
         _make_integration_tree(fake_git / "custom_components" / "kraut_control", version="0.14.0")
         _make_blueprints_tree(fake_git, version="0.14.0")
@@ -984,9 +1633,99 @@ class TestOfficialReleaseAndLocalSources:
         assert payload.source_label == "Git tag v0.14.0"
         assert "ai_grow_check.yaml" in payload.blueprint_files
 
+        # Git helper error branches: missing git, tag list error, no stable tags, missing tag, archive fail.
+        with (
+            patch("tools._ha_deploy.sources.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(models.DeployRuntimeError, match="not found on PATH"),
+        ):
+            sources.resolve_latest_stable_git_tag(tmp_path)
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                return_value=subprocess.CompletedProcess(["git"], 1, "", "fatal: not a repo"),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="not a repo"),
+        ):
+            sources.resolve_latest_stable_git_tag(tmp_path)
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                return_value=subprocess.CompletedProcess(["git"], 0, "v0.15.0-rc.1\n", ""),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="No stable vX.Y.Z"),
+        ):
+            sources.resolve_latest_stable_git_tag(tmp_path)
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                return_value=subprocess.CompletedProcess(["git"], 1, "", ""),
+            ),
+            pytest.raises(models.DeployRuntimeError, match="was not found locally"),
+        ):
+            sources.prepare_git_release_payload(
+                deploy_ha.SPEC, "v9.9.9", tmp_path / "g1", repo_root=tmp_path
+            )
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                side_effect=[
+                    subprocess.CompletedProcess(["git"], 0, "deadbeef\n", ""),
+                    FileNotFoundError(),
+                ],
+            ),
+            pytest.raises(models.DeployRuntimeError, match="not found on PATH"),
+        ):
+            sources.prepare_git_release_payload(
+                deploy_ha.SPEC, "v0.14.0", tmp_path / "g2", repo_root=tmp_path
+            )
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                side_effect=[
+                    subprocess.CompletedProcess(["git"], 0, "deadbeef\n", ""),
+                    subprocess.CompletedProcess(["git"], 1, b"", b"pathspec missing"),
+                ],
+            ),
+            pytest.raises(models.DeployRuntimeError, match="git archive failed"),
+        ):
+            sources.prepare_git_release_payload(
+                deploy_ha.SPEC, "v0.14.0", tmp_path / "g3", repo_root=tmp_path
+            )
+
+        # Rollback missing archive.
+        with pytest.raises(models.DeployConfigError, match="backup archive not found"):
+            sources.prepare_rollback_payload(
+                deploy_ha.SPEC, tmp_path / "missing.tar.gz", tmp_path / "rb"
+            )
+
+        # Local build and bundle-check error/success paths.
+        no_build_spec = _make_spec(fake_git, frontend_build_cmd=())
+        with pytest.raises(models.DeployConfigError, match="does not configure a frontend build"):
+            sources.prepare_local_payload(no_build_spec, run_build=True)
+
         with (
             patch("tools._ha_deploy.sources.subprocess.run", side_effect=FileNotFoundError),
             pytest.raises(models.DeployConfigError, match="not found on PATH"),
+        ):
+            sources.prepare_local_payload(deploy_ha.SPEC, repo_root=fake_git)
+
+        with (
+            patch("tools._ha_deploy.sources.subprocess.run", side_effect=FileNotFoundError),
+            pytest.raises(models.DeployRuntimeError, match="not found on PATH"),
+        ):
+            sources.prepare_local_payload(deploy_ha.SPEC, repo_root=fake_git, run_build=True)
+
+        with (
+            patch(
+                "tools._ha_deploy.sources.subprocess.run",
+                return_value=subprocess.CompletedProcess(["node"], 1, "", "stale bundle"),
+            ),
+            pytest.raises(models.DeployConfigError, match="Frontend bundle is out of date"),
         ):
             sources.prepare_local_payload(deploy_ha.SPEC, repo_root=fake_git)
 
@@ -999,15 +1738,39 @@ class TestOfficialReleaseAndLocalSources:
         ):
             sources.prepare_local_payload(deploy_ha.SPEC, repo_root=fake_git, run_build=True)
 
+        # Successful --build and clean/dirty git source labels.
+        with patch(
+            "tools._ha_deploy.sources.subprocess.run",
+            side_effect=[
+                subprocess.CompletedProcess(["node"], 0),
+                subprocess.CompletedProcess(["git"], 0, "main\n", ""),
+                subprocess.CompletedProcess(["git"], 0, "abc1234\n", ""),
+                subprocess.CompletedProcess(["git"], 0, " M foo.py\n", ""),
+            ],
+        ):
+            built = sources.prepare_local_payload(
+                deploy_ha.SPEC, repo_root=fake_git, run_build=True
+            )
+        assert built.source_label == "Local (main @ abc1234, dirty)"
 
-class TestHaApiRestartLogsAndCli:
-    """Tests for HaApiClient, restart waiting, log filtering, and CLI main() flows."""
+        with patch("tools._ha_deploy.sources.subprocess.run", side_effect=FileNotFoundError):
+            assert sources._describe_local_git_source(fake_git) == "Local working tree"
 
-    def test_filter_domain_log_lines_handles_loader_notice_info_and_tracebacks(self) -> None:
+
+class TestHaApiAndLogs:
+    """Tests for HaApiClient, restart waiting, redirect blocking, and log filtering."""
+
+    def test_filter_domain_log_lines_handles_loader_notice_info_unrelated_and_tracebacks(
+        self,
+    ) -> None:
+        assert ha_api.filter_domain_log_lines("", "kraut_control") == []
         log = "\n".join(
             [
+                "orphan line before any timestamp header",
                 "2026-12-24 23:00:01.100 WARNING (SyncWorker_0) [homeassistant.loader] "
                 "We found a custom integration kraut_control which has not been tested by Home Assistant.",
+                "2026-12-24 23:00:01.500 WARNING (MainThread) [homeassistant.components.mqtt] "
+                "Unrelated broker warning",
                 "2026-12-24 23:00:02.000 INFO (MainThread) [custom_components.kraut_control] "
                 "Tick complete value_errors=0 read_error=None",
                 "2026-12-24 23:00:03.000 WARNING (MainThread) [custom_components.kraut_control.coordinator] "
@@ -1025,7 +1788,24 @@ class TestHaApiRestartLogsAndCli:
         assert "Error doing job" in lines[1]
         assert "core.py" in lines[1]
 
-    def test_ha_api_client_restart_states_and_error_handling(self) -> None:
+    def test_ha_api_client_requests_tls_truncation_restart_and_errors(self) -> None:
+        # verify_tls=False configures SSL context with hostname check off and CERT_NONE.
+        created_contexts: list[ssl.SSLContext] = []
+        real_create_ctx = ssl.create_default_context
+
+        def _capture_ctx(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+            ctx = real_create_ctx(*args, **kwargs)
+            created_contexts.append(ctx)
+            return ctx
+
+        with patch("tools._ha_deploy.ha_api.ssl.create_default_context", side_effect=_capture_ctx):
+            ha_api.HaApiClient(
+                models.HaApiConfig(origin="https://ha.local:8123", token="tok", verify_tls=False)
+            )
+        assert len(created_contexts) == 1
+        assert created_contexts[0].verify_mode == ssl.CERT_NONE
+        assert created_contexts[0].check_hostname is False
+
         cfg = models.HaApiConfig(origin="https://ha.local:8123", token="tok_123")
         api = ha_api.HaApiClient(cfg)
         handler_names = {type(h).__name__ for h in getattr(api._opener, "handlers", ())}
@@ -1034,6 +1814,7 @@ class TestHaApiRestartLogsAndCli:
 
         responses: list[tuple[int, str] | Exception] = [
             (200, json.dumps({"message": "API running."})),
+            (200, json.dumps({"message": "Wrong payload"})),
             (
                 200,
                 json.dumps(
@@ -1062,6 +1843,14 @@ class TestHaApiRestartLogsAndCli:
                     }
                 ),
             ),
+            (200, "2026-12-24 23:00:03 WARNING [custom_components.kraut_control] warn1\n"),
+            (200, json.dumps([])),  # trigger_restart returning cleanly without disconnect
+            _make_http_error(
+                "https://ha.local:8123/api/services/homeassistant/restart",
+                401,
+                "Unauthorized",
+                b"bad token",
+            ),
             ssl.SSLError("WRONG_VERSION_NUMBER"),
             (200, "not-json"),
             (200, "[]"),
@@ -1079,6 +1868,9 @@ class TestHaApiRestartLogsAndCli:
         api._opener.open.side_effect = _fake_open
 
         assert api.check_api_root() == "API running."
+        with pytest.raises(models.DeployRuntimeError, match="unexpected payload"):
+            api.check_api_root()
+
         info = api.get_instance_info()
         assert info.version == "2026.12.3"
         assert api.check_config() == (True, None)
@@ -1095,12 +1887,28 @@ class TestHaApiRestartLogsAndCli:
         assert restarted.state == "RUNNING"
         assert "kraut_control" in restarted.components
 
+        assert len(api.get_domain_error_lines("kraut_control")) == 1
+        assert api.trigger_restart() is False
+        with pytest.raises(models.DeployRuntimeError, match="HTTP 401: bad token"):
+            api.trigger_restart()
         with pytest.raises(models.DeployRuntimeError, match="HA_SCHEME=http"):
             api.check_api_root()
         with pytest.raises(models.DeployRuntimeError, match="non-JSON"):
             api.check_config()
         with pytest.raises(models.DeployRuntimeError, match="non-object"):
             api.check_config()
+
+        # Oversized responses are bounded cleanly; unreadable HTTPError bodies degrade to empty detail.
+        api._opener.open.side_effect = None
+        api._opener.open.return_value = _FakeHttpResponse(200, "x" * 50)
+        with patch("tools._ha_deploy.ha_api._MAX_HA_RESPONSE_BYTES", 16):
+            status, body = api._request("GET", "/api/error_log")
+        assert status == 200
+        assert len(body) == 16
+
+        broken_err = _make_http_error("https://ha.local:8123/api/", 500, "Err")
+        with patch.object(broken_err, "read", side_effect=OSError("closed")):
+            assert ha_api._safe_read_http_error(broken_err) == ""
 
     def test_wait_for_ha_restart_timeouts(self) -> None:
         api = MagicMock(spec=ha_api.HaApiClient)
@@ -1135,7 +1943,72 @@ class TestHaApiRestartLogsAndCli:
         with pytest.raises(models.DeployRuntimeError, match="unexpected redirect"):
             handler.redirect_request(req, None, 302, "Found", {}, "https://evil.invalid/")
 
-    def test_perform_restart_and_verify_api_and_cli_fallbacks(self) -> None:
+
+class TestCliAndOrchestration:
+    """Tests for action classification, restart orchestration, flag validation, and CLI flows."""
+
+    def test_classify_action_all_branches(self, tmp_path: Path) -> None:
+        src_dir = _make_integration_tree(tmp_path / "src", version="0.14.0")
+        files = archives.collect_directory_hashes(src_dir)
+        release_payload = models.SourcePayload(
+            source_kind="release",
+            source_label="GitHub Release v0.14.0",
+            version="0.14.0",
+            domain="kraut_control",
+            root_dir=src_dir,
+            files=files,
+        )
+        local_payload = models.SourcePayload(
+            source_kind="local",
+            source_label="Local",
+            version="0.14.0",
+            domain="kraut_control",
+            root_dir=src_dir,
+            files=files,
+        )
+        diff_changed = models.FileDiff(added=(), modified=("__init__.py",), removed=())
+        diff_same = models.FileDiff(added=(), modified=(), removed=())
+
+        assert (
+            cli.classify_action(release_payload, models.RemoteState(False, None, {}), diff_changed)
+            == "INSTALL"
+        )
+        assert (
+            cli.classify_action(
+                release_payload, models.RemoteState(True, "0.14.0", files), diff_same
+            )
+            == "UP-TO-DATE"
+        )
+        assert (
+            cli.classify_action(release_payload, models.RemoteState(True, None, {}), diff_changed)
+            == "UPDATE"
+        )
+        assert (
+            cli.classify_action(
+                release_payload, models.RemoteState(True, "0.13.0", {}), diff_changed
+            )
+            == "UPDATE"
+        )
+        assert (
+            cli.classify_action(
+                release_payload, models.RemoteState(True, "0.15.0", {}), diff_changed
+            )
+            == "DOWNGRADE"
+        )
+        assert (
+            cli.classify_action(
+                release_payload, models.RemoteState(True, "0.14.0", {}), diff_changed
+            )
+            == "SYNC"
+        )
+        assert (
+            cli.classify_action(local_payload, models.RemoteState(True, "0.14.0", {}), diff_changed)
+            == "UPDATE (same version)"
+        )
+
+    def test_perform_restart_and_verify_api_and_cli_fallbacks(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         transport = MagicMock()
         api = MagicMock(spec=ha_api.HaApiClient)
 
@@ -1163,8 +2036,42 @@ class TestHaApiRestartLogsAndCli:
                 )
                 == 0
             )
+        assert "Found 1 warning/error" in capsys.readouterr().out
 
+        # Clean logs + missing loaded component warning (was_installed=True) and fresh-install hint.
+        api.get_domain_error_lines.return_value = []
+        with patch(
+            "tools._ha_deploy.cli.wait_for_ha_restart",
+            return_value=models.HaInstanceInfo("2026.12.3", "Home", "RUNNING", frozenset()),
+        ):
+            assert (
+                cli.perform_restart_and_verify(
+                    deploy_ha.SPEC, api, transport, was_installed=True, timeout_seconds=60.0
+                )
+                == 0
+            )
+            out_missing = capsys.readouterr().out
+            assert "not listed among loaded components" in out_missing
+            assert "Error log check clean" in out_missing
+
+            assert (
+                cli.perform_restart_and_verify(
+                    deploy_ha.SPEC, api, transport, was_installed=False, timeout_seconds=60.0
+                )
+                == 0
+            )
+            assert "Settings -> Devices & services" in capsys.readouterr().out
+
+        # HA CLI fallback: check fail, restart fail, success, and unavailable CLI.
         transport.run_ha_cli.return_value = (1, "", "bad config")
+        assert (
+            cli.perform_restart_and_verify(
+                deploy_ha.SPEC, None, transport, was_installed=True, timeout_seconds=60.0
+            )
+            == 1
+        )
+
+        transport.run_ha_cli.side_effect = [(0, "ok", ""), (1, "", "restart failed")]
         assert (
             cli.perform_restart_and_verify(
                 deploy_ha.SPEC, None, transport, was_installed=True, timeout_seconds=60.0
@@ -1207,6 +2114,40 @@ class TestHaApiRestartLogsAndCli:
                 is False
             )
 
+    def test_create_transport_and_source_payload_dispatch(self, tmp_path: Path) -> None:
+        with pytest.raises(models.DeployConfigError, match="SSH configuration missing"):
+            cli._create_transport(
+                models.DeployConfig(transport="ssh", config_dir="/config", ssh=None, ha_api=None)
+            )
+
+        ssh_transport = cli._create_transport(
+            models.DeployConfig(
+                transport="ssh",
+                config_dir="/config",
+                ssh=models.SshConfig(host="ha.local", port=22, user="root", config_dir="/config"),
+                ha_api=None,
+            )
+        )
+        assert isinstance(ssh_transport, transports.SshTransport)
+
+        spec = _make_spec(tmp_path)
+        parser = cli._build_parser(spec)
+        with patch("tools._ha_deploy.cli.prepare_rollback_payload") as mock_rb:
+            cli._prepare_source_payload(
+                spec, parser.parse_args(["--rollback", "b.tar.gz"]), tmp_path
+            )
+            mock_rb.assert_called_once()
+        with patch("tools._ha_deploy.cli.prepare_git_release_payload") as mock_git:
+            cli._prepare_source_payload(
+                spec,
+                parser.parse_args(["--release", "v0.14.0", "--release-source", "git"]),
+                tmp_path,
+            )
+            mock_git.assert_called_once()
+        with patch("tools._ha_deploy.cli.prepare_github_release_payload") as mock_gh:
+            cli._prepare_source_payload(spec, parser.parse_args(["--release"]), tmp_path)
+            mock_gh.assert_called_once()
+
     @pytest.mark.parametrize(
         "argv",
         [
@@ -1227,7 +2168,7 @@ class TestHaApiRestartLogsAndCli:
     def test_main_rejects_invalid_flag_combinations(self, argv: list[str]) -> None:
         assert deploy_ha.main(argv) == 2
 
-    def test_main_isolated_spec_blueprints_downgrade_force_and_interrupt(
+    def test_main_dry_run_apply_blueprints_up_to_date_and_force(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         fake_repo = tmp_path / "repo"
@@ -1241,23 +2182,24 @@ class TestHaApiRestartLogsAndCli:
         (fake_repo / "hacs.json").write_text(
             json.dumps({"homeassistant": "2026.12.3"}), encoding="utf-8"
         )
-        spec = models.DeploySpec(
-            domain="kraut_control",
-            display_name="KrautControl",
-            github_repo="manndreas/kraut-control",
-            release_asset_prefix="kraut-control",
-            source_relpath="custom_components/kraut_control",
-            blueprints_relpath="blueprints/automation/kraut_control",
-            repo_root=fake_repo,
-        )
+        spec = _make_spec(fake_repo)
         ha_config = tmp_path / "ha_cfg"
         ha_config.mkdir()
-        for var in ("HA_HOST", "HA_PORT", "HA_URL", "HA_TOKEN", "SSH_HOST", "SSH_PASSWORD"):
-            monkeypatch.delenv(var, raising=False)
 
-        assert cli.main(spec, ["--offline", "--blueprints"]) == 0
+        # Offline dry run (including explicit --env-file).
+        env_file = tmp_path / "custom.env"
+        env_file.write_text("GITHUB_TOKEN=tok\n", encoding="utf-8")
+        assert cli.main(spec, ["--offline", "--blueprints", "--env-file", str(env_file)]) == 0
         assert "2 blueprint(s)" in capsys.readouterr().out
 
+        # Dry run against empty HA config prints "not installed".
+        assert (
+            cli.main(spec, ["--transport", "local", "--config-dir", str(ha_config), "--no-api"])
+            == 0
+        )
+        assert "Installed   : not installed" in capsys.readouterr().out
+
+        # Dry run downgrade prints warning, diff sample truncation, and missing blueprints status.
         _make_integration_tree(ha_config / "custom_components" / "kraut_control", version="0.15.0")
         assert (
             cli.main(
@@ -1279,6 +2221,7 @@ class TestHaApiRestartLogsAndCli:
         assert "... and 3 more" in dry_out
         assert "Blueprints  : blueprints/automation/kraut_control (not installed)" in dry_out
 
+        # Interactive abort returns exit code 1.
         monkeypatch.setattr("tools._ha_deploy.cli.sys.stdin", MagicMock(isatty=lambda: True))
         with patch("builtins.input", return_value="n"):
             assert (
@@ -1311,7 +2254,26 @@ class TestHaApiRestartLogsAndCli:
             ha_config / "blueprints" / "automation" / "kraut_control" / "ai_grow_check.yaml"
         ).is_file()
 
-        # Modifying only a blueprint updates blueprints (with blueprint backup) while integration is UP-TO-DATE.
+        # Re-running --apply without changes exits 0 early as UP-TO-DATE.
+        assert (
+            cli.main(
+                spec,
+                [
+                    "--transport",
+                    "local",
+                    "--config-dir",
+                    str(ha_config),
+                    "--no-api",
+                    "--blueprints",
+                    "--apply",
+                    "--yes",
+                ],
+            )
+            == 0
+        )
+        assert "Target is already up to date" in capsys.readouterr().out
+
+        # Modifying only a blueprint updates blueprints (with backup) while integration is UP-TO-DATE.
         (
             fake_repo / "blueprints" / "automation" / "kraut_control" / "ai_grow_check.yaml"
         ).write_text("blueprint:\n  name: Updated\n", encoding="utf-8")
@@ -1352,22 +2314,89 @@ class TestHaApiRestartLogsAndCli:
         )
         assert "REDEPLOY" in capsys.readouterr().out
 
-        # --blueprints on a spec without blueprints_relpath fails with exit code 2.
-        no_bp_spec = models.DeploySpec(
-            domain="kraut_control",
-            display_name="KrautControl",
-            github_repo="manndreas/kraut-control",
-            release_asset_prefix="kraut-control",
-            source_relpath="custom_components/kraut_control",
-            repo_root=fake_repo,
+        # Blueprints already up to date while integration changes skips blueprint deploy cleanly.
+        (fake_repo / "custom_components" / "kraut_control" / "__init__.py").write_text(
+            'VERSION = "0.14.0-changed"\n', encoding="utf-8"
         )
+        assert (
+            cli.main(
+                spec,
+                [
+                    "--transport",
+                    "local",
+                    "--config-dir",
+                    str(ha_config),
+                    "--no-api",
+                    "--blueprints",
+                    "--apply",
+                    "--yes",
+                ],
+            )
+            == 0
+        )
+
+    def test_main_api_preflight_ha_version_warning_restart_and_errors(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fake_repo = tmp_path / "repo"
+        _make_integration_tree(fake_repo / "custom_components" / "kraut_control", version="0.14.0")
+        (fake_repo / "hacs.json").write_text(
+            json.dumps({"homeassistant": "2026.12.3"}), encoding="utf-8"
+        )
+        spec = _make_spec(fake_repo)
+        ha_config = tmp_path / "ha_cfg"
+        _make_integration_tree(ha_config / "custom_components" / "kraut_control", version="0.13.0")
+
+        env_file = tmp_path / "ha.env"
+        env_file.write_text(
+            f"DEPLOY_TRANSPORT=local\n"
+            f"HA_CONFIG_DIR={ha_config}\n"
+            f"HA_HOST=ha.local\n"
+            f"HA_TOKEN=test_tok\n"
+            f"HA_VERIFY_TLS=false\n",
+            encoding="utf-8",
+        )
+
+        mock_api = MagicMock(spec=ha_api.HaApiClient)
+        mock_api.check_api_root.return_value = "API running."
+        mock_api.get_instance_info.return_value = models.HaInstanceInfo(
+            version="2026.4.0",
+            location_name="Lab",
+            state="RUNNING",
+            components=frozenset({"kraut_control"}),
+        )
+
+        with (
+            patch("tools._ha_deploy.cli.HaApiClient", return_value=mock_api),
+            patch(
+                "tools._ha_deploy.cli.perform_restart_and_verify", return_value=0
+            ) as mock_restart,
+            patch.object(transports.LocalTransport, "backup_remote", return_value=False),
+        ):
+            rc = cli.main(spec, ["--env-file", str(env_file), "--apply", "--yes", "--restart"])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "HA_VERIFY_TLS=false" in out
+        assert "older than minimum supported v2026.12.3" in out
+        assert "Remote directory disappeared before backup" in out
+        mock_restart.assert_called_once()
+
+        # Config and runtime error exit codes plus KeyboardInterrupt (130).
+        no_bp_spec = _make_spec(fake_repo, blueprints_relpath=None)
         assert cli.main(no_bp_spec, ["--offline", "--blueprints"]) == 2
         assert cli.main(spec, ["--offline", "--build"]) == 2
+
+        with patch(
+            "tools._ha_deploy.cli._prepare_source_payload",
+            side_effect=models.DeployRuntimeError("boom"),
+        ):
+            assert cli.main(spec, ["--offline"]) == 1
+        assert "ERROR: boom" in capsys.readouterr().err
 
         with patch("tools._ha_deploy.cli._prepare_source_payload", side_effect=KeyboardInterrupt):
             assert cli.main(spec, ["--offline"]) == 130
 
-    def test_direct_script_invocation_help(self) -> None:
+    def test_direct_script_invocation_help(self, monkeypatch: pytest.MonkeyPatch) -> None:
         script_path = models.REPO_ROOT / "tools" / "deploy_ha.py"
         proc = subprocess.run(
             [sys.executable, str(script_path), "--help"],
@@ -1377,3 +2406,10 @@ class TestHaApiRestartLogsAndCli:
         )
         assert proc.returncode == 0
         assert "KrautControl" in proc.stdout
+
+        # Also exercise tools/deploy_ha.py __main__ bootstrap in-process for coverage.
+        monkeypatch.setattr(sys, "argv", [str(script_path), "--help"])
+        monkeypatch.setattr(sys, "path", list(sys.path))
+        with pytest.raises(SystemExit) as exc_info:
+            runpy.run_path(str(script_path), run_name="__main__")
+        assert exc_info.value.code == 0

@@ -2,52 +2,165 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from types import SimpleNamespace
-from typing import Any
+import json
+from datetime import UTC, datetime
+from types import MappingProxyType, SimpleNamespace
+from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
-from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import HomeAssistant
+from homeassistant.components import frontend as ha_frontend
+from homeassistant.components import websocket_api
+from homeassistant.components.fan import FanEntityFeature
+from homeassistant.components.lovelace import LovelaceData
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.components.lovelace.resources import ResourceYAMLCollection
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_OPTION
+from homeassistant.core import Context, Event, HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import json_bytes
+from homeassistant.util import dt as dt_util
+from homeassistant.util.yaml import dump as yaml_dump
+from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.advisors.capabilities import (
+    has_dimmable_grow_light,
+    has_variable_circulation_fan,
+)
 from custom_components.kraut_control.const import (
+    CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
+    CONF_AI_TASK_ENTITY,
+    CONF_AUTOFLOWER_HOURS_ON,
+    CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
+    CONF_CARBON_FILTER_INSTALLED,
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
     CONF_DAILY_MAX_SECONDS,
+    CONF_DAY_LEAF_TEMP_OFFSET_C,
     CONF_DEVICE_BINDINGS,
+    CONF_EC_SENSOR,
     CONF_INTERVAL_HOURS,
+    CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
+    CONF_LEAK_SENSOR,
+    CONF_LUX_TO_PPFD_FACTOR,
     CONF_MAX_PULSE_WATCHDOG_SECONDS,
     CONF_MAX_ROOM_RH_PCT,
+    CONF_NIGHT_LEAF_TEMP_OFFSET_C,
+    CONF_PH_SENSOR,
     CONF_POWER_SENSOR,
+    CONF_PPFD_SENSOR,
     CONF_PULSE_SECONDS,
+    CONF_RECIPE_NAME,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
+    CONF_ROOM_DEHUMIDIFIER,
+    CONF_ROOM_EXTRACT_FAN,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SHOW_FIELD_GUIDE,
     CONF_SOIL_MOISTURE_SENSOR,
+    CONF_STANDBY_BASELINE_FAN_PCT,
     CONF_STANDBY_RELEASE_POLICY,
     CONF_SUBSTRATE_TYPE,
+    CONF_TENT_CAMERAS,
+    CONF_WATER_TEMP_SENSOR,
+    CONF_WINDOW_SENSORS,
     CONF_ZONE_NAME,
     DOMAIN,
+    IRRIGATION_MODE_INTERVAL,
+    OPT_LIGHT_INTENSITY_MODE,
     SECTION_IRRIGATION_SCHEDULE,
     SECTION_LUNG_ROOM_LIMITS,
     SECTION_LUNG_ROOM_VENTILATION,
     SECTION_POWER_AND_LUX,
+    SERVICE_EXPORT_DASHBOARD_CONFIG,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
+    SUBENTRY_TYPE_PHASE_RECIPE,
 )
+from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
+from custom_components.kraut_control.engine import OperatingMode
+from custom_components.kraut_control.engine.models import GrowthPhase, SubstrateType
 from custom_components.kraut_control.flows.options_schemas import FORM_PRIMARY_CAMERA
 from custom_components.kraut_control.frontend import (
+    KrautControlLovelaceDashboard,
+    async_sync_sidebar_dashboard,
+    build_curing_overview_response,
     build_dashboard_config,
+    build_field_guide_payload,
+    build_phase_tip_response,
     build_section_config,
+    build_view_config,
+)
+from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
+from custom_components.kraut_control.frontend.dashboard.common import (
+    _ENTITY_REG_CACHE,
+    _build_status_tiles,
+    _button_tile_if_present,
+    _external_entity_tile,
+    _guarded_more_info_action,
+    _meaningful_slug,
+    _pick_unique_view_path,
+    _resolve_dashboard_nav_path,
+    _resolve_entry_for_widget,
+    _resolve_entry_in_list,
+    _tile_if_present,
+)
+from custom_components.kraut_control.frontend.dashboard.guide_context import (
+    _build_field_guide_kwargs,
+    _build_tent_guide_context,
+    _entry_effective_targets,
+    _parse_substrate,
+)
+from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
+    _build_lung_room_activity_section,
+    _build_lung_rooms_view,
+)
+from custom_components.kraut_control.frontend.dashboard.sections_climate import (
+    _build_actuators_section,
+    _build_fine_offsets_section,
+    _has_tent_climate_sensors,
+)
+from custom_components.kraut_control.frontend.ws_api import _ws_handle_dashboard_config
+from custom_components.kraut_control.i18n import t_section
+from custom_components.kraut_control.identifiers import entity_unique_id
+from custom_components.kraut_control.persistence import AiJournalMetadata, RunJournalEntry
+from custom_components.kraut_control.telemetry import read_sensor_list
+
+from ._helpers import (
+    FakeWsConnection,
+    create_tent,
+    get_shared_room,
+    has_shared_room,
+    make_growbox_entry,
+    register_recording_services,
+    require_state,
 )
 
-from ._helpers import create_tent, get_shared_room, has_shared_room, make_growbox_entry
+
+def _make_lovelace_data() -> LovelaceData:
+    """Create a typed in-memory ``LovelaceData`` container for sidebar lifecycle tests."""
+    return LovelaceData(
+        resource_mode=MODE_STORAGE,
+        dashboards={},
+        resources=ResourceYAMLCollection([]),
+        yaml_dashboards={},
+    )
+
+
+def _as_ws_conn(conn: FakeWsConnection) -> websocket_api.ActiveConnection:
+    """Cast a ``FakeWsConnection`` test double to ``ActiveConnection`` for handler calls."""
+    return cast(websocket_api.ActiveConnection, conn)
 
 
 async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
@@ -55,32 +168,10 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify sidebar Lovelace registration, camera card, Lux->PPFD scaling, and unregistration."""
-    from homeassistant.components.lovelace import LovelaceData
-    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
-    from homeassistant.helpers import entity_registry as er
-    from homeassistant.util import dt as dt_util
-
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
 
-    from custom_components.kraut_control.const import (
-        CONF_LUX_TO_PPFD_FACTOR,
-        CONF_PPFD_SENSOR,
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_WINDOW_SENSORS,
-    )
-    from custom_components.kraut_control.frontend import (
-        KrautControlLovelaceDashboard,
-        async_sync_sidebar_dashboard,
-    )
-    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
-
     # Initialize LOVELACE_DATA in hass.data so sidebar auto-registration is exercised end-to-end
-    hass.data[LOVELACE_DATA] = LovelaceData(
-        resource_mode=MODE_STORAGE,
-        dashboards={None: None},  # type: ignore[dict-item]
-        resources=None,  # type: ignore[arg-type]
-        yaml_dashboards={},
-    )
+    hass.data[LOVELACE_DATA] = _make_lovelace_data()
 
     hass.states.async_set(
         "sensor.lux_meter",
@@ -106,15 +197,17 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
         "strategy": {"type": "custom:kraut-control"},
     }
     frag = await kc_dash.async_json(False)
-    assert frag is not None
+    assert json.loads(json_bytes(frag)) == loaded_cfg
 
     # Link Lux sensor + camera on Cam Tent, plus 2 irrigation zones to exercise zone subtitles
     opt_m = await hass.config_entries.options.async_init(t1.entry_id)
+    assert opt_m.get("type") == FlowResultType.MENU, opt_m
     opt_aux = await hass.config_entries.options.async_configure(
         str(opt_m["flow_id"]),
         {"next_step_id": "auxiliary_sensors"},
     )
-    await hass.config_entries.options.async_configure(
+    assert opt_aux.get("type") == FlowResultType.FORM, opt_aux
+    opt_aux_done = await hass.config_entries.options.async_configure(
         str(opt_aux["flow_id"]),
         {
             CONF_PPFD_SENSOR: "sensor.lux_meter",
@@ -123,19 +216,23 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
             },
         },
     )
+    assert opt_aux_done.get("type") == FlowResultType.CREATE_ENTRY, opt_aux_done
     await hass.async_block_till_done()
 
     opt_cam_m = await hass.config_entries.options.async_init(t1.entry_id)
+    assert opt_cam_m.get("type") == FlowResultType.MENU, opt_cam_m
     opt_cam = await hass.config_entries.options.async_configure(
         str(opt_cam_m["flow_id"]),
         {"next_step_id": "camera"},
     )
-    await hass.config_entries.options.async_configure(
+    assert opt_cam.get("type") == FlowResultType.FORM, opt_cam
+    opt_cam_done = await hass.config_entries.options.async_configure(
         str(opt_cam["flow_id"]),
         {
             FORM_PRIMARY_CAMERA: "camera.tent_live",
         },
     )
+    assert opt_cam_done.get("type") == FlowResultType.CREATE_ENTRY, opt_cam_done
     await hass.async_block_till_done()
 
     for z_name, z_act in (("Zone Left", "valve.z_one"), ("Zone Right", "valve.z_two")):
@@ -143,7 +240,8 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
             (t1.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
             context={"source": config_entries.SOURCE_USER},
         )
-        await hass.config_entries.subentries.async_configure(
+        assert iz.get("type") == FlowResultType.FORM, iz
+        iz_done = await hass.config_entries.subentries.async_configure(
             str(iz["flow_id"]),
             {
                 CONF_ZONE_NAME: z_name,
@@ -158,6 +256,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
                 },
             },
         )
+        assert iz_done.get("type") == FlowResultType.CREATE_ENTRY, iz_done
     await hass.async_block_till_done()
 
     # 30,000 lx * 0.02 = 600.0 µmol/m²/s!
@@ -217,7 +316,8 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
         (t1.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert lr_cam.get("type") == FlowResultType.FORM, lr_cam
+    lr_cam_done = await hass.config_entries.subentries.async_configure(
         str(lr_cam["flow_id"]),
         {
             CONF_ROOM_NAME: "Cam Room",
@@ -232,6 +332,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
             },
         },
     )
+    assert lr_cam_done.get("type") == FlowResultType.CREATE_ENTRY, lr_cam_done
     await hass.async_block_till_done()
     hass.states.async_set("binary_sensor.cam_win", "on")
     await hass.async_block_till_done()
@@ -256,7 +357,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert DASHBOARD_URL_PATH not in hass.data[LOVELACE_DATA].dashboards
 
     # Non-clobbering guard if user registered their own custom dashboard at kraut-control
-    hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH] = object()  # type: ignore[assignment]
+    hass.data[LOVELACE_DATA].dashboards[DASHBOARD_URL_PATH] = cast(LovelaceConfig, object())
     hass.config_entries.async_update_entry(
         t1,
         options={**t1.options, CONF_REGISTER_SIDEBAR_DASHBOARD: True},
@@ -268,23 +369,15 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
         KrautControlLovelaceDashboard,
     )
 
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)
+
 
 async def test_light_mode_select_validation_fallback_and_dimmability_detection(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify light intensity mode select validation, fallback, and grow-light dimmability."""
-    from homeassistant.const import ATTR_OPTION
-    from homeassistant.exceptions import ServiceValidationError
-    from homeassistant.util import dt as dt_util
-
-    from custom_components.kraut_control.advisors.capabilities import has_dimmable_grow_light
-    from custom_components.kraut_control.const import (
-        CONF_LUX_TO_PPFD_FACTOR,
-        CONF_PPFD_SENSOR,
-        OPT_LIGHT_INTENSITY_MODE,
-    )
-
     freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     hass.states.async_set(
         "sensor.lux_meter",
@@ -294,11 +387,13 @@ async def test_light_mode_select_validation_fallback_and_dimmability_detection(
     t1 = await create_tent(hass, "Cam Tent")
 
     opt_m = await hass.config_entries.options.async_init(t1.entry_id)
+    assert opt_m.get("type") == FlowResultType.MENU, opt_m
     opt_aux = await hass.config_entries.options.async_configure(
         str(opt_m["flow_id"]),
         {"next_step_id": "auxiliary_sensors"},
     )
-    await hass.config_entries.options.async_configure(
+    assert opt_aux.get("type") == FlowResultType.FORM, opt_aux
+    opt_aux_done = await hass.config_entries.options.async_configure(
         str(opt_aux["flow_id"]),
         {
             CONF_PPFD_SENSOR: "sensor.lux_meter",
@@ -307,6 +402,7 @@ async def test_light_mode_select_validation_fallback_and_dimmability_detection(
             },
         },
     )
+    assert opt_aux_done.get("type") == FlowResultType.CREATE_ENTRY, opt_aux_done
     await hass.async_block_till_done()
 
     # Light intensity mode select: ppfd_target unlocked because CONF_PPFD_SENSOR is set!
@@ -317,7 +413,7 @@ async def test_light_mode_select_validation_fallback_and_dimmability_detection(
         {ATTR_ENTITY_ID: lm_eid, ATTR_OPTION: "ppfd_target"},
         blocking=True,
     )
-    assert hass.states.get(lm_eid).state == "ppfd_target"  # type: ignore[union-attr]
+    assert require_state(hass, lm_eid).state == "ppfd_target"
 
     lm_entity = hass.data["entity_components"]["select"].get_entity(lm_eid)
     assert lm_entity is not None
@@ -365,53 +461,24 @@ async def test_light_mode_select_validation_fallback_and_dimmability_detection(
     await hass.async_block_till_done()
     assert has_dimmable_grow_light(t1.runtime_data.coordinator) is False
 
+    assert await hass.config_entries.async_unload(t1.entry_id)
+
 
 async def test_standby_fan_pct_room_holds_panel_guard_and_capability_gating(
     hass: HomeAssistant,
 ) -> None:
     """Verify standby_fan_pct, room holds, non-lovelace panel guard, & fan gating."""
-    from homeassistant.components import frontend as ha_frontend
-    from homeassistant.components.fan import FanEntityFeature
-    from homeassistant.components.lovelace import LovelaceData
-    from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
-    from homeassistant.core import Context
-
-    from custom_components.kraut_control.advisors.capabilities import has_variable_circulation_fan
-    from custom_components.kraut_control.const import (
-        CONF_ROOM_EXTRACT_FAN,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_STANDBY_BASELINE_FAN_PCT,
-        CONF_STANDBY_RELEASE_POLICY,
-        SUBENTRY_TYPE_LUNG_ROOM,
+    calls = register_recording_services(
+        hass,
+        {
+            "fan": ("turn_on", "turn_off", "set_percentage", "set_preset_mode"),
+            "switch": ("turn_on", "turn_off"),
+            "number": ("set_value",),
+        },
     )
-    from custom_components.kraut_control.coordinator import LungRoomDomainCoordinator
-    from custom_components.kraut_control.engine import OperatingMode
-    from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
-    from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
-
-    calls: list[Any] = []
-
-    async def _cap(call: Any) -> None:
-        calls.append(call)
-
-    for domain, srvs in (
-        ("fan", ("turn_on", "turn_off", "set_percentage", "set_preset_mode")),
-        ("switch", ("turn_on", "turn_off")),
-        ("number", ("set_value",)),
-    ):
-        for srv in srvs:
-            hass.services.async_register(domain, srv, _cap)
 
     # Foreign non-lovelace panel at kraut-control must never be clobbered!
-    hass.data[LOVELACE_DATA] = LovelaceData(
-        resource_mode=MODE_STORAGE,
-        dashboards={None: None},  # type: ignore[dict-item]
-        resources=None,  # type: ignore[arg-type]
-        yaml_dashboards={},
-    )
+    hass.data[LOVELACE_DATA] = _make_lovelace_data()
     ha_frontend.async_register_built_in_panel(
         hass,
         "custom_panel",
@@ -577,6 +644,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
             (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
             context={"source": "user"},
         )
+        assert sub.get("type") == FlowResultType.FORM, sub
         res = await hass.config_entries.subentries.async_configure(
             sub["flow_id"],
             {
@@ -585,12 +653,10 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
                 CONF_BURP_ALERT_RH_PCT: 62.0,
             },
         )
-        assert res.get("type") == "create_entry"
+        assert res.get("type") == FlowResultType.CREATE_ENTRY, res
     await hass.async_block_till_done()
 
     # Customize one entity's name in the registry to verify user overrides win
-    from homeassistant.helpers import entity_registry as er
-
     ent_reg = er.async_get(hass)
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
@@ -714,8 +780,6 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
         if ctype in ("tile", "gauge", "sensor", "thermostat"):
             assert not str(card.get("name", "")).startswith("Growbox Andi")
 
-    from custom_components.kraut_control.frontend import build_curing_overview_response
-
     curing_cards = [c for c in all_cards if c.get("type") == "custom:kraut-control-curing-card"]
     assert len(curing_cards) == 1
     assert curing_cards[0]["growbox"] == "Growbox Andi"
@@ -736,10 +800,6 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
 
 async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
     """Verify disabled KrautControl entities are omitted from the generated dashboard."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.frontend import build_dashboard_config
-
     hass.states.async_set("sensor.dash_dis_t", "24.0")
     hass.states.async_set("sensor.dash_dis_h", "55.0")
     entry = make_growbox_entry(
@@ -754,10 +814,26 @@ async def test_dashboard_omits_disabled_entities(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
     ent_reg = er.async_get(hass)
-    target_eid = "sensor.disabled_entity_tent_canopy_temperature"
-    assert target_eid in str(build_dashboard_config(hass))
-    ent_reg.async_update_entity(target_eid, disabled_by=er.RegistryEntryDisabler.USER)
-    assert target_eid not in str(build_dashboard_config(hass))
+    temp_eid = "sensor.disabled_entity_tent_canopy_temperature"
+    mode_eid = "select.disabled_entity_tent_operating_mode"
+
+    dash_before = build_dashboard_config(hass)
+    cockpit_before = dash_before["views"][0]["sections"][0]["cards"]
+    assert any(c.get("entity") == mode_eid for c in cockpit_before)
+    guide_before = next(v for v in dash_before["views"] if v["path"] == "field-guide")
+    assert guide_before["sections"][0]["cards"][0]["tent_contexts"][0]["entities"]["temp"] == (
+        temp_eid
+    )
+
+    ent_reg.async_update_entity(temp_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    ent_reg.async_update_entity(mode_eid, disabled_by=er.RegistryEntryDisabler.USER)
+
+    dash_after = build_dashboard_config(hass)
+    cockpit_after = dash_after["views"][0]["sections"][0]["cards"]
+    assert all(c.get("entity") != mode_eid for c in cockpit_after)
+    guide_after = next(v for v in dash_after["views"] if v["path"] == "field-guide")
+    assert "temp" not in guide_after["sections"][0]["cards"][0]["tent_contexts"][0]["entities"]
+    assert temp_eid not in str(dash_after)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -790,32 +866,8 @@ def _simulate_section_rows(cards: list[dict[str, Any]]) -> dict[str, tuple[int, 
 
 async def _build_two_tent_layout_dashboard(
     hass: HomeAssistant,
-) -> tuple[dict[str, Any], Any, Any]:
+) -> tuple[dict[str, Any], MockConfigEntry, MockConfigEntry]:
     """Set up Flower Box + Dry Box + shared Lung Room and return generated DE dashboard config."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import (
-        CONF_EC_SENSOR,
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_MAX_ROOM_RH_PCT,
-        CONF_PH_SENSOR,
-        CONF_PPFD_SENSOR,
-        CONF_ROOM_DEHUMIDIFIER,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_ROOM_VENTILATION_ENTITY,
-        CONF_SUBSTRATE_TYPE,
-        CONF_WATER_TEMP_SENSOR,
-        CONF_WINDOW_SENSORS,
-        CONF_ZONE_NAME,
-        IRRIGATION_MODE_INTERVAL,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-        SUBENTRY_TYPE_LUNG_ROOM,
-    )
-    from custom_components.kraut_control.frontend import build_dashboard_config
-
     # Register external entities in entity registry with generic sub-names to verify no stripping
     ent_reg = er.async_get(hass)
     ent_reg.async_get_or_create(
@@ -935,7 +987,7 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     hass: HomeAssistant,
 ) -> None:
     """Verify external names, split lighting/airflow sections, dew-point badge, and dedup."""
-    dash, _t1, _t2 = await _build_two_tent_layout_dashboard(hass)
+    dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
     views_by_title = {v["title"]: v for v in dash["views"]}
     t1_view = views_by_title["Flower Box"]
     t1_devices = next(v for v in dash["views"] if v["path"] == "flower_box-devices")
@@ -1131,6 +1183,9 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert "select.grid_kwl" in room_logbooks[0]["entities"]
     assert "switch.grid_room_dehum" in room_logbooks[0]["entities"]
 
+    assert await hass.config_entries.async_unload(t1.entry_id)
+    assert await hass.config_entries.async_unload(t2.entry_id)
+
 
 async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
     hass: HomeAssistant,
@@ -1184,7 +1239,6 @@ async def test_dashboard_12col_grid_alignment_and_lung_room_layout(
     light_heading = col3_cards[0]
     assert light_heading["badges"][0]["name"] == "DLI"
     assert light_heading["badges"][0]["state_content"] == ["name", "state"]
-    from custom_components.kraut_control.frontend import build_section_config
 
     # Standalone section: irrigation omits suppress_redundant_alerts
     standalone_irr = build_section_config(
@@ -1259,22 +1313,8 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     hass: HomeAssistant,
 ) -> None:
     """Verify lung_room missing guard, tile packing, live phase tips, and registry cache."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import (
-        CONF_AUTOFLOWER_HOURS_ON,
-        CONF_DAY_LEAF_TEMP_OFFSET_C,
-        CONF_NIGHT_LEAF_TEMP_OFFSET_C,
-        CONF_SHOW_FIELD_GUIDE,
-    )
-    from custom_components.kraut_control.frontend import (
-        build_section_config,
-        build_view_config,
-    )
-    from custom_components.kraut_control.frontend.dashboard.common import _ENTITY_REG_CACHE
-
     dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
-    assert dash["views"]
+    assert len(dash["views"]) > 0
 
     # Explicit nonexistent growbox on lung_room section must return not-found markdown
     missing_lr = build_section_config(
@@ -1286,8 +1326,6 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
 
     # Disabling lung_room_humidity keeps the Lung Room climate chart card; disabling all 3 room
     # climate sensors omits the climate section cleanly (no orphan heading).
-    from custom_components.kraut_control.identifiers import entity_unique_id
-
     ent_reg = er.async_get(hass)
     lr_rh_eid = ent_reg.async_get_entity_id(
         "sensor",
@@ -1382,19 +1420,21 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     ]
 
     # drying_curing section uses full-width custom:kraut-control-curing-card
-    hass.states.async_set("sensor.r10_jar_rh", "61.0")
+    hass.states.async_set("sensor.cure_jar_rh", "61.0")
     jar_flow = await hass.config_entries.subentries.async_init(
         (t1.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
         context={"source": "user"},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert jar_flow.get("type") == FlowResultType.FORM, jar_flow
+    jar_done = await hass.config_entries.subentries.async_configure(
         jar_flow["flow_id"],
         {
-            CONF_CONTAINER_NAME: "R10 Jar",
-            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.r10_jar_rh",
+            CONF_CONTAINER_NAME: "Cure Jar",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.cure_jar_rh",
             CONF_BURP_ALERT_RH_PCT: 62.0,
         },
     )
+    assert jar_done.get("type") == FlowResultType.CREATE_ENTRY, jar_done
     await hass.async_block_till_done()
     cure_sec = build_section_config(
         hass, section="drying_curing", growbox="Flower Box", language="en"
@@ -1448,8 +1488,6 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     assert tip_sec["cards"][1]["growbox"] == "Flower Box"
     assert tip_sec["cards"][1]["show_header"] is False
     # Also verify live WS phase_tip payload handles coord.data is None + None options cleanly
-    from custom_components.kraut_control.frontend import build_phase_tip_response
-
     tip_payload = build_phase_tip_response(hass, growbox="Flower Box", language="en")
     assert tip_payload["found"] is True
     assert tip_payload["targets"]
@@ -1458,6 +1496,7 @@ async def test_dashboard_strategy_edge_cases_live_tips_and_grid_alignment(
     # EntityRegistry cache stays clean outside build_view_config/build_section_config
     assert _ENTITY_REG_CACHE.get() is None
 
+    assert await hass.config_entries.async_unload(dry_entry.entry_id)
     assert await hass.config_entries.async_unload(t1.entry_id)
     assert await hass.config_entries.async_unload(t2.entry_id)
 
@@ -1503,13 +1542,6 @@ async def test_cockpit_mode_phase_guardrails_and_overview_readonly(
         assert "confirmation" not in cockpit_tiles[btn_eid]["tap_action"]
 
     # 3) English standalone cockpit section + YAML export has zero anchors/aliases
-    from homeassistant.util.yaml import dump as yaml_dump
-
-    from custom_components.kraut_control.frontend.dashboard import (
-        build_dashboard_config,
-        build_section_config,
-    )
-
     en_cockpit = build_section_config(hass, section="cockpit", growbox="Flower Box", language="en")
     en_tiles = {c["entity"]: c for c in en_cockpit["cards"] if c.get("type") == "tile"}
     assert (
@@ -1532,16 +1564,6 @@ async def test_standalone_dashboard_navigation_urls_and_subview_flags(
     hass: HomeAssistant,
 ) -> None:
     """Built-in views keep relative paths/subviews; standalone strategies resolve absolute paths or omit when sidebar disabled."""
-    from custom_components.kraut_control.const import (
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_SHOW_FIELD_GUIDE,
-    )
-    from custom_components.kraut_control.frontend.dashboard import (
-        build_dashboard_config,
-        build_section_config,
-        build_view_config,
-    )
-
     dash, t1, t2 = await _build_two_tent_layout_dashboard(hass)
 
     # 1. Built-in sidebar dashboard keeps relative paths and subview=True + back_path.
@@ -1625,23 +1647,6 @@ async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
     hass: HomeAssistant,
 ) -> None:
     """Cockpit status card wires all alert kinds and energy section reads device_bindings power."""
-    from types import MappingProxyType
-
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import (
-        CONF_EC_SENSOR,
-        CONF_IRRIGATION_ACTUATOR,
-        CONF_IRRIGATION_MODE,
-        CONF_LEAK_SENSOR,
-        CONF_PH_SENSOR,
-        CONF_SUBSTRATE_TYPE,
-        CONF_ZONE_NAME,
-        SUBENTRY_TYPE_IRRIGATION_ZONE,
-    )
-    from custom_components.kraut_control.frontend.dashboard import build_section_config
-    from custom_components.kraut_control.identifiers import entity_unique_id
-
     for eid, val, attrs in (
         ("sensor.alert_t", "24.0", {"unit_of_measurement": "°C"}),
         ("sensor.alert_h", "55.0", {"unit_of_measurement": "%"}),
@@ -1679,7 +1684,7 @@ async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
                     {
                         CONF_ZONE_NAME: "Drip Zone",
                         CONF_IRRIGATION_ACTUATOR: "switch.alert_pump",
-                        CONF_SUBSTRATE_TYPE: "coco_perlite",
+                        CONF_SUBSTRATE_TYPE: "coco_rockwool",
                         CONF_IRRIGATION_MODE: "interval",
                         CONF_EC_SENSOR: "sensor.alert_ec",
                         CONF_PH_SENSOR: "sensor.alert_ph",
@@ -1740,8 +1745,6 @@ async def test_cockpit_status_alerts_parity_and_device_binding_power_badges(
     )
 
     # When sidebar is disabled, standalone cockpit carbon_filter_replace omits navigation_path.
-    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
-
     hass.config_entries.async_update_entry(
         entry,
         options={**entry.options, CONF_REGISTER_SIDEBAR_DASHBOARD: False},
@@ -1771,13 +1774,6 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
     hass: HomeAssistant,
 ) -> None:
     """In a 2-column-span section, 1 Climate tile + 1 Offset tile pack flush at 12 cols each."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.frontend.dashboard.sections_climate import (
-        _build_fine_offsets_section,
-    )
-    from custom_components.kraut_control.i18n import t_section
-
     hass.states.async_set("sensor.pack_t", "24.0")
     hass.states.async_set("sensor.pack_h", "55.0")
     entry = make_growbox_entry(
@@ -1873,16 +1869,8 @@ async def test_fine_offsets_two_column_packs_climate_and_single_offset_side_by_s
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-def _make_prec_tent_dash_entry() -> Any:
+def _make_prec_tent_dash_entry() -> MockConfigEntry:
     """Build ``Tent-1`` with flowering and veg phase recipes for dashboard sync/precedence tests."""
-    from types import MappingProxyType
-
-    from custom_components.kraut_control.const import (
-        CONF_BASE_PHASE,
-        CONF_RECIPE_NAME,
-        SUBENTRY_TYPE_PHASE_RECIPE,
-    )
-
     return make_growbox_entry(
         entry_id="01KRAUTPRECDASH0000001",
         unique_id="prec_tent_dash",
@@ -1926,29 +1914,13 @@ async def test_dashboard_panel_sync_reload_guard_and_entity_registry_updates(
     hass: HomeAssistant,
 ) -> None:
     """Verify no empty reload flash, no panel-event spam, and coalesced ER/option live sync."""
-    from homeassistant.components.lovelace import LovelaceData
-    from homeassistant.components.lovelace.const import (
-        LOVELACE_DATA,
-        MODE_STORAGE,
-    )
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import CONF_DAY_LEAF_TEMP_OFFSET_C
-    from custom_components.kraut_control.frontend import async_sync_sidebar_dashboard
-    from custom_components.kraut_control.identifiers import entity_unique_id
-
     # Empty dashboard fallback carries mdi:sprout icon
     empty_dash = build_dashboard_config(hass, language="en")
     assert empty_dash["views"][0]["icon"] == "mdi:sprout"
 
-    hass.data[LOVELACE_DATA] = LovelaceData(
-        resource_mode=MODE_STORAGE,
-        dashboards={None: None},  # type: ignore[dict-item]
-        resources=None,  # type: ignore[arg-type]
-        yaml_dashboards={},
-    )
-    panel_events: list[Any] = []
-    lovelace_events: list[Any] = []
+    hass.data[LOVELACE_DATA] = _make_lovelace_data()
+    panel_events: list[Event[dict[str, object]]] = []
+    lovelace_events: list[Event[dict[str, object]]] = []
     hass.bus.async_listen("panels_updated", panel_events.append)
     hass.bus.async_listen("lovelace_updated", lovelace_events.append)
 
@@ -2015,21 +1987,6 @@ async def test_dashboard_entry_precedence_recipe_badges_fallbacks_and_export(
     hass: HomeAssistant,
 ) -> None:
     """Verify exact name resolution, recipe badge visibility, sparse fallbacks, and YAML export."""
-    from unittest.mock import patch
-
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import (
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_SHOW_FIELD_GUIDE,
-        SERVICE_EXPORT_DASHBOARD_CONFIG,
-    )
-    from custom_components.kraut_control.frontend import (
-        build_section_config,
-        build_view_config,
-    )
-    from custom_components.kraut_control.frontend.dashboard.common import _resolve_entry_in_list
-
     hass.states.async_set("sensor.prec_t", "24.0")
     hass.states.async_set("sensor.prec_h", "55.0")
     hass.states.async_set("fan.prec_ex", "on", {"percentage": 40})
@@ -2179,17 +2136,6 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     hass: HomeAssistant,
 ) -> None:
     """Verify balanced 3-column growbox placement across all optional subsystem combinations."""
-    from custom_components.kraut_control.const import CONF_TENT_CAMERAS
-    from custom_components.kraut_control.frontend import build_view_config
-    from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
-        _build_lung_room_activity_section,
-    )
-    from custom_components.kraut_control.frontend.dashboard.sections_climate import (
-        _build_actuators_section,
-        _has_tent_climate_sensors,
-    )
-    from custom_components.kraut_control.i18n import t_section
-
     hass.states.async_set("sensor.reb_t", "24.0")
     hass.states.async_set("sensor.reb_h", "55.0")
     hass.states.async_set("light.reb_led", "on", {"brightness": 200})
@@ -2215,13 +2161,15 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         (light_entry.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
         context={"source": "user"},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert jar_sub.get("type") == FlowResultType.FORM, jar_sub
+    jar_done = await hass.config_entries.subentries.async_configure(
         str(jar_sub["flow_id"]),
         {
             CONF_CONTAINER_NAME: "Rebal Jar",
             CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.reb_jar_rh",
         },
     )
+    assert jar_done.get("type") == FlowResultType.CREATE_ENTRY, jar_done
     await hass.async_block_till_done()
 
     view_lc_cure = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
@@ -2237,7 +2185,8 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         (light_entry.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": "user"},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert irr_sub.get("type") == FlowResultType.FORM, irr_sub
+    irr_done = await hass.config_entries.subentries.async_configure(
         str(irr_sub["flow_id"]),
         {
             CONF_ZONE_NAME: "Rebal Zone",
@@ -2246,6 +2195,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
             CONF_IRRIGATION_MODE: "interval",
         },
     )
+    assert irr_done.get("type") == FlowResultType.CREATE_ENTRY, irr_done
     await hass.async_block_till_done()
 
     view_all = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
@@ -2312,7 +2262,8 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
         (lightless.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": "user"},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert irr2.get("type") == FlowResultType.FORM, irr2
+    irr2_done = await hass.config_entries.subentries.async_configure(
         str(irr2["flow_id"]),
         {
             CONF_ZONE_NAME: "Lightless Zone",
@@ -2321,6 +2272,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
             CONF_IRRIGATION_MODE: "interval",
         },
     )
+    assert irr2_done.get("type") == FlowResultType.CREATE_ENTRY, irr2_done
     await hass.async_block_till_done()
 
     view_ll_irr = build_view_config(hass, view="growbox", growbox="Rebal Lightless", language="en")
@@ -2344,13 +2296,6 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     assert view_ll_cam["sections"][2]["cards"][0]["heading"] == "Tent camera"
     assert view_ll_cam["sections"][2]["cards"][-1]["type"] == "custom:kraut-control-camera-card"
     assert view_ll_cam["sections"][2]["cards"][-1]["show_header"] is False
-
-    from custom_components.kraut_control.const import (
-        CONF_PPFD_SENSOR,
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-    )
-    from custom_components.kraut_control.frontend.ws_api import _ws_handle_dashboard_config
-    from custom_components.kraut_control.telemetry import read_sensor_list
 
     # 5) Lightless tent with PPFD sensor renders DLI tile under Lighting (never a heading-only section)
     hass.states.async_set("sensor.reb_ppfd", "450.0")
@@ -2385,13 +2330,12 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
 
     # Standalone view: growbox omits nav_card, run heading tap_action, run navigation_path, and
     # lung_room_path when sidebar is disabled; emits absolute /kraut-control/... paths when enabled.
-    from custom_components.kraut_control.frontend import build_view_config
-
     lr_reb = await hass.config_entries.subentries.async_init(
         (light_entry.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert lr_reb.get("type") == FlowResultType.FORM, lr_reb
+    lr_reb_done = await hass.config_entries.subentries.async_configure(
         str(lr_reb["flow_id"]),
         {
             CONF_ROOM_NAME: "Rebal Room",
@@ -2403,6 +2347,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
             },
         },
     )
+    assert lr_reb_done.get("type") == FlowResultType.CREATE_ENTRY, lr_reb_done
     await hass.async_block_till_done()
 
     standalone_no_sb = build_view_config(hass, view="growbox", growbox="Rebal Light", language="en")
@@ -2436,40 +2381,34 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     # 5b) Settings tab hidden for non-admin WS users & when include_settings=False
     non_admin_dash = build_dashboard_config(hass, language="en", include_settings=False)
     assert all(v["path"] != "settings" for v in non_admin_dash["views"])
-    from ._helpers import FakeWsConnection
 
     non_admin_conn = FakeWsConnection(is_admin=False)
     _ws_handle_dashboard_config(
         hass,
-        non_admin_conn,  # type: ignore[arg-type]
+        _as_ws_conn(non_admin_conn),
         {"id": 101, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert all(v["path"] != "settings" for v in non_admin_conn.results[0][1]["views"])
     none_user_conn = FakeWsConnection(is_admin=None)
     _ws_handle_dashboard_config(
         hass,
-        none_user_conn,  # type: ignore[arg-type]
+        _as_ws_conn(none_user_conn),
         {"id": 102, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert all(v["path"] != "settings" for v in none_user_conn.results[0][1]["views"])
     admin_conn = FakeWsConnection(is_admin=True)
     _ws_handle_dashboard_config(
         hass,
-        admin_conn,  # type: ignore[arg-type]
+        _as_ws_conn(admin_conn),
         {"id": 103, "type": "kraut_control/dashboard_config", "language": "en"},
     )
     assert admin_conn.results[0][1]["views"][-1]["path"] == "settings"
 
     # 6) column_span=2 forwarded through WS handler produces 24-column packing for section: offsets
-    ws_results: list[dict[str, Any]] = []
-    ws_conn = type(
-        "FakeConn",
-        (),
-        {"send_result": lambda _self, _mid, payload: ws_results.append(payload)},
-    )()
+    offsets_conn = FakeWsConnection(is_admin=True)
     _ws_handle_dashboard_config(
         hass,
-        ws_conn,
+        _as_ws_conn(offsets_conn),
         {
             "id": 99,
             "type": "kraut_control/dashboard_config",
@@ -2479,10 +2418,12 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
             "language": "en",
         },
     )
-    assert ws_results[0]["column_span"] == 2
+    assert offsets_conn.results[0][0] == 99
+    offsets_payload = offsets_conn.results[0][1]
+    assert offsets_payload["column_span"] == 2
     assert all(
         c["grid_options"]["columns"] == 12
-        for c in ws_results[0]["cards"]
+        for c in offsets_payload["cards"]
         if c.get("type") == "tile"
     )
 
@@ -2506,7 +2447,7 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     )
     win_only_act = _build_lung_room_activity_section(
         light_entry,
-        type("Sub", (), {"data": {"window_sensors": ["binary_sensor.win_only"]}})(),
+        SimpleNamespace(data={"window_sensors": ["binary_sensor.win_only"]}),
         room_key="missing_room",
         labels=labels,
         shared_room_status_eids={},
@@ -2516,16 +2457,18 @@ async def test_dashboard_column_rebalancing_topologies_and_edge_branches(
     assert (
         _build_lung_room_activity_section(
             light_entry,
-            type("Sub", (), {"data": {}})(),
+            SimpleNamespace(data={}),
             room_key="missing_room",
             labels=labels,
             shared_room_status_eids={},
         )
         is None
     )
-    assert _has_tent_climate_sensors(
-        type("Entry", (), {"data": {"temp_sensors": "sensor.single_str"}})()
+    single_str_entry = make_growbox_entry(
+        name="Single Str Probe",
+        extra_data={"temp_sensors": "sensor.single_str"},
     )
+    assert _has_tent_climate_sensors(single_str_entry)
 
     assert await hass.config_entries.async_unload(light_entry.entry_id)
     assert await hass.config_entries.async_unload(lightless.entry_id)
@@ -2535,15 +2478,6 @@ async def test_monitor_only_tent_layout_and_lung_room_context_links_fallback(
     hass: HomeAssistant,
 ) -> None:
     """Monitor-only tents omit Pause 30 min, use max_columns=2, and Lung Room falls back cleanly."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
-    from custom_components.kraut_control.frontend import build_view_config
-    from custom_components.kraut_control.frontend.dashboard.lung_rooms_view import (
-        _build_lung_rooms_view,
-    )
-    from custom_components.kraut_control.i18n import t_section
-
     hass.states.async_set("sensor.mon_t", "23.5")
     hass.states.async_set("sensor.mon_h", "54.0")
     hass.states.async_set("sensor.mon_rt", "20.8")
@@ -2703,16 +2637,6 @@ async def test_emoji_lung_rooms_room_adapter_pause_sidebar_disabled_and_non_admi
     hass: HomeAssistant,
 ) -> None:
     """Verify canonical emoji lung_room_key, room-adapter pause, sidebar-disabled paths, and non-admin guide."""
-    from homeassistant.helpers import entity_registry as er
-
-    from custom_components.kraut_control.const import (
-        CARBON_FILTER_WEAR_RECOMMENDED_HOURS,
-        CONF_CARBON_FILTER_INSTALLED,
-        CONF_REGISTER_SIDEBAR_DASHBOARD,
-        CONF_ROOM_DEHUMIDIFIER,
-    )
-    from custom_components.kraut_control.frontend.dashboard import build_section_config
-
     hass.states.async_set("sensor.em_t1", "24.0")
     hass.states.async_set("sensor.em_h1", "55.0")
     hass.states.async_set("sensor.em_t2", "23.0")
@@ -2835,3 +2759,496 @@ async def test_emoji_lung_rooms_room_adapter_pause_sidebar_disabled_and_non_admi
 
     assert await hass.config_entries.async_unload(e1.entry_id)
     assert await hass.config_entries.async_unload(e2.entry_id)
+
+
+async def test_standalone_strategy_empty_settings_scoping_and_section_fallbacks(
+    hass: HomeAssistant,
+) -> None:
+    """Verify standalone strategy empty states, settings scoping, and section fallbacks."""
+    # 1) Zero loaded growboxes: field_guide stays functional; other views/sections fall back cleanly
+    fg_empty_view = build_view_config(hass, view="field_guide", language="en")
+    assert fg_empty_view["path"] == "field-guide"
+    assert (
+        fg_empty_view["sections"][0]["cards"][0]["type"] == "custom:kraut-control-field-guide-card"
+    )
+    fg_empty_sec = build_section_config(hass, section="field_guide", language="en")
+    assert fg_empty_sec["column_span"] == 2
+    assert fg_empty_sec["cards"][0]["type"] == "custom:kraut-control-field-guide-card"
+
+    empty_view = build_view_config(hass, view="growbox", language="en")
+    assert empty_view["sections"][0]["cards"][0]["type"] == "markdown"
+    empty_sec = build_section_config(hass, section="cockpit", language="en")
+    assert empty_sec["cards"][0]["type"] == "markdown"
+
+    # 2) Two growboxes without Lung Rooms: test settings scoping, view/section dispatch, and fallbacks
+    hass.states.async_set("sensor.strat_t", "24.0")
+    hass.states.async_set("sensor.strat_h", "55.0")
+    hass.states.async_set("light.strat_led", "on", {"brightness": 180})
+    hass.states.async_set("fan.strat_exh", "on", {"percentage": 45, "supported_features": 1})
+    hass.states.async_set("fan.strat_circ", "on", {"percentage": 35, "supported_features": 1})
+
+    lit = make_growbox_entry(
+        name="Strat Lit",
+        temp_sensors=("sensor.strat_t",),
+        humidity_sensors=("sensor.strat_h",),
+        grow_light="light.strat_led",
+        exhaust_fan="fan.strat_exh",
+        initial_phase="early_flower",
+    )
+    unlit = make_growbox_entry(
+        name="Strat Unlit",
+        temp_sensors=("sensor.strat_t",),
+        humidity_sensors=("sensor.strat_h",),
+        circulation_fans=("fan.strat_circ",),
+        initial_phase="early_veg",
+    )
+    lit.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(lit.entry_id)
+    unlit.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(unlit.entry_id)
+    await hass.async_block_till_done()
+
+    # Settings view & section: unscoped, scoped to one growbox, and missing growbox fallback
+    settings_all_v = build_view_config(hass, view="settings", language="en")
+    assert settings_all_v["path"] == "settings"
+    assert settings_all_v["sections"][0]["cards"][0]["scope"] == "all"
+    settings_box_v = build_view_config(hass, view="settings", growbox="Strat Unlit", language="en")
+    assert settings_box_v["sections"][0]["cards"][0]["scope"] == "growbox"
+    assert settings_box_v["sections"][0]["cards"][0]["growbox"] == "Strat Unlit"
+    settings_miss_v = build_view_config(hass, view="settings", growbox="Ghost", language="en")
+    assert settings_miss_v["sections"][0]["cards"][0]["type"] == "markdown"
+    assert "Ghost" in settings_miss_v["sections"][0]["cards"][0]["content"]
+
+    settings_all_s = build_section_config(hass, section="settings", language="en")
+    assert settings_all_s["cards"][0]["scope"] == "all"
+    settings_box_s = build_section_config(
+        hass, section="settings", growbox="Strat Lit", language="en"
+    )
+    assert settings_box_s["cards"][0]["scope"] == "growbox"
+    assert settings_box_s["cards"][0]["growbox"] == "Strat Lit"
+    settings_miss_s = build_section_config(hass, section="settings", growbox="Ghost", language="en")
+    assert settings_miss_s["cards"][0]["type"] == "markdown"
+
+    # Lung Rooms view & section without configured Lung Rooms fall back to markdown
+    no_lr_view = build_view_config(hass, view="lung_rooms", language="en")
+    assert no_lr_view["sections"][0]["cards"][0]["type"] == "markdown"
+    no_lr_sec = build_section_config(hass, section="lung_room", language="en")
+    assert no_lr_sec["cards"][0]["type"] == "markdown"
+
+    # Field Guide view & section promote explicit growbox to index 0
+    fg_focus_v = build_view_config(hass, view="field_guide", growbox="Strat Unlit", language="en")
+    assert fg_focus_v["sections"][0]["cards"][0]["tent_contexts"][0]["name"] == "Strat Unlit"
+    fg_focus_s = build_section_config(
+        hass, section="field_guide", growbox="Strat Unlit", language="en"
+    )
+    assert fg_focus_s["cards"][0]["tent_contexts"][0]["name"] == "Strat Unlit"
+
+    # Unknown view and missing growbox fallbacks
+    unknown_v = build_view_config(hass, view="nonexistent_view", language="en")
+    assert "nonexistent_view" in unknown_v["sections"][0]["cards"][0]["content"]
+    missing_gb_v = build_view_config(hass, view="growbox", growbox="Ghost", language="en")
+    assert "Ghost" in missing_gb_v["sections"][0]["cards"][0]["content"]
+    missing_gb_s = build_section_config(hass, section="cockpit", growbox="Ghost", language="en")
+    assert "Ghost" in missing_gb_s["cards"][0]["content"]
+
+    # Standalone section builders: light_cycle, actuators, telemetry, journal, activity, airflow
+    lc_lit = build_section_config(hass, section="light_cycle", growbox="Strat Lit", language="en")
+    assert lc_lit["cards"][1]["type"] == "custom:kraut-control-light-cycle-card"
+    lc_unlit = build_section_config(
+        hass, section="light_cycle", growbox="Strat Unlit", language="en"
+    )
+    assert lc_unlit["cards"][0]["type"] == "markdown"
+
+    act_sec = build_section_config(
+        hass, section="actuators", growbox="Strat Lit", column_span=2, language="en"
+    )
+    assert act_sec["column_span"] == 2
+    assert act_sec["cards"][1]["type"] == "custom:kraut-control-actuators-card"
+    assert "scope" not in act_sec["cards"][1]
+
+    tel_sec = build_section_config(hass, section="telemetry", growbox="Strat Lit", language="en")
+    assert tel_sec["cards"][1]["type"] == "custom:kraut-control-run-card"
+    jrn_sec = build_section_config(
+        hass, section="journal", growbox="Strat Lit", column_span=2, language="en"
+    )
+    assert jrn_sec["column_span"] == 2
+    assert jrn_sec["cards"][1]["type"] == "custom:kraut-control-journal-card"
+    act_log_sec = build_section_config(hass, section="activity", growbox="Strat Lit", language="en")
+    assert act_log_sec["cards"][1]["type"] == "logbook"
+
+    # Exhaust-only and circulation-only airflow sections omit subgroup subtitles
+    af_exh = build_section_config(hass, section="airflow", growbox="Strat Lit", language="en")
+    assert all(c.get("heading_style") != "subtitle" for c in af_exh["cards"])
+    af_circ = build_section_config(hass, section="airflow", growbox="Strat Unlit", language="en")
+    assert all(c.get("heading_style") != "subtitle" for c in af_circ["cards"])
+
+    # Disabling all energy / offset / airflow entities falls back cleanly to markdown
+    ent_reg = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(ent_reg, unlit.entry_id):
+        if item.unique_id.endswith(
+            (
+                "run_energy",
+                "lifetime_energy",
+                "run_electricity_cost",
+                "projected_run_electricity_cost",
+                "growbox_climate",
+                "day_temp_offset",
+                "night_temp_offset",
+                "vpd_offset",
+                "operating_mode",
+                "min_circulation_speed",
+                "max_circulation_speed",
+                "circulation_breeze_variation",
+                "quiet_hours_enabled",
+            )
+        ):
+            ent_reg.async_update_entity(item.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+
+    assert (
+        build_section_config(hass, section="energy", growbox="Strat Unlit", language="en")["cards"][
+            0
+        ]["type"]
+        == "markdown"
+    )
+    assert (
+        build_section_config(hass, section="offsets", growbox="Strat Unlit", language="en")[
+            "cards"
+        ][0]["type"]
+        == "markdown"
+    )
+    assert (
+        build_section_config(hass, section="airflow", growbox="Strat Unlit", language="en")[
+            "cards"
+        ][0]["type"]
+        == "markdown"
+    )
+
+    assert await hass.config_entries.async_unload(lit.entry_id)
+    assert await hass.config_entries.async_unload(unlit.entry_id)
+
+
+async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verify Field Guide live telemetry, AI summary, custom recipes, and ER entity gating."""
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
+    hass.states.async_set("sensor.gc_t", "25.0")
+    hass.states.async_set("sensor.gc_h", "55.0")
+    hass.states.async_set("sensor.gc_leaf_t", "23.2")
+    hass.states.async_set("sensor.gc_ppfd", "650.0")
+    hass.states.async_set("sensor.gc_rt", "21.4")
+    hass.states.async_set("sensor.gc_rh", "48.6")
+    hass.states.async_set("camera.gc_cam", "idle")
+    hass.states.async_set("valve.gc_valve", "closed")
+    hass.states.async_set("sensor.gc_vwc", "42.0")
+    hass.states.async_set("sensor.gc_jar_rh", "61.5")
+
+    ent_reg = er.async_get(hass)
+    ppfd_reg = ent_reg.async_get_or_create(
+        "sensor", "test_ppfd", "gc_ppfd", suggested_object_id="gc_ppfd"
+    )
+    hass.states.async_set(ppfd_reg.entity_id, "650.0", {"unit_of_measurement": "µmol/s/m²"})
+    hass.states.async_set("light.gc_led", "on", {"brightness": 200})
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTGUIDEBOX0000001",
+        unique_id="guide_ctx_box",
+        name="Guide Tent",
+        temp_sensors=("sensor.gc_t",),
+        humidity_sensors=("sensor.gc_h",),
+        grow_light="light.gc_led",
+        initial_phase="early_flower",
+        options={
+            CONF_IR_LEAF_TEMP_SENSOR: "sensor.gc_leaf_t",
+            CONF_PPFD_SENSOR: ppfd_reg.entity_id,
+            CONF_AI_TASK_ENTITY: "ai_task.grow_coach",
+            CONF_TENT_CAMERAS: [{"entity_id": "camera.gc_cam"}],
+        },
+        subentries_data=[
+            {
+                "subentry_id": "gc_lr_1",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Guide Room",
+                "unique_id": "guide_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Guide Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.gc_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.gc_rh"],
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            },
+            {
+                "subentry_id": "gc_irr_1",
+                "subentry_type": SUBENTRY_TYPE_IRRIGATION_ZONE,
+                "title": "Coco Zone",
+                "unique_id": "gc_coco_zone",
+                "data": MappingProxyType(
+                    {
+                        CONF_ZONE_NAME: "Coco Zone",
+                        CONF_IRRIGATION_ACTUATOR: "valve.gc_valve",
+                        CONF_SUBSTRATE_TYPE: "coco_rockwool",
+                        CONF_IRRIGATION_MODE: IRRIGATION_MODE_INTERVAL,
+                        CONF_SOIL_MOISTURE_SENSOR: "sensor.gc_vwc",
+                        CONF_PULSE_SECONDS: 25,
+                    }
+                ),
+            },
+            {
+                "subentry_id": "gc_jar_1",
+                "subentry_type": SUBENTRY_TYPE_CURING_CONTAINER,
+                "title": "Guide Jar",
+                "unique_id": "gc_jar",
+                "data": MappingProxyType(
+                    {
+                        CONF_CONTAINER_NAME: "Guide Jar",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.gc_jar_rh",
+                        CONF_BURP_ALERT_RH_PCT: 64.0,
+                    }
+                ),
+            },
+            {
+                "subentry_id": "gc_rec_1",
+                "subentry_type": SUBENTRY_TYPE_PHASE_RECIPE,
+                "title": "Custom Bloom",
+                "unique_id": "gc_rec_1",
+                "data": MappingProxyType(
+                    {
+                        CONF_RECIPE_NAME: "Custom Bloom",
+                        CONF_BASE_PHASE: "early_flower",
+                    }
+                ),
+            },
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Activate custom recipe & attach two AI journal entries so latest timestamp wins
+    coord = entry.runtime_data.coordinator
+    await coord.async_select_phase_option("recipe:gc_rec_1")
+    coord.stored_state.current_run_journal.extend(
+        [
+            RunJournalEntry(
+                entry_id="j_note",
+                timestamp_utc=datetime(2026, 6, 15, 11, 0, tzinfo=UTC),
+                run_day=5,
+                phase="early_flower",
+                phase_day=2,
+                text="Plain note",
+            ),
+            RunJournalEntry(
+                entry_id="j_ai_old",
+                timestamp_utc=datetime(2026, 6, 15, 9, 0, tzinfo=UTC),
+                run_day=5,
+                phase="early_flower",
+                phase_day=2,
+                text="Older AI check",
+                ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.grow_coach"),
+            ),
+            RunJournalEntry(
+                entry_id="j_ai_new",
+                timestamp_utc=datetime(2026, 6, 15, 11, 30, tzinfo=UTC),
+                run_day=5,
+                phase="early_flower",
+                phase_day=2,
+                text="Latest AI check",
+                ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.grow_coach"),
+            ),
+        ]
+    )
+
+    payload = build_field_guide_payload(hass, growbox="Guide Tent", language="en")
+    live = payload["live_telemetry"]
+    assert live["air_temp_c"] == pytest.approx(25.0)
+    assert live["leaf_offset_c"] == pytest.approx(-1.8)
+    assert live["ppfd"] == 650
+    assert live["room_temp_c"] == pytest.approx(21.4)
+    assert live["room_rh_pct"] == 49
+
+    ctx = payload["tent_contexts"][0]
+    assert ctx["ai_task_entity"] == "ai_task.grow_coach"
+    assert ctx["camera_count"] == 1
+    assert ctx["can_capture_snapshot_now"] is True
+    assert ctx["last_ai_check"]["entry_id"] == "j_ai_new"
+    assert ctx["last_ai_check"]["text"] == "Latest AI check"
+    assert ctx["entities"]["ppfd"] == ppfd_reg.entity_id
+    assert ctx["entities"]["zones"][0]["name"] == "Coco Zone"
+    assert ctx["entities"]["jars"][0]["name"] == "Guide Jar"
+    assert payload["active_entries"][0]["deviations"]
+
+    # Disabling external PPFD sensor in ER omits it from tent guide entities
+    ent_reg.async_update_entity(ppfd_reg.entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+    ctx_no_ppfd = _build_tent_guide_context(ent_reg, entry)
+    assert ctx_no_ppfd is not None
+    assert "ppfd" not in cast(dict[str, object], ctx_no_ppfd["entities"])
+
+    # Helper edge coverage: substrate enum pass-through and unloaded entry fallback
+    assert _parse_substrate(SubstrateType.COCO_ROCKWOOL) is SubstrateType.COCO_ROCKWOOL
+    assert _parse_substrate("nonexistent_substrate") is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+    assert _build_tent_guide_context(ent_reg, entry) is None
+    fallback_targets = _entry_effective_targets(entry)
+    assert fallback_targets.phase is GrowthPhase.EARLY_FLOWER
+    empty_kwargs = _build_field_guide_kwargs(hass, ent_reg, [entry], language="en")
+    assert empty_kwargs == {"language": "en", "settings_view_path": "settings"}
+
+
+async def test_lung_room_filtering_disabled_status_and_common_helper_edges(
+    hass: HomeAssistant,
+) -> None:
+    """Verify Lung Room filter/fallback branches and common entry/tile helper edge cases."""
+    # Empty hass returns None from _resolve_entry_for_widget
+    assert _resolve_entry_for_widget(hass) is None
+
+    hass.states.async_set("sensor.cm_t", "24.0")
+    hass.states.async_set("sensor.cm_h", "55.0")
+    hass.states.async_set("sensor.cm_rt", "21.0")
+    hass.states.async_set("sensor.cm_rh", "50.0")
+    hass.states.async_set("binary_sensor.cm_win", "off")
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTCOMMONEDGE00001",
+        unique_id="common_edge_tent",
+        name="Alpha Tent",
+        temp_sensors=("sensor.cm_t",),
+        humidity_sensors=("sensor.cm_h",),
+        initial_phase="early_veg",
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTCOMMONLR0000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Utility Room",
+                "unique_id": "utility_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Utility Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.cm_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.cm_rh"],
+                        CONF_WINDOW_SENSORS: "binary_sensor.cm_win",
+                        CONF_MAX_ROOM_RH_PCT: 62.0,
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ent_reg = er.async_get(hass)
+
+    # Lung Room section: missing room returns markdown; default (no filter) picks first room;
+    # single-string window_sensors is normalized into a tile
+    missing_room = build_section_config(
+        hass, section="lung_room", room="No Such Room", language="en"
+    )
+    assert missing_room["cards"][0]["type"] == "markdown"
+    assert "No Such Room" in missing_room["cards"][0]["content"]
+
+    default_lr = build_section_config(hass, section="lung_room", language="en")
+    assert any(c.get("entity") == "binary_sensor.cm_win" for c in default_lr["cards"])
+
+    # Disabling lung_room_status falls back to markdown summary card cleanly
+    lr_status_eid = ent_reg.async_get_entity_id(
+        "sensor",
+        DOMAIN,
+        entity_unique_id(entry.entry_id, "lung_room_status", subentry_id="01KRAUTCOMMONLR0000001"),
+    )
+    assert lr_status_eid is not None
+    ent_reg.async_update_entity(lr_status_eid, disabled_by=er.RegistryEntryDisabler.USER)
+    lr_fallback = build_section_config(hass, section="lung_room", language="en")
+    assert any(c.get("type") == "markdown" for c in lr_fallback["cards"])
+
+    # Common entry resolution: blank entry_id fails closed, uppercase entity_id resolves, slug matches
+    assert _resolve_entry_in_list([], growbox="Alpha Tent") is None
+    assert _resolve_entry_for_widget(hass, entry_id="   ") is None
+    by_id = _resolve_entry_for_widget(hass, entry_id=entry.entry_id)
+    assert by_id is not None and by_id.entry_id == entry.entry_id
+    by_slug = _resolve_entry_for_widget(hass, growbox="alpha-tent")
+    assert by_slug is not None and by_slug.entry_id == entry.entry_id
+    assert _resolve_entry_for_widget(hass, growbox="!!!") is None
+    mode_eid = "select.alpha_tent_operating_mode"
+    by_entity = _resolve_entry_for_widget(hass, entity_id=mode_eid.upper())
+    assert by_entity is not None and by_entity.entry_id == entry.entry_id
+    fallback_default = _resolve_entry_for_widget(hass, entity_id="sensor.nonexistent_entity")
+    assert fallback_default is not None and fallback_default.entry_id == entry.entry_id
+    assert (
+        _resolve_entry_for_widget(
+            hass,
+            entity_id="sensor.nonexistent_entity",
+            growbox="Missing",
+        )
+        is None
+    )
+
+    # Meaningful slug, nav path blank guard, and collision counter fallback
+    assert _meaningful_slug("Unknown") == "unknown"
+    assert _meaningful_slug("!!!") is None
+    assert _resolve_dashboard_nav_path("  /  ", standalone=True, sidebar_enabled=True) is None
+    used = {"dup", "dup-abcdef", "dup-012345abcdef"}
+    assert _pick_unique_view_path("dup", "012345abcdef", used) == "dup-012345abcdef-2"
+
+    # Tile, button, action, external tile, and status card edge options
+    assert _guarded_more_info_action("   ") == {"action": "more-info"}
+    custom_tile = _tile_if_present(
+        ent_reg,
+        entry.entry_id,
+        "operating_mode",
+        vertical=True,
+        state_content=("state", "  "),
+        columns=6,
+    )
+    assert custom_tile[0]["vertical"] is True
+    assert custom_tile[0]["state_content"] == ["state"]
+    assert custom_tile[0]["grid_options"] == {"columns": 6, "rows": "auto"}
+
+    confirm_btn = _button_tile_if_present(
+        ent_reg,
+        entry.entry_id,
+        "resume_autopilot",
+        confirmation_text="Resume now?",
+    )
+    assert confirm_btn[0]["tap_action"]["confirmation"] == {"text": "Resume now?"}
+
+    ext_tile = _external_entity_tile("binary_sensor.cm_win", color="amber", columns=6)
+    assert ext_tile == {
+        "type": "tile",
+        "entity": "binary_sensor.cm_win",
+        "color": "amber",
+        "grid_options": {"columns": 6, "rows": "auto"},
+    }
+
+    # Status card with show_telemetry=False, language=None, and all core alerts disabled omits alerts
+    for alert_key in (
+        "dark_period_light_leak",
+        "device_fault",
+        "sensor_degraded",
+        "condensation_risk",
+    ):
+        aid = ent_reg.async_get_entity_id(
+            "binary_sensor", DOMAIN, entity_unique_id(entry.entry_id, alert_key)
+        )
+        if aid is not None:
+            ent_reg.async_update_entity(aid, disabled_by=er.RegistryEntryDisabler.USER)
+    lr_mold_eid = ent_reg.async_get_entity_id(
+        "binary_sensor",
+        DOMAIN,
+        entity_unique_id(
+            entry.entry_id, "lung_room_mold_risk", subentry_id="01KRAUTCOMMONLR0000001"
+        ),
+    )
+    if lr_mold_eid is not None:
+        ent_reg.async_update_entity(lr_mold_eid, disabled_by=er.RegistryEntryDisabler.USER)
+
+    minimal_status = _build_status_tiles(ent_reg, entry, show_telemetry=False, language=None)
+    assert len(minimal_status) == 1
+    assert "show_telemetry" not in minimal_status[0]
+    assert "language" not in minimal_status[0]
+    assert "alerts" not in minimal_status[0]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.condition import ConditionConfig
 from homeassistant.helpers.trigger import TriggerConfig
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.kraut_control.condition import (
     DarkPeriodLightLeakCondition,
@@ -52,9 +54,14 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
+from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.engine import (
     ActionHintState,
     EnergyCounters,
+    GrowthPhase,
+    LightsOnShiftState,
+    OperatingMode,
+    PersistentCounters,
 )
 from custom_components.kraut_control.frontend import (
     async_setup_frontend,
@@ -69,14 +76,20 @@ from ._helpers import (
     create_tent,
     expire_startup_grace,
     make_growbox_entry,
+    require_state,
     status_entity_id,
 )
 
 
 async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify start_new_run, set_phase_day, finish_run, lifetime energy, and dashboard export."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+
     # Empty dashboard fallback before any tent is configured
     empty_dash = build_dashboard_config(hass)
     assert len(empty_dash["views"]) == 1
@@ -86,7 +99,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         async_register_static_paths=AsyncMock(),
         register_view=MagicMock(),
     )
-    hass.http = mock_http  # type: ignore[assignment]
+    monkeypatch.setattr(hass, "http", mock_http)
     await async_setup_frontend(hass)
     assert mock_http.register_view.call_count == 2
     mock_http.async_register_static_paths.assert_awaited_once()
@@ -127,24 +140,22 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert json_resp["format"] == "json"
 
     # 125 kWh at default 0.32/kWh -> ~40.0 run electricity cost
-    coord1 = tent1.runtime_data.coordinator
-    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
-        run_started_at=datetime.now(tz=UTC) - timedelta(days=60),
-        phase_started_at=datetime.now(tz=UTC) - timedelta(days=42),
+    coord1: KrautControlCoordinator = tent1.runtime_data.coordinator
+    coord1.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(days=60),
+        phase_started_at=now - timedelta(days=42),
         energy=EnergyCounters(energy_kwh_current_run=125.0),
-        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+        last_tick_utc=now - timedelta(seconds=60),
     )
     await coord1.async_refresh()
 
-    lifetime_before = float(hass.states.get("sensor.bloom_tent_lifetime_energy").state)  # type: ignore[union-attr]
+    lifetime_before = float(require_state(hass, "sensor.bloom_tent_lifetime_energy").state)
     assert lifetime_before >= 125.0
-    cost_state = hass.states.get("sensor.bloom_tent_run_electricity_cost")
-    assert cost_state is not None
+    cost_state = require_state(hass, "sensor.bloom_tent_run_electricity_cost")
     assert float(cost_state.state) == pytest.approx(40.0, rel=0.1)
 
     # Projected run electricity cost sensor (MONETARY, state_class=None, >= 24h warmup)
-    proj_state = hass.states.get("sensor.bloom_tent_projected_run_electricity_cost")
-    assert proj_state is not None
+    proj_state = require_state(hass, "sensor.bloom_tent_projected_run_electricity_cost")
     assert proj_state.attributes.get("state_class") is None
     assert proj_state.attributes["warmup_complete"] is True
     # 43d elapsed in EARLY_FLOWER clamps remaining days to the LATE_FLOWER+DRYING baseline (21d)
@@ -152,16 +163,15 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     assert float(proj_state.state) > float(cost_state.state)
 
     # Under 24h elapsed on Tent 2 -> state is unknown (warmup_complete=False)
-    coord2 = tent2.runtime_data.coordinator
-    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
-        run_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
-        phase_started_at=datetime.now(tz=UTC) - timedelta(hours=2),
+    coord2: KrautControlCoordinator = tent2.runtime_data.coordinator
+    coord2.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(hours=2),
+        phase_started_at=now - timedelta(hours=2),
         energy=EnergyCounters(energy_kwh_current_run=0.5),
-        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+        last_tick_utc=now - timedelta(seconds=60),
     )
     await coord2.async_refresh()
-    proj_t2 = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
-    assert proj_t2 is not None
+    proj_t2 = require_state(hass, "sensor.veg_tent_projected_run_electricity_cost")
     assert proj_t2.state == "unknown"
     assert proj_t2.attributes["warmup_complete"] is False
 
@@ -171,15 +181,14 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
     )
     await hass.async_block_till_done()
     coord2 = tent2.runtime_data.coordinator
-    coord2.stored_state.counters = coord2.stored_state.counters.__class__(
-        run_started_at=datetime.now(tz=UTC) - timedelta(days=5),
-        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+    coord2.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(days=5),
+        phase_started_at=now - timedelta(days=5),
         energy=EnergyCounters(energy_kwh_current_run=10.0),
-        last_tick_utc=datetime.now(tz=UTC) - timedelta(seconds=60),
+        last_tick_utc=now - timedelta(seconds=60),
     )
     await coord2.async_refresh()
-    proj_t2_auto = hass.states.get("sensor.veg_tent_projected_run_electricity_cost")
-    assert proj_t2_auto is not None
+    proj_t2_auto = require_state(hass, "sensor.veg_tent_projected_run_electricity_cost")
     assert proj_t2_auto.attributes["genetics"] == "autoflower"
     # Day 6 of EARLY_FLOWER (5 elapsed days) trims Autoflower baseline 33d -> 28d
     assert proj_t2_auto.attributes["assumed_remaining_days"] == 28
@@ -194,7 +203,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         },
         blocking=True,
     )
-    assert int(hass.states.get("sensor.bloom_tent_phase_day").state) == 30  # type: ignore[union-attr]
+    assert int(require_state(hass, "sensor.bloom_tent_phase_day").state) == 30
 
     dev_reg = dr.async_get(hass)
     tent1_dev = dev_reg.async_get_device_by_identifier((DOMAIN, tent1.entry_id), tent1.entry_id)
@@ -210,15 +219,14 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         blocking=True,
     )
     # Previous run is archived in cost attributes while lifetime energy is preserved
-    cost_after = hass.states.get("sensor.bloom_tent_run_electricity_cost")
-    assert cost_after is not None
+    cost_after = require_state(hass, "sensor.bloom_tent_run_electricity_cost")
     assert cost_after.attributes["last_run_energy_kwh"] >= 125.0
-    assert float(hass.states.get("sensor.bloom_tent_lifetime_energy").state) >= 125.0  # type: ignore[union-attr]
+    assert float(require_state(hass, "sensor.bloom_tent_lifetime_energy").state) >= 125.0
 
     # Start new run with non-zero energy to exercise auto-archive on reset
-    coord1.stored_state.counters = coord1.stored_state.counters.__class__(
-        run_started_at=datetime.now(tz=UTC) - timedelta(days=10),
-        phase_started_at=datetime.now(tz=UTC) - timedelta(days=5),
+    coord1.stored_state.counters = PersistentCounters(
+        run_started_at=now - timedelta(days=10),
+        phase_started_at=now - timedelta(days=5),
         energy=EnergyCounters(energy_kwh_current_run=12.5),
     )
     await hass.services.async_call(
@@ -230,7 +238,7 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
         },
         blocking=True,
     )
-    assert hass.states.get("select.bloom_tent_growth_phase").state == "early_veg"  # type: ignore[union-attr]
+    assert require_state(hass, "select.bloom_tent_growth_phase").state == "early_veg"
 
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(
@@ -240,20 +248,18 @@ async def test_run_lifecycle_services_restore_energy_and_dashboard_export(
             blocking=True,
         )
 
-    assert tent2 is not None
-
 
 async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     hass: HomeAssistant,
-    tmp_path: Any,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
 ) -> None:
     """Verify drying-safe archiving, phase history, drying enrichment, and standby auto-resume."""
-    from pathlib import Path
-
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     tent = await create_tent(hass, "Export Tent")
-    coord = tent.runtime_data.coordinator
-    now = datetime.now(tz=UTC)
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
 
     await hass.services.async_call(
         DOMAIN,
@@ -267,13 +273,13 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         blocking=True,
     )
     assert coord.stored_state.current_run_metadata.run_name == "Amnesia Haze #1"
-    assert int(hass.states.get("sensor.export_tent_phase_day").state) == 14  # type: ignore[union-attr]
+    assert int(require_state(hass, "sensor.export_tent_phase_day").state) == 14
 
     await coord.async_select_phase_option("late_flower")
     assert len(coord.stored_state.current_run_phase_history) == 2
     assert coord.stored_state.current_run_phase_history[0].ended_at is not None
 
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=88),
         phase_started_at=now - timedelta(days=20),
         energy=EnergyCounters(energy_kwh_current_run=145.0),
@@ -291,8 +297,9 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         },
         blocking=True,
     )
-    assert coord.stored_state.active_phase.value == "drying"
-    archived = coord.stored_state.last_run_summary
+    state = coord.stored_state
+    assert state.active_phase is GrowthPhase.DRYING
+    archived = state.last_run_summary
     assert archived is not None
     assert archived.metadata.run_name == "Amnesia Haze #1"
     assert archived.flower_days == 14
@@ -302,14 +309,13 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
     assert await hass.async_add_executor_job(Path(archived.export_path).exists)
 
     # run_day sensor exposes archived metadata even without inspecting cost sensor
-    run_day_state = hass.states.get("sensor.export_tent_run_day")
-    assert run_day_state is not None
+    run_day_state = require_state(hass, "sensor.export_tent_run_day")
     assert run_day_state.attributes["last_run_name"] == "Amnesia Haze #1"
     assert run_day_state.attributes["archived_runs_count"] >= 1
     assert run_day_state.attributes["last_run_export_path"] == archived.export_path
 
     # 8d elapsed = 9 inclusive drying days; finish_run(curing) enriches without overwriting
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=8),
         phase_started_at=now - timedelta(days=8),
         energy=EnergyCounters(energy_kwh_current_run=6.5),
@@ -326,10 +332,9 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         },
         blocking=True,
     )
-    archived = coord.stored_state.last_run_summary
-    assert archived is not None
-    assert coord.stored_state.operating_mode.value == "standby"
-    enriched = coord.stored_state.last_run_summary
+    state = coord.stored_state
+    assert state.operating_mode is OperatingMode.STANDBY
+    enriched = state.last_run_summary
     assert enriched is not None
     assert enriched.metadata.run_name == "Amnesia Haze #1"
     assert enriched.flower_days == 14
@@ -350,15 +355,16 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         },
         blocking=True,
     )
-    assert coord.stored_state.active_phase.value == "seedling"
-    assert coord.stored_state.operating_mode.value == "autopilot"
-    assert coord.stored_state.current_run_metadata.run_name == "Northern Lights #2"
-    assert int(hass.states.get("sensor.export_tent_phase_day").state) == 3  # type: ignore[union-attr]
-    assert coord.stored_state.last_run_summary is not None
-    assert coord.stored_state.last_run_summary.metadata.run_name == "Amnesia Haze #1"
+    state = coord.stored_state
+    assert state.active_phase is GrowthPhase.SEEDLING
+    assert state.operating_mode is OperatingMode.AUTOPILOT
+    assert state.current_run_metadata.run_name == "Northern Lights #2"
+    assert int(require_state(hass, "sensor.export_tent_phase_day").state) == 3
+    assert state.last_run_summary is not None
+    assert state.last_run_summary.metadata.run_name == "Amnesia Haze #1"
 
     # Starting a new run while in Advisor mode preserves Advisor (does not force Autopilot)
-    await coord.async_set_operating_mode(coord.stored_state.operating_mode.__class__("advisor"))
+    await coord.async_set_operating_mode(OperatingMode.ADVISOR)
     await hass.services.async_call(
         DOMAIN,
         SERVICE_START_NEW_RUN,
@@ -369,20 +375,21 @@ async def test_drying_safe_run_lifecycle_and_standby_auto_resume(
         },
         blocking=True,
     )
-    assert coord.stored_state.operating_mode.value == "advisor"
+    state = coord.stored_state
+    assert state.operating_mode is OperatingMode.ADVISOR
 
 
 async def test_export_run_data_recorder_lts_formats_and_validation(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Path,
 ) -> None:
     """Verify export_run_data with Recorder fallback, mocked LTS JSON/Markdown saves, and validation."""
-    from unittest.mock import patch
-
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     tent = await create_tent(hass, "Export Tent")
-    coord = tent.runtime_data.coordinator
-    now = datetime.now(tz=UTC)
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
 
     await hass.services.async_call(
         DOMAIN,
@@ -395,7 +402,7 @@ async def test_export_run_data_recorder_lts_formats_and_validation(
         },
         blocking=True,
     )
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=88),
         phase_started_at=now - timedelta(days=20),
         energy=EnergyCounters(energy_kwh_current_run=145.0),
@@ -527,20 +534,20 @@ async def test_export_run_data_recorder_lts_formats_and_validation(
 
 async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
     hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
     tmp_path: Path,
 ) -> None:
     """Verify subentry metric discovery, Recorder/history fallbacks, and auto-export OSError guard."""
-    from unittest.mock import patch
-
     from custom_components.kraut_control.persistence import LastRunSummary
 
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
     hass.config.config_dir = str(tmp_path)
     tent = await create_tent(hass, "Export Subentry Tent")
-    coord = tent.runtime_data.coordinator
-    now = datetime.now(tz=UTC)
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
     status_eid = "sensor.export_subentry_tent_controller_status"
 
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=30),
         phase_started_at=now - timedelta(days=10),
         energy=EnergyCounters(energy_kwh_current_run=80.0),
@@ -576,7 +583,8 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
         (tent.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert lr_exp.get("type") is FlowResultType.FORM, lr_exp
+    lr_done = await hass.config_entries.subentries.async_configure(
         str(lr_exp["flow_id"]),
         {
             CONF_ROOM_NAME: "Exp Room",
@@ -588,11 +596,13 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
             },
         },
     )
+    assert lr_done.get("type") is FlowResultType.CREATE_ENTRY, lr_done
     irr_exp = await hass.config_entries.subentries.async_init(
         (tent.entry_id, SUBENTRY_TYPE_IRRIGATION_ZONE),
         context={"source": config_entries.SOURCE_USER},
     )
-    await hass.config_entries.subentries.async_configure(
+    assert irr_exp.get("type") is FlowResultType.FORM, irr_exp
+    irr_done = await hass.config_entries.subentries.async_configure(
         str(irr_exp["flow_id"]),
         {
             CONF_ZONE_NAME: "Exp Zone",
@@ -608,6 +618,7 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
             },
         },
     )
+    assert irr_done.get("type") is FlowResultType.CREATE_ENTRY, irr_done
     await hass.async_block_till_done()
     coord = tent.runtime_data.coordinator
 
@@ -688,7 +699,7 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
     coord.stored_state.run_history.clear()
     coord.stored_state.current_run_phase_history.clear()
     await coord.async_select_phase_option("early_flower")
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=None,
         phase_started_at=now - timedelta(days=2),
     )
@@ -731,14 +742,14 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
         side_effect=OSError("disk full"),
     ):
         await coord.async_finish_run(
-            next_phase=coord.stored_state.active_phase.__class__("curing"),
+            next_phase=GrowthPhase.CURING,
             notes="Note A",
             save_export=True,
         )
-    assert coord.stored_state.active_phase.value == "curing"
+    assert coord.stored_state.active_phase is GrowthPhase.CURING
     assert coord.stored_state.last_run_summary is not None
     await coord.async_finish_run(
-        next_phase=coord.stored_state.active_phase.__class__("curing"),
+        next_phase=GrowthPhase.CURING,
         notes="Note B",
         save_export=False,
     )
@@ -747,8 +758,6 @@ async def test_export_run_data_subentries_fallbacks_and_auto_export_resilience(
 
 def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
     """Load, validate, and copy a repository blueprint into the HA test config directory."""
-    from pathlib import Path
-
     from homeassistant.util.yaml import load_yaml_dict
 
     repo_root = Path(__file__).resolve().parents[3]
@@ -764,9 +773,17 @@ def _install_blueprint_for_test(config_dir: str, bp_rel: str) -> dict[str, Any]:
 async def _setup_blueprint_alert_tent(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-    tmp_path: Any,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> tuple[Any, Any, Any, Any, list[dict[str, Any]], list[dict[str, Any]], str]:
+) -> tuple[
+    MockConfigEntry,
+    KrautControlCoordinator,
+    dr.DeviceEntry,
+    dr.DeviceEntry,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    str,
+]:
     """Install critical_safety_alerts blueprint, create tent + Lung Room, and wire automation."""
     from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
     from homeassistant.components.fan import FanEntityFeature
@@ -775,12 +792,7 @@ async def _setup_blueprint_alert_tent(
 
     from custom_components.kraut_control.const import (
         CONF_ROOM_DEHUMIDIFIER,
-        CONF_ROOM_HUMIDITY_SENSORS,
-        CONF_ROOM_NAME,
-        CONF_ROOM_TEMP_SENSORS,
-        CONF_STANDBY_RELEASE_POLICY,
         CONF_TENT_DOOR_SENSOR,
-        SUBENTRY_TYPE_LUNG_ROOM,
     )
 
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
@@ -797,13 +809,13 @@ async def _setup_blueprint_alert_tent(
     persistent_calls: list[dict[str, Any]] = []
     notify_calls: list[dict[str, Any]] = []
 
-    async def _on_persistent(call: Any) -> None:
+    async def _on_persistent(call: ServiceCall) -> None:
         persistent_calls.append(dict(call.data))
 
-    async def _on_notify(call: Any) -> None:
+    async def _on_notify(call: ServiceCall) -> None:
         notify_calls.append(dict(call.data))
 
-    async def _noop(_call: Any) -> None:
+    async def _noop(_call: ServiceCall) -> None:
         return None
 
     hass.services.async_register("persistent_notification", "create", _on_persistent)
@@ -872,7 +884,7 @@ async def _setup_blueprint_alert_tent(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coord = entry.runtime_data.coordinator
+    coord: KrautControlCoordinator = entry.runtime_data.coordinator
     dev_reg = dr.async_get(hass)
     tent_dev = dev_reg.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
     assert tent_dev is not None
@@ -924,7 +936,7 @@ async def _setup_blueprint_alert_tent(
 async def test_device_fault_and_condensation_blueprint_alerts(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-    tmp_path: Any,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify startup grace suppression, lung-room condensation triggers, and blueprint outage alerts."""
@@ -946,14 +958,14 @@ async def test_device_fault_and_condensation_blueprint_alerts(
     # During startup grace window, even unavailable sensors do NOT trip device_fault!
     hass.states.async_set("sensor.bp_t", STATE_UNAVAILABLE)
     await coord.async_refresh()
-    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+    assert require_state(hass, fault_eid).state == "off"
     hass.states.async_set("sensor.bp_t", "24.0")
     await coord.async_refresh()
 
     # Expire startup grace window
     expire_startup_grace(entry.runtime_data)
     await coord.async_refresh()
-    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+    assert require_state(hass, fault_eid).state == "off"
 
     # Validate condensation_risk trigger & condition also target Lung-Room devices
     lung_trigs = await async_validate_trigger_config(
@@ -1019,7 +1031,7 @@ async def test_device_fault_and_condensation_blueprint_alerts(
         {"percentage": 40, "supported_features": int(FanEntityFeature.SET_SPEED)},
     )
     await coord.async_refresh()
-    assert hass.states.get(fault_eid).state == "off"  # type: ignore[union-attr]
+    assert require_state(hass, fault_eid).state == "off"
 
     # B) Lung Room mold risk fires condensation_risk trigger & includes detail in alert message
     persistent_calls.clear()
@@ -1066,7 +1078,7 @@ async def test_device_fault_and_condensation_blueprint_alerts(
 async def test_device_fault_branches_and_dark_period_light_leak_alert(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
-    tmp_path: Any,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify remaining device_fault branches (degraded, empty_tank, stuck_on) and dark light-leak alerts."""
@@ -1191,8 +1203,7 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     coord = entry.runtime_data.coordinator
 
     light_leak_eid = "binary_sensor.blueprint_tent_flowering_dark_period_light_leak"
-    assert hass.states.get(light_leak_eid) is not None
-    assert hass.states.get(light_leak_eid).state == "off"  # type: ignore[union-attr]
+    assert require_state(hass, light_leak_eid).state == "off"
 
     all_eids = {s.entity_id for s in hass.states.async_all()}
     ll_trig = DarkPeriodLightLeakTrigger(
@@ -1215,14 +1226,14 @@ async def test_device_fault_branches_and_dark_period_light_leak_alert(
     notify_calls.clear()
     hass.states.async_set("binary_sensor.bp_door", "on")
     await hass.async_block_till_done()
-    assert hass.states.get(light_leak_eid).state == "on"  # type: ignore[union-attr]
+    assert require_state(hass, light_leak_eid).state == "on"
     assert any("light leak" in c["title"].lower() for c in persistent_calls)
     assert any("light leak" in c["title"].lower() for c in notify_calls)
 
 
 async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_dashboard(
     hass: HomeAssistant,
-    tmp_path: Any,
+    tmp_path: Path,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify dropdown-drying archive safety, thermostat->offset sync, slider coupling, & DE UI."""
@@ -1239,8 +1250,6 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     from homeassistant.core import Context
     from homeassistant.util import dt as dt_util
 
-    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
-
     from custom_components.kraut_control.const import (
         CONF_AUTO_EXPORT_ON_FINISH,
         CONF_PPFD_SENSOR,
@@ -1253,14 +1262,14 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         OPT_MIN_EXHAUST_PCT,
         OPT_VPD_OFFSET_KPA,
     )
-    from custom_components.kraut_control.frontend import build_dashboard_config
     from custom_components.kraut_control.frontend.const import DASHBOARD_URL_PATH
 
+    freezer.move_to(datetime(2026, 6, 15, 12, 0, tzinfo=dt_util.get_default_time_zone()))
     hass.config.config_dir = str(tmp_path)
     hass.data[LOVELACE_DATA] = LovelaceData(
         resource_mode=MODE_STORAGE,
-        dashboards={None: None},  # type: ignore[dict-item]
-        resources=None,  # type: ignore[arg-type]
+        dashboards={},
+        resources=MagicMock(),
         yaml_dashboards={},
     )
     hass.states.async_set("fan.exh_dsync", "on", {"percentage": 35, "supported_features": 1})
@@ -1296,8 +1305,8 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     # Single-tent reload kept sidebar dashboard registered continuously!
     assert DASHBOARD_URL_PATH in hass.data[LOVELACE_DATA].dashboards
 
-    coord = tent.runtime_data.coordinator
-    now = datetime.now(tz=UTC)
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
+    now = dt_util.utcnow()
 
     # 1) Switching to drying via dropdown (not finish_run) must still archive Run Two
     # without clobbering Run One
@@ -1305,13 +1314,13 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
         coord.stored_state.current_run_metadata, run_name="Run One"
     )
     await coord.async_finish_run(
-        next_phase=coord.stored_state.active_phase.__class__("drying"),
+        next_phase=GrowthPhase.DRYING,
         save_export=True,
     )
     await coord.async_start_new_run(run_name="Run Two")
     assert coord.stored_state.current_run_id == "run-002"
 
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=75),
         phase_started_at=now - timedelta(days=50),
         energy=EnergyCounters(energy_kwh_current_run=190.0),
@@ -1321,11 +1330,11 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     assert len(coord.stored_state.run_history) == 1
     # Finishing into curing archives Run Two without clobbering Run One
     await coord.async_finish_run(
-        next_phase=coord.stored_state.active_phase.__class__("curing"),
+        next_phase=GrowthPhase.CURING,
     )
     await coord.async_start_new_run(
         run_name="Run Three",
-        initial_phase=coord.stored_state.active_phase.__class__("early_flower"),
+        initial_phase=GrowthPhase.EARLY_FLOWER,
     )
     assert len(coord.stored_state.run_history) == 2
     assert coord.stored_state.run_history[0].metadata.run_name == "Run One"
@@ -1333,7 +1342,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     assert coord.stored_state.run_history[1].drying_days is not None
 
     # Direct dropdown -> drying -> start_new_run also archives Run Three
-    coord.stored_state.counters = coord.stored_state.counters.__class__(
+    coord.stored_state.counters = PersistentCounters(
         run_started_at=now - timedelta(days=20),
         phase_started_at=now - timedelta(days=10),
         energy=EnergyCounters(energy_kwh_current_run=55.0),
@@ -1341,7 +1350,8 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     )
     await coord.async_select_phase_option("drying")
     await coord.async_start_new_run(
-        run_name="Run Four", initial_phase=coord.stored_state.active_phase.__class__("early_flower")
+        run_name="Run Four",
+        initial_phase=GrowthPhase.EARLY_FLOWER,
     )
     assert len(coord.stored_state.run_history) == 3
 
@@ -1393,9 +1403,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
     orig_lang = hass.config.language
     try:
         hass.config.language = "de"
-        await tent.runtime_data.coordinator.async_set_operating_mode(
-            tent.runtime_data.state.operating_mode.__class__("advisor")
-        )
+        await tent.runtime_data.coordinator.async_set_operating_mode(OperatingMode.ADVISOR)
         de_dash = build_dashboard_config(hass)
         headings = [
             sec["cards"][0].get("heading")
@@ -1421,7 +1429,7 @@ async def test_dropdown_drying_archive_thermostat_sync_slider_coupling_and_de_da
 
 async def test_ai_grow_check_blueprint_schema_validation(
     hass: HomeAssistant,
-    tmp_path: Any,
+    tmp_path: Path,
 ) -> None:
     """Validate optional ai_grow_check.yaml against Home Assistant's real BLUEPRINT_SCHEMA."""
     from homeassistant.components.blueprint.schemas import BLUEPRINT_SCHEMA
@@ -1451,7 +1459,7 @@ async def test_ai_grow_check_blueprint_schema_validation(
 
 async def test_ai_blueprint_execution_and_service_validation_hardening(
     hass: HomeAssistant,
-    tmp_path: Any,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify ai_grow_check blueprint null-input execution & service validation."""
@@ -1461,7 +1469,6 @@ async def test_ai_blueprint_execution_and_service_validation_hardening(
     from custom_components.kraut_control.const import (
         CONF_AI_TASK_ENTITY,
         SERVICE_ANALYZE_GROWBOX,
-        SERVICE_FINISH_RUN,
         SERVICE_SET_ACTUATOR_EXCLUSION,
     )
 
@@ -1483,11 +1490,11 @@ async def test_ai_blueprint_execution_and_service_validation_hardening(
     ai_calls: list[dict[str, Any]] = []
     persistent_calls: list[dict[str, Any]] = []
 
-    async def _fake_ai_generate(call: Any) -> dict[str, Any]:
+    async def _fake_ai_generate(call: ServiceCall) -> dict[str, Any]:
         ai_calls.append(dict(call.data))
         return {"data": "Canopy looks healthy."}
 
-    async def _on_persistent(call: Any) -> None:
+    async def _on_persistent(call: ServiceCall) -> None:
         persistent_calls.append(dict(call.data))
 
     hass.services.async_register(
@@ -1597,7 +1604,7 @@ async def test_ai_blueprint_execution_and_service_validation_hardening(
         options={**tent.options, CONF_AI_TASK_ENTITY: "ai_task.grow_ollama"},
     )
     await hass.async_block_till_done()
-    coord = tent.runtime_data.coordinator
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
     await coord.async_select_phase_option("early_veg")
     monkeypatch.setattr(coord, "is_currently_lights_on", lambda: False)
     from custom_components.kraut_control.services import ai as ai_svc_mod
@@ -1624,10 +1631,6 @@ async def test_post_harvest_merge_yield_efficiency_and_timelapse_failure(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Verify post-harvest media/journal merge, g/kWh yield efficiency, and timelapse failure guard."""
-    from dataclasses import replace as dc_replace
-    from unittest.mock import patch
-
-    from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
     from custom_components.kraut_control.runs.export import async_build_growbox_export
     from custom_components.kraut_control.runs.snapshots import unique_run_media
@@ -1652,10 +1655,10 @@ async def test_post_harvest_merge_yield_efficiency_and_timelapse_failure(
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    coord = entry.runtime_data.coordinator
+    coord: KrautControlCoordinator = entry.runtime_data.coordinator
 
     # Finish run -> DRYING with 200 kWh archived, then update dry_yield_grams during DRYING
-    coord.stored_state.counters = dc_replace(
+    coord.stored_state.counters = replace(
         coord.stored_state.counters,
         run_started_at=now - timedelta(days=70),
         phase_started_at=now - timedelta(days=40),
@@ -1795,9 +1798,6 @@ async def test_export_hardening_traversal_nan_stats_zone_disambiguation_and_mark
     tmp_path: Path,
 ) -> None:
     """Verify primitive guards, path traversal rejection, NaN Recorder rows, zone keys, & Markdown escaping."""
-    from unittest.mock import patch
-
-    from custom_components.kraut_control.engine import GrowthPhase
     from custom_components.kraut_control.persistence.codec.primitives import (
         optional_positive_float,
         optional_positive_int,
@@ -1929,8 +1929,6 @@ async def test_run_display_name_precedence_and_consumers(
     hass: HomeAssistant,
 ) -> None:
     """Single run_display_name resolver powers Run card, Journal, and Markdown exports."""
-    from dataclasses import replace
-
     from custom_components.kraut_control.frontend.widgets import (
         build_journal_response,
         build_run_overview_response,
@@ -2026,7 +2024,7 @@ async def test_run_display_name_precedence_and_consumers(
 
     # 2) Active run without run_name uses cultivar · Mon YYYY across Run Overview, Journal & Export
     tent = await create_tent(hass, "Display Name Tent")
-    coord = tent.runtime_data.coordinator
+    coord: KrautControlCoordinator = tent.runtime_data.coordinator
     coord.stored_state.current_run_metadata = replace(
         coord.stored_state.current_run_metadata,
         run_name=None,
@@ -2061,10 +2059,7 @@ async def test_run_display_name_precedence_and_consumers(
 
 async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssistant) -> None:
     """Verify _resolve_target_coordinators honors HA exclude targets and 'all'/'none' sentinels."""
-    from homeassistant.core import ServiceCall
-    from homeassistant.exceptions import ServiceValidationError
     from homeassistant.helpers import area_registry as ar
-    from homeassistant.helpers import device_registry as dr
 
     from custom_components.kraut_control.services.targeting import _resolve_target_coordinators
 
@@ -2076,7 +2071,6 @@ async def test_service_targeting_exclude_and_all_none_sentinels(hass: HomeAssist
     area_reg = ar.async_get(hass)
 
     status_a = status_entity_id(hass, tent_a.entry_id)
-    status_entity_id(hass, tent_b.entry_id)
 
     dev_b = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_b.entry_id)))
     dev_c = next(iter(dr.async_entries_for_config_entry(dev_reg, tent_c.entry_id)))
@@ -2139,19 +2133,14 @@ async def test_start_new_run_auto_export_retains_advisor_counters_and_targets_ru
 ) -> None:
     """Auto-export on start_new_run keeps pre-reset role_load/action hints and updates exact run."""
     import json
-    from dataclasses import replace
 
     from custom_components.kraut_control.const import (
         CONF_AUTO_EXPORT_FORMAT,
         CONF_AUTO_EXPORT_ON_FINISH,
         EXPORT_FORMAT_JSON,
     )
-    from custom_components.kraut_control.engine.models import (
-        GrowthPhase,
-        PersistentCounters,
-        RoleLoadCounters,
-        UnmetDemandCounters,
-    )
+    from custom_components.kraut_control.engine import RoleLoadCounters
+    from custom_components.kraut_control.engine.models import UnmetDemandCounters
     from custom_components.kraut_control.persistence import LastRunSummary, StoredGrowboxState
     from custom_components.kraut_control.runs.lifecycle import async_maybe_auto_export
 
@@ -2244,10 +2233,6 @@ async def test_disjoint_drying_accounting_finish_timer_cleanup_and_lts_drying_en
     hass: HomeAssistant,
 ) -> None:
     """Verify unarchived drying subtraction, finish_run timer clearing, and drying_finished_at LTS end."""
-    from dataclasses import replace
-    from unittest.mock import patch
-
-    from custom_components.kraut_control.engine.models import GrowthPhase, PersistentCounters
     from custom_components.kraut_control.persistence import LastRunSummary, StoredGrowboxState
     from custom_components.kraut_control.runs.export import async_build_growbox_export
     from custom_components.kraut_control.runs.lifecycle import apply_finish_run
@@ -2343,7 +2328,6 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
         JOURNAL_TAG_PHASE_CHANGE,
         SUBENTRY_TYPE_PHASE_RECIPE,
     )
-    from custom_components.kraut_control.engine.models import GrowthPhase
 
     t0 = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     freezer.move_to(t0)
@@ -2384,14 +2368,15 @@ async def test_custom_recipe_phase_transitions_and_noop_selection(
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
-    coord = entry.runtime_data.coordinator
+    coord: KrautControlCoordinator = entry.runtime_data.coordinator
     phase_events: list[dict[str, Any]] = []
-    unsub = hass.bus.async_listen(
-        EVENT_KRAUT_CONTROL_ACTIVITY,
-        lambda ev: (
-            phase_events.append(dict(ev.data)) if ev.data.get("kind") == "phase_change" else None
-        ),
-    )
+
+    @callback
+    def _on_activity(event: Event[dict[str, Any]]) -> None:
+        if event.data.get("kind") == "phase_change":
+            phase_events.append(dict(event.data))
+
+    unsub = hass.bus.async_listen(EVENT_KRAUT_CONTROL_ACTIVITY, _on_activity)
     try:
         # 1) Re-selecting the active built-in phase after 3 days is a clean no-op.
         orig_phase_start = coord.stored_state.counters.phase_started_at
@@ -2455,7 +2440,6 @@ def test_lifecycle_primitives_numeric_guards_and_context_resolution() -> None:
         HARVEST_SLOT_ANY_TIME,
         HARVEST_SLOT_END_OF_DARK,
     )
-    from custom_components.kraut_control.engine import GrowthPhase, PersistentCounters
     from custom_components.kraut_control.persistence import PhaseRecord
     from custom_components.kraut_control.runs.lifecycle import (
         POST_HARVEST_PHASES,
@@ -2634,6 +2618,22 @@ def test_lifecycle_primitives_numeric_guards_and_context_resolution() -> None:
         fallback_phase="seedling",
         fallback_phase_started_at=t0,
     ) == (16, "early_flower", 1)
+    # Timestamp before the earliest phase record falls back to the first recorded phase
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=t0 - timedelta(days=2),
+        run_started_at=t0 - timedelta(days=2),
+        phase_history=gap_history,
+        fallback_phase="seedling",
+        fallback_phase_started_at=t0 - timedelta(days=2),
+    ) == (1, "early_veg", 1)
+    # Empty phase history falls back to active phase & fallback_phase_started_at
+    assert resolve_run_context_for_timestamp(
+        timestamp_utc=t0 + timedelta(days=4),
+        run_started_at=t0,
+        phase_history=(),
+        fallback_phase="late_veg",
+        fallback_phase_started_at=t0 + timedelta(days=2),
+    ) == (5, "late_veg", 3)
 
 
 def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync(
@@ -2645,11 +2645,6 @@ def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync
     from custom_components.kraut_control.const import (
         HARVEST_SLOT_END_OF_DARK,
         MAX_JOURNAL_ENTRIES_PER_RUN,
-    )
-    from custom_components.kraut_control.engine import (
-        GrowthPhase,
-        OperatingMode,
-        PersistentCounters,
     )
     from custom_components.kraut_control.persistence import (
         LastRunSummary,
@@ -2847,7 +2842,6 @@ def test_drying_enrichment_clamping_journal_eviction_and_post_harvest_yield_sync
 
 def test_phase_change_and_phase_day_invariants_and_naive_timestamps() -> None:
     """Verify flower anchor invariants, backdating clamps, eviction, and naive-timestamp safety."""
-    from custom_components.kraut_control.engine import GrowthPhase, PersistentCounters
     from custom_components.kraut_control.persistence import (
         MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
         PhaseRecord,
@@ -2950,14 +2944,233 @@ def test_phase_change_and_phase_day_invariants_and_naive_timestamps() -> None:
     # Closed trailing phase record is NOT mutated in place
     assert st_set_day.current_run_phase_history[0].ended_at == t0 - timedelta(days=1)
 
+    # Non-flower apply_set_phase_day with run_started_at=None, flower_started_at=None,
+    # and empty phase_history synthesizes an open record without touching flower_started_at
+    st_veg_empty = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        flower_started_at=None,
+        counters=PersistentCounters(run_started_at=None, phase_started_at=None),
+        current_run_phase_history=[],
+    )
+    apply_set_phase_day(st_veg_empty, now=t0, phase_day=7)
+    assert st_veg_empty.flower_started_at is None
+    assert st_veg_empty.counters.phase_started_at == t0 - timedelta(days=6)
+    assert st_veg_empty.counters.run_started_at == t0 - timedelta(days=6)
+    assert st_veg_empty.current_run_phase_history == [
+        PhaseRecord(phase="early_veg", started_at=t0 - timedelta(days=6))
+    ]
+
+    # Flower sub-phase shift preserves prior flower sub-phase duration by shifting flower_started_at
+    st_flower_shift = StoredGrowboxState(
+        active_phase=GrowthPhase.LATE_FLOWER,
+        flower_started_at=t0 - timedelta(days=30),
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=60),
+            phase_started_at=t0 - timedelta(days=10),
+        ),
+        current_run_phase_history=[
+            PhaseRecord(phase="late_flower", started_at=t0 - timedelta(days=10))
+        ],
+    )
+    apply_set_phase_day(st_flower_shift, now=t0, phase_day=15)
+    assert st_flower_shift.counters.phase_started_at == t0 - timedelta(days=14)
+    assert st_flower_shift.flower_started_at == t0 - timedelta(days=34)
+    assert st_flower_shift.current_run_phase_history[0].started_at == t0 - timedelta(days=14)
+
+
+def test_apply_reconfigured_state_mode_phase_day_and_shift_cancellation() -> None:
+    """Verify apply_reconfigured_state baseline diffing, mode/phase/day updates, and shift cancel."""
+    from custom_components.kraut_control.persistence import (
+        PhaseRecord,
+        StoredGrowboxState,
+    )
+    from custom_components.kraut_control.runs.lifecycle import apply_reconfigured_state
+
+    t0 = datetime(2026, 9, 15, 12, 0, tzinfo=UTC)
+
+    # 1) No-op when live state matches target (with phase_started_at=None -> uses fallback_day)
+    st_noop = StoredGrowboxState(
+        operating_mode=OperatingMode.AUTOPILOT,
+        active_phase=GrowthPhase.EARLY_VEG,
+        inspection_light_until=t0 + timedelta(minutes=15),
+        counters=PersistentCounters(phase_started_at=None, lights_on_shift=None),
+    )
+    changed_noop = apply_reconfigured_state(
+        st_noop,
+        now=t0,
+        new_mode=OperatingMode.AUTOPILOT,
+        new_phase=GrowthPhase.EARLY_VEG,
+        phase_day=4,
+        fallback_day=4,
+        cancel_lights_on_shift=True,
+    )
+    assert changed_noop is False
+    assert st_noop.inspection_light_until == t0 + timedelta(minutes=15)
+
+    # 2) Explicit baseline skips phase/day mutation when form values equal the opening baseline
+    st_base = StoredGrowboxState(
+        operating_mode=OperatingMode.AUTOPILOT,
+        active_phase=GrowthPhase.EARLY_VEG,
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=9),
+            phase_started_at=t0 - timedelta(days=9),
+        ),
+    )
+    changed_base = apply_reconfigured_state(
+        st_base,
+        now=t0,
+        new_mode=OperatingMode.ADVISOR,
+        new_phase=GrowthPhase.EARLY_VEG,
+        phase_day=5,
+        baseline=("autopilot", "early_veg", 5),
+    )
+    assert changed_base is True
+    assert st_base.operating_mode is OperatingMode.ADVISOR
+    assert st_base.counters.phase_started_at == t0 - timedelta(days=9)
+
+    # 3) Phase change clears inspection_light_until and records phase transition
+    st_phase = StoredGrowboxState(
+        operating_mode=OperatingMode.AUTOPILOT,
+        active_phase=GrowthPhase.EARLY_VEG,
+        inspection_light_until=t0 + timedelta(minutes=20),
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=14),
+            phase_started_at=t0 - timedelta(days=14),
+        ),
+        current_run_phase_history=[
+            PhaseRecord(phase="early_veg", started_at=t0 - timedelta(days=14))
+        ],
+    )
+    changed_phase = apply_reconfigured_state(
+        st_phase,
+        now=t0,
+        new_mode=OperatingMode.AUTOPILOT,
+        new_phase=GrowthPhase.STRETCH,
+        phase_day=3,
+    )
+    assert changed_phase is True
+    assert st_phase.active_phase is GrowthPhase.STRETCH
+    assert st_phase.inspection_light_until is None
+    assert st_phase.counters.phase_started_at == t0 - timedelta(days=2)
+
+    # 4) Same phase with changed phase_day + active lights_on_shift cancellation
+    shift = LightsOnShiftState(
+        start_time=time(6, 0),
+        current_time=time(7, 0),
+        target_time=time(8, 0),
+    )
+    st_day = StoredGrowboxState(
+        operating_mode=OperatingMode.AUTOPILOT,
+        active_phase=GrowthPhase.LATE_VEG,
+        counters=PersistentCounters(
+            run_started_at=t0 - timedelta(days=10),
+            phase_started_at=t0 - timedelta(days=4),
+            lights_on_shift=shift,
+        ),
+        current_run_phase_history=[
+            PhaseRecord(phase="late_veg", started_at=t0 - timedelta(days=4))
+        ],
+    )
+    changed_day = apply_reconfigured_state(
+        st_day,
+        now=t0,
+        new_mode=OperatingMode.AUTOPILOT,
+        new_phase=GrowthPhase.LATE_VEG,
+        phase_day=12,
+        cancel_lights_on_shift=True,
+    )
+    assert changed_day is True
+    assert st_day.counters.phase_started_at == t0 - timedelta(days=11)
+    assert st_day.counters.lights_on_shift is None
+
+
+def test_apply_update_run_metadata_active_archived_and_harvest_ready_latch() -> None:
+    """Verify apply_update_run_metadata for unknown IDs, archived runs, active genetics, and harvest latch."""
+    from custom_components.kraut_control.const import HARVEST_SLOT_END_OF_DARK
+    from custom_components.kraut_control.persistence import (
+        LastRunSummary,
+        RunMetadata,
+        StoredGrowboxState,
+    )
+    from custom_components.kraut_control.runs.lifecycle import apply_update_run_metadata
+
+    entry = make_growbox_entry(name="Metadata Tent", genetics_type="photoperiod")
+    t0 = datetime(2026, 9, 20, 12, 0, tzinfo=UTC)
+    archived_run = LastRunSummary(
+        finished_at=t0 - timedelta(days=10),
+        total_days=65,
+        flower_days=42,
+        total_energy_kwh=110.0,
+        run_id="run-001",
+        run_number=1,
+        metadata=RunMetadata(run_name="Old Run", genetics_type="photoperiod"),
+    )
+    st = StoredGrowboxState(
+        run_counter=2,
+        active_phase=GrowthPhase.LATE_FLOWER,
+        current_run_metadata=RunMetadata(run_name="Active Run"),
+        run_history=[archived_run],
+        harvest_ready_marked=False,
+        harvest_slot_fired_at=t0 - timedelta(hours=1),
+        harvest_slot_active_window_end=t0 + timedelta(hours=1),
+    )
+
+    # 1) Unknown run_id raises KeyError
+    with pytest.raises(KeyError, match="run-999"):
+        apply_update_run_metadata(entry, st, run_id="run-999", run_name="Ghost")
+
+    # 2) Editing an archived run updates history in place and NEVER returns new_entry_genetics
+    is_active_arch, rid_arch, meta_arch, new_gen_arch = apply_update_run_metadata(
+        entry,
+        st,
+        run_id="run-001",
+        run_name="Archived Renamed",
+        cultivar="White Widow",
+        breeder="Green House",
+        genetics_type="autoflower",
+        plant_count=3,
+        substrate_note="Coco 70/30",
+        dry_yield_grams=185.5,
+        expected_harvest_day=72,
+        harvest_slot_preference=HARVEST_SLOT_END_OF_DARK,
+    )
+    assert is_active_arch is False
+    assert rid_arch == "run-001"
+    assert new_gen_arch is None
+    assert meta_arch.run_name == "Archived Renamed"
+    assert meta_arch.cultivar == "White Widow"
+    assert meta_arch.breeder == "Green House"
+    assert meta_arch.genetics_type == "autoflower"
+    assert meta_arch.plant_count == 3
+    assert meta_arch.substrate_note == "Coco 70/30"
+    assert meta_arch.dry_yield_grams == 185.5
+    assert meta_arch.expected_harvest_day == 72
+    assert meta_arch.harvest_slot_preference == HARVEST_SLOT_END_OF_DARK
+    assert st.run_history[0].metadata == meta_arch
+
+    # 3) Editing an active unarchived run returns new_entry_genetics and resets harvest_ready latch
+    is_active, rid, meta, new_gen = apply_update_run_metadata(
+        entry,
+        st,
+        genetics_type="autoflower",
+        harvest_ready_marked=True,
+    )
+    assert is_active is True
+    assert rid == "run-002"
+    assert meta.genetics_type == "autoflower"
+    assert new_gen == "autoflower"
+    assert st.harvest_ready_marked is True
+    assert st.harvest_slot_fired_at is None
+    assert st.harvest_slot_active_window_end is None
+    # Archived run-001 remains untouched when active run-002 is edited
+    assert st.run_history[0].metadata.run_name == "Archived Renamed"
+
 
 async def test_auto_export_timelapse_refresh_format_fallback_and_resilience(
     hass: HomeAssistant,
     tmp_path: Path,
 ) -> None:
     """Verify auto-export timelapse refresh, unchanged/disabled branches, format fallback, and error resilience."""
-    from unittest.mock import patch
-
     from custom_components.kraut_control.const import (
         CONF_AUTO_EXPORT_FORMAT,
         CONF_CAMERA_TIMELAPSE_GIF,

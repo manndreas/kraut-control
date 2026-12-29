@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
-from unittest.mock import MagicMock
+from unittest.mock import patch
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -39,6 +42,7 @@ from custom_components.kraut_control.const import (
     CONF_PROPAGATION_DOME_USED,
     CONF_PULSE_SECONDS,
     CONF_RECIPE_NAME,
+    CONF_REGISTER_SIDEBAR_DASHBOARD,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
@@ -59,9 +63,18 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
+from custom_components.kraut_control.docs_links import (
+    _read_manifest_version,
+    docs_git_ref,
+    docs_guide_base_url,
+    docs_hardware_recipes_url,
+    export_schema_url,
+    resolve_docs_ref,
+)
 from custom_components.kraut_control.engine.models import (
     GeneticsType,
     GrowthPhase,
+    RangeBand,
     SubstrateType,
 )
 from custom_components.kraut_control.engine.profiles import (
@@ -86,19 +99,29 @@ from custom_components.kraut_control.frontend.const import (
 )
 from custom_components.kraut_control.frontend.field_guide import (
     CHAPTERS,
+    PhaseTipContent,
+    _fmt_schedule,
     build_field_guide_card_config,
     build_field_guide_view,
     build_phase_tip_payload,
     chapter_file,
+    chapter_title,
     chapter_url,
     cockpit_guide_heading,
     compute_tent_guide_deviations,
     serialize_phase_reference,
     serialize_substrate_reference,
 )
+from custom_components.kraut_control.frontend.schemas import (
+    DeviationRecord,
+    FieldGuideConfig,
+    PhaseReference,
+    PhaseTipPayload,
+    SubstrateReference,
+)
 from custom_components.kraut_control.i18n import format_int, normalize_language
 
-from ._helpers import make_growbox_entry
+from ._helpers import FakeWsConnection, assert_matches_typeddict, make_growbox_entry
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _GUIDE_DIR = _REPO_ROOT / "docs" / "guide"
@@ -231,7 +254,7 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
     for md_file in md_files:
         text = md_file.read_text(encoding="utf-8")
         assert not disallowed_terms_re.search(text), f"Disallowed term in {md_file}"
-        slugs = {_gfm_slug(m.group(1)) for m in _HEADING_RE.finditer(text)}
+        slugs = _heading_slugs(md_file)
         for _, target in _LINK_RE.findall(text):
             if target.startswith(("http://", "https://")):
                 continue
@@ -242,11 +265,9 @@ def test_field_guide_handbook_files_links_and_profile_sync() -> None:
                 resolved = (md_file.parent / path_part).resolve()
                 assert resolved.is_file(), f"Broken link {target} in {md_file}"
                 if frag:
-                    target_slugs = {
-                        _gfm_slug(m.group(1))
-                        for m in _HEADING_RE.finditer(resolved.read_text(encoding="utf-8"))
-                    }
-                    assert frag in target_slugs, f"Broken cross-file anchor {target} in {md_file}"
+                    assert frag in _heading_slugs(resolved), (
+                        f"Broken cross-file anchor {target} in {md_file}"
+                    )
     for svg_file in sorted((_REPO_ROOT / "docs" / "images" / "guide").glob("*.svg")):
         svg_text = svg_file.read_text(encoding="utf-8")
         assert not disallowed_terms_re.search(svg_text), f"Disallowed term in {svg_file}"
@@ -294,6 +315,8 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
 
     phases = serialize_phase_reference()
     assert len(phases) == len(PHASE_PROFILES)
+    for row in phases:
+        assert_matches_typeddict(row, PhaseReference, label=f"phase_ref[{row['phase']}]")
     by_phase = {row["phase"]: row for row in phases}
     assert by_phase["seedling"]["target_rh_pct"] == [65.0, 68.0]
     assert by_phase["seedling"]["unclipped_rh_pct"] == [65.0, 72.0]
@@ -311,6 +334,10 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
 
     substrates = serialize_substrate_reference()
     assert len(substrates) == len(SUBSTRATE_PROFILES)
+    for sub_row in substrates:
+        assert_matches_typeddict(
+            sub_row, SubstrateReference, label=f"substrate_ref[{sub_row['substrate']}]"
+        )
     living_sub = next(s for s in substrates if s["substrate"] == "living_soil")
     assert living_sub["i18n"]["en"]["ec_veg"] == "Water / organic"
     assert living_sub["i18n"]["de"]["ec_veg"] == "Wasser / organisch"
@@ -372,6 +399,12 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
                 custom_recipe_name="Custom Kush",
                 propagation_dome_used=True,
             )
+            assert_matches_typeddict(
+                tip_photo_payload, PhaseTipContent, label=f"tip_photo[{lang}:{phase.value}]"
+            )
+            assert_matches_typeddict(
+                tip_auto_payload, PhaseTipContent, label=f"tip_auto[{lang}:{phase.value}]"
+            )
             if phase in (GrowthPhase.DRYING, GrowthPhase.CURING):
                 assert tip_photo_payload["substrate_tips"] == []
                 assert tip_auto_payload["substrate_tips"] == []
@@ -396,6 +429,7 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
                 assert any(expected_60f in tip for tip in tip_photo_payload["tips"])
 
     card_minimal = build_field_guide_card_config(language="en")
+    assert_matches_typeddict(card_minimal, FieldGuideConfig, label="card_minimal")
     assert card_minimal["type"] == "custom:kraut-control-field-guide-card"
     assert "active_phase" not in card_minimal
     assert "active_substrate" not in card_minimal
@@ -413,6 +447,7 @@ def test_field_guide_metadata_and_markdown_bilingual_coverage() -> None:
         ],
         live_telemetry={"air_temp_c": 24.0, "rh_pct": 50.0},
     )
+    assert_matches_typeddict(card_full, FieldGuideConfig, label="card_full")
     assert card_full["language"] == "de"
     assert card_full["active_phase"] == "late_flower"
     assert card_full["active_substrate"] == "coco_rockwool"
@@ -525,6 +560,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
         for sec in devices_sub["sections"]
     )
     live_tip = build_phase_tip_response(hass, growbox="Field Guide", language="de")
+    assert_matches_typeddict(live_tip, PhaseTipPayload, label="live_tip")
     assert live_tip["found"] is True
     assert live_tip["custom_recipe_name"] == "Clone Boost"
     assert live_tip["field_guide_path"] == "/kraut-control/field-guide"
@@ -564,6 +600,7 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     dash_multi = build_dashboard_config(hass)
     guide_view_multi = next(v for v in dash_multi["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     guide_card = guide_view_multi["sections"][0]["cards"][0]
+    assert_matches_typeddict(guide_card, FieldGuideConfig, label="guide_card_multi")
     assert len(guide_card["active_entries"]) == 2
     assert len(guide_card["tent_contexts"]) == 2
     assert guide_card["locale_base_url"] == "/kraut_control_static/field_guide_locale"
@@ -587,15 +624,13 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     # Verify night-period leaf offset & is_lights_on=False in tent context and JS card safeguards.
     # Move clock into dark period (02:00 with lights_on_time=06:00, 18/6) so live photoperiod
     # evaluation reports night even while the last cached tick snapshot still holds daytime data.
-    from dataclasses import replace as _dc_replace
-
     orig_data = entry.runtime_data.coordinator.data
     assert orig_data is not None
-    entry.runtime_data.coordinator.data = _dc_replace(
+    entry.runtime_data.coordinator.data = replace(
         orig_data,
-        snapshot=_dc_replace(
+        snapshot=replace(
             orig_data.snapshot,
-            growbox=_dc_replace(orig_data.snapshot.growbox, leaf_temperature_c=None),
+            growbox=replace(orig_data.snapshot.growbox, leaf_temperature_c=None),
         ),
     )
     freezer.move_to(datetime(2026, 6, 15, 2, 0, tzinfo=dt_util.get_default_time_zone()))
@@ -631,11 +666,9 @@ async def test_dashboard_field_guide_bilingual_toggle_and_path_collision(
     assert len(dash_hidden["views"]) == 4
     assert all(v["path"] != FIELD_GUIDE_VIEW_PATH for v in dash_hidden["views"])
     hidden_journal = next(v for v in dash_hidden["views"] if str(v["path"]).endswith("-journal"))
-    assert all(
-        c.get("heading") != "Kraut-Guide · Phasen-Tipp"
-        for sec in hidden_journal["sections"]
-        for c in sec["cards"]
-    )
+    hidden_journal_cards = [c for sec in hidden_journal["sections"] for c in sec["cards"]]
+    assert all(c.get("heading") != cockpit_guide_heading("de") for c in hidden_journal_cards)
+    assert all(c.get("type") != "custom:kraut-control-phase-tip-card" for c in hidden_journal_cards)
 
     # Verify unknown substrate & None coordinator data fall back safely
     sub = entry.runtime_data.coordinator.irrigation_zone_subentries[0]
@@ -744,6 +777,8 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
         irrigation_pulses=[("Pot A", SubstrateType.COCO_ROCKWOOL, 25.0)],
         curing_burp_thresholds=[("Jar A", 62.0)],
     )
+    for dev in devs:
+        assert_matches_typeddict(dev, DeviationRecord, label=f"dev[{dev['key']}]")
     labels = {d["i18n"]["en"]["label"] for d in devs}
     assert labels == {
         "Photoperiod",
@@ -769,6 +804,8 @@ def test_tent_guide_deviations_and_cockpit_comparison() -> None:
         language="de",
         effective_targets=custom_targets,
     )
+    assert_matches_typeddict(tip_en, PhaseTipContent, label="tip_en")
+    assert_matches_typeddict(tip_de, PhaseTipContent, label="tip_de")
     assert tip_en["deviates_label"] == "Customized vs. recommendation"
     assert tip_de["deviates_label"] == "Abweichend von der Empfehlung"
     assert tip_en["deviations"]
@@ -876,6 +913,7 @@ async def test_dashboard_camera_webrtc_modes_and_guide_deviations(hass: HomeAssi
 
     guide_view = next(v for v in dash["views"] if v["path"] == FIELD_GUIDE_VIEW_PATH)
     guide_card = guide_view["sections"][0]["cards"][0]
+    assert_matches_typeddict(guide_card, FieldGuideConfig, label="webrtc_guide_card")
     assert len(guide_card["active_entries"]) == 1
     dev_labels = {d["i18n"]["en"]["label"] for d in guide_card["active_entries"][0]["deviations"]}
     assert {
@@ -998,8 +1036,11 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     tip_ws, _ = ws_handlers[WS_TYPE_PHASE_TIP]
 
     # 1) Empty-state fallbacks before any growbox is loaded
-    assert build_field_guide_payload(hass)["type"] == "custom:kraut-control-field-guide-card"
+    empty_fg = build_field_guide_payload(hass)
+    assert_matches_typeddict(empty_fg, FieldGuideConfig, label="empty_fg")
+    assert empty_fg["type"] == "custom:kraut-control-field-guide-card"
     empty_tip = build_phase_tip_response(hass)
+    assert_matches_typeddict(empty_tip, PhaseTipPayload, label="empty_tip")
     assert empty_tip["found"] is False
     assert build_view_config(hass, view="field_guide")["path"] == FIELD_GUIDE_VIEW_PATH
     assert build_view_config(hass, view="growbox")["sections"][0]["cards"][0]["type"] == "markdown"
@@ -1112,13 +1153,14 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     await hass.async_block_till_done()
 
     # 3) View strategy via WS and direct builder (all views plus unknown/missing fallbacks)
-    conn = MagicMock()
+    conn = FakeWsConnection()
     dash_ws(
         hass,
         conn,
         {"id": 1, "type": WS_TYPE_DASHBOARD_CONFIG, "view": "growbox", "growbox": "Full Tent"},
     )
-    gb_view = conn.send_result.call_args[0][1]
+    assert conn.last["success"] is True and conn.last["id"] == 1
+    gb_view = conn.last["result"]
     assert gb_view["title"] == "Full Tent"
 
     assert build_view_config(hass, view="overview")["path"] == "overview"
@@ -1146,32 +1188,36 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
     )
 
     # 4) Exercise Section Strategy via WS for all section keys + fallbacks
-    for sec_key in (
-        "cockpit",
-        "canopy",
-        "lighting",
-        "airflow",
-        "offsets",
-        "irrigation",
-        "drying_curing",
-        "telemetry",
-        "energy",
-        "phase_tip",
-        "activity",
-        "field_guide",
+    for idx, sec_key in enumerate(
+        (
+            "cockpit",
+            "canopy",
+            "lighting",
+            "airflow",
+            "offsets",
+            "irrigation",
+            "drying_curing",
+            "telemetry",
+            "energy",
+            "phase_tip",
+            "activity",
+            "field_guide",
+        ),
+        start=20,
     ):
         dash_ws(
             hass,
             conn,
             {
-                "id": 2,
+                "id": idx,
                 "type": WS_TYPE_DASHBOARD_CONFIG,
                 "section": sec_key,
                 "growbox": "Full Tent",
                 "language": "en",
             },
         )
-        sec = conn.send_result.call_args[0][1]
+        assert conn.last["success"] is True and conn.last["id"] == idx
+        sec = conn.last["result"]
         assert sec["type"] == "grid"
         assert sec["cards"]
 
@@ -1201,7 +1247,9 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
         conn,
         {"id": 3, "type": WS_TYPE_FIELD_GUIDE_CONFIG, "growbox": "Full Tent", "language": "de"},
     )
-    fg_payload = conn.send_result.call_args[0][1]
+    assert conn.last["success"] is True and conn.last["id"] == 3
+    fg_payload = conn.last["result"]
+    assert_matches_typeddict(fg_payload, FieldGuideConfig, label="ws_fg_payload")
     assert fg_payload["language"] == "de"
     assert fg_payload["tent_contexts"][0]["name"] == "Full Tent"
 
@@ -1210,7 +1258,9 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
         conn,
         {"id": 4, "type": WS_TYPE_PHASE_TIP, "growbox": "full-tent", "language": "de"},
     )
-    tip_by_slug = conn.send_result.call_args[0][1]
+    assert conn.last["success"] is True and conn.last["id"] == 4
+    tip_by_slug = conn.last["result"]
+    assert_matches_typeddict(tip_by_slug, PhaseTipPayload, label="ws_tip_by_slug")
     assert tip_by_slug["found"] is True
     assert tip_by_slug["growbox"] == "Full Tent"
     assert tip_by_slug["phase_entity_id"].endswith("_growth_phase")
@@ -1226,26 +1276,26 @@ async def test_modular_view_section_strategies_and_hydration_websockets(
             "language": "en",
         },
     )
-    tip_by_ent = conn.send_result.call_args[0][1]
+    assert conn.last["success"] is True and conn.last["id"] == 5
+    tip_by_ent = conn.last["result"]
+    assert_matches_typeddict(tip_by_ent, PhaseTipPayload, label="ws_tip_by_ent")
     assert tip_by_ent["found"] is True
     assert tip_by_ent["growbox"] == "Full Tent"
 
     missing_tip = build_phase_tip_response(hass, growbox="Ghost")
+    assert_matches_typeddict(missing_tip, PhaseTipPayload, label="missing_tip")
     assert missing_tip["found"] is False
     assert "Ghost" in missing_tip["empty_message"]
+    assert conn.errors == []
 
 
 async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_mismatch(
     hass: HomeAssistant,
 ) -> None:
     """Verify effective_targets with data=None, safe floats, and VPD diff handling."""
-    from dataclasses import replace as _dc_replace
-
-    from custom_components.kraut_control.engine.models import RangeBand
-
     # VPD deviation reported even when baseline is None (curing) and custom recipe sets VPD
     curing_base = resolve_effective_targets(GrowthPhase.CURING)
-    curing_custom_vpd = _dc_replace(curing_base, target_leaf_vpd_kpa=RangeBand(0.7, 0.9))
+    curing_custom_vpd = replace(curing_base, target_leaf_vpd_kpa=RangeBand(0.7, 0.9))
     vpd_devs = compute_tent_guide_deviations(
         GrowthPhase.CURING,
         genetics=GeneticsType.PHOTOPERIOD,
@@ -1264,13 +1314,13 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
         custom_recipe_name="Custom\nCure",
         curing_burp_thresholds=[("Jar\n1", 60.0)],
     )
+    assert_matches_typeddict(safe_tip, PhaseTipContent, label="safe_tip")
     assert "Custom Cure" in safe_tip["phase_title"]
     assert "\n" not in safe_tip["phase_title"]
     assert any("Jar 1" in d["label"] for d in safe_tip["deviations"])
 
     # Lit phase where day_temp == night_temp omits redundant night/dark detail on temp target
-
-    flat_veg = _dc_replace(
+    flat_veg = replace(
         resolve_effective_targets(GrowthPhase.EARLY_VEG),
         night_temp_c=resolve_effective_targets(GrowthPhase.EARLY_VEG).day_temp_c,
     )
@@ -1281,17 +1331,18 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
         language="en",
         effective_targets=flat_veg,
     )
+    assert_matches_typeddict(flat_payload, PhaseTipContent, label="flat_payload")
     assert "detail" not in flat_payload["targets"][0]
 
     # build_phase_tip_response uses coord.effective_targets() even when coord.data is None
-    #        and tolerates None numeric options without crashing
-    hass.states.async_set("sensor.r9_t", "24.0")
-    hass.states.async_set("sensor.r9_h", "52.0")
+    # and tolerates None numeric options without crashing.
+    hass.states.async_set("sensor.fb_tip_t", "24.0")
+    hass.states.async_set("sensor.fb_tip_h", "52.0")
     entry = make_growbox_entry(
-        name="R9 Tip Tent",
-        unique_id="r9_tip_tent",
-        temp_sensors=("sensor.r9_t",),
-        humidity_sensors=("sensor.r9_h",),
+        name="Fallback Tip Tent",
+        unique_id="fallback_tip_tent",
+        temp_sensors=("sensor.fb_tip_t",),
+        humidity_sensors=("sensor.fb_tip_h",),
         genetics_type="photoperiod",
         initial_phase="early_flower",
         phase_day=10,
@@ -1313,7 +1364,7 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
                 "data": MappingProxyType(
                     {
                         CONF_CONTAINER_NAME: "Jar None",
-                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.r9_h",
+                        CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.fb_tip_h",
                         CONF_BURP_ALERT_RH_PCT: None,
                     }
                 ),
@@ -1326,7 +1377,8 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
 
     # Clear coord.data (simulates pre-first-tick / reload) -> must STILL reflect +2.0°C offset
     entry.runtime_data.coordinator.data = None
-    tip_resp = build_phase_tip_response(hass, growbox="R9 Tip Tent", language="en")
+    tip_resp = build_phase_tip_response(hass, growbox="Fallback Tip Tent", language="en")
+    assert_matches_typeddict(tip_resp, PhaseTipPayload, label="fallback_tip_resp")
     assert tip_resp["found"] is True
     assert "targets_summary" not in tip_resp
     temp_tile = next(t for t in tip_resp["targets"] if t["key"] == "temp")
@@ -1334,7 +1386,8 @@ async def test_field_guide_phase_tip_effective_targets_safe_floats_and_vpd_none_
     assert any(d["label"] == "Day temp" for d in tip_resp["deviations"])
 
     # Field guide payload must also survive None numeric options cleanly
-    fg_payload = build_field_guide_payload(hass, growbox="R9 Tip Tent", language="en")
+    fg_payload = build_field_guide_payload(hass, growbox="Fallback Tip Tent", language="en")
+    assert_matches_typeddict(fg_payload, FieldGuideConfig, label="fallback_fg_payload")
     assert fg_payload["type"] == "custom:kraut-control-field-guide-card"
     assert fg_payload["settings_view_path"] == "/kraut-control/settings"
     assert fg_payload["setup_advisor"][0]["entry_id"] == entry.entry_id
@@ -1347,8 +1400,6 @@ async def test_field_guide_payload_per_tent_targets_and_disabled_sidebar(
     hass: HomeAssistant,
 ) -> None:
     """Per-tent target flags populate TentContext and disabled sidebar omits settings_view_path."""
-    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
-
     hass.states.async_set("sensor.tent_b_t", "24.0")
     hass.states.async_set("sensor.tent_b_rh", "68.0")
     entry = make_growbox_entry(
@@ -1367,6 +1418,7 @@ async def test_field_guide_payload_per_tent_targets_and_disabled_sidebar(
     await hass.async_block_till_done()
 
     fg_payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    assert_matches_typeddict(fg_payload, FieldGuideConfig, label="dome_fg_payload")
     assert "settings_view_path" not in fg_payload
     tent_ctx = fg_payload["tent_contexts"][0]
     assert tent_ctx["autoflower_hours_on"] == 20.0
@@ -1380,8 +1432,6 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
     hass: HomeAssistant,
 ) -> None:
     """Verify live target rebuild, gated field_guide_path, DE DIN 5008 spacing, and post-harvest filter."""
-    from custom_components.kraut_control.const import CONF_REGISTER_SIDEBAR_DASHBOARD
-
     hass.states.async_set("sensor.pt_t", "24.0")
     hass.states.async_set("sensor.pt_h", "50.0")
     hass.states.async_set("valve.pt_pump", "closed", {"supported_features": 0})
@@ -1443,6 +1493,7 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
     # 1. Active sidebar + show_field_guide=True emits absolute /kraut-control/field-guide path
     #    and DE DIN 5008 non-breaking spaces before % in targets and curing-burp deviation.
     resp_de = build_phase_tip_response(hass, growbox="Phase Tip Live", language="de")
+    assert_matches_typeddict(resp_de, PhaseTipPayload, label="pt_resp_de")
     assert resp_de["found"] is True
     assert resp_de["field_guide_path"] == "/kraut-control/field-guide"
     rh_tile = next(t for t in resp_de["targets"] if t["key"] == "rh")
@@ -1464,6 +1515,7 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
         MappingProxyType({**entry.options, OPT_DAY_TEMP_OFFSET_C: 1.5}),
     )
     resp_stale_tick = build_phase_tip_response(hass, growbox="Phase Tip Live", language="en")
+    assert_matches_typeddict(resp_stale_tick, PhaseTipPayload, label="pt_resp_stale")
     assert resp_stale_tick["phase"] == "late_flower"
     dev_labels = {d["label"] for d in resp_stale_tick["deviations"]}
     assert "Day temp" in dev_labels
@@ -1507,19 +1559,6 @@ async def test_phase_tip_live_targets_nav_paths_de_spacing_and_post_harvest(
 
 def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     """Verify GitHub docs URLs pin to the manifest release tag with safe main fallback."""
-    from unittest.mock import patch
-
-    import pytest
-
-    from custom_components.kraut_control.docs_links import (
-        _read_manifest_version,
-        docs_git_ref,
-        docs_guide_base_url,
-        docs_hardware_recipes_url,
-        export_schema_url,
-        resolve_docs_ref,
-    )
-
     manifest = json.loads(
         (_REPO_ROOT / "custom_components" / "kraut_control" / "manifest.json").read_text(
             encoding="utf-8"
@@ -1590,21 +1629,11 @@ def test_docs_urls_pinned_to_manifest_release_tag(tmp_path: Path) -> None:
     ok_json.write_text('{"version": "2.3.4"}', encoding="utf-8")
     assert _read_manifest_version(ok_json) == "2.3.4"
 
-    import custom_components.kraut_control.const as kc_const
-    import custom_components.kraut_control.frontend.field_guide as kc_fg
-
-    with pytest.raises(AttributeError):
-        getattr(kc_const, "NONEXISTENT_CONST")
-    with pytest.raises(AttributeError):
-        getattr(kc_fg, "NONEXISTENT_FG_CONST")
-
 
 async def test_field_guide_payload_live_targets_and_cold_start_lights_on(
     hass: HomeAssistant,
 ) -> None:
     """Verify build_field_guide_payload uses live build_effective_targets and is_currently_lights_on."""
-    from unittest.mock import patch
-
     hass.states.async_set("sensor.fg_live_t", "24.0")
     hass.states.async_set("sensor.fg_live_rh", "52.0")
     entry = make_growbox_entry(
@@ -1627,6 +1656,7 @@ async def test_field_guide_payload_live_targets_and_cold_start_lights_on(
     coord.stored_state.active_phase = GrowthPhase.LATE_FLOWER
     with patch.object(coord, "is_currently_lights_on", return_value=False):
         payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    assert_matches_typeddict(payload, FieldGuideConfig, label="live_parity_payload")
     tent_ctx = payload["tent_contexts"][0]
     assert tent_ctx["phase"] == GrowthPhase.LATE_FLOWER.value
     assert tent_ctx["targets"]["day_temp_c"] == [22.0, 24.0]
@@ -1638,5 +1668,143 @@ async def test_field_guide_payload_live_targets_and_cold_start_lights_on(
     coord.stored_state.active_phase = GrowthPhase.DRYING
     coord.data = None
     cold_payload = build_field_guide_payload(hass, growbox=entry.entry_id, language="en")
+    assert_matches_typeddict(cold_payload, FieldGuideConfig, label="cold_start_payload")
     assert cold_payload["tent_contexts"][0]["is_lights_on"] is False
     assert cold_payload["tent_contexts"][0]["targets"]["hours_on"] == 0.0
+
+
+def test_field_guide_sanitizers_and_chapter_lookup_guards() -> None:
+    """Verify autoflower/telemetry sanitizers, schedule formatting, and chapter KeyError guards."""
+    # Non-finite autoflower hours fall back to default 18.0 h (and omit optional card field).
+    phases_nan = serialize_phase_reference(autoflower_hours_on=math.nan)
+    assert next(r for r in phases_nan if r["phase"] == "early_flower")["autoflower_h"] == 18.0
+    phases_low = serialize_phase_reference(autoflower_hours_on=0.2)
+    assert next(r for r in phases_low if r["phase"] == "early_flower")["autoflower_h"] == 1.0
+    phases_high = serialize_phase_reference(autoflower_hours_on=30.0)
+    assert next(r for r in phases_high if r["phase"] == "early_flower")["autoflower_h"] == 24.0
+
+    card_inf_auto = build_field_guide_card_config(language="en", autoflower_hours_on=math.inf)
+    assert_matches_typeddict(card_inf_auto, FieldGuideConfig, label="card_inf_auto")
+    assert "autoflower_hours_on" not in card_inf_auto
+
+    # Live telemetry filters unknown keys, booleans, and non-finite floats, normalizing -0.0 -> 0.0.
+    card_mixed_telem = build_field_guide_card_config(
+        language="en",
+        live_telemetry={
+            "air_temp_c": -0.0,
+            "ppfd": 650,
+            "rh_pct": math.nan,
+            "hours_on": True,
+            "room_temp_c": math.inf,
+            "unknown_metric": 42.0,
+        },
+    )
+    assert_matches_typeddict(card_mixed_telem, FieldGuideConfig, label="card_mixed_telem")
+    telem = card_mixed_telem["live_telemetry"]
+    assert telem == {"air_temp_c": 0.0, "ppfd": 650}
+    assert math.copysign(1.0, telem["air_temp_c"]) > 0
+    assert type(telem["ppfd"]) is int
+
+    card_invalid_telem = build_field_guide_card_config(
+        language="en",
+        live_telemetry={"unknown_metric": 1.0, "air_temp_c": math.nan},
+    )
+    assert "live_telemetry" not in card_invalid_telem
+
+    # Schedule formatter defensive fallback on non-finite input and clamping at [0, 24].
+    assert _fmt_schedule(math.nan, "en") == "—"
+    assert _fmt_schedule(math.inf, "de") == "—"
+    assert _fmt_schedule(0.0, "en") == "0/24"
+    assert _fmt_schedule(24.0, "de") == "24/0"
+    assert _fmt_schedule(30.0, "en") == "24/0"
+    assert _fmt_schedule(-5.0, "de") == "0/24"
+
+    # Chapter helpers localize known keys and fail fast with KeyError on unknown keys.
+    assert chapter_title("planning", "en") != chapter_title("planning", "de")
+    with pytest.raises(KeyError):
+        chapter_file("nonexistent_chapter", "en")
+    with pytest.raises(KeyError):
+        chapter_title("nonexistent_chapter", "de")
+    with pytest.raises(KeyError):
+        chapter_url("nonexistent_chapter", "en")
+
+
+def test_field_guide_manual_targets_disabled_axes_and_non_finite_deviations() -> None:
+    """Verify manual-mode deviations, disabled temp/RH axes, and non-finite input skipping."""
+    base_targets = resolve_effective_targets(GrowthPhase.EARLY_FLOWER)
+
+    # Disabled temperature and RH axes in manual mode surface "Not controlled" / "Nicht geregelt"
+    # deviations, omit night_temp, omit temp chip, and show max-RH-only value without detail.
+    disabled_axes = replace(
+        base_targets,
+        is_manual_targets=True,
+        control_temperature=False,
+        control_rh=False,
+    )
+    devs_off = compute_tent_guide_deviations(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        effective_targets=disabled_axes,
+    )
+    for dev in devs_off:
+        assert_matches_typeddict(dev, DeviationRecord, label=f"dev_off[{dev['key']}]")
+    by_key = {d["key"]: d for d in devs_off}
+    assert set(by_key) == {"day_temp", "target_rh"}
+    assert by_key["day_temp"]["i18n"]["en"]["configured"] == "Not controlled"
+    assert by_key["day_temp"]["i18n"]["de"]["configured"] == "Nicht geregelt"
+    assert by_key["day_temp"]["i18n"]["en"]["source"] == "Manual mode"
+    assert by_key["target_rh"]["i18n"]["de"]["source"] == "Manueller Modus"
+
+    tip_off_en = build_phase_tip_payload(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="en",
+        effective_targets=disabled_axes,
+    )
+    assert_matches_typeddict(tip_off_en, PhaseTipContent, label="tip_off_en")
+    assert all(item["key"] != "temp" for item in tip_off_en["targets"])
+    rh_off_en = next(item for item in tip_off_en["targets"] if item["key"] == "rh")
+    assert rh_off_en["value"].startswith("Max ")
+    assert "detail" not in rh_off_en
+
+    tip_off_de = build_phase_tip_payload(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        substrates=[],
+        language="de",
+        effective_targets=disabled_axes,
+    )
+    assert_matches_typeddict(tip_off_de, PhaseTipContent, label="tip_off_de")
+    rh_off_de = next(item for item in tip_off_de["targets"] if item["key"] == "rh")
+    assert rh_off_de["value"].startswith("Max. ")
+    assert "detail" not in rh_off_de
+
+    # Manual-mode override with active axes attributes source to manual mode.
+    manual_custom_temp = replace(
+        base_targets,
+        is_manual_targets=True,
+        day_temp_c=RangeBand(21.0, 23.0),
+    )
+    devs_manual = compute_tent_guide_deviations(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        effective_targets=manual_custom_temp,
+    )
+    assert len(devs_manual) == 1
+    assert devs_manual[0]["key"] == "day_temp"
+    assert devs_manual[0]["i18n"]["en"]["source"] == "Manual mode"
+
+    # Non-finite photoperiod hours, irrigation pulses, and curing burp thresholds are skipped.
+    nan_hours = replace(base_targets, hours_on=math.nan)
+    devs_non_finite = compute_tent_guide_deviations(
+        GrowthPhase.EARLY_FLOWER,
+        genetics=GeneticsType.PHOTOPERIOD,
+        effective_targets=nan_hours,
+        irrigation_pulses=[
+            ("NaN Zone", SubstrateType.COCO_ROCKWOOL, math.nan),
+            ("Inf Zone", SubstrateType.STANDARD_SOIL, math.inf),
+        ],
+        curing_burp_thresholds=[("NaN Jar", math.nan), ("Inf Jar", -math.inf)],
+    )
+    assert devs_non_finite == []

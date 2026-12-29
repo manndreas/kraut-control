@@ -2,26 +2,51 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
+from typing import Final
 
 import pytest
-from homeassistant.components.climate import HVACMode
+from homeassistant.components.climate import ClimateEntityFeature, HVACMode
 from homeassistant.components.fan import FanEntityFeature
-from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
+import custom_components.kraut_control.adapters.base as adapters_base
+import custom_components.kraut_control.adapters.composite as adapters_composite
 from custom_components.kraut_control.adapters import (
     AcInfinityUisAdapter,
+    AdapterWriteResult,
     ClimateActuatorAdapter,
     FanActuatorAdapter,
+    HardwareAdapter,
     LightActuatorAdapter,
     ManualOverrideTracker,
+    ModeGuardedAdapter,
+    NumberActuatorAdapter,
     RoomVentilationAdapter,
     SelectActuatorAdapter,
     StartupGraceTracker,
     SwitchActuatorAdapter,
+    SwitchedPowerAdapter,
     WriteGuardConfig,
     build_tent_adapters,
+)
+from custom_components.kraut_control.adapters.override import _control_state_changed
+from custom_components.kraut_control.const import (
+    CONF_DEVICE_BINDINGS,
+    DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS,
+)
+from custom_components.kraut_control.engine import (
+    GrowthPhase,
+    LungRoomDemand,
+    OperatingMode,
+    PriorityTier,
+    SharedLungRoomTargets,
+    arbitrate_lung_room,
 )
 from custom_components.kraut_control.engine.models import (
     ActuatorCommand,
@@ -30,6 +55,8 @@ from custom_components.kraut_control.engine.models import (
 )
 
 from ._helpers import register_recording_services
+
+_NO_GUARD: Final = WriteGuardConfig(min_command_interval_s=0.0)
 
 
 async def test_composite_ac_infinity_uis_and_meltem_room_ventilation(
@@ -45,7 +72,6 @@ async def test_composite_ac_infinity_uis_and_meltem_room_ventilation(
         },
     )
     now = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # AC Infinity UIS port currently in internal "VPD" mode -> reports conflict without fighting!
     hass.states.async_set("number.uis_port1_speed", "3", {"min": 0, "max": 10})
@@ -57,7 +83,7 @@ async def test_composite_ac_infinity_uis_and_meltem_room_ventilation(
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_port1_speed",
         mode_select_entity_id="select.uis_port1_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert uis.has_controller_mode_conflict() is True
     conflict_res = await uis.async_apply(
@@ -94,7 +120,7 @@ async def test_composite_ac_infinity_uis_and_meltem_room_ventilation(
         actuator_id="meltem",
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="select.meltem_basement",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert meltem.capture_transient_snapshot() is not None
     assert meltem.has_transient_snapshot is True
@@ -136,15 +162,31 @@ async def test_composite_ac_infinity_uis_and_meltem_room_ventilation(
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="fan.hrv_supply",
         extract_fan_entity_id="fan.hrv_extract",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     hrv.capture_transient_snapshot()
-    await hrv.async_apply(
+    calls.clear()
+    hrv_res = await hrv.async_apply(
         ActuatorCommand("hrv", ActuatorRole.ROOM_VENTILATION, True, level_pct=80.0),
         now_utc=now,
     )
+    assert hrv_res.dispatched is True
+    assert [(c.service, c.data["entity_id"], c.data["percentage"]) for c in calls] == [
+        ("set_percentage", "fan.hrv_supply", 80),
+        ("set_percentage", "fan.hrv_extract", 80),
+    ]
+    calls.clear()
     assert await hrv.async_restore_transient_snapshot() is True
+    assert [(c.service, c.data["entity_id"], c.data["percentage"]) for c in calls] == [
+        ("set_percentage", "fan.hrv_supply", 50),
+        ("set_percentage", "fan.hrv_extract", 50),
+    ]
+    calls.clear()
     assert await hrv.async_apply_standby(StandbyReleasePolicy.APPLY_BASELINE_PRESET) is True
+    assert [(c.service, c.data["entity_id"]) for c in calls] == [
+        ("turn_on", "fan.hrv_supply"),
+        ("turn_on", "fan.hrv_extract"),
+    ]
 
 
 async def test_override_startup_settle_convergence_and_room_vent_number_and_meltem_throttle(
@@ -161,7 +203,6 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
     )
     clock = [100.0]
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     grace = StartupGraceTracker(hass, grace_seconds=30.0, monotonic_fn=lambda: clock[0])
     grace.async_start()
@@ -186,7 +227,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="fan.conv_test",
         override_tracker=tracker,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     assert fan_ad.is_converged_with_last_command() is False
@@ -275,7 +316,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
         actuator_id="meltem_qm",
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="select.meltem_qm",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     await meltem_qm.async_apply(
         ActuatorCommand(
@@ -303,7 +344,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="number.kwl_level",
         extract_fan_entity_id="fan.kwl_extract",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert kwl_num.read_snapshot(now_utc=now).level_pct == pytest.approx(50.0)
     kwl_num.capture_transient_snapshot()
@@ -331,9 +372,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
     hass.states.async_set("number.kwl_level", "bad")
     assert kwl_num.read_snapshot(now_utc=now).is_on is False
     assert (
-        kwl_num._is_already_converged(
-            ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False)
-        )
+        kwl_num.is_converged_with(ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False))
         is False
     )
     kwl_num.capture_transient_snapshot()
@@ -341,9 +380,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
     hass.states.async_set("number.kwl_level", "nan")
     assert kwl_num.read_snapshot(now_utc=now).is_on is False
     assert (
-        kwl_num._is_already_converged(
-            ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False)
-        )
+        kwl_num.is_converged_with(ActuatorCommand("kwl_num", ActuatorRole.ROOM_VENTILATION, False))
         is False
     )
     kwl_num.capture_transient_snapshot()
@@ -374,7 +411,7 @@ async def test_override_startup_settle_convergence_and_room_vent_number_and_melt
         actuator_id="kwl_solo",
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="number.kwl_solo",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     kwl_solo.capture_transient_snapshot()
     await kwl_solo.async_apply(
@@ -398,7 +435,6 @@ async def test_select_safety_and_override_convergence_hardening(
             "light": ("turn_on", "turn_off"),
         },
     )
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # 1) Grow-light select with reversed percentage options ["100%", "50%", "25%", "off"]:
     # OFF must pick "off" (never "100%"), and 30% must pick "25%" (ascending numeric order)!
@@ -412,7 +448,7 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="select.led_steps",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="select.led_steps",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_off = await led_sel.async_apply(
         ActuatorCommand("select.led_steps", ActuatorRole.GROW_LIGHT, False),
@@ -439,7 +475,7 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="select.fan_modes",
         role=ActuatorRole.CIRCULATION_FAN,
         entity_id="select.fan_modes",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     await fan_sel.async_apply(
         ActuatorCommand("select.fan_modes", ActuatorRole.CIRCULATION_FAN, False),
@@ -459,7 +495,7 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="select.led_no_off",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="select.led_no_off",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_refused = await led_unsafe.async_apply(
         ActuatorCommand("select.led_no_off", ActuatorRole.GROW_LIGHT, False),
@@ -474,7 +510,7 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="select.not_loaded",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="select.not_loaded",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_unavail = await sel_unavail.async_apply(
         ActuatorCommand("select.not_loaded", ActuatorRole.GROW_LIGHT, False),
@@ -562,8 +598,6 @@ async def test_select_safety_and_override_convergence_hardening(
     tracker.async_stop()
 
     # 6) TRV / AC without HVACMode.OFF falls back to temperature setback (15°C heat / 30°C cool)
-    from homeassistant.components.climate import ClimateEntityFeature
-
     hass.states.async_set(
         "climate.z2m_trv",
         HVACMode.HEAT,
@@ -580,7 +614,7 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="climate.z2m_trv",
         role=ActuatorRole.HEATER,
         entity_id="climate.z2m_trv",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert z2m_trv.read_snapshot(now_utc=now).is_on is True
     calls_trv = register_recording_services(hass, {"climate": ("set_hvac_mode", "set_temperature")})
@@ -627,15 +661,13 @@ async def test_select_safety_and_override_convergence_hardening(
         actuator_id="climate.no_off_ac",
         role=ActuatorRole.COOLER,
         entity_id="climate.no_off_ac",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert no_off_ac.read_snapshot(now_utc=now).is_on is False
 
 
 async def test_switched_power_adapter_and_factory_wiring(hass: HomeAssistant) -> None:
     """Verify SwitchedPowerAdapter coordinates relay + 0-10V dimmer for 0 W dark periods."""
-    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
-
     calls = register_recording_services(
         hass,
         {
@@ -645,8 +677,6 @@ async def test_switched_power_adapter_and_factory_wiring(hass: HomeAssistant) ->
     )
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     tracker = ManualOverrideTracker(hass)
-
-    from custom_components.kraut_control.const import CONF_DEVICE_BINDINGS
 
     built = build_tent_adapters(
         hass,
@@ -669,9 +699,7 @@ async def test_switched_power_adapter_and_factory_wiring(hass: HomeAssistant) ->
     # Unavailable power switch reports offline and is not converged
     assert ad.read_snapshot(now_utc=now).is_on is False
     assert (
-        ad._is_already_converged(
-            ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False)
-        )
+        ad.is_converged_with(ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, False))
         is False
     )
 
@@ -689,7 +717,7 @@ async def test_switched_power_adapter_and_factory_wiring(hass: HomeAssistant) ->
     ).coalesced is True
 
     # Turning ON energizes switch first, then sets dimmer level
-    ad._write_guard = WriteGuardConfig(min_command_interval_s=0.0)
+    ad._write_guard = _NO_GUARD
     res_on = await ad.async_apply(
         ActuatorCommand("number.led_0_10v", ActuatorRole.GROW_LIGHT, True, level_pct=75.0),
         now_utc=now,
@@ -748,22 +776,13 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
     hass: HomeAssistant,
 ) -> None:
     """Verify SwitchedDimmer relay-off resilience, Select no-off safety, and ServiceNotFound."""
-    from homeassistant.exceptions import HomeAssistantError
-
-    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
-
     now = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
-    relay_calls: list[ServiceCall] = []
+    relay_calls = register_recording_services(hass, {"switch": ("turn_off",)})
 
     async def _failing_dimmer(_call: ServiceCall) -> None:
         raise HomeAssistantError("dimmer offline")
 
-    async def _ok_switch(call: ServiceCall) -> None:
-        relay_calls.append(call)
-
     hass.services.async_register("light", "turn_off", _failing_dimmer)
-    hass.services.async_register("switch", "turn_off", _ok_switch)
 
     hass.states.async_set(
         "light.broken_dimmer",
@@ -777,7 +796,7 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
         actuator_id="light.broken_dimmer",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="light.broken_dimmer",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     switched = SwitchedPowerAdapter(
         hass,
@@ -785,7 +804,7 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.light_relay",
         control_adapter=dimmer,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_off = await switched.async_apply(
         ActuatorCommand("light.broken_dimmer", ActuatorRole.GROW_LIGHT, False, level_pct=0.0),
@@ -806,7 +825,7 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
         actuator_id="select.fan_no_off",
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="select.fan_no_off",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_no_off = await fan_no_off.async_apply(
         ActuatorCommand("select.fan_no_off", ActuatorRole.EXHAUST_FAN, False),
@@ -822,7 +841,7 @@ async def test_switched_dimmer_relay_off_select_no_off_and_service_not_found(
         actuator_id="switch.missing_srv",
         role=ActuatorRole.HEATER,
         entity_id="switch.missing_srv",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_missing = await sw_missing.async_apply(
         ActuatorCommand("switch.missing_srv", ActuatorRole.HEATER, True),
@@ -837,14 +856,6 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
     hass: HomeAssistant,
 ) -> None:
     """Verify room-vent restore/standby/state, dimmer echo, and manual override guards."""
-    from homeassistant.core import CoreState, State
-
-    from custom_components.kraut_control.adapters import (
-        NumberActuatorAdapter,
-        SwitchedPowerAdapter,
-    )
-    from custom_components.kraut_control.adapters.override import _control_state_changed
-
     calls = register_recording_services(
         hass,
         {
@@ -854,7 +865,6 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         },
     )
     now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # Asymmetric dual-fan HRV (supply=off/0%, extract=on/10%)
     hass.states.async_set(
@@ -873,7 +883,7 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="fan.r3_supply",
         extract_fan_entity_id="fan.r3_extract",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     # read_snapshot sees extract=on(10%) as ON, not False!
     snap_asym = rv_asym.read_snapshot(now_utc=now)
@@ -917,7 +927,7 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="number.r3_kwl_sup",
         extract_fan_entity_id="fan.r3_kwl_ext",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert rv_num_asym.read_snapshot(now_utc=now).is_on is True
     assert rv_num_asym.capture_transient_snapshot() is not None
@@ -984,7 +994,7 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         actuator_id="number.r3_dimmer",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="number.r3_dimmer",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     switched_ad = SwitchedPowerAdapter(
         hass,
@@ -993,7 +1003,7 @@ async def test_room_vent_asymmetric_restore_standby_echo_and_override_guards(
         power_switch_entity_id="switch.r3_relay",
         control_adapter=dimmer_inner,
         override_tracker=tracker,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert switched_ad.mode_entity_id is None
     assert switched_ad.has_controller_mode_conflict() is False
@@ -1052,42 +1062,26 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Hung best-effort pre-steps time out locally so P0 relay/speed-0 shutoffs still execute."""
-    import asyncio
-    from typing import Any
-
-    import custom_components.kraut_control.adapters.base as adapters_base
-    from custom_components.kraut_control.adapters import (
-        ModeGuardedAdapter,
-        SwitchedPowerAdapter,
-    )
-    from custom_components.kraut_control.engine.models import PriorityTier
-
-    # Short outer deadline so the inner best-effort timeout (~0.05s) triggers cleanly in <0.1s.
-    monkeypatch.setattr(adapters_base, "DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS", 0.15)
+    # Verify default inner timeout is strictly shorter than the outer dispatch deadline, then
+    # shorten only the inner best-effort budget so the test runs fast without racing under load.
+    assert adapters_base.best_effort_step_timeout_seconds() < DEFAULT_SERVICE_CALL_TIMEOUT_SECONDS
+    monkeypatch.setattr(adapters_composite, "best_effort_step_timeout_seconds", lambda: 0.02)
     now = datetime(2026, 6, 15, 22, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
-    relay_calls: list[dict[str, Any]] = []
-    number_calls: list[dict[str, Any]] = []
-    fan_calls: list[dict[str, Any]] = []
+    calls = register_recording_services(
+        hass,
+        {
+            "switch": ("turn_off",),
+            "number": ("set_value",),
+            "fan": ("turn_off",),
+        },
+    )
 
-    async def _hang_forever(_call: Any) -> None:
-        await asyncio.sleep(5.0)
-
-    async def _record_relay(call: Any) -> None:
-        relay_calls.append(dict(call.data))
-
-    async def _record_number(call: Any) -> None:
-        number_calls.append(dict(call.data))
-
-    async def _record_fan(call: Any) -> None:
-        fan_calls.append(dict(call.data))
+    async def _hang_forever(_call: ServiceCall) -> None:
+        await asyncio.Event().wait()
 
     hass.services.async_register("light", "turn_off", _hang_forever)
     hass.services.async_register("select", "select_option", _hang_forever)
-    hass.services.async_register("switch", "turn_off", _record_relay)
-    hass.services.async_register("number", "set_value", _record_number)
-    hass.services.async_register("fan", "turn_off", _record_fan)
 
     # 1) SwitchedPowerAdapter: hanging inner dimmer must NOT prevent opening the mains relay.
     hass.states.async_set("switch.p0_mains", "on")
@@ -1099,7 +1093,7 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         actuator_id="light.p0_dimmer",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="light.p0_dimmer",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     switched = SwitchedPowerAdapter(
         hass,
@@ -1107,7 +1101,7 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         role=ActuatorRole.GROW_LIGHT,
         power_switch_entity_id="switch.p0_mains",
         control_adapter=inner_light,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_sw = await switched.async_apply(
         ActuatorCommand(
@@ -1121,9 +1115,12 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         now_utc=now,
     )
     assert res_sw.dispatched is True
-    assert relay_calls == [{"entity_id": "switch.p0_mains"}]
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("switch", "turn_off", {"entity_id": "switch.p0_mains"})
+    ]
 
     # 2) AcInfinityUisAdapter: hanging mode select must NOT prevent zeroing UIS speed to 0.
+    calls.clear()
     hass.states.async_set("number.p0_uis_speed", "8", {"min": 0, "max": 10, "step": 1})
     hass.states.async_set("select.p0_uis_mode", "On", {"options": ["Off", "On", "Auto"]})
     uis = AcInfinityUisAdapter(
@@ -1132,7 +1129,7 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         role=ActuatorRole.GROW_LIGHT,
         speed_number_entity_id="number.p0_uis_speed",
         mode_select_entity_id="select.p0_uis_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_uis = await uis.async_apply(
         ActuatorCommand(
@@ -1146,9 +1143,12 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         now_utc=now,
     )
     assert res_uis.dispatched is True
-    assert number_calls == [{"entity_id": "number.p0_uis_speed", "value": 0}]
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("number", "set_value", {"entity_id": "number.p0_uis_speed", "value": 0})
+    ]
 
     # 3) ModeGuardedAdapter: hanging mode select must NOT prevent shutting down inner fan.
+    calls.clear()
     hass.states.async_set("fan.p0_guarded", "on", {"percentage": 80})
     hass.states.async_set("select.p0_guarded_mode", "On", {"options": ["Off", "On", "Auto"]})
     inner_fan = FanActuatorAdapter(
@@ -1156,7 +1156,7 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         actuator_id="fan.p0_guarded",
         role=ActuatorRole.CIRCULATION_FAN,
         entity_id="fan.p0_guarded",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     guarded = ModeGuardedAdapter(
         hass,
@@ -1164,7 +1164,7 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         role=ActuatorRole.CIRCULATION_FAN,
         control_adapter=inner_fan,
         mode_select_entity_id="select.p0_guarded_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_mg = await guarded.async_apply(
         ActuatorCommand(
@@ -1178,26 +1178,16 @@ async def test_composite_adapters_execute_safety_fallbacks_when_best_effort_step
         now_utc=now,
     )
     assert res_mg.dispatched is True
-    assert fan_calls == [{"entity_id": "fan.p0_guarded"}]
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("fan", "turn_off", {"entity_id": "fan.p0_guarded"})
+    ]
 
 
 async def test_room_vent_standby_snapshot_safety_select_extract_and_allow_full_off(
     hass: HomeAssistant,
 ) -> None:
     """Verify standby snapshot preservation, select+extract consistency, and semantic allow_full_off."""
-    from homeassistant.exceptions import HomeAssistantError
-
-    from custom_components.kraut_control.engine import (
-        GrowthPhase,
-        LungRoomDemand,
-        OperatingMode,
-        PriorityTier,
-        SharedLungRoomTargets,
-        arbitrate_lung_room,
-    )
-
     now = datetime(2026, 12, 21, 13, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
     calls = register_recording_services(
         hass,
         {
@@ -1217,7 +1207,7 @@ async def test_room_vent_standby_snapshot_safety_select_extract_and_allow_full_o
         actuator_id="select.safe_hrv",
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="select.safe_hrv",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     rv_snap.capture_transient_snapshot()
     assert rv_snap.has_transient_snapshot is True
@@ -1279,7 +1269,7 @@ async def test_room_vent_standby_snapshot_safety_select_extract_and_allow_full_o
         role=ActuatorRole.ROOM_VENTILATION,
         primary_entity_id="select.combo_hrv",
         extract_fan_entity_id="fan.combo_extract",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     # Primary is inactive while extract fan is running -> honestly reads is_on=True, 40%
     snap_read = rv_combo.read_snapshot(now_utc=now)
@@ -1397,12 +1387,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
     hass: HomeAssistant,
 ) -> None:
     """Verify booting-inner SwitchedPowerAdapter state and UIS autonomous mode conflict guard."""
-    from homeassistant.const import STATE_UNAVAILABLE
-
-    from custom_components.kraut_control.adapters import ModeGuardedAdapter, SwitchedPowerAdapter
-
     now = datetime(2026, 12, 21, 14, 0, tzinfo=UTC)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
     register_recording_services(
         hass,
         {
@@ -1418,7 +1403,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
         actuator_id="fan.boot_ctrl",
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="fan.boot_ctrl",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
 
     switched = SwitchedPowerAdapter(
@@ -1427,7 +1412,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
         role=ActuatorRole.EXHAUST_FAN,
         power_switch_entity_id="switch.boot_mains",
         control_adapter=inner_fan,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
 
     # Mains switch ON while inner controller is still booting/unavailable -> is_on=True, level_pct=None
@@ -1444,7 +1429,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_tk",
         mode_select_entity_id="select.uis_tk_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     guarded = ModeGuardedAdapter(
         hass,
@@ -1452,7 +1437,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=inner_fan,
         mode_select_entity_id="select.uis_tk_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     switched_uis = SwitchedPowerAdapter(
         hass,
@@ -1460,7 +1445,7 @@ async def test_switched_power_booting_state_and_mode_conflict(
         role=ActuatorRole.EXHAUST_FAN,
         power_switch_entity_id="switch.boot_mains",
         control_adapter=uis_ctrl,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     hass.states.async_set("select.uis_tk_mode", "Auto")
     hass.states.async_set("number.uis_tk", "0", {"min": 0, "max": 10})
@@ -1477,16 +1462,6 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
     hass: HomeAssistant,
 ) -> None:
     """Promote dispatched=True when an outer step runs and inner converges; keep failures intact."""
-    from homeassistant.exceptions import HomeAssistantError
-
-    from custom_components.kraut_control.adapters import (
-        AdapterWriteResult,
-        HardwareAdapter,
-        ModeGuardedAdapter,
-        SwitchedPowerAdapter,
-    )
-    from custom_components.kraut_control.engine.models import PriorityTier
-
     calls = register_recording_services(
         hass,
         {
@@ -1495,9 +1470,8 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
             "climate": ("set_hvac_mode", "set_temperature"),
         },
     )
-    now = dt_util.utcnow()
+    now = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
     clock = [500.0]
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # 1) SwitchedPowerAdapter -> ClimateActuatorAdapter: switch turns ON, inner climate already
     #    in DRY mode returns already_converged -> composite returns dispatched=True, stamps
@@ -1514,7 +1488,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         actuator_id="climate.ac_dry_unit",
         role=ActuatorRole.DEHUMIDIFIER,
         entity_id="climate.ac_dry_unit",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     switched_climate = SwitchedPowerAdapter(
@@ -1524,7 +1498,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         power_switch_entity_id="switch.ac_dry_plug",
         control_adapter=inner_climate,
         override_tracker=tracker_sw,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     tracker_sw.restore_holds({"climate.ac_dry_unit": now + timedelta(minutes=20)}, now_utc=now)
@@ -1558,7 +1532,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         actuator_id="climate.ac_dry_unit",
         role=ActuatorRole.DEHUMIDIFIER,
         entity_id="climate.ac_dry_unit",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     guarded_climate = ModeGuardedAdapter(
@@ -1568,7 +1542,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         control_adapter=inner_climate_mg,
         mode_select_entity_id="select.ac_dry_mode",
         override_tracker=tracker_mg,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     tracker_mg.restore_holds({"climate.ac_dry_unit": now + timedelta(minutes=20)}, now_utc=now)
@@ -1589,7 +1563,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
                 hass,
                 actuator_id="stub.ctrl",
                 role=ActuatorRole.EXHAUST_FAN,
-                write_guard=no_guard,
+                write_guard=_NO_GUARD,
             )
 
         @property
@@ -1620,7 +1594,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         control_adapter=stub_coalesced,
         mode_select_entity_id="select.stub_mode",
         override_tracker=tracker_off,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     tracker_off.restore_holds({"stub.ctrl": now + timedelta(minutes=20)}, now_utc=now)
@@ -1646,7 +1620,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         role=ActuatorRole.EXHAUST_FAN,
         power_switch_entity_id="switch.stub_plug",
         control_adapter=stub_failed,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     res_fail_preserved = await switched_failed.async_apply(
@@ -1665,7 +1639,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         actuator_id="select.boot_sel",
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="select.boot_sel",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     switched_sel = SwitchedPowerAdapter(
         hass,
@@ -1696,7 +1670,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         actuator_id="select.inner_no_off",
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="select.inner_no_off",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     guarded_no_off = ModeGuardedAdapter(
         hass,
@@ -1704,7 +1678,7 @@ async def test_composite_outer_dispatch_promotes_coalesced_inner_and_preserves_f
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=inner_no_off,
         mode_select_entity_id="select.outer_mode_fail",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     res_mode_fail = await guarded_no_off.async_apply(
         ActuatorCommand("select.inner_no_off", ActuatorRole.EXHAUST_FAN, False),
@@ -1719,11 +1693,6 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Verify precise per-entity echo windows, zero phantom hooks, cancellation, and error logs."""
-    import asyncio
-    import logging
-
-    from custom_components.kraut_control.adapters import SwitchedPowerAdapter
-
     calls = register_recording_services(
         hass,
         {
@@ -1736,7 +1705,6 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
     )
     now = dt_util.utcnow()
     clock = [100.0]
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # 1) ModeGuardedAdapter: routine speed change when mode is already On does NOT register a
     #    bogus echo window on mode_select, so a physical mode button press latches hold immediately.
@@ -1755,7 +1723,7 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
         speed_number_entity_id="number.uis_echo",
         mode_select_entity_id="select.uis_echo_mode",
         override_tracker=tracker,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     tracker.async_start()
@@ -1819,7 +1787,7 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
         actuator_id="light.dim_echo_bar",
         role=ActuatorRole.GROW_LIGHT,
         entity_id="light.dim_echo_bar",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     sw_light = SwitchedPowerAdapter(
         hass,
@@ -1828,7 +1796,7 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
         power_switch_entity_id="switch.dim_echo_relay",
         control_adapter=inner_light,
         override_tracker=tracker2,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
         monotonic_fn=lambda: clock[0],
     )
     tracker2.async_start()
@@ -1887,9 +1855,9 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
             actuator_id="climate.heat_only",
             role=ActuatorRole.HEATER,
             entity_id="climate.heat_only",
-            write_guard=no_guard,
+            write_guard=_NO_GUARD,
         ),
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     phantom_hooks: list[str] = []
     calls.clear()
@@ -1917,9 +1885,10 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
         role=ActuatorRole.EXHAUST_FAN,
         speed_number_entity_id="number.uis_timeout_log",
         mode_select_entity_id="select.uis_timeout_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
-    with caplog.at_level(logging.WARNING):
+    composite_logger = "custom_components.kraut_control.adapters.composite"
+    with caplog.at_level(logging.WARNING, logger=composite_logger):
         res_t1 = await uis_tlog.async_apply(
             ActuatorCommand("number.uis_timeout_log", ActuatorRole.EXHAUST_FAN, False),
             now_utc=now,
@@ -1930,8 +1899,11 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
             now_utc=now,
         )
         assert res_t2.dispatched is True
-    assert "(TimeoutError)" in caplog.text
-    assert "()" not in caplog.text
+    composite_messages = [
+        rec.getMessage() for rec in caplog.records if rec.name == composite_logger
+    ]
+    assert len(composite_messages) == 2
+    assert all("(TimeoutError)" in msg and "()" not in msg for msg in composite_messages)
 
     # 5) External asyncio.CancelledError propagates cleanly (never swallowed by best-effort steps)
     entered = asyncio.Event()
@@ -1978,19 +1950,8 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
     hass: HomeAssistant,
 ) -> None:
     """Verify composite validation, nesting delegation, timestamps, presets, and normalization."""
-    from homeassistant.const import STATE_UNAVAILABLE
-
-    from custom_components.kraut_control.adapters import (
-        AdapterWriteResult,
-        HardwareAdapter,
-        ModeGuardedAdapter,
-        NumberActuatorAdapter,
-        SwitchedPowerAdapter,
-    )
-
     now = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
     earlier = now - timedelta(hours=2)
-    no_guard = WriteGuardConfig(min_command_interval_s=0.0)
 
     # 1) Blank entity IDs raise ValueError; AcInfinityUisAdapter defaults actuator_id & sanitizes NaN
     with pytest.raises(ValueError, match="speed_number_entity_id"):
@@ -2019,7 +1980,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         speed_number_entity_id="  number.uis_clean  ",
         mode_select_entity_id="   ",
         min_dim_percent=float("nan"),
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert uis_defaults.actuator_id == "number.uis_clean"
     assert uis_defaults.mode_entity_id is None
@@ -2034,7 +1995,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
                 hass,
                 actuator_id="weird.dev",
                 role=ActuatorRole.EXHAUST_FAN,
-                write_guard=no_guard,
+                write_guard=_NO_GUARD,
             )
 
         @property
@@ -2054,7 +2015,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=weird_inner,
         mode_select_entity_id="FAN.DUP",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert self_ref_guarded.mode_entity_id is None
     assert self_ref_guarded.watched_entity_ids == ("fan.dup",)
@@ -2068,7 +2029,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=weird_inner,
         mode_select_entity_id="select.weird_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     snap_mg_ts = guarded_none_ts.read_snapshot(now_utc=now)
     assert snap_mg_ts.is_on is True
@@ -2087,7 +2048,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         actuator_id="climate.wrapped_heat",
         role=ActuatorRole.HEATER,
         entity_id="climate.wrapped_heat",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     mg_clim = ModeGuardedAdapter(
         hass,
@@ -2097,10 +2058,13 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         mode_select_entity_id="select.clim_mode",
         on_mode_option=" On ",
         off_mode_option=" Off ",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
-    # Mode is Off -> preset_mode is None (not stale "heat")
-    assert mg_clim._read_preset_mode() is None
+    # Mode is Off -> preset_mode is None (not stale "heat") and hardware output reads OFF/0%
+    snap_mg_off = mg_clim.read_snapshot(now_utc=now)
+    assert snap_mg_off.is_on is False
+    assert snap_mg_off.level_pct == pytest.approx(0.0)
+    assert snap_mg_off.preset_mode is None
     # Mode is unavailable -> _read_hardware_state returns inner reading, converged is False
     hass.states.async_set("select.clim_mode", STATE_UNAVAILABLE)
     assert mg_clim.read_snapshot(now_utc=now).is_on is True
@@ -2115,7 +2079,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
     assert mg_clim.has_controller_mode_conflict() is True
     # Mode On -> preset_mode returns "heat"
     hass.states.async_set("select.clim_mode", "on", {"options": ["off", "on", "Timer to On"]})
-    assert mg_clim._read_preset_mode() == HVACMode.HEAT
+    assert mg_clim.read_snapshot(now_utc=now).preset_mode == HVACMode.HEAT
     mg_clim.sync_sibling_command(ActuatorCommand("climate.wrapped_heat", ActuatorRole.HEATER, True))
     assert inner_clim._last_applied_command is not None
 
@@ -2125,15 +2089,15 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         role=ActuatorRole.HEATER,
         power_switch_entity_id="switch.clim_relay",
         control_adapter=inner_clim,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert sw_clim.control_adapter is inner_clim
     assert sw_clim.power_switch_entity_id == "switch.clim_relay"
     # Relay OFF -> preset_mode is None
-    assert sw_clim._read_preset_mode() is None
+    assert sw_clim.read_snapshot(now_utc=now).preset_mode is None
     # Relay ON -> preset_mode is "heat" and timestamp picks the newer of inner vs relay
     hass.states.async_set("switch.clim_relay", "on")
-    assert sw_clim._read_preset_mode() == HVACMode.HEAT
+    assert sw_clim.read_snapshot(now_utc=now).preset_mode == HVACMode.HEAT
     inner_state = hass.states.get("climate.wrapped_heat")
     sw_state = hass.states.get("switch.clim_relay")
     assert inner_state is not None and sw_state is not None
@@ -2154,7 +2118,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         actuator_id="fan.deep_leaf",
         role=ActuatorRole.EXHAUST_FAN,
         entity_id="fan.deep_leaf",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     inner_mg = ModeGuardedAdapter(
         hass,
@@ -2162,7 +2126,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         role=ActuatorRole.EXHAUST_FAN,
         control_adapter=leaf,
         mode_select_entity_id="select.deep_mode",
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     mid_sw = SwitchedPowerAdapter(
         hass,
@@ -2170,7 +2134,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         role=ActuatorRole.EXHAUST_FAN,
         power_switch_entity_id="switch.deep_relay",
         control_adapter=inner_mg,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     outer_mg = ModeGuardedAdapter(
         hass,
@@ -2179,7 +2143,7 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
         control_adapter=mid_sw,
         mode_select_entity_id=None,
         override_tracker=tracker_deep,
-        write_guard=no_guard,
+        write_guard=_NO_GUARD,
     )
     assert outer_mg.power_switch_entity_id == "switch.deep_relay"
     assert outer_mg.mode_entity_id == "select.deep_mode"
@@ -2188,3 +2152,193 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
     assert mid_sw._override_tracker is tracker_deep
     hass.states.async_set("select.deep_mode", "Schedule")
     assert outer_mg.has_controller_mode_conflict() is True
+
+
+async def test_composite_p0_cutoff_bypasses_autonomous_mode_conflict_while_p0_on_stays_blocked(
+    hass: HomeAssistant,
+) -> None:
+    """P0 OFF safety cutoffs force shutdown despite autonomous UIS mode; P0 ON stays blocked."""
+    calls = register_recording_services(
+        hass,
+        {
+            "number": ("set_value",),
+            "select": ("select_option",),
+            "switch": ("turn_on", "turn_off"),
+        },
+    )
+    now = datetime(2026, 12, 24, 15, 0, tzinfo=UTC)
+
+    # 1) ModeGuardedAdapter / AcInfinityUisAdapter in autonomous VPD mode
+    hass.states.async_set("number.p0_uis_port", "7", {"min": 0, "max": 10, "step": 1})
+    hass.states.async_set("select.p0_uis_port_mode", "VPD", {"options": ["Off", "On", "VPD"]})
+    uis = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.p0_uis_port",
+        role=ActuatorRole.GROW_LIGHT,
+        speed_number_entity_id="number.p0_uis_port",
+        mode_select_entity_id="select.p0_uis_port_mode",
+        write_guard=_NO_GUARD,
+    )
+
+    p0_on = ActuatorCommand(
+        "number.p0_uis_port",
+        ActuatorRole.GROW_LIGHT,
+        True,
+        level_pct=100.0,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        reason_key="emergency_override_on",
+    )
+    res_on = await uis.async_apply(p0_on, now_utc=now)
+    assert res_on.dispatched is False
+    assert res_on.mode_conflict is True
+    assert res_on.reason == "ac_infinity_autonomous_mode_conflict"
+    assert calls == []
+
+    p0_off = ActuatorCommand(
+        "number.p0_uis_port",
+        ActuatorRole.GROW_LIGHT,
+        False,
+        level_pct=0.0,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        reason_key="emergency_thermal_cutoff",
+    )
+    res_off = await uis.async_apply(p0_off, now_utc=now)
+    assert res_off.dispatched is True
+    assert res_off.mode_conflict is False
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.p0_uis_port_mode", "option": "Off"}),
+        ("number", "set_value", {"entity_id": "number.p0_uis_port", "value": 0}),
+    ]
+
+    # 2) SwitchedPowerAdapter wrapping AcInfinityUisAdapter in autonomous Auto mode
+    calls.clear()
+    hass.states.async_set("switch.p0_uis_relay", "on")
+    hass.states.async_set("select.p0_uis_port_mode", "Auto", {"options": ["Off", "On", "Auto"]})
+    hass.states.async_set("number.p0_uis_port", "6", {"min": 0, "max": 10, "step": 1})
+    switched_uis = SwitchedPowerAdapter(
+        hass,
+        actuator_id="number.p0_uis_port",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.p0_uis_relay",
+        control_adapter=uis,
+        write_guard=_NO_GUARD,
+    )
+
+    res_sw_on = await switched_uis.async_apply(p0_on, now_utc=now)
+    assert res_sw_on.dispatched is False
+    assert res_sw_on.mode_conflict is True
+    assert res_sw_on.reason == "ac_infinity_autonomous_mode_conflict"
+    assert calls == []
+
+    res_sw_off = await switched_uis.async_apply(p0_off, now_utc=now)
+    assert res_sw_off.dispatched is True
+    assert res_sw_off.mode_conflict is False
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.p0_uis_port_mode", "option": "Off"}),
+        ("number", "set_value", {"entity_id": "number.p0_uis_port", "value": 0}),
+        ("switch", "turn_off", {"entity_id": "switch.p0_uis_relay"}),
+    ]
+
+
+async def test_mode_guarded_without_mode_select_inner_unavailable_and_ui_capability(
+    hass: HomeAssistant,
+) -> None:
+    """Verify mode-less ModeGuardedAdapter pass-through, unavailable inner state, and UI capability."""
+    calls = register_recording_services(
+        hass,
+        {
+            "climate": ("set_hvac_mode", "set_temperature"),
+            "number": ("set_value",),
+            "switch": ("turn_on", "turn_off"),
+        },
+    )
+    now = datetime(2026, 12, 24, 16, 0, tzinfo=UTC)
+
+    # 1) Inner entity unavailable on ModeGuardedAdapter -> snapshot honestly reads OFF/None/None
+    hass.states.async_set("select.unavail_mode", "On", {"options": ["Off", "On"]})
+    hass.states.async_set("number.unavail_speed", STATE_UNAVAILABLE)
+    uis_unavail = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.unavail_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.unavail_speed",
+        mode_select_entity_id="select.unavail_mode",
+        write_guard=_NO_GUARD,
+    )
+    snap_unavail = uis_unavail.read_snapshot(now_utc=now)
+    assert snap_unavail.is_on is False
+    assert snap_unavail.level_pct is None
+    assert snap_unavail.last_changed_at is None
+    assert uis_unavail.ui_capability_kind() == "variable"
+
+    # 2) ModeGuardedAdapter with mode_select_entity_id=None passes through state, preset,
+    #    convergence, and ON/OFF dispatch directly to the inner adapter without select calls.
+    hass.states.async_set(
+        "climate.modeless_heater",
+        HVACMode.HEAT,
+        {
+            "hvac_modes": [HVACMode.OFF, HVACMode.HEAT],
+            "supported_features": int(ClimateEntityFeature.TARGET_TEMPERATURE),
+            "temperature": 23.0,
+        },
+    )
+    inner_heater = ClimateActuatorAdapter(
+        hass,
+        actuator_id="climate.modeless_heater",
+        role=ActuatorRole.HEATER,
+        entity_id="climate.modeless_heater",
+        write_guard=_NO_GUARD,
+    )
+    modeless = ModeGuardedAdapter(
+        hass,
+        actuator_id="climate.modeless_heater",
+        role=ActuatorRole.HEATER,
+        control_adapter=inner_heater,
+        mode_select_entity_id=None,
+        write_guard=_NO_GUARD,
+    )
+    snap_on = modeless.read_snapshot(now_utc=now)
+    assert snap_on.is_on is True
+    assert snap_on.preset_mode == HVACMode.HEAT
+    assert snap_on.last_changed_at is not None
+    assert modeless.ui_capability_kind() == "temperature"
+
+    heat_cmd = ActuatorCommand("climate.modeless_heater", ActuatorRole.HEATER, True)
+    off_cmd = ActuatorCommand("climate.modeless_heater", ActuatorRole.HEATER, False)
+    assert modeless.is_converged_with(heat_cmd) is True
+    assert modeless.is_converged_with(off_cmd) is False
+    assert (await modeless.async_apply(heat_cmd, now_utc=now)).coalesced is True
+    assert calls == []
+
+    res_off = await modeless.async_apply(off_cmd, now_utc=now)
+    assert res_off.dispatched is True
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("climate", "set_hvac_mode", {"entity_id": "climate.modeless_heater", "hvac_mode": "off"})
+    ]
+
+    # 3) SwitchedPowerAdapter delegates ui_capability_kind() to its inner control adapter
+    binary_inner = SwitchActuatorAdapter(
+        hass,
+        actuator_id="switch.binary_ctrl",
+        role=ActuatorRole.HEATER,
+        entity_id="switch.binary_ctrl",
+        write_guard=_NO_GUARD,
+    )
+    sw_binary = SwitchedPowerAdapter(
+        hass,
+        actuator_id="switch.binary_ctrl",
+        role=ActuatorRole.HEATER,
+        power_switch_entity_id="switch.upstream_mains",
+        control_adapter=binary_inner,
+        write_guard=_NO_GUARD,
+    )
+    assert sw_binary.ui_capability_kind() == "binary"
+    sw_temp = SwitchedPowerAdapter(
+        hass,
+        actuator_id="climate.modeless_heater",
+        role=ActuatorRole.HEATER,
+        power_switch_entity_id="switch.upstream_mains",
+        control_adapter=modeless,
+        write_guard=_NO_GUARD,
+    )
+    assert sw_temp.ui_capability_kind() == "temperature"

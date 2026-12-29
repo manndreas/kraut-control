@@ -8,14 +8,13 @@ export { CHAPTERS_TAB_STYLES as TAB_STYLES } from "./styles_chapters.ts";
 
 import { formatDashSep } from "../../../shared/format.ts";
 import { matchesSearchTokens } from "../../../shared/search.ts";
-import { renderExternalLink, renderSearchBox } from "../primitives.ts";
-import type {
-  FieldGuideLocale,
-  FieldGuideUiStrings,
-  GlossaryItem,
-  HandbookChapter,
-  HandbookMode,
-} from "../types.ts";
+import {
+  extractHandbookChapterNum,
+  renderExternalLink,
+  renderSearchBox,
+  sanitizeSafeHref,
+} from "../primitives.ts";
+import type { FieldGuideLocale, FieldGuideUiStrings, HandbookMode } from "../types.ts";
 
 export interface ChaptersTabCallbacks {
   onSelectHandbookMode: (mode: HandbookMode) => void;
@@ -44,40 +43,26 @@ interface ChapterPartOption {
   readonly shortLabel: string;
 }
 
-function getChapterParts(chapters: readonly HandbookChapter[]): ChapterPartOption[] {
-  const seen = new Set<string>();
-  const parts: ChapterPartOption[] = [];
-  for (const ch of chapters) {
-    if (ch.part && !seen.has(ch.part)) {
-      seen.add(ch.part);
-      parts.push({ label: ch.part, shortLabel: ch.part_short || ch.part });
-    }
-  }
-  return parts;
+interface NormalizedChapter {
+  readonly num: string;
+  readonly part: string;
+  readonly partShort: string;
+  readonly title: string;
+  readonly file: string;
+  readonly keywords: string;
+  readonly points: readonly string[];
 }
 
-function getGlossaryCategories(loc: FieldGuideLocale): string[] {
-  const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
-  const seen = new Set<string>();
-  const cats: string[] = [];
-  for (const item of glossary) {
-    if (item.cat && !seen.has(item.cat)) {
-      seen.add(item.cat);
-      cats.push(item.cat);
-    }
-  }
-  return cats;
+interface NormalizedGlossaryItem {
+  readonly term: string;
+  readonly cat: string;
+  readonly def: string;
+  readonly file: string;
 }
 
-function sortGlossaryAlphabetically(
-  items: readonly GlossaryItem[],
-  numberLocale: string | undefined,
-): GlossaryItem[] {
-  const locale = numberLocale || "en";
-  return [...items].sort((a, b) => a.term.localeCompare(b.term, locale, { sensitivity: "base" }));
-}
+const DEFAULT_CHAPTER_ICON = "mdi:book-open-page-variant-outline";
 
-const CHAPTER_ICONS: Record<string, string> = {
+const CHAPTER_ICONS: Readonly<Record<string, string>> = {
   "00": "mdi:floor-plan",
   "01": "mdi:dna",
   "02": "mdi:sprout-outline",
@@ -96,29 +81,454 @@ const CHAPTER_ICONS: Record<string, string> = {
   "15": "mdi:function-variant",
 };
 
+// Relative handbook/glossary doc path only: alphanumeric-leading path segments with optional
+// `#anchor` so `..` traversal, leading `/`, `//`, URL schemes, `%`-encoding, backslashes,
+// query strings, whitespace, and control chars fail closed before `docsUrl` builds a link.
+const SAFE_DOC_FILE_RE =
+  /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*(?:#[A-Za-z0-9._-]+)?$/;
+const DOTDOT_SEGMENT_RE = /(?:^|\/)\.\.(?:\/|$|[?#])/;
+
+function cleanText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function uiText(value: unknown, fallback: string): string {
+  return cleanText(value) || fallback;
+}
+
+function normalizeMatch(value: string): string {
+  return value.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function resolveValidIndex(idx: number | null | undefined, length: number): number | null {
+  return typeof idx === "number" && Number.isInteger(idx) && idx >= 0 && idx < length ? idx : null;
+}
+
+function resolveSafeDocHref(
+  docsUrl: ((file: string) => string) | undefined,
+  rawFile: string,
+): string | null {
+  if (typeof docsUrl !== "function" || !SAFE_DOC_FILE_RE.test(rawFile)) {
+    return null;
+  }
+  try {
+    const safe = sanitizeSafeHref(docsUrl(rawFile));
+    return safe && !DOTDOT_SEGMENT_RE.test(safe) ? safe : null;
+  } catch {
+    return null;
+  }
+}
+
 function chapterIcon(num: string): string {
-  return CHAPTER_ICONS[num] || "mdi:book-open-page-variant-outline";
+  return Object.hasOwn(CHAPTER_ICONS, num) ? CHAPTER_ICONS[num] : DEFAULT_CHAPTER_ICON;
+}
+
+function normalizeChapters(rawChapters: unknown): NormalizedChapter[] {
+  if (!Array.isArray(rawChapters)) return [];
+  const out: NormalizedChapter[] = [];
+  for (const raw of rawChapters) {
+    if (!raw || typeof raw !== "object") continue;
+    const rec = raw as Record<string, unknown>;
+    const num = cleanText(rec.num);
+    const title = cleanText(rec.title);
+    if (!num && !title) continue;
+    const part = cleanText(rec.part);
+    const points = Array.isArray(rec.points)
+      ? rec.points.map(cleanText).filter((pt) => pt.length > 0)
+      : [];
+    out.push({
+      num,
+      part,
+      partShort: cleanText(rec.part_short) || part,
+      title,
+      file: cleanText(rec.file),
+      keywords: cleanText(rec.keywords),
+      points,
+    });
+  }
+  return out;
+}
+
+function normalizeGlossary(rawGlossary: unknown): NormalizedGlossaryItem[] {
+  if (!Array.isArray(rawGlossary)) return [];
+  const out: NormalizedGlossaryItem[] = [];
+  for (const raw of rawGlossary) {
+    if (!raw || typeof raw !== "object") continue;
+    const rec = raw as Record<string, unknown>;
+    const term = cleanText(rec.term);
+    if (!term) continue;
+    out.push({
+      term,
+      cat: cleanText(rec.cat),
+      def: cleanText(rec.def),
+      file: cleanText(rec.file),
+    });
+  }
+  return out;
+}
+
+function getChapterParts(chapters: readonly NormalizedChapter[]): ChapterPartOption[] {
+  const seen = new Set<string>();
+  const parts: ChapterPartOption[] = [];
+  for (const ch of chapters) {
+    if (ch.part && !seen.has(ch.part)) {
+      seen.add(ch.part);
+      parts.push({ label: ch.part, shortLabel: ch.partShort });
+    }
+  }
+  return parts;
+}
+
+function getGlossaryCategories(glossary: readonly NormalizedGlossaryItem[]): string[] {
+  const seen = new Set<string>();
+  const cats: string[] = [];
+  for (const item of glossary) {
+    if (item.cat && !seen.has(item.cat)) {
+      seen.add(item.cat);
+      cats.push(item.cat);
+    }
+  }
+  return cats;
+}
+
+function sortGlossaryAlphabetically(
+  items: readonly NormalizedGlossaryItem[],
+  sortLocale: string,
+): NormalizedGlossaryItem[] {
+  const rawLocale = sortLocale.replaceAll("_", "-") || "en";
+  let collator: Intl.Collator;
+  try {
+    collator = new Intl.Collator(rawLocale, { sensitivity: "base" });
+  } catch {
+    collator = new Intl.Collator("en", { sensitivity: "base" });
+  }
+  return [...items].sort((a, b) => collator.compare(a.term, b.term));
+}
+
+function buildChapterLinkAriaLabel(
+  visibleLabel: string,
+  readChapter: string,
+  chapterRef: string,
+  dashSep: string,
+): string {
+  // Keep visible link text as a prefix (WCAG 2.5.3) without duplicating action words.
+  if (normalizeMatch(readChapter).startsWith(normalizeMatch(visibleLabel))) {
+    return `${readChapter}${dashSep}${chapterRef}`;
+  }
+  return `${visibleLabel}${dashSep}${chapterRef}${dashSep}${readChapter}`;
 }
 
 function glossarySourceInfo(
   file: string,
   term: string,
-  t: FieldGuideUiStrings,
+  ui: Partial<FieldGuideUiStrings>,
   dashSep: string,
 ): { shortLabel: string; ariaLabel: string } {
-  const m = /^(\d{2})-/.exec(file || "");
-  if (m) {
-    const shortLabel = t.hb_chapter_short.replace("{num}", m[1]);
-    return {
-      shortLabel,
-      ariaLabel: `${term}${dashSep}${t.read_chapter} (${shortLabel})`,
-    };
+  const chapterNum = extractHandbookChapterNum(file);
+  const shortLabel = chapterNum
+    ? uiText(ui.hb_chapter_short, "Ch. {num}").replaceAll("{num}", chapterNum)
+    : uiText(ui.hb_glossary_short, "Glossary");
+  const actionLabel = chapterNum
+    ? uiText(ui.read_chapter, "Open chapter on GitHub")
+    : uiText(ui.open_glossary, "Open full glossary on GitHub");
+  // Prefix with the exact visible chip text (`Ch. 04` / `Glossary`) for WCAG 2.5.3 voice control.
+  const parts = [shortLabel, term];
+  if (normalizeMatch(actionLabel) !== normalizeMatch(shortLabel)) {
+    parts.push(actionLabel);
   }
-  const shortLabel = t.hb_glossary_short;
   return {
     shortLabel,
-    ariaLabel: `${term}${dashSep}${t.open_glossary}`,
+    ariaLabel: parts.join(dashSep),
   };
+}
+
+function isSearchEscape(ev: KeyboardEvent, hasSearch: boolean): boolean {
+  return (
+    hasSearch &&
+    ev.key === "Escape" &&
+    !ev.isComposing &&
+    !ev.altKey &&
+    !ev.ctrlKey &&
+    !ev.metaKey &&
+    ev.target instanceof Element &&
+    ev.target.closest(".hb-search-row") !== null
+  );
+}
+
+function renderEmptyState(
+  message: string,
+  hasActiveFilter: boolean,
+  resetFiltersLabel: string,
+  onResetFilters: () => void,
+): TemplateResult {
+  return html`
+    <div class="kc-empty-state hb-empty-state">
+      <div class="hb-empty-msg" role="status">
+        <ha-icon icon="mdi:text-box-search-outline" aria-hidden="true"></ha-icon>
+        <span>${message}</span>
+      </div>
+      ${
+        hasActiveFilter
+          ? html`
+            <button
+              type="button"
+              class="kc-btn-secondary hb-reset-btn"
+              data-search-reset
+              @click=${() => onResetFilters()}
+            >
+              <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
+              <span>${resetFiltersLabel}</span>
+            </button>
+          `
+          : nothing
+      }
+    </div>
+  `;
+}
+
+function renderGlossaryRows(args: {
+  terms: readonly NormalizedGlossaryItem[];
+  activeCat: string | null;
+  ui: Partial<FieldGuideUiStrings>;
+  externalSuffix: string;
+  dashSep: string;
+  docsUrl: ((file: string) => string) | undefined;
+}): TemplateResult[] {
+  return args.terms.map((item, idx) => {
+    const termId = `hb-gloss-term-${idx}`;
+    const src = glossarySourceInfo(item.file, item.term, args.ui, args.dashSep);
+    const href = resolveSafeDocHref(args.docsUrl, item.file);
+    const showCatBadge = args.activeCat === null && item.cat.length > 0;
+    return html`
+      <article
+        class=${showCatBadge ? "glossary-row has-cat" : "glossary-row"}
+        data-glossary-term=${item.term}
+        aria-labelledby=${termId}
+      >
+        <strong id=${termId} class="glossary-term" role="term">${item.term}</strong>
+        ${
+          showCatBadge
+            ? html`<span class="kc-chip is-compact is-muted hb-cat-badge">${item.cat}</span>`
+            : nothing
+        }
+        ${
+          href
+            ? renderExternalLink(href, src.shortLabel, {
+                leadingIcon: "mdi:book-open-outline",
+                className: "glossary-row-link",
+                title: src.ariaLabel,
+                ariaLabel: src.ariaLabel,
+                externalSuffix: args.externalSuffix,
+              })
+            : nothing
+        }
+        ${
+          item.def
+            ? html`<p class="glossary-def" role="definition" aria-labelledby=${termId}>${item.def}</p>`
+            : nothing
+        }
+      </article>
+    `;
+  });
+}
+
+function renderChapterRows(args: {
+  chapters: readonly NormalizedChapter[];
+  chapterLinkLabel: string;
+  readChapterLabel: string;
+  externalSuffix: string;
+  dashSep: string;
+  docsUrl: ((file: string) => string) | undefined;
+}): TemplateResult[] {
+  const rows: TemplateResult[] = [];
+  let currentPart: string | null = null;
+  for (let idx = 0; idx < args.chapters.length; idx += 1) {
+    const ch = args.chapters[idx];
+    if (ch.part && ch.part !== currentPart) {
+      currentPart = ch.part;
+      rows.push(html`
+        <h3 class="chapter-part-heading" data-chapter-part-heading=${ch.part}>${ch.part}</h3>
+      `);
+    }
+    const headingId = `hb-ch-heading-${idx}`;
+    const chapterRef = ch.num && ch.title ? `${ch.num} ${ch.title}` : ch.title || ch.num;
+    const href = resolveSafeDocHref(args.docsUrl, ch.file);
+    // `role="heading"` avoids native heading UA margins incompatible with `.chapter-heading` grid
+    // alignment; `tabindex="-1"` allows programmatic deep-link focus without adding a Tab stop.
+    rows.push(html`
+      <article
+        class="chapter-row"
+        data-chapter-num=${ch.num || nothing}
+        aria-labelledby=${headingId}
+      >
+        <span class="chapter-icon-wrap" aria-hidden="true">
+          <ha-icon icon=${chapterIcon(ch.num)}></ha-icon>
+        </span>
+        <span
+          id=${headingId}
+          class="chapter-heading"
+          role="heading"
+          aria-level=${currentPart !== null ? "4" : "3"}
+          tabindex="-1"
+        >
+          ${ch.num ? html`<span class="chapter-num">${ch.num}</span>` : nothing}
+          ${ch.num && ch.title ? html`<span class="chapter-sep" aria-hidden="true">·</span>` : nothing}
+          ${ch.title ? html`<strong class="chapter-title">${ch.title}</strong>` : nothing}
+        </span>
+        ${
+          href
+            ? renderExternalLink(href, args.chapterLinkLabel, {
+                className: "chapter-link",
+                title: args.readChapterLabel,
+                ariaLabel: buildChapterLinkAriaLabel(
+                  args.chapterLinkLabel,
+                  args.readChapterLabel,
+                  chapterRef,
+                  args.dashSep,
+                ),
+                externalSuffix: args.externalSuffix,
+              })
+            : nothing
+        }
+        ${
+          ch.points.length > 0
+            ? html`
+              <ul class="chapter-points">
+                ${ch.points.map((pt) => html`<li>${pt}</li>`)}
+              </ul>
+            `
+            : nothing
+        }
+      </article>
+    `);
+  }
+  return rows;
+}
+
+function renderFilterStrip(args: {
+  isGlossary: boolean;
+  groupLabel: string;
+  allLabel: string;
+  scrollLeftLabel: string;
+  scrollRightLabel: string;
+  categories: readonly string[];
+  validCatIdx: number | null;
+  chapterParts: readonly ChapterPartOption[];
+  validPartIdx: number | null;
+  callbacks: ChaptersTabCallbacks;
+}): TemplateResult {
+  return html`
+    <div class="fg-scroll-strip fg-scroll-strip-mobile-only hb-cat-strip-wrap">
+      <button
+        type="button"
+        class="fg-scroll-strip-btn fg-scroll-strip-btn-left hb-cat-scroll hb-cat-scroll-left"
+        tabindex="-1"
+        aria-label=${args.scrollLeftLabel}
+        @click=${() => args.callbacks.onScrollCategories(-1)}
+      >
+        <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+      </button>
+      <div
+        class="glossary-cat-pills"
+        role="group"
+        aria-label=${args.groupLabel}
+        @scroll=${() => args.callbacks.onCategoryScroll()}
+      >
+        ${
+          args.isGlossary
+            ? html`
+              <button
+                type="button"
+                class=${args.validCatIdx === null ? "kc-chip is-filter hb-cat-chip is-active" : "kc-chip is-filter hb-cat-chip"}
+                aria-pressed=${args.validCatIdx === null ? "true" : "false"}
+                data-glossary-cat="all"
+                @click=${() => args.callbacks.onSelectGlossaryCategory(null)}
+              >
+                ${args.allLabel}
+              </button>
+              ${args.categories.map(
+                (cat, idx) => html`
+                  <button
+                    type="button"
+                    class=${args.validCatIdx === idx ? "kc-chip is-filter hb-cat-chip is-active" : "kc-chip is-filter hb-cat-chip"}
+                    aria-pressed=${args.validCatIdx === idx ? "true" : "false"}
+                    data-glossary-cat=${String(idx)}
+                    @click=${() => args.callbacks.onSelectGlossaryCategory(idx)}
+                  >
+                    ${cat}
+                  </button>
+                `,
+              )}
+            `
+            : html`
+              <button
+                type="button"
+                class=${args.validPartIdx === null ? "kc-chip is-filter hb-cat-chip is-active" : "kc-chip is-filter hb-cat-chip"}
+                aria-pressed=${args.validPartIdx === null ? "true" : "false"}
+                data-chapter-part="all"
+                @click=${() => args.callbacks.onSelectChapterPart?.(null)}
+              >
+                ${args.allLabel}
+              </button>
+              ${args.chapterParts.map(
+                (part, idx) => html`
+                  <button
+                    type="button"
+                    class=${args.validPartIdx === idx ? "kc-chip is-filter hb-cat-chip is-active" : "kc-chip is-filter hb-cat-chip"}
+                    aria-pressed=${args.validPartIdx === idx ? "true" : "false"}
+                    data-chapter-part=${String(idx)}
+                    @click=${() => args.callbacks.onSelectChapterPart?.(idx)}
+                  >
+                    ${part.shortLabel}
+                  </button>
+                `,
+              )}
+            `
+        }
+      </div>
+      <button
+        type="button"
+        class="fg-scroll-strip-btn fg-scroll-strip-btn-right hb-cat-scroll hb-cat-scroll-right"
+        tabindex="-1"
+        aria-label=${args.scrollRightLabel}
+        @click=${() => args.callbacks.onScrollCategories(1)}
+      >
+        <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
+      </button>
+    </div>
+  `;
+}
+
+function renderFooter(
+  glossaryFooterHref: string | null,
+  openGlossaryLabel: string,
+  externalSuffix: string,
+  legalNote: string,
+): TemplateResult | typeof nothing {
+  if (!glossaryFooterHref && !legalNote) return nothing;
+  return html`
+    <footer class="hb-footer">
+      ${
+        glossaryFooterHref
+          ? renderExternalLink(glossaryFooterHref, openGlossaryLabel, {
+              leadingIcon: "mdi:book-open-outline",
+              className: "hb-footer-link",
+              externalSuffix,
+            })
+          : nothing
+      }
+      ${
+        legalNote
+          ? html`
+            <p class="hb-legal-note">
+              <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
+              <span>${legalNote}</span>
+            </p>
+          `
+          : nothing
+      }
+    </footer>
+  `;
 }
 
 export function renderChaptersTab({
@@ -131,160 +541,128 @@ export function renderChaptersTab({
   scrollLabels,
   callbacks,
 }: ChaptersTabArgs): TemplateResult {
-  const t = loc.ui;
+  const safeLoc = loc && typeof loc === "object" ? loc : undefined;
+  const ui: Partial<FieldGuideUiStrings> =
+    safeLoc?.ui && typeof safeLoc.ui === "object" ? safeLoc.ui : {};
+  const uiTabs = ui.tabs && typeof ui.tabs === "object" ? ui.tabs : undefined;
   const isGlossary = handbookMode === "glossary";
-  const chapters = Array.isArray(loc.chapters) ? loc.chapters : [];
-  const glossary = Array.isArray(loc.glossary) ? loc.glossary : [];
+  const query = typeof search === "string" ? search : "";
+  const chapters = normalizeChapters(safeLoc?.chapters);
+  const glossary = normalizeGlossary(safeLoc?.glossary);
   const chapterParts = getChapterParts(chapters);
-  const categories = getGlossaryCategories(loc);
-  const validPartIdx =
-    chapterPartIdx !== null && chapterPartIdx >= 0 && chapterPartIdx < chapterParts.length
-      ? chapterPartIdx
-      : null;
+  const categories = getGlossaryCategories(glossary);
+  const validPartIdx = resolveValidIndex(chapterPartIdx, chapterParts.length);
   const activePart = validPartIdx !== null ? chapterParts[validPartIdx] : null;
-  const validCatIdx =
-    glossaryCategoryIdx !== null &&
-    glossaryCategoryIdx >= 0 &&
-    glossaryCategoryIdx < categories.length
-      ? glossaryCategoryIdx
-      : null;
+  const validCatIdx = resolveValidIndex(glossaryCategoryIdx, categories.length);
   const activeCat = validCatIdx !== null ? categories[validCatIdx] : null;
 
+  const localeTag = cleanText(safeLoc?.number_locale) || cleanText(safeLoc?.docs_lang);
+  const dashSep = formatDashSep(localeTag);
+  const chaptersTabLabel = uiText(uiTabs?.chapters, "Handbook");
   const placeholder = isGlossary
-    ? t.glossary_search_placeholder.replace("{count}", String(glossary.length))
-    : t.search_placeholder;
-  const chaptersBtnLabel = t.hb_chapters.replace("{count}", String(chapters.length));
-  const glossaryBtnLabel = t.hb_glossary.replace("{count}", String(glossary.length));
-  const chapterLinkLabel = t.hb_chapter_link;
-  const clearSearchLabel = t.hb_search_clear;
-  const resetFiltersLabel = t.hb_reset_filters;
-  const scrollLeftLabel = scrollLabels?.left || "Scroll categories left";
-  const scrollRightLabel = scrollLabels?.right || "Scroll categories right";
-  const glossFile = loc.glossary_file || "glossary.md";
-  const hasSearch = search.length > 0;
+    ? uiText(ui.glossary_search_placeholder, "Search {count} glossary terms…").replaceAll(
+        "{count}",
+        String(glossary.length),
+      )
+    : uiText(ui.search_placeholder, "Filter chapters…");
+  const chaptersBtnLabel = uiText(ui.hb_chapters, "Chapters ({count})").replaceAll(
+    "{count}",
+    String(chapters.length),
+  );
+  const glossaryBtnLabel = uiText(ui.hb_glossary, "Glossary ({count})").replaceAll(
+    "{count}",
+    String(glossary.length),
+  );
+  const chapterLinkLabel = uiText(ui.hb_chapter_link, "Open chapter");
+  const readChapterLabel = uiText(ui.read_chapter, "Open chapter on GitHub");
+  const openGlossaryLabel = uiText(ui.open_glossary, "Open full glossary on GitHub");
+  const externalSuffix = cleanText(ui.external_link_suffix);
+  const clearSearchLabel = uiText(ui.hb_search_clear, "Clear search");
+  const resetFiltersLabel = uiText(ui.hb_reset_filters, "Reset filters");
+  const allFilterLabel = uiText(ui.glossary_cat_all, "All");
+  const legalNote = cleanText(ui.hb_legal_note);
+  const scrollLeftLabel = uiText(scrollLabels?.left, "Scroll categories left");
+  const scrollRightLabel = uiText(scrollLabels?.right, "Scroll categories right");
+  const glossFile = cleanText(safeLoc?.glossary_file) || "glossary.md";
+  const hasSearch = query.length > 0;
   const hasActiveFilter = hasSearch || (isGlossary ? validCatIdx !== null : validPartIdx !== null);
-
-  const renderEmpty = (message: string): TemplateResult => html`
-    <div class="kc-empty-state hb-empty-state">
-      <div class="hb-empty-msg">
-        <ha-icon icon="mdi:text-box-search-outline" aria-hidden="true"></ha-icon>
-        <span>${message}</span>
-      </div>
-      ${
-        hasActiveFilter
-          ? html`
-            <button
-              type="button"
-              class="kc-btn-secondary hb-reset-btn"
-              data-search-reset
-              @click=${() => callbacks.onResetFilters()}
-            >
-              <ha-icon icon="mdi:filter-remove-outline" aria-hidden="true"></ha-icon>
-              <span>${resetFiltersLabel}</span>
-            </button>
-          `
-          : nothing
-      }
-    </div>
-  `;
 
   let resultsTpl: TemplateResult | TemplateResult[];
   let matchedCount = 0;
   let totalCount = 0;
+
   if (isGlossary) {
-    const sortedTerms = sortGlossaryAlphabetically(glossary, loc.number_locale);
+    const sortedTerms = sortGlossaryAlphabetically(glossary, localeTag);
     const matchedTerms = sortedTerms.filter((item) => {
-      if (activeCat && item.cat !== activeCat) return false;
-      return matchesSearchTokens([item.term, item.def, item.cat].join(" "), search);
+      if (activeCat !== null && item.cat !== activeCat) return false;
+      return matchesSearchTokens([item.term, item.def, item.cat].join(" "), query);
     });
     matchedCount = matchedTerms.length;
     totalCount = glossary.length;
     resultsTpl =
       matchedTerms.length > 0
-        ? matchedTerms.map((item) => {
-            const src = glossarySourceInfo(
-              item.file,
-              item.term,
-              t,
-              formatDashSep(loc.number_locale),
-            );
-            const showCatBadge = activeCat === null && Boolean(item.cat);
-            return html`
-              <article
-                class="glossary-row ${showCatBadge ? "has-cat" : ""}"
-                data-glossary-term=${item.term}
-              >
-                <strong class="glossary-term">${item.term}</strong>
-                ${showCatBadge ? html`<span class="kc-chip is-compact is-muted hb-cat-badge">${item.cat}</span>` : nothing}
-                ${renderExternalLink(docsUrl(item.file), src.shortLabel, {
-                  leadingIcon: "mdi:book-open-outline",
-                  className: "glossary-row-link",
-                  title: src.ariaLabel,
-                  ariaLabel: src.ariaLabel,
-                  externalSuffix: t.external_link_suffix,
-                })}
-                <p class="glossary-def">${item.def}</p>
-              </article>
-            `;
+        ? renderGlossaryRows({
+            terms: matchedTerms,
+            activeCat,
+            ui,
+            externalSuffix,
+            dashSep,
+            docsUrl,
           })
-        : renderEmpty(t.no_glossary_matches);
+        : renderEmptyState(
+            uiText(ui.no_glossary_matches, "No matching glossary terms found."),
+            hasActiveFilter,
+            resetFiltersLabel,
+            callbacks.onResetFilters,
+          );
   } else {
     const matched = chapters.filter((ch) => {
-      if (activePart && ch.part !== activePart.label) return false;
+      if (activePart !== null && ch.part !== activePart.label) return false;
       return matchesSearchTokens(
-        [ch.num, ch.part || "", ch.title, ch.keywords || "", ...(ch.points || [])].join(" "),
-        search,
+        [ch.num, ch.part, ch.partShort, ch.title, ch.keywords, ...ch.points].join(" "),
+        query,
       );
     });
     matchedCount = matched.length;
     totalCount = chapters.length;
-    if (matched.length > 0) {
-      const rows: TemplateResult[] = [];
-      let currentPart: string | undefined;
-      for (const ch of matched) {
-        if (ch.part && ch.part !== currentPart) {
-          currentPart = ch.part;
-          rows.push(html`
-            <h3 class="chapter-part-heading" data-chapter-part-heading=${ch.part}>${ch.part}</h3>
-          `);
-        }
-        rows.push(html`
-          <article class="chapter-row" data-chapter-num=${ch.num}>
-            <span class="chapter-icon-wrap" aria-hidden="true">
-              <ha-icon icon=${chapterIcon(ch.num)}></ha-icon>
-            </span>
-            <span class="chapter-heading">
-              <span class="chapter-num">${ch.num}</span>
-              <span class="chapter-sep" aria-hidden="true">·</span>
-              <strong class="chapter-title">${ch.title}</strong>
-            </span>
-            ${renderExternalLink(docsUrl(ch.file), chapterLinkLabel, {
-              className: "chapter-link",
-              title: t.read_chapter,
-              ariaLabel: `${ch.num} ${ch.title}${formatDashSep(loc.number_locale)}${t.read_chapter}`,
-              externalSuffix: t.external_link_suffix,
-            })}
-            <ul class="chapter-points">
-              ${(ch.points || []).map((pt) => html`<li>${pt}</li>`)}
-            </ul>
-          </article>
-        `);
-      }
-      resultsTpl = rows;
-    } else {
-      resultsTpl = renderEmpty(t.no_matches);
-    }
+    resultsTpl =
+      matched.length > 0
+        ? renderChapterRows({
+            chapters: matched,
+            chapterLinkLabel,
+            readChapterLabel,
+            externalSuffix,
+            dashSep,
+            docsUrl,
+          })
+        : renderEmptyState(
+            uiText(ui.no_matches, "No matching chapters found."),
+            hasActiveFilter,
+            resetFiltersLabel,
+            callbacks.onResetFilters,
+          );
   }
 
   const showFilterStrip = isGlossary ? categories.length > 1 : chapterParts.length > 1;
+  const glossaryFooterHref = isGlossary ? resolveSafeDocHref(docsUrl, glossFile) : null;
 
   return html`
-    <div class="section-block hb-workspace">
-      <div class="hb-toolbar">
-        <div class="kc-segmented hb-mode-seg" role="group" aria-label=${t.tabs.chapters}>
+    <section class="section-block hb-workspace">
+      <search
+        class="hb-toolbar"
+        aria-label=${chaptersTabLabel}
+        @keydown=${(ev: KeyboardEvent) => {
+          if (isSearchEscape(ev, hasSearch)) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            callbacks.onClearSearch();
+          }
+        }}
+      >
+        <div class="kc-segmented hb-mode-seg" role="group" aria-label=${chaptersTabLabel}>
           <button
             type="button"
-            class="kc-seg-btn hb-mode-btn ${!isGlossary ? "is-active" : ""}"
+            class=${!isGlossary ? "kc-seg-btn hb-mode-btn is-active" : "kc-seg-btn hb-mode-btn"}
             aria-pressed=${!isGlossary ? "true" : "false"}
             data-hbmode="chapters"
             @click=${() => callbacks.onSelectHandbookMode("chapters")}
@@ -294,7 +672,7 @@ export function renderChaptersTab({
           </button>
           <button
             type="button"
-            class="kc-seg-btn hb-mode-btn ${isGlossary ? "is-active" : ""}"
+            class=${isGlossary ? "kc-seg-btn hb-mode-btn is-active" : "kc-seg-btn hb-mode-btn"}
             aria-pressed=${isGlossary ? "true" : "false"}
             data-hbmode="glossary"
             @click=${() => callbacks.onSelectHandbookMode("glossary")}
@@ -305,7 +683,7 @@ export function renderChaptersTab({
         </div>
         ${renderSearchBox({
           id: "in-search",
-          value: search,
+          value: query,
           placeholder,
           clearLabel: clearSearchLabel,
           rowClass: "hb-search-row",
@@ -315,119 +693,25 @@ export function renderChaptersTab({
           onInput: (val) => callbacks.onSearchInput(val),
           onClear: () => callbacks.onClearSearch(),
         })}
-      </div>
+      </search>
       ${
         showFilterStrip
-          ? html`
-            <div class="fg-scroll-strip fg-scroll-strip-mobile-only hb-cat-strip-wrap">
-              <button
-                type="button"
-                class="fg-scroll-strip-btn fg-scroll-strip-btn-left hb-cat-scroll hb-cat-scroll-left"
-                tabindex="-1"
-                aria-label=${scrollLeftLabel}
-                @click=${() => callbacks.onScrollCategories(-1)}
-              >
-                <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
-              </button>
-              <div
-                class="glossary-cat-pills"
-                role="group"
-                aria-label=${isGlossary ? glossaryBtnLabel : chaptersBtnLabel}
-                @scroll=${() => callbacks.onCategoryScroll()}
-              >
-                ${
-                  isGlossary
-                    ? html`
-                      <button
-                        type="button"
-                        class="kc-chip is-filter hb-cat-chip ${validCatIdx === null ? "is-active" : ""}"
-                        aria-pressed=${validCatIdx === null ? "true" : "false"}
-                        data-glossary-cat="all"
-                        @click=${() => callbacks.onSelectGlossaryCategory(null)}
-                      >
-                        ${t.glossary_cat_all}
-                      </button>
-                      ${categories.map(
-                        (cat, idx) => html`
-                          <button
-                            type="button"
-                            class="kc-chip is-filter hb-cat-chip ${validCatIdx === idx ? "is-active" : ""}"
-                            aria-pressed=${validCatIdx === idx ? "true" : "false"}
-                            data-glossary-cat=${String(idx)}
-                            @click=${() => callbacks.onSelectGlossaryCategory(idx)}
-                          >
-                            ${cat}
-                          </button>
-                        `,
-                      )}
-                    `
-                    : html`
-                      <button
-                        type="button"
-                        class="kc-chip is-filter hb-cat-chip ${validPartIdx === null ? "is-active" : ""}"
-                        aria-pressed=${validPartIdx === null ? "true" : "false"}
-                        data-chapter-part="all"
-                        @click=${() => callbacks.onSelectChapterPart?.(null)}
-                      >
-                        ${t.glossary_cat_all}
-                      </button>
-                      ${chapterParts.map(
-                        (part, idx) => html`
-                          <button
-                            type="button"
-                            class="kc-chip is-filter hb-cat-chip ${validPartIdx === idx ? "is-active" : ""}"
-                            aria-pressed=${validPartIdx === idx ? "true" : "false"}
-                            data-chapter-part=${String(idx)}
-                            @click=${() => callbacks.onSelectChapterPart?.(idx)}
-                          >
-                            ${part.shortLabel}
-                          </button>
-                        `,
-                      )}
-                    `
-                }
-              </div>
-              <button
-                type="button"
-                class="fg-scroll-strip-btn fg-scroll-strip-btn-right hb-cat-scroll hb-cat-scroll-right"
-                tabindex="-1"
-                aria-label=${scrollRightLabel}
-                @click=${() => callbacks.onScrollCategories(1)}
-              >
-                <ha-icon icon="mdi:chevron-right" aria-hidden="true"></ha-icon>
-              </button>
-            </div>
-          `
+          ? renderFilterStrip({
+              isGlossary,
+              groupLabel: isGlossary ? glossaryBtnLabel : chaptersBtnLabel,
+              allLabel: allFilterLabel,
+              scrollLeftLabel,
+              scrollRightLabel,
+              categories,
+              validCatIdx,
+              chapterParts,
+              validPartIdx,
+              callbacks,
+            })
           : nothing
       }
       <div class="chapter-list" data-search-results>${resultsTpl}</div>
-      ${
-        isGlossary || t.hb_legal_note
-          ? html`
-            <div class="hb-footer">
-              ${
-                isGlossary
-                  ? renderExternalLink(docsUrl(glossFile), t.open_glossary, {
-                      leadingIcon: "mdi:book-open-outline",
-                      className: "hb-footer-link",
-                      externalSuffix: t.external_link_suffix,
-                    })
-                  : nothing
-              }
-              ${
-                t.hb_legal_note
-                  ? html`
-                    <p class="hb-legal-note">
-                      <ha-icon icon="mdi:information-outline" aria-hidden="true"></ha-icon>
-                      <span>${t.hb_legal_note}</span>
-                    </p>
-                  `
-                  : nothing
-              }
-            </div>
-          `
-          : nothing
-      }
-    </div>
+      ${renderFooter(glossaryFooterHref, openGlossaryLabel, externalSuffix, legalNote)}
+    </section>
   `;
 }
