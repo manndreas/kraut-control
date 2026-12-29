@@ -2285,7 +2285,9 @@ class TestHaApiAndLogs:
         assert restarted.state == "RUNNING"
         assert "kraut_control" in restarted.components
 
-        assert len(api.get_domain_error_lines("kraut_control")) == 1
+        error_lines = api.get_domain_error_lines("kraut_control")
+        assert error_lines is not None
+        assert len(error_lines) == 1
         assert api.trigger_restart() is False
         with pytest.raises(models.DeployRuntimeError, match="HTTP 401: bad token"):
             api.trigger_restart()

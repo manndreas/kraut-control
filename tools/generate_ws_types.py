@@ -29,7 +29,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools._codegen import is_not_required, run_codegen_cli  # noqa: E402
+from tools._codegen import run_codegen_cli  # noqa: E402
 
 SCHEMAS_PATH: Path = REPO_ROOT / "custom_components" / "kraut_control" / "frontend" / "schemas"
 OUTPUT_PATH: Path = REPO_ROOT / "frontend" / "src" / "generated" / "ws_types.ts"
@@ -131,6 +131,7 @@ class _ConvertContext:
     """Immutable traversal context threaded through annotation AST conversion."""
 
     known_types: frozenset[str] | None = None
+    typeddict_names: frozenset[str] = frozenset()
     allow_forward_ref: bool = True
 
 
@@ -160,14 +161,16 @@ def _unwrap_qualifiers(
     node: ast.expr,
     *,
     allow_field_qualifiers: bool,
-) -> tuple[ast.expr, bool | None]:
+) -> tuple[ast.expr, bool | None, bool]:
     """Iteratively unwrap ``Annotated`` and (when allowed) ``TypedDict`` field qualifiers.
 
-    Returns ``(inner_expr, required_flag)`` where ``required_flag`` is ``True`` for
-    ``Required[...]``, ``False`` for ``NotRequired[...]``, or ``None`` if unspecified.
+    Returns ``(inner_expr, required_flag, is_readonly)`` where ``required_flag`` is ``True``
+    for ``Required[...]``, ``False`` for ``NotRequired[...]``, or ``None`` if unspecified,
+    and ``is_readonly`` is ``True`` when PEP 705 ``ReadOnly[...]`` wrapped the field.
     """
     current: ast.expr = node
     required_flag: bool | None = None
+    is_readonly = False
     while isinstance(current, ast.Subscript):
         resolved = _resolve_qualified_name(current.value)
         if resolved is None:
@@ -191,7 +194,9 @@ def _unwrap_qualifiers(
                 )
             if isinstance(current.slice, ast.Tuple):
                 raise ValueError(f"Malformed {name} annotation: {ast.dump(current)}")
-            if name != "ReadOnly":
+            if name == "ReadOnly":
+                is_readonly = True
+            else:
                 if required_flag is not None:
                     raise ValueError(
                         f"Nested or conflicting Required/NotRequired qualifier: {ast.dump(node)}"
@@ -200,7 +205,7 @@ def _unwrap_qualifiers(
             current = current.slice
             continue
         break
-    return current, required_flag
+    return current, required_flag, is_readonly
 
 
 def _parse_forward_ref(ref: str) -> ast.expr:
@@ -286,10 +291,11 @@ def _format_array_type(sl: ast.expr, *, readonly: bool, ctx: _ConvertContext) ->
     return _wrap_array_ts(_convert_inner(sl, ctx=ctx), readonly=readonly)
 
 
-def _is_valid_record_key_arm(arm: str) -> bool:
+def _is_valid_record_key_arm(arm: str, typeddict_names: frozenset[str] = frozenset()) -> bool:
     """Return True if a converted TS union arm is assignable to TS ``PropertyKey``."""
     return (
         arm not in _INVALID_RECORD_KEY_ARMS
+        and arm not in typeddict_names
         and not arm.endswith("[]")
         and not arm.startswith(_INVALID_RECORD_KEY_PREFIXES)
     )
@@ -300,7 +306,7 @@ def _format_record_type(sl: ast.expr, *, readonly: bool, ctx: _ConvertContext) -
     if not isinstance(sl, ast.Tuple) or len(sl.elts) != 2:
         raise ValueError(f"Mapping annotation expects exactly two type arguments: {ast.dump(sl)}")
     key_arms = _collect_type_arms(sl.elts[0], ctx=ctx, allow_field_qualifiers=False)
-    bad_keys = [arm for arm in key_arms if not _is_valid_record_key_arm(arm)]
+    bad_keys = [arm for arm in key_arms if not _is_valid_record_key_arm(arm, ctx.typeddict_names)]
     if bad_keys:
         raise ValueError(f"Unsupported TypeScript Record key type(s): {', '.join(bad_keys)}")
     val_ts = _convert_inner(sl.elts[1], ctx=ctx)
@@ -388,7 +394,7 @@ def _collect_type_arms(
     allow_field_qualifiers: bool,
 ) -> list[str]:
     """Convert an annotation AST node into ordered, deduplicated TypeScript union arms."""
-    unwrapped, _ = _unwrap_qualifiers(node, allow_field_qualifiers=allow_field_qualifiers)
+    unwrapped, _, _ = _unwrap_qualifiers(node, allow_field_qualifiers=allow_field_qualifiers)
 
     if isinstance(unwrapped, ast.Name):
         return [_convert_bare_name(unwrapped.id, known_types=ctx.known_types)]
@@ -403,7 +409,11 @@ def _collect_type_arms(
         if unwrapped.value is None:
             return ["null"]
         if isinstance(unwrapped.value, str) and ctx.allow_forward_ref:
-            nested_ctx = _ConvertContext(known_types=ctx.known_types, allow_forward_ref=False)
+            nested_ctx = _ConvertContext(
+                known_types=ctx.known_types,
+                typeddict_names=ctx.typeddict_names,
+                allow_forward_ref=False,
+            )
             return _collect_type_arms(
                 _parse_forward_ref(unwrapped.value),
                 ctx=nested_ctx,
@@ -426,10 +436,15 @@ def _convert_annotation(
     node: ast.expr,
     *,
     known_types: frozenset[str] | None = None,
+    typeddict_names: frozenset[str] = frozenset(),
     allow_field_qualifiers: bool = True,
 ) -> str:
     """Convert a Python type annotation AST node into a TypeScript type string."""
-    ctx = _ConvertContext(known_types=known_types, allow_forward_ref=True)
+    ctx = _ConvertContext(
+        known_types=known_types,
+        typeddict_names=typeddict_names,
+        allow_forward_ref=True,
+    )
     arms = _collect_type_arms(node, ctx=ctx, allow_field_qualifiers=allow_field_qualifiers)
     return " | ".join(arms)
 
@@ -558,6 +573,7 @@ def _render_typeddict(
     *,
     parent_names: list[str],
     known_types: frozenset[str],
+    known_typeddicts: frozenset[str],
 ) -> str:
     """Render a ``TypedDict`` class AST node as a TypeScript ``export interface`` block."""
     total = _parse_typeddict_total(stmt)
@@ -579,18 +595,23 @@ def _render_typeddict(
             raise ValueError(f"Duplicate field {field_name!r} in TypedDict {stmt.name}")
         seen_fields.add(field_name)
 
-        if total:
-            optional = "?" if is_not_required(item.annotation) else ""
-        else:
-            _, required_flag = _unwrap_qualifiers(item.annotation, allow_field_qualifiers=True)
-            optional = "" if required_flag is True else "?"
-
-        ts_type = _convert_annotation(
+        inner, required_flag, is_readonly = _unwrap_qualifiers(
             item.annotation,
-            known_types=known_types,
             allow_field_qualifiers=True,
         )
-        lines.append(f"  {field_name}{optional}: {ts_type};")
+        if total:
+            optional = "?" if required_flag is False else ""
+        else:
+            optional = "" if required_flag is True else "?"
+
+        readonly_prefix = "readonly " if is_readonly else ""
+        ts_type = _convert_annotation(
+            inner,
+            known_types=known_types,
+            typeddict_names=known_typeddicts,
+            allow_field_qualifiers=False,
+        )
+        lines.append(f"  {readonly_prefix}{field_name}{optional}: {ts_type};")
 
     lines.append("}")
     return "\n".join(lines)
@@ -612,6 +633,7 @@ def generate_ts_source(schemas_path: Path | None = None) -> str:
                 ts_type = _convert_annotation(
                     stmt.value,
                     known_types=known_types,
+                    typeddict_names=known_typeddicts,
                     allow_field_qualifiers=False,
                 )
                 blocks.append(f"export type {stmt.name.id} = {ts_type};")
@@ -622,6 +644,7 @@ def generate_ts_source(schemas_path: Path | None = None) -> str:
                         stmt,
                         parent_names=parent_names,
                         known_types=known_types,
+                        known_typeddicts=known_typeddicts,
                     )
                 )
 

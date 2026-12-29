@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import stat
@@ -10,9 +11,11 @@ import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Final, TypedDict
+from typing import Final, TextIO, TypedDict
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
+_EXIT_USAGE: Final[int] = 2
+_MAX_REPORTED_HYGIENE_ITEMS: Final[int] = 10
 
 _GLOBAL_RE: Final[re.Pattern[str]] = re.compile(
     r"^(?:"
@@ -24,6 +27,7 @@ _GLOBAL_RE: Final[re.Pattern[str]] = re.compile(
     r"|package-lock\.json"
     r"|Makefile"
     r"|tools/check_changed\.py"
+    r"|tools/ci_helpers\.py"
     r")$"
 )
 _HA_META_RE: Final[re.Pattern[str]] = re.compile(
@@ -42,7 +46,8 @@ _FRONTEND_RE: Final[re.Pattern[str]] = re.compile(
     r"custom_components/kraut_control/strings\.json$|"
     r"custom_components/kraut_control/translations/|"
     r"custom_components/kraut_control/locale/|"
-    r"tools/_codegen\.py$|tools/generate_ws_types\.py$|tools/generate_export_schema\.py$|"
+    r"tools/_atomic_io\.py$|tools/_codegen\.py$|tools/generate_ws_types\.py$|"
+    r"tools/generate_export_schema\.py$|"
     r"tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|"
     r"docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)"
 )
@@ -99,8 +104,47 @@ class _CliArgs(argparse.Namespace):
     base: str = "main"
     quiet: bool = False
     browser: bool = False
+    dry_run: bool = False
     hygiene: bool = False
     github_output: bool = False
+    github_outputs: bool = False
+    screenshot_staleness: bool = False
+    event_name: str | None = None
+    base_sha: str | None = None
+    head_sha: str | None = None
+
+
+def _normalize_path(path: str) -> str:
+    """Normalize repo-relative paths to forward slashes without leading ``./``."""
+    normalized = path.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized
+
+
+def _format_sample(items: Sequence[str], *, limit: int = _MAX_REPORTED_HYGIENE_ITEMS) -> str:
+    shown = list(items[:limit])
+    extra = len(items) - len(shown)
+    if extra > 0:
+        return f"{shown} (+{extra} more)"
+    return str(shown)
+
+
+def _open_nofollow_text(path: Path) -> TextIO:
+    """Open ``path`` for UTF-8 reading without following symlinks."""
+    fd = os.open(path, os.O_RDONLY | _O_NOFOLLOW | _O_BINARY)
+    try:
+        return os.fdopen(fd, "r", encoding="utf-8")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+
+
+def _read_text_nofollow(path: Path) -> str:
+    """Read UTF-8 text from ``path`` without following symlinks."""
+    with _open_nofollow_text(path) as fh:
+        return fh.read()
 
 
 def _resolve_repo_root(repo_root: Path | None) -> Path:
@@ -213,7 +257,12 @@ def _check_unpinned_actions(repo_root: Path) -> list[str]:
     unpinned: list[str] = []
     for yaml_file in _iter_action_yaml_files(repo_root):
         rel = yaml_file.relative_to(repo_root).as_posix()
-        for lineno, line in enumerate(yaml_file.read_text(encoding="utf-8").splitlines(), start=1):
+        try:
+            content = _read_text_nofollow(yaml_file)
+        except (OSError, UnicodeDecodeError) as exc:
+            unpinned.append(f"{rel} (unreadable: {exc})")
+            continue
+        for lineno, line in enumerate(content.splitlines(), start=1):
             match = _WORKFLOW_USES_RE.match(line)
             if not match:
                 continue
@@ -251,7 +300,7 @@ def _check_tracked_exec_bits(repo_root: Path) -> list[str]:
         ):
             bad_exec.append(rel_path)
     if bad_exec:
-        errors.append(f"Unexpected executable bit on tracked files: {bad_exec[:10]}")
+        errors.append(f"Unexpected executable bit on tracked files: {_format_sample(bad_exec)}")
     return errors
 
 
@@ -264,14 +313,16 @@ def check_hygiene(repo_root: Path | None = None) -> list[str]:
 
     unpinned = _check_unpinned_actions(root)
     if unpinned:
-        errors.append(f"Unpinned GitHub Actions (pin to a 40-char commit SHA): {unpinned[:10]}")
+        errors.append(
+            f"Unpinned GitHub Actions (pin to a 40-char commit SHA): {_format_sample(unpinned)}"
+        )
 
     errors.extend(_check_tracked_exec_bits(root))
     return errors
 
 
 def collect_changed_files(base: str, *, repo_root: Path | None = None) -> list[str]:
-    """Return sorted unique changed paths across branch commits and working tree."""
+    """Return sorted unique changed paths across branch commits, index, and working tree."""
     _validate_git_ref(base, label="base ref")
     root = _resolve_repo_root(repo_root)
     merge_base_lines = [
@@ -308,6 +359,18 @@ def collect_changed_files(base: str, *, repo_root: Path | None = None) -> list[s
             repo_root=root,
         )
     )
+    files.update(
+        _git_nul_paths(
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--cached",
+            "HEAD",
+            "--",
+            repo_root=root,
+        )
+    )
     files.update(_git_nul_paths("ls-files", "-z", "--others", "--exclude-standard", repo_root=root))
     return sorted(files)
 
@@ -339,7 +402,12 @@ def collect_pr_changed_files(
 
 def classify_changes(changed: Sequence[str], *, event_name: str = "pull_request") -> ChangeFlags:
     """Classify changed paths into CI job trigger booleans."""
-    if event_name != "pull_request" or not changed or any(_GLOBAL_RE.search(p) for p in changed):
+    normalized = [_normalize_path(p) for p in changed]
+    if (
+        event_name != "pull_request"
+        or not normalized
+        or any(_GLOBAL_RE.search(p) for p in normalized)
+    ):
         return {
             "ha_meta": True,
             "python": True,
@@ -349,37 +417,39 @@ def classify_changes(changed: Sequence[str], *, event_name: str = "pull_request"
             "docs": True,
         }
 
-    has_python = any(_PYTHON_RE.search(p) for p in changed)
-    docs_only_py = not has_python and any(_DOCS_ONLY_PY_RE.search(p) for p in changed)
+    has_python = any(_PYTHON_RE.search(p) for p in normalized)
+    docs_only_py = not has_python and any(_DOCS_ONLY_PY_RE.search(p) for p in normalized)
     return {
-        "ha_meta": any(_HA_META_RE.search(p) for p in changed),
+        "ha_meta": any(_HA_META_RE.search(p) for p in normalized),
         "python": has_python,
         "docs_only_py": docs_only_py,
-        "frontend": any(_FRONTEND_RE.search(p) for p in changed),
-        "frontend_browser": any(_BROWSER_RE.search(p) for p in changed),
-        "docs": any(_DOCS_RE.search(p) for p in changed),
+        "frontend": any(_FRONTEND_RE.search(p) for p in normalized),
+        "frontend_browser": any(_BROWSER_RE.search(p) for p in normalized),
+        "docs": any(_DOCS_RE.search(p) for p in normalized),
     }
 
 
 def find_stale_screenshot_triggers(changed: Sequence[str]) -> list[str]:
     """Return changed UI/locale paths when README screenshots were not updated alongside them."""
-    if any(_SCREENSHOT_DOCS_RE.search(p) for p in changed):
+    normalized = [_normalize_path(p) for p in changed]
+    if any(_SCREENSHOT_DOCS_RE.search(p) for p in normalized):
         return []
-    return [p for p in changed if _SCREENSHOT_UI_RE.search(p)]
+    return [p for p in normalized if _SCREENSHOT_UI_RE.search(p)]
 
 
 def select_targets(
     changed: Sequence[str], *, include_browser: bool, quiet: bool
 ) -> tuple[list[str], bool]:
     """Map changed file paths to ``(make_targets, run_docs_only_pytest)``."""
-    if not changed:
+    normalized = [_normalize_path(p) for p in changed]
+    if not normalized:
         return [], False
-    if any(_GLOBAL_RE.search(path) for path in changed):
+    if any(_GLOBAL_RE.search(path) for path in normalized):
         if include_browser:
             return ["check-full"], False
         return ["check-ai" if quiet else "check"], False
 
-    flags = classify_changes(changed, event_name="pull_request")
+    flags = classify_changes(normalized, event_name="pull_request")
     targets: list[str] = ["hygiene"]
     if flags["python"]:
         targets.extend(["lint", "mypy"])
@@ -427,6 +497,21 @@ def _format_stale_screenshot_summary(ui_changed: Sequence[str]) -> str:
     )
 
 
+def _emit_screenshot_staleness(changed: Sequence[str], *, step_summary: Path | None) -> None:
+    ui_changed = find_stale_screenshot_triggers(changed)
+    if ui_changed:
+        print(
+            "::notice title=Screenshots may be stale::UI, dashboard, or locale files "
+            "changed without updating docs/images/screenshots/. Run `make screenshots` "
+            "if visible UI changed."
+        )
+        summary = _format_stale_screenshot_summary(ui_changed)
+    else:
+        summary = "Screenshot staleness check: no unreflected UI/locale changes detected.\n"
+    if step_summary is not None:
+        _append_text(step_summary, summary)
+
+
 def emit_github_outputs(
     *,
     event_name: str,
@@ -435,6 +520,7 @@ def emit_github_outputs(
     github_output: Path | None,
     step_summary: Path | None,
     repo_root: Path | None = None,
+    include_screenshot_staleness: bool = True,
 ) -> ChangeFlags:
     """Compute CI path flags + non-blocking screenshot staleness hint for GitHub Actions."""
     changed = (
@@ -449,28 +535,23 @@ def emit_github_outputs(
     if github_output is not None:
         _append_text(github_output, "\n".join(lines) + "\n")
 
-    if event_name == "pull_request":
-        ui_changed = find_stale_screenshot_triggers(changed)
-        if ui_changed:
-            print(
-                "::notice title=Screenshots may be stale::UI, dashboard, or locale files "
-                "changed without updating docs/images/screenshots/. Run `make screenshots` "
-                "if visible UI changed."
-            )
-            summary = _format_stale_screenshot_summary(ui_changed)
-        else:
-            summary = "Screenshot staleness check: no unreflected UI/locale changes detected.\n"
-        if step_summary is not None:
-            _append_text(step_summary, summary)
+    if event_name == "pull_request" and include_screenshot_staleness:
+        _emit_screenshot_staleness(changed, step_summary=step_summary)
 
     return flags
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    # Disable prefix abbreviation so `--github-output` vs `--github-outputs` stay unambiguous.
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base", default="main", help="Base ref to diff against (default: main)")
     parser.add_argument("--quiet", action="store_true", help="Enable compact AI-friendly output")
     parser.add_argument("--browser", action="store_true", help="Include Chromium browser tests")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print detected changed files and selected make targets without running make.",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--hygiene",
@@ -483,9 +564,47 @@ def _build_parser() -> argparse.ArgumentParser:
     mode.add_argument(
         "--github-output",
         action="store_true",
-        help="Emit CI path-filter outputs to GITHUB_OUTPUT and screenshot-staleness summary.",
+        help=(
+            "Single-pass CI mode: emit CI path-filter outputs to GITHUB_OUTPUT and "
+            "screenshot-staleness summary in one git diff pass."
+        ),
+    )
+    mode.add_argument(
+        "--github-outputs",
+        action="store_true",
+        help="Emit CI path-filter outputs to GITHUB_OUTPUT without screenshot staleness output.",
+    )
+    mode.add_argument(
+        "--screenshot-staleness",
+        action="store_true",
+        help="Emit a non-blocking GitHub notice/summary when UI/locale changed without screenshots.",
+    )
+    parser.add_argument(
+        "--event-name",
+        default=None,
+        help="GitHub Actions event name (defaults to $EVENT_NAME).",
+    )
+    parser.add_argument(
+        "--base-sha",
+        default=None,
+        help="Pull request base commit SHA (defaults to $BASE_SHA).",
+    )
+    parser.add_argument(
+        "--head-sha",
+        default=None,
+        help="Pull request head commit SHA (defaults to $HEAD_SHA).",
     )
     return parser
+
+
+def _resolve_ci_event_and_shas(args: _CliArgs) -> tuple[str, str, str]:
+    """Resolve CI event name and base/head SHAs from explicit CLI flags or environment variables."""
+    event_name = os.environ.get("EVENT_NAME", "") if args.event_name is None else args.event_name
+    base_sha = (os.environ.get("BASE_SHA", "") if args.base_sha is None else args.base_sha).strip()
+    head_sha = (os.environ.get("HEAD_SHA", "") if args.head_sha is None else args.head_sha).strip()
+    if event_name == "pull_request" and bool(base_sha) != bool(head_sha):
+        raise ValueError("--base-sha and --head-sha must either both be provided or both omitted")
+    return event_name, base_sha, head_sha
 
 
 def _run_tool(cmd: Sequence[str], *, cwd: Path, env: dict[str, str]) -> int:
@@ -498,37 +617,56 @@ def _run_tool(cmd: Sequence[str], *, cwd: Path, env: dict[str, str]) -> int:
     return proc.returncode
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    args = _build_parser().parse_args(argv, namespace=_CliArgs())
-
-    if args.hygiene:
-        errors = check_hygiene()
-        if errors:
-            for err in errors:
-                print(f"HYGIENE ERROR: {err}", file=sys.stderr)
-            return 1
-        return 0
-
-    if args.github_output:
-        out_env = os.environ.get("GITHUB_OUTPUT", "").strip()
-        sum_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
-        try:
+def _dispatch_ci_mode(args: _CliArgs) -> int:
+    out_env = os.environ.get("GITHUB_OUTPUT", "").strip()
+    sum_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    github_output = Path(out_env) if out_env else None
+    step_summary = Path(sum_env) if sum_env else None
+    try:
+        event_name, base_sha, head_sha = _resolve_ci_event_and_shas(args)
+        if args.github_output:
             emit_github_outputs(
-                event_name=os.environ.get("EVENT_NAME", ""),
-                base_sha=os.environ.get("BASE_SHA", ""),
-                head_sha=os.environ.get("HEAD_SHA", ""),
-                github_output=Path(out_env) if out_env else None,
-                step_summary=Path(sum_env) if sum_env else None,
+                event_name=event_name,
+                base_sha=base_sha,
+                head_sha=head_sha,
+                github_output=github_output,
+                step_summary=step_summary,
             )
-        except (GitCommandError, ValueError, OSError) as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
+            return 0
+        if args.github_outputs:
+            emit_github_outputs(
+                event_name=event_name,
+                base_sha=base_sha,
+                head_sha=head_sha,
+                github_output=github_output,
+                step_summary=None,
+                include_screenshot_staleness=False,
+            )
+            return 0
+        if event_name == "pull_request":
+            changed = (
+                collect_pr_changed_files(base_sha, head_sha)
+                if base_sha and head_sha
+                else collect_changed_files(args.base)
+            )
+            _emit_screenshot_staleness(changed, step_summary=step_summary)
         return 0
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return _EXIT_USAGE
+    except (GitCommandError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
+
+def _run_local_checks(args: _CliArgs) -> int:
     quiet = args.quiet or os.environ.get("QUIET") == "1"
     try:
         changed = collect_changed_files(args.base)
-    except (GitCommandError, ValueError) as exc:
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return _EXIT_USAGE
+    except GitCommandError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
@@ -537,11 +675,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"No changed files relative to {args.base}; nothing to check.")
         return 0
 
+    if args.dry_run:
+        quiet_prefix = "QUIET=1 " if quiet else ""
+        extra = f" && pytest {' '.join(_DOCS_ONLY_PYTEST_TARGETS)}" if docs_only_py else ""
+        print(
+            f"[dry-run] Changed files ({len(changed)}): "
+            f"would run {quiet_prefix}make {' '.join(targets)}{extra}"
+        )
+        for path in changed:
+            print(f"  {path}")
+        return 0
+
     env = os.environ.copy()
     if quiet:
         env["QUIET"] = "1"
 
-    print(f"Changed files ({len(changed)}): running make {' '.join(targets)}")
+    print(f"Changed files ({len(changed)}): running make {' '.join(targets)}", flush=True)
     rc = _run_tool(["make", *targets], cwd=REPO_ROOT, env=env)
     if rc != 0:
         return rc
@@ -555,10 +704,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             "--tb=short",
             *_DOCS_ONLY_PYTEST_TARGETS,
         ]
-        print("Running docs/terminology pytest subset for docs-only changes...")
+        print("Running docs/terminology pytest subset for docs-only changes...", flush=True)
         return _run_tool(cmd, cwd=REPO_ROOT, env=env)
 
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv, namespace=_CliArgs())
+
+    if args.hygiene:
+        errors = check_hygiene()
+        if errors:
+            for err in errors:
+                print(f"HYGIENE ERROR: {err}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.github_output or args.github_outputs or args.screenshot_staleness:
+        return _dispatch_ci_mode(args)
+
+    return _run_local_checks(args)
 
 
 if __name__ == "__main__":  # pragma: no cover

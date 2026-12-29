@@ -159,16 +159,26 @@ def test_classify_changes_covers_global_python_docs_frontend_and_non_pr_events()
         "docs": False,
     }
 
-    # Shared codegen helper triggers python + frontend; check_changed.py itself is global
-    assert check_changed.classify_changes(["tools/_codegen.py"]) == {
-        "ha_meta": False,
-        "python": True,
-        "docs_only_py": False,
-        "frontend": True,
-        "frontend_browser": False,
-        "docs": False,
-    }
+    # Shared codegen & atomic-io helpers trigger python + frontend; check_changed/ci_helpers are global
+    for shared_tool in ("tools/_codegen.py", "tools/_atomic_io.py"):
+        assert check_changed.classify_changes([shared_tool]) == {
+            "ha_meta": False,
+            "python": True,
+            "docs_only_py": False,
+            "frontend": True,
+            "frontend_browser": False,
+            "docs": False,
+        }
     assert check_changed.classify_changes(["tools/check_changed.py"]) == _ALL_CHECKS
+    assert check_changed.classify_changes(["tools/ci_helpers.py"]) == _ALL_CHECKS
+    assert check_changed.classify_changes([".\\docs\\SETUP.md"]) == {
+        "ha_meta": False,
+        "python": False,
+        "docs_only_py": True,
+        "frontend": False,
+        "frontend_browser": False,
+        "docs": True,
+    }
 
     # Backend engine module triggers ha_meta + python only
     assert check_changed.classify_changes(
@@ -539,6 +549,25 @@ def test_check_hygiene_validates_workflow_and_composite_action_sha_pinning(
     assert any("CodeQL" in err for err in actions_only_errors)
     assert any("foo/bar@main" in err for err in actions_only_errors)
 
+    # Unreadable workflow YAML and >10 unpinned refs are reported with (+N more) truncation
+    corrupt_wf = workflows / "corrupt.yml"
+    corrupt_wf.write_bytes(b"\xff\xfe\x80")
+    many_wf = workflows / "many.yml"
+    many_wf.write_text(
+        "\n".join(f"  - uses: org/action-{i}@v1" for i in range(12)) + "\n",
+        encoding="utf-8",
+    )
+    many_errors = check_changed.check_hygiene(repo)
+    assert any("corrupt.yml (unreadable:" in err for err in many_errors)
+    assert any("(+6 more)" in err or "more)" in err for err in many_errors)
+
+    # _open_nofollow_text closes fd cleanly if os.fdopen fails
+    with (
+        patch("tools.check_changed.os.fdopen", side_effect=OSError("fdopen failed")),
+        pytest.raises(OSError, match="fdopen failed"),
+    ):
+        check_changed._read_text_nofollow(workflows / "codeql.yml")
+
 
 def test_run_git_and_git_nul_paths_preserve_paths_and_fail_closed(
     tmp_path: Path,
@@ -622,6 +651,7 @@ def test_collect_changed_files_merges_and_fails_closed(
                 "--",
             ): "b.py\0a.py\0",
             ("diff", "--name-only", "--no-renames", "-z", "HEAD", "--"): "a.py\0c.md\0",
+            ("diff", "--name-only", "--no-renames", "-z", "--cached", "HEAD", "--"): "e.py\0a.py\0",
             ("ls-files", "-z", "--others", "--exclude-standard"): "d.ts\0c.md\0",
         }
         return mapping[args]
@@ -632,11 +662,13 @@ def test_collect_changed_files_merges_and_fails_closed(
         "b.py",
         "c.md",
         "d.ts",
+        "e.py",
     ]
     assert [args for args, _ in calls] == [
         ("merge-base", "--", "HEAD", "origin/main"),
         ("diff", "--name-only", "--no-renames", "-z", "--end-of-options", "deadbeef..HEAD", "--"),
         ("diff", "--name-only", "--no-renames", "-z", "HEAD", "--"),
+        ("diff", "--name-only", "--no-renames", "-z", "--cached", "HEAD", "--"),
         ("ls-files", "-z", "--others", "--exclude-standard"),
     ]
     assert all(root == tmp_path for _, root in calls)
@@ -747,14 +779,17 @@ def test_real_git_repo_end_to_end_quoting_renames_and_failures(tmp_path: Path) -
         "notes.txt",
     ]
 
-    # Untracked non-ASCII file and working-tree edit are merged alongside branch commits
+    # Untracked non-ASCII file, staged-only file, and working-tree edit are merged alongside branch commits
     (repo / "docs" / "äöü.md").write_text("# umlaut\n", encoding="utf-8")
+    (repo / "staged_only.txt").write_text("staged\n", encoding="utf-8")
+    _git("add", "staged_only.txt")
     (repo / "run.sh").write_text("#!/usr/bin/env bash\necho updated\n", encoding="utf-8")
     assert check_changed.collect_changed_files("main", repo_root=repo) == [
         "custom_components/old.py",
         "docs/äöü.md",
         "notes.txt",
         "run.sh",
+        "staged_only.txt",
     ]
 
     # Missing base ref and non-git directories fail closed with GitCommandError
@@ -979,6 +1014,117 @@ def test_main_hygiene_failure_and_github_output_cli(
     assert check_changed.main(["--github-output"]) == 1
     assert "ERROR: diff failed" in capsys.readouterr().err
 
+    # Explicit --event-name / --base-sha / --head-sha flags override environment variables
+    monkeypatch.setattr(check_changed, "emit_github_outputs", _fake_emit)
+    monkeypatch.setenv("EVENT_NAME", "push")
+    monkeypatch.setenv("BASE_SHA", "old1")
+    monkeypatch.setenv("HEAD_SHA", "old2")
+    assert (
+        check_changed.main(
+            [
+                "--github-output",
+                "--event-name",
+                "pull_request",
+                "--base-sha",
+                "aaa111",
+                "--head-sha",
+                "bbb222",
+            ]
+        )
+        == 0
+    )
+    assert recorded[-1]["event_name"] == "pull_request"
+    assert recorded[-1]["base_sha"] == "aaa111"
+    assert recorded[-1]["head_sha"] == "bbb222"
+
+    # Mismatched single SHA on pull_request fails closed with exit code 2
+    assert (
+        check_changed.main(
+            [
+                "--github-output",
+                "--event-name",
+                "pull_request",
+                "--base-sha",
+                "aaa",
+                "--head-sha",
+                "",
+            ]
+        )
+        == 2
+    )
+    assert "--base-sha and --head-sha" in capsys.readouterr().err
+
+    # --github-outputs emits scope flags without screenshot staleness summary
+    monkeypatch.undo()
+    gh_out_only = tmp_path / "out_only.txt"
+    gh_sum_only = tmp_path / "sum_only.md"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(gh_out_only))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_only))
+    monkeypatch.setattr(
+        check_changed,
+        "collect_pr_changed_files",
+        lambda *_a, **_kw: ["frontend/src/cards/status/status-card.ts"],
+    )
+    assert (
+        check_changed.main(
+            [
+                "--github-outputs",
+                "--event-name",
+                "pull_request",
+                "--base-sha",
+                "aaa",
+                "--head-sha",
+                "bbb",
+            ]
+        )
+        == 0
+    )
+    assert "frontend=true\n" in gh_out_only.read_text(encoding="utf-8")
+    assert not gh_sum_only.exists()
+    assert "::notice" not in capsys.readouterr().out
+
+    # --screenshot-staleness emits notice/summary on PR (with SHAs or --base fallback) and is a no-op on push
+    assert (
+        check_changed.main(
+            [
+                "--screenshot-staleness",
+                "--event-name",
+                "pull_request",
+                "--base-sha",
+                "aaa",
+                "--head-sha",
+                "bbb",
+            ]
+        )
+        == 0
+    )
+    assert "Screenshots May Be Stale" in gh_sum_only.read_text(encoding="utf-8")
+    assert "::notice title=Screenshots may be stale::" in capsys.readouterr().out
+
+    gh_sum_fallback = tmp_path / "sum_fallback.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_fallback))
+    monkeypatch.setattr(check_changed, "collect_changed_files", lambda _b: ["docs/SETUP.md"])
+    assert (
+        check_changed.main(
+            [
+                "--screenshot-staleness",
+                "--event-name",
+                "pull_request",
+                "--base-sha",
+                "",
+                "--head-sha",
+                "",
+            ]
+        )
+        == 0
+    )
+    assert "no unreflected UI/locale changes" in gh_sum_fallback.read_text(encoding="utf-8")
+
+    gh_sum_push = tmp_path / "sum_push.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(gh_sum_push))
+    assert check_changed.main(["--screenshot-staleness", "--event-name", "push"]) == 0
+    assert not gh_sum_push.exists()
+
 
 def test_main_local_selective_checks_and_docs_only_pytest(
     tmp_path: Path,
@@ -1002,7 +1148,7 @@ def test_main_local_selective_checks_and_docs_only_pytest(
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    # 0. Git failure in collect_changed_files fails closed with exit code 1 (no false-green)
+    # 0. Git failure in collect_changed_files fails closed with exit code 1 (ValueError -> 2)
     def _collect_fail(_base: str) -> list[str]:
         raise check_changed.GitCommandError("merge-base failed")
 
@@ -1010,6 +1156,14 @@ def test_main_local_selective_checks_and_docs_only_pytest(
     assert check_changed.main(["--base", "main"]) == 1
     assert invocations == []
     assert "ERROR: merge-base failed" in capsys.readouterr().err
+
+    def _collect_bad_ref(_base: str) -> list[str]:
+        raise ValueError("Invalid git base ref")
+
+    monkeypatch.setattr(check_changed, "collect_changed_files", _collect_bad_ref)
+    assert check_changed.main(["--base=--bad"]) == 2
+    assert invocations == []
+    assert "ERROR: Invalid git base ref" in capsys.readouterr().err
 
     # 1. No changed files relative to custom --base exits 0 without running make
     seen_bases: list[str] = []
@@ -1023,6 +1177,28 @@ def test_main_local_selective_checks_and_docs_only_pytest(
     assert seen_bases == ["origin/main"]
     assert invocations == []
     assert "No changed files relative to origin/main; nothing to check." in capsys.readouterr().out
+
+    # 1b. --dry-run prints selected targets & changed paths without invoking make or pytest
+    monkeypatch.setattr(check_changed, "collect_changed_files", lambda _base: ["docs/SETUP.md"])
+    assert check_changed.main(["--dry-run"]) == 0
+    dry_docs = capsys.readouterr().out
+    assert "[dry-run] Changed files (1): would run make hygiene docs-lint && pytest " in dry_docs
+    assert "  docs/SETUP.md" in dry_docs
+    assert invocations == []
+
+    monkeypatch.setattr(
+        check_changed,
+        "collect_changed_files",
+        lambda _base: ["custom_components/kraut_control/engine/controller.py"],
+    )
+    assert check_changed.main(["--dry-run", "--quiet"]) == 0
+    dry_quiet = capsys.readouterr().out
+    assert (
+        "[dry-run] Changed files (1): would run QUIET=1 make hygiene lint mypy simulate test"
+        in dry_quiet
+    )
+    assert "  custom_components/kraut_control/engine/controller.py" in dry_quiet
+    assert invocations == []
 
     # 2. Python change runs scoped make targets without forcing QUIET=1
     monkeypatch.setattr(
@@ -1205,7 +1381,7 @@ class TestShipPrTool:
         assert "[dry-run] make check-full" in out
         assert "[dry-run] git add -A" in out
         assert "[dry-run] git commit -m 'feat: demo'" in out
-        assert "[dry-run] git push -u -- origin feat/demo" in out
+        assert "[dry-run] git push -u origin -- refs/heads/feat/demo" in out
         assert "[dry-run] gh pr create --title 'Demo PR' --body 'Body text'" in out
         assert "gh pr merge" not in out
 
@@ -1232,7 +1408,7 @@ class TestShipPrTool:
         ):
             assert ship_pr.main([]) == 0
         assert ["make", "check-ai"] in cmds
-        assert ["git", "push", "-u", "--", "origin", "feat/demo"] in cmds
+        assert ["git", "push", "-u", "origin", "--", "refs/heads/feat/demo"] in cmds
         assert ["gh", "pr", "merge", "--auto", "--squash"] in cmds
         assert not any(cmd[:3] == ["gh", "pr", "create"] for cmd in cmds)
         assert "Using existing open PR: https://example.invalid/pr/1" in capsys.readouterr().out

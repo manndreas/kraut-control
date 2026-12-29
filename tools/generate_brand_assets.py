@@ -22,6 +22,7 @@ Usage:
     .venv/bin/python tools/generate_brand_assets.py
     .venv/bin/python tools/generate_brand_assets.py --scale 2  # 2x larger PNG export
     .venv/bin/python tools/generate_brand_assets.py --check    # verify assets without writing
+    .venv/bin/python tools/generate_brand_assets.py --check --svg-only
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
+import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,12 @@ from typing import Final, Literal
 from xml.sax.saxutils import escape
 
 from PIL import Image
+
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
+if __package__ in {None, ""} and str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools._atomic_io import write_bytes_atomic  # noqa: E402
 
 type MiniGlyphKind = Literal["leaf_tl", "sun", "drop", "leaf_br"]
 
@@ -81,9 +88,9 @@ __all__ = (
     "generate_all",
     "main",
     "render_svg_to_image",
+    "validate_svg",
 )
 
-REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 DOCS_IMAGES_DIR: Path = REPO_ROOT / "docs" / "images"
 BRAND_SVG_DIR: Path = DOCS_IMAGES_DIR / "brand"
 HA_BRAND_DIR: Path = REPO_ROOT / "custom_components" / "kraut_control" / "brand"
@@ -116,9 +123,10 @@ _MAX_RASTER_DIM: Final[int] = 16384
 _RSVG_BINARY: Final[str] = "rsvg-convert"
 _RSVG_TIMEOUT_S: Final[float] = 30.0
 _DIR_MODE: Final[int] = 0o755
-_FILE_MODE: Final[int] = 0o600
 _O_NOFOLLOW: Final[int] = int(getattr(os, "O_NOFOLLOW", 0))
 _O_BINARY: Final[int] = int(getattr(os, "O_BINARY", 0))
+_SVG_NS: Final[str] = "http://www.w3.org/2000/svg"
+_SVG_URL_REF_RE: Final[re.Pattern[str]] = re.compile(r"url\(#([^)]+)\)")
 
 _SVG_ID_PREFIX_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _HEX_COLOR_RE: Final[re.Pattern[str]] = re.compile(
@@ -135,6 +143,7 @@ class _CliArgs(argparse.Namespace):
 
     scale: float = 1.0
     check: bool = False
+    svg_only: bool = False
 
 
 def _validate_svg_id_prefix(value: str, *, label: str) -> str:
@@ -196,6 +205,31 @@ def _encode_utf8_lf(text: str, *, label: str) -> bytes:
     if "\r" in text:
         raise BrandAssetError(f"{label} must use LF-only line endings")
     return text.encode(_ENCODING)
+
+
+def validate_svg(svg: str, label: str) -> None:
+    """Verify an SVG document is well-formed XML with unique IDs and resolved ``url(#...)`` refs."""
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError as exc:
+        raise BrandAssetError(f"{label} is not valid SVG XML: {exc}") from exc
+    if root.tag != f"{{{_SVG_NS}}}svg":
+        raise BrandAssetError(f"{label} has unexpected root element {root.tag!r}")
+
+    seen_ids: set[str] = set()
+    referenced_ids: set[str] = set()
+    for elem in root.iter():
+        elem_id = elem.attrib.get("id")
+        if elem_id is not None:
+            if elem_id in seen_ids:
+                raise BrandAssetError(f"{label} contains duplicate SVG id {elem_id!r}")
+            seen_ids.add(elem_id)
+        for value in elem.attrib.values():
+            referenced_ids.update(_SVG_URL_REF_RE.findall(value))
+
+    missing_refs = sorted(referenced_ids - seen_ids)
+    if missing_refs:
+        raise BrandAssetError(f"{label} references undefined SVG id(s): {', '.join(missing_refs)}")
 
 
 def _encode_png_bytes(im: Image.Image) -> bytes:
@@ -717,31 +751,14 @@ def _inspect_target_file(path: Path, *, repo_root: Path) -> os.stat_result | Non
 
 
 def _write_bytes_atomically(output_path: Path, content: bytes, *, repo_root: Path) -> None:
-    """Atomically write ``content`` to a regular file with explicit owner-only ``0o600`` permissions."""
+    """Atomically write ``content`` to a regular file via ``tools._atomic_io.write_bytes_atomic``."""
     _ensure_safe_directory(output_path.parent, repo_root=repo_root)
     _inspect_target_file(output_path, repo_root=repo_root)
     rel = _display_path(output_path, repo_root)
-    tmp_path: Path | None = None
     try:
-        # Stage in output_path.parent so os.replace is an atomic same-filesystem rename.
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=output_path.parent,
-            prefix=f".{output_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as tmp:
-            tmp_path = Path(tmp.name)
-            tmp.write(content)
-            tmp.flush()
-        os.chmod(tmp_path, _FILE_MODE)
-        os.replace(tmp_path, output_path)
-    except BaseException as exc:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-        if isinstance(exc, OSError):
-            raise BrandAssetError(f"Failed to write {rel}: {exc}") from exc
-        raise
+        write_bytes_atomic(output_path, content)
+    except OSError as exc:
+        raise BrandAssetError(f"Failed to write {rel}: {exc}") from exc
 
 
 def _read_bytes_nofollow(path: Path) -> bytes:
@@ -779,13 +796,14 @@ def _warn_if_non_macos() -> None:
         )
 
 
-def build_all_assets(scale: float = 1.0) -> tuple[GeneratedAsset, ...]:
-    """Build, rasterize, validate, and encode all brand SVG and PNG assets in memory."""
+def build_all_assets(scale: float = 1.0, *, svg_only: bool = False) -> tuple[GeneratedAsset, ...]:
+    """Build, validate, and optionally rasterize all brand SVG and PNG assets in memory."""
     validated_scale = _validate_scale(scale)
     assets: list[GeneratedAsset] = []
 
     # 1. Standalone full-bleed Grow Quad icon SVG + Home Assistant 256/512 PNGs
     icon_svg = build_icon_svg(_ICON_SVG_SIZE)
+    validate_svg(icon_svg, "logo-icon.svg")
     assets.append(
         GeneratedAsset(
             path=BRAND_SVG_DIR / "logo-icon.svg",
@@ -793,28 +811,29 @@ def build_all_assets(scale: float = 1.0) -> tuple[GeneratedAsset, ...]:
         )
     )
 
-    with render_svg_to_image(icon_svg, width=256, height=256) as im_256:
-        assert_zero_padding(im_256, "icon.png")
-        png_256 = _encode_png_bytes(im_256)
-        size_256 = im_256.size
-    with render_svg_to_image(icon_svg, width=512, height=512) as im_512:
-        assert_zero_padding(im_512, "icon@2x.png")
-        png_512 = _encode_png_bytes(im_512)
-        size_512 = im_512.size
+    if not svg_only:
+        with render_svg_to_image(icon_svg, width=256, height=256) as im_256:
+            assert_zero_padding(im_256, "icon.png")
+            png_256 = _encode_png_bytes(im_256)
+            size_256 = im_256.size
+        with render_svg_to_image(icon_svg, width=512, height=512) as im_512:
+            assert_zero_padding(im_512, "icon@2x.png")
+            png_512 = _encode_png_bytes(im_512)
+            size_512 = im_512.size
 
-    for name, payload, dims in (
-        ("icon.png", png_256, size_256),
-        ("icon@2x.png", png_512, size_512),
-        ("logo.png", png_256, size_256),
-        ("logo@2x.png", png_512, size_512),
-    ):
-        assets.append(
-            GeneratedAsset(
-                path=HA_BRAND_DIR / name,
-                content=payload,
-                detail=f"{dims[0]}x{dims[1]}, RGBA",
+        for name, payload, dims in (
+            ("icon.png", png_256, size_256),
+            ("icon@2x.png", png_512, size_512),
+            ("logo.png", png_256, size_256),
+            ("logo@2x.png", png_512, size_512),
+        ):
+            assets.append(
+                GeneratedAsset(
+                    path=HA_BRAND_DIR / name,
+                    content=payload,
+                    detail=f"{dims[0]}x{dims[1]}, RGBA",
+                )
             )
-        )
 
     # 2. Frameless Light & Dark README banners — exact zero-padding SVG viewBox + Retina PNGs
     png_w = round(BANNER_W * BANNER_PNG_BASE_SCALE * validated_scale)
@@ -825,6 +844,7 @@ def build_all_assets(scale: float = 1.0) -> tuple[GeneratedAsset, ...]:
         ("logo-banner-dark", True),
     ):
         banner_svg = build_banner_svg(dark=is_dark)
+        validate_svg(banner_svg, f"{stem}.svg")
         assets.append(
             GeneratedAsset(
                 path=BRAND_SVG_DIR / f"{stem}.svg",
@@ -832,29 +852,31 @@ def build_all_assets(scale: float = 1.0) -> tuple[GeneratedAsset, ...]:
             )
         )
 
-        with render_svg_to_image(banner_svg, width=BANNER_W, height=BANNER_H) as png_1x:
-            assert_zero_padding(png_1x, f"{stem}.svg (1x)")
+        if not svg_only:
+            with render_svg_to_image(banner_svg, width=BANNER_W, height=BANNER_H) as png_1x:
+                assert_zero_padding(png_1x, f"{stem}.svg (1x)")
 
-        with render_svg_to_image(banner_svg, width=png_w, height=png_h) as png_im:
-            assert_zero_padding(png_im, f"{stem}.png")
-            banner_png = _encode_png_bytes(png_im)
-            banner_dims = png_im.size
+            with render_svg_to_image(banner_svg, width=png_w, height=png_h) as png_im:
+                assert_zero_padding(png_im, f"{stem}.png")
+                banner_png = _encode_png_bytes(png_im)
+                banner_dims = png_im.size
 
-        assets.append(
-            GeneratedAsset(
-                path=DOCS_IMAGES_DIR / f"{stem}.png",
-                content=banner_png,
-                detail=f"{banner_dims[0]}x{banner_dims[1]}, RGBA",
+            assets.append(
+                GeneratedAsset(
+                    path=DOCS_IMAGES_DIR / f"{stem}.png",
+                    content=banner_png,
+                    detail=f"{banner_dims[0]}x{banner_dims[1]}, RGBA",
+                )
             )
-        )
 
     return tuple(assets)
 
 
-def generate_all(scale: float = 1.0) -> None:
-    """Write all SVG source files and rasterize all brand/banner PNG assets atomically."""
-    _warn_if_non_macos()
-    assets = build_all_assets(scale=scale)
+def generate_all(scale: float = 1.0, *, svg_only: bool = False) -> None:
+    """Write SVG source files and optionally rasterize brand/banner PNG assets atomically."""
+    if not svg_only:
+        _warn_if_non_macos()
+    assets = build_all_assets(scale=scale, svg_only=svg_only)
 
     # Pre-validate all targets before mutating disk so an unsafe path aborts with zero writes.
     for asset in assets:
@@ -870,10 +892,11 @@ def generate_all(scale: float = 1.0) -> None:
             print(f"Wrote {rel}")
 
 
-def check_all(scale: float = 1.0) -> list[str]:
-    """Verify every generated brand SVG and PNG exists as a regular, byte-identical file."""
-    _warn_if_non_macos()
-    assets = build_all_assets(scale=scale)
+def check_all(scale: float = 1.0, *, svg_only: bool = False) -> list[str]:
+    """Verify every generated brand SVG (and PNG unless ``svg_only``) matches disk byte-for-byte."""
+    if not svg_only:
+        _warn_if_non_macos()
+    assets = build_all_assets(scale=scale, svg_only=svg_only)
     errors: list[str] = []
     for asset in assets:
         err = _check_asset(asset, repo_root=REPO_ROOT)
@@ -891,7 +914,7 @@ def _parse_scale_arg(raw: str) -> float:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    """Build a strict CLI parser supporting ``--scale``, ``--check``, and ``--help``."""
+    """Build a strict CLI parser supporting ``--scale``, ``--check``, ``--svg-only``, and ``--help``."""
     # Disable prefix abbreviation so partial flags like ``--sc`` or ``--ch`` fail explicitly.
     parser = argparse.ArgumentParser(
         description="Generate KrautControl brand SVGs and PNGs.",
@@ -911,6 +934,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Verify generated brand SVGs and PNGs are in sync without modifying any files.",
     )
+    parser.add_argument(
+        "--svg-only",
+        action="store_true",
+        help="Generate or check only editable SVG sources (skips rsvg-convert PNG rasterization).",
+    )
     return parser
 
 
@@ -919,14 +947,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv, namespace=_CliArgs())
     try:
         if args.check:
-            errors = check_all(scale=args.scale)
+            errors = check_all(scale=args.scale, svg_only=args.svg_only)
             if errors:
                 for err in errors:
                     print(f"ERROR: {err}", file=sys.stderr)
                 return _EXIT_ERROR
-            print("OK: all brand assets are in sync.")
+            scope = "SVG" if args.svg_only else "brand"
+            print(f"OK: all {scope} assets are in sync.")
             return _EXIT_OK
-        generate_all(scale=args.scale)
+        generate_all(scale=args.scale, svg_only=args.svg_only)
     except BrandAssetError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return _EXIT_ERROR

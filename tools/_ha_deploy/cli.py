@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import re
 import secrets
+import shlex
 import sys
 import tempfile
+import urllib.parse
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +18,7 @@ from typing import Final
 
 from .archives import build_clean_tar_gz, compute_diff, read_min_ha_version
 from .config import build_deploy_config, compare_versions, load_env_values
-from .ha_api import HaApiClient, wait_for_ha_restart
+from .ha_api import HaApiClient, filter_domain_log_lines, wait_for_ha_restart
 from .models import (
     DEFAULT_RESTART_TIMEOUT_SECONDS,
     SSH_TIMEOUT_SECONDS,
@@ -61,6 +64,53 @@ _MULTI_UNDERSCORE_RE: Final[re.Pattern[str]] = re.compile(r"_{2,}")
 _MAX_BACKUP_VERSION_CHARS: Final[int] = 64
 _MAX_BACKUP_PATH_ATTEMPTS: Final[int] = 100
 _MAX_ERROR_LOG_LINES_DISPLAYED: Final[int] = 15
+_TOKEN_ENV_KEYS: Final[tuple[str, ...]] = ("HA_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
+_PASSWORD_ENV_KEY: Final[str] = "SSH_PASSWORD"
+_AUTH_HEADER_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?i)\b((?:proxy-)?authorization\s*[:=]\s*(?:bearer|basic|token)\s+|bearer\s+)[^\s,;\"']+"
+)
+
+
+def _collect_secrets(
+    env_values: Mapping[str, str] | None, cfg: DeployConfig | None
+) -> tuple[str, ...]:
+    """Collect configured tokens and SSH passwords (raw and URL-encoded) for output redaction."""
+    candidates: set[str] = set()
+
+    def _add(secret: str | None) -> None:
+        if not secret or secret.isspace():
+            return
+        candidates.add(secret)
+        quoted = urllib.parse.quote(secret, safe="")
+        if quoted != secret:
+            candidates.add(quoted)
+
+    sources: tuple[Mapping[str, str], ...] = (
+        (env_values, os.environ) if env_values is not None else (os.environ,)
+    )
+    for mapping in sources:
+        for key in _TOKEN_ENV_KEYS:
+            raw = mapping.get(key)
+            if raw:
+                _add(raw)
+                _add(raw.strip())
+        _add(mapping.get(_PASSWORD_ENV_KEY))
+
+    if cfg is not None:
+        if cfg.ha_api is not None:
+            _add(cfg.ha_api.token)
+        if cfg.ssh is not None:
+            _add(cfg.ssh.password)
+
+    return tuple(sorted(candidates, key=len, reverse=True))
+
+
+def _redact_secrets(text: str, secret_values: Sequence[str]) -> str:
+    """Replace known credentials and Authorization/Bearer header values with ``***``."""
+    for secret in secret_values:
+        if secret in text:
+            text = text.replace(secret, "***")
+    return _AUTH_HEADER_RE.sub(r"\1***", text)
 
 
 def _strip_escape_sequences(text: str) -> str:
@@ -69,14 +119,16 @@ def _strip_escape_sequences(text: str) -> str:
     return _ANSI_ESC_RE.sub("", without_csi)
 
 
-def _sanitize_single_line(text: str) -> str:
-    """Strip ANSI/VT escapes and collapse control characters into a single safe line."""
-    return _CONTROL_RUN_RE.sub(" ", _strip_escape_sequences(text)).strip()
+def _sanitize_single_line(text: str, *, secret_values: Sequence[str] = ()) -> str:
+    """Redact secrets, strip ANSI/VT escapes, and collapse control chars into a single safe line."""
+    redacted = _redact_secrets(text, secret_values)
+    return _CONTROL_RUN_RE.sub(" ", _strip_escape_sequences(redacted)).strip()
 
 
-def _sanitize_multiline(text: str) -> str:
-    """Strip ANSI/VT escapes and unsafe control chars while preserving tabs and newlines."""
-    normalized = text.replace("\r\n", "\n")
+def _sanitize_multiline(text: str, *, secret_values: Sequence[str] = ()) -> str:
+    """Redact secrets, strip ANSI/VT escapes, and drop unsafe control chars preserving newlines."""
+    redacted = _redact_secrets(text, secret_values)
+    normalized = redacted.replace("\r\n", "\n")
     return _NON_PRINTABLE_MULTILINE_RE.sub("", _strip_escape_sequences(normalized)).strip()
 
 
@@ -231,14 +283,36 @@ def confirm_apply(action: str, domain: str, version: str, *, restart: bool, yes:
     return answer in {"y", "yes"}
 
 
+def _fetch_post_restart_domain_logs(
+    domain: str, api: HaApiClient, transport: Transport
+) -> tuple[list[str] | None, str]:
+    """Fetch filtered domain log lines via HA API, falling back to ``ha core logs``."""
+    log_lines = api.get_domain_error_lines(domain)
+    if log_lines is not None:
+        return log_lines, "/api/error_log"
+    try:
+        cli_res = transport.run_ha_cli(["core", "logs"], timeout=SSH_TIMEOUT_SECONDS)
+    except DeployRuntimeError:
+        cli_res = None
+    if cli_res is not None and cli_res[0] == 0:
+        return filter_domain_log_lines(cli_res[1], domain), "ha core logs"
+    return None, ""
+
+
 def _restart_via_api(
-    spec: DeploySpec, api: HaApiClient, *, was_installed: bool, timeout_seconds: float
+    spec: DeploySpec,
+    api: HaApiClient,
+    transport: Transport,
+    *,
+    was_installed: bool,
+    timeout_seconds: float,
+    secret_values: Sequence[str] = (),
 ) -> int:
     validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     print("==> Checking Home Assistant configuration via API...", flush=True)
     valid, errors = api.check_config()
     if not valid:
-        detail = _sanitize_multiline(errors) if errors else ""
+        detail = _sanitize_multiline(errors, secret_values=secret_values) if errors else ""
         print(
             "ERROR: Home Assistant config check failed; aborting restart:\n"
             f"{detail or 'No error details returned.'}",
@@ -265,24 +339,46 @@ def _restart_via_api(
             f"Next step: Add '{spec.display_name}' under Settings -> Devices & services -> Add integration."
         )
     try:
-        log_lines = api.get_domain_error_lines(spec.domain)
+        log_lines, log_source = _fetch_post_restart_domain_logs(spec.domain, api, transport)
     except DeployRuntimeError as err:
         # Deploy and Core restart already succeeded; degrade /api/error_log failures to a warning.
-        detail = _sanitize_single_line(str(err)) or type(err).__name__
+        detail = _sanitize_single_line(str(err), secret_values=secret_values) or type(err).__name__
         print(
             f"WARNING: Home Assistant restarted, but post-restart /api/error_log check failed: {detail}"
         )
         return 0
-    if log_lines:
-        print(f"WARNING: Found {len(log_lines)} warning/error log line(s) for {spec.domain}:")
+    if log_lines is None:
+        print(
+            "NOTE: Post-restart log check skipped (/api/error_log is unavailable on this Home "
+            "Assistant version and 'ha core logs' could not be read). "
+            "Check Settings -> System -> Logs manually."
+        )
+    elif log_lines:
+        print(
+            f"WARNING: Found {len(log_lines)} warning/error log line(s) for {spec.domain} "
+            f"(via {log_source}):"
+        )
+        if len(log_lines) > _MAX_ERROR_LOG_LINES_DISPLAYED:
+            omitted = len(log_lines) - _MAX_ERROR_LOG_LINES_DISPLAYED
+            print(
+                f"  ... ({omitted} earlier line(s) omitted; "
+                f"showing last {_MAX_ERROR_LOG_LINES_DISPLAYED})"
+            )
         for line in log_lines[-_MAX_ERROR_LOG_LINES_DISPLAYED:]:
-            print(f"  {_sanitize_single_line(line)}")
+            print(f"  {_sanitize_single_line(line, secret_values=secret_values)}")
     else:
-        print(f"==> Error log check clean: no warnings/errors for {spec.domain}.")
+        print(
+            f"==> Error log check clean: no warnings/errors for {spec.domain} (via {log_source})."
+        )
     return 0
 
 
-def _restart_via_ha_cli(transport: Transport, *, timeout_seconds: float) -> int:
+def _restart_via_ha_cli(
+    transport: Transport,
+    *,
+    timeout_seconds: float,
+    secret_values: Sequence[str] = (),
+) -> int:
     validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     print("==> No HA_TOKEN configured; attempting HAOS CLI check & restart via SSH...", flush=True)
     cli_timeout = max(SSH_TIMEOUT_SECONDS, validated_timeout)
@@ -295,8 +391,8 @@ def _restart_via_ha_cli(transport: Transport, *, timeout_seconds: float) -> int:
     rc, stdout_text, stderr_text = check_res
     if rc != 0:
         detail = (
-            _sanitize_multiline(stderr_text)
-            or _sanitize_multiline(stdout_text)
+            _sanitize_multiline(stderr_text, secret_values=secret_values)
+            or _sanitize_multiline(stdout_text, secret_values=secret_values)
             or f"exit status {rc}"
         )
         print(
@@ -311,8 +407,8 @@ def _restart_via_ha_cli(transport: Transport, *, timeout_seconds: float) -> int:
     restart_rc, restart_stdout, restart_stderr = restart_res
     if restart_rc != 0:
         detail = (
-            _sanitize_multiline(restart_stderr)
-            or _sanitize_multiline(restart_stdout)
+            _sanitize_multiline(restart_stderr, secret_values=secret_values)
+            or _sanitize_multiline(restart_stdout, secret_values=secret_values)
             or f"exit status {restart_rc}"
         )
         print(f"ERROR: 'ha core restart' failed: {detail}", file=sys.stderr)
@@ -330,14 +426,20 @@ def perform_restart_and_verify(
     *,
     was_installed: bool,
     timeout_seconds: float,
+    secrets: Sequence[str] = (),
 ) -> int:
     """Validate HA configuration, restart HA Core, and verify post-restart health."""
     validated_timeout = _validate_positive_timeout(timeout_seconds, name="timeout_seconds")
     if api is not None:
         return _restart_via_api(
-            spec, api, was_installed=was_installed, timeout_seconds=validated_timeout
+            spec,
+            api,
+            transport,
+            was_installed=was_installed,
+            timeout_seconds=validated_timeout,
+            secret_values=secrets,
         )
-    return _restart_via_ha_cli(transport, timeout_seconds=validated_timeout)
+    return _restart_via_ha_cli(transport, timeout_seconds=validated_timeout, secret_values=secrets)
 
 
 def _build_parser(spec: DeploySpec) -> argparse.ArgumentParser:
@@ -546,6 +648,18 @@ def _format_display_path(path: Path, repo_root: Path) -> str:
     return _sanitize_single_line(raw)
 
 
+def _print_backup_recovery_hint(backup_path: Path | None, repo_root: Path) -> None:
+    """Emit a clear rollback hint to stderr whenever a pre-deploy backup was saved."""
+    if backup_path is None:
+        return
+    display = _format_display_path(backup_path, repo_root)
+    print(
+        f"NOTE: Pre-deploy backup is saved at {display} "
+        f"(restore with --rollback {shlex.quote(display)} --apply).",
+        file=sys.stderr,
+    )
+
+
 def _backup_and_deploy_integration(
     spec: DeploySpec,
     transport: Transport,
@@ -554,10 +668,11 @@ def _backup_and_deploy_integration(
     *,
     effective_action: str,
     no_backup: bool,
-) -> None:
+) -> Path | None:
     manifest_sha = payload.files.get("manifest.json")
     if manifest_sha is None:
         raise DeployConfigError("Deploy payload is missing manifest.json.")
+    saved_backup: Path | None = None
     if remote.installed and not no_backup:
         safe_ver = _sanitize_version_for_filename(remote.version)
         backup_path = _build_backup_path(spec.backup_dir, f"{spec.domain}-v{safe_ver}")
@@ -565,7 +680,9 @@ def _backup_and_deploy_integration(
             f"==> Backing up current remote integration to {_format_display_path(backup_path, spec.repo_root)}...",
             flush=True,
         )
-        if not transport.backup_remote(spec.domain, backup_path):
+        if transport.backup_remote(spec.domain, backup_path):
+            saved_backup = backup_path
+        else:
             print(
                 "WARNING: Remote directory disappeared before backup could be created "
                 "(or contained no regular files); no backup archive was saved."
@@ -576,10 +693,15 @@ def _backup_and_deploy_integration(
         f"==> Deploying {len(payload.files)} files ({len(archive_bytes) // 1024} KiB compressed)...",
         flush=True,
     )
-    transport.deploy_archive(spec.domain, archive_bytes, len(payload.files), manifest_sha)
+    try:
+        transport.deploy_archive(spec.domain, archive_bytes, len(payload.files), manifest_sha)
+    except DeployRuntimeError:
+        _print_backup_recovery_hint(saved_backup, spec.repo_root)
+        raise
     safe_version = _sanitize_single_line(payload.version)
     safe_action = _sanitize_single_line(effective_action)
     print(f"==> Successfully deployed {spec.domain} v{safe_version} ({safe_action}).")
+    return saved_backup
 
 
 def _deploy_blueprints_if_needed(
@@ -601,13 +723,16 @@ def _deploy_blueprints_if_needed(
         return
     if not bp_diff.has_changes and not force:
         return
+    saved_bp_backup: Path | None = None
     if bp_remote is not None and bp_remote.installed and not no_backup:
         bp_backup = _build_backup_path(spec.backup_dir, f"{spec.domain}-blueprints")
         print(
             f"==> Backing up current remote blueprints to {_format_display_path(bp_backup, spec.repo_root)}...",
             flush=True,
         )
-        if not transport.backup_subdir(spec.blueprints_relpath, bp_backup):
+        if transport.backup_subdir(spec.blueprints_relpath, bp_backup):
+            saved_bp_backup = bp_backup
+        else:
             print(
                 "WARNING: Remote blueprints directory disappeared or contained no regular files; "
                 "no blueprint backup archive was saved."
@@ -618,13 +743,22 @@ def _deploy_blueprints_if_needed(
         f"==> Deploying {len(payload.blueprint_files)} blueprint(s) to {spec.blueprints_relpath}...",
         flush=True,
     )
-    transport.deploy_subdir_archive(
-        spec.blueprints_relpath,
-        bp_archive,
-        len(payload.blueprint_files),
-        check_file,
-        payload.blueprint_files[check_file],
-    )
+    try:
+        transport.deploy_subdir_archive(
+            spec.blueprints_relpath,
+            bp_archive,
+            len(payload.blueprint_files),
+            check_file,
+            payload.blueprint_files[check_file],
+        )
+    except DeployRuntimeError:
+        if saved_bp_backup is not None:
+            print(
+                f"NOTE: Pre-deploy blueprints backup is saved at "
+                f"{_format_display_path(saved_bp_backup, spec.repo_root)}.",
+                file=sys.stderr,
+            )
+        raise
     print(f"==> Successfully synced blueprints ({spec.blueprints_relpath}).")
 
 
@@ -633,6 +767,8 @@ def _execute_deploy(
     args: argparse.Namespace,
     payload: SourcePayload,
     cfg: DeployConfig,
+    *,
+    secret_values: Sequence[str] = (),
 ) -> int:
     transport = _create_transport(cfg)
     api: HaApiClient | None = None
@@ -693,8 +829,9 @@ def _execute_deploy(
         print("Aborted.")
         return 1
 
+    backup_path: Path | None = None
     if diff.has_changes or args.force:
-        _backup_and_deploy_integration(
+        backup_path = _backup_and_deploy_integration(
             spec,
             transport,
             payload,
@@ -703,32 +840,40 @@ def _execute_deploy(
             no_backup=bool(args.no_backup),
         )
 
-    _deploy_blueprints_if_needed(
-        spec,
-        transport,
-        payload,
-        bp_remote,
-        bp_diff,
-        force=bool(args.force),
-        no_backup=bool(args.no_backup),
-    )
+    try:
+        _deploy_blueprints_if_needed(
+            spec,
+            transport,
+            payload,
+            bp_remote,
+            bp_diff,
+            force=bool(args.force),
+            no_backup=bool(args.no_backup),
+        )
 
-    if args.restart:
+        if not args.restart:
+            print(
+                "NOTE: Restart Home Assistant Core for changes to take effect "
+                "(or re-run with --apply --force --restart)."
+            )
+            return 0
         timeout_seconds = (
             DEFAULT_RESTART_TIMEOUT_SECONDS if args.timeout is None else float(args.timeout)
         )
-        return perform_restart_and_verify(
+        rc = perform_restart_and_verify(
             spec,
             api,
             transport,
             was_installed=remote.installed,
             timeout_seconds=timeout_seconds,
+            secrets=secret_values,
         )
-    print(
-        "NOTE: Restart Home Assistant Core for changes to take effect "
-        "(or re-run with --apply --force --restart)."
-    )
-    return 0
+    except DeployRuntimeError:
+        _print_backup_recovery_hint(backup_path, spec.repo_root)
+        raise
+    if rc != 0:
+        _print_backup_recovery_hint(backup_path, spec.repo_root)
+    return rc
 
 
 def _load_offline_env_values(spec: DeploySpec, args: argparse.Namespace) -> dict[str, str] | None:
@@ -764,6 +909,8 @@ def _run_offline_dry_run(
 
 def main(spec: DeploySpec, argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for deploying ``spec`` to a Home Assistant instance."""
+    env_values: dict[str, str] | None = None
+    cfg: DeployConfig | None = None
     try:
         if isinstance(argv, str):
             raise DeployConfigError(
@@ -772,8 +919,8 @@ def main(spec: DeploySpec, argv: Sequence[str] | None = None) -> int:
         args = _build_parser(spec).parse_args(argv)
         _validate_args(spec, args)
         if args.offline:
-            offline_env = _load_offline_env_values(spec, args)
-            return _run_offline_dry_run(spec, args, env_values=offline_env)
+            env_values = _load_offline_env_values(spec, args)
+            return _run_offline_dry_run(spec, args, env_values=env_values)
         env_path = args.env_file if args.env_file is not None else (spec.repo_root / ".env")
         env_values = load_env_values(env_path, explicit_env_file=args.env_file is not None)
         cfg = build_deploy_config(
@@ -782,17 +929,24 @@ def main(spec: DeploySpec, argv: Sequence[str] | None = None) -> int:
             config_dir_override=args.config_dir,
             disable_api=bool(args.no_api),
         )
+        secret_values = _collect_secrets(env_values, cfg)
         with tempfile.TemporaryDirectory(prefix="ha-deploy-src-") as tmp_name:
             payload = _prepare_source_payload(spec, args, Path(tmp_name), env_values=env_values)
-            return _execute_deploy(spec, args, payload, cfg)
+            return _execute_deploy(spec, args, payload, cfg, secret_values=secret_values)
     except KeyboardInterrupt:
         print("\nAborted.", file=sys.stderr)
         return 130
     except DeployConfigError as err:
-        detail = _sanitize_multiline(str(err)) or type(err).__name__
+        detail = (
+            _sanitize_multiline(str(err), secret_values=_collect_secrets(env_values, cfg))
+            or type(err).__name__
+        )
         print(f"CONFIG ERROR: {detail}", file=sys.stderr)
         return 2
     except DeployRuntimeError as err:
-        detail = _sanitize_multiline(str(err)) or type(err).__name__
+        detail = (
+            _sanitize_multiline(str(err), secret_values=_collect_secrets(env_values, cfg))
+            or type(err).__name__
+        )
         print(f"ERROR: {detail}", file=sys.stderr)
         return 1

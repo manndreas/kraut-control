@@ -204,7 +204,7 @@ def test_tree_parity_catches_structural_ambiguity_empty_dicts_types_and_placehol
                 "list_vs_str": ["one"],
                 "bool_vs_int": True,
                 "same_scalars": {"flag": False, "num": 42, "none": None},
-                "escaped_literal": "Literal {{name}} and real {{{real}}} and prose { ... }",
+                "escaped_literal": "Literal {{name}} and real {{{real}}} and {tag!s}",
                 "list_items": [
                     {"item_key": "Count {n:.1f}", "extra_base": "x"},
                     ["inner {a}", 1],
@@ -226,7 +226,7 @@ def test_tree_parity_catches_structural_ambiguity_empty_dicts_types_and_placehol
                 "list_vs_str": ["eins"],
                 "bool_vs_int": False,
                 "same_scalars": {"flag": True, "num": 99, "none": None},
-                "escaped_literal": "Echt {{{real}}} und {{anderes}} ({ ... })",
+                "escaped_literal": "Echt {{{real}}} und {{anderes}} ({tag!s})",
                 "list_items": [
                     {"item_key": "Anzahl {n:.1f}", "extra_base": "y"},
                     ["innen {a}", 2],
@@ -251,7 +251,7 @@ def test_tree_parity_catches_structural_ambiguity_empty_dicts_types_and_placehol
                 "escaped_literal": "Unescaped {name} and {real}",
                 "list_items": [
                     {"item_key": "Anzahl {n}", "unexpected_item": "z"},
-                    ["innen {b}", "wrong-type"],
+                    ["innen {unclosed", "wrong-type"],
                 ],
                 "len_list": ["only-one"],
             }
@@ -266,22 +266,32 @@ def test_tree_parity_catches_structural_ambiguity_empty_dicts_types_and_placehol
     assert any("[list_vs_str]: type mismatch expected=list got=str" in err for err in errors)
     assert any("[bool_vs_int]: type mismatch expected=bool got=int" in err for err in errors)
     assert any(
-        "[escaped_literal]: placeholder mismatch expected={'real': 1} "
+        "[escaped_literal]: placeholder mismatch expected={'real': 1, 'tag!s': 1} "
         "got={'name': 1, 'real': 1}" in err
         for err in errors
     )
     assert any("missing 1 keys (first: list_items[0].extra_base)" in err for err in errors)
     assert any("extra 1 keys (first: list_items[0].unexpected_item)" in err for err in errors)
     assert any("[list_items[0].item_key]: placeholder mismatch" in err for err in errors)
-    assert any("[list_items[1][0]]: placeholder mismatch" in err for err in errors)
+    assert any("[list_items[1][0]]: invalid placeholder syntax" in err for err in errors)
     assert any("[list_items[1][1]]: type mismatch expected=int got=str" in err for err in errors)
     assert any("[len_list]: list length mismatch expected=2 got=1" in err for err in errors)
+
+    # Base file invalid placeholder syntax is also reported even when target matches verbatim.
+    bad_base = tmp_path / "bad_base.json"
+    bad_base.write_bytes(json.dumps({"broken": ["{unclosed"]}).encode("utf-8"))
+    bad_base_target = tmp_path / "bad_base_target.json"
+    bad_base_target.write_bytes(json.dumps({"broken": ["{ok}"]}).encode("utf-8"))
+    bad_base_errors = st.validate_json_tree_parity(bad_base, [bad_base_target])
+    assert any(
+        "bad_base.json [broken[0]]: invalid placeholder syntax" in err for err in bad_base_errors
+    )
 
 
 def test_validate_hassfest_strings_covers_lists_scalars_keys_and_load_errors(
     tmp_path: Path,
 ) -> None:
-    """Hassfest validator checks nested lists, rejects invalid keys/quoted placeholders/roots."""
+    """Hassfest validator checks nested lists, rejects invalid keys, empty/non-str, and bad placeholders."""
     valid_file = tmp_path / "valid.json"
     valid_file.write_bytes(
         json.dumps(
@@ -289,8 +299,6 @@ def test_validate_hassfest_strings_covers_lists_scalars_keys_and_load_errors(
                 "a": "Single char key with {ok} and '{{escaped}}'",
                 "group-1": {
                     "items": ["Plain item", {"sub_key": "Value {x:.1f}"}],
-                    "count": 3,
-                    "enabled": True,
                 },
             }
         ).encode("utf-8")
@@ -302,6 +310,9 @@ def test_validate_hassfest_strings_covers_lists_scalars_keys_and_load_errors(
         json.dumps(
             {
                 "BadRoot": "ok",
+                "empty_val": "   ",
+                "non_str_int": 3,
+                "bad_ph": "Broken {unclosed",
                 "nested": {
                     "_leading": "Value '{mode}'",
                     "trailing-": ['List item "{item}"', {"InvalidNested": "ok"}],
@@ -314,6 +325,11 @@ def test_validate_hassfest_strings_covers_lists_scalars_keys_and_load_errors(
 
     errors = st.validate_hassfest_strings([bad_file, non_obj_file])
     assert any("[BadRoot]: invalid Hassfest translation key 'BadRoot'" in err for err in errors)
+    assert any("[empty_val]: translation value must not be empty" in err for err in errors)
+    assert any(
+        "[non_str_int]: translation value must be a string, got int" in err for err in errors
+    )
+    assert any("[bad_ph]: invalid placeholder syntax" in err for err in errors)
     assert any(
         "[nested._leading]: invalid Hassfest translation key '_leading'" in err for err in errors
     )
@@ -473,11 +489,11 @@ def test_atomic_write_cleans_up_temp_files_on_failure(
     assert en_trans.read_bytes() == original_bytes
     assert list(en_trans.parent.glob("*.tmp")) == []
 
-    # Tempfile creation failure leaves tmp_path=None and propagates cleanly.
-    def fail_tempfile(*args: object, **kwargs: object) -> object:
+    # Tempfile creation failure (mkstemp) propagates cleanly.
+    def fail_mkstemp(*args: object, **kwargs: object) -> object:
         raise PermissionError("read-only dir")
 
-    monkeypatch.setattr(tempfile, "NamedTemporaryFile", fail_tempfile)
+    monkeypatch.setattr(tempfile, "mkstemp", fail_mkstemp)
     with pytest.raises(PermissionError, match="read-only dir"):
         st.sync_english_translation(check_only=False)
     assert en_trans.read_bytes() == original_bytes
@@ -726,10 +742,13 @@ def test_cli_help_and_repo_check_and_main_module_entrypoint(
     assert st.main(None) == 0
     assert "i18n sync & parity check OK" in capsys.readouterr().out
 
-    # In-process __main__ execution covers the module entrypoint guard.
+    # In-process __main__ execution covers sys.path bootstrap and the module entrypoint guard.
+    repo_root_str = str(st.REPO_ROOT)
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != repo_root_str])
     with pytest.raises(SystemExit) as main_exc:
         runpy.run_path(str(script_path), run_name="__main__")
     assert main_exc.value.code == 0
+    assert repo_root_str in sys.path
     assert "i18n sync & parity check OK" in capsys.readouterr().out
 
 

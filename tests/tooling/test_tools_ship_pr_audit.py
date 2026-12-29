@@ -39,12 +39,14 @@ def _patch_clean_repo(
     monkeypatch: pytest.MonkeyPatch,
     *,
     branch: str = _DEMO_BRANCH,
+    default_branch: str | None = "main",
     dirty: bool = False,
     active_op: str | None = None,
     existing_pr: str | None = None,
 ) -> None:
     """Stub local git/gh query helpers for deterministic end-to-end tests."""
     monkeypatch.setattr(ship_pr, "_current_branch", lambda: branch)
+    monkeypatch.setattr(ship_pr, "_origin_default_branch", lambda: default_branch)
     monkeypatch.setattr(ship_pr, "_in_progress_git_operation", lambda: active_op)
     monkeypatch.setattr(ship_pr, "_working_tree_dirty", lambda: dirty)
     monkeypatch.setattr(ship_pr, "_existing_pr_url", lambda: existing_pr)
@@ -162,6 +164,15 @@ def test_run_handles_missing_binary_timeout_and_oserror(
     monkeypatch.setattr(subprocess, "run", raise_perm)
     assert ship_pr._run(["make", "sync"], timeout=60.0) == 1
     assert "Failed to execute `make sync`" in capsys.readouterr().err
+
+    # gh exit code 4 emits an explicit authentication hint.
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **_kw: _completed(cmd, returncode=4),
+    )
+    assert ship_pr._run(["gh", "pr", "create", "--fill"], timeout=30.0) == 4
+    assert "GitHub CLI authentication required" in capsys.readouterr().err
 
 
 def test_capture_passes_safe_kwargs_and_wraps_subprocess_errors(
@@ -319,6 +330,40 @@ def test_current_branch_uses_symbolic_full_name_and_fails_closed(
     stub_capture(stdout="refs/tags/v1.0.0\n")
     with pytest.raises(ship_pr.ShipCommandError, match="Unexpected symbolic ref for HEAD"):
         ship_pr._current_branch()
+
+
+def test_origin_default_branch_and_custom_default_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``_origin_default_branch`` detects remote HEAD and blocks shipping from it."""
+
+    def set_symref(stdout: str = "", returncode: int = 0) -> None:
+        monkeypatch.setattr(
+            ship_pr,
+            "_capture",
+            lambda cmd, **_kw: _completed(cmd, returncode=returncode, stdout=stdout),
+        )
+
+    set_symref(stdout="origin/trunk\n")
+    assert ship_pr._origin_default_branch() == "trunk"
+
+    set_symref(stdout="origin/\n")
+    assert ship_pr._origin_default_branch() is None
+
+    set_symref(stdout="develop\n")
+    assert ship_pr._origin_default_branch() == "develop"
+
+    set_symref(stdout="   \n")
+    assert ship_pr._origin_default_branch() is None
+
+    set_symref(returncode=1)
+    assert ship_pr._origin_default_branch() is None
+
+    # Shipping from a branch matching origin/HEAD is refused with exit code 2.
+    _patch_clean_repo(monkeypatch, branch="trunk", default_branch="trunk", dirty=False)
+    assert ship_pr.main(["--skip-check"]) == 2
+    assert "Refusing to ship from 'trunk'" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -484,8 +529,9 @@ def test_existing_pr_url_parses_open_closed_auth_and_malformed_responses(
     assert ship_pr._existing_pr_url() is None
 
     set_response(returncode=4, stderr="To get started with GitHub CLI, run gh auth login\n")
-    with pytest.raises(ship_pr.ShipCommandError, match="gh auth login"):
+    with pytest.raises(ship_pr.ShipCommandError, match="gh auth login") as auth_exc:
         ship_pr._existing_pr_url()
+    assert auth_exc.value.exit_code == 4
 
     set_response(returncode=4, stderr="")
     with pytest.raises(ship_pr.ShipCommandError, match="GitHub CLI authentication required"):
@@ -563,7 +609,7 @@ def test_main_happy_path_default_flow_with_tuple_argv(
 
     assert [c[0] for c in calls] == [
         ["make", "check-ai"],
-        ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
         ["gh", "pr", "create", "--fill"],
         ["gh", "pr", "merge", "--auto", "--squash"],
     ]
@@ -602,14 +648,14 @@ def test_main_supports_body_without_title_title_without_body_and_clean_commit(
         == 0
     )
     assert cmds == [
-        ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
         ["gh", "pr", "create", "--fill", "--body", "Details"],
     ]
 
     cmds.clear()
     assert ship_pr.main(["--skip-check", "--title", "Custom title", "--no-auto-merge"]) == 0
     assert cmds == [
-        ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
         ["gh", "pr", "create", "--title", "Custom title", "--body", ""],
     ]
 
@@ -619,16 +665,16 @@ def test_main_supports_body_without_title_title_without_body_and_clean_commit(
         == 0
     )
     assert cmds == [
-        ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
         ["gh", "pr", "create", "--title", "Custom title", "--body", ""],
     ]
 
 
-def test_main_reuses_existing_pr_and_supports_dry_run_on_dirty_tree(
+def test_main_reuses_and_edits_existing_pr_and_supports_dry_run_on_dirty_tree(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Existing open PR skips ``gh pr create``; dry-run previews commands even on a dirty tree."""
+    """Existing open PR skips create, edits when title/body passed, and dry-run skips gh view."""
     _patch_clean_repo(monkeypatch, dirty=False, existing_pr=_DEMO_PR_URL)
     cmds: list[list[str]] = []
 
@@ -645,8 +691,38 @@ def test_main_reuses_existing_pr_and_supports_dry_run_on_dirty_tree(
     monkeypatch.setattr(ship_pr, "_run", fake_run)
     assert ship_pr.main(["--skip-check"]) == 0
     assert cmds == [
-        ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
         ["gh", "pr", "merge", "--auto", "--squash"],
+    ]
+    assert f"Using existing open PR: {_DEMO_PR_URL}" in capsys.readouterr().out
+
+    # Passing --title / --body with an existing open PR runs `gh pr edit`.
+    cmds.clear()
+    assert (
+        ship_pr.main(
+            [
+                "--skip-check",
+                "--title",
+                "Updated title",
+                "--body",
+                "Updated body",
+                "--no-auto-merge",
+            ]
+        )
+        == 0
+    )
+    assert cmds == [
+        ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
+        [
+            "gh",
+            "pr",
+            "edit",
+            _DEMO_PR_URL,
+            "--title",
+            "Updated title",
+            "--body",
+            "Updated body",
+        ],
     ]
     assert f"Using existing open PR: {_DEMO_PR_URL}" in capsys.readouterr().out
 
@@ -661,7 +737,7 @@ def test_main_reuses_existing_pr_and_supports_dry_run_on_dirty_tree(
     assert ship_pr.main(["--dry-run", "--full", "--no-auto-merge"]) == 0
     out = capsys.readouterr().out
     assert "[dry-run] make check-full" in out
-    assert "[dry-run] git push -u -- origin feat/demo" in out
+    assert f"[dry-run] git push -u origin -- refs/heads/{_DEMO_BRANCH}" in out
     assert "[dry-run] gh pr create --fill" in out
 
 
@@ -695,12 +771,32 @@ def test_main_blocks_in_progress_git_op_and_fails_fast_on_dirty_tree(
     assert "Working tree has uncommitted changes." in capsys.readouterr().err
     assert ran == []
 
-    # --sync may dirty a previously clean tree; _commit_if_requested still blocks before push.
+    # --sync dirtying a previously clean tree fails fast before make check-ai runs.
     dirty_states = iter([False, True])
     monkeypatch.setattr(ship_pr, "_working_tree_dirty", lambda: next(dirty_states))
-    assert ship_pr.main(["--sync", "--skip-check"]) == 2
+    assert ship_pr.main(["--sync"]) == 2
     assert "Working tree has uncommitted changes." in capsys.readouterr().err
     assert ran == [["make", "sync"]]
+
+    # Pre-set QUIET env value (e.g. "0") is preserved when running local checks.
+    ran.clear()
+    seen_envs: list[Mapping[str, str] | None] = []
+
+    def capture_env_run(
+        cmd: Sequence[str],
+        *,
+        env: Mapping[str, str] | None = None,
+        dry_run: bool = False,
+        timeout: float = 0.0,
+    ) -> int:
+        seen_envs.append(env)
+        return 0
+
+    monkeypatch.setenv("QUIET", "0")
+    monkeypatch.setattr(ship_pr, "_working_tree_dirty", lambda: False)
+    monkeypatch.setattr(ship_pr, "_run", capture_env_run)
+    assert ship_pr.main(["--no-auto-merge"]) == 0
+    assert seen_envs[0] is not None and seen_envs[0]["QUIET"] == "0"
 
 
 @pytest.mark.parametrize(
@@ -739,7 +835,7 @@ def test_main_blocks_in_progress_git_op_and_fails_fast_on_dirty_tree(
             False,
             ["git", "push"],
             127,
-            [["git", "push", "-u", "--", "origin", _DEMO_BRANCH]],
+            [["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"]],
         ),
         (
             ["--skip-check"],
@@ -747,7 +843,7 @@ def test_main_blocks_in_progress_git_op_and_fails_fast_on_dirty_tree(
             ["gh", "pr", "create"],
             1,
             [
-                ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+                ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
                 ["gh", "pr", "create", "--fill"],
             ],
         ),
@@ -757,7 +853,7 @@ def test_main_blocks_in_progress_git_op_and_fails_fast_on_dirty_tree(
             ["gh", "pr", "merge"],
             1,
             [
-                ["git", "push", "-u", "--", "origin", _DEMO_BRANCH],
+                ["git", "push", "-u", "origin", "--", f"refs/heads/{_DEMO_BRANCH}"],
                 ["gh", "pr", "create", "--fill"],
                 ["gh", "pr", "merge", "--auto", "--squash"],
             ],

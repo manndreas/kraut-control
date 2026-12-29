@@ -42,6 +42,7 @@ from tools.generate_brand_assets import (
     generate_all,
     main,
     render_svg_to_image,
+    validate_svg,
 )
 
 _URL_REF_RE = re.compile(r"url\(#([^)]+)\)")
@@ -684,25 +685,81 @@ def test_atomic_write_cleans_temp_files_on_oserror_and_non_oserror(
     # 2. Non-OSError mid-write -> temp file removed and original exception propagates.
     monkeypatch.undo()
 
-    def fail_chmod(_path: object, _mode: int) -> None:
+    def fail_fsync(_fd: int) -> None:
         raise RuntimeError("unexpected interrupt")
 
-    monkeypatch.setattr(os, "chmod", fail_chmod)
+    monkeypatch.setattr(os, "fsync", fail_fsync)
     with pytest.raises(RuntimeError, match="unexpected interrupt"):
         brand_gen._write_bytes_atomically(target, b"updated", repo_root=tmp_path)
     assert target.read_bytes() == b"original"
     assert list(tmp_path.glob("*.tmp")) == []
 
-    # 3. NamedTemporaryFile fails before tmp_path is assigned -> BrandAssetError cleanly raised.
+    # 3. mkstemp fails before temp file creation -> BrandAssetError cleanly raised.
     monkeypatch.undo()
 
-    def fail_tempfile(*_args: object, **_kwargs: object) -> object:
+    def fail_mkstemp(*_args: object, **_kwargs: object) -> object:
         raise PermissionError("read-only dir")
 
-    monkeypatch.setattr(tempfile, "NamedTemporaryFile", fail_tempfile)
+    monkeypatch.setattr(tempfile, "mkstemp", fail_mkstemp)
     with pytest.raises(BrandAssetError, match="Failed to write asset.png: read-only dir"):
         brand_gen._write_bytes_atomically(target, b"updated", repo_root=tmp_path)
     assert target.read_bytes() == b"original"
+
+
+def test_svg_only_mode_skips_rsvg_and_font_warnings_and_validate_svg_guards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--svg-only`` writes and checks only the 3 SVG sources without ``rsvg-convert``."""
+    ws = _setup_isolated_workspace(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda _name: pytest.fail("rsvg-convert must not be invoked in --svg-only mode"),
+    )
+
+    svg_assets = build_all_assets(svg_only=True)
+    assert len(svg_assets) == 3
+    assert {asset.path.name for asset in svg_assets} == {
+        "logo-icon.svg",
+        "logo-banner.svg",
+        "logo-banner-dark.svg",
+    }
+
+    assert main(["--svg-only"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert "Wrote docs/images/brand/logo-icon.svg" in captured.out
+    assert not ws["ha_brand"].exists()
+    assert not (ws["docs_images"] / "logo-banner.png").exists()
+
+    assert main(["--check", "--svg-only"]) == 0
+    check_cap = capsys.readouterr()
+    assert check_cap.err == ""
+    assert "OK: all SVG assets are in sync." in check_cap.out
+
+    # Drift in one SVG fails --check --svg-only cleanly.
+    (ws["brand_svg"] / "logo-icon.svg").write_bytes(b"<svg/>\n")
+    assert main(["--check", "--svg-only"]) == 1
+    assert "docs/images/brand/logo-icon.svg is out of sync" in capsys.readouterr().err
+
+    # validate_svg rejects malformed XML, non-svg root, duplicate IDs, and dangling refs.
+    with pytest.raises(BrandAssetError, match="not valid SVG XML"):
+        validate_svg("<svg><unclosed></svg>", "broken.svg")
+    with pytest.raises(BrandAssetError, match="unexpected root element"):
+        validate_svg("<html/>", "wrong.svg")
+    with pytest.raises(BrandAssetError, match="duplicate SVG id 'dup'"):
+        validate_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg"><g id="dup"/><g id="dup"/></svg>',
+            "dup.svg",
+        )
+    with pytest.raises(BrandAssetError, match="undefined SVG id\\(s\\): missing"):
+        validate_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="url(#missing)"/></svg>',
+            "dangling.svg",
+        )
 
 
 @pytest.mark.parametrize(
@@ -771,11 +828,14 @@ def test_cli_help_sys_argv_default_and_script_entrypoint(
     assert main(None) == 0
     assert (ws["brand_svg"] / "logo-icon.svg").is_file()
 
-    # Running module as __main__ via runpy exits cleanly without touching repo assets.
+    # Running module as __main__ via runpy covers sys.path bootstrap cleanly without touching repo assets.
+    repo_root_str = str(Path(brand_gen.__file__).resolve().parents[1])
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry != repo_root_str])
     monkeypatch.setattr(sys, "argv", ["generate_brand_assets.py", "--help"])
     with pytest.raises(SystemExit) as entry_exc:
         runpy.run_path(str(Path(brand_gen.__file__)), run_name="__main__")
     assert entry_exc.value.code == 0
+    assert repo_root_str in sys.path
 
 
 def test_main_handles_brand_asset_error_from_rasterizer(

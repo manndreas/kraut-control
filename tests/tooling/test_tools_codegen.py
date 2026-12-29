@@ -41,9 +41,19 @@ def _invoke_cli(
 
 def test_public_exports() -> None:
     """Module exports only the documented public helpers via ``__all__``."""
-    assert _codegen.__all__ == ("is_not_required", "run_codegen_cli")
-    assert callable(_codegen.is_not_required)
-    assert callable(_codegen.run_codegen_cli)
+    assert _codegen.__all__ == (
+        "build_check_parser",
+        "check_or_write_text",
+        "display_path",
+        "dump_ts_json",
+        "format_diff_preview",
+        "is_not_required",
+        "read_regular_utf8_text",
+        "require_regular_file",
+        "run_codegen_cli",
+    )
+    for name in _codegen.__all__:
+        assert callable(getattr(_codegen, name))
 
 
 @pytest.mark.parametrize(
@@ -455,15 +465,112 @@ def test_atomic_write_handles_tempfile_creation_error_and_encode_error_cleanup(
     assert not out_file.exists()
     assert list(tmp_path.glob("*.tmp")) == []
 
-    # 2) OSError before temp file path is created (NamedTemporaryFile fails): returns 1 cleanly.
-    def fail_tempfile(*args: object, **kwargs: object) -> object:
+    # 2) OSError before temp file path is created (mkstemp fails): returns 1 cleanly.
+    def fail_mkstemp(*args: object, **kwargs: object) -> object:
         raise PermissionError("read-only directory")
 
-    monkeypatch.setattr(tempfile, "NamedTemporaryFile", fail_tempfile)
+    monkeypatch.setattr(tempfile, "mkstemp", fail_mkstemp)
     rc = _invoke_cli(argv=[], output_path=out_file, repo_root=tmp_path)
     assert rc == 1
     assert "Failed to write staged.ts: read-only directory" in capsys.readouterr().out
     assert not out_file.exists()
+
+
+def test_shared_text_diff_and_ts_json_helpers(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify shared display, diff preview, regular-file read, TS JSON, and check-or-write helpers."""
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    outside = tmp_path / "external" / "sample.ts"
+    assert _codegen.display_path(outside, repo_root) == outside.as_posix()
+    assert _codegen.display_path(outside, repo_root, basename_fallback=True) == "sample.ts"
+
+    # dump_ts_json escapes U+2028/U+2029 line separators safely for JS/TS parsers.
+    ts_json = _codegen.dump_ts_json({"text": "a\u2028b\u2029c"})
+    assert "\\u2028" in ts_json and "\u2028" not in ts_json
+    assert "\\u2029" in ts_json and "\u2029" not in ts_json
+
+    # format_diff_preview handles empty diff, normal diff, truncation, and unbounded max_lines=0.
+    assert _codegen.format_diff_preview("a\nb\n", "a\nb\n", label="f.ts") == ""
+    full_diff = _codegen.format_diff_preview("a\n", "b\n", label="f.ts", max_lines=0)
+    assert "--- a/f.ts" in full_diff and "+b" in full_diff
+    short_diff = _codegen.format_diff_preview(
+        "1\n2\n3\n4\n", "a\nb\nc\nd\n", label="f.ts", max_lines=3
+    )
+    assert "more diff lines omitted" in short_diff
+
+    # read_regular_utf8_text preserves raw CRLF and rejects symlinks/directories.
+    raw_file = repo_root / "raw.txt"
+    raw_file.write_bytes(b"line1\r\nline2\n")
+    assert _codegen.read_regular_utf8_text(raw_file, label="raw.txt") == "line1\r\nline2\n"
+    sym_file = repo_root / "sym.txt"
+    sym_file.symlink_to(raw_file)
+    with pytest.raises(OSError, match="is a symlink"):
+        _codegen.read_regular_utf8_text(sym_file, label="sym.txt")
+    sub_dir = repo_root / "sub"
+    sub_dir.mkdir()
+    with pytest.raises(OSError, match="is not a regular file"):
+        _codegen.read_regular_utf8_text(sub_dir, label="sub")
+
+    # check_or_write_text handles missing, in-sync, corrupt UTF-8, and atomic writes.
+    gen_file = repo_root / "gen.txt"
+    assert _codegen.check_or_write_text(gen_file, "ok\n", check_only=True, label="gen.txt") is False
+    assert not gen_file.exists()
+    assert (
+        _codegen.check_or_write_text(gen_file, "ok\n", check_only=False, label="gen.txt") is False
+    )
+    assert _codegen.check_or_write_text(gen_file, "ok\n", check_only=True, label="gen.txt") is True
+    gen_file.write_bytes(b"\xff\xfe")
+    with pytest.raises(UnicodeDecodeError):
+        _codegen.check_or_write_text(gen_file, "ok\n", check_only=True, label="gen.txt")
+    assert (
+        _codegen.check_or_write_text(
+            gen_file, "ok\n", check_only=True, label="gen.txt", allow_invalid_utf8_drift=True
+        )
+        is False
+    )
+    assert (
+        _codegen.check_or_write_text(
+            gen_file, "ok\n", check_only=False, label="gen.txt", allow_invalid_utf8_drift=True
+        )
+        is False
+    )
+    assert gen_file.read_bytes() == b"ok\n"
+
+    # run_codegen_cli with show_diff=True prints unified diff on content drift and omits it on CRLF-only drift.
+    gen_file.write_bytes(b"old\n")
+    rc = run_codegen_cli(
+        argv=["--check"],
+        description="Sample",
+        check_help="Check",
+        output_path=gen_file,
+        repo_root=repo_root,
+        source_label="src.py",
+        sync_command="make sync",
+        render=lambda: "new\n",
+        show_diff=True,
+    )
+    assert rc == 1
+    diff_out = capsys.readouterr().out
+    assert "-old" in diff_out and "+new" in diff_out
+
+    gen_file.write_bytes(b"new\r\n")
+    rc_crlf = run_codegen_cli(
+        argv=["--check"],
+        description="Sample",
+        check_help="Check",
+        output_path=gen_file,
+        repo_root=repo_root,
+        source_label="src.py",
+        sync_command="make sync",
+        render=lambda: "new\n",
+        show_diff=True,
+    )
+    assert rc_crlf == 1
+    crlf_out = capsys.readouterr().out
+    assert "out of sync" in crlf_out and "@@" not in crlf_out
 
 
 def test_render_exception_propagates_without_creating_parent_dirs(tmp_path: Path) -> None:

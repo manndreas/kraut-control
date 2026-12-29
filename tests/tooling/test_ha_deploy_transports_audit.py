@@ -533,20 +533,20 @@ class TestSshTransportSecurityAndPosixScripts:
     """Verify SshTransport flags, askpass, redaction, and POSIX/BusyBox script safety."""
 
     def test_ssh_flags_askpass_and_subprocess_error_sanitization(self) -> None:
-        secret_pw = "-n %s \\n 'quoted' $HOME"
+        canary_input = "-n %s \\n 'quoted' $HOME"
         cfg = models.SshConfig(
             host="ha.local",
             port=2222,
             user="root",
             config_dir="/config",
-            password=secret_pw,
+            password=canary_input,
         )
         transport = transports.SshTransport(cfg)
         cmd = transport._base_ssh_cmd()
         assert "ForwardAgent=no" in cmd
         assert "ForwardX11=no" in cmd
         assert "ClearAllForwardings=yes" in cmd
-        assert secret_pw not in " ".join(cmd)
+        assert canary_input not in " ".join(cmd)
 
         # Verify askpass blocks all host-key prompts and prints tricky password literally.
         real_run = subprocess.run
@@ -572,7 +572,7 @@ class TestSshTransportSecurityAndPosixScripts:
                 text=True,
             )
             assert ok.returncode == 0
-            assert ok.stdout == f"{secret_pw}\n"
+            assert ok.stdout == f"{canary_input}\n"
             return subprocess.CompletedProcess(argv, 0, b"", b"")
 
         with patch("tools._ha_deploy.transports.subprocess.run", side_effect=_check_askpass):
@@ -592,17 +592,17 @@ class TestSshTransportSecurityAndPosixScripts:
         ):
             transport._run_ssh("true", timeout=0.5)
 
-        # Non-FileNotFoundError OSError redacts password and strips terminal escapes.
+        # Non-FileNotFoundError OSError redacts credential and strips terminal escapes.
         with (
             patch(
                 "tools._ha_deploy.transports.subprocess.run",
-                side_effect=PermissionError(f"\x1b[31mDenied {secret_pw}\x1b[0m"),
+                side_effect=PermissionError(f"\x1b[31mDenied {canary_input}\x1b[0m"),
             ),
             pytest.raises(models.DeployRuntimeError) as exc_info,
         ):
             transport._run_ssh("true")
         err_text = str(exc_info.value)
-        assert secret_pw not in err_text
+        assert canary_input not in err_text
         assert "\x1b" not in err_text
         assert "Denied ***" in err_text
 
@@ -613,7 +613,7 @@ class TestSshTransportSecurityAndPosixScripts:
         ):
             transport._run_ssh("true")
 
-        # Stale _HA_DEPLOY_SSH_PW is stripped when password=None.
+        # Stale _HA_DEPLOY_SSH_PW, SSH_ASKPASS, and SSH_ASKPASS_REQUIRE are stripped when password=None.
         key_transport = transports.SshTransport(
             models.SshConfig(host="ha.local", port=22, user="root", config_dir="/config")
         )
@@ -626,22 +626,43 @@ class TestSshTransportSecurityAndPosixScripts:
             return subprocess.CompletedProcess(argv, 0, b"", b"")
 
         with (
-            patch.dict(os.environ, {"_HA_DEPLOY_SSH_PW": "leaked-from-parent"}),
+            patch.dict(
+                os.environ,
+                {
+                    "_HA_DEPLOY_SSH_PW": "leaked",
+                    "SSH_ASKPASS": "/usr/bin/askpass",
+                    "SSH_ASKPASS_REQUIRE": "force",
+                },
+            ),
             patch("tools._ha_deploy.transports.subprocess.run", side_effect=_capture_env),
         ):
             key_transport._run_ssh("true")
         assert "_HA_DEPLOY_SSH_PW" not in captured_env
+        assert "SSH_ASKPASS" not in captured_env
+        assert "SSH_ASKPASS_REQUIRE" not in captured_env
 
-        # _check_ssh_rc strips CSI/OSC escapes, bounds length, redacts password, handles empty.
+        # _emit_remote_warnings emits only sanitized, redacted WARNING: lines to stderr.
+        err_stream = io.StringIO()
+        with patch("tools._ha_deploy.transports.sys.stderr", err_stream):
+            transport._emit_remote_warnings(
+                f"info line ignored\nWARNING: \x1b[33mcleanup failed for {canary_input}\x1b[0m\n".encode()
+            )
+        emitted = err_stream.getvalue()
+        assert "info line ignored" not in emitted
+        assert canary_input not in emitted
+        assert "\x1b" not in emitted
+        assert "WARNING: cleanup failed for ***" in emitted
+
+        # _check_ssh_rc strips CSI/OSC escapes, bounds length, redacts credential, handles empty.
         noisy_stderr = (
-            f"\x1b]0;title\x07\x1b[31mFail {secret_pw}\x1b[0m\r\n" + ("x" * 2000)
+            f"\x1b]0;title\x07\x1b[31mFail {canary_input}\x1b[0m\r\n" + ("x" * 2000)
         ).encode("utf-8")
         with pytest.raises(models.DeployRuntimeError) as rc_exc:
             transport._check_ssh_rc(
                 subprocess.CompletedProcess(["ssh"], 1, b"", noisy_stderr), "deploy"
             )
         rc_msg = str(rc_exc.value)
-        assert secret_pw not in rc_msg
+        assert canary_input not in rc_msg
         assert "\x1b" not in rc_msg
         assert "Fail ***" in rc_msg
         assert len(rc_msg) < transports._MAX_SSH_ERROR_CHARS + 100
