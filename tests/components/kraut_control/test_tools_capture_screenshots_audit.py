@@ -7,6 +7,7 @@ import asyncio
 import io
 import json
 import os
+import pickle
 import runpy
 import sqlite3
 import stat
@@ -27,7 +28,25 @@ import aiohttp
 import pytest
 from PIL import Image
 
+from custom_components.kraut_control.binding_uniqueness import (
+    tent_form_actuator_slots,
+    validate_actuator_uniqueness,
+)
+from custom_components.kraut_control.bindings import (
+    TENT_FORM_ACTUATOR_KEYS,
+    form_draft_to_stored_bindings,
+    iter_stored_device_bindings,
+)
+from custom_components.kraut_control.flows.helpers import (
+    build_step_actuators_schema,
+    build_step_climate_schema,
+    build_step_user_schema,
+)
+from tools import _screenshots as screenshots_pkg
 from tools import capture_screenshots as cs
+from tools._screenshots import fixtures as ss_fixtures
+from tools._screenshots import imaging as ss_imaging
+from tools._screenshots import seeding as ss_seeding
 
 
 def _make_png_bytes(
@@ -577,6 +596,8 @@ def test_validate_base_url_and_ws_url_accept_loopback(
         "http://0.0.0.0:18123",
         "http://127.0.0.1:0",
         "http://127.0.0.1:99999",
+        "http://127.0.0.1:18123\r\n",
+        "http://127.0.0.1:18123\x00",
     ],
 )
 def test_validate_base_url_rejects_unsafe_origins(bad_url: str) -> None:
@@ -802,17 +823,49 @@ def test_open_log_file_safely_and_read_log_tail(
     assert cs._read_log_tail(link_log) == []
     assert cs._read_log_tail(tmp_path / "missing.log") == []
 
-    # Simulate OSError during tail read open.
-    def _fail_open(self: Path, mode: str = "r") -> object:
-        raise OSError("unreadable")
-
-    monkeypatch.setattr(Path, "open", _fail_open)
+    # Simulate OSError during os.open, os.fstat, non-regular fd, and os.fdopen in _read_log_tail.
+    monkeypatch.setattr(os, "open", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("unreadable")))
     assert cs._read_log_tail(log_path) == []
+    assert cs._read_log_tail(log_path, max_bytes=0) == []
     monkeypatch.undo()
+
+    real_open = os.open
+    real_fstat = os.fstat
+    real_close = os.close
+    closed_tail_fds: list[int] = []
+
+    def _track_tail_close(fd: int) -> None:
+        closed_tail_fds.append(fd)
+        real_close(fd)
+
+    monkeypatch.setattr(os, "close", _track_tail_close)
+    monkeypatch.setattr(os, "fstat", lambda _fd: (_ for _ in ()).throw(OSError("fstat fail")))
+    assert cs._read_log_tail(log_path) == []
+    assert len(closed_tail_fds) == 1
+    monkeypatch.undo()
+
+    closed_tail_fds.clear()
+    monkeypatch.setattr(os, "close", _track_tail_close)
+    monkeypatch.setattr(
+        os,
+        "fstat",
+        lambda fd: types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_size=0),
+    )
+    assert cs._read_log_tail(log_path) == []
+    assert len(closed_tail_fds) == 1
+    monkeypatch.undo()
+
+    closed_tail_fds.clear()
+    monkeypatch.setattr(os, "close", _track_tail_close)
+    monkeypatch.setattr(os, "fdopen", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("fdopen")))
+    with pytest.raises(OSError, match="fdopen"):
+        cs._read_log_tail(log_path)
+    assert len(closed_tail_fds) == 1
+    monkeypatch.undo()
+    assert real_open is os.open and real_fstat is os.fstat
 
     # Simulate failure after os.open so fd is closed cleanly without leaking.
     closed_fds: list[int] = []
-    real_close = os.close
 
     def _track_close(fd: int) -> None:
         closed_fds.append(fd)
@@ -836,8 +889,8 @@ def test_prepare_and_cleanup_demo_dir_preserves_tracked_files_and_handles_symlin
     tracked = demo_dir / "configuration.yaml"
     tracked.write_text("homeassistant: {}\n", encoding="utf-8")
 
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", demo_dir)
-    monkeypatch.setattr(cs, "DEMO_AI_TASK_FIXTURE_DIR", fixture_dir)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", demo_dir)
+    monkeypatch.setattr(ss_seeding, "DEMO_AI_TASK_FIXTURE_DIR", fixture_dir)
 
     cs._prepare_demo_dir()
     assert (demo_dir / "automations.yaml").read_text(encoding="utf-8") == "[]\n"
@@ -1280,7 +1333,9 @@ async def test_ha_setup_flows_registry_automations_journal_and_tending() -> None
     assert irr_polls == 2
 
 
-async def test_tending_buttons_and_irrigation_pulse_error_and_timeout_paths() -> None:
+async def test_tending_buttons_and_irrigation_pulse_error_and_timeout_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Tending/pulse helpers propagate non-inspection button errors and raise on timeout."""
     # Non-inspection button RuntimeError propagates.
     fail_client = cs._DemoClient(
@@ -1301,7 +1356,17 @@ async def test_tending_buttons_and_irrigation_pulse_error_and_timeout_paths() ->
     with pytest.raises(TimeoutError, match="brightness >= 250"):
         await cs._run_tending_buttons(dim_client, light_timeout_s=0.0, poll_interval_s=0.001)
 
-    # Irrigation stays pulsing -> TimeoutError (and exercises positive bump delay sleep).
+    # Irrigation stays pulsing -> TimeoutError (deterministic fake clock avoids real sleeps).
+    fake_clock = 100.0
+    slept: list[float] = []
+
+    async def _fake_sleep(delay: float) -> None:
+        nonlocal fake_clock
+        slept.append(delay)
+        fake_clock += delay
+
+    monkeypatch.setattr(time, "monotonic", lambda: fake_clock)
+    monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
     stuck_irr_client = cs._DemoClient(
         session=_FakeHttpSession(
             http_handler=lambda _m, url, _p, _h: _FakeResponse(
@@ -1312,11 +1377,12 @@ async def test_tending_buttons_and_irrigation_pulse_error_and_timeout_paths() ->
     with pytest.raises(TimeoutError, match="irrigation pulse"):
         await cs._run_bounded_irrigation_pulse(
             stuck_irr_client,
-            pulse_started=time.monotonic(),
-            bump_delay_s=0.001,
+            pulse_started=100.0,
+            bump_delay_s=0.5,
             idle_timeout_s=0.0,
             poll_interval_s=0.001,
         )
+    assert slept == [pytest.approx(0.5)]
 
 
 async def test_ensure_grow_room_area_reuses_existing_area() -> None:
@@ -1367,7 +1433,7 @@ async def test_recorder_readiness_and_seeding_sqlite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Recorder SQLite readiness checks and history seeding handle all states cleanly."""
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", tmp_path)
     db_path = tmp_path / "home-assistant_v2.db"
 
     # Missing DB -> not ready, seeding is a clean no-op, waiter times out.
@@ -1467,7 +1533,7 @@ async def test_store_patching_snapshots_and_wait_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Store patching writes canonical v1.2 counters/journal/snapshots atomically."""
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", tmp_path)
     (tmp_path / "hops_tent.jpg").write_bytes(b"\xff\xd8fallback\xff\xd9")
     (tmp_path / "hops_tent_day12.jpg").write_bytes(b"\xff\xd8day12\xff\xd9")
 
@@ -2027,7 +2093,7 @@ def test_webp_encode_reoptimize_audit_and_error_handling(
     real_exec.shutdown(wait=True)
 
     sync_exec = _SyncExecutor()
-    monkeypatch.setattr(cs, "_create_image_executor", lambda: sync_exec)
+    monkeypatch.setattr(ss_imaging, "_create_image_executor", lambda max_tasks=None: sync_exec)
     cs._optimize_screenshots(tmp_path)
 
 
@@ -2251,8 +2317,11 @@ async def test_run_demo_session_end_to_end_and_browser_cleanup_on_overlapped_err
 ) -> None:
     """``_run_demo_session`` orchestrates setup/capture and closes Chromium even on gather failure."""
     monkeypatch.setattr(cs, "OUTPUT_DIR", tmp_path / "out")
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", tmp_path / "demo")
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", tmp_path / "demo")
     (tmp_path / "demo").mkdir()
+
+    fake_clock = 1000.0
+    monkeypatch.setattr(time, "monotonic", lambda: fake_clock)
 
     fake_browser = _FakeBrowser()
     _patch_demo_session_stubs(monkeypatch, fake_browser)
@@ -2261,13 +2330,54 @@ async def test_run_demo_session_end_to_end_and_browser_cleanup_on_overlapped_err
         selected={"dashboard-overview"},
         themes=(("light", False), ("dark", True)),
         workers_per_theme=1,
-        t_total_start=time.monotonic(),
+        t_total_start=995.0,
     )
     assert fake_browser.closed
     assert len(fake_browser.contexts) == 2
     assert all(ctx.closed for ctx in fake_browser.contexts)
     assert (tmp_path / "out" / "dashboard-overview-light.webp").is_file()
     assert (tmp_path / "out" / "dashboard-overview-dark.webp").is_file()
+
+    # Also verify full demo session propagates explicit isolated demo_dir cleanly.
+    seen_demo_dirs: list[Path | None] = []
+
+    async def _cap_cam(_c: cs._DemoClient, *, demo_dir: Path | None = None) -> str:
+        seen_demo_dirs.append(demo_dir)
+        return "camera.hops_tent"
+
+    async def _cap_hist(
+        _c: cs._DemoClient, _e: str, _cam: str, *, demo_dir: Path | None = None
+    ) -> None:
+        seen_demo_dirs.append(demo_dir)
+
+    async def _cap_over(_c: cs._DemoClient, *, demo_dir: Path | None = None) -> dict[str, str]:
+        seen_demo_dirs.append(demo_dir)
+        return {"Flower Tent 1": "dev_1"}
+
+    async def _cap_wait_rec(**kw: object) -> None:
+        raw_dir = kw.get("demo_dir")
+        seen_demo_dirs.append(raw_dir if isinstance(raw_dir, Path) else None)
+
+    def _cap_seed_rec(demo_dir: Path | None = None, **_kw: object) -> None:
+        seen_demo_dirs.append(demo_dir)
+
+    iso_browser = _FakeBrowser()
+    monkeypatch.setattr(cs, "_create_demo_camera", _cap_cam)
+    monkeypatch.setattr(cs, "_seed_multi_phase_run_history", _cap_hist)
+    monkeypatch.setattr(cs, "_run_overlapped_demo_setup", _cap_over)
+    monkeypatch.setattr(cs, "_wait_for_recorder_ready", _cap_wait_rec)
+    monkeypatch.setattr(cs, "_seed_recorder_history", _cap_seed_rec)
+    monkeypatch.setattr(cs, "_load_async_playwright", lambda: _make_fake_pw_factory(iso_browser))
+    iso_dir = tmp_path / "isolated_demo"
+    iso_dir.mkdir()
+    await cs._run_demo_session(
+        selected={"dashboard-overview"},
+        themes=(("light", False),),
+        workers_per_theme=1,
+        t_total_start=995.0,
+        demo_dir=iso_dir,
+    )
+    assert seen_demo_dirs == [iso_dir, iso_dir, iso_dir, iso_dir, iso_dir]
 
     # Verify Chromium + contexts STILL close when overlapped setup raises during gather.
     leaked_guard_browser = _FakeBrowser()
@@ -2285,7 +2395,7 @@ async def test_run_demo_session_end_to_end_and_browser_cleanup_on_overlapped_err
             selected={"dashboard-overview"},
             themes=(("light", False),),
             workers_per_theme=1,
-            t_total_start=time.monotonic(),
+            t_total_start=995.0,
         )
     assert leaked_guard_browser.closed
     assert all(ctx.closed for ctx in leaked_guard_browser.contexts)
@@ -2304,7 +2414,8 @@ async def test_run_overlapped_demo_setup_calls_all_steps(
     async def _wait(_c: cs._DemoClient, _e: object) -> None:
         order.append("wait")
 
-    async def _dry(_c: cs._DemoClient, eid: str) -> None:
+    async def _dry(_c: cs._DemoClient, eid: str, *, demo_dir: Path | None = None) -> None:
+        del demo_dir
         order.append(f"dry:{eid}")
 
     async def _auto(_c: cs._DemoClient) -> None:
@@ -2317,12 +2428,12 @@ async def test_run_overlapped_demo_setup_calls_all_steps(
     async def _journal(_c: cs._DemoClient) -> None:
         order.append("journal")
 
-    monkeypatch.setattr(cs, "_create_tent_2_entry", _t2)
-    monkeypatch.setattr(cs, "_wait_for_populated_states", _wait)
-    monkeypatch.setattr(cs, "_seed_drying_tent_state", _dry)
-    monkeypatch.setattr(cs, "_create_demo_automations", _auto)
-    monkeypatch.setattr(cs, "_ensure_grow_room_area_and_device_map", _dev)
-    monkeypatch.setattr(cs, "_seed_demo_journal_and_metadata", _journal)
+    monkeypatch.setattr(ss_seeding, "_create_tent_2_entry", _t2)
+    monkeypatch.setattr(ss_seeding, "_wait_for_populated_states", _wait)
+    monkeypatch.setattr(ss_seeding, "_seed_drying_tent_state", _dry)
+    monkeypatch.setattr(ss_seeding, "_create_demo_automations", _auto)
+    monkeypatch.setattr(ss_seeding, "_ensure_grow_room_area_and_device_map", _dev)
+    monkeypatch.setattr(ss_seeding, "_seed_demo_journal_and_metadata", _journal)
 
     client = cs._DemoClient(session=_FakeHttpSession())  # type: ignore[arg-type]
     res = await cs._run_overlapped_demo_setup(client)
@@ -2333,7 +2444,7 @@ async def test_run_overlapped_demo_setup_calls_all_steps(
 def test_main_cli_dispatch_subprocess_lifecycle_and_error_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """``main(argv)`` handles all modes, prints redacted log tails on abort, and always cleans up."""
+    """``main(argv)`` isolates HA config in a temp dir, redacts crash logs, and always cleans up."""
     # 1. --run-demo-hass dispatch
     hass_calls: list[tuple[str, str]] = []
 
@@ -2350,25 +2461,23 @@ def test_main_cli_dispatch_subprocess_lifecycle_and_error_cleanup(
     monkeypatch.setattr(cs, "OUTPUT_DIR", tmp_path / "shots")
     monkeypatch.setattr(cs, "_optimize_screenshots", lambda d=None: opt_dirs.append(d))
     assert cs.main(["--optimize-only"]) == 0
-    assert opt_dirs == [tmp_path / "shots"]
+    assert opt_dirs == [(tmp_path / "shots").resolve()]
 
     # 3. Invalid --only returns exit code 2 cleanly.
     assert cs.main(["--only", "does-not-exist"]) == 2
     assert "ERROR:" in capsys.readouterr().err
 
-    # 4. Successful capture run spawns Popen with list args, cwd, close_fds, and cleans up.
-    demo_dir = tmp_path / "demo_main"
-    demo_dir.mkdir()
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", demo_dir)
-    prep_calls = 0
-    cleanup_calls = 0
-    monkeypatch.setattr(cs, "_prepare_demo_dir", lambda: None)
+    # 4. Successful capture run stages into isolated TemporaryDirectory (never pollutes demo_config).
+    staged_dirs: list[Path] = []
+    session_calls = 0
 
-    def _count_cleanup() -> None:
-        nonlocal cleanup_calls
-        cleanup_calls += 1
+    def _record_prepare(target_dir: Path | None = None) -> Path:
+        assert target_dir is not None
+        assert target_dir != ss_seeding.DEMO_CONFIG_DIR
+        staged_dirs.append(target_dir)
+        return target_dir
 
-    monkeypatch.setattr(cs, "_cleanup_demo_dir", _count_cleanup)
+    monkeypatch.setattr(cs, "_prepare_demo_dir", _record_prepare)
 
     popen_kwargs: list[dict[str, object]] = []
     fake_proc = _FakeProcess()
@@ -2378,23 +2487,24 @@ def test_main_cli_dispatch_subprocess_lifecycle_and_error_cleanup(
         assert kwargs.get("shell") is None
         assert kwargs.get("close_fds") is True
         assert kwargs.get("cwd") == str(cs.REPO_ROOT)
+        assert Path(cmd[4]) == staged_dirs[-1]
         popen_kwargs.append({"cmd": cmd, **kwargs})
         stdout.write("HA boot line\nBearer secret_tok_999\n")
         return fake_proc
 
     async def _ok_session(**_kw: object) -> None:
-        nonlocal prep_calls
-        prep_calls += 1
+        nonlocal session_calls
+        session_calls += 1
 
     monkeypatch.setattr(subprocess, "Popen", _fake_popen)
     monkeypatch.setattr(cs, "_run_demo_session", _ok_session)
 
     assert cs.main(["--theme", "dark", "--workers", "2", "--only", "dashboard-tent"]) == 0
-    assert prep_calls == 1
+    assert session_calls == 1
     assert fake_proc.terminated is True
-    assert cleanup_calls == 1
+    assert not staged_dirs[-1].exists()
 
-    # 5. Session failure prints redacted log tail, terminates proc, closes log, and cleans up.
+    # 5. Session failure prints redacted log tail, terminates proc, closes log, and deletes temp dir.
     fail_proc = _FakeProcess()
 
     def _fail_popen(cmd: list[str], *, stdout: TextIO, **kwargs: object) -> _FakeProcess:
@@ -2413,16 +2523,16 @@ def test_main_cli_dispatch_subprocess_lifecycle_and_error_cleanup(
     assert "Bearer [REDACTED]" in stderr
     assert "leak_token_abc" not in stderr
     assert fail_proc.terminated is True
-    assert cleanup_calls == 2
+    assert not staged_dirs[-1].exists()
 
-    # 6. Popen OSError still closes log handle and cleans up demo dir without AttributeError.
+    # 6. Popen OSError still closes log handle and removes temp staging dir cleanly.
     def _oserr_popen(_cmd: list[str], **_kwargs: object) -> _FakeProcess:
         raise OSError("spawn failed")
 
     monkeypatch.setattr(subprocess, "Popen", _oserr_popen)
     with pytest.raises(OSError, match="spawn failed"):
         cs.main([])
-    assert cleanup_calls == 3
+    assert not staged_dirs[-1].exists()
 
 
 def test_build_arg_parser_disables_abbreviation() -> None:
@@ -2454,7 +2564,7 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
     # 3. _cleanup_demo_dir leaves custom_components alone if it contains extra files or is a file.
     demo_dir = tmp_path / "demo_edge"
     demo_dir.mkdir()
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", demo_dir)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", demo_dir)
     cc_dir = demo_dir / "custom_components"
     cc_dir.mkdir()
     (cc_dir / "other_custom").mkdir()
@@ -2464,7 +2574,7 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
     cc_file_demo = tmp_path / "demo_cc_file"
     cc_file_demo.mkdir()
     (cc_file_demo / "custom_components").write_text("not a dir", encoding="utf-8")
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", cc_file_demo)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", cc_file_demo)
     cs._cleanup_demo_dir()
     assert (cc_file_demo / "custom_components").is_file()
 
@@ -2477,7 +2587,7 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
             "sensor.grow_room_status": [("idle", cs.DEMO_FIXED_NOW_UTC.timestamp(), 1)],
         },
     )
-    monkeypatch.setattr(cs, "DEMO_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(ss_seeding, "DEMO_CONFIG_DIR", tmp_path)
     (tmp_path / "home-assistant_v2.db").write_bytes(db_path.read_bytes())
     assert cs._recorder_entities_ready() is False
 
@@ -2504,11 +2614,11 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
 
     # 5. _wait_for_recorder_ready and _wait_for_store_file_sync retry-then-succeed branches.
     rec_checks = iter([False, True])
-    monkeypatch.setattr(cs, "_recorder_entities_ready", lambda: next(rec_checks))
+    monkeypatch.setattr(ss_seeding, "_recorder_entities_ready", lambda: next(rec_checks))
     await cs._wait_for_recorder_ready(timeout_s=1.0, poll_interval_s=0.001)
 
     delayed_store = tmp_path / "delayed.store"
-    orig_ensure = cs._ensure_regular_or_missing
+    orig_ensure = ss_imaging._ensure_regular_or_missing
     store_polls = 0
 
     def _delayed_ensure(path: Path) -> os.stat_result | None:
@@ -2520,10 +2630,10 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
             delayed_store.write_text("{}", encoding="utf-8")
         return orig_ensure(path)
 
-    monkeypatch.setattr(cs, "_ensure_regular_or_missing", _delayed_ensure)
+    monkeypatch.setattr(ss_seeding, "_ensure_regular_or_missing", _delayed_ensure)
     cs._wait_for_store_file_sync(delayed_store, timeout_s=1.0, poll_interval_s=0.001)
     assert store_polls == 2
-    monkeypatch.setattr(cs, "_ensure_regular_or_missing", orig_ensure)
+    monkeypatch.setattr(ss_seeding, "_ensure_regular_or_missing", orig_ensure)
 
     # 6. _patch_tent_1_store with missing journal and with non-dict journal elements.
     (tmp_path / "hops_tent.jpg").write_bytes(b"\xff\xd8\xff\xd9")
@@ -2640,24 +2750,875 @@ async def test_edge_branches_atomic_cleanup_sqlite_store_capture_and_main(
     with cs._open_log_file_safely(tmp_path / "no_fchmod.log") as fh:
         fh.write("ok\n")
 
-    # 15. main() failure during _open_log_file_safely still cleans up with log_fh is None.
-    cleaned = 0
-    monkeypatch.setattr(cs, "_prepare_demo_dir", lambda: None)
+    # 15. main() failure during _open_log_file_safely still removes temp staging dir cleanly.
+    staged_fail_dirs: list[Path] = []
+
+    def _record_fail_prepare(target_dir: Path | None = None) -> Path:
+        assert target_dir is not None
+        staged_fail_dirs.append(target_dir)
+        return target_dir
+
+    monkeypatch.setattr(cs, "_prepare_demo_dir", _record_fail_prepare)
     monkeypatch.setattr(
         cs, "_open_log_file_safely", lambda _p: (_ for _ in ()).throw(OSError("open blocked"))
     )
-
-    def _inc_clean() -> None:
-        nonlocal cleaned
-        cleaned += 1
-
-    monkeypatch.setattr(cs, "_cleanup_demo_dir", _inc_clean)
     with pytest.raises(OSError, match="open blocked"):
         cs.main([])
-    assert cleaned == 1
+    assert len(staged_fail_dirs) == 1
+    assert not staged_fail_dirs[0].exists()
 
     # 16. __main__ entrypoint guard invokes main() and exits with code 2 on unmatched --only.
     monkeypatch.setattr(sys, "argv", ["capture_screenshots.py", "--only", "no-such-shot"])
     with pytest.raises(SystemExit) as main_exc:
         runpy.run_path(str(cs.REPO_ROOT / "tools" / "capture_screenshots.py"), run_name="__main__")
     assert main_exc.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# PEP 562 Lazy Re-exports, Graded Fixtures, Responsive Sweeps & Guardrails
+# ---------------------------------------------------------------------------
+
+
+def test_pep562_lazy_reexports_and_worker_pickling() -> None:
+    """Both ``tools._screenshots`` and ``tools.capture_screenshots`` expose PEP 562 lazy re-exports."""
+    submodules = {
+        "fixtures": ss_fixtures,
+        "imaging": ss_imaging,
+        "seeding": ss_seeding,
+    }
+    pkg_dir = set(dir(screenshots_pkg))
+    for name, sub_name in screenshots_pkg._EXPORTS.items():
+        assert name in pkg_dir
+        assert getattr(screenshots_pkg, name) is getattr(submodules[sub_name], name)
+
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_pkg_attr'"):
+        getattr(screenshots_pkg, "no_such_pkg_attr")
+
+    cs_dir = set(dir(cs))
+    for name, sub_name in cs._LAZY_EXPORTS.items():
+        assert name in cs_dir
+        assert getattr(cs, name) is getattr(submodules[sub_name], name)
+
+    with pytest.raises(AttributeError, match="has no attribute 'no_such_cs_attr'"):
+        getattr(cs, "no_such_cs_attr")
+
+    # Top-level ProcessPoolExecutor workers stay picklable across the package split.
+    assert pickle.loads(pickle.dumps(cs._encode_webp_and_audit_worker)) is (
+        ss_imaging._encode_webp_and_audit_worker
+    )
+    assert pickle.loads(pickle.dumps(cs._reoptimize_webp_and_audit_worker)) is (
+        ss_imaging._reoptimize_webp_and_audit_worker
+    )
+
+
+def test_graded_equipment_fixtures_match_kraut_control_schemas_and_demo_yaml() -> None:
+    """Every graded fixture builds valid KrautControl config/subentry schemas and YAML entities."""
+    assert cs.FIXTURE_PRESET_NAMES == ("default", "minimal", "basic", "degraded", "full")
+    assert cs.DEBUG_FIXTURE_PRESET_NAMES == ("minimal", "basic", "degraded", "full")
+
+    # Extract declared entity IDs from tools/demo_config/configuration.yaml.
+    from tests.components.kraut_control.test_demo_config_yaml_audit import (
+        _declared_entities,
+        _load_demo_config,
+    )
+
+    declared_yaml_entities = _declared_entities(_load_demo_config())
+
+    user_schema = build_step_user_schema({})
+    actuators_schema = build_step_actuators_schema({})
+    climate_schema = build_step_climate_schema({})
+
+    for preset_name in cs.FIXTURE_PRESET_NAMES:
+        preset = cs.get_fixture_preset(preset_name)
+        assert preset.name == preset_name
+        assert preset.description
+        assert preset.required_mock_entities
+
+        # Every mock entity and post-setup helper referenced by the fixture exists in demo YAML.
+        for eid in preset.required_mock_entities:
+            assert eid in declared_yaml_entities, (
+                f"Fixture {preset_name!r} references undeclared entity {eid!r}"
+            )
+        for eid in preset.post_setup.input_numbers:
+            assert eid in declared_yaml_entities
+        for eid in preset.post_setup.input_booleans:
+            assert eid in declared_yaml_entities
+        for eid in preset.post_setup.unavailable_entities:
+            assert eid in declared_yaml_entities
+
+        for box in preset.growboxes:
+            step1 = box.build_step_user_payload()
+            step2 = box.build_step_actuators_payload()
+            step3 = box.build_step_climate_payload()
+            assert user_schema(step1)["name"] == box.name
+            validated_s2 = actuators_schema(step2)
+            assert validated_s2["lights_on_time"] == box.lights_on_time
+            validated_s3 = climate_schema(step3)
+            assert validated_s3["operating_mode"] == box.operating_mode
+
+            # Canonical stored ConfigEntry.data matches real bindings.py serialization & uniqueness.
+            entry_data = box.build_config_entry_data()
+            stored_bindings = iter_stored_device_bindings(entry_data)
+            flat_draft: dict[str, object] = {**step1, **step2, **step3}
+            adv_ex = step2.get("advanced_exhaust")
+            if isinstance(adv_ex, dict):
+                flat_draft.update(adv_ex)
+            expected_bindings = form_draft_to_stored_bindings(flat_draft)
+            assert entry_data["device_bindings"] == expected_bindings
+            assert len(stored_bindings) == len(expected_bindings)
+
+            slots = tent_form_actuator_slots(flat_draft, keys=TENT_FORM_ACTUATOR_KEYS)
+            assert validate_actuator_uniqueness(slots, ()) == {}
+
+            # Subentry dicts match real subentry types and non-empty payloads.
+            for sub_dict in box.build_subentry_dicts():
+                assert sub_dict["subentry_type"] in {
+                    "lung_room",
+                    "irrigation_zone",
+                    "curing_container",
+                }
+                assert isinstance(sub_dict["title"], str) and sub_dict["title"]
+                assert isinstance(sub_dict["data"], dict) and sub_dict["data"]
+
+    # Verify graded equipment-tier differences explicitly.
+    minimal = cs.get_fixture_preset("minimal")
+    assert minimal.equipment_tier == "minimal"
+    assert not minimal.has_multi_tent
+    assert not minimal.has_lung_room
+    assert not minimal.has_irrigation
+    assert not minimal.has_camera
+    assert not minimal.has_ai_task
+    assert not minimal.has_curing
+    assert minimal.primary_growbox.humidifier is None
+    assert minimal.primary_growbox.dehumidifier is None
+    assert minimal.primary_growbox.carbon_filter_installed is False
+    assert minimal.primary_growbox.circulation_fans == ()
+
+    basic = cs.get_fixture_preset("basic")
+    assert basic.equipment_tier == "basic"
+    assert not basic.has_multi_tent
+    assert basic.primary_growbox.initial_phase == "late_veg"
+    assert basic.primary_growbox.humidifier == "switch.humidifier"
+    assert basic.primary_growbox.dehumidifier is None
+    assert basic.primary_growbox.carbon_filter_installed is True
+    assert basic.primary_growbox.circulation_fans == ("fan.circulation_fan",)
+
+    degraded = cs.get_fixture_preset("degraded")
+    assert degraded.equipment_tier == "degraded"
+    assert degraded.has_multi_tent
+    assert degraded.secondary_growbox is not None
+    assert degraded.secondary_growbox.operating_mode == "advisor"
+    assert degraded.post_setup.unavailable_entities == (
+        "sensor.tent_1_lower_temperature",
+        "sensor.tent_1_lower_humidity",
+    )
+    assert degraded.post_setup.input_booleans["input_boolean.tent_1_door_open"] is True
+    assert len(degraded.post_setup.service_calls) == 1
+
+    default = cs.get_fixture_preset("default")
+    full = cs.get_fixture_preset("full")
+    assert default.has_multi_tent and default.has_lung_room and default.has_irrigation
+    assert default.has_camera and default.has_ai_task and default.has_curing
+    assert default.seed_full_demo_history is True
+    assert full.seed_full_demo_history is True
+    assert full.growboxes == default.growboxes
+
+
+def test_fixture_spec_and_resolver_validation_errors() -> None:
+    """Fixture dataclasses and resolvers reject unknown names and invalid configurations."""
+    with pytest.raises(ValueError, match="Unknown fixture preset"):
+        cs.get_fixture_preset("nonexistent")
+    with pytest.raises(ValueError, match="at least one preset"):
+        cs.resolve_fixture_presets([" , "])
+    assert tuple(p.name for p in cs.resolve_fixture_presets(["minimal,basic,minimal"])) == (
+        "minimal",
+        "basic",
+    )
+
+    with pytest.raises(ValueError, match="step_id"):
+        ss_fixtures.OptionsFlowStepSpec(step_id="", payload={})
+    cam_step = ss_fixtures.OptionsFlowStepSpec(
+        step_id="camera", payload={"tent_camera": "__DEMO_CAMERA__"}
+    )
+    with pytest.raises(ValueError, match="camera_entity_id"):
+        cam_step.build_payload(camera_entity_id=None)
+    assert cam_step.build_payload(camera_entity_id="camera.hops_tent") == {
+        "tent_camera": "camera.hops_tent"
+    }
+
+    with pytest.raises(ValueError, match="subentry_type"):
+        ss_fixtures.SubentryFlowSpec(subentry_type="bogus", title="X", payload={})
+    with pytest.raises(ValueError, match="title"):
+        ss_fixtures.SubentryFlowSpec(subentry_type="lung_room", title="", payload={})
+
+    with pytest.raises(ValueError, match="must be non-empty"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="",
+            name="X",
+            view_slug="x",
+            temp_sensors=("sensor.a",),
+            humidity_sensors=("sensor.b",),
+        )
+    with pytest.raises(ValueError, match="temp_sensor"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x", name="X", view_slug="x", temp_sensors=(), humidity_sensors=("sensor.b",)
+        )
+    with pytest.raises(ValueError, match="humidity_sensor"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x", name="X", view_slug="x", temp_sensors=("sensor.a",), humidity_sensors=()
+        )
+    with pytest.raises(ValueError, match="genetics_type"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x",
+            name="X",
+            view_slug="x",
+            temp_sensors=("sensor.a",),
+            humidity_sensors=("sensor.b",),
+            genetics_type="invalid",
+        )
+    with pytest.raises(ValueError, match="initial_phase"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x",
+            name="X",
+            view_slug="x",
+            temp_sensors=("sensor.a",),
+            humidity_sensors=("sensor.b",),
+            initial_phase="invalid",
+        )
+    with pytest.raises(ValueError, match="operating_mode"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x",
+            name="X",
+            view_slug="x",
+            temp_sensors=("sensor.a",),
+            humidity_sensors=("sensor.b",),
+            operating_mode="invalid",
+        )
+    with pytest.raises(ValueError, match="phase_day"):
+        ss_fixtures.GrowboxFixtureSpec(
+            key="x",
+            name="X",
+            view_slug="x",
+            temp_sensors=("sensor.a",),
+            humidity_sensors=("sensor.b",),
+            phase_day=0,
+        )
+
+    valid_box = cs.get_fixture_preset("minimal").primary_growbox
+    with pytest.raises(ValueError, match="name"):
+        ss_fixtures.FixturePreset(
+            name="", description="d", equipment_tier="minimal", growboxes=(valid_box,)
+        )
+    with pytest.raises(ValueError, match="equipment_tier"):
+        ss_fixtures.FixturePreset(
+            name="x", description="d", equipment_tier="ultra", growboxes=(valid_box,)
+        )
+    with pytest.raises(ValueError, match="at least one growbox"):
+        ss_fixtures.FixturePreset(name="x", description="d", equipment_tier="minimal", growboxes=())
+    with pytest.raises(ValueError, match="duplicate growbox view slugs"):
+        ss_fixtures.FixturePreset(
+            name="x", description="d", equipment_tier="minimal", growboxes=(valid_box, valid_box)
+        )
+
+
+def test_responsive_breakpoints_views_and_overflow_probe() -> None:
+    """Responsive matrix covers 6 widths (360..1280px), filters views, and validates overflow reports."""
+    assert tuple(width for _, width in cs.RESPONSIVE_BREAKPOINTS) == (
+        360,
+        412,
+        480,
+        768,
+        1024,
+        1280,
+    )
+    assert cs.resolve_breakpoints(None) == cs.RESPONSIVE_BREAKPOINTS
+    assert cs.resolve_breakpoints("mobile-360, 768, 360, desktop-1280") == (
+        ("mobile-360", 360),
+        ("tablet-768", 768),
+        ("desktop-1280", 1280),
+    )
+    with pytest.raises(ValueError, match="at least one breakpoint"):
+        cs.resolve_breakpoints(" , ")
+    with pytest.raises(ValueError, match="Unknown --breakpoints"):
+        cs.resolve_breakpoints("mobile-360,999")
+
+    minimal = cs.get_fixture_preset("minimal")
+    minimal_slugs = [v.slug for v in cs.responsive_views_for_preset(minimal)]
+    assert minimal_slugs == ["tent", "journal", "devices", "field-guide", "settings"]
+
+    degraded = cs.get_fixture_preset("degraded")
+    degraded_slugs = [v.slug for v in cs.responsive_views_for_preset(degraded)]
+    assert degraded_slugs == [
+        "overview",
+        "tent",
+        "secondary-tent",
+        "journal",
+        "devices",
+        "field-guide",
+        "settings",
+    ]
+
+    full = cs.get_fixture_preset("full")
+    full_slugs = [v.slug for v in cs.responsive_views_for_preset(full)]
+    assert full_slugs == [
+        "overview",
+        "tent",
+        "secondary-tent",
+        "journal",
+        "devices",
+        "lung-room",
+        "field-guide",
+        "settings",
+    ]
+
+    assert [v.slug for v in cs.resolve_responsive_views(minimal, [])] == minimal_slugs
+    assert [v.slug for v in cs.resolve_responsive_views(minimal, [" , "])] == minimal_slugs
+    assert [v.slug for v in cs.resolve_responsive_views(minimal, ["tent,settings"])] == [
+        "tent",
+        "settings",
+    ]
+    with pytest.raises(ValueError, match="Unknown --views"):
+        cs.resolve_responsive_views(minimal, ["not-a-view"])
+    with pytest.raises(ValueError, match="matched no views for fixture 'minimal'"):
+        cs.resolve_responsive_views(minimal, ["lung-room"])
+
+    # Verify _OVERFLOW_CHECK_JS probes document + ha-card scrollWidth <= clientWidth + 1.
+    assert "document.documentElement.scrollWidth > window.innerWidth + 1" in cs._OVERFLOW_CHECK_JS
+    assert "card.scrollWidth > card.clientWidth + 1" in cs._OVERFLOW_CHECK_JS
+    assert "kraut-control-status-card" in cs.KRAUT_CONTROL_CARD_TAGS
+
+    ok_res = cs.evaluate_overflow_report({"checkedCards": 3, "bad": []}, label="m360/tent")
+    assert ok_res.checked_cards == 3 and ok_res.has_overflow is False
+
+    bad_res = cs.evaluate_overflow_report(
+        {"checkedCards": 2, "bad": ["kraut-control-status-card(388>344)"]},
+        label="m360/tent",
+    )
+    assert bad_res.has_overflow is True
+    assert bad_res.offenders == ("kraut-control-status-card(388>344)",)
+
+    with pytest.raises(RuntimeError, match="Expected overflow probe object"):
+        cs.evaluate_overflow_report("not-a-dict", label="x")
+    with pytest.raises(RuntimeError, match="Invalid checkedCards"):
+        cs.evaluate_overflow_report({"checkedCards": True, "bad": []}, label="x")
+    with pytest.raises(RuntimeError, match="Invalid overflow offenders"):
+        cs.evaluate_overflow_report({"checkedCards": 1, "bad": [123]}, label="x")
+
+
+def test_protected_screenshot_dir_guardrail_and_samefile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Guardrail blocks non-default fixtures, responsive dirs, symlinks, and samefile aliases."""
+    protected = tmp_path / "docs" / "images" / "screenshots"
+    protected.mkdir(parents=True)
+    outside = tmp_path / "tmp" / "screenshots-debug"
+    symlink_to_protected = tmp_path / "alias_shots"
+    symlink_to_protected.symlink_to(protected, target_is_directory=True)
+
+    # Lexical and symlink detection.
+    assert cs._is_within_screenshot_dir(protected, protected) is True
+    assert cs._is_within_screenshot_dir(protected / "nested" / "sub", protected) is True
+    assert cs._is_within_screenshot_dir(symlink_to_protected, protected) is True
+    assert cs._is_within_screenshot_dir(symlink_to_protected / "minimal", protected) is True
+    assert cs._is_within_screenshot_dir(outside, protected) is False
+
+    # Verify os.path.samefile fallback catches aliases even when Path.resolve() differs lexically.
+    alias_dir = tmp_path / "case_alias"
+    alias_dir.mkdir()
+    real_samefile = os.path.samefile
+
+    def _fake_samefile(a: object, b: object) -> bool:
+        if Path(str(a)) == alias_dir.resolve() and Path(str(b)) == protected.resolve():
+            return True
+        return real_samefile(str(a), str(b))
+
+    monkeypatch.setattr(os.path, "samefile", _fake_samefile)
+    assert cs._is_within_screenshot_dir(alias_dir / "nested", protected) is True
+    monkeypatch.undo()
+
+    # Allowed: default fixture writing desktop shots into protected docs dir.
+    out_def, resp_def = cs._validate_output_paths(
+        fixtures=("default",),
+        out_dir_arg=None,
+        responsive_dir_arg=None,
+        responsive_only=False,
+        protected_dir=protected,
+    )
+    assert out_def == protected.resolve() and resp_def is None
+
+    # Refused: every non-default fixture targeting protected docs dir (implicit, explicit, symlink).
+    for fixture_name in ("minimal", "basic", "degraded", "full"):
+        for target_arg in (None, protected, protected / "sub", symlink_to_protected):
+            with pytest.raises(ValueError, match="cannot write into protected directory"):
+                cs._validate_output_paths(
+                    fixtures=(fixture_name,),
+                    out_dir_arg=target_arg,
+                    responsive_dir_arg=None,
+                    responsive_only=False,
+                    protected_dir=protected,
+                )
+
+    # Refused: multi-fixture sweep including default cannot write into protected docs dir.
+    with pytest.raises(ValueError, match="cannot write into protected directory"):
+        cs._validate_output_paths(
+            fixtures=("default", "minimal"),
+            out_dir_arg=None,
+            responsive_dir_arg=None,
+            responsive_only=False,
+            protected_dir=protected,
+        )
+
+    # Refused: --responsive-dir inside protected dir (even for default fixture or via symlink).
+    for bad_resp in (protected, protected / "mobile", symlink_to_protected):
+        with pytest.raises(ValueError, match="Refusing to write responsive screenshots"):
+            cs._validate_output_paths(
+                fixtures=("default",),
+                out_dir_arg=None,
+                responsive_dir_arg=bad_resp,
+                responsive_only=True,
+                protected_dir=protected,
+            )
+
+    # Refused: invalid flag combinations and non-directory file targets.
+    regular_file = tmp_path / "not_a_dir.txt"
+    regular_file.write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="At least one fixture"):
+        cs._validate_output_paths(
+            fixtures=(), out_dir_arg=outside, responsive_dir_arg=None, responsive_only=False
+        )
+    with pytest.raises(ValueError, match="--responsive-dir is not a directory"):
+        cs._validate_output_paths(
+            fixtures=("minimal",),
+            out_dir_arg=None,
+            responsive_dir_arg=regular_file,
+            responsive_only=True,
+            protected_dir=protected,
+        )
+    with pytest.raises(ValueError, match="--out-dir is not a directory"):
+        cs._validate_output_paths(
+            fixtures=("minimal",),
+            out_dir_arg=regular_file,
+            responsive_dir_arg=None,
+            responsive_only=False,
+            protected_dir=protected,
+        )
+    with pytest.raises(ValueError, match="--responsive-only requires --responsive-dir"):
+        cs._validate_output_paths(
+            fixtures=("minimal",),
+            out_dir_arg=None,
+            responsive_dir_arg=None,
+            responsive_only=True,
+            protected_dir=protected,
+        )
+    with pytest.raises(ValueError, match="--responsive-only cannot be combined with --out-dir"):
+        cs._validate_output_paths(
+            fixtures=("minimal",),
+            out_dir_arg=outside,
+            responsive_dir_arg=outside / "resp",
+            responsive_only=True,
+            protected_dir=protected,
+        )
+
+    # Allowed: debug fixtures writing outside docs/images/screenshots/.
+    out_dbg, resp_dbg = cs._validate_output_paths(
+        fixtures=("minimal", "basic"),
+        out_dir_arg=None,
+        responsive_dir_arg=outside,
+        responsive_only=True,
+        protected_dir=protected,
+    )
+    assert out_dbg is None and resp_dbg == outside.resolve()
+
+    # CLI refuses protected target with exit code 2 before creating any directory or starting HA.
+    monkeypatch.setattr(cs, "OUTPUT_DIR", protected)
+    assert cs.main(["--fixture", "minimal"]) == 2
+    assert cs.main(["--responsive-only", "--responsive-dir", str(symlink_to_protected)]) == 2
+    assert cs.main(["--breakpoints", "360"]) == 2
+    assert cs.main(["--views", "tent"]) == 2
+    assert cs.main(["--fail-on-overflow"]) == 2
+    assert (
+        cs.main(
+            [
+                "--responsive-only",
+                "--responsive-dir",
+                str(outside),
+                "--only",
+                "dashboard-tent",
+            ]
+        )
+        == 2
+    )
+    assert not outside.exists()
+
+
+def test_isolated_temp_staging_loopback_guard_and_fast_reload_delay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Temp staging isolates runtime files, enforces loopback YAML, and patches reload delay safely."""
+    src_demo = tmp_path / "source_demo_config"
+    ai_fixture = src_demo / "fixtures" / "demo_ai_task"
+    ai_fixture.mkdir(parents=True)
+    (ai_fixture / "__init__.py").write_text("# ai\n", encoding="utf-8")
+    (ai_fixture / "__pycache__").mkdir()
+    (ai_fixture / "__pycache__" / "cached.pyc").write_bytes(b"pyc")
+    (src_demo / "configuration.yaml").write_text(
+        "http:\n  server_host: 127.0.0.1\n  server_port: 18123\n", encoding="utf-8"
+    )
+    (src_demo / "hops_tent.jpg").write_bytes(b"\xff\xd8img\xff\xd9")
+    (src_demo / "hops_tent_link.jpg").symlink_to(src_demo / "hops_tent.jpg")
+
+    before_entries = sorted(p.name for p in src_demo.iterdir())
+    with cs.staged_demo_config_dir(source_dir=src_demo, ai_fixture_dir=ai_fixture) as staged:
+        assert staged != src_demo
+        assert (staged / "configuration.yaml").is_file()
+        assert (staged / "automations.yaml").read_text(encoding="utf-8") == "[]\n"
+        assert (staged / "hops_tent.jpg").read_bytes() == b"\xff\xd8img\xff\xd9"
+        assert not (staged / "hops_tent_link.jpg").exists()
+        assert (staged / "custom_components" / "kraut_control").exists()
+        assert (staged / "custom_components" / "demo_ai_task" / "__init__.py").is_file()
+        assert not (staged / "custom_components" / "demo_ai_task" / "__pycache__").exists()
+    assert not staged.exists()
+    assert sorted(p.name for p in src_demo.iterdir()) == before_entries
+
+    # Non-loopback server_host in configuration.yaml is rejected fail-closed.
+    bad_src = tmp_path / "bad_demo_config"
+    (bad_src / "fixtures" / "demo_ai_task").mkdir(parents=True)
+    (bad_src / "configuration.yaml").write_text(
+        "http:\n  server_host: 0.0.0.0\n  server_port: 18123\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="server_host to loopback"):
+        with cs.staged_demo_config_dir(source_dir=bad_src):
+            pass
+
+    # Fallback to copytree when symlink_to raises OSError.
+    orig_symlink_to = Path.symlink_to
+    monkeypatch.setattr(
+        Path,
+        "symlink_to",
+        lambda *_a, **_kw: (_ for _ in ()).throw(OSError("symlinks disabled")),
+    )
+    with cs.staged_demo_config_dir(source_dir=src_demo, ai_fixture_dir=ai_fixture) as copied:
+        assert (copied / "custom_components" / "kraut_control" / "manifest.json").is_file()
+    monkeypatch.setattr(Path, "symlink_to", orig_symlink_to)
+
+    # _fast_ha_reload_delay sets 0.2s and always restores original value (normal & error exit).
+    fake_ce = types.SimpleNamespace(RELOAD_AFTER_UPDATE_DELAY=30)
+    with cs._fast_ha_reload_delay(fake_ce):
+        assert fake_ce.RELOAD_AFTER_UPDATE_DELAY == pytest.approx(0.2)
+    assert fake_ce.RELOAD_AFTER_UPDATE_DELAY == 30
+
+    with pytest.raises(RuntimeError, match="abort"):
+        with cs._fast_ha_reload_delay(fake_ce):
+            assert fake_ce.RELOAD_AFTER_UPDATE_DELAY == pytest.approx(0.2)
+            raise RuntimeError("abort")
+    assert fake_ce.RELOAD_AFTER_UPDATE_DELAY == 30
+
+    # No-op when module lacks RELOAD_AFTER_UPDATE_DELAY or is None.
+    with cs._fast_ha_reload_delay(None), cs._fast_ha_reload_delay(types.SimpleNamespace()):
+        pass
+
+    # _run_demo_hass wires _fast_ha_reload_delay around ha_main() and restores delay on exit.
+    observed_delay: list[float] = []
+
+    class _FakeTravel:
+        def __init__(self, _iso: str, *, tick: bool) -> None:
+            assert tick is True
+
+        def __enter__(self) -> None:
+            return None
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+    fake_tm = types.ModuleType("time_machine")
+    fake_tm.travel = _FakeTravel  # type: ignore[attr-defined]
+    fake_ha_pkg = types.ModuleType("homeassistant")
+    fake_ha_ce = types.ModuleType("homeassistant.config_entries")
+    fake_ha_ce.RELOAD_AFTER_UPDATE_DELAY = 30  # type: ignore[attr-defined]
+    fake_ha_pkg.config_entries = fake_ha_ce  # type: ignore[attr-defined]
+    fake_ha_main = types.ModuleType("homeassistant.__main__")
+
+    def _check_delay_ha_main() -> int:
+        observed_delay.append(float(fake_ha_ce.RELOAD_AFTER_UPDATE_DELAY))
+        return 0
+
+    fake_ha_main.main = _check_delay_ha_main  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "time_machine", fake_tm)
+    monkeypatch.setitem(sys.modules, "homeassistant", fake_ha_pkg)
+    monkeypatch.setitem(sys.modules, "homeassistant.config_entries", fake_ha_ce)
+    monkeypatch.setitem(sys.modules, "homeassistant.__main__", fake_ha_main)
+
+    assert cs._run_demo_hass(str(tmp_path), cs.DEMO_FIXED_NOW.isoformat()) == 0
+    assert observed_delay == [pytest.approx(0.2)]
+    assert fake_ha_ce.RELOAD_AFTER_UPDATE_DELAY == 30
+
+
+async def test_responsive_capture_overflow_reporting_and_fail_on_overflow(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Responsive capture sweeps selected breakpoints/views, reports overflows, and fails when asked."""
+
+    class _ResponsiveFakePage(_FakePage):
+        def __init__(self, overflow_payload: Mapping[str, object]) -> None:
+            super().__init__()
+            self._overflow_payload = dict(overflow_payload)
+
+        async def evaluate(self, expression: str, arg: object = None) -> object:
+            if "document.documentElement.scrollWidth" in expression:
+                return self._overflow_payload
+            return await super().evaluate(expression, arg)
+
+    minimal = cs.get_fixture_preset("minimal")
+    views = cs.resolve_responsive_views(minimal, ["tent,settings"])
+    bps = cs.resolve_breakpoints("360,768")
+
+    # 1. Clean responsive sweep writes <bp>-<slug>-<mode>.webp and passes fail_on_overflow=True.
+    clean_ctx = _FakeContext(
+        page_factory=lambda: _ResponsiveFakePage({"checkedCards": 2, "bad": []})
+    )
+    resp_dir = tmp_path / "resp_clean"
+    cap_s, opt_s = await cs._capture_all_async(
+        {"light": clean_ctx},
+        entry1_id="entry_min",
+        device_map={},
+        selected=set(),
+        workers_per_theme=1,
+        image_executor=_SyncExecutor(),  # type: ignore[arg-type]
+        out_dir=None,
+        preset=minimal,
+        responsive_dir=resp_dir,
+        breakpoints=bps,
+        responsive_views=views,
+        fail_on_overflow=True,
+    )
+    assert cap_s >= 0.0 and opt_s >= 0.0
+    expected_files = {
+        "mobile-360-tent-light.webp",
+        "mobile-360-settings-light.webp",
+        "tablet-768-tent-light.webp",
+        "tablet-768-settings-light.webp",
+    }
+    assert {p.name for p in resp_dir.glob("*.webp")} == expected_files
+    assert "0 overflow(s)" in capsys.readouterr().out
+
+    # 2. Overflow + zero-card warnings log to stderr and raise when fail_on_overflow=True.
+    bad_ctx = _FakeContext(
+        page_factory=lambda: _ResponsiveFakePage(
+            {"checkedCards": 0, "bad": ["kraut-control-status-card(390>360)"]}
+        )
+    )
+    resp_bad = tmp_path / "resp_bad"
+    with pytest.raises(RuntimeError, match="Responsive horizontal overflow detected"):
+        await cs._capture_all_async(
+            {"dark": bad_ctx},
+            entry1_id="entry_min",
+            device_map={},
+            selected=set(),
+            workers_per_theme=1,
+            image_executor=_SyncExecutor(),  # type: ignore[arg-type]
+            out_dir=None,
+            preset=minimal,
+            responsive_dir=resp_bad,
+            breakpoints=(("mobile-360", 360),),
+            responsive_views=cs.resolve_responsive_views(minimal, ["tent"]),
+            fail_on_overflow=True,
+        )
+    stderr = capsys.readouterr().err
+    assert "found 0 KrautControl cards" in stderr
+    assert "horizontal overflow" in stderr
+
+
+async def test_debug_fixture_seeding_recorder_and_multi_fixture_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Debug fixtures seed flows/post-setup states/recorder curves and support --fixtures sweeps."""
+    # 1. _seed_fixture_entries & _apply_post_setup_actions for degraded fixture.
+    flow_seq = 0
+    post_calls: list[tuple[str, str, object]] = []
+
+    def _handler(
+        method: str, url: str, payload: object, _h: dict[str, str] | None
+    ) -> _FakeResponse:
+        nonlocal flow_seq
+        if "/api/config/config_entries/" in url:
+            flow_seq += 1
+            return _FakeResponse(
+                200,
+                json.dumps({"flow_id": f"df{flow_seq}", "result": {"entry_id": f"deg_{flow_seq}"}}),
+            )
+        if url.endswith("/api/states"):
+            return _FakeResponse(
+                200,
+                json.dumps(
+                    [
+                        {"entity_id": "sensor.degraded_tent_canopy_temperature", "state": "27.6"},
+                        {"entity_id": "sensor.degraded_tent_leaf_vpd", "state": "1.32"},
+                        {"entity_id": "sensor.standby_tent_canopy_temperature", "state": "19.2"},
+                        {"entity_id": "sensor.standby_tent_leaf_vpd", "state": "0.90"},
+                    ]
+                ),
+            )
+        post_calls.append((method, url, payload))
+        return _FakeResponse(200, "{}")
+
+    ws_msgs: list[object] = [
+        {"type": "auth_required"},
+        {"type": "auth_ok"},
+        {
+            "id": 1,
+            "type": "result",
+            "success": True,
+            "result": [{"name": "Grow Room", "area_id": "a1"}],
+        },
+        {
+            "id": 2,
+            "type": "result",
+            "success": True,
+            "result": [{"name": "Degraded Tent", "id": "dev_deg"}],
+        },
+        {"id": 3, "type": "result", "success": True, "result": {}},
+    ]
+    client = cs._DemoClient(
+        session=_FakeHttpSession(
+            http_handler=_handler, ws_factory=lambda _u, _m: _FakeWebSocket(ws_msgs)
+        ),  # type: ignore[arg-type]
+        token="tok",
+    )
+    degraded = cs.get_fixture_preset("degraded")
+    entry1_id, dev_map = await cs._seed_fixture_entries(client, degraded, demo_dir=tmp_path)
+    assert entry1_id.startswith("deg_")
+    assert dev_map == {"Degraded Tent": "dev_deg"}
+    urls = [u for _, u, _ in post_calls]
+    assert any(u.endswith("/api/services/input_number/set_value") for u in urls)
+    assert any(u.endswith("/api/services/input_boolean/turn_on") for u in urls)
+    assert any(u.endswith("/api/states/sensor.tent_1_lower_temperature") for u in urls)
+    assert any(u.endswith("/api/services/fan/set_percentage") for u in urls)
+
+    # Also exercise turn_off branch and empty post_setup no-op.
+    await cs._apply_post_setup_actions(client, ss_fixtures.PostSetupAction())
+    await cs._apply_post_setup_actions(
+        client,
+        ss_fixtures.PostSetupAction(input_booleans={"input_boolean.tent_1_door_open": False}),
+    )
+    assert any(u.endswith("/api/services/input_boolean/turn_off") for _, u, _ in post_calls)
+
+    # 2. Recorder curves & readiness for non-default fixtures (minimal, basic, degraded).
+    for name in ("minimal", "basic", "degraded"):
+        preset = cs.get_fixture_preset(name)
+        curves = cs._build_recorder_curves_for_preset(preset, 49)
+        assert f"sensor.{preset.primary_growbox.view_slug}_leaf_vpd" in curves
+        with pytest.raises(ValueError, match="steps must be >= 2"):
+            cs._build_recorder_curves_for_preset(preset, 1)
+
+    min_preset = cs.get_fixture_preset("minimal")
+    min_db = tmp_path / "min_dir" / "home-assistant_v2.db"
+    min_db.parent.mkdir()
+    now_ts = cs.DEMO_FIXED_NOW_UTC.timestamp()
+    _create_recorder_db(
+        min_db,
+        {
+            "sensor.minimal_tent_canopy_temperature": [("24.4", now_ts, 1)],
+            "sensor.minimal_tent_leaf_vpd": [("1.05", now_ts, 2)],
+        },
+    )
+    assert cs._recorder_entities_ready(min_db.parent, preset=min_preset) is True
+    await cs._wait_for_recorder_ready(timeout_s=1.0, demo_dir=min_db.parent, preset=min_preset)
+    cs._seed_recorder_history(min_db.parent, preset=min_preset)
+
+    # 3. _run_demo_session non-full fixture path (minimal + responsive_dir).
+    fake_clock = 500.0
+    monkeypatch.setattr(time, "monotonic", lambda: fake_clock)
+    fake_browser = _FakeBrowser()
+    _patch_demo_session_stubs(monkeypatch, fake_browser)
+
+    async def _fake_seed_fixture(
+        _c: cs._DemoClient, _p: cs.FixturePreset, *, demo_dir: Path | None = None
+    ) -> tuple[str, dict[str, str]]:
+        del demo_dir
+        return ("entry_min", {"Minimal Tent": "dev_min"})
+
+    monkeypatch.setattr(cs, "_seed_fixture_entries", _fake_seed_fixture)
+    monkeypatch.setattr(cs, "_wait_for_recorder_ready", lambda **_kw: asyncio.sleep(0))
+    monkeypatch.setattr(cs, "_seed_recorder_history", lambda *_a, **_kw: None)
+
+    min_out = tmp_path / "min_out"
+    await cs._run_demo_session(
+        selected={"dashboard-tent"},
+        themes=(("light", False),),
+        workers_per_theme=1,
+        t_total_start=499.0,
+        demo_dir=min_db.parent,
+        preset=min_preset,
+        out_dir=min_out,
+    )
+    assert (min_out / "dashboard-tent-light.webp").is_file()
+
+    # 4. CLI --fixtures multi-fixture routing + last-flag-wins precedence with --fixture.
+    dispatched: list[tuple[str, Path | None, Path | None]] = []
+
+    def _fake_single_fixture(
+        *,
+        preset: cs.FixturePreset,
+        out_dir: Path | None,
+        responsive_dir: Path | None,
+        **_kw: object,
+    ) -> None:
+        dispatched.append((preset.name, out_dir, responsive_dir))
+
+    monkeypatch.setattr(cs, "_run_single_fixture_process", _fake_single_fixture)
+    resp_root = tmp_path / "debug_sweep"
+    assert (
+        cs.main(
+            [
+                "--responsive-only",
+                "--responsive-dir",
+                str(resp_root),
+                "--fixtures",
+                "minimal,degraded",
+                "--views",
+                "tent",
+                "--breakpoints",
+                "360",
+            ]
+        )
+        == 0
+    )
+    assert dispatched == [
+        ("minimal", None, resp_root.resolve() / "minimal"),
+        ("degraded", None, resp_root.resolve() / "degraded"),
+    ]
+
+    # Last flag wins: --fixtures ... followed by --fixture basic selects ONLY basic directly in resp_root.
+    dispatched.clear()
+    assert (
+        cs.main(
+            [
+                "--responsive-only",
+                "--responsive-dir",
+                str(resp_root),
+                "--fixtures",
+                "minimal,basic,degraded,full",
+                "--fixture",
+                "basic",
+            ]
+        )
+        == 0
+    )
+    assert dispatched == [("basic", None, resp_root.resolve())]
+
+    # --optimize-only supports --responsive-dir alongside --out-dir.
+    opt_targets: list[Path | None] = []
+    monkeypatch.setattr(cs, "_optimize_screenshots", lambda d=None: opt_targets.append(d))
+    assert (
+        cs.main(
+            [
+                "--optimize-only",
+                "--out-dir",
+                str(tmp_path / "o1"),
+                "--responsive-dir",
+                str(tmp_path / "r1"),
+            ]
+        )
+        == 0
+    )
+    assert opt_targets == [(tmp_path / "o1").resolve(), (tmp_path / "r1").resolve()]

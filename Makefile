@@ -28,7 +28,7 @@ endif
 	lint hygiene format mypy test frontend-build js-check test-browser docs-lint \
 	svg-gen svg-check brand-assets brand-assets-check \
 	ws-types ws-types-check export-schema export-schema-check i18n-sync i18n-check \
-	simulate screenshots
+	simulate screenshots screenshots-debug
 
 help:
 	@echo "KrautControl developer targets:"
@@ -64,6 +64,7 @@ help:
 	@echo "  make i18n-check           Verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing"
 	@echo "  make simulate             Run the standalone 24h coupled climate simulator (SIMULATE_ARGS optional)"
 	@echo "  make screenshots          Regenerate README screenshots using .venv-screenshots (SCREENSHOT_ARGS optional)"
+	@echo "  make screenshots-debug    Capture responsive & graded debug fixture screenshots into tmp/screenshots-debug/ (SCREENSHOT_ARGS optional)"
 
 # Format before codegen/bundling so Biome import sorting never invalidates the built bundle.
 sync: format ws-types export-schema i18n-sync svg-gen frontend-build
@@ -229,3 +230,6 @@ simulate:
 
 screenshots:
 	$(SCREENSHOT_PYTHON) -m tools.capture_screenshots $(SCREENSHOT_ARGS)
+
+screenshots-debug:
+	$(SCREENSHOT_PYTHON) -m tools.capture_screenshots --responsive-only --responsive-dir tmp/screenshots-debug --fixtures minimal,basic,degraded,full $(SCREENSHOT_ARGS)
