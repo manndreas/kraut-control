@@ -1,8 +1,21 @@
+import { existsSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
 import type { BrowserCommand } from "vitest/node";
 
 type ReducedMotionMode = "reduce" | "no-preference" | null;
+
+const VISUAL_REGRESSION_TEST = "frontend/tests/browser/visual_regression.browser.test.ts";
+const VISUAL_BASELINES_DIR = resolve(
+  import.meta.dirname,
+  "frontend/tests/browser/__screenshots__/visual_regression.browser.test.ts",
+);
+const updatingSnapshots = process.argv.includes("--update") || process.argv.includes("-u");
+const hasPlatformVisualBaselines =
+  existsSync(VISUAL_BASELINES_DIR) &&
+  readdirSync(VISUAL_BASELINES_DIR).some((file) => file.endsWith(`-${process.platform}.png`));
 
 function isReducedMotionMode(value: unknown): value is ReducedMotionMode {
   return value === "reduce" || value === "no-preference" || value === null;
@@ -35,12 +48,20 @@ export default defineConfig({
   test: {
     testTimeout: 15000,
     include: ["frontend/tests/browser/**/*.browser.test.ts"],
+    // Run visual regression snapshots whenever updating or matching platform baselines are present;
+    // skips cleanly on macOS and before canonical Linux baselines are committed.
+    exclude: updatingSnapshots || hasPlatformVisualBaselines ? [] : [VISUAL_REGRESSION_TEST],
     browser: {
       enabled: true,
       headless: true,
-      // CI does not upload failure screenshots and local `__screenshots__/` is untracked.
+      // Disable generic failure screenshots on DOM assertion failures; `toMatchScreenshot()`
+      // still writes actual/diff PNG artifacts under `.vitest/attachments/` on mismatch.
       screenshotFailures: false,
-      provider: playwright(),
+      provider: playwright({
+        contextOptions: {
+          timezoneId: "UTC",
+        },
+      }),
       commands: {
         setReducedMotion,
       },
