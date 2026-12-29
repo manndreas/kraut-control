@@ -22,12 +22,17 @@ for aroma chemistry, volatile preservation, and sensory evaluation).
 ## Starting Post-Harvest Drying
 
 During Early and Late Flower, the optional **Harvest Readiness Assistant** on
-the **Run & Maintenance** card tracks your reference harvest window, logs
-structured trichome checks (`Clear / Cloudy / Amber`), verifies whether your
-coupled Lung Room sits inside the `60/60` drying-readiness band
-(`16.0–20.5 °C`, `50–62% RH`), and can surface a one-shot pre-lights-on
-advisory slot (`harvest_slot_open`) — without ever touching lights or
-auto-switching phases.
+the **Run & Maintenance** card tracks your reference harvest window
+(`56–70` flower days for photoperiod, `65–85` run days for autoflower, or `±5 d`
+around a custom target day in `21–240`), logs structured trichome checks
+(`Clear / Cloudy / Amber`, summing to `100%` — classifying **Immature** at
+`≥ 40%` clear or `< 60%` cloudy + amber, **Approaching peak**, **Peak harvest
+window** at `≥ 80%` cloudy + amber with `≤ 20%` clear, and **Heavy amber** at
+`> 40%` amber), verifies whether your coupled Lung Room sits inside the `60/60`
+drying-readiness band (`16.0–20.5 °C`, `50–62% RH`), and can surface a one-shot
+`2 h` pre-lights-on advisory slot (`harvest_slot_open`) when **End of dark
+period** and **Mark harvest-ready** are enabled — without ever touching lights
+or auto-switching phases.
 
 When you are ready to harvest, enter post-harvest drying in two ways:
 
@@ -36,30 +41,39 @@ When you are ready to harvest, enter post-harvest drying in two ways:
    **Grow Journal** subview and confirm the inline prompt.
 2. **Automation / action:** Call `kraut_control.finish_run` (or switch the
    **Growth phase** selector to **Drying (60/60)** if you do not want to
-   archive a run summary).
+   archive a run summary yet).
 
 Using **Finish run** archives your cultivation run's total days, flowering
 days, phase timeline, `kWh`, estimated cost, and stability score into
-`run_history`. When drying completes and you later click **Finish drying
-(Curing)** or **Start new run**, KrautControl enriches that same archived run
-with your `drying_days` and `drying_energy_kwh` instead of overwriting the
-cultivation metrics.
+`run_history` (and automatically resets **Operating mode** from **Manual** back
+to **Autopilot** so flower manual setpoints never carry into fresh-harvest
+`60/60` drying). When drying completes and you later click **Finish drying
+(Curing)** (with optional **Dry yield (g)** in the inline confirmation bar,
+parking the growbox in **Curing / Standby** with **Standby** mode) or **New
+run**, KrautControl enriches that same archived run with your `drying_days`,
+`drying_energy_kwh`, optional `dry_yield_grams`, notes, and post-harvest
+journal entries instead of overwriting the cultivation metrics.
 
 ### Automatic `60/60` Drying Protections
 
 1. **Hard Light Lockout (`0/24`):**
-   Grow lights are locked off across all operating and genetics modes
-   (`Autopilot`, `Manual`, `Photoperiod`, and `Autoflower`) so light cannot
+   Grow lights are locked off (`lock_light_off`) across all active control and
+   genetics modes (`Autopilot`, `Manual`, `Photoperiod`, and `Autoflower` —
+   including custom phase recipes based on **Drying**) so light cannot
    photochemically degrade `Δ⁹-THC` into `CBN` or strip volatile terpenes
    (Zamengo et al., 2019). Need to inspect trichomes or stems? Press
-   **Inspection light (10 min)** for a bounded `15%` low-intensity window that
-   shuts off automatically.
+   **Inspection light (10 min)** for a bounded `15%` low-intensity window
+   (clamped to `min_dim_percent`–`max_light_intensity_pct`, unavailable in
+   read-only **Advisor** mode or during active `P0` emergencies) that shuts off
+   automatically.
 2. **Anti-Case-Hardening Circulation Lock:**
    During Veg and Flower, KrautControl boosts canopy fans on humidity, heat, or
    stratification spikes and supports optional breeze variation. In **Drying**,
    all circulation boosts and breeze variation are **strictly disabled** and
    airflow is capped at a gentle indirect ceiling (`25%`, further bounded by
-   **Maximum circulation speed** and **Quiet hours**). If `P1` mold risk
+   **Maximum circulation speed** and **Quiet hours** — and also capped at
+   `min(min_circulation_pct, 25%)` during **Maintenance pause (30 min)** so
+   tending never raises airflow above the drying limit). If `P1` mold risk
    triggers during drying, KrautControl bypasses quiet hours and enforces at
    least the `20%` anti-stagnation floor without exceeding the `25%` drying
    cap — preventing rapid outer-bract **case hardening** that halts enzymatic
@@ -88,11 +102,13 @@ cultivation metrics.
    without active humidification, dehumidification, or elevated passive drying
    exhaust (`desired_exhaust > min_exhaust + 10%` or `pi_integral > 2.0` while
    drying) — pausing accumulation for up to `15 min` (`900 s`, decaying linearly
-   at `1×` on calm ticks) during brief interventions before resetting, while
-   `> 64% RH` triggers an immediate reset — the **Drying equilibrium reached**
-   binary sensor (`drying_equilibrium_ready`) turns `on`. This signals that
-   flowers are ready for final dry-trim and jarring into sealed containers
-   targeting `58–62% RH`.
+   at `1×` on calm ticks) during brief interventions before resetting, pausing
+   without reset during calm `< 55% RH` / `62–64% RH` drift or temporary sensor
+   outages, while `> 64% RH` triggers an immediate reset — the **Drying
+   equilibrium reached** binary sensor (`drying_equilibrium_ready`) turns `on`
+   and fires the `kraut_control.drying_equilibrium_ready` automation trigger.
+   This signals that flowers are ready for final dry-trim and jarring into
+   sealed containers targeting `58–62% RH`.
 
 ---
 
@@ -129,22 +145,43 @@ and add a **Curing container** subentry per container:
   moisture by several percentage points. If RH climbs above `68–70% RH`, spread
   flowers back out on a tray for `2–6 h` before re-jarring rather than relying
   on burping or humidity packs.
-- **Dedicated container device & entities:** Creates a child device with live
-  **Humidity** (`%`), optional **Temperature** (`°C`, `container_temp_sensor`),
-  and **Burp needed** (`binary_sensor`). See
+- **Dedicated container subentry & entities:** Each **Curing container**
+  subentry configures **Container/cultivar name** (`container_name`, default
+  `Jar 1`), required **Container humidity sensor**
+  (`container_humidity_sensor`), optional **Container temperature sensor**
+  (`container_temp_sensor`), and **Burp alert humidity threshold**
+  (`burp_alert_rh_pct`, `55.0–75.0%` in `0.5%` steps, default `64.0%`). It
+  creates a child device with live **Humidity** (`%`), optional **Temperature**
+  (`°C`), and **Burp needed** (`binary_sensor`). See
   [Controls & Entities → Curing Container Entities](./CONTROLS.md#curing-container-entities-curing_container-subentry-device).
-- **`P1` burp alerts & `P3` over-dry stall hints:** Whenever container humidity
-  reaches or exceeds your configurable **Burp alert threshold** (`55.0–75.0%`,
-  default `64.0% RH`), **Burp needed** turns `on` (`P1`) and fires the
-  `kraut_control.curing_burp_needed` automation trigger so you can vent
-  moisture before mold or ammonia notes develop. If container humidity drops
-  below **`55.0% RH`** (`a_w < 0.55`), KrautControl emits a `P3`
-  `curing_jar_too_dry` hint so you stop burping before enzymatic curing stalls.
-- **Curing phase climate behavior:** In **Autopilot** and **Advisor** modes,
-  **Curing** runs passive standby monitoring (with grow lights locked off). If
-  you want active tent or Lung-Room climate conditioning for a dedicated curing
-  cabinet (`17.0–21.0 °C`), switch **Operating mode** to **Manual** — grow
-  lights remain locked off.
+- **Container RH bands, `P1` burp alerts & `P3` over-dry stall warnings:**
+  KrautControl classifies each live container reading into five bands (or
+  **Unavailable** when offline or stale `> 2 h`, which keeps **Burp needed**
+  inactive):
+  - **Burp needed** (`≥ burp_alert_rh_pct`, default `≥ 64.0% RH`): **Burp
+    needed** turns `on` (`P1` `curing_burp_needed`) and fires the
+    `kraut_control.curing_burp_needed` automation trigger so you can vent
+    moisture before mold or ammonia notes develop.
+  - **Elevated** (`> 62.0%` up to `< burp_alert_rh_pct`, default
+    `62.1–63.9% RH`): slightly moist; monitor closely.
+  - **Optimal** (`58.0–62.0% RH`): golden curing sweet spot (always evaluated
+    against `58–62% RH` on container gauges even if **Manual** mode overrides
+    tent humidity).
+  - **Slightly dry** (`55.0–57.9% RH`): inside `ASTM D8197-22`, approaching the
+    lower stall margin.
+  - **Too dry** (`< 55.0% RH`, `a_w < 0.55`): emits a `P3` `curing_jar_too_dry`
+    event and shows a stall hint on the card so you stop burping before
+    enzymatic curing stalls.
+- **Curing phase climate behavior:** In **Autopilot**, **Advisor**, and
+  **Standby** modes, **Curing / Standby** runs passive standby monitoring
+  (actuators released, `0/24` with `lock_light_off`; `P0` leak cutoffs and
+  container monitoring remain active). If you want active tent or Lung-Room
+  climate conditioning for a dedicated curing cabinet, switch **Operating
+  mode** to **Manual** — unset manual targets auto-seed to `19.0 °C` /
+  `60% RH` (`temp_rh`) from the built-in `17.0–21.0 °C` / `58–62% RH`
+  (`64% RH` hard ceiling) Curing profile, while grow lights stay locked off
+  (`lock_light_off`), circulation remains capped at `≤ 25%`, and minimum odor
+  exhaust drops to `0%`.
 
 ### Long-Term Storage & Cold Condensation Warning
 
@@ -181,10 +218,16 @@ drying tents without a grow light):
   reached.
 - **Curing container gauges:** Shows curing day/week context when active (with
   an admin-only **Add curing container** shortcut when no jars are configured
-  yet), top-first **Burp needed** alerts, shared-scale `58–62% RH` sweet-spot
-  gauges with `< 55%` stall and burp-threshold markers, clickable humidity and
-  temperature probes (including offline state), last-burped timestamps, and an
-  inline **Log burp** container picker writing straight into the Grow Journal.
+  yet during Drying or Curing), **Burp needed** alerts (per-jar pills plus a
+  top-first alert banner on standalone cards), shared-scale (`45–75%` default,
+  auto-expanding) `58–62% RH` sweet-spot gauges with `< 55%` stall and
+  burp-threshold markers, clickable humidity and temperature probes (including
+  offline state), persisted last-burped timestamps, and an inline **Log burp**
+  container picker (`Escape` cancels; defaults to due jars or skips **Too dry**
+  / offline jars and warns before logging a `< 55% RH` container) writing via
+  `kraut_control.add_journal_entry` with `curing_container_ids` so last-burped
+  timestamps survive container renames and run rollovers (and recompute
+  automatically if a burp entry is edited or deleted).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="./images/screenshots/dashboard-drying-dark.webp"><source media="(prefers-color-scheme: light)" srcset="./images/screenshots/dashboard-drying-light.webp"><img alt="KrautControl Drying 60/60 and Curing Jars dashboard" src="./images/screenshots/dashboard-drying-dark.webp"></picture>
 

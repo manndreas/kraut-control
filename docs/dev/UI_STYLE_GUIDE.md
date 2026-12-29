@@ -96,11 +96,12 @@ Reuse existing cross-card building blocks before creating card-local equivalents
 | Primitive | Source | Purpose |
 | --- | --- | --- |
 | `<kc-tooltip>` | [components/tooltip.ts](../../frontend/src/components/tooltip.ts) | Shadow-DOM-local accessible plain & rich (`slot="content"`) tooltip with viewport clamping, flip, and hover bridge |
-| `<kc-priority-badge>` | [components/priority_badge.ts](../../frontend/src/components/priority_badge.ts) | Self-explanatory `P0`–`P4` priority pill (`.kc-prio`, `.kc-prio-dot`) with 5-tier stack popover and Field Guide Ch. 10 link |
+| `<kc-priority-badge>` | [components/priority_badge.ts](../../frontend/src/components/priority_badge.ts) | Self-explanatory `P0`–`P4` priority pill (`.kc-prio`, `.kc-prio-dot`) with 5-tier stack popover and Field Guide Ch. 15 link |
 | `renderBulletGauge()` | [components/bullet_gauge.ts](../../frontend/src/components/bullet_gauge.ts) | Clamped target-band bullet gauge (`<div>` or clickable `<button>`) built on `KC_BULLET_GAUGE_STYLES` |
 | `renderHorizontalAxis()` | [components/x_axis.ts](../../frontend/src/components/x_axis.ts) | Pixel-aligned tick marks and crisp HTML axis labels built on `KC_X_AXIS_STYLES` |
 | `renderStatusContextChips()` | [components/status_chips.ts](../../frontend/src/components/status_chips.ts) | Shared conflict, user-limited, action-hint, timer, and paused-devices chips (`KC_STATUS_CHIPS_STYLES`) |
 | `renderMediaLightbox()` | [components/media_lightbox.ts](../../frontend/src/components/media_lightbox.ts) | Top-layer native `<dialog>` lightbox (`KC_MEDIA_LIGHTBOX_STYLES`, `trapDialogFocus()`) for Camera & Journal |
+| `renderTrichomeBar()` | [shared/trichome.ts](../../frontend/src/shared/trichome.ts) | Shared 3-segment clear/cloudy/amber trichome maturity proportion bar (`KC_TRICHOME_STYLES`) for Run & Journal |
 | Card chrome & helpers | [cards/shared.ts](../../frontend/src/cards/shared.ts) | `renderCardHeader()`, `renderDismissibleAlert()`, `renderCardErrorBox()`, `renderCardEmptyState()`, `resolveCardLang()`, `tCard()`, `resolveCardLabels()`, `buildStandardWsParams()`, `dispatchMoreInfo()`, `navigateToLovelacePath()`, `callHaService()`, `focusAfterUpdate()`, `focusFirstAvailable()`, `handleRovingTabKeydown()`, `quantizePowerState()` |
 | `WidgetDataController` | [controllers/widget_data.ts](../../frontend/src/controllers/widget_data.ts) | Push-first `subscribeMessage` + `callWS` fallback, static `labels` hydration, `server_now_utc` skew offset, reconnect recovery, boundary refresh, and config resets |
 | `IntervalController` | [controllers/interval.ts](../../frontend/src/controllers/interval.ts) | Unref'd, disconnect-safe interval timer with `pauseWhenHidden` and `onVisible` tab-resume sync |
@@ -188,10 +189,10 @@ and menus above neighboring cards in Home Assistant's Sections grid.
 ## 3. Color, Contrast & Theming (Light & Dark Mode)
 
 Every card MUST be verified mathematically and visually in **both** Home
-Assistant Light Mode (`#ffffff` card, `#f0f0f0` subtle, `#212121` primary text,
-`#727272` secondary text, `#ffa600` warning, `#db4437` error) and Dark Mode
-(`#1c1c1c` card, `#282828` subtle, `#e1e1e1` primary text, `#9b9b9b` secondary
-text).
+Assistant Light Mode (`#ffffff` card, `#f0f0f0` / HA Core `#e5e5e5` subtle,
+`#212121` primary text, `#727272` secondary text, `#ffa600` warning, `#db4437`
+error) and Dark Mode (`#1c1c1c` card, `#282828` subtle, `#e1e1e1` primary text,
+`#9b9b9b` secondary text).
 
 ### Contrast Rules (WCAG 2.1 AA)
 
@@ -226,9 +227,10 @@ text).
   `--secondary-text-color` over `--kc-surface-subtle`:**
   - Avoid container `opacity < 1` on idle cards/rows containing readable text
     (desaturate only surface, border, or icon chrome instead).
-  - Raw `--secondary-text-color` over `--kc-surface-subtle` (`#f0f0f0`) sits at
-    only **4.22:1** in Light mode (`< 4.5:1`). Use `var(--kc-text-muted)`
-    (`70%` secondary / `30%` primary, `>= 6.0:1` in both themes) on subtle or
+  - Raw `--secondary-text-color` over `--kc-surface-subtle` sits at only
+    **4.22:1** on `#f0f0f0` and **3.82:1** on HA Core `#e5e5e5` (`< 4.5:1`).
+    Use `var(--kc-text-muted)` (`70%` secondary / `30%` primary, `>= 5.4:1` on
+    HA Core `#e5e5e5` and `>= 6.0:1` on `#f0f0f0`/`#282828`) on subtle or
     recessed surfaces (`--kc-surface-subtle`, `--kc-surface-recessed`) and
     hover-tinted rows.
 - **Calm surface & action hierarchy:** Reserve `.kc-btn-tonal` for primary
@@ -414,7 +416,7 @@ lowest urgency:
   render with zero horizontal overflow
   (`haCard.scrollWidth <= haCard.clientWidth + 1`) across `360px` mobile,
   narrow 1-column desktop/tablet (`372px`, `412px`, `440px`, `480px`),
-  split-layout edges (`820px`/`840px`/`880px`), and `1280px` desktop, enforced
+  split-layout edges (`740px`/`820px`/`840px`), and `1280px` desktop, enforced
   in real Chromium under [frontend/tests/browser/](../../frontend/tests/browser/).
 - **Container queries (`@container`) & real HA column widths:** Prefer
   `@container` over `@media` viewport queries. In Home Assistant's 3-column
@@ -650,7 +652,7 @@ lowest urgency:
   (`{ pauseWhenHidden: true, onVisible }`) instead of manual `visibilitychange`
   listeners, stop countdown intervals once no future timers remain, and refresh
   `_nowMs` on `connectedCallback()`.
-- **Complete fallback watch keys & language resolution:** Keep `_watchKey()`
+- **Complete fallback watch keys & language resolution:** Keep `getWatchKey()`
   entity sets complete so `callWS`-fallback mode never misses state transitions,
   quantizing noisy power/sensor readings (`quantizePowerState()`,
   `quantizeSensorState()`) to prevent jitter refetches. Resolve UI language via
@@ -700,15 +702,15 @@ Verify every new or redesigned card against this checklist before merging:
    card chrome helpers (`cards/shared.ts`), optical pill padding, polymorphic
    `<button>`/`<div>` resets, and MDI `<ha-icon>` only (zero emojis).
 2. **Light & Dark WCAG 2.1 AA contrast:** Verified mathematically and visually
-   in Light (`#fff`/`#f0f0f0`) and Dark (`#1c1c1c`/`#282828`) (`>= 4.5:1` text,
-   `>= 3.0:1` icons/borders/switches — using `--kc-primary-text`,
-   `--kc-primary-icon`, `--kc-warn-accent`, `--kc-info-accent`, and
-   `--kc-text-muted` instead of raw `#03a9f4`/`#ffa600`/`#bdbdbd` or raw
-   `--secondary-text-color` on subtle surfaces); markers over colored tracks
-   have contrasting halos; `forced-colors` fallbacks exist for `box-shadow`
-   focus rings.
+   in Light (`#fff`/`#f0f0f0`/`#e5e5e5`) and Dark (`#1c1c1c`/`#282828`)
+   (`>= 4.5:1` text, `>= 3.0:1` icons/borders/switches — using
+   `--kc-primary-text`, `--kc-primary-icon`, `--kc-warn-accent`,
+   `--kc-info-accent`, and `--kc-text-muted` instead of raw
+   `#03a9f4`/`#ffa600`/`#bdbdbd` or raw `--secondary-text-color` on subtle
+   surfaces); markers over colored tracks have contrasting halos;
+   `forced-colors` fallbacks exist for `box-shadow` focus rings.
 3. **Responsive layout, baselines & RTL:** Zero horizontal overflow at `360px`,
-   `372–480px`, `820–880px`, and `1280px`; 2-layer baseline alignment; logical
+   `372–480px`, `740–840px`, and `1280px`; 2-layer baseline alignment; logical
    CSS properties, `:dir(rtl)` mirroring, and `dir="ltr"` on time plots and
    numeric inputs verified.
 4. **Top-first urgency & zero duplication:** Active `P0`/`P1` alerts, faults,

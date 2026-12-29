@@ -63,9 +63,12 @@ those rules is:
 
 ### Environment Setup
 
-The integration targets **Python `>= 3.14.2`**, **Home Assistant `>= 2026.12.3`**
-(pinned in `pyproject.toml` / `uv.lock`), and **Node.js `26`** (CI toolchain).
-Install the local Python and frontend toolchains once from the repository root:
+The integration targets **Python `>= 3.14.2`** (`3.14` in CI), **Home Assistant
+`>= 2026.12.3`** (dev test pin `homeassistant==2026.12.3` in `pyproject.toml` /
+`uv.lock`), and **Node.js `>= 22.18.0`** (`package.json` `engines.node`,
+required for native TypeScript type-stripping in Node scripts; CI runs
+**Node.js `26`**). Install the local Python and frontend toolchains once from
+the repository root:
 
 ```bash
 uv sync --frozen --group dev && npm ci
@@ -78,87 +81,144 @@ The root [Makefile](../../Makefile) wraps the full CI mirror and standalone
 helper scripts (run `make help` for the complete list):
 
 ```bash
-make sync            # regenerate all derived artifacts (ws-types, export-schema, i18n, svgs, bundle) and auto-format
-make check           # parallel local CI mirror (lint/hygiene/mypy/schema/i18n/simulate || js-check/docs-lint, then test)
-make check-ai        # compact low-noise make check (QUIET=1) for AI agents
-make check-changed   # run only checks affected by branch and working-tree changes
-make check-full      # make check plus real-Chromium Vitest Browser Mode tests
-make pre-push        # fast 2-3s sanity gate before pushing (install hook with `make install-hooks`)
-make ship            # validate, push, open PR, and arm GitHub auto-merge (tools/ship_pr.py)
-make deploy-check    # read-only dry run comparing local files against HA (tools/deploy_ha.py)
-make deploy          # install/update local integration on HA and restart Core (DEPLOY_ARGS optional)
-make deploy-official # restore latest official GitHub Release on HA and restart Core
-make lint            # run ruff format --check and ruff check across custom_components, tests, and tools
-make hygiene         # verify CodeQL workflow presence, 40-char workflow SHA pins, and tracked executable bits
-make format          # auto-format Python (Ruff) and TypeScript (Biome) files
-make mypy            # run strict mypy type checking across custom_components, tests, and tools
-make test            # run pytest in parallel with >= 98% statement and branch coverage gate
-make frontend-build  # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
-make js-check        # verify ws_types sync, Biome lint/format, tsc --noEmit, build:check, parallel node --check, svg-check, and Vitest V8 coverage
-make docs-lint       # run pinned local markdownlint-cli2 on all tracked Markdown files
-make test-browser    # run real-Chromium Vitest Browser Mode Lit component tests
-make ws-types        # regenerate frontend/src/generated/ws_types.ts from custom_components/kraut_control/frontend/schemas/ (`ws-types-check` to verify)
-make export-schema   # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py (`export-schema-check` to verify)
-make i18n-sync       # sync translations/en.json & frontend/src/generated/i18n/*.ts from strings.json/locale/*.json and validate parity
-make i18n-check      # verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing
-make svg-gen         # regenerate docs/images/guide/*.svg and README architecture SVGs from frontend/src/cards/field_guide/svgs.ts (`svg-check` to verify)
-make brand-assets    # regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs (tools/generate_brand_assets.py)
-make simulate        # run the standalone 24h coupled Growbox + Lung-Room physics simulator
-make screenshots     # regenerate README light/dark screenshots using .venv-screenshots
+make sync               # auto-format first (format), then regenerate derived artifacts (ws-types, export-schema, i18n-sync, svg-gen, frontend-build)
+make check              # parallel local CI mirror (lint/hygiene/mypy/export-schema-check/i18n-check/simulate || js-check/docs-lint, then test)
+make check-ai           # compact low-noise make check (QUIET=1) for AI agents
+make check-changed      # run only checks affected by branch and working-tree changes (CHECK_CHANGED_ARGS optional)
+make check-full         # make check plus real-Chromium Vitest Browser Mode tests
+make pre-push           # fast 2-3s sanity gate (lint, hygiene, export-schema, i18n, ws-types, SVGs, Biome, bundle)
+make install-hooks      # install managed .git/hooks/pre-push running make pre-push (FORCE=1 replaces a custom hook)
+make ship               # validate, push, open PR, and arm GitHub auto-merge (tools/ship_pr.py; SHIP_ARGS optional)
+make deploy-check       # read-only dry run comparing local files against HA (tools/deploy_ha.py; DEPLOY_ARGS optional)
+make deploy             # install/update local integration on HA and restart Core (DEPLOY_ARGS optional)
+make deploy-official    # restore latest official GitHub Release on HA and restart Core (DEPLOY_ARGS optional)
+make lint               # run ruff format --check and ruff check across custom_components, tests, tools, and the tracked demo fixture
+make hygiene            # verify CodeQL workflow presence, 40-char workflow/action SHA pins, and tracked executable bits
+make format             # auto-format Python (Ruff) and TypeScript/JS (Biome) files
+make mypy               # run strict mypy type checking across custom_components, tests, and tools
+make test               # run pytest in parallel with >= 98% statement and branch coverage gate
+make frontend-build     # compile frontend/src/ (TypeScript + Lit) into code-split ESM chunks via esbuild
+make js-check           # verify ws-types-check, svg-check, Biome, tsc --noEmit, build:check, parallel node --check, and Vitest V8 coverage
+make docs-lint          # run pinned local markdownlint-cli2 on all tracked Markdown files
+make test-browser       # run real-Chromium Vitest Browser Mode Lit component tests
+make ws-types           # regenerate frontend/src/generated/ws_types.ts from custom_components/kraut_control/frontend/schemas/ (`ws-types-check` to verify)
+make export-schema      # regenerate docs/schemas/grow-report.v1.schema.json from runs/export_schema.py (`export-schema-check` to verify)
+make i18n-sync          # sync translations/en.json & frontend/src/generated/i18n/*.ts from strings.json/locale/*.json and validate parity
+make i18n-check         # verify translations, Hassfest rules, locale parity, and generated/i18n/*.ts without writing
+make svg-gen            # regenerate docs/images/guide/*.svg and README architecture SVGs from frontend/src/cards/field_guide/ (`svg-check` to verify)
+make brand-assets       # regenerate brand SVGs (docs/images/brand/) and banner/HA brand PNGs (BRAND_ASSETS_ARGS optional)
+make brand-assets-check # verify generated brand SVGs and PNGs without writing (standalone; requires rsvg-convert + macOS font metrics)
+make simulate           # run the standalone 24h coupled Growbox + Lung-Room physics simulator (SIMULATE_ARGS optional)
+make screenshots        # regenerate README light/dark screenshots using SCREENSHOT_PYTHON (SCREENSHOT_ARGS optional)
 ```
 
-- **Frontend Toolchain & CI ([.github/workflows/ci.yml](../../.github/workflows/ci.yml), `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `frontend/build.mjs`):**
-  Install once with `npm ci`. Run `npm run format:check` (Biome),
-  `npm run typecheck` (`tsc --noEmit`), `npm run build` (`esbuild` code-splitting),
-  `npm run test:cov` (Vitest + `happy-dom` + V8 coverage gate), and
-  `npm run test:browser` (real-Chromium Vitest Browser Mode via Playwright).
-  GitHub Actions runs path-filtered jobs (`changes`, `hassfest`, `marketplace`,
-  `ruff`, `frontend-js`, `frontend-browser`, and `pytest`) behind a single
-  required `CI Gate` check — verifying repo hygiene, Hassfest/Marketplace
-  rules, Ruff, strict `mypy`, `ws_types.ts` / `grow-report.v1.schema.json` /
-  `generated/i18n/*.ts` / SVG sync, Biome lint/format, `tsc`, byte-for-byte
-  bundle parity (`node frontend/build.mjs --check`), Vitest V8 + Chromium
-  browser suites, Markdown lint, a 24h `simulate_climate` smoke test, and the
-  `>= 98%` Python coverage gate (with a fast `test_field_guide.py` +
-  `test_strings.py` path for docs-only PRs).
+`make sync` runs `format` **before** codegen and bundling so Biome import
+sorting never invalidates the built bundle. Overridable Make variables include
+`VENV` (default `.venv`), `SCREENSHOT_PYTHON` (default
+`.venv-screenshots/bin/python`), `QUIET=1`, `FORCE=1` (for `install-hooks`),
+and the CLI passthroughs `CHECK_CHANGED_ARGS`, `SHIP_ARGS`, `DEPLOY_ARGS`,
+`BRAND_ASSETS_ARGS`, `SIMULATE_ARGS`, and `SCREENSHOT_ARGS`.
+
+- **Frontend Toolchain & CI ([.github/workflows/ci.yml](../../.github/workflows/ci.yml), [.github/workflows/codeql.yml](../../.github/workflows/codeql.yml), `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `vitest.browser.config.ts`, `frontend/build.mjs`):**
+  Install once with `npm ci`. Key `package.json` scripts include
+  `npm run format:check` (Biome), `npm run typecheck` (`tsc --noEmit`),
+  `npm run build` / `npm run build:check` (`esbuild` code-splitting and
+  byte-for-byte parity), `npm run check:js-syntax` (parallel `node --check`),
+  `npm run svg:gen` / `npm run svg:check` (handbook and README SVGs),
+  `npm run lint:md` (`markdownlint-cli2`), `npm run test:cov` (Vitest +
+  `happy-dom`), and `npm run test:browser` (real-Chromium Vitest Browser Mode
+  via Playwright).
+  - `biome.json` enforces the `recommended` preset with automatic import
+    sorting plus strict `"error"` rules (`noNonNullAssertion` — relaxed only in
+    `frontend/tests/` and four narrow client/controller overrides — alongside
+    `noExplicitAny`, `noTsIgnore`, `noFocusedTests`, `noSkippedTests`, `noVar`,
+    and unused-import/variable/parameter/private-member checks).
+  - `tsconfig.json` targets `ES2022` (`DOM`, `DOM.Iterable`) with `strict`,
+    `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`,
+    `noImplicitOverride`, `allowUnreachableCode: false`,
+    `allowUnusedLabels: false`, `erasableSyntaxOnly`, `verbatimModuleSyntax`,
+    `noUncheckedSideEffectImports`, `isolatedModules`, and
+    `useDefineForClassFields: false` (for Lit).
+  - `vitest.config.ts` enforces V8 coverage thresholds of `>= 98%` statements,
+    branches, functions, and lines (overall and per source directory glob) plus
+    `perFile` floors (`95%` statements/functions/lines, `90%` branches).
+  - GitHub Actions runs path-filtered jobs (`changes`, `hassfest`, `marketplace`
+    on public repositories, `ruff`, `frontend-js`, `frontend-browser`, and
+    `pytest`) behind a single required `CI Gate` (`ci-gate`) check — verifying
+    repo hygiene, Hassfest/Marketplace rules, Ruff, strict `mypy`, `ws_types.ts`
+    / `grow-report.v1.schema.json` / `generated/i18n/*.ts` / SVG sync, Biome
+    lint/format, `tsc`, byte-for-byte bundle parity, Vitest V8 + Chromium
+    browser suites, Markdown lint, a 24h `simulate_climate` smoke test, and the
+    `>= 98%` Python coverage gate (with a fast `test_field_guide.py` +
+    `test_strings.py` path for docs-only PRs). Separately,
+    `.github/workflows/codeql.yml` runs `security-extended` CodeQL analysis
+    across `python`, `javascript-typescript` (ignoring compiled
+    `custom_components/kraut_control/frontend/bundle` so `frontend/src/` is
+    scanned directly), and `actions` on pushes/PRs to `main` and a weekly
+    schedule (skipped on private forks).
 - **Change Classifier & Repo Hygiene ([tools/check_changed.py](../../tools/check_changed.py)):**
   Single source of truth for both `make check-changed` (selective local checks
-  for branch + working-tree diffs) and CI path filtering (`--github-output`,
-  including a non-blocking screenshot-staleness hint when UI/locale files
-  change without updating `docs/images/screenshots/`). Also implements
-  `make hygiene` (`--hygiene`).
+  for branch + working-tree diffs; pass `--base`, `--browser`, or `--quiet` via
+  `CHECK_CHANGED_ARGS`) and CI path filtering (`--github-output`, including a
+  non-blocking screenshot-staleness hint when UI/locale files change without
+  updating `docs/images/screenshots/`). Also implements `make hygiene`
+  (`--hygiene`, checking `.github/workflows/codeql.yml`, 40-char commit SHA pins
+  across `.github/workflows/` and `.github/actions/`, and `#!` shebangs on
+  tracked `100755` files).
 - **PR Shipping Helper ([tools/ship_pr.py](../../tools/ship_pr.py)):**
-  Drives `make ship` on topic branches (refuses `main`), supporting `--sync`,
-  `--full` (`make check-full`), `--skip-check`, `--commit MSG`, `--title` /
-  `--body`, `--no-auto-merge`, and `--dry-run`.
-- **Home Assistant Deploy CLI ([tools/deploy_ha.py](../../tools/deploy_ha.py)):**
-  Installs, updates, rolls back, or restores the latest official GitHub Release
-  on a Home Assistant instance using local gitignored `.env` credentials (copy
-  [`.env.example`](../../.env.example) to `.env`, or share a file via
-  `--env-file /path/to/.env`). Defaults to a read-only dry run (`make
+  Drives `make ship` on topic branches (refuses `main`, `master`, detached
+  `HEAD`, and active git merge/rebase/cherry-pick/revert/bisect operations),
+  supporting `--sync`, `--full` (`make check-full`), `--skip-check`,
+  `--commit MSG`, `--title` / `--body`, `--no-auto-merge`, and `--dry-run`
+  (pass flags through Make via `SHIP_ARGS`, for example
+  `make ship SHIP_ARGS="--sync --dry-run"`).
+- **Home Assistant Deploy CLI ([tools/deploy_ha.py](../../tools/deploy_ha.py), backed by [tools/_ha_deploy/](../../tools/_ha_deploy)):**
+  Installs, updates, rolls back, or restores an official GitHub Release on a
+  Home Assistant instance using local gitignored `.env` credentials (copy
+  [`.env.example`](../../.env.example) to `.env` with `chmod 600 .env`, or share
+  a file via `--env-file /path/to/.env`; symlinks and world-writable env files
+  are rejected, and `GITHUB_TOKEN` or `GH_TOKEN` increases GitHub API rate
+  limits for `--release`). Defaults to a read-only dry run (`make
   deploy-check`); supports OpenSSH piped `.tar.gz` atomic swaps and mounted
   local directories (`--transport local --config-dir ...`), pre-deploy backups
   in `tmp/ha-backups/` (`--rollback`), opt-in automation blueprint syncing
-  (`--blueprints`), offline packaging (`--offline`) and Git-tag fallback
-  (`--release --release-source git`), and HA API config check / restart / log
-  verification (`--restart`). Pass extra flags through Make via `DEPLOY_ARGS`
-  (for example `make deploy DEPLOY_ARGS="--build --blueprints --yes"`).
+  (`--blueprints`, reporting `SYNC BLUEPRINTS` when only blueprints differ),
+  offline packaging/validation (`--offline`, including `--offline --release`
+  for GitHub release archive checks or `--offline --release --release-source
+  git` for fully offline Git-tag packaging), and HA API config check / restart
+  / `/api/error_log` verification (`--restart`, falling back to HAOS `ha core
+  check`/`restart` over SSH when `HA_TOKEN` is unset; skip API with `--no-api`
+  or tune wait via `--timeout`). Pass extra flags through Make via `DEPLOY_ARGS`
+  on `deploy-check`, `deploy`, or `deploy-official` (for example
+  `make deploy DEPLOY_ARGS="--build --blueprints --yes"`).
 - **Climate Simulator ([tools/simulate_climate.py](../../tools/simulate_climate.py)):**
   Exercises the pure `engine/` closed-loop against coupled tent and lung-room
   thermodynamics without Home Assistant (`python -m tools.simulate_climate
-  --phase late_flower --hours 48`).
+  --phase late_flower --hours 48`, or
+  `make simulate SIMULATE_ARGS="--phase late_flower --hours 48"`).
 - **Handbook & Architecture SVG Generator ([tools/generate_guide_svgs.mjs](../../tools/generate_guide_svgs.mjs)):**
-  Renders the static handbook overview sheets in
-  [docs/images/guide/](../images/guide) (chapters `00–11`) from
-  `frontend/src/cards/field_guide/svgs.ts` as well as the light/dark README
-  architecture diagrams (`docs/images/how-it-works-{light,dark}.svg`). CI
-  verifies that all generated SVGs stay in sync.
+  Renders 17 static handbook diagrams in [docs/images/guide/](../images/guide)
+  covering chapters `00–15` (including the nutrient-deficiency and diagnostics
+  overview sheets) from `frontend/src/cards/field_guide/` (`svgs.ts`,
+  `fallbacks.ts`, `physics.ts`) as well as the 2 light/dark README architecture
+  diagrams (`docs/images/how-it-works-{light,dark}.svg`). CI verifies sync via
+  `npm run svg:check` / `make svg-check`.
+- **Brand Asset Generator ([tools/generate_brand_assets.py](../../tools/generate_brand_assets.py)):**
+  Renders editable brand SVGs in [docs/images/brand/](../images/brand), Retina
+  frameless banners (`docs/images/logo-banner*.png`), and Home Assistant local
+  brand icons (`custom_components/kraut_control/brand/`) via `make brand-assets`
+  and `make brand-assets-check` (pass flags such as `--scale 2` via
+  `BRAND_ASSETS_ARGS`). `make brand-assets-check` is intentionally standalone
+  (not wired into `make pre-push`, `make check`, or CI) because byte-identical
+  PNG verification requires external `rsvg-convert` (`librsvg`), Pillow, and
+  macOS `Avenir Next` / `Menlo` font metrics.
 - **Frontend Unit & Browser Tests ([frontend/tests/](../../frontend/tests)):**
   Modular, Biome-checked, `tsc`-typechecked Vitest + `happy-dom` suite with a
-  V8 coverage gate covering Field Guide physics calculators, SVG builders, real
-  Lit Shadow-DOM rendering, lazy card wrappers, WebSocket push subscriptions,
-  XSS auto-escaping, and Lovelace strategies (`npm run test:cov`), complemented
-  by real-Chromium layout/container-query/SVG tests under
+  V8 coverage gate (`>= 98%` + `perFile` floors) covering Field Guide physics
+  calculators, SVG builders, real Lit Shadow-DOM rendering, lazy card wrappers,
+  WebSocket push subscriptions, XSS auto-escaping, and Lovelace strategies
+  (`npm run test:cov`), complemented by real-Chromium layout, container-query,
+  SVG, and reduced-motion (`setReducedMotion`) tests under
   `frontend/tests/browser/` (`npm run test:browser`).
 
 ## Automated Demo & README Screenshots
@@ -166,13 +226,14 @@ make screenshots     # regenerate README light/dark screenshots using .venv-scre
 Because the default `dev` dependency group intentionally omits
 `home-assistant-frontend` and browser automation dependencies, README
 screenshots are generated from a real local Home Assistant instance in an
-isolated `.venv-screenshots` environment (or via `uv sync --group screenshots`)
-without Docker.
+isolated `.venv-screenshots` environment (or into `.venv` via
+`uv sync --group screenshots`, invoked with
+`SCREENSHOT_PYTHON=.venv/bin/python make screenshots`) without Docker.
 
 ### One-Time Setup
 
 ```bash
-python3 -m venv .venv-screenshots
+python3.14 -m venv .venv-screenshots
 .venv-screenshots/bin/pip install "homeassistant==2026.12.3" home-assistant-frontend pillow playwright time-machine
 .venv-screenshots/bin/playwright install chromium
 ```
@@ -183,7 +244,8 @@ Run the generator from the repository root (regenerates all 38 light/dark WebPs)
 
 ```bash
 make screenshots
-# or invoke directly with optional flags:
+# pass optional flags via Make or invoke directly:
+make screenshots SCREENSHOT_ARGS="--theme dark --only dashboard-tent"
 .venv-screenshots/bin/python -m tools.capture_screenshots
 ```
 
@@ -204,10 +266,13 @@ What the workflow does:
 1. Resets runtime state inside [tools/demo_config/](../../tools/demo_config),
    symlinks `custom_components/kraut_control` so the live repository code is
    loaded, and copies the offline `demo_ai_task` fixture.
-2. Starts Home Assistant locally on `127.0.0.1:18123` (anchored to a fixed
-   daytime timestamp via `time-machine` for deterministic charts and light-cycle
-   markers) using the template/input mock entities in
-   [tools/demo_config/configuration.yaml](../../tools/demo_config/configuration.yaml).
+2. Starts Home Assistant locally bound strictly to loopback
+   (`server_host: 127.0.0.1`, port `18123` — never LAN-exposed; enforced in both
+   [tools/demo_config/configuration.yaml](../../tools/demo_config/configuration.yaml)
+   and [tools/capture_screenshots.py](../../tools/capture_screenshots.py)),
+   anchored to a fixed daytime timestamp via `time-machine` for deterministic
+   charts and light-cycle markers using the template/input mock entities in
+   `configuration.yaml`.
 3. Completes onboarding and creates two demo growboxes (*Flower Tent 1* and
    *Drying Tent 60/60*), a *Lung Room* subentry, an *Irrigation Zone* subentry
    with reservoir sensors, and two *Curing container* subentries via the Home

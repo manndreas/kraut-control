@@ -112,7 +112,9 @@ prevents assigning the same actuator entity to conflicting roles:
 - Optionally link a **Tent humidifier** (`humidifier.*`, `switch.*`, `fan.*`),
   **Tent dehumidifier** (`humidifier.*`, `switch.*`, `fan.*`, `climate.*`),
   **Tent heater / heat mat** (`climate.*`, `switch.*`), or **Tent cooler / AC**
-  (`climate.*`, `switch.*`, `fan.*`).
+  (`climate.*`, `switch.*`, `fan.*`) — a single dual-mode `climate.*` heat pump
+  or split AC may be assigned to both **Tent heater / heat mat** and **Tent
+  cooler / AC**.
 - Choose the **Operating mode**:
   - **Autopilot (phase automation):** Immediately regulates connected hardware
     from active phase targets.
@@ -188,14 +190,18 @@ time:
      optionally pausing noisy room climate appliances, and holding shading
      covers still while `P1` mold safety always overrides.
    - **1-Click Room Sharing:** If another growbox already has a Lung Room
-     configured, KrautControl offers to share it in one click, arbitrates shared
-     room hardware across all tents in that room, and automatically syncs
-     sibling growboxes whenever the shared Lung Room is reconfigured.
+     configured, KrautControl offers to share it in one click (separate Lung
+     Rooms cannot reuse an existing room name or room actuators, and shared room
+     actuators still cannot collide with a tent's own actuators or irrigation
+     zones), arbitrates shared room hardware across all tents in that room, and
+     automatically syncs sibling growboxes whenever the shared Lung Room is
+     reconfigured or its live room limits change.
 2. **Add irrigation zone (`0..N` per growbox):**
    Starts with five core fields (**Zone name**, dedicated **Pump switch or
-   solenoid valve** `switch.*`/`valve.*`, **Substrate preset**, **Irrigation
-   mode**, and optional **Soil moisture sensor (VWC %)** — required for
-   *Soil-moisture Autopilot*) plus three collapsible sections:
+   solenoid valve** `switch.*`/`valve.*` — globally unique across all growboxes
+   for `P0` flood safety, **Substrate preset**, **Irrigation mode**, and
+   optional **Soil moisture sensor (VWC %)** — required for *Soil-moisture
+   Autopilot*) plus three collapsible sections:
    - **Schedule & flood watchdogs:** Schedule interval (default `24 h`), single
      pulse duration (default `20 s`), max-pulse runtime watchdog (default
      `60 s`), and reboot-persisted daily maximum runtime cap (default `180 s`).
@@ -223,9 +229,11 @@ time:
    sensor) group automatically. Use **Device wiring** when a single physical
    actuator spans *different* Home Assistant devices (for example an ESPHome fan
    or native humidifier plugged into a separate smart plug or third-party power
-   meter) to attach `mode_select`, `power_switch` (not permitted on `switch.*`
-   primary controls), `power_sensor`, or a custom display name. It is
-   internal-only and creates no extra Home Assistant device or entities.
+   meter) to attach at least one helper entity (`mode_select`, `power_switch` —
+   not permitted on `switch.*` primary controls — or `power_sensor`), plus an
+   optional custom display name (at most one entry per configured tent or
+   irrigation-zone actuator). It is internal-only and creates no extra Home
+   Assistant device or entities.
 
 ## Reconfiguring & Tuning Options
 
@@ -243,7 +251,8 @@ time:
   plus admin-editable scalar options) live in the **Settings** tab or on the
   Growbox / Lung Room device without reloading (only **Minimum LED dim level**
   and **Manual override hold duration** trigger a reload).
-- Select **Configure** (gear icon) on a growbox for four focused menus:
+- Select **Configure** (gear icon) on a growbox for four focused menus (saving
+  changes reloads the entry):
   - **Control, quiet hours, expert offsets & dashboard:** Core tuning
     (**Multi-sensor fusion strategy** defaulting to *Average across sensors*,
     **Autoflower daily light hours** shown on Autoflower tents only,

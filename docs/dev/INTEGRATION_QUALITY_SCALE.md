@@ -1,6 +1,6 @@
 # Home Assistant Integration Quality Scale
 
-Repository review date: **December 28, 2026** (`v0.14.0`).
+Repository review date: **December 29, 2026** (`v0.14.0`).
 
 This document records an internal assessment of **KrautControl** (`kraut_control`)
 against the official Home Assistant
@@ -67,7 +67,7 @@ Browser Mode tests, and `140+` Syrupy snapshots.
 | ✅ | `config-entry-unloading` | Cleanly unloads all 7 platforms, unregisters shared Lung-Room arbitration, and cancels timers/listeners. [`__init__.py`](../../custom_components/kraut_control/__init__.py) |
 | ✅ | `docs-configuration-parameters` | Options, subentries, and tuning entities documented in [`SETUP.md`](../SETUP.md) and [`CONTROLS.md`](../CONTROLS.md). |
 | ✅ | `docs-installation-parameters` | Setup wizard fields documented in [`SETUP.md`](../SETUP.md). |
-| ✅ | `entity-unavailable` | Missing sensor values propagate `None` (`unknown`) cleanly and surface `sensor_degraded` + Repairs after startup grace. [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`repairs/__init__.py`](../../custom_components/kraut_control/repairs/__init__.py) |
+| ✅ | `entity-unavailable` | Entities inherit `CoordinatorEntity` availability (`unavailable` on coordinator update failure or detached subentries), while missing source sensor values propagate `None` (`unknown`) cleanly and surface `sensor_degraded` + Repairs after startup grace. [`entity.py`](../../custom_components/kraut_control/entity.py), [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`repairs/__init__.py`](../../custom_components/kraut_control/repairs/__init__.py) |
 | ✅ | `integration-owner` | `@manndreas` declared in `codeowners` in [`manifest.json`](../../custom_components/kraut_control/manifest.json). |
 | ➖ | `log-when-unavailable` | No external network/serial transport; missing source entities create structured Repair issues rather than log spam. |
 | ✅ | `parallel-updates` | Every entity platform declares `PARALLEL_UPDATES = 0`. [`select.py`](../../custom_components/kraut_control/select.py), [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`climate.py`](../../custom_components/kraut_control/climate.py) |
@@ -96,8 +96,8 @@ Browser Mode tests, and `140+` Syrupy snapshots.
 | ✅ | `entity-disabled-by-default` | Expert psychrometric/wear diagnostics (`absolute_humidity`, `carbon_filter_wear_hours`) and rarely changed fine-tuning numbers (`manual_night_temp_drop`, `day_leaf_temp_offset`, `night_leaf_temp_offset`, `sunrise_ramp_duration`) are disabled by default, while automation diagnostic binary sensors (`actuator_at_capacity`, `action_hint_active`, `phase_plan_due`, `harvest_slot_open`) are enabled by default so triggers work out of the box. [`sensor.py`](../../custom_components/kraut_control/sensor.py), [`number.py`](../../custom_components/kraut_control/number.py), [`binary_sensor.py`](../../custom_components/kraut_control/binary_sensor.py) |
 | ✅ | `entity-translations` | Full English & German translations (`en`, `de`) across native HA UI strings, centralized runtime catalogs (`locale/` and `locale/field_guide/`), and generated per-card typed Lit catalogs (`frontend/src/generated/i18n/`), enforced in CI by `tools/sync_translations.py --check`. [`strings.json`](../../custom_components/kraut_control/strings.json), [`translations/`](../../custom_components/kraut_control/translations), [`locale/`](../../custom_components/kraut_control/locale) |
 | ✅ | `exception-translations` | Service exceptions use `translation_domain=DOMAIN` backed by the `exceptions` table in `strings.json`. [`services/`](../../custom_components/kraut_control/services), [`strings.json`](../../custom_components/kraut_control/strings.json) |
-| ✅ | `icon-translations` | Complete entity, state, and service icon mapping in [`icons.json`](../../custom_components/kraut_control/icons.json). |
-| ✅ | `reconfiguration-flow` | Full `reconfigure` steps implemented on both `ConfigFlow` and all 5 `ConfigSubentryFlow`s. |
+| ✅ | `icon-translations` | Complete entity, state, service, trigger, and condition icon mapping in [`icons.json`](../../custom_components/kraut_control/icons.json). |
+| ✅ | `reconfiguration-flow` | Full `reconfigure` steps implemented on both `ConfigFlow` and all 5 `ConfigSubentryFlow`s. [`config_flow.py`](../../custom_components/kraut_control/config_flow.py), [`flows/subentry.py`](../../custom_components/kraut_control/flows/subentry.py) |
 | ✅ | `repair-issues` | Interactive `RepairsFlow`s for renamed/missing entities, AC Infinity mode conflicts, and irrigation lockouts, plus auto-clearing warning notices (`is_fixable=False`) for empty appliance tanks and actuator power-loss faults. [`repairs/__init__.py`](../../custom_components/kraut_control/repairs/__init__.py), [`repairs/flows.py`](../../custom_components/kraut_control/repairs/flows.py), [`repairs/issues.py`](../../custom_components/kraut_control/repairs/issues.py) |
 | ✅ | `stale-devices` | Subentry removal cleans up child devices automatically via Home Assistant's subentry registry binding. |
 
@@ -107,6 +107,6 @@ Browser Mode tests, and `140+` Syrupy snapshots.
 
 | Status | Rule | Evidence |
 | --- | --- | --- |
-| ✅ | `async-dependency` | 100% non-blocking `asyncio` integration layer + pure CPU-instant `engine/` with zero blocking I/O. |
+| ✅ | `async-dependency` | 100% non-blocking `asyncio` integration layer + pure CPU-instant `engine/` with zero blocking event-loop I/O (runtime file, image, ZIP, and Recorder work offloaded via `async_add_executor_job`; release-ref and locale catalogs loaded once at import in [`docs_links.py`](../../custom_components/kraut_control/docs_links.py) and [`i18n.py`](../../custom_components/kraut_control/i18n.py); Ruff `ASYNC` rules enforced in [`pyproject.toml`](../../pyproject.toml)). |
 | ➖ | `inject-websession` | Integration makes zero outbound HTTP requests (`iot_class: "calculated"`). |
-| ✅ | `strict-typing` | Enforces `mypy --strict` across `custom_components/kraut_control`, `tests`, and `tools` ([`pyproject.toml`](../../pyproject.toml)) plus TypeScript `strict` (`tsc --noEmit`), Biome `noExplicitAny: "error"`, and generated Python↔TS WebSocket contracts (`frontend/schemas/` → `frontend/src/generated/ws_types.ts`) with `0` errors. |
+| ✅ | `strict-typing` | Enforces `mypy --strict` across `custom_components/kraut_control`, `tests`, and `tools` ([`pyproject.toml`](../../pyproject.toml)) plus TypeScript `strict` (`tsc --noEmit`), Biome `noExplicitAny: "error"`, and generated Python↔TS WebSocket contracts ([`custom_components/kraut_control/frontend/schemas/`](../../custom_components/kraut_control/frontend/schemas) → `frontend/src/generated/ws_types.ts`) with `0` errors. |

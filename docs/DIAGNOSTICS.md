@@ -14,20 +14,24 @@ reactions and exact sub-minute pulse timers:
    transitions, pulses, and lockouts).
 2. **Instant Safety & Tending Event Listeners (`0 s` latency):**
    State changes on linked **floor water-leak**, **tent door/zipper**,
-   **reservoir empty float**, and **lung-room window** binary sensors trigger an
-   immediate out-of-band evaluation tick.
+   **reservoir empty float**, and **lung-room window** binary sensors — as well
+   as external manual overrides latched on bound tent or Lung-Room actuators —
+   trigger an immediate out-of-band evaluation tick.
 3. **Exact Point-in-Time Timers:**
    Active irrigation watering pulses and soak windows — as well as sub-minute
-   door/window debounce delays and maintenance/inspection light expiries —
-   schedule exact UTC wakeup callbacks so a `12 s` shot closes at `12.0 s`
-   rather than waiting for the next `30 s` tick.
+   door/window debounce delays, gradual lights-on shift steps, and
+   maintenance/inspection light expiries (including flowering dark-boundary
+   cutoffs) — schedule exact UTC wakeup callbacks so a `12 s` shot closes at
+   `12.0 s` rather than waiting for the next `30 s` tick.
 4. **Write Coalescing & Rate Limiting:**
    Hardware adapters deduplicate converged setpoints (`1.0%` deadband), enforce
-   a `30 s` minimum adjustment interval on continuous `P3`/`P4` climate
-   actuators, and back off exponentially (`30–120 s`) after failed service
-   calls (`15 s` timeout) to protect relays, Zigbee meshes, Cloud APIs, and
-   controller EEPROM flash — while `P0`/`P1` emergency cutoffs and irrigation
-   pulses execute immediately.
+   a `30 s` minimum adjustment interval on routine same-direction setpoint
+   tweaks, and back off exponentially (`30–120 s`) after failed service calls
+   (`15 s` timeout) to protect relays, Zigbee meshes, Cloud APIs, and
+   controller EEPROM flash — while on/off reversals, preset shifts, and
+   `P0`–`P2` protective commands bypass backoff, and `P0`/`P1` emergency
+   commands (both cutoffs and safety purges) as well as irrigation pulses (`0 s`
+   guard) execute immediately.
 
 ## Startup Grace Period (`90 s`) & Sensor Health Checks
 
@@ -35,61 +39,94 @@ When Home Assistant restarts, Zigbee2MQTT, ESPHome, and BLE proxies often take
 `15–60 s` to publish initial states. KrautControl waits for
 `EVENT_HOMEASSISTANT_STARTED` plus a **90-second grace window** (or `90 s` from
 an in-place integration reload) before flagging `sensor_degraded`,
-`device_fault`, or raising Repair issues.
+`device_fault`, raising Repair issues, or latching non-user-initiated manual
+override holds (authentic Home Assistant UI clicks with a user context still
+latch immediately).
 
 During normal operation, multi-probe climate fusion additionally guards against
 silent sensor faults:
 
 - **Staleness timeouts (`60 min` / `120 min` / `180 min`):** Any Growbox,
   Lung-Room, auxiliary (IR leaf, PPFD, CO₂), or irrigation probe that has not
-  reported an update (`last_reported`) for more than `60 minutes` is isolated
-  as stale (`sensor_stale` / `lung_room_sensor_stale`), seamlessly falling back
-  to remaining healthy probes — or triggering the `P1` canopy temperature-loss
-  fail-safe if no live temperature probe remains during lights-on. Curing
-  container BLE hygrometers allow `120 minutes`, and outdoor reference sensors
-  allow `180 minutes`.
-- **Placement-aware outlier & two-probe spread detection:** Within the same
-  probe placement, `3+` sensors reject readings departing from the median by
-  more than `4.0 °C` or `12.0% RH`, while `2` probes (or an even bimodal split)
-  retaining a disagreement above that threshold keep control active and flag
-  `sensor_degraded` + `sensor_probe_spread` for inspection. Across distinct
-  vertical strata (`Canopy`, `Upper`, `Lower`), a wider gross-fault bound
-  (`10.0 °C` or `30.0% RH`) preserves genuine stratification while still
-  rejecting faulty probes.
+  reported an update (`last_reported`, falling back to `last_updated`) for more
+  than `60 minutes` is isolated as stale (`sensor_stale` /
+  `lung_room_sensor_stale`), seamlessly falling back to remaining healthy
+  probes — or triggering the `P1` canopy temperature-loss fail-safe if no live
+  temperature probe remains during lights-on. Curing container BLE hygrometers
+  allow `120 minutes` (also surfacing under `sensor_stale`), and optional
+  outdoor reference sensors allow `180 minutes` (dropped silently without
+  raising `device_fault`).
+- **Placement-aware outlier & two-probe spread detection:** Readings outside
+  physical plausibility bounds (`-40..70 °C`, `1..100% RH`) are rejected first.
+  Within the same probe placement, `3+` sensors reject readings departing from
+  the median by more than `4.0 °C` or `12.0% RH`, while `2` probes (or an even
+  bimodal split) retaining a disagreement above that threshold keep control
+  active and flag `sensor_degraded` + `sensor_probe_spread` for inspection.
+  Across distinct placements (`Canopy`, `Upper`, `Lower`, `Controller probe`),
+  a wider gross-fault bound (`10.0 °C` or `30.0% RH`) preserves genuine
+  vertical stratification while still rejecting faulty probes. Probes marked
+  `Monitor only` are strictly excluded from fusion, outlier rejection, and
+  fault checks.
 
 ## Interactive Repairs (`Settings → System → Repairs`)
 
 KrautControl automatically creates and clears five Repair issue types (three
-interactive fix flows and two auto-clearing warning notices):
+interactive fix flows and two auto-clearing warning notices — four `WARNING`
+issues plus `ERROR` severity for latched irrigation lockouts):
 
-- **Missing / Renamed Entity (interactive fix):** Detects missing or renamed
-  sensors, cameras, outdoor weather entities, and bound actuators, opening a
-  domain-filtered selector form to rebind (or remove if optional) across
-  `ConfigEntry`, `Options`, and `Subentries` in one click — mirroring shared
-  Lung-Room replacements to sibling growboxes automatically.
-- **External Controller Mode Conflict / AC Infinity UIS (interactive fix):**
+- **Missing / Renamed Entity (interactive fix, `WARNING`):** Detects missing or
+  renamed sensors, cameras, outdoor weather entities, and bound actuators,
+  opening a domain-filtered selector form to rebind (or remove if optional)
+  across `ConfigEntry`, `Options`, and `Subentries` in one click — mirroring
+  shared Lung-Room replacements to sibling growboxes automatically.
+- **External Controller Mode Conflict / AC Infinity UIS (interactive fix, `WARNING`):**
   Detects when a bound external controller port is running an autonomous
   internal mode (`Auto`, `VPD`, `Timer to On`, `Timer to Off`, `Cycle`, or
   `Schedule`) instead of manual HA control and offers a 1-click switch to `On`
   (or switches a grow light safely to `Off` / refuses `On` during a protected
-  photoperiod flowering dark period).
-- **Empty Appliance Tank (auto-clearing notice):** Raises a warning notice when
-  an active tent humidifier or dehumidifier with a dedicated smart-plug power
-  sensor (auto-discovered on the same device or linked via a **Device wiring**
-  sub-entry) draws `< 2.5 W` after a `90 s` settle delay, clearing
-  automatically once normal power draw resumes.
-- **Actuator Drawing No Power (auto-clearing notice):** Raises a warning notice
-  when a commanded-on actuator with a dedicated (non-shared) power sensor draws
-  near-zero wattage after settling — grow lights (`< 8.0 W` at 100%, scaled
-  down to `1.5 W` when dimmed, after `90 s`), exhaust/circulation/room
-  ventilation fans (`< 0.5 W` after `60 s`), or heaters/coolers/Lung-Room
-  climate appliances (`< 0.3 W` after `90 s`). Scoped to the primary growbox
-  entry for shared Lung Rooms and cleared automatically once normal power draw
-  returns.
-- **Irrigation Safety Lockout (interactive fix):** Guides you through physical
-  inspection before clearing a latched leak, empty-reservoir, max-pulse
-  watchdog, daily-cap, or `ΔVWC` lockout (refusing to clear while a live leak
-  or empty-reservoir sensor is still active).
+  photoperiod flowering dark period or while the growbox entry is unloaded).
+- **Empty Appliance Tank (auto-clearing notice, `WARNING`):** Raises a warning
+  notice when an active tent humidifier or dehumidifier with a dedicated
+  (non-shared) smart-plug power sensor (auto-discovered on the same device or
+  linked via a **Device wiring** sub-entry) draws `< 2.5 W` after a `90 s`
+  settle delay, clearing automatically once normal power draw resumes.
+- **Actuator Drawing No Power (auto-clearing notice, `WARNING`):** Raises a
+  warning notice (outside read-only **Advisor** and **Standby** modes) when a
+  commanded-on actuator draws near-zero wattage after settling — grow lights
+  with a linked grow-light or tent power sensor (`< 8.0 W` at 100%, scaled down
+  to `1.5 W` when dimmed, after `90 s`), or actuators with a dedicated
+  (non-shared) power sensor: exhaust/circulation/room ventilation fans
+  (`< 0.5 W` after `60 s`) and heaters/coolers/Lung-Room climate appliances
+  (`< 0.3 W` after `90 s`). Scoped to the primary growbox entry for shared Lung
+  Rooms and cleared automatically once normal power draw returns.
+- **Irrigation Safety Lockout (interactive fix, `ERROR`):** Guides you through
+  physical inspection before clearing a latched floor-leak, empty-reservoir
+  (float switch or pump dry-run `< 3.0 W` after `5 s`), max-pulse watchdog,
+  daily-cap, or `ΔVWC` lockout — refusing to clear while a linked leak or
+  empty-reservoir sensor is still active or unavailable/offline (fail-closed).
+
+## Device Fault Codes & Diagnostic Alerts
+
+Outside the `90 s` startup grace window, `binary_sensor.<growbox>_device_fault`
+exposes `fault_reasons` (machine-readable codes), `fault_summary` (localized
+summary), and `affected_entities`:
+
+| Category | `fault_reasons` Code(s) | Trigger & Meaning |
+| --- | --- | --- |
+| Canopy & auxiliary sensors | `sensor_degraded`, `sensor_stale`, `sensor_probe_spread`, `sensor_unavailable` | Primary temp/RH probe unavailable, stale (`> 60 min`, or `> 120 min` for curing jars), rejected as an outlier, or `2` co-located probes disagreeing past `4.0 °C` / `12.0% RH`; also covers unavailable control-critical auxiliary/irrigation sensors. |
+| Lung-Room sensors & config | `lung_room_sensor_unavailable`, `lung_room_sensor_stale`, `lung_room_actuator_unavailable`, `lung_room_config_mismatch` | Linked Lung-Room probe offline or stale (`> 60 min`), room actuator unavailable, or sibling growboxes sharing a Lung Room have conflicting hardware/Standby settings. |
+| Actuators & UIS mode | `actuator_unavailable`, `actuator_command_failed`, `controller_mode_conflict` | Bound tent actuator entity missing/unavailable, last HA service call failed/timed out (`15 s`), or external controller port is locked in an autonomous mode (`Auto`/`VPD`/`Schedule`, etc.). |
+| Lighting & PPFD guards | `grow_light_no_power`, `grow_light_stuck_on`, `ppfd_sensor_occluded` | Grow light drawing below its wattage floor while scheduled on, drawing `> 5.0 W` on a dedicated (non-shared) sensor during lights-off (possible welded relay), or steady-state PPFD reading `<= 10 µmol/m²/s` while lit (shadowed/occluded sensor). |
+| Appliance power & tanks | `empty_tank`, `exhaust_fan_failure`, `circulation_fan_failure`, `heater_no_power`, `cooler_no_power`, `lung_room_actuator_no_power` | Active tent humidifier/dehumidifier `< 2.5 W` (`90 s` settle), exhaust/circulation/room ventilation `< 0.5 W` (`60 s`), or heater/cooler/Lung-Room climate appliance `< 0.3 W` (`90 s`) on a dedicated power sensor. |
+
+Dedicated alert binary sensors complement `device_fault` on the growbox, Lung
+Room, irrigation-zone, and curing-container devices: **Condensation / mold
+risk** (`condensation_risk`, `lung_room_mold_risk`), **Flowering dark-period
+light leak** (`dark_period_light_leak`), **Sensor fusion degraded**
+(`sensor_degraded`), **Actuator at capacity** (`actuator_at_capacity`),
+**Irrigation safety lockout** (`irrigation_lockout`), **Reservoir EC/pH/temp
+drift** (`reservoir_nutrient_drift`), and **Burp needed**
+(`curing_burp_needed`).
 
 ## Grow Run Archive & Data Exports
 
@@ -105,20 +142,24 @@ To prevent losing historical grow context across repeated cycles:
   totals, stability scores, and harvest notes.
 - **On-Demand Reports (`kraut_control.export_run_data`):** Combines archived or
   active run metadata with Home Assistant Long-Term Statistics (daily
-  min/mean/max climate, VPD, DLI, Lung Room, and soil moisture telemetry) plus
-  a **Setup Capabilities & Hardware Recommendations** summary for the next run,
-  returning **JSON** or **Markdown** — optionally writing files under
+  min/mean/max climate, VPD, DLI, Lung Room, and soil moisture telemetry — or
+  hourly series with lights-on/lights-off day/night splits when
+  `statistics_resolution: hour` is chosen) plus a **Setup Capabilities &
+  Hardware Recommendations** summary for the next run, returning **JSON** or
+  **Markdown** — optionally writing files under
   `<config>/kraut_control_exports/` — or streaming an authenticated **ZIP
-  bundle** (`report.md`, `report.json`, optional `climate.csv` when hourly
-  statistics are enabled, `photos/*.jpg` or `photos/<camera_slug>/*.jpg` for
-  multi-camera runs, and existing `timelapse.gif` /
-  `timelapse_<camera_slug>.gif`) via
+  bundle** (`report.md`, `report.json`, `climate.csv` / `<run_slug>/climate.csv`
+  when hourly statistics are enabled — on by default unless `?resolution=day`
+  is requested — `photos/*.jpg` or `photos/<camera_slug>/*.jpg` for
+  multi-camera runs, and `timelapse.gif` / `timelapse_<camera_slug>.gif`,
+  generated or refreshed on demand when timelapse GIFs are enabled with `>= 2`
+  non-excluded camera photos) via
   `/api/kraut_control/export_zip/<entry_id>/<run_selection>`.
-- **Automatic Post-Harvest Backups:** Enable **Automatically export grow report
-  on run finish** inline in the **Settings** tab or under **Configure →
-  Control, quiet hours, expert offsets & dashboard → Dashboard, Field Guide &
-  auto-export** to save a `Markdown` or `JSON` backup automatically whenever a
-  run completes.
+- **Automatic Post-Harvest Backups:** Enable **Auto-export on run finish**
+  inline in the **Settings** tab (or **Automatically export grow report on run
+  finish** under **Configure → Control, quiet hours, expert offsets & dashboard
+  → Dashboard, Field Guide & auto-export**) to save a `Markdown` or `JSON`
+  backup automatically whenever a run completes.
 
 ## Activity Log (Home Assistant Logbook)
 
@@ -131,29 +172,34 @@ heat-gain protection · P3)"*, or *"Manual override detected on Exhaust fan
 (30 min hold)"*.
 
 - Entries appear automatically on each growbox, Lung-Room, and irrigation-zone
-  device page, in Home Assistant's global Activity view, and in each growbox's
-  **Devices & control** subview (`<tent>-devices`) 24-hour **Activity** card.
+  device page, in Home Assistant's global Activity view, in each growbox's
+  **Devices & control** subview (`<tent>-devices`) 24-hour **Activity** card,
+  and in the **Lung Rooms** tab's 24-hour **Activity** card.
 - To prevent Recorder spam, binary switches, shading covers, irrigation pulses,
   `P0`/`P1` safety trips, manual holds, actuator exclusions, action hints, and
   lifecycle transitions log immediately, while continuous fans, room
   ventilation, and dimmers only emit full Activity entries on on/off edges,
   `reason_key` changes, or `>= 10%` level deltas (and sunrise/sunset ramps log
-  only start and completion).
+  only start and completion). Debounced ticks still fire lightweight
+  `kraut_control_command` events (without `entity_id`/`device_id`) so Home
+  Assistant's global Logbook attributes hardware state changes to
+  *KrautControl* without cluttering device Activity cards.
 
 ## Downloading Redacted Diagnostics & System Health
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
-  The bundle includes the config entry (`title`, schema versions, `data`,
-  `options`, `subentries`) plus live `runtime` state (`stored_state`,
-  `in_startup_grace`, `sensor_degraded`, `snapshot`, `result`,
-  `room_arbitration`, `irrigation_zones`) when loaded. Location-identifying and
-  personal fields (`outdoor_weather_entity`, `outdoor_humidity_sensor`,
-  `latitude`, `longitude`, `export_path`, `file_path`, `snapshot_paths`,
-  `timelapse_paths`, `run_name`, `cultivar`, `breeder`, `substrate_note`, and
-  free-text journal/AI/run `body`, `focus`, `notes`, `tags`, and `text`) are
-  automatically redacted (`**REDACTED**`) before download so the JSON file is
-  safe to attach to GitHub issues.
+  The bundle includes the config entry (`title`, schema versions `version` /
+  `minor_version`, `data`, `options`, `subentries`) plus live `runtime` state
+  (`stored_state`, `in_startup_grace`, `sensor_degraded`, `snapshot`, `result`,
+  `room_arbitration`, `irrigation_zones`) when the entry is loaded and
+  coordinator data is ready. Location-identifying and personal fields
+  (`outdoor_weather_entity`, `outdoor_humidity_sensor`, `latitude`, `longitude`,
+  `export_path`, `file_path`, `snapshot_paths`, `timelapse_paths`, `run_name`,
+  `cultivar`, `breeder`, `substrate_note`, and free-text journal/AI/run `body`,
+  `focus`, `notes`, `tags`, and `text`) are automatically redacted
+  (`**REDACTED**`) before download so the JSON file is safe to attach to GitHub
+  issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active-control count (Autopilot and
   Manual), active Lung-Room controllers, configured irrigation zones, active
@@ -179,10 +225,13 @@ logger:
 | --- | --- |
 | Status shows **Manual override hold** | Someone changed a bound actuator outside KrautControl (UI click, wall switch, or vendor app). Press **Resume Autopilot** or wait for the hold timer to expire. |
 | Exhaust fan caps below `100%` at night | **Quiet-hours schedule** is enabled (and no `P0`/`P1` thermal or mold limit is breached), or **Maximum exhaust speed** is capped below `100%`. Toggle **Quiet-hours schedule** off or raise the cap in the **Settings** tab if full airflow is desired overnight. |
-| Irrigation status shows **Waiting for daytime watering window** | Normal crop-steering protection: watering is held until `post_lights_on_delay` after sunrise and blocked within `pre_lights_off_cutoff` before lights-off. Use **Water now (bounded pulse)** if you want an immediate manual pulse. |
+| Status shows **Emergency thermal light cutoff** | `P0` over-temperature protection latched the grow light off at `>= 43.0 °C` canopy temp. It clears automatically only once a live canopy temperature probe confirms `< 40.0 °C` (`3.0 °C` recovery hysteresis — it never unlatches while the canopy sensor is offline). |
+| Status shows **Paused (room window open)** or **Out of target range** with a Lung-Room reason | Linked Lung-Room window stayed open past its debounce delay (default `30 s`), or Lung-Room assist is held by Lung-Room quiet hours, room comfort temp/humidity limits, the room mold guard, a paused/unavailable room actuator, or a higher-priority sibling growbox sharing the room. |
+| Irrigation status shows **Waiting for daytime watering window** | Normal crop-steering protection: automatic watering is blocked during lights-off, held after lights-on for the substrate's post-lights-on delay (`30 min` soil / living soil, `90 min` coco / rockwool), and stopped before lights-off within its cutoff window (`120` / `150` / `180 min`). Use **Water now (bounded pulse)** if you want an immediate manual pulse. |
+| Irrigation zone shows **Paused (leak sensor unavailable)** or refuses **Water now** | Fail-closed flood protection: when a floor leak sensor is configured, losing it pauses automatic and manual watering and blocks clearing a `locked_leak` lockout until the sensor returns online. Manual watering is also refused in **Advisor** mode, when the daily cap is reached, when the pump/valve is offline or paused, or when a linked reservoir float switch is active or offline. |
 | Seedling RH stops at `68%` | **Activated carbon filter installed** is protecting your carbon bed from waterlogging. Enable **Propagation dome used** in the **Settings** tab or **Configure → Control, quiet hours, expert offsets & dashboard** if seedlings are under a humidity dome, or disable the carbon-filter flag in **Reconfigure (2/3)** if no filter is attached yet. |
-| Inspection light or camera snapshot is refused | Blocked by the photoperiod flowering dark-period light-leak guard (`stretch`, `early_flower`, `late_flower`), read-only **Advisor** mode, or an active `P0` safety lockout (and non-flowering dark periods block camera snapshots unless `allow_dark: true`). Wait for lights-on, switch out of Advisor, or resolve the active lockout; during flowering nights, use a green work light instead. |
-| **Device or sensor fault** or a power/tank Repair notice is active | Check `binary_sensor.<growbox>_device_fault` (`fault_reasons`, `affected_entities`) and **Settings → System → Repairs**. Verify sensor updates (`60 min` staleness window), switch external UIS ports back to `On`, refill/empty flagged humidifier or dehumidifier tanks, or inspect smart-plug power draw on the affected actuator. |
+| Inspection light or camera snapshot is refused | Both are blocked by the photoperiod flowering dark-period light-leak guard (`stretch`, `early_flower`, `late_flower`) and active `P0` safety lockouts. In addition, read-only **Advisor** mode refuses inspection lights (never switches grow lights), while **Standby** mode and non-flowering dark periods block camera snapshots unless `allow_dark: true` is passed for an on-demand snapshot outside flowering. Wait for lights-on, switch mode, or resolve the active lockout; during flowering nights, use a green work light instead. |
+| **Device or sensor fault** or a power/tank Repair notice is active | Check `binary_sensor.<growbox>_device_fault` (`fault_reasons`, `fault_summary`, `affected_entities`) and **Settings → System → Repairs**. Verify sensor updates (`60 min` staleness window, `120 min` for curing jars), clear occluded PPFD probes, switch external UIS ports back to `On`, align shared Lung-Room settings across sibling growboxes, refill/empty flagged humidifier or dehumidifier tanks, or inspect smart-plug power draw (including dark-period ghost draw `> 5.0 W`) on the affected actuator. |
 | A tent temperature or humidity sensor is missing from the setup dropdown | The setup selector filters for standard `device_class: temperature` and `device_class: humidity` sensors. Inspect the entity under **Developer Tools → States** and set the matching `device_class` (via device settings, ESPHome/MQTT config, or `customize`) if it is missing. |
 | Camera stream does not play live or snapshots fail | Under **Configure → Camera & timelapse**, link a native Home Assistant `camera.*` (or `image.*`) entity and set **Dashboard camera view mode** to **Live stream** for Home Assistant's built-in WebRTC/`go2rtc` playback. For RTSP or `go2rtc`-only cameras, add a Home Assistant **Generic Camera** with Still Image URL `http://<go2rtc-host>:1984/api/frame.jpeg?src=<stream_name>` and Stream Source URL `rtsp://<go2rtc-host>:8554/<stream_name>` so live WebRTC, daily snapshots, timelapse GIFs, and AI Grow Check all work through native HA camera services. |
 | AI Grow Check cuts off or fails with a token-limit error | Your AI Task provider hit its output token cap before finishing. Increase **Max tokens** in your Home Assistant AI Task integration settings (for example `2,000–4,000` for reasoning models), or narrow `include_sections` and keep `camera_scope: primary`. |

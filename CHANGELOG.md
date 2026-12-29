@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     **02 Propagation, Clones & Breeding**, **10 Terpenes, Aroma & Connoisseur
     Science**, **11 Processing: Hash, Rosin & Edibles**, **12 ECS, Active
     Compounds & Responsible Use**, and **13 Cultural History, Domestication &
-    Utility Plant**, along with 4 matching chapter SVGs and a 103-term
+    Utility Plant**, along with 5 matching chapter SVGs and a 103-term
     bilingual glossary across 7 categories.
   - Added **Quick & Simple Summary** (`Kurz & einfach zusammengefasst`)
     callouts at the top of every chapter, curated **Recommended Standard
@@ -73,7 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Comprehensive EN/DE copy, terminology & handbook review:** Audited all
-  4,129 English and German catalog string pairs (`strings.json`,
+  English and German catalog string pairs (`strings.json`,
   `translations/de.json`, `locale/{en,de}.json`, `locale/field_guide/{en,de}.json`),
   hardcoded UI/backend error messages, blueprints, AI Grow Check prompts,
   Markdown exports, and all 16 bilingual Kraut Field Guide chapters (`docs/guide/{en,de}/`):
@@ -99,17 +99,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Safety, engine-parity & UI-reference accuracy across strings, blueprints & Field Guide:**
   Corrected misleading or outdated descriptions across UI strings, Settings
-  Finder paths, blueprints, the 80-term glossary, and handbook chapters
+  Finder paths, blueprints, the bilingual glossary, and handbook chapters
   (including `leak_sensor` P0 scope, Lung-Room window-open dehumidifier pause
   and P1 mold override, `dark_period_light_leak` door-or-lamp coverage,
   dehumidifier tank-full wording, unipolar `+0..+15%` canopy breeze variation,
   4 operating modes including `Manual`, Living Soil `45–60% VWC`, carbon-filter
-  `60% RH` wear threshold, `dli_bands.veg` `18–40`, Chapter 08 equilibrium SVG
+  `60% RH` wear threshold, `dli_bands.veg` `18–40`, Chapter 09 equilibrium SVG
   values, raw Markdown in plain-text empty states and HA `data_description`,
   double `(P3)` logbook tags, singular/plural grammar bugs, and missing TOC
   entries).
 - **German localization of runtime, WebSocket & export errors:** Wired language
-  propagation into all 25 frontend `extractHaErrorMessage` call sites, localized
+  propagation into all frontend `extractHaErrorMessage` call sites, localized
   Settings Hub validation, WebSocket upload/action, ZIP export, AI empty-response,
   and System Health fallback messages, and localized German time units in
   `i18n.format_unit`, Settings Hub controls, and Logbook light-shift rates.
