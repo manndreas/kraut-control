@@ -11,7 +11,10 @@ docs, temporary active plans under `plans/`, and compact completion logs under
 `archive/`:
 
 - [Architecture Decision Records (ADRs)](./ADRS.md) — durable architectural
-  decisions (`ADR-1`–`ADR-17`) and explicit non-goals
+  decisions (`ADR-1`–`ADR-19`) and explicit non-goals
+- [Low-Level Feature Inventory](./FEATURE_INVENTORY.md) — code-verified census
+  and rating matrix across all backend, frontend, dashboard, and tooling
+  capabilities
 - [Control Engine Overview](./ENGINE_OVERVIEW.md) — diagram-based walkthrough
   of the tick lifecycle, `evaluate_tick`, climate/exhaust cascades, appliance
   staging, `P0`–`P4` safety stack, and command dispatch
@@ -134,7 +137,7 @@ and the CLI passthroughs `CHECK_CHANGED_ARGS`, `SHIP_ARGS`, `DEPLOY_ARGS`,
     `frontend/tests/` and four narrow client/controller overrides — alongside
     `noExplicitAny`, `noTsIgnore`, `noFocusedTests`, `noSkippedTests`, `noVar`,
     and unused-import/variable/parameter/private-member checks).
-  - `tsconfig.json` targets `ES2022` (`DOM`, `DOM.Iterable`) with `strict`,
+  - `tsconfig.json` targets `ES2023` (`DOM`, `DOM.Iterable`) with `strict`,
     `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`,
     `noImplicitOverride`, `allowUnreachableCode: false`,
     `allowUnusedLabels: false`, `erasableSyntaxOnly`, `verbatimModuleSyntax`,
@@ -150,8 +153,15 @@ and the CLI passthroughs `CHECK_CHANGED_ARGS`, `SHIP_ARGS`, `DEPLOY_ARGS`,
     / `grow-report.v1.schema.json` / `generated/i18n/*.ts` / SVG sync, Biome
     lint/format, `tsc`, byte-for-byte bundle parity, Vitest V8 + Chromium
     browser suites, Markdown lint, a 24h `simulate_climate` smoke test, and the
-    `>= 98%` Python coverage gate (with a fast `test_field_guide.py` +
-    `test_strings.py` path for docs-only PRs). Separately,
+    `>= 99.5%` Python coverage gate (with a fast `test_field_guide.py` +
+    `test_strings.py` path for docs-only PRs). On Linux CI (`ubuntu-26.04`),
+    `frontend-browser` installs pinned `fonts-liberation` and `fonts-noto-core`,
+    compares rendered cards in `visual_regression.browser.test.ts` against
+    committed `*-chromium-linux.png` baselines, and uploads
+    `visual-regression-diffs` artifacts on failure; regenerate canonical Linux
+    baselines exclusively via `.github/workflows/update-visual-baselines.yml`
+    (`gh workflow run update-visual-baselines.yml --ref <branch>` — never commit
+    macOS `*-darwin.png` baselines). Separately,
     `.github/workflows/codeql.yml` runs `security-extended` CodeQL analysis
     across `python`, `javascript-typescript` (ignoring compiled
     `custom_components/kraut_control/frontend/bundle` so `frontend/src/` is

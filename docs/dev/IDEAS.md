@@ -53,7 +53,7 @@ and post-`v1.0` subsystems.
 | **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` | — |
 | **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
 | **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` | — |
-| **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Plan: `plans/2026-12-28_UI_REDESIGN_MATERIAL3.md`; prerequisites `TD-41`, `TD-43`; meltem-ha `#15` (pilot) |
+| **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Phase 0 (`TD-41`/`43`/`46`/`48`) + Phase 1 prototype (`plans/ui-redesign/prototype/index.html`) done; awaiting Phase 2 `K1`–`K5` review |
 | **P3** | **#54** | Cockpit / UX | Priority badge tooltip: show the explanation of the inactive `P0`–`P4` tiers on hover/focus/tap | `S` | `Low` | `kc-priority-badge` (status, actuators, overview cards); Stage 2 per-tier live state `M` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
@@ -650,7 +650,7 @@ and post-`v1.0` subsystems.
 
 ### 53. Align the Dashboard Look More Closely with Home Assistant (both repos)
 
-- **Priority:** `P1` · **Effort:** `L` · **Risk:** `Medium` · **Status:** prepared, design plan in [plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md); next step Phase 0/1 (reference screenshots + interactive prototype)
+- **Priority:** `P1` · **Effort:** `L` · **Risk:** `Medium` · **Status:** Phase 0 (`TD-41`, `TD-43`, `TD-46`, `TD-48` in [ux-review-2026-12.md](plans/ui-redesign/ux-review-2026-12.md)) and Phase 1 interactive prototype ([plans/ui-redesign/prototype/index.html](plans/ui-redesign/prototype/index.html)) complete; awaiting Phase 2 joint review (`K1`–`K5`) before Phase 3–5 implementation ([plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md))
 - **Update 2026-12-28 (user request, Material 3 redesign, same as meltem-ha `#15`):**
   - Scope widened to a general design update: fewer borders, tonal surfaces,
     modern Material 3 / HA tile-card look that still blends in seamlessly with

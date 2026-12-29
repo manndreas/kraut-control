@@ -6,7 +6,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 - New product features live in [IDEAS.md](./IDEAS.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Resolved and intentionally parked debt (`TD-01`–`TD-35`, `TD-37`–`TD-39`,
-  `TD-41`–`TD-43`, `TD-47`, `TD-49`, `TD-51`, `TD-53`–`TD-54`, `TD-56`–`TD-57`,
+  `TD-41`–`TD-43`, `TD-46`–`TD-49`, `TD-51`, `TD-53`–`TD-54`, `TD-56`–`TD-57`,
   `UX-01`–`UX-09`, `CG-01`–`CG-27`) lives in
   [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md).
 
@@ -35,17 +35,19 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 
 ## Recommended Next Steps
 
-1. **Holistic UX review & Material 3 UI redesign (`TD-46`, `TD-48`, `#53`, `TD-50`, `TD-55`):**
-   Cross-repo alignment Waves K1–K2 (`#117`–`#129`) and `meltem-ha` Waves 1–4
-   are complete (archiving `TD-47` and recording `ADR-18`/`ADR-19`). Next up is
-   the gated Wave K3 UI track: run `TD-46` (low-level feature inventory) and
-   `TD-48` (holistic UX review using `make screenshots-debug`) first, build the
-   [IDEAS.md #53](./IDEAS.md) Phase 1 prototype
-   ([plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md))
-   for user sign-off on `K1`–`K5`, then ship the Material 3 redesign absorbing
-   visual items `UX-12`–`UX-14`, `UX-17`, `UX-20`–`UX-24`, `UX-26`, `UX-28`,
-   and `UX-31` alongside `UX-10`, `TD-50` (canonical Linux visual regression
-   baselines), and `TD-55` (WCAG 2.2 AA browser audit).
+1. **Material 3 UI redesign Phase 2 review gate & execution (`#53`, `TD-50`, `TD-55`):**
+   Pre-redesign discovery (`TD-46` in [FEATURE_INVENTORY.md](./FEATURE_INVENTORY.md),
+   `TD-48` in [plans/ui-redesign/ux-review-2026-12.md](plans/ui-redesign/ux-review-2026-12.md)),
+   the `#53` Phase 1 interactive prototype
+   ([plans/ui-redesign/prototype/index.html](plans/ui-redesign/prototype/index.html)),
+   and the `TD-50` Linux visual regression harness (PR `#132` + 4 canonical smoke
+   baselines) are complete. Next up is user sign-off on the `TD-48` IA proposals
+   (`P-01`–`P-12`) and Kraut-specific M3 choices `K1`–`K5`
+   ([plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md)),
+   followed by the Material 3 foundation & card slices absorbing visual items
+   `UX-12`–`UX-14`, `UX-17`, `UX-20`–`UX-24`, `UX-26`, `UX-28`, and `UX-31`
+   alongside `UX-10`, full 14-card canonical Linux visual baselines (`TD-50`),
+   and the Shadow-DOM WCAG 2.2 AA browser audit (`TD-55`).
 2. **Data safety & HA `2027.1` verification (`S`):** `TD-52` (backup and
    restore verification of runs, journal, and photos) and remaining live HA
    `2027.1` frontend checks in `TD-40` (monitored weekly by
@@ -70,9 +72,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | [`TD-40`](#td-40--home-assistant-20271-review-deprecations-and-frontend-changes--code-ready-items-done-in-pr-118-live-20271-verification-pending) | Home Assistant `2027.1` review (deprecations and frontend changes — code-ready items done in PR `#118`, live `2027.1` verification pending) | S (remaining verification) | Low–Medium (frontend internals are not public API) |
 | [`TD-44`](#td-44--slow-cold-start-initialization-on-a-medium-sized-installation-optionsflow-reload-path-fixed-in-pr-127-cold-start-timings-still-open) | Slow cold-start initialization on a medium-sized installation (OptionsFlow reload path fixed in PR `#127`; cold-start timings still open) | S–M | Low |
 | [`TD-45`](#td-45--pending-review-task-persona-walkthroughs-of-a-complete-home-grow-beginner-intermediate-advanced-expert) | Pending review task: persona walkthroughs of a complete home grow (beginner, intermediate, advanced, expert) | M | Low |
-| [`TD-46`](#td-46--pending-review-task-low-level-feature-inventory-with-ratings-applies-to-both-repos) | Pending review task: low-level feature inventory with ratings (applies to both repos) | M | Low |
-| [`TD-48`](#td-48--pending-review-task-holistic-ux-review-of-all-dashboards-question-everything-plan-only-not-started) | Pending review task: holistic UX review of all dashboards (question everything; plan only, not started) | M–L | Low (review only) |
-| [`TD-50`](#td-50--no-visual-regression-tests-for-the-cards) | No visual regression tests for the cards | M | Low |
+| [`TD-50`](#td-50--visual-regression-tests-for-all-14-cards-step-1-harness--4-smoke-baselines-done-in-pr-132-full-m3-baselines-pending) | Visual regression tests for all 14 cards (Step 1 harness + 4 smoke baselines done in PR `#132`; full M3 baselines pending) | S–M (full 14-card expansion) | Low |
 | [`TD-52`](#td-52--data-safety-backup-and-restore-of-runs-journal-and-photos-are-not-documented-or-tested) | Data safety: backup and restore of runs, journal, and photos are not documented or tested | S | Low |
 | [`TD-55`](#td-55--no-accessibility-audit-wcag-22-aa-automated-checks-cover-contrast-only) | No accessibility audit (WCAG 2.2 AA); automated checks cover contrast only | M | Low |
 
@@ -143,26 +143,12 @@ Non-structural OptionsFlow updates now use `_setup_snapshot` live-option diffing
 
 User request (2026-12-27): mentally play through a whole home grow, from start to finish, for each of the four personas, and think about where the product could support each persona better in different scenarios. **Not performed yet; recorded only as a planned action, no findings.** Existing material that such a review can build on (not analyzed now): the Field Guide handbook and glossary (`docs/guide/{de,en}`), `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/HARDWARE_RECIPES.md`, the setup wizard and Settings Hub, the setup advisor ("My setup" recommendations), the AI check, the operating modes (autopilot / manual / advisor / standby), and the ideas/defects already recorded in `IDEAS.md` and this file, many of which are persona-related (for example `#42` operating presets, `#40` settings wiring overview, `UX-19`, `UX-25`, `UX-29`, `CG-28`). Expected scope of the review (as a frame, to be decided by the user): the lifecycle stages from planning and hardware choice, setup and first start, germination/seedling, vegetative, flowering, harvest, drying, curing, to run archive and the next run; for each stage per persona: needed information, decisions, risks, and where the UI/automation helps or gets in the way; outcome as a prioritized list of findings (new items in `IDEAS.md` / this file). Related: the dashboard-level equivalent for meltem-ha is `TODO-31` there. **Assessment (score `B`).** Open: precise persona definitions (experience, equipment level, expectations of automation), which scenarios (tent size, soil vs. hydro, autoflower vs. photoperiod, with/without sensors and actuators, problems such as pests, heat waves, power loss), and in which form results are kept.
 
-### TD-46 — Pending review task: low-level feature inventory with ratings (applies to both repos)
+### TD-50 — Visual regression tests for all 14 cards (Step 1 harness + 4 smoke baselines done in PR `#132`; full M3 baselines pending)
 
-- **Effort:** M · **Risk:** Low
-- **Evidence:** `custom_components/kraut_control/`, `frontend/src/cards/`, `docs/`
+- **Effort:** S–M (full 14-card expansion) · **Risk:** Low
+- **Evidence:** `frontend/tests/browser/visual_regression.browser.test.ts`, `vitest.browser.config.ts`, `.github/workflows/update-visual-baselines.yml`, `.github/workflows/ci.yml`, `.github/workflows/ha-compat.yml`; related `TD-36`, `IDEAS.md #53`; meltem-ha `TD-23`
 
-User request (2026-12-27): create an overview of **all features** of the integration down to a low level and rate each one for usefulness, usability, potential usability after improvements, whether it should be kept, and other interesting metrics. **Not created yet; recorded only as a planned action, no findings.** Intended granularity: from top-level areas (control engine, sensor fusion and arbitration, irrigation, lighting/photoperiod, curing/drying, run lifecycle and archive, journal, camera/timelapse, energy, setup advisor, AI check, Settings Hub, Field Guide, dashboard cards, services/automation, exports, diagnostics, repairs, translations) down to single capabilities, entities, services, settings, and card functions. Sources for the inventory (not analyzed now): `custom_components/kraut_control/` (platforms, `services.yaml`, `settings_catalog/specs.py`, `strings.json`, `locale/`), `frontend/src/cards/`, `docs/*.md`, `README.md`, `docs/dev/IDEAS.md`, this file. Rating dimensions proposed so far: usefulness (value to users, how often needed), usability today, potential usability after improvements, keep / simplify / merge / remove recommendation, user segment (beginner ... expert), maturity (stable / experimental / unverified on hardware), maintenance cost (code size, tests, translations, docs), risk (safety, data loss, hardware/bus load), dependencies (other features, HA versions, external hardware), discoverability (is it findable in UI and docs), test and documentation coverage, uniqueness versus plain Home Assistant, evidence of real use (own use vs. reports), and effort to improve. Related: `TD-45` (persona walkthroughs) would use the inventory as a map; the hardware-independent part is also useful as the basis for the README feature list and for deciding what to simplify before `v1.0`. Meltem counterpart: `TODO-33` in meltem-ha. **Assessment (score `B`).** Open: format and location of the result (a table in `docs/dev/`, a spreadsheet, or generated from code), rating scale (S-F as used here or numeric), who rates (the agent first, then the user corrects), and whether removal candidates should immediately be turned into entries.
-
-### TD-48 — Pending review task: holistic UX review of all dashboards (question everything; plan only, not started)
-
-- **Effort:** M–L · **Risk:** Low (review only)
-- **Evidence:** `frontend/src/cards/`, `custom_components/kraut_control/frontend/dashboard/`, `docs/DASHBOARD.md`, `docs/images/screenshots/`, `tools/capture_screenshots.py`; related `TD-45`, `TD-46`, `IDEAS.md #53`; meltem-ha `TD-19`
-
-User request (2026-12-28, same in meltem-ha `TD-19`): a complete UX review in which everything may be questioned. Are the right pieces of information shown? Are they in the right place and presented correctly? Are the controls easy to use, is the UI clear, are whole cards missing that should be added? Should any card change in layout or content? Use subagents (user preference: Neon, xhigh). **Assessment (score `A-`):** high leverage, because it decides *what* the dashboards show before the redesign (`IDEAS.md #53`) decides *how* it looks; otherwise the redesign polishes cards that should be merged, moved, or removed. **Recommended order:** run this review (content and information architecture) **before** the `#53` prototype and feed its results into the prototype. **Proposed method:** (0) baseline: screenshots of every view and card in Light/Dark at `360`/`412`/`880`/`1280` px and in several equipment levels (uses `make screenshots-debug`, archived `TD-41`/`TD-43`), card and entity inventory (overlap with `TD-46`); (1) parallel review agents by angle: information audit per card (what is shown, duplicated, missing, wrong tier), task flows per persona (reuse `TD-45`: daily check, react to an alarm, start/advance a run, irrigation, harvest/curing, troubleshooting), control usability (touch targets, feedback, error recovery), navigation and information architecture across views (cockpit, Lung Rooms, Field Guide, Settings Hub, run/journal), comparison with native HA patterns and comparable integrations, missing cards; (2) verifier agent removes duplicates and weak findings; (3) consolidated report with concrete proposals (merge/move/remove/new cards, layout and content changes) for joint review, then `UX`/`IDEAS` entries and input for the `#53` prototype. **Risks/costs:** subjective without the user's correction; static screenshots miss interaction (browser walkthroughs needed for key flows); large surface, so time-box per view.
-
-### TD-50 — No visual regression tests for the cards
-
-- **Effort:** M · **Risk:** Low
-- **Evidence:** `frontend/tests/browser/`, `tools/capture_screenshots.py`, `.github/workflows/`; related `TD-36`, `IDEAS.md #53`; meltem-ha `TD-23`
-
-Proposal (2026-12-28, same in meltem-ha `TD-23`). Browser tests check behavior, and `tools/capture_screenshots.py` (`make screenshots`, `make screenshots-debug`, `TD-36`) produces README and debug images, but nothing compares rendered cards against approved baselines; pixel-level defects (misalignment, layout shift, overlap such as `UX-13`, `UX-14`, `UX-17`, `UX-31`) are found only by eye. **Assessment (score `B+`):** the `#53` redesign touches every card; a baseline diff makes unintended changes visible per PR and documents intended ones as reviewed image updates. **Proposal:** render each card with fixed fixtures (reusing the `tools/_screenshots/fixtures.py` equipment levels) in the browser test setup, Light/Dark, two or three widths, animations off, fonts pinned; compare with a small tolerance against committed baselines; upload diffs as CI artifacts; update baselines only via an explicit command; set up **before** the `#53` implementation. **Risks/costs:** font/antialiasing differences between machines (render only in CI or a pinned container), baseline churn during the redesign, repository size.
+**Step 1 (done in PR `#132` + Wave-K9 Close):** Added the canonical Linux (`ubuntu-26.04`) Chromium visual regression harness (`frontend/tests/browser/visual_regression.browser.test.ts`, deterministic `UTC` timezone, shadow-tree animation freeze, `setReducedMotion("reduce")`, `pixelmatch` tolerance), pinned deterministic Linux fonts (`fonts-liberation`, `fonts-noto-core`) in `ci.yml`, `ha-compat.yml`, and `.github/workflows/update-visual-baselines.yml` (native `workflow_dispatch --ref <branch>` selector, `permissions: {}`), failure-only `visual-regression-diffs` artifact uploads in `ci.yml`, and 4 committed canonical Linux smoke baselines (`status-card` and `light-cycle-card` at `light-412` and `dark-880`). **Remaining (`WP-K12`, post-`#53` Material 3 redesign):** Expand `visual_regression.browser.test.ts` to cover all 14 cards across Light/Dark and mobile/tablet/desktop widths, regenerate and commit the full canonical `ubuntu-26.04` M3 baseline set via `update-visual-baselines.yml`, and tighten `vitest.browser.config.ts` to fail-closed unconditionally on Linux (`process.platform === "linux"`).
 
 ### TD-52 — Data safety: backup and restore of runs, journal, and photos are not documented or tested
 
