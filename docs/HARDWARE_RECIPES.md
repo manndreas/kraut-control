@@ -266,3 +266,33 @@ stress during flowering dark periods.
   open/close and proportional `SET_POSITION` valves). Link a **Pump power
   sensor** for `< 3 W` after `5 s` dry-run lockout and run-energy tracking. See
   [Irrigation Guide](./IRRIGATION.md).
+
+## 9. Device-Level Fail-Safe Protection (When Home Assistant Is Offline)
+
+KrautControl runs inside Home Assistant and can only evaluate sensors or send
+shutoff commands while **both Home Assistant and your local device network**
+(Zigbee, Thread/Matter, Wi-Fi/LAN) are online. During a Home Assistant restart,
+OS update, host crash, or radio outage, smart plugs and relays normally **hold
+their last physical state** — and after a mains power loss they boot into their
+configured power-on recovery state.
+
+Combine KrautControl's software guards (`P0`–`P4` safety stack, pulse
+watchdogs, and restart catch-up) with simple **device-level fail-safes** so no
+single actuator can cause flood, overheat, or crop damage while Home Assistant
+is unavailable:
+
+| Actuator Role | Power-On Recovery State | Recommended Hardware / Local Firmware Fail-Safe |
+| --- | --- | --- |
+| **Irrigation pump / solenoid valve** *(highest flood risk)* | **`OFF`** | Configure a **local auto-off countdown timer** directly on the smart plug or relay firmware (e.g. Shelly, ESPHome, Tasmota, or Zigbee plugs with onboard timers) set slightly above your longest watering pulse (`~1.5×–2×` pulse duration, or `5–10 s` above **Max pulse watchdog**). Use a **normally-closed (`NC`)** valve for gravity-fed lines and bind a local leak shutoff where supported. |
+| **Heater & humidifier** | **`OFF`** | Use appliances with a **built-in overheat thermostat or humidistat ceiling** set slightly above tent targets (for example `+2–3 °C` above day target on heaters, or `+5–10% RH` above your phase ceiling on humidifiers) so the appliance halts locally if a relay stays energized. |
+| **Grow light** *(flowering dark protection)* | **`OFF`** | Prefer a dark tent over interrupting a photoperiod flowering night or heating without exhaust after a power cut. For strict photoperiod flowering setups, consider a **local hardware schedule/timer backstop** (on-plug schedule or inline timer) aligned just outside KrautControl's lights-off window. |
+| **Exhaust fan** | **`ON`** *(or safe fallback speed)* | Keep airflow moving if Home Assistant goes offline so heat, humidity, and odor cannot build up inside a sealed tent. On `0–10 V` / PWM / ESPHome controllers, configure a safe moderate default speed (`~30–50%`) when the control signal drops. |
+
+- **Critical safety alerts & independent physical backup:** Import KrautControl's
+  [Critical Safety Alerts blueprint](../blueprints/automation/kraut_control/critical_safety_alerts.yaml)
+  (see [Automation Examples](./AUTOMATION_EXAMPLES.md)) for immediate
+  notifications on leaks, thermal shutoffs, flowering dark-period light leaks,
+  and irrigation lockouts. Always pair software alerts with standalone physical
+  safeguards: waterproof catch trays under pots and reservoirs, an independent
+  smoke/heat alarm near the grow area, and local device-to-device leak cutoffs
+  where your smart-plug hardware supports them.

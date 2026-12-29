@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, time, timedelta
+from functools import cache
 from types import MappingProxyType
 from typing import cast
 
@@ -20,11 +21,13 @@ from custom_components.kraut_control.engine import (
     LungRoomDemand,
     ManualTargetMode,
     OperatingMode,
+    PersistentCounters,
     PriorityTier,
     SharedLungRoomTargets,
     TickResult,
     TickSnapshot,
     absolute_humidity_g_m3,
+    resolve_effective_targets,
 )
 from custom_components.kraut_control.engine.models import ActionHint, PsychrometricMetrics
 from tools import simulate_climate
@@ -32,17 +35,30 @@ from tools.simulate_climate import (
     MAX_SIMULATION_HOURS,
     MAX_SIMULATION_STEPS,
     MAX_STEP_SECONDS,
+    SCENARIOS,
+    ActuatorFault,
+    ActuatorFaultKind,
+    HaOutageWindow,
+    LungRoomEvent,
+    LungRoomProfile,
+    PhaseTransition,
     SimulationConfig,
     SimulationSummary,
+    _apply_fault_overrides,
     _apply_sim_commands,
     _clamp_euler_dt_min,
     _compute_total_steps,
+    _evaluate_dynamic_lung_ambient,
+    _in_post_outage_startup_grace,
+    _integrate_lung_ah,
     _integrate_lung_temp,
     _is_in_sunrise_window,
+    _is_in_target_band,
     _rh_from_ah,
     _step_lung_room_ac,
     _step_tent_physics,
     main,
+    run_scenario,
     run_simulation,
     run_simulation_config,
 )
@@ -1048,3 +1064,414 @@ def test_main_cli_returns_nonzero_on_mutual_exclusion_conflict(
     assert (
         f"ERROR: mutual-exclusion conflict detected (heat/cool={heat_cool}, hum/dehum={hum_dehum})"
     ) in captured.out
+
+
+def test_scenario_dataclasses_validate_bounds_and_freeze_summary_mappings() -> None:
+    """Scenario parameter dataclasses reject invalid bounds and freeze summary aggregates."""
+    trans = PhaseTransition(
+        at_hour=12.0,
+        phase=GrowthPhase.EARLY_FLOWER,
+        lights_on_time=time(7, 0, tzinfo=UTC),
+    )
+    assert trans.lights_on_time == time(7, 0)
+
+    with pytest.raises(ValueError, match="at_hour must be >="):
+        PhaseTransition(at_hour=-1.0, phase=GrowthPhase.EARLY_FLOWER)
+    with pytest.raises(ValueError, match="start_hour .* must be <= end_hour"):
+        LungRoomEvent(start_hour=5.0, end_hour=2.0)
+    with pytest.raises(ValueError, match="temp_delta_c must be <="):
+        LungRoomEvent(start_hour=1.0, end_hour=2.0, temp_delta_c=60.0)
+    with pytest.raises(ValueError, match="diurnal_temp_amplitude_c must be <="):
+        LungRoomProfile(diurnal_temp_amplitude_c=40.0)
+    with pytest.raises(ValueError, match="actuator_id must be a non-empty string"):
+        ActuatorFault(actuator_id="   ", kind="stuck_on")
+    with pytest.raises(ValueError, match="kind must be one of"):
+        ActuatorFault(actuator_id="heater.tent", kind=cast(ActuatorFaultKind, "broken"))
+    with pytest.raises(ValueError, match="start_hour .* must be <= end_hour"):
+        ActuatorFault(actuator_id="heater.tent", kind="stuck_on", start_hour=4.0, end_hour=2.0)
+    with pytest.raises(ValueError, match="stuck_level_pct must be <="):
+        ActuatorFault(actuator_id="light.led", kind="stuck_on", stuck_level_pct=150.0)
+    with pytest.raises(ValueError, match="start_hour .* must be < end_hour"):
+        HaOutageWindow(start_hour=2.0, end_hour=2.0)
+    with pytest.raises(ValueError, match="startup_grace_seconds must be >="):
+        HaOutageWindow(start_hour=1.0, end_hour=2.0, startup_grace_seconds=-5.0)
+    with pytest.raises(ValueError, match="exhaust_capacity_scale must be >="):
+        SimulationConfig(exhaust_capacity_scale=-0.1)
+    with pytest.raises(ValueError, match="dehum_capacity_scale must be <="):
+        SimulationConfig(dehum_capacity_scale=10.0)
+    with pytest.raises(ValueError, match="Duplicate phase_transitions at_hour"):
+        SimulationConfig(
+            phase_transitions=(
+                PhaseTransition(at_hour=4.0, phase=GrowthPhase.EARLY_FLOWER),
+                PhaseTransition(at_hour=4.0, phase=GrowthPhase.LATE_FLOWER),
+            )
+        )
+
+    # Transitions and HA outage windows are canonically sorted on config construction.
+    ordered_cfg = SimulationConfig(
+        phase_transitions=(
+            PhaseTransition(at_hour=10.0, phase=GrowthPhase.LATE_FLOWER),
+            PhaseTransition(at_hour=4.0, phase=GrowthPhase.EARLY_FLOWER),
+        ),
+        ha_outage_windows=(
+            HaOutageWindow(start_hour=8.0, end_hour=9.0),
+            HaOutageWindow(start_hour=2.0, end_hour=3.0),
+        ),
+    )
+    assert [t.at_hour for t in ordered_cfg.phase_transitions] == [4.0, 10.0]
+    assert [w.start_hour for w in ordered_cfg.ha_outage_windows] == [2.0, 8.0]
+
+    cycles_src = {"heater.tent": 3}
+    events_src = {"botrytis_mold_ceiling": 2}
+    summary = SimulationSummary(
+        steps=10,
+        simulated_hours=1.0,
+        min_temp_c=20.0,
+        max_temp_c=25.0,
+        min_rh_pct=40.0,
+        max_rh_pct=55.0,
+        mean_leaf_vpd_kpa=1.2,
+        final_dli_mol_m2_d=12.0,
+        final_stability_score=90.0,
+        simultaneous_heat_and_cool_ticks=0,
+        simultaneous_hum_and_dehum_ticks=0,
+        status_counts={ControllerStatus.OPTIMAL.value: 10},
+        evaluated_ticks=0,
+        post_outage_ticks=0,
+        appliance_on_cycles=cycles_src,
+        safety_event_counts=events_src,
+    )
+    cycles_src["injected"] = 99
+    events_src["injected"] = 99
+    assert isinstance(summary.appliance_on_cycles, MappingProxyType)
+    assert isinstance(summary.safety_event_counts, MappingProxyType)
+    assert summary.appliance_on_cycles == {"heater.tent": 3}
+    assert summary.safety_event_counts == {"botrytis_mold_ceiling": 2}
+    assert summary.in_target_band_ratio == 0.0
+    assert summary.post_outage_in_band_ratio == 0.0
+
+    with pytest.raises(ValueError, match="Unknown scenario"):
+        run_scenario("does_not_exist")
+
+
+def test_dynamic_lung_ambient_fault_overrides_and_band_helpers() -> None:
+    """Dynamic Lung-Room, fault override, startup grace, and target-band helpers handle edges."""
+    profile_cfg = SimulationConfig(
+        lung_temp_c=20.0,
+        lung_rh_pct=50.0,
+        lung_room_profile=LungRoomProfile(
+            diurnal_temp_amplitude_c=3.0,
+            diurnal_rh_amplitude_pct=5.0,
+            peak_hour=9.0,
+            events=(
+                LungRoomEvent(start_hour=8.0, end_hour=10.0, temp_delta_c=4.0, rh_delta_pct=-3.0),
+            ),
+        ),
+    )
+    peak_temp, peak_rh = _evaluate_dynamic_lung_ambient(profile_cfg, 9.0)
+    assert peak_temp == pytest.approx(27.0)
+    assert peak_rh == pytest.approx(42.0)
+    trough_temp, trough_rh = _evaluate_dynamic_lung_ambient(profile_cfg, 21.0)
+    assert trough_temp == pytest.approx(17.0)
+    assert trough_rh == pytest.approx(55.0)
+    assert _integrate_lung_ah(10.0, baseline_lung_ah=14.0, dt_min=0.0) == 10.0
+    assert _integrate_lung_ah(10.0, baseline_lung_ah=14.0, dt_min=1.0) == pytest.approx(
+        10.0 + (14.0 - 10.0) * 0.03
+    )
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    act_state: dict[str, ActuatorStateSnapshot] = {
+        "light.led": ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, False, 0.0),
+        "fan.exhaust": ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 50.0),
+        "heater.tent": ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+        "dehum.tent": ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, True),
+    }
+    _apply_fault_overrides(
+        act_state,
+        {
+            "light.led": ActuatorFault("light.led", "stuck_on", stuck_level_pct=60.0),
+            "fan.exhaust": ActuatorFault("fan.exhaust", "stuck_off"),
+            "heater.tent": ActuatorFault("heater.tent", "stuck_on"),
+            "dehum.tent": ActuatorFault("dehum.tent", "unavailable"),
+            "missing.entity": ActuatorFault("missing.entity", "unavailable"),
+        },
+        now=now,
+    )
+    assert act_state["light.led"].is_on is True
+    assert act_state["light.led"].level_pct == 60.0
+    assert act_state["light.led"].power_w == pytest.approx(180.0)
+    assert act_state["fan.exhaust"].is_on is False
+    assert act_state["fan.exhaust"].level_pct == 0.0
+    assert act_state["heater.tent"].is_on is True
+    assert act_state["heater.tent"].level_pct is None
+    assert act_state["dehum.tent"].is_on is False
+    assert act_state["dehum.tent"].level_pct is None
+    assert act_state["dehum.tent"].last_changed_at is None
+
+    windows = (HaOutageWindow(start_hour=2.0, end_hour=3.0, startup_grace_seconds=90.0),)
+    assert _in_post_outage_startup_grace(windows, 3.0) is True
+    assert _in_post_outage_startup_grace(windows, 3.0 + 100.0 / 3600.0) is False
+
+    # Target-band classifier handles missing metrics, emergency status, RH-only, and VPD-free nights.
+    drying_targets = resolve_effective_targets(GrowthPhase.DRYING)
+    base_res = TickResult(
+        status=ControllerStatus.OPTIMAL,
+        reason_key="optimal",
+        active_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+        commands=(),
+        safety_events=(),
+        next_wakeup_utc=now + timedelta(minutes=1),
+        counters=PersistentCounters(),
+        growbox_metrics=None,
+        is_lights_on=False,
+    )
+    assert _is_in_target_band(base_res, drying_targets) is False
+    hot_metrics = PsychrometricMetrics(
+        air_temp_c=19.0,
+        relative_humidity_pct=58.0,
+        leaf_temp_c=19.0,
+        saturation_vapor_pressure_air_kpa=2.2,
+        actual_vapor_pressure_kpa=1.3,
+        air_vpd_kpa=0.9,
+        leaf_vpd_kpa=0.9,
+        dew_point_c=10.5,
+        air_dew_point_spread_c=8.5,
+        leaf_dew_point_spread_c=8.5,
+        absolute_humidity_g_m3=9.5,
+        condensation_risk=False,
+    )
+    assert (
+        _is_in_target_band(
+            TickResult(
+                status=ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+                reason_key="emergency",
+                active_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                commands=(),
+                safety_events=(),
+                next_wakeup_utc=now + timedelta(minutes=1),
+                counters=PersistentCounters(),
+                growbox_metrics=hot_metrics,
+                is_lights_on=False,
+            ),
+            drying_targets,
+        )
+        is False
+    )
+    assert (
+        _is_in_target_band(
+            TickResult(
+                status=ControllerStatus.OPTIMAL,
+                reason_key="optimal",
+                active_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                commands=(),
+                safety_events=(),
+                next_wakeup_utc=now + timedelta(minutes=1),
+                counters=PersistentCounters(),
+                growbox_metrics=hot_metrics,
+                is_lights_on=False,
+            ),
+            drying_targets,
+        )
+        is True
+    )
+    curing_targets = resolve_effective_targets(GrowthPhase.CURING)
+    assert (
+        _is_in_target_band(
+            TickResult(
+                status=ControllerStatus.OPTIMAL,
+                reason_key="optimal",
+                active_priority=PriorityTier.P4_COMFORT_AND_EFFICIENCY,
+                commands=(),
+                safety_events=(),
+                next_wakeup_utc=now + timedelta(minutes=1),
+                counters=PersistentCounters(),
+                growbox_metrics=hot_metrics,
+                is_lights_on=False,
+            ),
+            curing_targets,
+        )
+        is True
+    )
+
+
+def test_simulator_catches_synthetic_dark_period_light_violation_and_cli_flags(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Synthetic controller dark-period light-on command is flagged by simulator and CLI."""
+
+    def _violating_tick(snap: TickSnapshot) -> TickResult:
+        return TickResult(
+            status=ControllerStatus.OPTIMAL,
+            reason_key="synthetic_dark_violation",
+            active_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            commands=(
+                ActuatorCommand("light.led", ActuatorRole.GROW_LIGHT, True, level_pct=100.0),
+            ),
+            safety_events=(),
+            next_wakeup_utc=snap.now_utc + timedelta(minutes=1),
+            counters=snap.counters,
+            is_lights_on=False,
+        )
+
+    monkeypatch.setattr(simulate_climate, "evaluate_tick", _violating_tick)
+    summary = run_simulation(phase=GrowthPhase.LATE_FLOWER, hours=1, step_seconds=3600)
+    assert summary.dark_period_light_violations == 1
+
+    monkeypatch.undo()
+    monkeypatch.setattr(simulate_climate, "run_scenario", lambda _name: summary)
+    rc = main(["--scenario", "baseline_late_flower"])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "ERROR: flowering dark-period light violation detected (ticks=1)" in captured.out
+
+    # --all-scenarios executes every registered scenario cleanly.
+    ok_summary = SimulationSummary(
+        steps=10,
+        simulated_hours=1.0,
+        min_temp_c=20.0,
+        max_temp_c=24.0,
+        min_rh_pct=44.0,
+        max_rh_pct=50.0,
+        mean_leaf_vpd_kpa=1.3,
+        final_dli_mol_m2_d=25.0,
+        final_stability_score=95.0,
+        simultaneous_heat_and_cool_ticks=0,
+        simultaneous_hum_and_dehum_ticks=0,
+        status_counts={ControllerStatus.OPTIMAL.value: 10},
+    )
+    called_scenarios: list[str] = []
+
+    def _record_scenario(name: str) -> SimulationSummary:
+        called_scenarios.append(name)
+        return ok_summary
+
+    monkeypatch.setattr(simulate_climate, "run_scenario", _record_scenario)
+    assert main(["--all-scenarios"]) == 0
+    assert called_scenarios == list(SCENARIOS)
+
+
+def test_mid_run_phase_transition_supports_lights_on_time_override() -> None:
+    """Mid-run phase transition updates both targets and optional lights-on schedule."""
+    summary = run_simulation(
+        phase=GrowthPhase.LATE_VEG,
+        hours=6,
+        step_seconds=300,
+        lights_on_time=time(6, 0),
+        phase_transitions=(
+            PhaseTransition(
+                at_hour=2.0,
+                phase=GrowthPhase.EARLY_FLOWER,
+                lights_on_time=time(10, 0),
+            ),
+        ),
+    )
+    assert summary.steps == 72
+    assert summary.dark_period_light_violations == 0
+    assert summary.simultaneous_heat_and_cool_ticks == 0
+    assert summary.simultaneous_hum_and_dehum_ticks == 0
+
+
+@cache
+def _cached_scenario(name: str) -> SimulationSummary:
+    """Run each deterministic regression scenario once per worker process."""
+    return run_scenario(name)
+
+
+@pytest.mark.parametrize("scenario_name", tuple(SCENARIOS))
+def test_named_scenario_universal_safety_and_stability_invariants(scenario_name: str) -> None:
+    """Every registered closed-loop scenario obeys mutual exclusion, dark guard, and anti-chatter."""
+    summary = _cached_scenario(scenario_name)
+
+    assert summary.steps > 0
+    assert summary.evaluated_ticks + summary.outage_ticks == summary.steps
+    assert sum(summary.status_counts.values()) == summary.evaluated_ticks
+    assert summary.simultaneous_heat_and_cool_ticks == 0
+    assert summary.simultaneous_hum_and_dehum_ticks == 0
+    # Strict zero flowering dark-period light violations across every scenario.
+    assert summary.dark_period_light_violations == 0
+    # Cycle guards prevent rapid appliance chattering across all operating regimes.
+    assert summary.max_appliance_cycles_per_hour <= 12.0
+    assert 5.0 <= summary.min_temp_c <= summary.max_temp_c <= 50.0
+    assert 1.0 <= summary.min_rh_pct <= summary.max_rh_pct <= 100.0
+
+
+def test_scenario_regression_baseline_and_mid_run_phase_flip() -> None:
+    """Baseline Late Flower and Late Veg -> Early Flower flip hold tight band with low cycling."""
+    baseline = _cached_scenario("baseline_late_flower")
+    assert baseline.in_target_band_ratio >= 0.80
+    assert baseline.final_stability_score >= 90.0
+    assert baseline.max_appliance_cycles_per_hour <= 8.0
+    assert baseline.dark_period_light_violations == 0
+
+    flip = _cached_scenario("veg_to_flower_flip")
+    assert flip.in_target_band_ratio >= 0.85
+    assert flip.max_appliance_cycles_per_hour <= 8.0
+    assert flip.dark_period_light_violations == 0
+    assert 19.0 <= flip.final_temp_c <= 26.0
+    assert 40.0 <= flip.final_rh_pct <= 58.0
+
+
+def test_scenario_regression_dynamic_lung_room_heatwave_and_cold_night() -> None:
+    """Dynamic Lung-Room heat-wave and cold-night profiles ride through safely without conflicts."""
+    heatwave = _cached_scenario("summer_heatwave_lung_room")
+    assert heatwave.lung_cool_request_ticks > 0
+    assert heatwave.lung_ac_transitions > 0
+    assert heatwave.in_target_band_ratio >= 0.60
+    assert heatwave.max_appliance_cycles_per_hour <= 8.0
+    assert heatwave.dark_period_light_violations == 0
+
+    cold_night = _cached_scenario("cold_night_drop")
+    assert cold_night.appliance_on_cycles.get("heater.tent", 0) > 0
+    assert cold_night.in_target_band_ratio >= 0.60
+    assert cold_night.max_appliance_cycles_per_hour <= 8.0
+    assert cold_night.dark_period_light_violations == 0
+
+
+def test_scenario_regression_actuator_faults_escalation_and_capacity_saturation() -> None:
+    """Stuck-on faults, unavailable actuators, and undersized gear escalate P0/P1 and recover."""
+    heater_stuck = _cached_scenario("stuck_on_heater_thermal_shutoff")
+    assert heater_stuck.safety_event_counts.get("high_temperature_dimming", 0) > 0
+    assert heater_stuck.safety_event_counts.get("critical_over_temperature", 0) > 0
+    assert heater_stuck.status_counts.get(ControllerStatus.EMERGENCY_THERMAL_CUTOFF.value, 0) > 0
+    assert heater_stuck.max_temp_c <= 45.0
+    assert heater_stuck.final_temp_c <= 27.0
+
+    hum_stuck = _cached_scenario("stuck_on_humidifier_mold_guard")
+    assert hum_stuck.safety_event_counts.get("botrytis_mold_ceiling", 0) > 0
+    assert hum_stuck.max_exhaust_pct >= 90.0
+    assert hum_stuck.final_rh_pct <= 52.0
+
+    unavail = _cached_scenario("unavailable_exhaust_and_dehum_degradation")
+    assert unavail.in_target_band_ratio >= 0.55
+    assert unavail.final_temp_c <= 25.0
+    assert unavail.final_rh_pct <= 52.0
+    assert unavail.max_appliance_cycles_per_hour <= 6.0
+
+    undersized = _cached_scenario("undersized_exhaust_and_dehum_saturation")
+    assert undersized.at_capacity_ticks > 0
+    assert undersized.action_hint_ticks > 0
+    assert bool(undersized.final_role_load)
+
+    sensor_outage = _cached_scenario("sensor_outage_failsafe")
+    assert sensor_outage.safety_event_counts.get("canopy_temp_sensor_missing", 0) > 0
+    assert sensor_outage.in_target_band_ratio >= 0.55
+    assert 23.0 <= sensor_outage.final_temp_c <= 26.0
+
+
+def test_scenario_regression_ha_downtime_restart_recovery() -> None:
+    """Mid-run HA downtime across lights-off and daytime heat-rise recovers cleanly into band."""
+    dark_recovery = _cached_scenario("ha_outage_lights_off_recovery")
+    assert dark_recovery.outage_ticks == 60
+    assert dark_recovery.startup_grace_ticks >= 1
+    assert dark_recovery.safety_event_counts.get("flowering_dark_period_light_on", 0) >= 1
+    assert dark_recovery.dark_period_light_violations == 0
+    assert dark_recovery.post_outage_in_band_ratio >= 0.90
+    assert 17.5 <= dark_recovery.final_temp_c <= 21.0
+
+    heat_recovery = _cached_scenario("ha_outage_daytime_heat_recovery")
+    assert heat_recovery.outage_ticks == 60
+    assert heat_recovery.startup_grace_ticks >= 1
+    assert heat_recovery.max_temp_c > 25.0
+    assert heat_recovery.post_outage_in_band_ratio >= 0.85
+    assert 23.0 <= heat_recovery.final_temp_c <= 26.0
