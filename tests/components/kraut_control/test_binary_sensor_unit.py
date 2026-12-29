@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
@@ -1188,3 +1188,109 @@ def test_availability_unloading_detachment_and_subentry_type_validation(
     guard_entry.subentries = {}
     assert custom_sensor.available is False
     assert custom_sensor.is_on is None
+
+
+def test_mold_risk_write_signature_gating(hass: HomeAssistant) -> None:
+    """Suppress redundant off-state writes on healthy RH/spread drift while alerting immediately."""
+    entry = MockConfigEntry(domain=DOMAIN, entry_id="entry_gate_bs", title="Gate Tent", data={})
+    lung_sub = _make_subentry(
+        subentry_id="sub_lr_gate",
+        subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+        title="Room",
+    )
+    _attach_subentries(entry, lung_sub)
+    entry.add_to_hass(hass)
+
+    # Direct helper checks for unavailable, off, unknown, active with attrs, active without attrs.
+    assert binary_sensor_mod._gated_binary_write_signature(
+        available=False,
+        is_on=True,
+        attrs_fn=lambda: {"detail": "ignored"},
+    ) == (False,)
+    assert binary_sensor_mod._gated_binary_write_signature(
+        available=True,
+        is_on=False,
+        attrs_fn=lambda: {"detail": ""},
+    ) == (True, False)
+    assert binary_sensor_mod._gated_binary_write_signature(
+        available=True,
+        is_on=None,
+        attrs_fn=lambda: None,
+    ) == (True, None)
+    assert binary_sensor_mod._gated_binary_write_signature(
+        available=True,
+        is_on=True,
+        attrs_fn=lambda: {"detail": "RH high"},
+    ) == (True, True, "RH high")
+    assert binary_sensor_mod._gated_binary_write_signature(
+        available=True,
+        is_on=True,
+        attrs_fn=lambda: None,
+    ) == (True, True, None)
+
+    ok_1 = compute_psychrometrics(24.0, 48.0, leaf_temp_c=23.0, min_dew_point_spread_c=2.5)
+    ok_2 = compute_psychrometrics(24.0, 52.0, leaf_temp_c=23.0, min_dew_point_spread_c=2.5)
+    wet_1 = compute_psychrometrics(24.0, 68.0, leaf_temp_c=22.0, min_dew_point_spread_c=2.5)
+    wet_2 = compute_psychrometrics(24.0, 72.0, leaf_temp_c=22.0, min_dew_point_spread_c=2.5)
+
+    fake = _FakeCoordinator(
+        hass,
+        entry,
+        data=_make_tick_data(growbox_metrics=ok_1, lung_room_metrics=ok_1),
+    )
+    coord = _as_coordinator(fake)
+    tent_mold = KrautControlBinarySensor(coord, _growbox_desc("condensation_risk"))
+    room_mold = KrautControlSubentryBinarySensor(coord, LUNG_ROOM_MOLD_RISK_DESCRIPTION, lung_sub)
+    plain = KrautControlBinarySensor(coord, _growbox_desc("sensor_degraded"))
+    plain_sub = KrautControlSubentryBinarySensor(
+        coord,
+        KrautControlSubentryBinarySensorDescription(
+            key="plain_sub",
+            translation_key="plain_sub",
+            subentry_model="Coupled Lung Room",
+            is_on_fn=lambda _d, _sid: False,
+        ),
+        lung_sub,
+    )
+    for idx, entity in enumerate((tent_mold, room_mold, plain, plain_sub)):
+        entity.hass = hass
+        entity.entity_id = f"binary_sensor.gate_test_{idx}"
+
+    assert plain._write_signature() is None
+    assert plain_sub._write_signature() is None
+
+    with patch.object(Entity, "_async_write_ha_state", MagicMock()) as base_write:
+        # Un-gated growbox & subentry binary sensors always write on coordinator updates.
+        plain._async_write_ha_state()
+        plain._handle_coordinator_update()
+        plain_sub._async_write_ha_state()
+        plain_sub._handle_coordinator_update()
+        assert base_write.call_count == 4
+
+        base_write.reset_mock()
+        tent_mold._async_write_ha_state()
+        room_mold._async_write_ha_state()
+        assert base_write.call_count == 2
+
+        # Healthy RH drift (48% -> 52%) suppresses redundant off-state writes on both sensors.
+        fake.data = _make_tick_data(growbox_metrics=ok_2, lung_room_metrics=ok_2)
+        tent_mold._handle_coordinator_update()
+        room_mold._handle_coordinator_update()
+        assert base_write.call_count == 2
+
+        # Active mold risk writes immediately and updates when alert detail changes.
+        fake.data = _make_tick_data(growbox_metrics=wet_1, lung_room_metrics=wet_1)
+        tent_mold._handle_coordinator_update()
+        room_mold._handle_coordinator_update()
+        assert base_write.call_count == 4
+
+        fake.data = _make_tick_data(growbox_metrics=wet_2, lung_room_metrics=wet_2)
+        tent_mold._handle_coordinator_update()
+        room_mold._handle_coordinator_update()
+        assert base_write.call_count == 6
+
+        # Unavailability writes immediately.
+        fake.last_update_success = False
+        tent_mold._handle_coordinator_update()
+        room_mold._handle_coordinator_update()
+        assert base_write.call_count == 8
