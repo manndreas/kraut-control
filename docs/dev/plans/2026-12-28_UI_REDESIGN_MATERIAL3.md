@@ -1,11 +1,14 @@
 # UI Redesign: Material 3 Look That Fits Home Assistant
 
 Design plan for [IDEAS.md #53](../IDEAS.md#53-align-the-dashboard-look-more-closely-with-home-assistant-both-repos).
-Status: **preparation only** (recorded 2026-12-28; nothing implemented). This
-is the kraut-control counterpart of the meltem-ha plan
-`docs/dev/plans/ui-redesign-material3.md` (meltem-ha `IDEAS.md #15`); both
-repos share the token structure (`--kc-*` / `--mv-*`) and the style guide
-layout, so the design language should be decided **once** for both.
+Status: **Phase 1 interactive prototype ready — awaiting Phase 2 joint review (`TD-48` + `K1`–`K5`)** (updated 2026-12-29; no production cards modified yet).
+`meltem-ha` completed its Material 3 redesign pilot (`#114`, `ADR-4`–`ADR-7`,
+`ADR-19`) and established the shared tonal surface token ramp (`--kc-*` /
+`--mv-*`); KrautControl's pre-redesign discovery (`TD-46`
+[FEATURE_INVENTORY.md](../FEATURE_INVENTORY.md), `TD-48`
+[ux-review-2026-12.md](ui-redesign/ux-review-2026-12.md)), interactive
+prototype ([prototype/index.html](ui-redesign/prototype/index.html)), and
+canonical Linux visual-regression harness (`TD-50` Step 1) are now in place.
 
 ## Goal
 
