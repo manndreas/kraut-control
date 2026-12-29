@@ -5,13 +5,14 @@ from __future__ import annotations
 import argparse
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from types import MappingProxyType
-from typing import Final
+from typing import Final, Literal
 
 from custom_components.kraut_control.const import (
     DEFAULT_NOMINAL_PPFD_UMOL,
+    DEFAULT_STARTUP_GRACE_SECONDS,
     DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES,
     MAX_VALID_RH_PCT,
     MIN_VALID_RH_PCT,
@@ -52,12 +53,23 @@ __all__ = (
     "MAX_SIMULATION_HOURS",
     "MAX_SIMULATION_STEPS",
     "MAX_STEP_SECONDS",
+    "SCENARIOS",
+    "ActuatorFault",
+    "ActuatorFaultKind",
+    "HaOutageWindow",
+    "LungRoomEvent",
+    "LungRoomProfile",
+    "PhaseTransition",
+    "ScenarioSpec",
     "SimulationConfig",
     "SimulationSummary",
     "main",
+    "run_scenario",
     "run_simulation",
     "run_simulation_config",
 )
+
+type ActuatorFaultKind = Literal["stuck_on", "stuck_off", "unavailable"]
 
 MAX_SIMULATION_HOURS: Final[int] = 24 * 30
 MAX_STEP_SECONDS: Final[int] = 86_400
@@ -69,6 +81,23 @@ _DEFAULT_LIGHTS_ON_TIME: Final[time] = time(6, 0)
 _DEFAULT_LUNG_ROOM_COOLER_ID: Final[str] = "climate.room_ac"
 _SIM_START_DATE: Final[date] = date(2026, 12, 10)
 _PHASE_CHOICES: Final[tuple[str, ...]] = tuple(phase.value for phase in GrowthPhase)
+_VALID_FAULT_KINDS: Final[frozenset[str]] = frozenset({"stuck_on", "stuck_off", "unavailable"})
+_VARIABLE_SIM_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {ActuatorRole.EXHAUST_FAN, ActuatorRole.CIRCULATION_FAN, ActuatorRole.GROW_LIGHT}
+)
+_APPLIANCE_CYCLE_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {
+        ActuatorRole.HEATER,
+        ActuatorRole.COOLER,
+        ActuatorRole.HUMIDIFIER,
+        ActuatorRole.DEHUMIDIFIER,
+    }
+)
+_MAX_CAPACITY_SCALE: Final[float] = 5.0
+_BAND_TEMP_TOLERANCE_C: Final[float] = 0.5
+_BAND_VPD_TOLERANCE_KPA: Final[float] = 0.15
+_BAND_RH_TOLERANCE_PCT: Final[float] = 3.0
+_BAND_MAX_RH_TOLERANCE_PCT: Final[float] = 2.0
 
 _SECONDS_PER_HOUR: Final[float] = 3600.0
 _SECONDS_PER_MINUTE: Final[float] = 60.0
@@ -168,6 +197,112 @@ def _compute_total_steps(
 
 
 @dataclass(frozen=True, slots=True)
+class PhaseTransition:
+    """Scheduled mid-run growth-phase (and optional lights-on schedule) transition."""
+
+    at_hour: float
+    phase: GrowthPhase
+    lights_on_time: time | None = None
+
+    def __post_init__(self) -> None:
+        _validate_finite_float("at_hour", self.at_hour, minimum=0.0)
+        if self.lights_on_time is not None:
+            object.__setattr__(self, "lights_on_time", self.lights_on_time.replace(tzinfo=None))
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomEvent:
+    """Additive ambient temperature and RH disturbance over ``[start_hour, end_hour)``."""
+
+    start_hour: float
+    end_hour: float
+    temp_delta_c: float = 0.0
+    rh_delta_pct: float = 0.0
+
+    def __post_init__(self) -> None:
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+        if start_val > end_val:
+            msg = f"LungRoomEvent start_hour ({start_val}) must be <= end_hour ({end_val})"
+            raise ValueError(msg)
+        _validate_finite_float("temp_delta_c", self.temp_delta_c, minimum=-50.0, maximum=50.0)
+        _validate_finite_float("rh_delta_pct", self.rh_delta_pct, minimum=-100.0, maximum=100.0)
+
+
+@dataclass(frozen=True, slots=True)
+class LungRoomProfile:
+    """Time-varying diurnal Lung-Room profile with optional heat-wave or cold-drop events."""
+
+    diurnal_temp_amplitude_c: float = 0.0
+    diurnal_rh_amplitude_pct: float = 0.0
+    peak_hour: float = 9.0
+    events: tuple[LungRoomEvent, ...] = ()
+
+    def __post_init__(self) -> None:
+        _validate_finite_float(
+            "diurnal_temp_amplitude_c",
+            self.diurnal_temp_amplitude_c,
+            minimum=-30.0,
+            maximum=30.0,
+        )
+        _validate_finite_float(
+            "diurnal_rh_amplitude_pct",
+            self.diurnal_rh_amplitude_pct,
+            minimum=-50.0,
+            maximum=50.0,
+        )
+        _validate_finite_float("peak_hour", self.peak_hour)
+
+
+@dataclass(frozen=True, slots=True)
+class ActuatorFault:
+    """Simulated actuator hardware fault over ``[start_hour, end_hour)`` (or until end)."""
+
+    actuator_id: str
+    kind: ActuatorFaultKind
+    start_hour: float = 0.0
+    end_hour: float | None = None
+    stuck_level_pct: float | None = None
+
+    def __post_init__(self) -> None:
+        cleaned = self.actuator_id.strip()
+        if not cleaned:
+            msg = "actuator_id must be a non-empty string"
+            raise ValueError(msg)
+        object.__setattr__(self, "actuator_id", cleaned)
+        if self.kind not in _VALID_FAULT_KINDS:
+            msg = f"kind must be one of {sorted(_VALID_FAULT_KINDS)} (got {self.kind!r})"
+            raise ValueError(msg)
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        if self.end_hour is not None:
+            end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+            if start_val > end_val:
+                msg = f"ActuatorFault start_hour ({start_val}) must be <= end_hour ({end_val})"
+                raise ValueError(msg)
+        if self.stuck_level_pct is not None:
+            _validate_finite_float(
+                "stuck_level_pct", self.stuck_level_pct, minimum=0.0, maximum=100.0
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class HaOutageWindow:
+    """Simulated Home Assistant downtime window freezing relays while thermodynamics advance."""
+
+    start_hour: float
+    end_hour: float
+    startup_grace_seconds: float = DEFAULT_STARTUP_GRACE_SECONDS
+
+    def __post_init__(self) -> None:
+        start_val = _validate_finite_float("start_hour", self.start_hour, minimum=0.0)
+        end_val = _validate_finite_float("end_hour", self.end_hour, minimum=0.0)
+        if start_val >= end_val:
+            msg = f"HaOutageWindow start_hour ({start_val}) must be < end_hour ({end_val})"
+            raise ValueError(msg)
+        _validate_finite_float("startup_grace_seconds", self.startup_grace_seconds, minimum=0.0)
+
+
+@dataclass(frozen=True, slots=True)
 class SimulationConfig:
     """Validated immutable configuration for a closed-loop climate simulation."""
 
@@ -191,6 +326,12 @@ class SimulationConfig:
     led_heat_c_min: float = 0.42
     lights_on_time: time = _DEFAULT_LIGHTS_ON_TIME
     lung_room_cooler_id: str = _DEFAULT_LUNG_ROOM_COOLER_ID
+    phase_transitions: tuple[PhaseTransition, ...] = ()
+    lung_room_profile: LungRoomProfile | None = None
+    actuator_faults: tuple[ActuatorFault, ...] = ()
+    ha_outage_windows: tuple[HaOutageWindow, ...] = ()
+    exhaust_capacity_scale: float = 1.0
+    dehum_capacity_scale: float = 1.0
 
     def __post_init__(self) -> None:
         _validate_positive_int("hours", self.hours, maximum=MAX_SIMULATION_HOURS)
@@ -208,6 +349,18 @@ class SimulationConfig:
         _validate_finite_float("manual_target_rh_pct", self.manual_target_rh_pct)
         _validate_finite_float("manual_target_vpd_kpa", self.manual_target_vpd_kpa)
         _validate_finite_float("manual_night_temp_drop_c", self.manual_night_temp_drop_c)
+        _validate_finite_float(
+            "exhaust_capacity_scale",
+            self.exhaust_capacity_scale,
+            minimum=0.0,
+            maximum=_MAX_CAPACITY_SCALE,
+        )
+        _validate_finite_float(
+            "dehum_capacity_scale",
+            self.dehum_capacity_scale,
+            minimum=0.0,
+            maximum=_MAX_CAPACITY_SCALE,
+        )
         if self.exhaust_hold_pct is not None:
             _validate_finite_float(
                 "exhaust_hold_pct", self.exhaust_hold_pct, minimum=0.0, maximum=100.0
@@ -226,6 +379,25 @@ class SimulationConfig:
         object.__setattr__(self, "lung_room_cooler_id", cleaned_cooler_id)
         # Strip any tzinfo so lights_on_time always represents naive local wall-clock time.
         object.__setattr__(self, "lights_on_time", self.lights_on_time.replace(tzinfo=None))
+        sorted_transitions = tuple(sorted(self.phase_transitions, key=lambda t: t.at_hour))
+        seen_hours: set[float] = set()
+        for trans in sorted_transitions:
+            if trans.at_hour in seen_hours:
+                msg = f"Duplicate phase_transitions at_hour ({trans.at_hour})"
+                raise ValueError(msg)
+            seen_hours.add(trans.at_hour)
+        object.__setattr__(self, "phase_transitions", sorted_transitions)
+        sorted_outages = tuple(sorted(self.ha_outage_windows, key=lambda w: w.start_hour))
+        object.__setattr__(self, "ha_outage_windows", sorted_outages)
+
+
+@dataclass(frozen=True, slots=True)
+class ScenarioSpec:
+    """Named regression scenario combining a short description and validated config."""
+
+    name: str
+    description: str
+    config: SimulationConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,11 +428,81 @@ class SimulationSummary:
     at_capacity_ticks: int = 0
     action_hint_ticks: int = 0
     final_role_load: tuple[tuple[str, RoleLoadCounters], ...] = ()
+    evaluated_ticks: int = 0
+    outage_ticks: int = 0
+    startup_grace_ticks: int = 0
+    in_target_band_ticks: int = 0
+    post_outage_ticks: int = 0
+    post_outage_in_band_ticks: int = 0
+    dark_period_light_violations: int = 0
+    max_appliance_cycles_per_hour: float = 0.0
+    appliance_on_cycles: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    safety_event_counts: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+    final_temp_c: float = 0.0
+    final_rh_pct: float = 0.0
 
     def __post_init__(self) -> None:
-        # Copy into a MappingProxyType so callers cannot mutate summary status counts.
+        # Copy into MappingProxyType so callers cannot mutate summary mappings.
         frozen_counts: Mapping[str, int] = MappingProxyType(dict[str, int](self.status_counts))
+        frozen_cycles: Mapping[str, int] = MappingProxyType(
+            dict[str, int](self.appliance_on_cycles)
+        )
+        frozen_events: Mapping[str, int] = MappingProxyType(
+            dict[str, int](self.safety_event_counts)
+        )
         object.__setattr__(self, "status_counts", frozen_counts)
+        object.__setattr__(self, "appliance_on_cycles", frozen_cycles)
+        object.__setattr__(self, "safety_event_counts", frozen_events)
+
+    @property
+    def in_target_band_ratio(self) -> float:
+        """Fraction of evaluated ticks holding within the active target corridor."""
+        if self.evaluated_ticks <= 0:
+            return 0.0
+        return round(self.in_target_band_ticks / self.evaluated_ticks, 4)
+
+    @property
+    def post_outage_in_band_ratio(self) -> float:
+        """Fraction of post-outage ticks holding within the active target corridor."""
+        if self.post_outage_ticks <= 0:
+            return 0.0
+        return round(self.post_outage_in_band_ticks / self.post_outage_ticks, 4)
+
+
+def _is_in_target_band(res: TickResult, targets: EffectivePhaseTargets) -> bool:
+    """Return True when the evaluated growbox state sits inside the active target corridor."""
+    metrics = res.growbox_metrics
+    if metrics is None or res.status in (
+        ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
+        ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
+        ControllerStatus.FAULT_EMPTY_TANK,
+    ):
+        return False
+    if targets.control_temperature:
+        active_temp = targets.day_temp_c if res.is_lights_on else targets.night_temp_c
+        if not (
+            active_temp.low - _BAND_TEMP_TOLERANCE_C
+            <= metrics.air_temp_c
+            <= active_temp.high + _BAND_TEMP_TOLERANCE_C
+        ):
+            return False
+    if metrics.relative_humidity_pct > targets.effective_max_rh_pct + _BAND_MAX_RH_TOLERANCE_PCT:
+        return False
+    if targets.target_leaf_vpd_kpa is not None and (res.is_lights_on or targets.vpd_control_24h):
+        vpd = targets.target_leaf_vpd_kpa
+        return (
+            vpd.low - _BAND_VPD_TOLERANCE_KPA
+            <= metrics.leaf_vpd_kpa
+            <= vpd.high + _BAND_VPD_TOLERANCE_KPA
+        )
+    if targets.control_rh:
+        rh = targets.target_rh_pct
+        return (
+            rh.low - _BAND_RH_TOLERANCE_PCT
+            <= metrics.relative_humidity_pct
+            <= rh.high + _BAND_RH_TOLERANCE_PCT
+        )
+    return True
 
 
 @dataclass(slots=True)
@@ -271,6 +513,8 @@ class _TickMetrics:
     max_temp_c: float = -math.inf
     min_rh_pct: float = math.inf
     max_rh_pct: float = -math.inf
+    last_temp_c: float = _INITIAL_TENT_TEMP_C
+    last_rh_pct: float = _INITIAL_TENT_RH_PCT
     vpd_sum: float = 0.0
     vpd_count: int = 0
     heat_cool_conflicts: int = 0
@@ -285,7 +529,16 @@ class _TickMetrics:
     sunrise_heater_ticks: int = 0
     at_capacity_ticks: int = 0
     action_hint_ticks: int = 0
+    evaluated_ticks: int = 0
+    outage_ticks: int = 0
+    startup_grace_ticks: int = 0
+    in_target_band_ticks: int = 0
+    post_outage_ticks: int = 0
+    post_outage_in_band_ticks: int = 0
+    dark_period_light_violations: int = 0
     status_counts: dict[str, int] = field(default_factory=dict)
+    appliance_on_cycles: dict[str, int] = field(default_factory=dict)
+    safety_event_counts: dict[str, int] = field(default_factory=dict)
 
     def record_environment(self, tent_temp_c: float, tent_rh_pct: float) -> None:
         """Record observed growbox temperature and humidity extrema for the current tick."""
@@ -293,6 +546,8 @@ class _TickMetrics:
         self.max_temp_c = max(self.max_temp_c, tent_temp_c)
         self.min_rh_pct = min(self.min_rh_pct, tent_rh_pct)
         self.max_rh_pct = max(self.max_rh_pct, tent_rh_pct)
+        self.last_temp_c = tent_temp_c
+        self.last_rh_pct = tent_rh_pct
 
     def record_tick(
         self,
@@ -304,14 +559,30 @@ class _TickMetrics:
         cur_lung_temp: float,
         local_time: time,
         sunrise_window_min: float,
+        in_startup_grace: bool = False,
+        is_post_outage: bool = False,
     ) -> None:
-        """Accumulate status, VPD, lung-room demand, and command-invariant telemetry."""
+        """Accumulate status, VPD, lung-room demand, safety events, and band telemetry."""
+        self.evaluated_ticks += 1
+        if in_startup_grace:
+            self.startup_grace_ticks += 1
+        in_band = _is_in_target_band(res, targets)
+        if in_band:
+            self.in_target_band_ticks += 1
+        if is_post_outage:
+            self.post_outage_ticks += 1
+            if in_band:
+                self.post_outage_in_band_ticks += 1
+
         self.at_capacity_ticks += int(
             any(state == "at_capacity" for _, state in res.capacity_states)
         )
         self.action_hint_ticks += int(bool(res.action_hints))
         status_key = res.status.value
         self.status_counts[status_key] = self.status_counts.get(status_key, 0) + 1
+        for ev in res.safety_events:
+            self.safety_event_counts[ev.code] = self.safety_event_counts.get(ev.code, 0) + 1
+
         if res.growbox_metrics is not None and math.isfinite(res.growbox_metrics.leaf_vpd_kpa):
             self.vpd_sum += res.growbox_metrics.leaf_vpd_kpa
             self.vpd_count += 1
@@ -390,6 +661,25 @@ class _TickMetrics:
         if hum_cmd is not None and dehum_cmd is not None and hum_cmd.turn_on and dehum_cmd.turn_on:
             self.hum_dehum_conflicts += 1
 
+    def record_dark_guard_check(
+        self,
+        res: TickResult,
+        *,
+        targets: EffectivePhaseTargets,
+        light_act: ActuatorStateSnapshot,
+        light_faulted_on: bool,
+    ) -> None:
+        """Count any flowering dark-period light violation by the controller."""
+        if not targets.dark_period_light_leak_guard or res.is_lights_on:
+            return
+        commanded_on = any(
+            cmd.role is ActuatorRole.GROW_LIGHT and cmd.turn_on for cmd in res.commands
+        )
+        # Exclude physically welded/stuck-on light faults from controller-violation count
+        # (those are surfaced via safety_event_counts instead).
+        if commanded_on or (light_act.is_on and not light_faulted_on):
+            self.dark_period_light_violations += 1
+
     def to_summary(
         self,
         *,
@@ -398,6 +688,12 @@ class _TickMetrics:
         counters: PersistentCounters,
     ) -> SimulationSummary:
         """Freeze accumulated counters into a :class:`SimulationSummary`."""
+        controlled_hours = max(
+            step_seconds / _SECONDS_PER_HOUR,
+            (self.evaluated_ticks * step_seconds) / _SECONDS_PER_HOUR,
+        )
+        max_cycles = max(self.appliance_on_cycles.values(), default=0)
+        max_cycles_per_hour = round(max_cycles / controlled_hours, 2) if max_cycles > 0 else 0.0
         return SimulationSummary(
             steps=total_steps,
             simulated_hours=round((total_steps * step_seconds) / _SECONDS_PER_HOUR, 2),
@@ -423,6 +719,18 @@ class _TickMetrics:
             at_capacity_ticks=self.at_capacity_ticks,
             action_hint_ticks=self.action_hint_ticks,
             final_role_load=counters.role_load,
+            evaluated_ticks=self.evaluated_ticks,
+            outage_ticks=self.outage_ticks,
+            startup_grace_ticks=self.startup_grace_ticks,
+            in_target_band_ticks=self.in_target_band_ticks,
+            post_outage_ticks=self.post_outage_ticks,
+            post_outage_in_band_ticks=self.post_outage_in_band_ticks,
+            dark_period_light_violations=self.dark_period_light_violations,
+            max_appliance_cycles_per_hour=max_cycles_per_hour,
+            appliance_on_cycles=self.appliance_on_cycles,
+            safety_event_counts=self.safety_event_counts,
+            final_temp_c=round(self.last_temp_c, 2),
+            final_rh_pct=round(self.last_rh_pct, 2),
         )
 
 
@@ -459,6 +767,46 @@ def _is_in_sunrise_window(
 def _clamp_sim_temp(temp_c: float) -> float:
     """Clamp simulated air temperature into the valid Magnus psychrometric domain."""
     return min(_MAX_SIM_TEMP_C, max(_MIN_SIM_TEMP_C, temp_c))
+
+
+def _evaluate_dynamic_lung_ambient(
+    config: SimulationConfig,
+    elapsed_h: float,
+) -> tuple[float, float]:
+    """Evaluate ambient Lung-Room ``(temp_c, rh_pct)`` at ``elapsed_h``."""
+    profile = config.lung_room_profile
+    if profile is None:
+        return config.lung_temp_c, config.lung_rh_pct
+    phase_rad = 2.0 * math.pi * ((elapsed_h - profile.peak_hour) / 24.0)
+    cos_val = math.cos(phase_rad)
+    temp_c = config.lung_temp_c + profile.diurnal_temp_amplitude_c * cos_val
+    # Real diurnal humidity varies inversely with temperature unless overridden by an event.
+    rh_pct = config.lung_rh_pct - profile.diurnal_rh_amplitude_pct * cos_val
+    for ev in profile.events:
+        if ev.start_hour <= elapsed_h < ev.end_hour:
+            temp_c += ev.temp_delta_c
+            rh_pct += ev.rh_delta_pct
+    return (
+        min(_MAX_LUNG_TEMP_C, max(_MIN_LUNG_TEMP_C, temp_c)),
+        min(MAX_VALID_RH_PCT, max(MIN_VALID_RH_PCT, rh_pct)),
+    )
+
+
+def _integrate_lung_ah(
+    cur_lung_ah: float,
+    *,
+    baseline_lung_ah: float,
+    dt_min: float,
+) -> float:
+    """Advance lung-room absolute humidity smoothly toward ``baseline_lung_ah``."""
+    safe_dt = _clamp_euler_dt_min(dt_min)
+    if safe_dt == 0.0:
+        return cur_lung_ah
+    drift_fraction = min(1.0, _LUNG_DRIFT_RATE_PER_MIN * safe_dt)
+    return max(
+        _MIN_TENT_AH_G_M3,
+        cur_lung_ah + (baseline_lung_ah - cur_lung_ah) * drift_fraction,
+    )
 
 
 def _integrate_lung_temp(
@@ -543,15 +891,86 @@ def _step_lung_room_ac(
     return next_state, next_lung_temp, transitioned, arb
 
 
+def _active_faults_by_id(
+    faults: Sequence[ActuatorFault],
+    elapsed_h: float,
+) -> dict[str, ActuatorFault]:
+    """Return active actuator faults at ``elapsed_h`` keyed by ``actuator_id``."""
+    active: dict[str, ActuatorFault] = {}
+    for fault in faults:
+        if fault.start_hour <= elapsed_h and (fault.end_hour is None or elapsed_h < fault.end_hour):
+            active[fault.actuator_id] = fault
+    return active
+
+
+def _apply_fault_overrides(
+    act_state: dict[str, ActuatorStateSnapshot],
+    active_faults: Mapping[str, ActuatorFault],
+    *,
+    now: datetime,
+) -> None:
+    """Force simulated actuator hardware state for any currently active fault."""
+    for aid, fault in active_faults.items():
+        prev = act_state.get(aid)
+        if prev is None:
+            continue
+        if fault.kind == "stuck_on":
+            if fault.stuck_level_pct is not None:
+                level_pct: float | None = fault.stuck_level_pct
+            elif prev.role in _VARIABLE_SIM_ROLES:
+                level_pct = 100.0
+            else:
+                level_pct = None
+            power_w = (
+                _GROW_LIGHT_NOMINAL_POWER_W * ((level_pct or 100.0) / 100.0)
+                if prev.role is ActuatorRole.GROW_LIGHT
+                else None
+            )
+            act_state[aid] = ActuatorStateSnapshot(
+                actuator_id=aid,
+                role=prev.role,
+                is_on=True,
+                level_pct=level_pct,
+                power_w=power_w,
+                last_changed_at=prev.last_changed_at if prev.is_on else now,
+                manual_hold_until=prev.manual_hold_until,
+            )
+        elif fault.kind == "stuck_off":
+            act_state[aid] = ActuatorStateSnapshot(
+                actuator_id=aid,
+                role=prev.role,
+                is_on=False,
+                level_pct=0.0 if prev.role in _VARIABLE_SIM_ROLES else None,
+                power_w=None,
+                last_changed_at=now if prev.is_on else prev.last_changed_at,
+                manual_hold_until=prev.manual_hold_until,
+            )
+        else:
+            # Mirror HardwareAdapter._read_hardware_state on unavailable HA entities.
+            act_state[aid] = ActuatorStateSnapshot(
+                actuator_id=aid,
+                role=prev.role,
+                is_on=False,
+                level_pct=None,
+                power_w=None,
+                last_changed_at=None,
+                manual_hold_until=prev.manual_hold_until,
+            )
+
+
 def _apply_sim_commands(
     act_state: dict[str, ActuatorStateSnapshot],
     commands: Sequence[ActuatorCommand],
     *,
     now: datetime,
+    blocked_actuator_ids: frozenset[str] = frozenset(),
+    on_cycles: dict[str, int] | None = None,
 ) -> int:
     """Apply tick commands to simulated actuator states; return cooler transition count."""
     cooler_toggles = 0
     for cmd in commands:
+        if cmd.actuator_id in blocked_actuator_ids:
+            continue
         prev = act_state[cmd.actuator_id]
         # Mirror adapters/base.py: P2/P3 commands are skipped while a manual hold is active.
         if (
@@ -563,6 +982,9 @@ def _apply_sim_commands(
         changed_at = now if prev.is_on != cmd.turn_on else (prev.last_changed_at or now)
         if cmd.role is ActuatorRole.COOLER and prev.is_on != cmd.turn_on:
             cooler_toggles += 1
+        if on_cycles is not None and cmd.role in _APPLIANCE_CYCLE_ROLES:
+            if not prev.is_on and cmd.turn_on:
+                on_cycles[cmd.actuator_id] = on_cycles.get(cmd.actuator_id, 0) + 1
         level_pct = 100.0 if cmd.level_pct is None else cmd.level_pct
         power_w = (
             _GROW_LIGHT_NOMINAL_POWER_W * (level_pct / 100.0)
@@ -590,6 +1012,8 @@ def _step_tent_physics(
     act_state: Mapping[str, ActuatorStateSnapshot],
     led_heat_c_min: float,
     dt_min: float,
+    exhaust_capacity_scale: float = 1.0,
+    dehum_capacity_scale: float = 1.0,
 ) -> tuple[float, float]:
     """Advance lumped tent temperature and absolute humidity by one clamped Euler step."""
     safe_dt = _clamp_euler_dt_min(dt_min)
@@ -598,8 +1022,8 @@ def _step_tent_physics(
     light_pct = (light_act.level_pct or 0.0) if light_act.is_on else 0.0
     exh_pct = (exh_act.level_pct or 0.0) if exh_act.is_on else 0.0
 
-    air_exchange_rate = _BASE_AIR_EXCHANGE_PER_MIN + _MAX_EXHAUST_EXCHANGE_PER_MIN * (
-        exh_pct / 100.0
+    air_exchange_rate = _BASE_AIR_EXCHANGE_PER_MIN + (
+        _MAX_EXHAUST_EXCHANGE_PER_MIN * exhaust_capacity_scale * (exh_pct / 100.0)
     )
     mix_fraction = min(1.0, air_exchange_rate * safe_dt)
 
@@ -623,7 +1047,9 @@ def _step_tent_physics(
         _LIGHT_TRANSPIRATION_G_M3_MIN if light_pct > 0.0 else _DARK_TRANSPIRATION_G_M3_MIN
     )
     hum_add = _HUM_ADD_G_M3_MIN if act_state["hum.tent"].is_on else 0.0
-    dehum_remove = _DEHUM_REMOVE_G_M3_MIN if act_state["dehum.tent"].is_on else 0.0
+    dehum_remove = (
+        _DEHUM_REMOVE_G_M3_MIN * dehum_capacity_scale if act_state["dehum.tent"].is_on else 0.0
+    )
     # Active cooling coils condense moisture from tent air alongside sensible cooling.
     cooler_dehum_remove = _COOLER_DEHUM_G_M3_MIN if cooler_on else 0.0
     # Floor at 2.0 g/m^3 so aggressive dehumidification or coarse steps cannot go <= 0.
@@ -636,9 +1062,14 @@ def _step_tent_physics(
     return next_temp, next_ah
 
 
-def _resolve_simulation_targets(config: SimulationConfig) -> EffectivePhaseTargets:
+def _resolve_simulation_targets(
+    config: SimulationConfig,
+    *,
+    phase: GrowthPhase | None = None,
+) -> EffectivePhaseTargets:
     """Resolve effective phase targets for autopilot/standby or manual target mode."""
-    base_targets = resolve_effective_targets(config.phase, genetics=config.genetics)
+    active_phase = config.phase if phase is None else phase
+    base_targets = resolve_effective_targets(active_phase, genetics=config.genetics)
     if config.operating_mode is OperatingMode.MANUAL:
         return resolve_manual_targets(
             base_targets,
@@ -676,6 +1107,117 @@ def _build_initial_actuators(
     return act_state
 
 
+def _active_ha_outage(
+    windows: Sequence[HaOutageWindow],
+    elapsed_h: float,
+) -> HaOutageWindow | None:
+    """Return the active HA outage window at ``elapsed_h``, if any."""
+    for window in windows:
+        if window.start_hour <= elapsed_h < window.end_hour:
+            return window
+    return None
+
+
+def _in_post_outage_startup_grace(
+    windows: Sequence[HaOutageWindow],
+    elapsed_h: float,
+) -> bool:
+    """Return True when ``elapsed_h`` falls inside a post-restart startup grace window."""
+    for window in windows:
+        grace_h = window.startup_grace_seconds / _SECONDS_PER_HOUR
+        if grace_h > 0.0 and window.end_hour <= elapsed_h < (window.end_hour + grace_h):
+            return True
+    return False
+
+
+def _apply_due_phase_transitions(
+    config: SimulationConfig,
+    *,
+    elapsed_h: float,
+    next_idx: int,
+    now: datetime,
+    targets: EffectivePhaseTargets,
+    cfg: ControllerConfig,
+    counters: PersistentCounters,
+) -> tuple[int, EffectivePhaseTargets, ControllerConfig, PersistentCounters]:
+    """Apply any due mid-run phase transitions and return updated simulation control state."""
+    transitions = config.phase_transitions
+    while next_idx < len(transitions) and elapsed_h >= transitions[next_idx].at_hour:
+        trans = transitions[next_idx]
+        targets = _resolve_simulation_targets(config, phase=trans.phase)
+        if trans.lights_on_time is not None:
+            cfg = replace(cfg, lights_on_time=trans.lights_on_time)
+        counters = replace(counters, phase_started_at=now)
+        next_idx += 1
+    return next_idx, targets, cfg, counters
+
+
+def _advance_lung_environment(
+    config: SimulationConfig,
+    *,
+    res: TickResult | None,
+    snap: TickSnapshot | None,
+    room_targets: SharedLungRoomTargets | None,
+    room_ac_state: ActuatorStateSnapshot | None,
+    now: datetime,
+    cfg: ControllerConfig,
+    cur_lung_temp: float,
+    cur_lung_ah: float,
+    baseline_lung_temp: float,
+    baseline_lung_rh: float,
+    dt_min: float,
+    metrics: _TickMetrics,
+) -> tuple[TickResult | None, ActuatorStateSnapshot | None, float, float]:
+    """Update coupled Lung-Room AC arbitration and ambient temperature/humidity integration."""
+    if (
+        res is not None
+        and snap is not None
+        and room_targets is not None
+        and room_ac_state is not None
+        and res.lung_room_demand is not None
+    ):
+        prev_ac_on = room_ac_state.is_on
+        room_ac_state, next_lung_temp, ac_toggled, arb = _step_lung_room_ac(
+            res.lung_room_demand,
+            room_targets,
+            room_ac_state,
+            now=now,
+            cfg=cfg,
+            cur_lung_temp=cur_lung_temp,
+            baseline_lung_temp=baseline_lung_temp,
+            dt_min=dt_min,
+        )
+        metrics.lung_ac_transitions += int(ac_toggled)
+        if not prev_ac_on and room_ac_state.is_on:
+            cid = room_ac_state.actuator_id
+            metrics.appliance_on_cycles[cid] = metrics.appliance_on_cycles.get(cid, 0) + 1
+        res = reconcile_lung_room_assist(
+            res,
+            snapshot=snap,
+            assist=LungRoomAssistContext(targets=room_targets, arbitration=arb),
+        )
+    else:
+        # Continue relaxing lung-room temperature toward ambient or the active AC setpoint
+        # when demand is absent or HA is offline rather than freezing cur_lung_temp indefinitely.
+        next_lung_temp = _integrate_lung_temp(
+            cur_lung_temp,
+            baseline_lung_temp=baseline_lung_temp,
+            dt_min=dt_min,
+            ac_state=room_ac_state,
+        )
+
+    if config.lung_room_profile is None:
+        next_lung_ah = cur_lung_ah
+    else:
+        baseline_lung_ah = absolute_humidity_g_m3(baseline_lung_temp, baseline_lung_rh)
+        next_lung_ah = _integrate_lung_ah(
+            cur_lung_ah,
+            baseline_lung_ah=baseline_lung_ah,
+            dt_min=dt_min,
+        )
+    return res, room_ac_state, next_lung_temp, next_lung_ah
+
+
 def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` for ``config``."""
     targets = _resolve_simulation_targets(config)
@@ -684,15 +1226,13 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
         min_cycle_on_seconds=120.0,
         nominal_ppfd_umol=DEFAULT_NOMINAL_PPFD_UMOL,
     )
-    sunrise_window_min = (
-        max(0.0, cfg.sunrise_ramp_minutes) + DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES
-    )
 
     now = datetime.combine(_SIM_START_DATE, config.lights_on_time, tzinfo=UTC)
     tent_temp = _INITIAL_TENT_TEMP_C
     tent_ah = absolute_humidity_g_m3(tent_temp, _INITIAL_TENT_RH_PCT)
-    cur_lung_temp = config.lung_temp_c
-    lung_ah = absolute_humidity_g_m3(cur_lung_temp, config.lung_rh_pct)
+    init_lung_temp, init_lung_rh = _evaluate_dynamic_lung_ambient(config, 0.0)
+    cur_lung_temp = init_lung_temp
+    lung_ah = absolute_humidity_g_m3(cur_lung_temp, init_lung_rh)
 
     total_steps = _compute_total_steps(config.hours, config.step_seconds)
     dt_min = config.step_seconds / _SECONDS_PER_MINUTE
@@ -701,6 +1241,7 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
         if config.exhaust_hold_pct is not None
         else None
     )
+    last_outage_end_h = max((w.end_hour for w in config.ha_outage_windows), default=None)
 
     room_targets: SharedLungRoomTargets | None = None
     room_ac_state: ActuatorStateSnapshot | None = None
@@ -717,77 +1258,117 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
     act_state = _build_initial_actuators(config, hold_until=hold_until)
     counters = PersistentCounters(run_started_at=now, phase_started_at=now)
     metrics = _TickMetrics()
+    next_transition_idx = 0
 
     for step_idx in range(total_steps):
         tent_rh = _rh_from_ah(tent_temp, tent_ah)
         metrics.record_environment(tent_temp, tent_rh)
-
         elapsed_h = (step_idx * config.step_seconds) / _SECONDS_PER_HOUR
-        temp_outage = (
-            config.temp_sensor_outage_hours is not None
-            and config.temp_sensor_outage_hours[0] <= elapsed_h < config.temp_sensor_outage_hours[1]
-        )
-        observed_tent_temp = None if temp_outage else round(tent_temp, 2)
-        cur_lung_rh = _rh_from_ah(cur_lung_temp, lung_ah)
-        observed_lung_rh = round(cur_lung_rh, 2) if config.lung_rh_available else None
 
-        snap = TickSnapshot(
-            now_utc=now,
-            local_time=now.time(),
-            local_dt=now,
-            operating_mode=config.operating_mode,
+        next_transition_idx, targets, cfg, counters = _apply_due_phase_transitions(
+            config,
+            elapsed_h=elapsed_h,
+            next_idx=next_transition_idx,
+            now=now,
             targets=targets,
-            growbox=ZoneEnvironment(ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)),
-            lung_room=ZoneEnvironment(
-                ZoneKind.LUNG_ROOM, round(cur_lung_temp, 2), observed_lung_rh
-            ),
-            actuators=tuple(act_state.values()),
+            cfg=cfg,
             counters=counters,
-            config=cfg,
         )
-        res = evaluate_tick(snap)
-        if (
-            room_targets is not None
-            and room_ac_state is not None
-            and res.lung_room_demand is not None
-        ):
-            room_ac_state, next_lung_temp, ac_toggled, arb = _step_lung_room_ac(
-                res.lung_room_demand,
-                room_targets,
-                room_ac_state,
+        baseline_lung_temp, baseline_lung_rh = _evaluate_dynamic_lung_ambient(config, elapsed_h)
+        active_faults = _active_faults_by_id(config.actuator_faults, elapsed_h)
+        _apply_fault_overrides(act_state, active_faults, now=now)
+
+        if _active_ha_outage(config.ha_outage_windows, elapsed_h) is not None:
+            # HA is offline: freeze actuator commands & persisted counters while physics evolves.
+            metrics.outage_ticks += 1
+            _, room_ac_state, next_lung_temp, next_lung_ah = _advance_lung_environment(
+                config,
+                res=None,
+                snap=None,
+                room_targets=room_targets,
+                room_ac_state=room_ac_state,
                 now=now,
                 cfg=cfg,
                 cur_lung_temp=cur_lung_temp,
-                baseline_lung_temp=config.lung_temp_c,
+                cur_lung_ah=lung_ah,
+                baseline_lung_temp=baseline_lung_temp,
+                baseline_lung_rh=baseline_lung_rh,
                 dt_min=dt_min,
-            )
-            metrics.lung_ac_transitions += int(ac_toggled)
-            res = reconcile_lung_room_assist(
-                res,
-                snapshot=snap,
-                assist=LungRoomAssistContext(targets=room_targets, arbitration=arb),
+                metrics=metrics,
             )
         else:
-            # Continue relaxing lung-room temperature toward ambient or the active AC setpoint
-            # when demand is absent rather than freezing cur_lung_temp indefinitely.
-            next_lung_temp = _integrate_lung_temp(
-                cur_lung_temp,
-                baseline_lung_temp=config.lung_temp_c,
+            temp_outage = (
+                config.temp_sensor_outage_hours is not None
+                and config.temp_sensor_outage_hours[0]
+                <= elapsed_h
+                < config.temp_sensor_outage_hours[1]
+            )
+            observed_tent_temp = None if temp_outage else round(tent_temp, 2)
+            cur_lung_rh = _rh_from_ah(cur_lung_temp, lung_ah)
+            observed_lung_rh = round(cur_lung_rh, 2) if config.lung_rh_available else None
+
+            snap = TickSnapshot(
+                now_utc=now,
+                local_time=now.time(),
+                local_dt=now,
+                operating_mode=config.operating_mode,
+                targets=targets,
+                growbox=ZoneEnvironment(ZoneKind.GROWBOX, observed_tent_temp, round(tent_rh, 2)),
+                lung_room=ZoneEnvironment(
+                    ZoneKind.LUNG_ROOM, round(cur_lung_temp, 2), observed_lung_rh
+                ),
+                actuators=tuple(act_state.values()),
+                counters=counters,
+                config=cfg,
+            )
+            res = evaluate_tick(snap)
+            reconciled_res, room_ac_state, next_lung_temp, next_lung_ah = _advance_lung_environment(
+                config,
+                res=res,
+                snap=snap,
+                room_targets=room_targets,
+                room_ac_state=room_ac_state,
+                now=now,
+                cfg=cfg,
+                cur_lung_temp=cur_lung_temp,
+                cur_lung_ah=lung_ah,
+                baseline_lung_temp=baseline_lung_temp,
+                baseline_lung_rh=baseline_lung_rh,
                 dt_min=dt_min,
-                ac_state=room_ac_state,
+                metrics=metrics,
+            )
+            assert reconciled_res is not None
+            res = reconciled_res
+            counters = res.counters
+            sunrise_window_min = (
+                max(0.0, cfg.sunrise_ramp_minutes) + DEFAULT_SUNRISE_HEATER_HOLD_EXTRA_MINUTES
+            )
+            metrics.record_tick(
+                res,
+                targets=targets,
+                cfg=cfg,
+                observed_tent_temp=observed_tent_temp,
+                cur_lung_temp=cur_lung_temp,
+                local_time=now.time(),
+                sunrise_window_min=sunrise_window_min,
+                in_startup_grace=_in_post_outage_startup_grace(config.ha_outage_windows, elapsed_h),
+                is_post_outage=(last_outage_end_h is not None and elapsed_h >= last_outage_end_h),
+            )
+            metrics.cooler_transitions += _apply_sim_commands(
+                act_state,
+                res.commands,
+                now=now,
+                blocked_actuator_ids=frozenset(active_faults),
+                on_cycles=metrics.appliance_on_cycles,
+            )
+            light_fault = active_faults.get("light.led")
+            metrics.record_dark_guard_check(
+                res,
+                targets=targets,
+                light_act=act_state["light.led"],
+                light_faulted_on=light_fault is not None and light_fault.kind == "stuck_on",
             )
 
-        counters = res.counters
-        metrics.record_tick(
-            res,
-            targets=targets,
-            cfg=cfg,
-            observed_tent_temp=observed_tent_temp,
-            cur_lung_temp=cur_lung_temp,
-            local_time=now.time(),
-            sunrise_window_min=sunrise_window_min,
-        )
-        metrics.cooler_transitions += _apply_sim_commands(act_state, res.commands, now=now)
         tent_temp, tent_ah = _step_tent_physics(
             tent_temp,
             tent_ah,
@@ -796,8 +1377,11 @@ def run_simulation_config(config: SimulationConfig) -> SimulationSummary:
             act_state=act_state,
             led_heat_c_min=config.led_heat_c_min,
             dt_min=dt_min,
+            exhaust_capacity_scale=config.exhaust_capacity_scale,
+            dehum_capacity_scale=config.dehum_capacity_scale,
         )
         cur_lung_temp = next_lung_temp
+        lung_ah = next_lung_ah
         now += timedelta(seconds=config.step_seconds)
 
     return metrics.to_summary(
@@ -829,6 +1413,12 @@ def run_simulation(
     led_heat_c_min: float = 0.42,
     lights_on_time: time = _DEFAULT_LIGHTS_ON_TIME,
     lung_room_cooler_id: str = _DEFAULT_LUNG_ROOM_COOLER_ID,
+    phase_transitions: tuple[PhaseTransition, ...] = (),
+    lung_room_profile: LungRoomProfile | None = None,
+    actuator_faults: tuple[ActuatorFault, ...] = (),
+    ha_outage_windows: tuple[HaOutageWindow, ...] = (),
+    exhaust_capacity_scale: float = 1.0,
+    dehum_capacity_scale: float = 1.0,
 ) -> SimulationSummary:
     """Simulate coupled tent thermodynamics driven by ``evaluate_tick`` over ``hours``."""
     return run_simulation_config(
@@ -853,8 +1443,250 @@ def run_simulation(
             led_heat_c_min=led_heat_c_min,
             lights_on_time=lights_on_time,
             lung_room_cooler_id=lung_room_cooler_id,
+            phase_transitions=phase_transitions,
+            lung_room_profile=lung_room_profile,
+            actuator_faults=actuator_faults,
+            ha_outage_windows=ha_outage_windows,
+            exhaust_capacity_scale=exhaust_capacity_scale,
+            dehum_capacity_scale=dehum_capacity_scale,
         )
     )
+
+
+def _build_scenario_registry() -> Mapping[str, ScenarioSpec]:
+    """Construct the immutable named closed-loop regression scenario registry."""
+    specs: tuple[ScenarioSpec, ...] = (
+        ScenarioSpec(
+            name="baseline_late_flower",
+            description="24h Late Flower baseline in a temperate Lung Room.",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=24,
+                step_seconds=120,
+            ),
+        ),
+        ScenarioSpec(
+            name="veg_to_flower_flip",
+            description="36h mid-run flip from Late Veg (18/6) to Early Flower (12/12).",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_VEG,
+                hours=36,
+                step_seconds=120,
+                phase_transitions=(PhaseTransition(at_hour=14.0, phase=GrowthPhase.EARLY_FLOWER),),
+            ),
+        ),
+        ScenarioSpec(
+            name="summer_heatwave_lung_room",
+            description="24h Early Flower with diurnal Lung-Room swing and +4.5°C heat-wave + room AC.",
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=24,
+                step_seconds=120,
+                lung_temp_c=22.0,
+                lung_rh_pct=46.0,
+                include_tent_cooler=False,
+                include_lung_room_ac=True,
+                led_heat_c_min=0.75,
+                lung_room_profile=LungRoomProfile(
+                    diurnal_temp_amplitude_c=2.5,
+                    diurnal_rh_amplitude_pct=6.0,
+                    peak_hour=9.0,
+                    events=(
+                        LungRoomEvent(
+                            start_hour=5.0,
+                            end_hour=9.0,
+                            temp_delta_c=4.5,
+                            rh_delta_pct=-4.0,
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="cold_night_drop",
+            description="24h Late Flower with diurnal swing and -3.5°C cold-night Lung-Room drop.",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=24,
+                step_seconds=120,
+                lung_temp_c=19.0,
+                lung_rh_pct=46.0,
+                lung_room_profile=LungRoomProfile(
+                    diurnal_temp_amplitude_c=2.0,
+                    diurnal_rh_amplitude_pct=5.0,
+                    peak_hour=9.0,
+                    events=(
+                        LungRoomEvent(
+                            start_hour=13.0,
+                            end_hour=21.0,
+                            temp_delta_c=-3.5,
+                            rh_delta_pct=6.0,
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="stuck_on_heater_thermal_shutoff",
+            description=(
+                "8h Early Flower with stuck-on heater, unavailable exhaust, and heat spike "
+                "triggering P1 dimming and P0 thermal light shutoff before safe recovery."
+            ),
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=8,
+                step_seconds=60,
+                lung_temp_c=22.5,
+                lung_rh_pct=45.0,
+                include_tent_cooler=False,
+                led_heat_c_min=0.95,
+                lung_room_profile=LungRoomProfile(
+                    events=(
+                        LungRoomEvent(
+                            start_hour=1.5,
+                            end_hour=3.5,
+                            temp_delta_c=11.0,
+                        ),
+                    ),
+                ),
+                actuator_faults=(
+                    ActuatorFault(
+                        actuator_id="heater.tent",
+                        kind="stuck_on",
+                        start_hour=1.5,
+                        end_hour=3.5,
+                    ),
+                    ActuatorFault(
+                        actuator_id="fan.exhaust",
+                        kind="unavailable",
+                        start_hour=1.5,
+                        end_hour=3.5,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="stuck_on_humidifier_mold_guard",
+            description="8h Late Flower with stuck-on humidifier triggering P1 mold ceiling guard.",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=8,
+                step_seconds=60,
+                lung_temp_c=21.0,
+                lung_rh_pct=46.0,
+                dehum_capacity_scale=0.35,
+                actuator_faults=(
+                    ActuatorFault(
+                        actuator_id="hum.tent",
+                        kind="stuck_on",
+                        start_hour=1.5,
+                        end_hour=4.0,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="unavailable_exhaust_and_dehum_degradation",
+            description="10h Late Flower with unavailable exhaust/dehum degrading safely and recovering.",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=10,
+                step_seconds=120,
+                lung_temp_c=22.0,
+                lung_rh_pct=50.0,
+                led_heat_c_min=0.75,
+                actuator_faults=(
+                    ActuatorFault(
+                        actuator_id="fan.exhaust",
+                        kind="unavailable",
+                        start_hour=2.0,
+                        end_hour=5.0,
+                    ),
+                    ActuatorFault(
+                        actuator_id="dehum.tent",
+                        kind="unavailable",
+                        start_hour=2.0,
+                        end_hour=5.0,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="undersized_exhaust_and_dehum_saturation",
+            description="12h Early Flower with undersized exhaust and dehumidifier detecting capacity saturation.",
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=12,
+                step_seconds=120,
+                lung_temp_c=25.0,
+                lung_rh_pct=62.0,
+                include_tent_cooler=False,
+                led_heat_c_min=0.85,
+                exhaust_capacity_scale=0.15,
+                dehum_capacity_scale=0.15,
+            ),
+        ),
+        ScenarioSpec(
+            name="sensor_outage_failsafe",
+            description="8h Early Flower with 2h canopy temperature outage verifying P1 fail-safe derating.",
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=8,
+                step_seconds=120,
+                temp_sensor_outage_hours=(2.0, 4.0),
+                led_heat_c_min=0.65,
+            ),
+        ),
+        ScenarioSpec(
+            name="ha_outage_lights_off_recovery",
+            description="24h Late Flower with 60m HA downtime across 18:00 lights-off and dark recovery.",
+            config=SimulationConfig(
+                phase=GrowthPhase.LATE_FLOWER,
+                hours=24,
+                step_seconds=60,
+                ha_outage_windows=(
+                    HaOutageWindow(
+                        start_hour=11.5,
+                        end_hour=12.5,
+                        startup_grace_seconds=DEFAULT_STARTUP_GRACE_SECONDS,
+                    ),
+                ),
+            ),
+        ),
+        ScenarioSpec(
+            name="ha_outage_daytime_heat_recovery",
+            description="12h Early Flower with 60m daytime HA downtime during warm LED ramp and recovery.",
+            config=SimulationConfig(
+                phase=GrowthPhase.EARLY_FLOWER,
+                hours=12,
+                step_seconds=60,
+                lung_temp_c=23.0,
+                lung_rh_pct=48.0,
+                led_heat_c_min=0.95,
+                ha_outage_windows=(
+                    HaOutageWindow(
+                        start_hour=0.25,
+                        end_hour=1.25,
+                        startup_grace_seconds=DEFAULT_STARTUP_GRACE_SECONDS,
+                    ),
+                ),
+            ),
+        ),
+    )
+    return MappingProxyType({spec.name: spec for spec in specs})
+
+
+SCENARIOS: Final[Mapping[str, ScenarioSpec]] = _build_scenario_registry()
+
+
+def run_scenario(name: str) -> SimulationSummary:
+    """Run a registered named scenario from :data:`SCENARIOS`."""
+    spec = SCENARIOS.get(name)
+    if spec is None:
+        valid = ", ".join(sorted(SCENARIOS))
+        msg = f"Unknown scenario {name!r}; available scenarios: {valid}"
+        raise ValueError(msg)
+    return run_simulation_config(spec.config)
 
 
 class _CliArgs(argparse.Namespace):
@@ -862,6 +1694,8 @@ class _CliArgs(argparse.Namespace):
 
     phase: str = GrowthPhase.LATE_FLOWER.value
     hours: int = _DEFAULT_HOURS
+    scenario: str | None = None
+    all_scenarios: bool = False
 
 
 def _parse_positive_hours(raw: str) -> int:
@@ -895,19 +1729,27 @@ def _build_parser() -> argparse.ArgumentParser:
         default=_DEFAULT_HOURS,
         help=f"Simulation duration in hours (1..{MAX_SIMULATION_HOURS}, default: {_DEFAULT_HOURS}).",
     )
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--scenario",
+        choices=tuple(SCENARIOS),
+        default=None,
+        help="Run a named multi-condition regression scenario.",
+    )
+    mode_group.add_argument(
+        "--all-scenarios",
+        action="store_true",
+        default=False,
+        help="Run every named regression scenario in the registry.",
+    )
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for running deterministic scenario simulations."""
-    parser = _build_parser()
-    args = parser.parse_args(argv, namespace=_CliArgs())
-    phase = GrowthPhase(args.phase)
-
-    summary = run_simulation(phase=phase, hours=args.hours)
+def _print_summary_and_check(label: str, summary: SimulationSummary) -> int:
+    """Print one formatted summary line and return 1 if any hard invariant failed."""
     optimal_status = ControllerStatus.OPTIMAL.value
     print(
-        f"Phase={phase.value} Hours={summary.simulated_hours} "
+        f"{label} Hours={summary.simulated_hours} "
         f"Temp=[{summary.min_temp_c}, {summary.max_temp_c}]°C "
         f"RH=[{summary.min_rh_pct}, {summary.max_rh_pct}]% "
         f"MeanLeafVPD={summary.mean_leaf_vpd_kpa} kPa "
@@ -915,14 +1757,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Stability={summary.final_stability_score}% "
         f"Status={optimal_status}:{summary.status_counts.get(optimal_status, 0)}"
     )
+    rc = 0
     if summary.simultaneous_heat_and_cool_ticks > 0 or summary.simultaneous_hum_and_dehum_ticks > 0:
         print(
             f"ERROR: mutual-exclusion conflict detected "
             f"(heat/cool={summary.simultaneous_heat_and_cool_ticks}, "
             f"hum/dehum={summary.simultaneous_hum_and_dehum_ticks})"
         )
-        return 1
-    return 0
+        rc = 1
+    if summary.dark_period_light_violations > 0:
+        print(
+            f"ERROR: flowering dark-period light violation detected "
+            f"(ticks={summary.dark_period_light_violations})"
+        )
+        rc = 1
+    return rc
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for running deterministic scenario simulations."""
+    parser = _build_parser()
+    args = parser.parse_args(argv, namespace=_CliArgs())
+
+    if args.all_scenarios:
+        rc = 0
+        for name in SCENARIOS:
+            summary = run_scenario(name)
+            rc = max(rc, _print_summary_and_check(f"Scenario={name}", summary))
+        return rc
+
+    if args.scenario is not None:
+        summary = run_scenario(args.scenario)
+        return _print_summary_and_check(f"Scenario={args.scenario}", summary)
+
+    phase = GrowthPhase(args.phase)
+    summary = run_simulation(phase=phase, hours=args.hours)
+    return _print_summary_and_check(f"Phase={phase.value}", summary)
 
 
 if __name__ == "__main__":  # pragma: no cover
