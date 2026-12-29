@@ -11,10 +11,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.climate import (
-    ATTR_HVAC_MODE,
-    ATTR_TARGET_TEMP_HIGH,
-    ATTR_TARGET_TEMP_LOW,
     ClimateEntityFeature,
+    ClimateServiceArgument,
     HVACAction,
     HVACMode,
 )
@@ -783,15 +781,20 @@ async def test_set_temperature_phase_offset_day_night_bounds_and_snapping(
     fake.async_update_option_value.assert_not_awaited()
 
     # Dual bounds: low == high is valid and sets midpoint directly -> desired_mid 26.5 -> +1.5
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 26.5, ATTR_TARGET_TEMP_HIGH: 26.5})
+    await entity.async_set_temperature(
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 26.5,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 26.5,
+        }
+    )
     fake.async_update_option_value.assert_awaited_with(OPT_DAY_TEMP_OFFSET_C, 1.5)
 
     # Single lower bound shifts fixed-width corridor: low +0.5 -> desired_mid 26.5 -> +1.5
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 25.5})
+    await entity.async_set_temperature(**{ClimateServiceArgument.TARGET_TEMP_LOW: 25.5})
     fake.async_update_option_value.assert_awaited_with(OPT_DAY_TEMP_OFFSET_C, 1.5)
 
     # Single upper bound shifts fixed-width corridor: high -1.5 -> desired_mid 24.5 -> -0.5
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_HIGH: 25.5})
+    await entity.async_set_temperature(**{ClimateServiceArgument.TARGET_TEMP_HIGH: 25.5})
     fake.async_update_option_value.assert_awaited_with(OPT_DAY_TEMP_OFFSET_C, -0.5)
 
     # Scalar temperature with small negative delta snaps to +0.0 (never -0.0)
@@ -804,17 +807,28 @@ async def test_set_temperature_phase_offset_day_night_bounds_and_snapping(
 
     # Night period writes OPT_NIGHT_TEMP_OFFSET_C and clamps to [-5.0, 5.0]
     fake.scheduled_is_day = False
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 35.0, ATTR_TARGET_TEMP_HIGH: 35.0})
+    await entity.async_set_temperature(
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 35.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 35.0,
+        }
+    )
     fake.async_update_option_value.assert_awaited_with(OPT_NIGHT_TEMP_OFFSET_C, 5.0)
 
     # Extreme finite inputs must not overflow midpoint average
     await entity.async_set_temperature(
-        **{ATTR_TARGET_TEMP_LOW: 1e308, ATTR_TARGET_TEMP_HIGH: 1e308}
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 1e308,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 1e308,
+        }
     )
     fake.async_update_option_value.assert_awaited_with(OPT_NIGHT_TEMP_OFFSET_C, 5.0)
 
     await entity.async_set_temperature(
-        **{ATTR_TARGET_TEMP_LOW: -1e308, ATTR_TARGET_TEMP_HIGH: -1e308}
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: -1e308,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: -1e308,
+        }
     )
     fake.async_update_option_value.assert_awaited_with(OPT_NIGHT_TEMP_OFFSET_C, -5.0)
 
@@ -854,7 +868,12 @@ async def test_set_temperature_manual_mode_day_night_drop_and_disabled_axis(
     )
 
     # Day period writes direct midpoint snapped to 0.5 °C and clamped to [12.0, 32.0]
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 22.1, ATTR_TARGET_TEMP_HIGH: 23.1})
+    await entity.async_set_temperature(
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 22.1,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 23.1,
+        }
+    )
     fake.async_update_option_value.assert_awaited_with(OPT_MANUAL_TARGET_TEMP_C, 22.5)
 
     await entity.async_set_temperature(**{ATTR_TEMPERATURE: 5.0})
@@ -865,7 +884,12 @@ async def test_set_temperature_manual_mode_day_night_drop_and_disabled_axis(
 
     # Night period adds night_drop back to daytime manual target
     fake.scheduled_is_day = False
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 19.5, ATTR_TARGET_TEMP_HIGH: 20.5})
+    await entity.async_set_temperature(
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 19.5,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 20.5,
+        }
+    )
     fake.async_update_option_value.assert_awaited_with(OPT_MANUAL_TARGET_TEMP_C, 23.0)
 
     # Corrupt out-of-range night_drop (> 8.0 or negative or non-finite) is clamped to [0.0, 8.0]
@@ -893,7 +917,10 @@ async def test_set_temperature_manual_mode_day_night_drop_and_disabled_axis(
     fake.data = _make_coordinator_data(targets=disabled_targets)
     with pytest.raises(ServiceValidationError) as exc_info:
         await entity.async_set_temperature(
-            **{ATTR_TARGET_TEMP_LOW: 21.5, ATTR_TARGET_TEMP_HIGH: 22.5}
+            **{
+                ClimateServiceArgument.TARGET_TEMP_LOW: 21.5,
+                ClimateServiceArgument.TARGET_TEMP_HIGH: 22.5,
+            }
         )
     assert exc_info.value.translation_domain == DOMAIN
     assert exc_info.value.translation_key == "manual_temperature_control_disabled"
@@ -903,11 +930,20 @@ async def test_set_temperature_manual_mode_day_night_drop_and_disabled_axis(
 @pytest.mark.parametrize(
     "bad_kwargs",
     [
-        {ATTR_TARGET_TEMP_LOW: 26.0, ATTR_TARGET_TEMP_HIGH: 22.0},
-        {ATTR_TARGET_TEMP_LOW: float("nan"), ATTR_TARGET_TEMP_HIGH: 25.0},
-        {ATTR_TARGET_TEMP_LOW: 22.0, ATTR_TARGET_TEMP_HIGH: float("inf")},
-        {ATTR_TARGET_TEMP_LOW: float("-inf")},
-        {ATTR_TARGET_TEMP_HIGH: True},
+        {
+            ClimateServiceArgument.TARGET_TEMP_LOW: 26.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 22.0,
+        },
+        {
+            ClimateServiceArgument.TARGET_TEMP_LOW: float("nan"),
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 25.0,
+        },
+        {
+            ClimateServiceArgument.TARGET_TEMP_LOW: 22.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: float("inf"),
+        },
+        {ClimateServiceArgument.TARGET_TEMP_LOW: float("-inf")},
+        {ClimateServiceArgument.TARGET_TEMP_HIGH: True},
         {ATTR_TEMPERATURE: False},
         {ATTR_TEMPERATURE: None},
         {ATTR_TEMPERATURE: "24.0"},
@@ -944,7 +980,12 @@ async def test_set_temperature_supports_cold_boot_when_coordinator_data_is_none(
     await entity.async_set_temperature()
     assert fake.effective_targets_calls == 0
 
-    await entity.async_set_temperature(**{ATTR_TARGET_TEMP_LOW: 25.0, ATTR_TARGET_TEMP_HIGH: 27.0})
+    await entity.async_set_temperature(
+        **{
+            ClimateServiceArgument.TARGET_TEMP_LOW: 25.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 27.0,
+        }
+    )
     assert fake.effective_targets_calls == 1
     assert len(fake.photoperiod_calls) == 1
     assert fake.photoperiod_calls[0]["targets"] is fallback
@@ -962,9 +1003,9 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     with pytest.raises(ServiceValidationError) as bad_mode:
         await entity.async_set_temperature(
             **{
-                ATTR_TARGET_TEMP_LOW: 25.0,
-                ATTR_TARGET_TEMP_HIGH: 27.0,
-                ATTR_HVAC_MODE: HVACMode.HEAT,
+                ClimateServiceArgument.TARGET_TEMP_LOW: 25.0,
+                ClimateServiceArgument.TARGET_TEMP_HIGH: 27.0,
+                ClimateServiceArgument.HVAC_MODE: HVACMode.HEAT,
             }
         )
     assert bad_mode.value.translation_key == "invalid_hvac_mode"
@@ -975,9 +1016,9 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     with pytest.raises(ServiceValidationError) as bad_range:
         await entity.async_set_temperature(
             **{
-                ATTR_TARGET_TEMP_LOW: 28.0,
-                ATTR_TARGET_TEMP_HIGH: 22.0,
-                ATTR_HVAC_MODE: HVACMode.AUTO,
+                ClimateServiceArgument.TARGET_TEMP_LOW: 28.0,
+                ClimateServiceArgument.TARGET_TEMP_HIGH: 22.0,
+                ClimateServiceArgument.HVAC_MODE: HVACMode.AUTO,
             }
         )
     assert bad_range.value.translation_key == "invalid_temperature_range"
@@ -986,9 +1027,9 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     # 3) Standby + hvac_mode=AUTO updates offset AND engages Autopilot
     await entity.async_set_temperature(
         **{
-            ATTR_TARGET_TEMP_LOW: 25.0,
-            ATTR_TARGET_TEMP_HIGH: 27.0,
-            ATTR_HVAC_MODE: HVACMode.AUTO,
+            ClimateServiceArgument.TARGET_TEMP_LOW: 25.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 27.0,
+            ClimateServiceArgument.HVAC_MODE: HVACMode.AUTO,
         }
     )
     fake.async_update_option_value.assert_awaited_once_with(OPT_DAY_TEMP_OFFSET_C, 1.0)
@@ -997,26 +1038,34 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     # 4) Already in Autopilot + hvac_mode=AUTO skips redundant operating-mode write
     fake.async_update_option_value.reset_mock()
     fake.async_set_operating_mode.reset_mock()
-    await entity.async_set_temperature(**{ATTR_TEMPERATURE: 25.5, ATTR_HVAC_MODE: HVACMode.AUTO})
+    await entity.async_set_temperature(
+        **{ATTR_TEMPERATURE: 25.5, ClimateServiceArgument.HVAC_MODE: HVACMode.AUTO}
+    )
     fake.async_update_option_value.assert_awaited_once_with(OPT_DAY_TEMP_OFFSET_C, 0.5)
     fake.async_set_operating_mode.assert_not_awaited()
 
     # 5) Autopilot + hvac_mode=OFF updates offset AND switches to Standby
     fake.async_update_option_value.reset_mock()
-    await entity.async_set_temperature(**{ATTR_TEMPERATURE: 25.0, ATTR_HVAC_MODE: HVACMode.OFF})
+    await entity.async_set_temperature(
+        **{ATTR_TEMPERATURE: 25.0, ClimateServiceArgument.HVAC_MODE: HVACMode.OFF}
+    )
     fake.async_update_option_value.assert_awaited_once_with(OPT_DAY_TEMP_OFFSET_C, 0.0)
     fake.async_set_operating_mode.assert_awaited_once_with(OperatingMode.STANDBY)
 
     # 6) Already in Standby + hvac_mode=OFF skips redundant operating-mode write
     fake.async_update_option_value.reset_mock()
     fake.async_set_operating_mode.reset_mock()
-    await entity.async_set_temperature(**{ATTR_TEMPERATURE: 25.0, ATTR_HVAC_MODE: HVACMode.OFF})
+    await entity.async_set_temperature(
+        **{ATTR_TEMPERATURE: 25.0, ClimateServiceArgument.HVAC_MODE: HVACMode.OFF}
+    )
     fake.async_update_option_value.assert_awaited_once_with(OPT_DAY_TEMP_OFFSET_C, 0.0)
     fake.async_set_operating_mode.assert_not_awaited()
 
     # 7) Explicit hvac_mode=None is treated as omitted
     fake.async_update_option_value.reset_mock()
-    await entity.async_set_temperature(**{ATTR_TEMPERATURE: 26.0, ATTR_HVAC_MODE: None})
+    await entity.async_set_temperature(
+        **{ATTR_TEMPERATURE: 26.0, ClimateServiceArgument.HVAC_MODE: None}
+    )
     fake.async_update_option_value.assert_awaited_once_with(OPT_DAY_TEMP_OFFSET_C, 1.0)
     fake.async_set_operating_mode.assert_not_awaited()
 
@@ -1034,9 +1083,9 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     )
     await manual_entity.async_set_temperature(
         **{
-            ATTR_TARGET_TEMP_LOW: 22.0,
-            ATTR_TARGET_TEMP_HIGH: 23.0,
-            ATTR_HVAC_MODE: HVACMode.AUTO,
+            ClimateServiceArgument.TARGET_TEMP_LOW: 22.0,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 23.0,
+            ClimateServiceArgument.HVAC_MODE: HVACMode.AUTO,
         }
     )
     manual_fake.async_update_option_value.assert_awaited_once_with(OPT_MANUAL_TARGET_TEMP_C, 22.5)
@@ -1050,6 +1099,6 @@ async def test_set_temperature_bundled_hvac_mode_handling(hass: HomeAssistant) -
     )
     manual_fake.data = _make_coordinator_data(targets=vpd_only_targets)
     manual_fake.async_update_option_value.reset_mock()
-    await manual_entity.async_set_temperature(**{ATTR_HVAC_MODE: HVACMode.OFF})
+    await manual_entity.async_set_temperature(**{ClimateServiceArgument.HVAC_MODE: HVACMode.OFF})
     manual_fake.async_update_option_value.assert_not_awaited()
     manual_fake.async_set_operating_mode.assert_awaited_once_with(OperatingMode.STANDBY)

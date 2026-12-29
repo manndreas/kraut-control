@@ -1384,6 +1384,89 @@ describe("KrautControlCameraCard — polling, native stream, hass=null, disconne
     expect(card.shadowRoot?.querySelector('[data-camera-stage="live-preview"]')).not.toBeNull();
   });
 
+  it("falls back cleanly to live-preview and resumes polling when <ha-camera-stream> is unavailable or errors", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+
+    // 1) Missing <ha-camera-stream> registration keeps live-preview <img> and 15s polling active.
+    const origGet = customElements.get.bind(customElements);
+    const missingSpy = vi
+      .spyOn(customElements, "get")
+      .mockImplementation((name: string) =>
+        name === "ha-camera-stream" ? undefined : origGet(name),
+      );
+    try {
+      const cardMissing = await mountCard(KrautControlCameraCard, {
+        config: { growbox: "Flower Tent", language: "en" },
+        settle: false,
+      });
+      const { hass: hassMissing } = makeHass(makePayload({ camera_view: "live" }), {
+        subscribe: true,
+      });
+      cardMissing.hass = hassMissing;
+      await settle(cardMissing);
+      expect(cardMissing.shadowRoot?.querySelector("ha-camera-stream")).toBeNull();
+      expect(
+        cardMissing.shadowRoot?.querySelector('[data-camera-stage="live-preview"] img'),
+      ).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await settle(cardMissing);
+      expect(
+        cardMissing.shadowRoot?.querySelector(".cam-stage-img")?.getAttribute("src"),
+      ).toContain("_kc_ts=1");
+    } finally {
+      missingSpy.mockRestore();
+    }
+
+    // 2) Runtime error event from <ha-camera-stream> switches to live-preview and restarts polling.
+    if (!customElements.get("ha-camera-stream")) {
+      customElements.define("ha-camera-stream", class extends HTMLElement {});
+    }
+    const cardErr = await mountCard(KrautControlCameraCard, {
+      config: { growbox: "Flower Tent", language: "en" },
+      settle: false,
+    });
+    const twoCamsPayload = makePayload({
+      camera_view: "live",
+      cameras: [
+        makeCam({ entity_id: "camera.tent_top", label: "Top Cam" }),
+        makeCam({ entity_id: "camera.tent_side", label: "Side Cam" }),
+      ],
+    });
+    const { hass: hassErr } = makeHass(twoCamsPayload, { subscribe: true });
+    cardErr.hass = hassErr;
+    await settle(cardErr);
+    const streamEl = cardErr.shadowRoot?.querySelector("ha-camera-stream");
+    expect(streamEl).not.toBeNull();
+
+    streamEl?.dispatchEvent(new Event("error"));
+    await settle(cardErr);
+    expect(cardErr.shadowRoot?.querySelector("ha-camera-stream")).toBeNull();
+    expect(
+      cardErr.shadowRoot?.querySelector('[data-camera-stage="live-preview"] img'),
+    ).not.toBeNull();
+
+    // Duplicate/stale error notifications for another camera or after failure are clean no-ops.
+    const internal = cardErr as unknown as {
+      _handleNativeStreamError: (entityId: string) => void;
+    };
+    internal._handleNativeStreamError("camera.other");
+    internal._handleNativeStreamError("camera.tent_top");
+
+    // Fallback live-preview resumes 15s polling automatically.
+    await vi.advanceTimersByTimeAsync(15_000);
+    await settle(cardErr);
+    expect(cardErr.shadowRoot?.querySelector(".cam-stage-img")?.getAttribute("src")).toContain(
+      "_kc_ts=1",
+    );
+
+    // Switching cameras resets the native-stream failure flag for the newly selected camera.
+    cardErr.shadowRoot
+      ?.querySelector<HTMLButtonElement>('[data-camera-tab="camera.tent_side"]')
+      ?.click();
+    await settle(cardErr);
+    expect(cardErr.shadowRoot?.querySelector('[data-camera-stage="native-stream"]')).not.toBeNull();
+  });
+
   it("handles visibilityState hidden/visible, duplicate visible events, hass=null teardown/reattach, and disconnect races", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     stubObjectUrls("blob:life-");

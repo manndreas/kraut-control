@@ -564,6 +564,7 @@ class KrautControlStore:
             minor_version=STORAGE_MINOR_VERSION,
         )
         self._on_save: Callable[[], None] | None = None
+        self._closed: bool = False
 
     def set_on_save(self, callback: Callable[[], None] | None) -> None:
         """Register an optional hook invoked whenever ``async_save`` persists state."""
@@ -573,6 +574,18 @@ class KrautControlStore:
     def key(self) -> str:
         """Return the underlying storage key."""
         return self._store.key
+
+    @property
+    def is_closed(self) -> bool:
+        """Return True once the store has been closed and made read-only."""
+        return self._closed
+
+    def close(self) -> None:
+        """Mark the store closed and read-only so queued or future saves never write to disk."""
+        # Public Store.make_read_only() causes HA's Store write path to drop any already-scheduled
+        # delay timer or final-write flush cleanly without mutating private Store internals.
+        self._closed = True
+        self._store.make_read_only()
 
     async def async_load(
         self,
@@ -603,7 +616,9 @@ class KrautControlStore:
         return state
 
     async def async_save(self, state: StoredGrowboxState) -> None:
-        """Persist growbox runtime state atomically."""
+        """Persist growbox runtime state atomically unless the store has been closed."""
+        if self._closed:
+            return
         await self._store.async_save(state.to_dict())
         if self._on_save is not None:
             self._on_save()
@@ -614,7 +629,9 @@ class KrautControlStore:
         *,
         delay: float = DEFAULT_STORAGE_SAVE_DELAY_SECONDS,
     ) -> None:
-        """Schedule a debounced atomic save for routine coordinator ticks."""
+        """Schedule a debounced atomic save for routine coordinator ticks unless closed."""
+        if self._closed:
+            return
         safe_delay = (
             max(0.0, float(delay))
             if is_finite_number(delay)

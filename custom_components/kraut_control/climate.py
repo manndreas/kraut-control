@@ -7,11 +7,9 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from homeassistant.components.climate import (
-    ATTR_HVAC_MODE,
-    ATTR_TARGET_TEMP_HIGH,
-    ATTR_TARGET_TEMP_LOW,
     ClimateEntity,
     ClimateEntityFeature,
+    ClimateServiceArgument,
     HVACAction,
     HVACMode,
 )
@@ -53,8 +51,8 @@ _MIN_TEMP_C: Final = TUNING_BOUNDS[OPT_MANUAL_TARGET_TEMP_C].minimum
 _MAX_TEMP_C: Final = 35.0
 _TARGET_TEMP_STEP_C: Final = 0.5
 _TEMP_KWARG_KEYS: Final[tuple[str, ...]] = (
-    ATTR_TARGET_TEMP_LOW,
-    ATTR_TARGET_TEMP_HIGH,
+    ClimateServiceArgument.TARGET_TEMP_LOW,
+    ClimateServiceArgument.TARGET_TEMP_HIGH,
     ATTR_TEMPERATURE,
 )
 
@@ -310,11 +308,11 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
         band: RangeBand,
     ) -> float:
         """Compute desired corridor midpoint from validated temperature kwargs."""
-        has_low = ATTR_TARGET_TEMP_LOW in kwargs
-        has_high = ATTR_TARGET_TEMP_HIGH in kwargs
+        has_low = ClimateServiceArgument.TARGET_TEMP_LOW in kwargs
+        has_high = ClimateServiceArgument.TARGET_TEMP_HIGH in kwargs
         if has_low and has_high:
-            low = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_LOW])
-            high = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_HIGH])
+            low = self._parse_finite_temp(kwargs[ClimateServiceArgument.TARGET_TEMP_LOW])
+            high = self._parse_finite_temp(kwargs[ClimateServiceArgument.TARGET_TEMP_HIGH])
             if low > high:
                 raise ServiceValidationError(
                     translation_domain=DOMAIN,
@@ -324,10 +322,10 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
             # Average via halves so extreme finite inputs cannot overflow to inf.
             return low / 2.0 + high / 2.0
         if has_low:
-            low = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_LOW])
+            low = self._parse_finite_temp(kwargs[ClimateServiceArgument.TARGET_TEMP_LOW])
             return band.midpoint + (low - band.low)
         if has_high:
-            high = self._parse_finite_temp(kwargs[ATTR_TARGET_TEMP_HIGH])
+            high = self._parse_finite_temp(kwargs[ClimateServiceArgument.TARGET_TEMP_HIGH])
             return band.midpoint + (high - band.high)
         return self._parse_finite_temp(kwargs[ATTR_TEMPERATURE])
 
@@ -372,7 +370,7 @@ class KrautControlClimateEntity(KrautControlEntity, ClimateEntity):
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         """Synchronize thermostat adjustments with manual target temp or phase offsets."""
-        raw_hvac_mode: object = kwargs.get(ATTR_HVAC_MODE)
+        raw_hvac_mode: object = kwargs.get(ClimateServiceArgument.HVAC_MODE)
         requested_hvac_mode = (
             self._parse_hvac_mode(raw_hvac_mode) if raw_hvac_mode is not None else None
         )

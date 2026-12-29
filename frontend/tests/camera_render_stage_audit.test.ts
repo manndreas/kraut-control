@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type CameraTranslateFn,
   type CompareStageRenderArgs,
+  isNativeCameraStreamSupported,
   type LiveStageRenderArgs,
   renderCameraCompareStage,
   renderCameraLiveStage,
@@ -925,98 +926,224 @@ describe("renderCameraLiveStage — state lookup, native stream, live preview, a
     }
 
     // Native stream with opt-in pill during non-flowering dark period and normalized camera ID.
-    const darkVegData = makeCameraPayload({
-      is_lights_on: false,
-      dark_period_light_leak_guard: false,
-      capture_block_reason: "dark_period",
-    });
-    const stateObj: HassEntityState = {
-      state: "streaming",
-      attributes: { entity_picture: "/api/camera_proxy/camera.tent_top" },
-    };
-    const hass = makeMinimalHass({ "camera.tent_top": stateObj });
-    const mountedNative = renderToShadow(
-      renderCameraLiveStage(
-        makeLiveArgs({
-          data: darkVegData,
-          cam: makeCameraItem({ entity_id: "  CAMERA.TENT_TOP  " }),
-          hass,
-          allowDarkLiveOptIn: true,
-          useNativeStream: true,
-        }),
-      ),
-    );
+    class FakeHaCameraStream extends HTMLElement {}
+    const origGet = customElements.get.bind(customElements);
+    const ceSpy = vi
+      .spyOn(customElements, "get")
+      .mockImplementation((name: string) =>
+        name === "ha-camera-stream" ? FakeHaCameraStream : origGet(name),
+      );
+    const onNativeStreamError = vi.fn();
     try {
-      const stage = mountedNative.shadow.querySelector('[data-camera-stage="native-stream"]');
-      expect(stage).not.toBeNull();
-      const streamEl = stage?.querySelector("ha-camera-stream") as
-        | (HTMLElement & { hass?: HomeAssistant; stateObj?: HassEntityState })
-        | null;
-      expect(streamEl).not.toBeNull();
-      expect(streamEl?.hass).toBe(hass);
-      expect(streamEl?.stateObj).toBe(stateObj);
-      expect(streamEl?.hasAttribute("controls")).toBe(true);
-      expect(streamEl?.hasAttribute("muted")).toBe(true);
-      expect(stage?.querySelector('[data-action="hide-dark-live"]')).not.toBeNull();
-      assertStageA11yInvariants(mountedNative.shadow);
-    } finally {
-      mountedNative.cleanup();
-    }
-
-    // Native stream without dark opt-in omits top-right overlay wrapper.
-    const mountedNativeDay = renderToShadow(
-      renderCameraLiveStage(
-        makeLiveArgs({
-          data: makeCameraPayload({ capture_block_reason: "   " as CameraCaptureBlockReason }),
-          useNativeStream: true,
-        }),
-      ),
-    );
-    try {
-      expect(
-        mountedNativeDay.shadow.querySelector('[data-camera-stage="native-stream"]'),
-      ).not.toBeNull();
-      expect(mountedNativeDay.shadow.querySelector(".cam-overlay-top-right")).toBeNull();
-    } finally {
-      mountedNativeDay.cleanup();
-    }
-
-    // image.*, Kelvin-sign camera.* ID, and non-boolean useNativeStream skip <ha-camera-stream>.
-    const nonNativeCases: ReadonlyArray<Partial<LiveStageRenderArgs>> = [
-      {
-        cam: makeCameraItem({ entity_id: "image.tent_cam" }),
-        hass: makeMinimalHass({
-          "image.tent_cam": {
-            state: "2026-06-15T12:00:00+00:00",
-            attributes: { entity_picture: "/api/image_proxy/image.tent_cam?token=img1" },
-          },
-        }),
-        useNativeStream: true,
-      },
-      {
-        cam: makeCameraItem({ entity_id: "camera.\u212a" }),
-        hass: makeMinimalHass({
-          "camera.\u212a": {
-            state: "idle",
-            attributes: { entity_picture: "/api/camera_proxy/camera.k?token=k1" },
-          },
-        }),
-        useNativeStream: true,
-      },
-      {
-        useNativeStream: "true" as unknown as boolean,
-      },
-    ];
-    for (const extra of nonNativeCases) {
-      const mountedFallbackPreview = renderToShadow(renderCameraLiveStage(makeLiveArgs(extra)));
+      const darkVegData = makeCameraPayload({
+        is_lights_on: false,
+        dark_period_light_leak_guard: false,
+        capture_block_reason: "dark_period",
+      });
+      const stateObj: HassEntityState = {
+        state: "streaming",
+        attributes: { entity_picture: "/api/camera_proxy/camera.tent_top" },
+      };
+      const hass = makeMinimalHass({ "camera.tent_top": stateObj });
+      const mountedNative = renderToShadow(
+        renderCameraLiveStage(
+          makeLiveArgs({
+            data: darkVegData,
+            cam: makeCameraItem({ entity_id: "  CAMERA.TENT_TOP  " }),
+            hass,
+            allowDarkLiveOptIn: true,
+            useNativeStream: true,
+            onNativeStreamError,
+          }),
+        ),
+      );
       try {
-        expect(mountedFallbackPreview.shadow.querySelector("ha-camera-stream")).toBeNull();
-        expect(
-          mountedFallbackPreview.shadow.querySelector('[data-camera-stage="live-preview"]'),
-        ).not.toBeNull();
+        const stage = mountedNative.shadow.querySelector('[data-camera-stage="native-stream"]');
+        expect(stage).not.toBeNull();
+        const streamEl = stage?.querySelector("ha-camera-stream") as
+          | (HTMLElement & { hass?: HomeAssistant; stateObj?: HassEntityState })
+          | null;
+        expect(streamEl).not.toBeNull();
+        expect(streamEl?.hass).toBe(hass);
+        expect(streamEl?.stateObj).toBe(stateObj);
+        expect(streamEl?.hasAttribute("controls")).toBe(true);
+        expect(streamEl?.hasAttribute("muted")).toBe(true);
+        expect(stage?.querySelector('[data-action="hide-dark-live"]')).not.toBeNull();
+        streamEl?.dispatchEvent(new Event("error"));
+        expect(onNativeStreamError).toHaveBeenCalledTimes(1);
+        assertStageA11yInvariants(mountedNative.shadow);
       } finally {
-        mountedFallbackPreview.cleanup();
+        mountedNative.cleanup();
       }
+
+      // Native stream without dark opt-in omits top-right overlay wrapper and handles omitted error callback.
+      const mountedNativeDay = renderToShadow(
+        renderCameraLiveStage(
+          makeLiveArgs({
+            data: makeCameraPayload({ capture_block_reason: "   " as CameraCaptureBlockReason }),
+            useNativeStream: true,
+          }),
+        ),
+      );
+      try {
+        const stage = mountedNativeDay.shadow.querySelector('[data-camera-stage="native-stream"]');
+        expect(stage).not.toBeNull();
+        expect(mountedNativeDay.shadow.querySelector(".cam-overlay-top-right")).toBeNull();
+        stage?.querySelector("ha-camera-stream")?.dispatchEvent(new Event("error"));
+      } finally {
+        mountedNativeDay.cleanup();
+      }
+
+      // image.*, Kelvin-sign camera.* ID, and non-boolean useNativeStream skip <ha-camera-stream>.
+      const nonNativeCases: ReadonlyArray<Partial<LiveStageRenderArgs>> = [
+        {
+          cam: makeCameraItem({ entity_id: "image.tent_cam" }),
+          hass: makeMinimalHass({
+            "image.tent_cam": {
+              state: "2026-06-15T12:00:00+00:00",
+              attributes: { entity_picture: "/api/image_proxy/image.tent_cam?token=img1" },
+            },
+          }),
+          useNativeStream: true,
+        },
+        {
+          cam: makeCameraItem({ entity_id: "camera.\u212a" }),
+          hass: makeMinimalHass({
+            "camera.\u212a": {
+              state: "idle",
+              attributes: { entity_picture: "/api/camera_proxy/camera.k?token=k1" },
+            },
+          }),
+          useNativeStream: true,
+        },
+        {
+          useNativeStream: "true" as unknown as boolean,
+        },
+      ];
+      for (const extra of nonNativeCases) {
+        const mountedFallbackPreview = renderToShadow(renderCameraLiveStage(makeLiveArgs(extra)));
+        try {
+          expect(mountedFallbackPreview.shadow.querySelector("ha-camera-stream")).toBeNull();
+          expect(
+            mountedFallbackPreview.shadow.querySelector('[data-camera-stage="live-preview"]'),
+          ).not.toBeNull();
+        } finally {
+          mountedFallbackPreview.cleanup();
+        }
+      }
+    } finally {
+      ceSpy.mockRestore();
+    }
+  });
+
+  it("feature-detects <ha-camera-stream> registration and writability, falling back to live-preview", () => {
+    const origGet = customElements.get.bind(customElements);
+
+    // 1) Unregistered custom element falls back cleanly to live-preview <img>.
+    const missingSpy = vi
+      .spyOn(customElements, "get")
+      .mockImplementation((name: string) =>
+        name === "ha-camera-stream" ? undefined : origGet(name),
+      );
+    try {
+      expect(isNativeCameraStreamSupported()).toBe(false);
+      const mountedMissing = renderToShadow(
+        renderCameraLiveStage(makeLiveArgs({ useNativeStream: true })),
+      );
+      try {
+        expect(mountedMissing.shadow.querySelector("ha-camera-stream")).toBeNull();
+        const img = mountedMissing.shadow.querySelector<HTMLImageElement>(
+          '[data-camera-stage="live-preview"] img.cam-stage-img',
+        );
+        expect(img?.getAttribute("src")).toBe("/api/camera_proxy/camera.tent_top?token=abc");
+      } finally {
+        mountedMissing.cleanup();
+      }
+    } finally {
+      missingSpy.mockRestore();
+    }
+
+    // 2) Getter-only hass/stateObj or non-writable hass descriptors reject native stream safely.
+    class BaseReadOnlyHass extends HTMLElement {
+      get hass(): HomeAssistant | undefined {
+        return undefined;
+      }
+    }
+    class SubclassReadOnlyHass extends BaseReadOnlyHass {}
+    class ReadOnlyStateObj extends HTMLElement {
+      get stateObj(): HassEntityState | undefined {
+        return undefined;
+      }
+    }
+    class NonWritableHass extends HTMLElement {}
+    Object.defineProperty(NonWritableHass.prototype, "hass", {
+      value: undefined,
+      writable: false,
+      configurable: true,
+    });
+    for (const incompatibleCtor of [SubclassReadOnlyHass, ReadOnlyStateObj, NonWritableHass]) {
+      const spy = vi
+        .spyOn(customElements, "get")
+        .mockImplementation((name: string) =>
+          name === "ha-camera-stream" ? incompatibleCtor : origGet(name),
+        );
+      try {
+        expect(isNativeCameraStreamSupported()).toBe(false);
+        const mounted = renderToShadow(
+          renderCameraLiveStage(makeLiveArgs({ useNativeStream: true })),
+        );
+        try {
+          expect(mounted.shadow.querySelector("ha-camera-stream")).toBeNull();
+          expect(mounted.shadow.querySelector('[data-camera-stage="live-preview"]')).not.toBeNull();
+        } finally {
+          mounted.cleanup();
+        }
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    // 3) Writable accessors, writable data descriptors, and prototype-less stubs stay supported.
+    class WritableStream extends HTMLElement {
+      private _hass?: HomeAssistant;
+      get hass(): HomeAssistant | undefined {
+        return this._hass;
+      }
+      set hass(value: HomeAssistant | undefined) {
+        this._hass = value;
+      }
+    }
+    Object.defineProperty(WritableStream.prototype, "stateObj", {
+      value: undefined,
+      writable: true,
+      configurable: true,
+    });
+    const noProtoCtor = (() => undefined) as unknown as CustomElementConstructor;
+    for (const compatibleCtor of [WritableStream, noProtoCtor]) {
+      const spy = vi
+        .spyOn(customElements, "get")
+        .mockImplementation((name: string) =>
+          name === "ha-camera-stream" ? compatibleCtor : origGet(name),
+        );
+      try {
+        expect(isNativeCameraStreamSupported()).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    // 4) Missing or partial global customElements fails closed cleanly.
+    vi.stubGlobal("customElements", undefined);
+    try {
+      expect(isNativeCameraStreamSupported()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    vi.stubGlobal("customElements", {});
+    try {
+      expect(isNativeCameraStreamSupported()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

@@ -55,6 +55,7 @@ export interface LiveStageRenderArgs {
   onMediaError: (path: string | null | undefined) => void;
   onLiveImgLoad: (activeUrl: string, entityId: string, failedCurrent: boolean) => void;
   onLiveImgError: (liveUrl: string | null, failedCurrent: boolean, hasFallback: boolean) => void;
+  onNativeStreamError?: () => void;
 }
 
 const _DEFAULT_COMPARE_DAYS_APART = 7;
@@ -89,6 +90,36 @@ interface EffectiveBlockState {
 
 function _normalizeEntityId(raw: string | null | undefined): string {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+function _isReadOnlyOnPrototype(proto: object | null, prop: string): boolean {
+  let current = proto;
+  while (current !== null && current !== HTMLElement.prototype) {
+    const desc = Object.getOwnPropertyDescriptor(current, prop);
+    if (desc !== undefined) {
+      // Strict-mode property assignment throws on getter-only accessors or non-writable fields.
+      return desc.set === undefined && (desc.get !== undefined || desc.writable === false);
+    }
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+  return false;
+}
+
+/**
+ * Return true when Home Assistant's `<ha-camera-stream>` element is registered
+ * and still accepts `.hass` and `.stateObj` property assignments.
+ */
+export function isNativeCameraStreamSupported(): boolean {
+  if (typeof customElements === "undefined" || typeof customElements.get !== "function") {
+    return false;
+  }
+  const ctor = customElements.get("ha-camera-stream");
+  if (typeof ctor !== "function") {
+    return false;
+  }
+  const proto: object | null =
+    typeof ctor.prototype === "object" && ctor.prototype !== null ? ctor.prototype : null;
+  return !_isReadOnlyOnPrototype(proto, "hass") && !_isReadOnlyOnPrototype(proto, "stateObj");
 }
 
 function _lookupEntityState(
@@ -444,6 +475,7 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
     onMediaError,
     onLiveImgLoad,
     onLiveImgError,
+    onNativeStreamError,
   } = args;
 
   const block = _resolveEffectiveBlockReason(data);
@@ -493,10 +525,22 @@ export function renderCameraLiveStage(args: LiveStageRenderArgs): TemplateResult
   const normalizedCamId = trimmedCamId.toLowerCase();
   const stateObj = _lookupEntityState(hass?.states, cam.entity_id, normalizedCamId);
 
-  if (useNativeStream === true && hass && stateObj && _CAMERA_ENTITY_RE.test(trimmedCamId)) {
+  if (
+    useNativeStream === true &&
+    hass &&
+    stateObj &&
+    _CAMERA_ENTITY_RE.test(trimmedCamId) &&
+    isNativeCameraStreamSupported()
+  ) {
     return html`
       <div class="cam-stage" data-camera-stage="native-stream">
-        <ha-camera-stream .hass=${hass} .stateObj=${stateObj} controls muted></ha-camera-stream>
+        <ha-camera-stream
+          .hass=${hass}
+          .stateObj=${stateObj}
+          controls
+          muted
+          @error=${() => onNativeStreamError?.()}
+        ></ha-camera-stream>
         ${
           optInPill !== nothing
             ? html`<div class="cam-overlay-top-right">${optInPill}</div>`
