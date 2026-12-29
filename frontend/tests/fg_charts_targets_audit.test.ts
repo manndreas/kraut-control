@@ -134,9 +134,24 @@ function mountMarkup(tpl: TemplateResult | typeof nothing): HTMLDivElement {
   return host;
 }
 
+function serializeWithoutComments(root: Element): string {
+  const clone = root.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+  const comments: Comment[] = [];
+  let current = walker.nextNode();
+  while (current !== null) {
+    comments.push(current as Comment);
+    current = walker.nextNode();
+  }
+  for (const comment of comments) {
+    comment.remove();
+  }
+  return clone.innerHTML;
+}
+
 function renderToMarkup(tpl: TemplateResult | typeof nothing): string {
   if (tpl === nothing) return "";
-  return mountMarkup(tpl).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+  return serializeWithoutComments(mountMarkup(tpl));
 }
 
 describe("charts_targets.ts prototype safety on WS plain objects and null-prototype fallbacks", () => {
@@ -695,7 +710,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
       });
 
       const host = mountMarkup(tpl);
-      const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+      const markup = serializeWithoutComments(host);
       expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
       expect(markup).not.toContain("-0.0");
 
@@ -745,7 +760,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
     });
 
     const host = mountMarkup(tpl);
-    const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+    const markup = serializeWithoutComments(host);
     expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
     const circles = Array.from(host.querySelectorAll("g circle"));
     expect(circles.length).toBe(9);
@@ -812,7 +827,7 @@ describe("charts_targets.ts numerical hardening, inverted bands, clamping, and d
     });
 
     const host = mountMarkup(tpl);
-    const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+    const markup = serializeWithoutComments(host);
     expect(markup).not.toMatch(/\b(?:NaN|Infinity)\b/);
     expect(markup).not.toContain("-0.0");
     // Inverted bands normalize cleanly to ascending ranges.
@@ -900,7 +915,7 @@ describe("charts_targets.ts XSS neutralization and live-entry fallback precedenc
     const templates: ReadonlyArray<TemplateResult | typeof nothing> = [phaseTpl, vwcTpl];
     for (const tpl of templates) {
       const host = mountMarkup(tpl);
-      const markup = host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+      const markup = serializeWithoutComments(host);
       expect(markup).toContain("&lt;script&gt;");
       expect(host.querySelector("script")).toBeNull();
       expect(host.querySelector("img")).toBeNull();

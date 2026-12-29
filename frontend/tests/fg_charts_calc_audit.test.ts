@@ -208,11 +208,26 @@ function contrastRatio(a: Rgb, b: Rgb): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
+function serializeWithoutComments(root: Element): string {
+  const clone = root.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+  const comments: Comment[] = [];
+  let current = walker.nextNode();
+  while (current !== null) {
+    comments.push(current as Comment);
+    current = walker.nextNode();
+  }
+  for (const comment of comments) {
+    comment.remove();
+  }
+  return clone.innerHTML;
+}
+
 function renderChartToMarkup(tpl: TemplateResult | typeof nothing): string {
   if (tpl === nothing) return "";
   const host = document.createElement("div");
   render(tpl, host);
-  return host.innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+  return serializeWithoutComments(host);
 }
 
 function parseChartContainer(input: string | TemplateResult | typeof nothing): {
@@ -228,7 +243,7 @@ function parseChartContainer(input: string | TemplateResult | typeof nothing): {
   }
   const svg = host.querySelector("svg");
   assert.ok(svg, "Expected rendered <svg> inside chart markup");
-  return { host, svg, markup: host.innerHTML.replace(/<!--[\s\S]*?-->/g, "") };
+  return { host, svg, markup: serializeWithoutComments(host) };
 }
 
 function assertCleanChartGeometry(

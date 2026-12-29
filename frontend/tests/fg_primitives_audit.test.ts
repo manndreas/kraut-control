@@ -26,9 +26,24 @@ function renderTemplate(tpl: TemplateResult | typeof nothing): HTMLDivElement {
   return container;
 }
 
+function serializeWithoutComments(root: Element): string {
+  const clone = root.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+  const comments: Comment[] = [];
+  let current = walker.nextNode();
+  while (current !== null) {
+    comments.push(current as Comment);
+    current = walker.nextNode();
+  }
+  for (const comment of comments) {
+    comment.remove();
+  }
+  return clone.innerHTML;
+}
+
 function renderMarkup(tpl: TemplateResult | typeof nothing): string {
   if (tpl === nothing) return "";
-  return renderTemplate(tpl).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+  return serializeWithoutComments(renderTemplate(tpl));
 }
 
 function renderSvgFragment(tpl: SVGTemplateResult | typeof nothing): {
@@ -39,7 +54,7 @@ function renderSvgFragment(tpl: SVGTemplateResult | typeof nothing): {
   render(svg`<svg>${tpl}</svg>`, container);
   const svgEl = container.querySelector("svg");
   assert.ok(svgEl);
-  return { svgEl, markup: svgEl.innerHTML.replace(/<!--[\s\S]*?-->/g, "") };
+  return { svgEl, markup: serializeWithoutComments(svgEl) };
 }
 
 describe("clamp", () => {
