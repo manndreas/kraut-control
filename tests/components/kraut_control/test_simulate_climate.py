@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime, time, timedelta
+from types import MappingProxyType
+from typing import cast
 
 import pytest
 
@@ -23,15 +26,25 @@ from custom_components.kraut_control.engine import (
     TickSnapshot,
     absolute_humidity_g_m3,
 )
-from custom_components.kraut_control.engine.models import ActionHint
+from custom_components.kraut_control.engine.models import ActionHint, PsychrometricMetrics
 from tools import simulate_climate
 from tools.simulate_climate import (
+    MAX_SIMULATION_HOURS,
+    MAX_SIMULATION_STEPS,
+    MAX_STEP_SECONDS,
+    SimulationConfig,
     SimulationSummary,
     _apply_sim_commands,
+    _clamp_euler_dt_min,
+    _compute_total_steps,
+    _integrate_lung_temp,
+    _is_in_sunrise_window,
     _rh_from_ah,
     _step_lung_room_ac,
+    _step_tent_physics,
     main,
     run_simulation,
+    run_simulation_config,
 )
 
 
@@ -51,9 +64,15 @@ def test_rh_from_ah_round_trips_absolute_humidity(temp_c: float, rh_pct: float) 
 
 
 def test_rh_from_ah_clamps_bounds_and_decreases_with_temperature() -> None:
-    """Psychrometric inverse clamps to [1, 100]% and drops as temperature rises at constant AH."""
+    """Psychrometric inverse clamps to [1, 100]%, handles non-finite inputs, and drops with T."""
     assert _rh_from_ah(22.0, 0.0) == 1.0
     assert _rh_from_ah(22.0, -5.0) == 1.0
+    assert _rh_from_ah(22.0, float("nan")) == 1.0
+    assert _rh_from_ah(22.0, float("inf")) == 1.0
+    assert _rh_from_ah(float("nan"), 10.0) == 1.0
+    assert _rh_from_ah(-250.0, 10.0) == 1.0
+    # Below ~-237 °C Magnus SVP underflows to 0.0; positive moisture clamps cleanly to 100% RH.
+    assert _rh_from_ah(-240.0, 0.1) == 100.0
     assert _rh_from_ah(20.0, 100.0) == 100.0
 
     ah = absolute_humidity_g_m3(22.0, 60.0)
@@ -573,10 +592,420 @@ def test_main_cli_uses_expected_defaults_and_rejects_invalid_args(
         main(["--hours", "not_an_int"])
     assert bad_hours.value.code == 2
 
-    # Restore real run_simulation to verify non-positive --hours propagates ValueError.
+    # CLI argparse rejects non-positive, overflowing, non-finite, and abbreviated flags with exit 2.
     monkeypatch.undo()
+    for bad_argv in (
+        ["--hours", "0"],
+        ["--hours", "-5"],
+        ["--hours", str(MAX_SIMULATION_HOURS + 1)],
+        ["--hours", "nan"],
+        ["--hours", "inf"],
+        ["--hours", "1.5"],
+        ["--ho", "1"],
+        ["--ph", "early_veg"],
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            main(bad_argv)
+        assert exc_info.value.code == 2
+
+    # Sequence[str] argv (e.g. tuple) is accepted cleanly.
+    monkeypatch.setattr(simulate_climate, "run_simulation", _stub_run_simulation)
+    recorded.clear()
+    assert main(("--phase", "early_veg", "--hours", str(MAX_SIMULATION_HOURS))) == 0
+    assert recorded == [(GrowthPhase.EARLY_VEG, MAX_SIMULATION_HOURS)]
+
+
+def test_step_lung_room_ac_uses_configured_cooler_id_and_handles_missing_cooler() -> None:
+    """Lung-room AC stepping honors custom room_targets.cooler_id and safely handles None."""
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+    cfg = ControllerConfig(min_cycle_on_seconds=120.0, min_cycle_off_seconds=120.0)
+    custom_id = "climate.custom_lung_ac"
+    demand = LungRoomDemand(
+        growbox_id="tent_a",
+        operating_mode=OperatingMode.AUTOPILOT,
+        phase=GrowthPhase.EARLY_FLOWER,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        request_cool=True,
+        target_room_temp_c=21.0,
+    )
+    ac_off = ActuatorStateSnapshot(
+        custom_id,
+        ActuatorRole.COOLER,
+        False,
+        None,
+        last_changed_at=now - timedelta(minutes=10),
+    )
+
+    next_state, next_temp, transitioned, arb = _step_lung_room_ac(
+        demand,
+        SharedLungRoomTargets(cooler_id=custom_id),
+        ac_off,
+        now=now,
+        cfg=cfg,
+        cur_lung_temp=24.0,
+        baseline_lung_temp=24.0,
+        dt_min=1.0,
+    )
+    assert transitioned is True
+    assert next_state.actuator_id == custom_id
+    assert next_state.is_on is True
+    assert next_state.level_pct == 21.0
+    assert next_temp == pytest.approx(24.0 - 0.18, abs=1e-6)
+    assert any(cmd.actuator_id == custom_id for cmd in arb.commands)
+
+    # Without a configured cooler_id, state is preserved and temperature drifts passively.
+    no_cooler_state, drifted_temp, no_cooler_transitioned, no_cooler_arb = _step_lung_room_ac(
+        demand,
+        SharedLungRoomTargets(cooler_id=None),
+        next_state,
+        now=now + timedelta(minutes=5),
+        cfg=cfg,
+        cur_lung_temp=21.0,
+        baseline_lung_temp=24.0,
+        dt_min=1.0,
+    )
+    assert no_cooler_transitioned is False
+    assert no_cooler_state == next_state
+    assert no_cooler_arb.commands == ()
+    assert drifted_temp == pytest.approx(21.0 + (24.0 - 21.0) * 0.03, abs=1e-6)
+
+
+def test_euler_step_and_total_steps_clamp_non_finite_negative_and_extreme_inputs() -> None:
+    """Euler step integration and step counts clamp invalid/extreme values without divergence."""
+    assert _clamp_euler_dt_min(0.0) == 0.0
+    assert _clamp_euler_dt_min(-5.0) == 0.0
+    assert _clamp_euler_dt_min(float("nan")) == 0.0
+    assert _clamp_euler_dt_min(float("inf")) == 0.0
+    assert _clamp_euler_dt_min(float("-inf")) == 0.0
+    assert _clamp_euler_dt_min(2.5) == 2.5
+    assert _clamp_euler_dt_min(120.0) == 15.0
+
+    assert _compute_total_steps(0, 60) == 1
+    assert _compute_total_steps(-4, 60) == 1
+    assert _compute_total_steps(1, 0) == 1
+    assert _compute_total_steps(1, -60) == 1
+    assert _compute_total_steps(True, 60) == 1
+    assert _compute_total_steps(24, False) == 1
+    assert _compute_total_steps(float("nan"), 60) == 1
+    assert _compute_total_steps(24, float("inf")) == 1
+    assert _compute_total_steps(1e308, 1.0, max_steps=500) == 500
+    assert _compute_total_steps(1, 7200) == 1
+    assert _compute_total_steps(720, 1) == MAX_SIMULATION_STEPS
+    assert _compute_total_steps(24, 60, max_steps=0) == 1
+
+    # Invalid/zero dt is a pure clamped no-op even if baseline_lung_temp were non-finite.
+    assert _integrate_lung_temp(23.5, baseline_lung_temp=float("inf"), dt_min=0.0) == 23.5
+    assert _integrate_lung_temp(23.5, baseline_lung_temp=24.0, dt_min=-2.0) == 23.5
+    assert _integrate_lung_temp(23.5, baseline_lung_temp=24.0, dt_min=float("nan")) == 23.5
+
+    # Coarse dt relaxes smoothly without overshooting ambient or the AC thermostat setpoint.
+    assert _integrate_lung_temp(20.0, baseline_lung_temp=24.0, dt_min=120.0) == pytest.approx(
+        20.0 + (24.0 - 20.0) * (0.03 * 15.0),
+        abs=1e-6,
+    )
+    ac_setpoint = ActuatorStateSnapshot("climate.ac", ActuatorRole.COOLER, True, 21.0)
+    assert _integrate_lung_temp(
+        21.2,
+        baseline_lung_temp=24.0,
+        dt_min=120.0,
+        ac_state=ac_setpoint,
+    ) == pytest.approx(21.0, abs=1e-6)
+
+    # Non-finite AC setpoint falls back to passive drift instead of producing NaN.
+    ac_nan_setpoint = ActuatorStateSnapshot("climate.ac", ActuatorRole.COOLER, True, float("nan"))
+    assert _integrate_lung_temp(
+        21.0,
+        baseline_lung_temp=24.0,
+        dt_min=1.0,
+        ac_state=ac_nan_setpoint,
+    ) == pytest.approx(21.0 + (24.0 - 21.0) * 0.03, abs=1e-6)
+
+    # Coarse tent physics step stays bounded rather than exploding linearly with raw dt.
+    act_state = {
+        "light.led": ActuatorStateSnapshot("light.led", ActuatorRole.GROW_LIGHT, True, 100.0),
+        "fan.exhaust": ActuatorStateSnapshot("fan.exhaust", ActuatorRole.EXHAUST_FAN, True, 50.0),
+        "heater.tent": ActuatorStateSnapshot("heater.tent", ActuatorRole.HEATER, False),
+        "hum.tent": ActuatorStateSnapshot("hum.tent", ActuatorRole.HUMIDIFIER, False),
+        "dehum.tent": ActuatorStateSnapshot("dehum.tent", ActuatorRole.DEHUMIDIFIER, False),
+        "cooler.tent": ActuatorStateSnapshot("cooler.tent", ActuatorRole.COOLER, False),
+    }
+    next_temp, next_ah = _step_tent_physics(
+        22.0,
+        10.0,
+        lung_temp_c=20.0,
+        lung_ah_g_m3=8.0,
+        act_state=act_state,
+        led_heat_c_min=0.42,
+        dt_min=120.0,
+    )
+    assert next_temp == pytest.approx(20.0 + 0.42 * 15.0, abs=1e-6)
+    assert next_ah == pytest.approx(8.0 + 0.32 * 15.0, abs=1e-6)
+
+
+def test_sunrise_window_derives_from_lights_on_time_including_midnight_wrap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sunrise heater tracking follows cfg.lights_on_time across arbitrary schedules and midnight."""
+    assert _is_in_sunrise_window(time(6, 0), lights_on_time=time(6, 0), window_minutes=30.0)
+    assert _is_in_sunrise_window(time(6, 29, 59), lights_on_time=time(6, 0), window_minutes=30.0)
+    assert not _is_in_sunrise_window(time(6, 30), lights_on_time=time(6, 0), window_minutes=30.0)
+    assert _is_in_sunrise_window(time(0, 10), lights_on_time=time(23, 45), window_minutes=30.0)
+    assert not _is_in_sunrise_window(time(0, 15), lights_on_time=time(23, 45), window_minutes=30.0)
+    assert not _is_in_sunrise_window(time(6, 10), lights_on_time=time(20, 0), window_minutes=30.0)
+    assert not _is_in_sunrise_window(time(6, 10), lights_on_time=time(6, 0), window_minutes=0.0)
+    assert not _is_in_sunrise_window(
+        time(6, 10), lights_on_time=time(6, 0), window_minutes=float("nan")
+    )
+
+    def _heater_always_on(snap: TickSnapshot) -> TickResult:
+        return TickResult(
+            status=ControllerStatus.HEATING,
+            reason_key="synthetic_heat",
+            active_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            commands=(ActuatorCommand("heater.tent", ActuatorRole.HEATER, True),),
+            safety_events=(),
+            next_wakeup_utc=snap.now_utc + timedelta(minutes=10),
+            counters=snap.counters,
+            is_lights_on=True,
+        )
+
+    monkeypatch.setattr(simulate_climate, "evaluate_tick", _heater_always_on)
+    # 2 hours at 10-minute steps starting at 23:45 (tz-aware input normalized to naive 23:45):
+    # ticks at 23:45, 23:55, 00:05 are inside [0, 30) min; 00:15..01:35 are outside.
+    summary = run_simulation(
+        hours=2,
+        step_seconds=600,
+        lights_on_time=time(23, 45, tzinfo=UTC),
+    )
+    assert summary.steps == 12
+    assert summary.sunrise_heater_ticks == 3
+
+
+def test_lung_temp_relaxes_when_lung_room_demand_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Missing lung_room_demand relaxes cur_lung_temp toward AC setpoint or ambient instead of freezing."""
+    observed_lung_temps_ac_on: list[float] = []
+    tick_counter = 0
+
+    def _cool_then_drop_demand(snap: TickSnapshot) -> TickResult:
+        nonlocal tick_counter
+        assert snap.lung_room is not None
+        assert snap.lung_room.temperature_c is not None
+        observed_lung_temps_ac_on.append(snap.lung_room.temperature_c)
+        demand = (
+            LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=20.0,
+            )
+            if tick_counter == 0
+            else None
+        )
+        tick_counter += 1
+        return TickResult(
+            status=ControllerStatus.COOLING_ACTIVE,
+            reason_key="synthetic_lung_drop",
+            active_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            commands=(),
+            safety_events=(),
+            next_wakeup_utc=snap.now_utc + timedelta(minutes=1),
+            counters=snap.counters,
+            is_lights_on=True,
+            lung_room_demand=demand,
+        )
+
+    monkeypatch.setattr(simulate_climate, "evaluate_tick", _cool_then_drop_demand)
+    run_simulation(
+        hours=1,
+        step_seconds=600,
+        lung_temp_c=24.0,
+        include_lung_room_ac=True,
+        lung_room_cooler_id="climate.custom_ac",
+    )
+    # Tick 0 cools from 24.0 -> 22.2; subsequent demand=None ticks keep cooling toward the 20.0
+    # setpoint without overshooting below it, then cycle passively once at setpoint.
+    assert observed_lung_temps_ac_on[0] == 24.0
+    assert observed_lung_temps_ac_on[1] < observed_lung_temps_ac_on[0]
+    assert observed_lung_temps_ac_on[2] < observed_lung_temps_ac_on[1]
+    assert observed_lung_temps_ac_on[3] < observed_lung_temps_ac_on[2]
+    assert min(observed_lung_temps_ac_on) == pytest.approx(20.0, abs=0.05)
+    assert observed_lung_temps_ac_on[-1] > 20.0
+
+    # When AC turns OFF and demand subsequently drops to None, cur_lung_temp relaxes back to ambient.
+    observed_lung_temps_ac_off: list[float] = []
+    off_tick = 0
+
+    def _cool_turn_off_then_drop_demand(snap: TickSnapshot) -> TickResult:
+        nonlocal off_tick
+        assert snap.lung_room is not None
+        assert snap.lung_room.temperature_c is not None
+        observed_lung_temps_ac_off.append(snap.lung_room.temperature_c)
+        if off_tick == 0:
+            demand: LungRoomDemand | None = LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=20.0,
+            )
+        elif off_tick == 1:
+            demand = LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=False,
+            )
+        else:
+            demand = None
+        off_tick += 1
+        return TickResult(
+            status=ControllerStatus.OPTIMAL,
+            reason_key="synthetic_lung_idle",
+            active_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            commands=(),
+            safety_events=(),
+            next_wakeup_utc=snap.now_utc + timedelta(minutes=10),
+            counters=snap.counters,
+            is_lights_on=True,
+            lung_room_demand=demand,
+        )
+
+    monkeypatch.setattr(simulate_climate, "evaluate_tick", _cool_turn_off_then_drop_demand)
+    run_simulation(
+        hours=1,
+        step_seconds=600,
+        lung_temp_c=24.0,
+        include_lung_room_ac=True,
+    )
+    # Tick 0 cools below 24.0; tick 1 turns AC off; ticks 2..5 drift monotonically back toward 24.0.
+    assert observed_lung_temps_ac_off[1] < 24.0
+    assert observed_lung_temps_ac_off[2] > observed_lung_temps_ac_off[1]
+    assert observed_lung_temps_ac_off[-1] > observed_lung_temps_ac_off[2]
+    assert observed_lung_temps_ac_off[-1] < 24.0
+
+
+def test_config_and_summary_are_immutable_and_validate_parameters() -> None:
+    """SimulationConfig and SimulationSummary enforce immutability and parameter bounds."""
+    cfg = SimulationConfig(
+        phase=GrowthPhase.EARLY_VEG,
+        hours=2,
+        step_seconds=120,
+        lung_room_cooler_id="  climate.trimmed_ac  ",
+    )
+    assert cfg.lung_room_cooler_id == "climate.trimmed_ac"
+    assert run_simulation_config(cfg) == run_simulation(
+        phase=GrowthPhase.EARLY_VEG,
+        hours=2,
+        step_seconds=120,
+        lung_room_cooler_id="climate.trimmed_ac",
+    )
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(cfg, "hours", 10)
+
+    source_counts = {ControllerStatus.OPTIMAL.value: 3}
+    summary = SimulationSummary(
+        steps=3,
+        simulated_hours=1.0,
+        min_temp_c=21.0,
+        max_temp_c=24.0,
+        min_rh_pct=45.0,
+        max_rh_pct=55.0,
+        mean_leaf_vpd_kpa=1.1,
+        final_dli_mol_m2_d=10.0,
+        final_stability_score=90.0,
+        simultaneous_heat_and_cool_ticks=0,
+        simultaneous_hum_and_dehum_ticks=0,
+        status_counts=source_counts,
+    )
+    source_counts["injected"] = 99
+    assert isinstance(summary.status_counts, MappingProxyType)
+    assert summary.status_counts == {ControllerStatus.OPTIMAL.value: 3}
+    with pytest.raises(TypeError):
+        cast(dict[str, int], summary.status_counts)["mutated"] = 1
+    with pytest.raises(FrozenInstanceError):
+        setattr(summary, "steps", 99)
+
     with pytest.raises(ValueError, match="hours must be > 0"):
-        main(["--hours", "0"])
+        SimulationConfig(hours=cast(int, True))
+    with pytest.raises(ValueError, match="hours must be > 0"):
+        SimulationConfig(hours=cast(int, float("nan")))
+    with pytest.raises(ValueError, match="hours must be <="):
+        SimulationConfig(hours=MAX_SIMULATION_HOURS + 1)
+    with pytest.raises(ValueError, match="step_seconds must be <="):
+        SimulationConfig(step_seconds=MAX_STEP_SECONDS + 1)
+    with pytest.raises(ValueError, match="lung_temp_c must be a finite number"):
+        SimulationConfig(lung_temp_c=float("nan"))
+    with pytest.raises(ValueError, match="lung_temp_c must be a finite number"):
+        SimulationConfig(lung_temp_c=cast(float, True))
+    with pytest.raises(ValueError, match="lung_temp_c must be >="):
+        SimulationConfig(lung_temp_c=-50.0)
+    with pytest.raises(ValueError, match="lung_temp_c must be <="):
+        SimulationConfig(lung_temp_c=70.0)
+    with pytest.raises(ValueError, match="lung_rh_pct must be >="):
+        SimulationConfig(lung_rh_pct=0.0)
+    with pytest.raises(ValueError, match="led_heat_c_min must be >="):
+        SimulationConfig(led_heat_c_min=-0.1)
+    with pytest.raises(ValueError, match="exhaust_hold_pct must be <="):
+        SimulationConfig(exhaust_hold_pct=120.0)
+    with pytest.raises(ValueError, match="temp_sensor_outage_hours\\[0\\] must be >="):
+        SimulationConfig(temp_sensor_outage_hours=(-1.0, 2.0))
+    with pytest.raises(ValueError, match="temp_sensor_outage_hours start"):
+        SimulationConfig(temp_sensor_outage_hours=(3.0, 1.0))
+    with pytest.raises(ValueError, match="lung_room_cooler_id must be a non-empty string"):
+        SimulationConfig(lung_room_cooler_id="   ")
+
+
+def test_run_simulation_ignores_non_finite_synthetic_metrics_and_setpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-finite synthetic VPD metrics and room cool setpoints do not poison summary aggregates."""
+
+    def _nan_metrics_tick(snap: TickSnapshot) -> TickResult:
+        return TickResult(
+            status=ControllerStatus.OPTIMAL,
+            reason_key="synthetic_nan",
+            active_priority=PriorityTier.P3_AGRONOMIC_TARGET,
+            commands=(),
+            safety_events=(),
+            next_wakeup_utc=snap.now_utc + timedelta(minutes=1),
+            counters=snap.counters,
+            growbox_metrics=PsychrometricMetrics(
+                air_temp_c=22.0,
+                relative_humidity_pct=52.0,
+                leaf_temp_c=20.0,
+                saturation_vapor_pressure_air_kpa=2.6,
+                actual_vapor_pressure_kpa=1.3,
+                air_vpd_kpa=1.3,
+                leaf_vpd_kpa=float("nan"),
+                dew_point_c=11.0,
+                air_dew_point_spread_c=11.0,
+                leaf_dew_point_spread_c=9.0,
+                absolute_humidity_g_m3=10.0,
+                condensation_risk=False,
+            ),
+            lung_room_demand=LungRoomDemand(
+                growbox_id="tent_a",
+                operating_mode=OperatingMode.AUTOPILOT,
+                phase=GrowthPhase.EARLY_FLOWER,
+                priority=PriorityTier.P3_AGRONOMIC_TARGET,
+                request_cool=True,
+                target_room_temp_c=float("nan"),
+            ),
+            is_lights_on=True,
+        )
+
+    monkeypatch.setattr(simulate_climate, "evaluate_tick", _nan_metrics_tick)
+    summary = run_simulation(hours=1, step_seconds=3600)
+    assert summary.mean_leaf_vpd_kpa == 0.0
+    assert summary.min_lung_cool_setpoint_c is None
+    assert summary.lung_cool_request_ticks == 1
 
 
 @pytest.mark.parametrize(

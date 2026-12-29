@@ -1,15 +1,16 @@
-import assert from "node:assert/strict";
-import { describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { validateLightsOnShiftInput } from "../src/cards/settings/helpers.ts";
 import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
 import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
 import {
   consumeSettingsHandoff,
+  HANDOFF_TTL_MS,
   readSettingsViewState,
   requestSettingsHandoff,
   saveSettingsViewState,
 } from "../src/shared/nav_handoff.ts";
+import { dismissFallbackToast } from "../src/toast.ts";
 import type {
   SettingsCatalogPayload,
   SettingsExportPayload,
@@ -24,1392 +25,497 @@ import {
   makeSettingsRow,
 } from "./fixtures/payloads.ts";
 
-test("kraut-control-settings-card blocks non-admin users without calling WS and handles server Unauthorized", async () => {
-  let wsCalls = 0;
-  const card = await mountCard(KrautControlSettingsCard, {
-    config: { type: "custom:kraut-control-settings-card", language: "de" },
-    hass: {
+// ---------------------------------------------------------------------------
+// Typed DOM, ARIA, clipboard & deferred helpers (zero `!` or unsafe casts)
+// ---------------------------------------------------------------------------
+
+type ElementCtor<T extends Element> = abstract new (...args: never[]) => T;
+
+function getRoot(card: KrautControlSettingsCard): ShadowRoot {
+  const root = card.shadowRoot;
+  if (!root) {
+    throw new Error("Expected KrautControlSettingsCard to have an attached shadowRoot.");
+  }
+  return root;
+}
+
+function mustQuery<T extends Element>(
+  parent: ParentNode,
+  selector: string,
+  ctor: ElementCtor<T>,
+): T {
+  const el = parent.querySelector(selector);
+  if (!(el instanceof ctor)) {
+    throw new Error(`Expected ${selector} to match an instance of ${ctor.name}.`);
+  }
+  return el;
+}
+
+function mustGetById<T extends HTMLElement>(root: ShadowRoot, id: string, ctor: ElementCtor<T>): T {
+  const el = root.getElementById(id);
+  if (!(el instanceof ctor)) {
+    throw new Error(`Expected #${id} to match an instance of ${ctor.name}.`);
+  }
+  return el;
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string): void {
+  select.value = value;
+  select.dispatchEvent(new Event("change"));
+}
+
+function setInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+  eventType: "input" | "change" = "input",
+): void {
+  input.value = value;
+  input.dispatchEvent(new Event(eventType));
+}
+
+interface MockFileEntry {
+  readonly size: number;
+  readonly name?: string;
+  readonly type?: string;
+  readonly text: () => Promise<string>;
+}
+
+function setFileInputFiles(input: HTMLInputElement, files: readonly MockFileEntry[]): void {
+  Object.defineProperty(input, "files", {
+    configurable: true,
+    value: files,
+  });
+}
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolveFn: ((value: T) => void) | undefined;
+  let rejectFn: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolveFn = res;
+    rejectFn = rej;
+  });
+  if (!resolveFn || !rejectFn) {
+    throw new Error("Deferred executor did not initialize synchronously.");
+  }
+  return { promise, resolve: resolveFn, reject: rejectFn };
+}
+
+function assertAriaIntegrity(root: ShadowRoot): void {
+  const seenIds = new Set<string>();
+  for (const el of root.querySelectorAll("[id]")) {
+    expect(el.id.length).toBeGreaterThan(0);
+    expect(el.id).not.toMatch(/\s/);
+    expect(seenIds.has(el.id), `Duplicate DOM id "${el.id}"`).toBe(false);
+    seenIds.add(el.id);
+  }
+  for (const attr of ["aria-labelledby", "aria-describedby", "aria-controls"] as const) {
+    for (const el of root.querySelectorAll(`[${attr}]`)) {
+      const tokens = (el.getAttribute(attr) ?? "").trim().split(/\s+/).filter(Boolean);
+      expect(tokens.length, `Empty ${attr} attribute`).toBeGreaterThan(0);
+      for (const token of tokens) {
+        expect(root.getElementById(token), `Dangling ${attr}="${token}"`).not.toBeNull();
+      }
+    }
+  }
+}
+
+let clipboardRestore: (() => void) | null = null;
+
+function stubClipboard(writeText: (text: string) => Promise<void>): void {
+  if (!clipboardRestore) {
+    const hadOwn = Object.hasOwn(navigator, "clipboard");
+    const origDesc = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    clipboardRestore = () => {
+      if (hadOwn && origDesc) {
+        Object.defineProperty(navigator, "clipboard", origDesc);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    };
+  }
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+}
+
+function toScalarSettingValue(raw: unknown): string | number | boolean {
+  if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+    return raw;
+  }
+  return "default";
+}
+
+function collectToasts(target: EventTarget): { messages: string[]; stop: () => void } {
+  const messages: string[] = [];
+  const controller = new AbortController();
+  target.addEventListener(
+    "hass-notification",
+    (ev) => {
+      if (ev instanceof CustomEvent && ev.detail && typeof ev.detail.message === "string") {
+        messages.push(ev.detail.message);
+      }
+    },
+    { signal: controller.signal },
+  );
+  return { messages, stop: () => controller.abort() };
+}
+
+const INITIAL_URL = window.location.href;
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  dismissFallbackToast();
+  window.history.replaceState(null, "", INITIAL_URL);
+});
+
+afterEach(() => {
+  if (clipboardRestore) {
+    const restore = clipboardRestore;
+    clipboardRestore = null;
+    restore();
+  }
+  window.history.replaceState(null, "", INITIAL_URL);
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  dismissFallbackToast();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+// ---------------------------------------------------------------------------
+// 1. Admin gating, error recovery & empty states
+// ---------------------------------------------------------------------------
+
+describe("Admin gating, error recovery & empty states", () => {
+  it("blocks non-admin users without calling WS, guards redundant re-renders, handles Unauthorized, and recovers on elevation", async () => {
+    const deBlockedMock = createMockHass({
       language: "de",
       user: { id: "guest", is_admin: false },
-      callWS: async <T>() => {
-        wsCalls += 1;
-        return {} as T;
-      },
-    },
-  });
-  assert.equal(wsCalls, 0);
-  const notice = card.shadowRoot?.querySelector("[data-admin-blocked]");
-  assert.ok(notice);
-  assert.ok(notice.textContent?.includes("Administratorrechte erforderlich"));
-
-  // When hass.user is absent, server Unauthorized error still renders calm admin notice
-  card.setConfig({ type: "custom:kraut-control-settings-card", language: "en" });
-  card.hass = {
-    language: "en",
-    callWS: async () => {
-      wsCalls += 1;
-      throw { code: "unauthorized", message: "Unauthorized" };
-    },
-  };
-  await settle(card);
-  assert.equal(wsCalls, 1);
-  const enNotice = card.shadowRoot?.querySelector("[data-admin-blocked]");
-  assert.ok(enNotice);
-  assert.ok(enNotice.textContent?.includes("Administrator access required"));
-});
-
-test("kraut-control-settings-card supports master-detail rail, scope selector, synonym search, expert toggle, inline editing, more-info, deep links, and error recovery", async () => {
-  const payload = makeCatalogPayload();
-  const serviceCalls: Array<{ domain: string; service: string; data: Record<string, unknown> }> =
-    [];
-  let failNextService = false;
-  let wsShouldFail = true;
-
-  const card = new KrautControlSettingsCard();
-  assert.equal(card.getCardSize(), 6);
-
-  await mountCard(card, {
-    config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
-    settle: false,
-  });
-
-  const { hass } = createMockHass({
-    user: { id: "admin", is_admin: true },
-    states: {
-      "number.alpha_max_exhaust": { state: "80" },
-      "switch.alpha_quiet": { state: "on" },
-      "select.alpha_light_mode": { state: "manual_percent" },
-    },
-    callWS: () => {
-      if (wsShouldFail) {
-        throw new Error("backend unavailable");
-      }
-      return payload;
-    },
-    callService: async (domain, service, data) => {
-      if (failNextService) {
-        failNextService = false;
-        throw new Error("write rejected");
-      }
-      serviceCalls.push({ domain, service, data: data || {} });
-    },
-  });
-
-  // 1. Generic error box + Retry button recovers cleanly
-  card.hass = hass;
-  await settle(card);
-  const errBox = card.shadowRoot?.querySelector(".kc-error-box");
-  assert.ok(errBox);
-  wsShouldFail = false;
-  (errBox.querySelector("button") as HTMLButtonElement).click();
-  await settle(card);
-  assert.equal(card.shadowRoot?.querySelector(".kc-error-box"), null);
-
-  // 2. Opens focused on first growbox (`entry_alpha`) with Master-Detail rail, Tier-1 active-limits banner, and collapsed unconfigured modules
-  const root = card.shadowRoot!;
-  assert.ok(root.querySelector('[data-tier-section="entry_alpha"]'));
-  assert.equal(root.querySelector('[data-tier-section="global"]'), null);
-  assert.equal(root.querySelector('[data-tier-section="entry_beta"]'), null);
-  assert.ok(root.querySelector('[data-unconfigured-group="curing"]'));
-  assert.ok(root.querySelector("[data-active-limits-banner]"));
-  assert.ok(root.querySelector('[data-nav-tab="limits"]'));
-  assert.ok(root.querySelector('[data-nav-tab="changed"]'));
-  // Default category in rail order is `light_photoperiod` (1 non-expert row visible; `sunrise_ramp_duration` is hidden behind Expert toggle)
-  assert.ok(root.querySelector('[data-row-key="light_intensity_mode"]'));
-  assert.equal(root.querySelector('[data-row-key="sunrise_ramp_duration"]'), null);
-  // Inline editable row omits redundant source badge & menu-path subline
-  assert.equal(root.querySelector(".sh-row .sh-menu-path"), null);
-
-  // 3. Opt-in Expert toggle reveals expert & HA-disabled rows in the active category
-  const expertBtn = root.querySelector<HTMLButtonElement>("[data-expert-toggle]")!;
-  assert.equal(expertBtn.getAttribute("aria-pressed"), "false");
-  expertBtn.click();
-  await card.updateComplete;
-  assert.equal(expertBtn.getAttribute("aria-pressed"), "true");
-  assert.ok(root.querySelector('[data-row-key="sunrise_ramp_duration"]'));
-
-  // 4. Scope selector switches cleanly between Global, Tent Beta (expert-only notice), and Tent Alpha
-  const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
-  scopeSel.value = "global";
-  scopeSel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-tier-section="global"]'));
-  assert.equal(root.querySelector('[data-tier-section="entry_alpha"]'), null);
-
-  // Disable expert toggle and inspect Tent Beta (whose only row is expert) -> inline prompt
-  expertBtn.click();
-  await card.updateComplete;
-  scopeSel.value = "entry_beta";
-  scopeSel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-tier-section="entry_beta"]'));
-  assert.ok(root.querySelector("[data-expert-only-notice]"));
-  (root.querySelector("[data-enable-expert-inline]") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-row-key="manual_hold_minutes"]'));
-
-  // Return to Tent Alpha
-  scopeSel.value = "entry_alpha";
-  scopeSel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-
-  // 5. Smart Views: Active limits & Changed, plus rail category switching (Irrigation sub-block)
-  (root.querySelector('[data-nav-tab="limits"]') as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-smart-view="limits"]'));
-  assert.equal(root.querySelectorAll(".sh-row").length, 1);
-  assert.ok(root.querySelector('[data-row-key="max_exhaust_speed"]'));
-  // Banner hides itself while already viewing the Active limits Smart View
-  assert.equal(root.querySelector("[data-active-limits-banner]"), null);
-
-  (root.querySelector('[data-nav-tab="changed"]') as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-smart-view="changed"]'));
-  assert.equal(root.querySelectorAll(".sh-row").length, 2);
-  // Modified inline row shows Default caption directly on the control
-  assert.ok(
-    root
-      .querySelector('[data-row-key="max_exhaust_speed"] [data-default-caption]')
-      ?.textContent?.includes("100%"),
-  );
-
-  (root.querySelector('[data-nav-tab="group:irrigation"]') as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-subblock="z1"]'));
-
-  // 6. Tier-1 Active Limits Banner 1-click jump switches directly to the limiting group & row
-  (root.querySelector('[data-jump-limit="max_exhaust_speed"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-group-key="exhaust"]'));
-  assert.ok(root.querySelector('[data-row-key="max_exhaust_speed"]'));
-  assert.ok(root.querySelector("[data-hardware-section]"));
-
-  // 7. Global search across all growboxes & global (German synonym "nachtruhe" and entity_id)
-  const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
-  search.value = "nachtruhe";
-  search.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.ok(root.querySelector("[data-search-results]"));
-  assert.equal(root.querySelectorAll(".sh-row").length, 1);
-  assert.ok(root.querySelector('[data-row-key="quiet_hours_enabled"]'));
-
-  // Unmatched search shows empty state + 1-click reset
-  search.value = "zzz_unmatched_setting";
-  search.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.ok(root.querySelector("[data-no-matches]"));
-  (root.querySelector("[data-reset-filters]") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-group-key="exhaust"]'));
-
-  // Clear search icon button returns cleanly to active category
-  search.value = "abluft";
-  search.dispatchEvent(new Event("input"));
-  await card.updateComplete;
-  assert.equal(root.querySelectorAll(".sh-row").length, 2);
-  (root.querySelector("[data-search-clear]") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.ok(root.querySelector('[data-group-key="exhaust"]'));
-
-  // 8. Inline edits: number increment/decrement/direct input, switch toggle, select change
-  (root.querySelector('[data-step-dec="number.alpha_max_exhaust"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.deepEqual(serviceCalls.at(-1), {
-    domain: "number",
-    service: "set_value",
-    data: { entity_id: "number.alpha_max_exhaust", value: 75 },
-  });
-
-  (root.querySelector('[data-step-inc="number.alpha_max_exhaust"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.deepEqual(serviceCalls.at(-1), {
-    domain: "number",
-    service: "set_value",
-    data: { entity_id: "number.alpha_max_exhaust", value: 85 },
-  });
-
-  const numInput = root.querySelector<HTMLInputElement>(
-    '[data-inline-number="number.alpha_max_exhaust"]',
-  )!;
-  numInput.value = "120";
-  numInput.dispatchEvent(new Event("change"));
-  await settle(card);
-  // Clamped to max=100
-  assert.deepEqual(serviceCalls.at(-1), {
-    domain: "number",
-    service: "set_value",
-    data: { entity_id: "number.alpha_max_exhaust", value: 100 },
-  });
-
-  // Flow-backed deep link inside Hardware & Integration triggers SPA location-changed
-  let locationChanged = false;
-  const onLoc = () => {
-    locationChanged = true;
-  };
-  window.addEventListener("location-changed", onLoc);
-  try {
-    (root.querySelector('[data-deep-link="exhaust_fan"]') as HTMLAnchorElement).click();
-    assert.equal(locationChanged, true);
-    assert.equal(window.location.pathname, "/config/integrations/integration/kraut_control");
-  } finally {
-    window.removeEventListener("location-changed", onLoc);
-  }
-
-  // Switch to Quiet Hours category for switch edit & error alert test
-  (root.querySelector('[data-nav-tab="group:quiet_hours"]') as HTMLButtonElement).click();
-  await card.updateComplete;
-  (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
-  await settle(card);
-  assert.deepEqual(serviceCalls.at(-1), {
-    domain: "switch",
-    service: "turn_off",
-    data: { entity_id: "switch.alpha_quiet" },
-  });
-
-  // 9. Service failure shows dismissible error alert
-  failNextService = true;
-  (root.querySelector('[data-inline-switch="switch.alpha_quiet"]') as HTMLButtonElement).click();
-  await settle(card);
-  const alertEl = root.querySelector(".kc-alert.is-error");
-  assert.ok(alertEl);
-  assert.ok(alertEl.textContent?.includes("write rejected"));
-  (alertEl.querySelector("button") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.equal(root.querySelector(".kc-alert.is-error"), null);
-
-  // 10. more-info icon button & disabled-by-default entity CTA dispatch hass-more-info
-  const moreInfoIds: string[] = [];
-  card.addEventListener("hass-more-info", (ev) => {
-    moreInfoIds.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
-  });
-  (root.querySelector('[data-more-info="switch.alpha_quiet"]') as HTMLButtonElement).click();
-
-  (root.querySelector('[data-nav-tab="group:light_photoperiod"]') as HTMLButtonElement).click();
-  await card.updateComplete;
-  const sel = root.querySelector<HTMLSelectElement>(
-    '[data-inline-select="select.alpha_light_mode"]',
-  )!;
-  sel.value = "ppfd_target";
-  sel.dispatchEvent(new Event("change"));
-  await settle(card);
-  assert.deepEqual(serviceCalls.at(-1), {
-    domain: "select",
-    service: "select_option",
-    data: { entity_id: "select.alpha_light_mode", option: "ppfd_target" },
-  });
-
-  (root.querySelector('[data-open-entity="number.alpha_ramp"]') as HTMLButtonElement).click();
-  assert.deepEqual(moreInfoIds, ["switch.alpha_quiet", "number.alpha_ramp"]);
-});
-
-describe("Settings card inline option edits, confirmations & portability drawer", () => {
-  function buildEditFlowPayload(): SettingsCatalogPayload {
-    return makeCatalogPayload({
-      growboxes: [
-        makeSettingsGrowbox({
-          entry_id: "entry_stage2",
-          name: "Edit Flow Tent",
-          status_entity_id: undefined,
-          modified_count: 3,
-          groups: [
-            makeSettingsGroup({
-              key: "sensors_placement",
-              title: "Sensors & Placement",
-              icon: "mdi:thermometer-lines",
-              modified_count: 1,
-              rows: [
-                makeSettingsRow({
-                  id: "entry_stage2:fusion_strategy",
-                  key: "fusion_strategy",
-                  group: "sensors_placement",
-                  label: "Sensor fusion strategy",
-                  description: "How probes combine.",
-                  value_display: "Worst-case conservative",
-                  default_display: "Average",
-                  is_modified: true,
-                  is_expert: true,
-                  keywords: "fusion",
-                  entry_id: "entry_stage2",
-                  can_reset: true,
-                  option_control: {
-                    value_type: "select",
-                    raw_value: "worst_case",
-                    default_value: "average",
-                    options: [
-                      { value: "average", label: "Average" },
-                      { value: "canopy_priority", label: "Canopy priority" },
-                      { value: "worst_case", label: "Worst-case conservative" },
-                    ],
-                    mid_run_risky: true,
-                    scope: "growbox",
-                  },
-                }),
-              ],
-            }),
-            makeSettingsGroup({
-              key: "quiet_hours",
-              title: "Quiet Hours",
-              icon: "mdi:weather-night",
-              modified_count: 2,
-              rows: [
-                makeSettingsRow({
-                  id: "entry_stage2:quiet_hours_enabled",
-                  key: "quiet_hours_enabled",
-                  group: "quiet_hours",
-                  label: "Quiet-hours schedule",
-                  description: "Arms quiet window.",
-                  source: "live_control",
-                  source_label: "Live control",
-                  menu_path: "Live Config Entity",
-                  default_display: "Off",
-                  is_modified: true,
-                  keywords: "quiet",
-                  entry_id: "entry_stage2",
-                  can_reset: true,
-                  entity_control: {
-                    entity_id: "switch.s2_quiet",
-                    domain: "switch",
-                    disabled_in_registry: false,
-                    default_value: false,
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_stage2:quiet_hours_start",
-                  key: "quiet_hours_start",
-                  group: "quiet_hours",
-                  label: "Quiet-hours start",
-                  description: "Start time.",
-                  value_display: "21:30",
-                  default_display: "22:00",
-                  is_modified: true,
-                  keywords: "quiet start",
-                  entry_id: "entry_stage2",
-                  can_reset: true,
-                  option_control: {
-                    value_type: "time",
-                    raw_value: "21:30",
-                    default_value: "22:00",
-                    mid_run_risky: false,
-                    scope: "growbox",
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_stage2:quiet_max_fan_pct",
-                  key: "quiet_max_fan_pct",
-                  group: "quiet_hours",
-                  label: "Quiet max exhaust",
-                  description: "Max fan during quiet hours.",
-                  value_display: "50%",
-                  default_display: "50%",
-                  unit: "%",
-                  keywords: "quiet fan",
-                  entry_id: "entry_stage2",
-                  can_reset: false,
-                  option_control: {
-                    value_type: "number",
-                    raw_value: 50,
-                    default_value: 50,
-                    min: 10,
-                    max: 100,
-                    step: 5,
-                    unit: "%",
-                    mid_run_risky: false,
-                    scope: "growbox",
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_stage2:propagation_dome_used",
-                  key: "propagation_dome_used",
-                  group: "quiet_hours",
-                  label: "Propagation dome used",
-                  description: "Dome toggle.",
-                  value_display: "Off",
-                  default_display: "Off",
-                  keywords: "dome",
-                  entry_id: "entry_stage2",
-                  can_reset: false,
-                  option_control: {
-                    value_type: "bool",
-                    raw_value: false,
-                    default_value: false,
-                    mid_run_risky: false,
-                    scope: "growbox",
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_stage2:manual_hold_minutes",
-                  key: "manual_hold_minutes",
-                  group: "quiet_hours",
-                  label: "Manual override hold",
-                  description: "Hold duration.",
-                  value_display: "30 min",
-                  default_display: "30 min",
-                  unit: "min",
-                  is_expert: true,
-                  requires_reload: true,
-                  keywords: "hold",
-                  entry_id: "entry_stage2",
-                  can_reset: false,
-                  option_control: {
-                    value_type: "int",
-                    raw_value: 30,
-                    default_value: 30,
-                    min: 0,
-                    max: 240,
-                    step: 5,
-                    unit: "min",
-                    mid_run_risky: false,
-                    scope: "growbox",
-                  },
-                }),
-              ],
-            }),
-          ],
-        }),
-      ],
+      payload: makeCatalogPayload(),
     });
-  }
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", language: "de" },
+      hass: deBlockedMock.hass,
+    });
+    const root = getRoot(card);
 
-  async function mountEditFlowCard(initialImportResp?: SettingsImportResultPayload) {
-    const payload = buildEditFlowPayload();
-    const exportResp: SettingsExportPayload = {
-      schema_version: 1,
-      exported_at_utc: "2026-06-15T12:00:00+00:00",
-      growbox: "Edit Flow Tent",
-      entry_id: "entry_stage2",
-      diff_count: 2,
-      diff: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
-      all_settings: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
+    expect(deBlockedMock.wsCalls).toHaveLength(0);
+    expect(card.getCardSize()).toBe(2);
+    const deNotice = mustQuery(root, "[data-admin-blocked]", HTMLElement);
+    expect(deNotice.getAttribute("role")).toBe("status");
+    expect(deNotice.textContent).toContain("Administratorrechte erforderlich");
+    expect(deNotice.textContent).toContain("Home-Assistant-Administratoren");
+    // Admin-blocked state must never leak catalog search, scope selector, or portability controls
+    expect(root.querySelector("[data-settings-search]")).toBeNull();
+    expect(root.querySelector("[data-scope-select]")).toBeNull();
+    expect(root.querySelector("[data-portability-toggle]")).toBeNull();
+
+    // Repeated same-language hass ticks while non-admin must not trigger redundant re-renders
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all" });
+    await settle(card);
+    const updateSpy = vi.spyOn(card, "requestUpdate");
+    card.hass = { ...deBlockedMock.hass, states: { "sensor.tick": { state: "1" } } };
+    card.hass = { ...deBlockedMock.hass, states: { "sensor.tick": { state: "2" } } };
+    await card.updateComplete;
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Switching language on hass triggers exactly one re-render into English
+    card.hass = {
+      ...deBlockedMock.hass,
+      language: "en",
+      locale: { language: "en" },
+      states: { "sensor.tick": { state: "3" } },
     };
-    const state = {
-      nextImportResp:
-        initialImportResp ??
-        ({
-          ok: true,
-          dry_run: true,
-          entry_id: "entry_stage2",
-          applied_count: 0,
-          skipped_keys: ["temp_sensors"],
-          invalid_keys: {},
-          changes: [
-            {
-              key: "fusion_strategy",
-              label: "Sensor fusion strategy",
-              current_display: "Worst-case conservative",
-              next_display: "Average",
-              mid_run_risky: true,
-              requires_reload: false,
-            },
-          ],
-          requires_reload: false,
-          has_mid_run_risky: true,
-        } satisfies SettingsImportResultPayload),
-    };
-    stubObjectUrls(() => "blob:mock");
+    await card.updateComplete;
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(mustQuery(root, "[data-admin-blocked]", HTMLElement).textContent).toContain(
+      "Administrator access required",
+    );
+    updateSpy.mockRestore();
+
+    // Elevating to admin fetches catalog and unlocks workspace; demoting blocks again without WS calls
+    const adminMock = createMockHass({
+      language: "en",
+      user: { id: "admin", is_admin: true },
+      payload: makeCatalogPayload(),
+    });
+    card.hass = adminMock.hass;
+    await settle(card);
+    expect(adminMock.wsCalls).toHaveLength(1);
+    expect(card.getCardSize()).toBe(8);
+    expect(root.querySelector("[data-admin-blocked]")).toBeNull();
+    expect(root.querySelector('[data-tier-section="entry_alpha"]')).not.toBeNull();
+
+    card.hass = { ...adminMock.hass, user: { id: "admin", is_admin: false } };
+    await settle(card);
+    expect(card.getCardSize()).toBe(2);
+    expect(adminMock.wsCalls).toHaveLength(1);
+    expect(root.querySelector("[data-admin-blocked]")).not.toBeNull();
+
+    // When hass.user is absent, server Unauthorized rejection still renders calm English admin notice
+    const unauthMock = createMockHass({
+      language: "en",
+      callWS: () => {
+        throw { code: "unauthorized", message: "Unauthorized" };
+      },
+    });
+    const unauthCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", language: "en" },
+      hass: unauthMock.hass,
+    });
+    const unauthRoot = getRoot(unauthCard);
+    expect(unauthMock.wsCalls).toHaveLength(1);
+    expect(unauthCard.getCardSize()).toBe(2);
+    const enNotice = mustQuery(unauthRoot, "[data-admin-blocked]", HTMLElement);
+    expect(enNotice.textContent).toContain("Administrator access required");
+    expect(enNotice.textContent).toContain("Home Assistant administrators only");
+  });
+
+  it("recovers from transient WS load failure via Retry button and renders not-found empty state cleanly", async () => {
+    const payload = makeCatalogPayload();
+    let wsShouldFail = true;
+
+    const card = new KrautControlSettingsCard();
+    expect(card.getCardSize()).toBe(6);
+
+    await mountCard(card, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      settle: false,
+    });
+
     const mock = createMockHass({
       user: { id: "admin", is_admin: true },
-      states: { "switch.s2_quiet": { state: "on" } },
-      callWS: (msg) => {
-        if (msg.type === "kraut_control/settings_catalog") return payload;
-        if (msg.type === "kraut_control/update_setting") {
-          const res: SettingsUpdateResultPayload = {
-            ok: true,
-            entry_id: String(msg.entry_id || "global"),
-            key: String(msg.key),
-            value: (msg.value as string | number | boolean) ?? "default",
-            reloaded: msg.key === "manual_hold_minutes",
-          };
-          return res;
+      callWS: () => {
+        if (wsShouldFail) {
+          throw new Error("backend unavailable");
         }
-        if (msg.type === "kraut_control/export_settings") return exportResp;
-        if (msg.type === "kraut_control/import_settings") {
-          return {
-            ...state.nextImportResp,
-            dry_run: Boolean(msg.dry_run),
-            applied_count: msg.dry_run ? 0 : state.nextImportResp.changes.length,
-          };
-        }
-        return {};
+        return payload;
       },
+    });
+    card.hass = mock.hass;
+    await settle(card);
+
+    const root = getRoot(card);
+    expect(card.getCardSize()).toBe(2);
+    const errBox = mustQuery(root, ".kc-error-box", HTMLElement);
+    expect(errBox.textContent).toContain("backend unavailable");
+
+    wsShouldFail = false;
+    mustQuery(errBox, "button", HTMLButtonElement).click();
+    await settle(card);
+    expect(root.querySelector(".kc-error-box")).toBeNull();
+    expect(card.getCardSize()).toBe(8);
+    expect(root.querySelector('[data-tier-section="entry_alpha"]')).not.toBeNull();
+
+    // Not-found catalog renders empty state without rail or search chrome
+    const emptyCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", growbox: "Missing" },
+      hass: createMockHass({
+        user: { is_admin: true },
+        payload: {
+          found: false,
+          language: "en",
+          scope: "all",
+          integration_url: "/config/integrations/integration/kraut_control",
+          growboxes: [],
+          empty_message: "No growbox matching Missing.",
+        },
+      }).hass,
+    });
+    const emptyRoot = getRoot(emptyCard);
+    expect(emptyCard.getCardSize()).toBe(2);
+    expect(mustQuery(emptyRoot, ".kc-empty-state", HTMLElement).textContent).toContain(
+      "No growbox matching Missing.",
+    );
+    expect(emptyRoot.querySelector(".sh-rail")).toBeNull();
+    expect(emptyRoot.querySelector("[data-settings-search]")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2. Master-Detail navigation, scope switching, Smart Views & ARIA
+// ---------------------------------------------------------------------------
+
+describe("Master-Detail navigation, scope switching, Smart Views & ARIA", () => {
+  it("renders Master-Detail rail, Expert toggle, scope selector, Smart Views, Active Limits jump, and unconfigured modules", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const payload = makeCatalogPayload();
+    const mock = createMockHass({
+      user: { id: "admin", is_admin: true },
+      states: {
+        "number.alpha_max_exhaust": { state: "80" },
+        "switch.alpha_quiet": { state: "on" },
+        "select.alpha_light_mode": { state: "manual_percent" },
+      },
+      payload,
     });
     const card = await mountCard(KrautControlSettingsCard, {
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
       hass: mock.hass,
     });
-    const updateCalls = () => mock.wsCalls.filter((c) => c.type === "kraut_control/update_setting");
-    return { card, root: card.shadowRoot!, mock, state, updateCalls };
-  }
+    const root = getRoot(card);
 
-  it("applies safe inline option edits and per-row resets immediately", async () => {
-    const { card, root, mock, updateCalls } = await mountEditFlowCard();
-    root.querySelector<HTMLButtonElement>('[data-option-switch="propagation_dome_used"]')!.click();
-    await settle(card);
-    expect(updateCalls().at(-1)).toEqual({
-      type: "kraut_control/update_setting",
-      key: "propagation_dome_used",
-      reset: false,
-      entry_id: "entry_stage2",
-      value: true,
-    });
+    // Opens focused on first growbox with rail, Active Limits banner, and collapsed unconfigured module
+    expect(root.querySelector('[data-tier-section="entry_alpha"]')).not.toBeNull();
+    expect(root.querySelector('[data-tier-section="global"]')).toBeNull();
+    expect(root.querySelector('[data-tier-section="entry_beta"]')).toBeNull();
 
-    const timeInput = root.querySelector<HTMLInputElement>(
-      '[data-option-time="quiet_hours_start"]',
-    )!;
-    timeInput.value = "22:15";
-    timeInput.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(updateCalls().at(-1)).toMatchObject({ key: "quiet_hours_start", value: "22:15" });
+    const unconfigured = mustQuery(root, '[data-unconfigured-group="curing"]', HTMLElement);
+    expect(unconfigured.textContent).toContain("Curing Containers");
 
-    root.querySelector<HTMLButtonElement>('[data-option-inc="quiet_max_fan_pct"]')!.click();
-    await settle(card);
-    expect(updateCalls().at(-1)).toMatchObject({ key: "quiet_max_fan_pct", value: 55 });
+    const banner = mustQuery(root, "[data-active-limits-banner]", HTMLElement);
+    expect(banner.getAttribute("role")).toBe("region");
+    expect(banner.textContent).toContain("Maximum exhaust speed (80%)");
 
-    root.querySelector<HTMLButtonElement>('[data-reset-row="quiet_hours_enabled"]')!.click();
-    await settle(card);
-    expect(mock.serviceCalls.at(-1)).toMatchObject({
-      domain: "switch",
-      service: "turn_off",
-      serviceData: { entity_id: "switch.s2_quiet" },
-    });
+    // Default rail category is `light_photoperiod`: non-expert row visible, expert row hidden
+    expect(root.querySelector('[data-row-key="light_intensity_mode"]')).not.toBeNull();
+    expect(root.querySelector('[data-row-key="sunrise_ramp_duration"]')).toBeNull();
+    // Inline editable row omits redundant menu-path subline
+    expect(root.querySelector(".sh-row .sh-menu-path")).toBeNull();
+    assertAriaIntegrity(root);
 
-    root.querySelector<HTMLButtonElement>('[data-reset-row="quiet_hours_start"]')!.click();
-    await settle(card);
-    expect(updateCalls().at(-1)).toEqual({
-      type: "kraut_control/update_setting",
-      key: "quiet_hours_start",
-      reset: true,
-      entry_id: "entry_stage2",
-    });
-  });
+    // Opt-in Expert toggle reveals expert & HA-disabled rows in active category
+    const expertBtn = mustQuery(root, "[data-expert-toggle]", HTMLButtonElement);
+    expect(expertBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(expertBtn.getAttribute("aria-describedby")).toBe("sh-expert-toggle-desc");
+    expertBtn.click();
+    await card.updateComplete;
+    expect(expertBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector('[data-row-key="sunrise_ramp_duration"]')).not.toBeNull();
 
-  it("gates mid-run risky and reload-required edits behind inline confirmation bars", async () => {
-    const { card, root, updateCalls } = await mountEditFlowCard();
-    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:sensors_placement"]')!.click();
+    // Scope selector switches cleanly between Global, Tent Beta (expert-only notice), and Tent Alpha
+    const scopeSel = mustQuery(root, "[data-scope-select]", HTMLSelectElement);
+    setSelectValue(scopeSel, "global");
+    await card.updateComplete;
+    expect(root.querySelector('[data-tier-section="global"]')).not.toBeNull();
+    expect(root.querySelector('[data-tier-section="entry_alpha"]')).toBeNull();
+
+    // Disable expert toggle and inspect Tent Beta (expert-only row) -> inline prompt reveals row
+    expertBtn.click();
+    await card.updateComplete;
+    setSelectValue(scopeSel, "entry_beta");
+    await card.updateComplete;
+    expect(root.querySelector('[data-tier-section="entry_beta"]')).not.toBeNull();
+    expect(root.querySelector("[data-expert-only-notice]")).not.toBeNull();
+    mustQuery(root, "[data-enable-expert-inline]", HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(root.querySelector('[data-row-key="manual_hold_minutes"]')).not.toBeNull();
+
+    // Return to Tent Alpha and exercise Smart Views & Irrigation sub-block
+    setSelectValue(scopeSel, "entry_alpha");
     await card.updateComplete;
 
-    const beforeRiskyCount = updateCalls().length;
-    const fusionSel = root.querySelector<HTMLSelectElement>(
-      '[data-option-select="fusion_strategy"]',
-    )!;
-    fusionSel.value = "canopy_priority";
-    fusionSel.dispatchEvent(new Event("change"));
+    const limitsTab = mustQuery(root, '[data-nav-tab="limits"]', HTMLButtonElement);
+    limitsTab.click();
     await card.updateComplete;
-    expect(updateCalls()).toHaveLength(beforeRiskyCount);
-    expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
+    expect(limitsTab.getAttribute("aria-selected")).toBe("true");
+    expect(root.querySelector('[data-smart-view="limits"]')).not.toBeNull();
+    expect(root.querySelectorAll(".sh-row")).toHaveLength(1);
+    expect(root.querySelector('[data-row-key="max_exhaust_speed"]')).not.toBeNull();
+    // Banner hides itself while already viewing Active limits Smart View
+    expect(root.querySelector("[data-active-limits-banner]")).toBeNull();
 
-    root.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!.click();
+    const changedTab = mustQuery(root, '[data-nav-tab="changed"]', HTMLButtonElement);
+    changedTab.click();
     await card.updateComplete;
-    expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).toBeNull();
-    expect(updateCalls()).toHaveLength(beforeRiskyCount);
-
-    root.querySelector<HTMLButtonElement>('[data-reset-row="fusion_strategy"]')!.click();
-    await card.updateComplete;
-    expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).not.toBeNull();
-    root.querySelector<HTMLButtonElement>("[data-confirm-apply]")!.click();
-    await settle(card);
-    expect(updateCalls().at(-1)).toEqual({
-      type: "kraut_control/update_setting",
-      key: "fusion_strategy",
-      reset: true,
-      entry_id: "entry_stage2",
-    });
-
-    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:quiet_hours"]')!.click();
-    await card.updateComplete;
-    root.querySelector<HTMLButtonElement>("[data-expert-toggle]")!.click();
-    await card.updateComplete;
-    root.querySelector<HTMLButtonElement>('[data-option-inc="manual_hold_minutes"]')!.click();
-    await card.updateComplete;
-    const holdBar = root.querySelector('[data-confirm-bar="manual_hold_minutes"]')!;
-    expect(holdBar.textContent).toContain("Reloads");
-    holdBar.querySelector<HTMLButtonElement>("[data-confirm-apply]")!.click();
-    await settle(card);
-    expect(updateCalls().at(-1)).toMatchObject({ key: "manual_hold_minutes", value: 35 });
-  });
-
-  it("opens Export/Import drawer on demand, copies/downloads JSON, previews & confirms risky imports, and surfaces validation errors", async () => {
-    const copiedTexts: string[] = [];
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: {
-        writeText: async (text: string) => {
-          copiedTexts.push(text);
-        },
-      },
-    });
-    const { card, root, mock, state } = await mountEditFlowCard();
-
-    expect(root.querySelector('[data-portability-drawer="entry_stage2"]')).toBeNull();
-    root.querySelector<HTMLButtonElement>('[data-portability-toggle="entry_stage2"]')!.click();
-    await settle(card);
-    expect(root.querySelector('[data-portability-drawer="entry_stage2"]')).not.toBeNull();
-    expect(root.querySelector("[data-export-summary]")?.textContent).toContain("2 modified");
-
-    root.querySelector<HTMLButtonElement>("[data-export-copy]")!.click();
-    await settle(card);
-    expect(copiedTexts).toHaveLength(1);
-    expect(copiedTexts[0]).toContain('"fusion_strategy"');
-
-    root.querySelector<HTMLButtonElement>("[data-export-download]")!.click();
-
-    const ta = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
-    ta.value = "{broken";
-    ta.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    root.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
-    await settle(card);
-    expect(root.querySelector("[data-import-error]")).not.toBeNull();
-
-    ta.value = JSON.stringify({ fusion_strategy: "average", temp_sensors: ["sensor.x"] });
-    ta.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    root.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
-    await settle(card);
-    expect(root.querySelector("[data-import-diff-table]")).not.toBeNull();
-    expect(root.querySelector("[data-import-skipped]")?.textContent).toContain("temp_sensors");
-    expect(root.querySelector('[data-diff-key="fusion_strategy"]')).not.toBeNull();
-
-    root.querySelector<HTMLButtonElement>("[data-import-apply-btn]")!.click();
-    await settle(card);
-    expect(root.querySelector("[data-import-confirm-bar]")).not.toBeNull();
+    expect(changedTab.getAttribute("aria-selected")).toBe("true");
+    expect(root.querySelector('[data-smart-view="changed"]')).not.toBeNull();
+    expect(root.querySelectorAll(".sh-row")).toHaveLength(2);
     expect(
-      mock.wsCalls.find((c) => c.type === "kraut_control/import_settings" && c.dry_run === false),
-    ).toBeUndefined();
-    root.querySelector<HTMLButtonElement>("[data-import-confirm-apply]")!.click();
-    await settle(card);
-    expect(
-      mock.wsCalls.find((c) => c.type === "kraut_control/import_settings" && c.dry_run === false),
-    ).toBeDefined();
-
-    state.nextImportResp = {
-      ok: false,
-      dry_run: true,
-      entry_id: "entry_stage2",
-      applied_count: 0,
-      skipped_keys: [],
-      invalid_keys: { quiet_max_fan_pct: "out_of_range" },
-      changes: [],
-      requires_reload: false,
-      has_mid_run_risky: false,
-    };
-    ta.value = JSON.stringify({ quiet_max_fan_pct: 999 });
-    ta.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    root.querySelector<HTMLButtonElement>("[data-import-preview-btn]")!.click();
-    await settle(card);
-    expect(root.querySelector("[data-import-invalid]")?.textContent).toContain(
-      "Value is outside the allowed range.",
-    );
-    expect(root.querySelector("[data-import-apply-btn]")).toBeNull();
-
-    root.querySelector<HTMLButtonElement>('[data-portability-toggle="entry_stage2"]')!.click();
-    await card.updateComplete;
-    expect(root.querySelector('[data-portability-drawer="entry_stage2"]')).toBeNull();
-  });
-});
-
-test("kraut-control-settings-card renders not-found empty state cleanly", async () => {
-  const card = await mountCard(KrautControlSettingsCard, {
-    config: { type: "custom:kraut-control-settings-card", growbox: "Missing" },
-    hass: createMockHass({
-      user: { is_admin: true },
-      payload: {
-        found: false,
-        language: "en",
-        scope: "all",
-        integration_url: "/config/integrations/integration/kraut_control",
-        growboxes: [],
-        empty_message: "No growbox matching Missing.",
-      },
-    }).hass,
-  });
-  assert.ok(card.shadowRoot?.querySelector(".kc-empty-state")?.textContent?.includes("Missing"));
-});
-
-test("kraut-control-settings-card snaps DOM inputs back on confirm cancel and falls back if selected growbox disappears", async () => {
-  const catalogA = makeCatalogPayload();
-  const entryA = catalogA.growboxes[0];
-  entryA.groups[0].rows.push({
-    id: `${entryA.entry_id}:fusion_strategy`,
-    key: "fusion_strategy",
-    group: "sensors_placement",
-    label: "Sensor fusion strategy",
-    description: "Fusion.",
-    source: "options",
-    source_label: "Options",
-    menu_path: "Configure",
-    deep_link: "/config/integrations/integration/kraut_control",
-    value_display: "Average",
-    default_display: "Average",
-    is_modified: false,
-    is_expert: true,
-    requires_reload: false,
-    keywords: "fusion",
-    entry_id: entryA.entry_id,
-    can_reset: false,
-    option_control: {
-      value_type: "select",
-      raw_value: "average",
-      default_value: "average",
-      mid_run_risky: true,
-      scope: "growbox",
-      options: [
-        { value: "average", label: "Average" },
-        { value: "median", label: "Median" },
-      ],
-    },
-  });
-  entryA.groups[0].rows.push({
-    id: `${entryA.entry_id}:manual_hold_minutes`,
-    key: "manual_hold_minutes",
-    group: "sensors_placement",
-    label: "Manual override hold",
-    description: "Hold.",
-    source: "options",
-    source_label: "Options",
-    menu_path: "Configure",
-    deep_link: "/config/integrations/integration/kraut_control",
-    value_display: "30 min",
-    default_display: "30 min",
-    is_modified: false,
-    is_expert: true,
-    requires_reload: true,
-    keywords: "hold",
-    entry_id: entryA.entry_id,
-    can_reset: false,
-    option_control: {
-      value_type: "int",
-      raw_value: 30,
-      default_value: 30,
-      min: 0,
-      max: 240,
-      step: 5,
-      unit: "min",
-      mid_run_risky: false,
-      scope: "growbox",
-    },
-  });
-
-  const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
-  const card = await mountCard(KrautControlSettingsCard, {
-    config: { type: "custom:kraut-control-settings-card" },
-    hass: createMockHass({
-      user: { is_admin: true },
-      payload: catalogA,
-      subscribe: {
-        subscribeMessage: async (cb) => {
-          const typedCb = cb as (payload: SettingsCatalogPayload) => void;
-          pushCbs.push(typedCb);
-          typedCb(catalogA);
-          return () => {};
-        },
-      },
-    }).hass,
-  });
-  const root = card.shadowRoot!;
-
-  // Navigate to Exhaust group (where the test appended fusion_strategy & manual_hold_minutes) and show experts
-  (root.querySelector('[data-nav-tab="group:exhaust"]') as HTMLButtonElement).click();
-  (root.querySelector("[data-expert-toggle]") as HTMLButtonElement).click();
-  await card.updateComplete;
-
-  // 1. Mutate mid-run-risky select -> confirm bar opens -> Cancel snaps DOM select back
-  const sel = root.querySelector<HTMLSelectElement>('[data-option-select="fusion_strategy"]')!;
-  assert.equal(sel.value, "average");
-  sel.value = "median";
-  sel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.equal(sel.value, "median");
-  const selBar = root.querySelector('[data-confirm-bar="fusion_strategy"]')!;
-  (selBar.querySelector("[data-confirm-cancel]") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.equal(root.querySelector('[data-confirm-bar="fusion_strategy"]'), null);
-  assert.equal(sel.value, "average");
-
-  // 2. Mutate reload-required number input -> confirm bar opens -> Cancel snaps DOM input back
-  const numInput = root.querySelector<HTMLInputElement>(
-    '[data-option-number="manual_hold_minutes"]',
-  )!;
-  assert.equal(numInput.value, "30");
-  numInput.value = "60";
-  numInput.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.equal(numInput.value, "60");
-  const numBar = root.querySelector('[data-confirm-bar="manual_hold_minutes"]')!;
-  (numBar.querySelector("[data-confirm-cancel]") as HTMLButtonElement).click();
-  await card.updateComplete;
-  assert.equal(numInput.value, "30");
-
-  // 3. Select a specific growbox scope, then push a catalog where that growbox is gone -> falls back cleanly
-  const box2Id = catalogA.growboxes[1].entry_id;
-  const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
-  scopeSel.value = box2Id;
-  scopeSel.dispatchEvent(new Event("change"));
-  await card.updateComplete;
-  assert.ok(root.querySelector(`[data-tier-section="${box2Id}"]`));
-  assert.equal(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`), null);
-
-  const updatedCatalog: SettingsCatalogPayload = {
-    ...catalogA,
-    growboxes: [entryA],
-  };
-  pushCbs[0]?.(updatedCatalog);
-  await card.updateComplete;
-  assert.ok(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`));
-  assert.equal(scopeSel.value, entryA.entry_id);
-});
-
-test("settings-card guards export races, surfaces non-ok import errors, diffs subscribed hass, and delays blob revoke", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const { revoked: revokedUrls } = stubObjectUrls(() => "blob:settings-export");
-
-  const catalog = makeCatalogPayload();
-  const entryA = catalog.growboxes[0];
-  const entryB = catalog.growboxes[1];
-  const entryAId = entryA.entry_id;
-  const entryBId = entryB.entry_id;
-
-  let resolveExportA: ((v: unknown) => void) | null = null;
-  const card = await mountCard(KrautControlSettingsCard, {
-    config: { type: "custom:kraut-control-settings-card" },
-    settle: false,
-  });
-
-  try {
-    card.hass = createMockHass({
-      user: { is_admin: true },
-      states: { "sensor.unrelated": { state: "1" } },
-      subscribe: {
-        subscribeMessage: async (cb) => {
-          (cb as (p: SettingsCatalogPayload) => void)(catalog);
-          return () => {};
-        },
-      },
-      callWS: async (msg) => {
-        if (msg.type === "kraut_control/export_settings") {
-          if (msg.entry_id === entryAId) {
-            return await new Promise<unknown>((res) => {
-              resolveExportA = res;
-            });
-          }
-          return {
-            schema_version: 1,
-            exported_at: "2026-06-15T12:00:00+00:00",
-            growbox_name: entryB.name,
-            diff_count: 1,
-            options: { fusion_strategy: "median" },
-            excluded_entity_keys: [],
-          };
-        }
-        if (msg.type === "kraut_control/import_settings") {
-          if (msg.dry_run) {
-            return {
-              ok: true,
-              dry_run: true,
-              entry_id: entryBId,
-              applied_count: 1,
-              skipped_keys: [],
-              invalid_keys: {},
-              changes: [
-                {
-                  key: "fusion_strategy",
-                  old: "average",
-                  new: "median",
-                  requires_reload: false,
-                  mid_run_risky: false,
-                },
-              ],
-              requires_reload: false,
-              has_mid_run_risky: false,
-            };
-          }
-          // Non-ok apply response with empty invalid_keys must show explicit error alert
-          return {
-            ok: false,
-            dry_run: false,
-            entry_id: entryBId,
-            applied_count: 0,
-            skipped_keys: [],
-            invalid_keys: {},
-            changes: [],
-            requires_reload: false,
-            has_mid_run_risky: false,
-          };
-        }
-        return catalog;
-      },
-    }).hass;
-    await card.updateComplete;
-    const root = card.shadowRoot!;
-
-    // 1) Subscribed hass tick with unrelated entity must NOT trigger redundant re-renders
-    let renderCalls = 0;
-    const origUpdate = card.requestUpdate.bind(card);
-    card.requestUpdate = ((...args: Parameters<typeof card.requestUpdate>) => {
-      renderCalls += 1;
-      return origUpdate(...args);
-    }) as typeof card.requestUpdate;
-    card.hass = {
-      ...card.hass!,
-      states: { "sensor.unrelated": { state: "2" } },
-    };
-    assert.equal(renderCalls, 0);
-    card.requestUpdate = origUpdate;
-
-    // 2) Cross-growbox export race: switching to Tent B & opening export before Tent A resolves ignores Tent A payload
-    (root.querySelector(`[data-portability-toggle="${entryAId}"]`) as HTMLButtonElement).click();
-    await card.updateComplete;
-    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
-    scopeSel.value = entryBId;
-    scopeSel.dispatchEvent(new Event("change"));
-    await card.updateComplete;
-    (root.querySelector(`[data-portability-toggle="${entryBId}"]`) as HTMLButtonElement).click();
-    await card.updateComplete;
-    await Promise.resolve();
-    await card.updateComplete;
-    (resolveExportA as ((v: unknown) => void) | null)?.({
-      schema_version: 1,
-      exported_at: "2026-06-15T12:00:00+00:00",
-      growbox_name: entryA.name,
-      diff_count: 5,
-      options: { fusion_strategy: "trimmed_mean" },
-      excluded_entity_keys: [],
-    });
-    await Promise.resolve();
-    await card.updateComplete;
-    const summaryEl = root.querySelector(
-      `[data-portability-drawer="${entryBId}"] [data-export-summary]`,
-    );
-    assert.ok(summaryEl?.textContent?.includes("1"));
-    assert.ok(!summaryEl?.textContent?.includes("5"));
-
-    // 3) Export download delays URL.revokeObjectURL by 1000ms for Safari/iOS compatibility
-    (root.querySelector("[data-export-download]") as HTMLButtonElement).click();
-    assert.equal(revokedUrls.length, 0);
-    vi.advanceTimersByTime(1000);
-    assert.deepEqual(revokedUrls, ["blob:settings-export"]);
-
-    // 4) Non-ok apply response with empty invalid_keys surfaces explicit error (not no-changes)
-    const ta = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
-    ta.value = JSON.stringify({ fusion_strategy: "median" });
-    ta.dispatchEvent(new Event("input"));
-    await card.updateComplete;
-    (root.querySelector("[data-import-preview-btn]") as HTMLButtonElement).click();
-    await Promise.resolve();
-    await Promise.resolve();
-    await card.updateComplete;
-    (root.querySelector("[data-import-apply-btn]") as HTMLButtonElement).click();
-    await Promise.resolve();
-    await Promise.resolve();
-    await card.updateComplete;
-    assert.ok(root.querySelector("[data-import-failed]"));
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("settings-card confirm bar focuses Cancel, cancels on Escape, reconciles on WS push, and shows pending bool candidate state", async () => {
-  const baseCatalog = makeCatalogPayload();
-  // Mark a bool option row as mid_run_risky so toggling opens the confirm bar
-  const riskyBoolRow = {
-    id: "e_tent_a:co2_enrichment_enabled",
-    key: "co2_enrichment_enabled",
-    group: "climate",
-    label: "CO2 Enrichment",
-    description: "Enable CO2 dosing during light hours.",
-    keywords: "co2",
-    source: "options" as const,
-    source_label: "Options",
-    menu_path: "Climate -> CO2",
-    value_display: "Off",
-    default_display: "Off",
-    is_modified: false,
-    is_expert: false,
-    requires_reload: false,
-    deep_link: "/config/integrations/integration/kraut_control",
-    entry_id: "e_tent_a",
-    can_reset: false,
-    option_control: {
-      scope: "growbox" as const,
-      value_type: "bool" as const,
-      raw_value: false,
-      default_value: false,
-      mid_run_risky: true,
-    },
-  };
-  const catalogWithBool: SettingsCatalogPayload = {
-    ...baseCatalog,
-    growboxes: baseCatalog.growboxes.map((box, idx) =>
-      idx === 0
-        ? {
-            ...box,
-            groups: box.groups.map((grp, gIdx) =>
-              gIdx === 0 ? { ...grp, rows: [...grp.rows, riskyBoolRow] } : grp,
-            ),
-          }
-        : box,
-    ),
-  };
-
-  const pushCbs: Array<(payload: SettingsCatalogPayload) => void> = [];
-  const card = await mountCard(KrautControlSettingsCard, {
-    config: { type: "custom:kraut-control-settings-card" },
-    hass: createMockHass({
-      user: { is_admin: true },
-      payload: catalogWithBool,
-      subscribe: {
-        subscribeMessage: async (cb) => {
-          const typedCb = cb as (payload: SettingsCatalogPayload) => void;
-          pushCbs.push(typedCb);
-          typedCb(catalogWithBool);
-          return () => {};
-        },
-      },
-    }).hass,
-  });
-  const root = card.shadowRoot!;
-
-  // Switch to Exhaust category where riskyBoolRow was attached
-  (root.querySelector('[data-nav-tab="group:exhaust"]') as HTMLButtonElement).click();
-  await settle(card);
-
-  // 1. Toggling risky bool switch shows candidate ON state and focuses Cancel button
-  const boolSwitch = root.querySelector<HTMLButtonElement>(
-    '[data-option-switch="co2_enrichment_enabled"]',
-  )!;
-  assert.equal(boolSwitch.getAttribute("aria-checked"), "false");
-  boolSwitch.click();
-  await settle(card);
-
-  assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
-  assert.equal(boolSwitch.getAttribute("aria-checked"), "true");
-  assert.equal(boolSwitch.classList.contains("is-on"), true);
-  const cancelBtn = root.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!;
-  assert.equal(root.activeElement === cancelBtn, true);
-
-  // 2. Pressing Escape closes confirm bar, snaps switch back to OFF, and restores focus to switch
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
-  assert.equal(boolSwitch.getAttribute("aria-checked"), "false");
-  assert.equal(root.activeElement === boolSwitch, true);
-
-  // 3. Reopening and toggling switch back to persisted value cancels cleanly
-  boolSwitch.click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
-  boolSwitch.click();
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
-
-  // 4. External WS push changing the underlying option value reconciles & closes stale confirm bar
-  boolSwitch.click();
-  await settle(card);
-  assert.ok(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'));
-  const pushedChanged: SettingsCatalogPayload = {
-    ...catalogWithBool,
-    growboxes: catalogWithBool.growboxes.map((box, idx) =>
-      idx === 0
-        ? {
-            ...box,
-            groups: box.groups.map((grp, gIdx) =>
-              gIdx === 0
-                ? {
-                    ...grp,
-                    rows: grp.rows.map((r) =>
-                      r.id === riskyBoolRow.id
-                        ? {
-                            ...r,
-                            value_display: "On",
-                            option_control: { ...r.option_control!, raw_value: true },
-                          }
-                        : r,
-                    ),
-                  }
-                : grp,
-            ),
-          }
-        : box,
-    ),
-  };
-  pushCbs[0]?.(pushedChanged);
-  await settle(card);
-  assert.equal(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]'), null);
-});
-
-describe("Settings card input guards, stepping, rail keyboard nav & async races", () => {
-  async function mountStepperCard() {
-    const slowHolder: { resolve: (() => void) | null } = { resolve: null };
-    const catalog = makeCatalogPayload({
-      global_group: makeSettingsGroup({
-        key: "global",
-        title: "All Growboxes (Global)",
-        icon: "mdi:earth",
-        modified_count: 1,
-        rows: [
-          makeSettingsRow({
-            id: "global:register_sidebar_dashboard",
-            key: "register_sidebar_dashboard",
-            group: "global",
-            label: "Sidebar dashboard",
-            description: "Automatically register KrautControl in the sidebar.",
-            value_display: "Mixed (1/2 growboxes)",
-            default_display: "On",
-            is_modified: true,
-            keywords: "sidebar dashboard",
-            entry_id: "global",
-            can_reset: true,
-            option_control: {
-              value_type: "bool",
-              raw_value: true,
-              default_value: true,
-              mid_run_risky: false,
-              scope: "global",
-            },
-          }),
-        ],
-      }),
-      growboxes: [
-        makeSettingsGrowbox({
-          entry_id: "entry_step",
-          name: "Stepper Tent",
-          phase_label: "Early Flower",
-          status_entity_id: undefined,
-          modified_count: 1,
-          groups: [
-            makeSettingsGroup({
-              key: "light_photoperiod",
-              title: "Light & Photoperiod",
-              icon: "mdi:white-balance-sunny",
-              modified_count: 1,
-              rows: [
-                makeSettingsRow({
-                  id: "entry_step:max_light_intensity",
-                  key: "max_light_intensity",
-                  group: "light_photoperiod",
-                  label: "Max light intensity",
-                  description: "Upper brightness cap.",
-                  source: "live_control",
-                  source_label: "Live control",
-                  menu_path: "Live Config Entity",
-                  value_display: "80%",
-                  default_display: "100%",
-                  unit: "%",
-                  is_modified: true,
-                  keywords: "light",
-                  entry_id: "entry_step",
-                  can_reset: true,
-                  entity_control: {
-                    entity_id: "number.step_max_light",
-                    domain: "number",
-                    min: 10,
-                    max: 100,
-                    step: 5,
-                    unit: "%",
-                    disabled_in_registry: false,
-                    default_value: 100,
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_step:heat_limited_light_max_cut_pct",
-                  key: "heat_limited_light_max_cut_pct",
-                  group: "light_photoperiod",
-                  label: "Heat-limited light cut",
-                  description: "P3 heat dimming budget.",
-                  menu_path: "Options",
-                  value_display: "0%",
-                  default_display: "0%",
-                  unit: "%",
-                  is_expert: true,
-                  keywords: "heat cut",
-                  entry_id: "entry_step",
-                  can_reset: false,
-                  option_control: {
-                    value_type: "number",
-                    raw_value: 0,
-                    default_value: 0,
-                    min: 0,
-                    max: 20,
-                    step: 1,
-                    unit: "%",
-                    mid_run_risky: true,
-                    scope: "growbox",
-                  },
-                }),
-                makeSettingsRow({
-                  id: "entry_step:quiet_hours_start",
-                  key: "quiet_hours_start",
-                  group: "light_photoperiod",
-                  label: "Quiet-hours start",
-                  description: "Start time.",
-                  menu_path: "Options",
-                  value_display: "22:00",
-                  default_display: "22:00",
-                  keywords: "quiet start",
-                  entry_id: "entry_step",
-                  can_reset: false,
-                  option_control: {
-                    value_type: "time",
-                    raw_value: "22:00",
-                    default_value: "22:00",
-                    mid_run_risky: false,
-                    scope: "growbox",
-                  },
-                }),
-              ],
-            }),
-          ],
-        }),
-      ],
-    });
-
-    const card = new KrautControlSettingsCard();
-    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
-    expect(card.getCardSize()).toBe(6);
-
-    const mock = createMockHass<SettingsCatalogPayload>({
-      user: { is_admin: true },
-      states: { "number.step_max_light": { state: "80" } },
-      payload: catalog,
-      subscribe: true,
-      callService: async (_domain, _service, data) => {
-        if (slowHolder.resolve === null && data?.value === 75) {
-          await new Promise<void>((res) => {
-            slowHolder.resolve = res;
-          });
-        }
-      },
-      callWS: (msg) => {
-        if (msg.type === "kraut_control/export_settings") {
-          return {
-            schema_version: 1,
-            exported_at_utc: "2026-06-15T12:00:00+00:00",
-            growbox: "Stepper Tent",
-            entry_id: "entry_step",
-            diff_count: 1,
-            diff: {},
-            all_settings: {},
-          };
-        }
-        return catalog;
-      },
-    });
-    await mountCard(card, { hass: mock.hass });
-    return { card, root: card.shadowRoot!, catalog, mock, slowHolder };
-  }
-
-  it("shows mixed global bool, scoped aria-labels, empty-input snap-back, and repeated +/- confirm stepping", async () => {
-    const { card, root, mock } = await mountStepperCard();
-    const scopeSel = root.querySelector<HTMLSelectElement>("[data-scope-select]")!;
-    expect(
-      scopeSel.querySelector<HTMLOptionElement>('option[value="global"]')?.textContent,
-    ).toContain("(1)");
-    scopeSel.value = "global";
-    scopeSel.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(root.querySelector("[data-mixed-value]")?.textContent?.trim()).toBe(
-      "Mixed (1/2 growboxes)",
-    );
-
-    scopeSel.value = "entry_step";
-    scopeSel.dispatchEvent(new Event("change"));
-    await settle(card);
-    root.querySelector<HTMLButtonElement>("[data-expert-toggle]")!.click();
-    await settle(card);
-
-    expect(
-      root.querySelector('[data-more-info="number.step_max_light"]')?.getAttribute("aria-label"),
-    ).toContain("Max light intensity");
-    expect(
-      root.querySelector('[data-reset-row="max_light_intensity"]')?.getAttribute("aria-label"),
+      mustQuery(root, '[data-row-key="max_exhaust_speed"] [data-default-caption]', HTMLElement)
+        .textContent,
     ).toContain("100%");
 
-    // Empty and no-op edits snap back without firing service/WS calls
-    const liveInput = root.querySelector<HTMLInputElement>(
-      '[data-inline-number="number.step_max_light"]',
-    )!;
-    liveInput.value = "";
-    liveInput.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(mock.serviceCalls).toHaveLength(0);
-    expect(liveInput.value).toBe("80");
+    mustQuery(root, '[data-nav-tab="group:irrigation"]', HTMLButtonElement).click();
+    await card.updateComplete;
+    const subblock = mustQuery(root, '[data-subblock="z1"]', HTMLElement);
+    expect(subblock.textContent).toContain("Coco Zone 1");
 
-    liveInput.value = "80";
-    liveInput.dispatchEvent(new Event("change"));
+    // Active Limits banner 1-click jump switches directly to Exhaust group, highlights row, and auto-clears highlight
+    mustQuery(root, '[data-jump-limit="max_exhaust_speed"]', HTMLButtonElement).click();
     await settle(card);
-    expect(mock.serviceCalls).toHaveLength(0);
-
-    const optInput = root.querySelector<HTMLInputElement>(
-      '[data-option-number="heat_limited_light_max_cut_pct"]',
-    )!;
-    optInput.value = "";
-    optInput.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')).toBeNull();
-    expect(optInput.value).toBe("0");
-
-    const timeInput = root.querySelector<HTMLInputElement>(
-      '[data-option-time="quiet_hours_start"]',
-    )!;
-    timeInput.value = "";
-    timeInput.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(timeInput.value).toBe("22:00");
-    expect(mock.wsCalls.filter((c) => c.type === "kraut_control/update_setting")).toHaveLength(0);
-
-    // Repeated +/- stepping advances displayNum (0 -> 1 -> 2 -> 1 -> 0) and cancels confirm bar at 0
-    const incBtn = root.querySelector<HTMLButtonElement>(
-      '[data-option-inc="heat_limited_light_max_cut_pct"]',
-    )!;
-    const decBtn = root.querySelector<HTMLButtonElement>(
-      '[data-option-dec="heat_limited_light_max_cut_pct"]',
-    )!;
-    expect(decBtn.disabled).toBe(true);
-    incBtn.click();
-    await settle(card);
-    expect(optInput.value).toBe("1");
-    expect(decBtn.disabled).toBe(false);
-    expect(
-      root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')?.textContent,
-    ).toContain("1%");
-
-    incBtn.click();
-    await settle(card);
-    expect(optInput.value).toBe("2");
-    expect(
-      root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')?.textContent,
-    ).toContain("2%");
-
-    decBtn.click();
-    await settle(card);
-    expect(optInput.value).toBe("1");
-    decBtn.click();
-    await settle(card);
-    expect(optInput.value).toBe("0");
-    expect(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')).toBeNull();
+    expect(root.querySelector('[data-group-key="exhaust"]')).not.toBeNull();
+    expect(root.querySelector("[data-hardware-section]")).not.toBeNull();
+    const jumpedRow = mustQuery(root, '[data-row-key="max_exhaust_speed"]', HTMLElement);
+    expect(jumpedRow.classList.contains("is-highlighted")).toBe(true);
+    vi.advanceTimersByTime(2200);
+    await card.updateComplete;
+    expect(jumpedRow.classList.contains("is-highlighted")).toBe(false);
+    assertAriaIntegrity(root);
   });
 
-  it("supports vertical rail keyboard navigation, display-only setConfig, oversized import rejection, live export refresh, and async race guard", async () => {
-    const { card, root, catalog, mock, slowHolder } = await mountStepperCard();
-    const tablist = root.querySelector<HTMLElement>('[role="tablist"]')!;
+  it("supports vertical rail keyboard navigation, tabpanel ARIA linkage, and display-only setConfig without WS refetch", async () => {
+    const catalog = makeCatalogPayload();
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      states: {
+        "number.alpha_max_exhaust": { state: "80" },
+        "switch.alpha_quiet": { state: "on" },
+        "select.alpha_light_mode": { state: "manual_percent" },
+      },
+      payload: catalog,
+      subscribe: true,
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    const tablist = mustQuery(root, '[role="tablist"]', HTMLElement);
     expect(tablist.getAttribute("aria-orientation")).toBe("vertical");
+    const panel = mustGetById(root, "sh-detail-panel", HTMLElement);
+    expect(panel.getAttribute("role")).toBe("tabpanel");
+    expect(panel.getAttribute("aria-labelledby")).toBe("sh-nav-tab-light_photoperiod");
+
+    // Home -> limits, ArrowDown -> changed, End -> irrigation, ArrowUp -> quiet_hours
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     await settle(card);
-    expect(root.querySelector('[data-nav-tab="changed"]')?.getAttribute("aria-selected")).toBe(
-      "true",
-    );
+    expect(
+      mustQuery(root, '[data-nav-tab="limits"]', HTMLButtonElement).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      mustQuery(root, '[data-nav-tab="limits"]', HTMLButtonElement).getAttribute("tabindex"),
+    ).toBe("0");
+    expect(panel.getAttribute("aria-labelledby")).toBe("sh-nav-tab-limits");
+
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     await settle(card);
     expect(
-      root.querySelector('[data-nav-tab="group:light_photoperiod"]')?.getAttribute("aria-selected"),
+      mustQuery(root, '[data-nav-tab="changed"]', HTMLButtonElement).getAttribute("aria-selected"),
     ).toBe("true");
+    expect(
+      mustQuery(root, '[data-nav-tab="limits"]', HTMLButtonElement).getAttribute("tabindex"),
+    ).toBe("-1");
+    expect(panel.getAttribute("aria-labelledby")).toBe("sh-nav-tab-changed");
+
     tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     await settle(card);
     expect(
-      root.querySelector('[data-nav-tab="group:light_photoperiod"]')?.getAttribute("aria-selected"),
+      mustQuery(root, '[data-nav-tab="group:irrigation"]', HTMLButtonElement).getAttribute(
+        "aria-selected",
+      ),
     ).toBe("true");
+    expect(panel.getAttribute("aria-labelledby")).toBe("sh-nav-tab-irrigation");
 
-    // Display-only setConfig(show_header) must NOT trigger WS resubscribe/refetch
+    tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await settle(card);
+    expect(
+      mustQuery(root, '[data-nav-tab="group:quiet_hours"]', HTMLButtonElement).getAttribute(
+        "aria-selected",
+      ),
+    ).toBe("true");
+    assertAriaIntegrity(root);
+
+    // Display-only setConfig(show_header: false) must NOT trigger WS resubscribe or refetch
     const subCountBefore = mock.subMessages.length;
     const wsCountBefore = mock.wsCalls.length;
     card.setConfig({
@@ -1422,86 +528,46 @@ describe("Settings card input guards, stepping, rail keyboard nav & async races"
     expect(mock.subMessages).toHaveLength(subCountBefore);
     expect(mock.wsCalls).toHaveLength(wsCountBefore);
     expect(root.querySelector(".kc-card-header")).toBeNull();
-
-    // Oversized import file is rejected with import_file_too_large error
-    root.querySelector<HTMLButtonElement>('[data-portability-toggle="entry_step"]')!.click();
-    await settle(card);
-    const fileInput = root.querySelector<HTMLInputElement>("[data-import-file]")!;
-    Object.defineProperty(fileInput, "files", {
-      configurable: true,
-      value: [{ size: MAX_IMPORT_FILE_BYTES + 1, text: async () => "{}" }],
-    });
-    fileInput.dispatchEvent(new Event("change"));
-    await settle(card);
-    expect(root.querySelector("[data-import-error]")?.textContent).toContain("256 KB");
-    expect(root.querySelector("[data-import-textarea]")?.getAttribute("aria-invalid")).toBe("true");
-
-    // Export data auto-refreshes silently when a catalog push arrives with drawer open
-    const exportCountBefore = mock.wsCalls.filter(
-      (c) => c.type === "kraut_control/export_settings",
-    ).length;
-    mock.pushEvent(catalog);
-    await settle(card);
-    expect(mock.wsCalls.filter((c) => c.type === "kraut_control/export_settings")).toHaveLength(
-      exportCountBefore + 1,
-    );
-
-    // Target change while a service call is in flight suppresses late error/toast
-    root.querySelector<HTMLButtonElement>('[data-step-dec="number.step_max_light"]')!.click();
-    await settle(card);
-    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "global", language: "en" });
-    slowHolder.resolve?.();
-    await settle(card);
-    expect(root.querySelector(".kc-alert.is-error")).toBeNull();
-
-    // Non-admin hass drops getCardSize() to 2 and shows admin-blocked state
-    card.hass = { ...mock.hass, user: { is_admin: false } };
-    await settle(card);
-    expect(card.getCardSize()).toBe(2);
-    expect(root.querySelector("[data-admin-blocked]")).not.toBeNull();
+    // Scope selector & portability toggle remain accessible in compact action strip
+    expect(root.querySelector("[data-scope-select]")).not.toBeNull();
+    expect(root.querySelector('[data-portability-toggle="entry_alpha"]')).not.toBeNull();
   });
 
-  it("ignores detached import file reads after await file.text() settles", async () => {
-    const { card, root } = await mountStepperCard();
-    root.querySelector<HTMLButtonElement>('[data-portability-toggle="entry_step"]')!.click();
-    await settle(card);
-
-    let resolveFileText!: (value: string) => void;
-    let rejectFileText!: (err: Error) => void;
-    const fileInput = root.querySelector<HTMLInputElement>("[data-import-file]")!;
-    Object.defineProperty(fileInput, "files", {
-      configurable: true,
-      value: [
-        {
-          size: 32,
-          text: () =>
-            new Promise<string>((res, rej) => {
-              resolveFileText = res;
-              rejectFileText = rej;
-            }),
-        },
-      ],
+  it("falls back to the first remaining growbox when the selected growbox disappears on WS push", async () => {
+    const catalogA = makeCatalogPayload();
+    const entryA = catalogA.growboxes[0];
+    const entryB = catalogA.growboxes[1];
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      payload: catalogA,
+      subscribe: true,
     });
-    fileInput.dispatchEvent(new Event("change"));
-    card.remove();
-    resolveFileText('{"quiet_hours_start":"21:00"}');
-    await settle(card);
-    const textarea = root.querySelector<HTMLTextAreaElement>("[data-import-textarea]")!;
-    expect(textarea.value).toBe("");
-    expect(root.querySelector("[data-import-error]")).toBeNull();
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
 
-    document.body.appendChild(card);
-    await settle(card);
-    fileInput.dispatchEvent(new Event("change"));
-    card.remove();
-    rejectFileText(new Error("read aborted"));
-    await settle(card);
-    expect(root.querySelector("[data-import-error]")).toBeNull();
+    const scopeSel = mustQuery(root, "[data-scope-select]", HTMLSelectElement);
+    setSelectValue(scopeSel, entryB.entry_id);
+    await card.updateComplete;
+    expect(root.querySelector(`[data-tier-section="${entryB.entry_id}"]`)).not.toBeNull();
+    expect(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`)).toBeNull();
+
+    mock.pushEvent({ ...catalogA, growboxes: [entryA] });
+    await card.updateComplete;
+    expect(root.querySelector(`[data-tier-section="${entryA.entry_id}"]`)).not.toBeNull();
+    expect(root.querySelector(`[data-tier-section="${entryB.entry_id}"]`)).toBeNull();
+    expect(scopeSel.value).toBe(entryA.entry_id);
   });
 });
 
-describe("Settings card paired range controls, inactive blocks, shared Lung Room & standalone topic scope", () => {
-  function buildPairedCatalog(): SettingsCatalogPayload {
+// ---------------------------------------------------------------------------
+// 3. Catalog search, synonym filtering, paired ranges & shared Lung Room
+// ---------------------------------------------------------------------------
+
+describe("Catalog search, synonym filtering, paired ranges & shared Lung Room", () => {
+  function buildPairedDeCatalog(): SettingsCatalogPayload {
     const sharedLrGroup = makeSettingsGroup({
       key: "lung_room",
       title: "Lung Room",
@@ -1533,8 +599,8 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
           source: "live_control",
           source_label: "Live control",
           menu_path: "Lung Room Config Entity",
-          value_display: "16.0 °C",
-          default_display: "16.0 °C",
+          value_display: "16,0 °C",
+          default_display: "16,0 °C",
           unit: "°C",
           keywords: "room min temp",
           sub_block_id: "lr1",
@@ -1559,8 +625,8 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
           source: "live_control",
           source_label: "Live control",
           menu_path: "Lung Room Config Entity",
-          value_display: "25.0 °C",
-          default_display: "26.0 °C",
+          value_display: "25,0 °C",
+          default_display: "26,0 °C",
           unit: "°C",
           is_modified: true,
           is_active_limit: true,
@@ -1807,8 +873,67 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
     });
   }
 
-  it("renders paired Min/Max & Start/End range controls and collapses inactive blocks", async () => {
-    const payload = buildPairedCatalog();
+  it("searches across all scopes by DE/EN synonyms and entity IDs, disables expert toggle while searching, and resets cleanly", async () => {
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({
+        user: { id: "admin", is_admin: true },
+        payload: makeCatalogPayload(),
+      }).hass,
+    });
+    const root = getRoot(card);
+
+    // Switch to Exhaust first so we can verify returning to active category on reset/clear
+    mustQuery(root, '[data-nav-tab="group:exhaust"]', HTMLButtonElement).click();
+    await card.updateComplete;
+
+    const search = mustQuery(root, "[data-settings-search]", HTMLInputElement);
+    const expertBtn = mustQuery(root, "[data-expert-toggle]", HTMLButtonElement);
+    expect(expertBtn.disabled).toBe(false);
+
+    // German synonym "nachtruhe" finds Quiet Hours across scopes and disables Expert toggle
+    setInputValue(search, "nachtruhe");
+    await card.updateComplete;
+    expect(root.querySelector("[data-search-results]")).not.toBeNull();
+    expect(expertBtn.disabled).toBe(true);
+    expect(root.querySelectorAll(".sh-row")).toHaveLength(1);
+    expect(root.querySelector('[data-row-key="quiet_hours_enabled"]')).not.toBeNull();
+    const countPill = mustQuery(root, "[data-match-count]", HTMLElement);
+    expect(countPill.getAttribute("role")).toBe("status");
+    expect(countPill.textContent?.trim()).toMatch(/^1 \/ \d+ settings$/);
+
+    // Searching by entity_id finds HA-disabled expert row even when showExpert is false
+    setInputValue(search, "number.alpha_ramp");
+    await card.updateComplete;
+    expect(root.querySelectorAll(".sh-row")).toHaveLength(1);
+    expect(root.querySelector('[data-row-key="sunrise_ramp_duration"]')).not.toBeNull();
+
+    // Unmatched search shows empty state + 1-click Reset filters button
+    setInputValue(search, "zzz_unmatched_setting");
+    await card.updateComplete;
+    expect(root.querySelector("[data-no-matches]")).not.toBeNull();
+    expect(countPill.textContent?.trim()).toMatch(/^0 \/ \d+ settings$/);
+    mustQuery(root, "[data-reset-filters]", HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(search.value).toBe("");
+    expect(expertBtn.disabled).toBe(false);
+    expect(root.querySelector('[data-group-key="exhaust"]')).not.toBeNull();
+
+    // German synonym "abluft" matches both exhaust rows; Clear icon returns to active category
+    setInputValue(search, "abluft");
+    await card.updateComplete;
+    const matchedKeys = Array.from(root.querySelectorAll(".sh-row")).map((row) =>
+      row.getAttribute("data-row-key"),
+    );
+    expect(matchedKeys).toEqual(["max_exhaust_speed", "exhaust_fan"]);
+    mustQuery(root, "[data-search-clear]", HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(search.value).toBe("");
+    expect(root.querySelector('[data-group-key="exhaust"]')).not.toBeNull();
+  });
+
+  it("renders DE paired Min/Max & Start/End range controls, DIN 5008 values, tooltips, and collapsed inactive blocks", async () => {
+    const payload = buildPairedDeCatalog();
     const card = await mountCard(KrautControlSettingsCard, {
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
       hass: createMockHass({
@@ -1823,41 +948,55 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
         payload,
       }).hass,
     });
-    const root = card.shadowRoot!;
+    const root = getRoot(card);
 
-    expect(root.querySelector('[data-pair-id="exhaust_speed"]')).not.toBeNull();
+    const exhaustPair = mustQuery(root, '[data-pair-id="exhaust_speed"]', HTMLElement);
+    expect(exhaustPair.textContent).toContain("25\u00a0%");
+    expect(exhaustPair.textContent).toContain("100\u00a0%");
     expect(root.querySelector('[data-row-key="min_exhaust_speed"]')).not.toBeNull();
     expect(root.querySelector('[data-row-key="max_exhaust_speed"]')).not.toBeNull();
     expect(
-      root.querySelector('[data-row-key="min_exhaust_speed"] [data-row-desc]')?.textContent?.trim(),
+      mustQuery(
+        root,
+        '[data-row-key="min_exhaust_speed"] [data-row-desc]',
+        HTMLElement,
+      ).textContent?.trim(),
     ).toBe("Untergrenze.");
 
-    const mobileSel = root.querySelector<HTMLSelectElement>("[data-mobile-category-select]")!;
-    mobileSel.value = "group:climate_vpd";
-    mobileSel.dispatchEvent(new Event("change"));
+    const mobileSel = mustQuery(root, "[data-mobile-category-select]", HTMLSelectElement);
+    setSelectValue(mobileSel, "group:climate_vpd");
     await card.updateComplete;
     expect(
-      root.querySelector('[data-row-key="day_temp_offset"] [data-row-desc]')?.textContent?.trim(),
+      mustQuery(
+        root,
+        '[data-row-key="day_temp_offset"] [data-row-desc]',
+        HTMLElement,
+      ).textContent?.trim(),
     ).toBe("Tag-Offset.");
-    const tipText = root
-      .querySelector('[data-row-key="day_temp_offset"] kc-tooltip')
-      ?.getAttribute("text");
+    const tipText = mustQuery(
+      root,
+      '[data-row-key="day_temp_offset"] kc-tooltip',
+      HTMLElement,
+    ).getAttribute("text");
     expect(tipText).toContain("number.t1_day_off");
     expect(tipText).not.toContain("Tag-Offset.");
+    expect(mustQuery(root, '[data-inactive-group="manual_targets"]', HTMLDetailsElement).open).toBe(
+      false,
+    );
     expect(
-      root.querySelector<HTMLDetailsElement>('[data-inactive-group="manual_targets"]')?.open,
-    ).toBe(false);
-    expect(
-      root.querySelector<HTMLDetailsElement>('[data-inactive-group="leaf_temp_offsets"]')?.open,
+      mustQuery(root, '[data-inactive-group="leaf_temp_offsets"]', HTMLDetailsElement).open,
     ).toBe(false);
 
-    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:quiet_hours"]')!.click();
+    mustQuery(root, '[data-nav-tab="group:quiet_hours"]', HTMLButtonElement).click();
     await card.updateComplete;
-    expect(root.querySelector('[data-pair-id="quiet_hours_window"]')).not.toBeNull();
+    const quietPair = mustQuery(root, '[data-pair-id="quiet_hours_window"]', HTMLElement);
+    expect(quietPair.textContent).toContain("22:00");
+    expect(quietPair.textContent).toContain("07:00");
+    assertAriaIntegrity(root);
   });
 
   it("elevates shared Lung Room scope, deduplicates search results, auto-opens inactive matches, and supports standalone topic scope", async () => {
-    const payload = buildPairedCatalog();
+    const payload = buildPairedDeCatalog();
     const card = await mountCard(KrautControlSettingsCard, {
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
       hass: createMockHass({
@@ -1872,33 +1011,30 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
         payload,
       }).hass,
     });
-    const root = card.shadowRoot!;
+    const root = getRoot(card);
 
-    root.querySelector<HTMLButtonElement>('[data-jump-scope="lung_room:grow_room"]')!.click();
+    mustQuery(root, '[data-jump-scope="lung_room:grow_room"]', HTMLButtonElement).click();
     await card.updateComplete;
     expect(root.querySelector('[data-tier-section="lung_room:grow_room"]')).not.toBeNull();
-    expect(root.querySelector("[data-shared-tents-badge]")?.textContent).toContain(
+    expect(mustQuery(root, "[data-shared-tents-badge]", HTMLElement).textContent).toContain(
       "Tent 1, Tent 2",
     );
     expect(root.querySelector('[data-pair-id="lung_room_temp"]')).not.toBeNull();
     expect(root.querySelector("[data-active-limits-banner]")).not.toBeNull();
 
     // Global search returns exactly ONE deduplicated Lung Room match
-    const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
-    search.value = "room max temp";
-    search.dispatchEvent(new Event("input"));
+    const search = mustQuery(root, "[data-settings-search]", HTMLInputElement);
+    setInputValue(search, "room max temp");
     await card.updateComplete;
     expect(root.querySelectorAll('[data-row-key="lung_room_max_temp"]')).toHaveLength(1);
 
     // Searching an inactive manual setting auto-opens its collapsed <details> block
-    search.value = "manuell temperatur";
-    search.dispatchEvent(new Event("input"));
+    setInputValue(search, "manuell temperatur");
     await card.updateComplete;
-    expect(
-      root.querySelector<HTMLDetailsElement>('[data-inactive-group="manual_targets"]')?.open,
-    ).toBe(true);
-    search.value = "";
-    search.dispatchEvent(new Event("input"));
+    expect(mustQuery(root, '[data-inactive-group="manual_targets"]', HTMLDetailsElement).open).toBe(
+      true,
+    );
+    setInputValue(search, "");
     await card.updateComplete;
 
     // Standalone single topic-group scope renders cleanly without Master-Detail rail
@@ -1924,9 +1060,1378 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
     expect(root.querySelector(".sh-rail")).toBeNull();
     expect(root.querySelector('[data-pair-id="exhaust_speed"]')).not.toBeNull();
   });
+});
 
-  it("supports gradual lights-on shift scheduling, empty-string guard, inline confirm, and active-shift cancel", async () => {
-    // Pure validator checks: exact bounds 5/120, integer step 12, invalid HH:MM / "24:00"
+// ---------------------------------------------------------------------------
+// 4. Inline live-entity & option edits, confirmations, validation & deep links
+// ---------------------------------------------------------------------------
+
+describe("Inline live-entity & option edits, confirmations, validation & deep links", () => {
+  function buildEditFlowPayload(): SettingsCatalogPayload {
+    return makeCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "entry_stage2",
+          name: "Edit Flow Tent",
+          status_entity_id: undefined,
+          modified_count: 3,
+          groups: [
+            makeSettingsGroup({
+              key: "sensors_placement",
+              title: "Sensors & Placement",
+              icon: "mdi:thermometer-lines",
+              modified_count: 1,
+              rows: [
+                makeSettingsRow({
+                  id: "entry_stage2:fusion_strategy",
+                  key: "fusion_strategy",
+                  group: "sensors_placement",
+                  label: "Sensor fusion strategy",
+                  description: "How probes combine.",
+                  value_display: "Worst-case conservative",
+                  default_display: "Average",
+                  is_modified: true,
+                  is_expert: true,
+                  keywords: "fusion",
+                  entry_id: "entry_stage2",
+                  can_reset: true,
+                  option_control: {
+                    value_type: "select",
+                    raw_value: "worst_case",
+                    default_value: "average",
+                    options: [
+                      { value: "average", label: "Average" },
+                      { value: "canopy_priority", label: "Canopy priority" },
+                      { value: "worst_case", label: "Worst-case conservative" },
+                    ],
+                    mid_run_risky: true,
+                    scope: "growbox",
+                  },
+                }),
+              ],
+            }),
+            makeSettingsGroup({
+              key: "quiet_hours",
+              title: "Quiet Hours",
+              icon: "mdi:weather-night",
+              modified_count: 2,
+              rows: [
+                makeSettingsRow({
+                  id: "entry_stage2:quiet_hours_enabled",
+                  key: "quiet_hours_enabled",
+                  group: "quiet_hours",
+                  label: "Quiet-hours schedule",
+                  description: "Arms quiet window.",
+                  source: "live_control",
+                  source_label: "Live control",
+                  menu_path: "Live Config Entity",
+                  default_display: "Off",
+                  is_modified: true,
+                  keywords: "quiet",
+                  entry_id: "entry_stage2",
+                  can_reset: true,
+                  entity_control: {
+                    entity_id: "switch.s2_quiet",
+                    domain: "switch",
+                    disabled_in_registry: false,
+                    default_value: false,
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_stage2:quiet_hours_start",
+                  key: "quiet_hours_start",
+                  group: "quiet_hours",
+                  label: "Quiet-hours start",
+                  description: "Start time.",
+                  value_display: "21:30",
+                  default_display: "22:00",
+                  is_modified: true,
+                  keywords: "quiet start",
+                  entry_id: "entry_stage2",
+                  can_reset: true,
+                  option_control: {
+                    value_type: "time",
+                    raw_value: "21:30",
+                    default_value: "22:00",
+                    mid_run_risky: false,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_stage2:quiet_max_fan_pct",
+                  key: "quiet_max_fan_pct",
+                  group: "quiet_hours",
+                  label: "Quiet max exhaust",
+                  description: "Max fan during quiet hours.",
+                  value_display: "50%",
+                  default_display: "50%",
+                  unit: "%",
+                  keywords: "quiet fan",
+                  entry_id: "entry_stage2",
+                  can_reset: false,
+                  option_control: {
+                    value_type: "number",
+                    raw_value: 50,
+                    default_value: 50,
+                    min: 10,
+                    max: 100,
+                    step: 5,
+                    unit: "%",
+                    mid_run_risky: false,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_stage2:propagation_dome_used",
+                  key: "propagation_dome_used",
+                  group: "quiet_hours",
+                  label: "Propagation dome used",
+                  description: "Dome toggle.",
+                  value_display: "Off",
+                  default_display: "Off",
+                  keywords: "dome",
+                  entry_id: "entry_stage2",
+                  can_reset: false,
+                  option_control: {
+                    value_type: "bool",
+                    raw_value: false,
+                    default_value: false,
+                    mid_run_risky: false,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_stage2:manual_hold_minutes",
+                  key: "manual_hold_minutes",
+                  group: "quiet_hours",
+                  label: "Manual override hold",
+                  description: "Hold duration.",
+                  value_display: "30 min",
+                  default_display: "30 min",
+                  unit: "min",
+                  is_expert: true,
+                  requires_reload: true,
+                  keywords: "hold",
+                  entry_id: "entry_stage2",
+                  can_reset: false,
+                  option_control: {
+                    value_type: "int",
+                    raw_value: 30,
+                    default_value: 30,
+                    min: 0,
+                    max: 240,
+                    step: 5,
+                    unit: "min",
+                    mid_run_risky: false,
+                    scope: "growbox",
+                  },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+
+  async function mountEditFlowCard(opts?: { failNextUpdate?: boolean }) {
+    const payload = buildEditFlowPayload();
+    const state = { failNextUpdate: Boolean(opts?.failNextUpdate) };
+    const mock = createMockHass({
+      user: { id: "admin", is_admin: true },
+      states: { "switch.s2_quiet": { state: "on" } },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") return payload;
+        if (msg.type === "kraut_control/update_setting") {
+          if (state.failNextUpdate) {
+            state.failNextUpdate = false;
+            throw new Error("option rejected");
+          }
+          const res: SettingsUpdateResultPayload = {
+            ok: true,
+            entry_id: String(msg.entry_id || "global"),
+            key: String(msg.key),
+            value: toScalarSettingValue(msg.value),
+            reloaded: msg.key === "manual_hold_minutes",
+          };
+          return res;
+        }
+        return {};
+      },
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const updateCalls = () => mock.wsCalls.filter((c) => c.type === "kraut_control/update_setting");
+    return { card, root: getRoot(card), mock, state, updateCalls };
+  }
+
+  it("commits live-entity number/switch/select edits with min/max clamping, surfaces errors, dispatches more-info, and handles SPA deep links", async () => {
+    let failNextService = false;
+    const mock = createMockHass({
+      user: { id: "admin", is_admin: true },
+      states: {
+        "number.alpha_max_exhaust": { state: "80" },
+        "switch.alpha_quiet": { state: "on" },
+        "select.alpha_light_mode": { state: "manual_percent" },
+      },
+      payload: makeCatalogPayload(),
+      callService: async () => {
+        if (failNextService) {
+          failNextService = false;
+          throw new Error("write rejected");
+        }
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    // Exhaust group: number decrement, increment, upper clamp (120 -> 100), lower clamp (5 -> 20)
+    mustQuery(root, '[data-nav-tab="group:exhaust"]', HTMLButtonElement).click();
+    await card.updateComplete;
+
+    mustQuery(root, '[data-step-dec="number.alpha_max_exhaust"]', HTMLButtonElement).click();
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "number",
+      service: "set_value",
+      serviceData: { entity_id: "number.alpha_max_exhaust", value: 75 },
+    });
+
+    mustQuery(root, '[data-step-inc="number.alpha_max_exhaust"]', HTMLButtonElement).click();
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "number",
+      service: "set_value",
+      serviceData: { entity_id: "number.alpha_max_exhaust", value: 85 },
+    });
+
+    const numInput = mustQuery(
+      root,
+      '[data-inline-number="number.alpha_max_exhaust"]',
+      HTMLInputElement,
+    );
+    setInputValue(numInput, "120", "change");
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "number",
+      service: "set_value",
+      serviceData: { entity_id: "number.alpha_max_exhaust", value: 100 },
+    });
+
+    setInputValue(numInput, "5", "change");
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "number",
+      service: "set_value",
+      serviceData: { entity_id: "number.alpha_max_exhaust", value: 20 },
+    });
+
+    // Flow-backed deep link inside Hardware & Integration triggers SPA location-changed
+    let locationChanged = false;
+    const locAbort = new AbortController();
+    window.addEventListener(
+      "location-changed",
+      () => {
+        locationChanged = true;
+      },
+      { signal: locAbort.signal },
+    );
+    try {
+      mustQuery(root, '[data-deep-link="exhaust_fan"]', HTMLAnchorElement).click();
+      expect(locationChanged).toBe(true);
+      expect(window.location.pathname).toBe("/config/integrations/integration/kraut_control");
+    } finally {
+      locAbort.abort();
+    }
+
+    // Quiet Hours: switch toggle & dismissible service failure alert
+    mustQuery(root, '[data-nav-tab="group:quiet_hours"]', HTMLButtonElement).click();
+    await card.updateComplete;
+    mustQuery(root, '[data-inline-switch="switch.alpha_quiet"]', HTMLButtonElement).click();
+    await settle(card);
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "switch",
+      service: "turn_off",
+      serviceData: { entity_id: "switch.alpha_quiet" },
+    });
+
+    failNextService = true;
+    mustQuery(root, '[data-inline-switch="switch.alpha_quiet"]', HTMLButtonElement).click();
+    await settle(card);
+    const alertEl = mustQuery(root, ".kc-alert.is-error", HTMLElement);
+    expect(alertEl.getAttribute("role")).toBe("alert");
+    expect(alertEl.textContent).toContain("Could not update setting:");
+    expect(alertEl.textContent).toContain("write rejected");
+    mustQuery(alertEl, "button", HTMLButtonElement).click();
+    await card.updateComplete;
+    expect(root.querySelector(".kc-alert.is-error")).toBeNull();
+
+    // More-info icon button, select change, and disabled-by-default entity CTA
+    const moreInfoIds: string[] = [];
+    const moreInfoAbort = new AbortController();
+    card.addEventListener(
+      "hass-more-info",
+      (ev) => {
+        if (ev instanceof CustomEvent && ev.detail && typeof ev.detail.entityId === "string") {
+          moreInfoIds.push(ev.detail.entityId);
+        }
+      },
+      { signal: moreInfoAbort.signal },
+    );
+    try {
+      mustQuery(root, '[data-more-info="switch.alpha_quiet"]', HTMLButtonElement).click();
+
+      mustQuery(root, '[data-nav-tab="group:light_photoperiod"]', HTMLButtonElement).click();
+      await card.updateComplete;
+      mustQuery(root, "[data-expert-toggle]", HTMLButtonElement).click();
+      await card.updateComplete;
+
+      const sel = mustQuery(
+        root,
+        '[data-inline-select="select.alpha_light_mode"]',
+        HTMLSelectElement,
+      );
+      setSelectValue(sel, "ppfd_target");
+      await settle(card);
+      expect(mock.serviceCalls.at(-1)).toMatchObject({
+        domain: "select",
+        service: "select_option",
+        serviceData: { entity_id: "select.alpha_light_mode", option: "ppfd_target" },
+      });
+
+      mustQuery(root, '[data-open-entity="number.alpha_ramp"]', HTMLButtonElement).click();
+      expect(moreInfoIds).toEqual(["switch.alpha_quiet", "number.alpha_ramp"]);
+    } finally {
+      moreInfoAbort.abort();
+    }
+  });
+
+  it("applies safe inline option edits and per-row resets immediately and surfaces WS update errors", async () => {
+    const { card, root, mock, state, updateCalls } = await mountEditFlowCard();
+    const toasts = collectToasts(card);
+    try {
+      mustQuery(root, '[data-option-switch="propagation_dome_used"]', HTMLButtonElement).click();
+      await settle(card);
+      expect(updateCalls().at(-1)).toEqual({
+        type: "kraut_control/update_setting",
+        key: "propagation_dome_used",
+        reset: false,
+        entry_id: "entry_stage2",
+        value: true,
+      });
+      expect(toasts.messages.at(-1)).toBe("Updated Propagation dome used.");
+
+      const timeInput = mustQuery(root, '[data-option-time="quiet_hours_start"]', HTMLInputElement);
+      setInputValue(timeInput, "22:15", "change");
+      await settle(card);
+      expect(updateCalls().at(-1)).toMatchObject({ key: "quiet_hours_start", value: "22:15" });
+
+      mustQuery(root, '[data-option-inc="quiet_max_fan_pct"]', HTMLButtonElement).click();
+      await settle(card);
+      expect(updateCalls().at(-1)).toMatchObject({ key: "quiet_max_fan_pct", value: 55 });
+
+      mustQuery(root, '[data-reset-row="quiet_hours_enabled"]', HTMLButtonElement).click();
+      await settle(card);
+      expect(mock.serviceCalls.at(-1)).toMatchObject({
+        domain: "switch",
+        service: "turn_off",
+        serviceData: { entity_id: "switch.s2_quiet" },
+      });
+
+      mustQuery(root, '[data-reset-row="quiet_hours_start"]', HTMLButtonElement).click();
+      await settle(card);
+      expect(updateCalls().at(-1)).toEqual({
+        type: "kraut_control/update_setting",
+        key: "quiet_hours_start",
+        reset: true,
+        entry_id: "entry_stage2",
+      });
+      expect(toasts.messages.at(-1)).toBe("Reset Quiet-hours start to default.");
+
+      // WS update failure surfaces dismissible error alert
+      state.failNextUpdate = true;
+      mustQuery(root, '[data-option-dec="quiet_max_fan_pct"]', HTMLButtonElement).click();
+      await settle(card);
+      const errAlert = mustQuery(root, ".kc-alert.is-error", HTMLElement);
+      expect(errAlert.getAttribute("role")).toBe("alert");
+      expect(errAlert.textContent).toContain("Could not update setting:");
+      expect(errAlert.textContent).toContain("option rejected");
+    } finally {
+      toasts.stop();
+    }
+  });
+
+  it("gates mid-run risky and reload-required edits behind alertdialog confirm bars and snaps DOM inputs back on cancel", async () => {
+    const { card, root, updateCalls } = await mountEditFlowCard();
+    const toasts = collectToasts(card);
+    try {
+      mustQuery(root, '[data-nav-tab="group:sensors_placement"]', HTMLButtonElement).click();
+      await card.updateComplete;
+
+      const beforeRiskyCount = updateCalls().length;
+      const fusionSel = mustQuery(
+        root,
+        '[data-option-select="fusion_strategy"]',
+        HTMLSelectElement,
+      );
+      // Verify the persisted option carries the `selected` attribute on first render
+      // (happy-dom has an append-order quirk for non-zero selected options before `.value` syncs).
+      expect(
+        mustQuery(fusionSel, 'option[value="worst_case"]', HTMLOptionElement).hasAttribute(
+          "selected",
+        ),
+      ).toBe(true);
+      setSelectValue(fusionSel, "canopy_priority");
+      await card.updateComplete;
+      expect(fusionSel.value).toBe("canopy_priority");
+
+      expect(updateCalls()).toHaveLength(beforeRiskyCount);
+      const fusionBar = mustQuery(root, '[data-confirm-bar="fusion_strategy"]', HTMLElement);
+      expect(fusionBar.getAttribute("role")).toBe("alertdialog");
+      expect(fusionBar.textContent).toContain("Mid-run change");
+      assertAriaIntegrity(root);
+
+      // Cancel dismisses bar and snaps DOM <select> back to persisted value
+      mustQuery(fusionBar, "[data-confirm-cancel]", HTMLButtonElement).click();
+      await card.updateComplete;
+      expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).toBeNull();
+      expect(fusionSel.value).toBe("worst_case");
+      expect(updateCalls()).toHaveLength(beforeRiskyCount);
+
+      // Risky reset also requires confirmation before dispatching reset WS call
+      mustQuery(root, '[data-reset-row="fusion_strategy"]', HTMLButtonElement).click();
+      await card.updateComplete;
+      const resetBar = mustQuery(root, '[data-confirm-bar="fusion_strategy"]', HTMLElement);
+      mustQuery(resetBar, "[data-confirm-apply]", HTMLButtonElement).click();
+      await settle(card);
+      expect(updateCalls().at(-1)).toEqual({
+        type: "kraut_control/update_setting",
+        key: "fusion_strategy",
+        reset: true,
+        entry_id: "entry_stage2",
+      });
+
+      // Reload-required int input snaps back on Cancel and emits reload toast on Apply
+      mustQuery(root, '[data-nav-tab="group:quiet_hours"]', HTMLButtonElement).click();
+      await card.updateComplete;
+      mustQuery(root, "[data-expert-toggle]", HTMLButtonElement).click();
+      await card.updateComplete;
+
+      const holdInput = mustQuery(
+        root,
+        '[data-option-number="manual_hold_minutes"]',
+        HTMLInputElement,
+      );
+      expect(holdInput.value).toBe("30");
+      setInputValue(holdInput, "60", "change");
+      await card.updateComplete;
+      const cancelHoldBar = mustQuery(
+        root,
+        '[data-confirm-bar="manual_hold_minutes"]',
+        HTMLElement,
+      );
+      expect(cancelHoldBar.textContent).toContain("Reloads");
+      mustQuery(cancelHoldBar, "[data-confirm-cancel]", HTMLButtonElement).click();
+      await card.updateComplete;
+      expect(holdInput.value).toBe("30");
+
+      mustQuery(root, '[data-option-inc="manual_hold_minutes"]', HTMLButtonElement).click();
+      await card.updateComplete;
+      const applyHoldBar = mustQuery(root, '[data-confirm-bar="manual_hold_minutes"]', HTMLElement);
+      expect(applyHoldBar.getAttribute("role")).toBe("alertdialog");
+      mustQuery(applyHoldBar, "[data-confirm-apply]", HTMLButtonElement).click();
+      await settle(card);
+      expect(updateCalls().at(-1)).toMatchObject({ key: "manual_hold_minutes", value: 35 });
+      expect(toasts.messages.at(-1)).toBe(
+        "Updated Manual override hold — integration is reloading.",
+      );
+    } finally {
+      toasts.stop();
+    }
+  });
+
+  it("focuses Cancel on risky confirm bar, cancels on Escape, reconciles on WS push, and displays pending bool candidate state", async () => {
+    const baseCatalog = makeCatalogPayload();
+    const riskyBoolRow = makeSettingsRow({
+      id: "e_tent_a:co2_enrichment_enabled",
+      key: "co2_enrichment_enabled",
+      group: "exhaust",
+      label: "CO2 Enrichment",
+      description: "Enable CO2 dosing during light hours.",
+      keywords: "co2",
+      value_display: "Off",
+      default_display: "Off",
+      entry_id: "e_tent_a",
+      option_control: {
+        scope: "growbox",
+        value_type: "bool",
+        raw_value: false,
+        default_value: false,
+        mid_run_risky: true,
+      },
+    });
+    const catalogWithBool: SettingsCatalogPayload = {
+      ...baseCatalog,
+      growboxes: baseCatalog.growboxes.map((box, idx) =>
+        idx === 0
+          ? {
+              ...box,
+              groups: box.groups.map((grp, gIdx) =>
+                gIdx === 0 ? { ...grp, rows: [...grp.rows, riskyBoolRow] } : grp,
+              ),
+            }
+          : box,
+      ),
+    };
+
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      payload: catalogWithBool,
+      subscribe: true,
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    mustQuery(root, '[data-nav-tab="group:exhaust"]', HTMLButtonElement).click();
+    await settle(card);
+
+    // 1. Toggling risky bool switch shows candidate ON state and focuses Cancel
+    const boolSwitch = mustQuery(
+      root,
+      '[data-option-switch="co2_enrichment_enabled"]',
+      HTMLButtonElement,
+    );
+    expect(boolSwitch.getAttribute("aria-checked")).toBe("false");
+    boolSwitch.click();
+    await settle(card);
+
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).not.toBeNull();
+    expect(boolSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(boolSwitch.classList.contains("is-on")).toBe(true);
+    const cancelBtn = mustQuery(root, "[data-confirm-cancel]", HTMLButtonElement);
+    expect(root.activeElement).toBe(cancelBtn);
+
+    // 2. Escape closes confirm bar, snaps switch back to OFF, and restores focus to switch
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).toBeNull();
+    expect(boolSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(root.activeElement).toBe(boolSwitch);
+
+    // 3. Reopening and toggling switch back to persisted value cancels cleanly
+    boolSwitch.click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).not.toBeNull();
+    boolSwitch.click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).toBeNull();
+
+    // 4. External WS push mutating the underlying option reconciles and closes stale confirm bar
+    boolSwitch.click();
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).not.toBeNull();
+    mock.pushEvent({
+      ...catalogWithBool,
+      growboxes: catalogWithBool.growboxes.map((box, idx) =>
+        idx === 0
+          ? {
+              ...box,
+              groups: box.groups.map((grp, gIdx) =>
+                gIdx === 0
+                  ? {
+                      ...grp,
+                      rows: grp.rows.map((row) =>
+                        row.id === riskyBoolRow.id && row.option_control
+                          ? {
+                              ...row,
+                              value_display: "On",
+                              option_control: { ...row.option_control, raw_value: true },
+                            }
+                          : row,
+                      ),
+                    }
+                  : grp,
+              ),
+            }
+          : box,
+      ),
+    });
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="co2_enrichment_enabled"]')).toBeNull();
+  });
+
+  it("guards empty/no-op edits, renders mixed global bool & scoped ARIA labels, steps +/- confirms, and suppresses in-flight races on scope change", async () => {
+    const slowStep = createDeferred<void>();
+    const catalog = makeCatalogPayload({
+      global_group: makeSettingsGroup({
+        key: "global",
+        title: "All Growboxes (Global)",
+        icon: "mdi:earth",
+        modified_count: 1,
+        rows: [
+          makeSettingsRow({
+            id: "global:register_sidebar_dashboard",
+            key: "register_sidebar_dashboard",
+            group: "global",
+            label: "Sidebar dashboard",
+            description: "Automatically register KrautControl in the sidebar.",
+            value_display: "Mixed (1/2 growboxes)",
+            default_display: "On",
+            is_modified: true,
+            keywords: "sidebar dashboard",
+            entry_id: "global",
+            can_reset: true,
+            option_control: {
+              value_type: "bool",
+              raw_value: true,
+              default_value: true,
+              mid_run_risky: false,
+              scope: "global",
+            },
+          }),
+        ],
+      }),
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "entry_step",
+          name: "Stepper Tent",
+          phase_label: "Early Flower",
+          status_entity_id: undefined,
+          modified_count: 1,
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Light & Photoperiod",
+              icon: "mdi:white-balance-sunny",
+              modified_count: 1,
+              rows: [
+                makeSettingsRow({
+                  id: "entry_step:max_light_intensity",
+                  key: "max_light_intensity",
+                  group: "light_photoperiod",
+                  label: "Max light intensity",
+                  description: "Upper brightness cap.",
+                  source: "live_control",
+                  source_label: "Live control",
+                  menu_path: "Live Config Entity",
+                  value_display: "80%",
+                  default_display: "100%",
+                  unit: "%",
+                  is_modified: true,
+                  keywords: "light",
+                  entry_id: "entry_step",
+                  can_reset: true,
+                  entity_control: {
+                    entity_id: "number.step_max_light",
+                    domain: "number",
+                    min: 10,
+                    max: 100,
+                    step: 5,
+                    unit: "%",
+                    disabled_in_registry: false,
+                    default_value: 100,
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_step:heat_limited_light_max_cut_pct",
+                  key: "heat_limited_light_max_cut_pct",
+                  group: "light_photoperiod",
+                  label: "Heat-limited light cut",
+                  description: "P3 heat dimming budget.",
+                  menu_path: "Options",
+                  value_display: "0%",
+                  default_display: "0%",
+                  unit: "%",
+                  is_expert: true,
+                  keywords: "heat cut",
+                  entry_id: "entry_step",
+                  can_reset: false,
+                  option_control: {
+                    value_type: "number",
+                    raw_value: 0,
+                    default_value: 0,
+                    min: 0,
+                    max: 20,
+                    step: 1,
+                    unit: "%",
+                    mid_run_risky: true,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "entry_step:quiet_hours_start",
+                  key: "quiet_hours_start",
+                  group: "light_photoperiod",
+                  label: "Quiet-hours start",
+                  description: "Start time.",
+                  menu_path: "Options",
+                  value_display: "22:00",
+                  default_display: "22:00",
+                  keywords: "quiet start",
+                  entry_id: "entry_step",
+                  can_reset: false,
+                  option_control: {
+                    value_type: "time",
+                    raw_value: "22:00",
+                    default_value: "22:00",
+                    mid_run_risky: false,
+                    scope: "growbox",
+                  },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      states: { "number.step_max_light": { state: "80" } },
+      payload: catalog,
+      subscribe: true,
+      callService: async (_domain, _service, data) => {
+        if (data?.value === 75) {
+          await slowStep.promise;
+          throw new Error("late failure after scope change");
+        }
+      },
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    // Global scope option displays modified count and mixed value chip
+    const scopeSel = mustQuery(root, "[data-scope-select]", HTMLSelectElement);
+    expect(mustQuery(scopeSel, 'option[value="global"]', HTMLOptionElement).textContent).toContain(
+      "(1)",
+    );
+    setSelectValue(scopeSel, "global");
+    await settle(card);
+    expect(mustQuery(root, "[data-mixed-value]", HTMLElement).textContent?.trim()).toBe(
+      "Mixed (1/2 growboxes)",
+    );
+
+    setSelectValue(scopeSel, "entry_step");
+    await settle(card);
+    mustQuery(root, "[data-expert-toggle]", HTMLButtonElement).click();
+    await settle(card);
+
+    expect(
+      mustQuery(root, '[data-more-info="number.step_max_light"]', HTMLButtonElement).getAttribute(
+        "aria-label",
+      ),
+    ).toContain("Max light intensity");
+    expect(
+      mustQuery(root, '[data-reset-row="max_light_intensity"]', HTMLButtonElement).getAttribute(
+        "aria-label",
+      ),
+    ).toContain("100%");
+
+    // Empty and no-op edits snap back without firing service or WS calls
+    const liveInput = mustQuery(
+      root,
+      '[data-inline-number="number.step_max_light"]',
+      HTMLInputElement,
+    );
+    setInputValue(liveInput, "", "change");
+    await settle(card);
+    expect(mock.serviceCalls).toHaveLength(0);
+    expect(liveInput.value).toBe("80");
+
+    setInputValue(liveInput, "80", "change");
+    await settle(card);
+    expect(mock.serviceCalls).toHaveLength(0);
+
+    const optInput = mustQuery(
+      root,
+      '[data-option-number="heat_limited_light_max_cut_pct"]',
+      HTMLInputElement,
+    );
+    setInputValue(optInput, "", "change");
+    await settle(card);
+    expect(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')).toBeNull();
+    expect(optInput.value).toBe("0");
+
+    const timeInput = mustQuery(root, '[data-option-time="quiet_hours_start"]', HTMLInputElement);
+    setInputValue(timeInput, "", "change");
+    await settle(card);
+    expect(timeInput.value).toBe("22:00");
+    expect(mock.wsCalls.filter((c) => c.type === "kraut_control/update_setting")).toHaveLength(0);
+
+    // Repeated +/- stepping advances preview (0 -> 1 -> 2 -> 1 -> 0) and cancels bar at 0
+    const incBtn = mustQuery(
+      root,
+      '[data-option-inc="heat_limited_light_max_cut_pct"]',
+      HTMLButtonElement,
+    );
+    const decBtn = mustQuery(
+      root,
+      '[data-option-dec="heat_limited_light_max_cut_pct"]',
+      HTMLButtonElement,
+    );
+    expect(decBtn.disabled).toBe(true);
+
+    incBtn.click();
+    await settle(card);
+    expect(optInput.value).toBe("1");
+    expect(decBtn.disabled).toBe(false);
+    expect(
+      mustQuery(root, '[data-confirm-bar="heat_limited_light_max_cut_pct"]', HTMLElement)
+        .textContent,
+    ).toContain("1%");
+
+    incBtn.click();
+    await settle(card);
+    expect(optInput.value).toBe("2");
+    expect(
+      mustQuery(root, '[data-confirm-bar="heat_limited_light_max_cut_pct"]', HTMLElement)
+        .textContent,
+    ).toContain("2%");
+
+    decBtn.click();
+    await settle(card);
+    expect(optInput.value).toBe("1");
+    decBtn.click();
+    await settle(card);
+    expect(optInput.value).toBe("0");
+    expect(root.querySelector('[data-confirm-bar="heat_limited_light_max_cut_pct"]')).toBeNull();
+
+    // Target change while a service call is in flight suppresses late error banner
+    mustQuery(root, '[data-step-dec="number.step_max_light"]', HTMLButtonElement).click();
+    await settle(card);
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "global", language: "en" });
+    slowStep.resolve();
+    await settle(card);
+    expect(root.querySelector(".kc-alert.is-error")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. Settings JSON export/import portability drawer
+// ---------------------------------------------------------------------------
+
+describe("Settings JSON export/import portability drawer", () => {
+  function buildPortabilityCatalog(): SettingsCatalogPayload {
+    return makeCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "entry_port",
+          name: "Edit Flow Tent",
+          status_entity_id: undefined,
+          modified_count: 2,
+          groups: [
+            makeSettingsGroup({
+              key: "quiet_hours",
+              title: "Quiet Hours",
+              icon: "mdi:weather-night",
+              modified_count: 2,
+              rows: [
+                makeSettingsRow({
+                  id: "entry_port:quiet_hours_start",
+                  key: "quiet_hours_start",
+                  group: "quiet_hours",
+                  label: "Quiet-hours start",
+                  value_display: "21:30",
+                  default_display: "22:00",
+                  is_modified: true,
+                  entry_id: "entry_port",
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  }
+
+  it("opens drawer with ARIA linkage, copies exact JSON, downloads blob with filename, previews diff & confirms risky imports, and surfaces validation errors", async () => {
+    const copiedTexts: string[] = [];
+    let failCopy = false;
+    stubClipboard(async (text) => {
+      if (failCopy) {
+        throw new Error("clipboard denied");
+      }
+      copiedTexts.push(text);
+    });
+    const urls = stubObjectUrls("blob:port-");
+
+    const downloadedFilenames: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloadedFilenames.push(this.download);
+    });
+
+    const exportResp: SettingsExportPayload = {
+      schema_version: 1,
+      exported_at_utc: "2026-06-15T12:00:00+00:00",
+      growbox: "Edit Flow Tent",
+      entry_id: "entry_port",
+      diff_count: 2,
+      diff: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
+      all_settings: { fusion_strategy: "worst_case", quiet_hours_start: "21:30" },
+    };
+
+    let nextImportResp: SettingsImportResultPayload = {
+      ok: true,
+      dry_run: true,
+      entry_id: "entry_port",
+      applied_count: 0,
+      skipped_keys: ["temp_sensors"],
+      invalid_keys: {},
+      changes: [
+        {
+          key: "fusion_strategy",
+          label: "Sensor fusion strategy",
+          current_display: "Worst-case conservative",
+          next_display: "Average",
+          mid_run_risky: true,
+          requires_reload: false,
+        },
+      ],
+      requires_reload: false,
+      has_mid_run_risky: true,
+    };
+
+    const payload = buildPortabilityCatalog();
+    const mock = createMockHass({
+      user: { id: "admin", is_admin: true },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") return payload;
+        if (msg.type === "kraut_control/export_settings") return exportResp;
+        if (msg.type === "kraut_control/import_settings") {
+          return {
+            ...nextImportResp,
+            dry_run: Boolean(msg.dry_run),
+            applied_count: msg.dry_run ? 0 : nextImportResp.changes.length,
+          };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+    const toasts = collectToasts(card);
+    try {
+      const toggleBtn = mustQuery(
+        root,
+        '[data-portability-toggle="entry_port"]',
+        HTMLButtonElement,
+      );
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+      expect(toggleBtn.getAttribute("aria-controls")).toBeNull();
+      expect(root.querySelector('[data-portability-drawer="entry_port"]')).toBeNull();
+
+      toggleBtn.click();
+      await settle(card);
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+      const drawer = mustQuery(root, '[data-portability-drawer="entry_port"]', HTMLElement);
+      expect(toggleBtn.getAttribute("aria-controls")).toBe(drawer.id);
+      expect(mustQuery(root, "[data-export-summary]", HTMLElement).textContent).toContain(
+        "2 modified",
+      );
+      assertAriaIntegrity(root);
+
+      // Copy writes exact parseable export payload & emits toast
+      mustQuery(root, "[data-export-copy]", HTMLButtonElement).click();
+      await settle(card);
+      expect(copiedTexts).toHaveLength(1);
+      expect(JSON.parse(copiedTexts[0])).toEqual(exportResp);
+      expect(toasts.messages.at(-1)).toBe("Settings JSON copied to clipboard.");
+
+      // Clipboard rejection surfaces copy_error alert
+      failCopy = true;
+      mustQuery(root, "[data-export-copy]", HTMLButtonElement).click();
+      await settle(card);
+      expect(mustQuery(root, ".kc-alert.is-error", HTMLElement).textContent).toContain(
+        "Could not copy settings JSON to clipboard.",
+      );
+      failCopy = false;
+
+      // Download creates blob URL, sets exact sanitized filename, and emits download toast
+      mustQuery(root, "[data-export-download]", HTMLButtonElement).click();
+      expect(urls.created).toEqual(["blob:port-1"]);
+      expect(downloadedFilenames).toEqual(["kraut-control-settings-edit-flow-tent.json"]);
+      expect(toasts.messages.at(-1)).toBe("Downloaded settings JSON for Edit Flow Tent.");
+
+      // Broken JSON surfaces parse error and marks textarea aria-invalid="true"
+      const ta = mustQuery(root, "[data-import-textarea]", HTMLTextAreaElement);
+      setInputValue(ta, "{broken");
+      await card.updateComplete;
+      mustQuery(root, "[data-import-preview-btn]", HTMLButtonElement).click();
+      await settle(card);
+      expect(mustQuery(root, "[data-import-error]", HTMLElement).textContent).toContain(
+        "Invalid JSON syntax:",
+      );
+      expect(ta.getAttribute("aria-invalid")).toBe("true");
+      assertAriaIntegrity(root);
+
+      // Valid JSON previews diff table + skipped keys, gates risky apply behind alertdialog + Escape
+      setInputValue(ta, JSON.stringify({ fusion_strategy: "average", temp_sensors: ["sensor.x"] }));
+      await card.updateComplete;
+      mustQuery(root, "[data-import-preview-btn]", HTMLButtonElement).click();
+      await settle(card);
+      expect(root.querySelector("[data-import-diff-table]")).not.toBeNull();
+      expect(mustQuery(root, "[data-import-skipped]", HTMLElement).textContent).toContain(
+        "temp_sensors",
+      );
+      const diffRow = mustQuery(root, '[data-diff-key="fusion_strategy"]', HTMLElement);
+      expect(diffRow.textContent).toContain("Worst-case conservative");
+      expect(diffRow.textContent).toContain("Average");
+
+      mustQuery(root, "[data-import-apply-btn]", HTMLButtonElement).click();
+      await settle(card);
+      const confirmBar = mustQuery(root, "[data-import-confirm-bar]", HTMLElement);
+      expect(confirmBar.getAttribute("role")).toBe("alertdialog");
+      assertAriaIntegrity(root);
+      expect(
+        mock.wsCalls.find((c) => c.type === "kraut_control/import_settings" && c.dry_run === false),
+      ).toBeUndefined();
+
+      // Escape dismisses import confirmation without applying
+      drawer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await settle(card);
+      expect(root.querySelector("[data-import-confirm-bar]")).toBeNull();
+
+      // Confirm apply executes dry_run: false and clears textarea
+      mustQuery(root, "[data-import-apply-btn]", HTMLButtonElement).click();
+      await settle(card);
+      mustQuery(root, "[data-import-confirm-apply]", HTMLButtonElement).click();
+      await settle(card);
+      expect(
+        mock.wsCalls.find((c) => c.type === "kraut_control/import_settings" && c.dry_run === false),
+      ).toMatchObject({ entry_id: "entry_port", dry_run: false });
+      expect(ta.value).toBe("");
+
+      // Backend validation error code maps to localized message and hides Apply button
+      nextImportResp = {
+        ok: false,
+        dry_run: true,
+        entry_id: "entry_port",
+        applied_count: 0,
+        skipped_keys: [],
+        invalid_keys: { quiet_max_fan_pct: "out_of_range" },
+        changes: [],
+        requires_reload: false,
+        has_mid_run_risky: false,
+      };
+      setInputValue(ta, JSON.stringify({ quiet_max_fan_pct: 999 }));
+      await card.updateComplete;
+      mustQuery(root, "[data-import-preview-btn]", HTMLButtonElement).click();
+      await settle(card);
+      expect(mustQuery(root, "[data-import-invalid]", HTMLElement).textContent).toContain(
+        "Value is outside the allowed range.",
+      );
+      expect(ta.getAttribute("aria-invalid")).toBe("true");
+      expect(root.querySelector("[data-import-apply-btn]")).toBeNull();
+
+      // No-changes dry-run renders status hint without Apply button
+      nextImportResp = {
+        ok: true,
+        dry_run: true,
+        entry_id: "entry_port",
+        applied_count: 0,
+        skipped_keys: [],
+        invalid_keys: {},
+        changes: [],
+        requires_reload: false,
+        has_mid_run_risky: false,
+      };
+      setInputValue(ta, JSON.stringify({ quiet_hours_start: "21:30" }));
+      await card.updateComplete;
+      mustQuery(root, "[data-import-preview-btn]", HTMLButtonElement).click();
+      await settle(card);
+      expect(mustQuery(root, "[data-import-no-changes]", HTMLElement).textContent).toContain(
+        "already match current values",
+      );
+      expect(root.querySelector("[data-import-apply-btn]")).toBeNull();
+
+      // Closing drawer removes it and resets aria-expanded
+      toggleBtn.click();
+      await card.updateComplete;
+      expect(root.querySelector('[data-portability-drawer="entry_port"]')).toBeNull();
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    } finally {
+      toasts.stop();
+    }
+  });
+
+  it("guards cross-growbox export races, surfaces non-ok import failure, diffs subscribed hass ticks, and delays blob revoke", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const urls = stubObjectUrls(() => "blob:settings-export");
+
+    const catalog = makeCatalogPayload();
+    const entryA = catalog.growboxes[0];
+    const entryB = catalog.growboxes[1];
+    const exportADeferred = createDeferred<SettingsExportPayload>();
+
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      states: { "sensor.unrelated": { state: "1" } },
+      payload: catalog,
+      subscribe: true,
+      callWS: async (msg) => {
+        if (msg.type === "kraut_control/export_settings") {
+          if (msg.entry_id === entryA.entry_id) {
+            return await exportADeferred.promise;
+          }
+          const respB: SettingsExportPayload = {
+            schema_version: 1,
+            exported_at_utc: "2026-06-15T12:00:00+00:00",
+            growbox: entryB.name,
+            entry_id: entryB.entry_id,
+            diff_count: 1,
+            diff: { fusion_strategy: "median" },
+            all_settings: { fusion_strategy: "median" },
+          };
+          return respB;
+        }
+        if (msg.type === "kraut_control/import_settings") {
+          if (msg.dry_run) {
+            const preview: SettingsImportResultPayload = {
+              ok: true,
+              dry_run: true,
+              entry_id: entryB.entry_id,
+              applied_count: 0,
+              skipped_keys: [],
+              invalid_keys: {},
+              changes: [
+                {
+                  key: "fusion_strategy",
+                  label: "Sensor fusion strategy",
+                  current_display: "Average",
+                  next_display: "Median",
+                  requires_reload: false,
+                  mid_run_risky: false,
+                },
+              ],
+              requires_reload: false,
+              has_mid_run_risky: false,
+            };
+            return preview;
+          }
+          const failed: SettingsImportResultPayload = {
+            ok: false,
+            dry_run: false,
+            entry_id: entryB.entry_id,
+            applied_count: 0,
+            skipped_keys: [],
+            invalid_keys: {},
+            changes: [],
+            requires_reload: false,
+            has_mid_run_risky: false,
+          };
+          return failed;
+        }
+        return catalog;
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    // 1) Subscribed hass tick with unrelated entity must NOT trigger redundant re-renders
+    const updateSpy = vi.spyOn(card, "requestUpdate");
+    card.hass = { ...mock.hass, states: { "sensor.unrelated": { state: "2" } } };
+    await card.updateComplete;
+    expect(updateSpy).not.toHaveBeenCalled();
+    updateSpy.mockRestore();
+
+    // 2) Cross-growbox export race: Tent A resolving after switching to Tent B is ignored
+    mustQuery(root, `[data-portability-toggle="${entryA.entry_id}"]`, HTMLButtonElement).click();
+    await card.updateComplete;
+    const scopeSel = mustQuery(root, "[data-scope-select]", HTMLSelectElement);
+    setSelectValue(scopeSel, entryB.entry_id);
+    await card.updateComplete;
+    mustQuery(root, `[data-portability-toggle="${entryB.entry_id}"]`, HTMLButtonElement).click();
+    await settle(card);
+
+    exportADeferred.resolve({
+      schema_version: 1,
+      exported_at_utc: "2026-06-15T12:00:00+00:00",
+      growbox: entryA.name,
+      entry_id: entryA.entry_id,
+      diff_count: 5,
+      diff: { fusion_strategy: "trimmed_mean" },
+      all_settings: { fusion_strategy: "trimmed_mean" },
+    });
+    await settle(card);
+    const summaryEl = mustQuery(
+      root,
+      `[data-portability-drawer="${entryB.entry_id}"] [data-export-summary]`,
+      HTMLElement,
+    );
+    expect(summaryEl.textContent).toContain("1 modified");
+    expect(summaryEl.textContent).not.toContain("5");
+
+    // 3) Export download delays URL.revokeObjectURL by 1000ms for Safari/iOS compatibility
+    const downloadedFiles: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloadedFiles.push(this.download);
+    });
+    mustQuery(root, "[data-export-download]", HTMLButtonElement).click();
+    expect(urls.created).toEqual(["blob:settings-export"]);
+    expect(downloadedFiles).toEqual(["kraut-control-settings-tent-beta.json"]);
+    vi.advanceTimersByTime(999);
+    expect(urls.revoked).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(urls.revoked).toEqual(["blob:settings-export"]);
+
+    // 4) Non-ok apply response with empty invalid_keys surfaces explicit error (not no-changes)
+    const ta = mustQuery(root, "[data-import-textarea]", HTMLTextAreaElement);
+    setInputValue(ta, JSON.stringify({ fusion_strategy: "median" }));
+    await card.updateComplete;
+    mustQuery(root, "[data-import-preview-btn]", HTMLButtonElement).click();
+    await settle(card);
+    mustQuery(root, "[data-import-apply-btn]", HTMLButtonElement).click();
+    await settle(card);
+    expect(mustQuery(root, "[data-import-failed]", HTMLElement).textContent).toContain(
+      "Import could not be applied.",
+    );
+    expect(root.querySelector("[data-import-no-changes]")).toBeNull();
+  });
+
+  it("rejects oversized/unsupported files, loads valid JSON files, auto-refreshes export on push, and ignores detached file reads", async () => {
+    const catalog = buildPortabilityCatalog();
+    const mock = createMockHass<SettingsCatalogPayload>({
+      user: { is_admin: true },
+      payload: catalog,
+      subscribe: true,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/export_settings") {
+          const resp: SettingsExportPayload = {
+            schema_version: 1,
+            exported_at_utc: "2026-06-15T12:00:00+00:00",
+            growbox: "Edit Flow Tent",
+            entry_id: "entry_port",
+            diff_count: 1,
+            diff: {},
+            all_settings: {},
+          };
+          return resp;
+        }
+        return catalog;
+      },
+    });
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    mustQuery(root, '[data-portability-toggle="entry_port"]', HTMLButtonElement).click();
+    await settle(card);
+
+    const fileInput = mustQuery(root, "[data-import-file]", HTMLInputElement);
+
+    // Oversized file rejected before reading
+    setFileInputFiles(fileInput, [
+      {
+        size: MAX_IMPORT_FILE_BYTES + 1,
+        name: "huge.json",
+        type: "application/json",
+        text: async () => "{}",
+      },
+    ]);
+    fileInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    expect(mustQuery(root, "[data-import-error]", HTMLElement).textContent).toContain("256 KB");
+    expect(
+      mustQuery(root, "[data-import-textarea]", HTMLTextAreaElement).getAttribute("aria-invalid"),
+    ).toBe("true");
+
+    // Unsupported file type/extension rejected
+    setFileInputFiles(fileInput, [
+      { size: 64, name: "photo.png", type: "image/png", text: async () => "{}" },
+    ]);
+    fileInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    expect(mustQuery(root, "[data-import-error]", HTMLElement).textContent).toContain(
+      "Unsupported file type (.json expected).",
+    );
+
+    // Valid JSON file populates textarea and clears errors
+    setFileInputFiles(fileInput, [
+      {
+        size: 32,
+        name: "tent.json",
+        type: "application/json",
+        text: async () => '{"quiet_hours_start":"21:00"}',
+      },
+    ]);
+    fileInput.dispatchEvent(new Event("change"));
+    await settle(card);
+    const textarea = mustQuery(root, "[data-import-textarea]", HTMLTextAreaElement);
+    expect(textarea.value).toBe('{"quiet_hours_start":"21:00"}');
+    expect(root.querySelector("[data-import-error]")).toBeNull();
+
+    // Catalog push while drawer is open silently refreshes export data
+    const exportCountBefore = mock.wsCalls.filter(
+      (c) => c.type === "kraut_control/export_settings",
+    ).length;
+    mock.pushEvent(catalog);
+    await settle(card);
+    expect(mock.wsCalls.filter((c) => c.type === "kraut_control/export_settings")).toHaveLength(
+      exportCountBefore + 1,
+    );
+
+    // Detached file read (both resolve and reject after card.remove()) is ignored
+    setInputValue(textarea, "");
+    await card.updateComplete;
+
+    const firstRead = createDeferred<string>();
+    setFileInputFiles(fileInput, [
+      { size: 32, name: "a.json", type: "application/json", text: () => firstRead.promise },
+    ]);
+    fileInput.dispatchEvent(new Event("change"));
+    card.remove();
+    firstRead.resolve('{"quiet_hours_start":"20:00"}');
+    await settle(card);
+    expect(textarea.value).toBe("");
+    expect(root.querySelector("[data-import-error]")).toBeNull();
+
+    document.body.appendChild(card);
+    await settle(card);
+    const secondRead = createDeferred<string>();
+    setFileInputFiles(fileInput, [
+      { size: 32, name: "b.json", type: "application/json", text: () => secondRead.promise },
+    ]);
+    fileInput.dispatchEvent(new Event("change"));
+    card.remove();
+    secondRead.reject(new Error("read aborted"));
+    await settle(card);
+    expect(root.querySelector("[data-import-error]")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. Gradual lights-on shift scheduling & DE localization
+// ---------------------------------------------------------------------------
+
+describe("Gradual lights-on shift scheduling & DE localization", () => {
+  it("validates shift inputs and completes schedule, alertdialog confirm, active-shift display, and cancel with focus restoration", async () => {
+    // Pure validator checks: exact bounds 5/120, integer step 12, empty/non-integer/out-of-range, invalid HH:MM
     expect(validateLightsOnShiftInput("08:00", "30", "06:00")).toMatchObject({
       valid: true,
       normalizedTarget: "08:00",
@@ -1999,77 +2504,82 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
       hass: mock.hass,
     });
-    const root = card.shadowRoot!;
+    const root = getRoot(card);
 
-    // Context bar interpolates actual growbox name (never literal "{growbox}")
-    const openTentBtn = root.querySelector<HTMLButtonElement>('[data-open-operational="growbox"]');
-    expect(openTentBtn?.textContent).toContain("Open Flower Tent");
-    expect(openTentBtn?.textContent).not.toContain("{growbox}");
+    // Context bar interpolates growbox name cleanly (never literal "{growbox}")
+    const openTentBtn = mustQuery(root, '[data-open-operational="growbox"]', HTMLButtonElement);
+    expect(openTentBtn.textContent).toContain("Open Flower Tent");
+    expect(openTentBtn.textContent).not.toContain("{growbox}");
 
-    // Panel starts closed (zero clutter)
+    // Panel starts closed; toggle opens it
     expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
-    const toggleBtn = root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!;
+    const toggleBtn = mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement);
     toggleBtn.click();
     await settle(card);
     expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
 
-    // Initially target matches current 06:00 -> Schedule disabled, #sh-shift-same-time-note (role="status") linked
-    const schedBtn = () =>
-      root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!;
-    const timeIn = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
-    const stepIn = root.querySelector<HTMLInputElement>('[data-shift-step-minutes="true"]')!;
+    // Initially target matches current 06:00 -> Schedule disabled, #sh-shift-same-time-note linked
+    const getSchedBtn = () =>
+      mustQuery(root, '[data-shift-schedule-btn="true"]', HTMLButtonElement);
+    const timeIn = mustQuery(root, '[data-shift-target-time="true"]', HTMLInputElement);
+    const stepIn = mustQuery(root, '[data-shift-step-minutes="true"]', HTMLInputElement);
     expect(stepIn.getAttribute("step")).toBe("1");
-    expect(schedBtn().disabled).toBe(true);
-    const sameNoteRegion = root.getElementById("sh-shift-same-time-note");
-    expect(sameNoteRegion?.getAttribute("role")).toBe("status");
+    expect(getSchedBtn().disabled).toBe(true);
+    const sameNoteRegion = mustGetById(root, "sh-shift-same-time-note", HTMLElement);
+    expect(sameNoteRegion.getAttribute("role")).toBe("status");
     expect(timeIn.getAttribute("aria-describedby")).toBe("sh-shift-same-time-note");
     expect(root.querySelector('[data-shift-same-time="true"]')).not.toBeNull();
 
-    // When BOTH time and step are invalid, each input points to its own separate error ID inside .kc-live-region
+    // Simultaneous invalid time + empty step link to distinct error IDs inside live alert region
     Object.defineProperty(timeIn, "value", { value: "24:00", configurable: true, writable: true });
-    timeIn.dispatchEvent(new Event("input"));
-    stepIn.value = "";
-    stepIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    expect(schedBtn().disabled).toBe(true);
-    expect(timeIn.getAttribute("aria-describedby")).toBe("sh-shift-time-err");
-    expect(stepIn.getAttribute("aria-describedby")).toBe("sh-shift-step-err");
-    expect(root.getElementById("sh-shift-time-err")).not.toBeNull();
-    expect(root.getElementById("sh-shift-step-err")).not.toBeNull();
-    delete (timeIn as unknown as Record<string, unknown>).value;
+    try {
+      timeIn.dispatchEvent(new Event("input"));
+      setInputValue(stepIn, "");
+      await settle(card);
+      expect(getSchedBtn().disabled).toBe(true);
+      expect(timeIn.getAttribute("aria-describedby")).toBe("sh-shift-time-err");
+      expect(stepIn.getAttribute("aria-describedby")).toBe("sh-shift-step-err");
+      expect(root.getElementById("sh-shift-time-err")).not.toBeNull();
+      expect(root.getElementById("sh-shift-step-err")).not.toBeNull();
+      assertAriaIntegrity(root);
+    } finally {
+      Reflect.deleteProperty(timeIn, "value");
+    }
 
-    // Entering valid target + step 12 (non-multiple of 5) enables Schedule -> confirm bar -> document Escape dismisses -> confirm calls service
-    timeIn.value = "08:00";
-    timeIn.dispatchEvent(new Event("input"));
-    stepIn.value = "12";
-    stepIn.dispatchEvent(new Event("input"));
+    // Valid target + non-multiple-of-5 step enables Schedule -> alertdialog confirm -> Escape -> confirm
+    setInputValue(timeIn, "08:00");
+    setInputValue(stepIn, "12");
     await settle(card);
-    expect(schedBtn().disabled).toBe(false);
+    expect(getSchedBtn().disabled).toBe(false);
 
-    schedBtn().click();
+    getSchedBtn().click();
     await settle(card);
-    const confirmBar = root.querySelector<HTMLElement>('[data-shift-confirm-bar="true"]');
-    expect(confirmBar?.getAttribute("role")).toBe("alertdialog");
+    const confirmBar = mustQuery(root, '[data-shift-confirm-bar="true"]', HTMLElement);
+    expect(confirmBar.getAttribute("role")).toBe("alertdialog");
+    expect(confirmBar.textContent).toContain("06:00");
+    expect(confirmBar.textContent).toContain("08:00");
+    expect(confirmBar.textContent).toContain("12 min/day");
+    assertAriaIntegrity(root);
 
-    // Pressing Escape on document (focus outside <ha-card>) dismisses schedule confirm bar cleanly
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(card);
     expect(root.querySelector('[data-shift-confirm-bar="true"]')).toBeNull();
 
-    schedBtn().click();
+    getSchedBtn().click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+    mustQuery(root, '[data-shift-confirm-yes="true"]', HTMLButtonElement).click();
     await settle(card);
-    expect(mock.serviceCalls).toHaveLength(1);
-    expect(mock.serviceCalls[0]).toEqual({
-      domain: "kraut_control",
-      service: "shift_lights_on_time",
-      serviceData: { target_time: "08:00", max_minutes_per_day: 12, cancel: false },
-      target: { entity_id: "sensor.flower_tent_status" },
-    });
+    expect(mock.serviceCalls).toEqual([
+      {
+        domain: "kraut_control",
+        service: "shift_lights_on_time",
+        serviceData: { target_time: "08:00", max_minutes_per_day: 12, cancel: false },
+        target: { entity_id: "sensor.flower_tent_status" },
+      },
+    ]);
     expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
 
-    // Push active shift -> shows summary + inline cancel confirmation + focus return to shift toggle
+    // Push active shift -> summary + inline cancel confirmation + focus restoration to toggle
     mock.pushEvent({
       ...lightCatalog,
       growboxes: [
@@ -2088,35 +2598,30 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       ],
     });
     await settle(card);
-    const activeShiftEl = root.querySelector<HTMLElement>('[data-settings-active-shift="true"]');
-    expect(activeShiftEl?.textContent).toContain("06:20 → 08:00");
-    expect(activeShiftEl?.textContent).toContain("1/6");
+    const activeShiftEl = mustQuery(root, '[data-settings-active-shift="true"]', HTMLElement);
+    expect(activeShiftEl.textContent).toContain("06:20 → 08:00");
+    expect(activeShiftEl.textContent).toContain("1/6");
+    expect(activeShiftEl.textContent).toContain("20 min/day");
 
-    // Clicking Cancel shift opens inline confirmation instead of firing service immediately
-    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!;
+    const cancelBtn = mustQuery(root, '[data-settings-cancel-shift="true"]', HTMLButtonElement);
     cancelBtn.click();
     await settle(card);
     expect(mock.serviceCalls).toHaveLength(1);
     expect(cancelBtn.getAttribute("aria-expanded")).toBe("true");
-    const cancelConfirmBar = root.querySelector<HTMLElement>(
-      '[data-shift-cancel-confirm-bar="true"]',
-    );
-    expect(cancelConfirmBar?.getAttribute("role")).toBe("alertdialog");
+    const cancelConfirmBar = mustQuery(root, '[data-shift-cancel-confirm-bar="true"]', HTMLElement);
+    expect(cancelConfirmBar.getAttribute("role")).toBe("alertdialog");
 
-    // Escape on document dismisses cancel confirmation cleanly
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await settle(card);
     expect(root.querySelector('[data-shift-cancel-confirm-bar="true"]')).toBeNull();
 
-    // Re-open cancel confirm and confirm -> executes service and restores focus to shift toggle
     cancelBtn.click();
     await settle(card);
-    let toggleFocused = false;
-    const toggleEl = root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!;
-    toggleEl.focus = () => {
-      toggleFocused = true;
-    };
-    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+    const focusSpy = vi.spyOn(
+      mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement),
+      "focus",
+    );
+    mustQuery(root, '[data-shift-cancel-confirm-yes="true"]', HTMLButtonElement).click();
     await settle(card);
     expect(mock.serviceCalls).toHaveLength(2);
     expect(mock.serviceCalls[1]).toEqual({
@@ -2125,10 +2630,10 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       serviceData: { cancel: true },
       target: { entity_id: "sensor.flower_tent_status" },
     });
-    expect(toggleFocused).toBe(true);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("handles shift errors, Escape priority, cross-scope search shifts, disconnect reset, and German locale", async () => {
+  it("handles DE formatting, shift error banners, Escape priority, cross-scope search shifts, watch-key updates, and disconnect busy reset", async () => {
     let failService = true;
     const multiCatalog = makeCatalogPayload({
       growboxes: [
@@ -2182,7 +2687,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
                   key: "light_pct",
                   group: "light_photoperiod",
                   label: "Lichtleistung",
-                  value_display: "80 %",
+                  value_display: "80\u00a0%",
                   entry_id: "tent_1",
                   entity_control: {
                     entity_id: "number.t1_light",
@@ -2206,7 +2711,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
                   key: "max_exhaust",
                   group: "exhaust",
                   label: "Max. Abluft",
-                  value_display: "80 %",
+                  value_display: "80\u00a0%",
                   entry_id: "tent_1",
                   keywords: "abluft exhaust",
                 }),
@@ -2243,8 +2748,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       lung_rooms_path: null,
     });
 
-    const calledTargets: Array<{ target?: Record<string, unknown>; cancel: unknown }> = [];
-    let pendingResolve: (() => void) | null = null;
+    let pendingShiftGate: Deferred<void> | null = null;
     const mock = createMockHass<SettingsCatalogPayload>({
       language: "de",
       user: { id: "admin", is_admin: true },
@@ -2265,12 +2769,9 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       },
       payload: multiCatalog,
       subscribe: true,
-      callService: async (_domain, _service, data, target) => {
-        calledTargets.push({ target, cancel: data?.cancel });
-        if (pendingResolve) {
-          await new Promise<void>((resolve) => {
-            pendingResolve = resolve;
-          });
+      callService: async () => {
+        if (pendingShiftGate) {
+          await pendingShiftGate.promise;
           return;
         }
         if (failService) {
@@ -2283,108 +2784,95 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
       hass: mock.hass,
     });
-    const root = card.shadowRoot!;
+    const root = getRoot(card);
 
-    // view_path: null hides operational return button
+    // view_path: null hides operational return button; mixed group adds alignment spacer
     expect(root.querySelector('[data-open-operational="growbox"]')).toBeNull();
-    // Mixed group reserves desktop alignment spacer on option row beside entity row
     expect(root.querySelector('[data-row-key="propagation_dome"] .sh-ctrl-spacer')).not.toBeNull();
-    // German active shift summary formatting
-    expect(root.querySelector('[data-settings-active-shift="true"]')?.textContent).toContain(
-      "15\u00a0Min./Tag",
+    expect(
+      mustQuery(root, '[data-settings-active-shift="true"]', HTMLElement).textContent,
+    ).toContain("15\u00a0Min./Tag");
+
+    // Schedule and cancel service errors surface German error banner
+    mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement).click();
+    await settle(card);
+    setInputValue(mustQuery(root, '[data-shift-target-time="true"]', HTMLInputElement), "09:00");
+    await settle(card);
+    mustQuery(root, '[data-shift-schedule-btn="true"]', HTMLButtonElement).click();
+    await settle(card);
+    mustQuery(root, '[data-shift-confirm-yes="true"]', HTMLButtonElement).click();
+    await settle(card);
+    const schedErr = mustQuery(root, '[role="alert"]', HTMLElement);
+    expect(schedErr.textContent).toContain("Lichtverschiebung fehlgeschlagen:");
+    expect(schedErr.textContent).toContain("Shift service rejected");
+
+    mustQuery(root, '[data-settings-cancel-shift="true"]', HTMLButtonElement).click();
+    await settle(card);
+    mustQuery(root, '[data-shift-cancel-confirm-yes="true"]', HTMLButtonElement).click();
+    await settle(card);
+    expect(mustQuery(root, '[role="alert"]', HTMLElement).textContent).toContain(
+      "Shift service rejected",
     );
 
-    // Service error banner on schedule failure & cancel failure
-    root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
-    await settle(card);
-    const timeIn = root.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
-    timeIn.value = "09:00";
-    timeIn.dispatchEvent(new Event("input"));
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
-    await settle(card);
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain(
-      "Lichtverschiebung fehlgeschlagen:",
-    );
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Shift service rejected");
-
-    // Cancel failure also renders error banner
-    root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!.click();
-    await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
-    await settle(card);
-    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Shift service rejected");
-
-    // Escape priority: option _confirm is dismissed BEFORE _shiftOpen
-    root.querySelector<HTMLButtonElement>('[data-option-switch="propagation_dome"]')!.click();
+    // Escape priority: option confirm bar dismisses BEFORE shift panel
+    mustQuery(root, '[data-option-switch="propagation_dome"]', HTMLButtonElement).click();
     await settle(card);
     expect(root.querySelector('[data-confirm-bar="propagation_dome"]')).not.toBeNull();
     expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
-    root
-      .querySelector("ha-card")!
-      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    mustQuery(root, "ha-card", HTMLElement).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
     await settle(card);
     expect(root.querySelector('[data-confirm-bar="propagation_dome"]')).toBeNull();
     expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
 
-    // When shift panel is not rendered (filtered out by search), Escape is NOT intercepted
-    const search = root.querySelector<HTMLInputElement>("[data-settings-search]")!;
-    search.value = "abluft";
-    search.dispatchEvent(new Event("input"));
+    // When shift panel is filtered out by search, Escape is NOT intercepted
+    const search = mustQuery(root, "[data-settings-search]", HTMLInputElement);
+    setInputValue(search, "abluft");
     await settle(card);
     expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
-    const escEv = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    root.querySelector("ha-card")!.dispatchEvent(escEv);
+    const escEv = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    mustQuery(root, "ha-card", HTMLElement).dispatchEvent(escEv);
     expect(escEv.defaultPrevented).toBe(false);
 
-    // Cross-scope search renders Gradual Shift controls for EVERY growbox's lights_on_time row
+    // Cross-scope search renders Gradual Shift controls for EVERY growbox and targets Tent 2 accurately
     failService = false;
-    search.value = "einschaltzeit";
-    search.dispatchEvent(new Event("input"));
+    setInputValue(search, "einschaltzeit");
     await settle(card);
     expect(root.querySelectorAll('[data-lights-on-shift-controls="true"]')).toHaveLength(2);
-    const tent2Wrap = root.querySelector<HTMLElement>('[data-shift-entry="tent_2"]')!;
-    tent2Wrap.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+    const tent2Wrap = mustQuery(root, '[data-shift-entry="tent_2"]', HTMLElement);
+    mustQuery(tent2Wrap, '[data-settings-shift-toggle="true"]', HTMLButtonElement).click();
     await settle(card);
-    const t2Time = tent2Wrap.querySelector<HTMLInputElement>('[data-shift-target-time="true"]')!;
-    t2Time.value = "09:30";
-    t2Time.dispatchEvent(new Event("input"));
+    setInputValue(
+      mustQuery(tent2Wrap, '[data-shift-target-time="true"]', HTMLInputElement),
+      "09:30",
+    );
     await settle(card);
-    tent2Wrap.querySelector<HTMLButtonElement>('[data-shift-schedule-btn="true"]')!.click();
+    mustQuery(tent2Wrap, '[data-shift-schedule-btn="true"]', HTMLButtonElement).click();
     await settle(card);
-    tent2Wrap.querySelector<HTMLButtonElement>('[data-shift-confirm-yes="true"]')!.click();
+    mustQuery(tent2Wrap, '[data-shift-confirm-yes="true"]', HTMLButtonElement).click();
     await settle(card);
-    expect(calledTargets.at(-1)).toEqual({
+    expect(mock.serviceCalls.at(-1)).toMatchObject({
+      domain: "kraut_control",
+      service: "shift_lights_on_time",
+      serviceData: { target_time: "09:30", cancel: false },
       target: { entity_id: "sensor.t2_status" },
-      cancel: false,
     });
 
-    // Clear search and verify switching nav tab resets open shift panel
-    search.value = "";
-    search.dispatchEvent(new Event("input"));
+    // Clearing search and switching nav tabs resets open shift panel
+    setInputValue(search, "");
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.click();
+    mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement).click();
     await settle(card);
     expect(root.querySelector('[data-settings-shift-panel="true"]')).not.toBeNull();
-    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:exhaust"]')!.click();
+    mustQuery(root, '[data-nav-tab="group:exhaust"]', HTMLButtonElement).click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-nav-tab="group:light_photoperiod"]')!.click();
+    mustQuery(root, '[data-nav-tab="group:light_photoperiod"]', HTMLButtonElement).click();
     await settle(card);
     expect(root.querySelector('[data-settings-shift-panel="true"]')).toBeNull();
 
-    // Watch key detects changes in max_minutes_per_day / total_steps on subscribed hass update
-    let watchRenders = 0;
-    const origReq = card.requestUpdate.bind(card);
-    card.requestUpdate = (...args: Parameters<typeof card.requestUpdate>) => {
-      watchRenders += 1;
-      return origReq(...args);
-    };
+    // Watch key detects changes in lights_on_shift attributes on subscribed hass update
+    const watchSpy = vi.spyOn(card, "requestUpdate");
     card.hass = {
       ...mock.hass,
       states: {
@@ -2404,28 +2892,34 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       },
     };
     await card.updateComplete;
-    expect(watchRenders).toBeGreaterThanOrEqual(1);
-    card.requestUpdate = origReq;
+    expect(watchSpy).toHaveBeenCalled();
+    watchSpy.mockRestore();
 
-    // Disconnect while shift request is busy resets _shiftBusy cleanly on reconnect
-    pendingResolve = () => {};
-    root.querySelector<HTMLButtonElement>('[data-settings-cancel-shift="true"]')!.click();
+    // Disconnecting while shift request is busy resets _shiftBusy cleanly on reconnect
+    pendingShiftGate = createDeferred<void>();
+    mustQuery(root, '[data-settings-cancel-shift="true"]', HTMLButtonElement).click();
     await settle(card);
-    root.querySelector<HTMLButtonElement>('[data-shift-cancel-confirm-yes="true"]')!.click();
+    mustQuery(root, '[data-shift-cancel-confirm-yes="true"]', HTMLButtonElement).click();
     await card.updateComplete;
-    expect(
-      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.disabled,
-    ).toBe(true);
+    expect(mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement).disabled).toBe(
+      true,
+    );
     card.remove();
     document.body.appendChild(card);
     await settle(card);
-    expect(
-      root.querySelector<HTMLButtonElement>('[data-settings-shift-toggle="true"]')!.disabled,
-    ).toBe(false);
+    expect(mustQuery(root, '[data-settings-shift-toggle="true"]', HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    pendingShiftGate.resolve();
   });
+});
 
-  it("handles Tent C dedicated Lung Room priority, openLimits with 0 limits, showExpert preservation, single-scope isolation, and non-admin re-render guard", async () => {
-    window.sessionStorage.clear();
+// ---------------------------------------------------------------------------
+// 7. Settings handoff consumption & view-state persistence
+// ---------------------------------------------------------------------------
+
+describe("Settings handoff consumption & view-state persistence", () => {
+  function buildHandoffCatalog(): SettingsCatalogPayload {
     const sharedLrGroup = makeSettingsGroup({
       key: "lung_room",
       title: "Lung Room",
@@ -2459,7 +2953,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
         }),
       ],
     });
-    const catalog = makeCatalogPayload({
+    return makeCatalogPayload({
       lung_rooms_path: null,
       growboxes: [
         makeSettingsGrowbox({
@@ -2476,6 +2970,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
                   group: "exhaust",
                   label: "Max Exhaust",
                   is_expert: true,
+                  keywords: "exhaust tent a",
                 }),
               ],
             }),
@@ -2500,6 +2995,7 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
                   key: "max_exhaust",
                   group: "exhaust",
                   label: "Tent C Exhaust",
+                  keywords: "exhaust tent c",
                 }),
               ],
             }),
@@ -2508,55 +3004,118 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
         }),
       ],
     });
+  }
 
-    // 1) Tent C dedicated Lung Room handoff is NEVER hijacked onto Tent A/B shared Lung Room,
-    //    AND saved showExpert: true is preserved across handoff!
+  it("consumes dedicated Lung Room, openLimits (0 limits), rowKey expert reveal, and query handoffs cleanly", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const catalog = buildHandoffCatalog();
+
+    // 1) Tent C dedicated Lung Room handoff stays on Tent C (never hijacked onto shared room),
+    //    preserves saved showExpert: true, and consumes the handoff one-shot
     saveSettingsViewState({ scopeId: "tent_a", navKey: "group:exhaust", showExpert: true });
     requestSettingsHandoff({ scopeId: "tent_c", groupKey: "lung_room" });
     const card = await mountCard(KrautControlSettingsCard, {
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
       hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
     });
-    const root = card.shadowRoot!;
+    const root = getRoot(card);
+    expect(consumeSettingsHandoff()).toBeNull();
     expect(root.querySelector('[data-tier-section="tent_c"]')).not.toBeNull();
-    expect(root.querySelector<HTMLSelectElement>("[data-scope-select]")?.value).toBe("tent_c");
+    expect(mustQuery(root, "[data-scope-select]", HTMLSelectElement).value).toBe("tent_c");
     expect(
-      root.querySelector('[data-nav-tab="group:lung_room"]')?.getAttribute("aria-selected"),
+      mustQuery(root, '[data-nav-tab="group:lung_room"]', HTMLButtonElement).getAttribute(
+        "aria-selected",
+      ),
     ).toBe("true");
     expect(root.textContent).toContain("Basement Min Temp");
     expect(readSettingsViewState()?.showExpert).toBe(true);
 
     // Switching to shared lung room with lung_rooms_path: null hides return button
-    root.querySelector<HTMLSelectElement>("[data-scope-select]")!.value = "lung_room:main_room";
-    root
-      .querySelector<HTMLSelectElement>("[data-scope-select]")!
-      .dispatchEvent(new Event("change"));
+    setSelectValue(
+      mustQuery(root, "[data-scope-select]", HTMLSelectElement),
+      "lung_room:main_room",
+    );
     await settle(card);
     expect(root.querySelector('[data-open-operational="lung_rooms"]')).toBeNull();
 
-    // 2) openLimits: true with 0 active limits renders #sh-nav-tab-limits (tabindex=0, no count badge) & mobile option
+    // 2) openLimits: true with 0 active limits renders #sh-nav-tab-limits (tabindex=0, no badge) & mobile option
     requestSettingsHandoff({ scopeId: "tent_a", openLimits: true });
     const limitsCard = await mountCard(KrautControlSettingsCard, {
       config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
       hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
     });
-    const lRoot = limitsCard.shadowRoot!;
-    const limitsTab = lRoot.getElementById("sh-nav-tab-limits");
-    expect(limitsTab).not.toBeNull();
-    expect(limitsTab?.getAttribute("tabindex")).toBe("0");
-    expect(limitsTab?.getAttribute("aria-selected")).toBe("true");
-    expect(limitsTab?.querySelector(".sh-rail-count")).toBeNull();
-    expect(lRoot.getElementById("sh-detail-panel")?.getAttribute("aria-labelledby")).toBe(
+    const lRoot = getRoot(limitsCard);
+    const limitsTab = mustGetById(lRoot, "sh-nav-tab-limits", HTMLButtonElement);
+    expect(limitsTab.getAttribute("tabindex")).toBe("0");
+    expect(limitsTab.getAttribute("aria-selected")).toBe("true");
+    expect(limitsTab.querySelector(".sh-rail-count")).toBeNull();
+    expect(mustGetById(lRoot, "sh-detail-panel", HTMLElement).getAttribute("aria-labelledby")).toBe(
       "sh-nav-tab-limits",
     );
-    const mobLimitsOpt = lRoot.querySelector<HTMLOptionElement>(
+    const mobLimitsOpt = mustQuery(
+      lRoot,
       '[data-mobile-category-select] option[value="limits"]',
+      HTMLOptionElement,
     );
-    expect(mobLimitsOpt).not.toBeNull();
-    expect(mobLimitsOpt?.textContent?.trim()).toBe("Active limits");
+    expect(mobLimitsOpt.textContent?.trim()).toBe("Active limits");
     expect(lRoot.querySelector('[data-empty-smart-view="limits"]')).not.toBeNull();
+    assertAriaIntegrity(lRoot);
 
-    // 3) Single-scope standalone settings card neither consumes hub handoff nor overwrites saved hub state
+    // 3) rowKey handoff targeting an expert row auto-enables Expert mode, highlights the row, and auto-clears highlight
+    window.sessionStorage.clear();
+    requestSettingsHandoff({ scopeId: "tent_a", rowKey: "max_exhaust" });
+    const rowKeyCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
+    });
+    const rkRoot = getRoot(rowKeyCard);
+    expect(rkRoot.querySelector('[data-tier-section="tent_a"]')).not.toBeNull();
+    expect(
+      mustQuery(rkRoot, "[data-expert-toggle]", HTMLButtonElement).getAttribute("aria-pressed"),
+    ).toBe("true");
+    const targetRow = mustQuery(rkRoot, '[data-row-key="max_exhaust"]', HTMLElement);
+    expect(targetRow.classList.contains("is-highlighted")).toBe(true);
+    vi.advanceTimersByTime(2200);
+    await rowKeyCard.updateComplete;
+    expect(targetRow.classList.contains("is-highlighted")).toBe(false);
+
+    // 4) query handoff populates search bar and renders matching cross-scope rows
+    window.sessionStorage.clear();
+    requestSettingsHandoff({ query: "Basement Min Temp" });
+    const queryCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
+    });
+    const qRoot = getRoot(queryCard);
+    expect(mustQuery(qRoot, "[data-settings-search]", HTMLInputElement).value).toBe(
+      "Basement Min Temp",
+    );
+    expect(qRoot.querySelector('[data-row-key="lung_room_min_temp"]')).not.toBeNull();
+  });
+
+  it("ignores expired handoffs past 30s TTL and keeps standalone single-scope cards isolated from hub state", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
+    const catalog = buildHandoffCatalog();
+
+    // Queue handoff, advance past HANDOFF_TTL_MS -> falls back to saved view state instead of hijacking scope
+    saveSettingsViewState({ scopeId: "tent_c", navKey: "group:lung_room", showExpert: false });
+    requestSettingsHandoff({ scopeId: "tent_a", groupKey: "exhaust" });
+    vi.advanceTimersByTime(HANDOFF_TTL_MS + 1000);
+
+    const expiredCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: createMockHass({ user: { id: "admin", is_admin: true }, payload: catalog }).hass,
+    });
+    const expRoot = getRoot(expiredCard);
+    expect(expRoot.querySelector('[data-tier-section="tent_c"]')).not.toBeNull();
+    expect(
+      mustQuery(expRoot, '[data-nav-tab="group:lung_room"]', HTMLButtonElement).getAttribute(
+        "aria-selected",
+      ),
+    ).toBe("true");
+
+    // Standalone single-scope settings card neither consumes hub handoff nor overwrites saved hub state
     saveSettingsViewState({ scopeId: "tent_c", navKey: "group:lung_room", showExpert: true });
     requestSettingsHandoff({ scopeId: "tent_a", groupKey: "exhaust" });
     const singleScopeCard = await mountCard(KrautControlSettingsCard, {
@@ -2572,54 +3131,12 @@ describe("Settings card paired range controls, inactive blocks, shared Lung Room
       }).hass,
     });
     expect(consumeSettingsHandoff()).toEqual({ scopeId: "tent_a", groupKey: "exhaust" });
-    singleScopeCard.shadowRoot!.querySelector<HTMLButtonElement>("[data-expert-toggle]")?.click();
+    mustQuery(getRoot(singleScopeCard), "[data-expert-toggle]", HTMLButtonElement).click();
     await settle(singleScopeCard);
     expect(readSettingsViewState()).toEqual({
       scopeId: "tent_c",
       navKey: "group:lung_room",
       showExpert: true,
     });
-
-    // 4) Non-admin re-render guard skips repeated same-language hass ticks and updates on language change
-    const noopWs = async <T>(): Promise<T> => ({}) as T;
-    const nonAdminCard = await mountCard(KrautControlSettingsCard, {
-      config: { type: "custom:kraut-control-settings-card", scope: "all" },
-      hass: {
-        language: "en",
-        user: { id: "viewer", is_admin: false },
-        states: {},
-        callWS: noopWs,
-      },
-    });
-    let nonAdminRenders = 0;
-    const origNaReq = nonAdminCard.requestUpdate.bind(nonAdminCard);
-    nonAdminCard.requestUpdate = (...args: Parameters<typeof nonAdminCard.requestUpdate>) => {
-      nonAdminRenders += 1;
-      return origNaReq(...args);
-    };
-    nonAdminCard.hass = {
-      language: "en",
-      user: { id: "viewer", is_admin: false },
-      states: { "sensor.tick": { state: "1" } },
-      callWS: noopWs,
-    };
-    nonAdminCard.hass = {
-      language: "en",
-      user: { id: "viewer", is_admin: false },
-      states: { "sensor.tick": { state: "2" } },
-      callWS: noopWs,
-    };
-    await nonAdminCard.updateComplete;
-    expect(nonAdminRenders).toBe(0);
-
-    nonAdminCard.hass = {
-      language: "de",
-      user: { id: "viewer", is_admin: false },
-      states: { "sensor.tick": { state: "3" } },
-      callWS: noopWs,
-    };
-    await nonAdminCard.updateComplete;
-    expect(nonAdminRenders).toBe(1);
-    expect(nonAdminCard.shadowRoot!.textContent).toContain("Administratorrechte erforderlich");
   });
 });

@@ -162,13 +162,66 @@ class TestModelsAndSpec:
         ("kwargs", "match"),
         [
             ({"domain": "bad-domain"}, "Invalid integration domain"),
+            ({"domain": "_private"}, "Invalid integration domain"),
+            ({"domain": "trailing_"}, "Invalid integration domain"),
+            ({"domain": ".."}, "Invalid integration domain"),
+            ({"domain": "kraut_control\n"}, "Invalid integration domain"),
+            ({"display_name": ""}, "Invalid display_name"),
+            ({"display_name": "   "}, "Invalid display_name"),
+            ({"display_name": "Kraut\nControl"}, "Invalid display_name"),
+            ({"display_name": "Kraut\x1b[31m"}, "Invalid display_name"),
             ({"github_repo": "not-a-repo"}, "Invalid github_repo"),
+            ({"github_repo": "../.."}, "Invalid github_repo"),
+            ({"github_repo": "./."}, "Invalid github_repo"),
+            ({"github_repo": "owner/.."}, "Invalid github_repo"),
+            ({"github_repo": "owner/."}, "Invalid github_repo"),
+            ({"github_repo": "../repo"}, "Invalid github_repo"),
+            ({"github_repo": "./repo"}, "Invalid github_repo"),
+            ({"github_repo": "owner/.hidden"}, "Invalid github_repo"),
+            ({"github_repo": ".hidden/repo"}, "Invalid github_repo"),
+            ({"github_repo": "owner/foo..bar"}, "Invalid github_repo"),
+            ({"github_repo": "owner/repo."}, "Invalid github_repo"),
+            ({"github_repo": "-owner/repo"}, "Invalid github_repo"),
+            ({"github_repo": "owner/-repo"}, "Invalid github_repo"),
+            ({"github_repo": "owner/repo\n"}, "Invalid github_repo"),
             ({"release_asset_prefix": "bad prefix!"}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": ".."}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "."}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": ".hidden"}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "foo..bar"}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "foo."}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "-flag"}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "flag-"}, "Invalid release_asset_prefix"),
+            ({"release_asset_prefix": "kraut\n"}, "Invalid release_asset_prefix"),
             ({"source_relpath": ""}, "Invalid source_relpath"),
             ({"source_relpath": "/abs/path"}, "Invalid source_relpath"),
             ({"source_relpath": "../escape"}, "Invalid source_relpath"),
+            ({"source_relpath": "."}, "Invalid source_relpath"),
+            ({"source_relpath": "./custom_components"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/.hidden"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/foo..bar"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/foo."}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components\\..\\etc"}, "Invalid source_relpath"),
+            ({"source_relpath": "C:custom_components"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/kraut_control/"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components//kraut_control"}, "Invalid source_relpath"),
+            ({"source_relpath": "-flag/kraut_control"}, "Invalid source_relpath"),
+            ({"source_relpath": ":(top)custom_components"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/ kraut"}, "Invalid source_relpath"),
+            ({"source_relpath": "custom_components/kraut\n"}, "Invalid source_relpath"),
             ({"blueprints_relpath": "../escape"}, "Invalid blueprints_relpath"),
             ({"blueprints_relpath": "other/path"}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "other/automation/kraut"}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "blueprints/"}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "blueprints/automation"}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "blueprints/automation/.."}, "Invalid blueprints_relpath"),
+            ({"blueprints_relpath": "blueprints/automation/.hidden"}, "Invalid blueprints_relpath"),
+            ({"bundle_check_cmd": "node build.mjs"}, "expected tuple"),
+            ({"bundle_check_cmd": ("   ",)}, "empty executable"),
+            ({"bundle_check_cmd": ("node", "")}, "Invalid bundle_check_cmd"),
+            ({"bundle_check_cmd": ("node", "build\n.mjs")}, "Invalid bundle_check_cmd"),
+            ({"frontend_build_cmd": ("node", "build\x00.mjs")}, "Invalid frontend_build_cmd"),
+            ({"repo_root": Path("bad\x00repo")}, "control characters"),
         ],
     )
     def test_deploy_spec_rejects_invalid_fields(self, kwargs: dict[str, Any], match: str) -> None:
@@ -183,12 +236,357 @@ class TestModelsAndSpec:
         with pytest.raises(models.DeployConfigError, match=match):
             models.DeploySpec(**base)
 
+    def test_deploy_spec_rejects_symlink_repo_root_and_accepts_valid_slugs(
+        self, tmp_path: Path
+    ) -> None:
+        real_repo = tmp_path / "real_repo"
+        real_repo.mkdir()
+        sym_repo = tmp_path / "sym_repo"
+        sym_repo.symlink_to(real_repo)
+
+        with pytest.raises(models.DeployConfigError, match="symbolic link"):
+            _make_spec(sym_repo)
+
+        compact = models.DeploySpec(
+            domain="a",
+            display_name="Integration A",
+            github_repo="a/b.io",
+            release_asset_prefix="a.b",
+            source_relpath="src",
+            repo_root=real_repo,
+        )
+        assert compact.backup_dir == real_repo / "tmp" / "ha-backups"
+        assert compact.release_cache_dir == real_repo / "tmp" / "ha-releases"
+
     def test_deploy_spec_paths_and_file_diff(self, tmp_path: Path) -> None:
         spec = _make_spec(tmp_path)
         assert spec.backup_dir == tmp_path / "tmp" / "ha-backups"
         assert spec.release_cache_dir == tmp_path / "tmp" / "ha-releases"
         assert not models.FileDiff((), (), ()).has_changes
         assert models.FileDiff(("a.py",), (), ()).has_changes
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"origin": ""}, "Invalid origin"),
+            ({"origin": " https://ha.local"}, "Invalid origin"),
+            ({"origin": "https://ha.local\n"}, "Invalid origin"),
+            ({"origin": "ftp://ha.local"}, "http:// or https://"),
+            ({"origin": "HTTP://ha.local"}, "http:// or https://"),
+            ({"origin": "https://[ha.local]"}, "Invalid origin"),
+            ({"origin": "https://[127.0.0.1]"}, "Invalid origin"),
+            ({"origin": "https://ha.local:99999"}, "Invalid origin"),
+            ({"origin": "https://ha.local:abc"}, "Invalid origin"),
+            ({"origin": "https://ha.local:0"}, "Invalid port"),
+            ({"origin": "https://"}, "Invalid origin"),
+            ({"origin": "https://user:pw@ha.local"}, "credentials"),
+            ({"origin": "https://@ha.local"}, "credentials"),
+            ({"origin": "https://ha.local:"}, "empty port"),
+            ({"origin": "https://ha.local/"}, "path, query, or fragment"),
+            ({"origin": "https://ha.local/api"}, "path, query, or fragment"),
+            ({"origin": "https://ha.local?x=1"}, "path, query, or fragment"),
+            ({"origin": "https://ha.local#frag"}, "path, query, or fragment"),
+            ({"origin": "https://-bad.local"}, "Invalid host"),
+            ({"origin": "https://[fe80::1%25eth0]"}, "Invalid host"),
+            ({"origin": "https://999.999.999.999"}, "Invalid host"),
+            ({"origin": "https://ha..local"}, "Invalid host"),
+            ({"token": ""}, "Invalid token"),
+            ({"token": "tok\r\nX-Evil: 1"}, "Invalid token"),
+            ({"verify_tls": 1}, "expected bool"),
+            ({"ca_bundle": ""}, "Invalid ca_bundle"),
+            ({"ca_bundle": "/etc/ca\n.pem"}, "Invalid ca_bundle"),
+        ],
+    )
+    def test_ha_api_config_validation_and_secret_repr(
+        self, kwargs: dict[str, Any], match: str
+    ) -> None:
+        base: dict[str, Any] = {"origin": "https://ha.local:8123", "token": "tok_secret_123"}
+        base.update(kwargs)
+        with pytest.raises(models.DeployConfigError, match=match):
+            models.HaApiConfig(**base)
+
+        valid = models.HaApiConfig(origin="https://ha.local.:8123", token="tok_secret_123")
+        assert "tok_secret_123" not in repr(valid)
+        assert valid.token == "tok_secret_123"
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"host": ""}, "Invalid host"),
+            ({"host": " ha.local"}, "Invalid host"),
+            ({"host": "ha\n.local"}, "Invalid host"),
+            ({"host": "fe80::1%;id"}, "Invalid host"),
+            ({"host": "[fd00::1]"}, "Invalid host"),
+            ({"host": "192.168.1.1:22"}, "Invalid host"),
+            ({"host": ":::"}, "Invalid host"),
+            ({"host": "999.999.999.999"}, "Invalid host"),
+            ({"host": "."}, "Invalid host"),
+            ({"host": ".."}, "Invalid host"),
+            ({"host": "-bad.local"}, "Invalid host"),
+            ({"host": "ha.local.."}, "Invalid host"),
+            ({"host": f"{'a' * 64}.local"}, "Invalid host"),
+            ({"host": f"{('a' * 50 + '.') * 5}com"}, "Invalid host"),
+            ({"port": True}, "Invalid port"),
+            ({"port": False}, "Invalid port"),
+            ({"port": 0}, "Invalid port"),
+            ({"port": 65536}, "Invalid port"),
+            ({"port": "22"}, "Invalid port"),
+            ({"user": ""}, "Invalid user"),
+            ({"user": "-oProxyCommand=id"}, "Invalid user"),
+            ({"user": "root@host"}, "Invalid user"),
+            ({"config_dir": "relative/config"}, "Invalid config_dir"),
+            ({"config_dir": "/config/../etc"}, "Invalid config_dir"),
+            ({"config_dir": "/config/."}, "Invalid config_dir"),
+            ({"config_dir": "/config\\sub"}, "Invalid config_dir"),
+            ({"config_dir": "/config\n"}, "Invalid config_dir"),
+            ({"key_path": "   "}, "Invalid key_path"),
+            ({"key_path": "/tmp/id\x00"}, "Invalid key_path"),
+            ({"password": ""}, "Invalid password"),
+            ({"password": "pw\nnext"}, "Invalid password"),
+            ({"password": "pw\rnext"}, "Invalid password"),
+            ({"password": "pw\x00next"}, "Invalid password"),
+            ({"strict_host_key_checking": "no"}, "Invalid strict_host_key_checking"),
+        ],
+    )
+    def test_ssh_config_validation_and_secret_repr(
+        self, kwargs: dict[str, Any], match: str
+    ) -> None:
+        base: dict[str, Any] = {
+            "host": "ha.local",
+            "port": 22,
+            "user": "root",
+            "config_dir": "/config",
+        }
+        base.update(kwargs)
+        with pytest.raises(models.DeployConfigError, match=match):
+            models.SshConfig(**base)
+
+        valid = models.SshConfig(
+            host="192.168.1.50",
+            port=2222,
+            user="root",
+            config_dir="/config",
+            password="very-secret-password",
+            strict_host_key_checking="accept-new",
+        )
+        assert "very-secret-password" not in repr(valid)
+        assert valid.password == "very-secret-password"
+
+    def test_deploy_config_validation(self) -> None:
+        ssh_cfg = models.SshConfig(host="ha.local", port=22, user="root", config_dir="/config")
+        bad_transport: Any = "ftp"
+        with pytest.raises(models.DeployConfigError, match="Invalid transport"):
+            models.DeployConfig(
+                transport=bad_transport, config_dir="/config", ssh=None, ha_api=None
+            )
+        with pytest.raises(models.DeployConfigError, match="Invalid config_dir"):
+            models.DeployConfig(transport="ssh", config_dir="relative", ssh=None, ha_api=None)
+        with pytest.raises(models.DeployConfigError, match="Invalid config_dir"):
+            models.DeployConfig(transport="local", config_dir="  ", ssh=None, ha_api=None)
+        with pytest.raises(models.DeployConfigError, match="ssh settings must be None"):
+            models.DeployConfig(transport="local", config_dir="/config", ssh=ssh_cfg, ha_api=None)
+        with pytest.raises(models.DeployConfigError, match="does not match ssh.config_dir"):
+            models.DeployConfig(transport="ssh", config_dir="/other", ssh=ssh_cfg, ha_api=None)
+
+    def test_source_payload_remote_state_and_file_diff_guards(self, tmp_path: Path) -> None:
+        real_dir = tmp_path / "src"
+        real_dir.mkdir()
+        sym_dir = tmp_path / "sym_src"
+        sym_dir.symlink_to(real_dir)
+        bp_dir = tmp_path / "bp"
+        bp_dir.mkdir()
+
+        raw_files = {"manifest.json": "abc123"}
+        raw_bp = {"alert.yaml": "def456"}
+        payload = models.SourcePayload(
+            source_kind="local",
+            source_label="Local",
+            version="0.14.0",
+            domain="kraut_control",
+            root_dir=real_dir,
+            files=raw_files,
+            blueprints_dir=bp_dir,
+            blueprint_files=raw_bp,
+        )
+        raw_files["mutated.py"] = "zzz"
+        raw_bp["mutated.yaml"] = "zzz"
+        assert "mutated.py" not in payload.files
+        assert "mutated.yaml" not in payload.blueprint_files
+
+        bad_payload_cases: list[tuple[dict[str, Any], str]] = [
+            ({"source_kind": "ftp"}, "Invalid source_kind"),
+            ({"source_label": ""}, "Invalid source_label"),
+            ({"version": "0.14.0\x1b"}, "Invalid version"),
+            ({"domain": "_bad"}, "Invalid domain"),
+            ({"root_dir": sym_dir}, "symbolic link"),
+            ({"files": {}}, "must not be empty"),
+            ({"files": {"../secret.py": "abc"}}, "Invalid relative file path"),
+            ({"files": {"/etc/passwd": "abc"}}, "Invalid relative file path"),
+            ({"files": {"a/./b.py": "abc"}}, "Invalid relative file path"),
+            ({"files": {"a\\b.py": "abc"}}, "Invalid relative file path"),
+            ({"files": {"C:a.py": "abc"}}, "Invalid relative file path"),
+            ({"files": {"a\x00.py": "abc"}}, "Invalid relative file path"),
+            ({"files": {"manifest.json": ""}}, "Invalid file digest"),
+            ({"files": {"manifest.json": "abc\n"}}, "Invalid file digest"),
+            ({"blueprints_dir": sym_dir, "blueprint_files": {"a.yaml": "123"}}, "symbolic link"),
+            ({"blueprints_dir": bp_dir, "blueprint_files": {}}, "both set or both empty"),
+            (
+                {"blueprints_dir": None, "blueprint_files": {"a.yaml": "123"}},
+                "both set or both empty",
+            ),
+        ]
+        for overrides, match in bad_payload_cases:
+            base: dict[str, Any] = {
+                "source_kind": "local",
+                "source_label": "Local",
+                "version": "0.14.0",
+                "domain": "kraut_control",
+                "root_dir": real_dir,
+                "files": {"manifest.json": "abc123"},
+            }
+            base.update(overrides)
+            with pytest.raises(models.DeployConfigError, match=match):
+                models.SourcePayload(**base)
+
+        remote_files = {"manifest.json": "abc123"}
+        remote = models.RemoteState(installed=True, version="0.14.0", files=remote_files)
+        remote_files["extra.py"] = "zzz"
+        assert "extra.py" not in remote.files
+
+        bad_installed: Any = 1
+        with pytest.raises(models.DeployConfigError, match="expected bool"):
+            models.RemoteState(installed=bad_installed, version=None, files={})
+        with pytest.raises(models.DeployConfigError, match="Invalid version"):
+            models.RemoteState(installed=True, version="  ", files={})
+        with pytest.raises(models.DeployConfigError, match="Invalid relative file path"):
+            models.RemoteState(installed=True, version="0.14.0", files={"../escape.py": "abc"})
+        with pytest.raises(models.DeployConfigError, match="uninstalled state"):
+            models.RemoteState(installed=False, version="0.14.0", files={})
+        with pytest.raises(models.DeployConfigError, match="uninstalled state"):
+            models.RemoteState(installed=False, version=None, files={"manifest.json": "abc"})
+
+        bad_added: Any = "a.py"
+        with pytest.raises(models.DeployConfigError, match="expected tuple"):
+            models.FileDiff(added=bad_added, modified=(), removed=())
+        with pytest.raises(models.DeployConfigError, match="Invalid relative file path"):
+            models.FileDiff(added=("../escape.py",), modified=(), removed=())
+        with pytest.raises(models.DeployConfigError, match="Duplicate or overlapping"):
+            models.FileDiff(added=("a.py", "a.py"), modified=(), removed=())
+        with pytest.raises(models.DeployConfigError, match="Duplicate or overlapping"):
+            models.FileDiff(added=("a.py",), modified=(), removed=("a.py",))
+
+    def test_ha_instance_info_deploy_plan_slots_and_exports(self, tmp_path: Path) -> None:
+        info = models.HaInstanceInfo(version="", location_name="", state="", components=frozenset())
+        assert info.components == frozenset()
+
+        with pytest.raises(models.DeployConfigError, match="control characters"):
+            models.HaInstanceInfo(
+                version="2026.12.3\x1b",
+                location_name="Home",
+                state="RUNNING",
+                components=frozenset(),
+            )
+        bad_components: Any = {"kraut_control"}
+        with pytest.raises(models.DeployConfigError, match="expected frozenset"):
+            models.HaInstanceInfo(
+                version="2026.12.3",
+                location_name="Home",
+                state="RUNNING",
+                components=bad_components,
+            )
+        with pytest.raises(models.DeployConfigError, match="Invalid component"):
+            models.HaInstanceInfo(
+                version="2026.12.3",
+                location_name="Home",
+                state="RUNNING",
+                components=frozenset({"  "}),
+            )
+
+        spec = _make_spec(tmp_path)
+        payload = models.SourcePayload(
+            source_kind="local",
+            source_label="Local",
+            version="0.14.0",
+            domain="kraut_control",
+            root_dir=tmp_path,
+            files={"manifest.json": "abc123"},
+        )
+        other_payload = models.SourcePayload(
+            source_kind="local",
+            source_label="Local",
+            version="0.14.0",
+            domain="other_domain",
+            root_dir=tmp_path,
+            files={"manifest.json": "abc123"},
+        )
+        remote = models.RemoteState(installed=False, version=None, files={})
+        diff = models.FileDiff(added=("manifest.json",), modified=(), removed=())
+
+        plan = models.DeployPlan(
+            spec=spec,
+            target_desc="local:/config",
+            payload=payload,
+            remote=remote,
+            diff=diff,
+            action="INSTALL",
+            ha_info=None,
+            min_ha_version=None,
+        )
+        assert plan.min_ha_version is None
+
+        with pytest.raises(models.DeployConfigError, match="does not match spec domain"):
+            models.DeployPlan(
+                spec=spec,
+                target_desc="local:/config",
+                payload=other_payload,
+                remote=remote,
+                diff=diff,
+                action="INSTALL",
+                ha_info=None,
+                min_ha_version="2026.12.3",
+            )
+        with pytest.raises(models.DeployConfigError, match="Invalid min_ha_version"):
+            models.DeployPlan(
+                spec=spec,
+                target_desc="local:/config",
+                payload=payload,
+                remote=remote,
+                diff=diff,
+                action="INSTALL",
+                ha_info=None,
+                min_ha_version="  ",
+            )
+        with pytest.raises(models.DeployConfigError, match="both set or both None"):
+            models.DeployPlan(
+                spec=spec,
+                target_desc="local:/config",
+                payload=payload,
+                remote=remote,
+                diff=diff,
+                action="INSTALL",
+                ha_info=None,
+                min_ha_version=None,
+                blueprints_remote=remote,
+                blueprints_diff=None,
+            )
+
+        # Verify every model dataclass is frozen+slotted and listed in __all__.
+        model_classes = (
+            models.DeploySpec,
+            models.HaApiConfig,
+            models.SshConfig,
+            models.DeployConfig,
+            models.SourcePayload,
+            models.RemoteState,
+            models.FileDiff,
+            models.HaInstanceInfo,
+            models.DeployPlan,
+        )
+        for cls in model_classes:
+            assert cls.__name__ in models.__all__
+            assert hasattr(cls, "__slots__")
+        with pytest.raises(AttributeError):
+            setattr(plan, "action", "OTHER")
 
 
 class TestEnvAndConfig:

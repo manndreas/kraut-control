@@ -4,20 +4,22 @@
  */
 
 import { type CSSResult, html, nothing, type TemplateResult } from "lit";
+import { live as liveValue } from "lit/directives/live.js";
 
 import { requestJournalHandoff, requestSettingsHandoff } from "../../shared/nav_handoff.ts";
 import type {
   ActiveEntrySummary,
   FieldGuideConfig,
   FieldGuideTabKey,
+  LiveTelemetrySnapshot,
   TentContext,
 } from "../../types.ts";
-import { dispatchMoreInfo, navigateToLovelacePath } from "../shared.ts";
+import { dispatchMoreInfo, escapeAttrValue, navigateToLovelacePath } from "../shared.ts";
 import type { FieldGuideAiController } from "./ai_controller.ts";
 import type { FieldGuideCalcController } from "./calc_controller.ts";
 import type { FieldGuideHydrationController } from "./hydration_controller.ts";
 import { readLiveTent } from "./live.ts";
-import { findMatchingTent, prefersReducedMotion } from "./primitives.ts";
+import { clamp, findMatchingTent, prefersReducedMotion } from "./primitives.ts";
 import type { ScrollStripController } from "./scroll_strip_controller.ts";
 import type {
   FieldGuideLocale,
@@ -31,14 +33,37 @@ import type {
   TriageSymptom,
 } from "./types.ts";
 
-const TAB_ICONS: Record<FieldGuideTabKey, string> = {
+const TAB_ICONS: Readonly<Record<FieldGuideTabKey, string>> = Object.freeze({
   diagnostics: "mdi:stethoscope",
   ai_check: "mdi:creation",
   calculators: "mdi:calculator-variant-outline",
   targets: "mdi:target",
   setup: "mdi:wrench-outline",
   chapters: "mdi:book-open-page-variant-outline",
-};
+});
+
+// Reject ASCII/C1 control chars, whitespace, backslashes, HTML meta-chars, and URI schemes in view paths.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: explicitly block control characters in navigation paths
+const _CONTROL_CHAR_RE = /[\u0000-\u001f\u007f-\u009f]/;
+const _UNSAFE_PATH_CHAR_RE = /[\s\\<>"'`]/;
+const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+
+interface LiveSyncField {
+  readonly liveKey: keyof LiveTentReading;
+  readonly fallbackKey: keyof LiveTelemetrySnapshot;
+  readonly requirePositive: boolean;
+}
+
+// Mirrors `FieldGuideCalcController`'s live-sync bindings so `hasLive` matches synced slider fields.
+const _LIVE_SYNC_FIELDS: readonly LiveSyncField[] = Object.freeze([
+  Object.freeze({ liveKey: "temp", fallbackKey: "air_temp_c", requirePositive: false }),
+  Object.freeze({ liveKey: "rh", fallbackKey: "rh_pct", requirePositive: false }),
+  Object.freeze({ liveKey: "leafOffset", fallbackKey: "leaf_offset_c", requirePositive: false }),
+  Object.freeze({ liveKey: "ppfd", fallbackKey: "ppfd", requirePositive: true }),
+  Object.freeze({ liveKey: "hoursOn", fallbackKey: "hours_on", requirePositive: true }),
+  Object.freeze({ liveKey: "roomTemp", fallbackKey: "room_temp_c", requirePositive: false }),
+  Object.freeze({ liveKey: "roomRh", fallbackKey: "room_rh_pct", requirePositive: false }),
+]);
 
 export const PRE_LOCALE_TEXT = {
   de: {
@@ -88,7 +113,7 @@ export interface FieldGuideUiState {
   settingsFinderSource: SettingsFinderSource | null;
 }
 
-export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = {
+export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = Object.freeze({
   zoneId: "lower",
   symptomId: "n_def",
   diagSearch: "",
@@ -103,7 +128,7 @@ export const DEFAULT_FIELD_GUIDE_UI_STATE: Readonly<FieldGuideUiState> = {
   settingsFinderOpen: false,
   settingsFinderQuery: "",
   settingsFinderSource: null,
-};
+});
 
 export interface FieldGuideTabModuleMap {
   diagnostics: Omit<typeof import("./tabs/diagnostics.ts"), "TAB_STYLES"> & {
@@ -158,16 +183,52 @@ export interface ActiveTabPanelArgs {
   onRetry: () => void;
 }
 
+function _isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function _cleanText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function _readFiniteNumber(record: Record<string, unknown> | null, key: string): number | null {
+  if (!record || !Object.hasOwn(record, key)) return null;
+  let val: unknown;
+  try {
+    val = record[key];
+  } catch {
+    return null;
+  }
+  return typeof val === "number" && Number.isFinite(val) ? val + 0 : null;
+}
+
+function _resolveSettingsViewPath(config: FieldGuideConfig): string | null {
+  const raw = config.settings_view_path;
+  if (typeof raw !== "string" || _CONTROL_CHAR_RE.test(raw)) return null;
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("//") ||
+    _UNSAFE_PATH_CHAR_RE.test(trimmed) ||
+    _URI_SCHEME_RE.test(trimmed)
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 function _activeSymptom(
   loc: FieldGuideLocale,
   zoneId: string,
   symptomId: string,
 ): TriageSymptom | null {
   const zones = Array.isArray(loc.triage_zones) ? loc.triage_zones : [];
-  const zone = zones.find((z) => z.id === zoneId) || zones[0];
+  const cleanZoneId = _cleanText(zoneId);
+  const zone = zones.find((z) => _cleanText(z.id) === cleanZoneId) ?? zones[0];
   if (!zone) return null;
   const syms = Array.isArray(zone.symptoms) ? zone.symptoms : [];
-  return syms.find((s) => s.id === symptomId) || syms[0] || null;
+  const cleanSymptomId = _cleanText(symptomId);
+  return syms.find((s) => _cleanText(s.id) === cleanSymptomId) ?? syms[0] ?? null;
 }
 
 function _allLiveEntries(hydration: FieldGuideHydrationController): LiveEntryChartPoint[] {
@@ -187,9 +248,10 @@ function _syncActiveEntriesWithLivePhases(
   let changed = false;
   const next = entries.map((entry) => {
     const match = findMatchingTent(liveContexts, entry);
-    if (match?.phase && match.phase !== entry.phase) {
+    const livePhase = _cleanText(match?.phase);
+    if (livePhase && livePhase !== _cleanText(entry.phase)) {
       changed = true;
-      return { ...entry, phase: match.phase };
+      return { ...entry, phase: livePhase };
     }
     return entry;
   });
@@ -197,19 +259,120 @@ function _syncActiveEntriesWithLivePhases(
 }
 
 function _hasReadableLiveValues(
-  hydration: FieldGuideHydrationController,
-  activeCtx: TentContext | null,
+  live: LiveTentReading | null,
+  fallbackTelemetry: FieldGuideConfig["live_telemetry"],
 ): boolean {
-  const live = activeCtx ? readLiveTent(activeCtx, hydration.hass) : null;
-  const fallback = hydration.config.live_telemetry || {};
-  const candidates = [
-    live?.temp ?? fallback.air_temp_c,
-    live?.rh ?? fallback.rh_pct,
-    live?.ppfd ?? fallback.ppfd,
-    live?.roomTemp ?? fallback.room_temp_c,
-    live?.roomRh ?? fallback.room_rh_pct,
-  ];
-  return candidates.some((val) => typeof val === "number" && Number.isFinite(val));
+  const liveRec = _isRecord(live) ? live : null;
+  const fallbackRec = _isRecord(fallbackTelemetry) ? fallbackTelemetry : null;
+  if (!liveRec && !fallbackRec) return false;
+  for (const { liveKey, fallbackKey, requirePositive } of _LIVE_SYNC_FIELDS) {
+    const raw = _readFiniteNumber(liveRec, liveKey) ?? _readFiniteNumber(fallbackRec, fallbackKey);
+    if (raw === null) continue;
+    if (requirePositive && raw <= 0) continue;
+    return true;
+  }
+  return false;
+}
+
+function _readComputedDirection(el: Element): string {
+  try {
+    const view = el.ownerDocument?.defaultView;
+    const style =
+      typeof view?.getComputedStyle === "function"
+        ? view.getComputedStyle(el)
+        : typeof globalThis.getComputedStyle === "function"
+          ? globalThis.getComputedStyle(el)
+          : null;
+    return _cleanText(style?.direction).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function _nextComposedParent(el: Element): Element | null {
+  if (el.parentElement) return el.parentElement;
+  const parent = el.parentNode;
+  if (parent && "host" in parent) {
+    const host = (parent as { readonly host?: unknown }).host;
+    if (host instanceof Element && host !== el) {
+      return host;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve horizontal writing direction across Shadow DOM boundaries, matching
+ * `ScrollStripController` for CSSOM View RTL `scrollLeft` clamping.
+ */
+function _isRtl(el: HTMLElement): boolean {
+  if (_readComputedDirection(el) === "rtl") {
+    return true;
+  }
+  let cur: Element | null = el;
+  while (cur) {
+    const inlineDir = _cleanText((cur as Partial<HTMLElement>).style?.direction).toLowerCase();
+    const attrDir = _cleanText(cur.getAttribute("dir")).toLowerCase();
+    const explicitDir =
+      inlineDir === "rtl" || inlineDir === "ltr"
+        ? inlineDir
+        : attrDir === "rtl" || attrDir === "ltr"
+          ? attrDir
+          : "";
+    if (explicitDir === "ltr") return false;
+    if (explicitDir === "rtl") {
+      return cur === el || _readComputedDirection(cur) !== "rtl";
+    }
+    cur = _nextComposedParent(cur);
+  }
+  return false;
+}
+
+/**
+ * Move programmatic focus onto a scrolled-to target without aborting smooth scrolling
+ * or inserting non-interactive elements into the sequential Tab order.
+ */
+function _focusScrolledTarget(el: HTMLElement): void {
+  if (!el.hasAttribute("tabindex") && el.tabIndex < 0) {
+    el.setAttribute("tabindex", "-1");
+  }
+  el.focus?.({ preventScroll: true });
+}
+
+function _scrollToPendingChapter(
+  root: ShadowRoot | null,
+  pendingChapterNum: string,
+  onChapterScrolled: () => void,
+): void {
+  const targetNum = _cleanText(pendingChapterNum);
+  if (!targetNum) {
+    onChapterScrolled();
+    return;
+  }
+  if (!root) return;
+  let chapterEl: HTMLElement | null = null;
+  for (const row of root.querySelectorAll<HTMLElement>("[data-chapter-num]")) {
+    if (row.dataset.chapterNum === targetNum) {
+      chapterEl = row;
+      break;
+    }
+  }
+  if (chapterEl) {
+    onChapterScrolled();
+    chapterEl.scrollIntoView?.({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "center",
+    });
+    const heading = chapterEl.querySelector<HTMLElement>(".chapter-heading");
+    if (heading) {
+      _focusScrolledTarget(heading);
+    }
+    return;
+  }
+  // Clear unmatched deep-links once `.chapter-list` has mounted (never while lazy skeleton renders).
+  if (root.querySelector(".chapter-list")) {
+    onChapterScrolled();
+  }
 }
 
 function _renderRetryAlert(
@@ -233,16 +396,31 @@ function _renderRetryAlert(
   `;
 }
 
+function _renderTabLoadingSkeleton(pre: PreLocaleText): TemplateResult {
+  return html`
+    <div
+      class="kc-skeleton fg-tab-skeleton"
+      role="status"
+      aria-busy="true"
+      aria-label=${pre.tabLoading}
+    >
+      <div class="kc-skel-box" style="width:42%;height:14px"></div>
+      <div class="kc-skel-box fg-skel-panel"></div>
+    </div>
+  `;
+}
+
 export function renderPreLocaleCard(
   lang: string,
   pre: PreLocaleText,
   localeError: string | null,
   onRetry: (lang: string) => void,
 ): TemplateResult {
-  if (localeError) {
+  const cleanError = _cleanText(localeError);
+  if (cleanError) {
     return html`
       <ha-card>
-        ${_renderRetryAlert(`${pre.loadError}: ${localeError}`, pre.retry, () => onRetry(lang))}
+        ${_renderRetryAlert(`${pre.loadError}: ${cleanError}`, pre.retry, () => onRetry(lang))}
       </ha-card>
     `;
   }
@@ -273,31 +451,35 @@ export function renderFieldGuideHeader(
   selectedTentIdx: number,
   onTentSelectChange: (ev: Event) => void,
 ): TemplateResult {
+  let selectorTpl: TemplateResult | typeof nothing = nothing;
+  if (contexts.length >= 2) {
+    const safeIdx =
+      Number.isInteger(selectedTentIdx) && selectedTentIdx >= 0 && selectedTentIdx < contexts.length
+        ? selectedTentIdx
+        : 0;
+    selectorTpl = html`
+      <select
+        id="sel-tent"
+        class="tent-select kc-select"
+        aria-label=${tentSelectorLabel}
+        .value=${liveValue(String(safeIdx))}
+        @change=${onTentSelectChange}
+      >
+        ${contexts.map(
+          (c, idx) => html`
+            <option value=${String(idx)} ?selected=${idx === safeIdx}>${c.name}</option>
+          `,
+        )}
+      </select>
+    `;
+  }
   return html`
     <div class="fg-header">
       <div class="kc-card-title fg-title">
         <ha-icon icon="mdi:book-open-variant" aria-hidden="true"></ha-icon>
         <span>${title}</span>
       </div>
-      ${
-        contexts.length >= 2
-          ? html`
-            <select
-              id="sel-tent"
-              class="tent-select kc-select"
-              aria-label=${tentSelectorLabel}
-              .value=${String(selectedTentIdx)}
-              @change=${onTentSelectChange}
-            >
-              ${contexts.map(
-                (c, idx) => html`
-                  <option value=${idx} ?selected=${idx === selectedTentIdx}>${c.name}</option>
-                `,
-              )}
-            </select>
-          `
-          : nothing
-      }
+      ${selectorTpl}
     </div>
   `;
 }
@@ -330,7 +512,7 @@ export function renderFieldGuideTabBar(args: {
           return html`
             <button
               type="button"
-              class="tab-btn ${active ? "active" : ""}"
+              class=${active ? "tab-btn active" : "tab-btn"}
               id=${`tab-${key}`}
               role="tab"
               aria-selected=${active ? "true" : "false"}
@@ -370,21 +552,37 @@ export function adoptTabStyle(
   tab: FieldGuideTabKey,
   styles: CSSResult | undefined,
 ): void {
-  if (!styles || !root || adoptedMap.get(tab) === styles) return;
+  if (!styles || !root) return;
+  const prev = adoptedMap.get(tab);
+  if (prev === styles) return;
   const sheet = styles.styleSheet;
   if (sheet && Array.isArray(root.adoptedStyleSheets)) {
-    if (!root.adoptedStyleSheets.includes(sheet)) {
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    const prevSheet = prev?.styleSheet;
+    const base =
+      prevSheet && prevSheet !== sheet
+        ? root.adoptedStyleSheets.filter((s) => s !== prevSheet)
+        : root.adoptedStyleSheets;
+    if (!base.includes(sheet)) {
+      root.adoptedStyleSheets = [...base, sheet];
+    } else if (base !== root.adoptedStyleSheets) {
+      root.adoptedStyleSheets = base;
     }
     adoptedMap.set(tab, styles);
     return;
   }
-  let styleEl = root.querySelector<HTMLStyleElement>(`style[data-fg-tab-style="${tab}"]`);
+  let styleEl: HTMLStyleElement | null = null;
+  for (const el of root.querySelectorAll<HTMLStyleElement>("style[data-fg-tab-style]")) {
+    if (el.dataset.fgTabStyle === tab) {
+      styleEl = el;
+      break;
+    }
+  }
   if (!styleEl) {
-    styleEl = document.createElement("style");
+    const doc = root.ownerDocument ?? document;
+    styleEl = doc.createElement("style");
     styleEl.dataset.fgTabStyle = tab;
-    const nonce = (globalThis as { litNonce?: string }).litNonce;
-    if (nonce !== undefined) styleEl.setAttribute("nonce", nonce);
+    const nonce = _cleanText((globalThis as { readonly litNonce?: unknown }).litNonce);
+    if (nonce) styleEl.setAttribute("nonce", nonce);
     root.appendChild(styleEl);
   }
   styleEl.textContent = styles.cssText;
@@ -394,23 +592,31 @@ export function adoptTabStyle(
 /** Center the horizontally scrollable Targets phase chart on the focused tent's active phase column. */
 export function centerActivePhaseChart(root: ShadowRoot | null): void {
   const scroller = root?.querySelector<HTMLElement>(".targets-chart-scroll");
-  if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 2) return;
+  if (!scroller) return;
+  const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+  if (!Number.isFinite(maxScroll) || maxScroll <= 2) return;
   const col =
     scroller.querySelector<SVGGraphicsElement>('[data-selected-phase-col="true"]') ||
     scroller.querySelector<SVGGraphicsElement>('[data-active-phase-col="true"]');
   if (!col) return;
   const scrollerRect = scroller.getBoundingClientRect();
   const colRect = col.getBoundingClientRect();
-  if (colRect.width <= 0) return;
-  const colCenterInScroller =
-    colRect.left - scrollerRect.left + scroller.scrollLeft + colRect.width / 2;
-  scroller.scrollLeft = Math.max(
-    0,
-    Math.min(
-      scroller.scrollWidth - scroller.clientWidth,
-      colCenterInScroller - scroller.clientWidth / 2,
-    ),
-  );
+  if (
+    !Number.isFinite(scrollerRect.left) ||
+    !Number.isFinite(scrollerRect.width) ||
+    scrollerRect.width <= 0 ||
+    !Number.isFinite(colRect.left) ||
+    !Number.isFinite(colRect.width) ||
+    colRect.width <= 0
+  ) {
+    return;
+  }
+  const currentScrollLeft = Number.isFinite(scroller.scrollLeft) ? scroller.scrollLeft : 0;
+  const deltaX = colRect.left + colRect.width / 2 - (scrollerRect.left + scrollerRect.width / 2);
+  const target = currentScrollLeft + deltaX;
+  scroller.scrollLeft = _isRtl(scroller)
+    ? clamp(target, -maxScroll, 0)
+    : clamp(target, 0, maxScroll);
 }
 
 /** Sync all Field Guide horizontal scroll strips, center the active phase column, and handle chapter deep-links. */
@@ -426,7 +632,8 @@ export function syncFieldGuideLayout(args: {
   onChapterScrolled: () => void;
 }): void {
   const { root, changed, tab, ui, tabStrip, symStrip, catStrip } = args;
-  const prevUi = changed.get("_ui") as FieldGuideUiState | undefined;
+  const rawPrevUi = changed.get("_ui");
+  const prevUi = _isRecord(rawPrevUi) ? (rawPrevUi as Partial<FieldGuideUiState>) : undefined;
   const uiChanged = <K extends keyof FieldGuideUiState>(key: K): boolean =>
     changed.has("_ui") && (!prevUi || prevUi[key] !== ui[key]);
 
@@ -435,7 +642,12 @@ export function syncFieldGuideLayout(args: {
     tabStrip.scrollElementIntoView(root?.getElementById(`tab-${tab}`), { inline: "nearest" });
   }
   symStrip.syncObserver();
-  if (uiChanged("zoneId") || uiChanged("symptomId") || changed.has("_tabLoadTick")) {
+  if (
+    uiChanged("zoneId") ||
+    uiChanged("symptomId") ||
+    changed.has("_tab") ||
+    changed.has("_tabLoadTick")
+  ) {
     symStrip.scrollElementIntoView(
       root?.querySelector<HTMLElement>(".diag-sym-list .diag-sym-item.active"),
       { inline: "center", requireOverflow: true },
@@ -463,206 +675,221 @@ export function syncFieldGuideLayout(args: {
   ) {
     centerActivePhaseChart(root);
   }
-  if (args.pendingChapterNum && tab === "chapters" && ui.handbookMode === "chapters") {
-    const chapterEl = root?.querySelector<HTMLElement>(
-      `[data-chapter-num="${args.pendingChapterNum}"]`,
-    );
-    if (chapterEl) {
-      args.onChapterScrolled();
-      chapterEl.scrollIntoView?.({
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-        block: "center",
-      });
-    }
+  if (args.pendingChapterNum !== null && tab === "chapters" && ui.handbookMode === "chapters") {
+    _scrollToPendingChapter(root, args.pendingChapterNum, args.onChapterScrolled);
   }
 }
 
-export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult | typeof nothing {
-  const { activeTab, pre } = args;
-  if (args.tabError) {
-    return _renderRetryAlert(
-      `${pre.tabLoadError}: ${args.tabError}`,
-      pre.retry,
-      args.onRetry,
-      "fg-tab-error",
-    );
-  }
-  if (!args.getTabModule(activeTab)) {
-    return html`
-      <div
-        class="kc-skeleton fg-tab-skeleton"
-        role="status"
-        aria-busy="true"
-        aria-label=${pre.tabLoading}
-      >
-        <div class="kc-skel-box" style="width:42%;height:14px"></div>
-        <div class="kc-skel-box fg-skel-panel"></div>
-      </div>
-    `;
-  }
+function _renderDiagnosticsPanel(
+  mod: FieldGuideTabModuleMap["diagnostics"],
+  args: ActiveTabPanelArgs,
+): TemplateResult | typeof nothing {
+  const { ui, hydration, loc, activeCtx, live, pre, patchUi } = args;
+  return mod.renderDiagnosticsTab({
+    loc,
+    zoneId: ui.zoneId,
+    symptomId: ui.symptomId,
+    search: ui.diagSearch,
+    docsUrl: args.docsUrl,
+    activeCtx,
+    live,
+    substrates: hydration.substrates(),
+    canAskAi: Boolean(
+      _cleanText(activeCtx?.ai_task_entity) && _cleanText(activeCtx?.entities?.status),
+    ),
+    scrollLabels: { left: pre.scrollSymLeft, right: pre.scrollSymRight },
+    callbacks: {
+      onSelectZone: (zoneId, symptomId) => patchUi({ zoneId, symptomId }, true),
+      onSelectSymptom: (symptomId) => patchUi({ symptomId }, true),
+      onSearchInput: (diagSearch) => patchUi({ diagSearch }),
+      onClearSearch: () => {
+        patchUi({ diagSearch: "" });
+        args.focusId("in-diag-search");
+      },
+      onSelectSearchMatch: (zoneId, symptomId) => {
+        patchUi({ zoneId, symptomId, diagSearch: "" }, true);
+        const cleanSymptomId = _cleanText(symptomId);
+        args.focusSelectors([
+          ...(cleanSymptomId
+            ? [`.diag-sym-item[data-symptom="${escapeAttrValue(cleanSymptomId)}"]`]
+            : []),
+          ".diag-sym-item.active",
+          "#in-diag-search",
+        ]);
+      },
+      onAskAiAboutSymptom: args.askAiAboutSymptom,
+      onOpenEntity: (entityId) => dispatchMoreInfo(args.eventTarget, entityId),
+      onOpenChapter: args.openHandbookChapter,
+      onScrollSymptoms: (direction) => args.symStrip.scrollBy(direction),
+      onSymptomScroll: () => args.symStrip.updateHints(),
+    },
+  });
+}
 
-  const { ui, hydration, loc, lang, activeCtx, live, patchUi } = args;
-  if (activeTab === "diagnostics") {
-    return args.getTabModule("diagnostics")!.renderDiagnosticsTab({
-      loc,
-      zoneId: ui.zoneId,
-      symptomId: ui.symptomId,
-      search: ui.diagSearch,
-      docsUrl: args.docsUrl,
-      activeCtx,
-      live,
-      canAskAi: Boolean(activeCtx?.ai_task_entity && activeCtx.entities?.status),
-      scrollLabels: { left: pre.scrollSymLeft, right: pre.scrollSymRight },
-      callbacks: {
-        onSelectZone: (zoneId, symptomId) => patchUi({ zoneId, symptomId }, true),
-        onSelectSymptom: (symptomId) => patchUi({ symptomId }, true),
-        onSearchInput: (diagSearch) => patchUi({ diagSearch }),
-        onClearSearch: () => {
-          patchUi({ diagSearch: "" });
-          args.focusId("in-diag-search");
-        },
-        onSelectSearchMatch: (zoneId, symptomId) =>
-          patchUi({ zoneId, symptomId, diagSearch: "" }, true),
-        onAskAiAboutSymptom: args.askAiAboutSymptom,
-        onOpenEntity: (entityId) => dispatchMoreInfo(args.eventTarget, entityId),
-        onOpenChapter: args.openHandbookChapter,
-        onScrollSymptoms: (direction) => args.symStrip.scrollBy(direction),
-        onSymptomScroll: () => args.symStrip.updateHints(),
-      },
-    });
-  }
-  if (activeTab === "ai_check") {
-    const rawSettingsPath = hydration.config.settings_view_path;
-    const settingsViewPath =
-      typeof rawSettingsPath === "string" && rawSettingsPath.trim() ? rawSettingsPath.trim() : null;
-    const isAdmin = hydration.hass?.user?.is_admin !== false;
-    return args.getTabModule("ai_check")!.renderAiCheckTab({
-      loc,
-      activeCtx,
-      live,
-      aiCtrl: args.aiCtrl,
-      activeSymptom: _activeSymptom(loc, ui.zoneId, ui.symptomId),
-      actions: {
-        onRunAiCheck: args.runAiCheck,
-        onFocusId: args.focusId,
-        onFocusSelectors: args.focusSelectors,
-        onOpenJournalView: (path, entryKey) => {
-          requestJournalHandoff({
-            ...(activeCtx?.entry_id ? { entryId: activeCtx.entry_id } : {}),
-            tab: "all",
-            ...(entryKey ? { entryKey } : {}),
-          });
-          navigateToLovelacePath(path);
-        },
-        ...(isAdmin
-          ? settingsViewPath !== null
-            ? {
-                aiSetupCtaKind: "settings" as const,
-                onOpenAiSettings: () => {
-                  requestSettingsHandoff({
-                    ...(activeCtx?.entry_id ? { scopeId: activeCtx.entry_id } : {}),
-                    groupKey: "auxiliary_safety",
-                  });
-                  navigateToLovelacePath(settingsViewPath);
-                },
-              }
-            : {
-                aiSetupCtaKind: "integration" as const,
-                onOpenAiSettings: () => {
-                  navigateToLovelacePath("/config/integrations/integration/kraut_control");
-                },
-              }
-          : {}),
-      },
-    });
-  }
-  if (activeTab === "calculators") {
-    return args.getTabModule("calculators")!.renderCalculatorsTab({
-      loc,
-      calcCtrl: args.calcCtrl,
-      activeCtx,
-      hasLive: _hasReadableLiveValues(hydration, activeCtx),
-      live,
+function _renderAiCheckPanel(
+  mod: FieldGuideTabModuleMap["ai_check"],
+  args: ActiveTabPanelArgs,
+): TemplateResult {
+  const { ui, hydration, loc, activeCtx, live } = args;
+  const settingsViewPath = _resolveSettingsViewPath(hydration.config);
+  const isAdmin = hydration.hass?.user?.is_admin !== false;
+  const entryId = _cleanText(activeCtx?.entry_id);
+  return mod.renderAiCheckTab({
+    loc,
+    activeCtx,
+    live,
+    aiCtrl: args.aiCtrl,
+    activeSymptom: _activeSymptom(loc, ui.zoneId, ui.symptomId),
+    actions: {
+      onRunAiCheck: args.runAiCheck,
       onFocusId: args.focusId,
-    });
-  }
-  if (activeTab === "targets") {
-    const rawConfig: FieldGuideConfig = hydration.config;
-    const syncedEntries = _syncActiveEntriesWithLivePhases(hydration, rawConfig.active_entries);
-    const config: FieldGuideConfig = syncedEntries
-      ? { ...rawConfig, active_entries: syncedEntries }
-      : rawConfig;
-    const effectivePhase = activeCtx?.phase || config.active_phase || null;
-    const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
-    return args.getTabModule("targets")!.renderTargetsTab({
-      loc,
-      lang,
-      config,
-      genetics: ui.genetics,
-      phaseMetric: ui.phaseChartMetric,
-      phases: hydration.phases(),
-      substrates: hydration.substrates(),
-      activeCtx,
-      live,
-      liveEntries: _allLiveEntries(hydration),
-      checklistOpen: ui.checklistOpenOverride ?? defaultChecklistOpen,
-      callbacks: {
-        onSelectPhaseMetric: (phaseChartMetric) => patchUi({ phaseChartMetric }, true),
-        onSelectGenetics: (genetics) => patchUi({ genetics, geneticsManual: true }, true),
-        onOpenEntity: (entityId) => dispatchMoreInfo(args.eventTarget, entityId),
-        onToggleChecklist: (checklistOpenOverride) => patchUi({ checklistOpenOverride }),
+      onFocusSelectors: args.focusSelectors,
+      onOpenJournalView: (path, entryKey) => {
+        const cleanEntryKey = _cleanText(entryKey);
+        requestJournalHandoff({
+          ...(entryId ? { entryId } : {}),
+          tab: "all",
+          ...(cleanEntryKey ? { entryKey: cleanEntryKey } : {}),
+        });
+        navigateToLovelacePath(path);
       },
-    });
-  }
-  if (activeTab === "setup") {
-    const contexts = hydration.tentContexts();
-    const rawSettingsPath = hydration.config.settings_view_path;
-    const settingsViewPath =
-      typeof rawSettingsPath === "string" && rawSettingsPath.trim() ? rawSettingsPath.trim() : null;
-    const canOpenSettingsHub =
-      hydration.hass?.user?.is_admin !== false && settingsViewPath !== null;
-    return args.getTabModule("setup")!.renderSetupTab({
-      loc,
-      lang,
-      reports: hydration.config.setup_advisor || [],
-      activeEntryId: contexts.length >= 2 ? (activeCtx?.entry_id ?? null) : null,
-      activeTentName: contexts.length >= 2 ? (activeCtx?.name ?? null) : null,
-      highlightedRecId: ui.highlightedRecId,
-      settingsFinderOpen: ui.settingsFinderOpen,
-      settingsFinderQuery: ui.settingsFinderQuery,
-      settingsFinderSource: ui.settingsFinderSource,
-      recipesUrl: args.recipesUrl(),
-      docsUrl: args.docsUrl,
-      callbacks: {
-        onScrollToRecommendation: (elementId) => {
-          args.shadowRoot?.getElementById(elementId)?.scrollIntoView?.({
+      ...(isAdmin
+        ? settingsViewPath !== null
+          ? {
+              aiSetupCtaKind: "settings" as const,
+              onOpenAiSettings: () => {
+                requestSettingsHandoff({
+                  ...(entryId ? { scopeId: entryId } : {}),
+                  groupKey: "auxiliary_safety",
+                });
+                navigateToLovelacePath(settingsViewPath);
+              },
+            }
+          : {
+              aiSetupCtaKind: "integration" as const,
+              onOpenAiSettings: () => {
+                navigateToLovelacePath("/config/integrations/integration/kraut_control");
+              },
+            }
+        : {}),
+    },
+  });
+}
+
+function _renderCalculatorsPanel(
+  mod: FieldGuideTabModuleMap["calculators"],
+  args: ActiveTabPanelArgs,
+): TemplateResult {
+  return mod.renderCalculatorsTab({
+    loc: args.loc,
+    calcCtrl: args.calcCtrl,
+    activeCtx: args.activeCtx,
+    hasLive: _hasReadableLiveValues(args.live, args.hydration.config.live_telemetry),
+    live: args.live,
+    onFocusId: args.focusId,
+  });
+}
+
+function _renderTargetsPanel(
+  mod: FieldGuideTabModuleMap["targets"],
+  args: ActiveTabPanelArgs,
+): TemplateResult {
+  const { ui, hydration, loc, lang, activeCtx, live, patchUi } = args;
+  const rawConfig: FieldGuideConfig = hydration.config;
+  const syncedEntries = _syncActiveEntriesWithLivePhases(hydration, rawConfig.active_entries);
+  const config: FieldGuideConfig = syncedEntries
+    ? { ...rawConfig, active_entries: syncedEntries }
+    : rawConfig;
+  const effectivePhase = _cleanText(activeCtx?.phase) || _cleanText(config.active_phase) || null;
+  const defaultChecklistOpen = effectivePhase === "drying" || effectivePhase === "curing";
+  return mod.renderTargetsTab({
+    loc,
+    lang,
+    config,
+    genetics: ui.genetics,
+    phaseMetric: ui.phaseChartMetric,
+    phases: hydration.phases(),
+    substrates: hydration.substrates(),
+    activeCtx,
+    live,
+    liveEntries: _allLiveEntries(hydration),
+    checklistOpen: ui.checklistOpenOverride ?? defaultChecklistOpen,
+    callbacks: {
+      onSelectPhaseMetric: (phaseChartMetric) => patchUi({ phaseChartMetric }, true),
+      onSelectGenetics: (genetics) => patchUi({ genetics, geneticsManual: true }, true),
+      onOpenEntity: (entityId) => dispatchMoreInfo(args.eventTarget, entityId),
+      onToggleChecklist: (checklistOpenOverride) => patchUi({ checklistOpenOverride }),
+    },
+  });
+}
+
+function _renderSetupPanel(
+  mod: FieldGuideTabModuleMap["setup"],
+  args: ActiveTabPanelArgs,
+): TemplateResult {
+  const { ui, hydration, loc, lang, activeCtx, patchUi } = args;
+  const contexts = hydration.tentContexts();
+  const isMultiTent = contexts.length >= 2;
+  const entryId = _cleanText(activeCtx?.entry_id);
+  const statusEntityId = _cleanText(activeCtx?.entities?.status);
+  const tentName = _cleanText(activeCtx?.name);
+  const settingsViewPath = _resolveSettingsViewPath(hydration.config);
+  const canOpenSettingsHub = hydration.hass?.user?.is_admin !== false && settingsViewPath !== null;
+  return mod.renderSetupTab({
+    loc,
+    lang,
+    reports: hydration.config.setup_advisor || [],
+    activeEntryId: isMultiTent ? entryId || null : null,
+    activeStatusEntityId: isMultiTent ? statusEntityId || null : null,
+    activeTentName: isMultiTent ? tentName || null : null,
+    highlightedRecId: ui.highlightedRecId,
+    settingsFinderOpen: ui.settingsFinderOpen,
+    settingsFinderQuery: ui.settingsFinderQuery,
+    settingsFinderSource: ui.settingsFinderSource,
+    recipesUrl: args.recipesUrl(),
+    docsUrl: args.docsUrl,
+    callbacks: {
+      onScrollToRecommendation: (elementId) => {
+        const cleanId = _cleanText(elementId);
+        if (!cleanId) return;
+        const target = args.shadowRoot?.getElementById(cleanId) ?? null;
+        if (target) {
+          target.scrollIntoView?.({
             behavior: prefersReducedMotion() ? "auto" : "smooth",
             block: "center",
           });
-          args.highlightRecommendation(elementId);
-        },
-        onToggleSettingsFinder: (settingsFinderOpen) => patchUi({ settingsFinderOpen }),
-        onSettingsQueryInput: (settingsFinderQuery) => patchUi({ settingsFinderQuery }),
-        onClearSettingsQuery: () => {
-          patchUi({ settingsFinderQuery: "" });
-          args.focusId("in-where-search");
-        },
-        onSelectSettingsSource: (settingsFinderSource) => patchUi({ settingsFinderSource }),
-        onOpenSettingsHub: canOpenSettingsHub
-          ? () => {
-              const query = ui.settingsFinderQuery.trim();
-              requestSettingsHandoff({
-                ...(activeCtx?.entry_id ? { scopeId: activeCtx.entry_id } : {}),
-                ...(query ? { query } : {}),
-              });
-              navigateToLovelacePath(settingsViewPath);
-            }
-          : undefined,
-        onOpenChapter: args.openHandbookChapter,
+          _focusScrolledTarget(target);
+        }
+        args.highlightRecommendation(cleanId);
       },
-    });
-  }
-  return args.getTabModule("chapters")!.renderChaptersTab({
+      onToggleSettingsFinder: (settingsFinderOpen) => patchUi({ settingsFinderOpen }),
+      onSettingsQueryInput: (settingsFinderQuery) => patchUi({ settingsFinderQuery }),
+      onClearSettingsQuery: () => {
+        patchUi({ settingsFinderQuery: "" });
+        args.focusId("in-where-search");
+      },
+      onSelectSettingsSource: (settingsFinderSource) => patchUi({ settingsFinderSource }),
+      onOpenSettingsHub: canOpenSettingsHub
+        ? () => {
+            const query = ui.settingsFinderQuery.trim();
+            requestSettingsHandoff({
+              ...(entryId ? { scopeId: entryId } : {}),
+              ...(query ? { query } : {}),
+            });
+            navigateToLovelacePath(settingsViewPath);
+          }
+        : undefined,
+      onOpenChapter: args.openHandbookChapter,
+    },
+  });
+}
+
+function _renderChaptersPanel(
+  mod: FieldGuideTabModuleMap["chapters"],
+  args: ActiveTabPanelArgs,
+): TemplateResult {
+  const { ui, loc, pre, patchUi } = args;
+  return mod.renderChaptersTab({
     loc,
     handbookMode: ui.handbookMode,
     search: ui.search,
@@ -693,4 +920,46 @@ export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult |
       onCategoryScroll: () => args.catStrip.updateHints(),
     },
   });
+}
+
+export function renderActiveTabPanel(args: ActiveTabPanelArgs): TemplateResult | typeof nothing {
+  const { activeTab, pre } = args;
+  const cleanTabError = _cleanText(args.tabError);
+  if (cleanTabError) {
+    return _renderRetryAlert(
+      `${pre.tabLoadError}: ${cleanTabError}`,
+      pre.retry,
+      args.onRetry,
+      "fg-tab-error",
+    );
+  }
+
+  switch (activeTab) {
+    case "diagnostics": {
+      const mod = args.getTabModule("diagnostics");
+      return mod ? _renderDiagnosticsPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    case "ai_check": {
+      const mod = args.getTabModule("ai_check");
+      return mod ? _renderAiCheckPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    case "calculators": {
+      const mod = args.getTabModule("calculators");
+      return mod ? _renderCalculatorsPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    case "targets": {
+      const mod = args.getTabModule("targets");
+      return mod ? _renderTargetsPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    case "setup": {
+      const mod = args.getTabModule("setup");
+      return mod ? _renderSetupPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    case "chapters": {
+      const mod = args.getTabModule("chapters");
+      return mod ? _renderChaptersPanel(mod, args) : _renderTabLoadingSkeleton(pre);
+    }
+    default:
+      return nothing;
+  }
 }

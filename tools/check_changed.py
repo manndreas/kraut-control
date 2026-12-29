@@ -5,22 +5,36 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Final, TypedDict
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 
-_GLOBAL_RE = re.compile(
-    r"^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|package\.json|package-lock\.json|Makefile|tools/check_changed\.py)$"
+_GLOBAL_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:"
+    r"\.github/workflows/ci\.yml"
+    r"|\.github/actions/.*"
+    r"|pyproject\.toml"
+    r"|uv\.lock"
+    r"|package\.json"
+    r"|package-lock\.json"
+    r"|Makefile"
+    r"|tools/check_changed\.py"
+    r")$"
 )
-_HA_META_RE = re.compile(r"^(custom_components/|blueprints/|hacs\.json$|README\.md$)")
-_PYTHON_RE = re.compile(
-    r"^(custom_components/|tests/|tools/|blueprints/|\.github/.*\.ya?ml$|hacs\.json$|CHANGELOG\.md$|docs/schemas/)"
+_HA_META_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(custom_components/|blueprints/|hacs\.json$|README\.md$)"
 )
-_DOCS_ONLY_PY_RE = re.compile(r"^(README\.md$|docs/)")
-_FRONTEND_RE = re.compile(
+_PYTHON_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(custom_components/|tests/|tools/|blueprints/|\.github/.*\.ya?ml$|"
+    r"hacs\.json$|CHANGELOG\.md$|docs/schemas/|docs/dev/ADRS\.md$)"
+)
+_DOCS_ONLY_PY_RE: Final[re.Pattern[str]] = re.compile(r"^([^/]+\.md$|docs/)")
+_FRONTEND_RE: Final[re.Pattern[str]] = re.compile(
     r"^(frontend/|vitest\.(?:browser\.)?config\.ts$|biome\.json$|tsconfig\.json$|"
     r"custom_components/kraut_control/frontend/|"
     r"custom_components/kraut_control/manifest\.json$|"
@@ -32,14 +46,15 @@ _FRONTEND_RE = re.compile(
     r"tools/sync_translations\.py$|tools/generate_guide_svgs\.mjs$|"
     r"docs/schemas/|docs/images/guide/|docs/images/how-it-works-.*\.svg$)"
 )
-_BROWSER_RE = re.compile(
-    r"^(frontend/src/|frontend/tests/browser/|frontend/tests/fixtures/|vitest\.browser\.config\.ts$|"
+_BROWSER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(frontend/src/|frontend/tests/browser/|frontend/tests/fixtures/|"
+    r"vitest\.browser\.config\.ts$|tsconfig\.json$|"
     r"custom_components/kraut_control/frontend/schemas/|"
     r"custom_components/kraut_control/locale/|"
     r"custom_components/kraut_control/strings\.json$)"
 )
-_DOCS_RE = re.compile(r"(\.md$|^\.markdownlint-cli2\.jsonc$)")
-_SCREENSHOT_UI_RE = re.compile(
+_DOCS_RE: Final[re.Pattern[str]] = re.compile(r"(\.md$|^\.markdownlint-cli2\.jsonc$)")
+_SCREENSHOT_UI_RE: Final[re.Pattern[str]] = re.compile(
     r"^(frontend/src/|"
     r"custom_components/kraut_control/frontend/dashboard/|"
     r"custom_components/kraut_control/frontend/widgets/|"
@@ -48,35 +63,157 @@ _SCREENSHOT_UI_RE = re.compile(
     r"custom_components/kraut_control/locale/|"
     r"custom_components/kraut_control/strings\.json$)"
 )
-_SCREENSHOT_DOCS_RE = re.compile(r"^docs/images/screenshots/")
-_WORKFLOW_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"#\s]+)['\"]?")
-_PINNED_ACTION_RE = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+_SCREENSHOT_DOCS_RE: Final[re.Pattern[str]] = re.compile(r"^docs/images/screenshots/")
+_WORKFLOW_USES_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"#\s]+)['\"]?"
+)
+_PINNED_ACTION_RE: Final[re.Pattern[str]] = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+_BACKTICK_RUN_RE: Final[re.Pattern[str]] = re.compile(r"`+")
+_YAML_SUFFIXES: Final[frozenset[str]] = frozenset({".yml", ".yaml"})
+_DOCS_ONLY_PYTEST_TARGETS: Final[tuple[str, ...]] = (
+    "tests/components/kraut_control/test_field_guide.py",
+    "tests/components/kraut_control/test_strings.py",
+)
+_O_NOFOLLOW: Final[int] = int(getattr(os, "O_NOFOLLOW", 0))
+_O_BINARY: Final[int] = int(getattr(os, "O_BINARY", 0))
 
 
-def _git_lines(*args: str, repo_root: Path = REPO_ROOT) -> list[str]:
-    proc = subprocess.run(
-        ["git", *args],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+class ChangeFlags(TypedDict):
+    """CI job trigger flags produced by path classification."""
+
+    ha_meta: bool
+    python: bool
+    docs_only_py: bool
+    frontend: bool
+    frontend_browser: bool
+    docs: bool
+
+
+class GitCommandError(RuntimeError):
+    """Raised when a required git subprocess cannot execute or exits non-zero."""
+
+
+class _CliArgs(argparse.Namespace):
+    """Typed argparse namespace for ``tools.check_changed``."""
+
+    base: str = "main"
+    quiet: bool = False
+    browser: bool = False
+    hygiene: bool = False
+    github_output: bool = False
+
+
+def _resolve_repo_root(repo_root: Path | None) -> Path:
+    return REPO_ROOT if repo_root is None else repo_root
+
+
+def _is_regular_file(path: Path) -> bool:
+    """Return True when ``path`` exists as a regular file without following symlinks."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _is_regular_dir(path: Path) -> bool:
+    """Return True when ``path`` exists as a real directory without following symlinks."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _has_regular_repo_file(repo_root: Path, parts: Sequence[str]) -> bool:
+    """Return True when every intermediate segment is a real dir and leaf is a regular file."""
+    current = repo_root
+    for segment in parts[:-1]:
+        current = current / segment
+        if not _is_regular_dir(current):
+            return False
+    return _is_regular_file(current / parts[-1])
+
+
+def _starts_with_shebang(path: Path) -> bool:
+    """Read at most 2 bytes without following symlinks and report whether ``path`` starts with ``#!``."""
+    flags = os.O_RDONLY | _O_NOFOLLOW | _O_BINARY
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read(2) == b"#!"
+
+
+def _validate_git_ref(ref: str, *, label: str) -> str:
+    """Reject empty, control-char, or option-like git ref arguments."""
+    if not ref or ref.startswith("-") or "\0" in ref or "\n" in ref or "\r" in ref:
+        raise ValueError(f"Invalid git {label}: {ref!r}")
+    return ref
+
+
+def _run_git(*args: str, repo_root: Path | None = None) -> str:
+    """Run git with unquoted paths enabled and return stdout, failing closed on errors."""
+    root = _resolve_repo_root(repo_root)
+    # Disable core.quotepath so non-ASCII paths never get C-escaped regardless of git config.
+    cmd = ["git", "-c", "core.quotepath=false", *args]
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+            check=False,
+        )
+    except OSError as exc:
+        raise GitCommandError(f"Failed to execute `git {' '.join(args)}`: {exc}") from exc
     if proc.returncode != 0:
+        detail = proc.stderr.strip()
+        suffix = f": {detail}" if detail else ""
+        raise GitCommandError(
+            f"`git {' '.join(args)}` failed with exit code {proc.returncode}{suffix}"
+        )
+    return proc.stdout
+
+
+def _git_nul_paths(*args: str, repo_root: Path | None = None) -> list[str]:
+    """Run a NUL-delimited (``-z``) git command and return non-empty entries verbatim."""
+    stdout = _run_git(*args, repo_root=repo_root)
+    return [entry for entry in stdout.split("\0") if entry]
+
+
+def _iter_action_yaml_files(repo_root: Path) -> list[Path]:
+    """Return sorted regular YAML files under ``.github/workflows`` and ``.github/actions``."""
+    github_dir = repo_root / ".github"
+    if not _is_regular_dir(github_dir):
         return []
-    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+    files: list[Path] = []
+    workflows_dir = github_dir / "workflows"
+    if _is_regular_dir(workflows_dir):
+        for child in sorted(workflows_dir.iterdir()):
+            if _is_regular_file(child) and child.suffix.lower() in _YAML_SUFFIXES:
+                files.append(child)
+
+    actions_dir = github_dir / "actions"
+    if _is_regular_dir(actions_dir):
+        for dirpath, dirnames, filenames in os.walk(actions_dir, followlinks=False):
+            current = Path(dirpath)
+            dirnames[:] = sorted(d for d in dirnames if _is_regular_dir(current / d))
+            for name in sorted(filenames):
+                candidate = current / name
+                if _is_regular_file(candidate) and candidate.suffix.lower() in _YAML_SUFFIXES:
+                    files.append(candidate)
+    return files
 
 
 def _check_unpinned_actions(repo_root: Path) -> list[str]:
-    """Return workflow action references that are not pinned to a 40-char commit SHA."""
-    workflows_dir = repo_root / ".github" / "workflows"
+    """Return workflow or composite-action references not pinned to a 40-char commit SHA."""
     unpinned: list[str] = []
-    if not workflows_dir.is_dir():
-        return unpinned
-    for wf in sorted(
-        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"}
-    ):
-        rel = wf.relative_to(repo_root).as_posix()
-        for lineno, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+    for yaml_file in _iter_action_yaml_files(repo_root):
+        rel = yaml_file.relative_to(repo_root).as_posix()
+        for lineno, line in enumerate(yaml_file.read_text(encoding="utf-8").splitlines(), start=1):
             match = _WORKFLOW_USES_RE.match(line)
             if not match:
                 continue
@@ -88,67 +225,119 @@ def _check_unpinned_actions(repo_root: Path) -> list[str]:
     return unpinned
 
 
-def check_hygiene(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Verify repository hygiene invariants (CodeQL, workflow SHA pins, tracked exec bits)."""
+def _check_tracked_exec_bits(repo_root: Path) -> list[str]:
+    """Verify tracked ``100755`` files are regular scripts starting with a ``#!`` shebang."""
+    try:
+        entries = _git_nul_paths("ls-files", "-z", "-s", repo_root=repo_root)
+    except GitCommandError as exc:
+        return [str(exc)]
+
     errors: list[str] = []
-    if not (repo_root / ".github" / "workflows" / "codeql.yml").is_file():
-        errors.append("CodeQL workflow is missing (.github/workflows/codeql.yml)")
-
-    unpinned = _check_unpinned_actions(repo_root)
-    if unpinned:
-        errors.append(f"Unpinned GitHub Actions (pin to a 40-char commit SHA): {unpinned[:10]}")
-
-    proc = subprocess.run(
-        ["git", "ls-files", "-s"],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        errors.append(f"git ls-files -s failed with exit code {proc.returncode}")
-        return errors
-
     bad_exec: list[str] = []
-    for line in proc.stdout.splitlines():
-        mode, _oid, rest = line.split(" ", 2)
-        _stage, rel_path = rest.split("\t", 1)
-        if mode == "100755":
-            full_path = repo_root / rel_path
-            if full_path.is_file() and not full_path.read_bytes().startswith(b"#!"):
-                bad_exec.append(rel_path)
+    for entry in entries:
+        meta, sep, rel_path = entry.partition("\t")
+        if not sep:
+            errors.append(f"Unexpected `git ls-files -z -s` record: {entry!r}")
+            continue
+        mode = meta.split(" ", 1)[0]
+        if mode != "100755":
+            continue
+        rel = Path(rel_path)
+        if not rel.parts or rel.is_absolute() or ".." in rel.parts:
+            bad_exec.append(rel_path)
+            continue
+        if _has_regular_repo_file(repo_root, rel.parts) and not _starts_with_shebang(
+            repo_root / rel
+        ):
+            bad_exec.append(rel_path)
     if bad_exec:
         errors.append(f"Unexpected executable bit on tracked files: {bad_exec[:10]}")
     return errors
 
 
-def collect_changed_files(base: str, *, repo_root: Path = REPO_ROOT) -> list[str]:
+def check_hygiene(repo_root: Path | None = None) -> list[str]:
+    """Verify repository hygiene invariants (CodeQL, action SHA pins, tracked exec bits)."""
+    root = _resolve_repo_root(repo_root)
+    errors: list[str] = []
+    if not _has_regular_repo_file(root, (".github", "workflows", "codeql.yml")):
+        errors.append("CodeQL workflow is missing (.github/workflows/codeql.yml)")
+
+    unpinned = _check_unpinned_actions(root)
+    if unpinned:
+        errors.append(f"Unpinned GitHub Actions (pin to a 40-char commit SHA): {unpinned[:10]}")
+
+    errors.extend(_check_tracked_exec_bits(root))
+    return errors
+
+
+def collect_changed_files(base: str, *, repo_root: Path | None = None) -> list[str]:
     """Return sorted unique changed paths across branch commits and working tree."""
+    _validate_git_ref(base, label="base ref")
+    root = _resolve_repo_root(repo_root)
+    merge_base_lines = [
+        line.strip()
+        for line in _run_git("merge-base", "--", "HEAD", base, repo_root=root).splitlines()
+        if line.strip()
+    ]
+    if not merge_base_lines:
+        raise GitCommandError(f"`git merge-base -- HEAD {base}` returned empty output")
+    merge_base = _validate_git_ref(merge_base_lines[0], label="merge-base")
+
     files: set[str] = set()
-    merge_base = _git_lines("merge-base", "HEAD", base, repo_root=repo_root)
-    if merge_base:
-        files.update(
-            _git_lines("diff", "--name-only", f"{merge_base[0]}...HEAD", repo_root=repo_root)
+    # Use --no-renames so moves out of a watched tree still trigger that tree's checks.
+    files.update(
+        _git_nul_paths(
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--end-of-options",
+            f"{merge_base}..HEAD",
+            "--",
+            repo_root=root,
         )
-    files.update(_git_lines("diff", "--name-only", "HEAD", repo_root=repo_root))
-    files.update(_git_lines("ls-files", "--others", "--exclude-standard", repo_root=repo_root))
+    )
+    files.update(
+        _git_nul_paths(
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "HEAD",
+            "--",
+            repo_root=root,
+        )
+    )
+    files.update(_git_nul_paths("ls-files", "-z", "--others", "--exclude-standard", repo_root=root))
     return sorted(files)
 
 
 def collect_pr_changed_files(
-    base_sha: str, head_sha: str, *, repo_root: Path = REPO_ROOT
+    base_sha: str, head_sha: str, *, repo_root: Path | None = None
 ) -> list[str]:
     """Return sorted unique paths changed between ``base_sha`` and ``head_sha``."""
     if not base_sha or not head_sha:
         return []
+    _validate_git_ref(base_sha, label="base_sha")
+    _validate_git_ref(head_sha, label="head_sha")
+    root = _resolve_repo_root(repo_root)
     return sorted(
-        set(_git_lines("diff", "--name-only", f"{base_sha}...{head_sha}", repo_root=repo_root))
+        set(
+            _git_nul_paths(
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                "--end-of-options",
+                f"{base_sha}...{head_sha}",
+                "--",
+                repo_root=root,
+            )
+        )
     )
 
 
-def classify_changes(
-    changed: Sequence[str], *, event_name: str = "pull_request"
-) -> dict[str, bool]:
+def classify_changes(changed: Sequence[str], *, event_name: str = "pull_request") -> ChangeFlags:
     """Classify changed paths into CI job trigger booleans."""
     if event_name != "pull_request" or not changed or any(_GLOBAL_RE.search(p) for p in changed):
         return {
@@ -180,7 +369,7 @@ def find_stale_screenshot_triggers(changed: Sequence[str]) -> list[str]:
 
 
 def select_targets(
-    changed: list[str], *, include_browser: bool, quiet: bool
+    changed: Sequence[str], *, include_browser: bool, quiet: bool
 ) -> tuple[list[str], bool]:
     """Map changed file paths to ``(make_targets, run_docs_only_pytest)``."""
     if not changed:
@@ -205,6 +394,39 @@ def select_targets(
     return targets, flags["docs_only_py"]
 
 
+def _append_text(path: Path, content: str) -> None:
+    """Append UTF-8 text to ``path`` without following symlinks, preserving line boundaries."""
+    if path.is_symlink():
+        raise OSError(f"Refusing to write through symlink: {path}")
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | _O_NOFOLLOW | _O_BINARY
+    fd = os.open(path, flags, 0o666)
+    payload = content.encode("utf-8", errors="replace")
+    with os.fdopen(fd, "r+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell() > 0:
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                payload = b"\n" + payload
+        fh.write(payload)
+
+
+def _format_stale_screenshot_summary(ui_changed: Sequence[str]) -> str:
+    """Build a fenced Markdown details block safe against backticks or newlines in paths."""
+    safe_paths = [p.replace("\r", "\\r").replace("\n", "\\n") for p in ui_changed]
+    rendered = "\n".join(safe_paths)
+    max_ticks = max((len(m.group(0)) for m in _BACKTICK_RUN_RE.finditer(rendered)), default=0)
+    fence = "`" * max(3, max_ticks + 1)
+    return (
+        "### Screenshots May Be Stale (Non-Blocking Hint)\n\n"
+        "This PR modifies frontend, dashboard, or locale files without touching "
+        "`docs/images/screenshots/`.\n"
+        "If the visible UI changed noticeably, refresh the light/dark screenshots "
+        "with `make screenshots`.\n\n"
+        "<details><summary>Changed UI / locale files</summary>\n\n"
+        f"{fence}text\n{rendered}\n{fence}\n</details>\n"
+    )
+
+
 def emit_github_outputs(
     *,
     event_name: str,
@@ -212,8 +434,8 @@ def emit_github_outputs(
     head_sha: str,
     github_output: Path | None,
     step_summary: Path | None,
-    repo_root: Path = REPO_ROOT,
-) -> dict[str, bool]:
+    repo_root: Path | None = None,
+) -> ChangeFlags:
     """Compute CI path flags + non-blocking screenshot staleness hint for GitHub Actions."""
     changed = (
         collect_pr_changed_files(base_sha, head_sha, repo_root=repo_root)
@@ -225,8 +447,7 @@ def emit_github_outputs(
     for line in lines:
         print(line)
     if github_output is not None:
-        with github_output.open("a", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
+        _append_text(github_output, "\n".join(lines) + "\n")
 
     if event_name == "pull_request":
         ui_changed = find_stale_screenshot_triggers(changed)
@@ -236,43 +457,49 @@ def emit_github_outputs(
                 "changed without updating docs/images/screenshots/. Run `make screenshots` "
                 "if visible UI changed."
             )
-            summary = (
-                "### Screenshots May Be Stale (Non-Blocking Hint)\n\n"
-                "This PR modifies frontend, dashboard, or locale files without touching "
-                "`docs/images/screenshots/`.\n"
-                "If the visible UI changed noticeably, refresh the light/dark screenshots "
-                "with `make screenshots`.\n\n"
-                "<details><summary>Changed UI / locale files</summary>\n\n"
-                "```text\n" + "\n".join(ui_changed) + "\n```\n</details>\n"
-            )
+            summary = _format_stale_screenshot_summary(ui_changed)
         else:
             summary = "Screenshot staleness check: no unreflected UI/locale changes detected.\n"
         if step_summary is not None:
-            with step_summary.open("a", encoding="utf-8") as fh:
-                fh.write(summary)
+            _append_text(step_summary, summary)
 
     return flags
 
 
-def main(argv: list[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="main", help="Base ref to diff against (default: main)")
     parser.add_argument("--quiet", action="store_true", help="Enable compact AI-friendly output")
     parser.add_argument("--browser", action="store_true", help="Include Chromium browser tests")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--hygiene",
         action="store_true",
         help=(
-            "Run repository hygiene checks (CodeQL workflow, workflow SHA pins, "
+            "Run repository hygiene checks (CodeQL workflow, workflow/action SHA pins, "
             "and tracked executable bits)."
         ),
     )
-    parser.add_argument(
+    mode.add_argument(
         "--github-output",
         action="store_true",
         help="Emit CI path-filter outputs to GITHUB_OUTPUT and screenshot-staleness summary.",
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _run_tool(cmd: Sequence[str], *, cwd: Path, env: dict[str, str]) -> int:
+    """Execute a local check command and return its exit code (1 on OS launch failure)."""
+    try:
+        proc = subprocess.run(list(cmd), cwd=cwd, env=env, check=False)
+    except OSError as exc:
+        print(f"ERROR: Failed to execute `{cmd[0]}`: {exc}", file=sys.stderr)
+        return 1
+    return proc.returncode
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv, namespace=_CliArgs())
 
     if args.hygiene:
         errors = check_hygiene()
@@ -285,19 +512,28 @@ def main(argv: list[str] | None = None) -> int:
     if args.github_output:
         out_env = os.environ.get("GITHUB_OUTPUT", "").strip()
         sum_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
-        emit_github_outputs(
-            event_name=os.environ.get("EVENT_NAME", ""),
-            base_sha=os.environ.get("BASE_SHA", ""),
-            head_sha=os.environ.get("HEAD_SHA", ""),
-            github_output=Path(out_env) if out_env else None,
-            step_summary=Path(sum_env) if sum_env else None,
-        )
+        try:
+            emit_github_outputs(
+                event_name=os.environ.get("EVENT_NAME", ""),
+                base_sha=os.environ.get("BASE_SHA", ""),
+                head_sha=os.environ.get("HEAD_SHA", ""),
+                github_output=Path(out_env) if out_env else None,
+                step_summary=Path(sum_env) if sum_env else None,
+            )
+        except (GitCommandError, ValueError, OSError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     quiet = args.quiet or os.environ.get("QUIET") == "1"
-    changed = collect_changed_files(args.base)
+    try:
+        changed = collect_changed_files(args.base)
+    except (GitCommandError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
     targets, docs_only_py = select_targets(changed, include_browser=args.browser, quiet=quiet)
-    if not targets and not docs_only_py:
+    if not targets:
         print(f"No changed files relative to {args.base}; nothing to check.")
         return 0
 
@@ -305,11 +541,10 @@ def main(argv: list[str] | None = None) -> int:
     if quiet:
         env["QUIET"] = "1"
 
-    if targets:
-        print(f"Changed files ({len(changed)}): running make {' '.join(targets)}")
-        proc = subprocess.run(["make", *targets], cwd=REPO_ROOT, env=env, check=False)
-        if proc.returncode != 0:
-            return proc.returncode
+    print(f"Changed files ({len(changed)}): running make {' '.join(targets)}")
+    rc = _run_tool(["make", *targets], cwd=REPO_ROOT, env=env)
+    if rc != 0:
+        return rc
 
     if docs_only_py:
         pytest_bin = REPO_ROOT / ".venv" / "bin" / "pytest"
@@ -318,15 +553,13 @@ def main(argv: list[str] | None = None) -> int:
             "-q" if quiet else "-v",
             "--no-header",
             "--tb=short",
-            "tests/components/kraut_control/test_field_guide.py",
-            "tests/components/kraut_control/test_strings.py",
+            *_DOCS_ONLY_PYTEST_TARGETS,
         ]
         print("Running docs/terminology pytest subset for docs-only changes...")
-        proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False)
-        return proc.returncode
+        return _run_tool(cmd, cwd=REPO_ROOT, env=env)
 
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())

@@ -1,14 +1,57 @@
 import assert from "node:assert/strict";
-import { test, vi } from "vitest";
+import { afterEach, test, vi } from "vitest";
 
 import {
   KrautControlPhaseTipCard,
   type PhaseTipCardConfig,
 } from "../src/cards/phase_tip/phase-tip-card.ts";
 import { PHASE_TIP_STYLES } from "../src/cards/phase_tip/styles.ts";
-import { consumeFieldGuideDeepLink } from "../src/shared/nav_handoff.ts";
+import { consumeFieldGuideDeepLink, readLastActiveGrowbox } from "../src/shared/nav_handoff.ts";
 import type { HomeAssistant, PhaseTipPayload } from "../src/types.ts";
-import { createMockHass, mountCard, settle } from "./dom_helper.ts";
+import { cleanupDom, createMockHass, mountCard, settle } from "./dom_helper.ts";
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolveFn: ((value: T) => void) | undefined;
+  let rejectFn: ((reason?: unknown) => void) | undefined;
+  const promise = new Promise<T>((resolve, reject) => {
+    resolveFn = resolve;
+    rejectFn = reject;
+  });
+  return {
+    promise,
+    resolve: (value: T) => resolveFn?.(value),
+    reject: (reason?: unknown) => rejectFn?.(reason),
+  };
+}
+
+function getShadowRoot(card: KrautControlPhaseTipCard): ShadowRoot {
+  const root = card.shadowRoot;
+  assert.ok(root, "expected card shadowRoot to be attached");
+  return root;
+}
+
+function queryRequired<T extends Element>(root: ParentNode, selector: string): T {
+  const el = root.querySelector<T>(selector);
+  assert.ok(el, `expected element matching "${selector}"`);
+  return el;
+}
+
+function queryTrimmedText(root: ParentNode, selector: string): string {
+  return queryRequired(root, selector).textContent?.trim() ?? "";
+}
+
+afterEach(() => {
+  cleanupDom();
+  vi.restoreAllMocks();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
 
 test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, and refreshes live on growth_phase changes", async () => {
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -25,6 +68,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
       const first: PhaseTipPayload = {
         found: true,
         language: "en",
+        entry_id: "entry-flower-1",
         growbox: "Flower Tent",
         phase: "early_veg",
         phase_entity_id: "select.flower_tent_growth_phase",
@@ -70,6 +114,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
     const second: PhaseTipPayload = {
       found: true,
       language: "en",
+      entry_id: "entry-flower-1",
       growbox: "Flower Tent",
       phase: "early_flower",
       phase_entity_id: "select.flower_tent_growth_phase",
@@ -101,53 +146,100 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   card.hass = baseHass;
   await settle(card);
 
-  const root = card.shadowRoot!;
+  const root = getShadowRoot(card);
   assert.equal(wsCalls.length, 1);
-  assert.equal(wsCalls[0].type, "kraut_control/phase_tip");
-  assert.equal(wsCalls[0].growbox, "Flower Tent");
-
-  // Phase title deduplicated from custom_recipe_name badge
-  assert.equal(root.querySelector(".pt-phase-title")?.textContent?.trim(), "Early Veg");
-  assert.ok(root.querySelector(".pt-recipe-badge")?.textContent?.includes("Custom Vegi"));
-  assert.equal(root.querySelectorAll(".pt-target-tile").length, 4);
-  assert.ok(root.textContent?.includes("Customized vs. recommendation"));
-  assert.ok(root.textContent?.includes("Coco"));
-  assert.equal(root.querySelector(".pt-sub-vwc")?.textContent?.trim(), "VWC 50–68%");
-
-  // Inline Markdown is rendered as HTML elements with zero raw markdown delimiters & zero XSS
-  assert.ok(!root.textContent?.includes("**When to advance:**"));
-  assert.ok(!root.textContent?.includes("`0.80–1.00 kPa`"));
-  assert.equal(root.querySelector("img"), null, "raw HTML must stay escaped literal text");
-  assert.ok(root.querySelector(".pt-tip-body strong")?.textContent === "leaf VPD");
-  assert.ok(root.querySelector(".pt-tip-body code.pt-code")?.textContent === "0.80–1.00 kPa");
-  assert.ok(root.querySelector(".pt-advance em")?.textContent === "Late Veg");
-  assert.ok(root.querySelector(".pt-sub-tip code.pt-code")?.textContent === "pH 5.6–6.2");
-
-  // Clickable Phase button dispatches HA hass-more-info for phase_entity_id and carries accessible Label-in-Name
-  const moreInfoEvents: string[] = [];
-  card.addEventListener("hass-more-info", (ev) => {
-    moreInfoEvents.push((ev as CustomEvent<{ entityId: string }>).detail.entityId);
+  assert.deepEqual(wsCalls[0], {
+    type: "kraut_control/phase_tip",
+    language: "en",
+    growbox: "Flower Tent",
   });
-  const phaseBtn = root.querySelector<HTMLButtonElement>(".pt-phase-btn");
-  assert.ok(phaseBtn);
-  assert.equal(phaseBtn.getAttribute("aria-label"), "Early Veg — Change growth phase");
-  phaseBtn.click();
-  assert.deepEqual(moreInfoEvents, ["select.flower_tent_growth_phase"]);
+  assert.deepEqual(readLastActiveGrowbox(), {
+    entryId: "entry-flower-1",
+    growbox: "Flower Tent",
+  });
 
-  // Targets grid exposes list semantics with backend targets_label, deviations use role="note",
-  // and chapter link routes to the in-app Handbook when field_guide_path is active.
-  const targetsGrid = root.querySelector(".pt-targets-grid");
-  assert.equal(targetsGrid?.getAttribute("role"), "list");
-  assert.equal(targetsGrid?.getAttribute("aria-label"), "Targets");
-  assert.equal(root.querySelectorAll('.pt-target-tile[role="listitem"]').length, 4);
-  const deviationsEl = root.querySelector(".pt-deviations");
-  assert.equal(deviationsEl?.getAttribute("role"), "note");
-  assert.equal(deviationsEl?.getAttribute("aria-label"), "Customized vs. recommendation");
-  const chapterBtn = root.querySelector<HTMLButtonElement>(
+  // Header chrome and deduplicated phase title + custom_recipe_name badge
+  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase Tip");
+  assert.equal(queryTrimmedText(root, ".kc-badge"), "Flower Tent");
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early Veg");
+  const phaseIcon = queryRequired(root, ".pt-phase-icon");
+  assert.equal(phaseIcon.getAttribute("icon"), "mdi:leaf");
+  assert.ok(phaseIcon.classList.contains("is-veg"));
+  assert.equal(queryTrimmedText(root, ".pt-recipe-badge span"), "Custom Vegi");
+
+  // Targets grid exposes list semantics, metric icons, values, and details
+  const targetsGrid = queryRequired(root, ".pt-targets-grid");
+  assert.equal(targetsGrid.getAttribute("role"), "list");
+  assert.equal(targetsGrid.getAttribute("aria-label"), "Targets");
+  const targetTiles = root.querySelectorAll('.pt-target-tile[role="listitem"]');
+  assert.equal(targetTiles.length, 4);
+  assert.equal(queryRequired(targetTiles[0], "ha-icon").getAttribute("icon"), "mdi:thermometer");
+  assert.equal(queryTrimmedText(targetTiles[0], ".pt-target-val"), "24.5–25.5 °C");
+  assert.equal(queryTrimmedText(targetTiles[0], ".pt-target-detail"), "Night 20–21 °C");
+  assert.equal(queryRequired(targetTiles[1], "ha-icon").getAttribute("icon"), "mdi:water-percent");
+  assert.equal(queryRequired(targetTiles[2], "ha-icon").getAttribute("icon"), "mdi:gauge");
+  assert.equal(targetTiles[2].querySelector(".pt-target-detail"), null);
+  assert.equal(
+    queryRequired(targetTiles[3], "ha-icon").getAttribute("icon"),
+    "mdi:white-balance-sunny",
+  );
+
+  // Deviations block uses role="note" and structured configured/recommended/source columns
+  const deviationsEl = queryRequired(root, ".pt-deviations");
+  assert.equal(deviationsEl.getAttribute("role"), "note");
+  assert.equal(deviationsEl.getAttribute("aria-label"), "Customized vs. recommendation");
+  assert.equal(
+    queryTrimmedText(deviationsEl, ".pt-dev-header span"),
+    "Customized vs. recommendation",
+  );
+  assert.equal(queryTrimmedText(deviationsEl, ".pt-dev-label"), "Day temp");
+  assert.equal(queryTrimmedText(deviationsEl, ".pt-dev-val"), "26.0–27.0 °C");
+  assert.equal(queryTrimmedText(deviationsEl, ".pt-dev-meta"), "rec. 24.5–25.5 °C · Offset");
+
+  // Substrate guidance formats EN VWC percentage without NBSP and renders inline code
+  assert.equal(queryTrimmedText(root, ".pt-sub-name"), "Coco");
+  assert.equal(queryTrimmedText(root, ".pt-sub-vwc"), "VWC 50–68%");
+  assert.equal(queryTrimmedText(root, ".pt-sub-tip code.pt-code"), "pH 5.6–6.2");
+
+  // Inline Markdown renders as safe elements with escaped literal HTML and separated advance tip
+  const tipsList = queryRequired(root, 'ul.pt-tips-list[role="list"]');
+  assert.equal(tipsList.querySelectorAll("li.pt-tip-item").length, 1);
+  const tipBody = queryRequired(tipsList, ".pt-tip-body");
+  assert.equal(root.querySelector("img"), null, "raw HTML must stay escaped literal text");
+  assert.ok(tipBody.textContent?.includes("<img src=x onerror=alert(1)>"));
+  assert.ok(!tipBody.textContent?.includes("`0.80–1.00 kPa`"));
+  assert.equal(queryTrimmedText(tipBody, "strong"), "leaf VPD");
+  assert.equal(queryTrimmedText(tipBody, "code.pt-code"), "0.80–1.00 kPa");
+
+  const advanceEl = queryRequired(root, ".pt-advance");
+  assert.ok(!advanceEl.textContent?.includes("**When to advance:**"));
+  assert.equal(queryTrimmedText(advanceEl, ".pt-advance-label"), "When to advance:");
+  assert.equal(queryTrimmedText(advanceEl, "em"), "Late Veg");
+
+  // Clickable Phase button dispatches composed HA hass-more-info for phase_entity_id with Label-in-Name
+  const moreInfoEvents: Array<{ entityId: string; bubbles: boolean; composed: boolean }> = [];
+  card.addEventListener("hass-more-info", (ev) => {
+    const customEv = ev as CustomEvent<{ entityId: string }>;
+    moreInfoEvents.push({
+      entityId: customEv.detail.entityId,
+      bubbles: customEv.bubbles,
+      composed: customEv.composed,
+    });
+  });
+  const phaseBtn = queryRequired<HTMLButtonElement>(root, ".pt-phase-btn");
+  assert.equal(phaseBtn.getAttribute("aria-label"), "Early Veg — Change growth phase");
+  assert.equal(phaseBtn.getAttribute("title"), "Change growth phase");
+  phaseBtn.click();
+  assert.deepEqual(moreInfoEvents, [
+    { entityId: "select.flower_tent_growth_phase", bubbles: true, composed: true },
+  ]);
+
+  // In-app chapter link and guide button styling/icon hooks
+  const chapterBtn = queryRequired<HTMLButtonElement>(
+    root,
     'button.pt-chapter-link[data-action="open-handbook-chapter"]',
   );
-  assert.ok(chapterBtn);
-  assert.ok(chapterBtn.textContent?.includes("Read full chapter: 02 — Light & Photosynthesis"));
+  assert.equal(chapterBtn.textContent?.trim(), "Read full chapter: 02 — Light & Photosynthesis");
   assert.ok(
     chapterBtn.querySelector('.pt-chapter-tail ha-icon.kc-drill-icon[icon="mdi:chevron-right"]'),
   );
@@ -156,25 +248,33 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   assert.ok(PHASE_TIP_STYLES.cssText.includes("margin-inline-start: 4px"));
   assert.ok(PHASE_TIP_STYLES.cssText.includes(":host(:dir(rtl)) .pt-guide-chev"));
 
-  // Clickable in-app Field Guide button & chapter button trigger HA location-changed with deep links
-  let navEvents = 0;
-  const onNav = () => {
-    navEvents += 1;
+  // Clicking in-app Field Guide & chapter buttons triggers HA location-changed with exact deep links
+  window.history.replaceState(null, "", "/kraut-control/flower-tent");
+  const navEvents: Array<{ replace: boolean }> = [];
+  const onNav = (ev: Event) => {
+    navEvents.push((ev as CustomEvent<{ replace: boolean }>).detail);
   };
   window.addEventListener("location-changed", onNav);
   try {
-    const guideBtn = root.querySelector<HTMLButtonElement>(".pt-guide-btn");
-    assert.ok(guideBtn);
+    const guideBtn = queryRequired<HTMLButtonElement>(root, ".pt-guide-btn");
+    assert.equal(queryTrimmedText(guideBtn, "span"), "Open Field Guide");
     guideBtn.click();
-    assert.equal(navEvents, 1);
-    assert.deepEqual(consumeFieldGuideDeepLink(), { tab: "targets", growbox: "Flower Tent" });
+    assert.deepEqual(navEvents, [{ replace: false }]);
+    assert.equal(window.location.pathname, "/kraut-control/field-guide");
+    assert.deepEqual(consumeFieldGuideDeepLink(), {
+      tab: "targets",
+      entryId: "entry-flower-1",
+      growbox: "Flower Tent",
+    });
 
     chapterBtn.click();
-    assert.equal(navEvents, 2);
+    assert.equal(navEvents.length, 2);
+    assert.equal(window.location.pathname, "/kraut-control/field-guide");
     assert.deepEqual(consumeFieldGuideDeepLink(), {
       tab: "chapters",
       handbookMode: "chapters",
       chapterNum: "02",
+      entryId: "entry-flower-1",
       growbox: "Flower Tent",
     });
   } finally {
@@ -192,7 +292,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   await settle(card);
   assert.equal(wsCalls.length, 1);
 
-  // Switching growth_phase entity triggers automatic live refresh (3-column grid variant)
+  // Switching growth_phase entity triggers automatic live refresh (3-column grid + external chapter fallback)
   card.hass = {
     ...baseHass,
     states: {
@@ -202,132 +302,164 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   };
   await settle(card);
   assert.equal(wsCalls.length, 2);
-  assert.ok(root.textContent?.includes("Early / Mid Flower"));
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early / Mid Flower");
+  const updatedIcon = queryRequired(root, ".pt-phase-icon");
+  assert.equal(updatedIcon.getAttribute("icon"), "mdi:flower-outline");
+  assert.ok(updatedIcon.classList.contains("is-flower"));
   assert.ok(root.querySelector(".pt-targets-grid.is-cols-3"));
+  assert.equal(root.querySelectorAll('.pt-target-tile[role="listitem"]').length, 3);
+  assert.equal(root.querySelector(".pt-deviations"), null);
+  assert.equal(root.querySelector(".pt-substrates"), null);
+  assert.equal(root.querySelector(".pt-advance"), null);
+  const externalLink = queryRequired<HTMLAnchorElement>(root, "a.pt-chapter-link");
+  assert.equal(externalLink.getAttribute("href"), "https://example.invalid/ch05.md");
+  assert.equal(externalLink.getAttribute("target"), "_blank");
+  assert.equal(externalLink.getAttribute("rel"), "noopener noreferrer");
+  assert.equal(
+    externalLink.getAttribute("aria-label"),
+    "Read full chapter: 05 — Nutrients (opens in new tab)",
+  );
 });
 
-test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error states, and Retry button", async () => {
+test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error states, cooldown, and Retry button", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
 
-  const nowSpy = vi.spyOn(Date, "now");
-  const fakeNow = 2_000_000;
-  nowSpy.mockImplementation(() => fakeNow);
+  let fakeNow = 2_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
 
-  try {
-    assert.equal(card.getCardSize(), 4);
-    assert.equal(card.hass, null);
+  assert.equal(card.getCardSize(), 4);
+  assert.equal(card.hass, null);
 
-    await settle(card);
-    assert.ok(card.shadowRoot!.querySelector(".kc-empty-state"));
-    assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
+  await settle(card);
+  const root = getShadowRoot(card);
+  assert.equal(queryTrimmedText(root, ".kc-empty-state span"), "Waiting for KrautControl…");
 
-    // hass without callWS stays in waiting state safely
-    const noWsHass = { locale: { language: "en" } } as unknown as HomeAssistant;
-    card.hass = noWsHass;
-    assert.equal(card.hass, noWsHass);
-    await settle(card);
-    assert.ok(card.shadowRoot!.textContent!.includes("Waiting for KrautControl…"));
+  // hass without callWS stays in waiting state safely
+  const noWsHass = { locale: { language: "en" } } as unknown as HomeAssistant;
+  card.hass = noWsHass;
+  assert.equal(card.hass, noWsHass);
+  await settle(card);
+  assert.equal(queryTrimmedText(root, ".kc-empty-state span"), "Waiting for KrautControl…");
 
-    // Loading state while WS call is in-flight renders pulsing skeleton with aria-busy & aria-label
-    let resolvePending!: (val: PhaseTipPayload) => void;
-    const sentMsgs: Array<Record<string, unknown>> = [];
-    const loadingHass: HomeAssistant = {
-      locale: { language: "en" },
-      states: { "select.my_phase": { state: "seedling" } },
-      callWS: <T>(msg: Record<string, unknown>): Promise<T> => {
-        sentMsgs.push(msg);
-        return new Promise<T>((resolve) => {
-          resolvePending = (val) => resolve(val as T);
-        });
+  // Loading state while WS call is in-flight renders pulsing skeleton with role="status" & aria-busy
+  const pendingCalls: Array<Deferred<PhaseTipPayload>> = [];
+  const sentMsgs: Array<Record<string, unknown>> = [];
+  const loadingHass: HomeAssistant = {
+    locale: { language: "en" },
+    states: { "select.my_phase": { state: "seedling" } },
+    callWS: <T>(msg: Record<string, unknown>): Promise<T> => {
+      sentMsgs.push(msg);
+      const deferred = createDeferred<PhaseTipPayload>();
+      pendingCalls.push(deferred);
+      return deferred.promise as Promise<T>;
+    },
+  };
+  card.hass = loadingHass;
+  await settle(card);
+  const skel = queryRequired(root, '.kc-skeleton[aria-busy="true"]');
+  assert.equal(skel.getAttribute("role"), "status");
+  assert.equal(skel.getAttribute("aria-label"), "Loading KrautControl phase tip…");
+  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase tip");
+
+  // show_header: false hides skeleton header without dropping loading state
+  card.setConfig({ show_header: false });
+  await settle(card);
+  assert.equal(root.querySelector(".kc-card-header"), null);
+  assert.ok(root.querySelector('.kc-skeleton[aria-busy="true"]'));
+
+  // Calling setConfig with entity while hass is set triggers refresh with entity_id (and without growbox)
+  card.setConfig({ entity: "select.my_phase" });
+  await settle(card);
+  assert.ok(
+    sentMsgs.some(
+      (m) =>
+        m.type === "kraut_control/phase_tip" &&
+        m.entity_id === "select.my_phase" &&
+        !("growbox" in m),
+    ),
+  );
+  const latestPending = pendingCalls[pendingCalls.length - 1];
+  assert.ok(latestPending);
+  latestPending.resolve({
+    found: false,
+    language: "en",
+    heading: "",
+    empty_message: "Configure a growbox first.",
+  });
+  await settle(card);
+  assert.equal(queryTrimmedText(root, ".kc-empty-state span"), "Configure a growbox first.");
+  assert.equal(card.getCardSize(), 2);
+
+  // found: false without empty_message falls back to default copy even after malformed config
+  card.hass = {
+    locale: { language: "en" },
+    states: {},
+    callWS: async <T>(): Promise<T> => ({ found: false, language: "en" }) as T,
+  };
+  card.setConfig(undefined as unknown as PhaseTipCardConfig);
+  await settle(card);
+  assert.equal(
+    queryTrimmedText(root, ".kc-empty-state span"),
+    "No active KrautControl growbox found.",
+  );
+  assert.equal(card.getCardSize(), 2);
+
+  // Error + 15s cooldown throttling + cooldown expiry + explicit Retry button bypass
+  const errCard = await mountCard(KrautControlPhaseTipCard, { settle: false });
+  let errCalls = 0;
+  const buildErrHass = (): HomeAssistant =>
+    createMockHass({
+      callWS: async <T>(): Promise<T> => {
+        errCalls += 1;
+        if (errCalls <= 2) {
+          throw { code: "unknown_error", message: `Phase tip error #${errCalls}` };
+        }
+        return {
+          found: true,
+          language: "en",
+          heading: "Field Guide · Phase Tip",
+          phase_title: "Late Veg",
+          tips: ["Recovered cleanly."],
+        } as PhaseTipPayload as T;
       },
-    };
-    card.hass = loadingHass;
-    await settle(card);
-    const skel = card.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]');
-    assert.ok(skel);
-    assert.equal(skel.getAttribute("aria-label"), "Loading KrautControl phase tip…");
+    }).hass;
+  errCard.setConfig({ growbox: "Retry Tent" });
+  errCard.hass = buildErrHass();
+  await settle(errCard);
+  const errRoot = getShadowRoot(errCard);
+  assert.equal(errCalls, 1);
+  assert.equal(errCard.getCardSize(), 2);
+  const errEl = queryRequired(errRoot, '.kc-error-box[role="alert"]');
+  assert.equal(queryTrimmedText(errEl, ".kc-error-msg span"), "Phase tip error #1");
 
-    // Calling setConfig while hass is set triggers refresh with entity_id (and without growbox)
-    card.setConfig({ entity: "select.my_phase" });
-    await settle(card);
-    assert.ok(
-      sentMsgs.some(
-        (m) =>
-          m.type === "kraut_control/phase_tip" && m.entity_id === "select.my_phase" && !m.growbox,
-      ),
-    );
-    resolvePending({
-      found: false,
-      language: "en",
-      heading: "",
-      empty_message: "Configure a growbox first.",
-    });
-    await settle(card);
-    assert.ok(card.shadowRoot!.textContent!.includes("Configure a growbox first."));
+  // Re-assignment within 15s cooldown is throttled
+  fakeNow += 14_999;
+  errCard.hass = buildErrHass();
+  await settle(errCard);
+  assert.equal(errCalls, 1);
 
-    // found: false without empty_message falls back to default copy
-    card.hass = {
-      locale: { language: "en" },
-      states: {},
-      callWS: async <T>(): Promise<T> => ({ found: false, language: "en" }) as T,
-    };
-    card.setConfig(undefined as unknown as PhaseTipCardConfig);
-    await settle(card);
-    assert.ok(card.shadowRoot!.textContent!.includes("No active KrautControl growbox found."));
+  // Advancing past 15s cooldown permits automatic retry on next hass update
+  fakeNow += 2;
+  errCard.hass = buildErrHass();
+  await settle(errCard);
+  assert.equal(errCalls, 2);
+  assert.equal(queryTrimmedText(errRoot, ".kc-error-msg span"), "Phase tip error #2");
 
-    // Error + 15s cooldown + explicit Retry button recovery
-    const errCard = await mountCard(KrautControlPhaseTipCard, { settle: false });
-    try {
-      let errCalls = 0;
-      const buildErrHass = (): HomeAssistant =>
-        createMockHass({
-          callWS: async <T>(): Promise<T> => {
-            errCalls += 1;
-            if (errCalls === 1) {
-              throw { code: "unknown_error", message: "Phase tip backend unreachable" };
-            }
-            return {
-              found: true,
-              language: "en",
-              heading: "Field Guide · Phase Tip",
-              phase_title: "Late Veg",
-              tips: ["Recovered cleanly."],
-            } as PhaseTipPayload as T;
-          },
-        }).hass;
-      errCard.setConfig({ growbox: "Retry Tent" });
-      errCard.hass = buildErrHass();
-      await settle(errCard);
-      assert.equal(errCalls, 1);
-      const errEl = errCard.shadowRoot!.querySelector('.kc-error-box[role="alert"]');
-      assert.ok(errEl);
-      assert.ok(errEl.textContent!.includes("Phase tip backend unreachable"));
+  // Clicking explicit Retry button bypasses the fresh 15s cooldown and recovers immediately
+  const retryBtn = queryRequired<HTMLButtonElement>(errRoot, ".kc-retry-btn");
+  assert.equal(queryTrimmedText(retryBtn, "span"), "Retry");
+  retryBtn.click();
+  await settle(errCard);
+  assert.equal(errCalls, 3);
+  assert.equal(errRoot.querySelector(".kc-error-box"), null);
+  assert.equal(queryTrimmedText(errRoot, ".pt-phase-title"), "Late Veg");
+  assert.equal(queryTrimmedText(errRoot, ".pt-tip-body"), "Recovered cleanly.");
 
-      // Immediate identical hass assignment is throttled by 15 s cooldown
-      errCard.hass = buildErrHass();
-      await settle(errCard);
-      assert.equal(errCalls, 1);
-
-      // Clicking explicit Retry button bypasses cooldown and recovers immediately
-      const retryBtn = errCard.shadowRoot!.querySelector<HTMLButtonElement>(".kc-retry-btn");
-      assert.ok(retryBtn);
-      retryBtn.click();
-      await settle(errCard);
-      assert.equal(errCalls, 2);
-      assert.equal(errCard.shadowRoot!.querySelector(".kc-error-box"), null);
-      assert.ok(errCard.shadowRoot!.textContent!.includes("Recovered cleanly."));
-    } finally {
-      errCard.remove();
-    }
-
-    card.hass = null;
-    assert.equal(card.hass, null);
-  } finally {
-    nowSpy.mockRestore();
-  }
+  card.hass = null;
+  assert.equal(card.hass, null);
 });
 
-test("Phase Tip card supports show_header toggle, 2-col targets, German locale VWC spacing, missing optionals, and URL safety", async () => {
+test("Phase Tip card supports show_header toggle, 2-col targets, German locale formatting, missing optionals, and URL safety", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
 
   const wsMsgs: Array<Record<string, unknown>> = [];
@@ -337,6 +469,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
     heading: "Praxis-Guide · Phasen-Tipp",
     phase: "late_flower",
     phase_title: "Späte Blüte",
+    phase_entity_id: "select.zelt_phase",
     targets_label: "Ziele",
     deviates_label: "Abweichung von Empfehlung",
     rec_short: "Empf.",
@@ -354,7 +487,10 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
         source: "Rezept",
       },
     ],
-    tips: ["Umluft in den letzten Wochen hoch halten."],
+    tips: [
+      "Umluft in den letzten Wochen hoch halten.",
+      "**Wann weiter:** Ernte einleiten, sobald Trichome milchig sind.",
+    ],
     substrate_tips: [
       {
         label: "Substrat",
@@ -376,22 +512,37 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
     },
   };
 
-  // German locale: structured deviations, DE non-breaking space before %, no growbox badge, unsafe URL blocked
+  // German locale: DIN 5008 en-dash ARIA separator, NBSP before %, structured deviations, DE advance label, unsafe URL blocked
   card.setConfig({ language: "de", show_header: true });
   card.hass = hass;
   await settle(card);
 
   assert.equal(wsMsgs[0].language, "de");
-  const root = card.shadowRoot!;
-  assert.ok(root.querySelector(".kc-card-header"));
+  const root = getShadowRoot(card);
+  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Praxis-Guide · Phasen-Tipp");
   assert.equal(root.querySelector(".kc-badge"), null);
   assert.equal(root.querySelector(".pt-targets-grid"), null);
-  assert.equal(root.querySelector(".pt-sub-vwc")?.textContent?.trim(), "VWC 50–68\u00a0%");
-  assert.equal(root.querySelectorAll(".pt-dev-row").length, 2);
-  assert.ok(root.querySelector(".pt-deviations")?.textContent?.includes("rF max"));
+
+  const phaseBtn = queryRequired<HTMLButtonElement>(root, ".pt-phase-btn");
+  assert.equal(phaseBtn.getAttribute("aria-label"), "Späte Blüte – Wachstumsphase wechseln");
+  assert.equal(phaseBtn.getAttribute("title"), "Wachstumsphase wechseln");
+
+  assert.equal(queryTrimmedText(root, ".pt-sub-vwc"), "VWC 50–68\u00a0%");
+  const devRows = root.querySelectorAll(".pt-dev-row");
+  assert.equal(devRows.length, 2);
+  assert.equal(queryTrimmedText(devRows[0], ".pt-dev-meta"), "Empf. 22–24 °C · Offset");
+  assert.equal(queryTrimmedText(devRows[1], ".pt-dev-label"), "rF max");
+  assert.equal(queryTrimmedText(devRows[1], ".pt-dev-meta"), "Empf. 48% · Rezept");
+
+  assert.equal(queryTrimmedText(root, ".pt-advance-label"), "Wann weiter:");
+  assert.ok(
+    queryRequired(root, ".pt-advance-body").textContent?.includes(
+      "Ernte einleiten, sobald Trichome milchig sind.",
+    ),
+  );
   assert.equal(root.querySelector(".pt-footer"), null, "unsafe chapter_url must not render");
 
-  // show_header: false, 2-col structured targets (drying), empty arrays, valid http:// chapter_url
+  // show_header: false, 2-col structured targets (drying/post tone), empty arrays, valid http:// chapter_url
   payload = {
     found: true,
     language: "de",
@@ -409,6 +560,9 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
   await settle(card);
 
   assert.equal(root.querySelector(".kc-card-header"), null);
+  const dryingIcon = queryRequired(root, ".pt-phase-icon");
+  assert.equal(dryingIcon.getAttribute("icon"), "mdi:weather-windy");
+  assert.ok(dryingIcon.classList.contains("is-post"));
   assert.ok(root.querySelector(".pt-targets-grid.is-cols-2"));
   assert.equal(root.querySelector(".pt-deviations"), null);
   assert.equal(
@@ -416,22 +570,25 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
     null,
     "empty tips must not render empty <ul>",
   );
-  const link = root.querySelector("a.pt-chapter-link") as HTMLAnchorElement | null;
-  assert.ok(link);
+  const link = queryRequired<HTMLAnchorElement>(root, "a.pt-chapter-link");
   assert.equal(link.getAttribute("href"), "http://example.invalid/drying");
+  assert.equal(link.getAttribute("target"), "_blank");
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer");
   assert.equal(link.getAttribute("aria-label"), "Trocknungs-Kapitel (öffnet in neuem Tab)");
-  assert.ok(link.textContent!.includes("Trocknungs-Kapitel"));
+  assert.equal(link.textContent?.trim(), "Trocknungs-Kapitel");
 
   // Minimal payload with no phase_title / no targets renders cleanly without empty blocks
   payload = {
     found: true,
     language: "de",
     heading: "Praxis-Guide",
+    field_guide_path: "field-guide",
   };
   card.setConfig({ language: "de", show_header: false, growbox: "Tent C" });
   await settle(card);
   assert.equal(root.querySelector(".pt-phase-row"), null);
   assert.equal(root.querySelector(".pt-targets-grid"), null);
+  assert.equal(queryTrimmedText(root, ".pt-guide-btn span"), "Kraut-Guide öffnen");
 
   // Fallback phase label when phase_entity_id exists without phase_title, plus recipe-only row
   payload = {
@@ -442,7 +599,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
   };
   card.setConfig({ language: "de", show_header: true, growbox: "Tent D" });
   await settle(card);
-  assert.equal(root.querySelector(".pt-phase-btn .pt-phase-title")?.textContent?.trim(), "Phase");
+  assert.equal(queryTrimmedText(root, ".pt-phase-btn .pt-phase-title"), "Phase");
 
   payload = {
     found: true,
@@ -454,37 +611,46 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale V
   await settle(card);
   assert.equal(root.querySelector(".pt-phase-btn"), null);
   assert.equal(root.querySelector(".pt-phase-identity"), null);
-  assert.ok(root.querySelector(".pt-recipe-badge")?.textContent?.includes("Solo-Rezept"));
+  assert.equal(queryTrimmedText(root, ".pt-recipe-badge span"), "Solo-Rezept");
 
-  // German waiting / loading skeleton / not-found fallback copy
+  // German waiting / loading skeleton / error retry / not-found fallback copy
   const deCard = await mountCard(KrautControlPhaseTipCard, { settle: false });
-  try {
-    deCard.setConfig({ language: "de" });
-    await settle(deCard);
-    assert.ok(deCard.shadowRoot!.textContent!.includes("Warten auf KrautControl…"));
+  deCard.setConfig({ language: "de" });
+  await settle(deCard);
+  const deRoot = getShadowRoot(deCard);
+  assert.equal(queryTrimmedText(deRoot, ".kc-empty-state span"), "Warten auf KrautControl…");
 
-    let resolveDe!: (v: PhaseTipPayload) => void;
-    deCard.hass = {
-      locale: { language: "de" },
-      states: {},
-      callWS: <T>(): Promise<T> =>
-        new Promise<T>((resolve) => {
-          resolveDe = (v) => resolve(v as T);
-        }),
-    };
-    await settle(deCard);
-    const deSkel = deCard.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]');
-    assert.ok(deSkel);
-    assert.equal(deSkel.getAttribute("aria-label"), "KrautControl-Phasentipp wird geladen…");
+  const deferredDe = createDeferred<PhaseTipPayload>();
+  deCard.hass = {
+    locale: { language: "de" },
+    states: {},
+    callWS: <T>(): Promise<T> => deferredDe.promise as Promise<T>,
+  };
+  await settle(deCard);
+  const deSkel = queryRequired(deRoot, '.kc-skeleton[aria-busy="true"]');
+  assert.equal(deSkel.getAttribute("role"), "status");
+  assert.equal(deSkel.getAttribute("aria-label"), "KrautControl-Phasentipp wird geladen…");
+  assert.equal(queryTrimmedText(deRoot, ".kc-card-title span"), "Kraut-Guide · Phasentipp");
 
-    resolveDe({ found: false, language: "de", heading: "" });
-    await settle(deCard);
-    assert.ok(
-      deCard.shadowRoot!.textContent!.includes("Keine aktive KrautControl-Growbox gefunden."),
-    );
-  } finally {
-    deCard.remove();
-  }
+  deferredDe.resolve({ found: false, language: "de", heading: "" });
+  await settle(deCard);
+  assert.equal(
+    queryTrimmedText(deRoot, ".kc-empty-state span"),
+    "Keine aktive KrautControl-Growbox gefunden.",
+  );
+
+  // German error box Retry label
+  deCard.setConfig({ language: "de", growbox: "Fehler-Zelt" });
+  deCard.hass = {
+    locale: { language: "de" },
+    states: {},
+    callWS: async (): Promise<never> => {
+      throw new Error("Verbindung verloren");
+    },
+  };
+  await settle(deCard);
+  assert.equal(queryTrimmedText(deRoot, ".kc-error-msg span"), "Verbindung verloren");
+  assert.equal(queryTrimmedText(deRoot, ".kc-retry-btn span"), "Erneut versuchen");
 });
 
 test("Phase Tip card refreshes on status_entity_id phase attribute change and guards against stale responses", async () => {
@@ -514,31 +680,32 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
   card.setConfig({ entity: "select.tent_phase" });
   card.hass = buildHass("seedling", "seedling");
   await settle(card);
+  const root = getShadowRoot(card);
   assert.equal(calls, 1);
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Phase #1 (seedling)");
 
   // Changing status_entity_id phase attribute triggers refresh
   card.hass = buildHass("early_veg", "seedling");
   await settle(card);
   assert.equal(calls, 2);
-  assert.ok(card.shadowRoot!.textContent!.includes("Phase #2 (early_veg)"));
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Phase #2 (early_veg)");
 
   // Changing config.entity state (fallback when phase_entity_id is omitted) triggers refresh
   card.hass = buildHass("early_veg", "late_veg");
   await settle(card);
   assert.equal(calls, 3);
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Phase #3 (early_veg)");
 
   // 2. Stale sequence guard on resolve and reject
-  const pending: Array<{
-    resolve: (v: PhaseTipPayload) => void;
-    reject: (e: unknown) => void;
-  }> = [];
+  const pending: Array<Deferred<PhaseTipPayload>> = [];
   const deferredHass: HomeAssistant = {
     locale: { language: "en" },
     states: {},
-    callWS: <T>(): Promise<T> =>
-      new Promise<T>((resolve, reject) => {
-        pending.push({ resolve: (v) => resolve(v as T), reject });
-      }),
+    callWS: <T>(): Promise<T> => {
+      const deferred = createDeferred<PhaseTipPayload>();
+      pending.push(deferred);
+      return deferred.promise as Promise<T>;
+    },
   };
   card.hass = null;
   card.setConfig({ growbox: "Tent 1" });
@@ -556,7 +723,7 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     phase_title: "STALE PHASE",
   });
   await settle(card);
-  assert.ok(!card.shadowRoot!.textContent!.includes("STALE PHASE"));
+  assert.ok(!root.textContent?.includes("STALE PHASE"));
 
   card.setConfig({ growbox: "Tent 3" });
   assert.equal(pending.length, 3);
@@ -564,7 +731,7 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
   // Stale #2 rejects -> ignored
   pending[1].reject(new Error("stale rejection"));
   await settle(card);
-  assert.equal(card.shadowRoot!.querySelector(".kc-error-box"), null);
+  assert.equal(root.querySelector(".kc-error-box"), null);
 
   // Fresh #3 resolves -> applied
   pending[2].resolve({
@@ -575,7 +742,8 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     tips: ["Use plain water if scheduled."],
   });
   await settle(card);
-  assert.ok(card.shadowRoot!.textContent!.includes("Flush"));
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Flush");
+  assert.equal(queryTrimmedText(root, ".pt-tip-body"), "Use plain water if scheduled.");
 
   // Disconnecting mid-fetch ignores late resolution
   card.setConfig({ growbox: "Tent 4" });
@@ -588,10 +756,10 @@ test("Phase Tip card refreshes on status_entity_id phase attribute change and gu
     phase_title: "LATE_AFTER_DISCONNECT",
   });
   await settle(card);
-  assert.ok(!card.shadowRoot!.textContent!.includes("LATE_AFTER_DISCONNECT"));
+  assert.ok(!root.textContent?.includes("LATE_AFTER_DISCONNECT"));
 });
 
-test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and resets stale data when target changes", async () => {
+test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push, resets stale data on target change, and falls back to callWS", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
 
   const subMsgs: Array<Record<string, unknown>> = [];
@@ -619,9 +787,13 @@ test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and r
   card.hass = hass;
   await settle(card);
 
+  const root = getShadowRoot(card);
   assert.equal(subMsgs.length, 1);
-  assert.equal(subMsgs[0].type, "kraut_control/subscribe_phase_tip");
-  assert.equal(subMsgs[0].growbox, "Tent Alpha");
+  assert.deepEqual(subMsgs[0], {
+    type: "kraut_control/subscribe_phase_tip",
+    language: "en",
+    growbox: "Tent Alpha",
+  });
 
   pushRef.cb?.({
     found: true,
@@ -632,7 +804,8 @@ test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and r
     tips: ["Gentle PPFD."],
   });
   await settle(card);
-  assert.ok(card.shadowRoot!.textContent!.includes("Seedling"));
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Seedling");
+  assert.equal(queryTrimmedText(root, ".pt-tip-body"), "Gentle PPFD.");
 
   // Switching growbox clears stale data immediately and re-subscribes for Tent Beta
   card.setConfig({ growbox: "Tent Beta" });
@@ -640,8 +813,8 @@ test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and r
   assert.equal(unsubCount, 1);
   assert.equal(subMsgs.length, 2);
   assert.equal(subMsgs[1].growbox, "Tent Beta");
-  assert.ok(!card.shadowRoot!.textContent!.includes("Seedling"));
-  assert.ok(card.shadowRoot!.querySelector('.kc-skeleton[aria-busy="true"]'));
+  assert.equal(root.querySelector(".pt-phase-title"), null);
+  assert.ok(root.querySelector('.kc-skeleton[aria-busy="true"]'));
 
   pushRef.cb?.({
     found: true,
@@ -652,10 +825,46 @@ test("Phase Tip card subscribes via kraut_control/subscribe_phase_tip push and r
     tips: ["Watch humidity closely."],
   });
   await settle(card);
-  assert.ok(card.shadowRoot!.textContent!.includes("Late Flower"));
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Late Flower");
+
+  // Disconnecting tears down active subscription
+  card.remove();
+  assert.equal(unsubCount, 2);
+
+  // When push subscription is unavailable/rejected, card falls back to one-shot callWS
+  const fallbackCard = await mountCard(KrautControlPhaseTipCard, {
+    config: { growbox: "Fallback Tent" },
+    settle: false,
+  });
+  const fallbackCalls: Array<Record<string, unknown>> = [];
+  fallbackCard.hass = {
+    locale: { language: "en" },
+    states: {},
+    connection: {
+      subscribeMessage: async () => {
+        throw { code: "unknown_command", message: "Unknown command" };
+      },
+    },
+    callWS: async <T>(msg: Record<string, unknown>): Promise<T> => {
+      fallbackCalls.push(msg);
+      return {
+        found: true,
+        language: "en",
+        growbox: "Fallback Tent",
+        heading: "Phase Tip",
+        phase_title: "Stretch",
+        tips: ["Raise light gradually."],
+      } as PhaseTipPayload as T;
+    },
+  };
+  await settle(fallbackCard);
+  const fallbackRoot = getShadowRoot(fallbackCard);
+  assert.equal(fallbackCalls.length, 1);
+  assert.equal(fallbackCalls[0].type, "kraut_control/phase_tip");
+  assert.equal(queryTrimmedText(fallbackRoot, ".pt-phase-title"), "Stretch");
 });
 
-test("Phase Tip card preserves loaded phase content on transient background refresh error", async () => {
+test("Phase Tip card preserves loaded phase content on transient background refresh error and restores focus after Retry", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
   let failNext = false;
   const loadedPayload: PhaseTipPayload = {
@@ -678,8 +887,10 @@ test("Phase Tip card preserves loaded phase content on transient background refr
     },
   }).hass;
   await settle(card);
-  assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
-  assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
+  const root = getShadowRoot(card);
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early Veg");
+  assert.equal(root.querySelector(".pt-refresh-error"), null);
+  const healthyCardSize = card.getCardSize();
 
   // Watch-key change triggers a background refresh that fails -> keep Early Veg content visible
   failNext = true;
@@ -693,22 +904,22 @@ test("Phase Tip card preserves loaded phase content on transient background refr
   }).hass;
   await settle(card);
 
-  assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
-  assert.ok(
-    card
-      .shadowRoot!.querySelector(".pt-refresh-error")
-      ?.textContent?.includes("temporary network blip"),
-  );
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early Veg");
+  const refreshErr = queryRequired(root, '.pt-refresh-error[role="alert"]');
+  assert.equal(queryTrimmedText(refreshErr, ".kc-error-msg span"), "temporary network blip");
+  assert.ok(card.getCardSize() > healthyCardSize);
 
-  // Clicking Retry clears the inline error bar cleanly
+  // Clicking Retry clears the inline error bar cleanly and restores shadow focus to primary action
   failNext = false;
-  card.shadowRoot!.querySelector<HTMLButtonElement>(".pt-refresh-error .kc-retry-btn")!.click();
+  const retryBtn = queryRequired<HTMLButtonElement>(refreshErr, ".kc-retry-btn");
+  retryBtn.click();
   await settle(card);
-  assert.equal(card.shadowRoot!.querySelector(".pt-refresh-error"), null);
-  assert.ok(card.shadowRoot!.textContent!.includes("Early Veg"));
+  assert.equal(root.querySelector(".pt-refresh-error"), null);
+  assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early Veg");
+  assert.equal(root.activeElement, queryRequired(root, ".pt-phase-btn"));
 });
 
-test("Phase Tip card guards display-only setConfig, supports field_guide_path override, heading fallback, and dynamic getCardSize", async () => {
+test("Phase Tip card guards display-only setConfig, supports field_guide_path override, blocks unsafe guide paths, and scales getCardSize", async () => {
   const card = await mountCard(KrautControlPhaseTipCard, { settle: false });
 
   const wsCalls: Array<Record<string, unknown>> = [];
@@ -739,7 +950,7 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
     ],
     field_guide_path: null,
     chapter_label: "Read full chapter: 08 — Harvest",
-    chapter_url: "https://example.invalid/ch08.md",
+    chapter_url: "https://example.invalid/08-harvest.md",
   };
 
   const buildHass = (phaseState = "late_flower"): HomeAssistant =>
@@ -760,14 +971,16 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
   await settle(card);
   assert.equal(wsCalls.length, 1);
 
-  // Empty heading falls back cleanly, field_guide_path: null hides the guide button, and full payload scales cardSize > 4
-  const root = card.shadowRoot!;
-  assert.equal(
-    root.querySelector(".kc-card-title span")?.textContent?.trim(),
-    "Field Guide · Phase tip",
-  );
+  // Empty heading falls back cleanly, field_guide_path: null hides the guide button, and full payload scales cardSize
+  const root = getShadowRoot(card);
+  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase tip");
   assert.equal(root.querySelector(".pt-guide-btn"), null);
-  assert.ok(card.getCardSize() >= 7);
+  assert.equal(
+    queryRequired<HTMLAnchorElement>(root, "a.pt-chapter-link").getAttribute("href"),
+    "https://example.invalid/08-harvest.md",
+  );
+  const fullSize = card.getCardSize();
+  assert.ok(fullSize >= 7 && fullSize <= 9);
 
   // Trigger transient refresh error to verify display-only setConfig preserves error and avoids WS refetch
   failNext = true;
@@ -787,13 +1000,47 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
   assert.ok(root.querySelector(".pt-refresh-error"));
   assert.equal(root.querySelector(".kc-card-header"), null);
 
-  // Custom field_guide_path override reveals the Field Guide button and navigates to that exact path
-  const guideBtn = root.querySelector<HTMLButtonElement>(".pt-guide-btn");
-  assert.ok(guideBtn);
-  const prevPath = window.location.pathname;
-  guideBtn.click();
-  assert.equal(window.location.pathname, "/lovelace/my-guide");
-  window.history.replaceState(null, "", prevPath || "/");
+  // Custom field_guide_path override reveals the Field Guide button, queues handoff, and navigates to exact path
+  const navEvents: Event[] = [];
+  const onNav = (ev: Event) => {
+    navEvents.push(ev);
+  };
+  window.addEventListener("location-changed", onNav);
+  try {
+    const guideBtn = queryRequired<HTMLButtonElement>(root, ".pt-guide-btn");
+    guideBtn.click();
+    assert.equal(navEvents.length, 1);
+    assert.equal(window.location.pathname, "/lovelace/my-guide");
+    assert.deepEqual(consumeFieldGuideDeepLink(), { tab: "targets", growbox: "Tent Alpha" });
+
+    // Filename-segment chapter number ("08" from 08-harvest.md) is extracted for in-app handbook handoff
+    const chapterBtn = queryRequired<HTMLButtonElement>(
+      root,
+      'button.pt-chapter-link[data-action="open-handbook-chapter"]',
+    );
+    chapterBtn.click();
+    assert.equal(navEvents.length, 2);
+    assert.deepEqual(consumeFieldGuideDeepLink(), {
+      tab: "chapters",
+      handbookMode: "chapters",
+      chapterNum: "08",
+      growbox: "Tent Alpha",
+    });
+  } finally {
+    window.removeEventListener("location-changed", onNav);
+  }
+
+  // Unsafe field_guide_path values fail closed and never render in-app guide buttons
+  for (const unsafePath of ["javascript:alert(1)", "//evil.example/guide"]) {
+    card.setConfig({
+      growbox: "Tent Alpha",
+      show_header: false,
+      field_guide_path: unsafePath,
+    });
+    await settle(card);
+    assert.equal(root.querySelector(".pt-guide-btn"), null);
+    assert.equal(wsCalls.length, 2);
+  }
 
   // Changing language triggers immediate WS resync and clears error
   failNext = false;
@@ -807,5 +1054,26 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
   await settle(card);
   assert.equal(wsCalls.length, 3);
   assert.equal(wsCalls[2].language, "de");
+  assert.equal(root.querySelector(".pt-refresh-error"), null);
   assert.equal(card.getCardSize(), 2);
+});
+
+test("Phase Tip card exposes isolated stub config, config form fields, and grid options", () => {
+  const stubA = KrautControlPhaseTipCard.getStubConfig();
+  const stubB = KrautControlPhaseTipCard.getStubConfig();
+  assert.deepEqual(stubA, stubB);
+  assert.notEqual(stubA, stubB);
+
+  const form = KrautControlPhaseTipCard.getConfigForm();
+  const schema = form.schema as Array<{ name: string }>;
+  assert.deepEqual(
+    schema.map((field) => field.name),
+    ["growbox", "show_header", "field_guide_path", "entity"],
+  );
+
+  const card = new KrautControlPhaseTipCard();
+  const gridA = card.getGridOptions();
+  const gridB = card.getGridOptions();
+  assert.deepEqual(gridA, gridB);
+  assert.notEqual(gridA, gridB);
 });

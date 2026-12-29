@@ -9,25 +9,43 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from types import TracebackType
+from typing import Final, Protocol, TextIO, TypedDict, cast
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import aiohttp
-from PIL import Image
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from PIL import Image, UnidentifiedImageError
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+__all__ = (
+    "ALL_SHOT_NAMES",
+    "BASE_URL",
+    "CLIENT_ID",
+    "DEMO_AI_TASK_FIXTURE_DIR",
+    "DEMO_CONFIG_DIR",
+    "DEMO_FIXED_NOW",
+    "DEMO_FIXED_NOW_UTC",
+    "DEMO_TIMEZONE",
+    "OUTPUT_DIR",
+    "REPO_ROOT",
+    "main",
+)
+
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 DEMO_CONFIG_DIR = REPO_ROOT / "tools" / "demo_config"
 DEMO_AI_TASK_FIXTURE_DIR = DEMO_CONFIG_DIR / "fixtures" / "demo_ai_task"
 OUTPUT_DIR = REPO_ROOT / "docs" / "images" / "screenshots"
@@ -37,40 +55,382 @@ CLIENT_ID = f"{BASE_URL}/"
 # Fixed daytime anchor inside Flower Tent 1's 06:00-18:00 window (10:00 CET = 09:00 UTC)
 # so light-cycle markers, 24h climate charts, journal dates, and activity logs stay
 # deterministic across runs, dates, and developer timezones.
-DEMO_TIMEZONE = "Europe/Berlin"
-DEMO_FIXED_NOW = datetime(2026, 12, 19, 10, 0, 0, tzinfo=ZoneInfo(DEMO_TIMEZONE))
-DEMO_FIXED_NOW_UTC = DEMO_FIXED_NOW.astimezone(UTC)
+DEMO_TIMEZONE: Final[str] = "Europe/Berlin"
+DEMO_FIXED_NOW: Final[datetime] = datetime(2026, 12, 19, 10, 0, 0, tzinfo=ZoneInfo(DEMO_TIMEZONE))
+DEMO_FIXED_NOW_UTC: Final[datetime] = DEMO_FIXED_NOW.astimezone(UTC)
 
-WIDTH_WIDE = 1200
-WIDTH_CARD = 560
-WIDTH_DIALOG = 1000
-MEASURE_HEIGHT = 3600
-FIT_PAD_BOTTOM = 24
-DEFAULT_WORKERS_PER_THEME = 3
-WEBP_LOSSLESS_QUALITY = 90
-WEBP_LOSSLESS_METHOD = 6
+WIDTH_WIDE: Final[int] = 1200
+WIDTH_CARD: Final[int] = 560
+WIDTH_DIALOG: Final[int] = 1000
+MEASURE_HEIGHT: Final[int] = 3600
+FIT_PAD_BOTTOM: Final[int] = 24
+DEFAULT_WORKERS_PER_THEME: Final[int] = 3
+MIN_WORKERS_PER_THEME: Final[int] = 1
+MAX_WORKERS_PER_THEME: Final[int] = 6
+WEBP_LOSSLESS_QUALITY: Final[int] = 90
+WEBP_LOSSLESS_METHOD: Final[int] = 6
 
-ALL_SHOT_NAMES: tuple[str, ...] = (
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost"})
+_MAX_HTTP_RESPONSE_BYTES: Final[int] = 4 * 1024 * 1024
+_MAX_WS_MESSAGE_BYTES: Final[int] = 4 * 1024 * 1024
+_MAX_ERROR_SNIPPET_CHARS: Final[int] = 400
+_MAX_LOG_TAIL_BYTES: Final[int] = 64 * 1024
+_WS_COMMAND_TIMEOUT_S: Final[float] = 30.0
+_WORLD_WRITABLE_BIT: Final[int] = 0o002
+_FILE_MODE_PUBLIC: Final[int] = 0o644
+_FILE_MODE_PRIVATE: Final[int] = 0o600
+
+_BEARER_SECRET_RE: Final[re.Pattern[str]] = re.compile(r"(?i)\bBearer\s+[^\s\"'`,;)}\]]+")
+_KV_SECRET_RE: Final[re.Pattern[str]] = re.compile(
+    r"""(?i)(["']?(?:access_token|refresh_token|auth_code|password)["']?\s*[:=]\s*["']?)([^"'\s,}\]]+)(["']?)"""
+)
+_ENTRY_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9._-]+$")
+
+type _JsonObject = dict[str, object]
+type _JsonPayload = Mapping[str, object]
+type _CurveFn = Callable[[int], float]
+type _AuditRow = tuple[str, int, int, int]
+type _EncodeResult = tuple[int, int, _AuditRow | None]
+type _PngSubmitter = Callable[[bytes, Path], None]
+type _GroupTask = Callable[[_WorkerState], Awaitable[None]]
+
+
+class _TokenBundle(TypedDict):
+    """OAuth tokens returned by Home Assistant onboarding."""
+
+    access_token: str
+    refresh_token: str
+
+
+class _PlaywrightLocator(Protocol):
+    """Minimal structural protocol matching Playwright's locator API (uses ``timeout`` kwargs)."""
+
+    @property
+    def first(self) -> _PlaywrightLocator: ...
+    def or_(self, locator: _PlaywrightLocator) -> _PlaywrightLocator: ...
+    async def count(self) -> int: ...
+    async def is_visible(self, *, timeout: float | None = None) -> bool: ...  # noqa: ASYNC109
+    async def click(self) -> None: ...
+    async def wait_for(self, *, timeout: float | None = None) -> None: ...  # noqa: ASYNC109
+    async def fill(self, value: str) -> None: ...
+    async def select_option(self, value: str) -> object: ...
+    async def evaluate(self, expression: str, arg: object = None) -> object: ...
+
+
+class _PlaywrightClock(Protocol):
+    """Minimal structural protocol for Playwright page clock controls."""
+
+    async def set_fixed_time(self, time: datetime) -> None: ...
+
+
+class _PlaywrightPage(Protocol):
+    """Minimal structural protocol matching Playwright's page API."""
+
+    @property
+    def clock(self) -> _PlaywrightClock: ...
+    async def close(self) -> None: ...
+    async def set_viewport_size(self, viewport_size: dict[str, int]) -> None: ...
+    async def goto(self, url: str, *, wait_until: str) -> object: ...
+    async def evaluate(self, expression: str, arg: object = None) -> object: ...
+    async def wait_for_function(
+        self,
+        expression: str,
+        *,
+        arg: object = None,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> object: ...
+    async def wait_for_timeout(self, timeout_ms: float, /) -> None: ...
+    async def screenshot(
+        self, *, clip: dict[str, float] | None = None, animations: str | None = None
+    ) -> bytes: ...
+    def locator(self, selector: str) -> _PlaywrightLocator: ...
+    def get_by_role(self, role: str, *, name: str) -> _PlaywrightLocator: ...
+    def get_by_text(self, text: str) -> _PlaywrightLocator: ...
+
+
+class _PlaywrightContext(Protocol):
+    """Minimal structural protocol for a Playwright browser context."""
+
+    async def add_init_script(self, script: str) -> None: ...
+    async def new_page(self) -> _PlaywrightPage: ...
+    async def close(self) -> None: ...
+
+
+class _PlaywrightBrowser(Protocol):
+    """Minimal structural protocol for a Playwright Chromium browser instance."""
+
+    async def new_context(
+        self,
+        *,
+        viewport: dict[str, int],
+        device_scale_factor: int,
+        color_scheme: str,
+        reduced_motion: str,
+        timezone_id: str,
+        locale: str,
+    ) -> _PlaywrightContext: ...
+    async def close(self) -> None: ...
+
+
+class _PlaywrightChromium(Protocol):
+    """Minimal structural protocol for ``playwright.chromium``."""
+
+    async def launch(self, *, headless: bool) -> _PlaywrightBrowser: ...
+
+
+class _PlaywrightRuntime(Protocol):
+    """Minimal structural protocol for the active async Playwright runtime."""
+
+    @property
+    def chromium(self) -> _PlaywrightChromium: ...
+
+
+class _AsyncPlaywrightManager(Protocol):
+    """Minimal structural protocol for ``async_playwright()`` context manager."""
+
+    async def __aenter__(self) -> _PlaywrightRuntime: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> object: ...
+
+
+type _AsyncPlaywrightFactory = Callable[[], _AsyncPlaywrightManager]
+
+
+def _load_async_playwright() -> _AsyncPlaywrightFactory:
+    """Import ``playwright.async_api.async_playwright`` lazily only when browser capture runs."""
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError as exc:
+        raise RuntimeError(
+            "Playwright is required for live screenshot capture. "
+            "Install it in .venv-screenshots via: "
+            ".venv-screenshots/bin/pip install playwright && "
+            ".venv-screenshots/bin/playwright install chromium"
+        ) from exc
+    return cast(_AsyncPlaywrightFactory, async_playwright)
+
+
+_GROUP_TENTS_SHOTS: Final[tuple[str, ...]] = (
     "dashboard-overview",
     "dashboard-tent",
     "dashboard-camera",
     "dashboard-irrigation",
     "dashboard-drying",
+)
+_GROUP_SUBVIEWS_SHOTS: Final[tuple[str, ...]] = (
     "subview-journal",
     "subview-devices",
     "dashboard-lung-room",
     "dashboard-settings",
+)
+_GROUP_FIELD_GUIDE_SHOTS: Final[tuple[str, ...]] = (
     "field-guide-diagnostics",
     "field-guide-calculators",
     "field-guide-targets",
     "field-guide-handbook",
     "field-guide-setup",
     "field-guide-ai-check",
+)
+_GROUP_CONFIG_SHOTS: Final[tuple[str, ...]] = (
     "integration-overview",
     "setup-step1",
     "device-growbox",
     "device-irrigation-zone",
 )
+
+ALL_SHOT_NAMES: Final[tuple[str, ...]] = (
+    *_GROUP_TENTS_SHOTS,
+    *_GROUP_SUBVIEWS_SHOTS,
+    *_GROUP_FIELD_GUIDE_SHOTS,
+    *_GROUP_CONFIG_SHOTS,
+)
+
+
+def _validate_base_url(base_url: str) -> str:
+    """Validate that ``base_url`` targets an HTTP(S) loopback host with no credentials or path."""
+    parts = urlsplit(base_url)
+    if parts.scheme not in {"http", "https"}:
+        raise ValueError(f"Unsupported base URL scheme: {base_url!r}")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("Base URL must not embed credentials")
+    if parts.query or parts.fragment or parts.path not in {"", "/"}:
+        raise ValueError(f"Base URL must not include path, query, or fragment: {base_url!r}")
+    host = (parts.hostname or "").lower()
+    if host not in _LOOPBACK_HOSTS:
+        raise ValueError(f"Refusing non-loopback demo host {host!r}; expected loopback address")
+    # Accessing parts.port validates the numeric range 0..65535 when a port is specified.
+    port = parts.port
+    if port is not None and port <= 0:
+        raise ValueError(f"Invalid port in base URL: {base_url!r}")
+    return base_url.rstrip("/")
+
+
+def _ws_url_for(base_url: str) -> str:
+    """Derive the authenticated Home Assistant WebSocket URL from a validated base URL."""
+    normalized = _validate_base_url(base_url)
+    ws_scheme = "wss://" if normalized.startswith("https://") else "ws://"
+    rest = normalized.split("://", 1)[1]
+    return f"{ws_scheme}{rest}/api/websocket"
+
+
+def _validate_api_path(path: str) -> str:
+    """Validate that an API or SPA route path is relative to the local HA origin."""
+    if not path.startswith("/") or path.startswith("//"):
+        raise ValueError(f"Expected root-relative path, got: {path!r}")
+    if any(ch in path for ch in ("\r", "\n", "\x00")) or any(ch.isspace() for ch in path):
+        raise ValueError(f"Path contains disallowed control or whitespace characters: {path!r}")
+    return path
+
+
+def _validate_entry_id(entry_id: str) -> str:
+    """Validate that a Home Assistant config entry ID is safe as a single filename segment."""
+    if not entry_id or entry_id in {".", ".."} or not _ENTRY_ID_RE.fullmatch(entry_id):
+        raise ValueError(f"Unsafe config entry ID: {entry_id!r}")
+    return entry_id
+
+
+def _redact_secrets(text: str, secrets: Sequence[str] = ()) -> str:
+    """Scrub known secret tokens and common credential patterns from error or log snippets."""
+    redacted = text
+    for secret in secrets:
+        if secret:
+            redacted = redacted.replace(secret, "[REDACTED]")
+    redacted = _BEARER_SECRET_RE.sub("Bearer [REDACTED]", redacted)
+    return _KV_SECRET_RE.sub(r"\1[REDACTED]\3", redacted)
+
+
+def _as_json_object(value: object, *, context: str) -> _JsonObject:
+    """Narrow an arbitrary decoded JSON value to a string-keyed dictionary."""
+    if not isinstance(value, dict) or not all(isinstance(k, str) for k in value):
+        raise RuntimeError(f"Expected JSON object from {context}")
+    return {str(k): v for k, v in value.items()}
+
+
+def _as_json_object_list(value: object, *, context: str) -> list[_JsonObject]:
+    """Narrow an arbitrary decoded JSON value to a list of string-keyed dictionaries."""
+    if not isinstance(value, list):
+        raise RuntimeError(f"Expected JSON list from {context}")
+    return [_as_json_object(item, context=f"{context}[{idx}]") for idx, item in enumerate(value)]
+
+
+def _require_str(mapping: Mapping[str, object], key: str, *, context: str) -> str:
+    """Extract a required non-empty string field from a JSON object."""
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value:
+        raise RuntimeError(f"Missing required string field {key!r} in {context}")
+    return value
+
+
+def _optional_finite_float(value: object) -> float | None:
+    """Return a finite float for numeric (non-bool) values, otherwise ``None``."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    result = float(value)
+    return result if math.isfinite(result) else None
+
+
+def _parse_bounding_box(value: object, *, context: str) -> dict[str, float]:
+    """Validate a DOM bounding box payload returned by Playwright ``evaluate``."""
+    obj = _as_json_object(value, context=context)
+    parsed: dict[str, float] = {}
+    for key in ("x", "y", "width", "height"):
+        num = _optional_finite_float(obj.get(key))
+        if num is None:
+            raise RuntimeError(f"Invalid bounding box field {key!r} in {context}")
+        parsed[key] = num
+    return parsed
+
+
+def _ensure_regular_or_missing(path: Path) -> os.stat_result | None:
+    """Verify ``path`` is either absent or a non-symlink regular file using ``lstat()``."""
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"Refusing to follow symlink: {path}")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"Expected regular file: {path}")
+    return st
+
+
+def _ensure_existing_regular_file(path: Path) -> os.stat_result:
+    """Verify ``path`` exists and is a non-symlink regular file using ``lstat()``."""
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"Refusing to follow symlink: {path}")
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"Expected regular file: {path}")
+    return st
+
+
+def _ensure_existing_directory(path: Path) -> os.stat_result:
+    """Verify ``path`` exists and is a non-symlink directory using ``lstat()``."""
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"Refusing to follow symlink directory: {path}")
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f"Expected directory: {path}")
+    return st
+
+
+def _remove_path_safely(target: Path) -> None:
+    """Remove a file, symlink, or real directory without traversing symlinks."""
+    try:
+        st = target.lstat()
+    except FileNotFoundError:
+        return
+    # lstat() marks symlinks to directories as S_ISLNK, never S_ISDIR, so rmtree never traverses.
+    if stat.S_ISDIR(st.st_mode):
+        shutil.rmtree(target, ignore_errors=True)
+    else:
+        target.unlink(missing_ok=True)
+
+
+def _write_bytes_atomically(path: Path, data: bytes, *, mode: int = _FILE_MODE_PUBLIC) -> None:
+    """Write bytes atomically via a same-directory temporary file with explicit permissions."""
+    if mode & _WORLD_WRITABLE_BIT:
+        raise ValueError(f"Refusing world-writable file mode: {oct(mode)}")
+    _ensure_regular_or_missing(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(data)
+            tmp.flush()
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _write_text_atomically(path: Path, content: str, *, mode: int = _FILE_MODE_PUBLIC) -> None:
+    """Write UTF-8 text atomically via :func:`_write_bytes_atomically`."""
+    _write_bytes_atomically(path, content.encode("utf-8"), mode=mode)
+
+
+def _copy_file_atomically(src: Path, dst: Path, *, mode: int = _FILE_MODE_PUBLIC) -> None:
+    """Copy a regular file atomically without following symlinks on source or destination."""
+    _ensure_existing_regular_file(src)
+    _write_bytes_atomically(dst, src.read_bytes(), mode=mode)
+
+
+def _remaining_poll_sleep(deadline: float, interval_s: float) -> float:
+    """Return a non-negative sleep duration bounded by the remaining monotonic deadline."""
+    return min(interval_s, max(0.0, deadline - time.monotonic()))
 
 
 @dataclass(slots=True)
@@ -78,89 +438,189 @@ class _DemoClient:
     """Persistent keep-alive HTTP and WebSocket client for the local demo HA instance."""
 
     session: aiohttp.ClientSession
-    token: str | None = None
-    _ws: aiohttp.ClientWebSocketResponse | None = None
-    _ws_id: int = 0
-    _ws_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    base_url: str = field(default_factory=lambda: BASE_URL)
+    token: str | None = field(default=None, repr=False)
+    max_response_bytes: int = _MAX_HTTP_RESPONSE_BYTES
+    ws_timeout_s: float = _WS_COMMAND_TIMEOUT_S
+    _ws: aiohttp.ClientWebSocketResponse | None = field(default=None, init=False, repr=False)
+    _ws_id: int = field(default=0, init=False)
+    _ws_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False)
+    _secrets: list[str] = field(default_factory=list, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.base_url = _validate_base_url(self.base_url)
+        if self.max_response_bytes <= 0:
+            raise ValueError("max_response_bytes must be > 0")
+        if self.ws_timeout_s <= 0:
+            raise ValueError("ws_timeout_s must be > 0")
+        if self.token:
+            self.register_secret(self.token)
+
+    def register_secret(self, secret: str | None) -> None:
+        """Track a secret value so error snippets never leak it."""
+        if secret and secret not in self._secrets:
+            self._secrets.append(secret)
+
+    def _known_secrets(self) -> tuple[str, ...]:
+        secrets = list(self._secrets)
+        if self.token and self.token not in secrets:
+            secrets.append(self.token)
+        return tuple(secrets)
+
+    def _redact(self, text: str) -> str:
+        return _redact_secrets(text, self._known_secrets())
+
+    def _auth_headers(self, token: str | None) -> dict[str, str]:
+        auth_token = token if token is not None else self.token
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if auth_token:
+            self.register_secret(auth_token)
+            headers["Authorization"] = f"Bearer {auth_token}"
+        return headers
+
+    async def _read_bounded_text(
+        self, resp: aiohttp.ClientResponse, *, method: str, path: str
+    ) -> str:
+        chunks: list[bytes] = []
+        total = 0
+        limit = self.max_response_bytes + 1
+        while total < limit:
+            chunk = await resp.content.read(limit - total)
+            if not chunk:
+                break
+            total += len(chunk)
+            chunks.append(chunk)
+        if total > self.max_response_bytes:
+            raise RuntimeError(
+                f"HTTP response on {method} {path} exceeded {self.max_response_bytes} bytes"
+            )
+        body = b"".join(chunks).decode("utf-8", errors="replace")
+        if resp.status >= 400:
+            snippet = self._redact(body[:_MAX_ERROR_SNIPPET_CHARS])
+            raise RuntimeError(f"HTTP {resp.status} on {method} {path}: {snippet}")
+        return body
+
+    async def _close_ws(self, ws: aiohttp.ClientWebSocketResponse | None) -> None:
+        if ws is not None and not ws.closed:
+            await ws.close()
 
     async def close(self) -> None:
-        if self._ws is not None and not self._ws.closed:
-            await self._ws.close()
+        ws = self._ws
         self._ws = None
+        await self._close_ws(ws)
 
     async def http_json(
         self,
         method: str,
         path: str,
-        payload: dict[str, Any] | None = None,
+        payload: _JsonPayload | None = None,
         *,
         token: str | None = None,
-    ) -> Any:
-        auth_token = token if token is not None else self.token
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if auth_token:
-            headers["Authorization"] = f"Bearer {auth_token}"
+    ) -> object:
+        safe_path = _validate_api_path(path)
+        headers = self._auth_headers(token)
         async with self.session.request(
             method,
-            f"{BASE_URL}{path}",
+            f"{self.base_url}{safe_path}",
             json=payload,
             headers=headers,
         ) as resp:
-            body = await resp.text()
-            if resp.status >= 400:
-                raise RuntimeError(f"HTTP {resp.status} on {method} {path}: {body}")
+            body = await self._read_bounded_text(resp, method=method, path=safe_path)
             return json.loads(body) if body else {}
 
-    async def post_form(self, path: str, form: dict[str, str]) -> Any:
-        async with self.session.post(f"{BASE_URL}{path}", data=form) as resp:
-            body = await resp.text()
-            if resp.status >= 400:
-                raise RuntimeError(f"HTTP {resp.status} on POST {path}: {body}")
-            return json.loads(body) if body else {}
+    async def http_json_object(
+        self,
+        method: str,
+        path: str,
+        payload: _JsonPayload | None = None,
+        *,
+        token: str | None = None,
+    ) -> _JsonObject:
+        raw = await self.http_json(method, path, payload, token=token)
+        return _as_json_object(raw, context=f"{method} {path}")
+
+    async def http_json_list(
+        self,
+        method: str,
+        path: str,
+        payload: _JsonPayload | None = None,
+        *,
+        token: str | None = None,
+    ) -> list[_JsonObject]:
+        raw = await self.http_json(method, path, payload, token=token)
+        return _as_json_object_list(raw, context=f"{method} {path}")
+
+    async def post_form(self, path: str, form: Mapping[str, str]) -> _JsonObject:
+        safe_path = _validate_api_path(path)
+        async with self.session.post(f"{self.base_url}{safe_path}", data=dict(form)) as resp:
+            body = await self._read_bounded_text(resp, method="POST", path=safe_path)
+            parsed: object = json.loads(body) if body else {}
+            return _as_json_object(parsed, context=f"POST {safe_path}")
 
     async def post_template(self, template: str) -> str:
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        headers = self._auth_headers(self.token)
         async with self.session.post(
-            f"{BASE_URL}/api/template",
+            f"{self.base_url}/api/template",
             json={"template": template},
             headers=headers,
         ) as resp:
-            body = await resp.text()
-            if resp.status >= 400:
-                raise RuntimeError(f"HTTP {resp.status} on POST /api/template: {body}")
+            body = await self._read_bounded_text(resp, method="POST", path="/api/template")
             return body.strip()
 
-    async def ws_command(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Send an authenticated WebSocket command over a reused connection."""
-        async with self._ws_lock:
-            if self._ws is None or self._ws.closed:
-                if not self.token:
-                    raise RuntimeError("WS command requires an authenticated access token")
-                ws_url = BASE_URL.replace("http://", "ws://") + "/api/websocket"
-                ws = await self.session.ws_connect(ws_url)
-                hello = await ws.receive_json()
-                if hello.get("type") != "auth_required":
-                    await ws.close()
-                    raise RuntimeError(f"Unexpected WS hello: {hello}")
-                await ws.send_json({"type": "auth", "access_token": self.token})
-                auth_res = await ws.receive_json()
-                if auth_res.get("type") != "auth_ok":
-                    await ws.close()
-                    raise RuntimeError(f"WS auth failed: {auth_res}")
-                self._ws = ws
-                self._ws_id = 0
+    async def _ensure_ws_connected(self) -> aiohttp.ClientWebSocketResponse:
+        if self._ws is not None and not self._ws.closed:
+            return self._ws
+        if not self.token:
+            raise RuntimeError("WS command requires an authenticated access token")
+        self.register_secret(self.token)
+        ws_url = _ws_url_for(self.base_url)
+        ws = await self.session.ws_connect(ws_url, max_msg_size=_MAX_WS_MESSAGE_BYTES)
+        try:
+            hello = _as_json_object(await ws.receive_json(), context="WS hello")
+            if hello.get("type") != "auth_required":
+                raise RuntimeError(f"Unexpected WS hello type: {hello.get('type')!r}")
+            await ws.send_json({"type": "auth", "access_token": self.token})
+            auth_res = _as_json_object(await ws.receive_json(), context="WS auth response")
+            if auth_res.get("type") != "auth_ok":
+                reason = self._redact(str(auth_res.get("message") or auth_res.get("type") or ""))
+                raise RuntimeError(f"WS auth failed: {reason}")
+        except BaseException:
+            await self._close_ws(ws)
+            raise
+        self._ws = ws
+        self._ws_id = 0
+        return ws
 
-            self._ws_id += 1
-            msg_id = self._ws_id
-            await self._ws.send_json({"id": msg_id, **payload})
-            while True:
-                msg: dict[str, Any] = await self._ws.receive_json()
-                if msg.get("id") == msg_id:
-                    if not msg.get("success"):
-                        raise RuntimeError(f"WS command failed: {msg}")
-                    return msg
+    async def ws_command(
+        self, payload: _JsonPayload, *, timeout_s: float | None = None
+    ) -> _JsonObject:
+        """Send an authenticated WebSocket command over a reused connection with a timeout."""
+        effective_timeout = self.ws_timeout_s if timeout_s is None else timeout_s
+        if effective_timeout <= 0:
+            raise ValueError("timeout_s must be > 0")
+        async with self._ws_lock:
+            async with asyncio.timeout(effective_timeout):
+                ws = await self._ensure_ws_connected()
+                self._ws_id += 1
+                msg_id = self._ws_id
+                try:
+                    await ws.send_json({"id": msg_id, **payload})
+                    while True:
+                        msg = _as_json_object(await ws.receive_json(), context="WS message")
+                        if msg.get("id") == msg_id:
+                            break
+                except BaseException:
+                    # Reset broken or timed-out socket so subsequent calls reconnect cleanly.
+                    self._ws = None
+                    await self._close_ws(ws)
+                    raise
+                if not msg.get("success"):
+                    err_detail = self._redact(str(msg.get("error") or "unknown error"))
+                    raise RuntimeError(
+                        f"WS command {payload.get('type')!r} failed: "
+                        f"{err_detail[:_MAX_ERROR_SNIPPET_CHARS]}"
+                    )
+                return msg
 
 
 def _cleanup_demo_dir() -> None:
@@ -179,64 +639,82 @@ def _cleanup_demo_dir() -> None:
         "automations.yaml",
         "capture-hass.log",
     ):
-        target = DEMO_CONFIG_DIR / name
-        if target.exists() or target.is_symlink():
-            if target.is_dir() and not target.is_symlink():
-                shutil.rmtree(target, ignore_errors=True)
-            else:
-                target.unlink(missing_ok=True)
+        _remove_path_safely(DEMO_CONFIG_DIR / name)
     for pattern in ("home-assistant_v2.db*", "home-assistant.log*"):
         for f in DEMO_CONFIG_DIR.glob(pattern):
-            f.unlink(missing_ok=True)
+            _remove_path_safely(f)
     cc_dir = DEMO_CONFIG_DIR / "custom_components"
-    if cc_dir.is_dir():
-        demo_ai = cc_dir / "demo_ai_task"
-        if demo_ai.exists():
-            shutil.rmtree(demo_ai, ignore_errors=True)
-        link_path = cc_dir / "kraut_control"
-        if link_path.is_symlink():
-            link_path.unlink(missing_ok=True)
-        elif link_path.exists():
-            shutil.rmtree(link_path, ignore_errors=True)
+    try:
+        cc_stat = cc_dir.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(cc_stat.st_mode):
+        cc_dir.unlink(missing_ok=True)
+        return
+    if stat.S_ISDIR(cc_stat.st_mode):
+        _remove_path_safely(cc_dir / "demo_ai_task")
+        _remove_path_safely(cc_dir / "kraut_control")
         if not any(cc_dir.iterdir()):
             cc_dir.rmdir()
 
 
 def _prepare_demo_dir() -> None:
     """Reset runtime state so every screenshot run is deterministic."""
+    _ensure_existing_directory(DEMO_CONFIG_DIR)
+    _ensure_existing_directory(DEMO_AI_TASK_FIXTURE_DIR)
     _cleanup_demo_dir()
-    (DEMO_CONFIG_DIR / "automations.yaml").write_text("[]\n", encoding="utf-8")
+    _write_text_atomically(DEMO_CONFIG_DIR / "automations.yaml", "[]\n")
 
     cc_dir = DEMO_CONFIG_DIR / "custom_components"
     cc_dir.mkdir(exist_ok=True)
+    _ensure_existing_directory(cc_dir)
     link_path = cc_dir / "kraut_control"
     link_path.symlink_to(REPO_ROOT / "custom_components" / "kraut_control")
-    shutil.copytree(DEMO_AI_TASK_FIXTURE_DIR, cc_dir / "demo_ai_task", dirs_exist_ok=True)
+    shutil.copytree(
+        DEMO_AI_TASK_FIXTURE_DIR,
+        cc_dir / "demo_ai_task",
+        symlinks=False,
+        dirs_exist_ok=True,
+    )
 
 
-async def _wait_for_ha(client: _DemoClient, timeout_s: float = 90.0) -> None:
+async def _wait_for_ha(
+    client: _DemoClient,
+    timeout_s: float = 90.0,
+    *,
+    poll_interval_s: float = 0.15,
+    check_process: Callable[[], int | None] | None = None,
+) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    while True:
+        if check_process is not None:
+            exit_code = check_process()
+            if exit_code is not None:
+                raise RuntimeError(
+                    f"Home Assistant demo process exited early with code {exit_code}"
+                )
         try:
             await client.http_json("GET", "/api/onboarding", token="")
             return
         except aiohttp.ClientConnectorError as err:
             if isinstance(err.os_error, PermissionError):
                 raise err.os_error from err
-            await asyncio.sleep(0.15)
         except PermissionError:
             raise
         except OSError, aiohttp.ClientError, json.JSONDecodeError, ValueError, RuntimeError:
-            await asyncio.sleep(0.15)
-    raise TimeoutError("Home Assistant did not become ready in time")
+            pass
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Home Assistant did not become ready in time")
+        await asyncio.sleep(_remaining_poll_sleep(deadline, poll_interval_s))
 
 
-async def _complete_onboarding(client: _DemoClient) -> dict[str, Any]:
-    user_resp = await client.http_json(
+async def _complete_onboarding(client: _DemoClient) -> _TokenBundle:
+    client_id = f"{client.base_url}/"
+    user_resp = await client.http_json_object(
         "POST",
         "/api/onboarding/users",
         {
-            "client_id": CLIENT_ID,
+            "client_id": client_id,
             "name": "KrautControl Demo",
             "username": "demo",
             "password": "demo-password-123",
@@ -244,21 +722,27 @@ async def _complete_onboarding(client: _DemoClient) -> dict[str, Any]:
         },
         token="",
     )
-    tokens = await client.post_form(
+    auth_code = _require_str(user_resp, "auth_code", context="onboarding user creation")
+    client.register_secret(auth_code)
+    raw_tokens = await client.post_form(
         "/auth/token",
         {
             "grant_type": "authorization_code",
-            "code": user_resp["auth_code"],
-            "client_id": CLIENT_ID,
+            "code": auth_code,
+            "client_id": client_id,
         },
     )
-    client.token = str(tokens["access_token"])
+    access_token = _require_str(raw_tokens, "access_token", context="OAuth token exchange")
+    refresh_token = _require_str(raw_tokens, "refresh_token", context="OAuth token exchange")
+    client.token = access_token
+    client.register_secret(access_token)
+    client.register_secret(refresh_token)
     await client.http_json("POST", "/api/onboarding/core_config", {})
     await client.http_json("POST", "/api/onboarding/analytics", {})
     await client.http_json(
         "POST",
         "/api/onboarding/integration",
-        {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
+        {"client_id": client_id, "redirect_uri": client_id},
     )
     # Promote migrated YAML http.server_port from pending -> stable so HA's
     # <dialog-http-pending-config> confirmation overlay never intercepts Playwright clicks.
@@ -266,107 +750,226 @@ async def _complete_onboarding(client: _DemoClient) -> dict[str, Any]:
         await client.ws_command({"type": "http/config/promote"})
     except RuntimeError:
         pass
-    return dict(tokens)
+    return _TokenBundle(access_token=access_token, refresh_token=refresh_token)
 
 
 async def _wait_for_entities(
-    client: _DemoClient, entity_ids: list[str], timeout_s: float = 30.0
+    client: _DemoClient,
+    entity_ids: Sequence[str],
+    timeout_s: float = 30.0,
+    *,
+    poll_interval_s: float = 0.15,
 ) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        states = await client.http_json("GET", "/api/states")
-        present = {s["entity_id"] for s in states}
-        if all(eid in present for eid in entity_ids):
+    while True:
+        states = await client.http_json_list("GET", "/api/states")
+        present = {eid for s in states if isinstance((eid := s.get("entity_id")), str)}
+        missing = [eid for eid in entity_ids if eid not in present]
+        if not missing:
             return
-        await asyncio.sleep(0.15)
-    raise TimeoutError(f"Missing expected demo entities: {entity_ids}")
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Missing expected demo entities: {missing}")
+        await asyncio.sleep(_remaining_poll_sleep(deadline, poll_interval_s))
 
 
 async def _wait_for_populated_states(
-    client: _DemoClient, entity_ids: list[str], timeout_s: float = 30.0
+    client: _DemoClient,
+    entity_ids: Sequence[str],
+    timeout_s: float = 30.0,
+    *,
+    poll_interval_s: float = 0.15,
 ) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        states = {s["entity_id"]: s["state"] for s in await client.http_json("GET", "/api/states")}
-        if all(states.get(eid) not in (None, "unknown", "unavailable") for eid in entity_ids):
+    while True:
+        raw_states = await client.http_json_list("GET", "/api/states")
+        states = {
+            eid: s.get("state") for s in raw_states if isinstance((eid := s.get("entity_id")), str)
+        }
+        unpopulated = {
+            eid: states.get(eid)
+            for eid in entity_ids
+            if states.get(eid) in (None, "unknown", "unavailable")
+        }
+        if not unpopulated:
             return
-        await asyncio.sleep(0.15)
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Timed out waiting for populated states: {unpopulated}")
+        await asyncio.sleep(_remaining_poll_sleep(deadline, poll_interval_s))
 
 
-def _build_recorder_curves(steps: int) -> dict[str, Any]:
+def _make_diurnal_curve(
+    steps: int,
+    *,
+    base: float,
+    diurnal_amp: float = 0.0,
+    ripple_amp: float = 0.0,
+    ripple_half_cycles: float = 0.0,
+    digits: int = 2,
+) -> _CurveFn:
+    """Build a deterministic 24h diurnal + ripple curve ending smoothly at ``i == steps - 1``."""
+    denom = steps - 1
+
+    def _curve(i: int) -> float:
+        rem = 1.0 - i / denom
+        diurnal = diurnal_amp * math.cos(rem * 2.0 * math.pi) if diurnal_amp else 0.0
+        ripple = ripple_amp * math.sin(rem * ripple_half_cycles * math.pi) if ripple_amp else 0.0
+        return round(base + diurnal + ripple, digits)
+
+    return _curve
+
+
+def _build_recorder_curves(steps: int) -> dict[str, _CurveFn]:
     """Return deterministic 24h sensor curve functions converging to live demo states."""
+    if steps < 2:
+        raise ValueError(f"steps must be >= 2, got {steps}")
 
-    def _temp_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = math.cos(rem * 2.0 * math.pi)
-        ripple = -0.14 * math.sin(rem * 10.0 * math.pi)
-        return round(20.9 + 1.7 * diurnal + ripple, 2)
-
-    def _rh_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = -math.cos(rem * 2.0 * math.pi)
-        ripple = 0.45 * math.sin(rem * 8.0 * math.pi)
-        return round(48.6 + 1.6 * diurnal + ripple, 1)
-
-    def _vpd_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = math.cos(rem * 2.0 * math.pi)
-        ripple = -0.02 * math.sin(rem * 12.0 * math.pi)
-        return round(1.20 + 0.15 * diurnal + ripple, 2)
-
-    def _dry_temp_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        return round(19.2 - 0.25 * math.sin(rem * 6.0 * math.pi), 2)
-
-    def _dry_rh_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        return round(59.5 + 0.5 * math.sin(rem * 6.0 * math.pi), 1)
-
-    def _dry_vpd_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        return round(0.90 - 0.02 * math.sin(rem * 6.0 * math.pi), 2)
-
-    def _room_temp_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = math.cos(rem * 2.0 * math.pi)
-        ripple = -0.1 * math.sin(rem * 8.0 * math.pi)
-        return round(20.1 + 0.7 * diurnal + ripple, 2)
-
-    def _room_rh_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = -math.cos(rem * 2.0 * math.pi)
-        ripple = 0.4 * math.sin(rem * 6.0 * math.pi)
-        return round(48.7 + 2.2 * diurnal + ripple, 1)
-
-    def _room_vpd_curve(i: int) -> float:
-        rem = 1.0 - i / (steps - 1)
-        diurnal = math.cos(rem * 2.0 * math.pi)
-        ripple = -0.02 * math.sin(rem * 6.0 * math.pi)
-        return round(1.22 + 0.09 * diurnal + ripple, 2)
+    temp_curve = _make_diurnal_curve(
+        steps, base=20.9, diurnal_amp=1.7, ripple_amp=-0.14, ripple_half_cycles=10.0, digits=2
+    )
+    rh_curve = _make_diurnal_curve(
+        steps, base=48.6, diurnal_amp=-1.6, ripple_amp=0.45, ripple_half_cycles=8.0, digits=1
+    )
+    vpd_curve = _make_diurnal_curve(
+        steps, base=1.20, diurnal_amp=0.15, ripple_amp=-0.02, ripple_half_cycles=12.0, digits=2
+    )
+    dry_temp_curve = _make_diurnal_curve(
+        steps, base=19.2, ripple_amp=-0.25, ripple_half_cycles=6.0, digits=2
+    )
+    dry_rh_curve = _make_diurnal_curve(
+        steps, base=59.5, ripple_amp=0.5, ripple_half_cycles=6.0, digits=1
+    )
+    dry_vpd_curve = _make_diurnal_curve(
+        steps, base=0.90, ripple_amp=-0.02, ripple_half_cycles=6.0, digits=2
+    )
+    room_temp_curve = _make_diurnal_curve(
+        steps, base=20.1, diurnal_amp=0.7, ripple_amp=-0.1, ripple_half_cycles=8.0, digits=2
+    )
+    room_rh_curve = _make_diurnal_curve(
+        steps, base=48.7, diurnal_amp=-2.2, ripple_amp=0.4, ripple_half_cycles=6.0, digits=1
+    )
+    room_vpd_curve = _make_diurnal_curve(
+        steps, base=1.22, diurnal_amp=0.09, ripple_amp=-0.02, ripple_half_cycles=6.0, digits=2
+    )
 
     return {
-        "sensor.flower_tent_1_canopy_temperature": _temp_curve,
-        "sensor.flower_tent_1_canopy_humidity": _rh_curve,
-        "sensor.flower_tent_1_leaf_vpd": _vpd_curve,
-        "sensor.tent_1_temperature": lambda i: round(_temp_curve(i) + 0.4, 2),
-        "sensor.tent_1_humidity": lambda i: round(_rh_curve(i) - 0.8, 1),
-        "sensor.tent_1_lower_temperature": lambda i: round(_temp_curve(i) - 1.2, 2),
-        "sensor.tent_1_lower_humidity": lambda i: round(_rh_curve(i) + 2.2, 1),
-        "sensor.drying_tent_60_60_canopy_temperature": _dry_temp_curve,
-        "sensor.drying_tent_60_60_canopy_humidity": _dry_rh_curve,
-        "sensor.drying_tent_60_60_leaf_vpd": _dry_vpd_curve,
-        "sensor.lung_room_temperature": _room_temp_curve,
-        "sensor.lung_room_humidity": _room_rh_curve,
-        "sensor.grow_room_temperature": _room_temp_curve,
-        "sensor.grow_room_humidity": _room_rh_curve,
-        "sensor.grow_room_air_vpd": _room_vpd_curve,
+        "sensor.flower_tent_1_canopy_temperature": temp_curve,
+        "sensor.flower_tent_1_canopy_humidity": rh_curve,
+        "sensor.flower_tent_1_leaf_vpd": vpd_curve,
+        "sensor.tent_1_temperature": lambda i: round(temp_curve(i) + 0.4, 2),
+        "sensor.tent_1_humidity": lambda i: round(rh_curve(i) - 0.8, 1),
+        "sensor.tent_1_lower_temperature": lambda i: round(temp_curve(i) - 1.2, 2),
+        "sensor.tent_1_lower_humidity": lambda i: round(rh_curve(i) + 2.2, 1),
+        "sensor.drying_tent_60_60_canopy_temperature": dry_temp_curve,
+        "sensor.drying_tent_60_60_canopy_humidity": dry_rh_curve,
+        "sensor.drying_tent_60_60_leaf_vpd": dry_vpd_curve,
+        "sensor.lung_room_temperature": room_temp_curve,
+        "sensor.lung_room_humidity": room_rh_curve,
+        "sensor.grow_room_temperature": room_temp_curve,
+        "sensor.grow_room_humidity": room_rh_curve,
+        "sensor.grow_room_air_vpd": room_vpd_curve,
     }
+
+
+def _seed_curve_entity_history(
+    conn: sqlite3.Connection,
+    entity_id: str,
+    fn: _CurveFn,
+    *,
+    now_ts: float,
+    steps: int,
+    step_s: int,
+) -> None:
+    """Replace transient rows and insert 24h synthetic samples for one numeric entity."""
+    row = conn.execute(
+        "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
+        (entity_id,),
+    ).fetchone()
+    if row is None:
+        return
+    metadata_id = row[0]
+    # Keep only the newest settled live row for each seeded curve entity so
+    # cold-boot transient states never create a vertical wiggle at the right edge.
+    live_row = conn.execute(
+        "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
+        "ORDER BY state_id DESC LIMIT 1",
+        (metadata_id,),
+    ).fetchone()
+    latest_state_id = live_row[0] if live_row else None
+    attributes_id = live_row[1] if live_row else None
+    if latest_state_id is not None:
+        conn.execute(
+            "DELETE FROM states WHERE metadata_id = ? AND state_id != ?",
+            (metadata_id, latest_state_id),
+        )
+
+    rows_to_insert: list[tuple[str, float, float, float, object, int, object]] = []
+    # Anchor points across the left 24h boundary [now-24h-60s .. now-24h+6m]
+    # guarantee curves start flush at x=0 even as tick=True advances 15-60s
+    # and HA's in-memory RunHistory skips pre-boot include_start_time_state lookups.
+    start_val = str(fn(0))
+    for anchor_offset_s in (-60, 0, 10, 20, 30, 45, 60, 120, 180, 240, 300, 360):
+        anchor_ts = now_ts - 86400.0 + float(anchor_offset_s)
+        rows_to_insert.append(
+            (start_val, anchor_ts, anchor_ts, anchor_ts, attributes_id, 0, metadata_id)
+        )
+    for i in range(1, steps):
+        # Offset by 60s so synthetic history strictly predates the live Recorder state.
+        ts = now_ts - (steps - 1 - i) * step_s - 60.0
+        rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
+    conn.executemany(
+        "INSERT INTO states "
+        "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
+        "attributes_id, origin_idx, metadata_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        rows_to_insert,
+    )
+
+
+def _seed_logbook_chain(
+    conn: sqlite3.Connection,
+    entity_id: str,
+    events: Sequence[tuple[float, str]],
+    *,
+    now_ts: float,
+) -> None:
+    """Prepend a linked ``old_state_id`` history chain ahead of an entity's first live row."""
+    meta_row = conn.execute(
+        "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
+        (entity_id,),
+    ).fetchone()
+    if meta_row is None:
+        return
+    meta_id = meta_row[0]
+    live_row = conn.execute(
+        "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
+        "ORDER BY state_id ASC LIMIT 1",
+        (meta_id,),
+    ).fetchone()
+    if live_row is None:
+        return
+    first_live_id, attr_id = live_row
+    prev_id: int | None = None
+    for offset_s, state_val in events:
+        ts = now_ts - offset_s
+        cur = conn.execute(
+            "INSERT INTO states "
+            "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
+            "old_state_id, attributes_id, origin_idx, metadata_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (state_val, ts, ts, ts, prev_id, attr_id, 0, meta_id),
+        )
+        prev_id = cur.lastrowid
+    if prev_id is not None:
+        conn.execute(
+            "UPDATE states SET old_state_id = ? WHERE state_id = ?",
+            (prev_id, first_live_id),
+        )
 
 
 def _seed_recorder_history() -> None:
     """Insert 24h of realistic 30-min telemetry into Recorder SQLite for crisp sparklines."""
     db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
-    if not db_path.exists():
+    if _ensure_regular_or_missing(db_path) is None:
         return
 
     now_ts = DEMO_FIXED_NOW_UTC.timestamp()
@@ -377,48 +980,8 @@ def _seed_recorder_history() -> None:
     conn = sqlite3.connect(str(db_path), timeout=15)
     try:
         for entity_id, fn in curves.items():
-            row = conn.execute(
-                "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
-                (entity_id,),
-            ).fetchone()
-            if row is None:
-                continue
-            metadata_id = row[0]
-            # Keep only the newest settled live row for each seeded curve entity so
-            # cold-boot transient states never create a vertical wiggle at the right edge.
-            live_row = conn.execute(
-                "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
-                "ORDER BY state_id DESC LIMIT 1",
-                (metadata_id,),
-            ).fetchone()
-            latest_state_id = live_row[0] if live_row else None
-            attributes_id = live_row[1] if live_row else None
-            if latest_state_id is not None:
-                conn.execute(
-                    "DELETE FROM states WHERE metadata_id = ? AND state_id != ?",
-                    (metadata_id, latest_state_id),
-                )
-
-            rows_to_insert = []
-            # Anchor points across the left 24h boundary [now-24h-60s .. now-24h+6m]
-            # guarantee curves start flush at x=0 even as tick=True advances 15-60s
-            # and HA's in-memory RunHistory skips pre-boot include_start_time_state lookups.
-            start_val = str(fn(0))
-            for anchor_offset_s in (-60, 0, 10, 20, 30, 45, 60, 120, 180, 240, 300, 360):
-                anchor_ts = now_ts - 86400.0 + float(anchor_offset_s)
-                rows_to_insert.append(
-                    (start_val, anchor_ts, anchor_ts, anchor_ts, attributes_id, 0, metadata_id)
-                )
-            for i in range(1, steps):
-                # Offset by 60s so synthetic history strictly predates the live Recorder state.
-                ts = now_ts - (steps - 1 - i) * step_s - 60.0
-                rows_to_insert.append((str(fn(i)), ts, ts, ts, attributes_id, 0, metadata_id))
-            conn.executemany(
-                "INSERT INTO states "
-                "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
-                "attributes_id, origin_idx, metadata_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                rows_to_insert,
+            _seed_curve_entity_history(
+                conn, entity_id, fn, now_ts=now_ts, steps=steps, step_s=step_s
             )
 
         # Remove cold-boot "unavailable"/"unknown" blips from Lung Room entities and seed a
@@ -434,39 +997,6 @@ def _seed_recorder_history() -> None:
                 (lr_row[0],),
             )
 
-        def _seed_logbook_chain(entity_id: str, events: list[tuple[float, str]]) -> None:
-            meta_row = conn.execute(
-                "SELECT metadata_id FROM states_meta WHERE entity_id = ?",
-                (entity_id,),
-            ).fetchone()
-            if meta_row is None:
-                return
-            meta_id = meta_row[0]
-            live_row = conn.execute(
-                "SELECT state_id, attributes_id FROM states WHERE metadata_id = ? "
-                "ORDER BY state_id ASC LIMIT 1",
-                (meta_id,),
-            ).fetchone()
-            if live_row is None:
-                return
-            first_live_id, attr_id = live_row
-            prev_id: int | None = None
-            for offset_s, state_val in events:
-                ts = now_ts - offset_s
-                cur = conn.execute(
-                    "INSERT INTO states "
-                    "(state, last_changed_ts, last_reported_ts, last_updated_ts, "
-                    "old_state_id, attributes_id, origin_idx, metadata_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (state_val, ts, ts, ts, prev_id, attr_id, 0, meta_id),
-                )
-                prev_id = cur.lastrowid
-            if prev_id is not None:
-                conn.execute(
-                    "UPDATE states SET old_state_id = ? WHERE state_id = ?",
-                    (prev_id, first_live_id),
-                )
-
         # Anchor: DEMO_FIXED_NOW is 10:00 AM CET.
         # 03:15 AM dehumidify -> 03:50 AM idle -> 07:20 AM window opened (paused) ->
         # 07:35 AM window closed (ventilation boost) -> 08:10 AM idle (passive).
@@ -474,31 +1004,37 @@ def _seed_recorder_history() -> None:
             "SELECT entity_id FROM states_meta WHERE entity_id LIKE '%grow_room%status%'"
         ).fetchall():
             _seed_logbook_chain(
-                lr_meta[0],
-                [
+                conn,
+                str(lr_meta[0]),
+                (
                     (7 * 3600, "idle"),
                     (6 * 3600 + 45 * 60, "dehumidifying"),
                     (6 * 3600 + 10 * 60, "idle"),
                     (2 * 3600 + 40 * 60, "paused_window_open"),
                     (2 * 3600 + 25 * 60, "ventilation_boost"),
                     (1 * 3600 + 50 * 60, "idle"),
-                ],
+                ),
+                now_ts=now_ts,
             )
         _seed_logbook_chain(
+            conn,
             "switch.room_dehumidifier",
-            [
+            (
                 (7 * 3600, "off"),
                 (6 * 3600 + 45 * 60, "on"),
                 (6 * 3600 + 10 * 60, "off"),
-            ],
+            ),
+            now_ts=now_ts,
         )
         _seed_logbook_chain(
+            conn,
             "binary_sensor.window",
-            [
+            (
                 (3 * 3600, "off"),
                 (2 * 3600 + 40 * 60, "on"),
                 (2 * 3600 + 25 * 60, "off"),
-            ],
+            ),
+            now_ts=now_ts,
         )
         conn.commit()
     finally:
@@ -512,7 +1048,9 @@ def _recorder_entities_ready() -> bool:
     so the Lung Room climate history chart always receives complete 24h seeded curves.
     """
     db_path = DEMO_CONFIG_DIR / "home-assistant_v2.db"
-    if not db_path.exists():
+    try:
+        _ensure_existing_regular_file(db_path)
+    except OSError, ValueError:
         return False
     required = (
         "sensor.flower_tent_1_canopy_temperature",
@@ -550,25 +1088,30 @@ def _recorder_entities_ready() -> bool:
         return False
 
 
-async def _wait_for_recorder_ready(timeout_s: float = 10.0) -> None:
+async def _wait_for_recorder_ready(
+    timeout_s: float = 10.0, *, poll_interval_s: float = 0.15
+) -> None:
     """Poll Recorder SQLite until live entity rows are flushed instead of sleeping blindly."""
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    while True:
         if await asyncio.to_thread(_recorder_entities_ready):
             return
-        await asyncio.sleep(0.15)
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Recorder SQLite did not flush expected demo entities in time")
+        await asyncio.sleep(_remaining_poll_sleep(deadline, poll_interval_s))
 
 
 async def _create_demo_camera(client: _DemoClient) -> str:
     """Create a local_file camera entity backed by the hops demo image."""
-    flow = await client.http_json(
+    flow = await client.http_json_object(
         "POST",
         "/api/config/config_entries/flow",
         {"handler": "local_file"},
     )
+    flow_id = _require_str(flow, "flow_id", context="local_file camera flow")
     await client.http_json(
         "POST",
-        f"/api/config/config_entries/flow/{flow['flow_id']}",
+        f"/api/config/config_entries/flow/{flow_id}",
         {"file_path": str(DEMO_CONFIG_DIR / "hops_tent.jpg")},
     )
     await _wait_for_entities(client, ["camera.hops_tent"])
@@ -586,9 +1129,7 @@ async def _create_demo_ai_task(client: _DemoClient) -> str:
     return "ai_task.demo_advisor"
 
 
-def _seed_snapshot_journal_entries(
-    now_utc: datetime, camera_entity_id: str
-) -> list[dict[str, Any]]:
+def _seed_snapshot_journal_entries(now_utc: datetime, camera_entity_id: str) -> list[_JsonObject]:
     """Create 4 progressive indoor growbox snapshot JPEGs as unified journal entries."""
     export_dir = DEMO_CONFIG_DIR / "kraut_control_exports"
     rel_dir = "snapshots/flower_tent_1/run-001"
@@ -648,7 +1189,7 @@ def _seed_snapshot_journal_entries(
         ),
     )
 
-    entries: list[dict[str, Any]] = []
+    entries: list[_JsonObject] = []
     for (
         run_day,
         phase,
@@ -662,12 +1203,12 @@ def _seed_snapshot_journal_entries(
         note,
     ) in specs:
         src_img_path = DEMO_CONFIG_DIR / src_name
-        if not src_img_path.is_file():
+        if not src_img_path.is_file() or src_img_path.is_symlink():
             src_img_path = DEMO_CONFIG_DIR / "hops_tent.jpg"
         rel_path = f"{rel_dir}/day{run_day:03d}_{phase}.jpg"
-        shutil.copyfile(src_img_path, export_dir / rel_path)
+        _copy_file_atomically(src_img_path, export_dir / rel_path)
         captured_at = now_utc - timedelta(days=days_ago)
-        rec: dict[str, Any] = {
+        rec: _JsonObject = {
             "entry_id": f"demo-snap-d{run_day:03d}",
             "timestamp_utc": captured_at.isoformat(),
             "run_day": run_day,
@@ -696,20 +1237,34 @@ def _seed_snapshot_journal_entries(
     return entries
 
 
-def _patch_tent_1_store(
-    store_path: Path,
-    *,
-    steady_stability: float,
-    camera_entity_id: str,
-) -> None:
-    """Patch Flower Tent 1's v1.2 store file on disk while the entry is disabled."""
-    raw = json.loads(store_path.read_text(encoding="utf-8"))
-    data = raw["data"]
-    counters = data.setdefault("counters", {})
-    energy = counters.setdefault("energy", {})
-    unmet = counters.setdefault("unmet_demand", {})
+def _load_store_document(store_path: Path) -> tuple[_JsonObject, _JsonObject]:
+    """Load and validate a regular-file HA v1.2 store document and its ``data`` section."""
+    _ensure_existing_regular_file(store_path)
+    raw = _as_json_object(
+        json.loads(store_path.read_text(encoding="utf-8")),
+        context=f"store file {store_path.name}",
+    )
+    data = _as_json_object(raw.get("data"), context=f"{store_path.name}.data")
+    raw["data"] = data
+    return raw, data
 
-    now_utc = DEMO_FIXED_NOW_UTC
+
+def _ensure_dict_section(parent: _JsonObject, key: str) -> _JsonObject:
+    """Return a mutable nested dict section under ``parent[key]``, initializing it if absent."""
+    existing = parent.get(key)
+    if existing is None:
+        section: _JsonObject = {}
+        parent[key] = section
+        return section
+    section = _as_json_object(existing, context=f"store section {key!r}")
+    parent[key] = section
+    return section
+
+
+def _build_tent_1_phase_schedule(
+    now_utc: datetime,
+) -> tuple[datetime, datetime, datetime, list[_JsonObject], list[_JsonObject]]:
+    """Build Flower Tent 1's deterministic 95-day (Flower Day 59) phase history and markers."""
     # 10+14+12+14+35+10 = 95 days total; 14+35+10 = 59 flower days (cleanly inside 56–70 d window).
     phase_segments: tuple[tuple[str, int, float], ...] = (
         ("seedling", 10, 14.2),
@@ -724,8 +1279,8 @@ def _patch_tent_1_store(
     run_started = now_utc - timedelta(days=completed_days + ongoing_elapsed)
 
     cursor = run_started
-    history: list[dict[str, Any]] = []
-    phase_entries: list[dict[str, Any]] = []
+    history: list[_JsonObject] = []
+    phase_entries: list[_JsonObject] = []
     phase_run_day = 1
     flower_started: datetime | None = None
     phase_started = run_started
@@ -771,9 +1326,28 @@ def _patch_tent_1_store(
                     "custom_recipe_name": None,
                 }
             )
+    return run_started, phase_started, (flower_started or phase_started), history, phase_entries
+
+
+def _patch_tent_1_store(
+    store_path: Path,
+    *,
+    steady_stability: float,
+    camera_entity_id: str,
+) -> None:
+    """Patch Flower Tent 1's v1.2 store file on disk while the entry is disabled."""
+    raw, data = _load_store_document(store_path)
+    counters = _ensure_dict_section(data, "counters")
+    energy = _ensure_dict_section(counters, "energy")
+    unmet = _ensure_dict_section(counters, "unmet_demand")
+
+    now_utc = DEMO_FIXED_NOW_UTC
+    run_started, phase_started, flower_started, history, phase_entries = (
+        _build_tent_1_phase_schedule(now_utc)
+    )
 
     data["active_phase"] = "late_flower"
-    data["flower_started_at"] = (flower_started or phase_started).isoformat()
+    data["flower_started_at"] = flower_started.isoformat()
     data["completed_flower_days"] = 0
     data["current_run_phase_history"] = history
     # Align plan with Late Flower = 14 d so Day 10/14 shows healthy progress (no overdue banner).
@@ -787,11 +1361,13 @@ def _patch_tent_1_store(
         "drying": 10,
     }
     existing_journal = data.get("current_run_journal")
-    seeded_journal = [
-        item
-        for item in (existing_journal if isinstance(existing_journal, list) else [])
-        if not (isinstance(item, dict) and "phase_change" in (item.get("tags") or []))
-    ]
+    seeded_journal: list[_JsonObject] = []
+    if isinstance(existing_journal, list):
+        for item in existing_journal:
+            if isinstance(item, dict):
+                tags = item.get("tags")
+                if not (isinstance(tags, list) and "phase_change" in tags):
+                    seeded_journal.append({str(k): v for k, v in item.items()})
     seeded_journal.extend(phase_entries)
     seeded_journal.extend(_seed_snapshot_journal_entries(now_utc, camera_entity_id))
     seeded_journal.sort(
@@ -831,17 +1407,34 @@ def _patch_tent_1_store(
     unmet["heat_humidity_conflict_hours"] = 0.8
     unmet["stratification_hours"] = 4.2
 
-    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    _write_text_atomically(store_path, json.dumps(raw, indent=2) + "\n")
 
 
-def _wait_for_store_file_sync(store_path: Path, timeout_s: float = 10.0) -> None:
+def _store_path_for_entry(entry_id: str) -> Path:
+    """Resolve the HA ``.storage`` path for a validated ``kraut_control`` config entry."""
+    safe_id = _validate_entry_id(entry_id)
+    storage_dir = DEMO_CONFIG_DIR / ".storage"
+    return storage_dir / f"kraut_control.{safe_id}"
+
+
+def _wait_for_store_file_sync(
+    store_path: Path, timeout_s: float = 10.0, *, poll_interval_s: float = 0.1
+) -> None:
     deadline = time.monotonic() + timeout_s
-    while not store_path.exists() and time.monotonic() < deadline:
-        time.sleep(0.1)
+    while True:
+        if _ensure_regular_or_missing(store_path) is not None:
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Store file did not appear within {timeout_s:.1f}s: {store_path}")
+        time.sleep(_remaining_poll_sleep(deadline, poll_interval_s))
 
 
-async def _wait_for_store_file(store_path: Path, timeout_s: float = 10.0) -> None:
-    await asyncio.to_thread(_wait_for_store_file_sync, store_path, timeout_s)
+async def _wait_for_store_file(
+    store_path: Path, timeout_s: float = 10.0, *, poll_interval_s: float = 0.1
+) -> None:
+    await asyncio.to_thread(
+        _wait_for_store_file_sync, store_path, timeout_s, poll_interval_s=poll_interval_s
+    )
 
 
 async def _patch_entry_store(
@@ -850,11 +1443,11 @@ async def _patch_entry_store(
     patch_fn: Callable[[Path], None],
 ) -> None:
     """Disable ``entry_id``, patch its v1.2 store file on disk, and re-enable it."""
+    store_path = _store_path_for_entry(entry_id)
     # Disable the entry first so HA unloads & flushes cleanly before we patch storage on disk.
     await client.ws_command(
         {"type": "config_entries/disable", "entry_id": entry_id, "disabled_by": "user"}
     )
-    store_path = DEMO_CONFIG_DIR / ".storage" / f"kraut_control.{entry_id}"
     await _wait_for_store_file(store_path)
     await asyncio.to_thread(patch_fn, store_path)
     await client.ws_command(
@@ -868,13 +1461,15 @@ async def _seed_multi_phase_run_history(
     """Seed a cohesive 95-day (Flower Day 59) v1.2 run history, energy, telemetry & snapshots."""
     steady_stability = 95.0
     try:
-        stab_state = await client.http_json(
+        stab_state = await client.http_json_object(
             "GET",
             "/api/states/sensor.flower_tent_1_stability_score",
         )
-        instant = stab_state.get("attributes", {}).get("instant_score")
-        if isinstance(instant, int | float):
-            steady_stability = round(float(instant), 2)
+        attrs = stab_state.get("attributes")
+        instant = attrs.get("instant_score") if isinstance(attrs, dict) else None
+        instant_val = _optional_finite_float(instant)
+        if instant_val is not None:
+            steady_stability = round(instant_val, 2)
     except RuntimeError:
         pass
 
@@ -891,13 +1486,13 @@ async def _seed_multi_phase_run_history(
 
 def _patch_drying_tent_store(store_path: Path) -> None:
     """Patch Drying Tent 60/60's v1.2 store file on disk while the entry is disabled."""
-    raw = json.loads(store_path.read_text(encoding="utf-8"))
-    counters = raw["data"].setdefault("counters", {})
+    raw, data = _load_store_document(store_path)
+    counters = _ensure_dict_section(data, "counters")
     counters["drying_equilibrium_hours"] = 14.5
     counters["stability_score_ema"] = 96.4
     counters["run_stability_sum_hours"] = 9254.4
     counters["run_stability_hours"] = 96.0
-    store_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    _write_text_atomically(store_path, json.dumps(raw, indent=2) + "\n")
 
 
 async def _seed_drying_tent_state(client: _DemoClient, entry_id: str) -> None:
@@ -905,146 +1500,137 @@ async def _seed_drying_tent_state(client: _DemoClient, entry_id: str) -> None:
     await _patch_entry_store(client, entry_id, _patch_drying_tent_store)
 
 
+async def _submit_flow(
+    client: _DemoClient,
+    endpoint: str,
+    start_payload: _JsonPayload,
+    step_payloads: Sequence[_JsonPayload],
+) -> _JsonObject:
+    """Start a Home Assistant config/options/subentry flow and advance through each step."""
+    state = await client.http_json_object("POST", endpoint, start_payload)
+    for step_payload in step_payloads:
+        flow_id = _require_str(state, "flow_id", context=f"flow {endpoint}")
+        state = await client.http_json_object("POST", f"{endpoint}/{flow_id}", step_payload)
+    return state
+
+
 async def _create_tent_1_entry(client: _DemoClient, *, camera_entity_id: str) -> str:
     """Create Flower Tent 1 + auxiliary sensors, camera, Lung Room, and Irrigation subentries."""
     # Tent 1: Flower Tent 1 (late_flower, day 10, dual canopy/lower probes + full actuators)
-    flow1 = await client.http_json(
-        "POST",
+    res1 = await _submit_flow(
+        client,
         "/api/config/config_entries/flow",
         {"handler": "kraut_control"},
-    )
-    flow1 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow1['flow_id']}",
-        {
-            "name": "Flower Tent 1",
-            "temp_sensors": ["sensor.tent_1_temperature", "sensor.tent_1_lower_temperature"],
-            "humidity_sensors": ["sensor.tent_1_humidity", "sensor.tent_1_lower_humidity"],
-            "genetics_type": "photoperiod",
-            "initial_phase": "late_flower",
-            "phase_day": 10,
-        },
-    )
-    flow1 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow1['flow_id']}",
-        {
-            "grow_light": "light.grow_light",
-            "lights_on_time": "06:00:00",
-            "exhaust_fan": "fan.exhaust_fan",
-            "carbon_filter_installed": True,
-            "circulation_fans": ["fan.circulation_fan"],
-            "advanced_exhaust": {
-                "exhaust_power_sensor": "sensor.tent_1_power",
+        (
+            {
+                "name": "Flower Tent 1",
+                "temp_sensors": ["sensor.tent_1_temperature", "sensor.tent_1_lower_temperature"],
+                "humidity_sensors": ["sensor.tent_1_humidity", "sensor.tent_1_lower_humidity"],
+                "genetics_type": "photoperiod",
+                "initial_phase": "late_flower",
+                "phase_day": 10,
             },
-        },
+            {
+                "grow_light": "light.grow_light",
+                "lights_on_time": "06:00:00",
+                "exhaust_fan": "fan.exhaust_fan",
+                "carbon_filter_installed": True,
+                "circulation_fans": ["fan.circulation_fan"],
+                "advanced_exhaust": {
+                    "exhaust_power_sensor": "sensor.tent_1_power",
+                },
+            },
+            {
+                "humidifier": "switch.humidifier",
+                "dehumidifier": "switch.dehumidifier",
+                "operating_mode": "autopilot",
+            },
+        ),
     )
-    res1 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow1['flow_id']}",
-        {
-            "humidifier": "switch.humidifier",
-            "dehumidifier": "switch.dehumidifier",
-            "operating_mode": "autopilot",
-        },
+    entry1_result = _as_json_object(res1.get("result"), context="Flower Tent 1 flow result")
+    entry1_id = _validate_entry_id(
+        _require_str(entry1_result, "entry_id", context="Flower Tent 1 entry")
     )
-    entry1_id = str(res1["result"]["entry_id"])
 
     # Enrich Tent 1 via OptionsFlow -> auxiliary_sensors (leaf temp, PPFD, CO2, power, door, leak)
-    opt1 = await client.http_json(
-        "POST",
+    await _submit_flow(
+        client,
         "/api/config/config_entries/options/flow",
         {"handler": entry1_id},
-    )
-    opt1 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
-        {"next_step_id": "auxiliary_sensors"},
-    )
-    await client.http_json(
-        "POST",
-        f"/api/config/config_entries/options/flow/{opt1['flow_id']}",
-        {
-            "ir_leaf_temp_sensor": "sensor.tent_1_leaf_temperature",
-            "ppfd_sensor": "sensor.tent_1_ppfd",
-            "co2_sensor": "sensor.tent_1_co2",
-            "tent_door_sensor": "binary_sensor.tent_1_door",
-            "leak_sensor": "binary_sensor.tent_1_leak",
-            "ai_task_entity": "ai_task.demo_advisor",
-            "power_and_lux": {
-                "power_sensor": "sensor.tent_1_power",
+        (
+            {"next_step_id": "auxiliary_sensors"},
+            {
+                "ir_leaf_temp_sensor": "sensor.tent_1_leaf_temperature",
+                "ppfd_sensor": "sensor.tent_1_ppfd",
+                "co2_sensor": "sensor.tent_1_co2",
+                "tent_door_sensor": "binary_sensor.tent_1_door",
+                "leak_sensor": "binary_sensor.tent_1_leak",
+                "ai_task_entity": "ai_task.demo_advisor",
+                "power_and_lux": {
+                    "power_sensor": "sensor.tent_1_power",
+                },
             },
-        },
+        ),
     )
 
     # Enrich Tent 1 via OptionsFlow -> camera with friendly "Canopy Cam" label
-    opt1_cam = await client.http_json(
-        "POST",
+    await _submit_flow(
+        client,
         "/api/config/config_entries/options/flow",
         {"handler": entry1_id},
-    )
-    opt1_cam = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
-        {"next_step_id": "camera"},
-    )
-    await client.http_json(
-        "POST",
-        f"/api/config/config_entries/options/flow/{opt1_cam['flow_id']}",
-        {
-            "tent_camera": camera_entity_id,
-            "tent_camera_label": "Canopy Cam",
-        },
+        (
+            {"next_step_id": "camera"},
+            {
+                "tent_camera": camera_entity_id,
+                "tent_camera_label": "Canopy Cam",
+            },
+        ),
     )
 
     # Subentry 1: Lung Room
-    sub_lr = await client.http_json(
-        "POST",
+    await _submit_flow(
+        client,
         "/api/config/config_entries/subentries/flow",
         {"handler": [entry1_id, "lung_room"]},
-    )
-    await client.http_json(
-        "POST",
-        f"/api/config/config_entries/subentries/flow/{sub_lr['flow_id']}",
-        {
-            "room_name": "Grow Room",
-            "room_temp_sensors": ["sensor.lung_room_temperature"],
-            "room_humidity_sensors": ["sensor.lung_room_humidity"],
-            "lung_room_ventilation": {
-                "window_sensors": ["binary_sensor.window"],
-                "room_ventilation_entity": "fan.room_ventilation",
-                "ventilation_recovery_type": "heat_recovery",
+        (
+            {
+                "room_name": "Grow Room",
+                "room_temp_sensors": ["sensor.lung_room_temperature"],
+                "room_humidity_sensors": ["sensor.lung_room_humidity"],
+                "lung_room_ventilation": {
+                    "window_sensors": ["binary_sensor.window"],
+                    "room_ventilation_entity": "fan.room_ventilation",
+                    "ventilation_recovery_type": "heat_recovery",
+                },
+                "lung_room_appliances": {
+                    "room_dehumidifier": "switch.room_dehumidifier",
+                },
             },
-            "lung_room_appliances": {
-                "room_dehumidifier": "switch.room_dehumidifier",
-            },
-        },
+        ),
     )
 
     # Subentry 2: Irrigation Zone (recommended 12s Coco pulse -> zero synthetic deviation warning)
-    sub_irr = await client.http_json(
-        "POST",
+    await _submit_flow(
+        client,
         "/api/config/config_entries/subentries/flow",
         {"handler": [entry1_id, "irrigation_zone"]},
-    )
-    await client.http_json(
-        "POST",
-        f"/api/config/config_entries/subentries/flow/{sub_irr['flow_id']}",
-        {
-            "zone_name": "Coco Drip Zone",
-            "irrigation_actuator": "switch.irrigation_pump",
-            "substrate_type": "coco_rockwool",
-            "irrigation_mode": "moisture_autopilot",
-            "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
-            "irrigation_schedule": {
-                "pulse_seconds": 12,
+        (
+            {
+                "zone_name": "Coco Drip Zone",
+                "irrigation_actuator": "switch.irrigation_pump",
+                "substrate_type": "coco_rockwool",
+                "irrigation_mode": "moisture_autopilot",
+                "soil_moisture_sensor": "sensor.tent_1_soil_moisture",
+                "irrigation_schedule": {
+                    "pulse_seconds": 12,
+                },
+                "irrigation_sensors": {
+                    "ec_sensor": "sensor.tent_1_reservoir_ec",
+                    "ph_sensor": "sensor.tent_1_reservoir_ph",
+                    "water_temp_sensor": "sensor.tent_1_reservoir_water_temp",
+                },
             },
-            "irrigation_sensors": {
-                "ec_sensor": "sensor.tent_1_reservoir_ec",
-                "ph_sensor": "sensor.tent_1_reservoir_ph",
-                "water_temp_sensor": "sensor.tent_1_reservoir_water_temp",
-            },
-        },
+        ),
     )
 
     return entry1_id
@@ -1053,60 +1639,51 @@ async def _create_tent_1_entry(client: _DemoClient, *, camera_entity_id: str) ->
 async def _create_tent_2_entry(client: _DemoClient) -> str:
     """Create Drying Tent 60/60 and its two Curing Jar subentries."""
     # Tent 2: Drying Tent 60/60 (drying phase, day 4) -> enables Multi-Tent Overview
-    flow2 = await client.http_json(
-        "POST",
+    res2 = await _submit_flow(
+        client,
         "/api/config/config_entries/flow",
         {"handler": "kraut_control"},
+        (
+            {
+                "name": "Drying Tent 60/60",
+                "temp_sensors": ["sensor.tent_2_temperature"],
+                "humidity_sensors": ["sensor.tent_2_humidity"],
+                "genetics_type": "photoperiod",
+                "initial_phase": "drying",
+                "phase_day": 4,
+            },
+            {
+                "lights_on_time": "06:00:00",
+                "exhaust_fan": "fan.tent_2_exhaust_fan",
+                "carbon_filter_installed": True,
+            },
+            {
+                "operating_mode": "autopilot",
+            },
+        ),
     )
-    flow2 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow2['flow_id']}",
-        {
-            "name": "Drying Tent 60/60",
-            "temp_sensors": ["sensor.tent_2_temperature"],
-            "humidity_sensors": ["sensor.tent_2_humidity"],
-            "genetics_type": "photoperiod",
-            "initial_phase": "drying",
-            "phase_day": 4,
-        },
+    entry2_result = _as_json_object(res2.get("result"), context="Drying Tent 60/60 flow result")
+    entry2_id = _validate_entry_id(
+        _require_str(entry2_result, "entry_id", context="Drying Tent 60/60 entry")
     )
-    flow2 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow2['flow_id']}",
-        {
-            "lights_on_time": "06:00:00",
-            "exhaust_fan": "fan.tent_2_exhaust_fan",
-            "carbon_filter_installed": True,
-        },
-    )
-    res2 = await client.http_json(
-        "POST",
-        f"/api/config/config_entries/flow/{flow2['flow_id']}",
-        {
-            "operating_mode": "autopilot",
-        },
-    )
-    entry2_id = str(res2["result"]["entry_id"])
 
     # Curing Jars on Drying Tent 60/60 (1 optimal in 58-62%, 1 needing burp at 65.2%)
     for jar_name, hum_eid, temp_eid in (
         ("Jar #1 · Main Colas", "sensor.jar_1_humidity", "sensor.jar_1_temperature"),
         ("Jar #2 · Lower Buds", "sensor.jar_2_humidity", "sensor.jar_2_temperature"),
     ):
-        sub_jar = await client.http_json(
-            "POST",
+        await _submit_flow(
+            client,
             "/api/config/config_entries/subentries/flow",
             {"handler": [entry2_id, "curing_container"]},
-        )
-        await client.http_json(
-            "POST",
-            f"/api/config/config_entries/subentries/flow/{sub_jar['flow_id']}",
-            {
-                "container_name": jar_name,
-                "container_humidity_sensor": hum_eid,
-                "container_temp_sensor": temp_eid,
-                "burp_alert_rh_pct": 64.0,
-            },
+            (
+                {
+                    "container_name": jar_name,
+                    "container_humidity_sensor": hum_eid,
+                    "container_temp_sensor": temp_eid,
+                    "burp_alert_rh_pct": 64.0,
+                },
+            ),
         )
 
     return entry2_id
@@ -1115,7 +1692,7 @@ async def _create_tent_2_entry(client: _DemoClient) -> str:
 async def _ensure_grow_room_area_and_device_map(client: _DemoClient) -> dict[str, str]:
     """Create the Grow Room area and assign demo devices via WS before Playwright runs."""
     areas_res = await client.ws_command({"type": "config/area_registry/list"})
-    areas: list[dict[str, Any]] = areas_res.get("result") or []
+    areas = _as_json_object_list(areas_res.get("result") or [], context="area registry list")
     grow_area = next((a for a in areas if a.get("name") == "Grow Room"), None)
     if grow_area is None:
         created = await client.ws_command(
@@ -1125,11 +1702,11 @@ async def _ensure_grow_room_area_and_device_map(client: _DemoClient) -> dict[str
                 "icon": "mdi:sprout",
             }
         )
-        grow_area = created["result"]
-    area_id = str(grow_area["area_id"])
+        grow_area = _as_json_object(created.get("result"), context="area registry create")
+    area_id = _require_str(grow_area, "area_id", context="Grow Room area")
 
     devices_res = await client.ws_command({"type": "config/device_registry/list"})
-    devices: list[dict[str, Any]] = devices_res.get("result") or []
+    devices = _as_json_object_list(devices_res.get("result") or [], context="device registry list")
     assign_names = {"Flower Tent 1", "Grow Room", "Coco Drip Zone", "Drying Tent 60/60"}
     device_map: dict[str, str] = {}
     for dev in devices:
@@ -1148,16 +1725,11 @@ async def _ensure_grow_room_area_and_device_map(client: _DemoClient) -> dict[str
     return device_map
 
 
-async def _create_demo_automations(client: _DemoClient) -> None:
-    """Create sample KrautControl automations so device 'Related' panels are populated."""
-    growbox_device_id = await client.post_template(
-        "{{ device_id('sensor.flower_tent_1_leaf_vpd') }}"
-    )
-    irrigation_device_id = await client.post_template(
-        "{{ device_id('sensor.coco_drip_zone_irrigation_status') }}"
-    )
-
-    automations = [
+def _build_demo_automations(
+    growbox_device_id: str, irrigation_device_id: str
+) -> tuple[tuple[str, _JsonObject], ...]:
+    """Build deterministic KrautControl demo automation definitions for device 'Related' panels."""
+    return (
         (
             "kraut_demo_mold_alert",
             {
@@ -1270,9 +1842,19 @@ async def _create_demo_automations(client: _DemoClient) -> None:
                 "mode": "single",
             },
         ),
-    ]
+    )
 
-    for auto_id, payload in automations:
+
+async def _create_demo_automations(client: _DemoClient) -> None:
+    """Create sample KrautControl automations so device 'Related' panels are populated."""
+    growbox_device_id = await client.post_template(
+        "{{ device_id('sensor.flower_tent_1_leaf_vpd') }}"
+    )
+    irrigation_device_id = await client.post_template(
+        "{{ device_id('sensor.coco_drip_zone_irrigation_status') }}"
+    )
+
+    for auto_id, payload in _build_demo_automations(growbox_device_id, irrigation_device_id):
         await client.http_json(
             "POST",
             f"/api/config/automation/config/{auto_id}",
@@ -1280,13 +1862,16 @@ async def _create_demo_automations(client: _DemoClient) -> None:
         )
 
 
-async def _inject_auth(
-    context: BrowserContext, tokens: dict[str, Any], *, dark: bool = False
-) -> None:
+def _build_auth_init_script(
+    tokens: _TokenBundle, *, dark: bool = False, base_url: str | None = None
+) -> str:
+    """Build the Playwright init script that pre-populates HA auth and theme in localStorage."""
+    normalized_url = _validate_base_url(BASE_URL if base_url is None else base_url)
+    client_id = f"{normalized_url}/"
     hass_tokens = json.dumps(
         {
-            "hassUrl": BASE_URL,
-            "clientId": CLIENT_ID,
+            "hassUrl": normalized_url,
+            "clientId": client_id,
             "expires": int(DEMO_FIXED_NOW_UTC.timestamp() * 1000) + 1800_000,
             "access_token": tokens["access_token"],
             "refresh_token": tokens["refresh_token"],
@@ -1294,22 +1879,32 @@ async def _inject_auth(
         }
     )
     selected_theme = json.dumps({"dark": dark})
-    await context.add_init_script(
-        f"""
-        localStorage.setItem('hassTokens', {json.dumps(hass_tokens)});
-        localStorage.setItem('selectedTheme', {json.dumps(selected_theme)});
-        localStorage.setItem('dockedSidebar', '"always_hidden"');
-        """
+    return (
+        f"\n"
+        f"        localStorage.setItem('hassTokens', {json.dumps(hass_tokens)});\n"
+        f"        localStorage.setItem('selectedTheme', {json.dumps(selected_theme)});\n"
+        f"        localStorage.setItem('dockedSidebar', '\"always_hidden\"');\n"
+        f"        "
     )
 
 
-async def _dismiss_http_confirm_if_present(page: Page) -> None:
+async def _inject_auth(
+    context: _PlaywrightContext,
+    tokens: _TokenBundle,
+    *,
+    dark: bool = False,
+    base_url: str | None = None,
+) -> None:
+    await context.add_init_script(_build_auth_init_script(tokens, dark=dark, base_url=base_url))
+
+
+async def _dismiss_http_confirm_if_present(page: _PlaywrightPage) -> None:
     confirm_btn = page.get_by_role("button", name="Confirm")
     try:
         if await confirm_btn.count() > 0 and await confirm_btn.first.is_visible():
             await confirm_btn.first.click()
             await page.wait_for_timeout(150)
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  # Playwright locator/timeout errors inherit from Exception.
         pass
 
 
@@ -1438,14 +2033,14 @@ _VIEW_READY_JS = (
 )
 
 
-async def _wait_for_paint(page: Page) -> None:
+async def _wait_for_paint(page: _PlaywrightPage) -> None:
     await page.evaluate(
         "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))"
     )
 
 
 async def _wait_for_view_ready(
-    page: Page,
+    page: _PlaywrightPage,
     *,
     scope_tags: tuple[str, ...] = ("hui-sections-view", "hui-view"),
     required_tags: tuple[str, ...] = (),
@@ -1518,21 +2113,24 @@ _MEASURE_CONTENT_BOTTOM_JS = (
 
 
 async def _measure_content_bottom(
-    page: Page,
+    page: _PlaywrightPage,
     *,
     scope_tags: tuple[str, ...],
     leaf_selectors: tuple[str, ...],
 ) -> float:
     """Measure the exact rendered bottom pixel across open Shadow DOM roots inside ``scope_tags``."""
-    result: float = await page.evaluate(
+    raw = await page.evaluate(
         _MEASURE_CONTENT_BOTTOM_JS,
         {"scopeTags": list(scope_tags), "leafSelectors": list(leaf_selectors)},
     )
-    return float(result)
+    measured = _optional_finite_float(raw)
+    if measured is None:
+        raise RuntimeError(f"Non-finite content bottom measurement: {raw!r}")
+    return measured
 
 
 async def _wait_for_stable_bottom(
-    page: Page,
+    page: _PlaywrightPage,
     *,
     scope_tags: tuple[str, ...],
     leaf_selectors: tuple[str, ...],
@@ -1556,13 +2154,17 @@ async def _wait_for_stable_bottom(
 class _WorkerState:
     """Tracks SPA initialization and current viewport on one reusable Playwright page."""
 
-    page: Page
+    page: _PlaywrightPage
     mode: str
     selected: set[str]
-    submit_png: Any
+    submit_png: _PngSubmitter
+    base_url: str = field(default_factory=lambda: BASE_URL)
     initialized: bool = False
     viewport_width: int = WIDTH_WIDE
     viewport_height: int = MEASURE_HEIGHT
+
+    def __post_init__(self) -> None:
+        self.base_url = _validate_base_url(self.base_url)
 
     def wants(self, shot_name: str) -> bool:
         return shot_name in self.selected
@@ -1584,9 +2186,11 @@ class _WorkerState:
         wait_for_images: bool = True,
     ) -> None:
         """Navigate via HA's client-side SPA router after the first cold load."""
+        safe_path = _validate_api_path(path)
         await self.ensure_viewport(WIDTH_WIDE, MEASURE_HEIGHT)
-        if not self.initialized:
-            await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+        was_initialized = self.initialized
+        if not was_initialized:
+            await self.page.goto(f"{self.base_url}{safe_path}", wait_until="domcontentloaded")
             self.initialized = True
         else:
             await self.page.evaluate(
@@ -1596,16 +2200,16 @@ class _WorkerState:
                         new CustomEvent("location-changed", { detail: { replace: false } })
                     );
                 }""",
-                path,
+                safe_path,
             )
             try:
                 await self.page.wait_for_function(
                     "(p) => window.location.pathname === p",
-                    arg=path,
+                    arg=safe_path,
                     timeout=3000,
                 )
-            except Exception:  # noqa: BLE001
-                await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+            except Exception:  # noqa: BLE001  # Playwright timeout/error inherits from Exception.
+                await self.page.goto(f"{self.base_url}{safe_path}", wait_until="domcontentloaded")
 
         try:
             await _wait_for_view_ready(
@@ -1614,11 +2218,11 @@ class _WorkerState:
                 required_tags=required_tags,
                 required_text=required_text,
                 wait_for_images=wait_for_images,
-                timeout_ms=12000 if self.initialized else 20000,
+                timeout_ms=12000 if was_initialized else 20000,
             )
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # Playwright timeout/error inherits from Exception.
             # Fallback to a full navigation if HA's SPA router skipped re-mounting a view.
-            await self.page.goto(f"{BASE_URL}{path}", wait_until="domcontentloaded")
+            await self.page.goto(f"{self.base_url}{safe_path}", wait_until="domcontentloaded")
             await _wait_for_view_ready(
                 self.page,
                 scope_tags=scope_tags,
@@ -1669,7 +2273,7 @@ class _WorkerState:
         await card.wait_for(timeout=20000)
         await _wait_for_paint(self.page)
         await self.page.wait_for_timeout(120)
-        box: dict[str, float] = await card.evaluate(
+        raw_box = await card.evaluate(
             """(el, opts) => {
                 function findAncestorAcrossShadow(node, tagName) {
                     let cur = node;
@@ -1704,8 +2308,11 @@ class _WorkerState:
                 "includePrecedingHeading": include_preceding_heading,
             },
         )
-        clip_y = max(0.0, float(box["y"]) - float(pad))
-        clip_h = min(float(MEASURE_HEIGHT) - clip_y, float(box["height"]) + float(pad) * 2.0)
+        box = _parse_bounding_box(raw_box, context=f"card crop {shot_name}")
+        clip_y = max(0.0, box["y"] - float(pad))
+        clip_h = min(float(MEASURE_HEIGHT) - clip_y, box["height"] + float(pad) * 2.0)
+        if clip_h <= 0.0:
+            raise RuntimeError(f"Degenerate card crop height ({clip_h}) for {shot_name}: {box}")
         output_path = OUTPUT_DIR / f"{shot_name}-{self.mode}.webp"
         png_bytes = await self.page.screenshot(
             clip={
@@ -1724,7 +2331,7 @@ class _WorkerState:
         await self.ensure_viewport(width, dialog_vh)
         await _wait_for_paint(self.page)
         await self.page.wait_for_timeout(120)
-        box: dict[str, float] | None = await self.page.evaluate(
+        raw_box = await self.page.evaluate(
             """() => {
                 const targets = ['ha-dialog', 'ha-adaptive-dialog', 'wa-dialog'];
                 const queue = [document];
@@ -1755,17 +2362,24 @@ class _WorkerState:
             }"""
         )
         output_path = OUTPUT_DIR / f"{shot_name}-{self.mode}.webp"
-        if box is None:
+        if raw_box is None:
             await self.ensure_viewport(width, 760)
             png_bytes = await self.page.screenshot(animations="disabled")
             self.submit_png(png_bytes, output_path)
             return
 
+        box = _parse_bounding_box(raw_box, context=f"dialog crop {shot_name}")
         margin = 20.0
-        clip_x = max(0.0, float(box["x"]) - margin)
-        clip_y = max(0.0, float(box["y"]) - margin)
-        clip_w = min(float(width) - clip_x, float(box["width"]) + margin * 2.0)
-        clip_h = min(float(dialog_vh) - clip_y, float(box["height"]) + margin * 2.0)
+        clip_x = max(0.0, box["x"] - margin)
+        clip_y = max(0.0, box["y"] - margin)
+        clip_w = min(float(width) - clip_x, box["width"] + margin * 2.0)
+        clip_h = min(float(dialog_vh) - clip_y, box["height"] + margin * 2.0)
+        if clip_w <= 0.0 or clip_h <= 0.0:
+            await self.ensure_viewport(width, 760)
+            png_bytes = await self.page.screenshot(animations="disabled")
+            self.submit_png(png_bytes, output_path)
+            return
+
         png_bytes = await self.page.screenshot(
             clip={"x": clip_x, "y": clip_y, "width": clip_w, "height": clip_h},
             animations="disabled",
@@ -1885,11 +2499,11 @@ class _AiCheckGate:
     """Serialize AI Grow Check calls across parallel themes honoring backend 2s cooldown."""
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    last_started: float = 0.0
+    last_started: float | None = None
     min_interval_s: float = 2.2
 
     async def acquire_slot(self) -> None:
-        if self.last_started > 0.0:
+        if self.last_started is not None:
             wait_s = self.min_interval_s - (time.monotonic() - self.last_started)
             if wait_s > 0.0:
                 await asyncio.sleep(wait_s)
@@ -2017,16 +2631,18 @@ async def _capture_group_config(worker: _WorkerState, *, device_map: dict[str, s
             if await name_input.is_visible(timeout=2000):
                 await name_input.fill("Flower Tent 2")
                 await _wait_for_paint(worker.page)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001  # Playwright timeout/error inherits from Exception.
             pass
         await worker.capture_dialog_crop("setup-step1")
 
 
-def _audit_dark_rgb(name: str, rgb: Image.Image) -> tuple[str, int, int, int] | None:
+def _audit_dark_rgb(name: str, rgb: Image.Image) -> _AuditRow | None:
     """Measure trailing uniform-color rows at the bottom of a dark-mode image using row bytes."""
     if not name.endswith("-dark.webp"):
         return None
     w, h = rgb.size
+    if w <= 0 or h <= 0:
+        return None
     raw = rgb.tobytes()
     stride = w * 3
     bg = raw[(h * stride) - 3 : h * stride]
@@ -2042,9 +2658,7 @@ def _audit_dark_rgb(name: str, rgb: Image.Image) -> tuple[str, int, int, int] | 
     return (name, w, h, empty_bottom)
 
 
-def _encode_rgb_webp_and_audit(
-    img: Image.Image, name: str
-) -> tuple[bytes, tuple[str, int, int, int] | None]:
+def _encode_rgb_webp_and_audit(img: Image.Image, name: str) -> tuple[bytes, _AuditRow | None]:
     """Encode an open Pillow image to lossless RGB WebP bytes and run the dark framing audit."""
     rgb = img.convert("RGB")
     buf = io.BytesIO()
@@ -2058,28 +2672,34 @@ def _encode_rgb_webp_and_audit(
     return buf.getvalue(), _audit_dark_rgb(name, rgb)
 
 
-def _encode_webp_and_audit_worker(
-    png_bytes: bytes, path_str: str
-) -> tuple[int, int, tuple[str, int, int, int] | None]:
+def _encode_webp_and_audit_worker(png_bytes: bytes, path_str: str) -> _EncodeResult:
     """Top-level picklable worker: encode raw PNG bytes to lossless RGB WebP and audit framing."""
     path = Path(path_str)
-    with Image.open(io.BytesIO(png_bytes)) as img:
-        data, audit = _encode_rgb_webp_and_audit(img, path.name)
-    path.write_bytes(data)
+    if not png_bytes:
+        raise ValueError(f"Empty PNG payload for {path.name}")
+    _ensure_regular_or_missing(path)
+    try:
+        with Image.open(io.BytesIO(png_bytes)) as img:
+            data, audit = _encode_rgb_webp_and_audit(img, path.name)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise RuntimeError(f"Failed to encode WebP {path.name}: {exc}") from exc
+    _write_bytes_atomically(path, data)
     return len(png_bytes), len(data), audit
 
 
-def _reoptimize_webp_and_audit_worker(
-    path_str: str,
-) -> tuple[int, int, tuple[str, int, int, int] | None]:
+def _reoptimize_webp_and_audit_worker(path_str: str) -> _EncodeResult:
     """Top-level picklable worker: re-encode an existing WebP losslessly and audit dark framing."""
     path = Path(path_str)
-    before = path.stat().st_size
-    with Image.open(path) as img:
-        data, audit = _encode_rgb_webp_and_audit(img, path.name)
+    before = _ensure_existing_regular_file(path).st_size
+    try:
+        with Image.open(path) as img:
+            data, audit = _encode_rgb_webp_and_audit(img, path.name)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise RuntimeError(f"Failed to re-optimize WebP {path.name}: {exc}") from exc
     if len(data) < before:
-        path.write_bytes(data)
-    return before, path.stat().st_size, audit
+        _write_bytes_atomically(path, data)
+        return before, len(data), audit
+    return before, before, audit
 
 
 def _create_image_executor() -> ProcessPoolExecutor:
@@ -2088,9 +2708,7 @@ def _create_image_executor() -> ProcessPoolExecutor:
     return ProcessPoolExecutor(max_workers=max_workers)
 
 
-def _report_optimization_and_audit(
-    results: list[tuple[int, int, tuple[str, int, int, int] | None]],
-) -> None:
+def _report_optimization_and_audit(results: Sequence[_EncodeResult]) -> None:
     if not results:
         return
     total_before = sum(b for b, _, _ in results)
@@ -2108,11 +2726,25 @@ def _report_optimization_and_audit(
             print(f"  {name:<39} {w:4d}x{h:<4d} (bottom margin ~{empty_bottom:3d}px){flag}")
 
 
-def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
+def _list_regular_theme_webps(directory: Path) -> list[Path]:
+    """Return sorted regular light/dark WebP files in ``directory``, ignoring symlinks."""
+    _ensure_existing_directory(directory)
+    targets: list[Path] = []
+    for candidate in sorted(directory.glob("*.webp")):
+        if not candidate.name.endswith(("-light.webp", "-dark.webp")):
+            continue
+        try:
+            _ensure_existing_regular_file(candidate)
+        except OSError, ValueError:
+            continue
+        targets.append(candidate)
+    return targets
+
+
+def _optimize_screenshots(directory: Path | None = None) -> None:
     """Losslessly re-optimize and audit all generated light/dark WebP screenshots in parallel."""
-    targets = sorted(
-        p for p in directory.glob("*.webp") if p.name.endswith(("-light.webp", "-dark.webp"))
-    )
+    target_dir = OUTPUT_DIR if directory is None else directory
+    targets = _list_regular_theme_webps(target_dir)
     if not targets:
         return
     with _create_image_executor() as executor:
@@ -2121,11 +2753,12 @@ def _optimize_screenshots(directory: Path = OUTPUT_DIR) -> None:
 
 
 async def _create_theme_context(
-    browser: Browser,
-    tokens: dict[str, Any],
+    browser: _PlaywrightBrowser,
+    tokens: _TokenBundle,
     *,
     dark: bool,
-) -> BrowserContext:
+    base_url: str | None = None,
+) -> _PlaywrightContext:
     ctx = await browser.new_context(
         viewport={"width": WIDTH_WIDE, "height": MEASURE_HEIGHT},
         device_scale_factor=1,
@@ -2134,40 +2767,67 @@ async def _create_theme_context(
         timezone_id=DEMO_TIMEZONE,
         locale="en-US",
     )
-    await _inject_auth(ctx, tokens, dark=dark)
+    try:
+        await _inject_auth(ctx, tokens, dark=dark, base_url=base_url)
+    except BaseException:
+        await ctx.close()
+        raise
     return ctx
 
 
+def _select_group_tasks(
+    selected: set[str],
+    *,
+    entry1_id: str,
+    device_map: dict[str, str],
+    ai_gate: _AiCheckGate,
+) -> list[_GroupTask]:
+    """Build capture group coroutines only for groups that contain at least one selected shot."""
+    tasks: list[_GroupTask] = []
+    if not selected.isdisjoint(_GROUP_TENTS_SHOTS):
+        tasks.append(_capture_group_tents)
+    if not selected.isdisjoint(_GROUP_SUBVIEWS_SHOTS):
+        tasks.append(partial(_capture_group_subviews, entry1_id=entry1_id))
+    if not selected.isdisjoint(_GROUP_FIELD_GUIDE_SHOTS):
+        tasks.append(partial(_capture_group_field_guide, ai_gate=ai_gate))
+    if not selected.isdisjoint(_GROUP_CONFIG_SHOTS):
+        tasks.append(partial(_capture_group_config, device_map=device_map))
+    return tasks
+
+
 async def _capture_theme_parallel(
-    context: BrowserContext,
+    context: _PlaywrightContext,
     *,
     mode: str,
     entry1_id: str,
     device_map: dict[str, str],
     selected: set[str],
     workers_per_theme: int,
-    submit_png: Any,
+    submit_png: _PngSubmitter,
     ai_gate: _AiCheckGate,
 ) -> None:
     """Run selected view groups across ``workers_per_theme`` reusable SPA pages."""
-    group_tasks: list[Any] = [
-        lambda w: _capture_group_tents(w),
-        lambda w: _capture_group_subviews(w, entry1_id=entry1_id),
-        lambda w: _capture_group_field_guide(w, ai_gate=ai_gate),
-        lambda w: _capture_group_config(w, device_map=device_map),
-    ]
-    queue: asyncio.Queue[Any] = asyncio.Queue()
+    group_tasks = _select_group_tasks(
+        selected, entry1_id=entry1_id, device_map=device_map, ai_gate=ai_gate
+    )
+    if not group_tasks:
+        return
+
+    queue: asyncio.Queue[_GroupTask] = asyncio.Queue()
     for task_fn in group_tasks:
         queue.put_nowait(task_fn)
 
     async def _run_worker() -> None:
         page = await context.new_page()
-        # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
-        await page.clock.set_fixed_time(DEMO_FIXED_NOW)
-        worker = _WorkerState(page=page, mode=mode, selected=selected, submit_png=submit_png)
         try:
-            while not queue.empty():
-                task_fn = queue.get_nowait()
+            # Pin Date.now() / new Date() in Chromium without freezing timers or WS heartbeats.
+            await page.clock.set_fixed_time(DEMO_FIXED_NOW)
+            worker = _WorkerState(page=page, mode=mode, selected=selected, submit_png=submit_png)
+            while True:
+                try:
+                    task_fn = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
                 await task_fn(worker)
         finally:
             await page.close()
@@ -2177,7 +2837,7 @@ async def _capture_theme_parallel(
 
 
 async def _capture_all_async(
-    contexts: dict[str, BrowserContext],
+    contexts: Mapping[str, _PlaywrightContext],
     *,
     entry1_id: str,
     device_map: dict[str, str],
@@ -2187,40 +2847,187 @@ async def _capture_all_async(
 ) -> tuple[float, float]:
     """Capture selected themes in parallel while pipelining lossless WebP encoding."""
     await asyncio.to_thread(OUTPUT_DIR.mkdir, parents=True, exist_ok=True)
-    futures: list[Future[tuple[int, int, tuple[str, int, int, int] | None]]] = []
+    await asyncio.to_thread(_ensure_existing_directory, OUTPUT_DIR)
+    futures: list[Future[_EncodeResult]] = []
 
     def _submit(png_bytes: bytes, path: Path) -> None:
         futures.append(image_executor.submit(_encode_webp_and_audit_worker, png_bytes, str(path)))
 
-    t_cap_start = time.perf_counter()
+    t_cap_start = time.monotonic()
     theme_names = ", ".join(contexts.keys())
     print(
         f"Capturing {len(selected)} view(s) in {theme_names} mode "
         f"({workers_per_theme} worker page(s)/theme)..."
     )
     ai_gate = _AiCheckGate()
-    await asyncio.gather(
-        *(
-            _capture_theme_parallel(
-                ctx,
-                mode=mode,
-                entry1_id=entry1_id,
-                device_map=device_map,
-                selected=selected,
-                workers_per_theme=workers_per_theme,
-                submit_png=_submit,
-                ai_gate=ai_gate,
+    try:
+        await asyncio.gather(
+            *(
+                _capture_theme_parallel(
+                    ctx,
+                    mode=mode,
+                    entry1_id=entry1_id,
+                    device_map=device_map,
+                    selected=selected,
+                    workers_per_theme=workers_per_theme,
+                    submit_png=_submit,
+                    ai_gate=ai_gate,
+                )
+                for mode, ctx in contexts.items()
             )
-            for mode, ctx in contexts.items()
         )
-    )
-    capture_elapsed = time.perf_counter() - t_cap_start
+        capture_elapsed = time.monotonic() - t_cap_start
 
-    t_opt_wait = time.perf_counter()
-    results = [await asyncio.to_thread(fut.result) for fut in futures]
-    opt_wait_elapsed = time.perf_counter() - t_opt_wait
+        t_opt_wait = time.monotonic()
+        results = [await asyncio.to_thread(fut.result) for fut in futures]
+        opt_wait_elapsed = time.monotonic() - t_opt_wait
+    except BaseException:
+        for fut in futures:
+            fut.cancel()
+        raise
     _report_optimization_and_audit(results)
     return capture_elapsed, opt_wait_elapsed
+
+
+@dataclass(frozen=True, slots=True)
+class _JournalEntrySpec:
+    """Declarative specification for one seeded Grow Journal entry."""
+
+    category: str
+    text: str
+    offset: timedelta | None = None
+    attach_snapshot: bool = False
+    trichome_clear_pct: int | None = None
+    trichome_cloudy_pct: int | None = None
+    trichome_amber_pct: int | None = None
+
+
+_SEEDED_JOURNAL_SPECS: Final[tuple[_JournalEntrySpec, ...]] = (
+    _JournalEntrySpec(
+        category="milestone",
+        text="Four Northern Kraut seeds germinated cleanly in buffered coco plugs under 24 °C dome.",
+        offset=timedelta(days=93, hours=18),
+    ),
+    _JournalEntrySpec(
+        category="note",
+        text="Removed humidity dome gradually; sturdy first true leaves, 240 µmol/m²/s PPFD.",
+        offset=timedelta(days=89, hours=4),
+    ),
+    _JournalEntrySpec(
+        category="transplant",
+        text="Transplanted all four seedlings into 15 L fabric pots with buffered 70/30 Coco/Perlite.",
+        offset=timedelta(days=84, hours=3),
+    ),
+    _JournalEntrySpec(
+        category="watering_feeding",
+        text="Enabled automated Coco Drip pulses (EC 1.1 mS/cm, pH 5.8, Cal-Mag supplemented).",
+        offset=timedelta(days=80, hours=2),
+    ),
+    _JournalEntrySpec(
+        category="training",
+        text="Topped main stems above the 5th node and started gentle LST tie-downs.",
+        offset=timedelta(days=77, hours=2),
+    ),
+    _JournalEntrySpec(
+        category="note",
+        text="Strong lateral branching across all four canopies; raised light to 480 µmol/m²/s.",
+        offset=timedelta(days=72, hours=5),
+    ),
+    _JournalEntrySpec(
+        category="watering_feeding",
+        text="Stepped veg feed to EC 1.4 mS/cm (pH 5.9); clean 15% runoff with stable root-zone EC.",
+        offset=timedelta(days=67, hours=3),
+    ),
+    _JournalEntrySpec(
+        category="training",
+        text="Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
+        offset=timedelta(days=63, hours=3),
+    ),
+    _JournalEntrySpec(
+        category="milestone",
+        text="Flipped photoperiod to 12/12 (06:00–18:00) with 20 min sunrise/sunset ramps.",
+        offset=timedelta(days=58, hours=4),
+    ),
+    _JournalEntrySpec(
+        category="defoliation",
+        text="Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
+        offset=timedelta(days=51, hours=2),
+    ),
+    _JournalEntrySpec(
+        category="note",
+        text="Stretch tapering off at 65 cm canopy height; dialed Leaf VPD to 1.25 kPa.",
+        offset=timedelta(days=46, hours=3),
+    ),
+    _JournalEntrySpec(
+        category="watering_feeding",
+        text="Transitioned to bloom nutrient ratio (EC 1.8 mS/cm, pH 6.0); peak transpiration uptake.",
+        offset=timedelta(days=40, hours=2),
+    ),
+    _JournalEntrySpec(
+        category="ipm",
+        text="Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
+        offset=timedelta(days=34, hours=5),
+    ),
+    _JournalEntrySpec(
+        category="defoliation",
+        text="Selective upper fan-leaf tucking to open light channels to mid-canopy bud sites.",
+        offset=timedelta(days=27, hours=3),
+    ),
+    _JournalEntrySpec(
+        category="note",
+        text="Pre-Dark Purge keeping post-sunset humidity spike cleanly below 52% RH ceiling.",
+        offset=timedelta(days=21, hours=2),
+    ),
+    _JournalEntrySpec(
+        category="milestone",
+        text="Dense bract stacking across all four tops; aromatic resin production peaking.",
+        offset=timedelta(days=13, hours=4),
+    ),
+    _JournalEntrySpec(
+        category="trichome_check",
+        text="Upper colas mostly cloudy with clear tips remaining — about one week out.",
+        offset=timedelta(days=6, hours=1),
+        trichome_clear_pct=30,
+        trichome_cloudy_pct=65,
+        trichome_amber_pct=5,
+    ),
+    _JournalEntrySpec(
+        category="watering_feeding",
+        text="Runoff EC 1.8 mS/cm, pH 6.0 — tapering feed strength for final ripening.",
+        offset=timedelta(hours=6),
+    ),
+    _JournalEntrySpec(
+        category="trichome_check",
+        text="80% cloudy, 15% amber on upper bracts — entering peak harvest window.",
+        attach_snapshot=True,
+        trichome_clear_pct=5,
+        trichome_cloudy_pct=80,
+        trichome_amber_pct=15,
+    ),
+)
+
+
+def _build_journal_entry_payloads(now_utc: datetime) -> list[_JsonObject]:
+    """Build deterministic ``kraut_control.add_journal_entry`` service payloads."""
+    payloads: list[_JsonObject] = []
+    for spec in _SEEDED_JOURNAL_SPECS:
+        payload: _JsonObject = {
+            "entity_id": "sensor.flower_tent_1_controller_status",
+            "tags": [spec.category],
+            "text": spec.text,
+        }
+        if spec.offset is not None:
+            payload["timestamp"] = (now_utc - spec.offset).isoformat()
+        if spec.attach_snapshot:
+            payload["attach_snapshot"] = True
+        if spec.trichome_clear_pct is not None:
+            payload["trichome_clear_pct"] = spec.trichome_clear_pct
+        if spec.trichome_cloudy_pct is not None:
+            payload["trichome_cloudy_pct"] = spec.trichome_cloudy_pct
+        if spec.trichome_amber_pct is not None:
+            payload["trichome_amber_pct"] = spec.trichome_amber_pct
+        payloads.append(payload)
+    return payloads
 
 
 async def _seed_demo_journal_and_metadata(client: _DemoClient) -> None:
@@ -2239,123 +3046,7 @@ async def _seed_demo_journal_and_metadata(client: _DemoClient) -> None:
             "harvest_slot_preference": "end_of_dark_period",
         },
     )
-    now_utc = DEMO_FIXED_NOW_UTC
-    seeded_entries: tuple[dict[str, Any], ...] = (
-        {
-            "category": "milestone",
-            "text": "Four Northern Kraut seeds germinated cleanly in buffered coco plugs under 24 °C dome.",
-            "offset": timedelta(days=93, hours=18),
-        },
-        {
-            "category": "note",
-            "text": "Removed humidity dome gradually; sturdy first true leaves, 240 µmol/m²/s PPFD.",
-            "offset": timedelta(days=89, hours=4),
-        },
-        {
-            "category": "transplant",
-            "text": "Transplanted all four seedlings into 15 L fabric pots with buffered 70/30 Coco/Perlite.",
-            "offset": timedelta(days=84, hours=3),
-        },
-        {
-            "category": "watering_feeding",
-            "text": "Enabled automated Coco Drip pulses (EC 1.1 mS/cm, pH 5.8, Cal-Mag supplemented).",
-            "offset": timedelta(days=80, hours=2),
-        },
-        {
-            "category": "training",
-            "text": "Topped main stems above the 5th node and started gentle LST tie-downs.",
-            "offset": timedelta(days=77, hours=2),
-        },
-        {
-            "category": "note",
-            "text": "Strong lateral branching across all four canopies; raised light to 480 µmol/m²/s.",
-            "offset": timedelta(days=72, hours=5),
-        },
-        {
-            "category": "watering_feeding",
-            "text": "Stepped veg feed to EC 1.4 mS/cm (pH 5.9); clean 15% runoff with stable root-zone EC.",
-            "offset": timedelta(days=67, hours=3),
-        },
-        {
-            "category": "training",
-            "text": "Installed SCROG trellis at 35 cm and tucked upper shoots evenly across the canopy.",
-            "offset": timedelta(days=63, hours=3),
-        },
-        {
-            "category": "milestone",
-            "text": "Flipped photoperiod to 12/12 (06:00–18:00) with 20 min sunrise/sunset ramps.",
-            "offset": timedelta(days=58, hours=4),
-        },
-        {
-            "category": "defoliation",
-            "text": "Cleaned shaded lower leaves below trellis for smooth airflow and lower RH.",
-            "offset": timedelta(days=51, hours=2),
-        },
-        {
-            "category": "note",
-            "text": "Stretch tapering off at 65 cm canopy height; dialed Leaf VPD to 1.25 kPa.",
-            "offset": timedelta(days=46, hours=3),
-        },
-        {
-            "category": "watering_feeding",
-            "text": "Transitioned to bloom nutrient ratio (EC 1.8 mS/cm, pH 6.0); peak transpiration uptake.",
-            "offset": timedelta(days=40, hours=2),
-        },
-        {
-            "category": "ipm",
-            "text": "Preventive underside leaf check with 30x loupe — zero pests, clean foliage.",
-            "offset": timedelta(days=34, hours=5),
-        },
-        {
-            "category": "defoliation",
-            "text": "Selective upper fan-leaf tucking to open light channels to mid-canopy bud sites.",
-            "offset": timedelta(days=27, hours=3),
-        },
-        {
-            "category": "note",
-            "text": "Pre-Dark Purge keeping post-sunset humidity spike cleanly below 52% RH ceiling.",
-            "offset": timedelta(days=21, hours=2),
-        },
-        {
-            "category": "milestone",
-            "text": "Dense bract stacking across all four tops; aromatic resin production peaking.",
-            "offset": timedelta(days=13, hours=4),
-        },
-        {
-            "category": "trichome_check",
-            "text": "Upper colas mostly cloudy with clear tips remaining — about one week out.",
-            "offset": timedelta(days=6, hours=1),
-            "trichome_clear_pct": 30,
-            "trichome_cloudy_pct": 65,
-            "trichome_amber_pct": 5,
-        },
-        {
-            "category": "watering_feeding",
-            "text": "Runoff EC 1.8 mS/cm, pH 6.0 — tapering feed strength for final ripening.",
-            "offset": timedelta(hours=6),
-        },
-        {
-            "category": "trichome_check",
-            "text": "80% cloudy, 15% amber on upper bracts — entering peak harvest window.",
-            "attach_snapshot": True,
-            "trichome_clear_pct": 5,
-            "trichome_cloudy_pct": 80,
-            "trichome_amber_pct": 15,
-        },
-    )
-    for entry_spec in seeded_entries:
-        payload: dict[str, Any] = {
-            "entity_id": "sensor.flower_tent_1_controller_status",
-            "tags": [entry_spec["category"]],
-            "text": entry_spec["text"],
-        }
-        if "offset" in entry_spec:
-            payload["timestamp"] = (now_utc - entry_spec["offset"]).isoformat()
-        if entry_spec.get("attach_snapshot"):
-            payload["attach_snapshot"] = True
-        for pct_key in ("trichome_clear_pct", "trichome_cloudy_pct", "trichome_amber_pct"):
-            if pct_key in entry_spec:
-                payload[pct_key] = entry_spec[pct_key]
+    for payload in _build_journal_entry_payloads(DEMO_FIXED_NOW_UTC):
         await client.http_json(
             "POST",
             "/api/services/kraut_control/add_journal_entry",
@@ -2365,6 +3056,18 @@ async def _seed_demo_journal_and_metadata(client: _DemoClient) -> None:
 
 def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
     """Launch Home Assistant with its wall clock anchored to ``iso_timestamp``."""
+    try:
+        datetime.fromisoformat(iso_timestamp)
+    except ValueError:
+        print(f"ERROR: Invalid ISO timestamp: {iso_timestamp!r}", file=sys.stderr)
+        return 1
+
+    try:
+        _ensure_existing_directory(Path(config_dir))
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: Invalid demo config directory: {exc}", file=sys.stderr)
+        return 1
+
     try:
         import time_machine
     except ImportError:
@@ -2389,9 +3092,25 @@ def _run_demo_hass(config_dir: str, iso_timestamp: str) -> int:
         return int(ha_main() or 0)
 
 
-def _parse_args(argv: list[str]) -> argparse.Namespace:
+class _CliArgs(argparse.Namespace):
+    """Typed CLI namespace for :func:`_parse_args`."""
+
+    optimize_only: bool = False
+    workers: int = DEFAULT_WORKERS_PER_THEME
+    theme: str = "both"
+    only: list[str]
+    run_demo_hass: list[str] | None = None
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.only = []
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """Build a strict CLI argument parser with prefix abbreviation disabled."""
     parser = argparse.ArgumentParser(
-        description="Generate deterministic KrautControl README screenshots via local HA + Playwright."
+        description="Generate deterministic KrautControl README screenshots via local HA + Playwright.",
+        allow_abbrev=False,
     )
     parser.add_argument(
         "--optimize-only",
@@ -2419,10 +3138,35 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
             "or comma-separated, e.g. --only dashboard-tent --only 'field-guide-*')."
         ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--run-demo-hass",
+        nargs=2,
+        metavar=("CONFIG_DIR", "ISO_TIMESTAMP"),
+        help=argparse.SUPPRESS,
+    )
+    return parser
 
 
-def _resolve_selected_shots(only_filters: list[str]) -> set[str]:
+def _parse_args(argv: Sequence[str] | None = None) -> _CliArgs:
+    parser = _build_arg_parser()
+    return parser.parse_args(argv, namespace=_CliArgs())
+
+
+def _clamp_workers(raw_workers: int) -> int:
+    """Clamp requested parallel Playwright pages per theme to ``[1, 6]``."""
+    return max(MIN_WORKERS_PER_THEME, min(MAX_WORKERS_PER_THEME, int(raw_workers)))
+
+
+def _resolve_themes(theme: str) -> tuple[tuple[str, bool], ...]:
+    """Map CLI ``--theme`` selection to ordered ``(mode, dark)`` pairs."""
+    if theme == "both":
+        return (("light", False), ("dark", True))
+    if theme in {"light", "dark"}:
+        return ((theme, theme == "dark"),)
+    raise ValueError(f"Unsupported theme: {theme!r}")
+
+
+def _resolve_selected_shots(only_filters: Sequence[str]) -> set[str]:
     if not only_filters:
         return set(ALL_SHOT_NAMES)
     patterns = [part.strip() for raw in only_filters for part in raw.split(",") if part.strip()]
@@ -2441,7 +3185,9 @@ def _resolve_selected_shots(only_filters: list[str]) -> set[str]:
     return matched
 
 
-async def _run_tending_buttons(client: _DemoClient) -> None:
+async def _run_tending_buttons(
+    client: _DemoClient, *, light_timeout_s: float = 15.0, poll_interval_s: float = 0.1
+) -> None:
     """Press tending buttons once, restore dimmer to 100%, and resume autopilot."""
     for btn in (
         "button.flower_tent_1_maintenance_pause_30_min",
@@ -2457,12 +3203,19 @@ async def _run_tending_buttons(client: _DemoClient) -> None:
         "/api/services/input_number/set_value",
         {"entity_id": "input_number.tent_1_light_pct_sim", "value": 100},
     )
-    light_deadline = time.monotonic() + 15.0
-    while time.monotonic() < light_deadline:
-        lst = await client.http_json("GET", "/api/states/light.grow_light")
-        if int(lst.get("attributes", {}).get("brightness") or 0) >= 250:
+    light_deadline = time.monotonic() + light_timeout_s
+    while True:
+        lst = await client.http_json_object("GET", "/api/states/light.grow_light")
+        attrs = lst.get("attributes")
+        raw_brightness = attrs.get("brightness") if isinstance(attrs, dict) else None
+        brightness = _optional_finite_float(raw_brightness) or 0.0
+        if brightness >= 250.0:
             break
-        await asyncio.sleep(0.1)
+        if time.monotonic() >= light_deadline:
+            raise TimeoutError(
+                f"Timed out waiting for light.grow_light brightness >= 250 (last={brightness})"
+            )
+        await asyncio.sleep(_remaining_poll_sleep(light_deadline, poll_interval_s))
     await client.http_json(
         "POST",
         "/api/services/button/press",
@@ -2470,9 +3223,16 @@ async def _run_tending_buttons(client: _DemoClient) -> None:
     )
 
 
-async def _run_bounded_irrigation_pulse(client: _DemoClient, pulse_started: float) -> None:
+async def _run_bounded_irrigation_pulse(
+    client: _DemoClient,
+    pulse_started: float,
+    *,
+    bump_delay_s: float = 3.5,
+    idle_timeout_s: float = 25.0,
+    poll_interval_s: float = 0.15,
+) -> None:
     """Bump simulated VWC mid-pulse (41.5 -> 46.5%) and wait for the 12s pulse to complete."""
-    remaining_bump = 3.5 - (time.monotonic() - pulse_started)
+    remaining_bump = bump_delay_s - (time.monotonic() - pulse_started)
     if remaining_bump > 0:
         await asyncio.sleep(remaining_bump)
     await client.http_json(
@@ -2480,12 +3240,18 @@ async def _run_bounded_irrigation_pulse(client: _DemoClient, pulse_started: floa
         "/api/services/input_number/set_value",
         {"entity_id": "input_number.tent_1_soil_vwc_sim", "value": 46.5},
     )
-    irr_deadline = time.monotonic() + 25.0
-    while time.monotonic() < irr_deadline:
-        st = await client.http_json("GET", "/api/states/sensor.coco_drip_zone_irrigation_status")
+    irr_deadline = time.monotonic() + idle_timeout_s
+    while True:
+        st = await client.http_json_object(
+            "GET", "/api/states/sensor.coco_drip_zone_irrigation_status"
+        )
         if st.get("state") == "idle":
             return
-        await asyncio.sleep(0.15)
+        if time.monotonic() >= irr_deadline:
+            raise TimeoutError(
+                f"Timed out waiting for irrigation pulse to finish (last={st.get('state')!r})"
+            )
+        await asyncio.sleep(_remaining_poll_sleep(irr_deadline, poll_interval_s))
 
 
 async def _run_overlapped_demo_setup(
@@ -2509,12 +3275,37 @@ async def _run_overlapped_demo_setup(
     return device_map
 
 
+async def _close_browser_resources(
+    browser: _PlaywrightBrowser | None,
+    contexts: Mapping[str, _PlaywrightContext],
+    *,
+    suppress_errors: bool = False,
+) -> None:
+    """Close every created Playwright context and browser without leaving Chromium orphaned."""
+    first_error: Exception | None = None
+    for ctx in contexts.values():
+        try:
+            await ctx.close()
+        except Exception as exc:  # noqa: BLE001  # Playwright close errors inherit from Exception.
+            if first_error is None:
+                first_error = exc
+    if browser is not None:
+        try:
+            await browser.close()
+        except Exception as exc:  # noqa: BLE001  # Playwright close errors inherit from Exception.
+            if first_error is None:
+                first_error = exc
+    if first_error is not None and not suppress_errors:
+        raise first_error
+
+
 async def _run_demo_session(
     *,
     selected: set[str],
     themes: tuple[tuple[str, bool], ...],
     workers_per_theme: int,
     t_total_start: float,
+    check_process: Callable[[], int | None] | None = None,
 ) -> None:
     timeout = aiohttp.ClientTimeout(total=30)
     connector = aiohttp.TCPConnector(limit=16)
@@ -2522,8 +3313,8 @@ async def _run_demo_session(
         client = _DemoClient(session=session)
         try:
             print("Starting local Home Assistant demo instance...")
-            await _wait_for_ha(client, timeout_s=90.0)
-            t_ha_ready = time.perf_counter()
+            await _wait_for_ha(client, timeout_s=90.0, check_process=check_process)
+            t_ha_ready = time.monotonic()
 
             print("Completing onboarding...")
             tokens = await _complete_onboarding(client)
@@ -2584,24 +3375,27 @@ async def _run_demo_session(
             )
             pulse_started = time.monotonic()
 
-            async with async_playwright() as pw:
+            pw_factory = _load_async_playwright()
+            async with pw_factory() as pw:
                 with _create_image_executor() as image_executor:
+                    browser: _PlaywrightBrowser | None = None
+                    contexts: dict[str, _PlaywrightContext] = {}
 
-                    async def _launch_browser_and_contexts() -> tuple[
-                        Browser, dict[str, BrowserContext]
-                    ]:
+                    async def _launch_browser_and_contexts() -> None:
+                        nonlocal browser
                         browser = await pw.chromium.launch(headless=True)
-                        ctxs: dict[str, BrowserContext] = {}
                         for mode, dark in themes:
-                            ctxs[mode] = await _create_theme_context(browser, tokens, dark=dark)
-                        return browser, ctxs
+                            contexts[mode] = await _create_theme_context(
+                                browser, tokens, dark=dark, base_url=client.base_url
+                            )
 
-                    _, device_map, (browser, contexts) = await asyncio.gather(
-                        _run_bounded_irrigation_pulse(client, pulse_started),
-                        _run_overlapped_demo_setup(client),
-                        _launch_browser_and_contexts(),
-                    )
+                    succeeded = False
                     try:
+                        _, device_map, _ = await asyncio.gather(
+                            _run_bounded_irrigation_pulse(client, pulse_started),
+                            _run_overlapped_demo_setup(client),
+                            _launch_browser_and_contexts(),
+                        )
                         await _wait_for_populated_states(
                             client,
                             [
@@ -2613,7 +3407,7 @@ async def _run_demo_session(
                         await _wait_for_recorder_ready()
                         print("Seeding 24h Recorder history for sparkline graphs...")
                         await asyncio.to_thread(_seed_recorder_history)
-                        t_seed_done = time.perf_counter()
+                        t_seed_done = time.monotonic()
 
                         capture_s, opt_wait_s = await _capture_all_async(
                             contexts,
@@ -2623,12 +3417,13 @@ async def _run_demo_session(
                             workers_per_theme=workers_per_theme,
                             image_executor=image_executor,
                         )
+                        succeeded = True
                     finally:
-                        for ctx in contexts.values():
-                            await ctx.close()
-                        await browser.close()
+                        await _close_browser_resources(
+                            browser, contexts, suppress_errors=not succeeded
+                        )
 
-            total_s = time.perf_counter() - t_total_start
+            total_s = time.monotonic() - t_total_start
             print(
                 f"Timings: HA boot {t_ha_ready - t_total_start:.1f}s | "
                 f"seeding {t_seed_done - t_ha_ready:.1f}s | "
@@ -2641,26 +3436,95 @@ async def _run_demo_session(
             await client.close()
 
 
-def main() -> int:
-    if len(sys.argv) >= 4 and sys.argv[1] == "--run-demo-hass":
-        return _run_demo_hass(sys.argv[2], sys.argv[3])
+def _open_log_file_safely(log_path: Path) -> TextIO:
+    """Create or truncate a private regular log file without following symlinks."""
+    _ensure_regular_or_missing(log_path)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(log_path, flags, _FILE_MODE_PRIVATE)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, _FILE_MODE_PRIVATE)
+        return os.fdopen(fd, "w", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        raise
 
-    args = _parse_args(sys.argv[1:])
+
+def _read_log_tail(
+    log_path: Path,
+    *,
+    max_lines: int = 50,
+    max_bytes: int = _MAX_LOG_TAIL_BYTES,
+    secrets: Sequence[str] = (),
+) -> list[str]:
+    """Read at most the trailing ``max_bytes`` of a regular log file and redact secrets."""
+    try:
+        st = _ensure_existing_regular_file(log_path)
+    except OSError, ValueError:
+        return []
+    start = max(0, st.st_size - max_bytes)
+    try:
+        with log_path.open("rb") as fh:
+            if start:
+                fh.seek(start)
+            raw = fh.read(max_bytes)
+    except OSError:
+        return []
+    text = _redact_secrets(raw.decode("utf-8", errors="replace"), secrets)
+    lines = text.splitlines()
+    return lines[-max_lines:] if max_lines > 0 else []
+
+
+def _terminate_process(
+    proc: subprocess.Popen[str],
+    *,
+    term_timeout_s: float = 15.0,
+    kill_timeout_s: float = 5.0,
+) -> None:
+    """Terminate a child process gracefully, falling back to SIGKILL so no orphan survives."""
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=term_timeout_s)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=kill_timeout_s)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for generating or re-optimizing KrautControl README screenshots."""
+    args = _parse_args(argv)
+    if args.run_demo_hass is not None:
+        return _run_demo_hass(args.run_demo_hass[0], args.run_demo_hass[1])
+
     if args.optimize_only:
-        t0 = time.perf_counter()
+        t0 = time.monotonic()
         _optimize_screenshots(OUTPUT_DIR)
-        print(f"Optimize-only finished in {time.perf_counter() - t0:.2f}s")
+        print(f"Optimize-only finished in {time.monotonic() - t0:.2f}s")
         return 0
 
-    selected = _resolve_selected_shots(args.only)
-    themes: tuple[tuple[str, bool], ...] = (
-        (("light", False), ("dark", True))
-        if args.theme == "both"
-        else ((args.theme, args.theme == "dark"),)
-    )
-    workers_per_theme = max(1, min(6, int(args.workers)))
+    try:
+        selected = _resolve_selected_shots(args.only)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
-    t_total_start = time.perf_counter()
+    themes = _resolve_themes(args.theme)
+    workers_per_theme = _clamp_workers(args.workers)
+
+    t_total_start = time.monotonic()
     _prepare_demo_dir()
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
@@ -2668,48 +3532,52 @@ def main() -> int:
 
     # Stream HA output to a log file rather than an unread PIPE so verbose startup cannot deadlock.
     log_path = DEMO_CONFIG_DIR / "capture-hass.log"
-    log_fh = log_path.open("w", encoding="utf-8")
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "tools.capture_screenshots",
-            "--run-demo-hass",
-            str(DEMO_CONFIG_DIR),
-            DEMO_FIXED_NOW.isoformat(),
-        ],
-        stdout=log_fh,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env,
-    )
+    log_fh: TextIO | None = None
+    proc: subprocess.Popen[str] | None = None
     try:
+        log_fh = _open_log_file_safely(log_path)
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "tools.capture_screenshots",
+                "--run-demo-hass",
+                str(DEMO_CONFIG_DIR),
+                DEMO_FIXED_NOW.isoformat(),
+            ],
+            cwd=str(REPO_ROOT),
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            text=True,
+            close_fds=True,
+            env=env,
+        )
         asyncio.run(
             _run_demo_session(
                 selected=selected,
                 themes=themes,
                 workers_per_theme=workers_per_theme,
                 t_total_start=t_total_start,
+                check_process=proc.poll,
             )
         )
         return 0
     except BaseException:
-        log_fh.flush()
-        if log_path.is_file():
-            tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-50:]
-            if tail:
-                print("--- Last 50 lines of capture-hass.log ---", file=sys.stderr)
-                print("\n".join(tail), file=sys.stderr)
+        if log_fh is not None:
+            log_fh.flush()
+        tail = _read_log_tail(log_path, max_lines=50)
+        if tail:
+            print("--- Last 50 lines of capture-hass.log ---", file=sys.stderr)
+            print("\n".join(tail), file=sys.stderr)
         raise
     finally:
-        proc.terminate()
         try:
-            proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=5)
-        log_fh.close()
-        _cleanup_demo_dir()
+            if proc is not None:
+                _terminate_process(proc)
+        finally:
+            if log_fh is not None:
+                log_fh.close()
+            _cleanup_demo_dir()
 
 
 if __name__ == "__main__":

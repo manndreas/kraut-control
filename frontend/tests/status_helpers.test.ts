@@ -9,75 +9,105 @@ import {
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import { splitTrailingWordForWrap } from "../src/shared/format.ts";
 import {
+  escalateStatusTone,
   formatPriorityBadge,
   formatRemainingCountdown,
   isRedundantSubtitle,
   resolveActionHintChip,
   resolveAlertMeta,
   resolveClimateConflictChip,
-  escalateStatusTone as resolveEffectiveCardTone,
   resolveLimitedSettingsChip,
   resolveStatusPresentation,
+  resolveStatusSubtitle,
+  resolveStatusTimerMeta,
+  type StatusPresentation,
+  type StatusTimerKind,
 } from "../src/shared/status.ts";
+import type {
+  ClimateConflictKind,
+  OverviewAlertKind,
+  OverviewAlertSeverity,
+} from "../src/types.ts";
 
 const EN = STATUS_CARD_I18N.en;
 const DE = STATUS_CARD_I18N.de;
 
-test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction cover all statuses and edge cases", () => {
-  const expectedTones: Record<string, string> = {
-    optimal: "green",
-    idle: "green",
-    cooling_passive: "blue",
-    ventilation_boost: "blue",
-    cooling_active: "blue",
-    cooling: "blue",
-    heating: "blue",
-    humidifying: "blue",
-    dehumidifying: "blue",
-    pre_dark_purge: "blue",
-    ventilation_throttled: "amber",
-    mold_guard: "orange",
-    out_of_range: "amber",
-    paused_door_open: "amber",
-    paused_window_open: "amber",
-    paused_maintenance: "amber",
-    inspection_light: "amber",
-    manual_override: "orange",
-    emergency_leak_lockout: "red",
-    emergency_thermal_cutoff: "red",
-    fault_empty_tank: "red",
-    advisor_observing: "cyan",
-    standby: "grey",
-    unknown: "grey",
-    unavailable: "grey",
+test("resolveStatusPresentation maps every controller and lung-room state to its exact tone and icon", () => {
+  const expectedPresentations: Readonly<Record<string, StatusPresentation>> = {
+    optimal: { tone: "green", icon: "mdi:check-circle-outline" },
+    idle: { tone: "green", icon: "mdi:check-circle-outline" },
+    cooling_passive: { tone: "blue", icon: "mdi:fan" },
+    ventilation_boost: { tone: "blue", icon: "mdi:fan" },
+    cooling_active: { tone: "blue", icon: "mdi:snowflake" },
+    cooling: { tone: "blue", icon: "mdi:snowflake" },
+    heating: { tone: "blue", icon: "mdi:fire" },
+    humidifying: { tone: "blue", icon: "mdi:water-plus" },
+    dehumidifying: { tone: "blue", icon: "mdi:water-minus" },
+    pre_dark_purge: { tone: "blue", icon: "mdi:weather-sunset-down" },
+    ventilation_throttled: { tone: "amber", icon: "mdi:fan-minus" },
+    mold_guard: { tone: "orange", icon: "mdi:water-alert-outline" },
+    out_of_range: { tone: "amber", icon: "mdi:alert-outline" },
+    paused_door_open: { tone: "amber", icon: "mdi:door-open" },
+    paused_window_open: { tone: "amber", icon: "mdi:window-open-variant" },
+    paused_maintenance: { tone: "amber", icon: "mdi:pause-circle-outline" },
+    inspection_light: { tone: "amber", icon: "mdi:flashlight" },
+    manual_override: { tone: "orange", icon: "mdi:hand-back-left-outline" },
+    emergency_leak_lockout: { tone: "red", icon: "mdi:water-alert" },
+    emergency_thermal_cutoff: { tone: "red", icon: "mdi:thermometer-alert" },
+    fault_empty_tank: { tone: "red", icon: "mdi:cup-off-outline" },
+    advisor_observing: { tone: "cyan", icon: "mdi:eye-outline" },
+    standby: { tone: "grey", icon: "mdi:power-standby" },
+    unknown: { tone: "grey", icon: "mdi:power-standby" },
+    unavailable: { tone: "grey", icon: "mdi:power-standby" },
   };
-  for (const [state, tone] of Object.entries(expectedTones)) {
-    const pres = resolveStatusPresentation(state);
-    assert.equal(pres.tone, tone, `unexpected tone for ${state}`);
-    assert.ok(pres.icon.startsWith("mdi:"), `missing mdi icon for ${state}`);
-  }
-  assert.deepEqual(resolveStatusPresentation(null), { tone: "grey", icon: "mdi:power-standby" });
-  assert.deepEqual(resolveStatusPresentation(undefined), {
-    tone: "grey",
-    icon: "mdi:power-standby",
-  });
-  assert.deepEqual(resolveStatusPresentation("future_mode"), {
-    tone: "grey",
-    icon: "mdi:power-standby",
-  });
 
+  for (const [state, expected] of Object.entries(expectedPresentations)) {
+    assert.deepEqual(
+      resolveStatusPresentation(state),
+      expected,
+      `unexpected presentation for ${state}`,
+    );
+  }
+
+  const standbyFallback: StatusPresentation = { tone: "grey", icon: "mdi:power-standby" };
+  assert.deepEqual(resolveStatusPresentation(null), standbyFallback);
+  assert.deepEqual(resolveStatusPresentation(undefined), standbyFallback);
+  assert.deepEqual(resolveStatusPresentation("future_mode"), standbyFallback);
+});
+
+test("formatPriorityBadge normalizes P0–P4 values and rejects invalid inputs", () => {
   assert.equal(formatPriorityBadge("P0_SAFETY"), "P0");
   assert.equal(formatPriorityBadge("P1_MOLD_GUARD"), "P1");
   assert.equal(formatPriorityBadge("P2_CLIMATE"), "P2");
   assert.equal(formatPriorityBadge("P3_OPTIMIZATION"), "P3");
   assert.equal(formatPriorityBadge("P4_CONVENIENCE"), "P4");
+  assert.equal(formatPriorityBadge("P0"), "P0");
+  assert.equal(formatPriorityBadge("  p2  "), "P2");
   assert.equal(formatPriorityBadge(""), null);
   assert.equal(formatPriorityBadge("   "), null);
   assert.equal(formatPriorityBadge(null), null);
   assert.equal(formatPriorityBadge(undefined), null);
   assert.equal(formatPriorityBadge(42), null);
+  assert.equal(formatPriorityBadge("P5"), null);
   assert.equal(formatPriorityBadge("P9_INVALID"), null);
+  assert.equal(formatPriorityBadge("P20"), null);
   assert.equal(formatPriorityBadge("UNKNOWN"), null);
+});
+
+test("shouldShowResumeAction checks resumable states, masked override flags, and excluded counts", () => {
+  for (const state of [
+    "paused_maintenance",
+    "paused_door_open",
+    "paused_window_open",
+    "manual_override",
+    "inspection_light",
+  ]) {
+    assert.equal(
+      shouldShowResumeAction({ state, attributes: {} }, "button.t_resume"),
+      true,
+      `expected resume action for ${state}`,
+    );
+  }
 
   assert.equal(
     shouldShowResumeAction({ state: "optimal", attributes: {} }, "button.t_resume"),
@@ -85,10 +115,6 @@ test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction
   );
   assert.equal(shouldShowResumeAction({ state: "optimal" }, "button.t_resume"), false);
   assert.equal(shouldShowResumeAction(undefined, "button.t_resume"), false);
-  assert.equal(
-    shouldShowResumeAction({ state: "paused_maintenance", attributes: {} }, "button.t_resume"),
-    true,
-  );
   assert.equal(
     shouldShowResumeAction(
       { state: "optimal", attributes: { maintenance_pause_active: true } },
@@ -119,6 +145,13 @@ test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction
   );
   assert.equal(
     shouldShowResumeAction(
+      { state: "optimal", attributes: { excluded_actuators_count: 0 } },
+      "button.t_resume",
+    ),
+    false,
+  );
+  assert.equal(
+    shouldShowResumeAction(
       { state: "optimal", attributes: { excluded_actuators_count: "bad" } },
       "button.t_resume",
     ),
@@ -128,17 +161,40 @@ test("resolveStatusPresentation, formatPriorityBadge, and shouldShowResumeAction
     shouldShowResumeAction({ state: "paused_maintenance", attributes: {} }, null),
     false,
   );
+  assert.equal(
+    shouldShowResumeAction({ state: "paused_maintenance", attributes: {} }, "   "),
+    false,
+  );
 });
 
-test("resolveAlertMeta, collectActiveAlerts, and resolveEffectiveCardTone filter, localize, sort, and escalate", () => {
-  assert.equal(resolveAlertMeta("dark_period_light_leak").severity, "error");
-  assert.equal(resolveAlertMeta("device_fault").severity, "error");
-  assert.equal(resolveAlertMeta("condensation_risk").severity, "error");
-  assert.equal(resolveAlertMeta("lung_room_mold_risk").severity, "error");
-  assert.equal(resolveAlertMeta("irrigation_lockout").severity, "error");
-  assert.equal(resolveAlertMeta("sensor_degraded").severity, "warning");
-  assert.equal(resolveAlertMeta(undefined).severity, "warning");
+test("resolveAlertMeta maps every OverviewAlertKind to its exact severity and icon", () => {
+  const expectedMeta: Readonly<
+    Record<OverviewAlertKind, { severity: OverviewAlertSeverity; icon: string }>
+  > = {
+    dark_period_light_leak: { severity: "error", icon: "mdi:lightbulb-alert-outline" },
+    device_fault: { severity: "error", icon: "mdi:alert-circle-outline" },
+    condensation_risk: { severity: "error", icon: "mdi:water-alert-outline" },
+    lung_room_mold_risk: { severity: "error", icon: "mdi:home-alert-outline" },
+    irrigation_lockout: { severity: "error", icon: "mdi:water-off-outline" },
+    leak_sensor_unavailable: { severity: "warning", icon: "mdi:pipe-disconnected" },
+    reservoir_nutrient_drift: { severity: "warning", icon: "mdi:flask-outline" },
+    curing_burp_needed: { severity: "warning", icon: "mdi:bottle-tonic-outline" },
+    carbon_filter_replace: { severity: "warning", icon: "mdi:air-filter" },
+    sensor_degraded: { severity: "warning", icon: "mdi:thermometer-alert" },
+  };
 
+  for (const [kind, expected] of Object.entries(expectedMeta) as Array<
+    [OverviewAlertKind, { severity: OverviewAlertSeverity; icon: string }]
+  >) {
+    assert.deepEqual(resolveAlertMeta(kind), expected, `unexpected alert meta for ${kind}`);
+  }
+  assert.deepEqual(resolveAlertMeta(undefined), {
+    severity: "warning",
+    icon: "mdi:alert-outline",
+  });
+});
+
+test("collectActiveAlerts filters, localizes, evaluates thresholds, and sorts by severity", () => {
   assert.deepEqual(collectActiveAlerts(undefined, {}, EN), []);
   assert.deepEqual(collectActiveAlerts([], {}, EN), []);
   assert.deepEqual(collectActiveAlerts([{ entity: "binary_sensor.a" }], undefined, EN), []);
@@ -206,44 +262,144 @@ test("resolveAlertMeta, collectActiveAlerts, and resolveEffectiveCardTone filter
     DE,
   );
 
-  // Sorted: error (3), then warning (2), then info (1)
-  assert.equal(active.length, 6);
-  assert.deepEqual(
-    active.map((a) => [a.entity, a.severity]),
-    [
-      ["binary_sensor.device_fault", "error"],
-      ["binary_sensor.irrigation_lock", "error"],
-      ["binary_sensor.room_mold", "error"],
-      ["binary_sensor.sensor_degraded", "warning"],
-      ["binary_sensor.raw_fallback", "warning"],
-      ["binary_sensor.info_alert", "info"],
-    ],
-  );
-  assert.equal(active[0].title, DE.alert_device_fault);
-  assert.equal(active[0].detail, "Exhaust offline");
-  assert.equal(active[1].title, `${DE.alert_irrigation_lockout} · Zone Left`);
-  assert.equal(active[2].title, "Custom Room Mold");
-  assert.equal(active[2].navigationPath, "lung-rooms");
-  assert.equal(active[4].title, "binary_sensor.raw_fallback");
-  assert.equal(active[5].title, "Info Sensor");
-  assert.equal(active[5].icon, "mdi:information-outline");
+  // Sorted: error (0), then warning (1), then info (2)
+  assert.deepEqual(active, [
+    {
+      entity: "binary_sensor.device_fault",
+      kind: "device_fault",
+      severity: "error",
+      icon: "mdi:alert-circle-outline",
+      title: DE.alert_device_fault,
+      detail: "Exhaust offline",
+    },
+    {
+      entity: "binary_sensor.irrigation_lock",
+      kind: "irrigation_lockout",
+      severity: "error",
+      icon: "mdi:water-off-outline",
+      title: `${DE.alert_irrigation_lockout} · Zone Left`,
+      detail: "",
+    },
+    {
+      entity: "binary_sensor.room_mold",
+      kind: "lung_room_mold_risk",
+      severity: "error",
+      icon: "mdi:home-alert-outline",
+      title: "Custom Room Mold",
+      detail: "",
+      navigationPath: "lung-rooms",
+    },
+    {
+      entity: "binary_sensor.sensor_degraded",
+      kind: "sensor_degraded",
+      severity: "warning",
+      icon: "mdi:thermometer-alert",
+      title: DE.alert_sensor_degraded,
+      detail: "",
+    },
+    {
+      entity: "binary_sensor.raw_fallback",
+      severity: "warning",
+      icon: "mdi:alert-outline",
+      title: "binary_sensor.raw_fallback",
+      detail: "",
+    },
+    {
+      entity: "binary_sensor.info_alert",
+      severity: "info",
+      icon: "mdi:information-outline",
+      title: "Info Sensor",
+      detail: "",
+    },
+  ]);
 
-  // Effective tone escalation
-  assert.equal(resolveEffectiveCardTone("green", []), "green");
-  assert.equal(resolveEffectiveCardTone("green", [active[0]]), "red");
-  assert.equal(resolveEffectiveCardTone("blue", [active[3]]), "amber");
-  assert.equal(resolveEffectiveCardTone("orange", [active[3]]), "orange");
-  assert.equal(resolveEffectiveCardTone("green", [active[5]]), "green");
+  // Custom active_state and numeric above / error_above threshold escalation
+  const thresholdAlerts = collectActiveAlerts(
+    [
+      {
+        entity: "sensor.akf_warn",
+        kind: "carbon_filter_replace",
+        above: 80,
+        error_above: 95,
+      },
+      {
+        entity: "sensor.akf_err",
+        kind: "carbon_filter_replace",
+        above: 80,
+        error_above: 95,
+      },
+      {
+        entity: "sensor.akf_ok",
+        kind: "carbon_filter_replace",
+        above: 80,
+        error_above: 95,
+      },
+      {
+        entity: "sensor.leak_status",
+        kind: "leak_sensor_unavailable",
+        active_state: "offline",
+      },
+    ],
+    {
+      "sensor.akf_warn": { state: "85" },
+      "sensor.akf_err": { state: "95" },
+      "sensor.akf_ok": { state: "79.9" },
+      "sensor.leak_status": { state: "offline" },
+    },
+    EN,
+  );
+  assert.deepEqual(thresholdAlerts, [
+    {
+      entity: "sensor.akf_err",
+      kind: "carbon_filter_replace",
+      severity: "error",
+      icon: "mdi:air-filter",
+      title: EN.alert_carbon_filter_replace,
+      detail: "",
+    },
+    {
+      entity: "sensor.akf_warn",
+      kind: "carbon_filter_replace",
+      severity: "warning",
+      icon: "mdi:air-filter",
+      title: EN.alert_carbon_filter_replace,
+      detail: "",
+    },
+    {
+      entity: "sensor.leak_status",
+      kind: "leak_sensor_unavailable",
+      severity: "warning",
+      icon: "mdi:pipe-disconnected",
+      title: EN.alert_leak_sensor_unavailable,
+      detail: "",
+    },
+  ]);
 });
 
-test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exact hours, h+m, and expired values", () => {
+test("escalateStatusTone promotes calm tones for warnings and any tone for errors", () => {
+  const err = { severity: "error" as const };
+  const warn = { severity: "warning" as const };
+  const info = { severity: "info" as const };
+
+  assert.equal(escalateStatusTone("green", []), "green");
+  assert.equal(escalateStatusTone("green", [err]), "red");
+  assert.equal(escalateStatusTone("blue", [warn, err]), "red");
+  assert.equal(escalateStatusTone("blue", [warn]), "amber");
+  assert.equal(escalateStatusTone("orange", [warn]), "orange");
+  assert.equal(escalateStatusTone("green", [info]), "green");
+});
+
+test("formatRemainingCountdown handles <1m, boundaries, minutes, exact hours, h+m, and expired values", () => {
   const now = Date.parse("2026-12-18T12:00:00Z");
 
   assert.equal(formatRemainingCountdown(now - 1000, now, EN), null);
   assert.equal(formatRemainingCountdown(now, now, EN), null);
   assert.equal(formatRemainingCountdown(Number.NaN, now, EN), null);
   assert.equal(formatRemainingCountdown(now + 25_000, now, EN), "< 1 min");
+  assert.equal(formatRemainingCountdown(now + 59_999, now, EN), "< 1 min");
   assert.equal(formatRemainingCountdown(now + 25_000, now, DE), "< 1\u00a0Min.");
+  assert.equal(formatRemainingCountdown(now + 60_000, now, EN), "1 min left");
+  assert.equal(formatRemainingCountdown(now + 60_001, now, EN), "2 min left");
   assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, EN), "14 min left");
   assert.equal(formatRemainingCountdown(now + 14 * 60_000, now, DE), "noch 14\u00a0Min.");
   assert.equal(formatRemainingCountdown(now + 120 * 60_000, now, EN), "2 h left");
@@ -253,6 +409,10 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
     formatRemainingCountdown(now + 75 * 60_000, now, DE),
     "noch 1\u00a0Std. 15\u00a0Min.",
   );
+});
+
+test("collectActiveTimers collects configured and inspection timers with exact metadata and ignores invalid entries", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
 
   const timers = collectActiveTimers(
     {
@@ -273,15 +433,54 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
     now,
     DE,
   );
-  assert.equal(timers.length, 3);
-  assert.equal(timers[0].kind, "maintenance_pause");
-  assert.equal(timers[0].remainingLabel, "noch 14\u00a0Min.");
-  assert.equal(timers[0].entity, "sensor.maint_ends");
-  assert.equal(timers[1].kind, "manual_hold");
-  assert.equal(timers[1].remainingLabel, "noch 42\u00a0Min.");
-  assert.equal(timers[2].kind, "inspection_light");
-  assert.equal(timers[2].remainingLabel, "noch 8\u00a0Min.");
-  assert.equal(timers[2].entity, undefined);
+  assert.deepEqual(timers, [
+    {
+      kind: "maintenance_pause",
+      icon: "mdi:pause-circle-outline",
+      label: DE.timer_maintenance_pause,
+      endsAtMs: Date.parse("2026-12-18T12:14:00Z"),
+      remainingLabel: "noch 14\u00a0Min.",
+      entity: "sensor.maint_ends",
+    },
+    {
+      kind: "manual_hold",
+      icon: "mdi:hand-back-left-outline",
+      label: DE.timer_manual_hold,
+      endsAtMs: Date.parse("2026-12-18T12:42:00Z"),
+      remainingLabel: "noch 42\u00a0Min.",
+      entity: "sensor.hold_ends",
+    },
+    {
+      kind: "inspection_light",
+      icon: "mdi:flashlight",
+      label: DE.timer_inspection_light,
+      endsAtMs: Date.parse("2026-12-18T12:08:00Z"),
+      remainingLabel: "noch 8\u00a0Min.",
+    },
+  ]);
+
+  // Top-level state === "inspection_light" activates the timer even without inspection_light_active attr
+  const stateDrivenInsp = collectActiveTimers(
+    {},
+    {
+      state: "inspection_light",
+      attributes: {
+        inspection_light_ends_at: "2026-12-18T12:05:00Z",
+      },
+    },
+    undefined,
+    now,
+    EN,
+  );
+  assert.deepEqual(stateDrivenInsp, [
+    {
+      kind: "inspection_light",
+      icon: "mdi:flashlight",
+      label: EN.timer_inspection_light,
+      endsAtMs: Date.parse("2026-12-18T12:05:00Z"),
+      remainingLabel: "5 min left",
+    },
+  ]);
 
   // Unknown, unavailable, non-string, invalid date, and past timestamps are ignored
   const emptyTimers = collectActiveTimers(
@@ -321,52 +520,178 @@ test("formatRemainingCountdown and collectActiveTimers handle <1m, minutes, exac
   assert.deepEqual(inactiveInsp, []);
 });
 
+test("resolveStatusTimerMeta and resolveStatusSubtitle localize timers and apply subtitle precedence", () => {
+  const expectedTimers: Readonly<
+    Record<StatusTimerKind, { icon: string; en: string; de: string }>
+  > = {
+    maintenance_pause: {
+      icon: "mdi:pause-circle-outline",
+      en: EN.timer_maintenance_pause,
+      de: DE.timer_maintenance_pause,
+    },
+    manual_hold: {
+      icon: "mdi:hand-back-left-outline",
+      en: EN.timer_manual_hold,
+      de: DE.timer_manual_hold,
+    },
+    inspection_light: {
+      icon: "mdi:flashlight",
+      en: EN.timer_inspection_light,
+      de: DE.timer_inspection_light,
+    },
+  };
+  for (const [kind, spec] of Object.entries(expectedTimers) as Array<
+    [StatusTimerKind, { icon: string; en: string; de: string }]
+  >) {
+    assert.deepEqual(resolveStatusTimerMeta(kind, EN), { icon: spec.icon, label: spec.en });
+    assert.deepEqual(resolveStatusTimerMeta(kind, DE), { icon: spec.icon, label: spec.de });
+  }
+
+  assert.equal(
+    resolveStatusSubtitle({
+      state: "advisor_observing",
+      title: EN.state_advisor_observing,
+      advisorRecommendation: "Lower humidity target by 3%",
+      reason: "Fallback reason",
+      labels: EN,
+    }),
+    "Lower humidity target by 3%",
+  );
+  assert.equal(
+    resolveStatusSubtitle({
+      state: "manual_override",
+      title: EN.state_manual_override,
+      manualOverrideNames: ["Exhaust", "Humidifier"],
+      reason: "Ignored while held names exist",
+      labels: EN,
+    }),
+    `${EN.held_prefix} Exhaust, Humidifier`,
+  );
+  assert.equal(
+    resolveStatusSubtitle({
+      state: "heating",
+      title: DE.state_heating,
+      reason: "Heizen!",
+      labels: DE,
+    }),
+    "",
+  );
+  assert.equal(
+    resolveStatusSubtitle({
+      state: "unavailable",
+      title: EN.state_unavailable,
+      labels: EN,
+      fallbackUnavailable: true,
+    }),
+    EN.unavailable_detail,
+  );
+  assert.equal(
+    resolveStatusSubtitle({
+      state: "unavailable",
+      title: EN.state_unavailable,
+      labels: EN,
+      fallbackUnavailable: false,
+    }),
+    "",
+  );
+});
+
 test("isRedundantSubtitle detects identical normalized title/subtitle pairs", () => {
   assert.equal(isRedundantSubtitle("Standby", "standby"), true);
   assert.equal(isRedundantSubtitle("Heizen", "Heizen!"), true);
+  assert.equal(isRedundantSubtitle("Cooling (passive)", "cooling passive"), true);
   assert.equal(
     isRedundantSubtitle("Kühlung (Passive Abluft)", "Abluft nutzt kühlere Zuluft"),
     false,
   );
   assert.equal(isRedundantSubtitle("", ""), false);
+  assert.equal(isRedundantSubtitle("Standby", ""), false);
+  assert.equal(isRedundantSubtitle("!!!", "???"), false);
 });
 
-test("resolveClimateConflictChip maps known conflicts, icons, localized tooltips, and fallbacks", () => {
+test("resolveClimateConflictChip maps all known conflicts, icons, localized tooltips, and fallbacks", () => {
   assert.equal(resolveClimateConflictChip(null, EN), null);
   assert.equal(resolveClimateConflictChip(undefined, EN), null);
   assert.equal(resolveClimateConflictChip("   ", EN), null);
   assert.equal(resolveClimateConflictChip(42, EN), null);
 
-  const warmDryEn = resolveClimateConflictChip("cooling_vs_humidifying", EN);
-  assert.ok(warmDryEn);
-  assert.equal(warmDryEn.icon, "mdi:scale-balance");
-  assert.ok(warmDryEn.label.includes("Cooling"));
-  assert.ok(warmDryEn.detail.includes("Leaf VPD"));
+  const expectedConflicts: Readonly<
+    Record<
+      ClimateConflictKind,
+      {
+        icon: string;
+        enLabel: string;
+        enDetail: string;
+        deLabel: string;
+        deDetail: string;
+      }
+    >
+  > = {
+    cooling_vs_humidifying: {
+      icon: "mdi:scale-balance",
+      enLabel: EN.conflict_cooling_vs_humidifying,
+      enDetail: EN.conflict_cooling_vs_humidifying_detail,
+      deLabel: DE.conflict_cooling_vs_humidifying,
+      deDetail: DE.conflict_cooling_vs_humidifying_detail,
+    },
+    heating_vs_dehumidifying: {
+      icon: "mdi:scale-balance",
+      enLabel: EN.conflict_heating_vs_dehumidifying,
+      enDetail: EN.conflict_heating_vs_dehumidifying_detail,
+      deLabel: DE.conflict_heating_vs_dehumidifying,
+      deDetail: DE.conflict_heating_vs_dehumidifying_detail,
+    },
+    dehumidifying_heat_trap: {
+      icon: "mdi:thermometer-alert",
+      enLabel: EN.conflict_dehumidifying_heat_trap,
+      enDetail: EN.conflict_dehumidifying_heat_trap_detail,
+      deLabel: DE.conflict_dehumidifying_heat_trap,
+      deDetail: DE.conflict_dehumidifying_heat_trap_detail,
+    },
+    drying_vs_hot_intake: {
+      icon: "mdi:scale-balance",
+      enLabel: EN.conflict_drying_vs_hot_intake,
+      enDetail: EN.conflict_drying_vs_hot_intake_detail,
+      deLabel: DE.conflict_drying_vs_hot_intake,
+      deDetail: DE.conflict_drying_vs_hot_intake_detail,
+    },
+    shared_lung_room_priority: {
+      icon: "mdi:home-switch-outline",
+      enLabel: EN.conflict_shared_lung_room_priority,
+      enDetail: EN.conflict_shared_lung_room_priority_detail,
+      deLabel: DE.conflict_shared_lung_room_priority,
+      deDetail: DE.conflict_shared_lung_room_priority_detail,
+    },
+  };
 
-  const heatTrapDe = resolveClimateConflictChip("dehumidifying_heat_trap", DE);
-  assert.ok(heatTrapDe);
-  assert.equal(heatTrapDe.icon, "mdi:thermometer-alert");
-  assert.ok(heatTrapDe.label.includes("Wärmestauschutz"));
-
-  const sibling = resolveClimateConflictChip("shared_lung_room_priority", EN);
-  assert.ok(sibling);
-  assert.equal(sibling.icon, "mdi:home-switch-outline");
+  for (const [kind, spec] of Object.entries(expectedConflicts) as Array<
+    [ClimateConflictKind, (typeof expectedConflicts)[ClimateConflictKind]]
+  >) {
+    assert.deepEqual(resolveClimateConflictChip(kind, EN), {
+      kind,
+      icon: spec.icon,
+      label: spec.enLabel,
+      detail: spec.enDetail,
+    });
+    assert.deepEqual(resolveClimateConflictChip(kind, DE), {
+      kind,
+      icon: spec.icon,
+      label: spec.deLabel,
+      detail: spec.deDetail,
+    });
+  }
 
   // Unknown future conflict key falls back cleanly to attribute label/detail or raw key
-  const customWithAttr = resolveClimateConflictChip(
-    "future_tradeoff",
-    EN,
-    "Custom Tradeoff",
-    "Custom explanation",
+  assert.deepEqual(
+    resolveClimateConflictChip("future_tradeoff", EN, "Custom Tradeoff", "Custom explanation"),
+    {
+      kind: "future_tradeoff",
+      icon: "mdi:scale-balance",
+      label: "Custom Tradeoff",
+      detail: "Custom explanation",
+    },
   );
-  assert.deepEqual(customWithAttr, {
-    kind: "future_tradeoff",
-    icon: "mdi:scale-balance",
-    label: "Custom Tradeoff",
-    detail: "Custom explanation",
-  });
-  const customBare = resolveClimateConflictChip("future_tradeoff", EN);
-  assert.deepEqual(customBare, {
+  assert.deepEqual(resolveClimateConflictChip("future_tradeoff", EN), {
     kind: "future_tradeoff",
     icon: "mdi:scale-balance",
     label: "future_tradeoff",
@@ -374,7 +699,7 @@ test("resolveClimateConflictChip maps known conflicts, icons, localized tooltips
   });
 });
 
-test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltips, and escalates safety purges", () => {
+test("resolveLimitedSettingsChip filters irrelevant items, rounds percentages, formats EN/DE tooltips, and escalates safety purges", () => {
   assert.equal(resolveLimitedSettingsChip(null, EN), null);
   assert.equal(resolveLimitedSettingsChip([], EN), null);
   assert.equal(
@@ -402,130 +727,169 @@ test("resolveLimitedSettingsChip filters irrelevant items, formats EN/DE tooltip
     null,
   );
 
-  // Relevant P3 quiet-hours limit -> neutral info chip
-  const infoChip = resolveLimitedSettingsChip(
-    [
-      {
-        role: "exhaust_fan",
-        role_label: "Exhaust fan",
-        kind: "quiet_hours",
-        unconstrained_pct: 80,
-        applied_pct: 45,
-        relevant: true,
-        safety_purge_capped: false,
-      },
-    ],
-    EN,
+  // Relevant P3 quiet-hours limit -> neutral info chip with rounded percentages
+  assert.deepEqual(
+    resolveLimitedSettingsChip(
+      [
+        {
+          role: "exhaust_fan",
+          role_label: "Exhaust fan",
+          kind: "quiet_hours",
+          unconstrained_pct: 79.6,
+          applied_pct: 45.4,
+          relevant: true,
+          safety_purge_capped: false,
+        },
+      ],
+      EN,
+    ),
+    {
+      isWarning: false,
+      icon: "mdi:tune-variant",
+      label: EN.limited_by_settings,
+      detail: `Exhaust fan: 45% (target 80%) · ${EN.limited_kind_quiet_hours}`,
+      count: 1,
+    },
   );
-  assert.ok(infoChip);
-  assert.equal(infoChip.isWarning, false);
-  assert.equal(infoChip.icon, "mdi:tune-variant");
-  assert.equal(infoChip.label, EN.limited_by_settings);
-  assert.ok(infoChip.detail.includes("Exhaust fan: 45% (target 80%)"));
-  assert.ok(infoChip.detail.includes("quiet hours"));
 
   // Safety purge capped -> warning chip + fallback role & unknown kind
-  const warnChip = resolveLimitedSettingsChip(
-    [
-      {
-        role: "exhaust_fan",
-        kind: "custom_cap",
-        unconstrained_pct: 100,
-        applied_pct: 60,
-        safety_purge_capped: true,
-      },
-      {
-        kind: "user_max",
-        unconstrained_pct: 100,
-        applied_pct: 70,
-      },
-    ],
-    DE,
+  assert.deepEqual(
+    resolveLimitedSettingsChip(
+      [
+        {
+          role: "exhaust_fan",
+          kind: "custom_cap",
+          unconstrained_pct: 100,
+          applied_pct: 60,
+          safety_purge_capped: true,
+        },
+        {
+          kind: "user_max",
+          unconstrained_pct: 100,
+          applied_pct: 70,
+        },
+      ],
+      DE,
+    ),
+    {
+      isWarning: true,
+      icon: "mdi:alert-circle-outline",
+      label: DE.limited_safety_purge,
+      detail: `exhaust_fan: 60\u00a0% (Ziel 100\u00a0%) · custom_cap · Aktor: 70\u00a0% (Ziel 100\u00a0%) · ${DE.limited_kind_user_max}`,
+      count: 2,
+    },
   );
-  assert.ok(warnChip);
-  assert.equal(warnChip.isWarning, true);
-  assert.equal(warnChip.icon, "mdi:alert-circle-outline");
-  assert.equal(warnChip.label, DE.limited_safety_purge);
-  assert.equal(warnChip.count, 2);
-  assert.ok(warnChip.detail.includes("exhaust_fan: 60\u00a0% (Ziel 100\u00a0%) · custom_cap"));
-  assert.ok(warnChip.detail.includes("Aktor: 70\u00a0% (Ziel 100\u00a0%)"));
 
   // EN uses fallback_actuator ("Actuator"), and labels omitting fallback_actuator still fall back to "Actuator"
-  const enFallbackChip = resolveLimitedSettingsChip(
-    [{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }],
-    EN,
+  assert.deepEqual(
+    resolveLimitedSettingsChip([{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }], EN),
+    {
+      isWarning: false,
+      icon: "mdi:tune-variant",
+      label: EN.limited_by_settings,
+      detail: `Actuator: 50% (target 90%) · ${EN.limited_kind_user_max}`,
+      count: 1,
+    },
   );
-  assert.ok(enFallbackChip?.detail.includes("Actuator: 50% (target 90%)"));
 
   const labelsWithoutFallback = { ...DE, fallback_actuator: "" };
-  const bareFallbackChip = resolveLimitedSettingsChip(
-    [{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }],
-    labelsWithoutFallback,
+  assert.deepEqual(
+    resolveLimitedSettingsChip(
+      [{ kind: "user_max", unconstrained_pct: 90, applied_pct: 50 }],
+      labelsWithoutFallback,
+    ),
+    {
+      isWarning: false,
+      icon: "mdi:tune-variant",
+      label: DE.limited_by_settings,
+      detail: `Actuator: 50\u00a0% (Ziel 90\u00a0%) · ${DE.limited_kind_user_max}`,
+      count: 1,
+    },
   );
-  assert.ok(bareFallbackChip?.detail.includes("Actuator: 50\u00a0% (Ziel 90\u00a0%)"));
 });
 
-test("resolveActionHintChip selects top hint, +N overflow, severity, and icons", () => {
+test("resolveActionHintChip selects top hint, +N overflow, severity, detail joining, and fallback icons", () => {
   assert.equal(resolveActionHintChip(null, EN), null);
   assert.equal(resolveActionHintChip([], EN), null);
   assert.equal(resolveActionHintChip([null, { code: "", title: "" }], EN), null);
 
-  const single = resolveActionHintChip(
-    [
-      {
-        code: "open_window_cool",
-        severity: "info",
-        title: "Open window to cool",
-        detail: "Outdoors 8.0 °C cooler",
-      },
-    ],
-    EN,
+  assert.deepEqual(
+    resolveActionHintChip(
+      [
+        {
+          code: "open_window_cool",
+          severity: "info",
+          title: "Open window to cool",
+          detail: "Outdoors 8.0 °C cooler",
+        },
+      ],
+      EN,
+    ),
+    {
+      code: "open_window_cool",
+      isWarning: false,
+      icon: "mdi:window-open-variant",
+      label: "Open window to cool",
+      moreLabel: null,
+      detail: "Outdoors 8.0 °C cooler",
+      count: 1,
+    },
   );
-  assert.ok(single);
-  assert.equal(single.code, "open_window_cool");
-  assert.equal(single.isWarning, false);
-  assert.equal(single.icon, "mdi:window-open-variant");
-  assert.equal(single.moreLabel, null);
-  assert.equal(single.count, 1);
 
-  const multi = resolveActionHintChip(
-    [
-      {
-        code: "refill_or_empty_appliance",
-        severity: "warning",
-        title: "Refill humidifier tank",
-        detail: "Low power draw detected",
-      },
-      {
-        code: "check_filter",
-        severity: "info",
-        title: "Check carbon filter",
-        detail: "90% wear",
-      },
-      {
-        code: "unknown_future_hint",
-        severity: "info",
-        title: "Future hint",
-        detail: "",
-      },
-    ],
-    DE,
+  assert.deepEqual(
+    resolveActionHintChip(
+      [
+        {
+          code: "refill_or_empty_appliance",
+          severity: "warning",
+          title: "Refill humidifier tank",
+          detail: "Low power draw detected",
+        },
+        {
+          code: "check_filter",
+          severity: "info",
+          title: "Check carbon filter",
+          detail: "90% wear",
+        },
+        {
+          code: "unknown_future_hint",
+          severity: "info",
+          title: "Future hint",
+          detail: "",
+        },
+      ],
+      DE,
+    ),
+    {
+      code: "refill_or_empty_appliance",
+      isWarning: true,
+      icon: "mdi:cup-off-outline",
+      label: "Refill humidifier tank",
+      moreLabel: "+2",
+      detail: "Low power draw detected · Check carbon filter · Future hint",
+      count: 3,
+    },
   );
-  assert.ok(multi);
-  assert.equal(multi.isWarning, true);
-  assert.equal(multi.icon, "mdi:cup-off-outline");
-  assert.equal(multi.moreLabel, "+2");
-  assert.equal(multi.count, 3);
-  assert.ok(multi.detail.includes("Low power draw detected"));
-  assert.ok(multi.detail.includes("Check carbon filter"));
-  assert.ok(multi.detail.includes("Future hint"));
 
-  const fallbackIcon = resolveActionHintChip(
-    [{ code: "unknown_future_hint", severity: "info", title: "Future hint" }],
-    EN,
+  // Empty top detail with extra hints must not leave a leading separator
+  assert.deepEqual(
+    resolveActionHintChip(
+      [
+        { code: "unknown_future_hint", severity: "info", title: "Future hint" },
+        { code: "check_filter", severity: "info", title: "Check carbon filter" },
+      ],
+      EN,
+    ),
+    {
+      code: "unknown_future_hint",
+      isWarning: false,
+      icon: "mdi:lightbulb-on-outline",
+      label: "Future hint",
+      moreLabel: "+1",
+      detail: "Check carbon filter",
+      count: 2,
+    },
   );
-  assert.ok(fallbackIcon);
-  assert.equal(fallbackIcon.icon, "mdi:lightbulb-on-outline");
 });
 
 test("resolveAlertTooltip and splitTrailingWordForWrap handle navigation truthfulness and wrap-safe tails", () => {
@@ -597,6 +961,10 @@ test("resolveAlertTooltip and splitTrailingWordForWrap handle navigation truthfu
   assert.deepEqual(splitTrailingWordForWrap("Cooling (passive exhaust)"), {
     prefix: "Cooling (passive ",
     tail: "exhaust)",
+  });
+  assert.deepEqual(splitTrailingWordForWrap("  Leading and trailing  "), {
+    prefix: "Leading and ",
+    tail: "trailing",
   });
   assert.deepEqual(splitTrailingWordForWrap("Optimal"), { prefix: "", tail: "Optimal" });
   assert.deepEqual(splitTrailingWordForWrap("   "), { prefix: "", tail: "" });
