@@ -91,7 +91,7 @@ from custom_components.kraut_control.switch import (
     SWITCH_DESCRIPTIONS,
 )
 from custom_components.kraut_control.trigger import TRIGGERS
-from tests.components.kraut_control._windows_shims import install_windows_posix_shims
+from tests._windows_shims import install_windows_posix_shims
 from tools.sync_translations import (
     validate_hassfest_strings,
     validate_json_tree_parity,

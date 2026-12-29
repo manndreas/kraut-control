@@ -36,12 +36,12 @@ from custom_components.kraut_control.engine import (
     compute_psychrometrics,
     fuse_zone_environment,
 )
+from tests._paths import TOOLS_DIR
 from tools import capture_screenshots as cs
 
-REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
-DEMO_CONFIG_DIR: Final[Path] = REPO_ROOT / "tools" / "demo_config"
+DEMO_CONFIG_DIR: Final[Path] = TOOLS_DIR / "demo_config"
 DEMO_CONFIG_YAML: Final[Path] = DEMO_CONFIG_DIR / "configuration.yaml"
-CAPTURE_SCRIPT_PATH: Final[Path] = REPO_ROOT / "tools" / "capture_screenshots.py"
+CAPTURE_SCRIPT_PATH: Final[Path] = TOOLS_DIR / "capture_screenshots.py"
 DEMO_AI_TASK_PATH: Final[Path] = DEMO_CONFIG_DIR / "fixtures" / "demo_ai_task" / "ai_task.py"
 
 _LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost"})

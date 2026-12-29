@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import secrets
-import time
 from collections.abc import Callable
 from datetime import timedelta
 from typing import cast
@@ -192,7 +191,7 @@ def test_store_non_finite_or_bool_ttl_falls_back_to_default(
         return lambda: None
 
     monkeypatch.setattr(media_source_mod, "async_call_later", _fake_call_later)
-    monkeypatch.setattr(time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: 1000.0)
 
     media_id, mime = store_ephemeral_ai_photo(
         hass,
@@ -225,7 +224,7 @@ def test_store_huge_finite_ttl_is_clamped(
         return lambda: None
 
     monkeypatch.setattr(media_source_mod, "async_call_later", _fake_call_later)
-    monkeypatch.setattr(time, "monotonic", lambda: 500.0)
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: 500.0)
 
     media_id, _ = store_ephemeral_ai_photo(hass, WEBP_BYTES, ttl_seconds=1e308)
     assert scheduled_delays == [_MAX_TTL_SECONDS]
@@ -384,7 +383,7 @@ def test_store_eviction_per_user_global_count_and_total_bytes(
     clear_ephemeral_ai_photos(hass)
     monkeypatch.setattr(media_source_mod, "AI_UPLOAD_MAX_TOTAL_BYTES", 1000)
     now_ref = [100.0]
-    monkeypatch.setattr(time, "monotonic", lambda: now_ref[0])
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: now_ref[0])
     expired_first, _ = store_ephemeral_ai_photo(hass, JPEG_BYTES, ttl_seconds=1.0, owner_id="u1")
     live_ids = [
         store_ephemeral_ai_photo(hass, JPEG_BYTES, ttl_seconds=60.0, owner_id="u1")[0]
@@ -472,7 +471,7 @@ def test_purge_and_clear_edge_cases(
     assert _STORE_KEY not in hass.data
 
     # Populate with active photo, expired photo, and corrupted non-finite expires_at entries.
-    monkeypatch.setattr(time, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: 1000.0)
     active_id, _ = store_ephemeral_ai_photo(hass, JPEG_BYTES, ttl_seconds=60.0)
     active_tok = _extract_upload_token(active_id)
     assert active_tok is not None
@@ -544,7 +543,7 @@ def test_ownership_and_delete_contracts(
     assert _STORE_KEY not in hass.data
 
     now_ref = [100.0]
-    monkeypatch.setattr(time, "monotonic", lambda: now_ref[0])
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: now_ref[0])
     owned_id, _ = store_ephemeral_ai_photo(hass, JPEG_BYTES, ttl_seconds=60.0, owner_id="alice")
     unbound_id, _ = store_ephemeral_ai_photo(hass, PNG_BYTES, ttl_seconds=60.0, owner_id=None)
     expiring_id, _ = store_ephemeral_ai_photo(hass, WEBP_BYTES, ttl_seconds=5.0, owner_id="alice")
@@ -613,7 +612,7 @@ async def test_media_source_get_image_resolve_and_browse(
     assert _STORE_KEY not in hass.data
 
     now_ref = [200.0]
-    monkeypatch.setattr(time, "monotonic", lambda: now_ref[0])
+    monkeypatch.setattr(media_source_mod, "_monotonic", lambda: now_ref[0])
     media_id, _ = store_ephemeral_ai_photo(hass, PNG_BYTES, ttl_seconds=15.0)
     token = _extract_upload_token(media_id)
     assert token is not None

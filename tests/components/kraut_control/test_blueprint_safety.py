@@ -45,7 +45,7 @@ from custom_components.kraut_control.identifiers import (
 from custom_components.kraut_control.trigger import TRIGGERS
 from tools.sync_translations import validate_terminology
 
-from ._helpers import make_growbox_entry
+from ._helpers import async_noop_service, make_growbox_entry
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _BP_REL = "kraut_control/critical_safety_alerts.yaml"
@@ -183,9 +183,6 @@ async def test_blueprint_p0_emergency_thermal_and_floor_leak_multi_tent_isolatio
     async def _on_extra(call: ServiceCall) -> None:
         extra_calls.append(dict(call.data))
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     hass.services.async_register("persistent_notification", "create", _on_persistent)
     hass.services.async_register("notify", "send_message", _on_notify)
     hass.services.async_register("test", "record_p0", _on_extra)
@@ -195,7 +192,7 @@ async def test_blueprint_p0_emergency_thermal_and_floor_leak_multi_tent_isolatio
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     for prefix in ("a", "b"):
         hass.states.async_set(f"sensor.p0_{prefix}_t", "24.0")

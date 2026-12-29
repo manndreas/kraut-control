@@ -68,7 +68,7 @@ from custom_components.kraut_control.logbook import (
     format_command_message,
 )
 
-from ._helpers import get_shared_room, make_growbox_entry
+from ._helpers import async_noop_service, get_shared_room, make_growbox_entry
 
 
 def _capture_events(
@@ -418,9 +418,6 @@ async def test_logbook_platform_and_end_to_end_activity_events(
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2026-06-15T12:00:00+00:00")
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     for dom, srvs in (
         ("light", ("turn_on", "turn_off")),
         ("fan", ("turn_on", "turn_off", "set_percentage")),
@@ -428,7 +425,7 @@ async def test_logbook_platform_and_end_to_end_activity_events(
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     hass.states.async_set("sensor.lb_t", "27.0")
     hass.states.async_set("sensor.lb_h", "55.0")
@@ -590,16 +587,13 @@ async def test_logbook_irrigation_safety_and_lung_room_debouncer_resets(
         OperatingMode,
     )
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     for dom, srvs in (
         ("fan", ("turn_on", "turn_off", "set_percentage")),
         ("switch", ("turn_on", "turn_off")),
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
     hass.states.async_set("sensor.lb2_t", "24.5")
     hass.states.async_set("sensor.lb2_h", "60.0")
@@ -854,13 +848,10 @@ async def test_meltem_inactive_and_manual_hold_release_logbook_wording(
     assert msg_en_onoff == "Humidifier turned on (after manual hold · VPD humidification · P3)"
 
     # 3) End-to-end hold expiry sets from_manual_hold=True on the first resumed command
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
-    hass.services.async_register("fan", "set_percentage", _noop)
-    hass.services.async_register("fan", "turn_on", _noop)
-    hass.services.async_register("fan", "turn_off", _noop)
-    hass.services.async_register("select", "select_option", _noop)
+    hass.services.async_register("fan", "set_percentage", async_noop_service)
+    hass.services.async_register("fan", "turn_on", async_noop_service)
+    hass.services.async_register("fan", "turn_off", async_noop_service)
+    hass.services.async_register("select", "select_option", async_noop_service)
     hass.states.async_set("sensor.mh_t", "24.0")
     hass.states.async_set("sensor.mh_h", "55.0")
     hass.states.async_set("fan.mh_exh", "on", {"percentage": 20, "supported_features": 1})
@@ -1622,10 +1613,7 @@ async def test_activity_tracker_hold_lifecycle_and_device_resolution(
         # async_apply_tracked_command with blank entry_id falls back to command event
         hass.states.async_set("light.blank_entry", "off", {"supported_color_modes": ["brightness"]})
 
-        async def _noop(_call: ServiceCall) -> None:
-            return None
-
-        hass.services.async_register("light", "turn_on", _noop)
+        hass.services.async_register("light", "turn_on", async_noop_service)
         light_adapter = LightActuatorAdapter(
             hass,
             actuator_id="light.blank_entry",

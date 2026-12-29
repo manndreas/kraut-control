@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import math
+import re
 import types
 import typing
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, cast
@@ -327,6 +330,16 @@ def require_state(hass: HomeAssistant, entity_id: str) -> State:
     return state
 
 
+async def async_noop_service(_call: ServiceCall) -> None:
+    """Async no-op HA service handler avoiding executor thread dispatch in tests."""
+    return None
+
+
+async def async_noop_listener(*_args: Any) -> None:
+    """Async no-op config-entry update listener stub for flow/reconfigure tests."""
+    return None
+
+
 def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Record every service call via EVENT_CALL_SERVICE without shadowing entity platforms."""
     recorded: list[dict[str, Any]] = []
@@ -337,9 +350,6 @@ def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
 
     hass.bus.async_listen(EVENT_CALL_SERVICE, _on_call)
 
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     for dom, srvs in (
         ("light", ("turn_on", "turn_off")),
         ("fan", ("turn_on", "turn_off", "set_percentage", "set_preset_mode")),
@@ -348,7 +358,7 @@ def track_service_calls(hass: HomeAssistant) -> list[dict[str, Any]]:
     ):
         for s in srvs:
             if not hass.services.has_service(dom, s):
-                hass.services.async_register(dom, s, _noop)
+                hass.services.async_register(dom, s, async_noop_service)
     return recorded
 
 
@@ -677,18 +687,83 @@ def has_shared_room(target: Any, room_key: str) -> bool:
     return room_key in arbiter._rooms
 
 
-def _unwrap_annotation(annotation: Any) -> Any:
-    """Strip ``TypeAliasType``, ``NotRequired``, ``Required``, ``ReadOnly``, and ``Annotated``."""
+FORBIDDEN_SECRET_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
+    ("stream_url", re.compile(r"\b(?:rtsp|rtsps|rtmp|rtmps)://[^\s'\"<>]+", re.IGNORECASE)),
+    (
+        "embedded_url_credentials",
+        re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/@'\"<>]+:[^\s@'\"<>]*@[^\s'\"<>]+", re.IGNORECASE),
+    ),
+    (
+        "bearer_auth_token",
+        re.compile(r"\bBearer[ \t]+[A-Za-z0-9._~+/=-]{16,}", re.IGNORECASE),
+    ),
+    (
+        "basic_auth_token",
+        # Require Base64 character mix (uppercase/digit/+/=) so prose like "Basic monitoring" passes.
+        re.compile(
+            r"\bBasic[ \t]+(?=[A-Za-z0-9+/=]{12,}\b)(?=.*[A-Z0-9+/=])[A-Za-z0-9+/]+={0,2}\b"
+        ),
+    ),
+    ("api_key_prefix", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,})\b")),
+    ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
+    ("github_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    (
+        "jwt_token",
+        re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    ),
+)
+
+
+@dataclass(slots=True)
+class ContractCoverage:
+    """Tracks validated TypedDicts, non-None fields, and matched Literal alias values."""
+
+    typeddicts: set[type[Any]] = field(default_factory=set)
+    non_none_fields: dict[type[Any], set[str]] = field(default_factory=dict)
+    literal_values: dict[typing.TypeAliasType, set[object]] = field(default_factory=dict)
+
+    def merge(self, other: ContractCoverage) -> None:
+        """Merge another ``ContractCoverage`` snapshot into this accumulator."""
+        self.typeddicts.update(other.typeddicts)
+        for schema_cls, fields in other.non_none_fields.items():
+            self.non_none_fields.setdefault(schema_cls, set()).update(fields)
+        for alias, values in other.literal_values.items():
+            self.literal_values.setdefault(alias, set()).update(values)
+
+
+def assert_json_wire_safe(payload: object, *, label: str) -> str:
+    """Verify ``payload`` serializes cleanly as strict RFC-8259 JSON without NaN/Infinity."""
+    try:
+        return json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as err:
+        raise AssertionError(f"{label}: payload is not strict JSON wire-safe: {err}") from err
+
+
+def _inspect_annotation(
+    annotation: Any,
+) -> tuple[Any, tuple[typing.TypeAliasType, ...], Literal["required", "optional"] | None]:
+    """Unwrap wrappers/aliases, returning ``(inner_type, aliases, required_override)``."""
     tp = annotation
+    aliases: list[typing.TypeAliasType] = []
+    override: Literal["required", "optional"] | None = None
     while True:
         if isinstance(tp, typing.TypeAliasType):
+            aliases.append(tp)
             tp = tp.__value__
             continue
         origin = typing.get_origin(tp)
-        if origin in (NotRequired, Required, ReadOnly, typing.Annotated):
+        if origin is NotRequired:
+            override = "optional"
             tp = typing.get_args(tp)[0]
             continue
-        return tp
+        if origin is Required:
+            override = "required"
+            tp = typing.get_args(tp)[0]
+            continue
+        if origin in (ReadOnly, typing.Annotated):
+            tp = typing.get_args(tp)[0]
+            continue
+        return tp, tuple(aliases), override
 
 
 def _validate_union(
@@ -697,19 +772,19 @@ def _validate_union(
     tp: Any,
     *,
     label: str,
-    visited: set[type[Any]],
+    coverage: ContractCoverage,
 ) -> None:
-    """Validate ``value`` against any branch of a Union type, recording only matched TypedDicts."""
+    """Validate ``value`` against any branch of a Union, merging coverage only on match."""
     errors: list[str] = []
     ordered = sorted(args, key=lambda a: (a is types.NoneType) if value is not None else False)
     for branch in ordered:
-        branch_visited: set[type[Any]] = set()
+        branch_coverage = ContractCoverage()
         try:
-            _validate_value(value, branch, label=label, visited=branch_visited)
+            _validate_value(value, branch, label=label, coverage=branch_coverage)
         except AssertionError as err:
             errors.append(str(err))
         else:
-            visited.update(branch_visited)
+            coverage.merge(branch_coverage)
             return
     raise AssertionError(f"{label}: value {value!r} matched no branch of {tp!r}: {errors}")
 
@@ -719,7 +794,7 @@ def _validate_tuple(
     args: tuple[Any, ...],
     *,
     label: str,
-    visited: set[type[Any]],
+    coverage: ContractCoverage,
 ) -> None:
     """Validate fixed-length or variadic tuple annotations (accepting JSON list serialization)."""
     assert isinstance(value, (tuple, list)), (
@@ -727,13 +802,13 @@ def _validate_tuple(
     )
     if len(args) == 2 and args[1] is Ellipsis:
         for idx, item in enumerate(value):
-            _validate_value(item, args[0], label=f"{label}[{idx}]", visited=visited)
+            _validate_value(item, args[0], label=f"{label}[{idx}]", coverage=coverage)
         return
     assert len(value) == len(args), (
         f"{label}: expected tuple of length {len(args)}, got {len(value)}"
     )
     for idx, (item, item_tp) in enumerate(zip(value, args, strict=True)):
-        _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+        _validate_value(item, item_tp, label=f"{label}[{idx}]", coverage=coverage)
 
 
 def _validate_primitive(value: Any, tp: Any, *, label: str) -> None:
@@ -768,10 +843,10 @@ def _validate_value(
     annotation: Any,
     *,
     label: str,
-    visited: set[type[Any]],
+    coverage: ContractCoverage,
 ) -> None:
     """Recursively validate ``value`` against a runtime Python type annotation."""
-    tp = _unwrap_annotation(annotation)
+    tp, aliases, _ = _inspect_annotation(annotation)
 
     if tp is Any or tp is object:
         return
@@ -779,7 +854,7 @@ def _validate_value(
         assert value is None, f"{label}: expected None, got {value!r} ({type(value).__name__})"
         return
     if typing.is_typeddict(tp):
-        assert_matches_typeddict(value, tp, label=label, visited=visited)
+        _validate_typeddict(value, tp, label=label, coverage=coverage)
         return
 
     origin = typing.get_origin(tp)
@@ -789,15 +864,17 @@ def _validate_value(
         assert any(type(value) is type(lit) and value == lit for lit in args), (
             f"{label}: value {value!r} not in Literal{args!r}"
         )
+        for alias in aliases:
+            coverage.literal_values.setdefault(alias, set()).add(value)
         return
     if origin in (typing.Union, types.UnionType):
-        _validate_union(value, args, tp, label=label, visited=visited)
+        _validate_union(value, args, tp, label=label, coverage=coverage)
         return
     if origin is list:
         assert isinstance(value, list), f"{label}: expected list, got {type(value).__name__}"
         item_tp = args[0] if args else Any
         for idx, item in enumerate(value):
-            _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+            _validate_value(item, item_tp, label=f"{label}[{idx}]", coverage=coverage)
         return
     if origin is Sequence:
         assert isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)), (
@@ -805,58 +882,48 @@ def _validate_value(
         )
         item_tp = args[0] if args else Any
         for idx, item in enumerate(value):
-            _validate_value(item, item_tp, label=f"{label}[{idx}]", visited=visited)
+            _validate_value(item, item_tp, label=f"{label}[{idx}]", coverage=coverage)
         return
     if origin is tuple:
-        _validate_tuple(value, args, label=label, visited=visited)
+        _validate_tuple(value, args, label=label, coverage=coverage)
         return
     if origin in (dict, Mapping):
-        assert isinstance(value, Mapping), f"{label}: expected dict, got {type(value).__name__}"
+        if origin is dict:
+            assert isinstance(value, dict), f"{label}: expected dict, got {type(value).__name__}"
+        else:
+            assert isinstance(value, Mapping), (
+                f"{label}: expected Mapping, got {type(value).__name__}"
+            )
         key_tp = args[0] if len(args) >= 1 else Any
         val_tp = args[1] if len(args) >= 2 else Any
         for k, v in value.items():
-            _validate_value(k, key_tp, label=f"{label}.key({k!r})", visited=visited)
-            _validate_value(v, val_tp, label=f"{label}[{k!r}]", visited=visited)
+            _validate_value(k, key_tp, label=f"{label}.key({k!r})", coverage=coverage)
+            _validate_value(v, val_tp, label=f"{label}[{k!r}]", coverage=coverage)
         return
     _validate_primitive(value, tp, label=label)
 
 
-def _key_requirement_override(hint: Any) -> Literal["required", "optional"] | None:
-    """Inspect wrapper qualifiers for explicit ``Required`` / ``NotRequired`` markers."""
-    tp = hint
-    while True:
-        origin = typing.get_origin(tp)
-        if origin is NotRequired:
-            return "optional"
-        if origin is Required:
-            return "required"
-        if origin in (ReadOnly, typing.Annotated):
-            tp = typing.get_args(tp)[0]
-            continue
-        return None
-
-
-def assert_matches_typeddict(
+def _validate_typeddict(
     payload: Mapping[str, Any],
     schema: type[Any],
     *,
     label: str,
-    visited: set[type[Any]] | None = None,
+    coverage: ContractCoverage,
 ) -> None:
-    """Recursively assert that ``payload`` conforms to ``schema`` and every nested annotation."""
-    resolved_schema = _unwrap_annotation(schema)
+    """Recursively validate ``payload`` against ``schema`` and update ``coverage``."""
+    resolved_schema, _, _ = _inspect_annotation(schema)
     assert typing.is_typeddict(resolved_schema), (
         f"{label}: expected TypedDict schema, got {schema!r}"
     )
-    assert isinstance(payload, Mapping), (
-        f"{label}: expected Mapping for {resolved_schema.__name__}, got {type(payload).__name__}"
+    assert isinstance(payload, dict), (
+        f"{label}: expected dict for {resolved_schema.__name__}, got {type(payload).__name__}"
     )
     hints = typing.get_type_hints(resolved_schema, include_extras=True)
     base_optional = set(getattr(resolved_schema, "__optional_keys__", ()))
     required: set[str] = set()
     optional: set[str] = set()
     for key, hint in hints.items():
-        override = _key_requirement_override(hint)
+        _, _, override = _inspect_annotation(hint)
         if override == "optional":
             optional.add(key)
         elif override == "required":
@@ -872,10 +939,37 @@ def assert_matches_typeddict(
     assert not missing, f"{label}: missing required keys {sorted(missing)}"
     assert not extra, f"{label}: undeclared extra keys {sorted(extra)}"
 
-    local_visited = visited if visited is not None else set()
-    local_visited.add(resolved_schema)
+    coverage.typeddicts.add(resolved_schema)
+    non_none = coverage.non_none_fields.setdefault(resolved_schema, set())
     for key, val in payload.items():
-        _validate_value(val, hints[key], label=f"{label}.{key}", visited=local_visited)
+        _validate_value(val, hints[key], label=f"{label}.{key}", coverage=coverage)
+        if val is not None:
+            non_none.add(key)
+
+
+def assert_matches_typeddict(
+    payload: Mapping[str, Any],
+    schema: type[Any],
+    *,
+    label: str,
+    visited: set[type[Any]] | None = None,
+    coverage: ContractCoverage | None = None,
+    forbid_secrets: Iterable[str] = (),
+) -> str:
+    """Assert ``payload`` conforms to ``schema``, strict JSON wire-safety, and secret redaction."""
+    local_coverage = coverage if coverage is not None else ContractCoverage()
+    _validate_typeddict(payload, schema, label=label, coverage=local_coverage)
+    if visited is not None:
+        visited.update(local_coverage.typeddicts)
+    wire_json = assert_json_wire_safe(payload, label=label)
+    for secret in forbid_secrets:
+        assert secret not in wire_json, f"{label}: leaked secret {secret!r} in WS payload"
+    for secret_kind, pattern in FORBIDDEN_SECRET_PATTERNS:
+        match = pattern.search(wire_json)
+        assert match is None, (
+            f"{label}: leaked {secret_kind} secret pattern in WS payload: {match.group(0)!r}"
+        )
+    return wire_json
 
 
 async def create_growbox_entry(

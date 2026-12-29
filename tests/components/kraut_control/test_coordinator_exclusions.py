@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -36,7 +36,7 @@ from custom_components.kraut_control.coordinator.exclusions import (
 )
 from custom_components.kraut_control.engine import ActuatorCommand, ActuatorRole, PriorityTier
 
-from ._helpers import get_shared_room, make_growbox_entry
+from ._helpers import async_noop_service, get_shared_room, make_growbox_entry
 
 _PLUS_2 = timezone(timedelta(hours=2))
 
@@ -55,9 +55,6 @@ def _listen_activity_events(
 
 
 def _register_noop_services(hass: HomeAssistant) -> None:
-    async def _noop(_call: ServiceCall) -> None:
-        return None
-
     for dom, srvs in (
         ("fan", ("turn_on", "turn_off", "set_percentage")),
         ("switch", ("turn_on", "turn_off")),
@@ -67,7 +64,7 @@ def _register_noop_services(hass: HomeAssistant) -> None:
     ):
         for srv in srvs:
             if not hass.services.has_service(dom, srv):
-                hass.services.async_register(dom, srv, _noop)
+                hass.services.async_register(dom, srv, async_noop_service)
 
 
 async def _setup_tent(

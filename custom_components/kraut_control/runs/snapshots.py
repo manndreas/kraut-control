@@ -584,7 +584,7 @@ def build_timelapse_gif(
                     max_width=max_width,
                 )
                 frames.append(frame)
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:  # noqa: BLE001 - skip corrupt frame so GIF still builds
                 _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
 
         if len(frames) < 2:
@@ -623,7 +623,7 @@ async def async_fetch_camera_bytes(hass: HomeAssistant, entity_id: str) -> bytes
                 timeout=CAMERA_FETCH_TIMEOUT_SECONDS,
             )
             return bytes(cam_img.content) if cam_img is not None and cam_img.content else None
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - camera integrations raise arbitrary fetch errors
         _LOGGER.warning("Failed to fetch snapshot from %s: %s", entity_id, err)
         return None
     return None
@@ -654,7 +654,7 @@ async def _async_write_run_jpeg(
             rel_dir,
             base_name,
         )
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - image decode or disk I/O must degrade cleanly
         _LOGGER.warning("Failed to encode/save %s: %s", log_label, err)
         return None
 
@@ -788,7 +788,7 @@ async def async_generate_run_timelapses_by_camera(
                 snapshot_rel_paths=rel_paths,
                 output_rel_path=out_rel,
             )
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001 - isolate per-camera timelapse failures
             _LOGGER.warning("Timelapse GIF generation failed for %s: %s", run_id, err)
             timelapse_rel = None
         if timelapse_rel is not None:
@@ -893,7 +893,7 @@ async def async_ensure_run_timelapse(
             "Timed out generating timelapse GIF for %s after %.1fs", run_id, safe_timeout
         )
         return None, False
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:  # noqa: BLE001 - on-demand timelapse is best-effort only
         _LOGGER.warning("On-demand timelapse GIF generation failed for %s: %s", run_id, err)
         return None, False
 

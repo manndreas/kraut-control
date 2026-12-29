@@ -35,7 +35,7 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-p tests.components.kraut_control._windows_shims -p no:respx"
+addopts = "-p tests._windows_shims -p no:respx"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
@@ -117,6 +117,7 @@ source = ["custom_components/kraut_control"]
 branch = true
 
 [tool.coverage.report]
-fail_under = 98
+fail_under = 99.5
+precision = 2
 show_missing = true
 skip_covered = true
