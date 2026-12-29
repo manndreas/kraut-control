@@ -11,8 +11,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-permissions:
-  contents: read
+permissions: {}
 
 defaults:
   run:
@@ -27,7 +26,9 @@ jobs:
   changes:
     name: Detect Changes & Hygiene
     runs-on: ubuntu-slim
-    timeout-minutes: 10
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       ha_meta: ${{ steps.filter.outputs.ha_meta }}
       python: ${{ steps.filter.outputs.python }}
@@ -44,7 +45,7 @@ jobs:
           persist-credentials: false
 
       - name: Check repository hygiene
-        run: python3 tools/check_changed.py --hygiene
+        run: python3 -m tools.check_changed --hygiene
 
       - name: Classify changed paths & screenshot staleness
         id: filter
@@ -52,7 +53,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/check_changed.py --github-output
+        run: python3 -m tools.check_changed --github-output
 
   hassfest:
     name: Hassfest
@@ -60,6 +61,8 @@ jobs:
     if: ${{ needs.changes.outputs.ha_meta == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -76,6 +79,8 @@ jobs:
     if: ${{ needs.changes.outputs.ha_meta == 'true' && !github.event.repository.private }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -94,6 +99,8 @@ jobs:
     if: ${{ needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -108,27 +115,14 @@ jobs:
 
       - name: Install ruff from pyproject.toml pin
         run: |
-          set -euo pipefail
-          RUFF_SPEC="$(python - <<'PY'
-          import re
-          import sys
-          import tomllib
-
-          with open("pyproject.toml", "rb") as fh:
-              deps = tomllib.load(fh)["dependency-groups"]["dev"]
-          matches = [d for d in deps if isinstance(d, str) and d.startswith("ruff==")]
-          if len(matches) != 1 or not re.fullmatch(r"ruff==[0-9A-Za-z._+-]+", matches[0]):
-              sys.exit(
-                  f"Expected a single pinned ruff==<version> spec in pyproject.toml, got: {matches!r}"
-              )
-          print(matches[0])
-          PY
-          )"
+          if ! RUFF_SPEC="$(python3 -m tools.ci_helpers ruff-spec)"; then
+            printf '%s\n' "${RUFF_SPEC}"
+            exit 1
+          fi
           python -m pip install --disable-pip-version-check --no-deps "${RUFF_SPEC}"
 
       - name: Run Ruff
         run: |
-          set -euo pipefail
           ruff format --check custom_components tests tools
           ruff check custom_components tests tools
 
@@ -138,6 +132,8 @@ jobs:
     if: ${{ needs.changes.outputs.frontend == 'true' || needs.changes.outputs.docs == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -151,15 +147,6 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: "npm"
-
-      - name: Install frontend dependencies
-        run: npm ci
-
       - name: Verify generated WS TypeScript types are in sync
         if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: python tools/generate_ws_types.py --check
@@ -171,6 +158,15 @@ jobs:
       - name: Verify English translation sync, locale parity, and generated card i18n
         if: ${{ needs.changes.outputs.frontend == 'true' }}
         run: python tools/sync_translations.py --check
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       - name: Check TypeScript formatting and lint (Biome)
         if: ${{ needs.changes.outputs.frontend == 'true' }}
@@ -206,6 +202,8 @@ jobs:
     if: ${{ needs.changes.outputs.frontend_browser == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -224,31 +222,14 @@ jobs:
 
       - name: Resolve Playwright version
         id: pw-ver
-        run: |
-          set -euo pipefail
-          PW_VERSION="$(node --input-type=module - <<'NODE'
-          import fs from "node:fs";
-          const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
-          const pkg = lock.packages?.["node_modules/playwright"];
-          const version = typeof pkg?.version === "string" ? pkg.version.trim() : "";
-          if (!/^[0-9][0-9A-Za-z._+-]*$/.test(version)) {
-            console.error(
-              "Could not resolve valid Playwright version from package-lock.json:",
-              pkg?.version,
-            );
-            process.exit(1);
-          }
-          process.stdout.write(version);
-          NODE
-          )"
-          printf 'version=%s\n' "${PW_VERSION}" >> "${GITHUB_OUTPUT}"
+        run: python3 -m tools.ci_helpers playwright-version
 
       - name: Cache Playwright Chromium headless shell
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-shell-${{ steps.pw-ver.outputs.version }}
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-shell-${{ steps.pw-ver.outputs.version }}
 
       - name: Install Playwright Chromium headless shell
         if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
@@ -263,6 +244,8 @@ jobs:
     if: ${{ needs.changes.outputs.python == 'true' || needs.changes.outputs.docs_only_py == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
 
     steps:
       - name: Check out repository
@@ -285,9 +268,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
-          key: ${{ runner.os }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-py${{ env.PYTHON_VERSION }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
+            ${{ runner.os }}-${{ runner.arch }}-py${{ env.PYTHON_VERSION }}-mypy-${{ hashFiles('uv.lock', 'pyproject.toml') }}-
 
       - name: Run mypy
         if: ${{ needs.changes.outputs.python == 'true' }}
@@ -318,84 +301,17 @@ jobs:
       - pytest
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
 
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Verify all required CI checks passed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           REPO_PRIVATE: ${{ github.event.repository.private }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          expected_jobs = (
-              "changes",
-              "hassfest",
-              "marketplace",
-              "ruff",
-              "frontend-js",
-              "frontend-browser",
-              "pytest",
-          )
-          expected_flags = (
-              "ha_meta",
-              "python",
-              "docs_only_py",
-              "frontend",
-              "frontend_browser",
-              "docs",
-          )
-          needs = json.loads(os.environ["NEEDS_JSON"])
-          if not isinstance(needs, dict):
-              sys.exit("Unexpected NEEDS_JSON payload; expected JSON object.")
-
-          problems: list[str] = []
-          missing = [name for name in expected_jobs if name not in needs]
-          if missing:
-              problems.append(f"missing jobs: {', '.join(missing)}")
-
-          required_jobs: set[str] = {"changes"}
-          changes_data = needs.get("changes")
-          if isinstance(changes_data, dict) and changes_data.get("result") == "success":
-              outputs = changes_data.get("outputs")
-              if not isinstance(outputs, dict):
-                  problems.append("changes outputs missing")
-              else:
-                  bad_flags = [
-                      flag for flag in expected_flags if outputs.get(flag) not in ("true", "false")
-                  ]
-                  if bad_flags:
-                      problems.append(f"invalid changes outputs: {', '.join(bad_flags)}")
-                  else:
-                      is_private = os.environ.get("REPO_PRIVATE", "").lower() == "true"
-                      if outputs["ha_meta"] == "true":
-                          required_jobs.add("hassfest")
-                          if not is_private:
-                              required_jobs.add("marketplace")
-                      if outputs["python"] == "true":
-                          required_jobs.add("ruff")
-                          required_jobs.add("pytest")
-                      if outputs["docs_only_py"] == "true":
-                          required_jobs.add("pytest")
-                      if outputs["frontend"] == "true" or outputs["docs"] == "true":
-                          required_jobs.add("frontend-js")
-                      if outputs["frontend_browser"] == "true":
-                          required_jobs.add("frontend-browser")
-
-          for name, data in needs.items():
-              result = data.get("result") if isinstance(data, dict) else None
-              print(f"{name}: {result}")
-              if name in required_jobs:
-                  if result != "success":
-                      problems.append(f"{name}={result}")
-              elif result not in ("success", "skipped"):
-                  problems.append(f"{name}={result}")
-
-          if problems:
-              print(f"::error::CI Gate failed ({'; '.join(problems)})")
-              sys.exit(1)
-          PY
+        run: python3 -m tools.ci_helpers verify-gate

@@ -1,0 +1,42 @@
+# Lychee configuration for scheduled documentation and Field Guide DOI link checks.
+# See: https://lychee.cli.rs/
+
+timeout = 30
+max_retries = 3
+retry_wait_time = 3
+max_concurrency = 4
+user_agent = "kraut-control-link-check/1.0"
+
+scheme = ["https", "http"]
+include_fragments = false
+include_verbatim = false
+
+# Skip SVG XML namespace URIs, binary image assets, and JSON Schema meta-URIs.
+exclude_path = [
+  "docs/images",
+  "docs/schemas",
+]
+
+# Verify Field Guide DOI citations via the official doi.org Handle REST API so
+# academic publisher bot-protection walls (403/429 on CI runner IPs) do not
+# trigger false positives while nonexistent DOIs still fail with HTTP 404.
+remap = [
+  '^https://doi\.org/(10\..+) https://doi.org/api/handles/$1?type=URL',
+]
+
+exclude = [
+  # Local, loopback, and private-network addresses in setup and camera docs
+  '^https?://(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])([:/]|$)',
+  '^https?://(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)',
+  '^https?://homeassistant\.local([:/]|$)',
+  # RFC 2606 and placeholder example domains
+  '^https?://([^/]+\.)?example\.(com|org|net|invalid)([:/]|$)',
+  # Documentation template placeholders (camera hosts, compare links, filenames, sample DOIs)
+  '<go2rtc-host>',
+  'vX\.Y\.Z',
+  'v<prev>',
+  '<file',
+  '^https://doi\.org/\.\.\.',
+  # Bot-protected donation platform that blocks GitHub Actions runner IPs
+  '^https://ko-fi\.com/',
+]

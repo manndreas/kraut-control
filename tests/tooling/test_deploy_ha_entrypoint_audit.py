@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tools import deploy_ha
+from tools import deploy_ha, release_helpers
 from tools._ha_deploy import DeploySpec, models
 
 
@@ -63,7 +63,12 @@ def test_spec_matches_repository_configuration() -> None:
     release_workflow = (spec.repo_root / ".github" / "workflows" / "release.yml").read_text(
         encoding="utf-8"
     )
-    assert f'ZIP_NAME="{spec.release_asset_prefix}-${{TAG_NAME}}.zip"' in release_workflow
+    assert "python3 -m tools.release_helpers resolve-tag" in release_workflow
+    assert release_helpers.RELEASE_ASSET_PREFIX == spec.release_asset_prefix
+    assert (
+        release_helpers.resolve_release_metadata(tag="v1.0.0").zip_name
+        == f"{spec.release_asset_prefix}-v1.0.0.zip"
+    )
 
     makefile_text = (spec.repo_root / "Makefile").read_text(encoding="utf-8")
     assert "$(PYTHON) -m tools.deploy_ha" in makefile_text
