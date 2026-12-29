@@ -41,6 +41,7 @@ export interface RenderHarvestReadinessContext {
   hr: RunHarvestReadinessPayload;
   lang: string;
   hasTargetEntity: boolean;
+  canManageMetadata?: boolean;
   editingHarvestTarget: boolean;
   harvestTargetDraft: string;
   savingHarvest: boolean;
@@ -789,6 +790,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
     hr,
     lang,
     hasTargetEntity,
+    canManageMetadata = hasTargetEntity,
     editingHarvestTarget,
     harvestTargetDraft,
     savingHarvest,
@@ -824,7 +826,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
   });
   const progressPct = _clampPercent(hr.progress_pct);
   const expectedHarvestDay = _positiveFiniteInt(hr.expected_harvest_day);
-  const showTargetEditor = hasTargetEntity && editingHarvestTarget;
+  const showTargetEditor = canManageMetadata && editingHarvestTarget;
   const showTrichomeForm = hasTargetEntity && loggingTrichomes;
 
   return html`
@@ -849,7 +851,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
       <div class="run-harvest-window-row">
         <span class="run-harvest-day-lbl kc-tabular">${dayRatioText}</span>
         ${_renderTargetControl({
-          hasTargetEntity,
+          hasTargetEntity: canManageMetadata,
           showTargetEditor,
           expectedHarvestDay,
           lang,
@@ -939,7 +941,7 @@ export function renderHarvestReadinessBlock(ctx: RenderHarvestReadinessContext):
       ${_renderHarvestSlotBox({
         hr,
         lang,
-        hasTargetEntity,
+        hasTargetEntity: canManageMetadata,
         savingHarvest,
         t,
         onSetHarvestSlotPreference,

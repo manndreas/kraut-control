@@ -190,7 +190,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert isinstance(kc_dash, KrautControlLovelaceDashboard)
     assert kc_dash.mode == "yaml"
     info = await kc_dash.async_get_info()
-    assert info["views"] == 9
+    assert info["views"] == 8
     loaded_cfg = await kc_dash.async_load(False)
     assert loaded_cfg == {
         "title": "KrautControl",
@@ -342,7 +342,7 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     ent_reg = er.async_get(hass)
     for item in list(er.async_entries_for_config_entry(ent_reg, t2.entry_id)):
         ent_reg.async_remove(item.entity_id)
-    sparse_dash = build_dashboard_config(hass)
+    sparse_dash = build_dashboard_config(hass, include_settings=True)
     assert len(sparse_dash["views"]) == 10
     lung_view = next(v for v in sparse_dash["views"] if v["path"] == "lung-rooms")
     assert lung_view["title"] == "Cam Room"
@@ -660,7 +660,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     ent_reg = er.async_get(hass)
     ent_reg.async_update_entity("select.growbox_andi_operating_mode", name="Custom Mode")
 
-    dash = build_dashboard_config(hass)
+    dash = build_dashboard_config(hass, include_settings=True)
     # Overview + 2*(main + journal + devices) + Field Guide + Settings = 9 views (5 tabs + 4 subviews)
     assert len(dash["views"]) == 9
     assert dash["views"][-1]["path"] == "settings"
@@ -726,7 +726,7 @@ async def test_dashboard_tabs_and_short_card_names(hass: HomeAssistant) -> None:
     assert climate_card["features"] == [{"type": "target-temperature"}]
 
     # Explicit language override yields German labels regardless of hass.config.language
-    dash_de_override = build_dashboard_config(hass, language="de")
+    dash_de_override = build_dashboard_config(hass, language="de", include_settings=True)
     assert dash_de_override["views"][0]["title"] == "Alle Growboxen"
     assert dash_de_override["views"][-2]["title"] == "Kraut-Guide"
     assert dash_de_override["views"][-1]["title"] == "Einstellungen"
@@ -2605,7 +2605,7 @@ async def test_four_growboxes_compact_utility_tabs(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_setup(entries[0].entry_id)
     await hass.async_block_till_done()
 
-    dash_3 = build_dashboard_config(hass, language="en")
+    dash_3 = build_dashboard_config(hass, language="en", include_settings=True)
     top_3 = {v["path"]: v for v in dash_3["views"] if not v.get("subview")}
     assert {"overview", "tent_1", "tent_2", "tent_3", "lung-rooms", "field-guide", "settings"} <= (
         top_3.keys()
@@ -2618,7 +2618,7 @@ async def test_four_growboxes_compact_utility_tabs(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_setup(entries[3].entry_id)
     await hass.async_block_till_done()
 
-    dash_4 = build_dashboard_config(hass, language="en")
+    dash_4 = build_dashboard_config(hass, language="en", include_settings=True)
     top_4 = {v["path"]: v for v in dash_4["views"] if not v.get("subview")}
     for titled_path in ("overview", "tent_1", "tent_2", "tent_3", "tent_4"):
         assert top_4[titled_path]["show_icon_and_title"] is True
@@ -3095,7 +3095,11 @@ async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
     fallback_targets = _entry_effective_targets(entry)
     assert fallback_targets.phase is GrowthPhase.EARLY_FLOWER
     empty_kwargs = _build_field_guide_kwargs(hass, ent_reg, [entry], language="en")
-    assert empty_kwargs == {"language": "en", "settings_view_path": "settings"}
+    assert empty_kwargs == {"language": "en", "settings_view_path": None}
+    empty_kwargs_admin = _build_field_guide_kwargs(
+        hass, ent_reg, [entry], language="en", include_settings=True
+    )
+    assert empty_kwargs_admin == {"language": "en", "settings_view_path": "settings"}
 
 
 async def test_lung_room_filtering_disabled_status_and_common_helper_edges(

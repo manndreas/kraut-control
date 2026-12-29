@@ -42,6 +42,7 @@ import { showToast } from "../../toast.ts";
 import type {
   HassEntityState,
   HomeAssistant,
+  IssueReportPayload,
   SettingsCatalogPayload,
   SettingsGroupPayload,
   SettingsGrowboxPayload,
@@ -144,6 +145,31 @@ function _ownAttrString(attrs: Readonly<Record<string, unknown>>, key: string): 
   return val === null || val === undefined ? "" : String(val);
 }
 
+function _safeGitHubIssueUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return null;
+    }
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com") {
+      return null;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (segments.length !== 4 || segments[2] !== "issues" || segments[3] !== "new") {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 function _safeRootRelativePath(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -229,6 +255,7 @@ export class KrautControlSettingsCard extends LitElement {
     _selectedNav: { state: true },
     _showExpert: { state: true },
     _busyIds: { state: true },
+    _reportingIssue: { state: true },
     _actionError: { state: true },
     _highlightedRowKey: { state: true },
     _shiftOpen: { state: true },
@@ -272,6 +299,7 @@ export class KrautControlSettingsCard extends LitElement {
   declare private _selectedNav: string | null;
   declare private _showExpert: boolean;
   declare private _busyIds: Set<string>;
+  declare private _reportingIssue: boolean;
   declare private _actionError: string | null;
   declare private _highlightedRowKey: string | null;
   declare private _shiftOpen: boolean;
@@ -288,6 +316,7 @@ export class KrautControlSettingsCard extends LitElement {
     this._selectedNav = null;
     this._showExpert = false;
     this._busyIds = new Set();
+    this._reportingIssue = false;
     this._actionError = null;
     this._highlightedRowKey = null;
     this._shiftOpen = false;
@@ -389,6 +418,7 @@ export class KrautControlSettingsCard extends LitElement {
   private _clearTransientSessionState(): void {
     this._invalidateInFlightActions();
     this._clearHighlightTimer();
+    this._reportingIssue = false;
     this._actionError = null;
     this._confirm.close(false);
     this._portability.reset();
@@ -1381,6 +1411,42 @@ export class KrautControlSettingsCard extends LitElement {
     };
   }
 
+  private _handleReportIssue = (): void => {
+    void this._openIssueReport();
+  };
+
+  private async _openIssueReport(): Promise<void> {
+    const hass = this._widget.hass;
+    if (!this.isConnected || !hass || isAdminAccessBlocked(hass, null) || this._reportingIssue) {
+      return;
+    }
+    const gen = this._actionGen;
+    this._reportingIssue = true;
+    this._actionError = null;
+    try {
+      const resp = await hass.callWS<IssueReportPayload>({
+        type: "kraut_control/issue_report",
+        language: this._lang(),
+      });
+      if (!this.isConnected || gen !== this._actionGen) return;
+      const safeUrl = _safeGitHubIssueUrl(resp?.url);
+      if (!safeUrl) {
+        this._actionError = `${this._t("report_issue_error")} Invalid URL.`;
+        return;
+      }
+      if (typeof window !== "undefined" && typeof window.open === "function") {
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (err) {
+      if (!this.isConnected || gen !== this._actionGen) return;
+      this._actionError = `${this._t("report_issue_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
+    } finally {
+      if (this.isConnected && gen === this._actionGen) {
+        this._reportingIssue = false;
+      }
+    }
+  }
+
   private _renderSimpleHeader(integrationUrl?: string): TemplateResult | typeof nothing {
     return renderTopChrome({
       showHeader: this._config.show_header !== false,
@@ -1882,10 +1948,12 @@ export class KrautControlSettingsCard extends LitElement {
             drawerOpen: Boolean(
               activeGrowbox && this._portability.openDrawerEntryId === activeGrowbox.entry_id,
             ),
+            reportingIssue: this._reportingIssue,
             t: this._t,
             onSelectScope: this._selectScope,
             onTogglePortability: this._togglePortability,
             onDeepLinkClick: this._handleDeepLinkClick,
+            onReportIssue: this._handleReportIssue,
           })}
 
           ${

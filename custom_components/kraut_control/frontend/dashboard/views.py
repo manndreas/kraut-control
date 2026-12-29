@@ -775,7 +775,7 @@ def build_dashboard_config(
     hass: HomeAssistant,
     *,
     language: str | None = None,
-    include_settings: bool = True,
+    include_settings: bool = False,
 ) -> dict[str, Any]:
     """Generate a complete Home Assistant ``sections`` Lovelace configuration.
 
@@ -904,6 +904,7 @@ def _build_standalone_field_guide_view(
     labels: Mapping[str, str],
     language: str,
     sidebar_enabled: bool,
+    include_settings: bool = False,
 ) -> dict[str, Any]:
     """Build standalone ``view: field_guide`` with explicit growbox validation."""
     resolved_lang = normalize_language(opt_str(language))
@@ -928,6 +929,7 @@ def _build_standalone_field_guide_view(
             language=resolved_lang,
             standalone=True,
             sidebar_enabled=sidebar_enabled is True,
+            include_settings=include_settings is True,
         )
     )
 
@@ -1041,6 +1043,7 @@ def build_view_config(
     view: str = "growbox",
     growbox: str | None = None,
     language: str | None = None,
+    include_settings: bool = False,
 ) -> dict[str, Any]:
     """Generate a single Lovelace ``sections`` view for ``ll-strategy-view-kraut-control``."""
     resolved_lang = _resolve_language(hass, language)
@@ -1061,6 +1064,7 @@ def build_view_config(
                 labels=labels,
                 language=resolved_lang,
                 sidebar_enabled=_has_sidebar_dashboard(loaded_entries),
+                include_settings=include_settings,
             )
 
         if not loaded_entries:
@@ -1128,6 +1132,7 @@ def _build_standalone_field_guide_section(
     growbox: str | None,
     labels: Mapping[str, str],
     language: str,
+    include_settings: bool = False,
 ) -> dict[str, Any]:
     """Build standalone ``section: field_guide`` with optional growbox validation."""
     clean_growbox = opt_str(growbox)
@@ -1147,6 +1152,7 @@ def _build_standalone_field_guide_section(
                 hass,
                 language=language,
                 growbox=clean_growbox,
+                is_admin=include_settings is True,
             )
         ],
     }
@@ -1245,6 +1251,7 @@ def build_section_config(
     room: str | None = None,
     language: str | None = None,
     column_span: int | None = None,
+    include_settings: bool = False,
 ) -> dict[str, Any]:
     """Generate a single Lovelace ``grid`` section for ``ll-strategy-section-kraut-control``."""
     resolved_lang = _resolve_language(hass, language)
@@ -1265,6 +1272,7 @@ def build_section_config(
                 growbox=clean_growbox,
                 labels=labels,
                 language=resolved_lang,
+                include_settings=include_settings,
             )
 
         if not loaded_entries:

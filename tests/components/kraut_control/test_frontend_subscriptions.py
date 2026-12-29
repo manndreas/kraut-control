@@ -72,9 +72,11 @@ def test_public_exports_and_immutable_constants() -> None:
         "FRONTEND_TOPIC_JOURNAL",
         "FRONTEND_TOPIC_TICK",
         "FrontendUpdateTopic",
+        "MAX_SUBSCRIPTIONS_PER_CONNECTION",
         "async_notify_frontend_update",
         "subscribe_widget_payload",
     }
+    assert subs.MAX_SUBSCRIPTIONS_PER_CONNECTION == 64
     assert isinstance(ALL_SUBSCRIPTION_TOPICS, frozenset)
     assert ALL_SUBSCRIPTION_TOPICS == frozenset({FRONTEND_TOPIC_TICK, FRONTEND_TOPIC_JOURNAL})
     assert isinstance(subs._TOPICS_BY_NAME, MappingProxyType)

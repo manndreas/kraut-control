@@ -173,3 +173,10 @@ class SettingsImportResultPayload(TypedDict):
     changes: list[SettingsImportDiffItem]
     requires_reload: bool
     has_mid_run_risky: bool
+
+
+class IssueReportPayload(TypedDict):
+    """Admin-only redacted GitHub issue-report URL for ``kraut_control/issue_report``."""
+
+    url: str
+    growbox_count: int

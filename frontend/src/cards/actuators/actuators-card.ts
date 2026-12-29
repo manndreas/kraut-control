@@ -415,7 +415,7 @@ export class KrautControlActuatorsCard extends LitElement {
   // Close the duration menu if an external update flipped the row's pause/hold or control state.
   private _reconcileOpenMenu(): void {
     this._menu.reconcile((pending) => {
-      if (!this._statusEntityId()) return false;
+      if (!this._isAdmin() || !this._statusEntityId()) return false;
       const dev = this._findDeviceByRowId(pending.id);
       if (!dev || !resolveDeviceEntityId(dev)) return false;
       const isExcluded = _isExcludedDevice(dev);
@@ -534,6 +534,8 @@ export class KrautControlActuatorsCard extends LitElement {
       if (this._resumingAll) {
         this._resumingAll = false;
       }
+      this._menu.close(false);
+    } else if (hass.user?.is_admin === false) {
       this._menu.close(false);
     }
     this._widget.setHass(hass);
@@ -686,6 +688,10 @@ export class KrautControlActuatorsCard extends LitElement {
     });
   }
 
+  private _isAdmin(): boolean {
+    return this._widget.hass?.user?.is_admin !== false;
+  }
+
   private async _setExclusion(
     dev: ActuatorOverviewDevice,
     excluded: boolean,
@@ -699,6 +705,7 @@ export class KrautControlActuatorsCard extends LitElement {
     if (
       !this.isConnected ||
       !hass ||
+      !this._isAdmin() ||
       !statusEid ||
       !entityId ||
       this._resumingAll ||
@@ -768,7 +775,14 @@ export class KrautControlActuatorsCard extends LitElement {
     const hass = this._widget.hass;
     const statusEid = this._statusEntityId();
     const devices = this._devices();
-    if (!this.isConnected || !hass || !statusEid || this._resumingAll || this._busyIds.size > 0) {
+    if (
+      !this.isConnected ||
+      !hass ||
+      !this._isAdmin() ||
+      !statusEid ||
+      this._resumingAll ||
+      this._busyIds.size > 0
+    ) {
       return;
     }
     const seen = new Set<string>();
@@ -845,7 +859,7 @@ export class KrautControlActuatorsCard extends LitElement {
 
   private _toggleMenu = (actuatorId: string, mode: PendingActuatorMenu["mode"]): void => {
     const cleanId = _trimOrEmpty(actuatorId);
-    if (!cleanId || !this._statusEntityId() || this._isRowBusy(cleanId)) {
+    if (!this._isAdmin() || !cleanId || !this._statusEntityId() || this._isRowBusy(cleanId)) {
       return;
     }
     const escaped = escapeAttrValue(cleanId);
@@ -1106,9 +1120,9 @@ export class KrautControlActuatorsCard extends LitElement {
     const operatingMode = _trimOrEmpty(d.operating_mode);
     const isAdvisorMode = operatingMode === "advisor";
     const isStandbyMode = operatingMode === "standby";
-    const canControl = Boolean(this._statusEntityId());
+    const isAdmin = this._isAdmin();
+    const canControl = isAdmin && Boolean(this._statusEntityId());
     const entryId = _trimOrEmpty(d.entry_id);
-    const isAdmin = this._widget.hass?.user?.is_admin !== false;
     const settingsPath = _trimOrEmpty(d.settings_path);
     const canOpenSettings = isAdmin && Boolean(settingsPath);
     const fieldGuidePath = resolveFieldGuidePath(this._config, d);

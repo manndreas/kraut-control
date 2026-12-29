@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
 
 import probatio as vol
@@ -11,6 +12,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -20,6 +22,7 @@ from ..models import KrautControlRuntimeData
 
 __all__ = [
     "_as_str_list",
+    "_bounded_text",
     "_loaded_coordinators",
     "_match_target_entries",
     "_opt_float",
@@ -30,6 +33,35 @@ __all__ = [
     "_strict_float",
     "_strict_int",
 ]
+
+_SINGLE_LINE_CONTROL_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
+_MULTILINE_CONTROL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _bounded_text(
+    max_length: int,
+    *,
+    allow_newlines: bool = False,
+    strict_str: bool = False,
+) -> Callable[[object], str]:
+    """Validate bounded text length and forbid unsafe ASCII control characters."""
+    pattern = _MULTILINE_CONTROL_RE if allow_newlines else _SINGLE_LINE_CONTROL_RE
+
+    def _validate(value: object) -> str:
+        if strict_str:
+            if not isinstance(value, str):
+                raise vol.Invalid("Expected a string value")
+            text = value
+        else:
+            text = cv.string(value)
+        if len(text) > max_length:
+            raise vol.Invalid(f"Text exceeds maximum length of {max_length} characters")
+        if pattern.search(text) is not None:
+            raise vol.Invalid("Text must not contain control characters")
+        return text
+
+    return _validate
+
 
 _TARGET_FIELDS: Final[tuple[str, ...]] = (
     "device_id",

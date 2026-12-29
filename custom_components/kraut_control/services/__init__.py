@@ -82,6 +82,7 @@ class _ServiceRegistration:
     handler: _ServiceHandler
     schema: vol.Schema
     supports_response: SupportsResponse
+    require_admin: bool = False
 
 
 _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
@@ -90,30 +91,35 @@ _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         handler=_handle_start_new_run,
         schema=START_NEW_RUN_SCHEMA,
         supports_response=SupportsResponse.NONE,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_SET_PHASE_DAY,
         handler=_handle_set_phase_day,
         schema=SET_PHASE_DAY_SCHEMA,
         supports_response=SupportsResponse.NONE,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_FINISH_RUN,
         handler=_handle_finish_run,
         schema=FINISH_RUN_SCHEMA,
         supports_response=SupportsResponse.NONE,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_UPDATE_RUN_METADATA,
         handler=_handle_update_run_metadata,
         schema=UPDATE_RUN_METADATA_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_EXPORT_DASHBOARD_CONFIG,
         handler=_handle_export_dashboard,
         schema=EXPORT_DASHBOARD_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_EXPORT_RUN_DATA,
@@ -138,6 +144,7 @@ _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         handler=_handle_set_actuator_exclusion,
         schema=SET_ACTUATOR_EXCLUSION_SCHEMA,
         supports_response=SupportsResponse.NONE,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_ADD_JOURNAL_ENTRY,
@@ -162,18 +169,21 @@ _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         handler=_handle_reset_carbon_filter_wear,
         schema=RESET_CARBON_FILTER_WEAR_SCHEMA,
         supports_response=SupportsResponse.NONE,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_SHIFT_LIGHTS_ON_TIME,
         handler=_handle_shift_lights_on_time,
         schema=SHIFT_LIGHTS_ON_TIME_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+        require_admin=True,
     ),
     _ServiceRegistration(
         service=SERVICE_SET_PHASE_PLAN,
         handler=_handle_set_phase_plan,
         schema=SET_PHASE_PLAN_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+        require_admin=True,
     ),
 )
 

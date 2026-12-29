@@ -8,7 +8,8 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from types import MappingProxyType
-from typing import Final, Literal
+from typing import Any, Final, Literal
+from weakref import WeakKeyDictionary
 
 from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
@@ -25,6 +26,7 @@ __all__ = [
     "FRONTEND_TOPIC_CONFIG",
     "FRONTEND_TOPIC_JOURNAL",
     "FRONTEND_TOPIC_TICK",
+    "MAX_SUBSCRIPTIONS_PER_CONNECTION",
     "FrontendUpdateTopic",
     "async_notify_frontend_update",
     "subscribe_widget_payload",
@@ -36,6 +38,46 @@ _DEFAULT_COALESCE_DELAY_SECONDS: Final[float] = 0.05
 # Module-level float so tests can set 0.0 for deterministic next-turn flushes.
 _COALESCE_DELAY_SECONDS: float = _DEFAULT_COALESCE_DELAY_SECONDS
 _DIGEST_SIZE_BYTES: Final[int] = 16
+# Bound per-connection push subscriptions to prevent unbounded listener fan-out.
+MAX_SUBSCRIPTIONS_PER_CONNECTION: Final = 64
+
+# Track active KrautControl subscriptions per connection without keeping closed
+# connections alive. HA's ActiveConnection uses __slots__ without __weakref__,
+# so non-weakrefable connections fall back to id(connection) (cleaned on unsubscribe).
+_ACTIVE_SUBSCRIPTIONS_WEAK: WeakKeyDictionary[Any, int] = WeakKeyDictionary()
+_ACTIVE_SUBSCRIPTIONS_BY_ID: dict[int, int] = {}
+
+
+def _active_subscription_count(connection: websocket_api.ActiveConnection) -> int:
+    try:
+        return _ACTIVE_SUBSCRIPTIONS_WEAK.get(connection, 0)
+    except TypeError:
+        return _ACTIVE_SUBSCRIPTIONS_BY_ID.get(id(connection), 0)
+
+
+def _increment_subscription_count(connection: websocket_api.ActiveConnection) -> None:
+    try:
+        _ACTIVE_SUBSCRIPTIONS_WEAK[connection] = _ACTIVE_SUBSCRIPTIONS_WEAK.get(connection, 0) + 1
+    except TypeError:
+        conn_id = id(connection)
+        _ACTIVE_SUBSCRIPTIONS_BY_ID[conn_id] = _ACTIVE_SUBSCRIPTIONS_BY_ID.get(conn_id, 0) + 1
+
+
+def _decrement_subscription_count(connection: websocket_api.ActiveConnection) -> None:
+    try:
+        current = _ACTIVE_SUBSCRIPTIONS_WEAK.get(connection, 0)
+        if current <= 1:
+            _ACTIVE_SUBSCRIPTIONS_WEAK.pop(connection, None)
+        else:
+            _ACTIVE_SUBSCRIPTIONS_WEAK[connection] = current - 1
+    except TypeError:
+        conn_id = id(connection)
+        current = _ACTIVE_SUBSCRIPTIONS_BY_ID.get(conn_id, 0)
+        if current <= 1:
+            _ACTIVE_SUBSCRIPTIONS_BY_ID.pop(conn_id, None)
+        else:
+            _ACTIVE_SUBSCRIPTIONS_BY_ID[conn_id] = current - 1
+
 
 type FrontendUpdateTopic = Literal["all", "tick", "journal", "config"]
 
@@ -152,6 +194,7 @@ class _WidgetSubscription:
         on_non_tick_signal: Callable[[], None] | None = None,
         resolve_target_entry_id: Callable[[], str | None] | None = None,
         resolve_target_entry_ids: Callable[[], frozenset[str] | None] | None = None,
+        is_authorized: Callable[[], bool] | None = None,
     ) -> None:
         if (build_payload is None) == (async_build_payload is None):
             raise ValueError("Exactly one of build_payload or async_build_payload must be provided")
@@ -164,6 +207,7 @@ class _WidgetSubscription:
         self._on_non_tick_signal = on_non_tick_signal
         self._resolve_target_entry_id = resolve_target_entry_id
         self._resolve_target_entry_ids = resolve_target_entry_ids
+        self._is_authorized = is_authorized
         # Populate target entry scope upfront so signals arriving during initial build
         # are already scoped instead of acting as an unintended wildcard.
         self._target_entry_id: str | None = (
@@ -176,6 +220,7 @@ class _WidgetSubscription:
         self._rerun_requested = False
         self._started = False
         self._active = True
+        self._counted = False
         self._unsub_dispatcher: Callable[[], None] | None = None
         self._unsub_stop: Callable[[], None] | None = None
 
@@ -268,6 +313,8 @@ class _WidgetSubscription:
         self._unsub_stop = self._hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_STOP, self._on_hass_stop
         )
+        _increment_subscription_count(self._connection)
+        self._counted = True
         self._connection.subscriptions[self._msg_id] = self.unsubscribe
         try:
             self._connection.send_result(self._msg_id)
@@ -329,6 +376,11 @@ class _WidgetSubscription:
     def _flush(self) -> None:
         self._pending_handle = None
         if not self._active:
+            return
+        if self._is_authorized is not None and not self._is_authorized():
+            # Tear down admin-only streams immediately if permissions were revoked mid-session.
+            self._connection.subscriptions.pop(self._msg_id, None)
+            self.unsubscribe()
             return
         if self._build_payload is not None:
             try:
@@ -403,6 +455,9 @@ class _WidgetSubscription:
         """Cancel pending timers/tasks and disconnect listeners idempotently."""
         self._active = False
         self._rerun_requested = False
+        if self._counted:
+            self._counted = False
+            _decrement_subscription_count(self._connection)
         if self._pending_handle is not None:
             self._pending_handle.cancel()
             self._pending_handle = None
@@ -431,8 +486,19 @@ def subscribe_widget_payload(
     on_non_tick_signal: Callable[[], None] | None = None,
     resolve_target_entry_id: Callable[[], str | None] | None = None,
     resolve_target_entry_ids: Callable[[], frozenset[str] | None] | None = None,
+    is_authorized: Callable[[], bool] | None = None,
 ) -> None:
     """Subscribe a sync or async widget payload builder with coalescing and safe teardown."""
+    if (
+        msg_id not in connection.subscriptions
+        and _active_subscription_count(connection) >= MAX_SUBSCRIPTIONS_PER_CONNECTION
+    ):
+        connection.send_error(
+            msg_id,
+            "too_many_subscriptions",
+            "Maximum KrautControl subscriptions per connection reached.",
+        )
+        return
     _WidgetSubscription(
         hass,
         connection,
@@ -443,4 +509,5 @@ def subscribe_widget_payload(
         on_non_tick_signal=on_non_tick_signal,
         resolve_target_entry_id=resolve_target_entry_id,
         resolve_target_entry_ids=resolve_target_entry_ids,
+        is_authorized=is_authorized,
     ).start()

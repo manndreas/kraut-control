@@ -4,7 +4,6 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 import { live as liveValue } from "lit/directives/live.js";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { CALCULATORS_TAB_STYLES as TAB_STYLES } from "./styles_calculators.ts";
 
@@ -348,7 +347,7 @@ function _renderDliPanel(ctx: CalcPanelContext): TemplateResult {
             ${st.dliTentBadge ? _renderStatusPill("out-dli-tent-badge", st.dliTentBadge) : nothing}
           </div>
         </div>
-        <div class="calc-visual" data-chart-slot="dli">${unsafeHTML(dliChartSvg)}</div>
+        <div class="calc-visual" data-chart-slot="dli">${dliChartSvg}</div>
       </div>
     </div>
   `;
@@ -433,7 +432,7 @@ function _renderVpdPanel(ctx: CalcPanelContext): TemplateResult {
             ${st.vpdTentBadge ? _renderStatusPill("out-vpd-tent-badge", st.vpdTentBadge) : nothing}
           </div>
         </div>
-        <div class="calc-visual" data-chart-slot="vpd">${unsafeHTML(vpdChartSvg)}</div>
+        <div class="calc-visual" data-chart-slot="vpd">${vpdChartSvg}</div>
       </div>
     </div>
   `;
@@ -538,7 +537,7 @@ function _renderNightPanel(ctx: CalcPanelContext): TemplateResult {
             ${_renderStatusPill("out-intake-badge", st.intakeState)}
           </div>
         </div>
-        <div class="calc-visual" data-chart-slot="night">${unsafeHTML(nightChartSvg)}</div>
+        <div class="calc-visual" data-chart-slot="night">${nightChartSvg}</div>
       </div>
     </div>
   `;

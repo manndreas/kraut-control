@@ -13,7 +13,7 @@ from homeassistant.helpers.typing import VolDictType
 
 from ..cameras import resolve_configured_cameras
 from ..coercion import ensure_utc, opt_str
-from ..const import DOMAIN
+from ..const import DOMAIN, MAX_JOURNAL_TEXT_LENGTH
 from ..identifiers import entry_display_name
 from .const import (
     ATTR_ALLOW_DARK,
@@ -21,7 +21,7 @@ from .const import (
     ATTR_JOURNAL_TAGS,
     ATTR_JOURNAL_TEXT,
 )
-from .targeting import _opt_str, _opt_str_list, _resolve_target_coordinators
+from .targeting import _bounded_text, _opt_str, _opt_str_list, _resolve_target_coordinators
 
 if TYPE_CHECKING:
     from ..coordinator import KrautControlCoordinator
@@ -39,13 +39,16 @@ _DARK_BLOCK_TRANSLATION_KEYS: Final[frozenset[str]] = frozenset(
     }
 )
 _DEFAULT_DARK_BLOCK_TRANSLATION_KEY: Final = "dark_period_snapshot_blocked"
+_MAX_TAG_INPUT_LENGTH: Final = 256
+_SNAPSHOT_TEXT_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
+_SNAPSHOT_TAG_VALIDATOR: Final = _bounded_text(_MAX_TAG_INPUT_LENGTH)
 
 _CAPTURE_SNAPSHOT_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
     vol.Optional(ATTR_ALLOW_DARK, default=False): cv.boolean,
     vol.Optional(ATTR_CAMERA_ENTITY_ID): cv.entity_id,
-    vol.Optional(ATTR_JOURNAL_TEXT, default=""): cv.string,
-    vol.Optional(ATTR_JOURNAL_TAGS): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional(ATTR_JOURNAL_TEXT, default=""): _SNAPSHOT_TEXT_VALIDATOR,
+    vol.Optional(ATTR_JOURNAL_TAGS): vol.All(cv.ensure_list, [_SNAPSHOT_TAG_VALIDATOR]),
 }
 CAPTURE_SNAPSHOT_SCHEMA: Final = vol.Schema(_CAPTURE_SNAPSHOT_FIELDS)
 
@@ -150,8 +153,10 @@ async def _handle_capture_snapshot(hass: HomeAssistant, call: ServiceCall) -> Se
     """Handle ``kraut_control.capture_snapshot`` across all targeted growboxes."""
     allow_dark = bool(call.data.get(ATTR_ALLOW_DARK, False))
     camera_entity_id = opt_str(call.data.get(ATTR_CAMERA_ENTITY_ID))
-    text = _opt_str(call.data, ATTR_JOURNAL_TEXT) or ""
-    tags = _opt_str_list(call.data, ATTR_JOURNAL_TAGS)
+    raw_text = _opt_str(call.data, ATTR_JOURNAL_TEXT)
+    text = _SNAPSHOT_TEXT_VALIDATOR(raw_text) if raw_text is not None else ""
+    raw_tags = _opt_str_list(call.data, ATTR_JOURNAL_TAGS)
+    tags = [_SNAPSHOT_TAG_VALIDATOR(tag) for tag in raw_tags] if raw_tags is not None else None
     captured = [
         await _async_capture_for_coordinator(
             coord,

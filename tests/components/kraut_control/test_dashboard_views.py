@@ -917,7 +917,7 @@ async def test_build_dashboard_config_non_bool_show_field_guide_does_not_crash(
         options={CONF_SHOW_FIELD_GUIDE: raw_guide_opt},
     )
 
-    dash = build_dashboard_config(hass, language="en")
+    dash = build_dashboard_config(hass, language="en", include_settings=True)
     paths = [v["path"] for v in dash["views"]]
     assert FIELD_GUIDE_VIEW_PATH in paths
     assert SETTINGS_VIEW_PATH in paths

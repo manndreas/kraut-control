@@ -1395,7 +1395,9 @@ async def test_build_field_guide_payload_empty_language_focus_and_contract_parit
     )
 
     # Blank growbox keeps default order (Alpha first); unloading tent excluded.
-    payload_default = build_field_guide_payload(hass, language="   ", growbox="   ")
+    payload_non_admin = build_field_guide_payload(hass, language="   ", growbox="   ")
+    assert "settings_view_path" not in payload_non_admin
+    payload_default = build_field_guide_payload(hass, language="   ", growbox="   ", is_admin=True)
     assert payload_default["language"] == "de"
     assert [c["entry_id"] for c in payload_default["tent_contexts"]] == [
         entry_a.entry_id,

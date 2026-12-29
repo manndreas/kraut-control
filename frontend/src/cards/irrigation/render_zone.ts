@@ -47,6 +47,7 @@ export interface IrrigationZoneRenderContext {
   readonly lang: string;
   readonly labels: Readonly<Record<IrrigationCardI18nKey, string>>;
   readonly serverNowMs: number;
+  readonly isAdmin?: boolean;
   readonly busyAction: IrrigationConfirmAction | undefined;
   readonly isConfirmingWater: boolean;
   readonly isConfirmingReset: boolean;
@@ -583,7 +584,11 @@ export function renderIrrigationZone(
           ? t("leak_unavailable_banner")
           : t("lockout_condition_leak_active");
   const canResetLockout = Boolean(
-    isLocked && zone.can_reset_lockout && resetLockoutEid && !lockoutConditionActive,
+    ctx.isAdmin !== false &&
+      isLocked &&
+      zone.can_reset_lockout &&
+      resetLockoutEid &&
+      !lockoutConditionActive,
   );
   const showConfirmWater = isConfirmingWater && canWaterNow;
   const showConfirmReset = isConfirmingReset && canResetLockout;

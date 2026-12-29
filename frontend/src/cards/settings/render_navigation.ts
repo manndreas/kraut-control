@@ -29,10 +29,12 @@ export interface TopChromeContext {
   activeScopeId: string;
   activeGrowbox: SettingsGrowboxPayload | null;
   drawerOpen: boolean;
+  reportingIssue?: boolean;
   t: SettingsTranslate;
   onSelectScope: (scopeId: string) => void;
   onTogglePortability: (box: SettingsGrowboxPayload) => void;
   onDeepLinkClick: (ev: MouseEvent, path: string) => void;
+  onReportIssue?: () => void;
 }
 
 export interface SearchToolbarContext {
@@ -211,10 +213,12 @@ function _renderScopeActions(
     activeScopeId,
     activeGrowbox,
     drawerOpen,
+    reportingIssue = false,
     t,
     onSelectScope,
     onTogglePortability,
     onDeepLinkClick,
+    onReportIssue,
   } = ctx;
   return html`
     <div class="sh-header-actions">
@@ -247,6 +251,24 @@ function _renderScopeActions(
           : nothing
       }
       ${
+        onReportIssue
+          ? html`
+              <button
+                type="button"
+                class="kc-btn-secondary sh-link-btn"
+                data-report-issue
+                aria-label=${t("report_issue_aria")}
+                aria-busy=${reportingIssue ? "true" : nothing}
+                ?disabled=${reportingIssue}
+                @click=${onReportIssue}
+              >
+                <ha-icon icon="mdi:bug-outline" aria-hidden="true"></ha-icon>
+                <span>${reportingIssue ? t("report_issue_loading") : t("report_issue_btn")}</span>
+              </button>
+            `
+          : nothing
+      }
+      ${
         safeIntegrationUrl
           ? html`
               <a
@@ -267,7 +289,8 @@ function _renderScopeActions(
 export function renderTopChrome(ctx: TopChromeContext): TemplateResult | typeof nothing {
   const scopeOptions = Array.isArray(ctx.scopeOptions) ? ctx.scopeOptions : [];
   const safeIntegrationUrl = _safeIntegrationUrl(ctx.integrationUrl);
-  const hasCompactControls = scopeOptions.length >= 2 || Boolean(ctx.activeGrowbox);
+  const hasCompactControls =
+    scopeOptions.length >= 2 || Boolean(ctx.activeGrowbox) || Boolean(ctx.onReportIssue);
   if (!ctx.showHeader) {
     if (!hasCompactControls) return nothing;
     return html`<div class="sh-compact-actions">${_renderScopeActions(ctx, scopeOptions, safeIntegrationUrl)}</div>`;

@@ -306,6 +306,7 @@ def build_status_telemetry_response(
     language: str | None = None,
     growbox: str | None = None,
     entity_id: str | None = None,
+    is_admin: bool = True,
 ) -> StatusTelemetryPayload:
     """Build live cockpit stability, environment, and climate-actuator telemetry."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -354,7 +355,7 @@ def build_status_telemetry_response(
         "growbox": ctx.growbox,
         "devices_path": nav.devices_path,
         "journal_path": nav.journal_path,
-        "settings_path": nav.settings_path,
+        "settings_path": nav.settings_path if is_admin is True else None,
         "stability_current_pct": stability.current_pct,
         "stability_run_avg_pct": stability.run_avg_pct,
         "stability_level": stability.level,

@@ -3,7 +3,6 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
-import { unsafeHTML } from "lit/directives/unsafe-html.js";
 
 export { TARGETS_TAB_STYLES as TAB_STYLES } from "./styles_targets.ts";
 
@@ -621,12 +620,12 @@ function renderDeviationsBox(
 }
 
 function renderPhaseChartSection(args: {
-  phaseChartSvg: string;
+  phaseChartSvg: TemplateResult | typeof nothing;
   activeMetric: PhaseChartMetric;
   labels: TargetsUiLabels;
   onSelectPhaseMetric: (metric: PhaseChartMetric) => void;
 }): TemplateResult | typeof nothing {
-  if (!args.phaseChartSvg) return nothing;
+  if (args.phaseChartSvg === nothing) return nothing;
   const metricOptions: ReadonlyArray<{ readonly key: PhaseChartMetric; readonly label: string }> = [
     { key: "vpd", label: args.labels.metricVpd },
     { key: "temp", label: args.labels.metricTemp },
@@ -659,7 +658,7 @@ function renderPhaseChartSection(args: {
         )}
       </div>
     </div>
-    <div data-chart-slot="phase-profile">${unsafeHTML(args.phaseChartSvg)}</div>
+    <div data-chart-slot="phase-profile">${args.phaseChartSvg}</div>
   `;
 }
 
@@ -1309,7 +1308,7 @@ export function renderTargetsTab({
                     <span>${labels.targetsSubstrates}</span>
                   </div>
                 </div>
-                <div data-chart-slot="substrate-vwc">${unsafeHTML(substrateChartSvg)}</div>
+                <div data-chart-slot="substrate-vwc">${substrateChartSvg}</div>
                 <div
                   class="table-wrap targets-table-wrap"
                   tabindex="0"

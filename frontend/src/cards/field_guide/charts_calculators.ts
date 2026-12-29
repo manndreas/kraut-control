@@ -1,13 +1,13 @@
 /**
- * Pure inline SVG chart renderers for the Field Guide Calculators tab:
+ * Pure Lit inline SVG chart renderers for the Field Guide Calculators tab:
  * 1. Interactive 2D Leaf-VPD heatmap (Air Temp x RH at selected leaf offset) with crosshair
  * 2. DLI target-zone bar & Night-Spike / Air-Exchange (g/m³) visualizers
  *
- * Security: renderers return raw SVG/HTML strings for `unsafeHTML`, so all dynamic text and
- * attributes must pass through `escapeHtml()`.
+ * Rendered exclusively via Lit `html`/`svg` tagged templates (zero raw DOM sinks).
  */
 
-import { escapeHtml } from "../../markdown.ts";
+import { html, nothing, type SVGTemplateResult, svg, type TemplateResult } from "lit";
+
 import type { NumberBand } from "../../types.ts";
 import { CALC_SLIDER_SPECS } from "./constants.ts";
 import {
@@ -23,7 +23,7 @@ import {
 import {
   type ChartLegendItem,
   clamp,
-  renderChartLegendHtml,
+  renderChartLegend,
   svgLiveRing,
   svgValueTag,
 } from "./primitives.ts";
@@ -138,7 +138,7 @@ export function renderVpdHeatmapSvg({
   live = null,
   tentName = null,
   t = {},
-}: VpdHeatmapChartArgs): string {
+}: VpdHeatmapChartArgs): TemplateResult {
   const W = 360;
   const H = 180;
   const padL = 40;
@@ -156,7 +156,9 @@ export function renderVpdHeatmapSvg({
   const safeLeafOffset =
     _isFiniteNum(leafOffset) && _VPD_T_MIN + leafOffset > _MAGNUS_MIN_TEMP_C ? leafOffset : 0;
 
-  let cells = "";
+  const cells: SVGTemplateResult[] = [];
+  const cellWStr = (cellW + 0.4).toFixed(1);
+  const cellHStr = (cellH + 0.4).toFixed(1);
   for (let r = 0; r < rows; r++) {
     const cellRh = _VPD_RH_MAX - (r + 0.5) * ((_VPD_RH_MAX - _VPD_RH_MIN) / rows);
     for (let c = 0; c < cols; c++) {
@@ -165,7 +167,9 @@ export function renderVpdHeatmapSvg({
       const x = (padL + c * cellW).toFixed(1);
       const y = (padT + r * cellH).toFixed(1);
       // Overlap cells by 0.4 px to eliminate anti-aliased hairline seams at fractional DPI.
-      cells += `<rect x="${x}" y="${y}" width="${(cellW + 0.4).toFixed(1)}" height="${(cellH + 0.4).toFixed(1)}" fill="${_VPD_ZONE_FILLS[classifyVpdZone(m.leafVpd, m.spreadC)]}" />`;
+      cells.push(
+        svg`<rect x=${x} y=${y} width=${cellWStr} height=${cellHStr} fill=${_VPD_ZONE_FILLS[classifyVpdZone(m.leafVpd, m.spreadC)]} />`,
+      );
     }
   }
 
@@ -177,22 +181,18 @@ export function renderVpdHeatmapSvg({
       plotH;
 
   const pct = pctSuffix(decimalSep);
-  const xTicks = _VPD_X_TICKS
-    .map(
-      (tv) =>
-        `<text x="${xOfT(tv).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(`${tv}\u00a0°C`)}</text>`,
-    )
-    .join("");
-  const yTicks = _VPD_Y_TICKS
-    .map(
-      (rv) =>
-        `<text x="${padL - 6}" y="${(yOfRh(rv) + 3.5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(`${rv}${pct}`)}</text>`,
-    )
-    .join("");
+  const xTicks = _VPD_X_TICKS.map(
+    (tv) =>
+      svg`<text x=${xOfT(tv).toFixed(1)} y=${H - 8} text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${`${tv}\u00a0°C`}</text>`,
+  );
+  const yTicks = _VPD_Y_TICKS.map(
+    (rv) =>
+      svg`<text x=${padL - 6} y=${(yOfRh(rv) + 3.5).toFixed(1)} text-anchor="end" font-size="10.5" fill=${_COLOR_MUTED}>${`${rv}${pct}`}</text>`,
+  );
 
   const liveLabel = _cleanText(tentName) || _tText(t, "chart_live_marker", "Live");
   const simLabel = _tText(t, "chart_sim_marker", "Simulation");
-  let liveDot = "";
+  let liveDot: SVGTemplateResult | typeof nothing = nothing;
   const liveTemp = live?.temp;
   const liveRh = live?.rh;
   const hasLivePoint = _isFiniteNum(liveTemp) && _isFiniteNum(liveRh);
@@ -209,8 +209,8 @@ export function renderVpdHeatmapSvg({
     airTemp + safeLeafOffset > _MAGNUS_MIN_TEMP_C;
 
   let tagText = "—";
-  let simCrosshair = "";
-  let simMarker = "";
+  let simCrosshair: SVGTemplateResult | typeof nothing = nothing;
+  let simMarker: SVGTemplateResult | typeof nothing = nothing;
   let simAria = "";
   if (hasSimPoint) {
     const displayRh = clamp(rh, 0, 100);
@@ -226,24 +226,26 @@ export function renderVpdHeatmapSvg({
     const pillX = clamp(rawPillX, padL + 2, W - padR - pillW - 2);
     const pillY = clamp(cy - pillH / 2, padT + 2, padT + plotH - pillH - 2);
     simAria = ` (${fmtNum(airTemp, decimalSep, 1)} °C, ${fmtNum(displayRh, decimalSep, 0)}${pct})`;
-    simCrosshair = `
-        <line x1="${cxStr}" y1="${padT}" x2="${cxStr}" y2="${padT + plotH}" stroke="${_COLOR_TEXT}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2" />
-        <line x1="${padL}" y1="${cyStr}" x2="${padL + plotW}" y2="${cyStr}" stroke="${_COLOR_TEXT}" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2" />`;
-    simMarker = `
-        <circle cx="${cxStr}" cy="${cyStr}" r="5.8" fill="${_COLOR_SURFACE}" stroke="${_COLOR_PRIMARY}" stroke-width="2.4" />
-        <circle cx="${cxStr}" cy="${cyStr}" r="2.2" fill="${_COLOR_PRIMARY}" />
-        ${svgValueTag({
-          x: pillX,
-          y: pillY,
-          width: pillW,
-          height: pillH,
-          textY: pillY + 12.5,
-          label: tagText,
-          rx: 4,
-          fontSize: 10,
-          fillOpacity: 0.94,
-          stroke: true,
-        })}`;
+    simCrosshair = svg`
+      <line x1=${cxStr} y1=${padT} x2=${cxStr} y2=${padT + plotH} stroke=${_COLOR_TEXT} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2" />
+      <line x1=${padL} y1=${cyStr} x2=${padL + plotW} y2=${cyStr} stroke=${_COLOR_TEXT} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2" />
+    `;
+    simMarker = svg`
+      <circle cx=${cxStr} cy=${cyStr} r="5.8" fill=${_COLOR_SURFACE} stroke=${_COLOR_PRIMARY} stroke-width="2.4" />
+      <circle cx=${cxStr} cy=${cyStr} r="2.2" fill=${_COLOR_PRIMARY} />
+      ${svgValueTag({
+        x: pillX,
+        y: pillY,
+        width: pillW,
+        height: pillH,
+        textY: pillY + 12.5,
+        label: tagText,
+        rx: 4,
+        fontSize: 10,
+        fillOpacity: 0.94,
+        stroke: true,
+      })}
+    `;
   }
 
   const zoneLegendItems: ChartLegendItem[] = [
@@ -257,7 +259,7 @@ export function renderVpdHeatmapSvg({
     ...(hasSimPoint ? [{ color: _COLOR_PRIMARY, label: simLabel, dot: true }] : []),
     ...(hasLivePoint ? [{ color: _COLOR_TEXT, label: liveLabel, ring: true }] : []),
   ];
-  const legendHtml = renderChartLegendHtml([...zoneLegendItems, ...markerLegendItems]);
+  const legendTpl = renderChartLegend([...zoneLegendItems, ...markerLegendItems]);
 
   const title = _tText(t, "chart_vpd_map_title", "Leaf VPD map");
   const ariaParts = [`${title}: ${tagText}${simAria}`];
@@ -267,22 +269,30 @@ export function renderVpdHeatmapSvg({
     );
   }
 
-  return `
+  return html`
     <div class="chart-box chart-box-compact">
       <div class="calc-chart-head">
-        <span class="calc-chart-title">${escapeHtml(title)}</span>
-        <span class="calc-chart-val">${escapeHtml(tagText)}</span>
+        <span class="calc-chart-title">${title}</span>
+        <span class="calc-chart-val">${tagText}</span>
       </div>
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaParts.join(" · "))}" focusable="false">
-        <rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" rx="4" fill="none" stroke="${_COLOR_BORDER}" />
-        ${cells}
-        ${simCrosshair}
-        ${liveDot}
-        ${simMarker}
-        ${xTicks}
-        ${yTicks}
+      <svg
+        class="guide-svg-chart"
+        viewBox=${`0 0 ${W} ${H}`}
+        role="img"
+        aria-label=${ariaParts.join(" · ")}
+        focusable="false"
+      >
+        ${svg`
+          <rect x=${padL} y=${padT} width=${plotW} height=${plotH} rx="4" fill="none" stroke=${_COLOR_BORDER} />
+          ${cells}
+          ${simCrosshair}
+          ${liveDot}
+          ${simMarker}
+          ${xTicks}
+          ${yTicks}
+        `}
       </svg>
-      ${legendHtml}
+      ${legendTpl}
     </div>
   `;
 }
@@ -309,7 +319,7 @@ export function renderDliChartSvg({
   tentName = null,
   sep = ".",
   t = {},
-}: DliChartArgs): string {
+}: DliChartArgs): TemplateResult {
   const W = 360;
   const H = 56;
   const padL = 10;
@@ -320,13 +330,11 @@ export function renderDliChartSvg({
   const decimalSep = _safeSep(sep);
   const xAt = (v: number): number => padL + (clamp(v, 0, _DLI_MAX) / _DLI_MAX) * plotW;
 
-  const rects = _DLI_ZONES
-    .map((z) => {
-      const x = xAt(z.from);
-      const w = xAt(z.to) - x;
-      return `<rect x="${x.toFixed(1)}" y="${barY}" width="${w.toFixed(1)}" height="${barH}" fill="${z.color}" />`;
-    })
-    .join("");
+  const rects = _DLI_ZONES.map((z) => {
+    const x = xAt(z.from);
+    const w = xAt(z.to) - x;
+    return svg`<rect x=${x.toFixed(1)} y=${barY} width=${w.toFixed(1)} height=${barH} fill=${z.color} />`;
+  });
 
   const hasTargetBand =
     Array.isArray(targetBand) &&
@@ -334,7 +342,7 @@ export function renderDliChartSvg({
     _isFiniteNum(targetBand[0]) &&
     _isFiniteNum(targetBand[1]);
   const targetBandLabel = _tText(t, "chart_target_band", "Target band");
-  let tentHighlight = "";
+  let tentHighlight: SVGTemplateResult | typeof nothing = nothing;
   let bandStr = "";
   if (hasTargetBand) {
     const bandLo = Math.max(0, Math.min(targetBand[0], targetBand[1]));
@@ -344,12 +352,12 @@ export function renderDliChartSvg({
     const bandW = Math.max(4, tx2 - tx1);
     const bandX = Math.min(tx1, padL + plotW - bandW);
     bandStr = `${fmtNum(bandLo, decimalSep, 0)}–${fmtNum(bandHi, decimalSep, 0)}`;
-    tentHighlight = `<rect x="${bandX.toFixed(1)}" y="${barY - 3}" width="${bandW.toFixed(1)}" height="${barH + 6}" rx="4" fill="none" stroke="${_COLOR_PRIMARY}" stroke-width="2" />`;
+    tentHighlight = svg`<rect x=${bandX.toFixed(1)} y=${barY - 3} width=${bandW.toFixed(1)} height=${barH + 6} rx="4" fill="none" stroke=${_COLOR_PRIMARY} stroke-width="2" />`;
   }
 
   const liveLabel = _cleanText(tentName) || _tText(t, "chart_live_marker", "Live");
   const simLabel = _tText(t, "chart_sim_marker", "Simulation");
-  let liveMark = "";
+  let liveMark: SVGTemplateResult | typeof nothing = nothing;
   const hasLiveDli = _isFiniteNum(liveDli);
   const safeLiveDli = hasLiveDli ? Math.max(0, liveDli) : 0;
   if (hasLiveDli) {
@@ -366,16 +374,17 @@ export function renderDliChartSvg({
   const hasDli = _isFiniteNum(dli);
   const safeDli = hasDli ? Math.max(0, dli) : 0;
   const valStr = hasDli ? `${fmtNum(safeDli, decimalSep, 1)} mol/m²/d` : "—";
-  let simMarker = "";
+  let simMarker: SVGTemplateResult | typeof nothing = nothing;
   if (hasDli) {
     const mxStr = clamp(xAt(safeDli), padL + 6, padL + plotW - 6).toFixed(1);
-    simMarker = `
-        <line x1="${mxStr}" y1="${barY - 3}" x2="${mxStr}" y2="${barY + barH + 3}" stroke="${_COLOR_SURFACE}" stroke-width="4" stroke-linecap="round" />
-        <line x1="${mxStr}" y1="${barY - 2}" x2="${mxStr}" y2="${barY + barH + 2}" stroke="${_COLOR_TEXT}" stroke-width="2" stroke-linecap="round" />
-        <circle cx="${mxStr}" cy="${barY + barH / 2}" r="4.5" fill="${_COLOR_PRIMARY}" stroke="${_COLOR_SURFACE}" stroke-width="2" />`;
+    simMarker = svg`
+      <line x1=${mxStr} y1=${barY - 3} x2=${mxStr} y2=${barY + barH + 3} stroke=${_COLOR_SURFACE} stroke-width="4" stroke-linecap="round" />
+      <line x1=${mxStr} y1=${barY - 2} x2=${mxStr} y2=${barY + barH + 2} stroke=${_COLOR_TEXT} stroke-width="2" stroke-linecap="round" />
+      <circle cx=${mxStr} cy=${barY + barH / 2} r="4.5" fill=${_COLOR_PRIMARY} stroke=${_COLOR_SURFACE} stroke-width="2" />
+    `;
   }
 
-  let dliLegend = "";
+  let dliLegend: TemplateResult | typeof nothing = nothing;
   if (hasTargetBand || hasLiveDli) {
     const items: ChartLegendItem[] = [];
     if (hasDli) {
@@ -395,7 +404,7 @@ export function renderDliChartSvg({
         ring: true,
       });
     }
-    dliLegend = renderChartLegendHtml(items);
+    dliLegend = renderChartLegend(items);
   }
 
   const clipId = `dli-bar-clip-${++_dliClipSeq}`;
@@ -404,26 +413,32 @@ export function renderDliChartSvg({
   if (hasTargetBand) ariaParts.push(`${targetBandLabel} ${bandStr}`);
   if (hasLiveDli) ariaParts.push(`${liveLabel} ${fmtNum(safeLiveDli, decimalSep, 1)} mol/m²/d`);
 
-  return `
+  return html`
     <div class="chart-box chart-box-compact">
       <div class="calc-chart-head">
-        <span class="calc-chart-title">${escapeHtml(title)}</span>
-        <span class="calc-chart-val">${escapeHtml(valStr)}</span>
+        <span class="calc-chart-title">${title}</span>
+        <span class="calc-chart-val">${valStr}</span>
       </div>
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaParts.join(" · "))}" focusable="false">
-        <defs>
-          <clipPath id="${clipId}"><rect x="${padL}" y="${barY}" width="${plotW}" height="${barH}" rx="6" /></clipPath>
-        </defs>
-        <g clip-path="url(#${clipId})">${rects}</g>
-        ${_DLI_ZONES
-          .map((z) => {
+      <svg
+        class="guide-svg-chart"
+        viewBox=${`0 0 ${W} ${H}`}
+        role="img"
+        aria-label=${ariaParts.join(" · ")}
+        focusable="false"
+      >
+        ${svg`
+          <defs>
+            <clipPath id=${clipId}><rect x=${padL} y=${barY} width=${plotW} height=${barH} rx="6" /></clipPath>
+          </defs>
+          <g clip-path=${`url(#${clipId})`}>${rects}</g>
+          ${_DLI_ZONES.map((z) => {
             const cx = (xAt(z.from) + xAt(z.to)) / 2;
-            return `<text x="${cx.toFixed(1)}" y="${barY + barH + 16}" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(z.label)}</text>`;
-          })
-          .join("")}
-        ${tentHighlight}
-        ${liveMark}
-        ${simMarker}
+            return svg`<text x=${cx.toFixed(1)} y=${barY + barH + 16} text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${z.label}</text>`;
+          })}
+          ${tentHighlight}
+          ${liveMark}
+          ${simMarker}
+        `}
       </svg>
       ${dliLegend}
     </div>
@@ -449,7 +464,7 @@ export function renderNightSpikeChartSvg({
   roomAh,
   sep = ".",
   t = {},
-}: NightSpikeChartArgs): string {
+}: NightSpikeChartArgs): TemplateResult {
   const W = 360;
   const H = 116;
   const topY = 20;
@@ -507,7 +522,11 @@ export function renderNightSpikeChartSvg({
 
   // Opaque card-bg halo behind left-panel value labels prevents the dashed 70% reference
   // line from ever striking through the digits when a bar sits near 55–68% RH.
-  const rhValueTag = (cx: number, barTop: number, label: string): string => {
+  const rhValueTag = (
+    cx: number,
+    barTop: number,
+    label: string,
+  ): SVGTemplateResult | typeof nothing => {
     const ty = Math.max(13, barTop - 5);
     return svgValueTag({
       x: cx - 20,
@@ -522,32 +541,40 @@ export function renderNightSpikeChartSvg({
     });
   };
 
-  return `
+  return html`
     <div class="chart-box chart-box-compact">
       <div class="calc-night-chart-heads">
-        <span class="calc-chart-title">${escapeHtml(rhPanelTitle)}</span>
-        <span class="calc-chart-title">${escapeHtml(ahPanelTitle)}</span>
+        <span class="calc-chart-title">${rhPanelTitle}</span>
+        <span class="calc-chart-title">${ahPanelTitle}</span>
       </div>
-      <svg class="guide-svg-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(ariaLabel)}" focusable="false">
-        <line x1="180" y1="6" x2="180" y2="108" stroke="${_COLOR_DIVIDER}" stroke-width="1" />
-        <line x1="10" y1="${y70.toFixed(1)}" x2="172" y2="${y70.toFixed(1)}" stroke="${_COLOR_ERR_TEXT}" stroke-opacity="0.85" stroke-width="1.3" stroke-dasharray="3 2" />
-        <text x="172" y="${(y70 - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="600" fill="${_COLOR_ERR_TEXT}">${escapeHtml(`70${pct}`)}</text>
+      <svg
+        class="guide-svg-chart"
+        viewBox=${`0 0 ${W} ${H}`}
+        role="img"
+        aria-label=${ariaLabel}
+        focusable="false"
+      >
+        ${svg`
+          <line x1="180" y1="6" x2="180" y2="108" stroke=${_COLOR_DIVIDER} stroke-width="1" />
+          <line x1="10" y1=${y70.toFixed(1)} x2="172" y2=${y70.toFixed(1)} stroke=${_COLOR_ERR_TEXT} stroke-opacity="0.85" stroke-width="1.3" stroke-dasharray="3 2" />
+          <text x="172" y=${(y70 - 4).toFixed(1)} text-anchor="end" font-size="9.5" font-weight="600" fill=${_COLOR_ERR_TEXT}>${`70${pct}`}</text>
 
-        <rect x="28" y="${dayY.toFixed(1)}" width="38" height="${dayH.toFixed(1)}" rx="4" fill="${dayColor}" />
-        ${rhValueTag(47, dayY, dayStr)}
-        <text x="47" y="108" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(dayLbl)}</text>
+          <rect x="28" y=${dayY.toFixed(1)} width="38" height=${dayH.toFixed(1)} rx="4" fill=${dayColor} />
+          ${rhValueTag(47, dayY, dayStr)}
+          <text x="47" y="108" text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${dayLbl}</text>
 
-        <rect x="94" y="${nightY.toFixed(1)}" width="38" height="${nightH.toFixed(1)}" rx="4" fill="${nightColor}" />
-        ${rhValueTag(113, nightY, nightStr)}
-        <text x="113" y="108" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(nightLbl)}</text>
+          <rect x="94" y=${nightY.toFixed(1)} width="38" height=${nightH.toFixed(1)} rx="4" fill=${nightColor} />
+          ${rhValueTag(113, nightY, nightStr)}
+          <text x="113" y="108" text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${nightLbl}</text>
 
-        <rect x="218" y="${tentY.toFixed(1)}" width="38" height="${tentH.toFixed(1)}" rx="4" fill="${tentColor}" />
-        <text x="237" y="${Math.max(13, tentY - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${_COLOR_TEXT}">${escapeHtml(tentStr)}</text>
-        <text x="237" y="108" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(tentLbl)}</text>
+          <rect x="218" y=${tentY.toFixed(1)} width="38" height=${tentH.toFixed(1)} rx="4" fill=${tentColor} />
+          <text x="237" y=${Math.max(13, tentY - 5).toFixed(1)} text-anchor="middle" font-size="10.5" font-weight="700" fill=${_COLOR_TEXT}>${tentStr}</text>
+          <text x="237" y="108" text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${tentLbl}</text>
 
-        <rect x="284" y="${roomY.toFixed(1)}" width="38" height="${roomH.toFixed(1)}" rx="4" fill="${roomColor}" />
-        <text x="303" y="${Math.max(13, roomY - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${_COLOR_TEXT}">${escapeHtml(roomStr)}</text>
-        <text x="303" y="108" text-anchor="middle" font-size="10.5" fill="${_COLOR_MUTED}">${escapeHtml(roomLbl)}</text>
+          <rect x="284" y=${roomY.toFixed(1)} width="38" height=${roomH.toFixed(1)} rx="4" fill=${roomColor} />
+          <text x="303" y=${Math.max(13, roomY - 5).toFixed(1)} text-anchor="middle" font-size="10.5" font-weight="700" fill=${_COLOR_TEXT}>${roomStr}</text>
+          <text x="303" y="108" text-anchor="middle" font-size="10.5" fill=${_COLOR_MUTED}>${roomLbl}</text>
+        `}
       </svg>
     </div>
   `;

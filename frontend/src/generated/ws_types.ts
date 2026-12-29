@@ -1396,6 +1396,11 @@ export interface SettingsImportResultPayload {
   has_mid_run_risky: boolean;
 }
 
+export interface IssueReportPayload {
+  url: string;
+  growbox_count: number;
+}
+
 export interface SaveAiCheckJournalPayload {
   entry_id: string;
   run_id: string;

@@ -236,7 +236,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
     await hass.async_block_till_done()
 
     # Single-tent dashboard: Growbox + 2 subviews + Lung Room + Field Guide + Settings = 6 views
-    single_dash = build_dashboard_config(hass)
+    single_dash = build_dashboard_config(hass, include_settings=True)
     assert len(single_dash["views"]) == 6
     assert single_dash["views"][1]["subview"] is True
     assert single_dash["views"][1]["path"] == "repair_tent-journal"
@@ -443,7 +443,7 @@ async def test_device_targeted_automations_frontend_loader_area_service_and_sub6
     # 2) Path collision guard for tent named "Overview" (1 overview + 2*3 tent + 1 guide + 1 settings = 9)
     t_over1 = await create_tent(hass, "Overview", with_uis=True)
     t_over2 = await create_tent(hass, "Tent Two")
-    dash = build_dashboard_config(hass)
+    dash = build_dashboard_config(hass, include_settings=True)
     paths = [v["path"] for v in dash["views"]]
     assert len(paths) == len(set(paths)) == 9
 
@@ -1614,7 +1614,7 @@ async def test_diagnostics_unloaded_unloading_and_json_safe_edge_types(
     )
     unloaded.add_to_hass(hass)
     diag_unloaded = await async_get_config_entry_diagnostics(hass, unloaded)
-    assert diag_unloaded["entry"]["title"] == "Unloaded Diag Tent"
+    assert diag_unloaded["entry"]["title"] == REDACTED
     assert diag_unloaded["entry"]["options"][CONF_OUTDOOR_WEATHER_ENTITY] == REDACTED
     assert "runtime" not in diag_unloaded
 

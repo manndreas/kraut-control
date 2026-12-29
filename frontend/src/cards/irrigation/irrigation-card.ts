@@ -156,8 +156,11 @@ function _canExecuteZoneAction(
   zone: IrrigationZonePayload,
   action: IrrigationConfirmAction,
   operatingMode: string | undefined,
+  isAdmin = true,
 ): boolean {
-  return action === "water_now" ? _canWaterNow(zone, operatingMode) : _canResetLockout(zone);
+  return action === "water_now"
+    ? _canWaterNow(zone, operatingMode)
+    : isAdmin && _canResetLockout(zone);
 }
 
 export class KrautControlIrrigationCard extends LitElement {
@@ -260,6 +263,7 @@ export class KrautControlIrrigationCard extends LitElement {
       this._maybeBoundaryRefresh();
       this._syncCountdownTimer();
     }
+    this._reconcilePendingConfirm();
   }
 
   get hass(): HomeAssistant | null {
@@ -400,12 +404,19 @@ export class KrautControlIrrigationCard extends LitElement {
     });
   }
 
+  private _isAdmin(): boolean {
+    return this._widget.hass?.user?.is_admin !== false;
+  }
+
   private _reconcilePendingConfirm(): void {
     const data = this._widget.data;
+    const isAdmin = this._isAdmin();
     this._confirm.reconcile((pending) => {
       if (!data?.found) return false;
       const zone = _extractZones(data).find((z) => z.zone_id === pending.zoneId);
-      return Boolean(zone && _canExecuteZoneAction(zone, pending.action, data.operating_mode));
+      return Boolean(
+        zone && _canExecuteZoneAction(zone, pending.action, data.operating_mode, isAdmin),
+      );
     });
   }
 
@@ -418,7 +429,7 @@ export class KrautControlIrrigationCard extends LitElement {
     const data = this._widget.data;
     if (!data?.found) return;
     const zone = _extractZones(data).find((z) => z.zone_id === zoneId);
-    if (!zone || !_canExecuteZoneAction(zone, action, data.operating_mode)) return;
+    if (!zone || !_canExecuteZoneAction(zone, action, data.operating_mode, this._isAdmin())) return;
     this._actionError = null;
     const escaped = escapeAttrValue(zoneId);
     this._confirm.open(
@@ -451,7 +462,10 @@ export class KrautControlIrrigationCard extends LitElement {
     const zoneId = zone.zone_id;
     if (this._busyActions.has(zoneId)) return;
     const liveZone = _extractZones(data).find((z) => z.zone_id === zoneId);
-    if (!liveZone || !_canExecuteZoneAction(liveZone, action, data.operating_mode)) {
+    if (
+      !liveZone ||
+      !_canExecuteZoneAction(liveZone, action, data.operating_mode, this._isAdmin())
+    ) {
       this._reconcilePendingConfirm();
       return;
     }
@@ -688,6 +702,7 @@ export class KrautControlIrrigationCard extends LitElement {
               lang,
               labels,
               serverNowMs,
+              isAdmin: this._isAdmin(),
               busyAction: this._busyActions.get(z.zone_id),
               isConfirmingWater: this._confirm.is({ zoneId: z.zone_id, action: "water_now" }),
               isConfirmingReset: this._confirm.is({ zoneId: z.zone_id, action: "reset_lockout" }),

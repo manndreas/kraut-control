@@ -881,7 +881,7 @@ async def test_handle_export_dashboard_direct_formats_and_rejections(
         assert yaml_resp["format"] == "yaml"
         assert "title: KrautControl" in str(yaml_resp["yaml"])
         assert yaml_resp["dashboard"] == {"title": "KrautControl", "views": []}
-        mock_build.assert_called_once_with(hass, language=None)
+        mock_build.assert_called_once_with(hass, language=None, include_settings=True)
 
     with patch(
         "custom_components.kraut_control.services.runs.build_dashboard_config",
@@ -898,7 +898,7 @@ async def test_handle_export_dashboard_direct_formats_and_rejections(
         assert isinstance(json_resp, dict)
         assert set(json_resp.keys()) == {"format", "dashboard"}
         assert json_resp["format"] == "json"
-        mock_build.assert_called_once_with(hass, language="de")
+        mock_build.assert_called_once_with(hass, language="de", include_settings=True)
 
     with patch(
         "custom_components.kraut_control.services.runs.build_dashboard_config",
@@ -908,7 +908,7 @@ async def test_handle_export_dashboard_direct_formats_and_rejections(
             hass,
             _call(hass, SERVICE_EXPORT_DASHBOARD_CONFIG, {ATTR_LANGUAGE: "   "}),
         )
-        mock_build.assert_called_once_with(hass, language=None)
+        mock_build.assert_called_once_with(hass, language=None, include_settings=True)
 
     with patch(
         "custom_components.kraut_control.services.runs.build_dashboard_config"

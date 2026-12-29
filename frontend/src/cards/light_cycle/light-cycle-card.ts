@@ -1369,10 +1369,14 @@ export class KrautControlLightCycleCard extends LitElement {
     );
   }
 
+  private _isAdmin(): boolean {
+    return this._widget.hass?.user?.is_admin !== false;
+  }
+
   private async _cancelShift(d: LightCyclePayload): Promise<void> {
     const hass = this._widget.hass;
     const targetEid = this._resolveShiftTargetEntity(d);
-    if (!hass || !targetEid || this._cancellingShift) return;
+    if (!hass || !this._isAdmin() || !targetEid || this._cancellingShift) return;
     const gen = this._configGen;
     this._cancellingShift = true;
     this._shiftError = null;
@@ -1400,7 +1404,7 @@ export class KrautControlLightCycleCard extends LitElement {
   }
 
   private _renderShiftBanner(d: LightCyclePayload, shift: LightsOnShiftPayload): TemplateResult {
-    const hasTarget = Boolean(this._resolveShiftTargetEntity(d));
+    const hasTarget = this._isAdmin() && Boolean(this._resolveShiftTargetEntity(d));
     return html`
       <div class="kc-alert is-info lc-shift-banner" role="status" data-lights-on-shift="true">
         <span class="kc-alert-body lc-shift-body">

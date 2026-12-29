@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { nothing, render, type TemplateResult } from "lit";
+import { nothing, render, type SVGTemplateResult, svg, type TemplateResult } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -9,7 +9,7 @@ import {
   findMatchingTent,
   matchesTent,
   prefersReducedMotion,
-  renderChartLegendHtml,
+  renderChartLegend,
   renderExternalLink,
   renderInternalChapterLink,
   renderLiveChip,
@@ -24,6 +24,22 @@ function renderTemplate(tpl: TemplateResult | typeof nothing): HTMLDivElement {
   const container = document.createElement("div");
   render(tpl, container);
   return container;
+}
+
+function renderMarkup(tpl: TemplateResult | typeof nothing): string {
+  if (tpl === nothing) return "";
+  return renderTemplate(tpl).innerHTML.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+function renderSvgFragment(tpl: SVGTemplateResult | typeof nothing): {
+  svgEl: SVGSVGElement;
+  markup: string;
+} {
+  const container = document.createElement("div");
+  render(svg`<svg>${tpl}</svg>`, container);
+  const svgEl = container.querySelector("svg");
+  assert.ok(svgEl);
+  return { svgEl, markup: svgEl.innerHTML.replace(/<!--[\s\S]*?-->/g, "") };
 }
 
 describe("clamp", () => {
@@ -230,82 +246,90 @@ describe("matchesTent and findMatchingTent", () => {
 
 describe("svgLiveRing and svgValueTag", () => {
   it("guards non-finite or non-positive svgLiveRing inputs, normalizes -0.0, and escapes title", () => {
-    expect(svgLiveRing(Number.NaN, 10, 5, "Live")).toBe("");
-    expect(svgLiveRing(10, Number.POSITIVE_INFINITY, 5, "Live")).toBe("");
-    expect(svgLiveRing(10, 10, Number.NaN, "Live")).toBe("");
-    expect(svgLiveRing(10, 10, 0, "Live")).toBe("");
-    expect(svgLiveRing(10, 10, -4, "Live")).toBe("");
+    expect(svgLiveRing(Number.NaN, 10, 5, "Live")).toBe(nothing);
+    expect(svgLiveRing(10, Number.POSITIVE_INFINITY, 5, "Live")).toBe(nothing);
+    expect(svgLiveRing(10, 10, Number.NaN, "Live")).toBe(nothing);
+    expect(svgLiveRing(10, 10, 0, "Live")).toBe(nothing);
+    expect(svgLiveRing(10, 10, -4, "Live")).toBe(nothing);
 
-    const ring = svgLiveRing(-0.04, -0, 5.5, 'Tent <1> & "Live"');
-    expect(ring).toContain('cx="0.0" cy="0.0" r="5.5"');
-    expect(ring).not.toContain("-0.0");
-    expect(ring).toContain("<title>Tent &lt;1&gt; &amp; &quot;Live&quot;</title>");
+    const ringRes = renderSvgFragment(svgLiveRing(-0.04, -0, 5.5, 'Tent <1> & "Live"'));
+    expect(ringRes.markup).toContain('cx="0.0" cy="0.0" r="5.5"');
+    expect(ringRes.markup).not.toContain("-0.0");
+    expect(ringRes.svgEl.querySelector("title")?.textContent).toBe('Tent <1> & "Live"');
 
     // Blank title omits empty <title> element
-    const untitled = svgLiveRing(12.34, 45.67, 5, "   ");
-    expect(untitled).toContain('cx="12.3" cy="45.7" r="5"');
-    expect(untitled).not.toContain("<title>");
+    const untitled = renderSvgFragment(svgLiveRing(12.34, 45.67, 5, "   "));
+    expect(untitled.markup).toContain('cx="12.3" cy="45.7" r="5"');
+    expect(untitled.svgEl.querySelector("title")).toBeNull();
   });
 
   it("guards invalid svgValueTag geometry, clamps rx/opacity, falls back invalid fontSize, and escapes label", () => {
     const base = { x: 10, y: 20, width: 40, height: 14, textY: 30, label: "1.20 kPa" };
-    expect(svgValueTag({ ...base, x: Number.NaN })).toBe("");
-    expect(svgValueTag({ ...base, y: Number.NEGATIVE_INFINITY })).toBe("");
-    expect(svgValueTag({ ...base, width: Number.NaN })).toBe("");
-    expect(svgValueTag({ ...base, height: Number.POSITIVE_INFINITY })).toBe("");
-    expect(svgValueTag({ ...base, textY: Number.NaN })).toBe("");
-    expect(svgValueTag({ ...base, width: 0 })).toBe("");
-    expect(svgValueTag({ ...base, height: -5 })).toBe("");
-    expect(svgValueTag({ ...base, x: Number.MAX_VALUE, width: Number.MAX_VALUE })).toBe("");
+    expect(svgValueTag({ ...base, x: Number.NaN })).toBe(nothing);
+    expect(svgValueTag({ ...base, y: Number.NEGATIVE_INFINITY })).toBe(nothing);
+    expect(svgValueTag({ ...base, width: Number.NaN })).toBe(nothing);
+    expect(svgValueTag({ ...base, height: Number.POSITIVE_INFINITY })).toBe(nothing);
+    expect(svgValueTag({ ...base, textY: Number.NaN })).toBe(nothing);
+    expect(svgValueTag({ ...base, width: 0 })).toBe(nothing);
+    expect(svgValueTag({ ...base, height: -5 })).toBe(nothing);
+    expect(svgValueTag({ ...base, x: Number.MAX_VALUE, width: Number.MAX_VALUE })).toBe(nothing);
 
-    // Default options + HTML escaping + -0.0 coordinate normalization
-    const defaultTag = svgValueTag({
-      x: -0.04,
-      y: -0.01,
-      width: 40,
-      height: 14,
-      textY: -0.02,
-      label: "<1.2 & 'ok'>",
-    });
-    expect(defaultTag).toContain('x="0.0" y="0.0" width="40.0" height="14" rx="3.5"');
-    expect(defaultTag).toContain('fill-opacity="0.93"');
-    expect(defaultTag).not.toContain("stroke=");
-    expect(defaultTag).toContain('x="20.0" y="0.0"');
-    expect(defaultTag).toContain('font-size="10"');
-    expect(defaultTag).toContain("&lt;1.2 &amp; &#39;ok&#39;&gt;");
+    // Default options + Lit escaping + -0.0 coordinate normalization
+    const defaultTag = renderSvgFragment(
+      svgValueTag({
+        x: -0.04,
+        y: -0.01,
+        width: 40,
+        height: 14,
+        textY: -0.02,
+        label: "<1.2 & 'ok'>",
+      }),
+    );
+    expect(defaultTag.markup).toContain('x="0.0" y="0.0" width="40.0" height="14" rx="3.5"');
+    expect(defaultTag.markup).toContain('fill-opacity="0.93"');
+    expect(defaultTag.svgEl.querySelector("rect")?.hasAttribute("stroke")).toBe(false);
+    expect(defaultTag.markup).toContain('x="20.0" y="0.0"');
+    expect(defaultTag.markup).toContain('font-size="10"');
+    expect(defaultTag.svgEl.querySelector("text")?.textContent).toBe("<1.2 & 'ok'>");
 
     // Clamped rx (> min(w,h)/2 and < 0), clamped fillOpacity (> 1 and < 0), invalid fontSize fallback, stroke enabled
-    const clampedHi = svgValueTag({
-      ...base,
-      rx: 99,
-      fontSize: -4,
-      fillOpacity: 2.5,
-      stroke: true,
-    });
-    expect(clampedHi).toContain('rx="7"');
-    expect(clampedHi).toContain('font-size="10"');
-    expect(clampedHi).toContain('fill-opacity="1"');
-    expect(clampedHi).toContain('stroke="var(--divider-color, rgba(127,127,127,0.4))"');
+    const clampedHi = renderSvgFragment(
+      svgValueTag({
+        ...base,
+        rx: 99,
+        fontSize: -4,
+        fillOpacity: 2.5,
+        stroke: true,
+      }),
+    );
+    expect(clampedHi.markup).toContain('rx="7"');
+    expect(clampedHi.markup).toContain('font-size="10"');
+    expect(clampedHi.markup).toContain('fill-opacity="1"');
+    expect(clampedHi.markup).toContain('stroke="var(--divider-color, rgba(127,127,127,0.4))"');
 
-    const clampedLo = svgValueTag({
-      ...base,
-      rx: -10,
-      fontSize: 12,
-      fillOpacity: -0.5,
-    });
-    expect(clampedLo).toContain('rx="0"');
-    expect(clampedLo).toContain('font-size="12"');
-    expect(clampedLo).toContain('fill-opacity="0"');
+    const clampedLo = renderSvgFragment(
+      svgValueTag({
+        ...base,
+        rx: -10,
+        fontSize: 12,
+        fillOpacity: -0.5,
+      }),
+    );
+    expect(clampedLo.markup).toContain('rx="0"');
+    expect(clampedLo.markup).toContain('font-size="12"');
+    expect(clampedLo.markup).toContain('fill-opacity="0"');
 
-    const nonFiniteOpts = svgValueTag({
-      ...base,
-      rx: Number.NaN,
-      fontSize: Number.POSITIVE_INFINITY,
-      fillOpacity: Number.NaN,
-    });
-    expect(nonFiniteOpts).toContain('rx="3.5"');
-    expect(nonFiniteOpts).toContain('font-size="10"');
-    expect(nonFiniteOpts).toContain('fill-opacity="0.93"');
+    const nonFiniteOpts = renderSvgFragment(
+      svgValueTag({
+        ...base,
+        rx: Number.NaN,
+        fontSize: Number.POSITIVE_INFINITY,
+        fillOpacity: Number.NaN,
+      }),
+    );
+    expect(nonFiniteOpts.markup).toContain('rx="3.5"');
+    expect(nonFiniteOpts.markup).toContain('font-size="10"');
+    expect(nonFiniteOpts.markup).toContain('fill-opacity="0.93"');
   });
 });
 
@@ -811,32 +835,49 @@ describe("renderLiveChip", () => {
   });
 });
 
-describe("renderChartLegendHtml", () => {
+describe("renderChartLegend", () => {
   it("handles empty/non-array inputs, renders all swatch styles with aria-hidden, and escapes labels", () => {
-    expect(renderChartLegendHtml([])).toBe("");
-    expect(renderChartLegendHtml(null as unknown as readonly ChartLegendItem[])).toBe("");
+    expect(renderChartLegend([])).toBe(nothing);
+    expect(renderChartLegend(null as unknown as readonly ChartLegendItem[])).toBe(nothing);
 
-    const htmlStr = renderChartLegendHtml([
-      { color: "#03a9f4", label: "Band <1>" },
-      { color: "rgba(76, 175, 80, 0.72)", label: "Dot & Co", dot: true },
-      { color: "hsl(120 50% 40% / 0.8)", label: "Dashed", dashed: true },
-      { color: "teal", label: "Outline", outline: true },
-      { color: "var(--primary-text-color, #222)", label: "Ring", ring: true },
-      { color: "var(--accent-color)", label: "Bare var" },
-      {
-        color: "var(--ha-card-background, var(--card-background-color, #fff))",
-        label: "Nested var",
-      },
-    ]);
-    expect(htmlStr).toContain('class="chart-swatch" style="--swatch: #03a9f4;" aria-hidden="true"');
-    expect(htmlStr).toContain("Band &lt;1&gt;");
-    expect(htmlStr).toContain('class="chart-swatch chart-swatch-dot"');
-    expect(htmlStr).toContain("Dot &amp; Co");
-    expect(htmlStr).toContain('class="chart-swatch chart-swatch-dashed"');
-    expect(htmlStr).toContain('class="chart-swatch chart-swatch-outline"');
-    expect(htmlStr).toContain('class="chart-swatch chart-swatch-ring"');
-    expect(htmlStr).toContain("--swatch: var(--accent-color);");
-    expect(htmlStr).toContain(
+    const legendDiv = renderTemplate(
+      renderChartLegend([
+        { color: "#03a9f4", label: "Band <1>" },
+        { color: "rgba(76, 175, 80, 0.72)", label: "Dot & Co", dot: true },
+        { color: "hsl(120 50% 40% / 0.8)", label: "Dashed", dashed: true },
+        { color: "teal", label: "Outline", outline: true },
+        { color: "var(--primary-text-color, #222)", label: "Ring", ring: true },
+        { color: "var(--accent-color)", label: "Bare var" },
+        {
+          color: "var(--ha-card-background, var(--card-background-color, #fff))",
+          label: "Nested var",
+        },
+      ]),
+    );
+    const items = Array.from(legendDiv.querySelectorAll(".chart-legend-item"));
+    expect(items.length).toBe(7);
+    const firstSwatch = items[0].querySelector(".chart-swatch");
+    expect(firstSwatch?.getAttribute("class")).toBe("chart-swatch");
+    expect(firstSwatch?.getAttribute("style")).toBe("--swatch: #03a9f4;");
+    expect(firstSwatch?.getAttribute("aria-hidden")).toBe("true");
+    expect(items[0].textContent).toBe("Band <1>");
+    expect(items[1].querySelector(".chart-swatch")?.getAttribute("class")).toBe(
+      "chart-swatch chart-swatch-dot",
+    );
+    expect(items[1].textContent).toBe("Dot & Co");
+    expect(items[2].querySelector(".chart-swatch")?.getAttribute("class")).toBe(
+      "chart-swatch chart-swatch-dashed",
+    );
+    expect(items[3].querySelector(".chart-swatch")?.getAttribute("class")).toBe(
+      "chart-swatch chart-swatch-outline",
+    );
+    expect(items[4].querySelector(".chart-swatch")?.getAttribute("class")).toBe(
+      "chart-swatch chart-swatch-ring",
+    );
+    expect(items[5].querySelector(".chart-swatch")?.getAttribute("style")).toBe(
+      "--swatch: var(--accent-color);",
+    );
+    expect(items[6].querySelector(".chart-swatch")?.getAttribute("style")).toBe(
       "--swatch: var(--ha-card-background, var(--card-background-color, #fff));",
     );
   });
@@ -858,7 +899,7 @@ describe("renderChartLegendHtml", () => {
       123 as unknown as string,
     ];
     for (const badColor of unsafeColors) {
-      const htmlStr = renderChartLegendHtml([{ color: badColor, label: "Item" }]);
+      const htmlStr = renderMarkup(renderChartLegend([{ color: badColor, label: "Item" }]));
       expect(htmlStr, `expected sanitized swatch for ${String(badColor)}`).toContain(
         'style="--swatch: var(--secondary-text-color, #888);"',
       );

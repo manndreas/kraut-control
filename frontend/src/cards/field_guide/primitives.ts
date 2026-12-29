@@ -2,8 +2,8 @@
  * Shared UI primitives and helpers for the KrautControl Field Guide card.
  */
 
-import { html, nothing, type TemplateResult } from "lit";
-import { escapeHtml, isSafeHttpUrl } from "../../markdown.ts";
+import { html, nothing, type SVGTemplateResult, svg, type TemplateResult } from "lit";
+import { isSafeHttpUrl } from "../../markdown.ts";
 
 // Forbid ASCII/C1 control chars (incl. NUL, TAB, CR, LF) and non-space Unicode whitespace
 // before trimming so raw unsafe hrefs never slip into rendered `<a href>` attributes.
@@ -241,20 +241,40 @@ export function findMatchingTent<T extends TentIdentity>(
 }
 
 /** Render a dashed dual-ring live-telemetry SVG marker with optional tooltip `<title>`. */
-export function svgLiveRing(cx: number, cy: number, r: number, title: string): string {
+export function svgLiveRing(
+  cx: number,
+  cy: number,
+  r: number,
+  title: string,
+): SVGTemplateResult | typeof nothing {
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r <= 0) {
-    return "";
+    return nothing;
   }
   const x = _formatSvgCoord(cx);
   const y = _formatSvgCoord(cy);
   const cleanTitle = _cleanNonEmpty(title);
-  const titleEl = cleanTitle ? `\n        <title>${escapeHtml(cleanTitle)}</title>` : "";
-  return `
-      <g>${titleEl}
-        <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--ha-card-background, var(--card-background-color, #fff))" stroke-width="3.6" />
-        <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="var(--primary-text-color, #222)" stroke-width="1.9" stroke-dasharray="2 1.5" />
-      </g>
-    `;
+  return svg`
+    <g>
+      ${cleanTitle ? svg`<title>${cleanTitle}</title>` : nothing}
+      <circle
+        cx=${x}
+        cy=${y}
+        r=${r}
+        fill="none"
+        stroke="var(--ha-card-background, var(--card-background-color, #fff))"
+        stroke-width="3.6"
+      />
+      <circle
+        cx=${x}
+        cy=${y}
+        r=${r}
+        fill="none"
+        stroke="var(--primary-text-color, #222)"
+        stroke-width="1.9"
+        stroke-dasharray="2 1.5"
+      />
+    </g>
+  `;
 }
 
 export interface SvgValueTagOptions {
@@ -271,7 +291,7 @@ export interface SvgValueTagOptions {
 }
 
 /** Render an opaque card-background pill `<rect>` + centered `<text>` SVG value tag. */
-export function svgValueTag(opts: SvgValueTagOptions): string {
+export function svgValueTag(opts: SvgValueTagOptions): SVGTemplateResult | typeof nothing {
   if (
     !Number.isFinite(opts.x) ||
     !Number.isFinite(opts.y) ||
@@ -281,11 +301,11 @@ export function svgValueTag(opts: SvgValueTagOptions): string {
     opts.width <= 0 ||
     opts.height <= 0
   ) {
-    return "";
+    return nothing;
   }
   const textX = opts.x + opts.width / 2;
   if (!Number.isFinite(textX)) {
-    return "";
+    return nothing;
   }
   const maxRx = Math.min(opts.width, opts.height) / 2;
   const rawRx = typeof opts.rx === "number" && Number.isFinite(opts.rx) ? opts.rx : 3.5;
@@ -299,12 +319,26 @@ export function svgValueTag(opts: SvgValueTagOptions): string {
       ? opts.fillOpacity
       : 0.93;
   const fillOpacity = clamp(rawOpacity, 0, 1);
-  const strokeAttr = opts.stroke
-    ? ' stroke="var(--divider-color, rgba(127,127,127,0.4))" stroke-width="0.9"'
-    : "";
-  return `
-    <rect x="${_formatSvgCoord(opts.x)}" y="${_formatSvgCoord(opts.y)}" width="${_formatSvgCoord(opts.width)}" height="${opts.height}" rx="${rx}" fill="var(--ha-card-background, var(--card-background-color, #fff))" fill-opacity="${fillOpacity}"${strokeAttr} />
-    <text x="${_formatSvgCoord(textX)}" y="${_formatSvgCoord(opts.textY)}" text-anchor="middle" font-size="${fontSize}" font-weight="700" fill="var(--primary-text-color, #222)">${escapeHtml(opts.label)}</text>
+  return svg`
+    <rect
+      x=${_formatSvgCoord(opts.x)}
+      y=${_formatSvgCoord(opts.y)}
+      width=${_formatSvgCoord(opts.width)}
+      height=${opts.height}
+      rx=${rx}
+      fill="var(--ha-card-background, var(--card-background-color, #fff))"
+      fill-opacity=${fillOpacity}
+      stroke=${opts.stroke ? "var(--divider-color, rgba(127,127,127,0.4))" : nothing}
+      stroke-width=${opts.stroke ? "0.9" : nothing}
+    />
+    <text
+      x=${_formatSvgCoord(textX)}
+      y=${_formatSvgCoord(opts.textY)}
+      text-anchor="middle"
+      font-size=${fontSize}
+      font-weight="700"
+      fill="var(--primary-text-color, #222)"
+    >${opts.label}</text>
   `;
 }
 
@@ -651,23 +685,26 @@ function _sanitizeSwatchColor(raw: string): string {
   return trimmed && _isSafeSwatchColor(trimmed) ? trimmed : DEFAULT_SWATCH_COLOR;
 }
 
-/** Render a unified HTML legend bar for inline SVG charts (all colors sanitized, labels escaped). */
-export function renderChartLegendHtml(items: readonly ChartLegendItem[]): string {
-  if (!Array.isArray(items) || items.length === 0) return "";
-  const body = items
-    .map((item) => {
-      const swatchCls = item.ring
-        ? "chart-swatch chart-swatch-ring"
-        : item.outline
-          ? "chart-swatch chart-swatch-outline"
-          : item.dashed
-            ? "chart-swatch chart-swatch-dashed"
-            : item.dot
-              ? "chart-swatch chart-swatch-dot"
-              : "chart-swatch";
-      const safeColor = _sanitizeSwatchColor(item.color);
-      return `<span class="chart-legend-item"><span class="${swatchCls}" style="--swatch: ${safeColor};" aria-hidden="true"></span>${escapeHtml(item.label)}</span>`;
-    })
-    .join("");
-  return `<div class="chart-legend">${body}</div>`;
+/** Render a unified Lit legend bar for inline SVG charts (all colors sanitized). */
+export function renderChartLegend(
+  items: readonly ChartLegendItem[],
+): TemplateResult | typeof nothing {
+  if (!Array.isArray(items) || items.length === 0) return nothing;
+  return html`
+    <div class="chart-legend">
+      ${items.map((item) => {
+        const swatchCls = item.ring
+          ? "chart-swatch chart-swatch-ring"
+          : item.outline
+            ? "chart-swatch chart-swatch-outline"
+            : item.dashed
+              ? "chart-swatch chart-swatch-dashed"
+              : item.dot
+                ? "chart-swatch chart-swatch-dot"
+                : "chart-swatch";
+        const safeColor = _sanitizeSwatchColor(item.color);
+        return html`<span class="chart-legend-item"><span class=${swatchCls} style=${`--swatch: ${safeColor};`} aria-hidden="true"></span>${item.label}</span>`;
+      })}
+    </div>
+  `;
 }
