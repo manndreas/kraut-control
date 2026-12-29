@@ -13,7 +13,7 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import MATCH_ALL, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -66,6 +66,7 @@ _AT_CAPACITY_STATE: Final = "at_capacity"
 _LUNG_ROOM_MODEL: Final = "Coupled Lung Room"
 _CURING_CONTAINER_MODEL: Final = "Curing Container Monitor"
 _IRRIGATION_ZONE_MODEL: Final = "Modular Irrigation Zone"
+_UNSET_SIGNATURE: Final = object()
 _RESERVOIR_SENSOR_KEYS: Final[tuple[str, ...]] = (
     CONF_EC_SENSOR,
     CONF_PH_SENSOR,
@@ -314,6 +315,21 @@ def _lung_room_mold_is_on(data: GrowboxCoordinatorData, _subentry_id: str) -> bo
     return mold.at_risk if mold is not None else None
 
 
+def _gated_binary_write_signature(
+    *,
+    available: bool,
+    is_on: bool | None,
+    attrs_fn: Callable[[], Mapping[str, object] | None],
+) -> tuple[object, ...]:
+    """Return a low-churn signature so healthy attribute drift skips redundant ``off`` writes."""
+    if not available:
+        return (False,)
+    if is_on is True:
+        attrs = attrs_fn()
+        return (True, True, attrs.get("detail") if attrs is not None else None)
+    return (True, is_on)
+
+
 @dataclass(frozen=True, kw_only=True)
 class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     """Declarative growbox binary sensor description."""
@@ -322,6 +338,7 @@ class KrautControlBinarySensorDescription(BinarySensorEntityDescription):
     coord_is_on_fn: Callable[[KrautControlCoordinator], bool | None] | None = None
     capability_fn: Callable[[KrautControlCoordinator], bool] = _always_supported
     extra_attrs_fn: Callable[[KrautControlCoordinator], Mapping[str, object] | None] | None = None
+    suppress_off_attr_writes: bool = False
 
     def __post_init__(self) -> None:
         """Require exactly one of ``is_on_fn`` or ``coord_is_on_fn``."""
@@ -343,6 +360,7 @@ class KrautControlSubentryBinarySensorDescription(BinarySensorEntityDescription)
     extra_attrs_fn: Callable[[KrautControlCoordinator, str], Mapping[str, object] | None] | None = (
         None
     )
+    suppress_off_attr_writes: bool = False
 
 
 # Entity keys are matched by unique_id suffix in automation.py, and capability gates
@@ -355,6 +373,7 @@ GROWBOX_BINARY_SENSOR_DESCRIPTIONS: Final[tuple[KrautControlBinarySensorDescript
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=_condensation_risk_is_on,
         extra_attrs_fn=_condensation_risk_attributes,
+        suppress_off_attr_writes=True,
     ),
     KrautControlBinarySensorDescription(
         key="dark_period_light_leak",
@@ -424,6 +443,7 @@ LUNG_ROOM_MOLD_RISK_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescrip
     subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
     is_on_fn=_lung_room_mold_is_on,
     extra_attrs_fn=_lung_room_mold_risk_attributes,
+    suppress_off_attr_writes=True,
 )
 
 CURING_BURP_DESCRIPTION: Final = KrautControlSubentryBinarySensorDescription(
@@ -526,6 +546,33 @@ class KrautControlBinarySensor(KrautControlEntity, BinarySensorEntity):
         """Bind a growbox binary sensor to its coordinator."""
         super().__init__(coordinator, description.key)
         self.entity_description = description
+        self._last_write_signature: object = _UNSET_SIGNATURE
+
+    def _write_signature(self) -> tuple[object, ...] | None:
+        """Return a low-churn write signature when configured, or ``None`` for default writes."""
+        if not self.entity_description.suppress_off_attr_writes:
+            return None
+        return _gated_binary_write_signature(
+            available=self.available,
+            is_on=self.is_on,
+            attrs_fn=lambda: self.extra_state_attributes,
+        )
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Record the latest write signature whenever Home Assistant writes entity state."""
+        super()._async_write_ha_state()
+        if (sig := self._write_signature()) is not None:
+            self._last_write_signature = sig
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Skip redundant state writes when only healthy unrecorded attributes drifted."""
+        # HA Recorder inserts a states row for every EVENT_STATE_CHANGED even when only
+        # _unrecorded_attributes changed; gating avoids redundant off rows on RH/spread drift.
+        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
+            return
+        super()._handle_coordinator_update()
 
     @property
     def available(self) -> bool:
@@ -582,6 +629,31 @@ class KrautControlSubentryBinarySensor(KrautControlEntity, BinarySensorEntity):
         self.entity_description = description
         self._subentry_id = subentry.subentry_id
         self._subentry_type = subentry.subentry_type
+        self._last_write_signature: object = _UNSET_SIGNATURE
+
+    def _write_signature(self) -> tuple[object, ...] | None:
+        """Return a low-churn write signature when configured, or ``None`` for default writes."""
+        if not self.entity_description.suppress_off_attr_writes:
+            return None
+        return _gated_binary_write_signature(
+            available=self.available,
+            is_on=self.is_on,
+            attrs_fn=lambda: self.extra_state_attributes,
+        )
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Record the latest write signature whenever Home Assistant writes entity state."""
+        super()._async_write_ha_state()
+        if (sig := self._write_signature()) is not None:
+            self._last_write_signature = sig
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Skip redundant state writes when only healthy unrecorded attributes drifted."""
+        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
+            return
+        super()._handle_coordinator_update()
 
     def _active_subentry(self) -> ConfigSubentry | None:
         """Return the backing subentry if it is still attached with the same type."""

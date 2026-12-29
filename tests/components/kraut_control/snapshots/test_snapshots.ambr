@@ -4686,7 +4686,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '8.775',
+    'state': '8.78',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.basement_room_air_vpd-entry]
@@ -4744,7 +4744,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '1.2906',
+    'state': '1.29',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.basement_room_dew_point-entry]
@@ -4802,7 +4802,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '9.571',
+    'state': '9.6',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.basement_room_humidity-entry]
@@ -5064,7 +5064,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '2.39',
+    'state': '2.4',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.cure_jar_1_humidity-entry]
@@ -5378,7 +5378,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '11.169',
+    'state': '11.17',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_canopy_humidity-entry]
@@ -5808,7 +5808,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '13.398',
+    'state': '13.4',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_leaf_dew_point_spread-entry]
@@ -5866,7 +5866,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '11.102',
+    'state': '11.1',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_leaf_vpd-entry]
@@ -5924,7 +5924,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '1.5344',
+    'state': '1.53',
   })
 # ---
 # name: test_platform_entity_snapshots[sensor][sensor.snapshot_growbox_lifetime_energy-entry]

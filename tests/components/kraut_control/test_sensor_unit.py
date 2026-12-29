@@ -470,8 +470,10 @@ def test_exports_and_description_contracts(hass: HomeAssistant) -> None:
     assert PARALLEL_UPDATES == 0
     for cls in (
         KrautControlSensor,
+        KrautControlLifetimeEnergySensor,
         KrautControlRunCostSensor,
         KrautControlProjectedRunCostSensor,
+        KrautControlSubentrySensor,
     ):
         assert MATCH_ALL in cls._unrecorded_attributes
 
@@ -1790,3 +1792,122 @@ def test_detached_subentry_safety_and_subentry_sensors(hass: HomeAssistant) -> N
     assert stab_ent.extra_state_attributes is not None
     temp_ent = KrautControlSensor(coord, _growbox_desc("canopy_temperature"))
     assert temp_ent.extra_state_attributes is None
+
+
+def test_write_signature_gating_on_stability_and_projected_cost(hass: HomeAssistant) -> None:
+    """Verify change-gated state writes skip no-op unrecorded-attribute drift and write on changes."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="e_gate",
+        title="Gate Tent",
+        data={CONF_GENETICS_TYPE: "photoperiod"},
+        options={CONF_ELECTRICITY_PRICE_PER_KWH: 0.35},
+    )
+    entry.add_to_hass(hass)
+    hass.config.currency = "EUR"
+
+    # 1) stability_score: cold boot (None data), unavailable, flat value + drifting run_avg, change.
+    fake = _FakeCoordinator(hass, entry, data=None)
+    coord = _as_coord(fake)
+    stab = KrautControlSensor(coord, _growbox_desc("stability_score"))
+    stab.hass = hass
+    stab.entity_id = "sensor.gate_tent_stability_score"
+    assert sensor_mod._stability_write_signature(coord, None) == (None, None)
+    assert stab._write_signature() == (True, (None, None))
+    fake.last_update_success = False
+    assert stab._write_signature() == (False,)
+    fake.last_update_success = True
+
+    fake.data = _make_data(
+        counters=PersistentCounters(
+            stability_score_ema=91.4,
+            run_stability_sum_hours=900.0,
+            run_stability_hours=10.0,
+        )
+    )
+    with patch.object(Entity, "_async_write_ha_state", MagicMock()) as base_write:
+        stab._async_write_ha_state()
+        assert base_write.call_count == 1
+        # Only run_average_score drifts -> suppressed.
+        fake.data = _make_data(
+            counters=PersistentCounters(
+                stability_score_ema=91.4,
+                run_stability_sum_hours=902.5,
+                run_stability_hours=10.1,
+            )
+        )
+        stab._handle_coordinator_update()
+        assert base_write.call_count == 1
+        # EMA changes by 0.1 -> writes state.
+        fake.data = _make_data(
+            counters=PersistentCounters(
+                stability_score_ema=91.3,
+                run_stability_sum_hours=902.5,
+                run_stability_hours=10.1,
+            )
+        )
+        stab._handle_coordinator_update()
+        assert base_write.call_count == 2
+
+    # Un-gated sensor always writes on coordinator updates without tracking a signature.
+    temp = KrautControlSensor(coord, _growbox_desc("canopy_temperature"))
+    temp.hass = hass
+    temp.entity_id = "sensor.gate_tent_canopy_temperature"
+    assert temp._write_signature() is None
+    with patch.object(Entity, "_async_write_ha_state", MagicMock()) as temp_write:
+        temp._async_write_ha_state()
+        temp._handle_coordinator_update()
+        assert temp_write.call_count == 2
+
+    # 2) KrautControlProjectedRunCostSensor: cold boot, unavailable, warmup drift, completed change.
+    proj_fake = _FakeCoordinator(hass, entry, data=None)
+    proj = KrautControlProjectedRunCostSensor(_as_coord(proj_fake))
+    proj.hass = hass
+    proj.entity_id = "sensor.gate_tent_projected_run_electricity_cost"
+    assert proj._write_signature() == (True, "EUR", None)
+    proj_fake.last_update_success = False
+    assert proj._write_signature() == (False,)
+    proj_fake.last_update_success = True
+
+    proj_fake.data = _make_data(
+        counters=PersistentCounters(
+            run_started_at=_BASE_NOW - timedelta(hours=6),
+            phase_started_at=_BASE_NOW - timedelta(hours=6),
+            energy=EnergyCounters(
+                energy_kwh_current_run=1.0,
+                role_energy_kwh=(("grow_light", 1.0),),
+            ),
+        )
+    )
+    with patch.object(Entity, "_async_write_ha_state", MagicMock()) as proj_write:
+        proj._async_write_ha_state()
+        assert proj_write.call_count == 1
+        # Tick elapsed_hours + role_energy_kwh during warmup -> suppressed.
+        proj_fake.data = _make_data(
+            now_utc=_BASE_NOW + timedelta(minutes=30),
+            counters=PersistentCounters(
+                run_started_at=_BASE_NOW - timedelta(hours=6),
+                phase_started_at=_BASE_NOW - timedelta(hours=6),
+                energy=EnergyCounters(
+                    energy_kwh_current_run=1.05,
+                    role_energy_kwh=(("grow_light", 1.05),),
+                ),
+            ),
+        )
+        proj._handle_coordinator_update()
+        assert proj_write.call_count == 1
+        # Warmup completes -> writes state immediately.
+        proj_fake.data = _make_data(
+            counters=PersistentCounters(
+                run_started_at=_BASE_NOW - timedelta(hours=48),
+                phase_started_at=_BASE_NOW - timedelta(hours=48),
+                energy=EnergyCounters(
+                    energy_kwh_current_run=12.0,
+                    phase_energy_kwh=12.0,
+                    phase_energy_hours=48.0,
+                    role_energy_kwh=(("grow_light", 12.0),),
+                ),
+            )
+        )
+        proj._handle_coordinator_update()
+        assert proj_write.call_count == 2

@@ -185,6 +185,147 @@ heat-gain protection · P3)"*, or *"Manual override detected on Exhaust fan
   Assistant's global Logbook attributes hardware state changes to
   *KrautControl* without cluttering device Activity cards.
 
+## Recorder & Database Footprint
+
+Although `KrautControlCoordinator` evaluates every `30 s` (`2,880` ticks/day),
+Home Assistant's Recorder only writes a `states` row when an entity's state or
+attributes actually change.
+
+### Built-In Recorder Optimizations
+
+KrautControl minimizes SQLite/PostgreSQL growth out of the box (see
+[ADR-4](./dev/ADRS.md) and [ADR-7](./dev/ADRS.md)):
+
+- **ENUM states & TIMESTAMP countdowns:** Controller, Lung-Room, and irrigation
+  statuses use discrete `SensorDeviceClass.ENUM` values rather than free-text
+  strings, and pause/hold/photoperiod timers expose UTC
+  `SensorDeviceClass.TIMESTAMP` deadlines so countdowns never emit per-minute
+  database writes.
+- **Attribute exclusions (`_unrecorded_attributes = frozenset({MATCH_ALL})`):**
+  Every `sensor`, `binary_sensor`, and `switch` platform excludes rich live
+  diagnostic attributes (fault lists, action hints, limited-actuator payloads,
+  forecast breakdowns, ENUM option lists, and schedule metadata) from the
+  `state_attributes` table while keeping them live in Home Assistant UI cards
+  and automations.
+- **Display-precision quantization:** Continuous climate, psychrometric,
+  run-energy, DLI, soil-moisture, and reservoir sensors round their
+  `native_value` to match `suggested_display_precision` (`0.1 °C`, `0.1% RH`,
+  `0.01 kPa`, `0.01 kWh`, `0.01 mol/m²/d`), preventing sub-display sensor jitter
+  and sub-`10 Wh` ticks from writing thousands of redundant rows per day.
+  `lifetime_energy` intentionally retains `0.0001 kWh` (`0.1 Wh`) precision so
+  `RestoreSensor` preserves `< 6 W` idle loads across Home Assistant restarts.
+- **Change-gated diagnostic updates:** `stability_score`,
+  `projected_run_electricity_cost`, `condensation_risk`, and
+  `lung_room_mold_risk` suppress state writes when only volatile unrecorded
+  attributes (such as ticking warmup hours, per-role kWh breakdowns, drifting
+  run-average scores, or healthy RH fluctuations while `off`) change.
+- **Clean Long-Term Statistics (`state_class`):** Continuous readings use
+  `measurement`, resetting per-run totals (`run_energy`,
+  `run_electricity_cost`) use `total` with `last_reset`, monotonic counters
+  (`daily_light_integral`, `lifetime_energy`, `carbon_filter_wear_hours`,
+  `irrigation_daily_runtime`) use `total_increasing`, and ENUM/TIMESTAMP/cost
+  forecast sensors omit `state_class` so hourly statistics compact cleanly while
+  raw states purge after `10` days.
+- **Activity Log debouncing:** Continuous actuator adjustments are debounced in
+  `activity_log.py` (`>= 10%` level delta or reason change), keeping `events`
+  table growth low.
+
+### Measured Reference Baseline
+
+Entity counts scale with configured hardware (progressive disclosure never
+creates entities for unconfigured capabilities):
+
+| Scope | Enabled by default | Disabled by default | Total |
+| --- | ---: | ---: | ---: |
+| Minimal growbox (temperature + humidity probes only) | 31 | 4 | 35 |
+| Full-capability growbox (light, variable fans, door, CO₂, PPFD, power) | 50 | 6 | 56 |
+| Coupled Lung Room (sensors + room ventilation) | 15 | 0 | 15 |
+| Irrigation Zone (soil moisture + EC/pH/water temperature) | 10 | 0 | 10 |
+| Curing Container (humidity + temperature) | 3 | 0 | 3 |
+| **Full reference installation (all 4 devices combined)** | **78** | **6** | **84** |
+
+In **steady state** (unchanged physical readings), the default entity set writes
+**0 Recorder `states` rows per day**. On a realistic active flowering day
+(`12/12` photoperiod, `240 W` lights-on / `25 W` lights-off, `700 µmol/m²/s`
+PPFD, diurnal temperature/RH/CO₂ curves, two irrigation pulses, and gentle
+curing-jar drift):
+
+| Entity group | Estimated `states` rows / day | Share |
+| --- | ---: | ---: |
+| Lifetime energy (`lifetime_energy`, `0.0001 kWh` `RestoreSensor` precision when power telemetry is active) | ~2,880 | ~46% |
+| Daily Light Integral (`daily_light_integral`, when PPFD or nominal PPFD is configured) | ~1,440 | ~23% |
+| Run energy & run electricity cost (`0.01 kWh` / `0.01` currency steps) | ~430 | ~7% |
+| Climate stability score (`stability_score`) | ~395 | ~6% |
+| Growbox climate (`canopy_temperature`, `canopy_humidity`, `leaf_vpd`, `dew_point`, `dew_point_spread`, `canopy_co2`) | ~335 | ~5% |
+| Lung Room climate (`lung_room_*`) | ~300 | ~5% |
+| Projected run electricity cost (`projected_run_electricity_cost`; `0` during 24 h warmup) | ~265 | ~4% |
+| Curing container & irrigation telemetry (`curing_jar_*`, `soil_moisture`, `irrigation_daily_runtime`) | ~200 | ~3% |
+| Status ENUMs, timestamps, day counters & quiet-hours schedule | ~10 | < 1% |
+| Diagnostic binary alerts (`condensation_risk`, `lung_room_mold_risk`, `device_fault`, etc., healthy day) | 0 | 0% |
+| **Total (active day, full reference setup)** | **~6,255** | **100%** |
+
+At Home Assistant's typical SQLite overhead (`~120–180 bytes` per `states` row
+including indexes and deduplicated `state_attributes`), this corresponds to
+roughly **0.75–1.1 MB/day** (**~7.5–11 MB** over Home Assistant's default
+10-day purge window) — or **~4,815 rows/day** (**~0.6–0.85 MB/day**) without a
+PPFD/DLI source, and **~1,240 rows/day** (**~0.15–0.22 MB/day**) without power
+or PPFD telemetry. Enabling the optional disabled-by-default **Absolute
+humidity** (`absolute_humidity`) or **Carbon filter weighted wear**
+(`carbon_filter_wear_hours`, quantized to `0.1 h`) sensors adds up to
+`~60–240` rows/day each.
+
+### Recommended `recorder:` Exclusions (SD Cards & Small SSDs)
+
+Most installations do not need custom Recorder filters. If you run Home
+Assistant on an SD card or want the smallest possible database, you can exclude
+low-value diagnostic entities in `configuration.yaml` (adjust entity globs if
+you renamed devices or use a non-English Home Assistant locale).
+
+**Keep recorded** — these sensors power the dashboard **Climate** history
+charts, the Home Assistant Energy Dashboard, and **Grow Report** Long-Term
+Statistics (`TENT_STAT_KEYS` / `LUNG_STAT_KEYS`):
+
+- Growbox: `canopy_temperature`, `canopy_humidity`, `leaf_vpd`, `dew_point`,
+  `dew_point_spread`, `stability_score`, `daily_light_integral`, `run_energy`,
+  `lifetime_energy`
+- Lung Room: `lung_room_temperature`, `lung_room_humidity`, `lung_room_vpd`
+- Irrigation: `soil_moisture`
+
+**Safe to exclude (zero impact on Grow Reports, Energy Dashboard, or live
+cards):**
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      # Countdown timestamps, day counters & fluctuating cost forecast
+      - sensor.*_maintenance_pause_ends
+      - sensor.*_manual_hold_ends
+      - sensor.*_next_light_transition
+      - sensor.*_phase_day
+      - sensor.*_run_day
+      - sensor.*_projected_run_electricity_cost
+      # Optional disabled-by-default sensors (if you enabled them)
+      - sensor.*_absolute_humidity
+      - sensor.*_carbon_filter_weighted_wear
+      # Secondary Lung-Room psychrometric chips (live values still render via WebSocket)
+      - sensor.*_tent_to_room_moisture_delta
+      # Advisory diagnostic flags (live alerts and automations still work normally)
+      - binary_sensor.*_action_hint_active
+      - binary_sensor.*_actuator_at_capacity
+      - binary_sensor.*_planned_phase_end_reached
+      - binary_sensor.*_advisory_harvest_slot_open
+```
+
+If you do not inspect historical DLI graphs or the Home Assistant Energy
+Dashboard and want the largest further write reduction on an SD card, you can
+also add `sensor.*_daily_light_integral_dli` (`~1,440` rows/day) and/or
+`sensor.*_lifetime_energy` (`~2,880` rows/day while power is drawn) to
+`entity_globs`. Live DLI badges, `run_energy` (`0.01 kWh`), and Grow Report
+energy totals stored in KrautControl's runtime `Store` continue working
+unaffected (note that excluding `lifetime_energy` removes it from the Home
+Assistant Energy Dashboard).
+
 ## Downloading Redacted Diagnostics & System Health
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
