@@ -41,6 +41,7 @@ Original idea numbers are preserved so references from
 | **37** | Light-Schedule Flexibility (Gradual Night Shift & Phase-Duration Plan) | `M` | `v0.14.0` |
 | **38** | Circulation Fan: Wind-Effect Variation & Stratification-Aware Control | `S`–`M` | `v0.14.0` |
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `v0.14.0` |
+| **47** | Release Checklist & Runbook for Maintainers and Agents (`docs/dev/RELEASING.md`) | `S` | `Unreleased` (PR `#128`) |
 | **63** | "Report a Problem" Button with a Redacted Prefilled GitHub Issue | `S` | `Unreleased` (PR `#119`) |
 
 ---
@@ -548,7 +549,7 @@ Original idea numbers are preserved so references from
   `entry.data["device_bindings"]` (`CONFIG_ENTRY_MINOR_VERSION = 9`, `ADR-12`)
   while preserving the concise 3-step `ConfigFlow` UI (Invariant #1).
 
-### 63. "Report a Problem" Button with a Prefilled GitHub Issue
+### 63. "Report a Problem" Button with a Redacted Prefilled GitHub Issue
 
 - **Status:** `Implemented` (`Unreleased`, PR `#119`)
 - **Effort:** `S`
@@ -559,3 +560,14 @@ Original idea numbers are preserved so references from
   `kraut_control/issue_report` WebSocket command (`IssueReportPayload`) and a
   **Report issue** (`Problem melden`) action button in the Settings Hub header
   opening the validated GitHub issue URL with `noopener,noreferrer`.
+
+### 47. Release Checklist & Runbook for Maintainers and Agents
+
+- **Status:** `Implemented` (`Unreleased`, PR `#128`)
+- **Effort:** `S`
+- **Summary:** Added [RELEASING.md](../RELEASING.md) documenting the complete
+  maintainer and agent release flow (SemVer/manifest policy, `make sync`,
+  `make check-full`, `make screenshots`, annual Field Guide source/DOI review,
+  live HA deploy smoke check, local offline `python3 -m tools.release_helpers dry-run`,
+  release PR & `main` CI verification, `vX.Y.Z` tagging, post-release checks,
+  and rollback), paired with pure-stdlib `tools/release_helpers.py` (`TD-42`).

@@ -6,7 +6,7 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`, `#63`) live in
+- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`, `#47`, `#63`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -37,7 +37,6 @@ and post-`v1.0` subsystems.
 | --- | --- | --- | --- | --- | --- | --- |
 | **P1** | **#7** | Release | Home Assistant Marketplace Default Repository submission | `S` | `Low` | Biggest reach lever for `v1.0` (after live burn-in) |
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) + optional per-binding `energy_sensor` (`kWh`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
-| **P2** | **#47** | Release / DX | Release checklist for maintainers and agents (idea only, not yet written) | `S` | `Low` | Related: `TD-41` (screenshots), `TD-42` (release scripts), `#7` (Marketplace submission) |
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
 | **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
@@ -61,7 +60,7 @@ and post-`v1.0` subsystems.
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
 | **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
-| **P3** | **#62** | Frontend / Cross-repo | Shared design tokens and primitives after the redesign (shared package or synced copies with a parity check) | `L` | `Medium` | decide in joint `#53` phases 0–3; meltem-ha `#26` |
+| **P3** | **#62** | Frontend / Cross-repo | Shared design tokens & headless controllers after `#53` (3-tier repo-local boundary + drift check, `ADR-19`; no shared npm custom-element package) | `M` | `Low` | decided in `ADR-19`; executes with `#53`; meltem-ha `#26` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
@@ -393,52 +392,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Raise the minimum Home Assistant version to `2027.1`
   right after release, or keep supporting `2026.12` until the first
   `2027.1.x` patch?
-
-### 47. Release Checklist for Maintainers and Agents
-
-- **Priority:** `P2` · **Effort:** `S` · **Risk:** `Low`
-- **User idea (2026-12-26, both repositories):** a release checklist that the
-  maintainer and agents can follow when a new release is cut: build
-  everything, screenshots, update README / CHANGELOG / other docs, bump the
-  version, create the GitHub release, copy the changelog into the release,
-  and so on. To be recorded as an idea only; the checklist is not written yet.
-- **Current state:** The release process is spread over several places and
-  partly implicit:
-  - `AGENTS.md` ("Git, PR & Release Workflow"): the version lives only in
-    `custom_components/kraut_control/manifest.json`; bump it together with
-    `CHANGELOG.md` (including the compare links at the bottom) via a
-    `chore(release): …` PR; after merge and a green `CI` run on `main`, tag
-    and push `vX.Y.Z`; a separate bullet asks for `make screenshots` before a
-    release (especially after UI, dashboard, or Field Guide changes).
-  - `CONTRIBUTING.md`: "Releases are handled by the maintainer."
-  - `.github/pull_request_template.md`: only the `## [Unreleased]` changelog
-    entry.
-  - `release.yml` (tag push or `workflow_dispatch`) already automates: tag vs.
-    `manifest.json` check, verification that the commit's `main` CI run
-    passed, tag-points-to-commit check, release ZIP build, release notes
-    extracted from `CHANGELOG.md`, and creation or update of the GitHub
-    release.
-  - Not written down anywhere as one sequence: pre-release verification
-    (`make check-full`, browser tests, frontend bundle in sync), which docs to
-    re-check (README, `docs/*.md`, Field Guide strings, `SETUP.md`
-    screenshots, `hacs.json` minimum HA version), version-number policy
-    (SemVer, when to bump minor vs. patch), post-release verification
-    (release assets, `make deploy-official` install test, HACS/Marketplace
-    view), and rollback.
-- **Assessment (score `A-`):** Cheap, high leverage; the next release is the
-  moment it will be missed. It reduces the chance of a forgotten step (stale
-  screenshots, missing compare links, outdated docs) and gives agents an
-  explicit, followable procedure instead of piecing it together from
-  `AGENTS.md`, the workflow, and memory. Because `release.yml` already
-  automates part of it, the checklist should separate steps a human or agent
-  does from steps CI does, so the two cannot disagree.
-- **Open questions:** Where should it live (a `docs/dev/RELEASING.md`, a
-  section in `AGENTS.md`, the PR template for `chore(release)` PRs, or an
-  agent skill/workflow)? One shared structure for both repositories, or
-  repo-specific? How much should be tied to the checks that already exist
-  (`make check-full`, `make screenshots`, `tools/check_changed.py`)? How do
-  `TD-42` (scripts and a release dry run) and `TD-41` (mobile and tablet
-  screenshots) change the steps?
 
 ### 48. Genetics Type (and Similar Setup Values) Editable in the Settings Hub
 
@@ -976,24 +929,21 @@ and post-`v1.0` subsystems.
 
 ### 62. Shared Design Tokens and Primitives After the Redesign
 
-- **Priority:** `P3` · **Effort:** `L` · **Risk:** `Medium` · **Status:** open (cross-repo proposal 2026-12-28; counterpart: meltem-ha `#26`)
-- **Idea:**
-  - After (or during) the joint `#53` / meltem-ha `#15` redesign, keep design
-    tokens (colors, spacing, radii, typography, motion) and common
-    primitives (chips, segmented buttons, sliders, chart frame, tooltips,
-    section headers) in one place instead of building and maintaining them
-    twice.
-  - Options: (a) a small shared npm package consumed by both bundles, (b)
-    synchronized copies with a CI parity check (similar to the existing
-    `css_parity` tests), (c) shared tokens only, primitives per repo.
-- **Assessment (score `B`):**
-  - Pros: the redesign is done once; both integrations stay visually
-    consistent; primitive fixes land in both.
-  - Cons / risks: coupling of release cycles; versioning and publishing
-    overhead for a package; repo-specific components (Field Guide, journal,
-    camera) must not leak into the shared layer.
-- **Next step:** decide the option in the joint redesign phases 0–3; start
-  with tokens (low risk), then primitives.
+- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` · **Status:** architecture decided (`ADR-19`; cross-repo counterpart: meltem-ha `#26`)
+- **Adopted decision ([ADR-19](./ADRS.md)):**
+  - **No shared npm custom-element package:** Home Assistant shares one global
+    `window.customElements` registry across all integrations, so unprefixed
+    shared packages suffer version skew and break static local `css_parity`
+    parsing.
+  - **Three-tier repo-local boundary:** (1) strictly integration-prefixed custom
+    elements & CSS tokens (`<kc-*>`/`--kc-*` vs. `<mv-*>`/`--mv-*`); (2) pure
+    headless Lit controllers & helpers (`confirm_action.ts`, `card_width.ts`,
+    `animation_visibility.ts`, `interval.ts`, `escape.ts`, `registry.ts`)
+    maintained **byte-identical** across both repos; (3) delimited core
+    Material 3 `tokens.ts` block + Top-Layer Popover `<*-tooltip>` checked via
+    prefix-normalized (`kc` ↔ `mv`) parity once `#53` ships.
+- **Next step:** execute tier 2 & tier 3 alignment during `#53` implementation
+  (Wave K3 `WP-K10`–`WP-K12`) and enforce parity with `check_cross_repo_drift.py`.
 
 ### 64. "What's New" Hint After Updates
 
@@ -1006,8 +956,8 @@ and post-`v1.0` subsystems.
   - Pros: new features are actually noticed, especially with silent HACS
     updates; can link to the matching Field Guide chapter.
   - Cons / risks: must not nag (one hint per version, easy to dismiss,
-    option to disable); highlights need curating per release (part of the
-    release checklist `#47`) and translation.
+    option to disable); highlights need curating per release (see
+    [RELEASING.md](./RELEASING.md)) and translation.
 - **Open questions:** Per-user or per-installation? Source of highlights: a
   short section in `CHANGELOG.md` or a separate file?
 
