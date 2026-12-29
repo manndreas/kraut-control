@@ -39,6 +39,9 @@ addopts = "-p tests.components.kraut_control._windows_shims -p no:respx"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
+strict_config = true
+strict_markers = true
+strict_xfail = true
 filterwarnings = [
     "ignore:Inheritance class HomeAssistantApplication from web\\.Application is discouraged:DeprecationWarning:homeassistant\\.components\\.http\\.server",
     "ignore:'asyncio\\.iscoroutinefunction' is deprecated:DeprecationWarning:backoff\\..*",
@@ -47,10 +50,34 @@ filterwarnings = [
 [tool.ruff]
 target-version = "py314"
 line-length = 100
-extend-exclude = ["tools/demo_config"]
+# Exclude only HA runtime dirs created by capture_screenshots.py so tracked fixtures stay linted.
+extend-exclude = [
+    "tools/demo_config/custom_components",
+    "tools/demo_config/deps",
+]
 
 [tool.ruff.lint]
-select = ["ASYNC", "B", "BLE", "C901", "E4", "E7", "E9", "F", "I", "RUF100", "UP"]
+select = [
+    "ASYNC",
+    "B",
+    "BLE",
+    "C901",
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "G",
+    "I",
+    "LOG",
+    "PGH",
+    "PLE",
+    "RUF006",
+    "RUF100",
+    "SLOT",
+    "T10",
+    "UP",
+    "W",
+]
 ignore = ["B009", "B010"]
 
 [tool.ruff.lint.mccabe]
@@ -59,13 +86,24 @@ max-complexity = 15
 [tool.mypy]
 python_version = "3.14"
 files = ["custom_components/kraut_control", "tests", "tools"]
-exclude = ["^tools/demo_config/"]
+# Keep "$" in the negative lookahead so mypy enters tools/demo_config/ to check fixtures/ while pruning runtime dirs.
+exclude = ["^tools/demo_config/(?!$|fixtures/)"]
 explicit_package_bases = true
 namespace_packages = true
 strict = true
+enable_error_code = [
+    "deprecated",
+    "exhaustive-match",
+    "ignore-without-code",
+    "redundant-self",
+    "truthy-bool",
+    "truthy-iterable",
+    "unimported-reveal",
+]
 
 [[tool.mypy.overrides]]
-module = ["playwright.*", "PIL.*", "pytest_homeassistant.*", "time_machine.*"]
+# pytest_homeassistant has no py.typed; playwright and time_machine live in the optional screenshots group.
+module = ["playwright.*", "pytest_homeassistant.*", "time_machine.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

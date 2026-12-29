@@ -1,8 +1,12 @@
 {
   "name": "kraut-control-frontend",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "TypeScript + Lit Lovelace strategies and custom cards for KrautControl",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "format": "biome check --write",
     "format:check": "biome check",
@@ -15,7 +19,8 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:browser": "vitest run --config vitest.browser.config.ts",
-    "svg:gen": "node tools/generate_guide_svgs.mjs"
+    "svg:gen": "node tools/generate_guide_svgs.mjs",
+    "svg:check": "node tools/generate_guide_svgs.mjs --check"
   },
   "dependencies": {
     "lit": "^3.3.3"

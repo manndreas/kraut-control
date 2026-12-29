@@ -15,16 +15,33 @@ concurrency:
   group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-permissions:
-  actions: read
-  contents: read
-  security-events: write
+permissions: {}
 
 jobs:
   analyze:
-    name: Analyze Python
+    name: Analyze (${{ matrix.language }})
+    # Code Scanning SARIF upload requires GitHub Advanced Security on private forks.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            config: ""
+          - language: javascript-typescript
+            # Exclude compiled esbuild chunks so CodeQL scans frontend/src/ instead of bundled output.
+            config: |
+              paths-ignore:
+                - custom_components/kraut_control/frontend/bundle
+          - language: actions
+            config: ""
 
     steps:
       - name: Check out repository
@@ -36,8 +53,11 @@ jobs:
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           build-mode: none
-          languages: python
+          languages: ${{ matrix.language }}
           queries: security-extended
+          config: ${{ matrix.config }}
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
