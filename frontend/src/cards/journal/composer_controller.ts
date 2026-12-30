@@ -416,6 +416,22 @@ export class JournalComposerController implements ReactiveController {
     this._deleteConfirm.reconcile((entryId) =>
       timeline.some((item) => _trimStr(item.entry_id) === entryId),
     );
+    if (this.runDraft?.sourceMotherMode === "linked") {
+      const linkedId = _trimStr(this.runDraft.sourceMotherEntryId);
+      const mothers = this._options.getPayload()?.available_mothers ?? [];
+      const stillPresent =
+        Boolean(linkedId) && mothers.some((m) => _trimStr(m.entry_id) === linkedId);
+      if (!stillPresent) {
+        const fallbackLabel = _trimStr(this.runDraft.sourceMotherLabel);
+        this.runDraft = {
+          ...this.runDraft,
+          sourceMotherMode: fallbackLabel ? "custom" : "none",
+          sourceMotherEntryId: "",
+          sourceMotherRunId: "",
+        };
+        changed = true;
+      }
+    }
     if (changed) this._host.requestUpdate();
   }
 
@@ -591,6 +607,19 @@ export class JournalComposerController implements ReactiveController {
     try {
       if (this.editRunOpen) {
         this.composerOpen = false;
+        const initialRunType = run.run_type === "mother" ? "mother" : "standard";
+        const mothers = this._options.getPayload()?.available_mothers ?? [];
+        const existingEntryId = _trimStr(run.source_mother_entry_id);
+        const existingRunId = _trimStr(run.source_mother_run_id);
+        const existingLabel = _trimStr(run.source_mother_label);
+        const matchedMother = existingEntryId
+          ? mothers.find((m) => _trimStr(m.entry_id) === existingEntryId)
+          : undefined;
+        const sourceMotherMode = matchedMother
+          ? "linked"
+          : existingLabel || existingEntryId
+            ? "custom"
+            : "none";
         this.runDraft = {
           runName: run.run_name || "",
           cultivar: run.cultivar || "",
@@ -601,6 +630,13 @@ export class JournalComposerController implements ReactiveController {
           dryYieldGrams: _formatOptionalNumberInput(run.dry_yield_grams),
           expectedHarvestDay: _formatOptionalNumberInput(run.expected_harvest_day),
           harvestSlotPreference: _normalizeHarvestSlotPreference(run.harvest_slot_preference),
+          runType: initialRunType,
+          initialRunType,
+          sourceMotherMode,
+          sourceMotherEntryId: matchedMother ? matchedMother.entry_id : "",
+          sourceMotherRunId: matchedMother ? matchedMother.run_id : "",
+          sourceMotherLabel: matchedMother ? matchedMother.label : existingLabel || existingEntryId,
+          hadSourceMother: Boolean(existingEntryId || existingRunId || existingLabel),
         };
         this._options.onPanelOpen();
         focusAfterUpdate(
@@ -958,7 +994,9 @@ export class JournalComposerController implements ReactiveController {
     const trimmedContent = _trimStr(draft.content);
     // Preserve entered trichome values even when the user collapses the section before saving.
     const tri = _parseDraftTrichomes(draft, true);
-    const cuttings = parseOptionalCuttingsCount(draft.cuttingsCount);
+    const cuttings = hasCuttingsTag(finalTags)
+      ? parseOptionalCuttingsCount(draft.cuttingsCount)
+      : { provided: false, valid: true, value: null };
     const hasContent = entryDraftHasContent({
       title: trimmedTitle,
       content: trimmedContent,

@@ -464,7 +464,7 @@ function resolveUiLabels(ui: Partial<FieldGuideUiStrings>, lang: string): Target
     flowerShort: uiText(ui.targets_flower_short, "Flower"),
     akfNote: uiText(
       ui.targets_akf_note,
-      "*Up to 65–72% (75% max) with a propagation dome or without an activated carbon filter.",
+      "*Up to 75–85% (88% max) in propagation or 65–72% (75% max) in seedling with a propagation dome or without an activated carbon filter.",
     ),
     actualPrefix: uiText(ui.live_actual_prefix, "Live"),
     targetPrefix: uiText(ui.live_target_prefix, "Target"),
@@ -518,17 +518,26 @@ function resolveTentPhases(
     if (hasAkfOverride) {
       const rawRh = normalizeBand(p.unclipped_rh_pct) ?? normalizeBand(p.target_rh_pct);
       const finiteHardMax = finiteNumberOrNull(p.hard_max_rh_pct);
+      const rawUnclippedHardMax = finiteNumberOrNull(p.unclipped_hard_max_rh_pct);
+      const unclippedHardMax =
+        rawUnclippedHardMax !== null && finiteHardMax !== null
+          ? Math.max(rawUnclippedHardMax, finiteHardMax)
+          : (rawUnclippedHardMax ?? finiteHardMax);
       if (rawRh) {
         const exceedsAkf =
-          rawRh[1] > AKF_MAX_RH_PCT || (finiteHardMax !== null && finiteHardMax > AKF_MAX_RH_PCT);
+          rawRh[1] > AKF_MAX_RH_PCT ||
+          (unclippedHardMax !== null && unclippedHardMax > AKF_MAX_RH_PCT);
         const akfCapActive = akfCapEnabled && exceedsAkf;
+        const cappedBand = p.akf_rh_cap_active === true ? normalizeBand(p.target_rh_pct) : null;
         const targetRh: NumberBand = akfCapActive
-          ? [Math.min(rawRh[0], AKF_MAX_RH_PCT), Math.min(rawRh[1], AKF_MAX_RH_PCT)]
+          ? cappedBand && cappedBand[1] <= AKF_MAX_RH_PCT
+            ? cappedBand
+            : [Math.min(rawRh[0], AKF_MAX_RH_PCT), Math.min(rawRh[1], AKF_MAX_RH_PCT)]
           : rawRh;
         const hardMaxRh = akfCapActive
           ? AKF_MAX_RH_PCT
-          : finiteHardMax !== null
-            ? Math.max(finiteHardMax, rawRh[1])
+          : unclippedHardMax !== null
+            ? Math.max(unclippedHardMax, rawRh[1])
             : rawRh[1];
         next = {
           ...next,
@@ -536,12 +545,12 @@ function resolveTentPhases(
           akf_rh_cap_active: akfCapActive,
           hard_max_rh_pct: hardMaxRh,
         };
-      } else if (finiteHardMax !== null) {
-        const akfCapActive = akfCapEnabled && finiteHardMax > AKF_MAX_RH_PCT;
+      } else if (unclippedHardMax !== null) {
+        const akfCapActive = akfCapEnabled && unclippedHardMax > AKF_MAX_RH_PCT;
         next = {
           ...next,
           akf_rh_cap_active: akfCapActive,
-          hard_max_rh_pct: akfCapActive ? AKF_MAX_RH_PCT : finiteHardMax,
+          hard_max_rh_pct: akfCapActive ? AKF_MAX_RH_PCT : unclippedHardMax,
         };
       }
     }
@@ -727,7 +736,9 @@ function renderPhaseRow(args: {
   const tempEmpty = !dayTemp && !nightTemp;
   const hasAkfMark = Boolean(p.akf_rh_cap_active) && rhBand !== null;
   const rh = rhBand
-    ? `${fmtNum(rhBand[0], sep)}–${fmtNum(rhBand[1], sep)}${pct}${hasAkfMark ? "*" : ""}`
+    ? rhBand[0] === rhBand[1]
+      ? `${fmtNum(rhBand[0], sep)}${pct}${hasAkfMark ? "*" : ""}`
+      : `${fmtNum(rhBand[0], sep)}–${fmtNum(rhBand[1], sep)}${pct}${hasAkfMark ? "*" : ""}`
     : "—";
   const vpd = vpdBand ? `${fmtNum(vpdBand[0], sep, 2)}–${fmtNum(vpdBand[1], sep, 2)}` : "—";
   const dli = dliBand ? `${fmtNum(dliBand[0], sep)}–${fmtNum(dliBand[1], sep)}` : "—";

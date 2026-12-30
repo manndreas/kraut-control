@@ -2155,6 +2155,24 @@ async def _validate_mother_and_cuttings_ws_contracts(
         forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
     )
 
+    mother_growbox_overview = await _call_ws_command(
+        hass,
+        {
+            "id": 394,
+            "type": WS_TYPE_GROWBOX_OVERVIEW,
+            "growbox": "Mother Contract Tent",
+            "language": "en",
+        },
+    )
+    assert mother_growbox_overview["run_type"] == "mother"
+    assert_matches_typeddict(
+        mother_growbox_overview,
+        GrowboxOverviewPayload,
+        label="mother.growbox_overview",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(

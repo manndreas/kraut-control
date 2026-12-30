@@ -23,6 +23,7 @@ export interface FallbackPhaseReference extends Readonly<PhaseReference> {
   readonly autoflower_h: number;
   readonly unclipped_rh_pct: NumberBand;
   readonly akf_rh_cap_active: boolean;
+  readonly unclipped_hard_max_rh_pct: number;
   readonly ppfd_auto: NumberBand | null;
 }
 
@@ -60,6 +61,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [75, 85],
     akf_rh_cap_active: true,
     hard_max_rh_pct: 68,
+    unclipped_hard_max_rh_pct: 88,
     leaf_vpd_kpa: [0.3, 0.6],
     dli_mol_m2_d: [6, 12],
     ppfd_18h: [93, 185],
@@ -82,6 +84,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [65, 72],
     akf_rh_cap_active: true,
     hard_max_rh_pct: 68,
+    unclipped_hard_max_rh_pct: 75,
     leaf_vpd_kpa: [0.4, 0.8],
     dli_mol_m2_d: [12, 18],
     ppfd_18h: [185, 278],
@@ -104,6 +107,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [60, 65],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 68,
+    unclipped_hard_max_rh_pct: 68,
     leaf_vpd_kpa: [0.8, 1.0],
     dli_mol_m2_d: [20, 30],
     ppfd_18h: [309, 463],
@@ -126,6 +130,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [55, 60],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 65,
+    unclipped_hard_max_rh_pct: 65,
     leaf_vpd_kpa: [0.9, 1.2],
     dli_mol_m2_d: [30, 40],
     ppfd_18h: [463, 617],
@@ -148,6 +153,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [52, 58],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 62,
+    unclipped_hard_max_rh_pct: 62,
     leaf_vpd_kpa: [1.0, 1.3],
     dli_mol_m2_d: [35, 45],
     ppfd_18h: [540, 694],
@@ -170,6 +176,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [48, 52],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 58,
+    unclipped_hard_max_rh_pct: 58,
     leaf_vpd_kpa: [1.2, 1.4],
     dli_mol_m2_d: [40, 50],
     ppfd_18h: [617, 772],
@@ -192,6 +199,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [42, 48],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 52,
+    unclipped_hard_max_rh_pct: 52,
     leaf_vpd_kpa: [1.3, 1.6],
     dli_mol_m2_d: [35, 45],
     ppfd_18h: [540, 694],
@@ -214,6 +222,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [55, 60],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 62,
+    unclipped_hard_max_rh_pct: 62,
     leaf_vpd_kpa: [0.75, 1.05],
     dli_mol_m2_d: null,
     ppfd_18h: null,
@@ -236,6 +245,7 @@ export const FALLBACK_PHASES: readonly FallbackPhaseReference[] = [
     unclipped_rh_pct: [58, 62],
     akf_rh_cap_active: false,
     hard_max_rh_pct: 64,
+    unclipped_hard_max_rh_pct: 64,
     leaf_vpd_kpa: null,
     dli_mol_m2_d: null,
     ppfd_18h: null,

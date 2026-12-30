@@ -70,6 +70,7 @@ def _make_runtime_data(
     *,
     is_unloading: bool = False,
     active_phase: GrowthPhase = GrowthPhase.EARLY_FLOWER,
+    run_type: str = "standard",
     irrigation_zones: tuple[ConfigSubentry, ...] = (),
     curing_containers: tuple[ConfigSubentry, ...] = (),
     lung_room_subentry: ConfigSubentry | None = None,
@@ -78,7 +79,10 @@ def _make_runtime_data(
     """Build a ``KrautControlRuntimeData`` backed by a minimal coordinator stub."""
     fake_coord = SimpleNamespace(
         is_unloading=is_unloading,
-        stored_state=SimpleNamespace(active_phase=active_phase),
+        stored_state=SimpleNamespace(
+            active_phase=active_phase,
+            current_run_metadata=SimpleNamespace(run_type=run_type),
+        ),
         irrigation_zone_subentries=irrigation_zones,
         curing_container_subentries=curing_containers,
         lung_room_subentry=lung_room_subentry,
@@ -798,3 +802,34 @@ def test_activity_log_section_deduplicates_filters_disabled_and_resolves_room_ke
     assert "column_span" not in sec_explicit
     assert sec_explicit["cards"][0]["heading"] == _DE_LABELS["activity"]
     assert sec_explicit["cards"][1]["entities"] == ["sensor.explicit_room_status"]
+
+
+def test_energy_section_uses_rolling_30d_tile_label_for_mother_runs(
+    hass: HomeAssistant,
+) -> None:
+    """Mother-plant runs label the projected cost tile 'Est. 30 d' / 'Ca. 30 T.'."""
+    entity_reg = er.async_get(hass)
+    mother_entry = _make_loaded_entry(
+        hass,
+        entry_id="01ENERGY_MOTHER00001",
+        runtime_data=_make_runtime_data(
+            active_phase=GrowthPhase.EARLY_VEG,
+            run_type="mother",
+        ),
+    )
+    proj_e = _register_entity(
+        entity_reg,
+        config_entry=mother_entry,
+        domain="sensor",
+        key="projected_run_electricity_cost",
+    )
+
+    sec_en = _build_energy_section(entity_reg, mother_entry, labels=_EN_LABELS)
+    assert sec_en is not None
+    assert sec_en["cards"][1]["entity"] == proj_e.entity_id
+    assert sec_en["cards"][1]["name"] == _EN_LABELS["tile_projected_cost_rolling_30d"]
+    assert sec_en["cards"][1]["name"] == "Est. 30 d"
+
+    sec_de = _build_energy_section(entity_reg, mother_entry, labels=_DE_LABELS)
+    assert sec_de is not None
+    assert sec_de["cards"][1]["name"] == "Ca.\u00a030\u00a0T."

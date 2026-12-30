@@ -495,6 +495,7 @@ WIDGET_COMMAND_SPECS: Final[tuple[WidgetCommandSpec, ...]] = (
         extra_fields=(("run_id", None),),
         topics=_TICK_AND_JOURNAL_TOPICS,
         cache_timelapse=True,
+        pass_is_admin=True,
     ),
     WidgetCommandSpec(
         ws_type=WS_TYPE_NAV_SUMMARY,
@@ -603,6 +604,8 @@ async def _build_with_active_timelapses[T: Mapping[str, object]](
     kwargs: Mapping[str, object],
     *,
     timelapse_cache: _TimelapseCache | None = None,
+    pass_is_admin: bool = False,
+    connection: websocket_api.ActiveConnection | None = None,
 ) -> T:
     """Probe active timelapse files off the event loop and pass them to ``builder``."""
     active_tl_paths = await _resolve_existing_active_timelapses(
@@ -611,6 +614,13 @@ async def _build_with_active_timelapses[T: Mapping[str, object]](
         entity_id=opt_str(kwargs.get("entity_id")),
         timelapse_cache=timelapse_cache,
     )
+    if pass_is_admin and connection is not None:
+        return builder(
+            hass,
+            **kwargs,
+            active_timelapse_rel_paths=active_tl_paths,
+            is_admin=connection_is_admin(connection),
+        )
     return builder(hass, **kwargs, active_timelapse_rel_paths=active_tl_paths)
 
 
@@ -641,7 +651,13 @@ def _make_oneshot_handler(
             kwargs = _extract_widget_kwargs(spec, msg)
             connection.send_result(
                 msg["id"],
-                await _build_with_active_timelapses(hass, builder, kwargs),
+                await _build_with_active_timelapses(
+                    hass,
+                    builder,
+                    kwargs,
+                    pass_is_admin=spec.pass_is_admin,
+                    connection=connection,
+                ),
             )
 
         handler: websocket_api.WebSocketCommandHandler = _async_handler
@@ -697,7 +713,12 @@ def _make_subscribe_handler(
                 connection,
                 msg["id"],
                 async_build_payload=lambda: _build_with_active_timelapses(
-                    hass, builder, kwargs, timelapse_cache=tl_cache
+                    hass,
+                    builder,
+                    kwargs,
+                    timelapse_cache=tl_cache,
+                    pass_is_admin=spec.pass_is_admin,
+                    connection=connection,
                 ),
                 topics=spec.topics,
                 on_non_tick_signal=_mark_dirty,

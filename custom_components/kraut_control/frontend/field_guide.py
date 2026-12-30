@@ -253,6 +253,7 @@ def serialize_phase_reference(
                 "unclipped_rh_pct": [prof.target_rh_pct.low, prof.target_rh_pct.high],
                 "akf_rh_cap_active": eff_photo.akf_rh_cap_active,
                 "hard_max_rh_pct": eff_photo.effective_max_rh_pct,
+                "unclipped_hard_max_rh_pct": prof.hard_max_rh_pct,
                 "leaf_vpd_kpa": (
                     [prof.target_leaf_vpd_kpa.low, prof.target_leaf_vpd_kpa.high]
                     if prof.target_leaf_vpd_kpa is not None

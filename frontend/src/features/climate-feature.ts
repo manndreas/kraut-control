@@ -23,7 +23,7 @@ import { resolveGrowboxTileSnapshot, resolveTargetEntityId } from "./resolve.ts"
 import { TILE_FEATURE_STYLES } from "./styles.ts";
 
 const _PHASE_LABELS_EN: Readonly<Record<string, string>> = Object.freeze({
-  propagation: "Propagation / clones",
+  propagation: "Propagation / cloning",
   seedling: "Seedling",
   early_veg: "Early Veg",
   late_veg: "Late Veg",
@@ -35,7 +35,7 @@ const _PHASE_LABELS_EN: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const _PHASE_LABELS_DE: Readonly<Record<string, string>> = Object.freeze({
-  propagation: "Stecklinge / Bewurzelung",
+  propagation: "Anzucht / Stecklinge",
   seedling: "Sämling",
   early_veg: "Frühe Vegi",
   late_veg: "Späte Vegi",
@@ -148,7 +148,7 @@ export class KrautControlClimateFeature extends LitElement {
                   <span
                     class="kcf-phase-dot"
                     aria-hidden="true"
-                    style=${`background:${phaseAccentColor(snapshot.phase)}`}
+                    style=${`--kcf-phase-color:${phaseAccentColor(snapshot.phase)}`}
                   ></span>
                   <span class="kcf-pill-value">${phaseText}</span>
                 </span>

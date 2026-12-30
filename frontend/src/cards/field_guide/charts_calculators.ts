@@ -55,6 +55,7 @@ function _createFrozenMap<K extends string, V>(
 
 const _VPD_ZONE_FILLS = _createFrozenMap<VpdZoneKey, string>({
   low: "rgba(244, 67, 54, 0.34)",
+  propagation: "rgba(0, 188, 212, 0.32)",
   seedling: "rgba(33, 150, 243, 0.32)",
   veg: "rgba(76, 175, 80, 0.36)",
   flower: "rgba(0, 150, 136, 0.38)",
@@ -87,7 +88,8 @@ const _DLI_ZONES: readonly {
   readonly color: string;
   readonly label: string;
 }[] = Object.freeze([
-  Object.freeze({ from: 0, to: 12, color: "rgba(33, 150, 243, 0.28)", label: "<12" }),
+  Object.freeze({ from: 0, to: 6, color: "rgba(127, 127, 127, 0.24)", label: "<6" }),
+  Object.freeze({ from: 6, to: 12, color: "rgba(0, 188, 212, 0.34)", label: "6–12" }),
   Object.freeze({ from: 12, to: 18, color: "rgba(33, 150, 243, 0.45)", label: "12–18" }),
   Object.freeze({ from: 18, to: 40, color: "rgba(76, 175, 80, 0.45)", label: "18–40" }),
   Object.freeze({ from: 40, to: 50, color: "rgba(0, 150, 136, 0.52)", label: "40–50" }),
@@ -121,6 +123,7 @@ export interface VpdHeatmapChartArgs {
   readonly airTemp: number;
   readonly rh: number;
   readonly leafOffset: number;
+  readonly minDewSpreadC?: number;
   readonly sep?: string;
   readonly live?: { readonly temp: number | null; readonly rh: number | null } | null;
   readonly tentName?: string | null;
@@ -134,6 +137,7 @@ export function renderVpdHeatmapSvg({
   airTemp,
   rh,
   leafOffset,
+  minDewSpreadC,
   sep = ".",
   live = null,
   tentName = null,
@@ -168,7 +172,7 @@ export function renderVpdHeatmapSvg({
       const y = (padT + r * cellH).toFixed(1);
       // Overlap cells by 0.4 px to eliminate anti-aliased hairline seams at fractional DPI.
       cells.push(
-        svg`<rect x=${x} y=${y} width=${cellWStr} height=${cellHStr} fill=${_VPD_ZONE_FILLS[classifyVpdZone(m.leafVpd, m.spreadC)]} />`,
+        svg`<rect x=${x} y=${y} width=${cellWStr} height=${cellHStr} fill=${_VPD_ZONE_FILLS[classifyVpdZone(m.leafVpd, m.spreadC, minDewSpreadC)]} />`,
       );
     }
   }
@@ -249,8 +253,9 @@ export function renderVpdHeatmapSvg({
   }
 
   const zoneLegendItems: ChartLegendItem[] = [
-    { color: "rgba(244, 67, 54, 0.62)", label: _tText(t, "chart_vpd_low", "<0.4") },
-    { color: "rgba(33, 150, 243, 0.62)", label: _tText(t, "chart_vpd_seedling", "0.4–0.8") },
+    { color: "rgba(244, 67, 54, 0.62)", label: _tText(t, "chart_vpd_low", "<0.3") },
+    { color: "rgba(0, 188, 212, 0.62)", label: _tText(t, "chart_vpd_propagation", "0.3–0.6") },
+    { color: "rgba(33, 150, 243, 0.62)", label: _tText(t, "chart_vpd_seedling", "0.6–0.8") },
     { color: "rgba(76, 175, 80, 0.66)", label: _tText(t, "chart_vpd_veg", "0.8–1.2") },
     { color: "rgba(0, 150, 136, 0.68)", label: _tText(t, "chart_vpd_flower", "1.2–1.6") },
     { color: "rgba(255, 152, 0, 0.66)", label: _tText(t, "chart_vpd_high", ">1.6") },

@@ -24,6 +24,7 @@ class PhaseReference(TypedDict):
     unclipped_rh_pct: NotRequired[NumberBand]
     akf_rh_cap_active: NotRequired[bool]
     hard_max_rh_pct: float
+    unclipped_hard_max_rh_pct: NotRequired[float]
     leaf_vpd_kpa: NumberBand | None
     dli_mol_m2_d: NumberBand | None
     ppfd_18h: NumberBand | None

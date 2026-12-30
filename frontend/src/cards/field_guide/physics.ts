@@ -281,6 +281,7 @@ export type StatusTone = BadgeToneClass;
 const _VPD_ZONE_TONES: Readonly<Record<VpdZoneKey, BadgeToneClass>> = Object.freeze(
   Object.assign(Object.create(null) as Record<VpdZoneKey, BadgeToneClass>, {
     low: "badge-danger",
+    propagation: "badge-info",
     seedling: "badge-info",
     veg: "badge-ok",
     flower: "badge-ok",
@@ -289,9 +290,14 @@ const _VPD_ZONE_TONES: Readonly<Record<VpdZoneKey, BadgeToneClass>> = Object.fre
 );
 
 /** Classify Leaf VPD (and optional dew-point spread) into its canonical zone key (SSOT for status pills and heatmap). */
-export function classifyVpdZone(vpd: number, spreadC?: number): VpdZoneKey {
+export function classifyVpdZone(vpd: number, spreadC?: number, minDewSpreadC?: number): VpdZoneKey {
   if (!Number.isFinite(vpd)) return vpd === Number.POSITIVE_INFINITY ? "high" : "low";
-  if ((spreadC !== undefined && spreadC < 2.0) || vpd < 0.4) return "low";
+  const spreadDanger =
+    typeof minDewSpreadC === "number" && Number.isFinite(minDewSpreadC) && minDewSpreadC > 0
+      ? Math.min(2.0, minDewSpreadC)
+      : 2.0;
+  if ((spreadC !== undefined && spreadC < spreadDanger) || vpd < 0.3) return "low";
+  if (vpd <= 0.6) return "propagation";
   if (vpd <= 0.8) return "seedling";
   if (vpd <= 1.2) return "veg";
   if (vpd <= 1.6) return "flower";
@@ -316,7 +322,8 @@ export function intakeTone(deltaAh: number): BadgeToneClass {
 
 export function dliStatus(dli: number, t: FieldGuideUiStrings): BadgeState {
   if (!Number.isFinite(dli)) return { cls: "badge-soft", text: "—" };
-  if (dli < 12) return { cls: "badge-info", text: t.dli_bands.low };
+  if (dli < 6) return { cls: "badge-info", text: t.dli_bands.low };
+  if (dli < 12) return { cls: "badge-info", text: t.dli_bands.propagation };
   if (dli <= 18) return { cls: "badge-info", text: t.dli_bands.seedling };
   if (dli <= 40) return { cls: "badge-ok", text: t.dli_bands.veg };
   if (dli <= 50) return { cls: "badge-ok", text: t.dli_bands.flower };
@@ -329,8 +336,40 @@ export function vpdStatus(vpd: number, t: FieldGuideUiStrings): BadgeState {
   return { cls: _VPD_ZONE_TONES[zone], text: t.vpd_bands[zone] };
 }
 
-export function moldStatus(spread: number, t: FieldGuideUiStrings): BadgeState {
+export function moldStatus(
+  spread: number,
+  t: FieldGuideUiStrings,
+  minDewSpreadC?: number,
+  sep = ".",
+): BadgeState {
   if (!Number.isFinite(spread)) return { cls: "badge-soft", text: "—" };
+  if (
+    typeof minDewSpreadC === "number" &&
+    Number.isFinite(minDewSpreadC) &&
+    minDewSpreadC > 0 &&
+    minDewSpreadC < 2.0
+  ) {
+    const riskFloor = minDewSpreadC;
+    const safeFloor = riskFloor + 1.0;
+    const riskStr = fmtNum(riskFloor, sep, 1);
+    const safeStr = fmtNum(safeFloor, sep, 1);
+    if (spread >= safeFloor) {
+      return {
+        cls: "badge-ok",
+        text: _interpolate(t.mold_safe_threshold, { safe: safeStr }),
+      };
+    }
+    if (spread >= riskFloor) {
+      return {
+        cls: "badge-warn",
+        text: _interpolate(t.mold_watch_threshold, { risk: riskStr, safe: safeStr }),
+      };
+    }
+    return {
+      cls: "badge-danger",
+      text: _interpolate(t.mold_risk_threshold, { risk: riskStr }),
+    };
+  }
   if (spread >= 3.0) return { cls: "badge-ok", text: t.mold_safe };
   if (spread >= 2.0) return { cls: "badge-warn", text: t.mold_watch };
   return { cls: "badge-danger", text: t.mold_risk };
@@ -408,6 +447,11 @@ export function computeCalculatorState(
       });
   const safeEc = _nonNegFinite(inputs.ecVal);
 
+  const activeMinDewSpreadC =
+    activeCtx?.phase === "propagation"
+      ? (activeCtx.targets?.dp_spread_c ?? 0.5)
+      : activeCtx?.targets?.dp_spread_c;
+
   return {
     sep,
     numLocale,
@@ -428,7 +472,7 @@ export function computeCalculatorState(
     ),
     metrics: m,
     vpdState: vpdStatus(m.leafVpd, t),
-    moldState: moldStatus(m.spreadC, t),
+    moldState: moldStatus(m.spreadC, t, activeMinDewSpreadC, sep),
     vpdTentBadge: tentBandCompare(
       m.leafVpd,
       activeCtx?.targets?.vpd_kpa,

@@ -1398,3 +1398,37 @@ async def test_journal_widget_cuttings_preset_mother_summary_and_archived_lineag
         hass, growbox="Mother Journal Tent", run_id=finished_run_id, language="en"
     )
     assert arch_post["selected_run"]["total_cuttings_taken"] == 5
+
+    # Admin-gated available_mothers on journal payload (omitted for non-admins or self).
+    hass.states.async_set("sensor.mj_sibling_t", "24.0")
+    hass.states.async_set("sensor.mj_sibling_h", "55.0")
+    sibling_entry = make_growbox_entry(
+        name="Sibling Clone Tent",
+        temp_sensors=("sensor.mj_sibling_t",),
+        humidity_sensors=("sensor.mj_sibling_h",),
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+    )
+    sibling_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(sibling_entry.entry_id)
+    await hass.async_block_till_done()
+    # Put Mother Journal Tent back into active mother mode so Sibling Clone Tent sees it.
+    await coord.async_start_new_run(run_type="mother", cultivar="Skunk #1")
+
+    admin_resp = build_journal_response(
+        hass, growbox="Sibling Clone Tent", language="en", is_admin=True
+    )
+    assert_matches_typeddict(admin_resp, JournalPayload, label="sibling_journal_admin_mothers")
+    assert len(admin_resp.get("available_mothers", [])) == 1
+    assert admin_resp["available_mothers"][0]["entry_id"] == entry.entry_id
+
+    non_admin_resp = build_journal_response(
+        hass, growbox="Sibling Clone Tent", language="en", is_admin=False
+    )
+    assert_matches_typeddict(non_admin_resp, JournalPayload, label="sibling_journal_non_admin")
+    assert "available_mothers" not in non_admin_resp
+
+    # Mother tent itself does not list itself as an available mother.
+    self_resp = build_journal_response(
+        hass, growbox="Mother Journal Tent", language="en", is_admin=True
+    )
+    assert "available_mothers" not in self_resp

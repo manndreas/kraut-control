@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     before `seedling` (`24.5–26.0 °C` day, `22.0–23.5 °C` night, `75–85% RH` /
     `88%` max under a propagation dome or without an activated carbon filter —
     capped at `68% RH` with an active carbon filter and no dome — `0.30–0.60
-    kPa` Leaf VPD, `6–12 mol/m²/d` DLI, `1.5 °C` dew-point spread, `25%` dim
+    kPa` Leaf VPD, `6–12 mol/m²/d` DLI, `0.5 °C` dew-point spread, `25%` dim
     preset, and high-RH `saturated_rh` sensor-plausibility exemption while
     keeping `P1` mold ceilings armed).
   - Added **Mother-Plant Mode** (`run_type: mother`) for perpetual vegetative

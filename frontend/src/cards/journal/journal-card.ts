@@ -1346,7 +1346,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
 
         ${
           this._widget.hass?.user?.is_admin !== false
-            ? renderEditRunPanel(this._composerCtrl, run, L)
+            ? renderEditRunPanel(this._composerCtrl, run, L, payload.available_mothers ?? [])
             : nothing
         }
         ${renderComposer({

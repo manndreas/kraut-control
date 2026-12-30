@@ -19,7 +19,7 @@ plants are ready (optional per-run phase plans are strictly advisory).
 
 | Phase | Photoperiod (`Photoperiod` / `Autoflower`) | Day Temp | Night Temp | Target RH | Hard Max RH | Min Dew-Point Spread | Target Leaf VPD | Target DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Propagation / Cloning** | `18/6` / `18–20h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `68%`* | `68%`* | `1.5 °C` | `0.30–0.60 kPa` | `6–12` |
+| **Propagation / Cloning** | `18/6` / `18–20h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `63–66%`* | `68%`* | `0.5 °C` | `0.30–0.60 kPa` | `6–12` |
 | **Seedling / Clone** | `18/6` / `18–20h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `68%`* | `2.5 °C` | `0.40–0.80 kPa` | `12–18` |
 | **Early Vegetative** | `18/6` / `18–20h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `68%` | `2.5 °C` | `0.80–1.00 kPa` | `20–30` |
 | **Late Vegetative** | `18/6` / `18–20h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `65%` | `2.5 °C` | `0.90–1.20 kPa` | `30–40` |
@@ -31,17 +31,18 @@ plants are ready (optional per-run phase plans are strictly advisory).
 
 *\*Without an activated carbon filter or when **Propagation dome used** is
 enabled in Options, **Propagation / Cloning** targets `75–85% RH` (`88%` hard
-maximum, `1.5 °C` dew-point spread) and **Seedling / Clone** targets `65–72% RH`
+maximum, `0.5 °C` dew-point spread) and **Seedling / Clone** targets `65–72% RH`
 (`75%` hard maximum). When **Activated carbon filter installed** is enabled
-without a dome, both phases cap tent RH at `68%`: above `~60% RH`, water vapor
-competes with organic odor molecules for carbon micropores, and odor-adsorption
-capacity drops sharply above `68–70% RH` (Rudisill et al., 1992). KrautControl
-also tracks quadratic humidity-weighted filter wear above `60% RH` against an
-`8,000 h` service-life reference. Because high humidity during clone rooting is
-physically expected, **Propagation / Cloning** (and **Seedling / Clone** with a
-propagation dome) exempts capacitive RH probes from the `saturated_rh`
-plausibility lockout while keeping `P1` mold ceilings, jump, and flatline
-guards armed.*
+without a dome, **Propagation / Cloning** caps tent RH to `63–66%` (`68%` hard
+maximum) and **Seedling / Clone** caps tent RH to `65–68%` (`68%` hard
+maximum): above `~60% RH`, water vapor competes with organic odor molecules for
+carbon micropores, and odor-adsorption capacity drops sharply above `68–70% RH`
+(Rudisill et al., 1992). KrautControl also tracks quadratic humidity-weighted
+filter wear above `60% RH` against an `8,000 h` service-life reference. Because
+high humidity during clone rooting is physically expected, **Propagation /
+Cloning** (and **Seedling / Clone**) with a propagation dome exempts capacitive
+RH probes from the `saturated_rh` plausibility lockout while keeping `P1` mold
+ceilings, jump, and flatline guards armed.*
 
 *†Target Leaf VPD bands govern the active lights-on transpiration period; at
 night stomata close, so `target_rh_pct`, dew-point spread, and hard RH ceilings
@@ -93,7 +94,7 @@ independent thermodynamic degrees of freedom**, **Manual target axes**
   converging to air VPD at night via the 15-minute stomatal ramp), deriving
   equivalent RH% analytically for smart humidifiers/dehumidifiers and coupled
   Lung-Room demand (`75%` hard RH ceiling, or `68%` with an activated carbon
-  filter and no Seedling dome).
+  filter and no Propagation/Seedling dome).
 - **`temp_rh` (Temperature + RH):** Classic climate-chamber control (`±0.5 °C`
   and `25–80% RH`, `±2% RH` band) without VPD steering, preserving tighter
   active-phase RH ceilings when the target fits below them while giving
@@ -103,7 +104,7 @@ independent thermodynamic degrees of freedom**, **Manual target axes**
 - **`vpd_only` (Leaf VPD only):** Floats with ambient temperature (only
   `P1 > 31.0 °C` / `P0 ≥ 43.0 °C` thermal protection engages cooling) while
   actively steering moisture to the 24/7 target VPD (`75%` hard ceiling, or
-  `68%` with an activated carbon filter and no Seedling dome).
+  `68%` with an activated carbon filter and no Propagation/Seedling dome).
 - **`rh_only` (RH only):** Pure hygrostat control with coupled psychrometrics
   and ambient temperature floating within `P0`/`P1` thermal bounds.
 - **`temp_only` (Temperature only):** Pure thermostat control with `P1`
@@ -430,7 +431,8 @@ appliances, Lung-Room assist, and unmet-demand counters:
     and RH) / `max` (heating) same-direction setpoints and same-tier thermal
     error magnitude (`≥ 0.5 °C` difference) while preserving strict `P1`
     dominance and phase mold-sensitivity order (*Drying → Late Flower → Early
-    Flower → Stretch → Curing → Late Veg → Early Veg → Seedling*), and
+    Flower → Stretch → Curing → Late Veg → Early Veg → Seedling →
+    Propagation*), and
     optionally trigger a gentle `P3` fresh-air HRV/ERV boost
     (`arbiter_co2_fresh_air_boost`, up to `50%`) on lights-on CO₂ depletion
     (`> 0` and `< 400 ppm`) or any-time high CO₂ (`> 1,200 ppm`).

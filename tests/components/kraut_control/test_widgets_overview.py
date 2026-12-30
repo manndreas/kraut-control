@@ -1032,3 +1032,12 @@ async def test_not_found_and_entity_id_lookup_contract_parity(
     assert unavail["stability_level"] is None
     assert_matches_typeddict(unavail, GrowboxOverviewPayload, label="unavailable_canopy_kpis")
     _assert_json_clean(unavail)
+
+    # Standard overview omits run_type; active mother-plant run emits run_type="mother".
+    assert "run_type" not in by_eid
+    coord = entry.runtime_data.coordinator
+    await coord.async_start_new_run(run_type="mother")
+    mother_res = build_growbox_overview_response(hass, growbox="Lookup Tent", language="en")
+    assert mother_res.get("run_type") == "mother"
+    assert_matches_typeddict(mother_res, GrowboxOverviewPayload, label="mother_overview_badge")
+    _assert_json_clean(mother_res)

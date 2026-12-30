@@ -530,8 +530,8 @@ describe("Phase profile chart renderer", () => {
       {
         metric: "rh",
         unit: "%",
-        enTicks: ["40", "50", "60", "70"],
-        deTicks: ["40", "50", "60", "70"],
+        enTicks: ["40", "50", "60", "70", "80", "90"],
+        deTicks: ["40", "50", "60", "70", "80", "90"],
         aaStroke: "var(--kc-info-accent, #0d7db0)",
         enLegend: ["Target band", "Max RH cap"],
         deLegend: ["Zielband", "Max.\u00a0rF-Grenze"],
@@ -959,7 +959,7 @@ describe("Calculator chart renderers (VPD heatmap, DLI bar, Night-spike)", () =>
     assert.equal(partialSvg.querySelectorAll('circle[stroke-dasharray="2 1.5"]').length, 0);
   });
 
-  test("renderDliChartSvg renders 5 DLI zones, unique clipPath IDs, target band, and EN/DE formatting", () => {
+  test("renderDliChartSvg renders 6 DLI zones, unique clipPath IDs, target band, and EN/DE formatting", () => {
     const deMarkup = renderDliChartSvg({
       dli: 42.5,
       targetBand: [40, 50],
@@ -982,10 +982,10 @@ describe("Calculator chart renderers (VPD heatmap, DLI bar, Night-spike)", () =>
     assert.ok(deClipIds[0].startsWith("dli-bar-clip-"));
     const clippedGroup = deSvg.querySelector(`g[clip-path="url(#${deClipIds[0]})"]`);
     assert.ok(clippedGroup, "clipped zone bar group must reference defs clipPath");
-    assert.equal(clippedGroup.querySelectorAll("rect").length, 5);
+    assert.equal(clippedGroup.querySelectorAll("rect").length, 6);
 
     const axisLabels = Array.from(deSvg.querySelectorAll("text")).map((el) => el.textContent);
-    assert.deepEqual(axisLabels, ["<12", "12–18", "18–40", "40–50", "50+"]);
+    assert.deepEqual(axisLabels, ["<6", "6–12", "12–18", "18–40", "40–50", "50+"]);
 
     assert.ok(deHost.querySelector(".chart-swatch-dot"));
     assert.ok(deHost.querySelector(".chart-swatch-outline"));

@@ -717,6 +717,7 @@ export const JOURNAL_PANELS_STYLES = css`
   @media (forced-colors: active) {
     .jr-panel,
     .jr-trichome-box,
+    .jr-cuttings-box,
     .jr-ai-prov-list {
       border: 1px solid CanvasText;
     }

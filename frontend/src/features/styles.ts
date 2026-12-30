@@ -258,6 +258,7 @@ export const TILE_FEATURE_STYLES = css`
     inline-size: 8px;
     block-size: 8px;
     border-radius: 50%;
+    background: color-mix(in srgb, var(--kcf-phase-color, #10b981) 68%, var(--_fg));
     align-self: center;
     flex-shrink: 0;
   }

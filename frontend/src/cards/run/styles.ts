@@ -162,7 +162,7 @@ export const RUN_CARD_STYLES = css`
     flex-shrink: 0;
     --mdc-icon-size: 20px;
     background: color-mix(in srgb, var(--run-phase-color, #10b981) 16%, transparent);
-    /* Mix with --primary-text-color so all 8 phase badges clear >= 3:1 AA in Light & Dark modes. */
+    /* Mix with --primary-text-color so all 9 phase badges clear >= 3:1 AA in Light & Dark modes. */
     color: color-mix(
       in srgb,
       var(--run-phase-color, #10b981) 60%,
@@ -1753,6 +1753,7 @@ export const RUN_CARD_STYLES = css`
     .run-harvest-inline-box,
     .run-trichome-form,
     .run-harvest-slot-hint,
+    .run-mother-note,
     .run-akf-track,
     .run-plan-bar,
     .run-mini-plan-bar,

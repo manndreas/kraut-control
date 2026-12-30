@@ -79,8 +79,8 @@ const _SPEC_BY_METRIC: Readonly<Record<PhaseChartMetric, PhaseMetricSpec>> = Obj
     }),
     rh: Object.freeze({
       min: 35,
-      max: 75,
-      ticks: Object.freeze([40, 50, 60, 70]),
+      max: 90,
+      ticks: Object.freeze([40, 50, 60, 70, 80, 90]),
       unit: "%",
       dec: 0,
       tickDec: 0,

@@ -546,7 +546,7 @@ describe("Calculator SVG charts: CALC_SLIDER_SPECS SSOT, WCAG AA tokens, and con
     const dliHtml = renderDliChartSvg({ dli: CALC_SLIDER_SPECS.targetDli.max });
     const { svg: dliSvg } = assertCleanChartGeometry(dliHtml, "DLI:ssot");
     const zoneRects = Array.from(dliSvg.querySelectorAll("g[clip-path] rect"));
-    assert.equal(zoneRects.length, 5);
+    assert.equal(zoneRects.length, 6);
     const totalZoneW = zoneRects.reduce((acc, r) => acc + Number(r.getAttribute("width")), 0);
     assert.ok(Math.abs(totalZoneW - 340) < 0.5, `Expected full 340px bar width, got ${totalZoneW}`);
 

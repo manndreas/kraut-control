@@ -358,12 +358,17 @@ function _renderDliPanel(ctx: CalcPanelContext): TemplateResult {
 }
 
 function _renderVpdPanel(ctx: CalcPanelContext): TemplateResult {
-  const { t, live, inputs, st, sep, pct, tentName, onNumInput } = ctx;
+  const { t, activeCtx, live, inputs, st, sep, pct, tentName, onNumInput } = ctx;
   const m = st.metrics;
+  const minDewSpreadC =
+    activeCtx?.phase === "propagation"
+      ? (activeCtx.targets?.dp_spread_c ?? 0.5)
+      : activeCtx?.targets?.dp_spread_c;
   const vpdChartSvg = renderVpdHeatmapSvg({
     airTemp: inputs.airTemp,
     rh: inputs.rh,
     leafOffset: inputs.leafOffset,
+    minDewSpreadC,
     sep,
     live,
     tentName,

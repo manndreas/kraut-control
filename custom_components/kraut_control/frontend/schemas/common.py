@@ -104,6 +104,19 @@ type RunLimitingFactor = Literal[
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
 type RunCarbonFilterSeverity = Literal["ok", "warning", "error"]
 type RunTypeKind = Literal["standard", "mother"]
+
+
+class RunMotherOption(TypedDict):
+    """Selectable active mother-plant growbox option for clone lineage linking."""
+
+    entry_id: str
+    run_id: str
+    growbox: str
+    display_name: str
+    cultivar: NotRequired[str | None]
+    label: str
+
+
 type RunForecastMethod = Literal[
     "light_index",
     "phase_history",

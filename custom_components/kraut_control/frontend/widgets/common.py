@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
 
-from ...coercion import ensure_utc, is_finite_number, opt_str
+from ...coercion import ensure_utc, is_finite_number, is_strict_int, opt_str
 from ...const import (
     CONF_HUMIDITY_SENSORS,
     CONF_SENSOR_CALIBRATIONS,
@@ -21,12 +21,22 @@ from ...const import (
     CONF_TEMP_SENSORS,
     DOMAIN,
 )
-from ...engine import ActuatorRole, LimitInfo, SensorSample
+from ...engine import (
+    ActuatorRole,
+    LimitInfo,
+    OperatingMode,
+    RunType,
+    SensorSample,
+    normalize_run_type,
+)
 from ...engine.models import LimitedActuatorSummary
 from ...i18n import normalize_language, t_section
 from ...identifiers import entity_unique_id, entry_display_name
 from ...models import KrautControlConfigEntry, KrautControlRuntimeData
 from ...persistence import RunJournalEntry
+from ...runs.lifecycle import POST_HARVEST_PHASES
+from ...runs.metrics import resolve_run_display_name
+from ...runs.repository import runs_of
 from ...telemetry import read_sensor_list
 from ..const import LUNG_ROOMS_VIEW_PATH, SETTINGS_VIEW_PATH
 from ..dashboard.common import (
@@ -35,7 +45,7 @@ from ..dashboard.common import (
     _resolve_field_guide_nav_path,
     _subview_paths_for,
 )
-from ..schemas import RunLimitingFactor
+from ..schemas import RunLimitingFactor, RunMotherOption
 
 if TYPE_CHECKING:
     from ...coordinator import KrautControlCoordinator
@@ -52,6 +62,7 @@ __all__ = [
     "_resolve_entry_for_widget",
     "_resolve_entry_in_list",
     "classify_band_value",
+    "collect_available_mothers",
     "is_note_journal_entry",
     "read_tent_climate_probes",
     "resolve_limit_setting_key",
@@ -474,6 +485,57 @@ def resolve_limit_setting_key(
     if for_entity:
         return _LIMIT_ENTITY_KEY_FALLBACK.get(key, key)
     return key
+
+
+def collect_available_mothers(
+    hass: HomeAssistant,
+    *,
+    exclude_entry_id: str,
+    lang: str,
+) -> list[RunMotherOption]:
+    """Return active mother-plant growboxes from other loaded entries for lineage linking."""
+    options: list[RunMotherOption] = []
+    for other in _loaded_entries(hass):
+        if other.entry_id == exclude_entry_id:
+            continue
+        other_state = other.runtime_data.coordinator.stored_state
+        other_meta = other_state.current_run_metadata
+        if (
+            normalize_run_type(other_meta.run_type) is not RunType.MOTHER
+            or other_state.active_phase in POST_HARVEST_PHASES
+            or runs_of(other_state).current_already_archived
+            or other_state.operating_mode is OperatingMode.STANDBY
+        ):
+            continue
+        gb_name = entry_display_name(other)
+        raw_counter = other_state.run_counter
+        run_number = raw_counter if is_strict_int(raw_counter) and raw_counter >= 1 else 1
+        other_run_id = opt_str(other_state.current_run_id) or f"run-{run_number:03d}"
+        cultivar = opt_str(other_meta.cultivar)
+        run_name = opt_str(other_meta.run_name)
+        started_at = other_state.counters.run_started_at
+        display_name = resolve_run_display_name(
+            run_name=run_name,
+            cultivar=cultivar,
+            started_at=ensure_utc(started_at) if started_at is not None else None,
+            run_number=run_number,
+            run_id=other_run_id,
+            lang=lang,
+        )
+        subject = cultivar or run_name
+        label = f"{gb_name} · {subject}" if subject else gb_name
+        option: RunMotherOption = {
+            "entry_id": other.entry_id,
+            "run_id": other_run_id,
+            "growbox": gb_name,
+            "display_name": display_name,
+            "label": label,
+        }
+        if cultivar is not None:
+            option["cultivar"] = cultivar
+        options.append(option)
+    options.sort(key=lambda item: (item["growbox"].casefold(), item["entry_id"]))
+    return options
 
 
 def _not_found_empty_message(

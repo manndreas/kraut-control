@@ -88,7 +88,7 @@ from ..schemas import (
     JournalTrichomeReading,
     RunTypeKind,
 )
-from .common import _resolve_entry_for_widget, resolve_widget_context
+from .common import _resolve_entry_for_widget, collect_available_mothers, resolve_widget_context
 
 _JOURNAL_TAG_ICONS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -765,6 +765,7 @@ def build_journal_response(
     entity_id: str | None = None,
     run_id: str | None = None,
     active_timelapse_rel_paths: Iterable[str] | None = None,
+    is_admin: bool = True,
 ) -> JournalPayload:
     """Build unified grow-journal, photo-gallery, and run-history payload for ``kraut_control/journal``."""
     ctx, resolved_lang, empty_msg = resolve_widget_context(
@@ -865,7 +866,7 @@ def build_journal_response(
         for tag in JOURNAL_PRESET_TAGS
     ]
 
-    return {
+    payload: JournalPayload = {
         "found": True,
         "entry_id": entry.entry_id,
         "growbox": gb_name,
@@ -895,3 +896,12 @@ def build_journal_response(
         ),
         "preset_tags": preset_tags,
     }
+    if is_admin is True:
+        available_mothers = collect_available_mothers(
+            hass,
+            exclude_entry_id=entry.entry_id,
+            lang=resolved_lang,
+        )
+        if available_mothers:
+            payload["available_mothers"] = available_mothers
+    return payload

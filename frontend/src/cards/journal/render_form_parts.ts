@@ -30,6 +30,7 @@ export interface TagPickerOptions {
   draft: JournalEntryDraft;
   presetTags: readonly JournalTagMeta[];
   labels: JournalCardLabels;
+  promoteCuttings?: boolean;
   onToggleTag: (tagId: string) => void;
   onToggleMoreTags: () => void;
   onCustomTagInput: (value: string) => void;
@@ -231,6 +232,7 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
     presetTags,
     draft.tags,
     draft.showMoreTags,
+    Boolean(opts.promoteCuttings),
   );
   const showMoreToggle = hiddenCount > 0 || !maxTagsReached || draft.showMoreTags;
   const customTagInputId = isEdit ? `jr-edit-tag-in-${domId}` : "jr-composer-custom-tag";

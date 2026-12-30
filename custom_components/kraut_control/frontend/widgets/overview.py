@@ -32,7 +32,9 @@ from ...engine import (
     EffectivePhaseTargets,
     GrowthPhase,
     OperatingMode,
+    RunType,
     is_manual_inspection_light_active,
+    normalize_run_type,
 )
 from ...entity_state import is_present_but_unavailable
 from ...i18n import t_or, t_section
@@ -758,6 +760,8 @@ def build_growbox_overview_response(
         },
         "server_now_utc": now_utc.isoformat(),
     }
+    if normalize_run_type(stored.current_run_metadata.run_type) is RunType.MOTHER:
+        payload["run_type"] = "mother"
     if (fire_banner := build_fire_shutdown_banner(ctx, is_admin=is_admin)) is not None:
         payload["fire_shutdown"] = fire_banner
     return payload
