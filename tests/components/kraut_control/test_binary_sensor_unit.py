@@ -1303,3 +1303,51 @@ def test_mold_risk_write_signature_gating(hass: HomeAssistant) -> None:
         tent_mold._handle_coordinator_update()
         room_mold._handle_coordinator_update()
         assert base_write.call_count == 8
+
+
+async def test_binary_sensors_phase_plan_due_and_harvest_slot_open_false_in_mother_mode(
+    hass: HomeAssistant,
+) -> None:
+    """In mother mode, phase_plan_due and harvest_slot_open always evaluate to False."""
+    from datetime import timedelta
+
+    from custom_components.kraut_control.engine import GrowthPhase
+    from custom_components.kraut_control.persistence import RunMetadata
+
+    hass.states.async_set("sensor.mbs_t", "24.5")
+    hass.states.async_set("sensor.mbs_h", "60.0")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Mother Binary Tent",
+        data={
+            CONF_NAME: "Mother Binary Tent",
+            "temp_sensors": ["sensor.mbs_t"],
+            "humidity_sensors": ["sensor.mbs_h"],
+            "genetics_type": "photoperiod",
+            "initial_phase": GrowthPhase.EARLY_VEG.value,
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 6, 20, 5, 30, tzinfo=UTC)
+    coord.stored_state.current_run_metadata = RunMetadata(run_type="mother")
+    coord.stored_state.current_run_phase_plan = {"early_veg": 10}
+    coord.stored_state.harvest_ready_marked = True
+    coord.stored_state.harvest_slot_fired_at = now
+    coord.stored_state.harvest_slot_active_window_end = now + timedelta(hours=1)
+    coord.stored_state.counters = coord.stored_state.counters.__class__(
+        run_started_at=now - timedelta(days=120),
+        phase_started_at=now - timedelta(days=120),
+    )
+
+    assert binary_sensor_mod._phase_plan_due_is_on(coord) is False
+    plan_attrs = binary_sensor_mod._phase_plan_due_attributes(coord)
+    assert plan_attrs is not None
+    assert plan_attrs["planned_days"] is None
+    assert plan_attrs["overdue_days"] == 0
+    assert plan_attrs["phase_plan"] == {}
+    assert binary_sensor_mod._harvest_slot_open_state(coord) is False

@@ -69,6 +69,7 @@ Alle Werte entsprechen exakt den integrierten KrautControl-Phasenprofilen:
 
 | Phase | Ziel-DLI (`mol/m²/d`) | PPFD bei `18 Std.` (`µmol/m²/s`) | PPFD bei `12 Std.` (`µmol/m²/s`) | KrautControl-Dimm-Preset | Üblicher LED-Abstand |
 | --- | --- | --- | --- | --- | --- |
+| **Anzucht / Stecklinge** | `6–12` | `93–185` | – | `25 %` | `50–65 cm` |
 | **Sämling / Steckling** | `12–18` | `185–278` | – | `35 %` | `45–60 cm` |
 | **Frühe Vegi** | `20–30` | `309–463` | – | `55 %` | `40–50 cm` |
 | **Späte Vegi** | `30–40` | `463–617` | – | `75 %` | `35–45 cm` |

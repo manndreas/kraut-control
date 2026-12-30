@@ -25,13 +25,16 @@ import {
   classifyPhotoRemoval,
   entryDraftHasContent,
   extractPlainMarkdownSummary,
+  hasCuttingsTag,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   PHOTO_PICKER_PAGE_SIZE,
+  parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   runDisplayLabel,
 } from "./formatters.ts";
 import type { JournalLightboxController } from "./lightbox_controller.ts";
 import {
+  renderCuttingsCountField,
   renderPhotoPicker,
   renderPickedPhotos,
   renderTagPicker,
@@ -646,19 +649,29 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
       )
     : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
   const triInvalid = triState.provided && !triState.valid;
+  const showCuttingsField = hasCuttingsTag(draft.tags);
+  const cuttingsState = showCuttingsField
+    ? parseOptionalCuttingsCount(_asString(draft.cuttingsCount))
+    : { provided: false, valid: true, value: null };
   const hasContent = entryDraftHasContent({
     title: draft.title,
     content: draft.content,
     snapshotCount: pickedPhotoCount,
     attachLivePhoto,
     trichomesProvided: triState.provided,
+    cuttingsCountProvided: cuttingsState.provided && cuttingsState.valid,
     tags: draft.tags,
   });
   const hasEntityId = Boolean(_trimStr(props.entityId));
   const hasValidRunTarget = !isArchived || _hasValidArchivedRunId(run.run_id);
   const busy = Boolean(composer.submitting || composer.updatingEntry);
   const submitDisabled =
-    busy || !hasContent || !hasEntityId || !hasValidRunTarget || !triState.valid;
+    busy ||
+    !hasContent ||
+    !hasEntityId ||
+    !hasValidRunTarget ||
+    !triState.valid ||
+    !cuttingsState.valid;
 
   const needsComposerMedia = draft.photoPickerOpen || draft.snapshotPaths.length > 0;
   const composerMedia = needsComposerMedia
@@ -712,6 +725,17 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         onCustomTagInput: (val) => composer.updateComposerDraft({ customTagInput: val }),
         onCommitCustomTag: () => composer.commitDraftCustomTag("composer"),
       })}
+
+      ${
+        showCuttingsField
+          ? renderCuttingsCountField({
+              entryId: null,
+              value: _asString(draft.cuttingsCount),
+              labels: L,
+              onInput: (cuttingsCount) => composer.updateComposerDraft({ cuttingsCount }),
+            })
+          : nothing
+      }
 
       ${
         draft.showTrichomes

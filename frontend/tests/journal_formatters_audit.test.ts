@@ -49,6 +49,7 @@ const EXPECTED_PRESET_TAG_ICONS: Readonly<Record<JournalPresetTagId, string>> = 
   training: "mdi:content-cut",
   defoliation: "mdi:leaf-off",
   transplant: "mdi:pot-outline",
+  cuttings: "mdi:sprout",
   ipm: "mdi:shield-bug-outline",
   milestone: "mdi:flag-variant-outline",
   trichome_check: "mdi:magnify",

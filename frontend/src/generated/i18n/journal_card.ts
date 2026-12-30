@@ -186,7 +186,14 @@ export const JOURNAL_CARD_I18N = {
     "export_ws_unavailable": "Home Assistant WebSocket connection unavailable.",
     "export_missing_entity": "Missing growbox status entity.",
     "jump_to_run": "Run & maintenance",
-    "jump_to_run_aria": "Jump to Run & maintenance"
+    "jump_to_run_aria": "Jump to Run & maintenance",
+    "cuttings_count_label": "Cuttings taken (optional)",
+    "cuttings_count_placeholder": "e.g. 12",
+    "cuttings_count_badge": "{count} cuttings",
+    "cuttings_count_range_error": "Enter a whole number between 1 and 500.",
+    "mother_badge": "Mother plant",
+    "lineage_label": "Mother: {mother}",
+    "cuttings_total_kpi": "{count} cuttings"
   },
   "de": {
     "title": "Grow-Tagebuch & Verlauf",
@@ -369,7 +376,14 @@ export const JOURNAL_CARD_I18N = {
     "export_ws_unavailable": "Home-Assistant-WebSocket-Verbindung nicht verfügbar.",
     "export_missing_entity": "Growbox-Statusentität fehlt.",
     "jump_to_run": "Durchgang & Wartung",
-    "jump_to_run_aria": "Zu Durchgang & Wartung springen"
+    "jump_to_run_aria": "Zu Durchgang & Wartung springen",
+    "cuttings_count_label": "Genommene Stecklinge (optional)",
+    "cuttings_count_placeholder": "z. B. 12",
+    "cuttings_count_badge": "{count} Stecklinge",
+    "cuttings_count_range_error": "Ganze Zahl zwischen 1 und 500 eingeben.",
+    "mother_badge": "Mutterpflanze",
+    "lineage_label": "Mutter: {mother}",
+    "cuttings_total_kpi": "{count} Stecklinge"
   }
 } as const;
 export type JournalCardI18nKey = keyof typeof JOURNAL_CARD_I18N.en;

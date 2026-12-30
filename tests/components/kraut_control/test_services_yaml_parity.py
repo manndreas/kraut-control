@@ -34,6 +34,7 @@ from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
     OperatingMode,
+    RunType,
 )
 from custom_components.kraut_control.runs.digest import ALL_DIGEST_SECTIONS
 from custom_components.kraut_control.services import _SERVICE_REGISTRATIONS, async_setup_services
@@ -241,12 +242,14 @@ def test_services_yaml_select_options_and_translation_keys_parity() -> None:
     target_keys = frozenset(str(getattr(k, "schema", k)) for k in cv.TARGET_SERVICE_FIELDS)
 
     expected_options: dict[tuple[str, str], list[str]] = {
+        ("start_new_run", "run_type"): [rt.value for rt in RunType],
         ("start_new_run", "initial_phase"): [phase.value for phase in GrowthPhase],
         ("start_new_run", "genetics_type"): [gen.value for gen in GeneticsType],
         ("start_new_run", "operating_mode"): [mode.value for mode in OperatingMode],
         ("finish_run", "next_phase"): [GrowthPhase.DRYING.value, GrowthPhase.CURING.value],
         ("update_run_metadata", "genetics_type"): [gen.value for gen in GeneticsType],
         ("update_run_metadata", "harvest_slot_preference"): list(HARVEST_SLOT_PREFERENCES),
+        ("update_run_metadata", "run_type"): [rt.value for rt in RunType],
         ("export_dashboard_config", "format"): ["yaml", "json"],
         ("export_dashboard_config", "language"): ["en", "de"],
         ("export_run_data", "run_selection"): ["latest", "current", "all"],

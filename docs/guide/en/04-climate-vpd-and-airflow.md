@@ -66,6 +66,7 @@ Once lights switch off, stomata close, evaporative cooling stops, and leaf tempe
 
 | Phase | Day Air Temp | Night Air Temp | Target RH | Hard Max RH | Target Leaf VPD (Day) | Min Dew-Point Spread |
 | --- | --- | --- | --- | --- | --- | --- |
+| **Propagation / Cloning** | `24.5–26.0 °C` | `22.0–23.5 °C` | `68%`* | `68%`* | `0.30–0.60 kPa` | `1.5 °C` |
 | **Seedling / Clone** | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `68%`* | `0.40–0.80 kPa` | `2.5 °C` |
 | **Early Veg** | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `68%` | `0.80–1.00 kPa` | `2.5 °C` |
 | **Late Veg** | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `65%` | `0.90–1.20 kPa` | `2.5 °C` |
@@ -73,7 +74,7 @@ Once lights switch off, stomata close, evaporative cooling stops, and leaf tempe
 | **Early / Mid Flower** | `24.0–25.0 °C` | `20.0–21.0 °C` | `48–52%` | `58%` | `1.20–1.40 kPa` | `3.0 °C` |
 | **Late Flower** | `22.0–24.0 °C` | `18.0–20.0 °C` | `42–48%` | `52%` | `1.30–1.60 kPa` | `3.5 °C` |
 
-*\*With a propagation dome or without an activated carbon filter: target RH `65–72%` (`75%` hard max). Post-harvest targets for **Drying** (`18.0–20.0 °C`, `55–60% RH`, `62%` max, `0.75–1.05 kPa` air VPD, `≥ 3.0 °C` spread) and **Curing** (`17.0–21.0 °C`, `58–62% RH`, `64%` max) are covered in [Chapter 09](./09-harvest-drying-and-curing.md).*
+*\*With a propagation dome or without an activated carbon filter: target RH `75–85%` (`88%` hard max) in Propagation / Cloning and `65–72%` (`75%` hard max) in Seedling / Clone. Post-harvest targets for **Drying** (`18.0–20.0 °C`, `55–60% RH`, `62%` max, `0.75–1.05 kPa` air VPD, `≥ 3.0 °C` spread) and **Curing** (`17.0–21.0 °C`, `58–62% RH`, `64%` max) are covered in [Chapter 09](./09-harvest-drying-and-curing.md).*
 
 **Daytime VPD vs. Nighttime Climate:** The **Leaf VPD band** governs active stomatal transpiration while lights are on. Once lights turn off and stomata close, do not overheat or over-dry the tent to `< 30–35% RH` chasing `1.4–1.6 kPa` at `18–20 °C` — at night, **RH ceilings and dew-point spread** take priority to prevent condensation.
 

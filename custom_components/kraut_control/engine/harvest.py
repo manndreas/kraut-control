@@ -29,7 +29,7 @@ from ..const import (
     MIN_VALID_TEMP_C,
     PHOTOPERIOD_HARVEST_FLOWER_DAY_WINDOW,
 )
-from .models import GeneticsType, GrowthPhase
+from .models import GeneticsType, GrowthPhase, RunType
 from .photoperiod import resolve_local_cycle_anchors
 
 type HarvestReferenceBasis = Literal["flower_day", "total_day"]
@@ -443,6 +443,7 @@ def evaluate_harvest_readiness(
     lung_room_temp_c: float | None,
     lung_room_rh_pct: float | None,
     next_light_transition_utc: datetime | None = None,
+    run_type: RunType = RunType.STANDARD,
 ) -> HarvestReadinessEvaluation:
     """Evaluate complete advisory harvest readiness for the active run."""
     effective_expected_day = (
@@ -481,13 +482,21 @@ def evaluate_harvest_readiness(
     )
 
     in_flower = active_phase in HARVEST_ADVISORY_PHASES
-    is_relevant = in_flower or (
-        active_phase not in _POST_HARVEST_PHASES
-        and (harvest_ready_marked or trichome_trend.sample_count > 0)
-    )
-    slot_trigger_eligible = (
-        in_flower and harvest_ready_marked and slot_window.is_available and slot_window.is_open_now
-    )
+    if run_type is RunType.MOTHER:
+        # Mother plants stay vegetative indefinitely and have no planned harvest window or slot.
+        is_relevant = False
+        slot_trigger_eligible = False
+    else:
+        is_relevant = in_flower or (
+            active_phase not in _POST_HARVEST_PHASES
+            and (harvest_ready_marked or trichome_trend.sample_count > 0)
+        )
+        slot_trigger_eligible = (
+            in_flower
+            and harvest_ready_marked
+            and slot_window.is_available
+            and slot_window.is_open_now
+        )
 
     return HarvestReadinessEvaluation(
         is_relevant=is_relevant,

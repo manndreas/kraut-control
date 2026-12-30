@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Mother Plants, Clone Propagation Phase & Genetics Lineage:**
+  - Added a dedicated **Propagation / Cloning** (`propagation`) growth phase
+    before `seedling` (`24.5–26.0 °C` day, `22.0–23.5 °C` night, `75–85% RH` /
+    `88%` max under a propagation dome or without an activated carbon filter —
+    capped at `68% RH` with an active carbon filter and no dome — `0.30–0.60
+    kPa` Leaf VPD, `6–12 mol/m²/d` DLI, `1.5 °C` dew-point spread, `25%` dim
+    preset, and high-RH `saturated_rh` sensor-plausibility exemption while
+    keeping `P1` mold ceilings armed).
+  - Added **Mother-Plant Mode** (`run_type: mother`) for perpetual vegetative
+    tents: hides phase-plan and harvest-readiness deadlines (including calendar
+    flip/harvest milestones and digest phase-plan/harvest to-dos), replaces the
+    remaining-days electricity projection with a 30-day rolling cost rate
+    (`rolling_30d`), and provides a clean **Retire mother** lifecycle action on
+    the **Run & Maintenance** card.
+  - Added structured **Cuttings Log** support in the **Grow Journal** (`cuttings`
+    preset tag plus contextual `cuttings_count` integer input `1–500` in both
+    composer and inline entry editor, timeline cutting-count chips, and
+    per-run `total_cuttings_taken` summaries across cards, AI Grow Check
+    context, and JSON/Markdown grow-report exports).
+  - Added **Genetics Lineage** tracking (`source_mother_entry_id`,
+    `source_mother_run_id`, `source_mother_label`) selectable directly inside
+    the **Run & Maintenance** card's **New run** confirmation bar (choose run
+    type, initial phase `propagation`/`seedling`/`early_veg`/`late_veg`, and
+    an active mother growbox or custom mother label) as well as via
+    `kraut_control.start_new_run` and `kraut_control.update_run_metadata`,
+    surfaced as lineage chips on the **Run & Maintenance** and **Grow Journal**
+    cards and exported in `grow-report.v1` JSON/Markdown reports.
 - **Weather-Forecast Planning (Heat Waves):**
   - Added a strictly advisory, clock-free outdoor heat-wave planner
     (`engine/weather_forecast.py`) paired with a cached, fail-silent Home

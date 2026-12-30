@@ -13,10 +13,12 @@ import { formatDashSep, formatInteger } from "../../shared/format.ts";
 import type {
   RunEnergyPayload,
   RunHarvestReadinessPayload,
+  RunMotherOption,
   RunOverviewPayload,
   RunPhasePlanItem,
   RunPhasePlanPayload,
   RunPhasePlanStatus,
+  RunTypeKind,
 } from "../../types.ts";
 import { renderDismissibleAlert } from "../shared.ts";
 import {
@@ -39,6 +41,9 @@ import {
   type RunConfirmAction,
   resolveStabilityPresentation,
   resolveTabBadgeTone,
+  START_NEW_INITIAL_PHASES,
+  type StartNewInitialPhase,
+  startNewInitialPhaseLabel,
   trichomeStageLabelKey,
 } from "./helpers.ts";
 import type { RunTranslate } from "./render_energy.ts";
@@ -200,17 +205,193 @@ export function renderActionErrorBanner(
   });
 }
 
+export interface StartNewRunDraft {
+  runType: RunTypeKind;
+  initialPhase: StartNewInitialPhase;
+  sourceMotherEntryId: string;
+  sourceMotherLabel: string;
+}
+
+/** Return a clean default draft for the Start New Run confirm form. */
+export function createDefaultStartNewDraft(): StartNewRunDraft {
+  return {
+    runType: "standard",
+    initialPhase: "seedling",
+    sourceMotherEntryId: "",
+    sourceMotherLabel: "",
+  };
+}
+
 export interface RenderConfirmBarContext {
   data: RunOverviewPayload;
+  lang?: string;
   fallbackGrowbox?: string;
   scope: ConfirmBarScope;
   pendingAction: RunConfirmAction | null;
   busyAction: RunConfirmAction | null;
   dryYieldDraft?: string;
   onDryYieldInput?: (value: string) => void;
+  startNewDraft?: StartNewRunDraft;
+  onStartNewChange?: (patch: Partial<StartNewRunDraft>) => void;
   t: RunTranslate;
   onCancel: () => void;
   onConfirm: (action: RunConfirmAction) => void;
+}
+
+function _renderStartNewFields(opts: {
+  draft: StartNewRunDraft;
+  mothers: readonly RunMotherOption[];
+  lang: string;
+  busy: boolean;
+  t: RunTranslate;
+  onChange: (patch: Partial<StartNewRunDraft>) => void;
+}): TemplateResult {
+  const { draft, mothers, lang, busy, t, onChange } = opts;
+  const isMotherDraft = draft.runType === "mother";
+  const hasMothers = mothers.length > 0;
+  const showCustomMotherInput = !isMotherDraft && !draft.sourceMotherEntryId;
+
+  return html`
+    <div class="run-start-new-fields" data-start-new-fields="true">
+      <div class="run-start-new-field">
+        <label class="run-plan-field-lbl" for="run-start-new-type">
+          ${t("run_type_label")}
+        </label>
+        <select
+          id="run-start-new-type"
+          name="run_type"
+          class="kc-select run-start-new-select"
+          data-run-type-select="true"
+          ?disabled=${busy}
+          .value=${live(draft.runType)}
+          @change=${(ev: Event) => {
+            const nextType: RunTypeKind =
+              (ev.currentTarget as HTMLSelectElement).value === "mother" ? "mother" : "standard";
+            if (nextType === "mother") {
+              onChange({
+                runType: "mother",
+                initialPhase: "early_veg",
+                sourceMotherEntryId: "",
+                sourceMotherLabel: "",
+              });
+            } else {
+              onChange({
+                runType: "standard",
+                initialPhase: "seedling",
+              });
+            }
+          }}
+        >
+          <option value="standard" ?selected=${!isMotherDraft}>${t("run_type_standard")}</option>
+          <option value="mother" ?selected=${isMotherDraft}>${t("run_type_mother")}</option>
+        </select>
+      </div>
+
+      <div class="run-start-new-field">
+        <label class="run-plan-field-lbl" for="run-start-new-phase">
+          ${t("initial_phase_label")}
+        </label>
+        <select
+          id="run-start-new-phase"
+          name="initial_phase"
+          class="kc-select run-start-new-select"
+          data-initial-phase-select="true"
+          ?disabled=${busy}
+          .value=${live(draft.initialPhase)}
+          @change=${(ev: Event) => {
+            const raw = (ev.currentTarget as HTMLSelectElement).value;
+            const matched = START_NEW_INITIAL_PHASES.find((phase) => phase === raw);
+            if (matched) {
+              onChange({ initialPhase: matched });
+            }
+          }}
+        >
+          ${START_NEW_INITIAL_PHASES.map(
+            (phase) => html`
+              <option value=${phase} ?selected=${draft.initialPhase === phase}>
+                ${startNewInitialPhaseLabel(phase, lang)}
+              </option>
+            `,
+          )}
+        </select>
+      </div>
+
+      ${
+        !isMotherDraft
+          ? html`
+              <div class="run-start-new-field">
+                ${
+                  hasMothers
+                    ? html`
+                        <label class="run-plan-field-lbl" for="run-start-new-mother">
+                          ${t("source_mother_label")}
+                        </label>
+                        <select
+                          id="run-start-new-mother"
+                          name="source_mother_entry_id"
+                          class="kc-select run-start-new-select"
+                          data-source-mother-select="true"
+                          ?disabled=${busy}
+                          .value=${live(draft.sourceMotherEntryId)}
+                          @change=${(ev: Event) => {
+                            const nextId = (ev.currentTarget as HTMLSelectElement).value;
+                            onChange({
+                              sourceMotherEntryId: nextId,
+                              ...(nextId ? { sourceMotherLabel: "" } : {}),
+                            });
+                          }}
+                        >
+                          <option value="" ?selected=${!draft.sourceMotherEntryId}>
+                            ${t("source_mother_none")}
+                          </option>
+                          ${mothers.map(
+                            (mother) => html`
+                              <option
+                                value=${mother.entry_id}
+                                ?selected=${draft.sourceMotherEntryId === mother.entry_id}
+                              >
+                                ${mother.label}
+                              </option>
+                            `,
+                          )}
+                        </select>
+                      `
+                    : html`
+                        <label class="run-plan-field-lbl" for="run-start-new-mother-label">
+                          ${t("source_mother_label")}
+                        </label>
+                      `
+                }
+                ${
+                  showCustomMotherInput
+                    ? html`
+                        <input
+                          id="run-start-new-mother-label"
+                          name="source_mother_label"
+                          type="text"
+                          maxlength="120"
+                          autocomplete="off"
+                          class="kc-input run-start-new-input"
+                          data-source-mother-label-input="true"
+                          aria-label=${hasMothers ? t("source_mother_label") : nothing}
+                          placeholder=${_optAttr(t("source_mother_custom_placeholder"))}
+                          ?disabled=${busy}
+                          .value=${live(draft.sourceMotherLabel)}
+                          @input=${(ev: Event) => {
+                            onChange({
+                              sourceMotherLabel: (ev.currentTarget as HTMLInputElement).value,
+                            });
+                          }}
+                        />
+                      `
+                    : nothing
+                }
+              </div>
+            `
+          : nothing
+      }
+    </div>
+  `;
 }
 
 export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResult | typeof nothing {
@@ -222,6 +403,8 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
     busyAction,
     dryYieldDraft = "",
     onDryYieldInput,
+    startNewDraft,
+    onStartNewChange,
     t,
     onCancel,
     onConfirm,
@@ -230,8 +413,13 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   const spec = _CONFIRM_ACTION_SPECS.get(pendingAction);
   if (!spec || spec.scope !== scope) return nothing;
 
+  const lang = _optText(ctx.lang) ?? _optText(data.language) ?? "en";
   const growboxName = _optText(data.growbox) ?? _optText(fallbackGrowbox) ?? "";
-  const promptText = t(spec.promptKey, { growbox: growboxName });
+  const promptKey: RunCardI18nKey =
+    pendingAction === "start_new" && data.run_type === "mother"
+      ? "confirm_retire_mother"
+      : spec.promptKey;
+  const promptText = t(promptKey, { growbox: growboxName });
   const cleanPrompt = _optText(promptText);
   const confirmLabel = t(spec.confirmKey);
   const confirmBarId = `run-confirm-bar-${pendingAction}`;
@@ -247,6 +435,10 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
   const showDryYield = pendingAction === "finish_curing" && onYieldInput !== null;
   const yieldDraft = typeof dryYieldDraft === "string" ? dryYieldDraft : "";
   const dryYieldInvalid = showDryYield && !parseOptionalDryYield(yieldDraft).valid;
+  const onStartNew = _optHandler(onStartNewChange);
+  const showStartNewFields =
+    pendingAction === "start_new" && startNewDraft !== undefined && onStartNew !== null;
+  const availableMothers = Array.isArray(data.available_mothers) ? data.available_mothers : [];
 
   return html`
     <div
@@ -315,6 +507,18 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
             `
           : nothing
       }
+      ${
+        showStartNewFields
+          ? _renderStartNewFields({
+              draft: startNewDraft,
+              mothers: availableMothers,
+              lang,
+              busy,
+              t,
+              onChange: onStartNew,
+            })
+          : nothing
+      }
       <span class="kc-confirm-actions">
         <button
           type="button"
@@ -342,6 +546,7 @@ export function renderRunConfirmBar(ctx: RenderConfirmBarContext): TemplateResul
 
 export interface RenderLifecycleBlockContext {
   phase: string | undefined;
+  runType?: RunTypeKind;
   pendingAction: RunConfirmAction | null;
   busy: boolean;
   t: RunTranslate;
@@ -380,9 +585,19 @@ function _renderLifecycleActionButton(opts: LifecycleActionButtonOptions): Templ
 }
 
 export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): TemplateResult {
-  const { phase, pendingAction, busy, t, onRequestConfirm, actionErrorTpl, confirmBarTpl } = ctx;
-  const showFinishDrying = phase !== "drying" && phase !== "curing";
-  const showFinishCuring = phase === "drying";
+  const {
+    phase,
+    runType,
+    pendingAction,
+    busy,
+    t,
+    onRequestConfirm,
+    actionErrorTpl,
+    confirmBarTpl,
+  } = ctx;
+  const isMother = runType === "mother";
+  const showFinishDrying = !isMother && phase !== "drying" && phase !== "curing";
+  const showFinishCuring = !isMother && phase === "drying";
 
   return html`
     <div class="run-section" data-lifecycle-block="true" data-run-section="lifecycle">
@@ -418,7 +633,7 @@ export function renderLifecycleBlock(ctx: RenderLifecycleBlockContext): Template
         ${_renderLifecycleActionButton({
           action: "start_new",
           icon: "mdi:sprout-outline",
-          label: t("btn_start_new"),
+          label: isMother ? t("btn_retire_mother") : t("btn_start_new"),
           primary: isPrimaryLifecycleAction(phase, "start_new"),
           confirming: pendingAction === "start_new",
           busy,
@@ -663,6 +878,62 @@ export interface RenderIdentityHeaderContext {
   compactTooltip?: string;
 }
 
+function _renderRunMetaChips(
+  data: RunOverviewPayload,
+  lang: string,
+  t: RunTranslate,
+): TemplateResult | typeof nothing {
+  const isMother = data.run_type === "mother";
+  const sourceMotherLabel = _optText(data.source_mother_label);
+  const cuttingsTotal = _positiveCount(data.total_cuttings_taken);
+  const showCuttingsChip = isMother || cuttingsTotal !== null;
+  if (!isMother && sourceMotherLabel === null && !showCuttingsChip) {
+    return nothing;
+  }
+
+  return html`
+    <span class="run-meta-chips" data-run-meta-chips="true">
+      ${
+        isMother
+          ? html`
+              <span class="kc-chip is-compact run-mother-badge" data-mother-badge="true">
+                <ha-icon icon="mdi:sprout" aria-hidden="true"></ha-icon>
+                <span>${t("mother_badge")}</span>
+              </span>
+            `
+          : nothing
+      }
+      ${
+        sourceMotherLabel !== null
+          ? html`
+              <span
+                class="kc-chip is-compact run-lineage-badge"
+                data-lineage-badge="true"
+                title=${sourceMotherLabel}
+              >
+                <ha-icon icon="mdi:source-branch" aria-hidden="true"></ha-icon>
+                <span>${t("lineage_badge", { mother: sourceMotherLabel })}</span>
+              </span>
+            `
+          : nothing
+      }
+      ${
+        showCuttingsChip
+          ? html`
+              <span
+                class="kc-chip is-compact run-cuttings-badge kc-tabular"
+                data-cuttings-total="true"
+              >
+                <ha-icon icon="mdi:content-cut" aria-hidden="true"></ha-icon>
+                <span>${t("cuttings_total_value", { count: formatInteger(cuttingsTotal ?? 0, lang) })}</span>
+              </span>
+            `
+          : nothing
+      }
+    </span>
+  `;
+}
+
 export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): TemplateResult {
   const { data, t, onOpenMoreInfo, compact = false, onOpenJournal, compactTooltip } = ctx;
   const lang = _optText(ctx.lang) ?? _optText(data.language) ?? "en";
@@ -682,6 +953,7 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
           planned: formatInteger(plannedDays, lang),
         })
       : t("phase_day_short", { day: phaseDayStr });
+  const metaChipsTpl = _renderRunMetaChips(data, lang, t);
 
   if (compact) {
     // Compact cockpit mode omits the redundant phase pill (shown in Growth Phase tile above)
@@ -729,6 +1001,7 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
               : nothing
           }
         </span>
+        ${metaChipsTpl}
       </span>
       ${
         openJournal
@@ -791,6 +1064,7 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
             onOpenMoreInfo,
           )}
         </span>
+        ${metaChipsTpl}
       </div>
     </div>
   `;
@@ -1211,17 +1485,20 @@ function _renderEnergyTeaser(
   compactTooltip: string | undefined,
   onSelectTab: (tab: RunCardTab) => void,
   onOpenCompactEnergy?: (() => void) | null,
+  isRolling30d = false,
 ): TemplateResult {
   const projectedCost = _nonNegativeFinite(energy.projected_cost);
   const warmupHours = _nonNegativeFinite(energy.warmup_remaining_hours);
-  const isFinalTotal = _nonNegativeFinite(energy.assumed_remaining_days) === 0;
+  const isFinalTotal = !isRolling30d && _nonNegativeFinite(energy.assumed_remaining_days) === 0;
   let forecastPart: string;
   if (energy.warmup_complete && projectedCost !== null) {
     forecastPart = isFinalTotal
       ? t("cost_forecast_final")
-      : t("teaser_forecast_short", {
-          cost: formatCurrency(projectedCost, energy.currency, lang),
-        });
+      : isRolling30d
+        ? `${t("cost_rolling_30d_title")} ${formatCurrency(projectedCost, energy.currency, lang)}`
+        : t("teaser_forecast_short", {
+            cost: formatCurrency(projectedCost, energy.currency, lang),
+          });
   } else if (warmupHours !== null && warmupHours > 0) {
     forecastPart = t("cost_warmup", {
       hours: formatInteger(Math.ceil(warmupHours), lang),
@@ -1334,6 +1611,7 @@ export function renderOverviewTeasers(
         )
       : nothing;
 
+  const isRolling30d = energy?.forecast_method === "rolling_30d" || data.run_type === "mother";
   const energyTpl = energy
     ? _renderEnergyTeaser(
         energy,
@@ -1343,6 +1621,7 @@ export function renderOverviewTeasers(
         compactTooltip,
         onSelectTab,
         onOpenCompactEnergy,
+        isRolling30d,
       )
     : nothing;
 

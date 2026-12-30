@@ -16,12 +16,14 @@ from .store import (
     TrichomeReading,
     bound_run_journal,
     compute_yield_grams_per_kwh,
+    normalize_cuttings_count,
     normalize_journal_content,
     normalize_journal_tags,
     normalize_journal_title,
     partition_bounded_journal,
     seed_initial_run_state,
     sort_dedup_journal,
+    sum_journal_cuttings,
 )
 
 __all__ = [
@@ -38,10 +40,12 @@ __all__ = [
     "async_migrate_entry",
     "bound_run_journal",
     "compute_yield_grams_per_kwh",
+    "normalize_cuttings_count",
     "normalize_journal_content",
     "normalize_journal_tags",
     "normalize_journal_title",
     "partition_bounded_journal",
     "seed_initial_run_state",
     "sort_dedup_journal",
+    "sum_journal_cuttings",
 ]

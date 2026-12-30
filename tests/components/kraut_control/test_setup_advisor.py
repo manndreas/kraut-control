@@ -2132,3 +2132,30 @@ def test_setup_advisor_priority_ordering_dedup_cooling_caps_stages_and_hints(
         ).setup_stage
         == STAGE_FULL
     )
+
+
+def test_setup_advisor_propagation_phase_suggests_dome_and_serializes_active_phase(
+    hass: HomeAssistant,
+) -> None:
+    """In PROPAGATION without a dome, humidification deficit recommends dome/humidifier and serializes cleanly."""
+    from custom_components.kraut_control.advisors.setup import serialize_setup_advisor_reports
+
+    entry = make_growbox_entry(
+        name="Clone Prop Tent",
+        grow_light="light.dim_led",
+        exhaust_fan="fan.var_exh",
+    )
+    unmet = UnmetDemandCounters(
+        observed_hours=80.0,
+        unmet_humidify_hours=20.0,
+    )
+    report = evaluate_setup_advisor(
+        hass,
+        entry,
+        unmet_demand=unmet,
+        active_phase=GrowthPhase.PROPAGATION,
+    )
+    rec_codes = [rec.code for rec in report.recommendations]
+    assert "add_dome_or_humidifier" in rec_codes
+    serialized = serialize_setup_advisor_reports([report])
+    assert serialized[0]["active_phase"] == "propagation"

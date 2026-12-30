@@ -75,6 +75,7 @@ from .models import (
     PriorityTier,
     RangeBand,
     RoleLoadCounters,
+    RunType,
     SensorPlacement,
     SensorPlausibilityFault,
     SensorSample,
@@ -88,6 +89,7 @@ from .models import (
     ZoneKind,
     command_rank,
     deduplicate_commands,
+    normalize_run_type,
 )
 from .photoperiod import (
     PhotoperiodWindow,
@@ -173,6 +175,7 @@ __all__ = [
     "ProjectedRunCost",
     "RangeBand",
     "RoleLoadCounters",
+    "RunType",
     "SensorPlacement",
     "SensorPlausibilityFault",
     "SensorPlausibilityState",
@@ -216,6 +219,7 @@ __all__ = [
     "is_manual_inspection_light_active",
     "is_phase_plan_due",
     "is_time_in_window",
+    "normalize_run_type",
     "project_run_electricity_cost",
     "reconcile_lung_room_assist",
     "resolve_effective_targets",

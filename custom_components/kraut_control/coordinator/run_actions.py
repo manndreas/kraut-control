@@ -22,6 +22,7 @@ from ..coercion import (
     ensure_utc,
     is_finite_number,
     is_strict_int,
+    opt_str,
     safe_enum,
 )
 from ..const import (
@@ -51,13 +52,15 @@ from ..engine import (
     LightsOnShiftState,
     ManualTargetMode,
     OperatingMode,
+    RunType,
     apply_action_hint_snooze,
     create_lights_on_shift,
+    normalize_run_type,
     resolve_phase_plan_days,
 )
 from ..engine.psychrometrics import air_vpd_kpa
 from ..frontend import async_notify_frontend_update, async_sync_sidebar_dashboard
-from ..identifiers import custom_recipe_label, friendly_entity_name
+from ..identifiers import custom_recipe_label, entry_display_name, friendly_entity_name
 from ..lung_room import merge_fire_shutdown_latches
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from ..models import KrautControlRuntimeData
@@ -126,6 +129,14 @@ _MIN_PHASE_DAY: Final = 1
 _MAX_PHASE_DAY: Final = 365
 _PLAN_PHASE_BY_VALUE: Final[Mapping[str, GrowthPhase]] = MappingProxyType(
     {phase.value: phase for phase in PLAN_PHASES}
+)
+_MOTHER_ALLOWED_INITIAL_PHASES: Final[frozenset[GrowthPhase]] = frozenset(
+    {
+        GrowthPhase.PROPAGATION,
+        GrowthPhase.SEEDLING,
+        GrowthPhase.EARLY_VEG,
+        GrowthPhase.LATE_VEG,
+    }
 )
 
 
@@ -1088,10 +1099,48 @@ async def async_set_phase_plan(
     return {phase.value: effective[phase] for phase in PLAN_PHASES}
 
 
+def _enrich_mother_lineage(
+    hass: HomeAssistant,
+    *,
+    source_mother_entry_id: str | None,
+    source_mother_run_id: str | None,
+    source_mother_label: str | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Auto-fill mother run ID and label from a loaded source growbox entry when omitted."""
+    clean_entry_id = opt_str(source_mother_entry_id)
+    clean_run_id = opt_str(source_mother_run_id)
+    clean_label = opt_str(source_mother_label)
+    if clean_entry_id is None:
+        return None, clean_run_id, clean_label
+
+    config_entries = getattr(hass, "config_entries", None)
+    mother_entry = (
+        config_entries.async_get_entry(clean_entry_id)
+        if config_entries is not None and callable(getattr(config_entries, "async_get_entry", None))
+        else None
+    )
+    if (
+        mother_entry is not None
+        and mother_entry.domain == DOMAIN
+        and mother_entry.state is ConfigEntryState.LOADED
+    ):
+        runtime: object = getattr(mother_entry, "runtime_data", None)
+        if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
+            mother_state = runtime.coordinator.stored_state
+            if clean_run_id is None:
+                clean_run_id = opt_str(mother_state.current_run_id)
+            if clean_label is None:
+                gb_name = entry_display_name(mother_entry)
+                mother_meta = mother_state.current_run_metadata
+                subject = opt_str(mother_meta.cultivar) or opt_str(mother_meta.run_name)
+                clean_label = f"{gb_name} · {subject}" if subject else gb_name
+    return clean_entry_id, clean_run_id, clean_label
+
+
 async def async_start_new_run(
     coord: KrautControlCoordinator,
     *,
-    initial_phase: GrowthPhase = GrowthPhase.SEEDLING,
+    initial_phase: GrowthPhase | None = None,
     run_name: str | None = None,
     phase_day: int = 1,
     operating_mode: OperatingMode | None = None,
@@ -1101,8 +1150,32 @@ async def async_start_new_run(
     plant_count: int | None = None,
     substrate_note: str | None = None,
     keep_phase_plan: bool = False,
+    run_type: str | RunType = RunType.STANDARD,
+    source_mother_entry_id: str | None = None,
+    source_mother_run_id: str | None = None,
+    source_mother_label: str | None = None,
 ) -> None:
     """Archive any active run (without clobbering post-harvest archives) and start a fresh run."""
+    resolved_run_type = normalize_run_type(run_type)
+    resolved_phase = (
+        initial_phase
+        if initial_phase is not None
+        else (
+            GrowthPhase.EARLY_VEG if resolved_run_type is RunType.MOTHER else GrowthPhase.SEEDLING
+        )
+    )
+    if resolved_run_type is RunType.MOTHER and resolved_phase not in _MOTHER_ALLOWED_INITIAL_PHASES:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="invalid_mother_initial_phase",
+            translation_placeholders={"phase": resolved_phase.value},
+        )
+    enriched_entry_id, enriched_run_id, enriched_label = _enrich_mother_lineage(
+        coord.hass,
+        source_mother_entry_id=source_mother_entry_id,
+        source_mother_run_id=source_mother_run_id,
+        source_mother_label=source_mother_label,
+    )
     evicted_entries: list[RunJournalEntry] = []
     evicted_paths: list[str] = []
     safe_day = _sanitize_clamped_int(
@@ -1123,7 +1196,7 @@ async def async_start_new_run(
                 coord.entry,
                 coord.stored_state,
                 now=now,
-                initial_phase=initial_phase,
+                initial_phase=resolved_phase,
                 run_name=run_name,
                 phase_day=safe_day,
                 operating_mode=operating_mode,
@@ -1133,6 +1206,10 @@ async def async_start_new_run(
                 plant_count=plant_count,
                 substrate_note=substrate_note,
                 keep_phase_plan=keep_phase_plan,
+                run_type=resolved_run_type,
+                source_mother_entry_id=enriched_entry_id,
+                source_mother_run_id=enriched_run_id,
+                source_mother_label=enriched_label,
                 primary_camera_id=primary_cam,
                 evicted_journal_entries=evicted_entries,
             )
@@ -1156,7 +1233,7 @@ async def async_start_new_run(
         coord.emit_lifecycle_activity(
             kind="run_started",
             reason_key="run_started",
-            to_state=initial_phase.value,
+            to_state=resolved_phase.value,
         )
         evicted_paths = unreferenced_state_evicted_paths(evicted_entries, coord.stored_state)
     await _async_finalize_run_mutation(coord, evicted_paths)
@@ -1331,10 +1408,38 @@ async def async_update_run_metadata(
     expected_harvest_day: object = UNSET,
     harvest_slot_preference: object = UNSET,
     harvest_ready_marked: object = UNSET,
+    run_type: object = UNSET,
+    source_mother_entry_id: object = UNSET,
+    source_mother_run_id: object = UNSET,
+    source_mother_label: object = UNSET,
 ) -> tuple[str, RunMetadata, float | None]:
-    """Update cultivar, genetics, harvest target, or dry yield metadata on a run."""
+    """Update cultivar, genetics, lineage, harvest target, or dry yield metadata on a run."""
+    resolved_mother_entry_id: object = source_mother_entry_id
+    resolved_mother_run_id: object = source_mother_run_id
+    resolved_mother_label: object = source_mother_label
+    if source_mother_entry_id is not UNSET:
+        raw_entry_id = opt_str(source_mother_entry_id)
+        if raw_entry_id is not None:
+            raw_run_id = None if source_mother_run_id is UNSET else opt_str(source_mother_run_id)
+            raw_label = None if source_mother_label is UNSET else opt_str(source_mother_label)
+            enriched_entry, enriched_run, enriched_label = _enrich_mother_lineage(
+                coord.hass,
+                source_mother_entry_id=raw_entry_id,
+                source_mother_run_id=raw_run_id,
+                source_mother_label=raw_label,
+            )
+            resolved_mother_entry_id = enriched_entry
+            if source_mother_run_id is UNSET and enriched_run is not None:
+                resolved_mother_run_id = enriched_run
+            if source_mother_label is UNSET and enriched_label is not None:
+                resolved_mother_label = enriched_label
+        else:
+            resolved_mother_entry_id = None
+
     harvest_control_changed = (
-        harvest_slot_preference is not UNSET or harvest_ready_marked is not UNSET
+        harvest_slot_preference is not UNSET
+        or harvest_ready_marked is not UNSET
+        or run_type is not UNSET
     )
     async with coord.tick_lock:
         async with _async_state_transaction(coord):
@@ -1354,6 +1459,10 @@ async def async_update_run_metadata(
                         expected_harvest_day=expected_harvest_day,
                         harvest_slot_preference=harvest_slot_preference,
                         harvest_ready_marked=harvest_ready_marked,
+                        run_type=run_type,
+                        source_mother_entry_id=resolved_mother_entry_id,
+                        source_mother_run_id=resolved_mother_run_id,
+                        source_mother_label=resolved_mother_label,
                     )
                 )
             except KeyError as err:
@@ -1374,13 +1483,13 @@ async def async_update_run_metadata(
         )
         g_per_kwh = compute_yield_grams_per_kwh(updated_meta.dry_yield_grams, total_kwh)
 
-    # Genetics changes alter photoperiod rules and harvest-ready edits may latch the slot.
+    # Genetics changes alter photoperiod rules and harvest/run-type edits may latch or clear state.
     if sync_genetics is not None or (is_active and harvest_control_changed):
         await coord.async_refresh()
     else:
         coord.async_update_listeners()
     coord.async_notify_journal_updated()
-    if sync_genetics is not None:
+    if sync_genetics is not None or (is_active and run_type is not UNSET):
         async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="config")
         await async_sync_sidebar_dashboard(coord.hass)
 

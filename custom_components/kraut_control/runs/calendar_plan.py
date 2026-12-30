@@ -47,6 +47,8 @@ from ..engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RunType,
+    normalize_run_type,
     resolve_phase_plan_days,
 )
 from ..i18n import format_number, normalize_language, t, t_or
@@ -68,9 +70,10 @@ __all__ = [
 
 _POST_HARVEST_PHASES: Final = frozenset({GrowthPhase.DRYING, GrowthPhase.CURING})
 _PRE_STRETCH_PHASES: Final = frozenset(
-    {GrowthPhase.SEEDLING, GrowthPhase.EARLY_VEG, GrowthPhase.LATE_VEG}
+    {GrowthPhase.PROPAGATION, GrowthPhase.SEEDLING, GrowthPhase.EARLY_VEG, GrowthPhase.LATE_VEG}
 )
 _DEFAULT_CURING_SPAN_DAYS: Final = 14
+_MOTHER_ACTIVE_SPAN_DAYS: Final = 30
 
 
 def _event_uid(entry_id: str, run_id: str, kind: str, qualifier: str) -> str:
@@ -608,6 +611,7 @@ def build_run_plan_events(
     active_phase = stored_state.active_phase
 
     meta = stored_state.current_run_metadata
+    run_type = normalize_run_type(meta.run_type)
     genetics = entry_genetics(opt_str(meta.genetics_type) or entry.data.get(CONF_GENETICS_TYPE))
     custom_plan = (
         stored_state.current_run_phase_plan
@@ -640,50 +644,34 @@ def build_run_plan_events(
         location=location,
         lang=lang,
     )
-    flip_date = _append_active_and_upcoming_phase_events(
-        events,
-        active_phase=active_phase,
-        counters=counters,
-        resolved_plan=resolved_plan,
-        plan_source=plan_source,
-        today=today,
-        entry_id=entry_id,
-        run_id=run_id,
-        run_label=run_label,
-        location=location,
-        lang=lang,
-    )
-
-    if (
-        genetics is GeneticsType.PHOTOPERIOD
-        and active_phase in _PRE_STRETCH_PHASES
-        and flip_date is not None
-    ):
+    if run_type is RunType.MOTHER:
+        active_start = (
+            dt_util.as_local(ensure_utc(counters.phase_started_at)).date()
+            if counters.phase_started_at is not None
+            else today
+        )
+        mother_end = max(
+            active_start + timedelta(days=_MOTHER_ACTIVE_SPAN_DAYS),
+            today + timedelta(days=1),
+        )
+        active_label = _phase_label(active_phase.value, lang)
         events.append(
             CalendarEvent(
-                start=flip_date,
-                end=flip_date + timedelta(days=1),
-                summary=t(lang, "run_calendar.flip_to_flower_summary"),
-                description=t(
-                    lang,
-                    "run_calendar.flip_to_flower_desc",
-                    run=run_label,
-                    source=plan_source,
-                ),
+                start=active_start,
+                end=mother_end,
+                summary=t(lang, "run_calendar.mother_active_summary", phase=active_label),
+                description=t(lang, "run_calendar.mother_active_desc", run=run_label),
                 location=location,
-                uid=_event_uid(entry_id, run_id, "milestone", "flip_to_flower"),
+                uid=_event_uid(entry_id, run_id, "phase_active", active_phase.value),
             )
         )
-
-    if active_phase not in _POST_HARVEST_PHASES:
-        _append_harvest_events(
+    else:
+        flip_date = _append_active_and_upcoming_phase_events(
             events,
-            coord=coord,
-            counters=counters,
             active_phase=active_phase,
-            flip_date=flip_date,
-            now_utc=resolved_now_utc,
-            now_local=now_local,
+            counters=counters,
+            resolved_plan=resolved_plan,
+            plan_source=plan_source,
             today=today,
             entry_id=entry_id,
             run_id=run_id,
@@ -691,6 +679,44 @@ def build_run_plan_events(
             location=location,
             lang=lang,
         )
+
+        if (
+            genetics is GeneticsType.PHOTOPERIOD
+            and active_phase in _PRE_STRETCH_PHASES
+            and flip_date is not None
+        ):
+            events.append(
+                CalendarEvent(
+                    start=flip_date,
+                    end=flip_date + timedelta(days=1),
+                    summary=t(lang, "run_calendar.flip_to_flower_summary"),
+                    description=t(
+                        lang,
+                        "run_calendar.flip_to_flower_desc",
+                        run=run_label,
+                        source=plan_source,
+                    ),
+                    location=location,
+                    uid=_event_uid(entry_id, run_id, "milestone", "flip_to_flower"),
+                )
+            )
+
+        if active_phase not in _POST_HARVEST_PHASES:
+            _append_harvest_events(
+                events,
+                coord=coord,
+                counters=counters,
+                active_phase=active_phase,
+                flip_date=flip_date,
+                now_utc=resolved_now_utc,
+                now_local=now_local,
+                today=today,
+                entry_id=entry_id,
+                run_id=run_id,
+                run_label=run_label,
+                location=location,
+                lang=lang,
+            )
 
     _append_lights_on_shift_event(
         events,

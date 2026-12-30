@@ -105,6 +105,7 @@ _NON_NEGATIVE_INT_FIELDS: Final[frozenset[str]] = frozenset(
         "samples",
         "day_samples",
         "night_samples",
+        "total_cuttings_taken",
         "user_photos_attached",
     }
 )
@@ -112,8 +113,9 @@ _POSITIVE_INT_FIELDS: Final[frozenset[str]] = frozenset(
     {"run_number", "run_day", "phase_day", "duration_days", "plant_count", "turn_count"}
 )
 _BOUNDED_INT_FIELDS: Final[dict[str, tuple[int, int]]] = {
-    # Matches MIN_EXPECTED_HARVEST_DAY..MAX_EXPECTED_HARVEST_DAY in const.py (stdlib-only codegen).
+    # Matches MIN_EXPECTED_HARVEST_DAY..MAX_EXPECTED_HARVEST_DAY and MAX_CUTTINGS_COUNT in const.py.
     "expected_harvest_day": (21, 240),
+    "cuttings_count": (1, 500),
     "clear_pct": (0, 100),
     "cloudy_pct": (0, 100),
     "amber_pct": (0, 100),

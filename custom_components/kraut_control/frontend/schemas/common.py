@@ -103,7 +103,14 @@ type RunLimitingFactor = Literal[
 ]
 type RunCarbonFilterStatus = Literal["ok", "warning", "replace"]
 type RunCarbonFilterSeverity = Literal["ok", "warning", "error"]
-type RunForecastMethod = Literal["light_index", "phase_history", "dim_curve", "actual_final"]
+type RunTypeKind = Literal["standard", "mother"]
+type RunForecastMethod = Literal[
+    "light_index",
+    "phase_history",
+    "dim_curve",
+    "actual_final",
+    "rolling_30d",
+]
 type LightsOnShiftDirection = Literal["later", "earlier"]
 type RunPhasePlanStatus = Literal["completed", "active", "upcoming"]
 type HarvestReferenceBasis = Literal["flower_day", "total_day"]

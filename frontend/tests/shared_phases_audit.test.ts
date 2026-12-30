@@ -8,6 +8,7 @@ import {
 import type { RunStabilityLevel } from "../src/types.ts";
 
 const EXPECTED_PHASE_ORDER: readonly GrowthPhaseKey[] = [
+  "propagation",
   "seedling",
   "early_veg",
   "late_veg",

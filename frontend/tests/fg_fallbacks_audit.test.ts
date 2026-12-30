@@ -29,6 +29,7 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const DISALLOWED_BOTANICAL_TERM = ["ca", "nna", "bi", "s"].join("");
 
 const EXPECTED_PHASE_ORDER: readonly GrowthPhaseKey[] = [
+  "propagation",
   "seedling",
   "early_veg",
   "late_veg",
@@ -78,13 +79,18 @@ function assertValidBand(
   label: string,
   minBound: number,
   maxBound: number,
+  allowEqual = false,
 ): void {
   expect(Array.isArray(band), `${label} must be an array`).toBe(true);
   expect(band.length, `${label} must be a 2-tuple`).toBe(2);
   const [low, high] = band;
   expect(Number.isFinite(low), `${label}[0] finite`).toBe(true);
   expect(Number.isFinite(high), `${label}[1] finite`).toBe(true);
-  expect(low, `${label} low < high`).toBeLessThan(high);
+  if (allowEqual) {
+    expect(low, `${label} low <= high`).toBeLessThanOrEqual(high);
+  } else {
+    expect(low, `${label} low < high`).toBeLessThan(high);
+  }
   expect(low, `${label} >= ${minBound}`).toBeGreaterThanOrEqual(minBound);
   expect(high, `${label} <= ${maxBound}`).toBeLessThanOrEqual(maxBound);
 }
@@ -178,9 +184,9 @@ describe("FALLBACK_PHASES invariants and psychrometric consistency", () => {
       expect(p.night_temp_c[0]).toBeLessThanOrEqual(p.day_temp_c[0]);
       expect(p.night_temp_c[1]).toBeLessThanOrEqual(p.day_temp_c[1]);
 
-      assertValidBand(p.target_rh_pct, `${p.phase}.target_rh_pct`, 30, 80);
-      assertValidBand(p.unclipped_rh_pct, `${p.phase}.unclipped_rh_pct`, 30, 80);
-      expect(p.target_rh_pct[0]).toBe(p.unclipped_rh_pct[0]);
+      assertValidBand(p.target_rh_pct, `${p.phase}.target_rh_pct`, 30, 80, p.akf_rh_cap_active);
+      assertValidBand(p.unclipped_rh_pct, `${p.phase}.unclipped_rh_pct`, 30, 90);
+      expect(p.target_rh_pct[0]).toBeLessThanOrEqual(p.unclipped_rh_pct[0]);
       expect(p.target_rh_pct[1]).toBeLessThanOrEqual(p.unclipped_rh_pct[1]);
       expect(p.target_rh_pct[1]).toBeLessThanOrEqual(p.hard_max_rh_pct);
       expect(p.hard_max_rh_pct).toBeLessThanOrEqual(DEFAULT_AKF_MAX_RH_PCT);
@@ -188,14 +194,14 @@ describe("FALLBACK_PHASES invariants and psychrometric consistency", () => {
       const shouldCap = p.unclipped_rh_pct[1] > DEFAULT_AKF_MAX_RH_PCT;
       expect(p.akf_rh_cap_active).toBe(shouldCap);
       if (shouldCap) {
-        expect(p.phase).toBe("seedling");
+        expect(["propagation", "seedling"]).toContain(p.phase);
         expect(p.target_rh_pct[1]).toBe(DEFAULT_AKF_MAX_RH_PCT);
         expect(p.hard_max_rh_pct).toBe(DEFAULT_AKF_MAX_RH_PCT);
       } else {
         expect(p.target_rh_pct).toEqual(p.unclipped_rh_pct);
       }
 
-      expect(p.dew_point_spread_c).toBeGreaterThanOrEqual(2.5);
+      expect(p.dew_point_spread_c).toBeGreaterThanOrEqual(p.phase === "propagation" ? 1.5 : 2.5);
       expect(p.dew_point_spread_c).toBeLessThanOrEqual(5.0);
       expect(p.default_light_pct).toBeGreaterThanOrEqual(0);
       expect(p.default_light_pct).toBeLessThanOrEqual(100);
@@ -217,7 +223,7 @@ describe("FALLBACK_PHASES invariants and psychrometric consistency", () => {
         assert.ok(p.ppfd_18h !== null);
         assert.ok(p.ppfd_auto !== null);
         assertValidBand(p.dli_mol_m2_d, `${p.phase}.dli_mol_m2_d`, 5, 60);
-        assertValidBand(p.ppfd_18h, `${p.phase}.ppfd_18h`, 100, 1200);
+        assertValidBand(p.ppfd_18h, `${p.phase}.ppfd_18h`, 80, 1200);
 
         const expected18: NumberBand = [
           pythonRoundedPpfd(p.dli_mol_m2_d[0], DEFAULT_AUTOFLOWER_HOURS_ON),
@@ -536,6 +542,10 @@ describe("Canonical backend and static-parser contract parity", () => {
     const akfMaxRh = extractConstFloat(constPy, "DEFAULT_CARBON_FILTER_MAX_RH_PCT");
     expect(akfMaxRh).toBe(DEFAULT_AKF_MAX_RH_PCT);
     const dewPointConsts: Record<string, number> = {
+      PROPAGATION_MIN_DEW_POINT_SPREAD_C: extractConstFloat(
+        constPy,
+        "PROPAGATION_MIN_DEW_POINT_SPREAD_C",
+      ),
       DEFAULT_MIN_DEW_POINT_SPREAD_C: extractConstFloat(constPy, "DEFAULT_MIN_DEW_POINT_SPREAD_C"),
       FLOWER_MIN_DEW_POINT_SPREAD_C: extractConstFloat(constPy, "FLOWER_MIN_DEW_POINT_SPREAD_C"),
       LATE_FLOWER_MIN_DEW_POINT_SPREAD_C: extractConstFloat(

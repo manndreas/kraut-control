@@ -37,9 +37,11 @@ from ...engine import (
     GeneticsType,
     HarvestReadinessEvaluation,
     PersistentCounters,
+    RunType,
     TrichomeSample,
     evaluate_harvest_readiness,
     is_phase_plan_due,
+    normalize_run_type,
     resolve_phase_plan_days,
 )
 from ...engine.harvest import normalize_harvest_slot_preference
@@ -243,6 +245,7 @@ class _HarvestEvalContext:
     expected_harvest_day: int | None
     slot_preference: HarvestSlotPreference
     harvest_ready_marked: bool
+    run_type: RunType
     target_hours_valid: bool
     lock_light_off: bool
     samples: tuple[TrichomeSample, ...]
@@ -286,6 +289,7 @@ def _build_harvest_eval_context(
     expected_harvest_day = _strict_positive_int(meta.expected_harvest_day)
     slot_preference = normalize_harvest_slot_preference(opt_str(meta.harvest_slot_preference))
     harvest_ready_marked = bool(stored.harvest_ready_marked)
+    run_type = normalize_run_type(getattr(meta, "run_type", None))
     target_hours_token = _finite_float(resolved_targets.hours_on)
     lock_light_off = bool(resolved_targets.lock_light_off)
     samples = _extract_trichome_samples(stored.current_run_journal)
@@ -296,6 +300,7 @@ def _build_harvest_eval_context(
         _local_dt_cache_token(local_dt),
         stored.active_phase.value,
         genetics.value,
+        run_type.value,
         has_lung_room,
         room_temp,
         room_rh,
@@ -328,6 +333,7 @@ def _build_harvest_eval_context(
         expected_harvest_day=expected_harvest_day,
         slot_preference=slot_preference,
         harvest_ready_marked=harvest_ready_marked,
+        run_type=run_type,
         target_hours_valid=target_hours_token is not None,
         lock_light_off=lock_light_off,
         samples=samples,
@@ -402,6 +408,7 @@ def evaluate_coordinator_harvest_readiness(
         has_lung_room=ctx.has_lung_room,
         lung_room_temp_c=ctx.room_temp,
         lung_room_rh_pct=ctx.room_rh,
+        run_type=ctx.run_type,
     )
     cache.harvest_key = ctx.cache_key
     cache.harvest_value = evaluation
@@ -478,6 +485,15 @@ def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatu
         now_utc = dt_util.utcnow()
         phase_started_at = state.counters.phase_started_at
     phase_day = days_since(phase_started_at, now_utc)
+    run_type = normalize_run_type(getattr(state.current_run_metadata, "run_type", None))
+    if run_type is RunType.MOTHER:
+        return PhasePlanStatus(
+            due=False,
+            phase_day=phase_day,
+            planned_days=None,
+            overdue_days=0,
+            phase_plan_days={},
+        )
     genetics = _resolve_entry_genetics(state.current_run_metadata.genetics_type, coord.entry.data)
     custom_plan = (
         state.current_run_phase_plan if isinstance(state.current_run_phase_plan, Mapping) else None
@@ -487,6 +503,7 @@ def evaluate_phase_plan_status(coord: KrautControlCoordinator) -> PhasePlanStatu
         phase_day=phase_day,
         genetics=genetics,
         custom_plan=custom_plan,
+        run_type=run_type,
     )
     # Mute advisory due warnings when using unconfirmed genetics defaults; keep planned_days
     # and phase_plan_days intact for energy forecasts and curing duration estimates.

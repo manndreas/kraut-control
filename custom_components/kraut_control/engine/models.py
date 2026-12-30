@@ -103,6 +103,7 @@ class GeneticsType(StrEnum):
 class GrowthPhase(StrEnum):
     """Lifecycle stages from propagation through drying and curing."""
 
+    PROPAGATION = "propagation"
     SEEDLING = "seedling"
     EARLY_VEG = "early_veg"
     LATE_VEG = "late_veg"
@@ -111,6 +112,22 @@ class GrowthPhase(StrEnum):
     LATE_FLOWER = "late_flower"
     DRYING = "drying"
     CURING = "curing"
+
+
+class RunType(StrEnum):
+    """Cultivation run lifecycle mode (finite standard harvest vs. ongoing mother plant)."""
+
+    STANDARD = "standard"
+    MOTHER = "mother"
+
+
+def normalize_run_type(raw: object) -> RunType:
+    """Normalize an arbitrary run-type value to ``RunType.MOTHER`` or ``RunType.STANDARD``."""
+    if isinstance(raw, RunType):
+        return raw
+    if isinstance(raw, str) and raw.strip().lower() == RunType.MOTHER.value:
+        return RunType.MOTHER
+    return RunType.STANDARD
 
 
 class SubstrateType(StrEnum):

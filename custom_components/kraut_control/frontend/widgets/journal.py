@@ -25,6 +25,7 @@ from ...const import (
     HARVEST_SLOT_END_OF_DARK,
     JOURNAL_PRESET_TAGS,
     JOURNAL_TAG_AI_CHECK,
+    JOURNAL_TAG_CUTTINGS,
     JOURNAL_TAG_DEFOLIATION,
     JOURNAL_TAG_IPM,
     JOURNAL_TAG_MILESTONE,
@@ -36,6 +37,7 @@ from ...const import (
     JOURNAL_TAG_TRICHOME_CHECK,
     JOURNAL_TAG_WATERING_FEEDING,
 )
+from ...engine import RunType, normalize_run_type
 from ...i18n import t_or, t_section
 from ...identifiers import entry_display_name, friendly_entity_name
 from ...models import KrautControlConfigEntry
@@ -48,6 +50,8 @@ from ...persistence import (
     StoredGrowboxState,
     TrichomeReading,
     compute_yield_grams_per_kwh,
+    normalize_cuttings_count,
+    sum_journal_cuttings,
 )
 from ...persistence.codec.primitives import (
     finite_optional_round,
@@ -58,7 +62,7 @@ from ...persistence.codec.primitives import (
     optional_positive_int,
 )
 from ...runs.metrics import compute_run_summary_view, resolve_run_display_name
-from ...runs.repository import ACTIVE_RUN_SELECTOR, runs_of
+from ...runs.repository import ACTIVE_RUN_SELECTOR, merged_active_run_journal, runs_of
 from ...runs.snapshot_service import find_persisted_archived_timelapse
 from ...runs.snapshots import (
     ProjectedRunMedia,
@@ -81,6 +85,7 @@ from ..schemas import (
     JournalTagMeta,
     JournalTimelineItem,
     JournalTrichomeReading,
+    RunTypeKind,
 )
 from .common import _resolve_entry_for_widget, resolve_widget_context
 
@@ -91,6 +96,7 @@ _JOURNAL_TAG_ICONS: Final[Mapping[str, str]] = MappingProxyType(
         JOURNAL_TAG_TRAINING: "mdi:content-cut",
         JOURNAL_TAG_DEFOLIATION: "mdi:leaf-off",
         JOURNAL_TAG_TRANSPLANT: "mdi:pot-outline",
+        JOURNAL_TAG_CUTTINGS: "mdi:sprout",
         JOURNAL_TAG_IPM: "mdi:shield-bug-outline",
         JOURNAL_TAG_MILESTONE: "mdi:flag-variant-outline",
         JOURNAL_TAG_TRICHOME_CHECK: "mdi:magnify",
@@ -347,6 +353,8 @@ def _serialize_timeline_entry(
         and (trichome := _serialize_trichome_reading(j_entry.trichome_reading)) is not None
     ):
         timeline_entry["trichome_reading"] = trichome
+    if (cuttings := normalize_cuttings_count(j_entry.cuttings_count)) is not None:
+        timeline_entry["cuttings_count"] = cuttings
     return timeline_entry
 
 
@@ -514,7 +522,10 @@ def _build_active_run_summary(
         or opt_str(entry.data.get(CONF_GENETICS_TYPE))
         or "photoperiod"
     )
-    return {
+    run_type = normalize_run_type(cur_meta.run_type)
+    run_type_kind: RunTypeKind = "mother" if run_type is RunType.MOTHER else "standard"
+    total_cuttings = sum_journal_cuttings(merged_active_run_journal(state))
+    summary: JournalRunSummary = {
         "run_id": state.current_run_id,
         "selector": ACTIVE_RUN_SELECTOR,
         "run_name": run_name,
@@ -533,6 +544,7 @@ def _build_active_run_summary(
         "yield_grams_per_kwh": compute_yield_grams_per_kwh(clean_dry_yield, view.energy_kwh),
         "expected_harvest_day": optional_harvest_day(cur_meta.expected_harvest_day),
         "harvest_slot_preference": _harvest_slot_preference(cur_meta.harvest_slot_preference),
+        "run_type": run_type_kind,
         "started_at": started_at_utc.isoformat() if started_at_utc is not None else None,
         "finished_at": None,
         "total_days": max(1, non_negative_int(view.total_days)),
@@ -552,6 +564,15 @@ def _build_active_run_summary(
         "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry.entry_id}/{ACTIVE_RUN_SELECTOR}",
         "notes": None,
     }
+    if (source_entry_id := opt_str(cur_meta.source_mother_entry_id)) is not None:
+        summary["source_mother_entry_id"] = source_entry_id
+    if (source_run_id := opt_str(cur_meta.source_mother_run_id)) is not None:
+        summary["source_mother_run_id"] = source_run_id
+    if (source_label := opt_str(cur_meta.source_mother_label)) is not None:
+        summary["source_mother_label"] = source_label
+    if run_type is RunType.MOTHER or total_cuttings > 0:
+        summary["total_cuttings_taken"] = total_cuttings
+    return summary
 
 
 def _build_archived_run_summary(
@@ -593,7 +614,10 @@ def _build_archived_run_summary(
     )
     clean_dry_yield = optional_positive_float(meta.dry_yield_grams)
     raw_energy_kwh = clamp_finite_float(run.total_energy_kwh, minimum=0.0)
-    return {
+    run_type = normalize_run_type(meta.run_type)
+    run_type_kind: RunTypeKind = "mother" if run_type is RunType.MOTHER else "standard"
+    total_cuttings = sum_journal_cuttings(run.journal)
+    summary: JournalRunSummary = {
         "run_id": clean_run_id,
         "selector": clean_run_id,
         "run_name": run_name,
@@ -610,6 +634,7 @@ def _build_archived_run_summary(
         "yield_grams_per_kwh": compute_yield_grams_per_kwh(clean_dry_yield, raw_energy_kwh),
         "expected_harvest_day": optional_harvest_day(meta.expected_harvest_day),
         "harvest_slot_preference": _harvest_slot_preference(meta.harvest_slot_preference),
+        "run_type": run_type_kind,
         "started_at": started_at_utc.isoformat() if started_at_utc is not None else None,
         "finished_at": finished_at_utc.isoformat(),
         "total_days": non_negative_int(run.total_days),
@@ -627,6 +652,15 @@ def _build_archived_run_summary(
         "export_zip_url": f"{API_EXPORT_ZIP_BASE_URL}/{entry_id}/{clean_run_id}",
         "notes": opt_str(run.notes),
     }
+    if (source_entry_id := opt_str(meta.source_mother_entry_id)) is not None:
+        summary["source_mother_entry_id"] = source_entry_id
+    if (source_run_id := opt_str(meta.source_mother_run_id)) is not None:
+        summary["source_mother_run_id"] = source_run_id
+    if (source_label := opt_str(meta.source_mother_label)) is not None:
+        summary["source_mother_label"] = source_label
+    if run_type is RunType.MOTHER or total_cuttings > 0:
+        summary["total_cuttings_taken"] = total_cuttings
+    return summary
 
 
 def _resolve_camera_timelapse_urls(

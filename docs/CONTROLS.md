@@ -531,7 +531,21 @@ metrics if currently in `drying`) and resets run day, phase day, and per-run
 energy counters for a fresh grow.
 
 - **Target:** Growbox entity, device, area, floor, or label
-- **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase.
+- **`initial_phase`** *(optional, default `seedling`)*: Starting lifecycle phase
+  (including `propagation` for unrooted cuttings, `seedling`, `early_veg`, or
+  `late_veg`).
+- **`run_type`** *(optional, default `standard`)*: `standard` for a normal
+  seed-to-harvest cycle or `mother` for perpetual vegetative mother-plant mode
+  (hides phase-plan/harvest deadlines and uses a 30-day rolling electricity
+  cost rate).
+- **`source_mother_entry_id`** *(optional string)*: Config-entry ID of an active
+  mother growbox when starting a clone run from its cuttings.
+- **`source_mother_run_id`** *(optional string)*: Run ID of the source mother
+  run (auto-resolved when `source_mother_entry_id` points to a loaded mother
+  growbox).
+- **`source_mother_label`** *(optional string, max 120 chars)*: Human-readable
+  source mother label (auto-resolved from the linked mother growbox, or entered
+  freely for external clones).
 - **`run_name`** *(optional)*: Cultivar or batch label stored in run history and
   exported reports.
 - **`genetics_type`** *(optional)*: `photoperiod` or `autoflower` for the new
@@ -587,9 +601,9 @@ forecasts, and optional advisory reminders (including
 Growth phases **never** switch automatically.
 
 - **Target:** Growbox entity, device, area, floor, or label
-- **`seedling` / `early_veg` / `late_veg` / `stretch` / `early_flower` /
-  `late_flower` / `drying`** *(optional integers, `1..365`)*: Planned days for
-  each respective phase.
+- **`propagation` / `seedling` / `early_veg` / `late_veg` / `stretch` /
+  `early_flower` / `late_flower` / `drying`** *(optional integers, `1..365`)*:
+  Planned days for each respective phase.
 - **`reset_to_defaults`** *(optional boolean, default `false`)*: Clear custom
   overrides and restore the typical Photoperiod (`102 d`, including a `14 d`
   default drying plan within the `10–14 d` window) or Autoflower (`79 d`,
@@ -789,9 +803,12 @@ Assistant Logbook; `SupportsResponse.OPTIONAL`).
   `title` + `content`; either alone maps to `content`).
 - **`tags`** *(optional list of strings, max `8` tags, max `32` chars each)*:
   Combine any preset tags (`note`, `watering_feeding`, `training`,
-  `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`,
-  `ai_check`, `snapshot`, `phase_change`) with custom freeform tags (or leave
-  empty).
+  `defoliation`, `transplant`, `cuttings`, `ipm`, `milestone`,
+  `trichome_check`, `ai_check`, `snapshot`, `phase_change`) with custom
+  freeform tags (or leave empty).
+- **`cuttings_count`** *(optional integer, `1..500`)*: Number of cuttings taken
+  in this journal entry (totals automatically into the run's
+  `total_cuttings_taken` counter and works standalone without extra text).
 - **`category`** *(optional legacy alias)*: Single preset tag alias used when
   `tags` is omitted.
 - **`starred`** *(optional boolean, default `false`)*: Mark the entry as a
@@ -841,8 +858,8 @@ checks, AI checks, or phase changes — on the active run or any archived run
   `starred`, `timestamp`, `snapshot_paths`, `exclude_from_timelapse` (sets the
   timelapse flag for all camera photos on the entry),
   `media_exclude_from_timelapse` (per-photo `{file_path: bool}` map synced
-  across shared references), `trichome_clear_pct`, `trichome_cloudy_pct`, and
-  `trichome_amber_pct`.
+  across shared references), `trichome_clear_pct`, `trichome_cloudy_pct`,
+  `trichome_amber_pct`, and `cuttings_count` (`1..500`, or `null` to clear).
 - **Automatic media & timelapse cleanup:** Removing an unreferenced photo from
   an entry or deleting an entry deletes unreferenced JPEGs on disk (shared
   photos stay intact while referenced by another entry), revokes authenticated
@@ -873,6 +890,12 @@ archived run (`SupportsResponse.OPTIONAL`):
   `end_of_dark_period`.
 - **`harvest_ready_marked`** *(optional boolean)*: Arms or resets the one-shot
   advisory `harvest_slot_open` reminder on the active run.
+- **`run_type`** *(optional)*: `standard` or `mother` (switches the run between
+  standard lifecycle tracking and perpetual vegetative mother-plant mode).
+- **`source_mother_entry_id` / `source_mother_run_id` / `source_mother_label`**
+  *(optional strings, pass empty string or `null` to clear)*: Genetics lineage
+  link identifying the source mother growbox, mother run ID, and human-readable
+  mother label.
 
 ### `kraut_control.reset_carbon_filter_wear`
 

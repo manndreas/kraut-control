@@ -60,6 +60,7 @@ Original idea numbers are preserved so references from
 | **57** | Calendar Entity for the Run Plan (`Platform.CALENDAR`, `runs/calendar_plan.py`) | `S`–`M` | `Unreleased` |
 | **61** | Fit into the Home Assistant Ecosystem (Native Tile Card Features, Assist Intents & Bridge Exposure Guide) | `S`–`M` | `Unreleased` |
 | **70** | Weather-Forecast Planning (Heat Waves) | `M` | `Unreleased` |
+| **69** | Mother Plants and Clones (Propagation Phase, Mother Mode, Cuttings Log & Lineage) | `M`–`L` | `Unreleased` |
 
 ---
 
@@ -852,3 +853,31 @@ Original idea numbers are preserved so references from
   `heat_wave_advisory` attribute on `sensor.<growbox>_status`, the Daily Grow
   Digest (`heat_wave_forecast` to-do), and an all-day **Heat wave forecast**
   span on `calendar.<growbox>_run_plan` (suppressed in **Standby** mode).
+
+### 69. Mother Plants and Clones (Propagation Phase, Mother Mode, Cuttings Log & Lineage)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`–`L`
+- **Summary:** Added full clone-propagation and perpetual mother-plant support
+  across the pure engine, persistence store, services, read models, calendar,
+  daily digest, grow-report exports, and frontend cards:
+  1. **Propagation / Cloning phase (`GrowthPhase.PROPAGATION`):** Added before
+     `seedling` with warm rooting targets (`24.5–26.0 °C` day / `22.0–23.5 °C`
+     night), high humidity (`75–85% RH`, `88%` max under a dome or without a
+     carbon filter; `68%` carbon-filter cap otherwise), `0.30–0.60 kPa` Leaf
+     VPD, `6–12 mol/m²/d` DLI (`25%` dim preset), `1.5 °C` dew-point spread,
+     and `saturated_rh` sensor-plausibility exemption while keeping `P1` mold
+     ceilings armed.
+  2. **Mother-Plant Mode (`RunType.MOTHER`):** Supported on `start_new_run` and
+     `update_run_metadata` with persistent `run_type` storage (`Store`
+     migration); hides phase-plan and harvest-readiness deadlines (cards,
+     calendar, digest), switches electricity projections to a `rolling_30d`
+     30-day rolling cost model, and surfaces a dedicated **Retire mother**
+     workflow and Mother-Plant badge.
+  3. **Cuttings Log & Genetics Lineage:** Added the `cuttings` preset journal
+     tag with structured `cuttings_count` (`1–500`, contextual composer & edit
+     input, timeline chip, and run-level `total_cuttings_taken` total) plus
+     source-mother lineage links (`source_mother_entry_id`,
+     `source_mother_run_id`, `source_mother_label`) selectable in the **Run &
+     Maintenance** card's **New run** confirm bar and exported in
+     `grow-report.v1` JSON/Markdown reports.

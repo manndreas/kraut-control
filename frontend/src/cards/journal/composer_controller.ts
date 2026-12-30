@@ -36,12 +36,14 @@ import {
   createDefaultComposerDraft,
   type EntryEditDraft,
   entryDraftHasContent,
+  hasCuttingsTag,
   type JournalEntryDraft,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
   normalizeTagInput,
   PHOTO_PICKER_PAGE_SIZE,
   type PhotoAttachMode,
+  parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   TAG_COLORS,
@@ -653,6 +655,10 @@ export class JournalComposerController implements ReactiveController {
     }
     const timestampLocal = isoToDatetimeLocal(item.timestamp_utc);
     const hasTrichomeReading = item.trichome_reading != null;
+    const hasCuttingsCount =
+      typeof item.cuttings_count === "number" &&
+      Number.isFinite(item.cuttings_count) &&
+      item.cuttings_count > 0;
     this.editingEntry = {
       entryId,
       tags: [...(item.tags || [])],
@@ -667,6 +673,8 @@ export class JournalComposerController implements ReactiveController {
       trichomeAmber: _formatOptionalNumberInput(item.trichome_reading?.amber_pct),
       showTrichomes: hasTrichomeReading || _hasTrichomeCheckTag(item.tags),
       hadTrichomeReading: hasTrichomeReading,
+      cuttingsCount: hasCuttingsCount ? String(Math.trunc(item.cuttings_count as number)) : "",
+      hadCuttingsCount: hasCuttingsCount,
       snapshotPaths: snapPaths,
       mediaTimelapseExclusions: mediaExcl,
       photoPickerOpen: false,
@@ -865,15 +873,19 @@ export class JournalComposerController implements ReactiveController {
         ? "capture"
         : "none";
     const tri = _parseDraftTrichomes(d, d.showTrichomes);
+    const cuttings = hasCuttingsTag(finalTags)
+      ? parseOptionalCuttingsCount(d.cuttingsCount)
+      : { provided: false, valid: true, value: null };
     const hasContent = entryDraftHasContent({
       title,
       content,
       snapshotCount: snapshotPaths.length,
       attachLivePhoto: effectivePhotoMode === "capture",
       trichomesProvided: tri.provided,
+      cuttingsCountProvided: cuttings.provided && cuttings.valid,
       tags: finalTags,
     });
-    if (!hasContent || !tri.valid) return;
+    if (!hasContent || !tri.valid || !cuttings.valid) return;
 
     await this._runMutation({
       busyFlag: "submitting",
@@ -892,6 +904,7 @@ export class JournalComposerController implements ReactiveController {
           trichomeReading: tri.provided
             ? { clear: tri.clear, cloudy: tri.cloudy, amber: tri.amber }
             : null,
+          cuttingsCount: cuttings.provided ? cuttings.value : null,
         }),
       onSuccess: ({ snapshotStatus: snapStatus, isoTimestamp: isoTs }) => {
         this.composerDraft = createDefaultComposerDraft();
@@ -945,14 +958,16 @@ export class JournalComposerController implements ReactiveController {
     const trimmedContent = _trimStr(draft.content);
     // Preserve entered trichome values even when the user collapses the section before saving.
     const tri = _parseDraftTrichomes(draft, true);
+    const cuttings = parseOptionalCuttingsCount(draft.cuttingsCount);
     const hasContent = entryDraftHasContent({
       title: trimmedTitle,
       content: trimmedContent,
       snapshotCount: snapshotPaths.length,
       trichomesProvided: tri.provided,
+      cuttingsCountProvided: cuttings.provided && cuttings.valid,
       tags: finalTags,
     });
-    if (!hasContent || !tri.valid) return;
+    if (!hasContent || !tri.valid || !cuttings.valid) return;
 
     await this._runMutation({
       busyFlag: "submitting",

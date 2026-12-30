@@ -107,7 +107,7 @@ All fields are required:
 | `entry_id` | `string` | Immutable Home Assistant `ConfigEntry` ID. |
 | `name` | `string` | Growbox display name. |
 | `genetics_type` | `"photoperiod" \| "autoflower"` | Configured genetics mode. |
-| `active_phase` | `ExportGrowthPhase` | Current lifecycle phase (`seedling`, `early_veg`, `late_veg`, `stretch`, `early_flower`, `late_flower`, `drying`, `curing`). |
+| `active_phase` | `ExportGrowthPhase` | Current lifecycle phase (`propagation`, `seedling`, `early_veg`, `late_veg`, `stretch`, `early_flower`, `late_flower`, `drying`, `curing`). |
 | `operating_mode` | `"autopilot" \| "manual" \| "advisor" \| "standby"` | Current controller mode. |
 | `archived_runs_count` | `integer >= 0` | Number of archived runs currently stored on the growbox. |
 
@@ -126,6 +126,9 @@ All fields are required:
 | `plant_count` | `integer >= 1 \| null` | Optional plant count. |
 | `dry_yield_grams`, `yield_grams_per_kwh` | `number \| null` | Dry harvest yield (`g`) and energy efficiency (`g/kWh`). |
 | `expected_harvest_day` | `integer \| null` *(optional)* | Optional cultivar/breeder harvest target day (`21`–`240`; flowering days for photoperiod, total days for autoflower). |
+| `run_type` | `"standard" \| "mother"` *(optional)* | Run workflow mode (`"standard"` default or `"mother"` perpetual vegetative mode). |
+| `source_mother_entry_id`, `source_mother_run_id`, `source_mother_label` | `string \| null` *(optional)* | Optional genetics lineage identifying the source mother growbox, mother run ID, and label for clone runs. |
+| `total_cuttings_taken` | `integer >= 0` *(optional)* | Cumulative number of cuttings logged across the run's journal entries. |
 | `started_at`, `finished_at` | `string \| null` | ISO-8601 start/finish timestamps (`finished_at` is `null` while active). |
 | `total_days`, `flower_days` | `integer >= 0` | Elapsed total and flowering days. |
 | `drying_days`, `drying_energy_kwh`, `drying_finished_at` | `integer (>= 0) / number / string \| null` | Post-harvest drying summary once completed. |
@@ -135,7 +138,7 @@ All fields are required:
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments: required `phase`, `started_at`, `ended_at` (`string \| null`), `duration_days` (`integer >= 1`), `custom_recipe_name` (`string \| null`); optional `energy_kwh` (`number \| null`). |
 | `snapshots` | `ExportSnapshot[]` | Flattened `v1` projection of run media from the unified journal: required `captured_at`, `file_path`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `slot_key` (`string \| null`), `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa` (`number \| null`); optional `camera_id`, `camera_label`, `source` (`"camera" \| "upload"`), `note`, `starred`, `exclude_from_timelapse`. |
-| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries: required `entry_id`, `timestamp_utc`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `category` (`note`, `watering_feeding`, `training`, `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`, `ai_check`, `snapshot`, `phase_change`), `content`, `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa`; optional `tags` (`string[]`), `title` (`string \| null`), `starred` (`boolean`), `media` (`ExportJournalMedia[]`: required `file_path`, `captured_at`; optional `source`, `camera_id`, `camera_label`, `slot_key`, `exclude_from_timelapse`), `ai_metadata` (`ExportAiJournalMetadata \| null`: required `source: "ai"`; optional `ai_task_entity`, `language`, `focus`, `included_sections`, `camera_attached`, `user_photos_attached`, `turn_count >= 1`), `trichome_reading` (`ExportTrichomeReading \| null`: `clear_pct`, `cloudy_pct`, `amber_pct` integers `0..100`), and `snapshot_paths` (`string[]`). |
+| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries: required `entry_id`, `timestamp_utc`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `category` (`note`, `watering_feeding`, `training`, `defoliation`, `transplant`, `cuttings`, `ipm`, `milestone`, `trichome_check`, `ai_check`, `snapshot`, `phase_change`), `content`, `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa`; optional `tags` (`string[]`), `title` (`string \| null`), `starred` (`boolean`), `media` (`ExportJournalMedia[]`: required `file_path`, `captured_at`; optional `source`, `camera_id`, `camera_label`, `slot_key`, `exclude_from_timelapse`), `ai_metadata` (`ExportAiJournalMetadata \| null`: required `source: "ai"`; optional `ai_task_entity`, `language`, `focus`, `included_sections`, `camera_attached`, `user_photos_attached`, `turn_count >= 1`), `trichome_reading` (`ExportTrichomeReading \| null`: `clear_pct`, `cloudy_pct`, `amber_pct` integers `0..100`), `cuttings_count` (`integer 1..500 \| null`), and `snapshot_paths` (`string[]`). |
 | `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID (or `"primary"` when no camera ID is recorded) when one or more timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |
 | `export_path` | `string \| null` | Last saved report path on disk for archived runs. |

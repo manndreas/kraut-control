@@ -179,7 +179,7 @@ def _make_snapshot(
 
 async def test_fire_shutdown_codec_roundtrip_and_v1_3_migration(hass: HomeAssistant) -> None:
     """Verify v1.4 fire_shutdown codec round-trip, v1.3 fallback, and corrupt-payload safety."""
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 5)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 6)
     assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 2)
 
     store = KrautControlStore(hass, "fire_codec_entry")

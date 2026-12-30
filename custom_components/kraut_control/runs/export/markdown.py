@@ -139,6 +139,8 @@ def _append_run_outcome_rows(lines: list[str], run: Mapping[str, object]) -> Non
 
 def _append_run_summary_table(lines: list[str], run: Mapping[str, object]) -> None:
     lines.extend(["| Metric | Value |", "| --- | --- |"])
+    if run.get("run_type") == "mother":
+        lines.append(f"| Run type | {_md_table_code('mother')} |")
     if cultivar := _opt_table_cell(run.get("cultivar")):
         lines.append(f"| Cultivar | {cultivar} |")
     if breeder := _opt_table_cell(run.get("breeder")):
@@ -149,6 +151,12 @@ def _append_run_summary_table(lines: list[str], run: Mapping[str, object]) -> No
         lines.append(f"| Plants | {plants} |")
     if substrate := _opt_table_cell(run.get("substrate_note")):
         lines.append(f"| Substrate | {substrate} |")
+    if source_mother := _opt_table_cell(run.get("source_mother_label")):
+        lines.append(f"| Source mother | {source_mother} |")
+    if (cuttings_total := _strict_int(run.get("total_cuttings_taken"))) is not None and (
+        cuttings_total > 0
+    ):
+        lines.append(f"| Cuttings taken | {cuttings_total} |")
     started_code = _opt_table_code(run.get("started_at")) or _md_table_code("n/a")
     finished_code = _opt_table_code(run.get("finished_at")) or _md_table_code("active")
     total_days = _strict_int(run.get("total_days"))
@@ -478,6 +486,8 @@ def _format_journal_meta_parts(j_item: Mapping[str, object]) -> list[str]:
         meta_parts.append("[AI-generated]")
     if trich_badge := _format_trichome_badge(j_item.get("trichome_reading")):
         meta_parts.append(trich_badge)
+    if (cuttings_cnt := _strict_int(j_item.get("cuttings_count"))) is not None and cuttings_cnt > 0:
+        meta_parts.append(f"[Cuttings: {cuttings_cnt}]")
     if metric_str := _format_climate_metric_triplet(j_item):
         meta_parts.append(metric_str)
     return meta_parts

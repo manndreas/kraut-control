@@ -50,7 +50,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
-| **P3** | **#69** | Phases / Workflow | Mother plants and clones: rooting/propagation phase (humidity dome) and a mother-plant mode (permanent veg, no run end) | `M`–`L` | `Medium` | proposal 2026-12-28; `GrowthPhase` starts at seedling |
 | **P3** | **#72** | Maintenance | Persistent maintenance history (carbon filter replacements with hours at change, plus optional tasks such as humidifier/fan cleaning, probe calibration, tent cleaning) with optional reminders | `S`–`M` | `Low` | proposal 2026-12-28; meltem-ha `#34`; today only a logbook activity |
 | **P3** | **#73** | Guide / Visuals | Editorial redesign of Field Guide diagrams (warmer off-white book aesthetic, simpler less-cluttered layouts, hybrid SVG charts vs. curated `.webp`/`.jpg` illustrations) | `M` | `Low` | proposal 2026-12-29; `tools/generate_guide_svgs.mjs` & `docs/images/guide/`; Ch. 00 simplified as interim baseline |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
@@ -450,29 +449,6 @@ and post-`v1.0` subsystems.
   - Cons / risks: battery entities differ per integration (Zigbee2MQTT, ZHA,
     BLE) and some report only `low`/`ok`; signal quality is rarely
     comparable across stacks, so keep it optional.
-
-### 69. Mother Plants and Clones
-
-- **Priority:** `P3` · **Effort:** `M`–`L` · **Risk:** `Medium` (store/engine) · **Status:** open (proposal 2026-12-28)
-- **Idea:**
-  - A **propagation/rooting** phase for clones (high RH under a dome, mild
-    light, warm root zone) before seedling/veg targets apply.
-  - A **mother-plant mode** for a growbox: permanent vegetative targets and
-    18/6 light without a planned run end or harvest, with journal and
-    cutting-log support ("12 cuttings taken").
-  - Optional link between a mother box and the runs started from its
-    cuttings (genetics lineage).
-- **Current state:** `GrowthPhase` covers seedling → early/late veg → stretch
-  → early/late flower → drying → curing; clones and mothers only appear in
-  guide texts.
-- **Assessment (score `B-`):**
-  - Pros: important for advanced and perpetual-harvest growers; reuses most
-    of the engine (targets per phase).
-  - Cons / risks: new phase affects phase plan, energy forecast, harvest
-    assistant, exports, and stores (migration); mother mode breaks the
-    "run has an end" assumption; high-RH propagation conflicts with mold
-    rules (needs phase-aware thresholds, see `CG-29`).
-- **Open questions:** New phase vs. a run type? Lineage tracking needed?
 
 ### 71. Actuator Check (Self-Test per Device)
 

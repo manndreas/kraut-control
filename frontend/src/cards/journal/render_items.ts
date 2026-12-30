@@ -27,14 +27,17 @@ import {
   extractPlainMarkdownSummary,
   formatClimateContext,
   formatJournalTimestamp,
+  hasCuttingsTag,
   isLongJournalContent,
   PHOTO_PICKER_PAGE_SIZE,
+  parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   tagColor,
   tagIcon,
 } from "./formatters.ts";
 import type { JournalLightboxController } from "./lightbox_controller.ts";
 import {
+  renderCuttingsCountField,
   renderPhotoPicker,
   renderPickedPhotos,
   renderTagPicker,
@@ -340,12 +343,17 @@ function _renderInlineEditForm(
     draft.trichomeAmber,
   );
   const editTriInvalid = editTri.provided && !editTri.valid;
+  const cuttingsValue = typeof draft.cuttingsCount === "string" ? draft.cuttingsCount : "";
+  const showCuttingsField = hasCuttingsTag(draftTags) || Boolean(draft.hadCuttingsCount);
+  const editCuttings = parseOptionalCuttingsCount(cuttingsValue);
+  const editCuttingsInvalid = editCuttings.provided && !editCuttings.valid;
   const nonBlankSnapshotCount = snapshotPaths.filter((fp) => fp.trim().length > 0).length;
   const hasContent = entryDraftHasContent({
     title: titleValue,
     content: contentValue,
     snapshotCount: nonBlankSnapshotCount,
     trichomesProvided: editTri.provided,
+    cuttingsCountProvided: editCuttings.provided && editCuttings.valid,
     tags: draftTags,
   });
   const domId = _toDomIdSuffix(entryId);
@@ -388,6 +396,17 @@ function _renderInlineEditForm(
         onCustomTagInput: (val) => composer.updateEditingEntry({ customTagInput: val }),
         onCommitCustomTag: () => composer.commitDraftCustomTag("edit"),
       })}
+
+      ${
+        showCuttingsField
+          ? renderCuttingsCountField({
+              entryId,
+              value: cuttingsValue,
+              labels: L,
+              onInput: (cuttingsCount) => composer.updateEditingEntry({ cuttingsCount }),
+            })
+          : nothing
+      }
 
       ${
         showTrichomes
@@ -489,7 +508,7 @@ function _renderInlineEditForm(
             class="kc-btn-tonal"
             data-save-entry-edit=${entryId}
             aria-busy=${composer.submitting ? "true" : nothing}
-            ?disabled=${actionBusy || !hasContent || editTriInvalid}
+            ?disabled=${actionBusy || !hasContent || editTriInvalid || editCuttingsInvalid}
           >
             <ha-icon
               class=${composer.submitting ? "jr-spin" : nothing}
@@ -1091,6 +1110,21 @@ export function renderTimelineItem(
                 ? html`<span class="kc-chip is-compact jr-ai-badge" data-ai-badge="true">
                   <ha-icon icon="mdi:creation" aria-hidden="true"></ha-icon>
                   <span>${L.ai_generated_badge}</span>
+                </span>`
+                : nothing
+            }
+            ${
+              typeof item.cuttings_count === "number" &&
+              Number.isFinite(item.cuttings_count) &&
+              item.cuttings_count > 0
+                ? html`<span
+                  class="kc-chip is-compact jr-cuttings-badge kc-tabular"
+                  data-cuttings-badge="true"
+                >
+                  <ha-icon icon="mdi:sprout" aria-hidden="true"></ha-icon>
+                  <span>${L.cuttings_count_badge.replaceAll("{count}", () =>
+                    String(Math.trunc(item.cuttings_count as number)),
+                  )}</span>
                 </span>`
                 : nothing
             }

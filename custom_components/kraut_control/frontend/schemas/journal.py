@@ -7,6 +7,7 @@ from .common import (
     JournalMediaSource,
     JournalRunStatus,
     RunCarbonFilterStatus,
+    RunTypeKind,
 )
 
 
@@ -48,6 +49,11 @@ class JournalRunSummary(TypedDict):
     yield_grams_per_kwh: NotRequired[float | None]
     expected_harvest_day: NotRequired[int | None]
     harvest_slot_preference: NotRequired[HarvestSlotPreference]
+    run_type: NotRequired[RunTypeKind]
+    source_mother_entry_id: NotRequired[str | None]
+    source_mother_run_id: NotRequired[str | None]
+    source_mother_label: NotRequired[str | None]
+    total_cuttings_taken: NotRequired[int]
     started_at: str | None
     finished_at: str | None
     total_days: int
@@ -153,6 +159,7 @@ class JournalTimelineItem(TypedDict):
     media: list[JournalMediaItem]
     ai_metadata: NotRequired[JournalAiMetadata | None]
     trichome_reading: NotRequired[JournalTrichomeReading | None]
+    cuttings_count: NotRequired[int | None]
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None

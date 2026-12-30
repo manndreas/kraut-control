@@ -298,6 +298,58 @@ export const RUN_CARD_STYLES = css`
     text-box: normal;
   }
 
+  .run-meta-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-block-start: 2px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .run-mother-badge {
+    background: var(--kc-tint-ok);
+    color: var(--primary-text-color);
+    font-weight: 600;
+  }
+
+  .run-mother-badge ha-icon {
+    color: var(--run-icon-ok);
+  }
+
+  .run-lineage-badge,
+  .run-cuttings-badge {
+    background: var(--run-tile-bg);
+    color: var(--kc-subtle-muted);
+    max-width: 100%;
+  }
+
+  .run-lineage-badge span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .run-mother-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--kc-radius-s);
+    background: var(--run-tile-bg);
+    font-size: var(--kc-font-xs);
+    line-height: 1.4;
+    color: var(--kc-subtle-muted);
+    --mdc-icon-size: 16px;
+  }
+
+  .run-mother-note ha-icon {
+    flex-shrink: 0;
+    margin-block-start: 1px;
+    color: var(--run-icon-ok);
+  }
+
   /* ── Segmented Tab Bar & Panels ────────────────────────────────────────── */
   .run-tabs {
     display: flex;
@@ -1624,6 +1676,30 @@ export const RUN_CARD_STYLES = css`
     line-height: 1.35;
     font-weight: 500;
     color: var(--run-error-text);
+  }
+
+  .run-start-new-fields {
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .run-start-new-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .run-start-new-select,
+  .run-start-new-input {
+    width: 100%;
+    max-width: 100%;
+    min-height: 36px;
+    box-sizing: border-box;
+    background-color: var(--kc-surface-card);
   }
 
   .kc-confirm-bar.run-confirm-bar:not(.is-danger) {

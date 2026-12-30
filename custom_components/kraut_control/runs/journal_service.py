@@ -14,14 +14,17 @@ from homeassistant.util import dt as dt_util
 
 from ..advisors.ai import ALL_AI_SECTIONS
 from ..cameras import camera_display_label, primary_camera_entity_id
+from ..coercion import is_strict_int
 from ..const import (
     AI_CONVERSATION_MAX_TURNS,
     DOMAIN,
+    JOURNAL_TAG_CUTTINGS,
     JOURNAL_TAG_NOTE,
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
     JOURNAL_TAG_TRICHOME_CHECK,
     MAX_AI_CHECK_ENTRIES_PER_RUN,
+    MAX_CUTTINGS_COUNT,
     MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TITLE_LENGTH,
@@ -193,6 +196,19 @@ def _ensure_ai_check_capacity(
         )
 
 
+def _parse_cuttings_count(raw: object) -> int | None:
+    """Validate optional cuttings count as a strict integer in ``1..MAX_CUTTINGS_COUNT``."""
+    if raw is None or raw is UNSET:
+        return None
+    if is_strict_int(raw) and 1 <= raw <= MAX_CUTTINGS_COUNT:
+        return raw
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="invalid_cuttings_count",
+        translation_placeholders={"max": str(MAX_CUTTINGS_COUNT)},
+    )
+
+
 def _resolve_initial_tags(
     *,
     tags: object,
@@ -200,17 +216,26 @@ def _resolve_initial_tags(
     has_title_or_content: bool,
     has_media: bool,
     has_trichomes: bool,
+    has_cuttings: bool = False,
 ) -> tuple[str, ...]:
     if tags is not UNSET:
-        return _coerce_tags(tags)
-    if category is not UNSET and category is not None:
-        return normalize_journal_tags(str(category))
-    if not has_title_or_content:
+        resolved = _coerce_tags(tags)
+    elif category is not UNSET and category is not None:
+        resolved = normalize_journal_tags(str(category))
+    elif has_cuttings and not has_media and not has_trichomes:
+        resolved = (JOURNAL_TAG_CUTTINGS,)
+    elif not has_title_or_content:
         if has_media:
-            return (JOURNAL_TAG_SNAPSHOT,)
-        if has_trichomes:
-            return (JOURNAL_TAG_TRICHOME_CHECK,)
-    return (JOURNAL_TAG_NOTE,)
+            resolved = (JOURNAL_TAG_SNAPSHOT,)
+        elif has_trichomes:
+            resolved = (JOURNAL_TAG_TRICHOME_CHECK,)
+        else:
+            resolved = (JOURNAL_TAG_NOTE,)
+    else:
+        resolved = (JOURNAL_TAG_NOTE,)
+    if has_cuttings and JOURNAL_TAG_CUTTINGS not in resolved:
+        return normalize_journal_tags([*resolved, JOURNAL_TAG_CUTTINGS])
+    return resolved
 
 
 def _journal_activity_detail(clean_title: str | None, clean_content: str) -> str:
@@ -231,12 +256,14 @@ def _ensure_entry_has_content(
     trichome_reading: TrichomeReading | None,
     burped_container_ids: Sequence[str],
     tags: Sequence[str],
+    cuttings_count: int | None = None,
 ) -> None:
     if (
         title
         or content
         or media
         or trichome_reading is not None
+        or cuttings_count is not None
         or burped_container_ids
         or JOURNAL_TAG_PHASE_CHANGE in tags
     ):
@@ -871,6 +898,7 @@ def _prepare_and_stage_added_entry(
     clean_content: str,
     resolved_ai_meta: AiJournalMetadata | None,
     trichome_reading: TrichomeReading | None,
+    cuttings_count: int | None,
     raw_tags: object,
     raw_category: object,
     starred: bool,
@@ -959,6 +987,7 @@ def _prepare_and_stage_added_entry(
         has_title_or_content=bool(clean_title or clean_content),
         has_media=bool(final_media),
         has_trichomes=trichome_reading is not None,
+        has_cuttings=cuttings_count is not None,
     )
     _ensure_entry_has_content(
         title=clean_title,
@@ -967,6 +996,7 @@ def _prepare_and_stage_added_entry(
         trichome_reading=trichome_reading,
         burped_container_ids=burped_ids,
         tags=resolved_tags,
+        cuttings_count=cuttings_count,
     )
 
     entry = RunJournalEntry(
@@ -986,6 +1016,7 @@ def _prepare_and_stage_added_entry(
         canopy_rh_pct=round(rh_pct, 1) if rh_pct is not None else None,
         leaf_vpd_kpa=round(vpd_kpa, 2) if vpd_kpa is not None else None,
         burped_container_ids=burped_ids,
+        cuttings_count=cuttings_count,
     )
 
     base_items = _propagate_timelapse_flags(list(run_entries), changed_tl_flags)
@@ -1047,6 +1078,7 @@ async def async_add_journal_entry(
     trichome_clear_pct: int | None = None,
     trichome_cloudy_pct: int | None = None,
     trichome_amber_pct: int | None = None,
+    cuttings_count: int | None = None,
     attach_snapshot: bool = False,
     use_latest_snapshot: bool = False,
     snapshot_paths: Sequence[str] | None = None,
@@ -1068,6 +1100,7 @@ async def async_add_journal_entry(
     trichome_reading = _parse_trichome_reading(
         trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct
     )
+    resolved_cuttings = _parse_cuttings_count(cuttings_count)
     burped_ids = _normalize_container_ids(curing_container_ids)
     explicit_snaps = _normalize_explicit_snapshot_args(snapshot_paths)
     has_potential_media = bool(
@@ -1079,6 +1112,7 @@ async def async_add_journal_entry(
         has_title_or_content=bool(clean_title or clean_content),
         has_media=has_potential_media,
         has_trichomes=trichome_reading is not None,
+        has_cuttings=resolved_cuttings is not None,
     )
     if not has_potential_media:
         _ensure_entry_has_content(
@@ -1088,6 +1122,7 @@ async def async_add_journal_entry(
             trichome_reading=trichome_reading,
             burped_container_ids=burped_ids,
             tags=preliminary_tags,
+            cuttings_count=resolved_cuttings,
         )
 
     now_utc = dt_util.utcnow()
@@ -1156,6 +1191,7 @@ async def async_add_journal_entry(
                 clean_content=clean_content,
                 resolved_ai_meta=resolved_ai_meta,
                 trichome_reading=trichome_reading,
+                cuttings_count=resolved_cuttings,
                 raw_tags=tags,
                 raw_category=category,
                 starred=bool(starred),
@@ -1326,6 +1362,8 @@ def _apply_journal_entry_patch(
     starred: object,
     trichome_provided: bool,
     updated_trichome: TrichomeReading | None,
+    cuttings_provided: bool,
+    updated_cuttings: int | None,
     ts_update: tuple[datetime, int, str, int, float | None, float | None, float | None] | None,
     snapshot_paths: object,
     exclude_from_timelapse: object,
@@ -1377,6 +1415,9 @@ def _apply_journal_entry_patch(
         body=body,
     )
     next_trichome = updated_trichome if trichome_provided else cur_existing.trichome_reading
+    next_cuttings = updated_cuttings if cuttings_provided else cur_existing.cuttings_count
+    if next_cuttings is not None and JOURNAL_TAG_CUTTINGS not in next_tags:
+        next_tags = normalize_journal_tags([*next_tags, JOURNAL_TAG_CUTTINGS])
     next_starred = bool(starred) if starred is not UNSET else cur_existing.starred
 
     _ensure_entry_has_content(
@@ -1386,6 +1427,7 @@ def _apply_journal_entry_patch(
         trichome_reading=next_trichome,
         burped_container_ids=cur_existing.burped_container_ids,
         tags=next_tags,
+        cuttings_count=next_cuttings,
     )
 
     next_media_paths = {m.file_path for m in next_media}
@@ -1406,6 +1448,7 @@ def _apply_journal_entry_patch(
         starred=next_starred,
         media=next_media,
         trichome_reading=next_trichome,
+        cuttings_count=next_cuttings,
         canopy_temp_c=ts_update[4] if ts_update is not None else cur_existing.canopy_temp_c,
         canopy_rh_pct=ts_update[5] if ts_update is not None else cur_existing.canopy_rh_pct,
         leaf_vpd_kpa=ts_update[6] if ts_update is not None else cur_existing.leaf_vpd_kpa,
@@ -1427,6 +1470,7 @@ async def async_update_journal_entry(
     trichome_clear_pct: object = UNSET,
     trichome_cloudy_pct: object = UNSET,
     trichome_amber_pct: object = UNSET,
+    cuttings_count: object = UNSET,
     timestamp: object = UNSET,
     snapshot_paths: object = UNSET,
     exclude_from_timelapse: object = UNSET,
@@ -1444,6 +1488,8 @@ async def async_update_journal_entry(
         if trichome_provided
         else None
     )
+    cuttings_provided = cuttings_count is not UNSET
+    updated_cuttings = _parse_cuttings_count(cuttings_count) if cuttings_provided else None
 
     ts_update: tuple[datetime, int, str, int, float | None, float | None, float | None] | None = (
         None
@@ -1530,6 +1576,8 @@ async def async_update_journal_entry(
             starred=starred,
             trichome_provided=trichome_provided,
             updated_trichome=updated_trichome,
+            cuttings_provided=cuttings_provided,
+            updated_cuttings=updated_cuttings,
             ts_update=ts_update,
             snapshot_paths=snapshot_paths,
             exclude_from_timelapse=exclude_from_timelapse,

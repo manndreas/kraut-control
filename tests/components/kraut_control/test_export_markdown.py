@@ -836,3 +836,51 @@ def test_journal_markdown_title_content_and_legacy_fallback_rendering() -> None:
         "  >\n"
         "  > Legacy appended body\n"
     ) in md
+
+
+def test_markdown_renders_mother_mode_lineage_and_cuttings() -> None:
+    """Markdown report renders mother run type, source mother label, total and per-entry cuttings."""
+    payload = {
+        "growbox": {"name": "Mother Tent", "active_phase": "propagation"},
+        "runs": [
+            {
+                "run_id": "run-001",
+                "run_number": 1,
+                "display_name": "Mother #1",
+                "status": "active",
+                "run_type": "mother",
+                "cultivar": "Alpine Kraut",
+                "source_mother_label": "Vault Mother | A",
+                "total_cuttings_taken": 18,
+                "total_days": 45,
+                "flower_days": 0,
+                "journal": [
+                    {
+                        "run_day": 30,
+                        "phase": "propagation",
+                        "phase_day": 10,
+                        "tags": ["cuttings"],
+                        "cuttings_count": 12,
+                        "content": "Rooted in dome",
+                    },
+                    {
+                        "run_day": 45,
+                        "phase": "early_veg",
+                        "phase_day": 15,
+                        "tags": ["cuttings"],
+                        "cuttings_count": 6,
+                        "content": "",
+                    },
+                ],
+            }
+        ],
+    }
+    md = format_export_markdown([payload])
+    assert "| Run type | `mother` |" in md
+    assert "| Source mother | Vault Mother \\| A |" in md
+    assert "| Cuttings taken | 18 |" in md
+    assert (
+        "- **Day 30 · `propagation` (day 10) · `cuttings` · [Cuttings: 12]:** Rooted in dome\n"
+        in md
+    )
+    assert "- **Day 45 · `early_veg` (day 15) · `cuttings` · [Cuttings: 6]**\n" in md

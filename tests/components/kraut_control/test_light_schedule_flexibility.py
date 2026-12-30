@@ -467,8 +467,8 @@ def test_phase_plan_defaults_custom_overrides_due_logic_and_forecast() -> None:
     """Phase-duration plans derive defaults, validate overrides, compute due, and feed forecasts."""
     photo_def = default_phase_plan_days(GeneticsType.PHOTOPERIOD)
     auto_def = default_phase_plan_days(GeneticsType.AUTOFLOWER)
-    assert sum(photo_def.values()) == 102
-    assert sum(auto_def.values()) == 79
+    assert sum(photo_def.values()) == 112
+    assert sum(auto_def.values()) == 89
 
     resolved = resolve_phase_plan_days(
         GeneticsType.PHOTOPERIOD,

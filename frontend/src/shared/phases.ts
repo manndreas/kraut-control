@@ -6,6 +6,7 @@
 import type { RunStabilityLevel } from "../types.ts";
 
 export type GrowthPhaseKey =
+  | "propagation"
   | "seedling"
   | "early_veg"
   | "late_veg"
@@ -23,6 +24,7 @@ const _DEFAULT_PHASE_COLOR = "#64748b";
 // Null-prototype frozen map blocks Object.prototype leaks and runtime mutation.
 export const PHASE_COLORS: Readonly<Record<GrowthPhaseKey, string>> = Object.freeze(
   Object.assign(Object.create(null) as Record<GrowthPhaseKey, string>, {
+    propagation: "#14b8a6",
     seedling: "#84cc16",
     early_veg: "#22c55e",
     late_veg: "#10b981",

@@ -66,6 +66,7 @@ Geht das Licht aus, schließen sich die Stomata, die Verdunstungskühlung endet 
 
 | Phase | Tag-Lufttemp. | Nacht-Lufttemp. | Ziel-rF | Max. rF (hart) | Ziel-Blatt-VPD (Tag) | Min. Taupunktabstand |
 | --- | --- | --- | --- | --- | --- | --- |
+| **Anzucht / Stecklinge** | `24,5–26,0 °C` | `22,0–23,5 °C` | `68 %`* | `68 %`* | `0,30–0,60 kPa` | `1,5 °C` |
 | **Sämling / Steckling** | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68 %`* | `68 %`* | `0,40–0,80 kPa` | `2,5 °C` |
 | **Frühe Vegi** | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65 %` | `68 %` | `0,80–1,00 kPa` | `2,5 °C` |
 | **Späte Vegi** | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60 %` | `65 %` | `0,90–1,20 kPa` | `2,5 °C` |
@@ -73,7 +74,7 @@ Geht das Licht aus, schließen sich die Stomata, die Verdunstungskühlung endet 
 | **Frühe / mittlere Blüte** | `24,0–25,0 °C` | `20,0–21,0 °C` | `48–52 %` | `58 %` | `1,20–1,40 kPa` | `3,0 °C` |
 | **Späte Blüte** | `22,0–24,0 °C` | `18,0–20,0 °C` | `42–48 %` | `52 %` | `1,30–1,60 kPa` | `3,5 °C` |
 
-*\*Mit Anzuchthaube oder ohne Aktivkohlefilter: Ziel-rF `65–72 %` (`max. 75 %`). Die Nach-Ernte-Ziele für **Trocknung** (`18,0–20,0 °C`, `55–60 % rF`, `max. 62 %`, `0,75–1,05 kPa` Luft-VPD, `≥ 3,0 °C` Abstand) und **Curing** (`17,0–21,0 °C`, `58–62 % rF`, `max. 64 %`) finden sich in [Kapitel 09](./09-ernte-trocknung-und-curing.md).*
+*\*Mit Anzuchthaube oder ohne Aktivkohlefilter: Ziel-rF `75–85 %` (`max. 88 %`) in Anzucht / Stecklinge und `65–72 %` (`max. 75 %`) in Sämling / Steckling. Die Nach-Ernte-Ziele für **Trocknung** (`18,0–20,0 °C`, `55–60 % rF`, `max. 62 %`, `0,75–1,05 kPa` Luft-VPD, `≥ 3,0 °C` Abstand) und **Curing** (`17,0–21,0 °C`, `58–62 % rF`, `max. 64 %`) finden sich in [Kapitel 09](./09-ernte-trocknung-und-curing.md).*
 
 **Tag-VPD vs. Nacht-Klima:** Das **Blatt-VPD-Zielband** dient vor allem dazu, die aktive Transpiration bei eingeschaltetem Licht zu steuern. Nachts sind die Stomata geschlossen – statt das Zelt künstlich aufzuheizen oder auf `< 30–35 % rF` herunterzutrocknen, um bei `18–20 °C` noch `1,4–1,6 kPa` zu erzwingen, haben in der Dunkelphase die **rF-Obergrenze und der Taupunktabstand** Vorrang zum Schutz vor Kondensation.
 

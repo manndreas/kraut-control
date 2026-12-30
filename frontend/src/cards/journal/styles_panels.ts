@@ -241,6 +241,34 @@ export const JOURNAL_PANELS_STYLES = css`
     color: color-mix(in srgb, #7e57c2 66%, var(--primary-text-color, #212121));
   }
 
+  /* Contextual cuttings count input & timeline badge */
+  .jr-cuttings-box {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 10px;
+    border-radius: var(--kc-radius-m);
+    border: none;
+    background: var(--kc-surface-card);
+  }
+
+  .jr-cuttings-input {
+    max-width: 160px;
+  }
+
+  .jr-cuttings-badge {
+    gap: 3px;
+    background: color-mix(in srgb, #43a047 14%, var(--kc-surface-card));
+    --mdc-icon-size: 12px;
+  }
+
+  .jr-cuttings-badge ha-icon {
+    color: color-mix(in srgb, #43a047 66%, var(--primary-text-color, #212121));
+  }
+
   .jr-ai-provenance {
     margin-top: 6px;
     font-size: var(--kc-font-xs);

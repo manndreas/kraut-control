@@ -20,6 +20,7 @@ from ...const import (
     MAX_JOURNAL_TITLE_LENGTH,
     MAX_RUN_HISTORY,
 )
+from ...engine.models import RunType, normalize_run_type
 from ...engine.profiles import PLAN_PHASES
 from ..store import (
     MAX_PHASE_CHANGE_ENTRIES_PER_RUN,
@@ -32,6 +33,7 @@ from ..store import (
     TrichomeReading,
     bound_run_journal,
     is_migrated_legacy_snapshot,
+    normalize_cuttings_count,
     normalize_journal_content,
     normalize_journal_tags,
     normalize_journal_title,
@@ -88,6 +90,7 @@ class _LegacySnapshot:
 
 
 _PLAN_PHASE_KEYS: Final[frozenset[str]] = frozenset(phase.value for phase in PLAN_PHASES)
+_MAX_LINEAGE_STR_LEN: Final = 128
 _UPLOAD_SLOT_KEYS: Final[frozenset[str]] = frozenset({"ai_upload", "journal_upload"})
 _JOURNAL_OWNED_LEGACY_SLOT_KEYS: Final[frozenset[str]] = frozenset(
     {"journal", "journal_upload", "ai_upload"}
@@ -421,6 +424,8 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         payload["trichome_reading"] = trichome_reading_to_dict(entry.trichome_reading)
     if entry.burped_container_ids:
         payload["burped_container_ids"] = list(entry.burped_container_ids)
+    if entry.cuttings_count is not None:
+        payload["cuttings_count"] = entry.cuttings_count
     return payload
 
 
@@ -573,6 +578,7 @@ def journal_entry_from_dict(
         title, content = migrate_legacy_journal_text_body(raw.get("text"), raw.get("body"))
     ai_metadata = ai_metadata_from_dict(raw.get("ai_metadata"))
     trichome_reading = trichome_reading_from_dict(raw.get("trichome_reading"))
+    cuttings_count = normalize_cuttings_count(raw.get("cuttings_count"))
     raw_cids = raw.get("burped_container_ids")
     burped_ids: tuple[str, ...] = (
         tuple(dict.fromkeys(cid for item in raw_cids if (cid := opt_str(item)) is not None))
@@ -599,6 +605,7 @@ def journal_entry_from_dict(
         or media
         or trichome_reading is not None
         or burped_ids
+        or cuttings_count is not None
         or JOURNAL_TAG_PHASE_CHANGE in tags
     )
     if not has_content:
@@ -622,6 +629,7 @@ def journal_entry_from_dict(
         canopy_rh_pct=optional_float(raw.get("canopy_rh_pct")),
         leaf_vpd_kpa=optional_float(raw.get("leaf_vpd_kpa")),
         burped_container_ids=burped_ids,
+        cuttings_count=cuttings_count,
     )
 
 
@@ -752,7 +760,7 @@ def run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         if is_finite_number(meta.dry_yield_grams) and meta.dry_yield_grams > 0.0
         else None
     )
-    return {
+    payload: dict[str, Any] = {
         "run_name": meta.run_name,
         "cultivar": meta.cultivar,
         "breeder": meta.breeder,
@@ -763,6 +771,23 @@ def run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
         "expected_harvest_day": meta.expected_harvest_day,
         "harvest_slot_preference": harvest_slot_pref(meta.harvest_slot_preference),
     }
+    # Omit default standard run_type and unset mother lineage to keep persisted payloads compact.
+    normalized_run_type = normalize_run_type(meta.run_type)
+    if normalized_run_type is not RunType.STANDARD:
+        payload["run_type"] = normalized_run_type.value
+    if (
+        mother_entry_id := _opt_bounded_str(meta.source_mother_entry_id, _MAX_LINEAGE_STR_LEN)
+    ) is not None:
+        payload["source_mother_entry_id"] = mother_entry_id
+    if (
+        mother_run_id := _opt_bounded_str(meta.source_mother_run_id, _MAX_LINEAGE_STR_LEN)
+    ) is not None:
+        payload["source_mother_run_id"] = mother_run_id
+    if (
+        mother_label := _opt_bounded_str(meta.source_mother_label, _MAX_LINEAGE_STR_LEN)
+    ) is not None:
+        payload["source_mother_label"] = mother_label
+    return payload
 
 
 def run_metadata_from_dict(raw: object) -> RunMetadata:
@@ -779,6 +804,14 @@ def run_metadata_from_dict(raw: object) -> RunMetadata:
         dry_yield_grams=optional_positive_float(raw.get("dry_yield_grams")),
         expected_harvest_day=optional_harvest_day(raw.get("expected_harvest_day")),
         harvest_slot_preference=harvest_slot_pref(raw.get("harvest_slot_preference")),
+        run_type=normalize_run_type(raw.get("run_type")).value,
+        source_mother_entry_id=_opt_bounded_str(
+            raw.get("source_mother_entry_id"), _MAX_LINEAGE_STR_LEN
+        ),
+        source_mother_run_id=_opt_bounded_str(
+            raw.get("source_mother_run_id"), _MAX_LINEAGE_STR_LEN
+        ),
+        source_mother_label=_opt_bounded_str(raw.get("source_mother_label"), _MAX_LINEAGE_STR_LEN),
     )
 
 

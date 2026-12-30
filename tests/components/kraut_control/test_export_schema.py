@@ -52,6 +52,7 @@ from custom_components.kraut_control.engine.models import (
     GrowthPhase,
     OperatingMode,
     PriorityTier,
+    RunType,
     UnmetDemandCounters,
 )
 from custom_components.kraut_control.frontend.export_zip_view import (
@@ -113,6 +114,7 @@ from custom_components.kraut_control.runs.export_schema import (
     ExportRecommendationPriority,
     ExportRun,
     ExportRunStatus,
+    ExportRunType,
     ExportSetupAdvisor,
     ExportSetupAdvisorStatus,
     ExportSetupImportance,
@@ -441,6 +443,7 @@ def test_export_schema_enums_and_ai_allowlists_stay_in_sync() -> None:
     assert _literal_values(ExportLightPeriod) == _literal_values(LightPeriod)
     assert _literal_values(ExportMediaSource) == {"camera", "upload"}
     assert _literal_values(ExportRunStatus) == {"active", "completed"}
+    assert _literal_values(ExportRunType) == {rt.value for rt in RunType}
 
     # AI allowlists are derived from export_schema.py TypedDicts and strictly subset Export*.
     assert _AI_GROWBOX_KEYS == tuple(AiExportGrowbox.__annotations__)
@@ -529,7 +532,12 @@ def test_export_schema_module_invariants_and_all_exports() -> None:
         "active_phase",
         "expected_harvest_day",
         "role_energy_kwh",
+        "run_type",
+        "source_mother_entry_id",
+        "source_mother_label",
+        "source_mother_run_id",
         "timelapse_paths",
+        "total_cuttings_taken",
     } == ExportRun.__optional_keys__
     assert {
         "tags",
@@ -538,6 +546,7 @@ def test_export_schema_module_invariants_and_all_exports() -> None:
         "media",
         "ai_metadata",
         "trichome_reading",
+        "cuttings_count",
         "snapshot_paths",
     } == ExportJournalEntry.__optional_keys__
     assert {

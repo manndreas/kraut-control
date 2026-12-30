@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
@@ -28,7 +29,11 @@ from custom_components.kraut_control.const import (
     CONF_PLANT_COUNT,
     CONF_RUN_NAME,
     CONF_RUN_NOTES,
+    CONF_RUN_TYPE,
     CONF_SAVE_EXPORT,
+    CONF_SOURCE_MOTHER_ENTRY_ID,
+    CONF_SOURCE_MOTHER_LABEL,
+    CONF_SOURCE_MOTHER_RUN_ID,
     CONF_SUBSTRATE_NOTE,
     DEFAULT_PHASE_DAY,
     DOMAIN,
@@ -54,6 +59,7 @@ from custom_components.kraut_control.engine import (
     GeneticsType,
     GrowthPhase,
     OperatingMode,
+    RunType,
 )
 from custom_components.kraut_control.runs.export import (
     RUN_SELECTION_LATEST,
@@ -157,7 +163,8 @@ def test_module_exports_sorted_and_complete() -> None:
 def test_start_new_run_schema_defaults_and_valid_coercions() -> None:
     """START_NEW_RUN_SCHEMA applies defaults and coerces exact numeric and boolean inputs."""
     minimal = START_NEW_RUN_SCHEMA({"entity_id": "all"})
-    assert minimal[CONF_INITIAL_PHASE] == GrowthPhase.SEEDLING.value
+    assert minimal[CONF_RUN_TYPE] == RunType.STANDARD.value
+    assert CONF_INITIAL_PHASE not in minimal
     assert minimal[CONF_PHASE_DAY] == DEFAULT_PHASE_DAY
     assert minimal[ATTR_KEEP_PHASE_PLAN] is False
     assert CONF_PLANT_COUNT not in minimal
@@ -166,18 +173,23 @@ def test_start_new_run_schema_defaults_and_valid_coercions() -> None:
     full = START_NEW_RUN_SCHEMA(
         {
             "entity_id": "all",
-            CONF_INITIAL_PHASE: GrowthPhase.EARLY_FLOWER.value,
+            CONF_RUN_TYPE: RunType.MOTHER.value,
+            CONF_INITIAL_PHASE: GrowthPhase.EARLY_VEG.value,
             CONF_RUN_NAME: "Autumn Run",
             CONF_GENETICS_TYPE: GeneticsType.AUTOFLOWER.value,
             CONF_CULTIVAR: "Northern Lights",
             CONF_BREEDER: "Sensi",
             CONF_PLANT_COUNT: 4.0,
             CONF_SUBSTRATE_NOTE: "11 L Coco",
+            CONF_SOURCE_MOTHER_ENTRY_ID: "mother_entry_1",
+            CONF_SOURCE_MOTHER_RUN_ID: "run-001",
+            CONF_SOURCE_MOTHER_LABEL: "Mother Tent · NL",
             CONF_PHASE_DAY: " 14 ",
             CONF_OPERATING_MODE: OperatingMode.MANUAL.value,
             ATTR_KEEP_PHASE_PLAN: "yes",
         }
     )
+    assert full[CONF_RUN_TYPE] == RunType.MOTHER.value
     assert full[CONF_PLANT_COUNT] == 4
     assert type(full[CONF_PLANT_COUNT]) is int
     assert full[CONF_PHASE_DAY] == 14
@@ -1228,3 +1240,198 @@ async def test_handle_set_phase_plan_direct_multi_target_and_rejections(
                     _call(hass, SERVICE_SET_PHASE_PLAN, {"entity_id": status_a, **bad_data}),
                 )
         mock_plan.assert_not_awaited()
+
+
+async def test_mother_run_start_validation_lineage_enrichment_and_metadata_updates(
+    hass: HomeAssistant,
+) -> None:
+    """Start/update mother runs, reject non-veg starts, auto-enrich lineage, and clear fields."""
+    mother_entry = await _setup_growbox(
+        hass, entry_id="01KRAUT_MOTHER_1", name="Mother Tent", suffix="m1"
+    )
+    clone_entry = await _setup_growbox(
+        hass, entry_id="01KRAUT_CLONE_1", name="Clone Tent", suffix="c1"
+    )
+    mother_status = status_entity_id(hass, mother_entry.entry_id)
+    clone_status = status_entity_id(hass, clone_entry.entry_id)
+    mother_coord = mother_entry.runtime_data.coordinator
+    clone_coord = clone_entry.runtime_data.coordinator
+
+    # Seed custom phase plan on mother tent; starting as mother clears it even with keep_phase_plan.
+    mother_coord.stored_state.current_run_phase_plan = {"early_veg": 22}
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            "entity_id": mother_status,
+            CONF_RUN_TYPE: RunType.MOTHER.value,
+            CONF_CULTIVAR: "Super Lemon Haze",
+            ATTR_KEEP_PHASE_PLAN: True,
+        },
+        blocking=True,
+    )
+    assert mother_coord.stored_state.active_phase is GrowthPhase.EARLY_VEG
+    assert mother_coord.stored_state.current_run_metadata.run_type == RunType.MOTHER.value
+    assert mother_coord.stored_state.current_run_phase_plan == {}
+    assert mother_coord.stored_state.current_run_metadata.expected_harvest_day is None
+
+    # Starting a mother run in a flowering or post-harvest phase is rejected.
+    for bad_phase in (
+        GrowthPhase.STRETCH.value,
+        GrowthPhase.EARLY_FLOWER.value,
+        GrowthPhase.LATE_FLOWER.value,
+        GrowthPhase.DRYING.value,
+        GrowthPhase.CURING.value,
+    ):
+        with pytest.raises(ServiceValidationError) as exc_info:
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_START_NEW_RUN,
+                {
+                    "entity_id": mother_status,
+                    CONF_RUN_TYPE: RunType.MOTHER.value,
+                    CONF_INITIAL_PHASE: bad_phase,
+                },
+                blocking=True,
+            )
+        assert exc_info.value.translation_key == "invalid_mother_initial_phase"
+
+    # Starting a clone run in propagation with source_mother_entry_id auto-fills run_id & label.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            "entity_id": clone_status,
+            CONF_INITIAL_PHASE: GrowthPhase.PROPAGATION.value,
+            CONF_SOURCE_MOTHER_ENTRY_ID: mother_entry.entry_id,
+        },
+        blocking=True,
+    )
+    assert clone_coord.stored_state.active_phase is GrowthPhase.PROPAGATION
+    clone_meta = clone_coord.stored_state.current_run_metadata
+    assert clone_meta.run_type == RunType.STANDARD.value
+    assert clone_meta.source_mother_entry_id == mother_entry.entry_id
+    assert clone_meta.source_mother_run_id == mother_coord.stored_state.current_run_id
+    assert clone_meta.source_mother_label == "Mother Tent · Super Lemon Haze"
+
+    # Archiving preserves run_type & lineage metadata on the archived summary.
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_START_NEW_RUN,
+        {
+            "entity_id": clone_status,
+            CONF_SOURCE_MOTHER_ENTRY_ID: "missing_entry_id",
+            CONF_SOURCE_MOTHER_RUN_ID: "run-099",
+            CONF_SOURCE_MOTHER_LABEL: "External Mother",
+        },
+        blocking=True,
+    )
+    assert clone_coord.stored_state.active_phase.value == GrowthPhase.SEEDLING.value
+    assert clone_coord.stored_state.run_history
+    archived_meta = clone_coord.stored_state.run_history[-1].metadata
+    assert archived_meta.source_mother_entry_id == mother_entry.entry_id
+    assert archived_meta.source_mother_label == "Mother Tent · Super Lemon Haze"
+    # Unloaded/missing mother entry still saves supplied IDs/label cleanly.
+    cur_meta = clone_coord.stored_state.current_run_metadata
+    assert cur_meta.source_mother_entry_id == "missing_entry_id"
+    assert cur_meta.source_mother_run_id == "run-099"
+    assert cur_meta.source_mother_label == "External Mother"
+
+    # update_run_metadata: clear lineage with empty string / None, then re-link & auto-enrich.
+    cleared_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": clone_status,
+            CONF_SOURCE_MOTHER_ENTRY_ID: "",
+            CONF_SOURCE_MOTHER_RUN_ID: None,
+            CONF_SOURCE_MOTHER_LABEL: "",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(cleared_resp, dict)
+    cleared_run = cast(dict[str, Any], cleared_resp["run"])
+    assert cleared_run["source_mother_entry_id"] is None
+    assert cleared_run["source_mother_run_id"] is None
+    assert cleared_run["source_mother_label"] is None
+
+    # Auto-enrich on update_run_metadata when source_mother_entry_id matches a loaded entry.
+    linked_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": clone_status,
+            CONF_SOURCE_MOTHER_ENTRY_ID: mother_entry.entry_id,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(linked_resp, dict)
+    linked_run = cast(dict[str, Any], linked_resp["run"])
+    assert linked_run["source_mother_entry_id"] == mother_entry.entry_id
+    assert linked_run["source_mother_run_id"] == mother_coord.stored_state.current_run_id
+    assert linked_run["source_mother_label"] == "Mother Tent · Super Lemon Haze"
+
+    # Explicit source_mother_run_id/label are preserved even when mother entry is loaded.
+    explicit_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": clone_status,
+            CONF_SOURCE_MOTHER_ENTRY_ID: mother_entry.entry_id,
+            CONF_SOURCE_MOTHER_RUN_ID: "run-custom-007",
+            CONF_SOURCE_MOTHER_LABEL: "Custom Mother Label",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(explicit_resp, dict)
+    explicit_run = cast(dict[str, Any], explicit_resp["run"])
+    assert explicit_run["source_mother_run_id"] == "run-custom-007"
+    assert explicit_run["source_mother_label"] == "Custom Mother Label"
+
+    # Switching active run to mother clears harvest readiness, slot state, and phase plan.
+    clone_coord.stored_state.current_run_phase_plan = {"seedling": 12}
+    clone_coord.stored_state.harvest_ready_marked = True
+    clone_coord.stored_state.harvest_slot_fired_at = datetime(2026, 6, 1, tzinfo=UTC)
+    clone_coord.stored_state.harvest_slot_active_window_end = datetime(2026, 6, 2, tzinfo=UTC)
+    switched_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": clone_status,
+            CONF_RUN_TYPE: RunType.MOTHER.value,
+            CONF_EXPECTED_HARVEST_DAY: 63,
+            CONF_HARVEST_READY_MARKED: True,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(switched_resp, dict)
+    switched_run = cast(dict[str, Any], switched_resp["run"])
+    assert switched_run["run_type"] == RunType.MOTHER.value
+    assert switched_run["expected_harvest_day"] is None
+    assert clone_coord.stored_state.harvest_ready_marked is False
+    assert clone_coord.stored_state.harvest_slot_fired_at is None
+    assert clone_coord.stored_state.harvest_slot_active_window_end is None
+    assert clone_coord.stored_state.current_run_phase_plan == {}
+
+    # Editing an archived run's run_type and lineage works without mutating active run.
+    arch_id = clone_coord.stored_state.run_history[-1].run_id
+    arch_resp = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_RUN_METADATA,
+        {
+            "entity_id": clone_status,
+            ATTR_RUN_ID: arch_id,
+            CONF_RUN_TYPE: RunType.MOTHER.value,
+            CONF_SOURCE_MOTHER_LABEL: "Archived Lineage Label",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert isinstance(arch_resp, dict)
+    arch_run = cast(dict[str, Any], arch_resp["run"])
+    assert arch_run["run_type"] == RunType.MOTHER.value
+    assert arch_run["source_mother_label"] == "Archived Lineage Label"

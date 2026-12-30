@@ -14,8 +14,20 @@ from .common import (
     RunLimitingFactor,
     RunPhasePlanStatus,
     RunStabilityLevel,
+    RunTypeKind,
     TrichomeStage,
 )
+
+
+class RunMotherOption(TypedDict):
+    """Selectable active mother-plant growbox option for clone lineage linking."""
+
+    entry_id: str
+    run_id: str
+    growbox: str
+    display_name: str
+    cultivar: NotRequired[str | None]
+    label: str
 
 
 class RunEnergyRoleItem(TypedDict):
@@ -153,6 +165,12 @@ class RunOverviewPayload(TypedDict):
     phase_day: NotRequired[int]
     run_day: NotRequired[int]
     genetics_type: NotRequired[str]
+    run_type: NotRequired[RunTypeKind]
+    source_mother_entry_id: NotRequired[str | None]
+    source_mother_run_id: NotRequired[str | None]
+    source_mother_label: NotRequired[str | None]
+    total_cuttings_taken: NotRequired[int]
+    available_mothers: NotRequired[list[RunMotherOption]]
     stability_current_pct: NotRequired[float | None]
     stability_run_avg_pct: NotRequired[float | None]
     stability_level: NotRequired[RunStabilityLevel]

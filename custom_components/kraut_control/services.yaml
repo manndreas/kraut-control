@@ -3,12 +3,21 @@ start_new_run:
     entity:
       - integration: kraut_control
   fields:
-    initial_phase:
+    run_type:
       required: false
-      default: seedling
+      default: standard
       selector:
         select:
           options:
+            - standard
+            - mother
+          translation_key: run_type
+    initial_phase:
+      required: false
+      selector:
+        select:
+          options:
+            - propagation
             - seedling
             - early_veg
             - late_veg
@@ -47,6 +56,18 @@ start_new_run:
           step: 1
           mode: box
     substrate_note:
+      required: false
+      selector:
+        text:
+    source_mother_entry_id:
+      required: false
+      selector:
+        text:
+    source_mother_run_id:
+      required: false
+      selector:
+        text:
+    source_mother_label:
       required: false
       selector:
         text:
@@ -194,6 +215,26 @@ update_run_metadata:
       required: false
       selector:
         boolean:
+    run_type:
+      required: false
+      selector:
+        select:
+          options:
+            - standard
+            - mother
+          translation_key: run_type
+    source_mother_entry_id:
+      required: false
+      selector:
+        text:
+    source_mother_run_id:
+      required: false
+      selector:
+        text:
+    source_mother_label:
+      required: false
+      selector:
+        text:
 
 export_dashboard_config:
   fields:
@@ -411,6 +452,7 @@ add_journal_entry:
             - training
             - defoliation
             - transplant
+            - cuttings
             - ipm
             - milestone
             - trichome_check
@@ -447,6 +489,14 @@ add_journal_entry:
           max: 100
           step: 1
           unit_of_measurement: "%"
+    cuttings_count:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 500
+          step: 1
+          mode: box
     attach_snapshot:
       required: false
       default: false
@@ -525,6 +575,7 @@ update_journal_entry:
             - training
             - defoliation
             - transplant
+            - cuttings
             - ipm
             - milestone
             - trichome_check
@@ -560,6 +611,14 @@ update_journal_entry:
           max: 100
           step: 1
           unit_of_measurement: "%"
+    cuttings_count:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 500
+          step: 1
+          mode: box
     timestamp:
       required: false
       selector:
@@ -631,6 +690,15 @@ set_phase_plan:
     entity:
       - integration: kraut_control
   fields:
+    propagation:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 365
+          step: 1
+          unit_of_measurement: d
+          mode: box
     seedling:
       required: false
       selector:

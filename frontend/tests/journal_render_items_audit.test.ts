@@ -60,6 +60,7 @@ function makeEditDraft(overrides: Partial<EntryEditDraft> = {}): EntryEditDraft 
     entryId: "e-1",
     initialTimestampLocal: "2026-06-14T12:00",
     hadTrichomeReading: false,
+    hadCuttingsCount: false,
     mediaTimelapseExclusions: {},
     title: "",
     content: "Existing note",

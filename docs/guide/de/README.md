@@ -79,6 +79,7 @@ Alle Werte in diesem Handbuch entsprechen exakt den eingebauten KrautControl-Pro
 
 | Phase | Photoperiode (Photo / Auto) | Tag-Temp. | Nacht-Temp. | Ziel-rF | Blatt-VPD | Ziel-DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
+| **Anzucht / Stecklinge** | `18/6` / `18–20 Std.` | `24,5–26,0 °C` | `22,0–23,5 °C` | `68 %`* | `0,30–0,60 kPa` | `6–12` |
 | **Sämling / Steckling** | `18/6` / `18–20 Std.` | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68 %`* | `0,40–0,80 kPa` | `12–18` |
 | **Frühe Vegi** | `18/6` / `18–20 Std.` | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65 %` | `0,80–1,00 kPa` | `20–30` |
 | **Späte Vegi** | `18/6` / `18–20 Std.` | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60 %` | `0,90–1,20 kPa` | `30–40` |
@@ -88,7 +89,7 @@ Alle Werte in diesem Handbuch entsprechen exakt den eingebauten KrautControl-Pro
 | **Trocknung (`60/60`)** | `0/24` (gesperrt) | `18,0–20,0 °C` | `18,0–20,0 °C` | `55–60 %` | `0,75–1,05 kPa` | – |
 | **Curing / Standby** | `0/24` (aus) | `17,0–21,0 °C` | `17,0–21,0 °C` | `58–62 %` (`max. 64 %`) | – | – |
 
-*\*Bis `65–72 %` (`max. 75 %`) mit Anzuchthaube oder ohne Aktivkohlefilter. Blatt-VPD-Zielbänder gelten für die aktive Lichtphase; nachts schließen sich die Stomata, sodass Taupunktabstand und rF-Obergrenze Vorrang haben (bei der `60/60`-Trocknung beschreibt `0,75–1,05 kPa` den Luft-/Oberflächen-VPD).*
+*\*Mit Anzuchthaube oder ohne Aktivkohlefilter: `75–85 %` (`max. 88 %`) in Anzucht / Stecklinge und `65–72 %` (`max. 75 %`) in Sämling / Steckling. Blatt-VPD-Zielbänder gelten für die aktive Lichtphase; nachts schließen sich die Stomata, sodass Taupunktabstand und rF-Obergrenze Vorrang haben (bei der `60/60`-Trocknung beschreibt `0,75–1,05 kPa` den Luft-/Oberflächen-VPD).*
 
 ## Weiterführende Standardwerke & Fachliteratur
 

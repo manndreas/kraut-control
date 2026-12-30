@@ -64,12 +64,14 @@ from ..engine import (
     GrowthPhase,
     OperatingMode,
     PersistentCounters,
+    RunType,
     is_time_in_window,
+    normalize_run_type,
 )
 from ..engine.models import is_standby_tick
 from ..i18n import format_number, format_percent, normalize_language, t, t_or
 from ..identifiers import entity_unique_id, entry_display_name, friendly_entity_name
-from ..persistence import RunJournalEntry, sort_dedup_journal
+from ..persistence import RunJournalEntry, sort_dedup_journal, sum_journal_cuttings
 from .metrics import compute_run_summary_view, resolve_run_display_name
 from .repository import runs_of
 
@@ -799,13 +801,14 @@ def _append_harvest_todo(
     *,
     coord: KrautControlCoordinator,
     active_phase: GrowthPhase,
+    run_type: RunType,
     is_standby: bool,
     now_utc: datetime,
     local_dt: datetime,
     lang: str,
 ) -> None:
     """Append advisory harvest readiness or upcoming harvest-window todo if applicable."""
-    if is_standby or active_phase in _POST_HARVEST_PHASES:
+    if is_standby or run_type is RunType.MOTHER or active_phase in _POST_HARVEST_PHASES:
         return
     ev = evaluate_coordinator_harvest_readiness(coord, now_utc=now_utc, local_dt=local_dt)
     if ev.harvest_ready_marked:
@@ -949,6 +952,7 @@ def _build_todos_section(
     active_phase: GrowthPhase,
     phase_label: str,
     operating_mode: OperatingMode,
+    run_type: RunType,
     run_day: int,
     is_standby: bool,
     is_passive_climate: bool,
@@ -1049,6 +1053,7 @@ def _build_todos_section(
         todos,
         coord=coord,
         active_phase=active_phase,
+        run_type=run_type,
         is_standby=is_standby,
         now_utc=now_utc,
         local_dt=local_dt,
@@ -1094,6 +1099,8 @@ def _format_header_line(
     flower_day: int,
     operating_mode: OperatingMode,
     is_standby: bool,
+    run_type: RunType = RunType.STANDARD,
+    total_cuttings: int = 0,
 ) -> str:
     """Format the concise single-line digest header."""
     if is_standby:
@@ -1116,6 +1123,11 @@ def _format_header_line(
         )
     else:
         base = t(lang, "daily_digest.header_run_day", phase=phase_label, run_day=run_day)
+
+    if run_type is RunType.MOTHER:
+        base = f"{base} · {t(lang, 'daily_digest.mother_tag')}"
+    if total_cuttings > 0:
+        base = f"{base} · {t(lang, 'daily_digest.cuttings_count', count=total_cuttings)}"
 
     if not is_standby and operating_mode is not OperatingMode.AUTOPILOT:
         mode_label = t_or(
@@ -1196,6 +1208,8 @@ async def async_build_daily_digest(
     is_passive_climate = is_standby_tick(operating_mode, active_phase)
 
     meta = stored.current_run_metadata
+    run_type = normalize_run_type(meta.run_type)
+    total_cuttings = sum_journal_cuttings(_active_run_all_journal_entries(coord))
     cultivar = opt_str(meta.cultivar)
     genetics = safe_enum(
         GeneticsType,
@@ -1233,6 +1247,10 @@ async def async_build_daily_digest(
         "operating_mode": operating_mode.value,
         "is_standby": is_standby,
     }
+    if run_type is RunType.MOTHER:
+        run_summary["run_type"] = RunType.MOTHER.value
+    if total_cuttings > 0:
+        run_summary["total_cuttings_taken"] = total_cuttings
 
     has_attention = False
     climate_lines: list[str] = []
@@ -1304,6 +1322,7 @@ async def async_build_daily_digest(
             active_phase=active_phase,
             phase_label=phase_label,
             operating_mode=operating_mode,
+            run_type=run_type,
             run_day=run_view.total_days,
             is_standby=is_standby,
             is_passive_climate=is_passive_climate,
@@ -1323,6 +1342,8 @@ async def async_build_daily_digest(
         flower_day=run_view.flower_days,
         operating_mode=operating_mode,
         is_standby=is_standby,
+        run_type=run_type,
+        total_cuttings=total_cuttings,
     )
     title = t(resolved_lang, "daily_digest.title", growbox=growbox_name)
     message = _format_digest_message(

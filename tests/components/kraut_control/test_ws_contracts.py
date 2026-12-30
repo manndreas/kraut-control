@@ -48,6 +48,7 @@ from custom_components.kraut_control.const import (
     CONF_IRRIGATION_MODE,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
+    CONF_POWER_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_RECIPE_NAME,
     CONF_ROOM_DEHUMIDIFIER,
@@ -2046,6 +2047,115 @@ async def _validate_heat_wave_ws_contracts(
         )
 
 
+async def _validate_mother_and_cuttings_ws_contracts(
+    hass: HomeAssistant,
+    primary_entry: Any,
+    primary_name: str,
+    coverage: _ContractCoverage,
+) -> None:
+    """Validate RunMotherOption, rolling_30d forecast, cuttings_count, and lineage contracts."""
+    hass.states.async_set("sensor.mother_t", "24.5")
+    hass.states.async_set("sensor.mother_h", "62.0")
+    hass.states.async_set("sensor.mother_power", "120.0")
+    mother_entry = make_growbox_entry(
+        name="Mother Contract Tent",
+        temp_sensors=["sensor.mother_t"],
+        humidity_sensors=["sensor.mother_h"],
+        initial_phase=GrowthPhase.EARLY_VEG.value,
+        options={CONF_POWER_SENSOR: "sensor.mother_power"},
+    )
+    mother_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mother_entry.entry_id)
+    await hass.async_block_till_done()
+
+    mother_coord = mother_entry.runtime_data.coordinator
+    await mother_coord.async_start_new_run(
+        run_type="mother",
+        cultivar="Mother Haze",
+        run_name="Mother #1",
+    )
+    # Seed > 24 h elapsed energy so rolling_30d forecast is live on the mother tent.
+    mother_coord.stored_state.counters = replace(
+        mother_coord.stored_state.counters,
+        run_started_at=datetime.now(UTC) - timedelta(days=5),
+        energy=replace(
+            mother_coord.stored_state.counters.energy,
+            energy_kwh_current_run=12.5,
+            lifetime_energy_kwh=12.5,
+        ),
+    )
+    await mother_coord.async_refresh()
+    await mother_coord.async_add_journal_entry(
+        title="Cuttings taken",
+        cuttings_count=12,
+    )
+
+    # Link primary tent to the mother tent so lineage fields validate non-None on both widgets.
+    primary_coord = primary_entry.runtime_data.coordinator
+    await primary_coord.async_update_run_metadata(source_mother_entry_id=mother_entry.entry_id)
+
+    primary_overview = await _call_ws_command(
+        hass,
+        {"id": 390, "type": WS_TYPE_RUN_OVERVIEW, "growbox": primary_name, "language": "en"},
+    )
+    assert primary_overview.get("available_mothers")
+    assert primary_overview.get("source_mother_entry_id") == mother_entry.entry_id
+    assert_matches_typeddict(
+        primary_overview,
+        RunOverviewPayload,
+        label="mother.primary_run_overview",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+    primary_journal = await _call_ws_command(
+        hass,
+        {"id": 391, "type": WS_TYPE_JOURNAL, "growbox": primary_name, "language": "en"},
+    )
+    assert primary_journal["selected_run"].get("source_mother_entry_id") == mother_entry.entry_id
+    assert_matches_typeddict(
+        primary_journal,
+        JournalPayload,
+        label="mother.primary_journal",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+    mother_overview = await _call_ws_command(
+        hass,
+        {
+            "id": 392,
+            "type": WS_TYPE_RUN_OVERVIEW,
+            "growbox": "Mother Contract Tent",
+            "language": "en",
+        },
+    )
+    assert mother_overview["run_type"] == "mother"
+    assert mother_overview["total_cuttings_taken"] == 12
+    assert mother_overview["energy"]["forecast_method"] == "rolling_30d"
+    assert_matches_typeddict(
+        mother_overview,
+        RunOverviewPayload,
+        label="mother.run_overview",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+    mother_journal = await _call_ws_command(
+        hass,
+        {"id": 393, "type": WS_TYPE_JOURNAL, "growbox": "Mother Contract Tent", "language": "en"},
+    )
+    assert mother_journal["selected_run"]["run_type"] == "mother"
+    assert mother_journal["selected_run"]["total_cuttings_taken"] == 12
+    assert_matches_typeddict(
+        mother_journal,
+        JournalPayload,
+        label="mother.journal",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(
     hass: HomeAssistant,
@@ -2065,6 +2175,7 @@ async def test_live_ws_builders_cover_all_schema_typeddicts(
     await _validate_fire_shutdown_ws_contracts(hass, coverage)
     await _validate_unified_wiring_ws_contracts(hass, coverage)
     await _validate_heat_wave_ws_contracts(hass, coverage)
+    await _validate_mother_and_cuttings_ws_contracts(hass, entry, name, coverage)
     await _validate_not_found_ws_contracts(hass, coverage)
 
     _assert_full_schema_coverage(coverage)

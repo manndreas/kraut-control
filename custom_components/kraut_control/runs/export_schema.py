@@ -43,6 +43,7 @@ __all__ = [
     "ExportRecommendationPriority",
     "ExportRun",
     "ExportRunStatus",
+    "ExportRunType",
     "ExportSetupAdvisor",
     "ExportSetupAdvisorStatus",
     "ExportSetupCapability",
@@ -59,7 +60,9 @@ __all__ = [
 ]
 
 type ExportRunStatus = Literal["active", "completed"]
+type ExportRunType = Literal["standard", "mother"]
 type ExportGrowthPhase = Literal[
+    "propagation",
     "seedling",
     "early_veg",
     "late_veg",
@@ -77,6 +80,7 @@ type ExportJournalCategory = Literal[
     "training",
     "defoliation",
     "transplant",
+    "cuttings",
     "ipm",
     "milestone",
     "trichome_check",
@@ -187,6 +191,7 @@ class ExportJournalEntry(TypedDict):
     media: NotRequired[list[ExportJournalMedia]]
     ai_metadata: NotRequired[ExportAiJournalMetadata | None]
     trichome_reading: NotRequired[ExportTrichomeReading | None]
+    cuttings_count: NotRequired[int | None]
     canopy_temp_c: float | None
     canopy_rh_pct: float | None
     leaf_vpd_kpa: float | None
@@ -313,12 +318,17 @@ class ExportRun(TypedDict):
     run_name: str | None
     display_name: str
     status: ExportRunStatus
+    run_type: NotRequired[ExportRunType]
     active_phase: NotRequired[ExportGrowthPhase]
     genetics_type: ExportGeneticsType | None
     cultivar: str | None
     breeder: str | None
     plant_count: int | None
     substrate_note: str | None
+    source_mother_entry_id: NotRequired[str | None]
+    source_mother_run_id: NotRequired[str | None]
+    source_mother_label: NotRequired[str | None]
+    total_cuttings_taken: NotRequired[int]
     dry_yield_grams: float | None
     yield_grams_per_kwh: float | None
     expected_harvest_day: NotRequired[int | None]
@@ -380,12 +390,14 @@ class AiExportRunBase(TypedDict, total=False):
     run_name: str | None
     display_name: str
     status: ExportRunStatus
+    run_type: ExportRunType
     active_phase: ExportGrowthPhase
     genetics_type: ExportGeneticsType | None
     cultivar: str | None
     breeder: str | None
     plant_count: int | None
     substrate_note: str | None
+    total_cuttings_taken: int
     dry_yield_grams: float | None
     started_at: str | None
     finished_at: str | None

@@ -8,10 +8,13 @@ import { callHaService, isGermanLang, resolveCardLang } from "../shared.ts";
 import {
   type EntryEditDraft,
   entryDraftHasContent,
+  MAX_CUTTINGS_COUNT,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   MAX_JOURNAL_TAGS,
+  MIN_CUTTINGS_COUNT,
   normalizeTagInput,
   type PhotoAttachMode,
+  parseOptionalCuttingsCount,
   parseOptionalTrichomeDraft,
   type RunMetadataDraft,
   TAG_COLORS,
@@ -47,6 +50,7 @@ export interface AddJournalEntryOptions {
   readonly photoMode: PhotoAttachMode;
   readonly snapshotPaths?: readonly string[];
   readonly trichomeReading?: TrichomeReadingInput | null;
+  readonly cuttingsCount?: number | null;
 }
 
 export interface AddJournalEntryResult {
@@ -284,6 +288,15 @@ function _validateTrichomeReading(reading: TrichomeReadingInput): TrichomeReadin
   return { clear: clear + 0, cloudy: cloudy + 0, amber: amber + 0 };
 }
 
+function _validateCuttingsCount(count: number): number {
+  if (!Number.isInteger(count) || count < MIN_CUTTINGS_COUNT || count > MAX_CUTTINGS_COUNT) {
+    throw new Error(
+      `Invalid cuttings count: must be an integer between ${MIN_CUTTINGS_COUNT} and ${MAX_CUTTINGS_COUNT}.`,
+    );
+  }
+  return count + 0;
+}
+
 function _requireIsoTimestamp(trimmed: string): string {
   const isoTs = datetimeLocalToIso(trimmed);
   if (!isoTs) {
@@ -342,6 +355,10 @@ export async function addJournalEntryService(
   const title = _trimStr(opts.title);
   const content = _trimStr(opts.content);
   const trichome = opts.trichomeReading ? _validateTrichomeReading(opts.trichomeReading) : null;
+  const cuttingsCount =
+    opts.cuttingsCount !== null && opts.cuttingsCount !== undefined
+      ? _validateCuttingsCount(opts.cuttingsCount)
+      : null;
 
   let archivedRunId: string | null = null;
   if (opts.isArchivedRun) {
@@ -366,6 +383,7 @@ export async function addJournalEntryService(
       snapshotCount: linkedPaths.length,
       attachLivePhoto: attachSnapshot,
       trichomesProvided: trichome !== null,
+      cuttingsCountProvided: cuttingsCount !== null,
       tags,
     })
   ) {
@@ -387,6 +405,9 @@ export async function addJournalEntryService(
     serviceData.trichome_clear_pct = trichome.clear;
     serviceData.trichome_cloudy_pct = trichome.cloudy;
     serviceData.trichome_amber_pct = trichome.amber;
+  }
+  if (cuttingsCount !== null) {
+    serviceData.cuttings_count = cuttingsCount;
   }
   if (hasExplicitPhotos) {
     serviceData.snapshot_paths = linkedPaths;
@@ -456,6 +477,18 @@ export async function updateJournalEntryService(
     serviceData.trichome_clear_pct = null;
     serviceData.trichome_cloudy_pct = null;
     serviceData.trichome_amber_pct = null;
+  }
+
+  const parsedCuttings = parseOptionalCuttingsCount(_trimStr(draft.cuttingsCount));
+  if (parsedCuttings.provided) {
+    if (!parsedCuttings.valid || parsedCuttings.value === null) {
+      throw new Error(
+        `Invalid cuttings count: must be an integer between ${MIN_CUTTINGS_COUNT} and ${MAX_CUTTINGS_COUNT}.`,
+      );
+    }
+    serviceData.cuttings_count = parsedCuttings.value;
+  } else if (draft.hadCuttingsCount) {
+    serviceData.cuttings_count = null;
   }
 
   const nextTs = _trimStr(draft.timestampLocal);

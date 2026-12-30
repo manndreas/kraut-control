@@ -382,4 +382,6 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         result["trichome_reading"] = cast(
             ExportTrichomeReading, trichome_reading_to_dict(entry.trichome_reading)
         )
+    if entry.cuttings_count is not None:
+        result["cuttings_count"] = entry.cuttings_count
     return result

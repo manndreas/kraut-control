@@ -17,6 +17,7 @@
     "none_value": "Keine"
   },
   "phases": {
+    "propagation": "Anzucht / Stecklinge",
     "seedling": "Sämling / Steckling",
     "early_veg": "Frühe Vegi",
     "late_veg": "Späte Vegi",
@@ -653,7 +654,14 @@
     "export_ws_unavailable": "Home-Assistant-WebSocket-Verbindung nicht verfügbar.",
     "export_missing_entity": "Growbox-Statusentität fehlt.",
     "jump_to_run": "Durchgang & Wartung",
-    "jump_to_run_aria": "Zu Durchgang & Wartung springen"
+    "jump_to_run_aria": "Zu Durchgang & Wartung springen",
+    "cuttings_count_label": "Genommene Stecklinge (optional)",
+    "cuttings_count_placeholder": "z. B. 12",
+    "cuttings_count_badge": "{count} Stecklinge",
+    "cuttings_count_range_error": "Ganze Zahl zwischen 1 und 500 eingeben.",
+    "mother_badge": "Mutterpflanze",
+    "lineage_label": "Mutter: {mother}",
+    "cuttings_total_kpi": "{count} Stecklinge"
   },
   "advisor": {
     "tiers": {
@@ -993,6 +1001,12 @@
       }
     },
     "phase_guidance": {
+      "propagation": [
+        "Frische Stecklinge unter sehr sanftem Licht (`6–12 mol/m²/d` DLI) und hoher Luftfeuchte (`75–85 % rF`, Blatt-VPD `0,30–0,60 kPa`) unter einer Anzuchthaube halten, damit das Laub ohne Wurzeln straff bleibt.",
+        "Wärme in der Wurzelzone (`24,5–26,0 °C` Tag, `22,0–23,5 °C` Nacht) beschleunigt die Kallusbildung; Steckmedien feucht, aber nie staunass halten.",
+        "Die Haube ab Tag 3 täglich kurz lüften und die Lüftungsschlitze schrittweise öffnen, sobald erste Wurzeln sichtbar sind.",
+        "**Wann weiter:** Auf *Sämling / Steckling* wechseln, sobald weiße Wurzeln sauber aus dem Plug treten und die Stecklinge bei geöffneten Lüftungsschlitzen stabil stehen (~7–14 Tage)."
+      ],
       "seedling": [
         "Sanftes Licht (`12–18 mol/m²/d`) und hohe lokale Luftfeuchte (oder Anzuchthaube) nutzen, bis die Wurzeln greifen.",
         "Junge Wurzeln nicht überwässern – erst wieder gießen, wenn das Substrat spürbar leichter wird.",
@@ -1544,6 +1558,7 @@
     "forecast_method_phase_history": "Phasenverlaufs-Modell",
     "forecast_method_dim_curve": "Kalibriertes Dimmkurven-Modell",
     "forecast_method_actual_final": "Tatsächlicher Endstand",
+    "forecast_method_rolling_30d": "30-Tage-Verbrauchsmodell",
     "role_breakdown_heading": "Stromverbrauch nach Gerät",
     "cost_warmup": "In ~{hours} Std.",
     "cost_warmup_hint": "24-Stunden-Basis",
@@ -1670,7 +1685,23 @@
     "tariff_edit_title": "Stromtarif im Einstellungs-Hub ändern",
     "dry_yield_label": "Trockenertrag (g, optional)",
     "dry_yield_placeholder": "z. B. 120,5",
-    "dry_yield_range_error": "Wert zwischen 0 und 10.000 g eingeben (oder leer lassen)."
+    "dry_yield_range_error": "Wert zwischen 0 und 10.000 g eingeben (oder leer lassen).",
+    "mother_badge": "Mutterpflanze",
+    "run_type_label": "Durchgangstyp",
+    "run_type_standard": "Standard-Durchgang",
+    "run_type_mother": "Mutterpflanze (Dauer-Vegi)",
+    "initial_phase_label": "Startphase",
+    "source_mother_label": "Quell-Mutterpflanze (optional)",
+    "source_mother_none": "Keine / aus Samen",
+    "source_mother_custom_placeholder": "z. B. Mutterzelt · Northern Lights",
+    "lineage_badge": "Von {mother}",
+    "cuttings_total_label": "Genommene Stecklinge",
+    "cuttings_total_value": "{count} Stecklinge",
+    "cost_rolling_30d_title": "Ca. 30 T.",
+    "cost_rolling_30d_sub": "{daily}/Tag · 30 T. rollierend",
+    "btn_retire_mother": "Mutter beenden",
+    "confirm_retire_mother": "Diesen Mutterpflanzen-Durchgang in {growbox} archivieren und einen neuen Zyklus starten?",
+    "mother_mode_note": "Dauer-Vegi-Modus – Phasenplan und Erntereife sind ausgeblendet."
   },
   "overview_card": {
     "loading": "Growbox-Übersicht wird geladen…",
@@ -2506,6 +2537,7 @@
       "cat_training": "Training",
       "cat_defoliation": "Entlauben",
       "cat_transplant": "Umtopfen",
+      "cat_cuttings": "Stecklinge",
       "cat_ipm": "IPM / Gesundheit",
       "cat_milestone": "Meilenstein",
       "cat_trichome_check": "Trichom-Check",
@@ -2590,7 +2622,9 @@
       "invalid_calibration_date": "Kalibrierungsdatum muss ein gültiges Kalenderdatum sein (z. B. 2026-06-15).",
       "offset_required": "Ein numerischer Kalibrierungs-Offset ist erforderlich.",
       "fire_detector_still_active": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Verknüpfte(r) Melder {detectors} melden weiterhin einen aktiven Alarm.",
-      "fire_detector_unavailable_ack_blocked": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst prüfen und dann bestätigen."
+      "fire_detector_unavailable_ack_blocked": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst prüfen und dann bestätigen.",
+      "invalid_mother_initial_phase": "Mutterpflanzen-Durchgänge müssen in einer vegetativen Phase (Anzucht, Sämling, frühe oder späte Vegi) starten, nicht in {phase}.",
+      "invalid_cuttings_count": "Die Stecklingsanzahl muss eine ganze Zahl zwischen 1 und {max} sein."
     }
   },
   "daily_digest": {
@@ -2600,6 +2634,8 @@
     "header_flower": "{phase} · Tag {run_day} (Blütetag {flower_day})",
     "header_phase_day": "{phase} · Tag {run_day} (Phasentag {phase_day})",
     "header_run_day": "{phase} · Tag {run_day}",
+    "mother_tag": "Mutterpflanze",
+    "cuttings_count": "{count} Stecklinge",
     "modes": {
       "autopilot": "Autopilot",
       "manual": "Manuell",
@@ -2696,6 +2732,8 @@
     "phase_completed_desc": "{run} · Abgeschlossen nach {days} Tagen",
     "phase_active_summary": "{phase} (aktiv)",
     "phase_active_desc": "{run} · Geplant {planned_days} Tage ({source})",
+    "mother_active_summary": "Mutterpflanze · {phase} (aktiv)",
+    "mother_active_desc": "{run} · Dauerhafte vegetative Mutterpflanze (kein Wechsel in die Blüte oder Ernte geplant)",
     "curing_active_desc": "{run} · Aktives Curing nach der Ernte",
     "phase_end_summary": "Geplantes Ende: {phase}",
     "phase_end_desc": "{run} · Ziel {planned_days} Tage für {phase} ({source})",

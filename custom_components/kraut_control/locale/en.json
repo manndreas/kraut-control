@@ -17,6 +17,7 @@
     "none_value": "none"
   },
   "phases": {
+    "propagation": "Propagation / cloning",
     "seedling": "Seedling / clone",
     "early_veg": "Early veg",
     "late_veg": "Late veg",
@@ -653,7 +654,14 @@
     "export_ws_unavailable": "Home Assistant WebSocket connection unavailable.",
     "export_missing_entity": "Missing growbox status entity.",
     "jump_to_run": "Run & maintenance",
-    "jump_to_run_aria": "Jump to Run & maintenance"
+    "jump_to_run_aria": "Jump to Run & maintenance",
+    "cuttings_count_label": "Cuttings taken (optional)",
+    "cuttings_count_placeholder": "e.g. 12",
+    "cuttings_count_badge": "{count} cuttings",
+    "cuttings_count_range_error": "Enter a whole number between 1 and 500.",
+    "mother_badge": "Mother plant",
+    "lineage_label": "Mother: {mother}",
+    "cuttings_total_kpi": "{count} cuttings"
   },
   "advisor": {
     "tiers": {
@@ -993,6 +1001,12 @@
       }
     },
     "phase_guidance": {
+      "propagation": [
+        "Keep fresh cuttings under very gentle light (`6–12 mol/m²/d` DLI) and high humidity (`75–85% RH`, Leaf VPD `0.30–0.60 kPa`) inside a humidity dome so foliage stays turgid without roots.",
+        "Warmth at the rooting zone (`24.5–26.0 °C` day, `22.0–23.5 °C` night) speeds callus formation; keep plugs moist, never waterlogged.",
+        "Vent the dome briefly once per day from day 3 onward and gradually open vents as root tips appear to avoid sudden shock.",
+        "**When to advance:** Switch to *Seedling / clone* once white roots emerge cleanly from the rooting plug and cuttings stay upright with vents open (~7–14 days)."
+      ],
       "seedling": [
         "Use gentle light (`12–18 mol/m²/d`) and high local humidity (or a dome) while roots establish.",
         "Avoid overwatering tiny roots — wait until the medium lightens before the next small watering.",
@@ -1544,6 +1558,7 @@
     "forecast_method_phase_history": "Phase history model",
     "forecast_method_dim_curve": "Calibrated dim-curve model",
     "forecast_method_actual_final": "Actual final total",
+    "forecast_method_rolling_30d": "30-day rolling cost model",
     "role_breakdown_heading": "Power breakdown by device",
     "cost_warmup": "In ~{hours} h",
     "cost_warmup_hint": "24 h baseline",
@@ -1670,7 +1685,23 @@
     "tariff_edit_title": "Edit electricity tariff in Settings Hub",
     "dry_yield_label": "Dry yield (g, optional)",
     "dry_yield_placeholder": "e.g. 120.5",
-    "dry_yield_range_error": "Enter a number between 0 and 10,000 g (or leave blank)."
+    "dry_yield_range_error": "Enter a number between 0 and 10,000 g (or leave blank).",
+    "mother_badge": "Mother plant",
+    "run_type_label": "Run type",
+    "run_type_standard": "Standard grow",
+    "run_type_mother": "Mother plant (perpetual veg)",
+    "initial_phase_label": "Initial phase",
+    "source_mother_label": "Source mother plant (optional)",
+    "source_mother_none": "None / from seed",
+    "source_mother_custom_placeholder": "e.g. Mother Tent · Northern Lights",
+    "lineage_badge": "From {mother}",
+    "cuttings_total_label": "Cuttings taken",
+    "cuttings_total_value": "{count} cuttings",
+    "cost_rolling_30d_title": "Est. 30 d",
+    "cost_rolling_30d_sub": "{daily}/d · rolling 30 d",
+    "btn_retire_mother": "Retire mother",
+    "confirm_retire_mother": "Archive this mother-plant run in {growbox} and start a fresh cycle?",
+    "mother_mode_note": "Perpetual vegetative mode — phase plan and harvest readiness are hidden."
   },
   "overview_card": {
     "loading": "Loading growbox overview…",
@@ -2506,6 +2537,7 @@
       "cat_training": "Training",
       "cat_defoliation": "Defoliation",
       "cat_transplant": "Transplant",
+      "cat_cuttings": "Cuttings",
       "cat_ipm": "IPM / Health",
       "cat_milestone": "Milestone",
       "cat_trichome_check": "Trichome check",
@@ -2590,7 +2622,9 @@
       "invalid_calibration_date": "Calibration date must be a valid calendar date (e.g. 2026-06-15).",
       "offset_required": "A numeric calibration offset is required.",
       "fire_detector_still_active": "Cannot acknowledge fire shutdown for {growbox}: bound detector(s) {detectors} still report an active alarm.",
-      "fire_detector_unavailable_ack_blocked": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement."
+      "fire_detector_unavailable_ack_blocked": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement.",
+      "invalid_mother_initial_phase": "Mother-plant runs must start in a vegetative phase (propagation, seedling, early veg, or late veg), not {phase}.",
+      "invalid_cuttings_count": "Cuttings count must be a whole number between 1 and {max}."
     }
   },
   "daily_digest": {
@@ -2600,6 +2634,8 @@
     "header_flower": "{phase} · Day {run_day} (Flower day {flower_day})",
     "header_phase_day": "{phase} · Day {run_day} (Phase day {phase_day})",
     "header_run_day": "{phase} · Day {run_day}",
+    "mother_tag": "Mother plant",
+    "cuttings_count": "{count} cuttings",
     "modes": {
       "autopilot": "Autopilot",
       "manual": "Manual",
@@ -2696,6 +2732,8 @@
     "phase_completed_desc": "{run} · Completed in {days} d",
     "phase_active_summary": "{phase} (active)",
     "phase_active_desc": "{run} · Planned {planned_days} d ({source})",
+    "mother_active_summary": "Mother plant · {phase} (active)",
+    "mother_active_desc": "{run} · Perpetual vegetative mother plant (no flip or harvest planned)",
     "curing_active_desc": "{run} · Active post-harvest curing",
     "phase_end_summary": "Planned end of {phase}",
     "phase_end_desc": "{run} · Target {planned_days} d for {phase} ({source})",

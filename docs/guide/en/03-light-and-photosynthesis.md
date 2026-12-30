@@ -69,6 +69,7 @@ Values align directly with KrautControl's built-in horticultural presets:
 
 | Phase | Target DLI (`mol/m²/d`) | PPFD at `18 h` (`µmol/m²/s`) | PPFD at `12 h` (`µmol/m²/s`) | KrautControl Preset Dim | Typical LED Height |
 | --- | --- | --- | --- | --- | --- |
+| **Propagation / Cloning** | `6–12` | `93–185` | — | `25%` | `50–65 cm` |
 | **Seedling / Clone** | `12–18` | `185–278` | — | `35%` | `45–60 cm` |
 | **Early Veg** | `20–30` | `309–463` | — | `55%` | `40–50 cm` |
 | **Late Veg** | `30–40` | `463–617` | — | `75%` | `35–45 cm` |
