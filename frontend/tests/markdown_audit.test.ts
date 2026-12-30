@@ -122,6 +122,11 @@ describe("Markdown link XSS protection and parenthesis/bracket handling", () => 
       "[bad-port](http://javascript:alert(1))",
       '[raw-quote](https://example.com/"onclick=alert(1))',
       '[esc-quote](https://example.com/\\"onclick=alert(1))',
+      "[esc-js](javascript\\:alert(1))",
+      "[esc-bs](https://example.com/\\\\@evil.com)",
+      "[esc-lt](https://example.com/\\<script\\>)",
+      "[esc-tick](https://example.com/\\`tick\\`)",
+      "[code-in-url](https://example.com/`code`)",
       "[entity-js](&#106;avascript:alert(1))",
       "[img-xss](javascript:alert(1))",
     ];

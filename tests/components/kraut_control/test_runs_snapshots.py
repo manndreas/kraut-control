@@ -1703,3 +1703,132 @@ def test_build_timelapse_gif_time_faithful_pillow_durations_corrupt_and_cache_re
     assert filter_timelapse_frames(projected_sample) == [
         TimelapseFrameInput(rels[0], captured_at=d0, run_day=5)
     ]
+
+
+def test_plan_timelapse_entries_homogeneous_day_axis_and_non_positive_run_day() -> None:
+    """Never mix Gregorian ordinals with run_day integers, and reject run_day <= 0 / bool."""
+    d0 = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+
+    # Mixed captured_at (without run_day) + run_day-only frame falls back cleanly to uniform
+    # thinning in original order without putting Day 2 before Day 1 or injecting a 739k-day gap.
+    mixed_no_common_axis = [
+        TimelapseFrameInput("day1.jpg", captured_at=d0, run_day=None),
+        TimelapseFrameInput("day2.jpg", captured_at=None, run_day=2),
+    ]
+    assert plan_timelapse_frames(mixed_no_common_axis) == [
+        PlannedTimelapseFrame("day1.jpg", 450),
+        PlannedTimelapseFrame("day2.jpg", 450),
+    ]
+
+    # Mixed captured_at + captured_at=None when ALL frames have positive run_day uses the
+    # homogeneous run_day axis cleanly (Day 1 -> Day 2, gap=1 day, no 739k-day gap).
+    mixed_shared_run_day = [
+        TimelapseFrameInput("day1.jpg", captured_at=d0, run_day=1),
+        TimelapseFrameInput("day2.jpg", captured_at=None, run_day=2),
+    ]
+    assert plan_timelapse_frames(mixed_shared_run_day) == [
+        PlannedTimelapseFrame("day1.jpg", 450),
+        PlannedTimelapseFrame("day2.jpg", 450),
+    ]
+
+    # Non-positive or bool run_day falls back cleanly to uniform index thinning.
+    for bad_day in (0, -1, True):
+        bad_inputs = [
+            TimelapseFrameInput("first.jpg", captured_at=None, run_day=bad_day),
+            TimelapseFrameInput("second.jpg", captured_at=None, run_day=2),
+            TimelapseFrameInput("third.jpg", captured_at=None, run_day=3),
+        ]
+        assert plan_timelapse_frames(bad_inputs, max_frames=2, day_duration_ms=300) == [
+            PlannedTimelapseFrame("first.jpg", 300),
+            PlannedTimelapseFrame("third.jpg", 300),
+        ]
+
+
+def test_build_timelapse_gif_corrupt_untimed_replan_and_uint16_duration_clamping(
+    tmp_path: Path,
+) -> None:
+    """Replan decoded image subsets cleanly on corrupt untimed skips and clamp GIF uint16 delays."""
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    run_dir = export_dir / "snapshots" / "tent" / "run_001"
+    run_dir.mkdir(parents=True)
+
+    colors = [
+        (220, 40, 40),
+        (40, 220, 40),
+        (40, 40, 220),
+        (220, 220, 40),
+        (40, 220, 220),
+    ]
+    rels = [f"snapshots/tent/run_001/day1_{i}.jpg" for i in range(5)]
+    for rel, color in zip(rels, colors, strict=True):
+        (export_dir / rel).write_bytes(make_jpeg_bytes(size=(120, 90), color=color))
+    corrupt_rel = "snapshots/tent/run_001/corrupt_untimed.jpg"
+    (export_dir / corrupt_rel).write_bytes(b"corrupt-jpeg-bytes")
+
+    # 1) 5 same-day timed frames + 1 corrupt untimed frame: initial plan uses uniform fallback
+    #    (6 frames), decode skips corrupt frame (5 decoded images), replan switches to per-day
+    #    thinning capped at 4 frames -> must select matching 4 decoded frames (no IndexError!)
+    #    and close all 5 opened PIL Image handles.
+    d0 = datetime(2026, 6, 1, 8, 0, tzinfo=UTC)
+    replan_inputs = [
+        TimelapseFrameInput(rels[4], captured_at=d0 + timedelta(hours=8)),
+        TimelapseFrameInput(rels[0], captured_at=d0),
+        TimelapseFrameInput(rels[1], captured_at=d0 + timedelta(hours=2)),
+        TimelapseFrameInput(rels[2], captured_at=d0 + timedelta(hours=4)),
+        TimelapseFrameInput(rels[3], captured_at=d0 + timedelta(hours=6)),
+        TimelapseFrameInput(corrupt_rel, captured_at=None, run_day=None),
+    ]
+    replan_tl = "snapshots/tent/run_001/timelapse_replan.gif"
+    assert build_timelapse_gif(export_dir, replan_inputs, replan_tl) == replan_tl
+    with Image.open(export_dir / replan_tl) as gif:
+        assert getattr(gif, "n_frames", 0) == 4
+        durations = [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)]
+        assert durations == [110, 110, 110, 120]
+
+    # 2) Extreme custom frame_duration_ms (> 655_350 ms GIF89a uint16 limit) clamps cleanly
+    #    without OverflowError on both distinct frames and consecutive identical frames.
+    planned_huge = plan_timelapse_frames(
+        [
+            TimelapseFrameInput(rels[0], captured_at=d0),
+            TimelapseFrameInput(rels[1], captured_at=d0 + timedelta(days=3)),
+        ],
+        day_duration_ms=700_000,
+    )
+    assert [f.duration_ms for f in planned_huge] == [655_350, 655_350]
+
+    distinct_tl = "snapshots/tent/run_001/timelapse_huge_distinct.gif"
+    assert (
+        build_timelapse_gif(
+            export_dir,
+            [rels[0], rels[1]],
+            distinct_tl,
+            frame_duration_ms=700_000,
+        )
+        == distinct_tl
+    )
+    with Image.open(export_dir / distinct_tl) as gif:
+        assert getattr(gif, "n_frames", 0) == 2
+        assert [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)] == [655_350, 655_350]
+
+    # Consecutive identical frames with large durations that sum past uint16 limit must coalesce
+    # safely without triggering Pillow's OverflowError.
+    ident_1 = "snapshots/tent/run_001/ident_1.jpg"
+    ident_2 = "snapshots/tent/run_001/ident_2.jpg"
+    same_jpeg = make_jpeg_bytes(size=(120, 90), color=(90, 140, 200))
+    (export_dir / ident_1).write_bytes(same_jpeg)
+    (export_dir / ident_2).write_bytes(same_jpeg)
+
+    for huge_ms in (400_000, 700_000):
+        ident_tl = f"snapshots/tent/run_001/timelapse_ident_{huge_ms}.gif"
+        assert (
+            build_timelapse_gif(
+                export_dir,
+                [ident_1, ident_2],
+                ident_tl,
+                frame_duration_ms=huge_ms,
+            )
+            == ident_tl
+        )
+        with Image.open(export_dir / ident_tl) as gif:
+            assert gif.format == "GIF"
+            assert gif.info.get("duration") == 655_350

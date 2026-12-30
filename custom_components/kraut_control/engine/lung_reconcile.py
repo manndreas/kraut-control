@@ -75,6 +75,7 @@ class LungRoomAssistContext:
     arbitration: LungRoomArbitrationResult
     paused_actuator_ids: frozenset[str] = frozenset()
     unavailable_actuator_ids: frozenset[str] = frozenset()
+    excluded_actuator_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,12 +448,22 @@ def reconcile_lung_room_assist(
         limited_actuators=merged_limited_actuators,
         capacity_states=reconciled_cap_states,
     )
-    advisory = evaluate_heat_wave_advisory(snapshot, reconciled)
+    effective_lung_cooler = (
+        assist.targets.cooler_id is not None
+        and assist.targets.cooler_id not in assist.excluded_actuator_ids
+        and assist.targets.cooler_id not in assist.unavailable_actuator_ids
+    )
+    advisory_snapshot = (
+        snapshot
+        if snapshot.lung_room_has_cooler is effective_lung_cooler
+        else replace(snapshot, lung_room_has_cooler=effective_lung_cooler)
+    )
+    advisory = evaluate_heat_wave_advisory(advisory_snapshot, reconciled)
     reconciled = replace(reconciled, heat_wave_advisory=advisory)
     # Re-evaluate action hints idempotently from snapshot.counters so live Lung-Room assist
     # immediately suppresses manual window hints when room conditioning is handling the load.
     hints, hinted_counters = compute_action_hints(
-        snapshot,
+        advisory_snapshot,
         reconciled,
         room_assist_active_roles=signals.active_roles,
         room_vent_boost_axis=signals.active_vent_axis,

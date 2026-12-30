@@ -334,4 +334,67 @@ describe("renderSafeMarkdownHtml XSS and sentinel hardening", () => {
       "<strong>bold</strong> STR0 TOK0 LNK0",
     );
   });
+
+  test("caps pipe-table column count to prevent quadratic DOM amplification DoS", () => {
+    // Adversarial ~8 KB payload: 650-column header + 2-col separator + 2,000 tiny pipe rows.
+    const adversarialHeader = `|${"a|".repeat(650)}`;
+    const adversarialSep = "| --- | --- |";
+    const adversarialRows = "|\n".repeat(2_000);
+    const adversarialPayload = `${adversarialHeader}\n${adversarialSep}\n${adversarialRows}`;
+
+    const started = performance.now();
+    const adversarialHtml = renderSafeMarkdownHtml(adversarialPayload);
+    const elapsedMs = performance.now() - started;
+
+    assert.ok(elapsedMs < 500, `Pipe-table DoS took too long: ${elapsedMs.toFixed(1)} ms`);
+    assert.ok(
+      adversarialHtml.length < 100_000,
+      `Output grew non-linearly: ${adversarialHtml.length} chars`,
+    );
+    assert.ok(!adversarialHtml.includes("<table"));
+    assert.ok(!adversarialHtml.includes("<td"));
+    assert.ok(adversarialHtml.startsWith("<p>"));
+
+    // Boundary: 32 columns is allowed as a table; 33 columns falls back to plain paragraph.
+    const makeTable = (cols: number): string => {
+      const hdr = `| ${Array.from({ length: cols }, (_, i) => `C${i}`).join(" | ")} |`;
+      const sep = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
+      const row = `| ${Array.from({ length: cols }, (_, i) => `${i}`).join(" | ")} |`;
+      return `${hdr}\n${sep}\n${row}`;
+    };
+    const ok32 = renderSafeMarkdownHtml(makeTable(32));
+    assert.ok(ok32.includes("<table>"));
+    assert.equal((ok32.match(/<td>/g) ?? []).length, 32);
+    assertSafeDom(ok32, []);
+
+    const over33 = renderSafeMarkdownHtml(makeTable(33));
+    assert.ok(!over33.includes("<table"));
+    assert.ok(!over33.includes("<td"));
+    assert.ok(over33.startsWith("<p>"));
+  });
+
+  test("renders valid CommonMark backslash-escaped punctuation inside safe link URLs", () => {
+    const md = [
+      "Read [Guide](https://example.com/leaf\\_vpd)",
+      "and [Wiki](https://en.wikipedia.org/wiki/Cannabis\\_\\(drug\\))",
+      "and [Query](https://example.com/?a=1\\&b=2)",
+      "and [Unbalanced](https://example.com/a\\)b).",
+    ].join(" ");
+    const html = renderSafeMarkdownHtml(md);
+    assert.equal(
+      html,
+      [
+        '<p>Read <a href="https://example.com/leaf_vpd" target="_blank" rel="noopener noreferrer">Guide</a>',
+        'and <a href="https://en.wikipedia.org/wiki/Cannabis_%28drug%29" target="_blank" rel="noopener noreferrer">Wiki</a>',
+        'and <a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Query</a>',
+        'and <a href="https://example.com/a%29b" target="_blank" rel="noopener noreferrer">Unbalanced</a>.</p>',
+      ].join(" "),
+    );
+    assertSafeDom(html, [
+      "https://example.com/leaf_vpd",
+      "https://en.wikipedia.org/wiki/Cannabis_%28drug%29",
+      "https://example.com/?a=1&b=2",
+      "https://example.com/a%29b",
+    ]);
+  });
 });

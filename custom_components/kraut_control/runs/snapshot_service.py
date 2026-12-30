@@ -41,9 +41,11 @@ from ..persistence import (
     LastRunSummary,
     RunJournalEntry,
     normalize_journal_tags,
+    sort_dedup_journal,
 )
 from ..persistence.codec.primitives import finite_optional_round
 from .context import live_climate_context, run_and_phase_days
+from .repository import merged_active_run_journal, normalize_run_selector, runs_of
 from .snapshots import (
     ProjectedRunMedia,
     TimelapseFrameInput,
@@ -276,9 +278,13 @@ def prune_archived_timelapses_below_threshold(
     *,
     affected_camera_ids: Iterable[str | None],
     primary_cam_id: str | None,
+    extra_journal: Sequence[RunJournalEntry] = (),
 ) -> LastRunSummary:
     """Clear archived timelapse pointers for cameras left with fewer than 2 eligible frames."""
-    all_media = unique_run_media(arch.journal, camera_only=True)
+    combined_journal = (
+        sort_dedup_journal([*arch.journal, *extra_journal]) if extra_journal else arch.journal
+    )
+    all_media = unique_run_media(combined_journal, camera_only=True)
     updated = arch
     seen_targets: set[tuple[str | None, bool]] = set()
     for raw_cam_id in affected_camera_ids:
@@ -316,6 +322,7 @@ async def _async_sync_one_camera_timelapse(
     is_primary: bool,
     remaining_paths: Sequence[TimelapseInput],
     existing_tl_path: str,
+    preserve_existing_path: bool = False,
 ) -> str | None:
     if len(remaining_paths) < 2:
         await async_delete_snapshot_file(coordinator.hass, existing_tl_path)
@@ -325,7 +332,7 @@ async def _async_sync_one_camera_timelapse(
         return None
     output_tl_path = (
         existing_tl_path
-        if not target_is_active
+        if (not target_is_active or preserve_existing_path)
         else timelapse_rel_path_for_run(
             gb_name,
             target_run_id,
@@ -375,7 +382,30 @@ async def async_sync_affected_camera_timelapses(
     """Rebuild or remove existing per-camera timelapses affected by a journal edit/delete."""
     gb_name = coordinator.growbox_display_name()
     primary_cam_id = primary_camera_entity_id(coordinator.entry.options)
-    all_media = unique_run_media(remaining_journal, camera_only=True)
+    repo = runs_of(coordinator.stored_state)
+    latest_arch = repo.latest_archived if repo.current_already_archived else None
+    is_shared_post_harvest = latest_arch is not None and normalize_run_selector(
+        target_run_id
+    ) == normalize_run_selector(latest_arch.run_id)
+    if is_shared_post_harvest:
+        assert latest_arch is not None
+        effective_journal: Sequence[RunJournalEntry] = (
+            merged_active_run_journal(
+                coordinator.stored_state,
+                active_journal=remaining_journal,
+            )
+            if target_is_active
+            else sort_dedup_journal(
+                [*remaining_journal, *coordinator.stored_state.current_run_journal]
+            )
+        )
+        effective_archived_tl_paths = existing_archived_tl_paths or latest_arch.timelapse_paths
+    else:
+        effective_journal = remaining_journal
+        effective_archived_tl_paths = existing_archived_tl_paths
+
+    use_archived_role = (not target_is_active) or bool(effective_archived_tl_paths)
+    all_media = unique_run_media(effective_journal, camera_only=True)
     results: dict[str, str | None] = {}
     seen: set[tuple[str | None, bool]] = set()
     for raw_cam_id in affected_camera_ids:
@@ -384,8 +414,8 @@ async def async_sync_affected_camera_timelapses(
             run_id=target_run_id,
             snapshot_camera_id=raw_cam_id,
             primary_cam_id=primary_cam_id,
-            existing_tl_paths=existing_archived_tl_paths,
-            is_archived=not target_is_active,
+            existing_tl_paths=effective_archived_tl_paths,
+            is_archived=use_archived_role,
         )
         key = (eff_cam, is_primary)
         if key in seen:
@@ -405,6 +435,7 @@ async def async_sync_affected_camera_timelapses(
             is_primary=is_primary,
             remaining_paths=remaining,
             existing_tl_path=existing_tl,
+            preserve_existing_path=bool(effective_archived_tl_paths),
         )
         results[eff_cam or "primary"] = final_tl
     return results
@@ -440,6 +471,7 @@ async def async_commit_journal_entry_with_cleanup(
     evicted_paths: list[str] = []
     affected_cameras: list[str | None] = []
     remaining_journal: list[RunJournalEntry] = []
+    existing_archived_tl_paths: tuple[tuple[str, str], ...] = ()
     committed = False
     try:
         async with coordinator.tick_lock:
@@ -466,7 +498,10 @@ async def async_commit_journal_entry_with_cleanup(
                     evicted_paths = unreferenced_state_evicted_paths(
                         evicted, coordinator.stored_state
                     )
-                    remaining_journal = list(coordinator.stored_state.current_run_journal)
+                    repo = runs_of(coordinator.stored_state)
+                    remaining_journal = merged_active_run_journal(coordinator.stored_state)
+                    if repo.current_already_archived:
+                        existing_archived_tl_paths = repo.require_latest_archived().timelapse_paths
                     affected_cameras = _evicted_camera_ids(evicted, remaining_journal)
                 else:
                     # Entry itself was immediately evicted (e.g. backward clock jump past cap).
@@ -488,6 +523,7 @@ async def async_commit_journal_entry_with_cleanup(
             target_run_id=expected_run_id,
             affected_camera_ids=affected_cameras,
             remaining_journal=remaining_journal,
+            existing_archived_tl_paths=existing_archived_tl_paths,
         )
     return True
 

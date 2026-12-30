@@ -1277,3 +1277,84 @@ async def test_scheduled_snapshot_cadence_guards_non_finite_and_recheck_abort(
             )
         )
     assert [cam.entity_id for cam, _slot in due] == ["image.side"]
+
+
+async def test_post_harvest_timelapse_sync_preserves_archived_cultivation_frames(
+    hass: HomeAssistant,
+    tmp_path: Path,
+) -> None:
+    """Syncing active or archived post-harvest edits merges shared-run_id frames cleanly."""
+    coord = await _setup_tent(
+        hass,
+        tmp_path,
+        name="Post Harvest Sync",
+        cameras=[{"entity_id": "camera.top", "label": "Top"}],
+    )
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    run_dir = export_dir / "snapshots" / "post_harvest_sync" / "run_001"
+    run_dir.mkdir(parents=True)
+
+    c1 = "snapshots/post_harvest_sync/run_001/cult_1.jpg"
+    c2 = "snapshots/post_harvest_sync/run_001/cult_2.jpg"
+    d1 = "snapshots/post_harvest_sync/run_001/dry_1.jpg"
+    tl_rel = "snapshots/post_harvest_sync/run_001/timelapse.gif"
+    (export_dir / c1).write_bytes(make_jpeg_bytes(color=(200, 40, 40)))
+    (export_dir / c2).write_bytes(make_jpeg_bytes(color=(40, 200, 40)))
+    (export_dir / d1).write_bytes(make_jpeg_bytes(color=(40, 40, 200)))
+    (export_dir / tl_rel).write_bytes(b"GIF89a")
+
+    arch_entries = (
+        _make_camera_entry(entry_id="c1", file_path=c1, ts=_BASE_NOW - timedelta(days=5)),
+        _make_camera_entry(entry_id="c2", file_path=c2, ts=_BASE_NOW - timedelta(days=2)),
+    )
+    arch = LastRunSummary(
+        finished_at=_BASE_NOW - timedelta(days=1),
+        total_days=40,
+        flower_days=20,
+        total_energy_kwh=60.0,
+        run_id="run-001",
+        run_number=1,
+        timelapse_paths=(("camera.top", tl_rel),),
+        journal=arch_entries,
+    )
+    coord.stored_state.run_counter = 1
+    coord.stored_state.active_phase = GrowthPhase.DRYING
+    coord.stored_state.run_history = [arch]
+    coord.stored_state.current_run_journal = []
+
+    # Active drying journal is empty (e.g. single drying photo deleted) -> must NOT unlink
+    # archived timelapse.gif and must rebuild using archived cultivation frames.
+    res_active = await async_sync_affected_camera_timelapses(
+        coord,
+        target_is_active=True,
+        target_run_id="run-001",
+        affected_camera_ids=("camera.top",),
+        remaining_journal=(),
+    )
+    assert res_active == {"camera.top": tl_rel}
+    assert (export_dir / tl_rel).is_file()
+
+    # Pruning archived pointer respects extra_journal from active drying session.
+    single_arch = replace(arch, journal=(arch_entries[0],))
+    drying_entry = _make_camera_entry(entry_id="d1", file_path=d1, ts=_BASE_NOW)
+    kept_arch = prune_archived_timelapses_below_threshold(
+        single_arch,
+        affected_camera_ids=("camera.top",),
+        primary_cam_id="camera.top",
+        extra_journal=(drying_entry,),
+    )
+    assert kept_arch.timelapse_paths == (("camera.top", tl_rel),)
+
+    # Archived-side sync during post-harvest also merges active drying frames.
+    coord.stored_state.run_history = [single_arch]
+    coord.stored_state.current_run_journal = [drying_entry]
+    res_arch = await async_sync_affected_camera_timelapses(
+        coord,
+        target_is_active=False,
+        target_run_id="run-001",
+        affected_camera_ids=("camera.top",),
+        remaining_journal=single_arch.journal,
+        existing_archived_tl_paths=single_arch.timelapse_paths,
+    )
+    assert res_arch == {"camera.top": tl_rel}
+    assert (export_dir / tl_rel).is_file()

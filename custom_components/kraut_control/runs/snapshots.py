@@ -475,6 +475,7 @@ def _encode_and_write_unique_jpeg(
 TIMELAPSE_BUILD_TIMEOUT_SECONDS: Final[float] = 30.0
 _TIMELAPSE_CACHE_COMMENT_PREFIX: Final[bytes] = b"kc-tl:v2:"
 _MIN_GIF_FRAME_DURATION_MS: Final[int] = 20
+_MAX_GIF_FRAME_DURATION_MS: Final[int] = 655_350
 _GIF_TICK_MS: Final[int] = 10
 
 
@@ -599,9 +600,12 @@ def _split_day_durations_ms(frame_count: int, day_ms: int, *, span_days: int) ->
         _MIN_GIF_FRAME_DURATION_MS,
         (day_ms // _GIF_TICK_MS // frame_count) * _GIF_TICK_MS,
     )
-    durations = [base] * frame_count
+    durations = [min(_MAX_GIF_FRAME_DURATION_MS, base)] * frame_count
     remainder = max(0, day_ms - base * frame_count)
-    durations[-1] += remainder + (span_days - 1) * day_ms
+    durations[-1] = min(
+        _MAX_GIF_FRAME_DURATION_MS,
+        durations[-1] + remainder + (span_days - 1) * day_ms,
+    )
     return durations
 
 
@@ -631,15 +635,22 @@ def _plan_timelapse_entries(
     if len(frames) < 2:
         return []
 
-    # Fall back to uniform index thinning with constant frame duration when timing is absent.
-    if any(frame.captured_at is None and not is_strict_int(frame.run_day) for frame in frames):
+    # Require a homogeneous day axis (all captured_at OR all positive run_day >= 1); otherwise
+    # fall back cleanly to uniform index thinning so Gregorian ordinals never mix with run_day.
+    use_captured_at = all(frame.captured_at is not None for frame in frames)
+    use_run_day = not use_captured_at and all(
+        is_strict_int(frame.run_day) and frame.run_day >= 1 for frame in frames
+    )
+    if not use_captured_at and not use_run_day:
         indices = _select_uniform_indices(len(frames), min(len(frames), max_frames))
-        return [(frames[idx], day_duration_ms) for idx in indices]
+        clamped_fallback_ms = min(_MAX_GIF_FRAME_DURATION_MS, day_duration_ms)
+        return [(frames[idx], clamped_fallback_ms) for idx in indices]
 
     tz = local_tz or UTC
     grouped: dict[int, list[_IndexedFrame]] = {}
     for orig_idx, frame in enumerate(frames):
-        if frame.captured_at is not None:
+        if use_captured_at:
+            assert frame.captured_at is not None
             utc_dt = ensure_utc(frame.captured_at)
             day_index = utc_dt.astimezone(tz).date().toordinal()
             sort_ts: float | None = utc_dt.timestamp()
@@ -662,9 +673,12 @@ def _plan_timelapse_entries(
         )
         buckets.append(_DayBucket(day_index=day_index, items=tuple(day_entries)))
 
-    day_ms = max(
-        _MIN_GIF_FRAME_DURATION_MS,
-        round(day_duration_ms / _GIF_TICK_MS) * _GIF_TICK_MS,
+    day_ms = min(
+        _MAX_GIF_FRAME_DURATION_MS,
+        max(
+            _MIN_GIF_FRAME_DURATION_MS,
+            round(day_duration_ms / _GIF_TICK_MS) * _GIF_TICK_MS,
+        ),
     )
 
     # Single-day edge case: preserve at least 2 frames so the GIF remains animated.
@@ -773,6 +787,50 @@ def _load_timelapse_frame(
                 fitted.close()
 
 
+def _frames_visually_equal(first: Image.Image, second: Image.Image) -> bool:
+    """Return True when Pillow's GIF encoder would coalesce ``second`` into ``first``."""
+    if first.size != second.size:
+        return False
+    first_pal = bytes(first.palette.palette) if first.palette else b""
+    second_pal = bytes(second.palette.palette) if second.palette else b""
+    if first.mode == second.mode and first_pal == second_pal:
+        return first.tobytes() == second.tobytes()
+    first_rgba = first.convert("RGBA")
+    try:
+        second_rgba = second.convert("RGBA")
+        try:
+            return first_rgba.tobytes() == second_rgba.tobytes()
+        finally:
+            second_rgba.close()
+    finally:
+        first_rgba.close()
+
+
+def _coalesce_clamped_gif_frames(
+    frames: Sequence[Image.Image],
+    frame_durations_ms: int | Sequence[int],
+) -> tuple[list[Image.Image], list[int]]:
+    """Clamp durations to GIF89a uint16 bounds and coalesce consecutive identical frames safely."""
+    raw_durations = (
+        [frame_durations_ms] * len(frames)
+        if isinstance(frame_durations_ms, int)
+        else list(frame_durations_ms)
+    )
+    clamped = [min(_MAX_GIF_FRAME_DURATION_MS, max(0, int(dur))) for dur in raw_durations]
+    coalesced_frames: list[Image.Image] = []
+    coalesced_durations: list[int] = []
+    for frame, dur in zip(frames, clamped, strict=True):
+        if coalesced_frames and _frames_visually_equal(coalesced_frames[-1], frame):
+            coalesced_durations[-1] = min(
+                _MAX_GIF_FRAME_DURATION_MS,
+                coalesced_durations[-1] + dur,
+            )
+        else:
+            coalesced_frames.append(frame)
+            coalesced_durations.append(dur)
+    return coalesced_frames, coalesced_durations
+
+
 def _save_gif_atomically(
     target_path: Path,
     frames: Sequence[Image.Image],
@@ -790,39 +848,39 @@ def _save_gif_atomically(
     ) as tmp:
         tmp_path = Path(tmp.name)
     try:
+        coalesced_frames, coalesced_durations = _coalesce_clamped_gif_frames(
+            frames,
+            frame_durations_ms,
+        )
         duration: int | list[int] = (
-            frame_durations_ms if isinstance(frame_durations_ms, int) else list(frame_durations_ms)
+            coalesced_durations[0] if len(coalesced_durations) == 1 else coalesced_durations
         )
         save_kwargs: dict[str, Any] = {
             "format": "GIF",
             "save_all": True,
-            "append_images": list(frames[1:]),
+            "append_images": list(coalesced_frames[1:]),
             "duration": duration,
             "loop": 0,
             "optimize": True,
         }
         if comment is not None:
             save_kwargs["comment"] = comment
-        frames[0].save(tmp_path, **save_kwargs)
+        coalesced_frames[0].save(tmp_path, **save_kwargs)
         os.replace(tmp_path, target_path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise
 
 
-def build_timelapse_gif(
-    export_dir: Path,
-    snapshot_rel_paths: Sequence[TimelapseInput],
-    output_rel_path: str,
+def _validate_timelapse_build_params(
     *,
-    max_width: int = TIMELAPSE_MAX_WIDTH,
-    frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
-    max_frames: int = MAX_TIMELAPSE_FRAMES,
-    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
-    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
-    local_tz: tzinfo | None = None,
-) -> str | None:
-    """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
+    max_width: int,
+    frame_duration_ms: int,
+    max_frames: int,
+    max_frames_per_day: int,
+    max_gap_days: int,
+) -> None:
+    """Validate positive integer parameters for ``build_timelapse_gif``."""
     if not is_strict_int(max_width) or max_width <= 0:
         msg = "max_width must be a positive integer"
         raise ValueError(msg)
@@ -838,6 +896,28 @@ def build_timelapse_gif(
     if not is_strict_int(max_gap_days) or max_gap_days <= 0:
         msg = "max_gap_days must be a positive integer"
         raise ValueError(msg)
+
+
+def build_timelapse_gif(
+    export_dir: Path,
+    snapshot_rel_paths: Sequence[TimelapseInput],
+    output_rel_path: str,
+    *,
+    max_width: int = TIMELAPSE_MAX_WIDTH,
+    frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    local_tz: tzinfo | None = None,
+) -> str | None:
+    """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
+    _validate_timelapse_build_params(
+        max_width=max_width,
+        frame_duration_ms=frame_duration_ms,
+        max_frames=max_frames,
+        max_frames_per_day=max_frames_per_day,
+        max_gap_days=max_gap_days,
+    )
 
     target_path = _resolve_verified_snapshot_target(
         export_dir,
@@ -880,6 +960,7 @@ def build_timelapse_gif(
     )
 
     frames: list[Image.Image] = []
+    frame_by_input_id: dict[int, Image.Image] = {}
     surviving_inputs: list[TimelapseFrameInput] = []
     surviving_durations: list[int] = []
     skipped_any = False
@@ -895,6 +976,7 @@ def build_timelapse_gif(
                     max_width=max_width,
                 )
                 frames.append(frame)
+                frame_by_input_id[id(item)] = frame
                 surviving_inputs.append(item)
                 surviving_durations.append(dur)
             except Exception as err:  # noqa: BLE001 - skip corrupt frame so GIF still builds
@@ -905,7 +987,7 @@ def build_timelapse_gif(
             return None
 
         if skipped_any:
-            replanned = plan_timelapse_frames(
+            replanned_entries = _plan_timelapse_entries(
                 surviving_inputs,
                 day_duration_ms=frame_duration_ms,
                 max_frames=max_frames,
@@ -913,13 +995,18 @@ def build_timelapse_gif(
                 max_gap_days=max_gap_days,
                 local_tz=local_tz,
             )
-            final_durations = [pf.duration_ms for pf in replanned]
+            output_frames = [frame_by_input_id[id(item)] for item, _dur in replanned_entries]
+            final_durations = [dur for _item, dur in replanned_entries]
         else:
+            output_frames = frames
             final_durations = surviving_durations
+
+        if len(output_frames) < 2:
+            return None
 
         _save_gif_atomically(
             target_path,
-            frames,
+            output_frames,
             frame_durations_ms=final_durations,
             comment=cache_comment,
         )

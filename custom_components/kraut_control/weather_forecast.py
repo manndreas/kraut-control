@@ -35,26 +35,47 @@ _MIN_RH_PCT: Final = 0.0
 _MAX_RH_PCT: Final = 100.0
 
 
-def _to_local_date(dt_val: datetime, *, local_tz: tzinfo | None) -> date:
+def _to_local_date(
+    dt_val: datetime,
+    *,
+    local_tz: tzinfo | None,
+    is_daily: bool = False,
+) -> date:
     """Convert an aware or naive ``datetime`` to a local calendar ``date``."""
     if dt_val.tzinfo is None:
+        return dt_val.date()
+    # Daily forecast providers (e.g. open_meteo) often encode calendar dates as UTC midnight;
+    # keep the intended calendar date instead of shifting back a day in negative-UTC timezones.
+    if (
+        is_daily
+        and dt_val.utcoffset() == timedelta(0)
+        and dt_val.hour == 0
+        and dt_val.minute == 0
+        and dt_val.second == 0
+        and dt_val.microsecond == 0
+    ):
         return dt_val.date()
     if local_tz is not None:
         return dt_val.astimezone(local_tz).date()
     return dt_util.as_local(dt_val).date()
 
 
-def _parse_forecast_date(raw_dt: object, *, local_tz: tzinfo | None) -> date | None:
+def _parse_forecast_date(
+    raw_dt: object,
+    *,
+    local_tz: tzinfo | None,
+    is_daily: bool = False,
+) -> date | None:
     """Parse a Home Assistant weather forecast ``datetime`` field into a local ``date``."""
     if isinstance(raw_dt, datetime):
-        return _to_local_date(raw_dt, local_tz=local_tz)
+        return _to_local_date(raw_dt, local_tz=local_tz, is_daily=is_daily)
     if isinstance(raw_dt, date):
         return raw_dt
     raw_str = opt_str(raw_dt)
     if raw_str is None:
         return None
     if (parsed_dt := dt_util.parse_datetime(raw_str)) is not None:
-        return _to_local_date(parsed_dt, local_tz=local_tz)
+        return _to_local_date(parsed_dt, local_tz=local_tz, is_daily=is_daily)
     try:
         return date.fromisoformat(raw_str)
     except ValueError:
@@ -78,7 +99,8 @@ def _parse_forecast_entries(
     entity_id: str,
     temp_unit: object,
     local_tz: tzinfo | None,
-    is_hourly: bool,
+    is_daily: bool,
+    is_sub_daily: bool,
 ) -> OutdoorWeatherForecast | None:
     """Aggregate raw forecast items per local calendar date into ``OutdoorWeatherForecast``."""
     highs: dict[date, float] = {}
@@ -88,7 +110,11 @@ def _parse_forecast_entries(
     for item in entries:
         if not isinstance(item, Mapping):
             continue
-        fdate = _parse_forecast_date(item.get("datetime"), local_tz=local_tz)
+        fdate = _parse_forecast_date(
+            item.get("datetime"),
+            local_tz=local_tz,
+            is_daily=is_daily,
+        )
         if fdate is None:
             continue
         high_c = _plausible_temp_c(item.get("temperature"), temp_unit=temp_unit)
@@ -100,7 +126,7 @@ def _parse_forecast_entries(
             highs[fdate] = high_c
 
         low_c = _plausible_temp_c(item.get("templow"), temp_unit=temp_unit)
-        if low_c is None and is_hourly:
+        if low_c is None and is_sub_daily:
             low_c = high_c
         if low_c is not None:
             prev_low = lows.get(fdate)
@@ -131,11 +157,13 @@ def _parse_forecast_entries(
 
 
 def _select_forecast_type(state: State) -> str | None:
-    """Choose preferred supported forecast type (``daily`` over ``hourly``), or ``None``."""
+    """Choose preferred supported forecast type (``daily`` > ``twice_daily`` > ``hourly``)."""
     raw_features = state.attributes.get("supported_features", 0)
     features = raw_features if is_strict_int(raw_features) else 0
     if features & int(WeatherEntityFeature.FORECAST_DAILY):
         return "daily"
+    if features & int(WeatherEntityFeature.FORECAST_TWICE_DAILY):
+        return "twice_daily"
     if features & int(WeatherEntityFeature.FORECAST_HOURLY):
         return "hourly"
     return None
@@ -238,7 +266,7 @@ class WeatherForecastCache:
         forecast_type = _select_forecast_type(state)
         if forecast_type is None:
             _LOGGER.debug(
-                "Weather entity %s does not advertise daily or hourly forecast support",
+                "Weather entity %s does not advertise daily, twice_daily, or hourly forecast support",
                 clean_eid,
             )
             return self._set_backoff(now_u)
@@ -284,7 +312,8 @@ class WeatherForecastCache:
             entity_id=clean_eid,
             temp_unit=temp_unit,
             local_tz=local_dt.tzinfo,
-            is_hourly=(forecast_type == "hourly"),
+            is_daily=(forecast_type == "daily"),
+            is_sub_daily=(forecast_type != "daily"),
         )
         self._cached_forecast = parsed
         self._fetched_at_utc = now_u

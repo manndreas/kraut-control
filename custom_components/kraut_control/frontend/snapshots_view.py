@@ -8,6 +8,7 @@ import os
 import re
 import stat
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Final
 
@@ -28,7 +29,7 @@ from ..const import (
 from ..identifiers import entry_display_name
 from ..models import KrautControlConfigEntry
 from ..persistence import LastRunSummary, RunJournalEntry
-from ..runs.repository import runs_of
+from ..runs.repository import merged_active_run_journal, runs_of
 from ..runs.snapshot_service import find_persisted_archived_timelapse
 from ..runs.snapshots import (
     CameraMediaBucket,
@@ -338,23 +339,60 @@ def _find_run_snapshots_for_timelapse(
     state = entry.runtime_data.coordinator.stored_state
     gb_name = entry_display_name(entry)
     configured_cams = resolve_configured_cameras(entry.options)
+    repo = runs_of(state)
+    skip_archived: LastRunSummary | None = None
 
-    # Check active run first so an ongoing run gets fresh on-demand timelapse generation.
-    for bucket in group_media_by_camera(
-        state.current_run_journal, configured_cameras=configured_cams
-    ):
-        expected = timelapse_rel_path_for_run(
-            gb_name,
-            state.current_run_id,
-            camera_id=bucket.camera_id,
-            is_primary=bucket.is_primary,
+    # During post-harvest Drying/Curing, active current_run_id shares its run_id and timelapse
+    # path with the latest archived cultivation run; merge both journals so on-demand refreshes
+    # include cultivation + post-harvest frames rather than overwriting with post-harvest only.
+    if repo.current_already_archived:
+        latest = repo.require_latest_archived()
+        skip_archived = latest
+        merged_journal = tuple(merged_active_run_journal(state))
+        matched_merged = _match_archived_run_timelapse(
+            replace(latest, journal=merged_journal),
+            clean_rel,
+            gb_name=gb_name,
+            configured_cams=configured_cams,
         )
-        if expected == clean_rel:
-            frames = filter_timelapse_frames(bucket.media)
-            if len(frames) >= 2:
-                return state.current_run_id, frames
+        if matched_merged is not None:
+            return latest.run_id, matched_merged
+        claimed_paths = {
+            norm
+            for cam_id, raw_path in latest.timelapse_paths
+            if cam_id != "primary" and (norm := _normalize_relative_path(raw_path)) is not None
+        }
+        if clean_rel not in claimed_paths:
+            for bucket in group_media_by_camera(merged_journal, configured_cameras=configured_cams):
+                expected = timelapse_rel_path_for_run(
+                    gb_name,
+                    state.current_run_id,
+                    camera_id=bucket.camera_id,
+                    is_primary=bucket.is_primary,
+                )
+                if expected == clean_rel:
+                    frames = filter_timelapse_frames(bucket.media)
+                    if len(frames) >= 2:
+                        return state.current_run_id, frames
+    else:
+        # Check active run first so an ongoing run gets fresh on-demand timelapse generation.
+        for bucket in group_media_by_camera(
+            state.current_run_journal, configured_cameras=configured_cams
+        ):
+            expected = timelapse_rel_path_for_run(
+                gb_name,
+                state.current_run_id,
+                camera_id=bucket.camera_id,
+                is_primary=bucket.is_primary,
+            )
+            if expected == clean_rel:
+                frames = filter_timelapse_frames(bucket.media)
+                if len(frames) >= 2:
+                    return state.current_run_id, frames
 
-    for run in runs_of(state).archived:
+    for run in repo.archived:
+        if run is skip_archived:
+            continue
         matched_frames = _match_archived_run_timelapse(
             run,
             clean_rel,

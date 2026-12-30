@@ -38,6 +38,7 @@ from ..persistence import (
     normalize_journal_tags,
     normalize_journal_title,
     partition_bounded_journal,
+    sort_dedup_journal,
 )
 from ..persistence.codec.runs import (
     ai_metadata_from_dict,
@@ -51,7 +52,12 @@ from .journal import (
     validate_timestamp_in_run_bounds,
 )
 from .lifecycle import UNSET, resolve_run_context_for_timestamp
-from .repository import ACTIVE_RUN_SELECTOR, runs_of
+from .repository import (
+    ACTIVE_RUN_SELECTOR,
+    merged_active_run_journal,
+    normalize_run_selector,
+    runs_of,
+)
 from .snapshot_service import (
     async_sync_affected_camera_timelapses,
     prune_archived_timelapses_below_threshold,
@@ -589,6 +595,31 @@ def _collect_other_referenced_media_paths(
     return frozenset(other_paths)
 
 
+def _snapshot_timelapse_sync_context(
+    state: StoredGrowboxState,
+    *,
+    is_active: bool,
+    arch_run: LastRunSummary | None,
+    kept: Sequence[RunJournalEntry],
+) -> tuple[list[RunJournalEntry], tuple[tuple[str, str], ...]]:
+    """Snapshot merged journal and archived timelapse paths under ``tick_lock`` for post-lock sync."""
+    repo = runs_of(state)
+    if is_active:
+        if repo.current_already_archived:
+            latest = repo.require_latest_archived()
+            return merged_active_run_journal(state, active_journal=kept), latest.timelapse_paths
+        return list(kept), ()
+    assert arch_run is not None
+    if (
+        repo.current_already_archived
+        and repo.latest_archived is not None
+        and normalize_run_selector(arch_run.run_id)
+        == normalize_run_selector(repo.latest_archived.run_id)
+    ):
+        return sort_dedup_journal([*kept, *state.current_run_journal]), arch_run.timelapse_paths
+    return list(kept), arch_run.timelapse_paths
+
+
 def _apply_run_journal_update(
     state: StoredGrowboxState,
     *,
@@ -606,10 +637,20 @@ def _apply_run_journal_update(
     assert arch_run is not None
     updated_arch = replace(arch_run, journal=tuple(kept))
     if affected_cameras:
+        repo = runs_of(state)
+        extra_journal: Sequence[RunJournalEntry] = (
+            state.current_run_journal
+            if repo.current_already_archived
+            and repo.latest_archived is not None
+            and normalize_run_selector(arch_run.run_id)
+            == normalize_run_selector(repo.latest_archived.run_id)
+            else ()
+        )
         updated_arch = prune_archived_timelapses_below_threshold(
             updated_arch,
             affected_camera_ids=affected_cameras,
             primary_cam_id=primary_cam_id,
+            extra_journal=extra_journal,
         )
     state.update_archived_run(updated_arch)
     return arch_run.run_id, None, arch_run
@@ -962,6 +1003,12 @@ def _prepare_and_stage_added_entry(
         affected_cameras=affected_cameras,
         primary_cam_id=primary_cam_id,
     )
+    remaining_for_sync, existing_archived_tls = _snapshot_timelapse_sync_context(
+        coordinator.stored_state,
+        is_active=target.is_active,
+        arch_run=fresh_archived,
+        kept=kept,
+    )
     paths_to_delete = [
         *discarded_paths,
         *unreferenced_state_evicted_paths(evicted, coordinator.stored_state),
@@ -978,7 +1025,7 @@ def _prepare_and_stage_added_entry(
         resolved_run_id=resolved_run_id,
         paths_to_delete=paths_to_delete,
         affected_cameras=affected_cameras,
-        remaining_journal=list(kept),
+        remaining_journal=remaining_for_sync,
         existing_archived_tls=existing_archived_tls,
         prev_active_journal=prev_active,
         prev_archived_run=prev_arch,
@@ -1493,7 +1540,6 @@ async def async_update_journal_entry(
         items[cur_idx] = updated
         items = _propagate_timelapse_flags(items, changed_tl_flags)
         kept, evicted = partition_bounded_journal(items, primary_camera_id=primary_cam_id)
-        remaining_journal_snapshot = list(kept)
         affected_cameras.extend(_evicted_camera_ids(evicted, kept))
         removed_paths = [m.file_path for m in removed_media] + [
             m.file_path for ev_entry in evicted for m in ev_entry.media
@@ -1506,6 +1552,12 @@ async def async_update_journal_entry(
             kept=kept,
             affected_cameras=affected_cameras,
             primary_cam_id=primary_cam_id,
+        )
+        remaining_journal_snapshot, existing_archived_tls = _snapshot_timelapse_sync_context(
+            coordinator.stored_state,
+            is_active=cur_is_active,
+            arch_run=cur_arch,
+            kept=kept,
         )
         files_to_delete = unreferenced_state_media_paths(removed_paths, coordinator.stored_state)
 
@@ -1559,10 +1611,8 @@ async def async_delete_journal_entry(
             items = list(coordinator.stored_state.current_run_journal)
         else:
             assert arch_run is not None
-            existing_archived_tls = arch_run.timelapse_paths
             items = list(arch_run.journal)
         del items[idx]
-        remaining_journal_snapshot = list(items)
 
         resolved_run_id, prev_active, prev_arch = _apply_run_journal_update(
             coordinator.stored_state,
@@ -1571,6 +1621,12 @@ async def async_delete_journal_entry(
             kept=items,
             affected_cameras=affected_cameras,
             primary_cam_id=primary_cam_id,
+        )
+        remaining_journal_snapshot, existing_archived_tls = _snapshot_timelapse_sync_context(
+            coordinator.stored_state,
+            is_active=is_active,
+            arch_run=arch_run,
+            kept=items,
         )
         files_to_delete = unreferenced_state_media_paths(
             deleted.snapshot_paths, coordinator.stored_state

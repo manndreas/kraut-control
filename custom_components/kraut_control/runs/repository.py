@@ -8,16 +8,18 @@ through this repository instead of duplicating fallback chains.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from ..coercion import opt_str
-from ..persistence import LastRunSummary, StoredGrowboxState
+from ..persistence import LastRunSummary, RunJournalEntry, StoredGrowboxState, sort_dedup_journal
 
 __all__ = [
     "ACTIVE_RUN_SELECTOR",
     "ResolvedRunTarget",
     "RunRepository",
+    "merged_active_run_journal",
     "normalize_run_selector",
     "runs_of",
 ]
@@ -152,3 +154,24 @@ class RunRepository:
 def runs_of(state: StoredGrowboxState) -> RunRepository:
     """Return the :class:`RunRepository` for ``state``."""
     return RunRepository(state)
+
+
+def merged_active_run_journal(
+    state: StoredGrowboxState,
+    *,
+    active_journal: Sequence[RunJournalEntry] | None = None,
+) -> list[RunJournalEntry]:
+    """Return active journal entries merged with the post-harvest archive when sharing ``run_id``.
+
+    During post-harvest Drying/Curing, ``state.current_run_id`` matches
+    ``state.run_history[-1].run_id`` (``runs_of(state).current_already_archived`` is True),
+    so both share one run identity and timelapse path. Merging archived entries ahead of
+    active entries preserves cultivation frames while letting post-harvest edits win on
+    ``entry_id`` collisions.
+    """
+    current = state.current_run_journal if active_journal is None else active_journal
+    repo = runs_of(state)
+    if repo.current_already_archived:
+        latest = repo.require_latest_archived()
+        return sort_dedup_journal([*latest.journal, *current])
+    return list(current)
