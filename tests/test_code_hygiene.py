@@ -29,8 +29,24 @@ EXCLUDED_DIRS: Final[tuple[Path, ...]] = (
     FRONTEND_DIR / "src" / "generated",
 )
 SKIP_DIR_NAMES: Final[frozenset[str]] = frozenset(
-    {"__pycache__", "node_modules", ".git", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+    {
+        "__pycache__",
+        "node_modules",
+        ".git",
+        ".venv",
+        ".venv-compat",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+    }
 )
+
+
+def _should_skip_dir(name: str) -> bool:
+    """Return whether ``name`` is a cache or virtual environment directory to prune."""
+    return name in SKIP_DIR_NAMES or name.startswith(".venv")
+
+
 SOURCE_EXTENSIONS: Final[frozenset[str]] = frozenset(
     {".py", ".pyi", ".ts", ".tsx", ".mts", ".cts", ".mjs", ".cjs", ".js", ".jsx"}
 )
@@ -164,7 +180,7 @@ def _prune_subdirs(
     return [
         dirname
         for dirname in sorted(dirnames)
-        if dirname not in SKIP_DIR_NAMES
+        if not _should_skip_dir(dirname)
         and not (current_dir / dirname).is_symlink()
         and not _is_excluded_dir(current_dir / dirname, excluded_dirs)
     ]
