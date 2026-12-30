@@ -1,24 +1,34 @@
 /**
- * Static CSS-class and design-token parity guard across all Lit cards and shared components.
+ * Static & runtime CSS parity guards across all KrautControl Lit cards, shared
+ * components, chrome helpers, and design-system token stylesheets.
  *
  * Verifies that:
  * - Every `kc-*` design-system class and every card/component-prefixed class referenced in
  *   `html` / `svg` templates is defined in the component's runtime Lit `static styles`
  *   (or that lazy tab's own `TAB_STYLES`, without cross-tab leakage) or used as a DOM hook.
  * - Every card `styles*.ts` module is wired into its card's runtime styles.
- * - Every `var(--kc-*)` design token referenced in card/component CSS is defined.
- * - Every card calling a shared template helper loads the helper's required stylesheet(s).
+ * - Every Lit card and shared component loads `KC_TOKENS` first in runtime `static styles`,
+ *   and every card calling `chrome.ts` or shared template helpers loads the matching
+ *   `KC_*_STYLES` stylesheets in runtime `static styles`.
+ * - Every fallback-free `var(--kc-*)` design token referenced in runtime CSS is defined.
+ * - Every `color-mix(...)`, `--kc-focus-ring` / `:focus-visible`, `@media (prefers-reduced-motion: reduce)`,
+ *   and `@keyframes` definition/reference stays valid and consistent across runtime stylesheets.
+ * - `frontend/src/styles/tokens.ts` maintains its delimited `ADR-19` core Material 3 token block.
  * - `DOM_TEST_HOOK_ALLOWLIST` stays minimal, non-redundant, and referenced by tests.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { CSSResultGroup } from "lit";
+import type { CSSResult, CSSResultGroup } from "lit";
 import { describe, expect, it } from "vitest";
 
+import * as chromeHelpers from "../src/cards/chrome.ts";
+import * as sharedCardHelpers from "../src/cards/shared.ts";
+import { BULLET_GAUGE_STYLES } from "../src/components/bullet_gauge.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../src/components/media_lightbox.ts";
 import { KC_STATUS_CHIPS_STYLES } from "../src/components/status_chips.ts";
+import { X_AXIS_STYLES } from "../src/components/x_axis.ts";
 import { KC_TRICHOME_STYLES } from "../src/shared/trichome.ts";
 import * as tokenStyles from "../src/styles/tokens.ts";
 
@@ -82,16 +92,56 @@ interface CodeDepth {
 }
 
 interface LoadedTabCss {
+  sheets: readonly CSSResult[];
   cssText: string;
   classes: Set<string>;
 }
 
 interface LoadedElementCss {
+  baseSheets: readonly CSSResult[];
   baseCssText: string;
   baseClasses: Set<string>;
   lazyTabCssByFile: Map<string, LoadedTabCss>;
   allClasses: Set<string>;
 }
+
+interface CssRule {
+  readonly selector: string;
+  readonly body: string;
+  readonly order: number;
+}
+
+const COLOR_MIX_SPACE_RE =
+  /^in\s+(?:srgb|srgb-linear|display-p3|a98-rgb|prophoto-rgb|rec2020|lab|oklab|xyz|xyz-d50|xyz-d65|(?:hsl|hwb|lch|oklch)(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?)$/i;
+
+const CSS_CLASS_SELECTOR_RE = /\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g;
+
+const CSS_ANIMATION_KEYWORDS = new Set([
+  "none",
+  "initial",
+  "inherit",
+  "unset",
+  "revert",
+  "revert-layer",
+  "linear",
+  "ease",
+  "ease-in",
+  "ease-out",
+  "ease-in-out",
+  "step-start",
+  "step-end",
+  "infinite",
+  "normal",
+  "reverse",
+  "alternate",
+  "alternate-reverse",
+  "forwards",
+  "backwards",
+  "both",
+  "running",
+  "paused",
+  "auto",
+]);
 
 interface LocalBindings {
   /** RHS expressions for `const` / `let` declarations keyed by variable name. */
@@ -418,16 +468,438 @@ function extractKcCustomProperties(cssText: string): {
   return { defined, requiredReferenced };
 }
 
+function isCssResult(value: unknown): value is CSSResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "cssText" in value &&
+    typeof value.cssText === "string"
+  );
+}
+
+/** Recursively flatten Lit `CSSResultGroup` values into an ordered array of `CSSResult` sheets. */
+function flattenCssResults(styles: CSSResultGroup | unknown): CSSResult[] {
+  if (!styles) return [];
+  if (Array.isArray(styles)) {
+    return styles.flatMap((entry) => flattenCssResults(entry));
+  }
+  return isCssResult(styles) ? [styles] : [];
+}
+
 /** Recursively flatten Lit `CSSResultGroup` values (nested arrays / `CSSResult`) into raw CSS text. */
 function flattenCssText(styles: CSSResultGroup | unknown): string {
-  if (!styles) return "";
-  if (Array.isArray(styles)) {
-    return styles.map((s) => flattenCssText(s)).join("\n");
+  return flattenCssResults(styles)
+    .map((sheet) => sheet.cssText)
+    .join("\n");
+}
+
+/** Split a CSS value or selector list on top-level commas, respecting `(...)` and `[...]`. */
+function splitCssTopLevelCommas(src: string): string[] {
+  const items: string[] = [];
+  let start = 0;
+  let paren = 0;
+  let bracket = 0;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (ch === "(") paren += 1;
+    else if (ch === ")" && paren > 0) paren -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]" && bracket > 0) bracket -= 1;
+    else if (ch === "," && paren === 0 && bracket === 0) {
+      const part = src.slice(start, i).trim();
+      if (part) items.push(part);
+      start = i + 1;
+    }
   }
-  if (typeof styles === "object" && "cssText" in styles && typeof styles.cssText === "string") {
-    return styles.cssText;
+  const tail = src.slice(start).trim();
+  if (tail) items.push(tail);
+  return items;
+}
+
+/** Partition CSS rules by `@media (prefers-reduced-motion: reduce)` and `@media (forced-colors: active)`. */
+function parseCssRules(cssText: string): {
+  readonly normalRules: readonly CssRule[];
+  readonly reducedRules: readonly CssRule[];
+  readonly forcedColorsRules: readonly CssRule[];
+} {
+  const normalRules: CssRule[] = [];
+  const reducedRules: CssRule[] = [];
+  const forcedColorsRules: CssRule[] = [];
+  let ruleOrder = 0;
+
+  const parseBlock = (block: string, inReducedMotion: boolean, inForcedColors: boolean): void => {
+    let i = 0;
+    let preludeStart = 0;
+    while (i < block.length) {
+      const ch = block[i];
+      if (ch === ";") {
+        preludeStart = i + 1;
+        i += 1;
+        continue;
+      }
+      if (ch === "{") {
+        const prelude = block.slice(preludeStart, i).trim();
+        let depth = 1;
+        let j = i + 1;
+        while (j < block.length && depth > 0) {
+          if (block[j] === "{") depth += 1;
+          else if (block[j] === "}") depth -= 1;
+          j += 1;
+        }
+        const inner = block.slice(i + 1, j - 1);
+        if (prelude.startsWith("@")) {
+          if (!/^@keyframes\b/i.test(prelude)) {
+            const isMedia = /^@media\b/i.test(prelude);
+            const isReduced =
+              inReducedMotion || (isMedia && /prefers-reduced-motion\s*:\s*reduce/i.test(prelude));
+            const isForced =
+              inForcedColors || (isMedia && /forced-colors\s*:\s*active/i.test(prelude));
+            parseBlock(inner, isReduced, isForced);
+          }
+        } else if (prelude) {
+          const rule: CssRule = { selector: prelude, body: inner, order: ruleOrder++ };
+          if (inForcedColors) {
+            forcedColorsRules.push(rule);
+          }
+          if (inReducedMotion) {
+            reducedRules.push(rule);
+          } else {
+            normalRules.push(rule);
+          }
+        }
+        preludeStart = j;
+        i = j;
+        continue;
+      }
+      i += 1;
+    }
+  };
+
+  parseBlock(cleanCssForScanning(cssText), false, false);
+  return { normalRules, reducedRules, forcedColorsRules };
+}
+
+/** Validate CSS `color-mix(<color-interpolation-method>, <color1>, <color2>)` syntax & arguments. */
+function findColorMixViolations(cssText: string): string[] {
+  const cleaned = cleanCssForScanning(cssText);
+  const violations: string[] = [];
+  for (const m of cleaned.matchAll(/color-mix\s*\(/gi)) {
+    const start = (m.index ?? 0) + m[0].length;
+    let i = start;
+    let depth = 1;
+    while (i < cleaned.length && depth > 0) {
+      if (cleaned[i] === "(") depth += 1;
+      else if (cleaned[i] === ")") depth -= 1;
+      i += 1;
+    }
+    if (depth !== 0) {
+      violations.push(`unbalanced color-mix(${cleaned.slice(start, start + 40).trim()}...)`);
+      continue;
+    }
+    const inner = cleaned.slice(start, i - 1).trim();
+    const parts = splitCssTopLevelCommas(inner);
+    if (parts.length !== 3) {
+      violations.push(
+        `color-mix(${inner.slice(0, 56)}) must have 3 arguments (space, color1, color2); found ${parts.length}`,
+      );
+      continue;
+    }
+    if (!COLOR_MIX_SPACE_RE.test(parts[0])) {
+      violations.push(`color-mix(${inner.slice(0, 56)}) has invalid color space "${parts[0]}"`);
+      continue;
+    }
+    const parsedPcts: number[] = [];
+    let argInvalid = false;
+    for (const arg of [parts[1], parts[2]]) {
+      const tokens = tokenizeCssValue(arg);
+      if (tokens.length === 0 || tokens.length > 2) {
+        violations.push(`color-mix(${inner.slice(0, 56)}) has malformed color argument "${arg}"`);
+        argInvalid = true;
+        break;
+      }
+      const nonPct = tokens.filter((tok) => !/^-?\d+(?:\.\d+)?%$/.test(tok));
+      if (nonPct.length !== 1) {
+        violations.push(`color-mix(${inner.slice(0, 56)}) missing valid color token in "${arg}"`);
+        argInvalid = true;
+        break;
+      }
+      for (const tok of tokens) {
+        const pctMatch = /^(-?\d+(?:\.\d+)?)%$/.exec(tok);
+        if (pctMatch) {
+          const pct = Number(pctMatch[1]);
+          if (pct < 0 || pct > 100) {
+            violations.push(
+              `color-mix(${inner.slice(0, 56)}) percentage out of [0%, 100%] in "${arg}"`,
+            );
+            argInvalid = true;
+            break;
+          }
+          parsedPcts.push(pct);
+        }
+      }
+      if (argInvalid) break;
+    }
+    if (!argInvalid && parsedPcts.length === 2 && parsedPcts[0] + parsedPcts[1] === 0) {
+      violations.push(`color-mix(${inner.slice(0, 56)}) has both percentages summing to 0%`);
+    }
   }
-  return "";
+  return violations;
+}
+
+/** Validate `--kc-focus-ring` usage and ensure no bare `outline: none` lacks a visible replacement. */
+function findFocusRingViolations(cssText: string): string[] {
+  const cleaned = cleanCssForScanning(cssText);
+  const violations: string[] = [];
+
+  for (const m of cleaned.matchAll(
+    /outline\s*:\s*[^;{}]*\b(?:\d+(?:\.\d+)?(?:px|rem|em)|solid|dashed|dotted)\b[^;{}]*var\(\s*--kc-focus-ring\s*(?:,|\))/gi,
+  )) {
+    violations.push(`redundant outline shorthand with --kc-focus-ring: ${m[0].trim()}`);
+  }
+  for (const m of cleaned.matchAll(
+    /box-shadow\s*:\s*[^;{}]*var\(\s*--kc-focus-ring\s*(?:,|\))/gi,
+  )) {
+    violations.push(`invalid box-shadow using --kc-focus-ring: ${m[0].trim()}`);
+  }
+
+  const { normalRules, forcedColorsRules } = parseCssRules(cssText);
+  for (const rule of normalRules) {
+    const decls = rule.body
+      .split(";")
+      .map((d) => d.trim())
+      .filter((d) => d.length > 0);
+    const suppressesOutline = decls.some((decl) =>
+      /^(?:outline\s*:\s*(?:none|0(?:px|rem|em)?)|outline-style\s*:\s*none|outline-width\s*:\s*0(?:px|rem|em)?|outline-color\s*:\s*transparent)(?:\s*!important)?$/i.test(
+        decl,
+      ),
+    );
+    if (!suppressesOutline) continue;
+
+    const hasVisibleBoxShadow = decls.some((decl) => {
+      const m = /^box-shadow\s*:\s*(.+)$/is.exec(decl);
+      return m !== null && !/^none\b/i.test(m[1].trim());
+    });
+    const hasVisibleBorder = decls.some((decl) => {
+      const m = /^border(?:-(?:color|width|style))?\s*:\s*(.+)$/is.exec(decl);
+      return m !== null && !/^(?:none|0(?:px)?)\b/i.test(m[1].trim());
+    });
+
+    for (const branch of splitCssTopLevelCommas(rule.selector)) {
+      // Allowing `:not(:focus-visible)` suppresses only mouse/programmatic outlines while keeping keyboard rings.
+      if (/:not\(\s*:focus-visible\s*\)/i.test(branch)) continue;
+      if (!hasVisibleBoxShadow && !hasVisibleBorder) {
+        violations.push(
+          `bare outline suppression without visible replacement on "${branch.replace(/\s+/g, " ")}"`,
+        );
+        continue;
+      }
+      // Forced Colors strips box-shadow, so `:focus-visible` box-shadow replacements need a forced-colors outline/border fallback.
+      if (hasVisibleBoxShadow && !hasVisibleBorder && /:focus-visible\b/i.test(branch)) {
+        const classes = [...branch.matchAll(CSS_CLASS_SELECTOR_RE)].map((m) => m[1]);
+        const hasForcedFallback = forcedColorsRules.some((fRule) => {
+          const restoresVisible = /(?:^|;)\s*(?:outline|border)\s*:\s*(?!none\b|0\b)/i.test(
+            fRule.body,
+          );
+          if (!restoresVisible) return false;
+          return splitCssTopLevelCommas(fRule.selector).some((fBranch) => {
+            if (!/:focus-visible\b/i.test(fBranch)) return false;
+            if (classes.length === 0) {
+              return fBranch.replace(/\s+/g, " ") === branch.replace(/\s+/g, " ");
+            }
+            const fClasses = new Set([...fBranch.matchAll(CSS_CLASS_SELECTOR_RE)].map((m) => m[1]));
+            return classes.every((cls) => fClasses.has(cls));
+          });
+        });
+        if (!hasForcedFallback) {
+          violations.push(
+            `outline:none + box-shadow on "${branch.replace(/\s+/g, " ")}" lacks @media (forced-colors: active) outline/border fallback`,
+          );
+        }
+      }
+    }
+  }
+
+  return violations;
+}
+
+/** Estimate CSS selector specificity `(ids, classes+attrs+pseudos, elements)` ignoring `:where(...)`. */
+function selectorSpecificity(selector: string): readonly [number, number, number] {
+  const withoutWhere = selector.replace(/:where\([^()]*\)/g, "");
+  const ids = (withoutWhere.match(/#[a-zA-Z_-][a-zA-Z0-9_-]*/g) ?? []).length;
+  const classes =
+    (withoutWhere.match(CSS_CLASS_SELECTOR_RE) ?? []).length +
+    (withoutWhere.match(/\[[^\]]+\]/g) ?? []).length +
+    (withoutWhere.match(/(?<!:):[a-zA-Z-]+/g) ?? []).filter(
+      (p) => !/^:(?:is|not|has|where|before|after)$/i.test(p),
+    ).length;
+  const stripped = withoutWhere.replace(
+    /\.[a-zA-Z0-9_-]+|#[a-zA-Z0-9_-]+|\[[^\]]+\]|::?[a-zA-Z-]+(?:\([^()]*\))?/g,
+    " ",
+  );
+  const elements = (stripped.match(/\b[a-zA-Z][a-zA-Z0-9-]*\b/g) ?? []).length;
+  return [ids, classes, elements];
+}
+
+function compareSpecificity(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+): number {
+  if (a[0] !== b[0]) return a[0] - b[0];
+  if (a[1] !== b[1]) return a[1] - b[1];
+  return a[2] - b[2];
+}
+
+/** Verify every `transition` / `animation` rule has a matching `@media (prefers-reduced-motion: reduce)` override. */
+function findUncoveredMotionRules(cssText: string): string[] {
+  const { normalRules, reducedRules } = parseCssRules(cssText);
+  const violations: string[] = [];
+
+  const hasUniversalReset = (resetProp: "transition" | "animation"): boolean => {
+    const universalRe = new RegExp(`(?:^|;)\\s*${resetProp}\\s*:\\s*none\\s*!important\\b`, "i");
+    return reducedRules.some(
+      (rRule) =>
+        universalRe.test(rRule.body) &&
+        splitCssTopLevelCommas(rRule.selector).some((branch) => branch === "*"),
+    );
+  };
+
+  for (const rule of normalRules) {
+    const decls = rule.body
+      .split(";")
+      .map((d) => d.trim())
+      .filter((d) => d.length > 0);
+    for (const prop of ["transition", "animation", "animation-name"] as const) {
+      const hasMotion = decls.some((decl) => {
+        const match = new RegExp(`^${prop}\\s*:\\s*(.+)$`, "is").exec(decl);
+        return match !== null && !/^none\b/i.test(match[1].trim());
+      });
+      if (!hasMotion) continue;
+
+      const resetProp: "transition" | "animation" = prop === "animation-name" ? "animation" : prop;
+      if (hasUniversalReset(resetProp)) continue;
+
+      const resetRe = new RegExp(`(?:^|;)\\s*${resetProp}\\s*:\\s*none\\b`, "i");
+      const importantResetRe = new RegExp(
+        `(?:^|;)\\s*${resetProp}\\s*:\\s*none\\s*!important\\b`,
+        "i",
+      );
+      for (const branch of splitCssTopLevelCommas(rule.selector)) {
+        const classes = [...branch.matchAll(CSS_CLASS_SELECTOR_RE)].map((m) => m[1]);
+        const normalizedBranch = branch.replace(/\s+/g, " ");
+        const branchSpec = selectorSpecificity(normalizedBranch);
+        const covered = reducedRules.some((rRule) => {
+          if (!resetRe.test(rRule.body)) return false;
+          const isImportant = importantResetRe.test(rRule.body);
+          return splitCssTopLevelCommas(rRule.selector).some((rBranch) => {
+            const normalizedRBranch = rBranch.replace(/\s+/g, " ");
+            const matchesTarget =
+              classes.length === 0
+                ? normalizedRBranch === normalizedBranch
+                : classes.every((cls) =>
+                    new Set([...rBranch.matchAll(CSS_CLASS_SELECTOR_RE)].map((m) => m[1])).has(cls),
+                  );
+            if (!matchesTarget) return false;
+            if (isImportant) return true;
+            const cmp = compareSpecificity(selectorSpecificity(normalizedRBranch), branchSpec);
+            return cmp > 0 || (cmp === 0 && rRule.order > rule.order);
+          });
+        });
+        if (!covered) {
+          violations.push(`${prop} on "${normalizedBranch}"`);
+        }
+      }
+    }
+  }
+  return violations;
+}
+
+function tokenizeCssValue(raw: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    while (i < raw.length && /\s/.test(raw[i])) i += 1;
+    if (i >= raw.length) break;
+    const start = i;
+    let depth = 0;
+    while (i < raw.length) {
+      const ch = raw[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")" && depth > 0) depth -= 1;
+      else if (depth === 0 && /\s/.test(ch)) break;
+      i += 1;
+    }
+    tokens.push(raw.slice(start, i));
+  }
+  return tokens;
+}
+
+function extractDefinedKeyframes(cssText: string): Set<string> {
+  const cleaned = cleanCssForScanning(cssText);
+  const defined = new Set<string>();
+  for (const m of cleaned.matchAll(/@keyframes\s+([A-Za-z_-][A-Za-z0-9_-]*)\b/gi)) {
+    defined.add(m[1]);
+  }
+  return defined;
+}
+
+function extractReferencedKeyframes(
+  cssText: string,
+): Array<{ readonly name: string; readonly selector: string }> {
+  const { normalRules, reducedRules } = parseCssRules(cssText);
+  const refs: Array<{ readonly name: string; readonly selector: string }> = [];
+  const seen = new Set<string>();
+
+  for (const rule of [...normalRules, ...reducedRules]) {
+    const decls = rule.body
+      .split(";")
+      .map((d) => d.trim())
+      .filter((d) => d.length > 0);
+    for (const decl of decls) {
+      const match = /^(animation|animation-name)\s*:\s*(.+)$/is.exec(decl);
+      if (!match) continue;
+      const value = match[2].replace(/!important\s*$/i, "").trim();
+      for (const layer of splitCssTopLevelCommas(value)) {
+        for (const tok of tokenizeCssValue(layer)) {
+          if (!/^[A-Za-z_-][A-Za-z0-9_-]*$/.test(tok)) continue;
+          if (CSS_ANIMATION_KEYWORDS.has(tok.toLowerCase())) continue;
+          const key = `${tok}@${rule.selector}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            refs.push({ name: tok, selector: rule.selector.replace(/\s+/g, " ") });
+          }
+        }
+      }
+    }
+  }
+  return refs;
+}
+
+function findUnresolvedKeyframes(cssText: string): string[] {
+  const defined = extractDefinedKeyframes(cssText);
+  const violations: string[] = [];
+  for (const ref of extractReferencedKeyframes(cssText)) {
+    if (!defined.has(ref.name)) {
+      violations.push(
+        `animation "${ref.name}" on "${ref.selector}" has no @keyframes in element styles`,
+      );
+    }
+  }
+  return violations;
+}
+
+function findDeadKeyframes(
+  cssText: string,
+  excludedNames: ReadonlySet<string> = new Set(),
+): string[] {
+  const defined = extractDefinedKeyframes(cssText);
+  const referenced = new Set(extractReferencedKeyframes(cssText).map((r) => r.name));
+  const dead: string[] = [];
+  for (const name of defined) {
+    if (!excludedNames.has(name) && !referenced.has(name)) {
+      dead.push(name);
+    }
+  }
+  return dead.sort();
 }
 
 const loadedCssCache = new Map<string, LoadedElementCss>();
@@ -441,10 +913,12 @@ async function resolveElementLoadedCss(elementFile: string): Promise<LoadedEleme
   if (cached) return cached;
 
   const mod = (await import(pathToFileURL(elementFile).href)) as Record<string, unknown>;
-  const baseCssParts: string[] = [];
+  const seenCtors = new Set<unknown>();
+  const baseSheets: CSSResult[] = [];
   for (const exported of Object.values(mod)) {
-    if (typeof exported === "function" && "styles" in exported) {
-      baseCssParts.push(flattenCssText((exported as { styles?: CSSResultGroup }).styles));
+    if (typeof exported === "function" && "styles" in exported && !seenCtors.has(exported)) {
+      seenCtors.add(exported);
+      baseSheets.push(...flattenCssResults((exported as { styles?: CSSResultGroup }).styles));
     }
   }
 
@@ -455,12 +929,13 @@ async function resolveElementLoadedCss(elementFile: string): Promise<LoadedEleme
     /(?:defineElementOnce|customElements\.define)\(\s*["']([^"']+)["']/g,
   )) {
     const ctor = customElements.get(m[1]) as { styles?: CSSResultGroup } | undefined;
-    if (ctor && "styles" in ctor) {
-      baseCssParts.push(flattenCssText(ctor.styles));
+    if (ctor && "styles" in ctor && !seenCtors.has(ctor)) {
+      seenCtors.add(ctor);
+      baseSheets.push(...flattenCssResults(ctor.styles));
     }
   }
 
-  const baseCssText = baseCssParts.join("\n");
+  const baseCssText = baseSheets.map((s) => s.cssText).join("\n");
   const baseClasses = extractCssClasses(baseCssText);
   const lazyTabCssByFile = new Map<string, LoadedTabCss>();
   const allClasses = new Set<string>(baseClasses);
@@ -475,14 +950,25 @@ async function resolveElementLoadedCss(elementFile: string): Promise<LoadedEleme
     if (!fs.existsSync(resolved)) continue;
     const tabMod = (await import(pathToFileURL(resolved).href)) as Record<string, unknown>;
     if ("TAB_STYLES" in tabMod) {
-      const tabCssText = flattenCssText(tabMod.TAB_STYLES);
+      const tabSheets = flattenCssResults(tabMod.TAB_STYLES);
+      const tabCssText = tabSheets.map((s) => s.cssText).join("\n");
       const tabClasses = extractCssClasses(tabCssText);
-      lazyTabCssByFile.set(resolved, { cssText: tabCssText, classes: tabClasses });
+      lazyTabCssByFile.set(resolved, {
+        sheets: tabSheets,
+        cssText: tabCssText,
+        classes: tabClasses,
+      });
       for (const c of tabClasses) allClasses.add(c);
     }
   }
 
-  const result: LoadedElementCss = { baseCssText, baseClasses, lazyTabCssByFile, allClasses };
+  const result: LoadedElementCss = {
+    baseSheets,
+    baseCssText,
+    baseClasses,
+    lazyTabCssByFile,
+    allClasses,
+  };
   loadedCssCache.set(elementFile, result);
   return result;
 }
@@ -1425,5 +1911,332 @@ describe("Static CSS-class parity across cards and components", () => {
     expect(violations, "Cards missing required stylesheets for shared template helpers").toEqual(
       [],
     );
+  });
+
+  it("every Lit card and shared component loads KC_TOKENS first and matching chrome.ts KC_*_STYLES at runtime", async () => {
+    const chromeHelperStyleMap: Readonly<Record<string, readonly [string, CSSResult]>> = {
+      renderAlertRow: ["KC_ALERT_ROW_STYLES", tokenStyles.KC_ALERT_ROW_STYLES],
+      renderCardChromeState: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderCardHeader: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderCardSkeleton: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderDismissibleErrorBox: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderEmptyState: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderEntityChip: ["KC_CHIP_STYLES", tokenStyles.KC_CHIP_STYLES],
+      renderErrorBox: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderExternalLink: ["KC_EXTERNAL_LINK_STYLES", tokenStyles.KC_EXTERNAL_LINK_STYLES],
+      renderLiveRegion: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderMenuPanel: ["KC_MENU_STYLES", tokenStyles.KC_MENU_STYLES],
+      renderPostLoadErrorBanner: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+    };
+
+    // Keep chromeHelperStyleMap in lockstep with every exported render* helper in chrome.ts.
+    const exportedChromeRenderHelpers = Object.keys(chromeHelpers)
+      .filter((k) => k.startsWith("render"))
+      .sort();
+    expect(Object.keys(chromeHelperStyleMap).sort()).toEqual(exportedChromeRenderHelpers);
+
+    const cardHelperStyleMap: Readonly<Record<string, readonly [string, CSSResult]>> = {
+      ...chromeHelperStyleMap,
+      renderChromeCardHeader: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderDismissibleAlert: ["KC_ALERT_STYLES", tokenStyles.KC_ALERT_STYLES],
+      renderCardErrorBox: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+      renderCardEmptyState: ["KC_CARD_CHROME_STYLES", tokenStyles.KC_CARD_CHROME_STYLES],
+    };
+
+    // Keep cardHelperStyleMap in lockstep with every exported render* helper in shared.ts too.
+    const exportedSharedRenderHelpers = Object.keys(sharedCardHelpers)
+      .filter((k) => k.startsWith("render"))
+      .sort();
+    expect(Object.keys(cardHelperStyleMap).sort()).toEqual(exportedSharedRenderHelpers);
+
+    const violations: string[] = [];
+    for (const target of cardTargets) {
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      if (loaded.baseSheets[0] !== tokenStyles.KC_TOKENS) {
+        violations.push(`${target.name}: KC_TOKENS must be the first entry in static styles`);
+      }
+      const sheetSet = new Set(loaded.baseSheets);
+      const allSrc = target.sourceFiles
+        .map((f) => stripJsComments(fs.readFileSync(f, "utf8")))
+        .join("\n");
+      for (const [helper, [styleName, sheet]] of Object.entries(cardHelperStyleMap)) {
+        if (!new RegExp(`\\b${helper}\\s*\\(`).test(allSrc)) continue;
+        if (!sheetSet.has(sheet)) {
+          violations.push(
+            `${target.name}: calls ${helper}() without loading ${styleName} in runtime static styles`,
+          );
+        }
+      }
+    }
+
+    let litComponentCount = 0;
+    for (const compFile of listTsFiles(COMPONENTS_DIR)) {
+      const loaded = await resolveElementLoadedCss(compFile);
+      if (loaded.baseSheets.length === 0) continue;
+      litComponentCount += 1;
+      if (loaded.baseSheets[0] !== tokenStyles.KC_TOKENS) {
+        violations.push(
+          `${path.relative(REPO_ROOT, compFile)}: KC_TOKENS must be the first entry in static styles`,
+        );
+      }
+    }
+    expect(litComponentCount).toBeGreaterThanOrEqual(2);
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces color-mix(), --kc-focus-ring / :focus-visible, prefers-reduced-motion, and @keyframes parity across runtime stylesheets", async () => {
+    const violations: string[] = [];
+    const checkedSheets = new Map<CSSResult, string>();
+    const tokenKeyframes = new Set<string>();
+    const allReferencedKeyframes = new Set<string>();
+
+    // Register every stylesheet exported from tokens.ts and shared helper modules.
+    for (const [name, value] of Object.entries(tokenStyles)) {
+      if (isCssResult(value)) {
+        checkedSheets.set(value, `tokens.ts:${name}`);
+        for (const kf of extractDefinedKeyframes(value.cssText)) {
+          tokenKeyframes.add(kf);
+        }
+      }
+    }
+    for (const [label, sheet] of [
+      ["bullet_gauge.ts:BULLET_GAUGE_STYLES", BULLET_GAUGE_STYLES],
+      ["media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES", KC_MEDIA_LIGHTBOX_STYLES],
+      ["status_chips.ts:KC_STATUS_CHIPS_STYLES", KC_STATUS_CHIPS_STYLES],
+      ["x_axis.ts:X_AXIS_STYLES", X_AXIS_STYLES],
+      ["trichome.ts:KC_TRICHOME_STYLES", KC_TRICHOME_STYLES],
+    ] as const) {
+      checkedSheets.set(sheet, label);
+    }
+
+    // Verify KC_TOKENS itself defines --kc-focus-ring, :focus-visible, and its forced-colors fallback.
+    expect(tokenStyles.KC_TOKENS.cssText).toMatch(/--kc-focus-ring\s*:/);
+    expect(tokenStyles.KC_TOKENS.cssText).toMatch(/:focus-visible\s*\{[^}]*var\(--kc-focus-ring\)/);
+    expect(tokenStyles.KC_TOKENS.cssText).toMatch(
+      /@media\s*\(\s*forced-colors\s*:\s*active\s*\)[\s\S]*:focus-visible/,
+    );
+
+    // Check every card (base + lazy tabs) and Lit component as composed runtime stylesheets.
+    for (const target of cardTargets) {
+      const loaded = await resolveElementLoadedCss(target.elementFile);
+      for (const sheet of loaded.baseSheets) {
+        if (!checkedSheets.has(sheet)) checkedSheets.set(sheet, `card:${target.name}`);
+      }
+      for (const issue of findUnresolvedKeyframes(loaded.baseCssText)) {
+        violations.push(`card:${target.name}: ${issue}`);
+      }
+      for (const issue of findFocusRingViolations(loaded.baseCssText)) {
+        violations.push(`card:${target.name}: ${issue}`);
+      }
+      for (const issue of findUncoveredMotionRules(loaded.baseCssText)) {
+        violations.push(
+          `card:${target.name}: missing prefers-reduced-motion override for ${issue}`,
+        );
+      }
+      for (const ref of extractReferencedKeyframes(loaded.baseCssText)) {
+        allReferencedKeyframes.add(ref.name);
+      }
+
+      const cardCombinedCssParts = [loaded.baseCssText];
+      for (const [tabFile, tabCss] of loaded.lazyTabCssByFile) {
+        const relTab = path.relative(REPO_ROOT, tabFile);
+        for (const sheet of tabCss.sheets) {
+          if (!checkedSheets.has(sheet)) checkedSheets.set(sheet, relTab);
+        }
+        const combinedTabCss = `${loaded.baseCssText}\n${tabCss.cssText}`;
+        cardCombinedCssParts.push(tabCss.cssText);
+        for (const issue of findUnresolvedKeyframes(combinedTabCss)) {
+          violations.push(`${relTab}: ${issue}`);
+        }
+        for (const issue of findFocusRingViolations(combinedTabCss)) {
+          violations.push(`${relTab}: ${issue}`);
+        }
+        for (const issue of findUncoveredMotionRules(combinedTabCss)) {
+          violations.push(`${relTab}: missing prefers-reduced-motion override for ${issue}`);
+        }
+        for (const ref of extractReferencedKeyframes(tabCss.cssText)) {
+          allReferencedKeyframes.add(ref.name);
+        }
+      }
+
+      for (const deadKf of findDeadKeyframes(cardCombinedCssParts.join("\n"), tokenKeyframes)) {
+        violations.push(`card:${target.name}: dead @keyframes "${deadKf}" is never referenced`);
+      }
+    }
+
+    for (const compFile of listTsFiles(COMPONENTS_DIR)) {
+      const loaded = await resolveElementLoadedCss(compFile);
+      if (loaded.baseSheets.length === 0) continue;
+      const label = `component:${path.basename(compFile)}`;
+      for (const sheet of loaded.baseSheets) {
+        if (!checkedSheets.has(sheet)) checkedSheets.set(sheet, label);
+      }
+      for (const issue of findUnresolvedKeyframes(loaded.baseCssText)) {
+        violations.push(`${label}: ${issue}`);
+      }
+      for (const issue of findFocusRingViolations(loaded.baseCssText)) {
+        violations.push(`${label}: ${issue}`);
+      }
+      for (const issue of findUncoveredMotionRules(loaded.baseCssText)) {
+        violations.push(`${label}: missing prefers-reduced-motion override for ${issue}`);
+      }
+      for (const ref of extractReferencedKeyframes(loaded.baseCssText)) {
+        allReferencedKeyframes.add(ref.name);
+      }
+      for (const deadKf of findDeadKeyframes(loaded.baseCssText, tokenKeyframes)) {
+        violations.push(`${label}: dead @keyframes "${deadKf}" is never referenced`);
+      }
+    }
+
+    // Validate color-mix(), focus-ring, and self-contained reduced-motion on every collected sheet.
+    // Cards (including split base+responsive sheets like journal and lazy tabs) and Lit components
+    // are validated above on their composed runtime stylesheets; standalone shared sheets must also
+    // be self-contained because cards cherry-pick individual sheets from tokens.ts and helpers.
+    const standaloneSheetOwners = new Set<string>([
+      "bullet_gauge.ts:BULLET_GAUGE_STYLES",
+      "media_lightbox.ts:KC_MEDIA_LIGHTBOX_STYLES",
+      "status_chips.ts:KC_STATUS_CHIPS_STYLES",
+      "x_axis.ts:X_AXIS_STYLES",
+      "trichome.ts:KC_TRICHOME_STYLES",
+    ]);
+    for (const [sheet, owner] of checkedSheets) {
+      for (const issue of findColorMixViolations(sheet.cssText)) {
+        violations.push(`${owner}: ${issue}`);
+      }
+      for (const issue of findFocusRingViolations(sheet.cssText)) {
+        violations.push(`${owner}: ${issue}`);
+      }
+      for (const ref of extractReferencedKeyframes(sheet.cssText)) {
+        allReferencedKeyframes.add(ref.name);
+      }
+      if (owner.startsWith("tokens.ts:") || standaloneSheetOwners.has(owner)) {
+        for (const issue of findUncoveredMotionRules(sheet.cssText)) {
+          violations.push(`${owner}: missing prefers-reduced-motion override for ${issue}`);
+        }
+      }
+    }
+
+    // Every shared @keyframes declared in tokens.ts must be referenced somewhere in runtime CSS.
+    for (const kf of [...tokenKeyframes].sort()) {
+      if (!allReferencedKeyframes.has(kf)) {
+        violations.push(`tokens.ts: dead @keyframes "${kf}" is never referenced`);
+      }
+    }
+    expect(tokenKeyframes.size).toBeGreaterThanOrEqual(3);
+    expect(allReferencedKeyframes.size).toBeGreaterThanOrEqual(tokenKeyframes.size);
+
+    // Verify helper guards catch synthetic violations rather than passing vacuously.
+    expect(
+      findColorMixViolations(
+        ".a { color: color-mix(var(--primary-color) 10%, transparent); } .b { color: color-mix(in srgb, red 150%, blue); } .c { color: color-mix(in srgb, red); } .d { color: color-mix(in srgb, red 0%, blue 0%); } .ok { color: color-mix(in oklch longer hue, var(--primary-color) 20%, transparent); }",
+      ),
+    ).toHaveLength(4);
+    expect(
+      findFocusRingViolations(
+        ".a { outline: 2px solid var(--kc-focus-ring); } .b { box-shadow: 0 0 0 2px var(--kc-focus-ring); } .c:focus-visible { outline: none; } .d:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--kc-primary-accent); } .e:focus-visible { outline-color: transparent; } .ok:focus:not(:focus-visible) { outline: none; }",
+      ),
+    ).toHaveLength(5);
+    expect(
+      findFocusRingViolations(
+        ".ok:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--kc-primary-accent); } @media (forced-colors: active) { .ok:focus-visible { outline: 2px solid Highlight; } }",
+      ),
+    ).toEqual([]);
+    expect(
+      findUncoveredMotionRules(
+        `@media (prefers-reduced-motion: reduce) { .kc-z { transition: none; } }
+.kc-z { transition: opacity 120ms ease; }
+.kc-x {\n  transition:\n    opacity 120ms ease,\n    color 120ms ease;\n}\nbutton.kc-y { transition: opacity 120ms ease; }\n@media (prefers-reduced-motion: reduce) { .kc-y { transition: none; } }`,
+      ),
+    ).toEqual(['transition on ".kc-z"', 'transition on ".kc-x"', 'transition on "button.kc-y"']);
+    expect(
+      findUnresolvedKeyframes(`.kc-x {\n  animation:\n    missing-spin 1s linear infinite;\n}`),
+    ).toHaveLength(1);
+    expect(findDeadKeyframes(`@keyframes unused-pulse { to { opacity: 1; } }`)).toEqual([
+      "unused-pulse",
+    ]);
+
+    expect(violations).toEqual([]);
+  });
+
+  it("maintains the delimited ADR-19 Material 3 core token block in frontend/src/styles/tokens.ts", () => {
+    const tokensFile = path.join(SRC_ROOT, "styles/tokens.ts");
+    const tokensSrc = fs.readFileSync(tokensFile, "utf8");
+    const coreStartMarker =
+      "/* === Shared Core Material 3 Design Tokens (ADR-19 prefix-normalized parity) === */";
+    const domainStartMarker = "/* === KrautControl Domain-Specific Palettes === */";
+
+    const coreStartIdx = tokensSrc.indexOf(coreStartMarker);
+    const domainStartIdx = tokensSrc.indexOf(domainStartMarker);
+    expect(coreStartIdx, "Missing ADR-19 core token block start marker").toBeGreaterThan(-1);
+    expect(domainStartIdx, "Missing ADR-19 domain palette boundary marker").toBeGreaterThan(
+      coreStartIdx,
+    );
+
+    const coreBlock = tokensSrc.slice(coreStartIdx + coreStartMarker.length, domainStartIdx);
+    const domainBlock = tokensSrc.slice(domainStartIdx + domainStartMarker.length);
+    const coreDefined = extractKcCustomProperties(coreBlock).defined;
+
+    const requiredCoreTokens = [
+      "--kc-font-xs",
+      "--kc-font-s",
+      "--kc-font-m",
+      "--kc-font-subhead",
+      "--kc-font-l",
+      "--kc-font-kpi",
+      "--kc-font-hero",
+      "--kc-card-title-size",
+      "--kc-lh-tight",
+      "--kc-lh-normal",
+      "--kc-space-1",
+      "--kc-space-2",
+      "--kc-space-3",
+      "--kc-space-4",
+      "--kc-space-5",
+      "--kc-card-pad",
+      "--kc-badge-size",
+      "--kc-shadow-popover",
+      "--kc-radius-s",
+      "--kc-radius-m",
+      "--kc-radius-l",
+      "--kc-radius-card",
+      "--kc-radius-pill",
+      "--kc-divider",
+      "--kc-border-strong",
+      "--kc-control-border",
+      "--kc-surface-card",
+      "--kc-surface-tonal",
+      "--kc-surface-tonal-hover",
+      "--kc-surface-recessed",
+      "--kc-state-hover",
+      "--kc-state-pressed",
+      "--kc-active-fill",
+      "--kc-active-fill-hover",
+      "--kc-warn-accent",
+      "--kc-error-accent",
+      "--kc-info-accent",
+      "--kc-ok-accent",
+      "--kc-primary-accent",
+      "--kc-primary-ink",
+      "--kc-focus-ring",
+      "--kc-primary-fill",
+      "--kc-subtle-muted",
+      "--kc-tint-ok",
+      "--kc-tint-info",
+      "--kc-tint-warn",
+      "--kc-tint-error",
+      "--kc-dur-fast",
+      "--kc-dur-normal",
+      "--kc-dur-slow",
+      "--kc-dur-enter",
+      "--kc-ease-standard",
+      "--kc-ease-out",
+    ] as const;
+
+    const missingCoreTokens = requiredCoreTokens.filter((tok) => !coreDefined.has(tok));
+    expect(missingCoreTokens, "Missing required ADR-19 core M3 tokens in tokens.ts").toEqual([]);
+
+    // Domain-specific placement palette tokens must remain strictly outside the shared core block.
+    expect(coreDefined.has("--kc-placement-canopy")).toBe(false);
+    expect(extractKcCustomProperties(domainBlock).defined.has("--kc-placement-canopy")).toBe(true);
   });
 });
