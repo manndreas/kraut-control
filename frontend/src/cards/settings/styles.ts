@@ -2073,6 +2073,7 @@ export const SETTINGS_CARD_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   .kc-btn-secondary.sh-link-btn.is-active {

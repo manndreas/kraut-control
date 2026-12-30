@@ -295,6 +295,7 @@ export const RUN_CARD_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
 
   /* ── Segmented Tab Bar & Panels ────────────────────────────────────────── */
@@ -316,6 +317,7 @@ export const RUN_CARD_STYLES = css`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-box: normal;
   }
 
   .run-tab-dot {

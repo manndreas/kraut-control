@@ -256,7 +256,7 @@ export const STATUS_CARD_STYLES = css`
     gap: 6px;
   }
 
-  /* Mobile-only above-the-fold compact live climate strip (<= 520px container width) */
+  /* Mobile-only above-the-fold compact live climate strip (<= 640px viewport width; hidden on desktop multi-column views where the climate chart sits beside Cockpit) */
   .st-mobile-climate {
     display: none;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -265,7 +265,7 @@ export const STATUS_CARD_STYLES = css`
     min-width: 0;
   }
 
-  @container (max-width: 520px) {
+  @media (max-width: 640px) {
     .st-mobile-climate {
       display: grid;
     }

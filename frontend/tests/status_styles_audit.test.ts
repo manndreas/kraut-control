@@ -409,11 +409,11 @@ describe("status/styles.ts tile-adjacent geometry, container queries, typography
     const narrowMain = getRuleBody(blocks[0], ".st-main");
     expect(getPropertyValue(narrowMain, "gap")).toBe("6px");
 
-    // Mobile-only live climate strip stays hidden by default and activates at <= 520px container width.
+    // Mobile-only live climate strip stays hidden by default and activates on stacked <= 640px viewports.
     expect(getPropertyValue(getRuleBody(rawCss, ".st-mobile-climate"), "display")).toBe("none");
     const { blocks: mobileClimateBlocks } = extractAtBlocks(
       cleanCss,
-      /@container\s*\(\s*max-width\s*:\s*520px\s*\)\s*\{/g,
+      /@media\s*\(\s*max-width\s*:\s*640px\s*\)\s*\{/g,
     );
     expect(mobileClimateBlocks.length).toBe(1);
     expect(

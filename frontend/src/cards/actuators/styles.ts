@@ -604,6 +604,7 @@ export const ACTUATORS_CARD_STYLES = css`
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-box: normal;
   }
 
   /* Row user-limit & capacity transparency chips (tints come from KC_CHIP_STYLES .is-info / .is-warn) */
