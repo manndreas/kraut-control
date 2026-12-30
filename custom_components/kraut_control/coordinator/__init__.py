@@ -35,6 +35,7 @@ from ..const import (
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
+    CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_RESERVOIR_EMPTY_SENSOR,
     CONF_ROOM_FIRE_DETECTORS,
     CONF_TENT_DOOR_SENSOR,
@@ -57,6 +58,7 @@ from ..engine import (
     LightsOnShiftState,
     LungRoomArbitrationResult,
     OperatingMode,
+    OutdoorWeatherForecast,
     PersistentCounters,
     PhotoperiodWindow,
     SensorPlausibilityFault,
@@ -92,6 +94,7 @@ from ..runs.snapshot_service import (
 )
 from ..settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY
 from ..telemetry import read_binary, read_fire_detectors
+from ..weather_forecast import WeatherForecastCache
 from . import run_actions as _run_actions
 from .activity import emit_lifecycle_activity as _emit_lifecycle_activity_impl
 from .config import (
@@ -245,6 +248,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         self._in_tick: bool = False
         self.plausibility_state: SensorPlausibilityState = SensorPlausibilityState()
         self.lung_plausibility_state: SensorPlausibilityState = SensorPlausibilityState()
+        self._weather_forecast_cache = WeatherForecastCache()
         # Seed persisted holds and active action hints so HA restarts/reloads do not re-emit
         # duplicate Logbook alerts.
         self.activity = ActuatorActivityTracker(
@@ -1060,4 +1064,22 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
             self.stored_state,
             self.custom_recipe_subentries,
             ignore_manual=ignore_manual,
+        )
+
+    async def async_refresh_outdoor_forecast(
+        self,
+        *,
+        now_utc: datetime,
+        local_dt: datetime,
+    ) -> OutdoorWeatherForecast | None:
+        """Fetch cached optional outdoor weather forecast (fails silently on errors)."""
+        entity_id = _opt_str(self.entry.options.get(CONF_OUTDOOR_WEATHER_ENTITY))
+        if entity_id is None or not entity_id.lower().startswith("weather."):
+            self._weather_forecast_cache.clear()
+            return None
+        return await self._weather_forecast_cache.async_get_outdoor_forecast(
+            self.hass,
+            entity_id,
+            now_utc=now_utc,
+            local_dt=local_dt,
         )

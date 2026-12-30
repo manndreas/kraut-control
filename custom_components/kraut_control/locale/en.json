@@ -861,12 +861,28 @@
     "water_manually_detail_zones": "{zones}: soil moisture is below the dryback target while automatic irrigation is paused or locked out.",
     "open_tent_door_brief_title": "Open tent door briefly",
     "open_tent_door_brief_detail": "Lung Room air is cooler or drier than the tent while exhaust is at its limit — briefly opening the tent door can help.",
+    "prepare_heat_wave_title": "Prepare for heat wave",
+    "prepare_heat_wave_detail": "Hot outdoor temperatures are forecast — consider shifting lights to night, pre-cooling the Lung Room, or dimming grow lights.",
     "benefit_outdoor_temp_delta_c": "Outdoors {delta} °C cooler",
     "benefit_outdoor_ah_delta_g_m3": "Outdoors {delta} g/m³ drier",
     "benefit_room_temp_delta_c": "Room {delta} °C cooler",
     "benefit_room_ah_delta_g_m3": "Room {delta} g/m³ drier",
     "benefit_filter_wear_pct": "{delta}% wear",
     "benefit_vwc_deficit_pct": "{delta}% below dryback"
+  },
+  "heat_wave": {
+    "timing_today": "starting today",
+    "timing_tomorrow": "starting tomorrow",
+    "timing_in_days": "in {days} days",
+    "summary_single_day": "Peak {peak} °C forecast {timing} (threshold {threshold} °C)",
+    "summary_multi_day": "{days} hot days up to {peak} °C forecast {timing} (threshold {threshold} °C)",
+    "cooling_limited_note": "cooling capacity limited",
+    "recommendations_clause": "Options: {items}",
+    "rec_shift_lights_to_night_with_time": "shift lights to night via shift_lights_on_time (e.g. {time})",
+    "rec_shift_lights_to_night": "shift lights to night via shift_lights_on_time",
+    "rec_pre_cool_lung_room": "pre-cool Lung Room",
+    "rec_dim_grow_light": "reduce grow-light intensity",
+    "rec_plan_phase_or_harvest_timing": "plan phase transition or harvest timing"
   },
   "guide": {
     "ui": {
@@ -2625,6 +2641,7 @@
       "reservoir_drift": "Check reservoir EC/pH/temperature: {zones}",
       "curing_burp_needed": "Burp curing container(s): {jars}",
       "drying_equilibrium_ready": "Drying equilibrium reached — ready to inspect for curing",
+      "heat_wave_forecast": "Heat wave forecast: {summary}",
       "phase_plan_due": "Phase plan reached for {phase} (day {day}/{planned})",
       "harvest_ready_marked": "Marked harvest-ready — inspect for harvest timing",
       "harvest_window_due": "In harvest window (days {start}–{end}) — inspect trichomes",
@@ -2663,6 +2680,9 @@
     "harvest_slot_desc": "{run} · End-of-dark-period harvest window",
     "lights_on_shift_summary": "Lights-on shift → {target}",
     "lights_on_shift_desc": "{run} · Gradual shift {current} → {target} ({completed}/{total} steps)",
+    "heat_wave_summary": "Heat wave forecast (up to {peak} °C)",
+    "heat_wave_desc": "{run} · Advisory outdoor peak up to {peak} °C (threshold {threshold} °C)",
+    "heat_wave_desc_with_actions": "{run} · Advisory outdoor peak up to {peak} °C (threshold {threshold} °C) · {actions}",
     "sensor_calibration_summary_one": "Sensor recalibration due: {sensor}",
     "sensor_calibration_summary_many": "Sensor recalibration due ({count} sensors)",
     "sensor_calibration_desc": "{sensors} · {days}-day recalibration reminder"

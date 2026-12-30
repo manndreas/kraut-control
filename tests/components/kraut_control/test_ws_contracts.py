@@ -17,8 +17,9 @@ from typing import Any, Final, Literal, NotRequired, ReadOnly, Required, TypedDi
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import websocket_api
+from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -45,6 +46,7 @@ from custom_components.kraut_control.const import (
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
+    CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_PH_SENSOR,
     CONF_PPFD_SENSOR,
     CONF_RECIPE_NAME,
@@ -1934,6 +1936,100 @@ async def _validate_unified_wiring_ws_contracts(
     )
 
 
+async def _validate_heat_wave_ws_contracts(
+    hass: HomeAssistant,
+    coverage: _ContractCoverage,
+) -> None:
+    """Validate heat_wave_advisory payloads on Overview and Status Telemetry WS commands."""
+    hass.states.async_set("sensor.hw_tent_t", "24.5")
+    hass.states.async_set("sensor.hw_tent_h", "52.0")
+    hass.states.async_set("sensor.hw_room_t", "22.5")
+    hass.states.async_set("sensor.hw_room_h", "50.0")
+    hass.states.async_set("light.hw_led", "on")
+    hass.states.async_set(
+        "weather.hw_forecast",
+        "sunny",
+        {
+            "temperature": 29.0,
+            "humidity": 42,
+            "temperature_unit": "°C",
+            "supported_features": int(WeatherEntityFeature.FORECAST_DAILY),
+        },
+    )
+
+    async def _handle_get_forecasts(call: ServiceCall) -> dict[str, Any]:
+        del call
+        return {
+            "weather.hw_forecast": {
+                "forecast": [
+                    {"datetime": "2026-12-21T12:00:00+00:00", "temperature": 33.5, "templow": 20.0},
+                    {"datetime": "2026-12-22T12:00:00+00:00", "temperature": 35.0, "templow": 21.0},
+                ]
+            }
+        }
+
+    hass.services.async_register(
+        "weather",
+        "get_forecasts",
+        _handle_get_forecasts,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    hw_entry = make_growbox_entry(
+        name="Heat Wave Contract Tent",
+        temp_sensors=["sensor.hw_tent_t"],
+        humidity_sensors=["sensor.hw_tent_h"],
+        grow_light="light.hw_led",
+        initial_phase=GrowthPhase.LATE_FLOWER.value,
+        options={CONF_OUTDOOR_WEATHER_ENTITY: "weather.hw_forecast"},
+        subentries_data=[
+            {
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "HW Lung Room",
+                "data": {
+                    CONF_ROOM_NAME: "HW Lung Room",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.hw_room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.hw_room_h"],
+                },
+            }
+        ],
+    )
+    hw_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(hw_entry.entry_id)
+    await hass.async_block_till_done()
+
+    for idx, (ws_type, td, label) in enumerate(
+        (
+            (WS_TYPE_GROWBOX_OVERVIEW, GrowboxOverviewPayload, "heat_wave.growbox_overview"),
+            (WS_TYPE_STATUS_TELEMETRY, StatusTelemetryPayload, "heat_wave.status_telemetry"),
+        ),
+        start=380,
+    ):
+        payload = await _call_ws_command(
+            hass,
+            {"id": idx, "type": ws_type, "growbox": "Heat Wave Contract Tent", "language": "en"},
+        )
+        advisory = (
+            payload.get("status", {}).get("heat_wave_advisory")
+            if ws_type == WS_TYPE_GROWBOX_OVERVIEW
+            else payload.get("heat_wave_advisory")
+        )
+        assert advisory is not None
+        assert set(advisory["recommendations"]) == {
+            "shift_lights_to_night",
+            "pre_cool_lung_room",
+            "dim_grow_light",
+            "plan_phase_or_harvest_timing",
+        }
+        assert_matches_typeddict(
+            payload,
+            td,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(
     hass: HomeAssistant,
@@ -1952,6 +2048,7 @@ async def test_live_ws_builders_cover_all_schema_typeddicts(
     await _validate_settings_and_action_ws_contracts(hass, name, coverage)
     await _validate_fire_shutdown_ws_contracts(hass, coverage)
     await _validate_unified_wiring_ws_contracts(hass, coverage)
+    await _validate_heat_wave_ws_contracts(hass, coverage)
     await _validate_not_found_ws_contracts(hass, coverage)
 
     _assert_full_schema_coverage(coverage)

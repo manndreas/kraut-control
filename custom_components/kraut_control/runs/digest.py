@@ -33,6 +33,7 @@ from ..const import (
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
 )
+from ..coordinator.formatting import format_heat_wave_summary
 from ..coordinator.read_models.alerts import (
     GrowboxAlertSnapshot,
     classify_stability_level,
@@ -946,6 +947,22 @@ def _build_todos_section(
                 severity="info",
                 text=t(lang, "daily_digest.todos.drying_equilibrium_ready"),
             )
+
+    if (
+        not is_standby
+        and data is not None
+        and (heat_wave := getattr(data.result, "heat_wave_advisory", None)) is not None
+    ):
+        _append_todo(
+            todos,
+            code="heat_wave_forecast",
+            severity="warning" if heat_wave.severity == "warning" else "info",
+            text=t(
+                lang,
+                "daily_digest.todos.heat_wave_forecast",
+                summary=format_heat_wave_summary(heat_wave, lang=lang),
+            ),
+        )
 
     if not is_standby:
         plan_status = evaluate_phase_plan_status(coord)

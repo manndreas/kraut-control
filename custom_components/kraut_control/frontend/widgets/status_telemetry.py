@@ -45,6 +45,7 @@ from .actuators import _collect_ranked_commands, _serialize_device_row
 from .alerts import build_active_growbox_alerts, build_fire_shutdown_banner
 from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
 from .nav import _collect_actuator_summary
+from .overview import build_heat_wave_advisory_payload
 
 if TYPE_CHECKING:
     from ...adapters import HardwareAdapter
@@ -413,6 +414,14 @@ def build_status_telemetry_response(
         )
     ) is not None:
         payload["carbon_filter_replace"] = akf_alert
+
+    if (
+        data is not None
+        and (advisory := getattr(data.result, "heat_wave_advisory", None)) is not None
+    ):
+        payload["heat_wave_advisory"] = build_heat_wave_advisory_payload(
+            advisory, lang=resolved_lang
+        )
 
     if (co2_sensor_eid := opt_str(entry.options.get(CONF_CO2_SENSOR))) is not None:
         raw_co2 = (

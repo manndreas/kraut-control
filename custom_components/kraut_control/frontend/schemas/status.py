@@ -8,7 +8,7 @@ from .common import (
     RunLimitingFactor,
     RunStabilityLevel,
 )
-from .overview import OverviewAlertItem
+from .overview import HeatWaveAdvisoryPayload, OverviewAlertItem
 
 
 class StatusActuatorChip(TypedDict):
@@ -98,5 +98,6 @@ class StatusTelemetryPayload(TypedDict):
     alerts: NotRequired[list[OverviewAlertItem]]
     fire_shutdown: NotRequired[FireShutdownBannerPayload | None]
     carbon_filter_replace: NotRequired[StatusCarbonFilterAlert | None]
+    heat_wave_advisory: NotRequired[HeatWaveAdvisoryPayload]
     actuators: NotRequired[list[StatusActuatorChip]]
     empty_message: NotRequired[str]

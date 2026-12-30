@@ -69,6 +69,7 @@ from .tick_status import (
     format_advisor_summary,
     zone_metrics,
 )
+from .weather_forecast import evaluate_heat_wave_advisory
 
 __all__ = [
     "evaluate_tick",
@@ -270,9 +271,12 @@ def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
 
 
 def _finalize_tick_result(snapshot: TickSnapshot, result: TickResult) -> TickResult:
-    """Attach read-only action hints and updated hint counters to a completed tick result."""
-    hints, hinted_counters = compute_action_hints(_utc_dt_snapshot(snapshot), result)
-    return replace(result, action_hints=hints, counters=hinted_counters)
+    """Attach read-only heat-wave advisory, action hints, and updated hint counters."""
+    utc_snap = _utc_dt_snapshot(snapshot)
+    advisory = evaluate_heat_wave_advisory(utc_snap, result)
+    with_advisory = replace(result, heat_wave_advisory=advisory)
+    hints, hinted_counters = compute_action_hints(utc_snap, with_advisory)
+    return replace(with_advisory, action_hints=hints, counters=hinted_counters)
 
 
 def _observed_light_level_pct(

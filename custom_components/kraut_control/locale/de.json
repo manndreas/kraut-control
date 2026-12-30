@@ -861,12 +861,28 @@
     "water_manually_detail_zones": "{zones}: Bodenfeuchte liegt unter dem Dryback-Ziel, während die automatische Bewässerung pausiert oder gesperrt ist.",
     "open_tent_door_brief_title": "Zelttür kurz öffnen",
     "open_tent_door_brief_detail": "Die Luft im Lung Room ist kühler oder trockener als im Zelt, während die Abluft am Limit läuft – kurzes Öffnen der Zelttür kann helfen.",
+    "prepare_heat_wave_title": "Auf Hitzewelle vorbereiten",
+    "prepare_heat_wave_detail": "Hohe Außentemperaturen sind vorhergesagt – prüfe eine Lichtzeit-Verschiebung in die Nacht, Vorkühlung im Lung Room oder sanftes Dimmen der Grow-Lampe.",
     "benefit_outdoor_temp_delta_c": "Draußen {delta} °C kühler",
     "benefit_outdoor_ah_delta_g_m3": "Draußen {delta} g/m³ trockener",
     "benefit_room_temp_delta_c": "Raum {delta} °C kühler",
     "benefit_room_ah_delta_g_m3": "Raum {delta} g/m³ trockener",
     "benefit_filter_wear_pct": "{delta} % Verschleiß",
     "benefit_vwc_deficit_pct": "{delta} % unter Dryback"
+  },
+  "heat_wave": {
+    "timing_today": "ab heute",
+    "timing_tomorrow": "ab morgen",
+    "timing_in_days": "in {days} Tagen",
+    "summary_single_day": "Spitze {peak} °C vorhergesagt {timing} (Schwelle {threshold} °C)",
+    "summary_multi_day": "{days} heiße Tage bis {peak} °C vorhergesagt {timing} (Schwelle {threshold} °C)",
+    "cooling_limited_note": "Kühlkapazität begrenzt",
+    "recommendations_clause": "Optionen: {items}",
+    "rec_shift_lights_to_night_with_time": "Lichtphase über shift_lights_on_time in die Nacht verschieben (z. B. {time})",
+    "rec_shift_lights_to_night": "Lichtphase über shift_lights_on_time in die Nacht verschieben",
+    "rec_pre_cool_lung_room": "Lung Room vorkühlen",
+    "rec_dim_grow_light": "Grow-Lampe leicht dimmen",
+    "rec_plan_phase_or_harvest_timing": "Phasenwechsel oder Erntezeitpunkt planen"
   },
   "guide": {
     "ui": {
@@ -2625,6 +2641,7 @@
       "reservoir_drift": "Nährlösung (EC/pH/Temperatur) prüfen: {zones}",
       "curing_burp_needed": "Curing-Behälter lüften: {jars}",
       "drying_equilibrium_ready": "Trocknungs-Gleichgewicht erreicht – bereit zur Curing-Prüfung",
+      "heat_wave_forecast": "Hitzewelle vorhergesagt: {summary}",
       "phase_plan_due": "Phasenplan für {phase} erreicht (Tag {day}/{planned})",
       "harvest_ready_marked": "Als erntereif markiert – Erntezeitpunkt prüfen",
       "harvest_window_due": "Im Erntefenster (Tag {start}–{end}) – Trichome prüfen",
@@ -2663,6 +2680,9 @@
     "harvest_slot_desc": "{run} · Erntefenster am Ende der Dunkelphase",
     "lights_on_shift_summary": "Lichtzeit-Verschiebung → {target}",
     "lights_on_shift_desc": "{run} · Schrittweise {current} → {target} ({completed}/{total} Schritte)",
+    "heat_wave_summary": "Hitzewelle vorhergesagt (bis {peak} °C)",
+    "heat_wave_desc": "{run} · Hinweis: Außenspitze bis {peak} °C (Schwelle {threshold} °C)",
+    "heat_wave_desc_with_actions": "{run} · Hinweis: Außenspitze bis {peak} °C (Schwelle {threshold} °C) · {actions}",
     "sensor_calibration_summary_one": "Sensor-Nachkalibrierung fällig: {sensor}",
     "sensor_calibration_summary_many": "Sensor-Nachkalibrierung fällig ({count} Sensoren)",
     "sensor_calibration_desc": "{sensors} · {days}-Tage-Kalibrierungserinnerung"

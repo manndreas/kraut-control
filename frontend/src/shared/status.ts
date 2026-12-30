@@ -59,7 +59,8 @@ type KnownActionHintCode =
   | "check_filter"
   | "raise_light"
   | "water_manually"
-  | "open_tent_door_brief";
+  | "open_tent_door_brief"
+  | "prepare_heat_wave";
 
 // Keep null-prototype frozen lookup tables so untrusted WS/attribute keys cannot hit Object.prototype.
 const _ACTION_HINT_ICONS: Readonly<Record<KnownActionHintCode, string>> = Object.freeze(
@@ -72,6 +73,7 @@ const _ACTION_HINT_ICONS: Readonly<Record<KnownActionHintCode, string>> = Object
     raise_light: "mdi:arrow-up-bold-box-outline",
     water_manually: "mdi:watering-can-outline",
     open_tent_door_brief: "mdi:door-open",
+    prepare_heat_wave: "mdi:weather-sunny-alert",
   } as const satisfies Readonly<Record<KnownActionHintCode, string>>),
 );
 

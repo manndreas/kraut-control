@@ -219,11 +219,58 @@ describe("shared/status prototype safety, parity, and edge cases", () => {
       ["raise_light", "mdi:arrow-up-bold-box-outline"],
       ["water_manually", "mdi:watering-can-outline"],
       ["open_tent_door_brief", "mdi:door-open"],
+      ["prepare_heat_wave", "mdi:weather-sunny-alert"],
     ];
     for (const [code, expectedIcon] of hintIcons) {
       const chip = resolveActionHintChip([{ code, severity: "info", title: "Do action" }], EN);
       expect(chip?.icon).toBe(expectedIcon);
     }
+
+    // Heat-wave planning hints surface warning vs. info severity with full localized detail tooltip.
+    expect(
+      resolveActionHintChip(
+        [
+          {
+            code: "prepare_heat_wave",
+            severity: "warning",
+            title: "Prepare for heat wave",
+            detail:
+              "3 hot days up to 34 °C forecast starting tomorrow (threshold 28.0 °C) · Options: shift lights to night via shift_lights_on_time (e.g. 21:00)",
+          },
+        ],
+        EN,
+      ),
+    ).toEqual({
+      code: "prepare_heat_wave",
+      isWarning: true,
+      icon: "mdi:weather-sunny-alert",
+      label: "Prepare for heat wave",
+      moreLabel: null,
+      detail:
+        "3 hot days up to 34 °C forecast starting tomorrow (threshold 28.0 °C) · Options: shift lights to night via shift_lights_on_time (e.g. 21:00)",
+      count: 1,
+    });
+    expect(
+      resolveActionHintChip(
+        [
+          {
+            code: "prepare_heat_wave",
+            severity: "info",
+            title: "Hitzewelle vorbereiten",
+            detail: "2 heiße Tage bis 31 °C in 3 Tagen vorhergesagt (Schwelle 28,0 °C)",
+          },
+        ],
+        DE,
+      ),
+    ).toEqual({
+      code: "prepare_heat_wave",
+      isWarning: false,
+      icon: "mdi:weather-sunny-alert",
+      label: "Hitzewelle vorbereiten",
+      moreLabel: null,
+      detail: "2 heiße Tage bis 31 °C in 3 Tagen vorhergesagt (Schwelle 28,0 °C)",
+      count: 1,
+    });
 
     // Non-string code/title entries are ignored; valid prototype-named codes use the safe fallback icon.
     const chip = resolveActionHintChip(

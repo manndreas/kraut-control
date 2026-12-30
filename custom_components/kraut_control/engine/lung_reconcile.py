@@ -37,6 +37,7 @@ from .tick_status import (
     compute_climate_errors,
     resolve_result_temp_band,
 )
+from .weather_forecast import evaluate_heat_wave_advisory
 
 _OUT_OF_RANGE_AXIS_META: Final[MappingProxyType[str, tuple[int, ControllerStatus, str]]] = (
     MappingProxyType(
@@ -446,6 +447,8 @@ def reconcile_lung_room_assist(
         limited_actuators=merged_limited_actuators,
         capacity_states=reconciled_cap_states,
     )
+    advisory = evaluate_heat_wave_advisory(snapshot, reconciled)
+    reconciled = replace(reconciled, heat_wave_advisory=advisory)
     # Re-evaluate action hints idempotently from snapshot.counters so live Lung-Room assist
     # immediately suppresses manual window hints when room conditioning is handling the load.
     hints, hinted_counters = compute_action_hints(
@@ -461,6 +464,7 @@ def reconcile_lung_room_assist(
         and new_conflict == result.climate_conflict
         and merged_limited_actuators == result.limited_actuators
         and reconciled_cap_states == result.capacity_states
+        and advisory == result.heat_wave_advisory
         and hints == result.action_hints
     ):
         return result

@@ -69,6 +69,7 @@ ACTION_HINT_CODES: Final[tuple[ActionHintCode, ...]] = (
     "water_manually",
     "check_filter",
     "open_tent_door_brief",
+    "prepare_heat_wave",
 )
 
 ACTION_HINT_CODE_SET: Final[frozenset[str]] = frozenset(ACTION_HINT_CODES)
@@ -1184,6 +1185,15 @@ def compute_action_hints(
     )
     equipment_candidates, suppressed_codes = _evaluate_equipment_candidates(snapshot, result)
     candidates.update(equipment_candidates)
+    if (advisory := result.heat_wave_advisory) is not None:
+        candidates["prepare_heat_wave"] = _CandidateHint(
+            code="prepare_heat_wave",
+            severity=advisory.severity,
+            target_zone=ZoneKind.OUTDOOR,
+            persistence_seconds=0.0,
+            error_metric=None,
+            improvement_threshold=0.0,
+        )
 
     emitted, updated_counters = _reconcile_hint_codes(
         managed_codes=ACTION_HINT_CODES,

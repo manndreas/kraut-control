@@ -15,7 +15,11 @@ from ...bindings import get_role_control
 from ...cameras import ConfiguredCamera, resolve_configured_cameras
 from ...coercion import days_since, ensure_utc, opt_str, strict_finite_float
 from ...const import CONF_CONTAINER_HUMIDITY_SENSOR
-from ...coordinator.formatting import format_action_hint, format_advisor_recommendation
+from ...coordinator.formatting import (
+    format_action_hint,
+    format_advisor_recommendation,
+    format_heat_wave_summary,
+)
 from ...coordinator.read_models import (
     collect_curing_container_states,
     collect_override_summary,
@@ -36,6 +40,7 @@ from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
 from ...runs.snapshots import group_media_by_camera
 from ..schemas import (
     GrowboxOverviewPayload,
+    HeatWaveAdvisoryPayload,
     NumberBand,
     OverviewActionHintItem,
     OverviewCuringPayload,
@@ -55,11 +60,11 @@ from .light_cycle import _read_light_telemetry, _resolve_light_adapter
 
 if TYPE_CHECKING:
     from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
-    from ...engine import PersistentCounters
+    from ...engine import HeatWaveAdvisory, PersistentCounters
     from ...engine.models import ActionHint, LimitedActuatorSummary
     from ...persistence import RunJournalEntry, StoredGrowboxState
 
-__all__ = ["build_growbox_overview_response"]
+__all__ = ["build_growbox_overview_response", "build_heat_wave_advisory_payload"]
 
 _SAFETY_THERMAL_SHUTOFF: Final = "critical_over_temperature"
 
@@ -242,15 +247,44 @@ def _serialize_limited_actuators(
     return result
 
 
+def build_heat_wave_advisory_payload(
+    advisory: HeatWaveAdvisory,
+    *,
+    lang: str,
+) -> HeatWaveAdvisoryPayload:
+    """Serialize a ``HeatWaveAdvisory`` into a typed WebSocket payload with localized summary."""
+    return {
+        "severity": advisory.severity,
+        "start_date": advisory.start_date.isoformat(),
+        "end_date": advisory.end_date.isoformat(),
+        "peak_date": advisory.peak_date.isoformat(),
+        "peak_temp_c": round(advisory.peak_temp_c, 1) + 0.0,
+        "threshold_c": round(advisory.threshold_c, 1) + 0.0,
+        "excess_c": round(advisory.excess_c, 1) + 0.0,
+        "hot_days_count": advisory.hot_days_count,
+        "days_until_start": advisory.days_until_start,
+        "cooling_limited": advisory.cooling_limited,
+        "recommendations": list(advisory.recommendations),
+        "suggested_lights_on_time": (
+            advisory.suggested_lights_on_time.strftime("%H:%M")
+            if advisory.suggested_lights_on_time is not None
+            else None
+        ),
+        "source_entity_id": advisory.source_entity_id,
+        "summary": format_heat_wave_summary(advisory, lang=lang),
+    }
+
+
 def _serialize_action_hints(
     hints: Sequence[ActionHint],
     *,
     lang: str,
+    heat_wave: HeatWaveAdvisory | None = None,
 ) -> list[OverviewActionHintItem]:
     """Serialize advisory live action hints for the overview status chip."""
     items: list[OverviewActionHintItem] = []
     for hint in hints:
-        formatted = format_action_hint(hint, lang=lang)
+        formatted = format_action_hint(hint, lang=lang, heat_wave=heat_wave)
         item: OverviewActionHintItem = {
             "code": formatted["code"],
             "severity": formatted["severity"],
@@ -344,8 +378,17 @@ def _build_status_payload(
         data.result.limited_actuators, lang=resolved_lang
     ):
         status_payload["limited_actuators"] = relevant_limits
-    if action_hint_items := _serialize_action_hints(data.result.action_hints, lang=resolved_lang):
+    advisory = getattr(data.result, "heat_wave_advisory", None)
+    if action_hint_items := _serialize_action_hints(
+        data.result.action_hints,
+        lang=resolved_lang,
+        heat_wave=advisory,
+    ):
         status_payload["action_hints"] = action_hint_items
+    if advisory is not None:
+        status_payload["heat_wave_advisory"] = build_heat_wave_advisory_payload(
+            advisory, lang=resolved_lang
+        )
     return status_payload
 
 

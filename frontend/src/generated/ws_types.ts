@@ -1133,6 +1133,25 @@ export interface OverviewLimitedActuatorItem {
 
 export type OverviewActionHintSeverity = "info" | "warning";
 
+export type HeatWaveRecommendationCode = "shift_lights_to_night" | "pre_cool_lung_room" | "dim_grow_light" | "plan_phase_or_harvest_timing";
+
+export interface HeatWaveAdvisoryPayload {
+  severity: OverviewActionHintSeverity;
+  start_date: string;
+  end_date: string;
+  peak_date: string;
+  peak_temp_c: number;
+  threshold_c: number;
+  excess_c: number;
+  hot_days_count: number;
+  days_until_start: number;
+  cooling_limited: boolean;
+  recommendations: HeatWaveRecommendationCode[];
+  suggested_lights_on_time: string | null;
+  source_entity_id: string | null;
+  summary?: string;
+}
+
 export interface OverviewActionHintItem {
   code: string;
   severity: OverviewActionHintSeverity;
@@ -1149,6 +1168,7 @@ export interface OverviewStatusPayload {
   climate_conflict?: ClimateConflictKind | null;
   limited_actuators?: OverviewLimitedActuatorItem[];
   action_hints?: OverviewActionHintItem[];
+  heat_wave_advisory?: HeatWaveAdvisoryPayload;
   advisor_recommendation?: string | null;
   startup_grace_active?: boolean;
   manual_override_names?: string[];
@@ -1316,6 +1336,7 @@ export interface StatusTelemetryPayload {
   alerts?: OverviewAlertItem[];
   fire_shutdown?: FireShutdownBannerPayload | null;
   carbon_filter_replace?: StatusCarbonFilterAlert | null;
+  heat_wave_advisory?: HeatWaveAdvisoryPayload;
   actuators?: StatusActuatorChip[];
   empty_message?: string;
 }

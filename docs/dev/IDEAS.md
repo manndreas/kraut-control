@@ -7,7 +7,8 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#57`, `#59`, `#61`–`#63`, `#66`–`#67`)
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#57`, `#59`, `#61`–`#63`, `#66`–`#67`,
+  `#70`)
   live in [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -50,7 +51,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
 | **P3** | **#69** | Phases / Workflow | Mother plants and clones: rooting/propagation phase (humidity dome) and a mother-plant mode (permanent veg, no run end) | `M`–`L` | `Medium` | proposal 2026-12-28; `GrowthPhase` starts at seedling |
-| **P3** | **#70** | Planning / Climate | Weather-forecast planning: recommend shifting the light period to night or pre-cooling before a heat wave | `M` | `Low` | proposal 2026-12-28; builds on archived `#37` (manual night shift) |
 | **P3** | **#72** | Maintenance | Persistent maintenance history (carbon filter replacements with hours at change, plus optional tasks such as humidifier/fan cleaning, probe calibration, tent cleaning) with optional reminders | `S`–`M` | `Low` | proposal 2026-12-28; meltem-ha `#34`; today only a logbook activity |
 | **P3** | **#73** | Guide / Visuals | Editorial redesign of Field Guide diagrams (warmer off-white book aesthetic, simpler less-cluttered layouts, hybrid SVG charts vs. curated `.webp`/`.jpg` illustrations) | `M` | `Low` | proposal 2026-12-29; `tools/generate_guide_svgs.mjs` & `docs/images/guide/`; Ch. 00 simplified as interim baseline |
 | **P4** | **#36** | Release / DX | Try-it demo instance (Stage 1 local `make demo` kit; Stage 2 hosted read-only container) | `S` / `M`–`L` | `Low` / `Medium` | Reuses `tools/demo_config` + `capture_screenshots.py` seeding (shared with `TD-36`) |
@@ -473,29 +473,6 @@ and post-`v1.0` subsystems.
     "run has an end" assumption; high-RH propagation conflicts with mold
     rules (needs phase-aware thresholds, see `CG-29`).
 - **Open questions:** New phase vs. a run type? Lineage tracking needed?
-
-### 70. Weather-Forecast Planning (Heat Waves)
-
-- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` (recommendations only) · **Status:** open (proposal 2026-12-28)
-- **Idea:**
-  - Read the forecast of a configured HA `weather` entity
-    (`weather.get_forecasts`) and warn a few days ahead when outdoor or room
-    temperatures will likely exceed what the cooling capacity can handle
-    (capacity diagnostics already exist).
-  - Recommend actions: shift the light period into the night (using the
-    existing gradual night-shift from archived `#37`), dim the lamp, pre-cool
-    the Lung Room, or plan the flip/harvest around the heat.
-- **Current state:** an outdoor weather entity is only an optional auxiliary
-  input; the gradual light shift exists but is manual and not
-  forecast-driven.
-- **Assessment (score `B-`):**
-  - Pros: summer heat is one of the most common indoor problems; acting days
-    ahead avoids stress during sensitive phases.
-  - Cons / risks: forecast quality varies; indoor temperature depends on the
-    building, so recommendations must be conservative; never shift the light
-    automatically in flower without explicit consent (dark-period guard).
-- **Open questions:** Recommendation only, or an opt-in automatic gradual
-  shift in veg?
 
 ### 71. Actuator Check (Self-Test per Device)
 
