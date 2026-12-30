@@ -46,11 +46,13 @@ from ..persistence.codec.primitives import finite_optional_round
 from .context import live_climate_context, run_and_phase_days
 from .snapshots import (
     ProjectedRunMedia,
+    TimelapseFrameInput,
+    TimelapseInput,
     async_capture_run_snapshot,
     async_delete_snapshot_file,
     async_generate_run_timelapse,
     async_snapshot_file_exists,
-    filter_timelapse_media,
+    filter_timelapse_frames,
     iter_run_media,
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
@@ -182,6 +184,22 @@ def _resolve_archived_camera_role(
     return snapshot_camera_id, is_primary, None, archived_primary_cam_id
 
 
+def _remaining_timelapse_frames_for_camera(
+    all_media: Sequence[ProjectedRunMedia],
+    *,
+    effective_cam_id: str | None,
+    primary_cam_id: str | None,
+) -> list[TimelapseFrameInput]:
+    """Return eligible timelapse frame inputs for one camera (or unassigned legacy bucket)."""
+    if effective_cam_id is None:
+        return filter_timelapse_frames([rec for rec in all_media if rec.camera_id is None])
+    return filter_timelapse_frames(
+        all_media,
+        camera_id=effective_cam_id,
+        primary_camera_id=primary_cam_id,
+    )
+
+
 def _remaining_timelapse_paths_for_camera(
     all_media: Sequence[ProjectedRunMedia],
     *,
@@ -189,13 +207,14 @@ def _remaining_timelapse_paths_for_camera(
     primary_cam_id: str | None,
 ) -> list[str]:
     """Return eligible timelapse paths for one camera (or unassigned legacy primary bucket)."""
-    if effective_cam_id is None:
-        return filter_timelapse_media([rec for rec in all_media if rec.camera_id is None])
-    return filter_timelapse_media(
-        all_media,
-        camera_id=effective_cam_id,
-        primary_camera_id=primary_cam_id,
-    )
+    return [
+        frame.rel_path
+        for frame in _remaining_timelapse_frames_for_camera(
+            all_media,
+            effective_cam_id=effective_cam_id,
+            primary_cam_id=primary_cam_id,
+        )
+    ]
 
 
 def resolve_camera_timelapse_target(
@@ -295,7 +314,7 @@ async def _async_sync_one_camera_timelapse(
     gb_name: str,
     effective_cam_id: str | None,
     is_primary: bool,
-    remaining_paths: list[str],
+    remaining_paths: Sequence[TimelapseInput],
     existing_tl_path: str,
 ) -> str | None:
     if len(remaining_paths) < 2:
@@ -372,7 +391,7 @@ async def async_sync_affected_camera_timelapses(
         if key in seen:
             continue
         seen.add(key)
-        remaining = _remaining_timelapse_paths_for_camera(
+        remaining = _remaining_timelapse_frames_for_camera(
             all_media,
             effective_cam_id=eff_cam,
             primary_cam_id=filter_primary,

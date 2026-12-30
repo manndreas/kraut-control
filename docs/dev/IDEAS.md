@@ -7,7 +7,7 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#50`, `#52`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -44,7 +44,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
-| **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
@@ -300,52 +299,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Raise the minimum Home Assistant version to `2027.1`
   right after release, or keep supporting `2026.12` until the first
   `2027.1.x` patch?
-
-### 51. Time-Faithful Timelapse (Even Time per Day Instead of per Snapshot)
-
-- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low`
-- **User question (2026-12-27):** Does the feature simply string all pictures
-  together? Time should be compressed but not distorted: if one day has three
-  pictures and the next only one, the days should still take equal time. Edge
-  cases: a day without a picture (e.g. show the previous one twice as long?), and
-  others.
-- **Current state (code analysis, answer: yes):** `build_timelapse_gif`
-  (`runs/snapshots.py`) takes the eligible snapshot paths in chronological order
-  (`filter_timelapse_media`: camera media of the camera, not excluded from the
-  timelapse, de-duplicated) and writes **one GIF frame per snapshot with the same
-  duration** (`TIMELAPSE_FRAME_DURATION_MS = 450`, width `640`, loop forever).
-  Consequences:
-  - Days with more snapshots take proportionally longer, days with fewer take
-    less; gaps (no pictures, camera offline, snapshots disabled for a while,
-    manual snapshots in addition to scheduled ones) are invisible, and growth
-    appears to speed up or slow down with the capture rate rather than with time.
-  - Above `MAX_TIMELAPSE_FRAMES = 120` the list is thinned **uniformly by index**
-    (keeping first and last), not by time, so the distortion remains and
-    dense periods (e.g. many manual photos) are over-represented.
-  - Fewer than 2 valid frames produce no timelapse. The timelapse is regenerated
-    per camera and stored per run (`timelapse.gif`).
-  - No time axis information (day, phase, date) is embedded in the GIF; the
-    viewer (see `#41`) only plays it.
-- **Assessment (score `B`):**
-  - Pros: the visible speed of growth becomes meaningful and comparable between
-    runs/cameras; mixed manual and scheduled snapshots no longer distort; fits
-    the existing journal/phase day model; a natural basis for day/date overlays
-    and phase markers (see `#41`).
-  - Cons / risks: more complex frame selection (per-day buckets, which picture
-    represents a day, what time of day, light on/off); gaps and one-frame days
-    need explicit rules; the frame limit and GIF size (`120` frames, 640 px) cap
-    the achievable resolution of time (long runs with day-level steps are
-    ~100 days at most); changes the look of existing timelapses on regeneration
-    and what users know today; cameras with different capture rates get different
-    results.
-- **Open questions:**
-  - Time unit: calendar day, run day, or a fixed real-time interval (e.g. one
-    frame per N hours)?
-  - Days without a picture: repeat the last frame, skip, or mark the gap?
-  - Days with several pictures: which one represents the day (first, nearest to a
-    reference time, lights-on only)?
-  - Should the previous behavior stay selectable (for example as a mode)?
-  - How should runs longer than the frame limit be handled?
 
 ### 55. Brand Feeding Schedules, Soil Pre-Fertilization, and Dosing Tips
 

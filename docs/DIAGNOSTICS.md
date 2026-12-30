@@ -374,7 +374,10 @@ grow journal, and photos automatically.
   **100–400 KB** per photo (`~15–60 MB` per 90-day run at `1` snapshot/day, or
   `~60–240 MB` at `4` snapshots/day).
 - **Timelapse GIFs (`timelapse*.gif`):** Capped at `640 px` width and `120`
-  frames, typically **5–25 MB** per camera per run.
+  frames using a time-faithful per-day cadence (`450 ms/day`, up to `4`
+  frames/day, holding empty gap days up to `4×` day duration via GIF frame
+  delays without duplicating image frames), typically **5–25 MB** per camera
+  per run.
 - **Large-export diagnostics warning (`500 MiB`):** Download Diagnostics
   includes a non-PII `storage` summary (`export_total_mb`, `snapshots_bytes`,
   `export_file_count`, `snapshots_file_count`) and sets

@@ -1708,7 +1708,9 @@ async def test_multi_camera_timelapse_export_exclude_flag_and_zip_packaging(
     matched_side = _find_run_snapshots_for_timelapse(
         entry, "snapshots/multicam_tent/run_001/timelapse_image_side.gif"
     )
-    assert matched_side == ("run-001", [side_snap_2_path, side_snap_1.file_path])
+    assert matched_side is not None
+    assert matched_side[0] == "run-001"
+    assert [f.rel_path for f in matched_side[1]] == [side_snap_2_path, side_snap_1.file_path]
 
     # update_journal_entry sets text, star, and exclude_from_timelapse -> removes secondary GIF
     upd_resp = await hass.services.async_call(

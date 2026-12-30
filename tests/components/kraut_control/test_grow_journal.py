@@ -18,7 +18,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.http import KEY_HASS
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import ServiceValidationError
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from custom_components.kraut_control.advisors.ai import (
     AI_SECTION_JOURNAL,
@@ -1075,7 +1075,16 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     assert status == 200
     with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
         assert "timelapse.gif" in zf.namelist()
-        assert zf.read("timelapse.gif").startswith(b"GIF8")
+        gif_bytes = zf.read("timelapse.gif")
+        assert gif_bytes.startswith(b"GIF8")
+        with Image.open(io.BytesIO(gif_bytes)) as zgif:
+            comment = zgif.info.get("comment")
+            assert isinstance(comment, bytes) and comment.startswith(b"kc-tl:v2:")
+            assert [fr.info.get("duration") for fr in ImageSequence.Iterator(zgif)] == [
+                150,
+                150,
+                150,
+            ]
         md_text = zf.read("report.md").decode("utf-8")
         assert "#### Timelapse" in md_text
         assert "![Timelapse — Run #1](./timelapse.gif)" in md_text
@@ -1122,6 +1131,46 @@ async def test_active_run_zip_and_snapshot_view_timelapse_generation(
     assert snap_resp.status == 200
     assert snap_resp.content_type == "image/gif"
     assert (await hass.async_add_executor_job(tl_path.read_bytes)).startswith(b"GIF8")
+
+    # 5b) Legacy pre-v2 GIF (newer mtime, no kc-tl:v2: comment) auto-rebuilds via view and ZIP
+    def _write_legacy_gif(path: Path) -> None:
+        f_a = Image.new("RGB", (64, 48), (120, 40, 40)).convert("P", palette=Image.Palette.ADAPTIVE)
+        f_b = Image.new("RGB", (64, 48), (40, 120, 40)).convert("P", palette=Image.Palette.ADAPTIVE)
+        try:
+            f_a.save(path, format="GIF", save_all=True, append_images=[f_b], duration=450, loop=0)
+        finally:
+            f_a.close()
+            f_b.close()
+        future = p3.stat().st_mtime + 120.0
+        os.utime(path, (future, future))
+
+    def _read_gif_comment_and_durations(path: Path) -> tuple[object, list[object]]:
+        with Image.open(path) as gif:
+            return gif.info.get("comment"), [
+                fr.info.get("duration") for fr in ImageSequence.Iterator(gif)
+            ]
+
+    await hass.async_add_executor_job(_write_legacy_gif, tl_path)
+    snap_rebuilt_resp = await snap_view.get(snap_req, tent.entry_id, tl_rel)
+    assert snap_rebuilt_resp.status == 200
+    view_comment, view_durations = await hass.async_add_executor_job(
+        _read_gif_comment_and_durations, tl_path
+    )
+    assert isinstance(view_comment, bytes) and view_comment.startswith(b"kc-tl:v2:")
+    assert view_durations == [150, 150, 150]
+
+    await hass.async_add_executor_job(_write_legacy_gif, tl_path)
+    status_legacy_zip, _headers_legacy, raw_legacy_zip = await _fetch_zip("current")
+    assert status_legacy_zip == 200
+    with zipfile.ZipFile(io.BytesIO(raw_legacy_zip)) as zf:
+        with Image.open(io.BytesIO(zf.read("timelapse.gif"))) as rebuilt_zip_gif:
+            z_comment = rebuilt_zip_gif.info.get("comment")
+            assert isinstance(z_comment, bytes) and z_comment.startswith(b"kc-tl:v2:")
+            assert [fr.info.get("duration") for fr in ImageSequence.Iterator(rebuilt_zip_gif)] == [
+                150,
+                150,
+                150,
+            ]
 
     # 6) Disabling CONF_CAMERA_TIMELAPSE_GIF omits timelapse from ZIP & journal generation URL
     hass.config_entries.async_update_entry(

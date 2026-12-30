@@ -66,9 +66,10 @@ from ..metrics import compute_run_summary_view, resolve_run_display_name
 from ..repository import ACTIVE_RUN_SELECTOR, normalize_run_selector, runs_of
 from ..snapshots import (
     ProjectedRunMedia,
+    TimelapseInput,
     async_ensure_run_timelapse,
     async_generate_run_timelapses_by_camera,
-    group_snapshot_paths_by_camera,
+    group_snapshot_frames_by_camera,
     timelapse_rel_path_for_run,
     unique_run_media,
 )
@@ -255,7 +256,7 @@ async def _async_ensure_run_timelapses_fresh(
     *,
     growbox_name: str,
     run_id: str,
-    camera_groups: Sequence[tuple[str | None, bool, Sequence[str]]],
+    camera_groups: Sequence[tuple[str | None, bool, Sequence[TimelapseInput]]],
 ) -> tuple[dict[str, str], bool]:
     tl_map: dict[str, str] = {}
     rebuilt_any = False
@@ -299,7 +300,7 @@ async def async_attach_export_timelapses(
     for run_dict in selected_runs:
         snaps = _extract_run_snapshots(run_dict)
         run_id_str = opt_str(run_dict.get("run_id")) or "run"
-        groups = group_snapshot_paths_by_camera(snaps, configured_cameras=configured_cameras)
+        groups = group_snapshot_frames_by_camera(snaps, configured_cameras=configured_cameras)
         if ensure_fresh:
             tl_map, rebuilt = await _async_ensure_run_timelapses_fresh(
                 hass,
