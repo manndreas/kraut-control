@@ -124,34 +124,52 @@ export function renderTrichomeBar(opts: TrichomeBarOptions): TemplateResult {
   `;
 }
 
-/** Shared CSS for the 3-segment clear/cloudy/amber trichome proportion bar. */
+/** Shared Material 3 CSS for the 3-segment clear/cloudy/amber trichome proportion bar. */
 export const KC_TRICHOME_STYLES = css`
   .kc-trichome-bar {
     display: flex;
     width: 100%;
-    height: 7px;
+    height: 8px;
     border-radius: var(--kc-radius-pill);
     overflow: hidden;
-    background: var(--kc-surface-subtle);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color) 20%, transparent);
-    gap: 1px;
+    background: var(--kc-surface-recessed);
+    gap: 2px;
   }
 
   .kc-tri-seg {
     height: 100%;
     min-width: 0;
+    border-radius: 2px;
+    transition: width var(--kc-dur-slow, 220ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .kc-tri-seg.is-clear {
-    background: color-mix(in srgb, #60a5fa 72%, var(--primary-text-color));
+    background: color-mix(in srgb, #60a5fa 72%, var(--primary-text-color, #212121));
   }
 
   .kc-tri-seg.is-cloudy {
-    background: color-mix(in srgb, #cbd5e1 58%, var(--primary-text-color));
+    background: color-mix(in srgb, #cbd5e1 58%, var(--primary-text-color, #212121));
   }
 
   .kc-tri-seg.is-amber {
-    /* Mix at 72% so amber stays >= 3.0:1 WCAG AA contrast on Light --kc-surface-subtle tracks. */
-    background: color-mix(in srgb, #f59e0b 72%, var(--primary-text-color));
+    /* Mix at 72% so amber stays >= 3.0:1 WCAG AA contrast on Light --kc-surface-recessed tracks. */
+    background: color-mix(in srgb, #f59e0b 72%, var(--primary-text-color, #212121));
+  }
+
+  @media (forced-colors: active) {
+    .kc-trichome-bar {
+      border: 1px solid CanvasText;
+    }
+
+    .kc-tri-seg {
+      forced-color-adjust: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kc-tri-seg {
+      transition: none;
+    }
   }
 `;

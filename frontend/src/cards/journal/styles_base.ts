@@ -8,7 +8,7 @@ import { css } from "lit";
 export const JOURNAL_BASE_STYLES = css`
   ha-card {
     container-name: jr-card;
-    padding: 14px 16px 13px;
+    padding: 14px 16px;
   }
 
   ha-icon {
@@ -74,11 +74,9 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-toolbar-actions .kc-icon-btn.is-active,
   .jr-view-controls .kc-icon-btn.is-active,
   .jr-meta-edit-btn.is-active {
-    /* AA-mixed primary border clears >= 3:1 in Light & Dark while keeping (0,2,0) hover precedence. */
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-surface-subtle);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
-    color: var(--kc-primary-icon);
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
+    color: var(--kc-primary-accent);
   }
 
   .jr-snap-wrap {
@@ -91,7 +89,6 @@ export const JOURNAL_BASE_STYLES = css`
     --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: 0px;
   }
 
   /* Mobile-only quick jump to the sibling Run & Maintenance card stacked below on narrow viewports. */
@@ -104,7 +101,7 @@ export const JOURNAL_BASE_STYLES = css`
 
   .jr-jump-run-btn ha-icon {
     --mdc-icon-size: 14px;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   @media (max-width: 870px) {
@@ -140,11 +137,11 @@ export const JOURNAL_BASE_STYLES = css`
     flex: 1 1 auto;
     font-size: var(--kc-font-s);
     line-height: 1.4;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-meta-sep {
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     opacity: 0.65;
     user-select: none;
   }
@@ -152,9 +149,9 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-meta-edit-btn {
     width: 30px;
     height: 30px;
-    border-color: transparent;
+    border: none;
     background: transparent;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     --mdc-icon-size: 16px;
   }
 
@@ -173,7 +170,7 @@ export const JOURNAL_BASE_STYLES = css`
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--secondary-text-color);
+    background: var(--kc-subtle-muted);
     flex-shrink: 0;
   }
 
@@ -215,7 +212,7 @@ export const JOURNAL_BASE_STYLES = css`
     min-width: 0;
     font-size: var(--kc-font-xs);
     line-height: 1.4;
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-fact {
@@ -259,7 +256,10 @@ export const JOURNAL_BASE_STYLES = css`
     /* Frame bright Light-mode phase fills (#84cc16/#22c55e/#f59e0b) with a subtle contrast hairline. */
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent);
-    transition: filter 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
+    transition:
+      filter var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      opacity var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      transform var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   /* Expand vertical touch/click hit area to >= 26px without thickening the sleek bar */
@@ -295,23 +295,12 @@ export const JOURNAL_BASE_STYLES = css`
     box-shadow:
       inset 0 0 0 1px rgba(0, 0, 0, 0.18),
       0 0 0 2px var(--kc-surface-card),
-      0 0 0 3.5px var(--kc-primary-icon);
+      0 0 0 3.5px var(--kc-primary-accent);
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--primary-text-color, #212121) 18%, transparent),
       0 0 0 2px var(--kc-surface-card),
-      0 0 0 3.5px var(--kc-primary-icon);
+      0 0 0 3.5px var(--kc-primary-accent);
     z-index: 1;
-  }
-
-  /* Forced Colors Mode strips background fills and box-shadow halos; preserve segment geometry & state. */
-  @media (forced-colors: active) {
-    .jr-macro-seg {
-      border: 1px solid CanvasText;
-    }
-    .jr-macro-seg.is-selected {
-      outline: 2px solid Highlight;
-      outline-offset: 2px;
-    }
   }
 
   /* Feedback Alert & Closing Notes (alert body uses KC_ALERT_STYLES .kc-alert-body) */
@@ -323,11 +312,11 @@ export const JOURNAL_BASE_STYLES = css`
   .jr-run-notes {
     box-sizing: border-box;
     min-width: 0;
-    padding: 8px 12px;
+    padding: 9px 12px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    border-inline-start: 3px solid var(--kc-primary-icon);
-    background: var(--kc-surface-recessed);
+    border: none;
+    border-inline-start: 3px solid var(--kc-primary-accent);
+    background: var(--kc-surface-tonal);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     margin-bottom: 12px;
@@ -371,6 +360,21 @@ export const JOURNAL_BASE_STYLES = css`
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+
+  /* Forced Colors Mode strips background fills and box-shadow halos; preserve segment & note geometry. */
+  @media (forced-colors: active) {
+    .jr-macro-seg {
+      border: 1px solid CanvasText;
+    }
+    .jr-macro-seg.is-selected {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+    .jr-run-notes {
+      border: 1px solid CanvasText;
+      border-inline-start-width: 3px;
+    }
   }
 `;
 
@@ -491,7 +495,8 @@ export const JOURNAL_RESPONSIVE_STYLES = css`
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .jr-spin {
+    .jr-spin,
+    .jr-row-menu {
       animation: none;
     }
     .jr-cat-pill,

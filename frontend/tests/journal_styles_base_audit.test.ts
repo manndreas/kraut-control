@@ -471,7 +471,10 @@ describe("journal/styles_base.ts WCAG 2.1 AA contrast across Light, Core Light, 
       baseCss,
       ".jr-toolbar-actions .kc-icon-btn.is-active,\n  .jr-view-controls .kc-icon-btn.is-active,\n  .jr-meta-edit-btn.is-active",
     );
-    const activeBorderExpr = getLastPropertyValue(activeRule, "border-color");
+    const activeBorderExpr = getLastPropertyValue(activeRule, "box-shadow").replace(
+      /^inset\s+0\s+0\s+0\s+[\d.]+px\s+/,
+      "",
+    );
     const activeBgExpr = getLastPropertyValue(activeRule, "background");
     const activeColorExpr = getLastPropertyValue(activeRule, "color");
     const activeFallbackBgExpr = getPropertyValues(activeRule, "background")[0];

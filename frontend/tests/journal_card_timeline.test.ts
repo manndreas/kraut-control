@@ -26,7 +26,7 @@ import {
   makeTimelineItem,
   openEntryMenu,
 } from "./_journal_test_helpers.ts";
-import { createMockHass, mountCard, settle, stubObjectUrls } from "./dom_helper.ts";
+import { createMockHass, mountCard, settle, stubObjectUrls, waitFor } from "./dom_helper.ts";
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -2340,4 +2340,131 @@ test("JournalCard gates mobile jump-to-run on live RunCard registry and clears h
   hlCard2.setConfig({ growbox: "Other Tent", language: "en" });
   await settle(hlCard2);
   assert.equal(hlRoot2.querySelector(".jr-item.is-highlighted"), null);
+});
+
+test("Lit Journal card renders Material 3 header, inline timestamp+climate context, and responsive mobile pagination", async () => {
+  type RoCb = (entries: ResizeObserverEntry[]) => void;
+  const origRO = globalThis.ResizeObserver;
+  let observerCb: RoCb | null = null;
+  let observedTarget: Element | null = null;
+
+  class MockResizeObserver {
+    constructor(cb: RoCb) {
+      observerCb = cb;
+    }
+    observe(el: Element): void {
+      observedTarget = el;
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+
+  const triggerWidth = (width: number): void => {
+    if (!observerCb || !observedTarget) return;
+    observerCb([
+      {
+        target: observedTarget,
+        contentRect: { width } as DOMRectReadOnly,
+        borderBoxSize: [{ inlineSize: width, blockSize: 400 }] as unknown as ResizeObserverSize[],
+        contentBoxSize: [{ inlineSize: width, blockSize: 400 }] as unknown as ResizeObserverSize[],
+        devicePixelContentBoxSize: [],
+      },
+    ]);
+  };
+
+  globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+  try {
+    const timeline = Array.from({ length: 18 }, (_, i) =>
+      makeTimelineItem({
+        id: `journal-p-${i + 1}`,
+        entry_id: `p-${i + 1}`,
+        timestamp_utc: `2026-06-${String(18 - i).padStart(2, "0")}T10:15:00+00:00`,
+        run_day: 18 - i,
+        phase: "early_veg",
+        phase_label: "Early Veg",
+        tags: ["note"],
+        tag_labels: ["Note"],
+        primary_tag: "note",
+        primary_icon: "mdi:note-text-outline",
+        text: `Entry #${i + 1}`,
+        canopy_temp_c: i === 0 ? 24.5 : null,
+        canopy_rh_pct: i === 0 ? 58 : null,
+        leaf_vpd_kpa: i === 0 ? 1.15 : null,
+        media: [],
+      }),
+    );
+
+    const payload = makeJournalPayload({ timeline });
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: createMockHass({ payload }).hass,
+    });
+    const root = requireShadowRoot(card);
+
+    // Material 3 header uses circular icon badge + <h2> landmark
+    assert.ok(root.querySelector(".kc-icon-badge"));
+    assert.ok(root.querySelector("h2.kc-card-title"));
+
+    // First entry combines timestamp and climate on the same inline context row
+    const firstItem = requireEl<HTMLElement>(root, '[data-entry-id="p-1"]');
+    const ctxRow = requireEl<HTMLElement>(firstItem, ".jr-item-context");
+    assert.ok(ctxRow.querySelector(".jr-item-ts"));
+    assert.ok(ctxRow.querySelector(".jr-item-climate"));
+    assert.ok(ctxRow.textContent?.includes("24.5"));
+    // Entry without climate still shows inline timestamp context without stray climate span
+    const secondItem = requireEl<HTMLElement>(root, '[data-entry-id="p-2"]');
+    const secondCtx = requireEl<HTMLElement>(secondItem, ".jr-item-context");
+    assert.ok(secondCtx.querySelector(".jr-item-ts"));
+    assert.equal(secondCtx.querySelector(".jr-item-climate"), null);
+
+    // Desktop default initial page size is 15
+    assert.equal(root.querySelectorAll(".jr-item").length, 15);
+
+    // Narrow mobile container (<= 520px) coalesces rapid resizes and switches unexpanded initial page size to 8
+    triggerWidth(400);
+    triggerWidth(360);
+    await waitFor(() => root.querySelectorAll(".jr-item").length === 8, card);
+    const loadMoreBtn = requireEl<HTMLButtonElement>(root, '[data-load-more="true"]');
+    assert.ok(loadMoreBtn);
+
+    // Widening back above 520px before manual expansion restores 15-item desktop page size
+    triggerWidth(720);
+    await waitFor(() => root.querySelectorAll(".jr-item").length === 15, card);
+
+    // Narrowing back to 360px and clicking Load more expands by 8 (8 -> 16) and stays expanded on resize
+    triggerWidth(360);
+    await waitFor(() => root.querySelectorAll(".jr-item").length === 8, card);
+    requireEl<HTMLButtonElement>(root, '[data-load-more="true"]').click();
+    await settle(card);
+    assert.equal(root.querySelectorAll(".jr-item").length, 16);
+
+    triggerWidth(720);
+    await waitFor(() => root.querySelectorAll(".jr-item").length === 16, card);
+    triggerWidth(360);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await settle(card);
+    assert.equal(root.querySelectorAll(".jr-item").length, 16);
+
+    // Disconnecting while a resize frame is queued cancels the pending animation frame cleanly
+    triggerWidth(720);
+    card.remove();
+
+    // Completed run uses muted Material 3 icon badge tone
+    const baseDone = makeJournalPayload();
+    const completedRun = baseDone.runs?.find((r) => r.status === "completed") ?? {
+      ...baseDone.selected_run!,
+      status: "completed" as const,
+    };
+    const doneCard = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent", language: "en" },
+      hass: createMockHass({
+        payload: makeJournalPayload({
+          selected_run: completedRun,
+        }),
+      }).hass,
+    });
+    assert.ok(requireShadowRoot(doneCard).querySelector(".kc-icon-badge.is-muted"));
+  } finally {
+    globalThis.ResizeObserver = origRO;
+  }
 });

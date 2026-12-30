@@ -158,8 +158,12 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
     growbox: "Flower Tent",
   });
 
-  // Header chrome and deduplicated phase title + custom_recipe_name badge
-  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase Tip");
+  // Header chrome (Material 3 icon badge + <h2> landmark) and deduplicated phase title + recipe badge
+  assert.equal(
+    queryRequired(root, "h2.kc-card-title").textContent?.trim(),
+    "Field Guide · Phase Tip",
+  );
+  assert.ok(root.querySelector(".kc-icon-badge.is-ok"));
   assert.equal(queryTrimmedText(root, ".kc-badge"), "Flower Tent");
   assert.equal(queryTrimmedText(root, ".pt-phase-title"), "Early Veg");
   const phaseIcon = queryRequired(root, ".pt-phase-icon");
@@ -167,20 +171,22 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   assert.ok(phaseIcon.classList.contains("is-veg"));
   assert.equal(queryTrimmedText(root, ".pt-recipe-badge span"), "Custom Vegi");
 
-  // Targets grid exposes list semantics, metric icons, values, and details
-  const targetsGrid = queryRequired(root, ".pt-targets-grid");
-  assert.equal(targetsGrid.getAttribute("role"), "list");
-  assert.equal(targetsGrid.getAttribute("aria-label"), "Targets");
-  const targetTiles = root.querySelectorAll('.pt-target-tile[role="listitem"]');
-  assert.equal(targetTiles.length, 4);
-  assert.equal(queryRequired(targetTiles[0], "ha-icon").getAttribute("icon"), "mdi:thermometer");
-  assert.equal(queryTrimmedText(targetTiles[0], ".pt-target-val"), "24.5–25.5 °C");
-  assert.equal(queryTrimmedText(targetTiles[0], ".pt-target-detail"), "Night 20–21 °C");
-  assert.equal(queryRequired(targetTiles[1], "ha-icon").getAttribute("icon"), "mdi:water-percent");
-  assert.equal(queryRequired(targetTiles[2], "ha-icon").getAttribute("icon"), "mdi:gauge");
-  assert.equal(targetTiles[2].querySelector(".pt-target-detail"), null);
+  // Compact inline targets summary exposes list semantics, metric icons, values, and details (no redundant KPI grid)
+  assert.equal(root.querySelector(".pt-targets-grid"), null);
+  assert.equal(root.querySelector(".pt-target-tile"), null);
+  const targetsSummary = queryRequired(root, ".pt-targets-summary");
+  assert.equal(targetsSummary.getAttribute("role"), "list");
+  assert.equal(targetsSummary.getAttribute("aria-label"), "Targets");
+  const targetItems = root.querySelectorAll('.pt-target-item[role="listitem"]');
+  assert.equal(targetItems.length, 4);
+  assert.equal(queryRequired(targetItems[0], "ha-icon").getAttribute("icon"), "mdi:thermometer");
+  assert.equal(queryTrimmedText(targetItems[0], ".pt-target-val"), "24.5–25.5 °C");
+  assert.equal(queryTrimmedText(targetItems[0], ".pt-target-detail"), "(Night 20–21 °C)");
+  assert.equal(queryRequired(targetItems[1], "ha-icon").getAttribute("icon"), "mdi:water-percent");
+  assert.equal(queryRequired(targetItems[2], "ha-icon").getAttribute("icon"), "mdi:gauge");
+  assert.equal(targetItems[2].querySelector(".pt-target-detail"), null);
   assert.equal(
-    queryRequired(targetTiles[3], "ha-icon").getAttribute("icon"),
+    queryRequired(targetItems[3], "ha-icon").getAttribute("icon"),
     "mdi:white-balance-sunny",
   );
 
@@ -244,7 +250,7 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
     chapterBtn.querySelector('.pt-chapter-tail ha-icon.kc-drill-icon[icon="mdi:chevron-right"]'),
   );
   assert.ok(root.querySelector(".pt-guide-btn ha-icon.kc-drill-icon.pt-guide-chev"));
-  assert.ok(PHASE_TIP_STYLES.cssText.includes("color: var(--kc-primary-text)"));
+  assert.ok(PHASE_TIP_STYLES.cssText.includes("color: var(--kc-primary-ink)"));
   assert.ok(PHASE_TIP_STYLES.cssText.includes("margin-inline-start: 4px"));
   assert.ok(PHASE_TIP_STYLES.cssText.includes(":host(:dir(rtl)) .pt-guide-chev"));
 
@@ -306,8 +312,8 @@ test("Lit Phase Tip card hydrates via WS, renders structured targets/markdown, a
   const updatedIcon = queryRequired(root, ".pt-phase-icon");
   assert.equal(updatedIcon.getAttribute("icon"), "mdi:flower-outline");
   assert.ok(updatedIcon.classList.contains("is-flower"));
-  assert.ok(root.querySelector(".pt-targets-grid.is-cols-3"));
-  assert.equal(root.querySelectorAll('.pt-target-tile[role="listitem"]').length, 3);
+  assert.ok(root.querySelector(".pt-targets-summary"));
+  assert.equal(root.querySelectorAll('.pt-target-item[role="listitem"]').length, 3);
   assert.equal(root.querySelector(".pt-deviations"), null);
   assert.equal(root.querySelector(".pt-substrates"), null);
   assert.equal(root.querySelector(".pt-advance"), null);
@@ -359,7 +365,7 @@ test("Phase Tip card sizing, hass getter/setter, waiting/skeleton/empty/error st
   const skel = queryRequired(root, '.kc-skeleton[aria-busy="true"]');
   assert.equal(skel.getAttribute("role"), "status");
   assert.equal(skel.getAttribute("aria-label"), "Loading KrautControl phase tip…");
-  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase tip");
+  assert.equal(queryTrimmedText(root, "h2.kc-card-title"), "Field Guide · Phase tip");
 
   // show_header: false hides skeleton header without dropping loading state
   card.setConfig({ show_header: false });
@@ -519,9 +525,9 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale f
 
   assert.equal(wsMsgs[0].language, "de");
   const root = getShadowRoot(card);
-  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Praxis-Guide · Phasen-Tipp");
+  assert.equal(queryTrimmedText(root, "h2.kc-card-title"), "Praxis-Guide · Phasen-Tipp");
   assert.equal(root.querySelector(".kc-badge"), null);
-  assert.equal(root.querySelector(".pt-targets-grid"), null);
+  assert.equal(root.querySelector(".pt-targets-summary"), null);
 
   const phaseBtn = queryRequired<HTMLButtonElement>(root, ".pt-phase-btn");
   assert.equal(phaseBtn.getAttribute("aria-label"), "Späte Blüte – Wachstumsphase wechseln");
@@ -563,7 +569,8 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale f
   const dryingIcon = queryRequired(root, ".pt-phase-icon");
   assert.equal(dryingIcon.getAttribute("icon"), "mdi:weather-windy");
   assert.ok(dryingIcon.classList.contains("is-post"));
-  assert.ok(root.querySelector(".pt-targets-grid.is-cols-2"));
+  assert.ok(root.querySelector(".pt-targets-summary"));
+  assert.equal(root.querySelectorAll('.pt-target-item[role="listitem"]').length, 2);
   assert.equal(root.querySelector(".pt-deviations"), null);
   assert.equal(
     root.querySelector("ul.pt-tips-list"),
@@ -587,7 +594,7 @@ test("Phase Tip card supports show_header toggle, 2-col targets, German locale f
   card.setConfig({ language: "de", show_header: false, growbox: "Tent C" });
   await settle(card);
   assert.equal(root.querySelector(".pt-phase-row"), null);
-  assert.equal(root.querySelector(".pt-targets-grid"), null);
+  assert.equal(root.querySelector(".pt-targets-summary"), null);
   assert.equal(queryTrimmedText(root, ".pt-guide-btn span"), "Kraut-Guide öffnen");
 
   // Fallback phase label when phase_entity_id exists without phase_title, plus recipe-only row
@@ -973,7 +980,7 @@ test("Phase Tip card guards display-only setConfig, supports field_guide_path ov
 
   // Empty heading falls back cleanly, field_guide_path: null hides the guide button, and full payload scales cardSize
   const root = getShadowRoot(card);
-  assert.equal(queryTrimmedText(root, ".kc-card-title span"), "Field Guide · Phase tip");
+  assert.equal(queryTrimmedText(root, "h2.kc-card-title"), "Field Guide · Phase tip");
   assert.equal(root.querySelector(".pt-guide-btn"), null);
   assert.equal(
     queryRequired<HTMLAnchorElement>(root, "a.pt-chapter-link").getAttribute("href"),

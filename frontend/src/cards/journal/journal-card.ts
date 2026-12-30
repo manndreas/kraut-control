@@ -11,6 +11,7 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
+import { CardWidthController } from "../../controllers/card_width.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -44,6 +45,7 @@ import type {
   JournalTimelineItem,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
@@ -52,7 +54,6 @@ import {
   handleRovingTabKeydown,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   renderDismissibleAlert,
   resolveCardLabels,
   resolveCardLang,
@@ -106,6 +107,8 @@ import {
 } from "./timeline.ts";
 
 const TIMELINE_PAGE_SIZE = 15;
+const MOBILE_TIMELINE_PAGE_SIZE = 8;
+const MOBILE_TIMELINE_MAX_WIDTH_PX = 520;
 const PHOTOS_PAGE_SIZE = 16;
 const TAB_ORDER: readonly TimelineFilter[] = ["all", "photos"];
 const _DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -218,8 +221,10 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   private _lastAppliedRunSelector: string | null = null;
   private _actionGen = 0;
   private _liveDarkGuardOverride = false;
+  private _hasExpandedPagination = false;
   private _macroCachePayload: JournalPayload | null = null;
   private _macroCacheModel: MacroTimelineModel | null = null;
+  private readonly _cardWidth: CardWidthController;
   private readonly _lightboxCtrl: JournalLightboxController;
   private readonly _exportCtrl: JournalExportController;
   private readonly _composerCtrl: JournalComposerController;
@@ -249,6 +254,7 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
   declare private _openMenuEntryId: string | null;
   declare private _highlightedEntryKey: string | null;
   private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
+  private _pageSizeFrame: number | null = null;
   private _scrollSeq = 0;
   private _docClickListening = false;
   private _runRegistryListening = false;
@@ -281,6 +287,15 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._expandedBodyIds = new Set();
     this._openMenuEntryId = null;
     this._highlightedEntryKey = null;
+    this._cardWidth = new CardWidthController(this, () => {
+      if (this._pageSizeFrame !== null) return;
+      // Defer pagination resize updates to the next animation frame so shrinking card height
+      // never mutates layout inside ResizeObserver delivery.
+      this._pageSizeFrame = requestAnimationFrame(() => {
+        this._pageSizeFrame = null;
+        this._syncResponsivePageSize();
+      });
+    });
     this._lightboxCtrl = new JournalLightboxController(this, {
       getPayload: () => this._widget.data,
       getLang: () => this._resolvedLang(),
@@ -374,8 +389,23 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
       window.removeEventListener(RUN_CARD_REGISTRY_EVENT, this._onRunCardRegistryChanged);
       this._runRegistryListening = false;
     }
+    this._clearPageSizeFrame();
     this._clearHighlightTimer();
     this._closeEntryMenu(false);
+  }
+
+  private _clearPageSizeFrame(): void {
+    if (this._pageSizeFrame !== null) {
+      cancelAnimationFrame(this._pageSizeFrame);
+      this._pageSizeFrame = null;
+    }
+  }
+
+  private _syncResponsivePageSize(): void {
+    const nextPageSize = this._timelinePageSize();
+    if (!this._hasExpandedPagination && this._visibleTimelineCount !== nextPageSize) {
+      this._visibleTimelineCount = nextPageSize;
+    }
   }
 
   private _clearHighlightTimer(): void {
@@ -457,7 +487,8 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
           const orderedItems = this._getOrderedTimelineItems(allItems);
           const idx = orderedItems.findIndex((item) => item.entry_id === targetItem.entry_id);
           if (idx >= this._visibleTimelineCount) {
-            this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
+            this._hasExpandedPagination = true;
+            this._visibleTimelineCount = idx + this._timelinePageSize();
           }
           const highlightId = _trimStr(targetItem.entry_id);
           if (highlightId) {
@@ -970,8 +1001,16 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     this._setCalendarMonth(this._calendarYear, this._calendarMonth0 + Math.trunc(delta));
   }
 
+  private _timelinePageSize(): number {
+    const width = this._cardWidth.width;
+    return width > 0 && width <= MOBILE_TIMELINE_MAX_WIDTH_PX
+      ? MOBILE_TIMELINE_PAGE_SIZE
+      : TIMELINE_PAGE_SIZE;
+  }
+
   private _resetPagination(): void {
-    this._visibleTimelineCount = TIMELINE_PAGE_SIZE;
+    this._hasExpandedPagination = false;
+    this._visibleTimelineCount = this._timelinePageSize();
     this._visiblePhotosCount = PHOTOS_PAGE_SIZE;
   }
 
@@ -1034,7 +1073,8 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
     const orderedItems = this._getOrderedTimelineItems(allItems);
     const idx = orderedItems.findIndex((item) => _trimStr(item.entry_id) === cleanEntryId);
     if (idx >= this._visibleTimelineCount) {
-      this._visibleTimelineCount = idx + TIMELINE_PAGE_SIZE;
+      this._hasExpandedPagination = true;
+      this._visibleTimelineCount = idx + this._timelinePageSize();
     }
     this._composerCtrl.startEditEntry(targetItem);
   }
@@ -1220,14 +1260,19 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
           ? "warn"
           : "ok";
 
+    const growboxName = _trimStr(payload.growbox);
+
     return html`
       <ha-card @keydown=${this._onCardKeydown}>
         ${
           showHeader
             ? renderCardHeader({
                 icon: "mdi:notebook-edit-outline",
+                badgeTone: run.status === "completed" ? "muted" : "primary",
                 title: L.title,
-                growboxBadge: payload.growbox,
+                trailing: growboxName
+                  ? html`<div class="kc-card-header-badges"><span class="kc-badge">${growboxName}</span></div>`
+                  : nothing,
               })
             : nothing
         }
@@ -1503,9 +1548,11 @@ export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, 
                   total: orderedItems.length,
                   labels: L,
                   onLoadMore: () => {
-                    this._visibleTimelineCount += TIMELINE_PAGE_SIZE;
+                    this._hasExpandedPagination = true;
+                    this._visibleTimelineCount += this._timelinePageSize();
                   },
                   onShowAll: () => {
+                    this._hasExpandedPagination = true;
                     this._visibleTimelineCount = orderedItems.length;
                   },
                 })}

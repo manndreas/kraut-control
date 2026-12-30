@@ -1438,7 +1438,8 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       form.dispatchEvent(new Event("submit", { cancelable: true }));
       expect(composer.saveEntryEdit).toHaveBeenCalledTimes(1);
 
-      // Expanded body + trichome inputs (invalid sum disables Save), POSITIVE_INFINITY visibleCount shows all 30.
+      // Collapsed trichomes with invalid draft still disables Save (preserving draft state without hiding errors);
+      // expanded body toggle stays visible with aria-expanded="true" and collapses cleanly when clicked.
       composer.editingEntry = {
         ...draft,
         showBody: true,
@@ -1456,11 +1457,33 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       expect(
         shadow.querySelector<HTMLButtonElement>('[data-save-entry-edit="e-full"]')?.disabled,
       ).toBe(true);
+      expect(shadow.querySelector('[data-edit-tri="clear"]')).toBeNull();
+      const expandedBodyToggle = shadow.querySelector<HTMLButtonElement>(
+        '[data-edit-toggle-body="e-full"]',
+      )!;
+      expect(expandedBodyToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(expandedBodyToggle.classList.contains("is-active")).toBe(true);
+      expandedBodyToggle.click();
+      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ showBody: false });
 
       const bodyTa = shadow.querySelector<HTMLTextAreaElement>('[data-edit-body="e-full"]')!;
       bodyTa.value = "New body";
       bodyTa.dispatchEvent(new Event("input"));
       expect(composer.updateEditingEntry).toHaveBeenCalledWith({ body: "New body" });
+
+      // Expanding trichomes reveals inputs and lets the toggle collapse them again.
+      composer.editingEntry = {
+        ...composer.editingEntry,
+        showTrichomes: true,
+      };
+      mounted.rerender(renderTimelineItem(item, ctx));
+      const expandedTriToggle = shadow.querySelector<HTMLButtonElement>(
+        '[data-edit-toggle-trichomes="e-full"]',
+      )!;
+      expect(expandedTriToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(expandedTriToggle.classList.contains("is-active")).toBe(true);
+      expandedTriToggle.click();
+      expect(composer.updateEditingEntry).toHaveBeenCalledWith({ showTrichomes: false });
 
       const clearIn = shadow.querySelector<HTMLInputElement>('[data-edit-tri="clear"]')!;
       clearIn.value = "20";

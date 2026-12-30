@@ -540,29 +540,27 @@ describe("Malformed runtime payloads, partial items, and navigation handoffs", (
     const root = card.shadowRoot!;
 
     // Non-string heading falls back; non-string growbox omits badge cleanly.
-    expect(root.querySelector(".kc-card-title span")?.textContent?.trim()).toBe(
+    expect(root.querySelector("h2.kc-card-title")?.textContent?.trim()).toBe(
       "Field Guide · Phase tip",
     );
     expect(root.querySelector(".kc-badge")).toBeNull();
 
-    // Targets: 4 valid items -> default 4-col grid, blank targets_label omits aria-label,
+    // Targets: 4 valid items -> compact inline summary, blank targets_label omits aria-label,
     // inherited or unknown keys get no bogus is-* class and fall back to mdi:target.
-    const grid = root.querySelector(".pt-targets-grid")!;
-    expect(grid.className).toBe("pt-targets-grid");
-    expect(grid.hasAttribute("aria-label")).toBe(false);
-    const tiles = Array.from(root.querySelectorAll(".pt-target-tile"));
-    expect(tiles).toHaveLength(4);
-    expect(tiles[0].className).toBe("kc-kpi-tile pt-target-tile");
-    expect(tiles[0].querySelector(".pt-target-head ha-icon")?.getAttribute("icon")).toBe(
-      "mdi:target",
-    );
-    expect(tiles[1].className).toBe("kc-kpi-tile pt-target-tile");
-    expect(tiles[1].querySelector(".pt-target-detail")).toBeNull();
-    expect(tiles[2].classList.contains("is-vpd")).toBe(true);
-    expect(tiles[2].querySelector(".pt-target-head span")).toBeNull();
-    expect(tiles[2].querySelector(".pt-target-detail")?.textContent?.trim()).toBe("Leaf");
-    expect(tiles[3].classList.contains("is-dli")).toBe(true);
-    expect(tiles[3].querySelector(".pt-target-val")).toBeNull();
+    const summary = root.querySelector(".pt-targets-summary")!;
+    expect(summary.className).toBe("pt-targets-summary");
+    expect(summary.hasAttribute("aria-label")).toBe(false);
+    const items = Array.from(root.querySelectorAll(".pt-target-item"));
+    expect(items).toHaveLength(4);
+    expect(items[0].className).toBe("pt-target-item");
+    expect(items[0].querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:target");
+    expect(items[1].className).toBe("pt-target-item");
+    expect(items[1].querySelector(".pt-target-detail")).toBeNull();
+    expect(items[2].classList.contains("is-vpd")).toBe(true);
+    expect(items[2].querySelector(".pt-target-lbl")).toBeNull();
+    expect(items[2].querySelector(".pt-target-detail")?.textContent?.trim()).toBe("(Leaf)");
+    expect(items[3].classList.contains("is-dli")).toBe(true);
+    expect(items[3].querySelector(".pt-target-val")).toBeNull();
 
     // Deviations: blank deviates_label omits header and aria-label; partial rows have zero dangling dots.
     const devBox = root.querySelector(".pt-deviations")!;
@@ -619,8 +617,9 @@ describe("Malformed runtime payloads, partial items, and navigation handoffs", (
     });
 
     const root = card.shadowRoot!;
-    // Single target renders plain `.pt-targets-grid` with no trailing whitespace.
-    expect(root.querySelector(".pt-targets-grid")?.className).toBe("pt-targets-grid");
+    // Single target renders plain `.pt-targets-summary` with no trailing whitespace.
+    expect(root.querySelector(".pt-targets-summary")?.className).toBe("pt-targets-summary");
+    expect(root.querySelectorAll(".pt-target-item")).toHaveLength(1);
     // German VWC normalizes duplicate % to DIN 5008 NBSP %.
     expect(root.querySelector(".pt-sub-vwc")?.textContent?.trim()).toBe("VWC 50–68\u00a0%");
 
@@ -838,7 +837,7 @@ describe("Lit lifecycle, loading chrome, and Retry focus restoration", () => {
     const skel = card.shadowRoot!.querySelector('.kc-skeleton[role="status"][aria-busy="true"]');
     expect(skel).not.toBeNull();
     expect(skel!.querySelector('.kc-skel-row[aria-hidden="true"]')).not.toBeNull();
-    expect(skel!.querySelector('.pt-skel-grid[aria-hidden="true"]')).not.toBeNull();
+    expect(skel!.querySelector('.pt-skel-summary[aria-hidden="true"]')).not.toBeNull();
 
     pushRef.cb?.(makePhaseTipPayload({ phase_title: "Seedling" }));
     await settle(card);

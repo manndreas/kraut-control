@@ -1216,6 +1216,132 @@ describe("kraut-control-run-card browser layout & workflows", () => {
       cleanup();
     }
   });
+
+  it("renders compact run count badges, actual completed phase days, and symmetrically centered energy headings at 360px", async () => {
+    const payload = makeRunPayload({
+      entry_id: "e_m3_run",
+      growbox: "Material Tent",
+      run_id: "run-m3",
+      run_name: "Northern Lights #5",
+      phase: "early_flower",
+      phase_label: "Early Flower",
+      phase_day: 9,
+      run_day: 34,
+      journal_entry_count: 14,
+      journal_photo_count: 6,
+      energy: makeRunEnergy({
+        live_power_w: null,
+        live_power_unavailable: false,
+      }),
+      phase_plan: {
+        total_planned_days: 86,
+        is_custom: false,
+        active_phase_due: false,
+        active_planned_days: 28,
+        items: [
+          {
+            phase: "seedling",
+            label: "Seedling",
+            planned_days: 14,
+            actual_days: 11,
+            is_actual: true,
+            status: "completed",
+            is_custom: false,
+            due: false,
+          },
+          {
+            phase: "early_veg",
+            label: "Early Veg",
+            planned_days: 14,
+            actual_days: null,
+            is_actual: false,
+            status: "completed",
+            is_custom: false,
+            due: false,
+          },
+          {
+            phase: "early_flower",
+            label: "Early Flower",
+            planned_days: 28,
+            actual_days: 9,
+            status: "active",
+            is_custom: false,
+            due: false,
+          },
+        ],
+      },
+    });
+
+    // 1) Compact run card renders prominent grow name and tonal entry/photo count badges
+    const compactCard = new KrautControlRunCard();
+    compactCard.setConfig({ growbox: "Material Tent", compact: true, language: "en" });
+    const mountedCompact = mountInWrapper(360, compactCard);
+    try {
+      compactCard.hass = createMockHass({ payload }).hass;
+      await waitForShadow(compactCard, '[data-compact-journal-counts="true"]');
+      await nextFrame(compactCard);
+      const compactRoot = requireShadowRoot(compactCard);
+      const compactHaCard = requireEl<HTMLElement>(compactRoot, "ha-card");
+      const nameEl = requireEl<HTMLElement>(compactRoot, ".run-name");
+      expect(Number.parseFloat(getComputedStyle(nameEl).fontSize)).toBeGreaterThanOrEqual(15.5);
+      expect(compactRoot.querySelectorAll(".run-compact-count-badge")).toHaveLength(2);
+      expect(compactRoot.querySelector('[data-teaser-actual="true"]')?.textContent).toContain(
+        "11 d",
+      );
+      assertZeroOverflow(compactHaCard);
+    } finally {
+      mountedCompact.cleanup();
+    }
+
+    // 2) Full run card centers Energy teaser/section headings symmetrically and shows confirmed actual days
+    const fullCard = new KrautControlRunCard();
+    fullCard.setConfig({ growbox: "Material Tent", show_header: true, language: "en" });
+    const mountedFull = mountInWrapper(360, fullCard);
+    try {
+      fullCard.hass = createMockHass({ payload }).hass;
+      const energyTeaser = await waitForShadow<HTMLButtonElement>(
+        fullCard,
+        '[data-overview-teaser="energy"]',
+      );
+      await nextFrame(fullCard);
+      const fullRoot = requireShadowRoot(fullCard);
+      const fullHaCard = requireEl<HTMLElement>(fullRoot, "ha-card");
+      expect(fullRoot.querySelector("h2.kc-card-title")).not.toBeNull();
+      expect(fullRoot.querySelector(".kc-icon-badge")).not.toBeNull();
+
+      const teaserStyle = getComputedStyle(energyTeaser);
+      expect(teaserStyle.paddingTop).toBe(teaserStyle.paddingBottom);
+      assertZeroOverflow(fullHaCard);
+
+      // Plan tab confirms actual duration with checkmark and omits checkmark on unconfirmed default
+      requireEl<HTMLButtonElement>(fullRoot, '[data-run-tab="plan"]').click();
+      await waitForShadow(fullCard, '[data-phase-plan-block="true"]');
+      await nextFrame(fullCard);
+      const actualRow = requireEl<HTMLElement>(fullRoot, '[data-plan-phase="seedling"]');
+      expect(actualRow.getAttribute("data-plan-actual")).toBe("true");
+      expect(actualRow.querySelector(".run-plan-step-days")?.textContent?.trim()).toBe("11 d");
+      expect(actualRow.querySelector(".run-plan-done-icon")).not.toBeNull();
+
+      const unconfirmedRow = requireEl<HTMLElement>(fullRoot, '[data-plan-phase="early_veg"]');
+      expect(unconfirmedRow.hasAttribute("data-plan-actual")).toBe(false);
+      expect(unconfirmedRow.querySelector(".run-plan-done-icon")).toBeNull();
+
+      // Energy tab heading stays vertically centered even without a live-power pill
+      requireEl<HTMLButtonElement>(fullRoot, '[data-run-tab="energy"]').click();
+      const energyBlock = await waitForShadow<HTMLElement>(fullCard, '[data-energy-block="true"]');
+      await nextFrame(fullCard);
+      const secHead = requireEl<HTMLElement>(energyBlock, ".run-sec-head");
+      const secTitle = requireEl<HTMLElement>(secHead, ".run-sec-title");
+      const headRect = secHead.getBoundingClientRect();
+      const titleRect = secTitle.getBoundingClientRect();
+      expect(
+        Math.abs((titleRect.top + titleRect.bottom) / 2 - (headRect.top + headRect.bottom) / 2),
+      ).toBeLessThanOrEqual(2);
+      assertZeroOverflow(fullHaCard);
+    } finally {
+      mountedFull.cleanup();
+    }
+  });
 });
 
 describe("kraut-control-settings-card browser layout & keyboard accessibility", () => {

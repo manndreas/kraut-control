@@ -22,7 +22,6 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
-  KC_KPI_TILE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import type {
@@ -32,6 +31,7 @@ import type {
   PhaseTipTarget,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   dispatchMoreInfo,
@@ -39,7 +39,6 @@ import {
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   resolveCardLabels,
   resolveCardLang,
   resolveFieldGuidePath,
@@ -299,7 +298,6 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
     KC_CHIP_STYLES,
-    KC_KPI_TILE_STYLES,
     PHASE_TIP_STYLES,
   ];
 
@@ -431,7 +429,7 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
       units += 0.8 + Math.min(3, deviations.length) * 0.35;
     }
     const targets = _normalizeTargets(data.targets);
-    if (targets.length > 0) units += targets.length > 2 ? 1.8 : 1;
+    if (targets.length > 0) units += 0.6;
     const { guidance, advanceTip } = splitAdvanceTip(data.tips);
     if (guidance.length > 0) units += Math.min(2.5, guidance.length * 0.65);
     if (advanceTip) units += 0.9;
@@ -632,28 +630,27 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     if (targets.length === 0) {
       return nothing;
     }
-    const colClass = targets.length === 2 ? "is-cols-2" : targets.length === 3 ? "is-cols-3" : "";
     return html`
       <div
-        class=${colClass ? `pt-targets-grid ${colClass}` : "pt-targets-grid"}
+        class="pt-targets-summary"
         role="list"
         aria-label=${targetsLabel || nothing}
       >
-        ${targets.map(
-          (item) => html`
-            <div
-              class=${item.key ? `kc-kpi-tile pt-target-tile is-${item.key}` : "kc-kpi-tile pt-target-tile"}
+        ${targets.map((item) => {
+          const tooltipText = [item.label, item.value, item.detail].filter(Boolean).join(" · ");
+          return html`
+            <span
+              class=${item.key ? `pt-target-item is-${item.key}` : "pt-target-item"}
               role="listitem"
+              title=${tooltipText || nothing}
             >
-              <div class="pt-target-head">
-                <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
-                ${item.label ? html`<span>${item.label}</span>` : nothing}
-              </div>
-              ${item.value ? html`<div class="kc-kpi-val pt-target-val">${item.value}</div>` : nothing}
-              ${item.detail ? html`<div class="pt-target-detail">${item.detail}</div>` : nothing}
-            </div>
-          `,
-        )}
+              <ha-icon icon=${getTargetMetricIcon(item.key)} aria-hidden="true"></ha-icon>
+              ${item.label ? html`<span class="pt-target-lbl">${item.label}</span>` : nothing}
+              ${item.value ? html`<span class="pt-target-val kc-tabular">${item.value}</span>` : nothing}
+              ${item.detail ? html`<span class="pt-target-detail kc-tabular">(${item.detail})</span>` : nothing}
+            </span>
+          `;
+        })}
       </div>
     `;
   }
@@ -835,12 +832,7 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
                 <div class="kc-skel-box" style="width: 44%"></div>
                 <div class="kc-skel-box" style="width: 22%"></div>
               </div>
-              <div class="pt-skel-grid" aria-hidden="true">
-                <div class="kc-skel-box pt-skel-tile"></div>
-                <div class="kc-skel-box pt-skel-tile"></div>
-                <div class="kc-skel-box pt-skel-tile"></div>
-                <div class="kc-skel-box pt-skel-tile"></div>
-              </div>
+              <div class="kc-skel-box pt-skel-summary" aria-hidden="true"></div>
               <div class="kc-skel-box" style="width: 94%" aria-hidden="true"></div>
               <div class="kc-skel-box" style="width: 82%" aria-hidden="true"></div>
               <div class="kc-skel-box" style="width: 68%" aria-hidden="true"></div>
@@ -882,6 +874,9 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
     const footer = this._resolveFooterMeta(d);
     const displayPhaseTitle = phaseTitle || (phaseEid ? labels.change_phase : "");
     const headingText = _optTrimmedString(d.heading) || labels.heading_fallback;
+    const growboxName = _optTrimmedString(d.growbox);
+    const badgeTone: IconBadgeTone =
+      phaseMeta.tone === "flower" ? "warn" : phaseMeta.tone === "post" ? "info" : "ok";
 
     return html`
       <ha-card>
@@ -889,8 +884,11 @@ export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig
           showHeader
             ? renderCardHeader({
                 icon: "mdi:book-open-page-variant-outline",
+                badgeTone,
                 title: headingText,
-                growboxBadge: _optTrimmedString(d.growbox) || undefined,
+                trailing: growboxName
+                  ? html`<div class="kc-card-header-badges"><span class="kc-badge">${growboxName}</span></div>`
+                  : nothing,
               })
             : nothing
         }

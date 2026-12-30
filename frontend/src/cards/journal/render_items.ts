@@ -331,19 +331,19 @@ function _renderInlineEditForm(
   };
   const safeEditMedia = _buildSafeEditMediaProps(ctx);
 
-  const showTrichomes = Boolean(draft.showTrichomes || draft.hadTrichomeReading);
+  const showTrichomes = Boolean(draft.showTrichomes);
   const editTri = parseOptionalTrichomeDraft(
     draft.trichomeClear,
     draft.trichomeCloudy,
     draft.trichomeAmber,
   );
-  const editTriInvalid = showTrichomes && editTri.provided && !editTri.valid;
+  const editTriInvalid = editTri.provided && !editTri.valid;
   const nonBlankSnapshotCount = snapshotPaths.filter((fp) => fp.trim().length > 0).length;
   const hasContent = entryDraftHasContent({
     text: textValue,
     body: bodyValue,
     snapshotCount: nonBlankSnapshotCount,
-    trichomesProvided: showTrichomes && editTri.provided,
+    trichomesProvided: editTri.provided,
     tags: draftTags,
   });
   const domId = _toDomIdSuffix(entryId);
@@ -460,36 +460,27 @@ function _renderInlineEditForm(
 
       <div class="jr-composer-foot">
         <div class="jr-photo-opts">
-          ${
-            !draft.showBody
-              ? html`
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  data-edit-toggle-body=${entryId}
-                  @click=${() => composer.updateEditingEntry({ showBody: true })}
-                >
-                  <ha-icon icon="mdi:text-long" aria-hidden="true"></ha-icon>
-                  <span>${L.body_toggle_add}</span>
-                </button>
-              `
-              : nothing
-          }
-          ${
-            !showTrichomes
-              ? html`
-                <button
-                  type="button"
-                  class="kc-btn-secondary"
-                  data-edit-toggle-trichomes=${entryId}
-                  @click=${() => composer.updateEditingEntry({ showTrichomes: true })}
-                >
-                  <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
-                  <span>${L.trichome_toggle_add}</span>
-                </button>
-              `
-              : nothing
-          }
+          <button
+            type="button"
+            class=${_joinClasses("kc-btn-secondary", draft.showBody && "is-active")}
+            data-edit-toggle-body=${entryId}
+            aria-expanded=${draft.showBody ? "true" : "false"}
+            aria-controls=${draft.showBody ? `jr-edit-body-${domId}` : nothing}
+            @click=${() => composer.updateEditingEntry({ showBody: !draft.showBody })}
+          >
+            <ha-icon icon="mdi:text-long" aria-hidden="true"></ha-icon>
+            <span>${L.body_toggle_add}</span>
+          </button>
+          <button
+            type="button"
+            class=${_joinClasses("kc-btn-secondary", showTrichomes && "is-active")}
+            data-edit-toggle-trichomes=${entryId}
+            aria-expanded=${showTrichomes ? "true" : "false"}
+            @click=${() => composer.updateEditingEntry({ showTrichomes: !showTrichomes })}
+          >
+            <ha-icon icon="mdi:magnify" aria-hidden="true"></ha-icon>
+            <span>${L.trichome_toggle_add}</span>
+          </button>
           ${
             snapshots.length > 0
               ? html`
@@ -1052,7 +1043,7 @@ export function renderTimelineItem(
   ]
     .filter(Boolean)
     .join(", ");
-  const whenParts = [tagEntries.length > 0 ? dayLabel : "", ts].filter(Boolean).join(" · ");
+  const headDay = tagEntries.length > 0 ? dayLabel : "";
   const hasText = _trimStr(item.text).length > 0;
   const confirmDelText =
     mediaList.length > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;
@@ -1127,7 +1118,7 @@ export function renderTimelineItem(
                 : nothing
             }
           </div>
-          ${whenParts ? html`<span class="jr-item-when kc-tabular">${whenParts}</span>` : nothing}
+          ${headDay ? html`<span class="jr-item-when kc-tabular">${headDay}</span>` : nothing}
         </div>
 
         ${
@@ -1141,7 +1132,17 @@ export function renderTimelineItem(
             `
         }
 
-        ${climate ? html`<div class="jr-item-climate kc-tabular">${climate}</div>` : nothing}
+        ${
+          ts || climate
+            ? html`
+              <div class="jr-item-context kc-tabular">
+                ${ts ? html`<span class="jr-item-ts">${ts}</span>` : nothing}
+                ${ts && climate ? html`<span class="jr-meta-sep" aria-hidden="true">·</span>` : nothing}
+                ${climate ? html`<span class="jr-item-climate">${climate}</span>` : nothing}
+              </div>
+            `
+            : nothing
+        }
 
         ${isConfirmingDel ? _renderDeleteConfirmBar(ctx, entryId, confirmDelText, actionBusy) : nothing}
       </div>

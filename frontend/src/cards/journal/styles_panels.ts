@@ -13,8 +13,8 @@ export const JOURNAL_PANELS_STYLES = css`
     max-width: 100%;
     padding: 12px 14px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     margin-bottom: 12px;
     display: flex;
     flex-direction: column;
@@ -52,14 +52,14 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .jr-panel-title ha-icon {
     --mdc-icon-size: 18px;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .jr-panel-sub {
     min-width: 0;
     font-size: var(--kc-font-xs);
     font-weight: 500;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -70,7 +70,7 @@ export const JOURNAL_PANELS_STYLES = css`
     height: 32px;
     border: none;
     background: transparent;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-form-grid {
@@ -93,7 +93,7 @@ export const JOURNAL_PANELS_STYLES = css`
     margin-top: 4px;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-backdate-box {
@@ -121,12 +121,11 @@ export const JOURNAL_PANELS_STYLES = css`
     gap: 4px;
     min-height: 28px;
     margin: 0;
-    /* +1px top / -1px bottom optical offset counters Roboto's cap-to-baseline bias. */
-    padding: 5px 8px 3px;
+    padding: 4px 8px;
     border: none;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
     font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -134,7 +133,10 @@ export const JOURNAL_PANELS_STYLES = css`
     text-align: start;
     cursor: pointer;
     --mdc-icon-size: 14px;
-    transition: background-color 0.14s ease, color 0.14s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .jr-link-btn ha-icon {
@@ -144,19 +146,23 @@ export const JOURNAL_PANELS_STYLES = css`
     width: var(--mdc-icon-size, 14px);
     height: var(--mdc-icon-size, 14px);
     line-height: 1;
-    transform: translateY(-1px);
     flex-shrink: 0;
   }
 
   .jr-link-btn:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
-    /* Deepen slightly on hover so text stays >= 4.5:1 over --kc-hover-bg on recessed/highlighted Light rows. */
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, var(--primary-text-color, #212121));
+    background: var(--kc-state-hover);
+    color: var(--kc-primary-ink);
   }
 
   .jr-link-btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+
+  @supports (text-box: trim-both cap alphabetic) {
+    .jr-link-btn > span:where(:not(.kc-sr-only)) {
+      text-box: trim-both cap alphabetic;
+    }
   }
 
   /* Trichome maturity check inputs & readout */
@@ -167,9 +173,9 @@ export const JOURNAL_PANELS_STYLES = css`
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 9px 10px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
+    border: none;
     background: var(--kc-surface-card);
   }
 
@@ -196,7 +202,7 @@ export const JOURNAL_PANELS_STYLES = css`
     min-height: 1.35em;
     font-size: var(--kc-font-xs);
     line-height: 1.35;
-    color: color-mix(in srgb, var(--error-color, #e53935) 74%, var(--primary-text-color, #212121));
+    color: var(--kc-error-accent);
     font-weight: 500;
   }
 
@@ -221,14 +227,13 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-trichome-summary {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   /* AI Grow Check journal entries */
   .jr-ai-badge {
     gap: 3px;
-    border-color: color-mix(in srgb, #7e57c2 40%, var(--kc-divider));
-    background: color-mix(in srgb, #7e57c2 12%, var(--kc-surface-card));
+    background: color-mix(in srgb, #7e57c2 14%, var(--kc-surface-card));
     --mdc-icon-size: 12px;
   }
 
@@ -256,15 +261,15 @@ export const JOURNAL_PANELS_STYLES = css`
     box-sizing: border-box;
     padding: 10px 12px;
     border-radius: var(--kc-radius-m);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
     --kc-md-quote-accent: color-mix(in srgb, #7e57c2 78%, var(--primary-text-color, #212121));
   }
 
   .jr-ai-provenance {
     margin-top: 6px;
     font-size: var(--kc-font-xs);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     min-width: 0;
     max-width: 100%;
   }
@@ -291,15 +296,15 @@ export const JOURNAL_PANELS_STYLES = css`
     gap: 2px 10px;
     max-width: 100%;
     margin: 4px 0 0;
-    padding: 6px 8px;
+    padding: 7px 10px;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: none;
+    background: var(--kc-surface-tonal);
   }
 
   .jr-ai-prov-list dt {
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-ai-prov-list dd {
@@ -328,7 +333,7 @@ export const JOURNAL_PANELS_STYLES = css`
     max-width: 100%;
     min-width: 0;
     background: var(--kc-surface-card);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 600;
     --mdc-icon-size: 15px;
   }
@@ -344,21 +349,23 @@ export const JOURNAL_PANELS_STYLES = css`
   .kc-chip.jr-cat-pill:hover:where(:not(:disabled):not(.is-selected)) {
     color: var(--primary-text-color);
     background: var(--kc-surface-card);
-    border-color: color-mix(
-      in srgb,
-      var(--cat-color, var(--primary-color, #03a9f4)) 68%,
-      var(--primary-text-color, #212121)
-    );
+    box-shadow: inset 0 0 0 1px
+      color-mix(
+        in srgb,
+        var(--cat-color, var(--primary-color, #03a9f4)) 68%,
+        var(--primary-text-color, #212121)
+      );
   }
 
   /* Beat KC_CHIP_STYLES .kc-chip.is-filter[aria-pressed="true"] (0,3,0) so each tag keeps its semantic --cat-color. */
   .kc-chip.is-filter.jr-cat-pill.is-selected {
     color: var(--primary-text-color);
-    border-color: color-mix(
-      in srgb,
-      var(--cat-color, var(--primary-color, #03a9f4)) 68%,
-      var(--primary-text-color, #212121)
-    );
+    box-shadow: inset 0 0 0 1.5px
+      color-mix(
+        in srgb,
+        var(--cat-color, var(--primary-color, #03a9f4)) 68%,
+        var(--primary-text-color, #212121)
+      );
     background: color-mix(
       in srgb,
       var(--cat-color, var(--primary-color, #03a9f4)) 15%,
@@ -373,18 +380,23 @@ export const JOURNAL_PANELS_STYLES = css`
 
   .kc-chip.jr-more-tags-btn {
     min-height: 31px;
-    border-style: dashed;
+    border: 1px dashed var(--kc-control-border);
     background: transparent;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     font-weight: 600;
     --mdc-icon-size: 14px;
-    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+    transition:
+      border-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .kc-chip.jr-more-tags-btn:hover:where(:not(:disabled)) {
     color: var(--primary-text-color);
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
+    border-color: var(--kc-primary-accent);
+    background: var(--kc-state-hover);
   }
 
   .jr-custom-tag-row {
@@ -424,13 +436,13 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-photo-opts .kc-btn-secondary.is-active {
-    border-color: var(--kc-primary-icon);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
     color: var(--primary-text-color);
   }
 
   .jr-photo-opts .kc-btn-secondary.is-active ha-icon {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .jr-form-btns {
@@ -454,10 +466,10 @@ export const JOURNAL_PANELS_STYLES = css`
     line-height: 1.35;
     color: var(--primary-text-color);
     overflow-wrap: anywhere;
-    padding: 5px 10px;
+    padding: 6px 10px;
     border-radius: var(--kc-radius-s);
-    background: color-mix(in srgb, var(--warning-color, #ff9800) 11%, transparent);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #ff9800) 38%, transparent);
+    border: none;
+    background: var(--kc-tint-warn);
     border-inline-start: 3px solid var(--kc-warn-accent);
   }
 
@@ -490,7 +502,7 @@ export const JOURNAL_PANELS_STYLES = css`
     width: 16px;
     height: 16px;
     margin: 0;
-    accent-color: var(--kc-primary-icon);
+    accent-color: var(--kc-primary-accent);
     cursor: pointer;
     flex-shrink: 0;
   }
@@ -520,7 +532,7 @@ export const JOURNAL_PANELS_STYLES = css`
   .jr-export-scope-label {
     font-size: var(--kc-font-xs);
     font-weight: 600;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .jr-export-actions {
@@ -552,7 +564,6 @@ export const JOURNAL_PANELS_STYLES = css`
     --kc-tip-size: 16px;
     --kc-tip-font-size: 10px;
     --kc-tip-gap: 0px;
-    --kc-tip-offset-y: 0px;
   }
 
   /* Journal-specific Lightbox extras (extends KC_MEDIA_LIGHTBOX_STYLES) */
@@ -579,8 +590,7 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .jr-lightbox-confirm .kc-confirm-bar.is-warn.jr-confirm-bar {
-    border-color: color-mix(in srgb, var(--warning-color, #f59e0b) 45%, transparent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 12%, transparent);
+    background: var(--kc-tint-warn);
   }
 
   .jr-lb-icon-btn {
@@ -589,9 +599,9 @@ export const JOURNAL_PANELS_STYLES = css`
   }
 
   .kc-icon-btn.jr-lb-icon-btn.is-active {
-    border-color: var(--kc-primary-icon);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
-    color: var(--kc-primary-icon);
+    background: var(--kc-active-fill);
+    box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent);
+    color: var(--kc-primary-accent);
   }
 
   .jr-lb-note-btn {
@@ -607,7 +617,7 @@ export const JOURNAL_PANELS_STYLES = css`
     min-width: 0;
     padding: 8px 14px;
     border-top: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    background: var(--kc-surface-tonal);
   }
 
   .jr-lb-caption-input {
@@ -634,6 +644,30 @@ export const JOURNAL_PANELS_STYLES = css`
     }
     .jr-lightbox-caption-bar button {
       width: 100%;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .jr-panel,
+    .jr-trichome-box,
+    .jr-ai-body-md,
+    .jr-ai-prov-list {
+      border: 1px solid CanvasText;
+    }
+
+    .jr-guard-note {
+      border: 1px solid CanvasText;
+      border-inline-start-width: 3px;
+    }
+
+    .kc-chip.is-filter.jr-cat-pill.is-selected {
+      background: Highlight;
+      color: HighlightText;
+      border: 1px solid Highlight;
+    }
+
+    .kc-chip.is-filter.jr-cat-pill.is-selected ha-icon {
+      color: HighlightText;
     }
   }
 

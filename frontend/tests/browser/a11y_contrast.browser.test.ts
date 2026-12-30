@@ -1161,7 +1161,7 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
           ],
         }),
       }).hass;
-      await waitForShadow(pt, ".pt-target-tile");
+      await waitForShadow(pt, ".pt-target-item");
       const ptRoot = requireShadow(pt, `${mode} phase_tip`);
       assertTextContrast(ptRoot.querySelector(".kc-card-title"), cardBg, `${mode} phase_tip title`);
       assertTextContrast(
@@ -1170,7 +1170,7 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
         `${mode} phase_tip phase btn`,
       );
       assertTextContrast(
-        ptRoot.querySelector(".pt-target-tile .kc-kpi-val"),
+        ptRoot.querySelector(".pt-target-item .pt-target-val"),
         cardBg,
         `${mode} phase_tip target val`,
       );

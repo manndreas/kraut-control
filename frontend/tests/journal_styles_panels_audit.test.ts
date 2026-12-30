@@ -469,19 +469,22 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
       getRuleBody(cssText, ".kc-chip.jr-cat-pill ha-icon"),
       "color",
     );
-    const pillHoverBorder = getPropertyValue(
-      getRuleBody(cssText, ".kc-chip.jr-cat-pill:hover:where(:not(:disabled):not(.is-selected))"),
-      "border-color",
+    const stripInsetShadow = (val: string) => val.replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
+    const pillHoverBorder = stripInsetShadow(
+      getPropertyValue(
+        getRuleBody(cssText, ".kc-chip.jr-cat-pill:hover:where(:not(:disabled):not(.is-selected))"),
+        "box-shadow",
+      ),
     );
     const pillSelBody = getRuleBody(cssText, ".kc-chip.is-filter.jr-cat-pill.is-selected");
-    const pillSelBorder = getPropertyValue(pillSelBody, "border-color");
+    const pillSelBorder = stripInsetShadow(getPropertyValue(pillSelBody, "box-shadow"));
     const pillSelBg = getPropertyValue(pillSelBody, "background");
     const moreHoverBorder = getPropertyValue(
       getRuleBody(cssText, ".kc-chip.jr-more-tags-btn:hover:where(:not(:disabled))"),
       "border-color",
     );
     const optActiveBody = getRuleBody(cssText, ".jr-photo-opts .kc-btn-secondary.is-active");
-    const optActiveBorder = getPropertyValue(optActiveBody, "border-color");
+    const optActiveBorder = stripInsetShadow(getPropertyValue(optActiveBody, "box-shadow"));
     const optActiveBg = getPropertyValue(optActiveBody, "background");
     const guardBody = getRuleBody(cssText, ".jr-guard-note");
     const guardBg = getPropertyValue(guardBody, "background");
@@ -495,7 +498,7 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
       "accent-color",
     );
     const lbActiveBody = getRuleBody(cssText, ".kc-icon-btn.jr-lb-icon-btn.is-active");
-    const lbActiveBorder = getPropertyValue(lbActiveBody, "border-color");
+    const lbActiveBorder = stripInsetShadow(getPropertyValue(lbActiveBody, "box-shadow"));
     const lbActiveBg = getPropertyValue(lbActiveBody, "background");
     const lbActiveColor = getPropertyValue(lbActiveBody, "color");
     const lbConfirmWarnBg = getPropertyValue(
@@ -617,17 +620,18 @@ describe("journal/styles_panels.ts WCAG 2.1 AA contrast across Light, HA Core Li
 describe("journal/styles_panels.ts cascade, typography, optical padding, touch target, and 360px layout guards", () => {
   const cssText = JOURNAL_PANELS_STYLES.cssText;
 
-  it("sets font: inherit, optical padding, icon alignment, and disabled states on .jr-link-btn without duplicating padding on .jr-ai-body-toggle", () => {
+  it("sets font: inherit, symmetric padding, text-box trim, and icon alignment on .jr-link-btn without duplicating padding on .jr-ai-body-toggle", () => {
     const linkBtn = getRuleBody(cssText, ".jr-link-btn");
     expect(linkBtn).toContain("font: inherit");
     expect(linkBtn).toContain("margin: 0");
-    expect(linkBtn).toContain("padding: 5px 8px 3px");
+    expect(linkBtn).toContain("padding: 4px 8px");
     expect(linkBtn).toContain("min-height: 28px");
     expect(linkBtn).toContain("text-align: start");
 
     const linkIcon = getRuleBody(cssText, ".jr-link-btn ha-icon");
     expect(linkIcon).toContain("display: inline-flex");
-    expect(linkIcon).toContain("transform: translateY(-1px)");
+    expect(linkIcon).not.toContain("translateY");
+    expect(cssText).toContain("text-box: trim-both cap alphabetic");
 
     const bodyToggle = getRuleBody(cssText, ".jr-ai-body-toggle");
     expect(bodyToggle).toContain("margin-inline-start: -8px");

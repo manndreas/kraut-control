@@ -356,7 +356,7 @@ describe("cards/run/render_phase_plan numeric safety, totals, segments, and prot
     const bar = block.querySelector<HTMLElement>(".run-plan-bar")!;
     expect(bar.getAttribute("role")).toBe("img");
     expect(bar.getAttribute("aria-label")).toBe(
-      "Phase plan timeline (95 days total): Seedling 15 d, Early Veg 16/15 d, Drying 7 d",
+      "Phase plan timeline (95 days total): Seedling 14 d, Early Veg 16/15 d, Drying 7 d",
     );
 
     const segs = Array.from(bar.querySelectorAll<HTMLElement>(".run-plan-bar-seg"));
@@ -365,8 +365,8 @@ describe("cards/run/render_phase_plan numeric safety, totals, segments, and prot
       expect(seg.getAttribute("aria-hidden")).toBe("true");
     }
     expect(segs[0].getAttribute("class")).toBe("run-plan-bar-seg is-completed");
-    expect(segs[0].getAttribute("style")).toBe("flex: 15 0 0; --run-seg-color: #84cc16");
-    expect(segs[0].getAttribute("title")).toBe("Seedling: 15 d");
+    expect(segs[0].getAttribute("style")).toBe("flex: 14 0 0; --run-seg-color: #84cc16");
+    expect(segs[0].getAttribute("title")).toBe("Seedling: 14 d");
 
     expect(segs[1].getAttribute("class")).toBe("run-plan-bar-seg is-active is-due");
     expect(segs[1].getAttribute("style")).toBe("flex: 15 0 0; --run-seg-color: #22c55e");
@@ -713,7 +713,7 @@ describe("cards/run/render_phase_plan numeric safety, totals, segments, and prot
       blankTHost.querySelector('[data-phase-plan-toggle="true"]')?.hasAttribute("aria-label"),
     ).toBe(false);
     expect(blankTHost.querySelector(".run-plan-bar")?.getAttribute("aria-label")).toBe(
-      "Seedling 15, Early Veg 16/15, Drying 7",
+      "Seedling 14, Early Veg 16/15, Drying 7",
     );
     expect(blankTHost.querySelector('[data-phase-plan-err="true"]')?.textContent?.trim()).toBe(
       "Early Veg: 1–365",
@@ -723,8 +723,75 @@ describe("cards/run/render_phase_plan numeric safety, totals, segments, and prot
     const partialBlankT = makeTranslator("en", { phase_plan_bar_aria: "" });
     const partialHost = renderPlan({ t: partialBlankT }).host;
     expect(partialHost.querySelector(".run-plan-bar")?.getAttribute("aria-label")).toBe(
-      "Phase plan: Seedling 15 d, Early Veg 16/15 d, Drying 7 d",
+      "Phase plan: Seedling 14 d, Early Veg 16/15 d, Drying 7 d",
     );
+  });
+
+  it("distinguishes confirmed actual completed durations (is_actual: true) from unconfirmed defaults (is_actual: false)", () => {
+    const { host } = renderPlan({
+      lang: "de",
+      plan: {
+        total_planned_days: 70,
+        items: [
+          makePlanItem({
+            phase: "seedling",
+            label: "Keimling",
+            planned_days: 14,
+            actual_days: 11,
+            is_actual: true,
+            status: "completed",
+          }),
+          makePlanItem({
+            phase: "early_veg",
+            label: "Frühe Vegi",
+            planned_days: 16,
+            actual_days: null,
+            is_actual: false,
+            status: "completed",
+          }),
+          makePlanItem({
+            phase: "late_veg",
+            label: "Späte Vegi",
+            planned_days: 14,
+            actual_days: 10,
+            is_actual: false,
+            status: "completed",
+          }),
+        ],
+      },
+    });
+    assertDomA11yAndRtlInvariants(host);
+
+    const rows = Array.from(host.querySelectorAll<HTMLElement>('[role="listitem"]'));
+    expect(rows).toHaveLength(3);
+
+    // Confirmed actual completed phase shows actual duration + checkmark + data-plan-actual="true"
+    expect(rows[0].getAttribute("data-plan-actual")).toBe("true");
+    expect(rows[0].querySelector(".run-plan-step-days")?.classList.contains("is-unconfirmed")).toBe(
+      false,
+    );
+    expect(rows[0].querySelector(".run-plan-step-days")?.textContent?.trim()).toBe("11\u00a0T.");
+    expect(rows[0].querySelector(".run-plan-done-icon")).not.toBeNull();
+
+    // Unconfirmed completed phases omit checkmark and apply .is-unconfirmed on the days badge
+    expect(rows[1].hasAttribute("data-plan-actual")).toBe(false);
+    expect(rows[1].querySelector(".run-plan-step-days")?.classList.contains("is-unconfirmed")).toBe(
+      true,
+    );
+    expect(rows[1].querySelector(".run-plan-step-days")?.textContent?.trim()).toBe("16\u00a0T.");
+    expect(rows[1].querySelector(".run-plan-done-icon")).toBeNull();
+
+    expect(rows[2].hasAttribute("data-plan-actual")).toBe(false);
+    expect(rows[2].querySelector(".run-plan-step-days")?.classList.contains("is-unconfirmed")).toBe(
+      true,
+    );
+    expect(rows[2].querySelector(".run-plan-step-days")?.textContent?.trim()).toBe("14\u00a0T.");
+    expect(rows[2].querySelector(".run-plan-done-icon")).toBeNull();
+
+    const segs = Array.from(host.querySelectorAll<HTMLElement>(".run-plan-bar-seg"));
+    expect(segs[0].getAttribute("style")).toBe("flex: 11 0 0; --run-seg-color: #84cc16");
+    expect(segs[1].getAttribute("style")).toBe("flex: 16 0 0; --run-seg-color: #22c55e");
+    expect(segs[2].getAttribute("style")).toBe("flex: 14 0 0; --run-seg-color: #10b981");
   });
 });
 

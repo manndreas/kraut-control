@@ -72,7 +72,9 @@ interface NormalizedPhasePlanItem {
   readonly status: RunPhasePlanStatus;
   readonly due: boolean;
   readonly isCustom: boolean;
+  readonly isActual: boolean;
   readonly plannedDays: number | null;
+  readonly effectiveDays: number | null;
   readonly fallbackDays: number;
   readonly flexGrow: number;
   readonly daysText: string;
@@ -165,6 +167,7 @@ function _formatItemDaysText(
   status: RunPhasePlanStatus,
   plannedDays: number | null,
   actualDays: number | null,
+  isActual: boolean,
   t: RunTranslate,
 ): string {
   if (status === "active" && actualDays !== null) {
@@ -178,8 +181,9 @@ function _formatItemDaysText(
       ) ?? `${actualDays}/${planned}`
     );
   }
-  if (plannedDays !== null) {
-    return _optText(t("phase_plan_days_short", { days: plannedDays })) ?? String(plannedDays);
+  const displayDays = isActual ? (actualDays ?? plannedDays) : plannedDays;
+  if (displayDays !== null) {
+    return _optText(t("phase_plan_days_short", { days: displayDays })) ?? String(displayDays);
   }
   return "—";
 }
@@ -211,14 +215,18 @@ function _normalizePhasePlanItems(
     const isCustom = raw.is_custom === true;
     const plannedDays = _nonNegativeFiniteInt(raw.planned_days);
     const actualDays = _nonNegativeFiniteInt(raw.actual_days);
+    const isActual =
+      status === "completed" &&
+      (raw.is_actual === true || (raw.is_actual === undefined && actualDays !== null));
+    const effectiveDays = isActual ? (actualDays ?? plannedDays) : plannedDays;
     const fallbackDays =
       plannedDays !== null && plannedDays >= _MIN_PLAN_DAYS
         ? Math.min(_MAX_PLAN_DAYS, plannedDays)
         : _MIN_PLAN_DAYS;
-    const rawWeight = plannedDays !== null && plannedDays > 0 ? plannedDays : 1;
+    const rawWeight = effectiveDays !== null && effectiveDays > 0 ? effectiveDays : 1;
     if (rawWeight > maxWeight) maxWeight = rawWeight;
 
-    const daysText = _formatItemDaysText(status, plannedDays, actualDays, t);
+    const daysText = _formatItemDaysText(status, plannedDays, actualDays, isActual, t);
     const inputId = phase ? _buildInputId(phase, usedIds) : null;
     const draftValue = phase ? (_readDraftValue(planDraft, phase) ?? String(fallbackDays)) : "";
     const draftState = phase
@@ -234,7 +242,9 @@ function _normalizePhasePlanItems(
         status,
         due,
         isCustom,
+        isActual,
         plannedDays,
+        effectiveDays,
         fallbackDays,
         daysText,
         segTitle: `${label}: ${daysText}`,
@@ -265,8 +275,8 @@ function _resolveTotalPlannedDays(
   let sum = 0;
   let hasAny = false;
   for (const item of items) {
-    if (item.plannedDays !== null) {
-      sum += item.plannedDays;
+    if (item.effectiveDays !== null) {
+      sum += item.effectiveDays;
       hasAny = true;
     }
   }
@@ -583,6 +593,7 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                       aria-current=${item.status === "active" ? "step" : nothing}
                       data-plan-phase=${_optAttr(item.phase)}
                       data-plan-status=${item.status}
+                      data-plan-actual=${item.isActual ? "true" : nothing}
                     >
                       <span class="run-plan-row-main">
                         <span
@@ -597,9 +608,12 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                             : nothing
                         }
                       </span>
-                      <span class="run-plan-step-days kc-tabular">
+                      <span
+                        class="run-plan-step-days kc-tabular ${item.status === "completed" && !item.isActual ? "is-unconfirmed" : ""}"
+                      >
+                        <span>${item.daysText}</span>
                         ${
-                          item.status === "completed"
+                          item.isActual
                             ? html`<ha-icon
                                 class="run-plan-done-icon"
                                 icon="mdi:check"
@@ -607,7 +621,6 @@ export function renderPhasePlanBlock(ctx: RenderPhasePlanContext): TemplateResul
                               ></ha-icon>`
                             : nothing
                         }
-                        <span>${item.daysText}</span>
                       </span>
                     </div>
                   `;

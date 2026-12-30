@@ -907,6 +907,91 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       cleanup();
     }
   });
+
+  it("renders inline timestamp+climate row, collapsible edit sections, and 8-entry mobile pagination at 360px", async () => {
+    const timeline = Array.from({ length: 18 }, (_, idx) =>
+      makeJournalTimelineItem({
+        id: `journal-m-${idx + 1}`,
+        entry_id: `m-${idx + 1}`,
+        timestamp_utc: `2026-06-${String(18 - idx).padStart(2, "0")}T11:30:00+00:00`,
+        run_day: 18 - idx,
+        phase: "early_flower",
+        phase_label: "Early Flower",
+        tags: idx === 0 ? ["trichome_check"] : ["note"],
+        tag_labels: idx === 0 ? ["Trichome Check"] : ["Note"],
+        primary_tag: idx === 0 ? "trichome_check" : "note",
+        primary_icon: idx === 0 ? "mdi:magnify" : "mdi:note-text-outline",
+        text: idx === 0 ? "Trichome inspection" : `Routine note ${idx + 1}`,
+        body: idx === 0 ? "Detailed macro markdown note." : undefined,
+        trichome_reading: idx === 0 ? { clear_pct: 20, cloudy_pct: 70, amber_pct: 10 } : undefined,
+        canopy_temp_c: 24.4,
+        canopy_rh_pct: 52.0,
+        leaf_vpd_kpa: 1.28,
+      }),
+    );
+    const payload = makeJournalPayload({ timeline });
+    const { hass } = createMockHass({ payload, fetchWithAuth: fakeImageFetch });
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Browser Tent", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(720, card);
+    try {
+      card.hass = hass;
+      await waitForShadow(card, '[data-entry-id="m-1"]');
+      await nextFrame(card);
+
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
+      expect(root.querySelector("h2.kc-card-title")).not.toBeNull();
+      expect(root.querySelector(".kc-icon-badge")).not.toBeNull();
+
+      // Desktop starts at 15 entries and renders timestamp + climate on the same horizontal row
+      expect(root.querySelectorAll(".jr-item").length).toBe(15);
+      const firstRow = mustQuery<HTMLElement>(root, '[data-entry-id="m-1"]');
+      const tsEl = mustQuery<HTMLElement>(firstRow, ".jr-item-ts");
+      const climateEl = mustQuery<HTMLElement>(firstRow, ".jr-item-climate");
+      expect(
+        Math.abs(tsEl.getBoundingClientRect().top - climateEl.getBoundingClientRect().top),
+      ).toBeLessThanOrEqual(3);
+      expect(climateEl.getBoundingClientRect().left).toBeGreaterThan(
+        tsEl.getBoundingClientRect().right - 1,
+      );
+      assertZeroOverflow(haCard);
+
+      // Resizing to 360px mobile automatically narrows unexpanded initial pagination to 8 entries
+      wrapper.style.width = "360px";
+      await nextFrame(card);
+      await nextFrame(card);
+      expect(root.querySelectorAll(".jr-item").length).toBe(8);
+      assertZeroOverflow(haCard);
+
+      // Inline edit keeps both extended-note and trichome toggles visible and collapsible at 360px
+      const menuBtn = mustQuery<HTMLButtonElement>(firstRow, '[data-entry-menu-toggle="m-1"]');
+      menuBtn.click();
+      const editBtn = await waitForShadow<HTMLButtonElement>(card, '[data-edit-entry="m-1"]');
+      editBtn.click();
+      await waitForShadow(card, '[data-edit-entry-form="m-1"]');
+      await nextFrame(card);
+
+      const bodyToggle = mustQuery<HTMLButtonElement>(root, '[data-edit-toggle-body="m-1"]');
+      const triToggle = mustQuery<HTMLButtonElement>(root, '[data-edit-toggle-trichomes="m-1"]');
+      expect(bodyToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(triToggle.getAttribute("aria-expanded")).toBe("true");
+      expect(root.querySelector('[data-edit-body="m-1"]')).not.toBeNull();
+      expect(root.querySelector('[data-edit-tri="clear"]')).not.toBeNull();
+      assertZeroOverflow(haCard);
+
+      bodyToggle.click();
+      triToggle.click();
+      await nextFrame(card);
+      expect(bodyToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(triToggle.getAttribute("aria-expanded")).toBe("false");
+      expect(root.querySelector('[data-edit-body="m-1"]')).toBeNull();
+      expect(root.querySelector('[data-edit-tri="clear"]')).toBeNull();
+      assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
