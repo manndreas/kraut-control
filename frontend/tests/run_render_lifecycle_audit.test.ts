@@ -999,6 +999,23 @@ describe("cards/run/render_lifecycle renderRunIdentityHeader", () => {
     expect(
       singularHost.querySelector('[data-compact-journal-counts="true"]')?.textContent?.trim(),
     ).toBe("1 entry · 1 photo");
+    expect(singularHost.querySelectorAll(".run-compact-count-badge")).toHaveLength(2);
+    expect(singularHost.querySelector(".run-compact-meta-row")).not.toBeNull();
+
+    // Photos-only compact header renders a single tonal badge cleanly
+    const photosOnlyHost = mountTemplate(
+      renderRunIdentityHeader(
+        makeHeaderCtx({
+          compact: true,
+          onOpenJournal,
+          data: makeRunPayload({ journal_entry_count: 0, journal_photo_count: 4 }),
+        }),
+      ),
+    );
+    expect(photosOnlyHost.querySelectorAll(".run-compact-count-badge")).toHaveLength(1);
+    expect(
+      photosOnlyHost.querySelector('[data-compact-journal-counts="true"]')?.textContent?.trim(),
+    ).toBe("4 photos");
 
     // Static compact header when onOpenJournal is absent, and blank run identity omits empty title
     const staticCompact = mountTemplate(
@@ -1403,6 +1420,64 @@ describe("cards/run/render_lifecycle renderOverviewTeasers", () => {
 
     edgeItemsHost.querySelector<HTMLButtonElement>('[data-overview-teaser="plan"]')!.click();
     expect(onSelectTab).toHaveBeenCalledWith("plan");
+
+    // Confirmed completed phase (is_actual: true) uses actual_days for mini-bar flex weight and renders actual badge
+    const actualTeaserHost = mountTemplate(
+      renderOverviewTeasers(
+        makeTeasersCtx({
+          lang: "de",
+          t: makeTranslator("de"),
+          data: makeRunPayload({
+            energy: null,
+            harvest_readiness: null,
+            phase_plan: makePlan({
+              total_planned_days: 90,
+              items: [
+                {
+                  phase: "seedling",
+                  label: "Keimling",
+                  planned_days: 14,
+                  actual_days: 11,
+                  is_actual: true,
+                  status: "completed",
+                  is_custom: false,
+                  due: false,
+                },
+                {
+                  phase: "early_veg",
+                  label: "Frühe Vegi",
+                  planned_days: 16,
+                  actual_days: null,
+                  is_actual: false,
+                  status: "completed",
+                  is_custom: false,
+                  due: false,
+                },
+                {
+                  phase: "late_veg",
+                  label: "Späte Vegi",
+                  planned_days: 14,
+                  actual_days: 5,
+                  status: "active",
+                  is_custom: false,
+                  due: false,
+                },
+              ],
+            }),
+          }),
+        }),
+      ),
+    );
+    assertHtmlAndAriaInvariants(actualTeaserHost);
+    const actualSegs = Array.from(
+      actualTeaserHost.querySelectorAll<HTMLElement>(".run-plan-bar-seg"),
+    );
+    expect(actualSegs[0].getAttribute("style")).toBe("flex: 11 0 0; --run-seg-color: #84cc16");
+    expect(actualSegs[1].getAttribute("style")).toBe("flex: 16 0 0; --run-seg-color: #22c55e");
+    const teaserActual = actualTeaserHost.querySelector('[data-teaser-actual="true"]');
+    expect(teaserActual?.textContent?.trim()).toContain("Keimling");
+    expect(teaserActual?.textContent?.trim()).toContain("11\u00a0T.");
+    expect(teaserActual?.querySelector('ha-icon[icon="mdi:check"]')).not.toBeNull();
 
     // Active item with null/invalid actual_days falls back to total_planned_days
     const noActualHost = mountTemplate(

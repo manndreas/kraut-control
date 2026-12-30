@@ -276,12 +276,17 @@ describe("shared/trichome bar rendering and accessibility", () => {
     expect(roundingDust.querySelectorAll(".kc-tri-seg")).toHaveLength(2);
   });
 
-  it("exports contrast-safe shared CSS rules for all bar segments", () => {
+  it("exports contrast-safe Material 3 CSS rules for all bar segments with forced-colors and reduced-motion guards", () => {
     const cssText = KC_TRICHOME_STYLES.cssText;
     expect(cssText).toContain(".kc-trichome-bar");
+    expect(cssText).toContain("background: var(--kc-surface-recessed)");
     expect(cssText).toContain(".kc-tri-seg.is-clear");
     expect(cssText).toContain(".kc-tri-seg.is-cloudy");
     expect(cssText).toContain(".kc-tri-seg.is-amber");
-    expect(cssText).toContain("color-mix(in srgb, #f59e0b 72%, var(--primary-text-color))");
+    expect(cssText).toContain(
+      "color-mix(in srgb, #f59e0b 72%, var(--primary-text-color, #212121))",
+    );
+    expect(cssText).toContain("@media (forced-colors: active)");
+    expect(cssText).toContain("@media (prefers-reduced-motion: reduce)");
   });
 });

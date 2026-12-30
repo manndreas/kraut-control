@@ -454,12 +454,12 @@ describe("journal/styles_timeline.ts WCAG 2.1 AA contrast across Light, Core Lig
     const hlRule = getRuleBody(TIMELINE_CSS, ".jr-item.is-highlighted");
     const hlBgExpr = getPropertyValue(hlRule, "background");
     const hlStripe = getPropertyValue(hlRule, "box-shadow").replace(/^inset\s+3px\s+0\s+0\s+/, "");
+    const stripInsetRing = (val: string) => val.replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
     const calSelRule = getRuleBody(TIMELINE_CSS, ".jr-cal-cell.is-selected");
-    const calSelBorder = getPropertyValue(calSelRule, "border-color");
+    const calSelBorder = stripInsetRing(getPropertyValue(calSelRule, "box-shadow"));
     const calSelBgExpr = getPropertyValue(calSelRule, "background");
-    const pickerSelBorder = getPropertyValue(
-      getRuleBody(TIMELINE_CSS, ".jr-picker-tile.is-selected"),
-      "border-color",
+    const pickerSelBorder = stripInsetRing(
+      getPropertyValue(getRuleBody(TIMELINE_CSS, ".jr-picker-tile.is-selected"), "box-shadow"),
     );
 
     const menuBtnRule = getRuleBody(TIMELINE_CSS, ".jr-row-menu-btn");
@@ -583,15 +583,15 @@ describe("journal/styles_timeline.ts active states, RTL, optical padding, native
       TIMELINE_CSS,
       '.jr-cam-tab.is-active,\n  .jr-cam-tab[aria-pressed="true"]',
     );
-    expect(camActive).toContain("border-color:");
-    expect(camActive).toContain("background:");
+    expect(camActive).toContain("box-shadow: inset 0 0 0 1.5px var(--kc-primary-accent)");
+    expect(camActive).toContain("background: var(--kc-active-fill)");
     expect(camActive).toContain("color: var(--primary-text-color)");
 
     const camActiveIcon = getRuleBody(
       TIMELINE_CSS,
       '.jr-cam-tab.is-active ha-icon,\n  .jr-cam-tab[aria-pressed="true"] ha-icon',
     );
-    expect(camActiveIcon).toContain("color: var(--kc-primary-icon)");
+    expect(camActiveIcon).toContain("color: var(--kc-primary-accent)");
 
     const confirmBar = getRuleBody(TIMELINE_CSS, ".kc-confirm-bar.jr-confirm-bar");
     expect(confirmBar).not.toMatch(/\bbackground\s*:/);
@@ -605,7 +605,13 @@ describe("journal/styles_timeline.ts active states, RTL, optical padding, native
 
     expect(TIMELINE_CSS).toContain(".jr-item.is-highlighted:dir(rtl)");
     expect(TIMELINE_CSS).toContain(":host(:dir(rtl)) .jr-item.is-highlighted");
-    expect(TIMELINE_CSS).toContain("box-shadow: inset -3px 0 0 var(--kc-primary-icon)");
+    expect(TIMELINE_CSS).toContain("box-shadow: inset -3px 0 0 var(--kc-primary-accent)");
+
+    const itemContext = getRuleBody(TIMELINE_CSS, ".jr-item-context");
+    expect(itemContext).toContain("display: flex");
+    expect(itemContext).toContain("flex-wrap: wrap");
+    expect(itemContext).toContain("min-width: 0");
+    expect(getRuleBody(TIMELINE_CSS, ".jr-item-ts")).toContain("white-space: nowrap");
 
     expect(TIMELINE_CLEAN).not.toMatch(/(?:^|[;\s])(?:left|right)\s*:/m);
     expect(TIMELINE_CLEAN).not.toMatch(/text-align\s*:\s*(?:left|right)\b/);

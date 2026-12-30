@@ -436,26 +436,24 @@ export async function updateJournalEntryService(
     serviceData.media_exclude_from_timelapse = tlMap;
   }
 
-  if (draft.showTrichomes || draft.hadTrichomeReading) {
-    const parsedTri = parseOptionalTrichomeDraft(
-      _trimStr(draft.trichomeClear),
-      _trimStr(draft.trichomeCloudy),
-      _trimStr(draft.trichomeAmber),
-    );
-    if (parsedTri.provided) {
-      if (!parsedTri.valid) {
-        throw new Error(
-          "Invalid trichome reading: percentages must be integers 0–100 summing to 100.",
-        );
-      }
-      serviceData.trichome_clear_pct = parsedTri.clear;
-      serviceData.trichome_cloudy_pct = parsedTri.cloudy;
-      serviceData.trichome_amber_pct = parsedTri.amber;
-    } else if (draft.hadTrichomeReading) {
-      serviceData.trichome_clear_pct = null;
-      serviceData.trichome_cloudy_pct = null;
-      serviceData.trichome_amber_pct = null;
+  const parsedTri = parseOptionalTrichomeDraft(
+    _trimStr(draft.trichomeClear),
+    _trimStr(draft.trichomeCloudy),
+    _trimStr(draft.trichomeAmber),
+  );
+  if (parsedTri.provided) {
+    if (!parsedTri.valid) {
+      throw new Error(
+        "Invalid trichome reading: percentages must be integers 0–100 summing to 100.",
+      );
     }
+    serviceData.trichome_clear_pct = parsedTri.clear;
+    serviceData.trichome_cloudy_pct = parsedTri.cloudy;
+    serviceData.trichome_amber_pct = parsedTri.amber;
+  } else if (draft.hadTrichomeReading) {
+    serviceData.trichome_clear_pct = null;
+    serviceData.trichome_cloudy_pct = null;
+    serviceData.trichome_amber_pct = null;
   }
 
   const nextTs = _trimStr(draft.timestampLocal);

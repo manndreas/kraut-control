@@ -47,6 +47,7 @@ import type {
   RunPhasePlanPayload,
 } from "../../types.ts";
 import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { type IconBadgeTone, renderCardHeader } from "../chrome.ts";
 import { cardMeta } from "../meta.ts";
 import {
   callHaService,
@@ -57,10 +58,10 @@ import {
   quantizePowerState,
   renderCardEmptyState,
   renderCardErrorBox,
-  renderCardHeader,
   tCard,
 } from "../shared.ts";
 import {
+  akfTone,
   availableRunTabs,
   normalizeRunTab,
   parseHarvestTargetDay,
@@ -1235,12 +1236,32 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
     });
   }
 
-  private _renderHeader(growboxName?: string): TemplateResult | typeof nothing {
+  private _resolveHeaderBadgeTone(data?: RunOverviewPayload | null): IconBadgeTone {
+    if (!data?.found) return "primary";
+    if (data.carbon_filter) {
+      const filterTone = akfTone(data.carbon_filter.status, data.carbon_filter.severity);
+      if (filterTone === "error") return "error";
+      if (filterTone === "warn") return "warn";
+    }
+    if (data.phase_plan?.active_phase_due || data.energy?.live_power_unavailable) {
+      return "warn";
+    }
+    return "ok";
+  }
+
+  private _renderHeader(
+    growboxName?: string,
+    data?: RunOverviewPayload | null,
+  ): TemplateResult | typeof nothing {
     if (this._config.show_header === false) return nothing;
+    const cleanGrowbox = _trimmedStr(growboxName);
     return renderCardHeader({
       icon: "mdi:chart-box-outline",
+      badgeTone: this._resolveHeaderBadgeTone(data),
       title: this._t("title"),
-      growboxBadge: growboxName,
+      trailing: cleanGrowbox
+        ? html`<div class="kc-card-header-badges"><span class="kc-badge">${cleanGrowbox}</span></div>`
+        : nothing,
     });
   }
 
@@ -1550,7 +1571,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
           style="--run-phase-color: ${phaseColor}"
           data-run-compact="true"
         >
-          ${this._renderHeader(data.growbox)}
+          ${this._renderHeader(data.growbox, data)}
           <div class="kc-stack">
             ${renderRunTopAlerts({
               data,
@@ -1607,7 +1628,7 @@ export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverv
         style="--run-phase-color: ${phaseColor}"
         @keydown=${this._handleCardKeydown}
       >
-        ${this._renderHeader(data.growbox)}
+        ${this._renderHeader(data.growbox, data)}
         <div class="kc-stack">
           ${renderRunTopAlerts({
             data,

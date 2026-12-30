@@ -686,22 +686,26 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
   if (compact) {
     // Compact cockpit mode omits the redundant phase pill (shown in Growth Phase tile above)
     // and dotted day links, making the entire identity header a clean 1-tap Journal jump.
-    const journalParts: string[] = [];
+    const journalBadges: Array<{ icon: string; text: string }> = [];
     const entryCount = _positiveCount(data.journal_entry_count);
     if (entryCount !== null) {
-      journalParts.push(
-        entryCount === 1
-          ? t("journal_entries_one")
-          : t("journal_entries_many", { count: formatInteger(entryCount, lang) }),
-      );
+      journalBadges.push({
+        icon: "mdi:notebook-outline",
+        text:
+          entryCount === 1
+            ? t("journal_entries_one")
+            : t("journal_entries_many", { count: formatInteger(entryCount, lang) }),
+      });
     }
     const photoCount = _positiveCount(data.journal_photo_count);
     if (photoCount !== null) {
-      journalParts.push(
-        photoCount === 1
-          ? t("journal_photos_one")
-          : t("journal_photos_many", { count: formatInteger(photoCount, lang) }),
-      );
+      journalBadges.push({
+        icon: "mdi:image-outline",
+        text:
+          photoCount === 1
+            ? t("journal_photos_one")
+            : t("journal_photos_many", { count: formatInteger(photoCount, lang) }),
+      });
     }
     const openJournal = _optHandler(onOpenJournal);
     const headTooltip = _optText(compactTooltip) ?? _optText(t("compact_open_journal"));
@@ -713,23 +717,18 @@ export function renderRunIdentityHeader(ctx: RenderIdentityHeaderContext): Templ
         <span class="run-title-row">
           <span class="run-name" title=${runTitleTooltip ?? nothing}>${runDisplayName}</span>
         </span>
-        <span class="run-days-row kc-tabular">
-          <span class="run-day-static" data-day-btn="run_day">${runDayLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span class="run-day-static" data-day-btn="phase_day">${phaseDayLabel}</span>
+        <span class="run-compact-meta-row">
+          <span class="run-days-row kc-tabular">
+            <span class="run-day-static" data-day-btn="run_day">${runDayLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span class="run-day-static" data-day-btn="phase_day">${phaseDayLabel}</span>
+          </span>
+          ${
+            journalBadges.length > 0
+              ? html`<span class="run-compact-journal-row kc-tabular" data-compact-journal-counts="true">${journalBadges.map((badge, idx) => html`${idx > 0 ? html`<span class="kc-sr-only"> · </span>` : nothing}<span class="kc-chip is-compact run-compact-count-badge"><ha-icon icon=${badge.icon} aria-hidden="true"></ha-icon><span>${badge.text}</span></span>`)}</span>`
+              : nothing
+          }
         </span>
-        ${
-          journalParts.length > 0
-            ? html`
-                <span
-                  class="run-compact-journal-row kc-tabular"
-                  data-compact-journal-counts="true"
-                >
-                  ${journalParts.join(" · ")}
-                </span>
-              `
-            : nothing
-        }
       </span>
       ${
         openJournal
@@ -1101,11 +1100,23 @@ function _renderPhasePlanTeaser(
     totalPlannedDays !== null
       ? t("phase_plan_total", { days: formatInteger(totalPlannedDays, lang) })
       : "";
+  let lastCompletedActual: { label: string; daysText: string } | null = null;
+  for (const item of items) {
+    if (_normalizePlanStatus(item.status) !== "completed" || item.is_actual !== true) continue;
+    const compDays = _positiveInt(item.actual_days) ?? _positiveInt(item.planned_days);
+    if (compDays === null) continue;
+    const daysText = _optText(t("phase_plan_days_short", { days: formatInteger(compDays, lang) }));
+    if (!daysText) continue;
+    lastCompletedActual = {
+      label: _optText(item.label) ?? "",
+      daysText,
+    };
+  }
   const activeItem = items.find((item) => _normalizePlanStatus(item.status) === "active") ?? null;
   const activeActual = _nonNegativeInt(activeItem?.actual_days);
   const activePlanned = _positiveInt(activeItem?.planned_days);
   const activeLabel = _optText(activeItem?.label);
-  let activeMeta = totalPlannedText;
+  let activeMeta = lastCompletedActual ? "" : totalPlannedText;
   if (activeActual !== null && activePlanned !== null) {
     const ratio = t("phase_plan_day_ratio", {
       day: formatInteger(activeActual, lang),
@@ -1113,6 +1124,7 @@ function _renderPhasePlanTeaser(
     });
     activeMeta = activeLabel ? `${activeLabel} · ${ratio}` : ratio;
   }
+  const hasMeta = Boolean(lastCompletedActual || activeMeta);
   const onClick = compact ? _optHandler(onOpenCompactPhasePlan) : () => onSelectTab("plan");
 
   const content = html`
@@ -1144,7 +1156,11 @@ function _renderPhasePlanTeaser(
             <span class="run-mini-plan-bar" aria-hidden="true">
               ${items.map((item) => {
                 const statusClass = _normalizePlanStatus(item.status);
-                const flexWeight = _positiveInt(item.planned_days) ?? 1;
+                const isActualCompleted = statusClass === "completed" && item.is_actual === true;
+                const flexWeight =
+                  (isActualCompleted ? _positiveInt(item.actual_days) : null) ??
+                  _positiveInt(item.planned_days) ??
+                  1;
                 return html`
                   <span
                     class="run-plan-bar-seg is-${statusClass} ${item.due ? "is-due" : ""}"
@@ -1156,7 +1172,26 @@ function _renderPhasePlanTeaser(
           `
         : nothing
     }
-    ${activeMeta ? html`<span class="run-teaser-meta kc-tabular">${activeMeta}</span>` : nothing}
+    ${
+      hasMeta
+        ? html`
+            <span class="run-teaser-meta kc-tabular">
+              ${
+                lastCompletedActual
+                  ? html`
+                      <span class="run-teaser-actual" data-teaser-actual="true">
+                        <span>${lastCompletedActual.label ? `${lastCompletedActual.label} ${lastCompletedActual.daysText}` : lastCompletedActual.daysText}</span>
+                        <ha-icon class="run-plan-done-icon" icon="mdi:check" aria-hidden="true"></ha-icon>
+                      </span>
+                      ${activeMeta ? html`<span aria-hidden="true">·</span>` : nothing}
+                    `
+                  : nothing
+              }
+              ${activeMeta ? html`<span>${activeMeta}</span>` : nothing}
+            </span>
+          `
+        : nothing
+    }
   `;
 
   return _renderTeaserRow({

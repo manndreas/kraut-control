@@ -390,10 +390,10 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
       ".pt-phase-icon.is-post",
     ] as const;
     const targetIconSelectors = [
-      ".pt-target-tile.is-temp .pt-target-head ha-icon",
-      ".pt-target-tile.is-rh .pt-target-head ha-icon",
-      ".pt-target-tile.is-vpd .pt-target-head ha-icon",
-      ".pt-target-tile.is-dli .pt-target-head ha-icon",
+      ".pt-target-item.is-temp ha-icon",
+      ".pt-target-item.is-rh ha-icon",
+      ".pt-target-item.is-vpd ha-icon",
+      ".pt-target-item.is-dli ha-icon",
     ] as const;
 
     const devBody = getRuleBody(cssText, ".pt-deviations");
@@ -425,11 +425,14 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
 
     for (const theme of THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const recessed = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], env),
+      const tonal = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], env),
         theme.cardBg,
       );
-      const hoverBg = compositeOver(evalCssColor(hostTokens["--kc-hover-bg"], env), theme.cardBg);
+      const hoverBg = compositeOver(
+        evalCssColor(hostTokens["--kc-state-hover"], env),
+        theme.cardBg,
+      );
 
       for (const sel of phaseIconSelectors) {
         const expr = getPropertyValue(getRuleBody(cssText, sel), "color");
@@ -462,8 +465,8 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
       for (const sel of targetIconSelectors) {
         const expr = getPropertyValue(getRuleBody(cssText, sel), "color");
         expect(
-          contrastRatio(compositeOver(evalCssColor(expr, env), recessed), recessed),
-          `${theme.name}: ${sel} on recessed tile`,
+          contrastRatio(compositeOver(evalCssColor(expr, env), tonal), tonal),
+          `${theme.name}: ${sel} on tonal summary`,
         ).toBeGreaterThanOrEqual(3.0);
       }
 
@@ -482,8 +485,8 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
         `${theme.name}: .pt-sub-head icon`,
       ).toBeGreaterThanOrEqual(3.0);
       expect(
-        contrastRatio(compositeOver(evalCssColor(guideIconColor, env), recessed), recessed),
-        `${theme.name}: .pt-guide-btn icon on recessed button`,
+        contrastRatio(compositeOver(evalCssColor(guideIconColor, env), tonal), tonal),
+        `${theme.name}: .pt-guide-btn icon on tonal button`,
       ).toBeGreaterThanOrEqual(3.0);
     }
   });
@@ -492,7 +495,7 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
     const devBgExpr = getPropertyValue(getRuleBody(cssText, ".pt-deviations"), "background");
     const devValBgExpr = getPropertyValue(getRuleBody(cssText, ".pt-dev-val"), "background");
     const devMetaColor = getPropertyValue(getRuleBody(cssText, ".pt-dev-meta"), "color");
-    const targetHeadColor = getPropertyValue(getRuleBody(cssText, ".pt-target-head"), "color");
+    const targetLblColor = getPropertyValue(getRuleBody(cssText, ".pt-target-lbl"), "color");
     const subTipColor = getPropertyValue(getRuleBody(cssText, ".pt-sub-tip"), "color");
     const linkRestColor = getPropertyValue(getRuleBody(cssText, ".pt-chapter-link"), "color");
     const linkHoverColor = getPropertyValue(
@@ -509,8 +512,8 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
         evalCssColor("var(--primary-text-color)", env),
         theme.cardBg,
       );
-      const recessed = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], env),
+      const tonal = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], env),
         theme.cardBg,
       );
       const devBg = compositeOver(evalCssColor(devBgExpr, env), theme.cardBg);
@@ -525,8 +528,8 @@ describe("phase_tip/styles.ts WCAG 2.1 AA contrast across Light, Dark, and fallb
         `${theme.name}: .pt-dev-meta text`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
-        contrastRatio(compositeOver(evalCssColor(targetHeadColor, env), recessed), recessed),
-        `${theme.name}: .pt-target-head text on recessed`,
+        contrastRatio(compositeOver(evalCssColor(targetLblColor, env), tonal), tonal),
+        `${theme.name}: .pt-target-lbl text on tonal summary`,
       ).toBeGreaterThanOrEqual(4.5);
       expect(
         contrastRatio(compositeOver(evalCssColor(subTipColor, env), theme.cardBg), theme.cardBg),
@@ -593,7 +596,7 @@ describe("phase_tip/styles.ts RTL, native controls, optical pills, touch targets
     expect(chapterLink).toContain("margin: 0");
     expect(chapterLink).toContain("font: inherit");
     expect(chapterLink).toContain("min-height: 24px");
-    expect(chapterLink).toContain("border-radius: var(--kc-radius-s, 6px)");
+    expect(chapterLink).toContain("border-radius: var(--kc-radius-s)");
   });
 
   it("preserves shared optical pill padding on .pt-recipe-badge, .pt-sub-vwc, and .pt-guide-btn", () => {
@@ -609,7 +612,9 @@ describe("phase_tip/styles.ts RTL, native controls, optical pills, touch targets
       ".pt-dev-header span",
       ".pt-dev-label",
       ".pt-dev-meta",
-      ".pt-target-head span",
+      ".pt-target-lbl",
+      ".pt-target-val",
+      ".pt-target-detail",
       ".pt-tip-body",
       ".pt-advance-body",
       ".pt-sub-name",
@@ -625,7 +630,7 @@ describe("phase_tip/styles.ts RTL, native controls, optical pills, touch targets
     expect(getRuleBody(cleanCss, ".pt-phase-identity")).toContain("max-width: 100%");
     expect(getRuleBody(cleanCss, ".pt-phase-btn")).toContain("max-width: 100%");
     expect(getRuleBody(cleanCss, ".pt-dev-val")).toContain("overflow-wrap: anywhere");
-    expect(cleanCss).toContain("@container (max-width: 560px)");
     expect(cleanCss).toContain("@container (max-width: 440px)");
+    expect(cleanCss).toContain("@media (forced-colors: active)");
   });
 });

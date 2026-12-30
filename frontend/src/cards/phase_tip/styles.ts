@@ -1,13 +1,13 @@
 /**
- * Styles for `custom:kraut-control-phase-tip-card`.
+ * Material 3 styles for `custom:kraut-control-phase-tip-card`.
  *
  * Follows `docs/dev/UI_STYLE_GUIDE.md` with shared `KC_TOKENS` and
  * `KC_CARD_CHROME_STYLES`:
- * - Tier 0: Optional HA-native header bar (`.kc-card-header`)
- * - Tier 1: Active phase title + optional recipe badge + clickable Phase entity pill
- * - Tier 2: Active deviations callout banner (WCAG AA `--primary-text-color`, 3px amber bar)
- * - Tier 3a: Responsive `@container` target metrics grid (`tabular-nums`, MDI icons)
- * - Tier 3b: Clean inline-Markdown phase tips + highlighted "When to advance" milestone strip
+ * - Tier 0: Optional HA-native header bar (`36px` `.kc-icon-badge` + `<h2>`)
+ * - Tier 1: Active phase title + optional recipe badge + clickable Phase trigger
+ * - Tier 2: Active deviations hybrid callout banner (`--kc-tint-warn` + 3px accent)
+ * - Tier 3a: Compact borderless tonal targets summary strip (`tabular-nums`, MDI icons)
+ * - Tier 3b: Clean inline-Markdown phase tips + highlighted "When to advance" strip
  * - Tier 3c: Dedicated substrate watering / VWC section
  * - Tier 4: Action footer (in-app Field Guide jump + external handbook chapter link)
  */
@@ -16,7 +16,7 @@ import { css } from "lit";
 
 export const PHASE_TIP_STYLES = css`
   ha-card {
-    padding: 14px 16px 13px;
+    padding: 14px 16px;
   }
 
   .pt-refresh-error {
@@ -56,20 +56,27 @@ export const PHASE_TIP_STYLES = css`
     padding-block: 4px;
     padding-inline: 6px 8px;
     border: none;
-    border-radius: var(--kc-radius-m, 10px);
+    border-radius: var(--kc-radius-m);
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .pt-phase-btn:hover {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   .pt-phase-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+    line-height: 1;
     --mdc-icon-size: 19px;
     flex-shrink: 0;
   }
@@ -95,16 +102,15 @@ export const PHASE_TIP_STYLES = css`
     overflow-wrap: anywhere;
   }
 
-  /* Resting opacity (0.85) & reduced-motion-safe transition come from .kc-drill-icon. */
+  /* Resting opacity & reduced-motion-safe transition come from .kc-drill-icon. */
   .pt-phase-btn:hover .pt-phase-drill {
     opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .pt-recipe-badge {
     gap: 4px;
-    background: color-mix(in srgb, #8b5cf6 12%, transparent);
-    border-color: color-mix(in srgb, #8b5cf6 38%, transparent);
+    background: color-mix(in srgb, #8b5cf6 14%, var(--kc-surface-card, #fff));
   }
 
   .pt-recipe-badge span {
@@ -117,16 +123,16 @@ export const PHASE_TIP_STYLES = css`
     color: color-mix(in srgb, #8b5cf6 72%, var(--primary-text-color, #212121));
   }
 
-  /* ── Tier 2: Active Deviations Callout ─────────────────────────────────── */
+  /* ── Tier 2: Active Deviations Hybrid Callout ──────────────────────────── */
   .pt-deviations {
     box-sizing: border-box;
     margin: 0 0 11px;
     padding: 8px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    border: 1px solid color-mix(in srgb, var(--warning-color, #f59e0b) 42%, transparent);
+    border: none;
+    border-radius: var(--kc-radius-s);
     /* AA-mixed amber clears >= 3:1 on Light cards (raw --warning-color sits at 1.96:1). */
     border-inline-start: 3px solid var(--kc-warn-accent);
-    background: color-mix(in srgb, var(--warning-color, #f59e0b) 10%, transparent);
+    background: var(--kc-tint-warn);
     color: var(--primary-text-color);
   }
 
@@ -148,6 +154,12 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-dev-header ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
     --mdc-icon-size: 16px;
     color: var(--kc-warn-accent);
     flex-shrink: 0;
@@ -190,11 +202,10 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-dev-val {
     max-width: 100%;
-    padding: 0 5px;
-    border-radius: 4px;
+    padding: 1px 6px;
+    border-radius: 6px;
     /* Use --kc-surface-card so Dark themes defining only --card-background-color never fall back to #fff. */
-    background: color-mix(in srgb, var(--kc-surface-card, #fff) 65%, transparent);
-    border: 1px solid var(--kc-divider);
+    background: color-mix(in srgb, var(--kc-surface-card, #fff) 72%, transparent);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -202,7 +213,7 @@ export const PHASE_TIP_STYLES = css`
   .pt-dev-meta {
     min-width: 0;
     max-width: 100%;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
@@ -217,81 +228,78 @@ export const PHASE_TIP_STYLES = css`
     }
   }
 
-  /* ── Tier 3a: Target Metrics Grid ──────────────────────────────────────── */
-  .pt-targets-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 7px;
-    margin-bottom: 12px;
-  }
-
-  .pt-targets-grid.is-cols-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .pt-targets-grid.is-cols-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .pt-target-tile {
-    gap: 2px;
-  }
-
-  .pt-target-head {
-    display: inline-flex;
+  /* ── Tier 3a: Compact Borderless Tonal Targets Summary ─────────────────── */
+  .pt-targets-summary {
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+    padding: 9px 12px;
+    border-radius: var(--kc-radius-m);
+    background: var(--kc-surface-tonal);
+    min-width: 0;
+  }
+
+  .pt-target-item {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
     gap: 4px;
     min-width: 0;
+    max-width: 100%;
     font-size: var(--kc-font-xs);
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--kc-text-muted);
+    line-height: 1.35;
   }
 
-  .pt-target-head span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .pt-target-head ha-icon {
+  .pt-target-item ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    width: 14px;
+    height: 14px;
+    line-height: 1;
     --mdc-icon-size: 14px;
+    color: var(--kc-subtle-muted);
     flex-shrink: 0;
   }
 
-  .pt-target-tile.is-temp .pt-target-head ha-icon {
+  .pt-target-item.is-temp ha-icon {
     color: color-mix(in srgb, #ef6c00 76%, var(--primary-text-color, #212121));
   }
 
-  .pt-target-tile.is-rh .pt-target-head ha-icon {
+  .pt-target-item.is-rh ha-icon {
     color: var(--kc-info-accent);
   }
 
-  .pt-target-tile.is-vpd .pt-target-head ha-icon {
+  .pt-target-item.is-vpd ha-icon {
     color: color-mix(in srgb, var(--success-color, #43a047) 76%, var(--primary-text-color, #212121));
   }
 
-  .pt-target-tile.is-dli .pt-target-head ha-icon {
+  .pt-target-item.is-dli ha-icon {
     color: color-mix(in srgb, #f59e0b 64%, var(--primary-text-color, #212121));
   }
 
+  .pt-target-lbl {
+    min-width: 0;
+    color: var(--kc-subtle-muted);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
   .pt-target-val {
-    line-height: 1.3;
+    min-width: 0;
+    font-weight: 600;
+    color: var(--primary-text-color);
     overflow-wrap: anywhere;
   }
 
   .pt-target-detail {
-    font-size: var(--kc-font-xs);
-    line-height: 1.3;
-    color: var(--kc-text-muted);
-    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
-  }
-
-  @container (max-width: 560px) {
-    .pt-targets-grid,
-    .pt-targets-grid.is-cols-3 {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 
   /* ── Tier 3b: Phase Guidance Tips & Advance Milestone ──────────────────── */
@@ -318,7 +326,7 @@ export const PHASE_TIP_STYLES = css`
     height: 5px;
     margin-top: 7px;
     border-radius: 50%;
-    background: var(--kc-primary-icon);
+    background: var(--kc-primary-accent);
     flex-shrink: 0;
   }
 
@@ -345,20 +353,26 @@ export const PHASE_TIP_STYLES = css`
     align-items: flex-start;
     gap: 8px;
     margin: 0 0 10px;
-    padding: 8px 10px;
-    border-radius: var(--kc-radius-s, 6px);
-    background: color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 28%, transparent);
+    padding: 9px 11px;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: var(--kc-active-fill);
     /* AA-mixed primary clears >= 3:1 on Light cards (raw --primary-color sits at 2.63:1). */
-    border-inline-start: 3px solid var(--kc-primary-icon);
+    border-inline-start: 3px solid var(--kc-primary-accent);
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
     color: var(--primary-text-color);
   }
 
   .pt-advance ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+    height: 17px;
+    line-height: 1;
     --mdc-icon-size: 17px;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
     margin-top: 1px;
     flex-shrink: 0;
   }
@@ -401,6 +415,12 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-sub-head ha-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
     --mdc-icon-size: 16px;
     color: var(--kc-info-accent);
     flex-shrink: 0;
@@ -423,7 +443,7 @@ export const PHASE_TIP_STYLES = css`
     padding-inline-start: 22px;
     font-size: var(--kc-font-s);
     line-height: var(--kc-lh-normal);
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     overflow-wrap: anywhere;
   }
 
@@ -444,7 +464,7 @@ export const PHASE_TIP_STYLES = css`
   }
 
   .pt-guide-btn ha-icon:first-child {
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .pt-guide-btn .pt-guide-chev {
@@ -453,7 +473,7 @@ export const PHASE_TIP_STYLES = css`
 
   .pt-guide-btn:hover .pt-guide-chev {
     opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .pt-chapter-link {
@@ -467,9 +487,9 @@ export const PHASE_TIP_STYLES = css`
     padding-block: 4px;
     padding-inline: 0;
     border: none;
-    border-radius: var(--kc-radius-s, 6px);
+    border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
     font: inherit;
     font-weight: 600;
     line-height: 1.4;
@@ -477,12 +497,13 @@ export const PHASE_TIP_STYLES = css`
     text-decoration: none;
     overflow-wrap: anywhere;
     cursor: pointer;
-    transition: color 0.15s ease;
+    transition: color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .pt-chapter-link:hover {
     /* Deepen link accent on hover so contrast strengthens in both Light (>= 6.7:1) and Dark (>= 8.9:1). */
-    color: color-mix(in srgb, var(--primary-color, #03a9f4) 48%, var(--primary-text-color, #212121));
+    color: color-mix(in srgb, var(--primary-color, #03a9f4) 44%, var(--primary-text-color, #212121));
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -497,7 +518,8 @@ export const PHASE_TIP_STYLES = css`
     vertical-align: -2px;
     color: currentColor;
     opacity: 0.85;
-    transition: opacity 0.15s ease;
+    transition: opacity var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .pt-chapter-link:hover .pt-chapter-tail ha-icon {
@@ -511,20 +533,22 @@ export const PHASE_TIP_STYLES = css`
   }
 
   /* ── Loading Skeleton Geometry ─────────────────────────────────────────── */
-  .pt-skel-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 7px;
+  .pt-skel-summary {
+    height: 44px;
+    border-radius: var(--kc-radius-m);
   }
 
-  @container (max-width: 560px) {
-    .pt-skel-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (forced-colors: active) {
+    .pt-deviations,
+    .pt-advance {
+      border: 1px solid CanvasText;
+      border-inline-start-width: 3px;
     }
-  }
 
-  .pt-skel-tile {
-    height: 68px;
+    .pt-targets-summary,
+    .pt-dev-val {
+      border: 1px solid CanvasText;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

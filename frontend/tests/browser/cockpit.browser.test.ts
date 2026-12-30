@@ -475,12 +475,15 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
   const { wrapper, cleanup } = mountInWrapper(680, card);
   try {
     card.hass = createMockHass({ language: "de", payload }).hass;
-    const grid = await waitForShadow<HTMLElement>(card, ".pt-targets-grid");
+    const summary = await waitForShadow<HTMLElement>(card, ".pt-targets-summary");
     const root = requireShadowRoot(card);
     const haCard = requireShadow<HTMLElement>(card, "ha-card");
-    expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(4);
-    expect(grid.getAttribute("role")).toBe("list");
-    expect(grid.getAttribute("aria-label")).toBe("Ziele");
+    expect(root.querySelector(".pt-targets-grid")).toBeNull();
+    expect(root.querySelector("h2.kc-card-title")).not.toBeNull();
+    expect(root.querySelector(".kc-icon-badge")).not.toBeNull();
+    expect(summary.getAttribute("role")).toBe("list");
+    expect(summary.getAttribute("aria-label")).toBe("Ziele");
+    expect(summary.querySelectorAll('.pt-target-item[role="listitem"]').length).toBe(4);
     expect(requireShadow(card, ".pt-deviations").getAttribute("role")).toBe("note");
     assertZeroOverflow(haCard);
     const text = root.textContent ?? "";
@@ -514,7 +517,7 @@ test("kraut-control-phase-tip-card adapts target grid via @container, renders in
     for (const width of ["412px", "360px"]) {
       wrapper.style.width = width;
       await nextFrame(card);
-      expect(getComputedStyle(grid).gridTemplateColumns.split(" ").length).toBe(2);
+      expect(getComputedStyle(summary).flexWrap).toBe("wrap");
       const devRow = requireShadow<HTMLElement>(card, ".pt-dev-row");
       expect(getComputedStyle(devRow).flexDirection).toBe("column");
       assertZeroOverflow(haCard);

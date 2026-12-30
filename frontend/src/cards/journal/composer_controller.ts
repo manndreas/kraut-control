@@ -942,8 +942,8 @@ export class JournalComposerController implements ReactiveController {
       snapshotPaths,
     };
     const trimmed = _trimStr(draft.text);
-    const showTrichomes = draft.showTrichomes || draft.hadTrichomeReading;
-    const tri = _parseDraftTrichomes(draft, showTrichomes);
+    // Preserve entered trichome values even when the user collapses the section before saving.
+    const tri = _parseDraftTrichomes(draft, true);
     const hasContent = entryDraftHasContent({
       text: trimmed,
       body: draft.body,

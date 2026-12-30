@@ -2282,4 +2282,79 @@ describe("Journal composer edge cases, validation limits, concurrency, and EN/DE
     await settle(card);
     expect(editPhotosBtn.getAttribute("aria-expanded")).toBe("true");
   });
+
+  it("allows collapsing extended body and trichome sections during edit while preserving entered draft data on save", async () => {
+    const payload = makeJournalPayload({
+      timeline: [
+        makeTimelineItem({
+          id: "journal-e-collapse",
+          entry_id: "e-collapse",
+          tags: ["trichome_check"],
+          tag_labels: ["Trichome Check"],
+          primary_tag: "trichome_check",
+          primary_icon: "mdi:magnify",
+          text: "Week 8 trichome inspection",
+          body: "Initial detailed markdown",
+          trichome_reading: { clear_pct: 15, cloudy_pct: 70, amber_pct: 15 },
+        }),
+      ],
+    });
+    const { hass, wsCalls } = createMockHass({
+      language: "en",
+      callService: null,
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/journal") return payload;
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlJournalCard, {
+      config: { growbox: "Main Tent" },
+      hass,
+    });
+    const root = requireRoot(card);
+
+    await openEntryMenu(card, "e-collapse");
+    getButton(root, '[data-edit-entry="e-collapse"]').click();
+    await settle(card);
+
+    // Both body and trichome toggles remain visible with aria-expanded="true" & .is-active
+    const bodyToggle = getButton(root, '[data-edit-toggle-body="e-collapse"]');
+    const triToggle = getButton(root, '[data-edit-toggle-trichomes="e-collapse"]');
+    expect(bodyToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(bodyToggle.classList.contains("is-active")).toBe(true);
+    expect(triToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(triToggle.classList.contains("is-active")).toBe(true);
+
+    // Edit both body and trichomes, then collapse both sections
+    setTextareaValue(root, '[data-edit-body="e-collapse"]', "Updated markdown preserved");
+    setInputValue(root, '[data-edit-tri="clear"]', "10");
+    setInputValue(root, '[data-edit-tri="cloudy"]', "70");
+    setInputValue(root, '[data-edit-tri="amber"]', "20");
+    await settle(card);
+
+    bodyToggle.click();
+    triToggle.click();
+    await settle(card);
+
+    expect(bodyToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(bodyToggle.classList.contains("is-active")).toBe(false);
+    expect(triToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(triToggle.classList.contains("is-active")).toBe(false);
+    expect(root.querySelector('[data-edit-body="e-collapse"]')).toBeNull();
+    expect(root.querySelector('[data-edit-tri="clear"]')).toBeNull();
+
+    // Save while collapsed -> both updated body and updated trichome values are preserved cleanly
+    submitForm(root, '[data-edit-entry-form="e-collapse"]');
+    await settle(card);
+
+    const upd = getWsServiceCalls(wsCalls, "update_journal_entry").at(-1);
+    expect(upd?.serviceData).toMatchObject({
+      entry_id: "e-collapse",
+      body: "Updated markdown preserved",
+      trichome_clear_pct: 10,
+      trichome_cloudy_pct: 70,
+      trichome_amber_pct: 20,
+    });
+  });
 });

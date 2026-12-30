@@ -329,7 +329,7 @@ describe("cards/run/styles.ts syntax, fallbacks, and modern web guards", () => {
 
   it("provides explicit fallbacks on every var() reference inside every color-mix() call", () => {
     const calls = extractColorMixCalls(clean);
-    expect(calls.length).toBeGreaterThan(20);
+    expect(calls.length).toBeGreaterThan(10);
     for (const call of calls) {
       expect(call.startsWith("color-mix(")).toBe(true);
       const inner = call.slice("color-mix(".length, -1).trim();
@@ -549,8 +549,8 @@ describe("cards/run/styles.ts WCAG 2.1 AA contrast across Light, Core Light, and
     ).replace(/^3px\s+solid\s+/, "");
     const confirmingBorder = getPropertyValue(
       getRuleBody(cssText, ".run-akf-reset-btn.is-confirming,\n  .run-action-btn.is-confirming"),
-      "border-color",
-    );
+      "box-shadow",
+    ).replace(/^inset\s+0\s+0\s+0\s+[\d.]+px\s+/, "");
     const invalidInputBorder = getPropertyValue(
       getRuleBody(cssText, '.run-plan-input[aria-invalid="true"]'),
       "border-color",
@@ -634,20 +634,33 @@ describe("cards/run/styles.ts RTL, cascade specificity, optical padding, and 360
     expect(getPropertyValue(rtlHover, "transform")).toBe("scaleX(-1) translateX(2px)");
   });
 
-  it("preserves optical Roboto pill padding via padding-block / padding-inline", () => {
+  it("uses symmetric Material 3 pill padding and centered teaser/section heading alignment", () => {
     for (const sel of [".run-compact-btn", ".run-alert-jump-btn"]) {
       const body = getRuleBody(cssText, sel);
-      expect(getPropertyValue(body, "padding-block")).toBe("4px 2px");
+      expect(getPropertyValue(body, "padding-block")).toBe("3px");
       expect(getPropertyValue(body, "padding-inline")).toBe("10px");
     }
 
     const customTag = getRuleBody(cssText, ".run-plan-custom-tag");
-    expect(getPropertyValue(customTag, "padding-block")).toBe("2px 0");
+    expect(getPropertyValue(customTag, "padding-block")).toBe("2px");
     expect(getPropertyValue(customTag, "padding-inline")).toBe("6px");
 
     expect(getPropertyValue(getRuleBody(cssText, ".run-tab-btn"), "padding-inline")).toBe("8px");
     expect(getPropertyValue(getRuleBody(cssText, ".run-action-btn"), "padding-inline")).toBe(
       "12px",
+    );
+
+    // Overview teasers and section headers maintain symmetric vertical alignment.
+    expect(getPropertyValue(getRuleBody(cssText, ".run-teaser-btn"), "padding-block")).toBe("10px");
+    expect(
+      getPropertyValue(
+        getRuleBody(cssText, ".kc-divider-item.run-teaser-btn:first-child"),
+        "padding-block-start",
+      ),
+    ).toBe("10px");
+    expect(getPropertyValue(getRuleBody(cssText, ".run-sec-head"), "min-height")).toBe("28px");
+    expect(getPropertyValue(getRuleBody(cssText, ".run-name"), "font-size")).toBe(
+      "var(--kc-font-l, 1rem)",
     );
   });
 
@@ -681,11 +694,11 @@ describe("cards/run/styles.ts RTL, cascade specificity, optical padding, and 360
 
     expect(
       getPropertyValue(getRuleBody(cssText, ".run-plan-row.is-active.is-warn"), "background"),
-    ).toContain("var(--warning-color");
+    ).toBe("var(--kc-tint-warn)");
 
     expect(
       getPropertyValue(getRuleBody(cssText, ".kc-btn-secondary.run-confirm-danger"), "background"),
-    ).toContain("var(--error-color");
+    ).toBe("var(--kc-tint-error)");
 
     expect(cssText).toContain(".run-teaser-btn:not(.is-static):hover");
     expect(cssText).toContain(".run-teaser-btn:not(.is-static):hover::before");
