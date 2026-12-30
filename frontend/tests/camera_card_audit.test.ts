@@ -137,8 +137,9 @@ describe("KrautControlCameraCard — static metadata, config normalization, and 
       growbox: "Flower Tent",
       entity_id: "sensor.custom_target",
     });
-    // Non-boolean show_header falls back to showing the header.
-    expect(card.shadowRoot?.querySelector(".cam-header")).not.toBeNull();
+    // Non-boolean show_header falls back to showing the Material 3 header with 36px icon badge.
+    expect(card.shadowRoot?.querySelector(".kc-card-header")).not.toBeNull();
+    expect(card.shadowRoot?.querySelector(".kc-icon-badge")).not.toBeNull();
     // Non-string journal_path suppresses Journal button; undefined field_guide_path falls back to payload.
     expect(card.shadowRoot?.querySelector('[data-action="open-journal"]')).toBeNull();
     expect(card.shadowRoot?.querySelector('[data-action="open-diagnostics"]')).not.toBeNull();
@@ -1043,7 +1044,9 @@ describe("KrautControlCameraCard — numeric, whitespace, and malformed payload 
     await settle(card);
 
     // Header: blank cam label falls back to heading; run_day < 1 omits phase chip; blank last_captured_at shows no_photos_yet.
-    expect(card.shadowRoot?.querySelector(".cam-title")?.textContent?.trim()).toBe("Tent camera");
+    expect(card.shadowRoot?.querySelector("h2.kc-card-title")?.textContent?.trim()).toBe(
+      "Tent camera",
+    );
     expect(card.shadowRoot?.querySelector('[data-camera-phase-chip="true"]')).toBeNull();
     expect(card.shadowRoot?.querySelector('[data-camera-meta="true"]')?.textContent).toContain(
       "No photos yet",
@@ -1980,6 +1983,276 @@ describe("KrautControlCameraCard — polling, native stream, hass=null, disconne
     internal._selectCamera("camera.tent_top");
     await internal._handleCaptureSnapshot();
     await internal._handleToggleStar();
+    assertCardA11yInvariants(card.shadowRoot!);
+  });
+
+  it("handles 7-day compare lightbox sync, stepping, single/zero-frame guards, dark-period access, and header badge tones", async () => {
+    const compareSnap = makeSnap({
+      entry_id: "cmp-old",
+      file_path: "snaps/d27.jpg",
+      image_url: "/api/snaps/d27.jpg",
+      run_day: 27,
+      starred: false,
+      note: "Earlier note",
+    });
+    const latestSnap = makeSnap({
+      entry_id: "cmp-new",
+      file_path: "snaps/d34.jpg",
+      image_url: "/api/snaps/d34.jpg",
+      run_day: 34,
+      starred: true,
+      note: "Latest note",
+    });
+
+    const card = await mountCard(KrautControlCameraCard, {
+      config: { growbox: "Flower Tent", language: "en" },
+      settle: false,
+    });
+    const { hass, pushEvent } = makeHass(
+      makePayload({
+        is_lights_on: false,
+        dark_period_light_leak_guard: true,
+        can_capture_snapshot_now: false,
+        capture_block_reason: "dark_period_flowering",
+        cameras: [
+          makeCam({
+            compare_snapshot: compareSnap,
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+      { subscribe: true },
+    );
+    card.hass = hass;
+    await settle(card);
+
+    // Header badge tone reflects dark-protected ("is-info"), then available ("is-ok"), then unavailable ("is-warn").
+    expect(card.shadowRoot?.querySelector(".kc-icon-badge")?.classList.contains("is-info")).toBe(
+      true,
+    );
+
+    // Enter 7-day compare mode during flowering dark period -> maximize button enabled & opens compare lightbox.
+    let moreInfoCount = 0;
+    card.addEventListener("hass-more-info", () => {
+      moreInfoCount += 1;
+    });
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')?.click();
+    await settle(card);
+
+    const compareMaxBtn = card.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="open-compare-lightbox"]',
+    );
+    expect(compareMaxBtn?.disabled).toBe(false);
+    compareMaxBtn?.click();
+    await settle(card);
+    expect(moreInfoCount).toBe(0);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+    // Recent strip does not mark aria-current while viewing compare-source lightbox.
+    expect(card.shadowRoot?.querySelector('.cam-strip [aria-current="true"]')).toBeNull();
+
+    // Non-finite snapshotIndex falls back via compareSide when stepping with ArrowRight / ArrowLeft.
+    const internal = card as unknown as {
+      _lightbox: {
+        media: {
+          source?: "strip" | "compare";
+          compareSide?: "earlier" | "latest" | null;
+          filePath: string | null;
+          path: string;
+          snapshotIndex: number | null;
+        } | null;
+      };
+      _openCompareLightbox: (cam: CameraCardCameraItem, side?: "earlier" | "latest") => void;
+    };
+    if (internal._lightbox.media) {
+      internal._lightbox.media.snapshotIndex = Number.NaN;
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "Latest · Day 34",
+    );
+    if (internal._lightbox.media) {
+      internal._lightbox.media.snapshotIndex = Number.NaN;
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", cancelable: true }));
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+
+    // WS push syncs open compare lightbox when URL changes, and matches by filePath / path / index 0 fallback.
+    pushEvent(
+      makePayload({
+        is_lights_on: true,
+        dark_period_light_leak_guard: false,
+        can_capture_snapshot_now: true,
+        capture_block_reason: null,
+        cameras: [
+          makeCam({
+            compare_snapshot: makeSnap({
+              entry_id: "cmp-old",
+              file_path: "snaps/d27_v2.jpg",
+              image_url: "/api/snaps/d27_v2.jpg",
+              run_day: 27,
+              starred: true,
+            }),
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    expect(card.shadowRoot?.querySelector(".kc-icon-badge")?.classList.contains("is-ok")).toBe(
+      true,
+    );
+    expect(
+      card.shadowRoot?.querySelector('[data-lightbox-star="true"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    if (internal._lightbox.media) {
+      internal._lightbox.media.compareSide = null;
+      internal._lightbox.media.filePath = "snaps/d34.jpg";
+    }
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            compare_snapshot: compareSnap,
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "Latest · Day 34",
+    );
+
+    if (internal._lightbox.media) {
+      internal._lightbox.media.compareSide = null;
+      internal._lightbox.media.filePath = null;
+      internal._lightbox.media.path = "/api/snaps/d27.jpg";
+    }
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            compare_snapshot: compareSnap,
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+
+    if (internal._lightbox.media) {
+      internal._lightbox.media.compareSide = null;
+      internal._lightbox.media.filePath = "snaps/missing.jpg";
+      internal._lightbox.media.path = "/api/snaps/missing.jpg";
+    }
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            compare_snapshot: compareSnap,
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+
+    // Single-frame compare (recent_snapshots empty) -> ArrowRight step is a clean no-op and preferredSide fallback works.
+    const singleCam = makeCam({
+      compare_snapshot: makeSnap({
+        entry_id: "cmp-only",
+        file_path: "snaps/d27.jpg",
+        image_url: "/api/snaps/d27.jpg",
+        run_day: 27,
+      }),
+      recent_snapshots: [],
+    });
+    pushEvent(makePayload({ cameras: [singleCam] }));
+    await settle(card);
+    expect(card.shadowRoot?.querySelector(".kc-lb-nav")).toBeNull();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+    internal._openCompareLightbox(singleCam, "latest");
+    await settle(card);
+    expect(card.shadowRoot?.querySelector("h2#cam-lb-title")?.textContent?.trim()).toBe(
+      "7d ago · Day 27",
+    );
+
+    // Compare snapshot without media URL (and empty recent_snapshots) closes open compare lightbox & disables maximize button.
+    const emptyMediaCam = makeCam({
+      compare_snapshot: makeSnap({ image_url: null, run_day: 0 }),
+      recent_snapshots: [],
+    });
+    pushEvent(makePayload({ cameras: [emptyMediaCam] }));
+    await settle(card);
+    expect(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+    if (!card.shadowRoot?.querySelector('[data-action="open-compare-lightbox"]')) {
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="toggle-compare"]')?.click();
+      await settle(card);
+    }
+    expect(
+      card.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="open-compare-lightbox"]')
+        ?.disabled,
+    ).toBe(true);
+    internal._openCompareLightbox(emptyMediaCam);
+    await settle(card);
+    expect(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+
+    // Removing compare_snapshot while compare lightbox is open closes lightbox cleanly.
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            compare_snapshot: compareSnap,
+            recent_snapshots: [latestSnap],
+          }),
+        ],
+      }),
+    );
+    await settle(card);
+    card.shadowRoot?.querySelector<HTMLButtonElement>('[data-compare-side="earlier"]')?.click();
+    await settle(card);
+    expect(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]')).not.toBeNull();
+
+    pushEvent(
+      makePayload({
+        cameras: [
+          makeCam({
+            compare_snapshot: null,
+            recent_snapshots: [latestSnap],
+            is_available: false,
+          }),
+        ],
+      }),
+    );
+    card.hass = {
+      ...hass,
+      states: { "camera.tent_top": { state: "unavailable" } },
+    };
+    await settle(card);
+    expect(card.shadowRoot?.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+    expect(card.shadowRoot?.querySelector(".kc-icon-badge")?.classList.contains("is-warn")).toBe(
+      true,
+    );
+    expect(card.shadowRoot?.querySelector(".kc-icon-badge ha-icon")?.getAttribute("icon")).toBe(
+      "mdi:camera-off-outline",
+    );
     assertCardA11yInvariants(card.shadowRoot!);
   });
 });

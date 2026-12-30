@@ -996,10 +996,15 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
 
       const diagBtn = mustQuery<HTMLButtonElement>(
         root,
-        '.cam-meta-row [data-action="open-diagnostics"]',
+        '.kc-card-header [data-action="open-diagnostics"]',
       );
       expect(diagBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(28);
+      expect(root.querySelector('.cam-meta-row [data-action="open-diagnostics"]')).toBeNull();
       expect(root.querySelector('.cam-actions [data-action="open-diagnostics"]')).toBeNull();
+      const headerBadge = mustQuery<HTMLElement>(root, ".kc-card-header .kc-icon-badge");
+      expect(Math.round(headerBadge.getBoundingClientRect().width)).toBe(36);
+      expect(Math.round(headerBadge.getBoundingClientRect().height)).toBe(36);
+      expect(root.querySelector(".kc-card-header h2.kc-card-title")).not.toBeNull();
 
       const stageRect = stage.getBoundingClientRect();
       expect(stageRect.width).toBeGreaterThan(280);
@@ -1039,12 +1044,68 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       expect(topCamTab.getAttribute("aria-selected")).toBe("true");
 
       const stageHeightBeforeCompare = stageRect.height;
+      // In live mode during guarded flowering dark period, fullscreen more-info button stays strictly disabled.
+      const liveFsBtn = mustQuery<HTMLButtonElement>(root, '[data-action="open-more-info"]');
+      expect(liveFsBtn.disabled).toBe(true);
+
+      let moreInfoDispatched = false;
+      card.addEventListener("hass-more-info", () => {
+        moreInfoDispatched = true;
+      });
+
       mustQuery<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
       const compareEl = await waitForShadow<HTMLElement>(card, '[data-camera-compare="true"]');
       await nextFrame(card);
       expect(
         Math.abs(compareEl.getBoundingClientRect().height - stageHeightBeforeCompare),
       ).toBeLessThanOrEqual(1);
+      assertZeroOverflow(haCard);
+
+      // In 7-day compare mode during guarded flowering dark period, top-corner maximize opens stored snapshots in lightbox.
+      const compareEnlargeBtn = mustQuery<HTMLButtonElement>(
+        root,
+        '[data-action="open-compare-lightbox"]',
+      );
+      expect(compareEnlargeBtn.disabled).toBe(false);
+      compareEnlargeBtn.click();
+      const cmpLb = await waitForShadow<HTMLDialogElement>(
+        card,
+        'dialog.kc-lightbox-dialog[data-camera-lightbox="true"]',
+      );
+      await nextFrame(card);
+      expect(moreInfoDispatched).toBe(false);
+      expect(cmpLb.querySelector("h2#cam-lb-title")?.textContent?.trim()).toContain("Day 27");
+      expect(cmpLb.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim()).toBe("1 / 2");
+      mustQuery<HTMLButtonElement>(cmpLb, '[data-lightbox-next="true"]').click();
+      await nextFrame(card);
+      expect(cmpLb.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim()).toBe("2 / 2");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await nextFrame(card);
+      expect(root.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+      expect(root.activeElement).toBe(compareEnlargeBtn);
+
+      // Clicking a comparison pane directly also opens that stored snapshot in the lightbox.
+      const latestComparePane = mustQuery<HTMLButtonElement>(
+        compareEl,
+        'button[data-compare-side="latest"]',
+      );
+      latestComparePane.focus();
+      latestComparePane.click();
+      const paneLb = await waitForShadow<HTMLDialogElement>(
+        card,
+        'dialog.kc-lightbox-dialog[data-camera-lightbox="true"]',
+      );
+      await nextFrame(card);
+      expect(moreInfoDispatched).toBe(false);
+      expect(paneLb.querySelector(".kc-lb-nav .kc-tabular")?.textContent?.trim()).toBe("2 / 2");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await nextFrame(card);
+      expect(root.querySelector('[data-camera-lightbox="true"]')).toBeNull();
+      expect(root.activeElement).toBe(latestComparePane);
+
+      // 320px reflow check (WCAG 2.2 SC 1.4.10)
+      wrapper.style.width = "320px";
+      await nextFrame(card);
       assertZeroOverflow(haCard);
 
       wrapper.style.width = "412px";
@@ -1280,6 +1341,130 @@ describe("kraut-control-camera-card & native <dialog> Media Lightbox", () => {
       await nextFrame(card);
       expect(toastLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("keeps snapshot confirmation toast 0px clear of live stage, fullscreen button, compare maximize button, and compare captions at 360px and 1280px", async () => {
+    const payload = makeCameraPayload({
+      entry_id: "e_browser_cam_toast_overlap",
+      growbox: "Toast Tent",
+      status_entity_id: "sensor.toast_tent_status",
+      phase_entity_id: undefined,
+      field_guide_path: "/kraut-control/field-guide",
+      is_lights_on: true,
+      can_capture_snapshot_now: true,
+      capture_block_reason: null,
+      cameras: [
+        makeCameraItem({
+          entity_id: "camera.toast_cam",
+          label: "Tent camera",
+          snapshot_count: 14,
+          recent_snapshots: [
+            makeCameraSnapshotItem({
+              entry_id: "t-latest",
+              file_path: "snaps/latest.jpg",
+              image_url: "/api/kraut_control/snapshots/e_toast/latest.jpg",
+              run_day: 34,
+              camera_id: "camera.toast_cam",
+            }),
+          ],
+          compare_snapshot: makeCameraSnapshotItem({
+            entry_id: "t-earlier",
+            file_path: "snaps/earlier.jpg",
+            image_url: "/api/kraut_control/snapshots/e_toast/earlier.jpg",
+            run_day: 27,
+            camera_id: "camera.toast_cam",
+          }),
+          compare_days_apart: 7,
+        }),
+      ],
+    });
+
+    const card = new KrautControlCameraCard();
+    card.setConfig({ growbox: "Toast Tent", journal_path: "toast-journal", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(360, card);
+    try {
+      card.hass = createMockHass({
+        payload,
+        states: {
+          "camera.toast_cam": {
+            state: "idle",
+            attributes: { entity_picture: "/docs/images/logo-banner.png" },
+          },
+          "sensor.toast_tent_status": { state: "optimal" },
+        },
+        fetchWithAuth: fakeImageFetch,
+      }).hass;
+
+      const captureBtn = await waitForShadow<HTMLButtonElement>(
+        card,
+        '[data-action="capture-snapshot"]',
+      );
+      await nextFrame(card);
+      captureBtn.click();
+      const toastEl = await waitForShadow<HTMLElement>(card, '[data-camera-toast="ok"]');
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
+
+      for (const widthPx of [360, 1280]) {
+        wrapper.style.width = `${widthPx}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+
+        // Live mode: toast must not overlap stage or bottom-end fullscreen button.
+        const liveToastRect = toastEl.getBoundingClientRect();
+        const liveStageRect = mustQuery<HTMLElement>(root, ".cam-stage").getBoundingClientRect();
+        const liveFsRect = mustQuery<HTMLElement>(
+          root,
+          '[data-action="open-more-info"]',
+        ).getBoundingClientRect();
+        expect(liveToastRect.height).toBeGreaterThan(20);
+        expect(
+          rectsOverlap(liveToastRect, liveStageRect, 0),
+          `live@${widthPx}px: toast overlaps .cam-stage`,
+        ).toBe(false);
+        expect(
+          rectsOverlap(liveToastRect, liveFsRect, 0),
+          `live@${widthPx}px: toast overlaps live fullscreen button`,
+        ).toBe(false);
+
+        // 7-day compare mode: toast must not overlap compare grid, top-end enlarge button, or compare captions.
+        mustQuery<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
+        await waitForShadow(card, '[data-camera-compare="true"]');
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+
+        const cmpToastRect = toastEl.getBoundingClientRect();
+        const cmpGridRect = mustQuery<HTMLElement>(
+          root,
+          '[data-camera-compare="true"]',
+        ).getBoundingClientRect();
+        const cmpMaxRect = mustQuery<HTMLElement>(
+          root,
+          '[data-action="open-compare-lightbox"]',
+        ).getBoundingClientRect();
+        expect(
+          rectsOverlap(cmpToastRect, cmpGridRect, 0),
+          `compare@${widthPx}px: toast overlaps compare grid`,
+        ).toBe(false);
+        expect(
+          rectsOverlap(cmpToastRect, cmpMaxRect, 0),
+          `compare@${widthPx}px: toast overlaps compare maximize button`,
+        ).toBe(false);
+        for (const caption of root.querySelectorAll<HTMLElement>(".cam-compare-caption")) {
+          expect(
+            rectsOverlap(cmpToastRect, caption.getBoundingClientRect(), 0),
+            `compare@${widthPx}px: toast overlaps .cam-compare-caption`,
+          ).toBe(false);
+        }
+
+        // Return to live mode for the next viewport width check.
+        mustQuery<HTMLButtonElement>(root, '[data-action="toggle-compare"]').click();
+        await waitForShadow(card, ".cam-stage");
+        await nextFrame(card);
+      }
     } finally {
       cleanup();
     }

@@ -1,10 +1,11 @@
 /**
  * Regression & design-system invariant tests for `frontend/src/cards/camera/styles.ts`.
  *
- * Covers CSS syntax & `color-mix()` fallback integrity, Light/Dark WCAG 2.1 AA
- * contrast (including opaque stage toasts, dark-stage scrim controls, hover
- * borders, and starred lightbox icons), RTL logical properties, native control
- * typography resets, optical pill alignment, touch-target floors, 360px
+ * Covers CSS syntax & `color-mix()` fallback integrity, Light/Dark WCAG 2.2 AA
+ * contrast (including Material 3 tonal header Diagnostics pills, in-flow
+ * confirmation banners, dark-stage scrim controls, hover borders, and starred
+ * lightbox icons), RTL logical properties, native control resets, symmetric
+ * pill padding, coarse pointer targets, Forced Colors fallbacks, 360px
  * overflow guards, and selector-matched `prefers-reduced-motion` rules.
  */
 
@@ -12,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { KrautControlCameraCard } from "../src/cards/camera/camera-card.ts";
 import { CAMERA_CARD_STYLES } from "../src/cards/camera/styles.ts";
-import { KC_ALERT_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
+import { KC_ALERT_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../src/styles/tokens.ts";
 
 type Rgb = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -257,15 +258,17 @@ function extractHostTokens(): Record<string, string> {
   return out;
 }
 
-function extractReducedMotionBlocks(cssText: string): {
-  reducedBlocks: string[];
+function extractMediaBlocks(
+  cssText: string,
+  mediaQueryRe: RegExp,
+): {
+  matchedBlocks: string[];
   remainder: string;
 } {
-  const reducedBlocks: string[] = [];
+  const matchedBlocks: string[] = [];
   let remainder = "";
-  const mediaRe = /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/g;
   let cursor = 0;
-  for (const match of cssText.matchAll(mediaRe)) {
+  for (const match of cssText.matchAll(mediaQueryRe)) {
     const start = match.index ?? 0;
     const openBrace = start + match[0].length - 1;
     let depth = 0;
@@ -280,18 +283,18 @@ function extractReducedMotionBlocks(cssText: string): {
         }
       }
     }
-    expect(closeBrace, "Unclosed @media (prefers-reduced-motion: reduce) block").toBeGreaterThan(
+    expect(closeBrace, `Unclosed @media block for ${mediaQueryRe.source}`).toBeGreaterThan(
       openBrace,
     );
     remainder += cssText.slice(cursor, start);
-    reducedBlocks.push(cssText.slice(openBrace + 1, closeBrace));
+    matchedBlocks.push(cssText.slice(openBrace + 1, closeBrace));
     cursor = closeBrace + 1;
   }
   remainder += cssText.slice(cursor);
-  return { reducedBlocks, remainder };
+  return { matchedBlocks, remainder };
 }
 
-describe("camera/styles.ts structural integrity, syntax, and motion guards", () => {
+describe("camera/styles.ts structural integrity, syntax, Forced Colors, and motion guards", () => {
   const cleanCss = stripCssComments(CAMERA_CARD_STYLES.cssText);
 
   it("keeps balanced braces/parentheses, valid color-mix() fallbacks, and zero :host-context() or invalid focus rings", () => {
@@ -332,7 +335,10 @@ describe("camera/styles.ts structural integrity, syntax, and motion guards", () 
   });
 
   it("guards every CSS transition and animation with a matching prefers-reduced-motion rule", () => {
-    const { reducedBlocks, remainder } = extractReducedMotionBlocks(cleanCss);
+    const { matchedBlocks: reducedBlocks, remainder } = extractMediaBlocks(
+      cleanCss,
+      /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/g,
+    );
     expect(reducedBlocks.length).toBeGreaterThanOrEqual(1);
 
     const reducedTransitions = new Set<string>();
@@ -372,25 +378,41 @@ describe("camera/styles.ts structural integrity, syntax, and motion guards", () 
     }
   });
 
-  it("removes dead transitions and keeps spinner rotation independent of icon optical translateY", () => {
+  it("uses shared motion tokens, avoids legacy optical translateY hacks, and provides Forced Colors without motion", () => {
     const thumbBody = getRuleBody(cleanCss, ".cam-thumb-btn");
-    expect(getLastPropertyValue(thumbBody, "transition")).toBe("border-color 0.15s ease");
+    expect(getLastPropertyValue(thumbBody, "transition")).toContain("var(--kc-dur-normal");
 
     expect(cleanCss).toMatch(
       /@keyframes\s+cam-spin\s*\{[\s\S]*rotate:\s*0deg;[\s\S]*rotate:\s*360deg;/,
     );
+    expect(cleanCss).not.toContain("translateY(-1px)");
     expect(cleanCss).not.toContain(".cam-toast.is-ok .kc-alert-body ha-icon");
+
+    // Forced Colors block provides borders for borderless M3 media surfaces and contains zero transitions/animations.
+    const { matchedBlocks: forcedBlocks } = extractMediaBlocks(
+      cleanCss,
+      /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g,
+    );
+    expect(forcedBlocks.length).toBeGreaterThanOrEqual(1);
+    const forcedCss = forcedBlocks.join("\n");
+    expect(forcedCss).toContain("CanvasText");
+    expect(forcedCss).toContain("ButtonBorder");
+    expect(forcedCss).toContain("Highlight");
+    expect(forcedCss).not.toMatch(/\b(?:transition|animation)\s*:/);
   });
 });
 
-describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media stages", () => {
+describe("camera/styles.ts WCAG 2.2 AA contrast across HA themes and dark media stages", () => {
   const hostTokens = extractHostTokens();
   const camCss = stripCssComments(CAMERA_CARD_STYLES.cssText);
   const alertCss = stripCssComments(KC_ALERT_STYLES.cssText);
+  const chipCss = stripCssComments(KC_CHIP_STYLES.cssText);
 
-  it("keeps .cam-toast.is-ok and .cam-toast.is-error opaque with AA contrast over both dark stages and bright frames", () => {
+  it("keeps in-flow .cam-toast non-overlapping and AA-contrasted via Material 3 KC_ALERT_STYLES", () => {
     const baseToast = getRuleBody(camCss, ".cam-toast");
-    expect(getLastPropertyValue(baseToast, "background")).toBe("var(--kc-surface-card, #fff)");
+    // Must stay in normal flow above the stage (never pinned over bottom media controls).
+    expect(baseToast).not.toMatch(/\bposition\s*:\s*absolute\b/);
+    expect(baseToast).not.toMatch(/\bbottom\s*:/);
 
     const okIconExpr = getLastPropertyValue(
       getRuleBody(alertCss, ".kc-alert.is-ok .kc-alert-body ha-icon"),
@@ -405,54 +427,49 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
       for (const variant of [
-        { selector: ".cam-toast.is-ok", iconExpr: okIconExpr, checkLink: true },
-        { selector: ".cam-toast.is-error", iconExpr: errIconExpr, checkLink: false },
+        { selector: ".kc-alert.is-ok", iconExpr: okIconExpr, checkLink: true },
+        { selector: ".kc-alert.is-error", iconExpr: errIconExpr, checkLink: false },
       ]) {
-        const body = getRuleBody(camCss, variant.selector);
+        const body = getRuleBody(alertCss, variant.selector);
         const bgRgba = evalCssColor(getLastPropertyValue(body, "background"), env);
-        // Must be fully opaque so camera imagery behind the stage can never collapse contrast.
         expect(bgRgba[3], `${theme.name} ${variant.selector} alpha`).toBeCloseTo(1, 3);
 
-        for (const backdrop of [DARK_STAGE_RGB, WHITE_FRAME_RGB]) {
-          const renderedBg = compositeOver(bgRgba, backdrop);
-          const textRgb = compositeOver(evalCssColor("var(--primary-text-color)", env), renderedBg);
-          const iconRgb = compositeOver(evalCssColor(variant.iconExpr, env), renderedBg);
-          const dismissRgb = compositeOver(evalCssColor("var(--kc-text-muted)", env), renderedBg);
+        const renderedBg = compositeOver(bgRgba, theme.cardBg);
+        const textRgb = compositeOver(evalCssColor("var(--primary-text-color)", env), renderedBg);
+        const iconRgb = compositeOver(evalCssColor(variant.iconExpr, env), renderedBg);
+        const dismissRgb = compositeOver(evalCssColor("var(--kc-subtle-muted)", env), renderedBg);
 
-          expect(
-            contrastRatio(textRgb, renderedBg),
-            `${theme.name} ${variant.selector} text`,
-          ).toBeGreaterThanOrEqual(4.5);
-          expect(
-            contrastRatio(iconRgb, renderedBg),
-            `${theme.name} ${variant.selector} icon`,
-          ).toBeGreaterThanOrEqual(3.0);
-          expect(
-            contrastRatio(dismissRgb, renderedBg),
-            `${theme.name} ${variant.selector} dismiss`,
-          ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(textRgb, renderedBg),
+          `${theme.name} ${variant.selector} text`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(iconRgb, renderedBg),
+          `${theme.name} ${variant.selector} icon`,
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(dismissRgb, renderedBg),
+          `${theme.name} ${variant.selector} dismiss`,
+        ).toBeGreaterThanOrEqual(4.5);
 
-          if (variant.checkLink) {
-            const linkRgb = compositeOver(evalCssColor(linkColorExpr, env), renderedBg);
-            expect(
-              contrastRatio(linkRgb, renderedBg),
-              `${theme.name} ${variant.selector} journal link`,
-            ).toBeGreaterThanOrEqual(4.5);
-          }
+        if (variant.checkLink) {
+          const linkRgb = compositeOver(evalCssColor(linkColorExpr, env), renderedBg);
+          expect(
+            contrastRatio(linkRgb, renderedBg),
+            `${theme.name} ${variant.selector} journal link`,
+          ).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
   });
 
-  it("enforces Appendix A light-on-dark surfaces, borders, hover, and focus rings over dark stages", () => {
-    // Dark stages declare color-scheme: dark paired with explicit dark background.
+  it("enforces high-contrast light-on-dark surfaces, borders, hover, and focus rings over dark stages", () => {
     for (const stageSel of [".cam-stage", ".cam-compare-pane"]) {
       const stageBody = getRuleBody(camCss, stageSel);
       expect(getLastPropertyValue(stageBody, "background")).toBe("#11161c");
       expect(getLastPropertyValue(stageBody, "color-scheme")).toBe("dark");
     }
 
-    // Compare pane placeholder uses explicit light-on-dark icon contrast over #11161c.
     const comparePhBody = getRuleBody(camCss, ".cam-compare-pane .cam-thumb-placeholder");
     const comparePhRgb = compositeOver(
       evalCssColor(getLastPropertyValue(comparePhBody, "color"), {}),
@@ -460,7 +477,6 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
     );
     expect(contrastRatio(comparePhRgb, DARK_STAGE_RGB)).toBeGreaterThanOrEqual(3.0);
 
-    // Interactive dark-stage buttons clear >= 3:1 border, >= 4.5:1 text, explicit hover & focus ring.
     const darkControls = [
       {
         baseSel: ".cam-stage-wrap .cam-fullscreen-btn",
@@ -473,14 +489,14 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
         baseSel: ".cam-dark-optin-btn",
         hoverSel: ".cam-dark-optin-btn:hover:not(:disabled)",
         focusSel: ".cam-dark-optin-btn:focus-visible",
-        borderProp: "border-color",
+        borderProp: "border",
         bgSel: ".cam-dark-optin-btn",
       },
       {
         baseSel: "button.cam-overlay-pill",
         hoverSel: "button.cam-overlay-pill:hover:not(:disabled)",
         focusSel: "button.cam-overlay-pill:focus-visible",
-        borderProp: "border-color",
+        borderProp: "border",
         bgSel: ".cam-overlay-pill",
       },
     ];
@@ -520,7 +536,6 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
       expect(getLastPropertyValue(focusBody, "box-shadow")).toContain("rgba(10, 14, 20, 0.9)");
     }
 
-    // Compare climate uses explicit rgba text color (no element opacity stacking) and thumbnail scrims pass over white.
     const climateBody = getRuleBody(camCss, ".cam-compare-climate");
     expect(climateBody).not.toMatch(/\bopacity\s*:/);
     const captionScrimOverWhite = compositeOver(
@@ -549,40 +564,56 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
     expect(contrastRatio(starFg, starBg)).toBeGreaterThanOrEqual(3.0);
   });
 
-  it("clears >= 3:1 hover border and starred lightbox icon contrast across all HA themes", () => {
-    const diagHoverBorder = getLastPropertyValue(
-      getRuleBody(camCss, ".cam-diag-link:hover:not(:disabled)"),
-      "border-color",
+  it("clears AA contrast on M3 header Diagnostics pill, thumbnail active/hover ring, and starred lightbox icon", () => {
+    const diagHoverBg = getLastPropertyValue(
+      getRuleBody(camCss, "button.cam-diag-link:hover:not(:disabled)"),
+      "background",
+    );
+    const diagRestBg = getLastPropertyValue(getRuleBody(chipCss, ".kc-chip.is-ok"), "background");
+    const diagDrillColor = getLastPropertyValue(
+      getRuleBody(camCss, ".cam-diag-link .kc-drill-icon"),
+      "color",
     );
     const thumbHoverBorder = getLastPropertyValue(
-      getRuleBody(camCss, ".cam-thumb-btn:hover"),
+      getRuleBody(camCss, '.cam-thumb-btn:hover,\n  .cam-thumb-btn[aria-current="true"]'),
       "border-color",
     );
     const starColors = getPropertyValues(
       getRuleBody(camCss, ".cam-lb-star.is-starred ha-icon"),
       "color",
     );
-    // Static non-color-mix fallback followed by adaptive color-mix().
     expect(starColors.length).toBe(2);
     expect(starColors[0]).not.toContain("color-mix(");
     expect(starColors[1]).toContain("color-mix(");
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
-      const recessedBg = compositeOver(
-        evalCssColor(hostTokens["--kc-surface-recessed"], env),
+      const tonalBg = compositeOver(
+        evalCssColor(hostTokens["--kc-surface-tonal"], env),
         theme.cardBg,
       );
 
-      for (const expr of [diagHoverBorder, thumbHoverBorder]) {
-        const borderRgb = compositeOver(evalCssColor(expr, env), theme.cardBg);
-        expect(contrastRatio(borderRgb, theme.cardBg)).toBeGreaterThanOrEqual(3.0);
+      for (const bgExpr of [diagRestBg, diagHoverBg]) {
+        const pillBg = compositeOver(evalCssColor(bgExpr, env), theme.cardBg);
+        const textRgb = compositeOver(evalCssColor("var(--primary-text-color)", env), pillBg);
+        const iconRgb = compositeOver(evalCssColor(diagDrillColor, env), pillBg);
+        expect(
+          contrastRatio(textRgb, pillBg),
+          `${theme.name} .cam-diag-link text`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(iconRgb, pillBg),
+          `${theme.name} .cam-diag-link icon`,
+        ).toBeGreaterThanOrEqual(3.0);
       }
 
+      const borderRgb = compositeOver(evalCssColor(thumbHoverBorder, env), theme.cardBg);
+      expect(contrastRatio(borderRgb, theme.cardBg)).toBeGreaterThanOrEqual(3.0);
+
       for (const starExpr of starColors) {
-        const starRgb = compositeOver(evalCssColor(starExpr, env), recessedBg);
+        const starRgb = compositeOver(evalCssColor(starExpr, env), tonalBg);
         expect(
-          contrastRatio(starRgb, recessedBg),
+          contrastRatio(starRgb, tonalBg),
           `${theme.name} .cam-lb-star.is-starred (${starExpr})`,
         ).toBeGreaterThanOrEqual(3.0);
       }
@@ -590,7 +621,7 @@ describe("camera/styles.ts WCAG 2.1 AA contrast across HA themes and dark media 
   });
 });
 
-describe("camera/styles.ts RTL logical properties, native control resets, optical pills, and 360px guards", () => {
+describe("camera/styles.ts RTL logical properties, native control resets, symmetric pills, and 360px guards", () => {
   const camCss = stripCssComments(CAMERA_CARD_STYLES.cssText);
 
   it("uses logical directional properties exclusively and inherits RTL chevron mirroring", () => {
@@ -607,12 +638,6 @@ describe("camera/styles.ts RTL logical properties, native control resets, optica
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-compare-caption"), "text-align")).toBe(
       "start",
     );
-    expect(
-      getLastPropertyValue(getRuleBody(camCss, ".cam-toast.is-ok"), "border-inline-start-color"),
-    ).toBe("var(--success-color, #43a047)");
-    expect(
-      getLastPropertyValue(getRuleBody(camCss, ".cam-toast.is-error"), "border-inline-start-color"),
-    ).toBe("var(--error-color, #e53935)");
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-thumb-day"), "inset-inline-start")).toBe(
       "4px",
     );
@@ -625,8 +650,8 @@ describe("camera/styles.ts RTL logical properties, native control resets, optica
     expect(allCardCss).toContain(":host(:dir(rtl)) .kc-lb-nav ha-icon");
   });
 
-  it("resets UA typography and box-sizing on native button controls and enforces optical padding & >= 24px targets", () => {
-    for (const sel of [".cam-diag-link", ".cam-toast-link", ".cam-thumb-btn"]) {
+  it("resets UA typography on native button controls, enforces symmetric pill padding, and >= 24px / 40px coarse targets", () => {
+    for (const sel of [".cam-toast-link", ".cam-thumb-btn"]) {
       const body = getRuleBody(camCss, sel);
       expect(getLastPropertyValue(body, "appearance"), `${sel} appearance`).toBe("none");
       expect(getLastPropertyValue(body, "box-sizing"), `${sel} box-sizing`).toBe("border-box");
@@ -634,27 +659,26 @@ describe("camera/styles.ts RTL logical properties, native control resets, optica
       expect(getLastPropertyValue(body, "font"), `${sel} font`).toBe("inherit");
     }
 
-    // Optical +1px / -1px vertical padding and constrained icon box on pill controls.
+    const comparePaneBtn = getRuleBody(camCss, "button.cam-compare-pane");
+    expect(getLastPropertyValue(comparePaneBtn, "appearance")).toBe("none");
+    expect(getLastPropertyValue(comparePaneBtn, "font")).toBe("inherit");
+
+    // Symmetric vertical pill padding across all card-local pill modifiers (zero +1px/-1px offset hacks).
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-diag-link"), "padding-block")).toBe(
-      "4px 2px",
+      "4px",
     );
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-dark-badge"), "padding-block")).toBe(
-      "5px 3px",
+      "4px",
     );
     expect(
       getLastPropertyValue(getRuleBody(camCss, "button.cam-overlay-pill"), "padding-block"),
-    ).toBe("5px 3px");
+    ).toBe("4px");
     expect(
       getLastPropertyValue(
         getRuleBody(camCss, ".cam-actions .kc-btn-tonal,\n  .cam-actions .kc-btn-secondary"),
         "padding-block",
       ),
-    ).toBe("6px 4px");
-
-    const diagIcon = getRuleBody(camCss, ".cam-diag-link ha-icon");
-    expect(getLastPropertyValue(diagIcon, "display")).toBe("inline-flex");
-    expect(getLastPropertyValue(diagIcon, "width")).toBe("var(--mdc-icon-size, 14px)");
-    expect(getLastPropertyValue(diagIcon, "height")).toBe("var(--mdc-icon-size, 14px)");
+    ).toBe("6px");
 
     // Touch target minimums >= 24px on all card-local interactive button controls.
     for (const [sel, minPx] of [
@@ -667,10 +691,17 @@ describe("camera/styles.ts RTL logical properties, native control resets, optica
       const h = Number.parseFloat(getLastPropertyValue(getRuleBody(camCss, sel), "min-height"));
       expect(h, `${sel} min-height`).toBeGreaterThanOrEqual(minPx);
     }
+
+    // Coarse-pointer touch target floor >= 40px.
+    const { matchedBlocks: coarseBlocks } = extractMediaBlocks(
+      camCss,
+      /@media\s*\(\s*pointer\s*:\s*coarse\s*\)\s*\{/g,
+    );
+    expect(coarseBlocks.length).toBeGreaterThanOrEqual(1);
+    expect(coarseBlocks.join("\n")).toContain("min-height: 40px");
   });
 
   it("enforces 360px zero-overflow and stage containment guards", () => {
-    expect(getLastPropertyValue(getRuleBody(camCss, ".cam-title"), "max-width")).toBe("100%");
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-meta-row"), "min-width")).toBe("0");
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-meta-info"), "overflow-wrap")).toBe(
       "anywhere",
@@ -689,9 +720,5 @@ describe("camera/styles.ts RTL logical properties, native control resets, optica
     expect(getLastPropertyValue(getRuleBody(camCss, ".cam-overlay-top-right"), "flex-wrap")).toBe(
       "wrap",
     );
-    expect(getLastPropertyValue(getRuleBody(camCss, ".cam-toast"), "max-height")).toBe(
-      "calc(100% - 16px)",
-    );
-    expect(getLastPropertyValue(getRuleBody(camCss, ".cam-toast"), "overflow-y")).toBe("auto");
   });
 });

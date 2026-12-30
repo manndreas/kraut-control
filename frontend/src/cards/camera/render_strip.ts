@@ -163,6 +163,40 @@ function _buildStripThumbLabel(
   return labelParts.join(" · ");
 }
 
+function _collectCompareSnapshots(
+  cam: CameraCardCameraItem | null | undefined,
+): CameraCardSnapshotItem[] {
+  const items: CameraCardSnapshotItem[] = [];
+  const earlier =
+    cam?.compare_snapshot &&
+    typeof cam.compare_snapshot === "object" &&
+    !Array.isArray(cam.compare_snapshot)
+      ? cam.compare_snapshot
+      : null;
+  if (earlier && _cleanText(earlier.image_url)) {
+    items.push(earlier);
+  }
+  const { items: recent } = _collectSnapshots(cam?.recent_snapshots);
+  const latest = recent[0] ?? null;
+  if (latest && _cleanText(latest.image_url)) {
+    items.push(latest);
+  }
+  return items;
+}
+
+function _resolveCompareNavIndex(
+  lb: CameraLightboxState,
+  compareSnaps: readonly CameraCardSnapshotItem[],
+): number {
+  if (typeof lb.snapshotIndex === "number" && Number.isFinite(lb.snapshotIndex)) {
+    return Math.trunc(lb.snapshotIndex);
+  }
+  if (lb.compareSide === "latest") {
+    return Math.max(0, compareSnaps.length - 1);
+  }
+  return 0;
+}
+
 function _resolveLightboxNavIndex(
   lb: CameraLightboxState,
   validSnaps: readonly CameraCardSnapshotItem[],
@@ -335,8 +369,13 @@ export function renderCameraLightbox(
 
   const isSnapshot = lb.kind === "snapshot";
   const isTimelapse = lb.kind === "timelapse";
-  const { items: validSnaps, compacted } = _collectSnapshots(cam?.recent_snapshots);
-  const canNav = isSnapshot && validSnaps.length > 1;
+  const isCompare = isSnapshot && lb.source === "compare";
+  const compareSnaps = isCompare ? _collectCompareSnapshots(cam) : [];
+  const { items: validSnaps, compacted } = isCompare
+    ? { items: [] as CameraCardSnapshotItem[], compacted: false }
+    : _collectSnapshots(cam?.recent_snapshots);
+  const navTotalCount = isCompare ? compareSnaps.length : validSnaps.length;
+  const canNav = isSnapshot && navTotalCount > 1;
   const media = _resolveMediaEntry(lb.path, mediaUrls, mediaFailed === true);
   const title =
     _cleanText(lb.title) ||
@@ -409,8 +448,10 @@ export function renderCameraLightbox(
     bottomSlot: note ? html`<p class="kc-lb-note">${note}</p>` : nothing,
     nav: canNav
       ? {
-          currentIndex: _resolveLightboxNavIndex(lb, validSnaps, compacted),
-          totalCount: validSnaps.length,
+          currentIndex: isCompare
+            ? _resolveCompareNavIndex(lb, compareSnaps)
+            : _resolveLightboxNavIndex(lb, validSnaps, compacted),
+          totalCount: navTotalCount,
           prevLabel: t("prev"),
           nextLabel: t("next"),
           onStep: (delta) => onStep(delta < 0 ? -1 : 1),

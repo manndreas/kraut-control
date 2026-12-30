@@ -1,9 +1,10 @@
 /**
  * Scoped Shadow DOM styles for `custom:kraut-control-camera-card`.
  *
- * Uses HA-native design tokens, fixed 16:9 stage and 16:10 strip aspect ratios
- * (zero CLS), high-contrast Light/Dark overlays, and zero horizontal overflow
- * down to 360 px mobile viewports.
+ * Adopts Home Assistant Material 3 borderless tonal surfaces, HA radii,
+ * symmetric pill padding, fixed 16:9 stage and 16:10 strip aspect ratios
+ * (zero CLS), high-contrast Light/Dark & Forced Colors overlays, and zero
+ * horizontal overflow down to 320px/360px mobile viewports.
  */
 
 import { css } from "lit";
@@ -16,48 +17,8 @@ export const CAMERA_CARD_STYLES = css`
     min-width: 0;
   }
 
-  .cam-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .cam-head-left {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    flex: 1 1 160px;
-  }
-
-  .cam-title-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .cam-title-icon {
-    --mdc-icon-size: 18px;
-    color: var(--kc-primary-icon);
-    flex-shrink: 0;
-  }
-
-  .cam-title {
-    margin: 0;
-    font-size: var(--kc-card-title-size);
-    font-weight: 600;
-    line-height: var(--kc-lh-tight);
-    color: var(--primary-text-color);
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .cam-wrap > .kc-card-header {
+    margin-block-end: 0;
   }
 
   .cam-phase-chip {
@@ -72,7 +33,7 @@ export const CAMERA_CARD_STYLES = css`
     flex-wrap: wrap;
     min-width: 0;
     font-size: var(--kc-font-xs);
-    color: var(--secondary-text-color);
+    color: var(--kc-subtle-muted);
     line-height: var(--kc-lh-tight);
   }
 
@@ -89,60 +50,26 @@ export const CAMERA_CARD_STYLES = css`
     opacity: 0.55;
   }
 
+  /* Header / meta Diagnostics pill (layered on borderless M3 .kc-chip.is-ok) */
   .cam-diag-link {
-    appearance: none;
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     min-height: 28px;
-    max-width: 100%;
-    margin: 0;
-    /* +1px top / -1px bottom optical offset counters Roboto's cap-to-baseline bias. */
-    padding-block: 4px 2px;
-    padding-inline: 9px;
-    border-radius: var(--kc-radius-pill);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
-    color: var(--primary-text-color);
-    font: inherit;
-    font-size: var(--kc-font-xs);
-    font-weight: 500;
-    line-height: 1.2;
-    cursor: pointer;
-    --mdc-icon-size: 14px;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-  }
-
-  .cam-diag-link ha-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--mdc-icon-size, 14px);
-    height: var(--mdc-icon-size, 14px);
-    line-height: 1;
+    padding-block: 4px;
+    padding-inline: 10px;
+    gap: 5px;
+    font-weight: 600;
     flex-shrink: 0;
-    transform: translateY(-1px);
-  }
-
-  .cam-diag-link ha-icon:not(.kc-drill-icon) {
-    color: var(--kc-primary-icon);
+    --mdc-icon-size: 14px;
   }
 
   .cam-diag-link .kc-drill-icon {
     --mdc-icon-size: 13px;
     margin-inline: -2px;
-    color: currentColor;
+    color: var(--kc-ok-accent);
   }
 
-  .cam-diag-link:hover:not(:disabled) {
-    border-color: var(--kc-primary-icon);
-    background: var(--kc-hover-bg);
-    color: var(--kc-primary-text);
-  }
-
-  .cam-diag-link:hover:not(:disabled) .kc-drill-icon {
-    opacity: 1;
+  button.cam-diag-link:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--success-color, #43a047) 22%, var(--kc-surface-card, #fff));
+    color: var(--primary-text-color);
   }
 
   /* Multi-camera tabs (layered on KC_SEGMENTED_STYLES; only rendered when >= 2 cameras) */
@@ -176,14 +103,14 @@ export const CAMERA_CARD_STYLES = css`
     font-style: italic;
   }
 
-  /* Fixed 16:9 stage wrapper keeps live, dark-guard, compare, and overlay toast at identical height. */
+  /* Fixed 16:9 stage wrapper keeps live, dark-guard, and compare views at identical height. */
   .cam-stage-wrap {
     position: relative;
     width: 100%;
     min-width: 0;
   }
 
-  /* Fullscreen detail button pinned over the dark media stage (Appendix A light-on-dark scrim). */
+  /* Expand / details button pinned over the dark media stage (high-contrast light-on-dark scrim). */
   .cam-stage-wrap .cam-fullscreen-btn {
     position: absolute;
     bottom: 8px;
@@ -199,7 +126,10 @@ export const CAMERA_CARD_STYLES = css`
     color: #fff;
     --mdc-icon-size: 18px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-    transition: background-color 0.15s ease, border-color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      border-color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .cam-stage-wrap .cam-fullscreen-btn.is-compare {
@@ -235,7 +165,7 @@ export const CAMERA_CARD_STYLES = css`
     overflow: hidden;
     background: #11161c;
     color-scheme: dark;
-    border: 1px solid var(--kc-divider);
+    border: none;
   }
 
   .cam-stage-img,
@@ -293,10 +223,10 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-dark-badge {
     gap: 6px;
-    padding-block: 5px 3px;
+    padding-block: 4px;
     padding-inline: 11px;
     background: rgba(16, 22, 30, 0.84);
-    border-color: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     font-size: var(--kc-font-s);
     color: #fff;
     --mdc-icon-size: 16px;
@@ -324,7 +254,7 @@ export const CAMERA_CARD_STYLES = css`
 
   .cam-dark-optin-btn {
     gap: 6px;
-    border-color: rgba(255, 255, 255, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.42);
     background: rgba(20, 28, 38, 0.86);
     color: #fff;
   }
@@ -357,7 +287,7 @@ export const CAMERA_CARD_STYLES = css`
   .cam-overlay-pill {
     gap: 5px;
     background: rgba(10, 14, 20, 0.8);
-    border-color: rgba(255, 255, 255, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     color: #fff;
     font-weight: 500;
     --mdc-icon-size: 14px;
@@ -365,10 +295,10 @@ export const CAMERA_CARD_STYLES = css`
 
   button.cam-overlay-pill {
     min-height: 28px;
-    padding-block: 5px 3px;
+    padding-block: 4px;
     padding-inline: 10px;
     /* Clear >= 3:1 non-text border contrast over dark media stages. */
-    border-color: rgba(255, 255, 255, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.42);
   }
 
   button.cam-overlay-pill:hover:not(:disabled) {
@@ -396,13 +326,37 @@ export const CAMERA_CARD_STYLES = css`
   .cam-compare-pane {
     box-sizing: border-box;
     position: relative;
+    display: block;
+    width: 100%;
     height: 100%;
+    margin: 0;
+    padding: 0;
     border-radius: var(--kc-radius-s);
     overflow: hidden;
     background: #11161c;
     color-scheme: dark;
-    border: 1px solid var(--kc-divider);
+    border: none;
     min-width: 0;
+  }
+
+  button.cam-compare-pane {
+    appearance: none;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: box-shadow var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  button.cam-compare-pane:hover {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
+  }
+
+  button.cam-compare-pane:focus-visible {
+    outline: var(--kc-focus-ring);
+    outline-offset: 2px;
+    z-index: 2;
   }
 
   .cam-compare-pane img {
@@ -427,6 +381,7 @@ export const CAMERA_CARD_STYLES = css`
     padding: 14px 8px 6px;
     text-align: start;
     overflow-wrap: anywhere;
+    pointer-events: none;
     background: linear-gradient(
       180deg,
       rgba(10, 14, 20, 0) 0%,
@@ -448,7 +403,7 @@ export const CAMERA_CARD_STYLES = css`
     font-variant-numeric: tabular-nums;
   }
 
-  /* Action bar: 6px gaps keep all 5 controls on one row at 560px; 8px inside .cam-action-group clears <kc-tooltip>'s -7px halo. */
+  /* Compact M3 tonal action pill row: single-row on desktop, symmetrical 2x2 grid at <= 440px. */
   .cam-actions {
     display: flex;
     align-items: center;
@@ -460,14 +415,9 @@ export const CAMERA_CARD_STYLES = css`
   .cam-action-group {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
-  }
-
-  /* Preserve >= 8px gap after a <kc-tooltip> trigger so its -7px touch halo never overlaps the next button. */
-  .cam-action-group:has(kc-tooltip) {
-    margin-inline-end: 2px;
   }
 
   .cam-action-group kc-tooltip {
@@ -478,8 +428,8 @@ export const CAMERA_CARD_STYLES = css`
   .cam-actions .kc-btn-tonal,
   .cam-actions .kc-btn-secondary {
     min-height: 34px;
-    padding-block: 6px 4px;
-    padding-inline: 8px;
+    padding-block: 6px;
+    padding-inline: 9px;
     gap: 5px;
     font-size: var(--kc-font-xs);
     white-space: nowrap;
@@ -527,7 +477,6 @@ export const CAMERA_CARD_STYLES = css`
       display: flex;
       width: 100%;
       min-width: 0;
-      margin-inline-end: 0;
     }
 
     .cam-actions .kc-btn-tonal,
@@ -542,7 +491,6 @@ export const CAMERA_CARD_STYLES = css`
     animation: cam-spin 0.9s linear infinite;
   }
 
-  /* Animate individual rotate so button icons keep their translateY(-1px) optical offset. */
   @keyframes cam-spin {
     from {
       rotate: 0deg;
@@ -552,42 +500,15 @@ export const CAMERA_CARD_STYLES = css`
     }
   }
 
-  /* Overlay feedback toast inside .cam-stage-wrap so snapshot confirmation causes 0px CLS. */
+  /* Non-overlapping dismissible confirmation banner positioned cleanly above the stage. */
   .cam-toast {
-    position: absolute;
-    inset-inline: 8px;
-    bottom: 8px;
-    z-index: 4;
     margin-top: 0;
-    max-height: calc(100% - 16px);
-    overflow-y: auto;
     align-items: center;
     flex-wrap: wrap;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-tight);
-    background: var(--kc-surface-card, #fff);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-  }
-
-  /* Override translucent .kc-alert tints with opaque card mixes so text stays AA over dark/bright camera frames. */
-  .cam-toast.is-ok {
-    background: color-mix(in srgb, var(--success-color, #43a047) 11%, var(--kc-surface-card, #fff));
-    border-color: color-mix(
-      in srgb,
-      var(--success-color, #43a047) 42%,
-      var(--kc-surface-card, #fff)
-    );
-    border-inline-start-color: var(--success-color, #43a047);
-  }
-
-  .cam-toast.is-error {
-    background: color-mix(in srgb, var(--error-color, #e53935) 11%, var(--kc-surface-card, #fff));
-    border-color: color-mix(
-      in srgb,
-      var(--error-color, #e53935) 42%,
-      var(--kc-surface-card, #fff)
-    );
-    border-inline-start-color: var(--error-color, #e53935);
+    animation: kc-panel-in var(--kc-dur-enter, 180ms)
+      var(--kc-ease-out, cubic-bezier(0, 0, 0.2, 1)) backwards;
   }
 
   .cam-toast-actions {
@@ -608,7 +529,7 @@ export const CAMERA_CARD_STYLES = css`
     border: 0;
     border-radius: var(--kc-radius-s);
     background: transparent;
-    color: var(--kc-primary-text);
+    color: var(--kc-primary-ink);
     font: inherit;
     font-size: var(--kc-font-xs);
     font-weight: 600;
@@ -617,11 +538,12 @@ export const CAMERA_CARD_STYLES = css`
     padding: 2px 6px;
     text-decoration: underline;
     text-underline-offset: 2px;
-    transition: background-color 0.15s ease;
+    transition: background-color var(--kc-dur-fast, 120ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   .cam-toast-link:hover:not(:disabled) {
-    background: var(--kc-hover-bg);
+    background: var(--kc-state-hover);
   }
 
   /* Recent 6-photo strip (fixed aspect ratio -> zero CLS).
@@ -684,16 +606,18 @@ export const CAMERA_CARD_STYLES = css`
     margin: 0;
     padding: 0;
     border-radius: var(--kc-radius-s);
-    border: 1px solid var(--kc-divider);
-    background: var(--kc-surface-recessed);
+    border: 2px solid transparent;
+    background: var(--kc-surface-tonal);
     font: inherit;
     overflow: hidden;
     cursor: pointer;
-    transition: border-color 0.15s ease;
+    transition: border-color var(--kc-dur-normal, 160ms)
+      var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
-  .cam-thumb-btn:hover {
-    border-color: var(--kc-primary-icon);
+  .cam-thumb-btn:hover,
+  .cam-thumb-btn[aria-current="true"] {
+    border-color: var(--kc-primary-accent);
   }
 
   .cam-thumb-btn img {
@@ -709,7 +633,7 @@ export const CAMERA_CARD_STYLES = css`
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
   }
 
   .cam-thumb-placeholder ha-icon {
@@ -721,7 +645,7 @@ export const CAMERA_CARD_STYLES = css`
     inset-inline-start: 4px;
     bottom: 3px;
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: 5px;
     background: rgba(10, 14, 20, 0.8);
     color: #fff;
     font-size: var(--kc-font-xs);
@@ -755,7 +679,7 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-lb-alert {
-    margin: 8px 14px 0;
+    margin: 8px 16px 0;
     align-items: center;
     font-size: var(--kc-font-xs);
     line-height: var(--kc-lh-tight);
@@ -770,19 +694,72 @@ export const CAMERA_CARD_STYLES = css`
   }
 
   .cam-skel-row {
-    width: 55%;
-    height: 24px;
+    flex: 1 1 auto;
+    max-width: 55%;
+    height: 20px;
     border-radius: var(--kc-radius-s);
   }
 
+  @media (pointer: coarse) {
+    .cam-diag-link,
+    .cam-toast-link,
+    .cam-actions .kc-btn-tonal,
+    .cam-actions .kc-btn-secondary {
+      min-height: 40px;
+    }
+
+    .cam-stage-wrap .cam-fullscreen-btn {
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    button.cam-overlay-pill {
+      min-height: 40px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .cam-stage,
+    .cam-compare-pane {
+      border: 1px solid CanvasText;
+    }
+
+    button.cam-compare-pane,
+    .cam-thumb-btn,
+    .cam-stage-wrap .cam-fullscreen-btn,
+    .cam-dark-optin-btn,
+    button.cam-overlay-pill {
+      border: 1px solid ButtonBorder;
+    }
+
+    .cam-thumb-btn[aria-current="true"] {
+      border: 2px solid Highlight;
+    }
+
+    .cam-stage-wrap .cam-fullscreen-btn:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+
+    .cam-dark-badge,
+    .cam-overlay-pill,
+    .cam-thumb-day,
+    .cam-thumb-star {
+      border: 1px solid CanvasText;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .cam-spin {
+    .cam-spin,
+    .cam-toast {
       animation: none;
     }
 
     .cam-thumb-btn,
-    .cam-diag-link,
     .cam-toast-link,
+    button.cam-compare-pane,
     .cam-stage-wrap .cam-fullscreen-btn {
       transition: none;
     }

@@ -541,6 +541,106 @@ describe("renderCameraCompareStage", () => {
       mountedBlankUrl.cleanup();
     }
   });
+
+  it("renders interactive compare pane buttons when onOpenCompare is provided and enforces valid button markup", () => {
+    const onOpenCompare = vi.fn();
+    const onImageError = vi.fn();
+
+    // 1) Both panes have media paths -> render clickable <button> elements without nested <div>.
+    const mounted = renderToShadow(
+      renderCameraCompareStage(
+        makeCompareArgs({
+          onOpenCompare,
+          onImageError,
+        }),
+      ),
+    );
+    try {
+      const earlierBtn = mounted.shadow.querySelector<HTMLButtonElement>(
+        'button.cam-compare-pane[data-compare-side="earlier"]',
+      )!;
+      const latestBtn = mounted.shadow.querySelector<HTMLButtonElement>(
+        'button.cam-compare-pane[data-compare-side="latest"]',
+      )!;
+      expect(earlierBtn).not.toBeNull();
+      expect(latestBtn).not.toBeNull();
+      expect(earlierBtn.hasAttribute("aria-label")).toBe(false);
+      expect(earlierBtn.querySelector("img")?.getAttribute("alt")).toBe("");
+      expect(earlierBtn.querySelector("strong")?.textContent).toBe("7d ago · Day 27");
+      expect(latestBtn.querySelector("strong")?.textContent).toBe("Latest · Day 34");
+
+      earlierBtn.click();
+      latestBtn.click();
+      expect(onOpenCompare).toHaveBeenNthCalledWith(1, "earlier");
+      expect(onOpenCompare).toHaveBeenNthCalledWith(2, "latest");
+
+      earlierBtn.querySelector("img")!.dispatchEvent(new Event("error"));
+      expect(onImageError).toHaveBeenCalledWith("/api/snaps/d27.jpg");
+      assertStageA11yInvariants(mounted.shadow);
+    } finally {
+      mounted.cleanup();
+    }
+
+    // 2) Failed/loading media inside interactive pane uses <span> placeholder + sr-only error text,
+    //    blank caption falls back to aria-label, and missing image_url stays a non-interactive <div>.
+    const blankCaptionT: CameraTranslateFn = (key, params) =>
+      key === "compare_earlier" ? "   " : makeT("en")(key, params);
+    const mountedEdge = renderToShadow(
+      renderCameraCompareStage(
+        makeCompareArgs({
+          cam: makeCameraItem({
+            compare_snapshot: makeCameraSnapshotItem({ image_url: "/api/snaps/d27.jpg" }),
+            recent_snapshots: [makeCameraSnapshotItem({ image_url: "/api/snaps/d34.jpg" })],
+          }),
+          mediaUrls: {},
+          isMediaFailed: (p) => p === "/api/snaps/d27.jpg" || p === "/api/snaps/d34.jpg",
+          t: blankCaptionT,
+          onOpenCompare,
+        }),
+      ),
+    );
+    try {
+      const earlierBtn = mountedEdge.shadow.querySelector<HTMLButtonElement>(
+        'button[data-compare-side="earlier"]',
+      )!;
+      const latestBtn = mountedEdge.shadow.querySelector<HTMLButtonElement>(
+        'button[data-compare-side="latest"]',
+      )!;
+      expect(earlierBtn.getAttribute("aria-label")).toBe("Tent camera · Could not load media.");
+      expect(earlierBtn.querySelector(".kc-sr-only")).toBeNull();
+      expect(latestBtn.hasAttribute("aria-label")).toBe(false);
+      expect(latestBtn.querySelector(".kc-sr-only")?.textContent).toBe("Could not load media.");
+      assertStageA11yInvariants(mountedEdge.shadow);
+    } finally {
+      mountedEdge.cleanup();
+    }
+
+    // 3) Loading (non-failed) media inside interactive button and blank image_url fallback to <div>.
+    const mountedMixed = renderToShadow(
+      renderCameraCompareStage(
+        makeCompareArgs({
+          cam: makeCameraItem({
+            compare_snapshot: makeCameraSnapshotItem({ image_url: "/api/snaps/d27.jpg" }),
+            recent_snapshots: [makeCameraSnapshotItem({ image_url: null })],
+          }),
+          mediaUrls: {},
+          onOpenCompare,
+        }),
+      ),
+    );
+    try {
+      expect(
+        mountedMixed.shadow
+          .querySelector('button[data-compare-side="earlier"] ha-icon')
+          ?.getAttribute("icon"),
+      ).toBe("mdi:camera-outline");
+      expect(mountedMixed.shadow.querySelector('div[data-compare-side="latest"]')).not.toBeNull();
+      expect(mountedMixed.shadow.querySelector('button[data-compare-side="latest"]')).toBeNull();
+      assertStageA11yInvariants(mountedMixed.shadow);
+    } finally {
+      mountedMixed.cleanup();
+    }
+  });
 });
 
 describe("renderCameraLiveStage — dark-period flowering guard (Invariant #4)", () => {

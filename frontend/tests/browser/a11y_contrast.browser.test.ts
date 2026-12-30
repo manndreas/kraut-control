@@ -1226,7 +1226,21 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
         }).hass;
         await waitForShadow(cam, '[data-camera-tabs="true"]');
         const camRoot = requireShadow(cam, `${mode} camera`);
-        assertTextContrast(camRoot.querySelector(".cam-title"), cardBg, `${mode} camera title`);
+        assertTextContrast(
+          camRoot.querySelector("h2.kc-card-title"),
+          cardBg,
+          `${mode} camera title`,
+        );
+        assertIconContrast(
+          camRoot.querySelector(".kc-card-header .kc-icon-badge ha-icon"),
+          cardBg,
+          `${mode} camera header icon badge`,
+        );
+        assertTextContrast(
+          camRoot.querySelector(".cam-meta-row"),
+          cardBg,
+          `${mode} camera meta row`,
+        );
         assertTextContrast(
           camRoot.querySelector(".cam-phase-chip"),
           cardBg,
