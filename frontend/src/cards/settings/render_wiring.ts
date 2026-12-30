@@ -42,6 +42,7 @@ interface WiringCopy {
   readonly ambiguousAlert: (n: number) => string;
   readonly metricTemp: string;
   readonly metricHumidity: string;
+  readonly metricFireDetector: string;
 }
 
 const _WIRING_COPY_EN: WiringCopy = {
@@ -68,6 +69,7 @@ const _WIRING_COPY_EN: WiringCopy = {
       : `${n} multi-entity device groups could not be auto-paired unambiguously — review bindings in Integration.`,
   metricTemp: "Temperature",
   metricHumidity: "Humidity",
+  metricFireDetector: "Smoke / heat detector",
 };
 
 const _WIRING_COPY_DE: WiringCopy = {
@@ -94,6 +96,7 @@ const _WIRING_COPY_DE: WiringCopy = {
       : `${n} Gerätegruppen mit mehreren Entitäten konnten nicht eindeutig automatisch zugeordnet werden – Zuordnungen in der Integration prüfen.`,
   metricTemp: "Temperatur",
   metricHumidity: "Luftfeuchte",
+  metricFireDetector: "Rauch-/Hitzemelder",
 };
 
 const _VALID_PLACEMENTS: ReadonlySet<SensorPlacementKind> = new Set([
@@ -212,9 +215,18 @@ function _renderSensorItem(
   const name = _cleanString(sensor.name) || entityId;
   const placement = _normalizePlacement(sensor.placement);
   const placementLabel = _cleanString(sensor.placement_label) || placement;
+  const isFire = sensor.metric === "fire_detector";
   const isHumidity = sensor.metric === "humidity";
-  const metricIcon = isHumidity ? "mdi:water-percent" : "mdi:thermometer";
-  const metricLabel = isHumidity ? copy.metricHumidity : copy.metricTemp;
+  const metricIcon = isFire
+    ? "mdi:smoke-detector-variant-alert"
+    : isHumidity
+      ? "mdi:water-percent"
+      : "mdi:thermometer";
+  const metricLabel = isFire
+    ? copy.metricFireDetector
+    : isHumidity
+      ? copy.metricHumidity
+      : copy.metricTemp;
 
   return html`
     <li class="sh-wiring-sensor-row" data-wiring-sensor=${entityId}>

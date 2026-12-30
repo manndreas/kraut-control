@@ -240,11 +240,13 @@ def _listen_activity(
 def test_exports_helpers_and_immutable_dataclasses() -> None:
     """Verify public exports, entity-ID normalization, sidebar sync lookup, and frozen defaults."""
     assert coord_mod.__all__ == [
+        "FireShutdownInspection",
         "GrowboxCoordinatorData",
         "IrrigationZoneRuntime",
         "KrautControlCoordinator",
         "LungRoomDomainCoordinator",
         "ResolvedPhotoperiod",
+        "inspect_fire_shutdown_state",
     ]
     assert coord_mod.IrrigationZoneRuntime is IrrigationZoneRuntime
 

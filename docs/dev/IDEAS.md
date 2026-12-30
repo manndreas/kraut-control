@@ -7,7 +7,7 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`, `#67`) live in
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`, `#66`–`#67`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -18,7 +18,7 @@ and post-`v1.0` subsystems.
   valid.
 - **Promoting an idea:** Compact `S`/`M` slices can be built directly on a
   feature branch (`feat/<topic>`). Larger multi-slice subsystems — and **all**
-  `P0` safety features (`#3`, `#5` Stage 3, `#8` Stage 2, `#66`) — require a dedicated
+  `P0` safety features (`#3`, `#5` Stage 3, `#8` Stage 2) — require a dedicated
   vertical-slice plan under [plans/](./plans/README.md) first.
 - **Closing an idea:** Once shipped, add a user-facing entry to
   [CHANGELOG.md](../../CHANGELOG.md), record any durable design decision in
@@ -40,7 +40,6 @@ and post-`v1.0` subsystems.
 | **P1** | **#2** | Energy | Dynamic electricity tariff (`CONF_ELECTRICITY_PRICE_ENTITY`) + optional per-binding `energy_sensor` (`kWh`) | `S` | `Medium` | Incremental per-tick cost + `STORAGE_MINOR_VERSION` bump |
 | **P2** | **#56** | Runs / Analytics | Compare past runs side by side (yield, g/W, kWh/g, climate stability, phase lengths, strain) | `M` | `Low` | data exists (archived runs, `LastRunSummary`); synergy `#60` |
 | **P2** | **#58** | Safety / Hardware | Device-level fail-safe: integration keeps renewing an auto-off timer on supported plugs so heater/humidifier/pump switch off when HA is down | `M` | `Medium` | follow-up of `TD-49`; hardware-dependent (e.g. Shelly) |
-| **P2** | **#66** | Safety / Fire | Smoke/heat detector coupling: a bound HA smoke or heat detector triggers a `P0` shutdown of heater, light, and humidifier | `M` | `High` | proposal 2026-12-28; requires a dedicated `P0` safety plan; related `TD-49`, `#58`; meltem-ha `#35` |
 | **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
@@ -605,35 +604,6 @@ and post-`v1.0` subsystems.
     source (no duplicated content); developer docs stay out.
 - **Next step:** inventory existing user docs, define a shared navigation,
   prototype with one repo.
-
-### 66. Smoke and Heat Detector Coupling (`P0` Fire Shutdown)
-
-- **Priority:** `P2` · **Effort:** `M` · **Risk:** `High` (`P0` safety) · **Status:** open (proposal 2026-12-28); **requires a dedicated `P0` safety plan** under [plans/](./plans/README.md) before implementation; counterpart: meltem-ha `#35` (all ventilation units off on alarm)
-- **Idea:**
-  - Optional binding of one or more HA smoke, heat, or fire detector entities
-    (`binary_sensor` with device class `smoke`/`heat`, or a temperature probe
-    with a hard fire threshold) per growbox and Lung Room.
-  - On alarm: immediate `P0` shutdown of heat and ignition sources (heater,
-    grow light, humidifier, irrigation pump), a decision on the exhaust (off to
-    avoid feeding the fire vs. on to clear smoke; default and rationale go
-    into the plan), a latched fault that needs manual acknowledgement, and a
-    critical notification (extend the `critical_safety_alerts` blueprint).
-- **Current state:** the engine has a `critical_over_temperature` shutdown for
-  climate control, but no detector binding; "smoke" only appears in the guide
-  (chapter 00). Grow lights, heaters, and power strips in a closed tent are a
-  real fire risk.
-- **Assessment (score `B+`):**
-  - Pros: highest-severity risk covered with hardware many users already have
-    in HA; complements `TD-49` (HA down) and `#58` (device-level fail-safe).
-  - Cons / risks: false alarms (steam, dust) must not cause damage (latched
-    shutdown is safe, but plants may suffer in the dark/cold, so the
-    acknowledgement flow must be clear); the integration only works while HA
-    runs, so it must be framed as an **additional** layer, never a substitute
-    for proper detectors, wiring, and fuses; test coverage for every
-    actuator role.
-- **Open questions:** Exhaust on or off on alarm? Also react to the HA core
-  `binary_sensor` of a generic smoke detector group? Auto-recovery or
-  manual-only?
 
 ### 68. Battery and Signal Warnings for Bound Wireless Sensors
 

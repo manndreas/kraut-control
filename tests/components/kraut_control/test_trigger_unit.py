@@ -44,6 +44,7 @@ from custom_components.kraut_control.trigger import (
     DeviceFaultTrigger,
     DryingEquilibriumReadyTrigger,
     DryingEquilibriumTrigger,
+    FireShutdownTrigger,
     HarvestSlotOpenTrigger,
     IrrigationLockoutTrigger,
     PhasePlanDueTrigger,
@@ -64,6 +65,7 @@ def test_exports_aliases_and_class_metadata() -> None:
         "DeviceFaultTrigger",
         "DryingEquilibriumReadyTrigger",
         "DryingEquilibriumTrigger",
+        "FireShutdownTrigger",
         "HarvestSlotOpenTrigger",
         "IrrigationLockoutTrigger",
         "PhasePlanDueTrigger",
@@ -82,6 +84,7 @@ def test_exports_aliases_and_class_metadata() -> None:
         "action_hint_active": ActionHintActiveTrigger,
         "phase_plan_due": PhasePlanDueTrigger,
         "harvest_slot_open": HarvestSlotOpenTrigger,
+        "fire_shutdown": FireShutdownTrigger,
     }
     assert set(alias_by_key) == {spec.key for spec in AUTOMATION_SPECS} == set(TRIGGERS)
     assert DryingEquilibriumTrigger is DryingEquilibriumReadyTrigger

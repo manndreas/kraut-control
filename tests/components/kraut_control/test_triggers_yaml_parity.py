@@ -33,6 +33,7 @@ from custom_components.kraut_control.binary_sensor import (
     GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
     IRRIGATION_LOCKOUT_DESCRIPTION,
     IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+    LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
     LUNG_ROOM_MOLD_RISK_DESCRIPTION,
 )
 from custom_components.kraut_control.const import (
@@ -84,6 +85,7 @@ def _all_binary_sensor_descriptions() -> dict[str, BinarySensorEntityDescription
     descriptions: tuple[BinarySensorEntityDescription, ...] = (
         *GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
         LUNG_ROOM_MOLD_RISK_DESCRIPTION,
+        LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
         CURING_BURP_DESCRIPTION,
         IRRIGATION_LOCKOUT_DESCRIPTION,
         IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
@@ -335,7 +337,7 @@ async def test_triggers_yaml_live_descriptions_and_target_lookup_filtering(
         f"{DOMAIN}.harvest_slot_open",
     }
 
-    # Non-problem KrautControl binary sensor must only match the 4 problem_only=False triggers.
+    # Non-problem KrautControl binary sensor must only match the problem_only=False triggers.
     drying_entity_id = ent_reg.async_get_entity_id(
         BINARY_SENSOR_DOMAIN, DOMAIN, entity_unique_id(entry.entry_id, "drying_equilibrium_ready")
     )
@@ -348,6 +350,7 @@ async def test_triggers_yaml_live_descriptions_and_target_lookup_filtering(
         f"{DOMAIN}.action_hint_active",
         f"{DOMAIN}.phase_plan_due",
         f"{DOMAIN}.harvest_slot_open",
+        f"{DOMAIN}.fire_shutdown",
     }
 
     # Subentry devices must surface their corresponding triggers.

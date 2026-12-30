@@ -272,6 +272,50 @@ def _build_window_open_commands(targets: SharedLungRoomTargets) -> tuple[Actuato
     return tuple(commands)
 
 
+def _build_fire_shutdown_commands(targets: SharedLungRoomTargets) -> tuple[ActuatorCommand, ...]:
+    """Build P0 emergency fire shutdown OFF commands for all active Lung-Room loads.
+
+    Shading covers are intentionally omitted so shutters hold position rather than energizing
+    230 V tubular motors or obstructing egress windows during a fire event.
+    """
+    commands: list[ActuatorCommand] = []
+    seen_ids: set[str] = set()
+    if targets.ventilation_id is not None:
+        seen_ids.add(targets.ventilation_id)
+        commands.append(
+            ActuatorCommand(
+                actuator_id=targets.ventilation_id,
+                role=ActuatorRole.ROOM_VENTILATION,
+                turn_on=False,
+                level_pct=0.0,
+                secondary_level_pct=0.0 if targets.has_separate_extract_fan else None,
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                reason_key="emergency_fire_shutdown",
+                allow_full_off=True,
+            )
+        )
+    for act_id, role in (
+        (targets.dehumidifier_id, ActuatorRole.DEHUMIDIFIER),
+        (targets.humidifier_id, ActuatorRole.HUMIDIFIER),
+        (targets.cooler_id, ActuatorRole.COOLER),
+        (targets.heater_id, ActuatorRole.HEATER),
+    ):
+        if act_id is not None and act_id not in seen_ids:
+            seen_ids.add(act_id)
+            commands.append(
+                ActuatorCommand(
+                    actuator_id=act_id,
+                    role=role,
+                    turn_on=False,
+                    level_pct=None,
+                    priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                    reason_key="emergency_fire_shutdown",
+                    allow_full_off=True,
+                )
+            )
+    return tuple(commands)
+
+
 def _resolve_axis_command_meta(
     *,
     is_active: bool,
@@ -1006,6 +1050,7 @@ def arbitrate_lung_room(
     now_utc: datetime | None = None,
     min_cycle_on_seconds: float = DEFAULT_MIN_CYCLE_ON_SECONDS,
     min_cycle_off_seconds: float = DEFAULT_MIN_CYCLE_OFF_SECONDS,
+    fire_shutdown_active: bool = False,
 ) -> LungRoomArbitrationResult:
     """Arbitrate competing Lung-Room requests from ``1..N`` growboxes deterministically.
 
@@ -1031,6 +1076,28 @@ def arbitrate_lung_room(
     )
     window_open = any(d.window_open for d in demands)
     quiet_any_active = any(d.quiet_hours_active for d in rh_source)
+
+    # P0 fire shutdown overrides standby, Advisor, quiet hours, and open-window pauses so
+    # room ventilation and all conditioning appliances are always commanded OFF.
+    fire_demands = [d for d in demands if d.fire_shutdown_active]
+    if fire_shutdown_active or fire_demands:
+        winner_pool = fire_demands or active or list(demands)
+        fire_winner_id = (
+            sorted(winner_pool, key=lambda d: (*_demand_rank(d), d.growbox_id))[0].growbox_id
+            if winner_pool
+            else None
+        )
+        return LungRoomArbitrationResult(
+            all_standby=False,
+            winning_growbox_id=fire_winner_id,
+            winning_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            effective_max_room_rh_pct=effective_max_rh,
+            window_open_paused=window_open,
+            transient_ventilation_throttled=False,
+            quiet_hours_active=quiet_any_active,
+            commands=_build_fire_shutdown_commands(targets),
+            status=LungRoomStatus.EMERGENCY_FIRE_SHUTDOWN,
+        )
 
     if not active:
         return LungRoomArbitrationResult(

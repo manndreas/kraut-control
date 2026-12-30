@@ -164,8 +164,8 @@ def test_immutable_identifiers_never_depend_on_mutable_names() -> None:
 
 async def test_store_roundtrip_and_corrupted_payload_resilience(hass: HomeAssistant) -> None:
     """Verify atomic v1.2 Store save/load/remove and graceful fallback on malformed values."""
-    assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 1)
-    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 3)
+    assert (CONFIG_ENTRY_VERSION, CONFIG_ENTRY_MINOR_VERSION) == (1, 2)
+    assert (STORAGE_VERSION, STORAGE_MINOR_VERSION) == (1, 4)
 
     store = KrautControlStore(hass, "entry_123")
     assert store.key == f"{DOMAIN}.entry_123"
@@ -488,7 +488,7 @@ async def test_config_entry_migration_minor_upgrade_and_unsupported_versions(
     assert legacy_minor.state is ConfigEntryState.LOADED
     assert legacy_minor.version == CONFIG_ENTRY_VERSION
     assert legacy_minor.minor_version == CONFIG_ENTRY_MINOR_VERSION
-    assert "from version 1.0 to 1.1" in caplog.text
+    assert f"from version 1.0 to {CONFIG_ENTRY_VERSION}.{CONFIG_ENTRY_MINOR_VERSION}" in caplog.text
 
     with patch(
         "custom_components.kraut_control.async_migrate_entry",
@@ -2253,8 +2253,11 @@ def test_runs_codec_legacy_and_hybrid_journal_migration_edge_cases() -> None:
 def test_stored_state_codec_lockouts_and_corrupt_payloads() -> None:
     """Verify lockout registry parity, corrupt root/map handling, strict bools, and date guards."""
     assert _LOCKED_ZONE_STATUSES == frozenset(_LOCKOUT_SPECS)
+    # LOCKED_FIRE is derived from the growbox-level fire latch, never persisted per zone.
     assert _LOCKED_ZONE_STATUSES == frozenset(
-        status for status in IrrigationZoneStatus if status.value.startswith("locked_")
+        status
+        for status in IrrigationZoneStatus
+        if status.value.startswith("locked_") and status is not IrrigationZoneStatus.LOCKED_FIRE
     )
 
     # Corrupt non-dict roots fall back cleanly to defaults

@@ -19,8 +19,10 @@ import { html, nothing, type TemplateResult } from "lit";
 import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
+import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
+import { extractHaErrorMessage } from "../../errors.ts";
 import {
   OVERVIEW_CARD_I18N,
   type OverviewCardI18nKey,
@@ -28,6 +30,11 @@ import {
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { resolveCameraPreviewUrl } from "../../shared/camera.ts";
+import {
+  acknowledgeFireShutdown,
+  KC_FIRE_BANNER_STYLES,
+  renderFireShutdownBanner,
+} from "../../shared/fire_shutdown_banner.ts";
 import {
   formatCompactDecimal,
   formatDashSep,
@@ -47,11 +54,14 @@ import {
 } from "../../shared/status.ts";
 import {
   KC_ALERT_ROW_STYLES,
+  KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
+  KC_CONFIRM_BAR_STYLES,
   KC_KPI_TILE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
+import { showToast } from "../../toast.ts";
 import type {
   GrowboxOverviewPayload,
   HassEntityState,
@@ -355,9 +365,12 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
     KC_ALERT_ROW_STYLES,
+    KC_BUTTON_STYLES,
     KC_CHIP_STYLES,
+    KC_CONFIRM_BAR_STYLES,
     KC_STATUS_CHIPS_STYLES,
     KC_KPI_TILE_STYLES,
+    KC_FIRE_BANNER_STYLES,
     OVERVIEW_CARD_STYLES,
   ];
 
@@ -372,13 +385,19 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     _mediaUrls: { state: true },
     _darkSnapFailedPath: { state: true },
     _alertsExpanded: { state: true },
+    _fireAckBusy: { state: true },
+    _fireAckError: { state: true },
   };
 
   private _lastCamWatchKey = "";
   private _lastCameraEntityId: string | null = null;
   private _darkSnapRetriedPath: string | null = null;
   private _restoreFocusAfterRetry = false;
+  private _fireAckSeq = 0;
   private readonly _tickInterval = new IntervalController(this);
+  private readonly _fireConfirm = new ConfirmActionController<"fire_ack">(this, {
+    isBusy: () => this._fireAckBusy,
+  });
   private readonly _media: MediaLoaderController;
 
   declare private _nowMs: number;
@@ -390,6 +409,8 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
   declare private _mediaUrls: Record<string, string>;
   declare private _darkSnapFailedPath: string | null;
   declare private _alertsExpanded: boolean;
+  declare private _fireAckBusy: boolean;
+  declare private _fireAckError: string | null;
 
   constructor() {
     super({
@@ -406,6 +427,8 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     this._mediaUrls = {};
     this._darkSnapFailedPath = null;
     this._alertsExpanded = false;
+    this._fireAckBusy = false;
+    this._fireAckError = null;
     this._media = new MediaLoaderController(this, {
       getHass: () => this._widget.hass,
       getProtectedPath: () => _sanitizeSnapshotPath(this._widget.data?.last_snapshot_url),
@@ -431,6 +454,11 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     this._nowMs = receivedAtMs;
     if (_normalizeAlerts(payload.alerts).length <= 1) {
       this._alertsExpanded = false;
+    }
+    const fire = payload.found ? payload.fire_shutdown : null;
+    this._fireConfirm.reconcile(() => Boolean(fire?.active && fire.can_acknowledge));
+    if (!fire?.active) {
+      this._fireAckError = null;
     }
     const nextCamEid = payload.found ? _trimmedNonEmpty(payload.camera_entity_id) : null;
     const isDarkGuarded = _isDarkGuarded(payload);
@@ -520,6 +548,10 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     if (targetChanged) {
       this._alertsExpanded = false;
       this._restoreFocusAfterRetry = false;
+      this._fireAckSeq += 1;
+      this._fireAckBusy = false;
+      this._fireAckError = null;
+      this._fireConfirm.reset();
       this._lastCameraEntityId = null;
       this._resetLiveCameraState(true);
       this._resetDarkSnapshotState(true);
@@ -541,6 +573,10 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
   ): void {
     if (!nextHass) {
       this._tickInterval.stop();
+      this._fireAckSeq += 1;
+      this._fireAckBusy = false;
+      this._fireAckError = null;
+      this._fireConfirm.reset();
       this._resetDarkSnapshotState(true);
       this._lastCamWatchKey = "";
     } else if (!prevHass && this.isConnected && this._widget.data) {
@@ -553,7 +589,8 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     if (!this._widget.data) {
       return this._config.show_camera === false ? 4 : super.getCardSize();
     }
-    return this._showsCamera() ? 6 : 4;
+    const fireRows = this._widget.data.fire_shutdown?.active === true ? 2 : 0;
+    return (this._showsCamera() ? 6 : 4) + fireRows;
   }
 
   override connectedCallback(): void {
@@ -578,6 +615,9 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._restoreFocusAfterRetry = false;
+    this._fireAckSeq += 1;
+    this._fireAckBusy = false;
+    this._fireConfirm.reset();
     this._lastCamWatchKey = "";
     this._resetLiveCameraState(false);
     this._resetDarkSnapshotState(false);
@@ -679,6 +719,7 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
       data.light?.entity_id,
       data.drying?.entity_id,
       data.curing?.entity_id,
+      data.fire_shutdown?.entity_id,
     ];
     for (const rawEid of watchIds) {
       const eid = _trimmedNonEmpty(rawEid);
@@ -1353,6 +1394,57 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     `;
   }
 
+  private readonly _onOpenFireAckConfirm = (): void => {
+    this._fireAckError = null;
+    this._fireConfirm.open("fire_ack", {
+      open: '[data-action="fire-ack-cancel"]',
+      returnPrimary: '[data-action="fire-ack-open"]',
+      returnFallback: ".ov-head-btn",
+    });
+  };
+
+  private readonly _onCancelFireAckConfirm = (): void => {
+    this._fireConfirm.cancel();
+  };
+
+  private readonly _onConfirmFireAck = (): void => {
+    void this._executeFireAck();
+  };
+
+  private async _executeFireAck(): Promise<void> {
+    const hass = this._widget.hass;
+    const data = this._widget.data;
+    const fire = data?.found ? data.fire_shutdown : null;
+    if (!hass || this._fireAckBusy || !fire?.active || !fire.can_acknowledge) return;
+    const lang = this._lang();
+    const statusLabels = resolveCardLabels(STATUS_CARD_I18N, lang);
+    const seq = ++this._fireAckSeq;
+    this._fireAckBusy = true;
+    this._fireAckError = null;
+    try {
+      await acknowledgeFireShutdown(hass, {
+        entryId: _trimmedNonEmpty(data?.entry_id),
+        growbox: this._config.growbox ?? _trimmedNonEmpty(data?.growbox),
+        entityId: this._config.entity,
+        allowUnavailable: fire.requires_unavailable_confirm === true,
+        lang,
+      });
+      if (seq !== this._fireAckSeq || !this.isConnected) return;
+      this._fireConfirm.close(false);
+      showToast(statusLabels.fire_banner_ack_done_toast, { host: this, kind: "success", lang });
+      void this._widget.refresh();
+    } catch (err) {
+      if (seq !== this._fireAckSeq || !this.isConnected) return;
+      const msg = extractHaErrorMessage(err, statusLabels.fire_banner_ack_error, lang);
+      this._fireAckError = `${statusLabels.fire_banner_ack_error} ${msg}`;
+      showToast(this._fireAckError, { host: this, kind: "error", lang });
+    } finally {
+      if (seq === this._fireAckSeq) {
+        this._fireAckBusy = false;
+      }
+    }
+  }
+
   protected override render(): TemplateResult {
     const data = this._widget.data;
     if (this._widget.loading && !data) {
@@ -1439,12 +1531,34 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
     const settingsPath = sanitizeOverviewNavPath(data.settings_path);
     const headBadgeToneCls = iconBadgeToneClass(_headBadgeToneFor(effectiveTone));
 
+    const fireBanner = data.fire_shutdown?.active === true ? data.fire_shutdown : null;
+    const visibleAlerts = fireBanner
+      ? alerts.filter((alert) => alert.kind !== "fire_shutdown")
+      : alerts;
+
     return html`
       <ha-card
         class="tone-${effectiveTone} state-tone-${pres.tone}"
         style="--ov-phase-color: ${phaseColor};"
+        @keydown=${this._fireConfirm.handleKeydown}
       >
         <div class="kc-stack ov-stack">
+          ${
+            fireBanner
+              ? renderFireShutdownBanner({
+                  fire: fireBanner,
+                  hass: this._widget.hass,
+                  lang,
+                  labels: statusLabels,
+                  confirmOpen: this._fireConfirm.is("fire_ack"),
+                  busy: this._fireAckBusy,
+                  error: this._fireAckError,
+                  onOpenConfirm: this._onOpenFireAckConfirm,
+                  onCancelConfirm: this._onCancelFireAckConfirm,
+                  onConfirmAck: this._onConfirmFireAck,
+                })
+              : nothing
+          }
           <div class="ov-head-block">
             <h2 class="ov-head-heading">
               <button
@@ -1489,7 +1603,7 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
             </h2>
           </div>
 
-          ${this._renderAlertStrip(alerts)}
+          ${this._renderAlertStrip(visibleAlerts)}
 
           <div class="ov-status-row ${subtitle ? "" : "is-single-line"}">
             <button

@@ -23,9 +23,14 @@ Lung Room, or Irrigation Zone). What it monitors out of the box:
 
 - **P0 emergency cutoffs (`include_emergency_cutoffs`, default `true`, immediate):**
   Listens to `kraut_control_activity` safety events and alerts immediately on a
-  P0 critical canopy thermal light shutoff (`>= 43 °C`,
-  `critical_over_temperature`) or growbox floor water-leak lockout
+  P0 smoke/heat detector fire shutdown (`emergency_fire_shutdown`, covering
+  growbox `fire_detectors` and coupled Lung-Room `room_fire_detectors`),
+  critical canopy thermal light shutoff (`>= 43 °C`,
+  `critical_over_temperature`), or growbox floor water-leak lockout
   (`water_leak_detected`, even when no irrigation zone is configured).
+  *(Note: Home Assistant detector coupling and push alerts are an additional
+  layer only — never a substitute for certified EN 14604 / UL 217 standalone
+  smoke/heat detectors and electrical protection.)*
 - **Device or sensor fault (`kraut_control.device_fault`, `include_device_fault`, default `true`, `fault_for` default `2 min`):**
   Alerts when sensors degrade, go stale, or go offline, bound actuators become
   unavailable or fail commands, a controller mode conflict or occluded PPFD
@@ -92,6 +97,11 @@ Key guardrails and options built into the blueprint:
 
 ### Triggers (`triggers.yaml`)
 
+- `kraut_control.fire_shutdown` — A linked growbox (`fire_detectors`) or
+  coupled Lung-Room (`room_fire_detectors`) smoke, heat, or fire detector
+  triggers a latched `P0` emergency fire shutdown (cuts all electrical and
+  air-moving loads until an administrator acknowledges after physical
+  inspection; targets Growbox or Coupled Lung Room devices).
 - `kraut_control.condensation_risk` — Canopy/lower-probe dew-point spread or RH
   mold ceiling (or a targeted coupled Lung Room) enters the mold danger zone.
 - `kraut_control.dark_period_light_leak` — A linked tent door opens, or the grow
@@ -134,6 +144,8 @@ Key guardrails and options built into the blueprint:
 
 ### Conditions (`conditions.yaml`)
 
+- `kraut_control.fire_shutdown` — True while a growbox or coupled Lung Room is
+  latched in a `P0` emergency fire shutdown.
 - `kraut_control.condensation_risk` — True while a growbox or coupled Lung Room
   reports condensation/mold risk.
 - `kraut_control.dark_period_light_leak` — True while a growbox has an open tent

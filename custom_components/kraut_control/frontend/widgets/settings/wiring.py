@@ -19,6 +19,7 @@ from ....const import (
     CONF_CONTAINER_NAME,
     CONF_CONTAINER_TEMP_SENSOR,
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_HUMIDITY_SENSORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_PH_SENSOR,
@@ -28,6 +29,7 @@ from ....const import (
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
@@ -108,6 +110,7 @@ _SUBENTRY_LIST_ENTITY_KEYS: Final[tuple[str, ...]] = (
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_WINDOW_SENSORS,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_SHADING_COVERS,
 )
 
@@ -214,6 +217,16 @@ def build_hardware_wiring_summary(ctx: EntryHubCtx) -> SettingsHardwareWiringSum
                     "placement_label": placement_labels.get(placement, placement),
                 }
             )
+    for eid in read_entity_id_list(entry.options.get(CONF_FIRE_DETECTORS)):
+        sensors.append(
+            {
+                "entity_id": eid,
+                "name": friendly_entity_name(ctx.hass, eid),
+                "metric": "fire_detector",
+                "placement": "monitor_only",
+                "placement_label": "P0",
+            }
+        )
 
     subentries: list[SettingsWiringSubentryItem] = [
         {

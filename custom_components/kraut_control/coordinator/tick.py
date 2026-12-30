@@ -28,6 +28,7 @@ from ..const import (
 from ..engine import (
     ActuatorRole,
     ActuatorStateSnapshot,
+    FireShutdownLatch,
     IrrigationHintZone,
     LungRoomArbitrationResult,
     LungRoomAssistContext,
@@ -45,6 +46,7 @@ from ..engine import (
     reconcile_lung_room_assist,
 )
 from ..frontend import async_notify_frontend_update
+from ..lung_room import merge_fire_shutdown_latches
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import has_due_scheduled_snapshot
 from ..telemetry import (
@@ -244,6 +246,26 @@ def _climate_activity_signals(
     return dehum_active, climate_active
 
 
+def _effective_input_fire_latch(coord: KrautControlCoordinator) -> FireShutdownLatch | None:
+    """Merge local stored latch with any active shared Lung-Room fire shutdown latch."""
+    local_latch = coord.stored_state.fire_shutdown
+    room_latch = coord.domain_arbiter.room_fire_latch(coord.room_key)
+    merged = merge_fire_shutdown_latches(local_latch, room_latch, room_key=coord.room_key)
+    if merged is None:
+        return None
+    if (local_latch is None or not local_latch.active) and room_latch is not None:
+        origin_zone = (
+            "sibling_growbox"
+            if (
+                room_latch.origin_zone == "growbox"
+                and room_latch.source_growbox_id != coord.entry.entry_id
+            )
+            else room_latch.origin_zone
+        )
+        return replace(merged, origin_zone=origin_zone)
+    return merged
+
+
 def read_tick_inputs(
     coord: KrautControlCoordinator, *, now_utc: datetime, local_dt: datetime
 ) -> TickInputs:
@@ -381,6 +403,7 @@ def read_tick_inputs(
         sensor_calibrations=calibrations,
     )
 
+    effective_fire_latch = _effective_input_fire_latch(coord)
     snapshot = TickSnapshot(
         now_utc=safe_now_utc,
         local_time=local_dt.time(),
@@ -396,6 +419,7 @@ def read_tick_inputs(
         maintenance_pause_until=_opt_utc(coord.stored_state.maintenance_pause_until),
         inspection_light_until=_opt_utc(coord.stored_state.inspection_light_until),
         local_dt=local_dt,
+        fire_shutdown_latch=effective_fire_latch,
     )
     return TickInputs(
         now_utc=safe_now_utc,
@@ -425,12 +449,27 @@ async def arbitrate_lung_room(
     now_utc = ensure_utc(inp.now_utc)
     # Arbitrate shared Lung Room BEFORE finalizing unmet_demand counters & headline status
     # so active Lung-Room assistance is reflected in the same tick with zero 1-tick lag.
+    result_latch = result.fire_shutdown_latch
+    if result_latch is not None and result_latch.active and result_latch.room_key != coord.room_key:
+        result_latch = replace(result_latch, room_key=coord.room_key)
+        result = replace(result, fire_shutdown_latch=result_latch)
     room_arb = await coord.domain_arbiter.async_update_demand(
         coord.room_key,
         coord.entry.entry_id,
         result.lung_room_demand,
         now_utc=now_utc,
+        fire_shutdown_latch=result_latch,
     )
+    if (
+        result_latch is not None
+        and result_latch.active
+        and (room_latch := coord.domain_arbiter.room_fire_latch(coord.room_key)) is not None
+    ):
+        merged_latch = merge_fire_shutdown_latches(
+            result_latch, room_latch, room_key=coord.room_key
+        )
+        if merged_latch is not None and merged_latch != result.fire_shutdown_latch:
+            result = replace(result, fire_shutdown_latch=merged_latch)
     if room_arb is None or coord.is_unloading:
         return result, room_arb
     room_targets = coord.domain_arbiter.room_targets(coord.room_key)
@@ -497,6 +536,7 @@ def _sync_irrigation_and_hints(
     now_utc: datetime,
     dt_seconds: float,
     leak_detected: bool,
+    fire_shutdown_active: bool = False,
 ) -> tuple[
     TickResult,
     dict[str, IrrigationZoneRuntime],
@@ -514,6 +554,7 @@ def _sync_irrigation_and_hints(
         targets=inp.targets,
         photoperiod=inp.photo_win,
         tent_leak_detected=leak_detected,
+        fire_shutdown_active=fire_shutdown_active,
     )
     zones_changed = any(
         coord.stored_state.irrigation_zones.get(z_id) != prev_zone_states.get(z_id)
@@ -661,11 +702,12 @@ def _sync_timed_pauses_and_inspection(
     *,
     now_utc: datetime,
     leak_detected: bool,
+    fire_shutdown_active: bool = False,
 ) -> bool:
     """Expire maintenance pauses and auto-cancel blocked/expired inspection light timers."""
     changed = False
     maint_until = coord.stored_state.maintenance_pause_until
-    if maint_until is not None and ensure_utc(maint_until) <= now_utc:
+    if maint_until is not None and (fire_shutdown_active or ensure_utc(maint_until) <= now_utc):
         coord.stored_state.maintenance_pause_until = None
         changed = True
 
@@ -673,7 +715,8 @@ def _sync_timed_pauses_and_inspection(
     # Auto-cancel inspection light on Advisor mode, guarded dark period, or P0 lockout so it
     # cannot re-enable lighting automatically if the blocking condition clears before expiry.
     if insp_until is not None and (
-        ensure_utc(insp_until) <= now_utc
+        fire_shutdown_active
+        or ensure_utc(insp_until) <= now_utc
         or coord.stored_state.operating_mode is OperatingMode.ADVISOR
         or (inp.targets.dark_period_light_leak_guard and not inp.photo_win.is_lights_on)
         or leak_detected
@@ -745,6 +788,12 @@ def sync_stored_state(
     leak_detected = inp.growbox_env.leak_detected or (
         inp.lung_env is not None and inp.lung_env.leak_detected
     )
+    fire_shutdown_active = bool(
+        result.fire_shutdown_latch is not None and result.fire_shutdown_latch.active
+    )
+    if result.fire_shutdown_latch != coord.stored_state.fire_shutdown:
+        coord.stored_state.fire_shutdown = result.fire_shutdown_latch
+        needs_immediate_save = True
 
     result, irrigation_runtimes, next_irr_wakeup, prev_zone_states, zones_changed = (
         _sync_irrigation_and_hints(
@@ -754,6 +803,7 @@ def sync_stored_state(
             now_utc=now_utc,
             dt_seconds=dt_seconds,
             leak_detected=leak_detected,
+            fire_shutdown_active=fire_shutdown_active,
         )
     )
     needs_immediate_save = needs_immediate_save or zones_changed
@@ -780,7 +830,12 @@ def sync_stored_state(
     if updated_counters != result.counters:
         result = replace(result, counters=updated_counters)
     if _sync_timed_pauses_and_inspection(
-        coord, inp, result, now_utc=now_utc, leak_detected=leak_detected
+        coord,
+        inp,
+        result,
+        now_utc=now_utc,
+        leak_detected=leak_detected,
+        fire_shutdown_active=fire_shutdown_active,
     ):
         needs_immediate_save = True
 

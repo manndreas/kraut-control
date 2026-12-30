@@ -37,6 +37,7 @@ from ..models import KrautControlConfigEntry, KrautControlRuntimeData
 from ..runs.snapshots import unique_run_media
 from ..settings_catalog import VALID_GROUP_KEYS, SettingValidationError
 from .const import (
+    WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CAMERA_OVERVIEW,
@@ -82,6 +83,7 @@ from .dashboard import (
     build_view_config,
 )
 from .schemas import (
+    AcknowledgeFireShutdownPayload,
     AiUploadPhotoPayload,
     IssueReportPayload,
     ResetSetupRecommendationsPayload,
@@ -728,10 +730,25 @@ def _send_ws_action_error(
         connection.send_error(msg_id, err.code, err.message)
         return
     if isinstance(err, ServiceValidationError):
+        err_key = opt_str(err.translation_key)
+        localized_msg: str | None = None
+        if err_key is not None:
+            try:
+                tpl = t(lang, f"backend_widgets.errors.{err_key}")
+            except KeyError:
+                tpl = None
+            if tpl is not None:
+                placeholders = getattr(err, "translation_placeholders", None) or {}
+                try:
+                    localized_msg = tpl.format(**placeholders)
+                except KeyError, ValueError, IndexError:
+                    localized_msg = tpl
         connection.send_error(
             msg_id,
-            opt_str(err.translation_key) or "validation_error",
-            opt_str(str(err)) or t(lang, "backend_widgets.errors.validation_error"),
+            err_key or "validation_error",
+            localized_msg
+            or opt_str(str(err))
+            or t(lang, "backend_widgets.errors.validation_error"),
         )
         return
     if isinstance(err, HomeAssistantError):
@@ -1260,6 +1277,48 @@ async def _ws_handle_reset_setup_recommendations(
 
 @websocket_api.require_admin
 @websocket_api.async_response
+async def _ws_handle_acknowledge_fire_shutdown(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Manually acknowledge and clear a latched P0 fire shutdown (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
+    entry = _resolve_entry_for_widget(
+        hass,
+        entry_id=opt_str(msg.get("entry_id")),
+        growbox=opt_str(msg.get("growbox")),
+        entity_id=opt_str(msg.get("entity_id")),
+    )
+    coord = _live_coordinator(entry) if entry is not None else None
+    if entry is None or coord is None:
+        connection.send_error(
+            msg["id"],
+            "growbox_not_found",
+            t(lang, "backend_widgets.errors.growbox_not_found"),
+        )
+        return
+    allow_unavailable = msg.get("allow_unavailable") is True
+    try:
+        await coord.async_acknowledge_fire_shutdown(allow_unavailable=allow_unavailable)
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
+        _send_ws_action_error(
+            connection,
+            msg["id"],
+            err,
+            command=WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+            lang=lang,
+        )
+        return
+    result: AcknowledgeFireShutdownPayload = {"acknowledged": True}
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.require_admin
+@websocket_api.async_response
 async def _ws_handle_issue_report(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
@@ -1415,6 +1474,20 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
                 vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
                 vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+        handler=_ws_handle_acknowledge_fire_shutdown,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("allow_unavailable"): bool,
                 vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),

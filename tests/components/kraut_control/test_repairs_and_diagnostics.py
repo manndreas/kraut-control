@@ -389,6 +389,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         "action_hint_active",
         "phase_plan_due",
         "harvest_slot_open",
+        "fire_shutdown",
     }
     assert set(conditions) == {
         "condensation_risk",
@@ -401,6 +402,7 @@ async def test_repairs_triggers_conditions_diagnostics_and_system_health(
         "action_hint_active",
         "phase_plan_due",
         "harvest_slot_open",
+        "fire_shutdown",
     }
 
     all_entity_ids = {s.entity_id for s in hass.states.async_all()}

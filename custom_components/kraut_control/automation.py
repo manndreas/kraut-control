@@ -168,6 +168,11 @@ AUTOMATION_SPECS: Final[tuple[BinaryAutomationSpec, ...]] = (
         unique_id_suffix="_harvest_slot_open",
         problem_only=False,
     ),
+    BinaryAutomationSpec(
+        key="fire_shutdown",
+        unique_id_suffix=("_fire_shutdown", "_lung_room_fire_shutdown"),
+        problem_only=False,
+    ),
 )
 
 

@@ -124,8 +124,10 @@
       "target_vwc_reached": "Ziel-Bodenfeuchte erreicht",
       "advisor_observing": "Advisor-Modus (nur Beobachtung)",
       "awaiting_daytime_crop_steering_window": "Warten auf Tages-Bewässerungsfenster",
+      "emergency_fire_shutdown": "Brand-Not-Aus – Rauch- oder Hitzemelder ausgelöst",
       "emergency_leak_lockout": "Wasserleck erkannt",
       "water_leak_detected": "Wasserleck erkannt",
+      "irrigation_fire_lockout": "Bewässerung durch Brand-Not-Aus gesperrt",
       "irrigation_leak_lockout": "Bewässerungs-Leckagesperre",
       "irrigation_leak_sensor_unavailable": "Lecksensor nicht verfügbar – automatisches Gießen pausiert",
       "leak_sensor_unavailable": "Lecksensor nicht verfügbar – automatisches Gießen pausiert",
@@ -202,6 +204,9 @@
       "lung_room_sensor_implausible": "Lung-Room-Sensormesswert unplausibel",
       "lung_room_actuator_unavailable": "Lung-Room-Aktor nicht verfügbar",
       "lung_room_config_mismatch": "abweichende Lung-Room-Konfiguration",
+      "fire_detector_unavailable": "Brand-/Rauch-/Hitzemelder nicht verfügbar",
+      "lung_room_fire_detector_unavailable": "Lung-Room-Brand-/Rauch-/Hitzemelder nicht verfügbar",
+      "fire_shutdown_acknowledged": "Brand-Notabschaltung manuell quittiert",
       "sensor_unavailable": "verknüpfter Sensor nicht verfügbar",
       "empty_tank": "Wassertank leer oder voll",
       "standby_baseline": "Standby-Grundstufe",
@@ -225,6 +230,7 @@
       "actuator_excluded_indefinite": "{target} bis auf Widerruf von der Automatik ausgenommen (P0-Schutz bleibt aktiv)",
       "actuator_resumed": "{target} wieder durch Autopilot geregelt",
       "safety": "Sicherheitsalarm: {reason}",
+      "fire_shutdown_acknowledged": "Brand-Notabschaltung manuell quittiert",
       "phase_change": "Wachstumsphase gewechselt: {from_state} → {to_state}",
       "maintenance": "Wartungspause gestartet ({detail} Min.)",
       "resume_autopilot": "Autopilot fortgesetzt (Haltezeiten & Pausen aufgehoben)",
@@ -700,6 +706,7 @@
       "irrigation_mode_schedule": "Intervall",
       "kwl_linked": "KWL / Raumlüftung verknüpft",
       "room_sensors_gm3": "Raumsensoren & g/m³-Check",
+      "fire_p0": "Brand P0",
       "leak_p0": "Leck P0",
       "door_guard": "Türkontakt",
       "ir_leaf": "IR-Blatt",
@@ -1038,12 +1045,16 @@
       "generic": "Luftbefeuchter oder Luftentfeuchter"
     },
     "lockout_reasons": {
+      "locked_fire": "Brand-Notabschaltung",
       "locked_leak": "Wasserleck erkannt",
       "locked_empty_reservoir": "Wassertank leer",
       "locked_daily_cap": "Tageslimit überschritten",
       "locked_pulse_watchdog": "Puls-Watchdog ausgelöst",
       "locked_no_moisture_response": "kein Bodenfeuchte-Anstieg nach Bewässerung"
-    }
+    },
+    "fire_status_active_alarm": "Melder weiterhin im Alarm: {detectors}. Gefahr zuerst beseitigen, bevor quittiert wird.",
+    "fire_status_unavailable_warning": "Warnung – auslösende(r) Melder derzeit nicht verfügbar: {detectors}. Nur nach gründlicher physischer Prüfung von Growbox und Sensoren bestätigen.",
+    "fire_status_ready": "Alle verknüpften Brandmelder sind frei – bereit für manuelles Quittieren nach physischer Prüfung."
   },
   "climate_chart": {
     "heading": "Klimaverlauf",
@@ -1143,6 +1154,7 @@
     "remaining_hr": "noch {hr} Std.",
     "remaining_hr_min": "noch {hr} Std. {min} Min.",
     "alerts_region_label": "Aktive Warnungen",
+    "alert_fire_shutdown": "Brand-Notabschaltung aktiv",
     "alert_dark_period_light_leak": "Störlicht in Blüte-Dunkelphase",
     "alert_device_fault": "Geräte- oder Sensorausfall",
     "alert_sensor_degraded": "Sensor-Fusion eingeschränkt",
@@ -1176,9 +1188,10 @@
     "state_fault_empty_tank": "Geräte-Wassertank prüfen",
     "state_emergency_thermal_cutoff": "Thermische Licht-Notabschaltung",
     "state_emergency_leak_lockout": "Not-Aus Wasserleck",
+    "state_emergency_fire_shutdown": "Brand-Notabschaltung",
     "state_unknown": "Unbekannt",
     "state_unavailable": "Nicht verfügbar",
-    "prio_p0": "P0 Sicherheit: Lebens-, Sach- & Wasserschutz (Wasserleck, Bewässerungs-Watchdog, ≥ 43 °C Licht-Not-Aus) – höchste Priorität.",
+    "prio_p0": "P0 Sicherheit: Lebens-, Brand- & Wasserschutz (Rauch-/Hitzemelder-Not-Aus, Wasserleck, Bewässerungs-Watchdog, ≥ 43 °C Licht-Not-Aus) – höchste Priorität.",
     "prio_p1": "P1 Ernte- & Schimmelschutz: Blüte-Nachtschutz, Botrytis-Taupunkt- & Schimmelgrenzen, thermisches Licht-Dimmen.",
     "prio_p2": "P2 Geräte- & Filterschutz: Kompressor-Taktschutz, Bewässerungs-ΔVWC-/Trockenlauf-Sperren, AKF-68-%-Grenze, Unterdruck-Untergrenze.",
     "prio_p3": "P3 Agronomische Optimierung: Blatt-VPD, Tag-/Nacht-Temperatur, DLI und Substrat-Dryback.",
@@ -1252,7 +1265,25 @@
     "open_settings": "Im Einstellungs-Hub öffnen",
     "open_devices": "Geräte & Regelung öffnen",
     "context_links_label": "Verknüpfte Growboxen",
-    "open_growbox": "{name} öffnen"
+    "open_growbox": "{name} öffnen",
+    "fire_banner_title": "Brand-Notabschaltung aktiv – alle Verbraucher aus",
+    "fire_banner_triggered_by": "Ausgelöst durch: {detectors}",
+    "fire_banner_origin_growbox": "Growbox",
+    "fire_banner_origin_lung_room": "Lung Room",
+    "fire_banner_origin_sibling_growbox": "Gemeinsamer Lung Room",
+    "fire_banner_status_alarming": "Melder noch im Alarm: {detectors}",
+    "fire_banner_status_unavailable": "Melder nicht verfügbar: {detectors}",
+    "fire_banner_status_clear": "Melder frei – bereit zum Quittieren",
+    "fire_banner_disclaimer": "Nur zusätzliche HA-Laufzeitebene (abhängig von HA, Netzwerk und Relais) – kein Ersatz für zertifizierte EN-14604-/UL-217-Rauchmelder oder Elektro-Schutzschalter.",
+    "fire_banner_ack_btn": "Brand-Notabschaltung quittieren",
+    "fire_banner_ack_working": "Wird quittiert…",
+    "fire_banner_admin_required": "Zum Quittieren sind Administratorrechte erforderlich",
+    "fire_banner_confirm_prompt": "Bestätige, dass Growbox und Raum physisch kontrolliert wurden und die Ursache behoben ist, bevor die Stromversorgung wieder freigegeben wird.",
+    "fire_banner_confirm_unavailable_warn": "Warnung: Melder derzeit nicht verfügbar ({detectors}). Nur bestätigen, wenn Sensoren und Bereich physisch geprüft wurden.",
+    "fire_banner_confirm_yes": "Bestätigen & freigeben",
+    "fire_banner_confirm_cancel": "Abbrechen",
+    "fire_banner_ack_done_toast": "Brand-Notabschaltung quittiert – Regelung wird fortgesetzt.",
+    "fire_banner_ack_error": "Brand-Notabschaltung konnte nicht quittiert werden:"
   },
   "phase_tip_card": {
     "heading_fallback": "Kraut-Guide · Phasentipp",
@@ -2000,6 +2031,10 @@
         "label": "Sensorfusions-Strategie",
         "desc": "Verfahren zum Kombinieren mehrerer Blätterdach-Sonden für Temperatur und Luftfeuchte."
       },
+      "fire_detectors": {
+        "label": "Rauch-/Hitzemelder",
+        "desc": "Optionale P0-Brand-, Rauch- oder Hitze-Binärsensoren in der Growbox, die alle Verbraucher bis zur manuellen Quittierung abschalten."
+      },
       "grow_light": {
         "label": "Grow-Lampe",
         "desc": "Primäre Grow-Lampen-Entität (sowie optionale UIS-Modusauswahl oder vorgeschaltete Schaltsteckdose)."
@@ -2204,6 +2239,10 @@
         "label": "Fenstersensoren & Verzögerung",
         "desc": "Fensterkontakte, die aktive Raum-Klimageräte nach der eingestellten Verzögerung pausieren."
       },
+      "lung_room_fire_detectors": {
+        "label": "Raum-Rauch-/Hitzemelder",
+        "desc": "Optionale P0-Brand-, Rauch- oder Hitze-Binärsensoren im Lung Room, die Raumlüftung und alle gekoppelten Growboxen bis zur manuellen Quittierung stoppen."
+      },
       "irrigation_zone_mode": {
         "label": "Aktor, Substrat & Modus",
         "desc": "Ventil-/Pumpenentität, Substrat-Dryback-Profil sowie Intervall- oder Feuchte-Autopilot."
@@ -2403,7 +2442,8 @@
       "plausibility_implausible_jump": "Unplausibler plötzlicher Sprung",
       "plausibility_probe_disagreement": "Sonden weichen stark voneinander ab",
       "calibration_raw_corrected": "Roh {raw} → {corrected} ({offset})",
-      "calibration_due_badge": "Neukalibrierung fällig"
+      "calibration_due_badge": "Neukalibrierung fällig",
+      "reason_emergency_fire_shutdown": "Brand-Notabschaltung (P0)"
     },
     "journal": {
       "cat_note": "Notiz",
@@ -2435,6 +2475,7 @@
       "status_leak_sensor_unavailable": "Pausiert (Lecksensor nicht verfügbar)",
       "status_sensor_unavailable": "Pausiert (Bodenfeuchte-Sensor nicht verfügbar)",
       "status_locked_leak": "Gesperrt (Wasserleck)",
+      "status_locked_fire": "Gesperrt (Brand-Notabschaltung)",
       "status_locked_empty_reservoir": "Gesperrt (Tank leer)",
       "status_locked_daily_cap": "Gesperrt (Tageslimit erreicht)",
       "status_locked_pulse_watchdog": "Gesperrt (Impuls-Watchdog)",
@@ -2492,7 +2533,9 @@
       "unknown_sensor": "Sensor {entity_id} ist nicht mit dieser Growbox verbunden.",
       "invalid_calibration_offset": "Kalibrierungs-Offset muss zwischen {min} und {max} liegen.",
       "invalid_calibration_date": "Kalibrierungsdatum muss ein gültiges Kalenderdatum sein (z. B. 2026-06-15).",
-      "offset_required": "Ein numerischer Kalibrierungs-Offset ist erforderlich."
+      "offset_required": "Ein numerischer Kalibrierungs-Offset ist erforderlich.",
+      "fire_detector_still_active": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Verknüpfte(r) Melder {detectors} melden weiterhin einen aktiven Alarm.",
+      "fire_detector_unavailable_ack_blocked": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst prüfen und dann bestätigen."
     }
   }
 }

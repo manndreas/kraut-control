@@ -147,6 +147,7 @@ def test_critical_safety_blueprint_schema_metadata_and_trigger_parity() -> None:
 
     event_triggers = [item for item in raw_triggers if item.get("trigger") == "event"]
     assert {item["id"] for item in event_triggers} == {
+        "emergency_fire_shutdown",
         "emergency_thermal_cutoff",
         "emergency_leak_lockout",
     }

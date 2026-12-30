@@ -553,6 +553,7 @@ def _scheduled_snapshot_blocked_by_state(
         or result.counters.thermal_shutoff_latched
         or result.status
         in (
+            ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
             ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
             ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
         )

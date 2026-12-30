@@ -33,6 +33,7 @@ from custom_components.kraut_control.const import (
     CONF_DEVICE_BINDINGS,
     CONF_EC_SENSOR,
     CONF_ELECTRICITY_PRICE_PER_KWH,
+    CONF_FIRE_DETECTORS,
     CONF_HUMIDITY_SENSORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
@@ -91,6 +92,7 @@ from custom_components.kraut_control.engine.models import (
 from custom_components.kraut_control.frontend import schemas as ws_schemas
 from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
 from custom_components.kraut_control.frontend.const import (
+    WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
     WS_TYPE_CAMERA_OVERVIEW,
@@ -117,6 +119,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_UPDATE_SETTING,
 )
 from custom_components.kraut_control.frontend.schemas import (
+    AcknowledgeFireShutdownPayload,
     ActuatorOverviewPayload,
     AiUploadPhotoPayload,
     CameraOverviewPayload,
@@ -255,6 +258,7 @@ _CUSTOM_WS_TYPES: Final[frozenset[str]] = frozenset(
         WS_TYPE_EXPORT_SETTINGS,
         WS_TYPE_IMPORT_SETTINGS,
         WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+        WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
         WS_TYPE_ISSUE_REPORT,
     }
 )
@@ -1700,6 +1704,68 @@ async def test_live_ws_settings_upload_and_action_contracts(hass: HomeAssistant)
     } <= coverage.typeddicts
 
 
+async def _validate_fire_shutdown_ws_contracts(
+    hass: HomeAssistant,
+    coverage: _ContractCoverage,
+) -> None:
+    """Validate fire_shutdown banner and acknowledge_fire_shutdown WS contracts."""
+    hass.states.async_set("sensor.t1", "24.5")
+    hass.states.async_set("sensor.h1", "52.0")
+    hass.states.async_set("light.led", "on")
+    hass.states.async_set("binary_sensor.fire_contract_smoke", "off")
+    fire_entry = make_growbox_entry(
+        name="Fire Contract Tent",
+        grow_light="light.led",
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.fire_contract_smoke"]},
+    )
+    fire_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(fire_entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.fire_contract_smoke", "on")
+    await fire_entry.runtime_data.coordinator.async_refresh()
+
+    for idx, (ws_type, td, label) in enumerate(
+        (
+            (WS_TYPE_STATUS_TELEMETRY, StatusTelemetryPayload, "fire.status_telemetry"),
+            (WS_TYPE_GROWBOX_OVERVIEW, GrowboxOverviewPayload, "fire.growbox_overview"),
+        ),
+        start=360,
+    ):
+        payload = await _call_ws_command(
+            hass,
+            {"id": idx, "type": ws_type, "growbox": "Fire Contract Tent", "language": "en"},
+        )
+        assert payload.get("fire_shutdown", {}).get("active") is True
+        assert_matches_typeddict(
+            payload,
+            td,
+            label=label,
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
+
+    hass.states.async_set("binary_sensor.fire_contract_smoke", "off")
+    await fire_entry.runtime_data.coordinator.async_refresh()
+    ack_payload = await _call_ws_command(
+        hass,
+        {
+            "id": 362,
+            "type": WS_TYPE_ACKNOWLEDGE_FIRE_SHUTDOWN,
+            "entry_id": fire_entry.entry_id,
+            "allow_unavailable": False,
+            "language": "en",
+        },
+    )
+    assert ack_payload == {"acknowledged": True}
+    assert_matches_typeddict(
+        ack_payload,
+        AcknowledgeFireShutdownPayload,
+        label="acknowledge_fire_shutdown",
+        coverage=coverage,
+        forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+    )
+
+
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_live_ws_builders_cover_all_schema_typeddicts(
     hass: HomeAssistant,
@@ -1716,6 +1782,7 @@ async def test_live_ws_builders_cover_all_schema_typeddicts(
     await _validate_secondary_state_ws_contracts(hass, entry, name, coverage, freezer)
     await _validate_drying_and_unavailable_ws_contracts(hass, coverage)
     await _validate_settings_and_action_ws_contracts(hass, name, coverage)
+    await _validate_fire_shutdown_ws_contracts(hass, coverage)
     await _validate_not_found_ws_contracts(hass, coverage)
 
     _assert_full_schema_coverage(coverage)

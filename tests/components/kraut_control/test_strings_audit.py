@@ -43,6 +43,7 @@ _PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z0-9_]+)\}")
 _DYNAMIC_EXCEPTION_PLACEHOLDERS: Mapping[str, frozenset[str]] = {
     "dark_period_flowering_snapshot_blocked": frozenset({"growbox"}),
     "dark_period_snapshot_blocked": frozenset({"growbox"}),
+    "emergency_fire_shutdown_snapshot_blocked": frozenset({"growbox"}),
     "invalid_light_intensity_mode": frozenset({"growbox", "option"}),
     "invalid_manual_target_mode": frozenset({"growbox", "option"}),
     "invalid_operating_mode": frozenset({"growbox", "option"}),

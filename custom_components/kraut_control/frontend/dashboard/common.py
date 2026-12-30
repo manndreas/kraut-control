@@ -60,6 +60,7 @@ _LUNG_ROOM_LOGBOOK_ROWS: Final = 5
 _CORE_STATUS_ALERTS: Final[
     tuple[tuple[OverviewAlertKind, OverviewAlertSeverity, str | None], ...]
 ] = (
+    ("fire_shutdown", "error", None),
     ("dark_period_light_leak", "error", None),
     ("device_fault", "error", "fault_summary"),
     ("sensor_degraded", "warning", None),

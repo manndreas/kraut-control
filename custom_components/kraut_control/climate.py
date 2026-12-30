@@ -60,6 +60,7 @@ _STATUS_TO_HVAC_ACTION: Final[Mapping[ControllerStatus, HVACAction]] = MappingPr
     {
         ControllerStatus.STANDBY: HVACAction.OFF,
         ControllerStatus.ADVISOR_OBSERVING: HVACAction.OFF,
+        ControllerStatus.EMERGENCY_FIRE_SHUTDOWN: HVACAction.OFF,
         ControllerStatus.EMERGENCY_LEAK_LOCKOUT: HVACAction.OFF,
         ControllerStatus.COOLING_ACTIVE: HVACAction.COOLING,
         ControllerStatus.COOLING_PASSIVE: HVACAction.COOLING,

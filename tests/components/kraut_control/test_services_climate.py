@@ -77,8 +77,10 @@ async def _setup_growbox(
 def test_module_exports_and_set_actuator_exclusion_schema() -> None:
     """SET_ACTUATOR_EXCLUSION_SCHEMA enforces entity IDs, booleans, and duration bounds."""
     assert set(climate_services.__all__) == {
+        "ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA",
         "SET_ACTUATOR_EXCLUSION_SCHEMA",
         "SHIFT_LIGHTS_ON_TIME_SCHEMA",
+        "_handle_acknowledge_fire_shutdown",
         "_handle_set_actuator_exclusion",
         "_handle_shift_lights_on_time",
     }

@@ -42,7 +42,7 @@ from ..schemas import (
     StatusTelemetryPayload,
 )
 from .actuators import _collect_ranked_commands, _serialize_device_row
-from .alerts import build_active_growbox_alerts
+from .alerts import build_active_growbox_alerts, build_fire_shutdown_banner
 from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
 from .nav import _collect_actuator_summary
 
@@ -403,6 +403,9 @@ def build_status_telemetry_response(
         ),
         "actuators": _build_climate_actuator_chips(ctx, now_utc=now_utc),
     }
+
+    if (fire_banner := build_fire_shutdown_banner(ctx, is_admin=is_admin)) is not None:
+        payload["fire_shutdown"] = fire_banner
 
     if (
         akf_alert := _build_carbon_filter_alert(

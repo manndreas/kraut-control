@@ -2,12 +2,15 @@ blueprint:
   name: "KrautControl: Critical Safety & Outage Alerts"
   description: >-
     Monitor one or more KrautControl devices (Growbox, Coupled Lung Room, or
-    Irrigation Zone) and send alerts on P0 emergency cutoffs (critical thermal
-    light shutoff and growbox floor water leaks), sensor/device outages,
-    condensation or mold risk, irrigation safety lockouts, flowering
-    dark-period light leaks, and optional manual action hints. Supports Home
-    Assistant notify.* entities, persistent sidebar notifications, and custom
-    actions such as notify.mobile_app_*.
+    Irrigation Zone) and send alerts on P0 emergency cutoffs (smoke/heat fire
+    shutdown, critical thermal light shutoff, and growbox floor water leaks),
+    sensor/device outages, condensation or mold risk, irrigation safety
+    lockouts, flowering dark-period light leaks, and optional manual action
+    hints. Fire shutdown alerts are an additional software risk-mitigation layer
+    only (dependent on Home Assistant, network, and relay power) and never a
+    substitute for certified EN 14604 / UL 217 smoke alarms or electrical
+    circuit protection. Supports Home Assistant notify.* entities, persistent
+    sidebar notifications, and custom actions such as notify.mobile_app_*.
   domain: automation
   source_url: https://github.com/manndreas/kraut-control/blob/main/blueprints/automation/kraut_control/critical_safety_alerts.yaml
   author: KrautControl
@@ -54,10 +57,11 @@ blueprint:
       selector:
         boolean: {}
     include_emergency_cutoffs:
-      name: Alert on P0 emergency cutoffs (overheat & floor leak)
+      name: Alert on P0 emergency cutoffs (fire, overheat & floor leak)
       description: >-
-        Immediately notify when a growbox triggers a P0 emergency thermal light
-        cutoff (>= 43 °C) or a growbox floor water-leak lockout (even without an
+        Immediately notify when a growbox triggers a P0 emergency fire shutdown
+        (smoke/heat detector alarm), a P0 emergency thermal light cutoff
+        (>= 43 °C), or a growbox floor water-leak lockout (even without an
         irrigation zone configured).
       default: true
       selector:
@@ -133,6 +137,12 @@ mode: queued
 max: 50
 
 triggers:
+  - id: emergency_fire_shutdown
+    trigger: event
+    event_type: kraut_control_activity
+    event_data:
+      kind: safety
+      reason_key: emergency_fire_shutdown
   - id: emergency_thermal_cutoff
     trigger: event
     event_type: kraut_control_activity
@@ -266,7 +276,9 @@ variables:
     {{ ((trigger.get('id') if (trigger is defined and trigger is mapping) else '')
         or 'manual_test') | string | trim }}
   alert_title: >-
-    {%- if alert_kind == 'emergency_thermal_cutoff' -%}
+    {%- if alert_kind == 'emergency_fire_shutdown' -%}
+      KrautControl · {{ device_name }}: EMERGENCY FIRE SHUTDOWN
+    {%- elif alert_kind == 'emergency_thermal_cutoff' -%}
       KrautControl · {{ device_name }}: Emergency thermal light cutoff
     {%- elif alert_kind == 'emergency_leak_lockout' -%}
       KrautControl · {{ device_name }}: Emergency water-leak lockout
@@ -292,7 +304,10 @@ variables:
       KrautControl · {{ device_name }}: Safety alert test
     {%- endif -%}
   alert_message: >-
-    {%- if alert_kind == 'emergency_thermal_cutoff' -%}
+    {%- if alert_kind == 'emergency_fire_shutdown' -%}
+      {%- set fire_detail = (trigger_event_data.get('detail') or '') | string | trim -%}
+      EMERGENCY FIRE SHUTDOWN on {{ device_name }}{% if fire_detail %} (detector: {{ fire_detail }}){% endif %}. KrautControl switched off all tent and coupled Lung Room electrical and air-moving loads. Physically inspect the growbox and room immediately before manually acknowledging the shutdown. Safety notice: this software cutoff depends on Home Assistant, network, and relay power and never replaces certified EN 14604 / UL 217 smoke alarms or circuit protection.
+    {%- elif alert_kind == 'emergency_thermal_cutoff' -%}
       Critical canopy over-temperature detected on {{ device_name }}. KrautControl shut off the grow light and ramped exhaust to maximum. Inspect cooling, airflow, and heaters immediately.
     {%- elif alert_kind == 'emergency_leak_lockout' -%}
       Water leak detected on {{ device_name }}. KrautControl locked out irrigation and cut off wet-floor hazards. Inspect the tent floor, plumbing, and reservoir immediately.
@@ -332,7 +347,7 @@ conditions:
     value_template: >-
       {{
         (
-          alert_kind in ['emergency_thermal_cutoff', 'emergency_leak_lockout']
+          alert_kind in ['emergency_fire_shutdown', 'emergency_thermal_cutoff', 'emergency_leak_lockout']
           and (include_emergency_cutoffs | bool(false))
           and trigger_device_id != ''
           and trigger_device_id in monitored_device_ids

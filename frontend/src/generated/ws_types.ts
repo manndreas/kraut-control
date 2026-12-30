@@ -92,7 +92,26 @@ export type OverviewMetricStatus = "in_range" | "below" | "above" | "above_ceili
 
 export type OverviewAlertSeverity = "error" | "warning" | "info";
 
-export type OverviewAlertKind = "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "leak_sensor_unavailable" | "reservoir_nutrient_drift" | "sensor_degraded" | "curing_burp_needed" | "carbon_filter_replace";
+export type OverviewAlertKind = "fire_shutdown" | "dark_period_light_leak" | "device_fault" | "condensation_risk" | "lung_room_mold_risk" | "irrigation_lockout" | "leak_sensor_unavailable" | "reservoir_nutrient_drift" | "sensor_degraded" | "curing_burp_needed" | "carbon_filter_replace";
+
+export type FireShutdownOriginZoneKind = "growbox" | "lung_room" | "sibling_growbox";
+
+export interface FireShutdownBannerPayload {
+  active: boolean;
+  triggered_at_utc: string | null;
+  origin_zone: FireShutdownOriginZoneKind;
+  triggered_by_names: string[];
+  active_alarm_names: string[];
+  unavailable_detector_names: string[];
+  can_acknowledge: boolean;
+  requires_unavailable_confirm: boolean;
+  is_admin: boolean;
+  entity_id?: string | null;
+}
+
+export interface AcknowledgeFireShutdownPayload {
+  acknowledged: boolean;
+}
 
 export type OverviewTimerKind = "maintenance_pause" | "manual_hold" | "inspection_light";
 
@@ -1200,6 +1219,7 @@ export interface GrowboxOverviewPayload {
   operating_mode_label?: string;
   status?: OverviewStatusPayload;
   alerts?: OverviewAlertItem[];
+  fire_shutdown?: FireShutdownBannerPayload | null;
   metrics?: OverviewMetricsPayload;
   light?: OverviewLightPayload | null;
   drying?: OverviewDryingPayload | null;
@@ -1290,6 +1310,7 @@ export interface StatusTelemetryPayload {
   startup_grace_active?: boolean;
   devices_nav?: StatusDevicesNavSummary;
   alerts?: OverviewAlertItem[];
+  fire_shutdown?: FireShutdownBannerPayload | null;
   carbon_filter_replace?: StatusCarbonFilterAlert | null;
   actuators?: StatusActuatorChip[];
   empty_message?: string;
@@ -1394,7 +1415,7 @@ export interface SettingsWiringBindingItem {
 export interface SettingsWiringSensorItem {
   entity_id: string;
   name: string;
-  metric: "temperature" | "humidity";
+  metric: "temperature" | "humidity" | "fire_detector";
   placement: SensorPlacementKind;
   placement_label: string;
 }

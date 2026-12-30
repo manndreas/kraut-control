@@ -74,6 +74,7 @@ export const STATUS_CARD_STYLES = css`
   }
 
   /* Tier 1 — Active Problem Stack (hybrid M3 tonal fill + 3px border-inline-start via KC_ALERT_ROW_STYLES) */
+  .kc-fire-banner,
   .st-alerts-stack {
     margin-block-end: 10px;
   }

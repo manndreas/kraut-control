@@ -182,6 +182,7 @@ class ControllerStatus(StrEnum):
     FAULT_EMPTY_TANK = "fault_empty_tank"
     EMERGENCY_THERMAL_CUTOFF = "emergency_thermal_cutoff"
     EMERGENCY_LEAK_LOCKOUT = "emergency_leak_lockout"
+    EMERGENCY_FIRE_SHUTDOWN = "emergency_fire_shutdown"
 
 
 class LightIntensityMode(StrEnum):
@@ -205,6 +206,7 @@ class LungRoomStatus(StrEnum):
     MOLD_GUARD = "mold_guard"
     PAUSED_WINDOW_OPEN = "paused_window_open"
     STANDBY = "standby"
+    EMERGENCY_FIRE_SHUTDOWN = "emergency_fire_shutdown"
 
 
 class ActuatorRole(StrEnum):
@@ -359,6 +361,21 @@ class FusedChannelResult:
     mold_value: float | None = None
 
 
+type FireShutdownOriginZone = Literal["growbox", "lung_room", "sibling_growbox"]
+
+
+@dataclass(frozen=True, slots=True)
+class FireShutdownLatch:
+    """Reboot-persisted P0 fire/smoke/heat shutdown latch state."""
+
+    active: bool = False
+    triggered_at_utc: datetime | None = None
+    triggered_by_entities: tuple[str, ...] = ()
+    origin_zone: FireShutdownOriginZone | None = None
+    source_growbox_id: str | None = None
+    room_key: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ZoneEnvironment:
     """Fused environmental state of one zone at a single instant."""
@@ -373,6 +390,9 @@ class ZoneEnvironment:
     contact_open_since_utc: datetime | None = None
     contact_configured: bool = False
     leak_detected: bool = False
+    fire_alarm_active: bool = False
+    fire_alarm_entity_ids: tuple[str, ...] = ()
+    fire_detectors_configured: bool = False
     thermal_temperature_c: float | None = None
     mold_relative_humidity_pct: float | None = None
     mold_temperature_c: float | None = None
@@ -862,6 +882,7 @@ class LungRoomDemand:
     cooling_vs_humidity_share: float | None = None
     heat_vs_dehum_cold_outdoor: bool = False
     cold_outdoor_unrecovered: bool = False
+    fire_shutdown_active: bool = False
     reason_key: str = "optimal"
 
 
@@ -990,6 +1011,7 @@ class TickSnapshot:
     maintenance_pause_until: datetime | None = None
     inspection_light_until: datetime | None = None
     local_dt: datetime | None = None
+    fire_shutdown_latch: FireShutdownLatch | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1030,3 +1052,4 @@ class TickResult:
     capacity_states: tuple[tuple[str, CapacityState], ...] = ()
     action_hints: tuple[ActionHint, ...] = ()
     completed_lights_on_time: time | None = None
+    fire_shutdown_latch: FireShutdownLatch | None = None

@@ -31,6 +31,7 @@ from .const import (
     CONF_EXHAUST_MODE_SELECT,
     CONF_EXHAUST_POWER_SENSOR,
     CONF_EXHAUST_POWER_SWITCH,
+    CONF_FIRE_DETECTORS,
     CONF_GROW_LIGHT,
     CONF_GROW_LIGHT_MODE_SELECT,
     CONF_GROW_LIGHT_POWER_SWITCH,
@@ -50,6 +51,7 @@ from .const import (
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_TEMP_SENSORS,
@@ -185,6 +187,7 @@ ENTITY_BINDING_DOMAINS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         CONF_IR_LEAF_TEMP_SENSOR: ("sensor",),
         CONF_TENT_DOOR_SENSOR: ("binary_sensor",),
         CONF_LEAK_SENSOR: ("binary_sensor",),
+        CONF_FIRE_DETECTORS: ("binary_sensor",),
         CONF_PPFD_SENSOR: ("sensor",),
         CONF_CO2_SENSOR: ("sensor",),
         CONF_POWER_SENSOR: ("sensor",),
@@ -217,6 +220,7 @@ ENTITY_BINDING_DOMAINS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         # CONF_BINDING_POWER_SENSOR shares the "power_sensor" key with CONF_POWER_SENSOR above.
         CONF_ROOM_TEMP_SENSORS: ("sensor",),
         CONF_ROOM_HUMIDITY_SENSORS: ("sensor",),
+        CONF_ROOM_FIRE_DETECTORS: ("binary_sensor",),
         CONF_WINDOW_SENSORS: ("binary_sensor",),
         CONF_ROOM_VENTILATION_ENTITY: ("select", "fan", "number"),
         CONF_ROOM_EXTRACT_FAN: ("fan",),
@@ -549,6 +553,7 @@ _CONTROL_CRITICAL_OPTION_SENSOR_KEYS: Final[tuple[str, ...]] = (
     CONF_CO2_SENSOR,
     CONF_POWER_SENSOR,
 )
+_CONTROL_CRITICAL_OPTION_LIST_SENSOR_KEYS: Final[tuple[str, ...]] = (CONF_FIRE_DETECTORS,)
 _OPTIONAL_OPTION_SENSOR_KEYS: Final[tuple[str, ...]] = (
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_OUTDOOR_HUMIDITY_SENSOR,
@@ -615,7 +620,12 @@ def collect_referenced_sensor_entities(
         if include_optional_auxiliary
         else _CONTROL_CRITICAL_OPTION_SENSOR_KEYS
     )
-    _add_mapping_entity_refs(refs, entry.options, single_keys=opt_keys)
+    _add_mapping_entity_refs(
+        refs,
+        entry.options,
+        single_keys=opt_keys,
+        list_keys=_CONTROL_CRITICAL_OPTION_LIST_SENSOR_KEYS,
+    )
     if include_optional_auxiliary:
         refs.update(cam.entity_id for cam in resolve_configured_cameras(entry.options))
 
@@ -629,7 +639,12 @@ def collect_referenced_sensor_entities(
             refs,
             sub.data,
             single_keys=sub_single_keys,
-            list_keys=(CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS, CONF_WINDOW_SENSORS),
+            list_keys=(
+                CONF_ROOM_TEMP_SENSORS,
+                CONF_ROOM_HUMIDITY_SENSORS,
+                CONF_ROOM_FIRE_DETECTORS,
+                CONF_WINDOW_SENSORS,
+            ),
         )
 
     return refs

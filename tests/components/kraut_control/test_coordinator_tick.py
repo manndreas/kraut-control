@@ -193,11 +193,16 @@ class _FakeArbiter:
         demand: LungRoomDemand | None,
         *,
         now_utc: datetime,
+        fire_shutdown_latch: Any = None,
     ) -> LungRoomArbitrationResult | None:
+        del fire_shutdown_latch
         self.update_demand_calls.append((room_key, entry_id, demand, now_utc))
         if self.on_update_demand is not None:
             self.on_update_demand()
         return self.room_arb
+
+    def room_fire_latch(self, _room_key: str | None) -> Any:
+        return None
 
     def room_targets(self, _room_key: str | None) -> SharedLungRoomTargets | None:
         return self._targets
@@ -765,8 +770,9 @@ def test_sync_stored_state_irrigation_leaks_and_vwc_hardening(hass: HomeAssistan
         targets: Any,
         photoperiod: Any,
         tent_leak_detected: bool,
+        fire_shutdown_active: bool = False,
     ) -> tuple[dict[str, IrrigationZoneRuntime], datetime | None]:
-        del now_utc, dt_seconds, targets, photoperiod
+        del now_utc, dt_seconds, targets, photoperiod, fire_shutdown_active
         seen_leak_flags.append(tent_leak_detected)
         z_locked = _make_zone_runtime(
             "z_locked",

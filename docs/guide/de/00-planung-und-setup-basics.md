@@ -118,6 +118,17 @@ Eine Growbox ist ein Dauerverbraucher, bei dem Wasser, Wärme und Chemikalien au
 - **Chemikalien:** pH-Minus (meist Phosphor- oder Salpetersäure) und Chlorbleiche (Bleichlauge) nur mit Handschuhen und Schutzbrille verwenden, kindersicher lagern und **niemals Bleichlauge mit Säuren mischen** – dabei entsteht giftiges Chlorgas.
 - **Rechtslage & Mitmenschen:** Regeln zu Anbau, Besitz, Weitergabe und Aufbewahrung unterscheiden sich je nach Land und Region stark und ändern sich regelmäßig. Informiere dich vorab eigenverantwortlich über die aktuell geltenden Bestimmungen an deinem Wohnort und stelle sicher, dass Kinder, Haustiere und Unbefugte keinen Zugang zu Pflanzen, Ernte oder Chemikalien haben.
 
+### Rauch- & Hitzemelder-Kopplung (Zusatzschicht)
+
+Zertifizierte eigenständige Rauch- und Hitzemelder (`EN 14604` / `UL 217`) sowie eine saubere Elektroabsicherung (FI-/RCD- und Leitungsschutzschalter) stehen immer an erster Stelle. Auf dieser Basis lassen sich in KrautControl optional smarte Rauch- oder Hitzemelder (`binary_sensor`) für die Growbox und/oder den gekoppelten Lung Room als zusätzliche Risikominderung koppeln:
+
+- **Alle elektrischen Verbraucher und Lüfter aus:** Bei Alarm löst KrautControl sofort eine `P0`-Brand-Notabschaltung aus und schaltet LED-Licht, Heizung, Kühlung, Befeuchter, Entfeuchter, Bewässerungspumpen/-ventile, Zelt-Abluft und Umluft sowie gekoppelte Lung-Room-Lüftung (KWL/WRG/ERV) ab, damit Luftstrom keinen Brand anfacht oder Rauch verteilt (automatische Verschattung bleibt in ihrer Position).
+- **In jedem Betriebsmodus aktiv:** Die Abschaltung rastet neustartfest ein, greift auch in **Standby**, **Curing** und **Advisor** und wirkt automatisch auf alle Zelte, die denselben Lung Room teilen.
+- **Manuelle Administrator-Quittierung:** Der Regelbetrieb läuft niemals automatisch wieder an – ein Administrator muss Zelt und Raum vor Ort prüfen, abwarten bis die Melder wieder frei sind, und die Abschaltung ausdrücklich quittieren.
+
+> [!IMPORTANT]
+> **Home-Assistant-Laufzeitgrenze:** Die Melder-Kopplung in KrautControl greift nur, solange Home Assistant, die Funkverbindung zum Melder und die Schaltsteckdosen mit Strom versorgt und erreichbar sind. Sie ist ausschließlich eine **zusätzliche Schutzschicht** – niemals ein Ersatz für zertifizierte eigenständige Rauch-/Hitzemelder, FI-/Leitungsschutz oder Hardware-Abschaltungen.
+
 ## So hilft KrautControl
 
 - **Schrittweiser Ausbau (nur so komplex wie nötig):** Der 3-Schritte-Assistent ist schon mit Temperatur- und rF-Sensor im Zelt (sowie optional Licht und Abluft) sofort einsatzbereit – Lung Room, Bewässerungszonen, Kamera oder Curing-Behälter lassen sich jederzeit ergänzen, wenn das Setup wächst.

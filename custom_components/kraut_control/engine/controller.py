@@ -27,13 +27,15 @@ from .lighting import (
     append_light_power_and_dark_guards,
     evaluate_light_schedule,
 )
-from .lung_demand import standby_lung_demand
+from .lung_demand import fire_shutdown_lung_demand, standby_lung_demand
 from .models import (
     ActuatorCommand,
     ActuatorRole,
     ActuatorStateSnapshot,
     ClimateLoopState,
     ControllerStatus,
+    FireShutdownLatch,
+    FireShutdownOriginZone,
     GrowthPhase,
     LightsOnShiftState,
     OperatingMode,
@@ -73,6 +75,96 @@ __all__ = [
 ]
 
 _MAX_CONTACT_DEBOUNCE_SECONDS: Final = 86400.0
+_LEVEL_OFF_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
+    {
+        ActuatorRole.GROW_LIGHT,
+        ActuatorRole.EXHAUST_FAN,
+        ActuatorRole.CIRCULATION_FAN,
+        ActuatorRole.IRRIGATION_VALVE,
+        ActuatorRole.ROOM_VENTILATION,
+    }
+)
+
+
+def _merge_fire_entity_ids(*groups: tuple[str, ...]) -> tuple[str, ...]:
+    """Merge non-empty entity ID tuples preserving first-seen order (case-insensitive dedup)."""
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for group in groups:
+        for raw in group:
+            cleaned = raw.strip()
+            if not cleaned:
+                continue
+            key = cleaned.lower()
+            if key not in seen_lower:
+                seen_lower.add(key)
+                out.append(cleaned)
+    return tuple(out)
+
+
+def _resolve_fire_shutdown_latch(
+    snapshot: TickSnapshot,
+    *,
+    now: datetime,
+    growbox_id: str,
+) -> FireShutdownLatch | None:
+    """Resolve persistent P0 fire shutdown latch from live detectors and prior latch state.
+
+    The pure engine latches on live alarms and accumulates newly tripped detectors,
+    but never auto-clears an active latch; acknowledgement is strictly manual.
+    """
+    prev = (
+        snapshot.fire_shutdown_latch
+        if (snapshot.fire_shutdown_latch is not None and snapshot.fire_shutdown_latch.active)
+        else None
+    )
+    grow_alarm = snapshot.growbox.fire_alarm_active
+    lung_alarm = snapshot.lung_room is not None and snapshot.lung_room.fire_alarm_active
+    grow_ids = snapshot.growbox.fire_alarm_entity_ids if grow_alarm else ()
+    lung_ids = (
+        snapshot.lung_room.fire_alarm_entity_ids
+        if (snapshot.lung_room is not None and lung_alarm)
+        else ()
+    )
+
+    if grow_alarm or lung_alarm:
+        prev_ids = prev.triggered_by_entities if prev is not None else ()
+        merged_ids = _merge_fire_entity_ids(prev_ids, grow_ids, lung_ids)
+        triggered_at = (
+            ensure_utc(prev.triggered_at_utc)
+            if (prev is not None and prev.triggered_at_utc is not None)
+            else now
+        )
+        origin_zone: FireShutdownOriginZone = (
+            prev.origin_zone
+            if (prev is not None and prev.origin_zone is not None)
+            else ("lung_room" if lung_alarm else "growbox")
+        )
+        source_growbox_id = (
+            prev.source_growbox_id
+            if (prev is not None and prev.source_growbox_id is not None)
+            else (None if origin_zone == "lung_room" else growbox_id)
+        )
+        return FireShutdownLatch(
+            active=True,
+            triggered_at_utc=triggered_at,
+            triggered_by_entities=merged_ids,
+            origin_zone=origin_zone,
+            source_growbox_id=source_growbox_id,
+            room_key=prev.room_key if prev is not None else None,
+        )
+
+    if prev is not None:
+        return FireShutdownLatch(
+            active=True,
+            triggered_at_utc=_opt_utc(prev.triggered_at_utc),
+            triggered_by_entities=_merge_fire_entity_ids(prev.triggered_by_entities),
+            origin_zone=prev.origin_zone,
+            source_growbox_id=prev.source_growbox_id,
+            room_key=prev.room_key,
+        )
+
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -526,6 +618,15 @@ def _build_tick_context(
     )
 
     safety_events: list[SafetyEvent] = []
+    fire_shutdown_latch = _resolve_fire_shutdown_latch(snapshot, now=now, growbox_id=growbox_id)
+    if fire_shutdown_latch is not None and fire_shutdown_latch.active:
+        safety_events.append(
+            SafetyEvent(
+                code="emergency_fire_shutdown",
+                priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+                message_key="emergency_fire_shutdown",
+            )
+        )
     burp_ids = evaluate_curing_containers(snapshot.curing_containers, safety_events)
 
     tending = _resolve_tending_and_inspection(
@@ -603,6 +704,7 @@ def _build_tick_context(
         updated_lights_on_shift=photo.updated_shift,
         completed_lights_on_time=photo.completed_lights_on_time,
         rh_sensor_implausible=rh_sensor_implausible,
+        fire_shutdown_latch=fire_shutdown_latch,
     )
 
 
@@ -822,6 +924,94 @@ def _resolve_observed_operating_state(
     )
 
 
+def _evaluate_fire_shutdown_tick(ctx: TickContext) -> TickResult:
+    """Evaluate a P0 emergency fire shutdown tick, commanding every active load OFF."""
+    snapshot = ctx.snapshot
+    targets = snapshot.targets
+    cfg = snapshot.config
+    # Command every electrical and air-moving load OFF at P0; never move shading covers
+    # (whose adapter maps turn_on=False to cover.open_cover).
+    fire_commands = deduplicate_commands(
+        ActuatorCommand(
+            actuator_id=act.actuator_id,
+            role=act.role,
+            turn_on=False,
+            level_pct=0.0 if act.role in _LEVEL_OFF_ROLES else None,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_fire_shutdown",
+            allow_full_off=True,
+        )
+        for act in snapshot.actuators
+        if act.role is not ActuatorRole.SHADING_COVER
+    )
+    observed_light_on = any(a.is_on for a in ctx.light_actuators)
+    observed_light_pct = 0.0 if ctx.current_light_pct is None else ctx.current_light_pct
+    observed_exhaust_on = any(
+        a.is_on for a in by_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN)
+    )
+    observed_moisture_on = any(
+        a.role in (ActuatorRole.HUMIDIFIER, ActuatorRole.DEHUMIDIFIER) and a.is_on
+        for a in snapshot.actuators
+    )
+    updated_counters, stability_breakdown = update_counters(
+        ctx,
+        CounterUpdateInput(
+            is_lights_on=observed_light_on,
+            light_level_pct=observed_light_pct,
+            exhaust_on=observed_exhaust_on,
+            climate_loop=ClimateLoopState(
+                room_to_tent_gain=snapshot.counters.climate_loop.room_to_tent_gain
+            ),
+            active_moisture_intervention=observed_moisture_on,
+            # Freeze climate stability and unmet-demand accumulation during emergency shutdown.
+            tending_active=True,
+            ppfd_target_dim_pct=snapshot.counters.ppfd_target_dim_pct,
+        ),
+    )
+    drying_eq = (
+        targets.phase is GrowthPhase.DRYING
+        and updated_counters.drying_equilibrium_hours >= DEFAULT_DRYING_EQUILIBRIUM_HOURS
+    )
+    recommendation = (
+        format_advisor_summary(
+            ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
+            "emergency_fire_shutdown",
+            fire_commands,
+        )
+        if snapshot.operating_mode is OperatingMode.ADVISOR
+        else None
+    )
+    fire_result = TickResult(
+        status=ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
+        reason_key="emergency_fire_shutdown",
+        active_priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        commands=fire_commands,
+        safety_events=tuple(ctx.safety_events),
+        next_wakeup_utc=ctx.next_wakeup,
+        counters=updated_counters,
+        advisor_recommendation=recommendation,
+        growbox_metrics=ctx.grow_metrics,
+        lung_room_metrics=ctx.lung_metrics,
+        lung_room_demand=fire_shutdown_lung_demand(
+            ctx.growbox_id,
+            snapshot.operating_mode,
+            targets.phase,
+            cfg.lung_room_max_rh_pct,
+            window_open=ctx.debounced_lung_window_open,
+        ),
+        is_lights_on=ctx.photo_win.is_lights_on,
+        next_light_transition_utc=ctx.next_light_transition_utc,
+        planned_commands=fire_commands,
+        drying_equilibrium_reached=drying_eq,
+        active_moisture_intervention=observed_moisture_on,
+        curing_burp_container_ids=ctx.burp_ids,
+        stability_breakdown=stability_breakdown,
+        completed_lights_on_time=ctx.completed_lights_on_time,
+        fire_shutdown_latch=ctx.fire_shutdown_latch,
+    )
+    return _finalize_tick_result(snapshot, fire_result)
+
+
 def evaluate_tick(
     snapshot: TickSnapshot,
     *,
@@ -834,6 +1024,10 @@ def evaluate_tick(
         growbox_id=growbox_id,
         rh_sensor_implausible=rh_sensor_implausible,
     )
+
+    # P0 Fire/Smoke/Heat shutdown outranks Standby, Curing, Advisor, thermal, and leak cutoffs.
+    if ctx.fire_shutdown_active:
+        return _evaluate_fire_shutdown_tick(ctx)
 
     # Standby / Curing mode: release actuators & track telemetry only (P0 leak still locks valves,
     # and explicit Inspection Light button still works safely with automatic turn-off on expiry).

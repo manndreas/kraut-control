@@ -20,6 +20,7 @@ from custom_components.kraut_control.binary_sensor import (
     GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
     IRRIGATION_LOCKOUT_DESCRIPTION,
     IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+    LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
     LUNG_ROOM_MOLD_RISK_DESCRIPTION,
 )
 from custom_components.kraut_control.button import (
@@ -182,6 +183,7 @@ def test_icons_entity_platforms_and_descriptions_parity() -> None:
         "binary_sensor": (
             *GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
             LUNG_ROOM_MOLD_RISK_DESCRIPTION,
+            LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
             CURING_BURP_DESCRIPTION,
             IRRIGATION_LOCKOUT_DESCRIPTION,
             IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,

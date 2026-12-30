@@ -597,6 +597,8 @@ class DeviceFaultAlertItem:
 class GrowboxAlertSnapshot:
     """Single domain evaluation of all active growbox P0/P1/maintenance alerts."""
 
+    fire_shutdown_active: bool = False
+    fire_shutdown_detector_names: tuple[str, ...] = ()
     light_leak_codes: frozenset[str] = frozenset()
     device_fault_reasons: tuple[str, ...] = ()
     device_fault_items: tuple[DeviceFaultAlertItem, ...] = ()
@@ -749,11 +751,32 @@ def _collect_device_fault_alert_items(
     return tuple(items), all_affected
 
 
+def _inspect_fire_shutdown_alert(
+    coord: KrautControlCoordinator,
+) -> tuple[bool, tuple[str, ...]]:
+    """Return ``(active, friendly_detector_names)`` for any active P0 fire shutdown."""
+    inspect_fn = getattr(coord, "inspect_fire_shutdown_state", None)
+    if not callable(inspect_fn):
+        return False, ()
+    inspection = inspect_fn()
+    if not getattr(inspection, "active", False):
+        return False, ()
+    hass = getattr(coord, "hass", None)
+    raw_ids = getattr(inspection, "triggered_by_entities", ()) or ()
+    names = tuple(
+        friendly_entity_name(hass, eid) if hass is not None else eid
+        for raw in raw_ids
+        if (eid := opt_str(raw)) is not None
+    )
+    return True, names
+
+
 def evaluate_growbox_alerts(
     coord: KrautControlCoordinator,
     data: GrowboxCoordinatorData | None,
 ) -> GrowboxAlertSnapshot:
     """Evaluate all growbox P0/P1/advisory alerts once as a domain read model."""
+    fire_active, fire_detectors = _inspect_fire_shutdown_alert(coord)
     if data is None:
         stored = getattr(coord, "stored_state", None)
         filter_replace = (
@@ -761,7 +784,11 @@ def evaluate_growbox_alerts(
             if stored is not None
             else None
         )
-        return GrowboxAlertSnapshot(carbon_filter_replace=filter_replace)
+        return GrowboxAlertSnapshot(
+            fire_shutdown_active=fire_active,
+            fire_shutdown_detector_names=fire_detectors,
+            carbon_filter_replace=filter_replace,
+        )
 
     leaks = light_leak_codes(data)
     if device_fault_active(data):
@@ -789,6 +816,8 @@ def evaluate_growbox_alerts(
     filter_replace = _carbon_filter_replace_alert(coord.entry, data.result.counters)
 
     return GrowboxAlertSnapshot(
+        fire_shutdown_active=fire_active,
+        fire_shutdown_detector_names=fire_detectors,
         light_leak_codes=leaks,
         device_fault_reasons=fault_reasons,
         device_fault_items=fault_items,

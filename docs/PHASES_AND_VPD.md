@@ -221,13 +221,31 @@ When environmental goals conflict (for example a warm, humid summer night where
 a compressor dehumidifier adds sensible heat), KrautControl resolves trade-offs
 deterministically. A lower tier can never override a higher tier:
 
-1. **`P0` — Life, Property & Flood Safety:** Water-leak lockout (irrigation
-   valves and inspection light OFF), irrigation max-pulse watchdog
-   (`locked_pulse_watchdog`), critical thermal light shutoff (`≥ 43.0 °C`,
-   latched with `3.0 °C` recovery hysteresis requiring `< 40.0 °C`), emergency
-   max exhaust purge, and heater/dehumidifier/humidifier OFF cutoffs. Bypasses
-   Standby, Advisor, tending, cycle guards, manual holds, and exclusions (for
-   OFF cutoffs).
+1. **`P0` — Life, Property & Flood Safety:** Evaluated in strict internal
+   precedence:
+   - **Smoke / heat fire shutdown (`emergency_fire_shutdown`, highest `P0`
+     priority):** When any linked growbox (`fire_detectors`) or coupled
+     Lung-Room (`room_fire_detectors`) smoke, heat, or fire detector reports an
+     alarm, KrautControl immediately latches an emergency shutdown and cuts
+     **all** electrical and air-moving loads — grow lights, heaters, coolers,
+     humidifiers, dehumidifiers, exhaust and circulation fans, irrigation
+     pumps/valves (`locked_fire`), and coupled Lung-Room HRV/ERV ventilation
+     and extract fans — so airflow does not feed oxygen to a fire or spread
+     smoke, while holding automated shading covers in place. Cascaded across
+     all growboxes sharing a triggered Lung Room, enforced even in **Standby**,
+     **Curing**, and **Advisor** modes, persisted across Home Assistant
+     restarts, and cleared only via explicit administrator acknowledgement
+     after physical inspection.
+   - **Water-leak lockout & irrigation pulse watchdog:** Turns off irrigation
+     valves and inspection light on floor water leaks and latches
+     `locked_pulse_watchdog` if a watering pulse overruns its safety ceiling.
+   - **Critical thermal light shutoff:** Cuts grow lights at `≥ 43.0 °C`
+     (latched with `3.0 °C` recovery hysteresis requiring `< 40.0 °C`), drives
+     emergency max exhaust purge, and forces heaters, dehumidifiers, and
+     humidifiers OFF.
+
+   All `P0` OFF cutoffs bypass Standby, Advisor, tending, cycle guards, manual
+   holds, and explicit actuator exclusions.
 2. **`P1` — Crop-Loss & Mold Prevention:** Flowering dark-period light-leak
    guard, Lung-Room mold ceiling (`≤ 62% RH` default, `100%` HRV/ERV override),
    *Botrytis* dew-point and hard RH ceilings (including the `68% RH`
@@ -253,6 +271,14 @@ deterministically. A lower tier can never override a higher tier:
    movement), Lung-Room comfort temperature guardrails (`min_room_temp_c` /
    `max_room_temp_c`, default `16–26 °C`), optional odor negative-pressure
    baseline in Flower/Drying, and passive air exchange before active appliances.
+
+> [!IMPORTANT]
+> **Safety boundary for fire-detector coupling:** KrautControl's `P0` fire
+> shutdown runs inside Home Assistant and is an **additional risk-mitigation
+> layer only**. It cannot operate if Home Assistant, the network, or smart-plug
+> radio links are down and is **never** a substitute for certified standalone
+> smoke/heat detectors (EN 14604 / UL 217), RCD/GFCI and circuit-breaker
+> electrical protection, or hardware-level cutoffs.
 
 ### Exhaust Authority, Dynamic PI Headroom & Anti-Windup
 

@@ -14,6 +14,7 @@ from ..activity_log import (
 )
 from ..coercion import ensure_utc, opt_str
 from ..engine import PriorityTier, TickResult
+from ..identifiers import friendly_entity_name
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -139,6 +140,15 @@ def _collect_high_priority_codes(
     return active
 
 
+def _format_fire_detector_detail(hass: HomeAssistant, result: TickResult) -> str | None:
+    """Return comma-separated friendly names for detectors that triggered fire shutdown."""
+    latch = result.fire_shutdown_latch
+    if latch is None or not latch.triggered_by_entities:
+        return None
+    names = [friendly_entity_name(hass, eid) for eid in latch.triggered_by_entities]
+    return ", ".join(names) if names else None
+
+
 def _emit_tent_safety_events(
     hass: HomeAssistant,
     *,
@@ -151,6 +161,11 @@ def _emit_tent_safety_events(
     active_by_code = _collect_high_priority_codes(result.safety_events)
     for code, priority in active_by_code.items():
         if code not in logged_codes:
+            detail = (
+                _format_fire_detector_detail(hass, result)
+                if code == "emergency_fire_shutdown"
+                else None
+            )
             async_fire_activity_event(
                 hass,
                 name=growbox_name,
@@ -159,6 +174,7 @@ def _emit_tent_safety_events(
                 entity_id=status_eid,
                 device_id=device_id,
                 priority=priority_code(priority),
+                detail=detail,
             )
     return set(active_by_code)
 

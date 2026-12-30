@@ -36,6 +36,7 @@ from .coercion import (
 )
 from .const import (
     CONF_CO2_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_INITIAL_PHASE,
     CONF_LEAK_SENSOR,
     CONF_MANUAL_HOLD_MINUTES,
@@ -72,6 +73,7 @@ from .persistence import (
 from .repairs import delete_entry_repair_issues
 from .services import async_setup_services
 from .settings_catalog import SETTING_DEFINITIONS_BY_OPTION_KEY, get_numeric_bounds
+from .telemetry import _iter_entity_ids
 
 __all__ = [
     "CONFIG_SCHEMA",
@@ -121,6 +123,7 @@ class _SetupSnapshot:
     power_sensor: str | None
     tent_door_sensor: str | None
     leak_sensor: str | None
+    fire_detectors: tuple[str, ...]
     co2_sensor: str | None
     ppfd_sensor: str | None
     has_calibrated_nominal_ppfd: bool
@@ -170,6 +173,9 @@ def _setup_snapshot(entry: ConfigEntry[Any]) -> _SetupSnapshot:
         power_sensor=opt_str(opts.get(CONF_POWER_SENSOR)),
         tent_door_sensor=opt_str(opts.get(CONF_TENT_DOOR_SENSOR)),
         leak_sensor=opt_str(opts.get(CONF_LEAK_SENSOR)),
+        fire_detectors=tuple(
+            sorted(eid.lower() for eid in _iter_entity_ids(opts.get(CONF_FIRE_DETECTORS)))
+        ),
         co2_sensor=opt_str(opts.get(CONF_CO2_SENSOR)),
         ppfd_sensor=opt_str(opts.get(CONF_PPFD_SENSOR)),
         has_calibrated_nominal_ppfd=nominal_ppfd is not None and nominal_ppfd > 0.0,
@@ -325,14 +331,19 @@ def _attach_runtime_hooks(
 
     @callback
     def _on_hold_refresh() -> None:
-        if not coordinator.is_unloading:
-            _ = entry.async_create_task(
-                hass,
-                coordinator.async_request_refresh(),
-                name=f"{DOMAIN}_hold_refresh_{entry.entry_id}",
-            )
+        if coordinator.is_unloading:
+            return
+        if coordinator.is_fire_shutdown_active():
+            coordinator._request_immediate_refresh()
+            return
+        _ = entry.async_create_task(
+            hass,
+            coordinator.async_request_refresh(),
+            name=f"{DOMAIN}_hold_refresh_{entry.entry_id}",
+        )
 
     override_tracker.set_on_hold_changed(_on_hold_refresh)
+    override_tracker.set_on_external_state_change(coordinator.handle_external_actuator_change)
     coordinator.domain_arbiter.set_member_refresh_callback(
         coordinator.room_key,
         entry.entry_id,
@@ -353,6 +364,7 @@ async def _async_teardown_runtime(
     try:
         # Detach callbacks before shutting down so holds/exclusions flush cleanly under tick_lock.
         override_tracker.set_on_hold_changed(None)
+        override_tracker.set_on_external_state_change(None)
         coordinator.domain_arbiter.set_member_refresh_callback(
             coordinator.room_key,
             entry.entry_id,

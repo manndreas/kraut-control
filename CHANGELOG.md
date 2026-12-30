@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`P0` smoke & heat detector coupling (emergency fire shutdown):**
+  - Added optional smoke, heat, and fire `binary_sensor` bindings for
+    growboxes (`fire_detectors` under **Configure → Auxiliary sensors, power
+    monitoring & AI check**) and coupled Lung Rooms (`room_fire_detectors`
+    under the **Lung Room** sub-entry), surfaced read-only in the Settings Hub
+    (**Sensors & placement** / **Lung Room**) and hardware wiring summary when
+    configured.
+  - Added a latched, restart-persisted `P0` emergency fire shutdown
+    (`emergency_fire_shutdown` on growbox & Lung-Room status, `locked_fire` on
+    irrigation zones) that cuts **all** electrical and air-moving loads —
+    lights, heaters, coolers, humidifiers, dehumidifiers, irrigation
+    pumps/valves, tent exhaust and circulation fans, and coupled Lung-Room
+    HRV/ERV ventilation and extract fans — while holding automated shading
+    covers in place. Cascades across all growboxes sharing a triggered Lung
+    Room and enforces cutoffs even in **Standby**, **Curing**, and **Advisor**
+    modes, bypassing manual holds, cycle guards, tending, and actuator
+    exclusions.
+  - Added capability-gated `SAFETY` binary sensors (`fire_shutdown` and
+    `lung_room_fire_shutdown`), an admin-only `acknowledge_fire_shutdown`
+    configuration button, the `kraut_control.acknowledge_fire_shutdown`
+    service action (with optional `allow_unavailable` override when a
+    triggering detector is offline, while unconditionally refusing active
+    alarms), the `kraut_control/acknowledge_fire_shutdown` WebSocket command,
+    a high-priority persistent Repair notice, `kraut_control.fire_shutdown`
+    automation trigger and condition, and automatic coverage inside the
+    `critical_safety_alerts.yaml` blueprint.
+  - Added an assertive `P0` fire-shutdown banner and inline administrator
+    confirmation flow at the top of the **Controller Status** and **Overview**
+    cards (rendering zero extra DOM nodes when inactive), plus EN 14604 /
+    UL 217 runtime safety-boundary guidance in the user docs and Field Guide
+    Chapter 00.
 - **Sensor plausibility guards beyond staleness:**
   - Added four conservative, clock-free engine detectors
     (`engine/sensor_plausibility.py`) for control-active tent and Lung-Room

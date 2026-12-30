@@ -37,6 +37,7 @@ from custom_components.kraut_control.binary_sensor import (
     GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
     IRRIGATION_LOCKOUT_DESCRIPTION,
     IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+    LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
     LUNG_ROOM_MOLD_RISK_DESCRIPTION,
 )
 from custom_components.kraut_control.condition import CONDITIONS
@@ -63,6 +64,7 @@ def _all_binary_sensor_descriptions() -> dict[str, BinarySensorEntityDescription
     descriptions: tuple[BinarySensorEntityDescription, ...] = (
         *GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
         LUNG_ROOM_MOLD_RISK_DESCRIPTION,
+        LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
         CURING_BURP_DESCRIPTION,
         IRRIGATION_LOCKOUT_DESCRIPTION,
         IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
@@ -237,13 +239,14 @@ async def test_conditions_for_target_respects_integration_device_class_and_diagn
     )
     assert growbox_device is not None
 
-    # Growbox binary sensors are DIAGNOSTIC, so device-level lookup matches the 8 diagnostic-aware
-    # conditions while excluding primary-only subentry conditions (irrigation_lockout, curing_burp_needed).
-    primary_only_subentry_conditions = {
+    # Without fire detectors bound, growbox binary sensors are DIAGNOSTIC only, so device-level
+    # lookup matches the 8 diagnostic-aware conditions and excludes primary-only conditions.
+    primary_only_conditions = {
         f"{DOMAIN}.irrigation_lockout",
         f"{DOMAIN}.curing_burp_needed",
+        f"{DOMAIN}.fire_shutdown",
     }
-    growbox_expected_conditions = expected_condition_ids - primary_only_subentry_conditions
+    growbox_expected_conditions = expected_condition_ids - primary_only_conditions
     growbox_conditions = await async_get_conditions_for_target(
         hass, {"device_id": growbox_device.id}, expand_group=True
     )

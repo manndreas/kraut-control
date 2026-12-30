@@ -26,6 +26,7 @@ __all__ = (
     "DeviceFaultCondition",
     "DryingEquilibriumCondition",
     "DryingEquilibriumReadyCondition",
+    "FireShutdownCondition",
     "HarvestSlotOpenCondition",
     "IrrigationLockoutCondition",
     "PhasePlanDueCondition",
@@ -108,6 +109,7 @@ PhasePlanDueCondition: Final[type[EntityStateConditionBase]] = _CONDITION_CLASSE
 HarvestSlotOpenCondition: Final[type[EntityStateConditionBase]] = _CONDITION_CLASSES[
     "harvest_slot_open"
 ]
+FireShutdownCondition: Final[type[EntityStateConditionBase]] = _CONDITION_CLASSES["fire_shutdown"]
 
 
 async def async_get_conditions(hass: HomeAssistant) -> dict[str, type[Condition]]:

@@ -31,6 +31,7 @@ from custom_components.kraut_control.binary_sensor import (
     GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
     IRRIGATION_LOCKOUT_DESCRIPTION,
     IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+    LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
     LUNG_ROOM_MOLD_RISK_DESCRIPTION,
 )
 from custom_components.kraut_control.button import (
@@ -343,6 +344,7 @@ def test_translations_match_strings_and_enum_options() -> None:
     assert set(ent["binary_sensor"]) == {
         *(d.key for d in GROWBOX_BINARY_SENSOR_DESCRIPTIONS),
         LUNG_ROOM_MOLD_RISK_DESCRIPTION.key,
+        LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION.key,
         CURING_BURP_DESCRIPTION.key,
         IRRIGATION_LOCKOUT_DESCRIPTION.key,
         IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION.key,

@@ -111,11 +111,11 @@ class SettingsWiringBindingItem(TypedDict):
 
 
 class SettingsWiringSensorItem(TypedDict):
-    """Single configured tent climate sensor and its resolved placement."""
+    """Single configured tent sensor and its resolved placement."""
 
     entity_id: str
     name: str
-    metric: Literal["temperature", "humidity"]
+    metric: Literal["temperature", "humidity", "fire_detector"]
     placement: SensorPlacementKind
     placement_label: str
 

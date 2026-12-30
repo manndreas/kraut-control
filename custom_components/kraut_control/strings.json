@@ -359,6 +359,7 @@
           "tent_door_sensor": "Tent door / zipper contact sensor",
           "tent_door_open_delay_seconds": "Tent door open debounce delay",
           "leak_sensor": "Floor water-leak sensor",
+          "fire_detectors": "Smoke / heat detector(s)",
           "ppfd_sensor": "Canopy PPFD / Lux light sensor",
           "co2_sensor": "Tent CO₂ sensor",
           "outdoor_weather_entity": "Outdoor weather or reference sensor",
@@ -370,6 +371,7 @@
           "tent_door_sensor": "Triggers flowering dark-period light-leak alerts and optional hands-free tending mode.",
           "tent_door_open_delay_seconds": "Seconds the tent door must stay open before auto-tending pauses appliances.",
           "leak_sensor": "Immediately locks out all irrigation valves and pumps when moisture is detected.",
+          "fire_detectors": "Optional smoke, heat, or detector-group binary sensors inside the growbox. On alarm, latches a persistent P0 fire shutdown switching off all tent and coupled Lung Room electrical and air-moving loads until manually acknowledged. Additional software risk-mitigation layer only (depends on Home Assistant, network, and relay power) — never a substitute for certified EN 14604 / UL 217 smoke alarms or electrical circuit protection.",
           "ppfd_sensor": "Measures live photosynthetic photon flux (or Lux converted automatically) for DLI and optional PPFD control.",
           "co2_sensor": "Tracks canopy CO₂ concentration in ppm.",
           "outdoor_weather_entity": "Weather or outdoor sensor used to compare outdoor vs. indoor temperature and absolute humidity (g/m³).",
@@ -468,12 +470,14 @@
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",
-            "room_humidity_sensors": "Room humidity sensor(s)"
+            "room_humidity_sensors": "Room humidity sensor(s)",
+            "room_fire_detectors": "Room smoke / heat detector(s)"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the Lung Room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room."
+            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room.",
+            "room_fire_detectors": "Optional smoke, heat, or detector-group binary sensors in the Lung Room. On alarm, latches a persistent P0 fire shutdown across the room and all sharing growboxes, stopping room ventilation and all active loads until manually acknowledged. Additional software risk-mitigation layer only (depends on Home Assistant, network, and relay power) — never a substitute for certified EN 14604 / UL 217 smoke alarms or electrical circuit protection."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -562,12 +566,14 @@
           "data": {
             "room_name": "Room name",
             "room_temp_sensors": "Room temperature sensor(s)",
-            "room_humidity_sensors": "Room humidity sensor(s)"
+            "room_humidity_sensors": "Room humidity sensor(s)",
+            "room_fire_detectors": "Room smoke / heat detector(s)"
           },
           "data_description": {
             "room_name": "Name of the room housing the growbox (e.g. Basement or Office).",
             "room_temp_sensors": "One or more ambient temperature sensors in the Lung Room.",
-            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room."
+            "room_humidity_sensors": "One or more ambient humidity sensors in the Lung Room.",
+            "room_fire_detectors": "Optional smoke, heat, or detector-group binary sensors in the Lung Room. On alarm, latches a persistent P0 fire shutdown across the room and all sharing growboxes, stopping room ventilation and all active loads until manually acknowledged. Additional software risk-mitigation layer only (depends on Home Assistant, network, and relay power) — never a substitute for certified EN 14604 / UL 217 smoke alarms or electrical circuit protection."
           },
           "sections": {
             "lung_room_ventilation": {
@@ -1121,7 +1127,8 @@
           "standby": "Standby",
           "fault_empty_tank": "Check appliance water tank",
           "emergency_thermal_cutoff": "Emergency thermal light cutoff",
-          "emergency_leak_lockout": "Emergency water-leak lockout"
+          "emergency_leak_lockout": "Emergency water-leak lockout",
+          "emergency_fire_shutdown": "Emergency fire shutdown"
         }
       },
       "leaf_vpd": {
@@ -1193,7 +1200,8 @@
           "ventilation_throttled": "Room ventilation throttled",
           "mold_guard": "Mold ceiling guard active",
           "paused_window_open": "Paused (room window open)",
-          "standby": "Standby"
+          "standby": "Standby",
+          "emergency_fire_shutdown": "Emergency fire shutdown"
         }
       },
       "lung_room_temperature": {
@@ -1231,6 +1239,7 @@
           "leak_sensor_unavailable": "Paused (leak sensor unavailable)",
           "sensor_unavailable": "Paused (moisture sensor unavailable)",
           "locked_leak": "Locked (water leak)",
+          "locked_fire": "Locked (fire shutdown)",
           "locked_empty_reservoir": "Locked (empty reservoir)",
           "locked_daily_cap": "Locked (daily runtime cap)",
           "locked_pulse_watchdog": "Locked (pulse watchdog)",
@@ -1282,8 +1291,14 @@
       "harvest_slot_open": {
         "name": "Advisory harvest slot open"
       },
+      "fire_shutdown": {
+        "name": "Emergency fire shutdown"
+      },
       "lung_room_mold_risk": {
         "name": "Condensation / mold risk"
+      },
+      "lung_room_fire_shutdown": {
+        "name": "Emergency fire shutdown"
       },
       "curing_burp_needed": {
         "name": "Burp needed"
@@ -1392,6 +1407,9 @@
       },
       "reset_irrigation_lockout": {
         "name": "Reset irrigation lockout"
+      },
+      "acknowledge_fire_shutdown": {
+        "name": "Acknowledge fire shutdown"
       }
     },
     "climate": {
@@ -1864,6 +1882,16 @@
           "description": "Discard custom phase durations and restore the typical Photoperiod or Autoflower defaults."
         }
       }
+    },
+    "acknowledge_fire_shutdown": {
+      "name": "Acknowledge fire shutdown",
+      "description": "Admin-only manual acknowledgement clearing a latched P0 fire shutdown across the targeted growbox and any coupled Lung Room after physical inspection (refused while any bound fire detector still reports an active alarm).",
+      "fields": {
+        "allow_unavailable": {
+          "name": "Allow unavailable triggering detector",
+          "description": "Confirm acknowledgement even if a triggering smoke or heat detector is currently unavailable or unknown after physical inspection."
+        }
+      }
     }
   },
   "triggers": {
@@ -1978,6 +2006,18 @@
     "harvest_slot_open": {
       "name": "Advisory harvest slot opened",
       "description": "Optional one-shot trigger firing once when a flowering run marked harvest-ready enters the end-of-dark-period harvest slot (strictly advisory and never controls grow lights).",
+      "fields": {
+        "behavior": {
+          "name": "Trigger when"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
+    },
+    "fire_shutdown": {
+      "name": "Emergency fire shutdown active",
+      "description": "Triggers when a growbox or coupled Lung Room latches a P0 emergency fire shutdown from a bound smoke or heat detector.",
       "fields": {
         "behavior": {
           "name": "Trigger when"
@@ -2108,6 +2148,18 @@
           "name": "For at least"
         }
       }
+    },
+    "fire_shutdown": {
+      "name": "Emergency fire shutdown active",
+      "description": "Checks whether a growbox or coupled Lung Room is currently locked in a P0 emergency fire shutdown.",
+      "fields": {
+        "behavior": {
+          "name": "Condition passes if"
+        },
+        "for": {
+          "name": "For at least"
+        }
+      }
     }
   },
   "issues": {
@@ -2180,6 +2232,23 @@
           "entry_not_found": "The growbox configuration entry could not be found."
         }
       }
+    },
+    "fire_shutdown_active": {
+      "title": "{growbox}: Emergency fire shutdown active ({detectors})",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Acknowledge emergency fire shutdown",
+            "description": "Growbox {growbox} latched a P0 emergency fire shutdown triggered by {detectors} at {triggered_at}. All tent and coupled Lung Room electrical and air-moving loads are commanded OFF.\n\nStatus: {status_note}\n\nPhysically inspect the growbox, wiring, and room and resolve the cause before submitting acknowledgement. Safety notice: KrautControl fire shutdown is an additional software risk-mitigation layer only and never replaces certified EN 14604 / UL 217 smoke alarms or electrical circuit protection."
+          }
+        },
+        "error": {
+          "fire_detector_still_active": "Cannot acknowledge fire shutdown while a bound smoke or heat detector still reports an active alarm. Resolve the hazard and wait for all detectors to clear first."
+        },
+        "abort": {
+          "entry_not_found": "The growbox configuration entry could not be found."
+        }
+      }
     }
   },
   "exceptions": {
@@ -2206,6 +2275,9 @@
     },
     "dark_period_snapshot_blocked": {
       "message": "Blocked camera snapshot in {growbox} during lights-off. Pass allow_dark: true to override outside guarded flowering nights."
+    },
+    "emergency_fire_shutdown_snapshot_blocked": {
+      "message": "Camera snapshot refused in {growbox}: a P0 emergency fire shutdown is currently active."
     },
     "snapshot_capture_failed": {
       "message": "Failed to capture a JPEG snapshot from the camera linked to {growbox}."
@@ -2308,6 +2380,12 @@
     },
     "shift_target_time_required": {
       "message": "Provide a target_time or set cancel: true to abort an active shift."
+    },
+    "fire_detector_still_active": {
+      "message": "Cannot acknowledge fire shutdown for {growbox}: bound detector(s) {detectors} still report an active alarm."
+    },
+    "fire_detector_unavailable_ack_blocked": {
+      "message": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement."
     }
   },
   "system_health": {

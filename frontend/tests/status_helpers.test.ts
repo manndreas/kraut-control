@@ -181,6 +181,7 @@ test("resolveAlertMeta maps every OverviewAlertKind to its exact severity and ic
   const expectedMeta: Readonly<
     Record<OverviewAlertKind, { severity: OverviewAlertSeverity; icon: string }>
   > = {
+    fire_shutdown: { severity: "error", icon: "mdi:fire-alert" },
     dark_period_light_leak: { severity: "error", icon: "mdi:lightbulb-alert-outline" },
     device_fault: { severity: "error", icon: "mdi:alert-circle-outline" },
     condensation_risk: { severity: "error", icon: "mdi:water-alert-outline" },

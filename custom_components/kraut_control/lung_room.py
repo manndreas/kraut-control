@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Final
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from .activity_log import (
     ActuatorActivityTracker,
@@ -37,6 +38,7 @@ from .const import (
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
@@ -54,8 +56,10 @@ from .const import (
 )
 from .engine import (
     ActuatorRole,
+    FireShutdownLatch,
     LungRoomArbitrationResult,
     LungRoomDemand,
+    LungRoomStatus,
     PriorityTier,
     SharedLungRoomTargets,
     StandbyReleasePolicy,
@@ -72,6 +76,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LungRoomDomainCoordinator",
+    "merge_fire_shutdown_latches",
     "resolve_climate_capabilities",
 ]
 
@@ -80,6 +85,7 @@ _LOGGER = logging.getLogger(__name__)
 _ROOM_VENTILATION_DOMAINS: Final[frozenset[str]] = frozenset({"select", "number", "fan"})
 _ROOM_EXTRACT_DOMAINS: Final[frozenset[str]] = frozenset({"fan"})
 _ROOM_CLIMATE_DOMAINS: Final[frozenset[str]] = frozenset({"climate"})
+_ROOM_FIRE_DETECTOR_DOMAINS: Final[frozenset[str]] = frozenset({"binary_sensor"})
 _SUPPORTED_ACTUATOR_DOMAINS: Final[frozenset[str]] = frozenset(
     {
         "climate",
@@ -93,6 +99,72 @@ _SUPPORTED_ACTUATOR_DOMAINS: Final[frozenset[str]] = frozenset(
         "valve",
     }
 )
+
+
+def _merge_fire_entity_ids(*groups: Iterable[str]) -> tuple[str, ...]:
+    """Merge non-empty detector entity IDs preserving first-seen order (case-insensitive dedup)."""
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for group in groups:
+        for raw in group:
+            cleaned = raw.strip()
+            if not cleaned:
+                continue
+            key = cleaned.lower()
+            if key not in seen_lower:
+                seen_lower.add(key)
+                out.append(cleaned)
+    return tuple(out)
+
+
+def merge_fire_shutdown_latches(
+    existing: FireShutdownLatch | None,
+    incoming: FireShutdownLatch | None,
+    *,
+    room_key: str | None = None,
+) -> FireShutdownLatch | None:
+    """Return the fail-safe union of two optional P0 fire shutdown latches."""
+    left = existing if (isinstance(existing, FireShutdownLatch) and existing.active) else None
+    right = incoming if (isinstance(incoming, FireShutdownLatch) and incoming.active) else None
+    if left is None and right is None:
+        return None
+    if left is None:
+        assert right is not None
+        return replace(
+            right,
+            triggered_at_utc=(
+                ensure_utc(right.triggered_at_utc) if right.triggered_at_utc is not None else None
+            ),
+            triggered_by_entities=_merge_fire_entity_ids(right.triggered_by_entities),
+            room_key=room_key if room_key is not None else right.room_key,
+        )
+    if right is None:
+        return replace(
+            left,
+            triggered_at_utc=(
+                ensure_utc(left.triggered_at_utc) if left.triggered_at_utc is not None else None
+            ),
+            triggered_by_entities=_merge_fire_entity_ids(left.triggered_by_entities),
+            room_key=room_key if room_key is not None else left.room_key,
+        )
+    left_ts = ensure_utc(left.triggered_at_utc) if left.triggered_at_utc is not None else None
+    right_ts = ensure_utc(right.triggered_at_utc) if right.triggered_at_utc is not None else None
+    if left_ts is None:
+        earliest = right_ts
+    elif right_ts is None:
+        earliest = left_ts
+    else:
+        earliest = min(left_ts, right_ts)
+    return FireShutdownLatch(
+        active=True,
+        triggered_at_utc=earliest,
+        triggered_by_entities=_merge_fire_entity_ids(
+            left.triggered_by_entities, right.triggered_by_entities
+        ),
+        origin_zone=left.origin_zone or right.origin_zone,
+        source_growbox_id=left.source_growbox_id or right.source_growbox_id,
+        room_key=room_key or left.room_key or right.room_key,
+    )
 
 
 def _safe_bool(raw: object, default: bool) -> bool:
@@ -173,6 +245,26 @@ def _normalize_shading_covers(raw_covers: object, *, room_key: str) -> tuple[str
     return tuple(sorted(valid_covers))
 
 
+def _normalize_fire_detectors(raw_detectors: object, *, room_key: str) -> tuple[str, ...]:
+    """Validate, lowercase, deduplicate, and sort configured room fire detector entity IDs."""
+    # Reject bare str/bytes so a corrupt scalar value is never iterated character by character.
+    if isinstance(raw_detectors, (str, bytes, bytearray)) or not isinstance(
+        raw_detectors, Iterable
+    ):
+        return ()
+    valid_detectors: set[str] = set()
+    for raw_item in raw_detectors:
+        detector_id = _normalize_room_entity_id(
+            raw_item,
+            allowed_domains=_ROOM_FIRE_DETECTOR_DOMAINS,
+            field_name=CONF_ROOM_FIRE_DETECTORS,
+            room_key=room_key,
+        )
+        if detector_id is not None:
+            valid_detectors.add(detector_id)
+    return tuple(sorted(valid_detectors))
+
+
 def _clamped_standby_fan_pct(raw: object) -> float | None:
     """Parse an optional standby baseline fan percentage clamped to ``[0.0, 100.0]``."""
     parsed = _opt_float(raw)
@@ -222,6 +314,7 @@ class _RoomConfigSignature:
     humidifier_id: str | None
     room_climate_id: str | None
     shading_cover_ids: tuple[str, ...]
+    fire_detector_ids: tuple[str, ...]
     odor_negative_pressure_enabled: bool
     odor_negative_pressure_offset_pct: float
     ventilation_recovery_type: VentilationRecoveryType
@@ -250,6 +343,7 @@ class _SharedRoomRuntime:
     activity: ActuatorActivityTracker = field(default_factory=ActuatorActivityTracker)
     was_standby: bool = True
     last_result: LungRoomArbitrationResult | None = None
+    room_fire_latch: FireShutdownLatch | None = None
 
 
 class LungRoomDomainCoordinator:
@@ -387,6 +481,9 @@ class LungRoomDomainCoordinator:
             room_key=room_key,
         )
         covers = _normalize_shading_covers(data.get(CONF_SHADING_COVERS), room_key=room_key)
+        fire_detectors = _normalize_fire_detectors(
+            data.get(CONF_ROOM_FIRE_DETECTORS), room_key=room_key
+        )
 
         policy = _safe_enum(
             StandbyReleasePolicy,
@@ -443,6 +540,7 @@ class LungRoomDomainCoordinator:
             humidifier_id=hum_id,
             room_climate_id=clim_id,
             shading_cover_ids=covers,
+            fire_detector_ids=fire_detectors,
             odor_negative_pressure_enabled=odor_neg_active,
             odor_negative_pressure_offset_pct=odor_offset_pct,
             ventilation_recovery_type=recovery_type,
@@ -457,11 +555,83 @@ class LungRoomDomainCoordinator:
         targets, clim_role, clim_dual_mode = self._resolve_targets_from_signature(sig)
         return sig, targets, clim_role, clim_dual_mode
 
+    def notify_room_members(
+        self,
+        room_key: str | None,
+        *,
+        exclude_entry_id: str | None = None,
+    ) -> None:
+        """Wake all loaded growbox coordinators sharing ``room_key`` immediately."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return
+        for member_id, cb in list(room.member_refresh_callbacks.items()):
+            if exclude_entry_id is not None and member_id == exclude_entry_id:
+                continue
+            cb()
+
     def _notify_room_members_on_hold(self, room_key: str) -> None:
+        self.notify_room_members(room_key)
+
+    def _on_room_external_state_change(self, room_key: str, entity_id: str) -> None:
+        """Immediately re-assert P0 OFF when a room actuator flips ON externally during fire."""
         if (room := self._rooms.get(room_key)) is None:
             return
-        for cb in list(room.member_refresh_callbacks.values()):
-            cb()
+        if room.room_fire_latch is None or not room.room_fire_latch.active:
+            return
+        norm_eid = entity_id.strip().lower()
+        now_utc = ensure_utc(dt_util.utcnow())
+        for adapter in room.adapters.values():
+            if not any(w.strip().lower() == norm_eid for w in adapter.watched_entity_ids):
+                continue
+            if adapter.last_dispatch_failed:
+                continue
+            if adapter.read_snapshot(now_utc=now_utc).is_on:
+                self.notify_room_members(room_key)
+                return
+
+    def room_fire_latch(self, room_key: str | None) -> FireShutdownLatch | None:
+        """Return the active shared Lung-Room fire shutdown latch for ``room_key``, if any."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return None
+        latch = room.room_fire_latch
+        return latch if (latch is not None and latch.active) else None
+
+    def set_room_fire_latch(
+        self,
+        room_key: str | None,
+        latch: FireShutdownLatch | None,
+        *,
+        notify: bool = False,
+        exclude_entry_id: str | None = None,
+    ) -> FireShutdownLatch | None:
+        """Merge ``latch`` into the shared room fire latch; optionally wake sibling members."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return None
+        prev = room.room_fire_latch
+        merged = merge_fire_shutdown_latches(prev, latch, room_key=room_key)
+        room.room_fire_latch = merged
+        if notify and merged is not None and merged != prev:
+            self.notify_room_members(room_key, exclude_entry_id=exclude_entry_id)
+        return merged
+
+    def clear_room_fire_latch(self, room_key: str | None) -> None:
+        """Clear the shared Lung-Room fire shutdown latch after manual admin acknowledgement."""
+        if room_key is not None and (room := self._rooms.get(room_key)) is not None:
+            room.room_fire_latch = None
+
+    def restore_room_fire_latch(
+        self,
+        room_key: str | None,
+        latch: FireShutdownLatch | None,
+    ) -> FireShutdownLatch | None:
+        """Reconcile a persisted entry fire latch into ``room_key`` and return effective latch."""
+        if room_key is None or (room := self._rooms.get(room_key)) is None:
+            return None
+        if latch is not None and latch.active and (latch.room_key in (None, room_key)):
+            room.room_fire_latch = merge_fire_shutdown_latches(
+                room.room_fire_latch, latch, room_key=room_key
+            )
+        return self.room_fire_latch(room_key)
 
     def set_member_refresh_callback(
         self,
@@ -495,6 +665,9 @@ class LungRoomDomainCoordinator:
             room.override_tracker.set_hold_minutes(hold_minutes)
         room.override_tracker.set_on_hold_changed(
             lambda: self._notify_room_members_on_hold(room.room_key)
+        )
+        room.override_tracker.set_on_external_state_change(
+            lambda eid: self._on_room_external_state_change(room.room_key, eid)
         )
         adapters, vent_adapter = build_room_adapters(
             self._hass,
@@ -559,6 +732,9 @@ class LungRoomDomainCoordinator:
                 settle_seconds=override_tracker.settle_seconds,
                 startup_grace=self._startup_grace,
                 on_hold_changed=lambda: self._notify_room_members_on_hold(room_key),
+                on_external_state_change=lambda eid: self._on_room_external_state_change(
+                    room_key, eid
+                ),
             )
             room = _SharedRoomRuntime(
                 room_key=room_key,
@@ -1005,12 +1181,26 @@ class LungRoomDomainCoordinator:
         demand: LungRoomDemand | None,
         *,
         now_utc: datetime,
-    ) -> LungRoomArbitrationResult:
+        fire_shutdown_latch: FireShutdownLatch | None = None,
+    ) -> tuple[LungRoomArbitrationResult, bool]:
         now = ensure_utc(now_utc)
         if demand is None:
             room.demands.pop(entry_id, None)
         else:
             room.demands[entry_id] = demand
+
+        notify_siblings = False
+        if fire_shutdown_latch is not None and fire_shutdown_latch.active:
+            prev_latch = room.room_fire_latch
+            merged_latch = merge_fire_shutdown_latches(
+                prev_latch, fire_shutdown_latch, room_key=room.room_key
+            )
+            room.room_fire_latch = merged_latch
+            notify_siblings = merged_latch != prev_latch
+
+        fire_active = bool(room.room_fire_latch and room.room_fire_latch.active) or any(
+            d.fire_shutdown_active for d in room.demands.values()
+        )
 
         self._sync_room_climate_capabilities(room)
         actuator_states = {
@@ -1021,6 +1211,7 @@ class LungRoomDomainCoordinator:
             room.targets,
             actuator_states=actuator_states,
             now_utc=now,
+            fire_shutdown_active=fire_active,
         )
         room.last_result = result
 
@@ -1029,11 +1220,16 @@ class LungRoomDomainCoordinator:
             room.activity.retain_holds(room.override_tracker.active_holds(now_utc=now))
             room.activity.pending_hold_release_log.clear()
             await self._async_apply_room_standby(room, now_utc=now)
-            return result
+            return result, False
 
         room.was_standby = False
-        # Capture pre-override ventilation state before dispatch mutates the entity.
-        await self._async_sync_ventilation_transient_snapshot(room, result, now_utc=now)
+        if result.status is LungRoomStatus.EMERGENCY_FIRE_SHUTDOWN:
+            # Never snapshot or restore pre-fire ventilation presets during a P0 fire shutdown.
+            if room.ventilation_adapter is not None:
+                room.ventilation_adapter.clear_transient_snapshot()
+        else:
+            # Capture pre-override ventilation state before dispatch mutates the entity.
+            await self._async_sync_ventilation_transient_snapshot(room, result, now_utc=now)
 
         # Detect expired holds before dispatch so resumed commands log from_manual_hold=True.
         active_holds = room.override_tracker.active_holds(now_utc=now)
@@ -1055,7 +1251,7 @@ class LungRoomDomainCoordinator:
             primary_entry_id=primary_entry_id,
             now_utc=now,
         )
-        return result
+        return result, notify_siblings
 
     async def async_update_demand(
         self,
@@ -1064,6 +1260,7 @@ class LungRoomDomainCoordinator:
         demand: LungRoomDemand | None,
         *,
         now_utc: datetime,
+        fire_shutdown_latch: FireShutdownLatch | None = None,
     ) -> LungRoomArbitrationResult | None:
         """Record ``entry_id``'s latest Lung-Room demand and apply arbitrated commands."""
         now = ensure_utc(now_utc)
@@ -1075,7 +1272,16 @@ class LungRoomDomainCoordinator:
                 # Re-verify runtime identity in case the room was torn down and recreated.
                 if self._rooms.get(room_key) is not room:
                     continue
-                return await self._async_update_demand_locked(room, entry_id, demand, now_utc=now)
+                result, notify_siblings = await self._async_update_demand_locked(
+                    room,
+                    entry_id,
+                    demand,
+                    now_utc=now,
+                    fire_shutdown_latch=fire_shutdown_latch,
+                )
+            if notify_siblings:
+                self.notify_room_members(room_key, exclude_entry_id=entry_id)
+            return result
 
     async def async_unregister_growbox(
         self,
@@ -1107,6 +1313,7 @@ class LungRoomDomainCoordinator:
                 finally:
                     if not room.demands and not room.registered_entries:
                         room.override_tracker.set_on_hold_changed(None)
+                        room.override_tracker.set_on_external_state_change(None)
                         room.override_tracker.async_stop()
                         self._rooms.pop(room_key, None)
                 return

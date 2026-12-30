@@ -182,6 +182,19 @@ const _LOCALIZED_HA_ERRORS: Readonly<Record<string, _LocalizedHaErrorSpec>> = Ob
     de: "Ungültiger Aktionshinweis-Code",
     genericMessages: ["invalid action hint code"],
   },
+  fire_detector_still_active: {
+    en: "Cannot acknowledge fire shutdown while a bound detector is still alarming",
+    de: "Brand-Notabschaltung kann nicht quittiert werden, solange ein Melder noch auslöst",
+    genericMessages: ["fire detector still active", "fire_detector_still_active"],
+  },
+  fire_detector_unavailable_ack_blocked: {
+    en: "Cannot acknowledge fire shutdown while a triggering detector is unavailable",
+    de: "Brand-Notabschaltung kann nicht quittiert werden, solange ein auslösender Melder nicht verfügbar ist",
+    genericMessages: [
+      "fire detector unavailable ack blocked",
+      "fire_detector_unavailable_ack_blocked",
+    ],
+  },
 });
 
 /** Return a localized fallback error label when an error carries no message. */

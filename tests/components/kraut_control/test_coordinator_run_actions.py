@@ -130,7 +130,9 @@ def test_public_exports_and_pure_helpers() -> None:
     assert ra.CUSTOM_PHASE_PREFIX == "recipe:"
     assert set(ra.__all__) == {
         "CUSTOM_PHASE_PREFIX",
+        "FireShutdownInspection",
         "LightsOnShiftResult",
+        "async_acknowledge_fire_shutdown",
         "async_finish_run",
         "async_reset_carbon_filter_wear",
         "async_reset_setup_recommendations",
@@ -146,6 +148,8 @@ def test_public_exports_and_pure_helpers() -> None:
         "async_sync_reconfigured_state",
         "async_trigger_inspection_light",
         "async_update_run_metadata",
+        "inspect_entry_fire_shutdown_state",
+        "inspect_fire_shutdown_state",
         "seed_missing_manual_targets",
     }
 

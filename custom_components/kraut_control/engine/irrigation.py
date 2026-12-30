@@ -140,6 +140,7 @@ class IrrigationZoneStatus(StrEnum):
     LEAK_SENSOR_UNAVAILABLE = "leak_sensor_unavailable"
     SENSOR_UNAVAILABLE = "sensor_unavailable"
     LOCKED_LEAK = "locked_leak"
+    LOCKED_FIRE = "locked_fire"
     LOCKED_EMPTY_RESERVOIR = "locked_empty_reservoir"
     LOCKED_DAILY_CAP = "locked_daily_cap"
     LOCKED_PULSE_WATCHDOG = "locked_pulse_watchdog"
@@ -177,6 +178,7 @@ class IrrigationZoneTelemetry:
     soil_moisture_vwc_pct: float | None = None
     leak_detected: bool = False
     leak_sensor_unavailable: bool = False
+    fire_shutdown_active: bool = False
     reservoir_empty: bool = False
     actuator_is_on: bool = False
     pump_power_w: float | None = None
@@ -412,6 +414,14 @@ class _LockoutSpec:
     reason_key: str
 
 
+# Non-persisted zone lockout derived directly from the growbox P0 fire shutdown latch.
+_FIRE_LOCKOUT_SPEC: Final = _LockoutSpec(
+    code="irrigation_fire_lockout",
+    priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+    message_key="irrigation_emergency_fire_cutoff",
+    reason_key="emergency_fire_shutdown",
+)
+
 _LOCKOUT_SPECS: Final[Mapping[IrrigationZoneStatus, _LockoutSpec]] = MappingProxyType(
     {
         IrrigationZoneStatus.LOCKED_LEAK: _LockoutSpec(
@@ -470,6 +480,25 @@ def _evaluate_safety_lockouts(ctx: _ZoneEvalCtx) -> IrrigationZoneResult | None:
     """Evaluate Layers 1-5 safety interlocks in strict P0 -> P1 -> P2 priority order."""
     state = ctx.state
     telemetry = ctx.telemetry
+
+    # Layer 0: P0 Fire/Smoke/Heat Shutdown (outranks all irrigation operations & lockouts).
+    # Derived from the growbox fire latch rather than persisted on the zone; preserves any
+    # pre-existing independent lockout (e.g. LOCKED_LEAK) so acknowledging fire never clears it.
+    if telemetry.fire_shutdown_active:
+        spec = _FIRE_LOCKOUT_SPEC
+        _emit_event(ctx, code=spec.code, priority=spec.priority, message_key=spec.message_key)
+        preserved_lock = (
+            IrrigationZoneStatus.LOCKED_LEAK if telemetry.leak_detected else state.locked_status
+        )
+        return _result(
+            ctx,
+            status=IrrigationZoneStatus.LOCKED_FIRE,
+            turn_on=False,
+            level_pct=0.0,
+            priority=spec.priority,
+            reason_key=spec.reason_key,
+            state=_reset_cycle_state(ctx, locked_status=preserved_lock),
+        )
 
     # Layer 1: Leak-Sensor Emergency Lockout (P0 — Non-Negotiable)
     if telemetry.leak_detected or state.locked_status is IrrigationZoneStatus.LOCKED_LEAK:

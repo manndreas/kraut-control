@@ -17,6 +17,7 @@ from ...const import (
     CONF_CARBON_FILTER_INSTALLED,
     CONF_CO2_SENSOR,
     CONF_EC_SENSOR,
+    CONF_FIRE_DETECTORS,
     CONF_IR_LEAF_TEMP_SENSOR,
     CONF_IRRIGATION_ACTUATOR,
     CONF_IRRIGATION_MODE,
@@ -28,6 +29,7 @@ from ...const import (
     CONF_ROOM_CLIMATE,
     CONF_ROOM_DEHUMIDIFIER,
     CONF_ROOM_EXTRACT_FAN,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_ROOM_HUMIDIFIER,
     CONF_ROOM_VENTILATION_ENTITY,
     CONF_SHADING_COVERS,
@@ -96,10 +98,20 @@ _BASE_SUBSYSTEM_IMPORTANCE: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 _SAFETY_SENSOR_SPECS: Final[tuple[tuple[str, str], ...]] = (
+    (CONF_FIRE_DETECTORS, "fire_p0"),
     (CONF_LEAK_SENSOR, "leak_p0"),
     (CONF_TENT_DOOR_SENSOR, "door_guard"),
     (CONF_IR_LEAF_TEMP_SENSOR, "ir_leaf"),
 )
+
+
+def _has_configured_entity_value(raw: object) -> bool:
+    """Return True when ``raw`` is a non-blank entity string or list containing one."""
+    if isinstance(raw, str):
+        return _opt_str(raw) is not None
+    if isinstance(raw, (list, tuple)):
+        return any(_opt_str(item) is not None for item in raw)
+    return False
 
 
 def _best_tier(tiers: Iterable[str]) -> str:
@@ -371,15 +383,23 @@ def _build_safety_sensor_details(
     opts: Mapping[str, object],
     *,
     tent_power_candidates: Sequence[str],
+    lung_sub: ConfigSubentry | None = None,
     irr_subs: Sequence[ConfigSubentry] = (),
     binding_subs: Sequence[ConfigSubentry] = (),
     has_binding_power_sensor: bool = False,
 ) -> tuple[DetailSpec, ...]:
-    sec_details: list[DetailSpec] = [
-        DetailSpec(spec_key)
-        for opt_key, spec_key in _SAFETY_SENSOR_SPECS
-        if _opt_str(opts.get(opt_key))
-    ]
+    sec_details: list[DetailSpec] = []
+    seen_keys: set[str] = set()
+    for opt_key, spec_key in _SAFETY_SENSOR_SPECS:
+        has_tent_val = _has_configured_entity_value(opts.get(opt_key))
+        has_room_fire = (
+            opt_key == CONF_FIRE_DETECTORS
+            and lung_sub is not None
+            and _has_configured_entity_value(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS))
+        )
+        if (has_tent_val or has_room_fire) and spec_key not in seen_keys:
+            seen_keys.add(spec_key)
+            sec_details.append(DetailSpec(spec_key))
     if (
         has_binding_power_sensor
         or has_configured_power_sensors(data, opts, irr_subs, binding_subs)
@@ -496,6 +516,7 @@ def build_capability_matrix(
         data,
         opts,
         tent_power_candidates=tent_power_candidates,
+        lung_sub=lung_sub,
         irr_subs=irr_subs,
         binding_subs=binding_subs,
         has_binding_power_sensor=any(b.power_sensor is not None for b in resolution.bindings),

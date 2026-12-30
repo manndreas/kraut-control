@@ -25,7 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from ..coercion import is_strict_int
-from ..engine.models import ActuatorCommand, ActuatorRole
+from ..engine.models import ActuatorCommand, ActuatorRole, PriorityTier
 from ..entity_state import is_state_unavailable
 from ._helpers import attr_float, finite_num, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind
@@ -217,6 +217,32 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
             return self._last_active_thermal_mode()
         return HVACMode.HEAT if self._role is ActuatorRole.HEATER else HVACMode.COOL
 
+    def _setback_ha_temp(
+        self,
+        state: State | None,
+        setback_mode: HVACMode,
+        *,
+        command: ActuatorCommand | None = None,
+    ) -> float:
+        """Compute idle or P0 emergency setback temperature in HA's configured unit.
+
+        For P0 emergency OFF commands on units lacking ``HVACMode.OFF`` (e.g. TRVs), drive
+        directly to the entity's ``min_temp`` (heat) / ``max_temp`` (cool) when finite so
+        valves close completely instead of stopping at the 15 °C / 30 °C routine setback.
+        """
+        if (
+            state is not None
+            and command is not None
+            and command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+        ):
+            min_t = attr_float(state, ClimateEntityCapabilityAttribute.MIN_TEMP)
+            max_t = attr_float(state, ClimateEntityCapabilityAttribute.MAX_TEMP)
+            bound_t = min_t if setback_mode is HVACMode.HEAT else max_t
+            if bound_t is not None and (min_t is None or max_t is None or min_t <= max_t):
+                return bound_t + 0.0
+        idle_c = _IDLE_HEAT_SETBACK_C if setback_mode is HVACMode.HEAT else _IDLE_COOL_SETBACK_C
+        return self._clamped_ha_temp(state, idle_c)
+
     def _idle_setback(
         self,
         state: State | None,
@@ -239,8 +265,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
         setback_mode = self._effective_setback_mode(state, command)
         if setback_mode is None:
             return None
-        idle_c = _IDLE_HEAT_SETBACK_C if setback_mode is HVACMode.HEAT else _IDLE_COOL_SETBACK_C
-        return setback_mode, self._clamped_ha_temp(state, idle_c)
+        return setback_mode, self._setback_ha_temp(state, setback_mode, command=command)
 
     def _idle_setback_ha_temp(
         self,
@@ -403,10 +428,7 @@ class ClimateActuatorAdapter(SingleEntityAdapter):
                     context=ctx,
                 )
                 post_state = self._hass.states.get(self._entity_id)
-                idle_c = (
-                    _IDLE_HEAT_SETBACK_C if setback_mode is HVACMode.HEAT else _IDLE_COOL_SETBACK_C
-                )
-                setback_ha = self._clamped_ha_temp(post_state, idle_c)
+                setback_ha = self._setback_ha_temp(post_state, setback_mode, command=command)
             await self._hass.services.async_call(
                 CLIMATE_DOMAIN,
                 ClimateService.SET_TEMPERATURE,

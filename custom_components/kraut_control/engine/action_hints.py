@@ -145,6 +145,7 @@ def _is_temporarily_suppressed(result: TickResult) -> bool:
     return result.status in (
         ControllerStatus.PAUSED_MAINTENANCE,
         ControllerStatus.PAUSED_DOOR_OPEN,
+        ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
         ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
         ControllerStatus.EMERGENCY_THERMAL_CUTOFF,
     )

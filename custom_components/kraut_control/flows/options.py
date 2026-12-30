@@ -24,6 +24,7 @@ from ..const import (
     CONF_EXTRA_CAMERA_3_LABEL,
     CONF_EXTRA_CAMERA_4,
     CONF_EXTRA_CAMERA_4_LABEL,
+    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
     CONF_HEAT_LIMITED_LIGHT_MAX_CUT_PCT,
     CONF_IR_LEAF_TEMP_SENSOR,
@@ -120,6 +121,7 @@ _AUX_ENTITY_KEYS: Final[tuple[str, ...]] = (
     CONF_AI_TASK_ENTITY,
     CONF_POWER_SENSOR,
 )
+_AUX_MULTI_ENTITY_KEYS: Final[tuple[str, ...]] = (CONF_FIRE_DETECTORS,)
 
 _AUX_SCALAR_FIELDS: Final[tuple[tuple[str, str, bool], ...]] = (
     ("tent_door_open_delay_seconds", CONF_TENT_DOOR_OPEN_DELAY_SECONDS, False),
@@ -217,6 +219,22 @@ def _apply_nominal_ppfd(
         errors.setdefault("base", err.code)
 
 
+def _clean_entity_id_list(raw: object) -> list[str]:
+    """Return ordered unique non-empty entity IDs extracted from a string, list, or tuple."""
+    if isinstance(raw, str):
+        cleaned = opt_str(raw)
+        return [cleaned] if cleaned is not None else []
+    if not isinstance(raw, (list, tuple)):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if (cleaned := opt_str(item)) is not None and (key := cleaned.lower()) not in seen:
+            seen.add(key)
+            result.append(cleaned)
+    return result
+
+
 def _apply_auxiliary_sensors_input(
     existing_options: Mapping[str, object],
     user_input: Mapping[str, object],
@@ -232,6 +250,11 @@ def _apply_auxiliary_sensors_input(
     for key in _AUX_ENTITY_KEYS:
         if (entity_id := opt_str(flat.get(key))) is not None:
             cleaned[key] = entity_id
+        else:
+            cleaned.pop(key, None)
+    for key in _AUX_MULTI_ENTITY_KEYS:
+        if entity_ids := _clean_entity_id_list(flat.get(key)):
+            cleaned[key] = entity_ids
         else:
             cleaned.pop(key, None)
 

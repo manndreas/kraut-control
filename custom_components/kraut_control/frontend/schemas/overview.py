@@ -4,6 +4,7 @@ from typing import Literal, NotRequired, TypedDict
 
 from .common import (
     ActuatorLimitKind,
+    FireShutdownBannerPayload,
     NumberBand,
     OverviewAlertKind,
     OverviewAlertSeverity,
@@ -164,6 +165,7 @@ class GrowboxOverviewPayload(TypedDict):
     operating_mode_label: NotRequired[str]
     status: NotRequired[OverviewStatusPayload]
     alerts: NotRequired[list[OverviewAlertItem]]
+    fire_shutdown: NotRequired[FireShutdownBannerPayload | None]
     metrics: NotRequired[OverviewMetricsPayload]
     light: NotRequired[OverviewLightPayload | None]
     drying: NotRequired[OverviewDryingPayload | None]

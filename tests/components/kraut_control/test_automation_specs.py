@@ -35,12 +35,14 @@ from custom_components.kraut_control.binary_sensor import (
     GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
     IRRIGATION_LOCKOUT_DESCRIPTION,
     IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
+    LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
     LUNG_ROOM_MOLD_RISK_DESCRIPTION,
 )
 from custom_components.kraut_control.condition import CONDITIONS
 from custom_components.kraut_control.const import (
     CONF_CONTAINER_HUMIDITY_SENSOR,
     CONF_CONTAINER_NAME,
+    CONF_FIRE_DETECTORS,
     CONF_IRRIGATION_ACTUATOR,
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
@@ -65,6 +67,7 @@ def _all_binary_sensor_descriptions() -> dict[str, BinarySensorEntityDescription
     descriptions: tuple[BinarySensorEntityDescription, ...] = (
         *GROWBOX_BINARY_SENSOR_DESCRIPTIONS,
         LUNG_ROOM_MOLD_RISK_DESCRIPTION,
+        LUNG_ROOM_FIRE_SHUTDOWN_DESCRIPTION,
         CURING_BURP_DESCRIPTION,
         IRRIGATION_LOCKOUT_DESCRIPTION,
         IRRIGATION_NUTRIENT_DRIFT_DESCRIPTION,
@@ -429,6 +432,7 @@ async def test_all_automation_triggers_and_conditions_match_only_their_binary_se
     hass.states.async_set("sensor.jar_rh", "62.0")
     hass.states.async_set("sensor.soil_vwc", "45.0")
     hass.states.async_set("switch.irr_pump", "off")
+    hass.states.async_set("binary_sensor.spec_smoke", "off")
 
     entry = make_growbox_entry(
         name="Automation Spec Tent",
@@ -436,6 +440,7 @@ async def test_all_automation_triggers_and_conditions_match_only_their_binary_se
         humidity_sensors=("sensor.h1",),
         grow_light="light.grow_led",
         operating_mode="advisor",
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.spec_smoke"]},
         subentries_data=(
             ConfigSubentryData(
                 data={
@@ -573,6 +578,24 @@ async def test_all_automation_triggers_and_conditions_match_only_their_binary_se
                 BINARY_SENSOR_DOMAIN,
                 DOMAIN,
                 entity_unique_id(entry.entry_id, "harvest_slot_open"),
+            )
+            or "",
+        },
+        "fire_shutdown": {
+            ent_reg.async_get_entity_id(
+                BINARY_SENSOR_DOMAIN,
+                DOMAIN,
+                entity_unique_id(entry.entry_id, "fire_shutdown"),
+            )
+            or "",
+            ent_reg.async_get_entity_id(
+                BINARY_SENSOR_DOMAIN,
+                DOMAIN,
+                entity_unique_id(
+                    entry.entry_id,
+                    "lung_room_fire_shutdown",
+                    subentry_id=subs[SUBENTRY_TYPE_LUNG_ROOM],
+                ),
             )
             or "",
         },

@@ -701,3 +701,14 @@ set_phase_plan:
       default: false
       selector:
         boolean:
+
+acknowledge_fire_shutdown:
+  target:
+    entity:
+      - integration: kraut_control
+  fields:
+    allow_unavailable:
+      required: false
+      default: false
+      selector:
+        boolean:

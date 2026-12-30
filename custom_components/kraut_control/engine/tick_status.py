@@ -26,6 +26,7 @@ from .models import (
     ControllerStatus,
     CuringContainerSnapshot,
     EffectivePhaseTargets,
+    FireShutdownLatch,
     LightsOnShiftState,
     PriorityTier,
     PsychrometricMetrics,
@@ -92,11 +93,17 @@ class TickContext:
     updated_lights_on_shift: LightsOnShiftState | None = None
     completed_lights_on_time: time | None = None
     rh_sensor_implausible: bool = False
+    fire_shutdown_latch: FireShutdownLatch | None = None
 
     @property
     def empty_tank_detected(self) -> bool:
         """Return True when any appliance has an active empty-tank wattage fault."""
         return bool(self.empty_tank_actuator_ids)
+
+    @property
+    def fire_shutdown_active(self) -> bool:
+        """Return True when a P0 fire/smoke/heat shutdown latch is active."""
+        return self.fire_shutdown_latch is not None and self.fire_shutdown_latch.active
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +131,7 @@ class HeadlineSignals:
     need_humidifying: bool = False
     has_grow_metrics: bool = True
     missing_temp_failsafe: bool = False
+    fire_shutdown_active: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -432,6 +440,12 @@ def resolve_headline_status(
     # Strict first-match precedence: P0 emergencies -> P1 mold/failsafe -> P2 faults/holds/
     # inspection/pre-dark purge -> P3 active/passive climate actions -> window pause -> optimal.
     rules: tuple[tuple[bool, ControllerStatus, str, PriorityTier], ...] = (
+        (
+            s.fire_shutdown_active,
+            ControllerStatus.EMERGENCY_FIRE_SHUTDOWN,
+            "emergency_fire_shutdown",
+            PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        ),
         (
             s.leak_detected,
             ControllerStatus.EMERGENCY_LEAK_LOCKOUT,
