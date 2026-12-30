@@ -326,12 +326,82 @@ energy totals stored in KrautControl's runtime `Store` continue working
 unaffected (note that excluding `lifetime_energy` removes it from the Home
 Assistant Energy Dashboard).
 
+## Backup, Restore & Storage Management
+
+KrautControl stores all persistent grow data inside your Home Assistant
+configuration directory so standard Home Assistant backups cover your runs,
+grow journal, and photos automatically.
+
+### What Home Assistant Backups Include
+
+| Location | Contents | Included in HA Backup |
+| --- | --- | --- |
+| `<config>/.storage/kraut_control.<entry_id>` | Active run state, counters, phase history, unified grow journal (notes, trichomes, AI checks, photo metadata), and up to `25` archived runs (`run_history`). | **Yes** (Full & Partial Core backups). KrautControl's native `backup` hook (`async_pre_backup`) flushes pending debounced saves (normally delayed up to `5 min`) to disk before Home Assistant archives `<config>`. |
+| `<config>/kraut_control_exports/` | Saved JSON/Markdown reports, captured camera snapshots & uploaded journal photos (`snapshots/<growbox>/<run_NNN>/*.jpg`), and generated timelapse GIFs (`timelapse*.gif`). | **Yes** (Full & Partial Core backups). |
+| `<config>/home-assistant_v2.db` *(+ `-wal`)* | Home Assistant Recorder history & hourly **Long-Term Statistics** used for Grow Report climate tables and `climate.csv`. | **Full backups** (or Partial backups with *Database* enabled). Restoring only the database leaves `.storage/kraut_control.<entry_id>` and `kraut_control_exports/` untouched. |
+
+### Expected Disk Footprint
+
+- **Runtime `Store` JSON (`.storage/kraut_control.<entry_id>`):** Typically
+  **50–500 KB** per growbox even with multiple archived runs and hundreds of
+  journal entries.
+- **Camera snapshots & uploads (`snapshots/`):** JPEG quality `85` is typically
+  **100–400 KB** per photo (`~15–60 MB` per 90-day run at `1` snapshot/day, or
+  `~60–240 MB` at `4` snapshots/day).
+- **Timelapse GIFs (`timelapse*.gif`):** Capped at `640 px` width and `120`
+  frames, typically **5–25 MB** per camera per run.
+- **Large-export diagnostics warning (`500 MiB`):** Download Diagnostics
+  includes a non-PII `storage` summary (`export_total_mb`, `snapshots_bytes`,
+  `export_file_count`, `snapshots_file_count`) and sets
+  `storage.large_export_warning: true` once `<config>/kraut_control_exports/`
+  reaches **500 MiB** (`500 * 1024 * 1024` bytes) so you can prune or offload
+  old media before nightly backups slow down.
+
+### Controlling Backup Size & Pruning Old Photos
+
+- **Tune snapshot cadence:** Keep **Snapshots per day** (`camera_snapshots_per_day`)
+  at `1` (or `0` for manual-only captures) under **Settings → Camera &
+  timelapse**, and disable **Generate timelapse GIF for grow reports**
+  (`camera_timelapse_gif`) if you do not need animated GIFs.
+- **Archive & prune completed runs:** Download the self-contained **ZIP
+  bundle** from **Run & Journal → Export** (which packs `report.md`,
+  `report.json`, `climate.csv`, all photos, and any timelapse GIFs), store it
+  off-box, and delete old run folders under
+  `<config>/kraut_control_exports/snapshots/<growbox_slug>/<run_NNN>/` when
+  you want to reclaim space.
+- **External backup tools:** If you mirror `<config>` with rsync, Restic,
+  Borg, or NAS snapshots, you can back up `.storage/` on a frequent schedule
+  and sync or exclude `<config>/kraut_control_exports/snapshots/` separately
+  to keep frequent snapshots small.
+
+### Restoring Without Media Files (Graceful Degradation)
+
+If you restore `.storage/kraut_control.<entry_id>` without
+`<config>/kraut_control_exports/` (or after pruning older run folders):
+
+- Growbox startup, climate control, active/archived run metrics, journal text,
+  tags, trichome readings, and AI Grow Check notes load cleanly with zero
+  errors.
+- Requests for missing photos or timelapses via `/api/kraut_control/snapshots/`
+  return clean HTTP `404` responses (never `500`), and deleting a journal entry
+  whose photo is already absent on disk succeeds cleanly.
+- Streaming ZIP exports (`report.md`) automatically omit missing photo and
+  timelapse links so no broken `./snapshots/...` Markdown links appear, while
+  preserving the full persisted metadata in `report.json`.
+- **Download diagnostics** reports `storage.referenced_media_count` and
+  `storage.missing_media_count` (without leaking any host paths or filenames)
+  so you can verify media completeness after a restore.
+
 ## Downloading Redacted Diagnostics & System Health
 
 - **Diagnostics:** Open **Settings → Devices & services → KrautControl**, open
   the three-dots menu next to a growbox, and select **Download diagnostics**.
   The bundle includes the config entry (`title`, schema versions `version` /
-  `minor_version`, `data`, `options`, `subentries`) plus live `runtime` state
+  `minor_version`, `data`, `options`, `subentries`), a non-PII `storage`
+  summary (`export_dir_exists`, `export_total_bytes` / `export_total_mb`,
+  `export_file_count`, `snapshots_bytes`, `snapshots_file_count`,
+  `large_export_warning`, and — when loaded — `referenced_media_count` /
+  `missing_media_count`), plus live `runtime` state
   (`stored_state`, `in_startup_grace`, `sensor_degraded`, `snapshot`, `result`,
   `room_arbitration`, `irrigation_zones`) when the entry is loaded and
   coordinator data is ready. Location-identifying and personal fields

@@ -5,14 +5,16 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import os
 from collections import namedtuple
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.diagnostics import REDACTED
@@ -33,6 +35,9 @@ from custom_components.kraut_control.const import (
     CONF_RUN_NOTES,
     CONF_SUBSTRATE_NOTE,
     CONF_ZONE_NAME,
+    EXPORT_DIR_NAME,
+    EXPORT_STORAGE_WARNING_BYTES,
+    SNAPSHOTS_SUBDIR_NAME,
     SUBENTRY_TYPE_CURING_CONTAINER,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
@@ -679,4 +684,289 @@ async def test_diagnostics_runtime_with_none_room_arbitration() -> None:
 
     assert diag["runtime"]["room_arbitration"] is None
     assert diag["runtime"]["irrigation_zones"] == {}
+    assert "storage" not in diag
     json.dumps(diag, allow_nan=False)
+
+
+def _fake_hass_with_config(config_dir: Path) -> HomeAssistant:
+    """Build a minimal hass double with ``config.path`` and ``async_add_executor_job``."""
+
+    async def _run_sync[T](target: Callable[..., T], *args: Any) -> T:
+        return target(*args)
+
+    return cast(
+        HomeAssistant,
+        SimpleNamespace(
+            data={},
+            config=SimpleNamespace(path=lambda *parts: str(config_dir.joinpath(*parts))),
+            async_add_executor_job=_run_sync,
+        ),
+    )
+
+
+async def test_diagnostics_storage_missing_and_non_directory_export_dir(
+    tmp_path: Path,
+) -> None:
+    """Report zeroed storage stats when export dir is missing, a file, or a symlink."""
+    hass = _fake_hass_with_config(tmp_path)
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Unloaded entry with missing export dir omits referenced/missing media counts.
+    unloaded = make_growbox_entry(name="Storage Missing Unloaded")
+    unloaded.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    diag_unloaded = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, unloaded)
+    )
+    assert diag_unloaded["storage"] == {
+        "export_dir_exists": False,
+        "export_total_bytes": 0,
+        "export_total_mb": 0.0,
+        "export_file_count": 0,
+        "snapshots_bytes": 0,
+        "snapshots_file_count": 0,
+        "large_export_warning": False,
+        "large_export_warning_threshold_mb": EXPORT_STORAGE_WARNING_BYTES // (1024 * 1024),
+    }
+
+    # 2) Loaded entry with referenced media and missing export dir reports all as missing.
+    loaded = make_growbox_entry(name="Storage Missing Loaded")
+    loaded.mock_state(hass, ConfigEntryState.LOADED)
+    state = StoredGrowboxState(
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="j1",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/tent/run_001/a.jpg",
+                        captured_at=now_utc,
+                    ),
+                ),
+            )
+        ],
+        run_history=[
+            LastRunSummary(
+                finished_at=now_utc,
+                total_days=10,
+                flower_days=0,
+                total_energy_kwh=5.0,
+                timelapse_paths=(("camera.main", "snapshots/tent/run_000/timelapse.gif"),),
+            )
+        ],
+    )
+    loaded.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+    diag_loaded = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, loaded)
+    )
+    assert diag_loaded["storage"]["export_dir_exists"] is False
+    assert diag_loaded["storage"]["referenced_media_count"] == 2
+    assert diag_loaded["storage"]["missing_media_count"] == 2
+
+    # 3) Regular file or symlink at export_dir path is treated as non-existent safely.
+    export_path = tmp_path / EXPORT_DIR_NAME
+    export_path.write_bytes(b"not a directory")
+    diag_file = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, unloaded)
+    )
+    assert diag_file["storage"]["export_dir_exists"] is False
+    export_path.unlink()
+
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    (outside_dir / "secret.jpg").write_bytes(b"x" * 2048)
+    export_path.symlink_to(outside_dir)
+    diag_sym = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, unloaded)
+    )
+    assert diag_sym["storage"]["export_dir_exists"] is False
+    assert diag_sym["storage"]["export_total_bytes"] == 0
+
+
+async def test_diagnostics_storage_counts_symlinks_fifo_oserror_warning_and_missing_media(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Measure export/snapshot sizes safely, ignore symlinks/FIFOs/OSErrors, and count missing media."""
+    hass = _fake_hass_with_config(tmp_path)
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    snap_dir = export_dir / SNAPSHOTS_SUBDIR_NAME / "secret_tent" / "run_001"
+    snap_dir.mkdir(parents=True)
+    other_subdir = export_dir / "reports"
+    other_subdir.mkdir()
+
+    # Regular files inside export root, reports/, and snapshots/
+    root_report = export_dir / "grow_report.md"
+    root_report.write_bytes(b"R" * 100)
+    nested_report = other_subdir / "extra.json"
+    nested_report.write_bytes(b"E" * 50)
+    snap_ok = snap_dir / "ok.jpg"
+    snap_ok.write_bytes(b"J" * 300)
+    tl_ok = snap_dir / "timelapse.gif"
+    tl_ok.write_bytes(b"G" * 200)
+
+    # Symlinks (file + dir), non-regular directory at referenced path, and FIFO must be ignored.
+    outside_file = tmp_path / "outside_secret.jpg"
+    outside_file.write_bytes(b"S" * 10_000)
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    (outside_dir / "big.bin").write_bytes(b"B" * 20_000)
+
+    (export_dir / "link_dir").symlink_to(outside_dir)
+    (snap_dir / "link_file.jpg").symlink_to(outside_file)
+    (snap_dir / "dir_not_file.jpg").mkdir()
+    fifo_path = export_dir / "pipe_entry"
+    os.mkfifo(fifo_path)
+
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    state = StoredGrowboxState(
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="j1",
+                timestamp_utc=now_utc,
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/secret_tent/run_001/ok.jpg",
+                        captured_at=now_utc,
+                    ),
+                    JournalMedia(
+                        file_path="snapshots/secret_tent/run_001/missing.jpg",
+                        captured_at=now_utc,
+                    ),
+                    JournalMedia(
+                        file_path="snapshots/secret_tent/run_001/link_file.jpg",
+                        captured_at=now_utc,
+                    ),
+                    JournalMedia(
+                        file_path="snapshots/secret_tent/run_001/dir_not_file.jpg",
+                        captured_at=now_utc,
+                    ),
+                    JournalMedia(
+                        file_path="../escape.jpg",
+                        captured_at=now_utc,
+                    ),
+                ),
+            ),
+            # Duplicate reference to ok.jpg should only be counted once.
+            RunJournalEntry(
+                entry_id="j2",
+                timestamp_utc=now_utc + timedelta(minutes=5),
+                run_day=1,
+                phase="early_veg",
+                phase_day=1,
+                media=(
+                    JournalMedia(
+                        file_path="snapshots/secret_tent/run_001/ok.jpg",
+                        captured_at=now_utc + timedelta(minutes=5),
+                    ),
+                ),
+            ),
+        ],
+        run_history=[
+            LastRunSummary(
+                finished_at=now_utc,
+                total_days=20,
+                flower_days=10,
+                total_energy_kwh=12.0,
+                journal=(
+                    RunJournalEntry(
+                        entry_id="j-arch",
+                        timestamp_utc=now_utc - timedelta(days=5),
+                        run_day=1,
+                        phase="late_flower",
+                        phase_day=1,
+                        media=(
+                            JournalMedia(
+                                file_path="snapshots/secret_tent/run_001/archived_missing.jpg",
+                                captured_at=now_utc - timedelta(days=5),
+                            ),
+                        ),
+                    ),
+                ),
+                timelapse_paths=(
+                    ("camera.main", "snapshots/secret_tent/run_001/timelapse.gif"),
+                    ("camera.side", "snapshots/secret_tent/run_001/timelapse_missing.gif"),
+                ),
+            )
+        ],
+    )
+
+    entry = make_growbox_entry(name="Private Growbox Name")
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    entry.runtime_data = _make_runtime_data(data=_sample_coordinator_data(), state=state)
+
+    # Lower threshold to verify warning flips cleanly at boundary without writing 500 MiB.
+    monkeypatch.setattr(diagnostics, "EXPORT_STORAGE_WARNING_BYTES", 650)
+    diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
+
+    storage = diag["storage"]
+    assert storage == {
+        "export_dir_exists": True,
+        "export_total_bytes": 650,
+        "export_total_mb": round(650 / (1024 * 1024), 2),
+        "export_file_count": 4,
+        "snapshots_bytes": 500,
+        "snapshots_file_count": 2,
+        "large_export_warning": True,
+        "large_export_warning_threshold_mb": 0,
+        # 6 unique valid paths (ok, missing, link_file, dir_not_file, archived_missing,
+        # timelapse.gif, timelapse_missing.gif -> 7 unique paths); ok.jpg + timelapse.gif exist.
+        "referenced_media_count": 7,
+        "missing_media_count": 5,
+    }
+    # Verify zero host paths, filenames, or PII appear in the storage section.
+    storage_json = json.dumps(storage, allow_nan=False)
+    for forbidden in (str(tmp_path), "secret_tent", "ok.jpg", "grow_report.md", "timelapse.gif"):
+        assert forbidden not in storage_json
+
+    # Defense-in-depth containment check when symlink pre-check is bypassed.
+    base_dir = export_dir.resolve()
+    snapshots_root = base_dir / SNAPSHOTS_SUBDIR_NAME
+    with patch.object(diagnostics, "_has_symlink_component", return_value=False):
+        assert (
+            diagnostics._is_regular_snapshot_file(
+                base_dir,
+                snapshots_root,
+                "snapshots/secret_tent/run_001/link_file.jpg",
+            )
+            is False
+        )
+
+    # OSError during os.scandir and DirEntry.stat are handled gracefully.
+    real_scandir = os.scandir
+
+    def _flaky_scandir(path: Path) -> Any:
+        if Path(path) == other_subdir:
+            raise OSError("permission denied")
+        return real_scandir(path)
+
+    with patch.object(os, "scandir", side_effect=_flaky_scandir):
+        exists, total_b, total_f, snap_b, snap_f = diagnostics._scan_export_dir_tree(export_dir)
+    assert exists is True
+    assert total_b == 600
+    assert total_f == 3
+    assert snap_b == 500
+    assert snap_f == 2
+
+    class _VanishedDirEntry:
+        name = "vanished.jpg"
+        path = str(export_dir / "vanished.jpg")
+
+        def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
+            del follow_symlinks
+            raise OSError("vanished")
+
+    class _FakeScandirCtx:
+        def __enter__(self) -> Iterator[_VanishedDirEntry]:
+            return iter([_VanishedDirEntry()])
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    with patch.object(os, "scandir", return_value=_FakeScandirCtx()):
+        assert diagnostics._scan_export_dir_tree(export_dir) == (True, 0, 0, 0, 0)

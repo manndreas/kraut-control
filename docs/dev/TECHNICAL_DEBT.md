@@ -6,7 +6,7 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 - New product features live in [IDEAS.md](./IDEAS.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Resolved and intentionally parked debt (`TD-01`–`TD-35`, `TD-37`–`TD-39`,
-  `TD-41`–`TD-43`, `TD-46`–`TD-51`, `TD-53`–`TD-57`, `UX-01`–`UX-18`,
+  `TD-41`–`TD-43`, `TD-46`–`TD-57`, `UX-01`–`UX-18`,
   `UX-20`–`UX-32`, `CG-01`–`CG-28`) lives in
   [archive/TECHNICAL_DEBT_ARCHIVE.md](./archive/TECHNICAL_DEBT_ARCHIVE.md).
 
@@ -35,9 +35,8 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 
 ## Recommended Next Steps
 
-1. **Data safety & HA `2027.1` verification (`S`):** `TD-52` (backup and
-   restore verification of runs, journal, and photos) and remaining live HA
-   `2027.1` frontend checks in `TD-40` (monitored weekly by
+1. **HA `2027.1` live verification (`S`):** Remaining live HA `2027.1`
+   frontend checks in `TD-40` (monitored weekly by
    `.github/workflows/ha-compat.yml`).
 2. **Contracts & tooling (`M`):** `TD-36` (screenshot release gate/bot Steps
    2–3; Step 1 soft CI hint and `[dependency-groups] screenshots` pinning are
@@ -59,7 +58,6 @@ verified UX defects (`UX-xx`), and control-logic gaps (`CG-xx`).
 | [`TD-40`](#td-40--home-assistant-20271-review-deprecations-and-frontend-changes--code-ready-items-done-in-pr-118-live-20271-verification-pending) | Home Assistant `2027.1` review (deprecations and frontend changes — code-ready items done in PR `#118`, live `2027.1` verification pending) | S (remaining verification) | Low–Medium (frontend internals are not public API) |
 | [`TD-44`](#td-44--slow-cold-start-initialization-on-a-medium-sized-installation-optionsflow-reload-path-fixed-in-pr-127-cold-start-timings-still-open) | Slow cold-start initialization on a medium-sized installation (OptionsFlow reload path fixed in PR `#127`; cold-start timings still open) | S–M | Low |
 | [`TD-45`](#td-45--pending-review-task-persona-walkthroughs-of-a-complete-home-grow-beginner-intermediate-advanced-expert) | Pending review task: persona walkthroughs of a complete home grow (beginner, intermediate, advanced, expert) | M | Low |
-| [`TD-52`](#td-52--data-safety-backup-and-restore-of-runs-journal-and-photos-are-not-documented-or-tested) | Data safety: backup and restore of runs, journal, and photos are not documented or tested | S | Low |
 
 ### UX Defects (`UX`)
 
@@ -104,13 +102,6 @@ Non-structural OptionsFlow updates now use `_setup_snapshot` live-option diffing
 - **Evidence:** `docs/guide/`, `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/dev/IDEAS.md`, this file
 
 User request (2026-12-27): mentally play through a whole home grow, from start to finish, for each of the four personas, and think about where the product could support each persona better in different scenarios. **Not performed yet; recorded only as a planned action, no findings.** Existing material that such a review can build on (not analyzed now): the Field Guide handbook and glossary (`docs/guide/{de,en}`), `docs/SETUP.md`, `docs/PHASES_AND_VPD.md`, `docs/IRRIGATION.md`, `docs/DRYING_AND_CURING.md`, `docs/HARDWARE_RECIPES.md`, the setup wizard and Settings Hub, the setup advisor ("My setup" recommendations), the AI check, the operating modes (autopilot / manual / advisor / standby), and the ideas/defects already recorded in `IDEAS.md` and this file, many of which are persona-related (for example `#42` operating presets, `#40` settings wiring overview, `UX-19`, `UX-25`, `UX-29`, `CG-28`). Expected scope of the review (as a frame, to be decided by the user): the lifecycle stages from planning and hardware choice, setup and first start, germination/seedling, vegetative, flowering, harvest, drying, curing, to run archive and the next run; for each stage per persona: needed information, decisions, risks, and where the UI/automation helps or gets in the way; outcome as a prioritized list of findings (new items in `IDEAS.md` / this file). Related: the dashboard-level equivalent for meltem-ha is `TODO-31` there. **Assessment (score `B`).** Open: precise persona definitions (experience, equipment level, expectations of automation), which scenarios (tent size, soil vs. hydro, autoflower vs. photoperiod, with/without sensors and actuators, problems such as pests, heat waves, power loss), and in which form results are kept.
-
-### TD-52 — Data safety: backup and restore of runs, journal, and photos are not documented or tested
-
-- **Effort:** S · **Risk:** Low
-- **Evidence:** `custom_components/kraut_control/persistence/store.py`, `const.py` (`EXPORT_DIR_NAME`), `runs/snapshots.py`, `frontend/export_zip_view.py`, `docs/`
-
-Proposal (2026-12-28). Run state, journal, and archived runs live in the integration store (`.storage`, `KrautControlStore`); photos, snapshots, and exports live in `<config>/kraut_control_exports`. Both are inside the HA config directory, so they should be part of regular HA backups, but this is neither documented nor verified, and a large photo folder can bloat every backup. A journal spanning several runs is valuable to users and cannot be recreated. **Assessment (score `B`):** small effort, prevents a painful loss scenario. **Proposal:** (1) verify full and partial HA backups and a restore on a test instance (store, archived runs, photos, timelapse); (2) document what is backed up, the expected size, and how to exclude or prune photos; (3) optionally warn in diagnostics/repairs when the export folder gets very large; (4) check behavior when a restored store references missing photo files. **Risks/costs:** depends on HA backup behavior across versions.
 
 ## Open UX Defects (`UX`)
 

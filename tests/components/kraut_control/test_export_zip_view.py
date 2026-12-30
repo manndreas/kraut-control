@@ -1480,3 +1480,143 @@ async def test_export_zip_view_stream_open_and_read_cancellation(
         await view.get(req, entry.entry_id, "current")
     assert failing_fh.closed is True
     assert list(tmp_dir.glob("kraut_control_export_*.zip")) == []
+
+
+def test_write_export_zip_filters_missing_photos_from_markdown_preserving_json(
+    tmp_path: Path,
+) -> None:
+    """Missing snapshot files are dropped from ZIP report.md while report.json stays intact."""
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    present_rel = f"{SNAPSHOTS_SUBDIR_NAME}/tent_a/run_001/present.jpg"
+    missing_rel = f"{SNAPSHOTS_SUBDIR_NAME}/tent_a/run_001/missing.jpg"
+    missing_tl = f"{SNAPSHOTS_SUBDIR_NAME}/tent_a/run_001/timelapse.gif"
+    _write_file(export_dir, present_rel, make_jpeg_bytes())
+
+    run_with_missing = _minimal_run(
+        run_id="run-001",
+        display_name="Restored Run",
+        snapshots=[
+            {
+                "captured_at": _NOW.isoformat(),
+                "file_path": f"  {present_rel}  ",
+                "run_day": 5,
+                "phase": "early_flower",
+                "phase_day": 2,
+                "camera_id": "camera.top",
+                "note": "Present frame",
+            },
+            {
+                "captured_at": _NOW.isoformat(),
+                "file_path": missing_rel,
+                "run_day": 6,
+                "phase": "early_flower",
+                "phase_day": 3,
+                "camera_id": "camera.top",
+                "note": "Missing frame",
+            },
+            {"captured_at": _NOW.isoformat(), "file_path": "../invalid.jpg"},
+            {"captured_at": _NOW.isoformat(), "file_path": 123},
+        ],
+        timelapse_paths={"camera.top": missing_tl},
+    )
+    run_with_missing["journal"] = [
+        {
+            "entry_id": "j-keep",
+            "timestamp_utc": _NOW.isoformat(),
+            "run_day": 5,
+            "phase": "early_flower",
+            "phase_day": 2,
+            "category": "trichome_check",
+            "tags": ["trichome_check", "milestone"],
+            "text": "Keep note even when photo vanished",
+            "body": "Detailed multi-line observation body",
+            "canopy_temp_c": None,
+            "canopy_rh_pct": None,
+            "leaf_vpd_kpa": None,
+            "trichome_reading": {"clear_pct": 10, "cloudy_pct": 80, "amber_pct": 10},
+            "ai_metadata": {
+                "source": "ai",
+                "ai_task_entity": "ai_task.grow",
+                "language": "en",
+                "turn_count": 2,
+            },
+            "snapshot_paths": [f" {present_rel} ", missing_rel, "../bad.jpg"],
+        },
+        {
+            "entry_id": "j-only-missing",
+            "timestamp_utc": _NOW.isoformat(),
+            "run_day": 6,
+            "phase": "early_flower",
+            "phase_day": 3,
+            "category": "note",
+            "tags": ["note"],
+            "text": "Entry whose only photo is missing",
+            "canopy_temp_c": None,
+            "canopy_rh_pct": None,
+            "leaf_vpd_kpa": None,
+            "snapshot_paths": [missing_rel],
+        },
+        {
+            "entry_id": "j-no-snap-key",
+            "timestamp_utc": _NOW.isoformat(),
+            "run_day": 7,
+            "phase": "early_flower",
+            "phase_day": 4,
+            "category": "note",
+            "tags": ["note"],
+            "text": "Plain text note without snapshot_paths key",
+            "canopy_temp_c": None,
+            "canopy_rh_pct": None,
+            "leaf_vpd_kpa": None,
+        },
+    ]
+
+    # Second minimal dict run omits snapshots and journal keys altogether.
+    bare_run: dict[str, object] = {"run_id": "run-002", "display_name": "Bare Run"}
+    payload: dict[str, object] = {
+        **_minimal_payload(growbox_name="Tent A"),
+        "runs": [run_with_missing, bare_run],
+    }
+
+    zip_path, _ = _write_export_zip_to_tempfile(
+        export_dir=export_dir,
+        growbox_name="Tent A",
+        payload=payload,
+        file_entries=[
+            (present_rel, "photos/run_001/present.jpg"),
+            (missing_rel, "photos/run_001/missing.jpg"),
+            (missing_tl, "run_001/timelapse.gif"),
+        ],
+        local_tz=UTC,
+    )
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            assert "photos/run_001/present.jpg" in zf.namelist()
+            assert "photos/run_001/missing.jpg" not in zf.namelist()
+            assert "run_001/timelapse.gif" not in zf.namelist()
+
+            md_text = zf.read("report.md").decode("utf-8")
+            assert "./photos/run_001/present.jpg" in md_text
+            assert "./snapshots/" not in md_text
+            assert "missing.jpg" not in md_text
+            assert "timelapse.gif" not in md_text
+            assert "#### Grow Photos (1)" in md_text
+            # All journal prose, body, tags, trichomes, and AI provenance survive intact.
+            assert "Keep note even when photo vanished" in md_text
+            assert "Detailed multi-line observation body" in md_text
+            assert "[Trichomes: 10% clear / 80% cloudy / 10% amber]" in md_text
+            assert "ai_task.grow" in md_text
+            assert "Entry whose only photo is missing" in md_text
+            assert "Plain text note without snapshot_paths key" in md_text
+
+            # report.json preserves full persisted metadata unmodified.
+            parsed_json = json.loads(zf.read("report.json").decode("utf-8"))
+            json_run = parsed_json["runs"][0]
+            assert [s["file_path"] for s in json_run["snapshots"][:2]] == [
+                f"  {present_rel}  ",
+                missing_rel,
+            ]
+            assert json_run["journal"][1]["snapshot_paths"] == [missing_rel]
+            assert json_run["timelapse_paths"] == {"camera.top": missing_tl}
+    finally:
+        zip_path.unlink(missing_ok=True)

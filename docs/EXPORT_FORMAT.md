@@ -73,7 +73,11 @@ photos/<run_slug>/<camera_slug>/<file>.jpg  # multi-camera run (camera captures)
     packed archive paths relative to the ZIP root (`photos/<file>.jpg`,
     `photos/<camera_slug>/<file>.jpg`, `photos/<run_slug>/...`,
     `timelapse.gif`, `timelapse_<camera_slug>.gif`, or
-    `<run_slug>/timelapse*.gif`).
+    `<run_slug>/timelapse*.gif`). Photos or timelapses missing on disk (for
+    example after a store-only restore or manual pruning) are omitted cleanly
+    from `report.md` while preserving all journal prose and full `report.json`
+    metadata. For Home Assistant backup, restore, and storage-pruning guidance,
+    see [Backup, Restore & Storage Management](./DIAGNOSTICS.md#backup-restore--storage-management).
 - **Language:** Exported `display_name` defaults (month abbreviations / `Run #N`)
   and `setup_advisor` labels and recommendations are always rendered in English
   (`lang="en"`) for deterministic, portable archives.
