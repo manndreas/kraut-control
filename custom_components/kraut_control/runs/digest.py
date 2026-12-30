@@ -762,16 +762,23 @@ def _is_manual_grower_note(entry: RunJournalEntry) -> bool:
     has_title = opt_str(entry.title) is not None
     has_content = bool(entry.content.strip())
     has_trichomes = entry.trichome_reading is not None
-    if entry.tags == (JOURNAL_TAG_PHASE_CHANGE,) and not has_title and not has_trichomes:
+    has_cuttings = entry.cuttings_count is not None
+    if (
+        entry.tags == (JOURNAL_TAG_PHASE_CHANGE,)
+        and not has_title
+        and not has_trichomes
+        and not has_cuttings
+    ):
         return False
     if (
         entry.tags == (JOURNAL_TAG_SNAPSHOT,)
         and not has_title
         and not has_content
         and not has_trichomes
+        and not has_cuttings
     ):
         return False
-    return has_title or has_content or has_trichomes
+    return has_title or has_content or has_trichomes or has_cuttings
 
 
 def _latest_entry_age_days(

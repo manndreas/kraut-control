@@ -2403,6 +2403,18 @@
     "invalid_mother_initial_phase": {
       "message": "Mother-plant runs must start in a vegetative phase (propagation, seedling, early veg, or late veg), not {phase}."
     },
+    "invalid_mother_phase_transition": {
+      "message": "Mother-plant runs must stay in a vegetative phase (propagation, seedling, early veg, or late veg) and cannot switch to {phase}."
+    },
+    "cannot_finish_mother_run": {
+      "message": "Mother-plant runs are ongoing vegetative cycles and cannot be finished into drying or curing. Start a new run to archive or retire this mother plant."
+    },
+    "cannot_set_phase_plan_mother": {
+      "message": "Mother-plant runs are ongoing vegetative cycles and do not use a phase-duration plan."
+    },
+    "invalid_self_mother_lineage": {
+      "message": "A growbox cannot reference itself as its source mother plant."
+    },
     "journal_ai_check_limit_reached": {
       "message": "This grow run already has the maximum of {limit} saved AI Grow Check entries. Delete an older AI entry before saving a new one."
     },

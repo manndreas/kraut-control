@@ -234,7 +234,7 @@ def _resolve_initial_tags(
     else:
         resolved = (JOURNAL_TAG_NOTE,)
     if has_cuttings and JOURNAL_TAG_CUTTINGS not in resolved:
-        return normalize_journal_tags([*resolved, JOURNAL_TAG_CUTTINGS])
+        return normalize_journal_tags([JOURNAL_TAG_CUTTINGS, *resolved])
     return resolved
 
 
@@ -1417,7 +1417,7 @@ def _apply_journal_entry_patch(
     next_trichome = updated_trichome if trichome_provided else cur_existing.trichome_reading
     next_cuttings = updated_cuttings if cuttings_provided else cur_existing.cuttings_count
     if next_cuttings is not None and JOURNAL_TAG_CUTTINGS not in next_tags:
-        next_tags = normalize_journal_tags([*next_tags, JOURNAL_TAG_CUTTINGS])
+        next_tags = normalize_journal_tags([JOURNAL_TAG_CUTTINGS, *next_tags])
     next_starred = bool(starred) if starred is not UNSET else cur_existing.starred
 
     _ensure_entry_has_content(

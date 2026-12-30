@@ -503,9 +503,16 @@ def evaluate_climate_needs(
         temp_err=temp_err,
         high_temp_override=high_temp_override,
     )
+    # Stop humidifying 2 %RH below an active carbon-filter ceiling so P3 moisture demand never
+    # pushes straight into P1 mold protection and causes P3 <-> P1 chattering.
     need_humidifying = (
         not mold_risk
         and not akf_ceiling_hit
+        and not (
+            targets.akf_rh_cap_active
+            and rh_tent is not None
+            and rh_tent >= targets.effective_max_rh_pct - 2.0
+        )
         and not pre_dark_humidity_risk
         and not need_drying
         and ((vpd_active and vpd_err > 0.0) or (not vpd_active and rh_deficit > 0.0))

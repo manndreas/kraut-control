@@ -38,6 +38,7 @@ from ..const import (
     HARVEST_SLOT_ANY_TIME,
     HARVEST_SLOT_PREFERENCES,
     JOURNAL_TAG_PHASE_CHANGE,
+    MAX_LINEAGE_TEXT_LENGTH,
 )
 from ..engine import (
     PLAN_PHASES,
@@ -154,6 +155,14 @@ def apply_reset_setup_recommendations(state: StoredGrowboxState) -> int:
 
 def _clamp_phase_day(phase_day: int) -> int:
     return max(1, min(365, int(phase_day)))
+
+
+def _bounded_lineage(raw: object) -> str | None:
+    """Return a stripped non-empty lineage string bounded to ``MAX_LINEAGE_TEXT_LENGTH``."""
+    text = opt_str(raw)
+    if text is None:
+        return None
+    return text[:MAX_LINEAGE_TEXT_LENGTH].rstrip() or None
 
 
 def _optional_positive_energy_kwh(value: float | None) -> float | None:
@@ -346,9 +355,9 @@ def build_run_summary(
                 )
             ),
             run_type=resolved_run_type.value,
-            source_mother_entry_id=opt_str(source_mother_entry_id),
-            source_mother_run_id=opt_str(source_mother_run_id),
-            source_mother_label=opt_str(source_mother_label),
+            source_mother_entry_id=_bounded_lineage(source_mother_entry_id),
+            source_mother_run_id=_bounded_lineage(source_mother_run_id),
+            source_mother_label=_bounded_lineage(source_mother_label),
         ),
         started_at=counters.run_started_at,
         electricity_price_per_kwh=resolved_price,
@@ -839,9 +848,9 @@ def apply_start_new_run(
         expected_harvest_day=None,
         harvest_slot_preference=HARVEST_SLOT_ANY_TIME,
         run_type=resolved_run_type.value,
-        source_mother_entry_id=opt_str(source_mother_entry_id),
-        source_mother_run_id=opt_str(source_mother_run_id),
-        source_mother_label=opt_str(source_mother_label),
+        source_mother_entry_id=_bounded_lineage(source_mother_entry_id),
+        source_mother_run_id=_bounded_lineage(source_mother_run_id),
+        source_mother_label=_bounded_lineage(source_mother_label),
     )
     # Mother runs are perpetual vegetative cycles and never carry a phase-duration plan.
     if resolved_run_type is RunType.MOTHER or not keep_phase_plan:
@@ -1208,17 +1217,17 @@ def _merge_run_metadata(
         )
     )
     next_mother_entry = (
-        opt_str(source_mother_entry_id)
+        _bounded_lineage(source_mother_entry_id)
         if source_mother_entry_id is not UNSET
         else base.source_mother_entry_id
     )
     next_mother_run = (
-        opt_str(source_mother_run_id)
+        _bounded_lineage(source_mother_run_id)
         if source_mother_run_id is not UNSET
         else base.source_mother_run_id
     )
     next_mother_label = (
-        opt_str(source_mother_label)
+        _bounded_lineage(source_mother_label)
         if source_mother_label is not UNSET
         else base.source_mother_label
     )

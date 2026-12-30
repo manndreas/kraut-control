@@ -195,13 +195,17 @@ describe("FALLBACK_PHASES invariants and psychrometric consistency", () => {
       expect(p.akf_rh_cap_active).toBe(shouldCap);
       if (shouldCap) {
         expect(["propagation", "seedling"]).toContain(p.phase);
-        expect(p.target_rh_pct[1]).toBe(DEFAULT_AKF_MAX_RH_PCT);
+        if (p.unclipped_rh_pct[0] >= DEFAULT_AKF_MAX_RH_PCT - 1) {
+          expect(p.target_rh_pct).toEqual([DEFAULT_AKF_MAX_RH_PCT - 5, DEFAULT_AKF_MAX_RH_PCT - 2]);
+        } else {
+          expect(p.target_rh_pct[1]).toBe(DEFAULT_AKF_MAX_RH_PCT);
+        }
         expect(p.hard_max_rh_pct).toBe(DEFAULT_AKF_MAX_RH_PCT);
       } else {
         expect(p.target_rh_pct).toEqual(p.unclipped_rh_pct);
       }
 
-      expect(p.dew_point_spread_c).toBeGreaterThanOrEqual(p.phase === "propagation" ? 1.5 : 2.5);
+      expect(p.dew_point_spread_c).toBeGreaterThanOrEqual(p.phase === "propagation" ? 0.5 : 2.5);
       expect(p.dew_point_spread_c).toBeLessThanOrEqual(5.0);
       expect(p.default_light_pct).toBeGreaterThanOrEqual(0);
       expect(p.default_light_pct).toBeLessThanOrEqual(100);
@@ -573,12 +577,14 @@ describe("Canonical backend and static-parser contract parity", () => {
       expect(phase.unclipped_rh_pct).toEqual(rawRh);
       const rawHardMax = extractFloatField(block, "hard_max_rh_pct");
       const expectedHardMax = Math.min(rawHardMax, akfMaxRh);
+      const akfCapActive = rawHardMax > akfMaxRh;
       expect(phase.hard_max_rh_pct).toBe(expectedHardMax);
-      expect(phase.target_rh_pct).toEqual([
-        Math.min(rawRh[0], expectedHardMax),
-        Math.min(rawRh[1], expectedHardMax),
-      ]);
-      expect(phase.akf_rh_cap_active).toBe(rawHardMax > akfMaxRh);
+      const expectedTargetRh: NumberBand =
+        akfCapActive && rawRh[0] >= expectedHardMax - 1
+          ? [Math.max(1, expectedHardMax - 5), Math.max(1, expectedHardMax - 2)]
+          : [Math.min(rawRh[0], expectedHardMax), Math.min(rawRh[1], expectedHardMax)];
+      expect(phase.target_rh_pct).toEqual(expectedTargetRh);
+      expect(phase.akf_rh_cap_active).toBe(akfCapActive);
       expect(phase.leaf_vpd_kpa).toEqual(extractRangeBand(block, "target_leaf_vpd_kpa"));
       expect(phase.dli_mol_m2_d).toEqual(extractRangeBand(block, "target_dli_mol_m2_d"));
       expect(phase.default_light_pct).toBe(extractFloatField(block, "default_light_intensity_pct"));

@@ -638,6 +638,38 @@ def _project_phase_segment(
     )
 
 
+def _build_actual_final_projection(
+    *,
+    safe_kwh: float,
+    safe_price: float,
+    elapsed_days: float,
+) -> ProjectedRunCost | None:
+    """Build final accrued cost projection when no active cultivation days remain."""
+    # Require >= 1h runtime before dividing to avoid exploding daily averages on fresh runs.
+    avg_daily_kwh = safe_kwh / elapsed_days if elapsed_days >= (1.0 / 24.0) else 0.0
+    avg_daily_cost = avg_daily_kwh * safe_price
+    raw_final_cost = safe_kwh * safe_price
+    if not (
+        math.isfinite(avg_daily_kwh)
+        and math.isfinite(avg_daily_cost)
+        and math.isfinite(raw_final_cost)
+    ):
+        return None
+    final_cost = round(raw_final_cost, 2)
+    return ProjectedRunCost(
+        projected_total_cost=final_cost,
+        projected_total_kwh=round(safe_kwh, 2),
+        avg_daily_kwh=round(avg_daily_kwh, 2),
+        avg_daily_cost=round(avg_daily_cost, 2),
+        assumed_remaining_days=0,
+        elapsed_days=round(elapsed_days, 2),
+        projected_total_cost_low=final_cost,
+        projected_total_cost_high=final_cost,
+        forecast_method="actual_final",
+        phase_breakdown=(),
+    )
+
+
 def _project_mother_rolling_cost(
     *,
     safe_kwh: float,
@@ -654,8 +686,21 @@ def _project_mother_rolling_cost(
         or safe_kwh <= 0.0
     ):
         return None
-    direct_daily_kwh = _resolve_direct_phase_daily_kwh(phase_energy_kwh, phase_energy_hours)
-    daily_kwh = direct_daily_kwh if direct_daily_kwh is not None else (safe_kwh / elapsed_days)
+    # Respect a full >= 24h zero-draw phase window (e.g. standby) instead of projecting stale load.
+    if (
+        phase_energy_hours is not None
+        and not isinstance(phase_energy_hours, bool)
+        and math.isfinite(phase_energy_hours)
+        and phase_energy_hours >= 24.0
+        and phase_energy_kwh is not None
+        and not isinstance(phase_energy_kwh, bool)
+        and math.isfinite(phase_energy_kwh)
+        and phase_energy_kwh == 0.0
+    ):
+        daily_kwh = 0.0
+    else:
+        direct_daily_kwh = _resolve_direct_phase_daily_kwh(phase_energy_kwh, phase_energy_hours)
+        daily_kwh = direct_daily_kwh if direct_daily_kwh is not None else (safe_kwh / elapsed_days)
     horizon = DEFAULT_MOTHER_ENERGY_ROLLING_DAYS
     rolling_kwh = daily_kwh * horizon
     rolling_cost = rolling_kwh * safe_price
@@ -720,6 +765,12 @@ def project_run_electricity_cost(
     safe_price = max(0.0, float(price_per_kwh))
     safe_elapsed_hours = max(0.0, float(elapsed_hours))
     elapsed_days = safe_elapsed_hours / 24.0
+    if phase is GrowthPhase.CURING:
+        return _build_actual_final_projection(
+            safe_kwh=safe_kwh,
+            safe_price=safe_price,
+            elapsed_days=elapsed_days,
+        )
     if run_type is RunType.MOTHER:
         return _project_mother_rolling_cost(
             safe_kwh=safe_kwh,
@@ -734,31 +785,6 @@ def project_run_electricity_cost(
         phase, genetics, phase_day=phase_day, phase_plan=phase_plan
     )
     remaining_days = sum(days for _, days in remaining_segments)
-
-    if remaining_days == 0:
-        # Require >= 1h runtime before dividing to avoid exploding daily averages on fresh runs.
-        avg_daily_kwh = safe_kwh / elapsed_days if elapsed_days >= (1.0 / 24.0) else 0.0
-        avg_daily_cost = avg_daily_kwh * safe_price
-        raw_final_cost = safe_kwh * safe_price
-        if not (
-            math.isfinite(avg_daily_kwh)
-            and math.isfinite(avg_daily_cost)
-            and math.isfinite(raw_final_cost)
-        ):
-            return None
-        final_cost = round(raw_final_cost, 2)
-        return ProjectedRunCost(
-            projected_total_cost=final_cost,
-            projected_total_kwh=round(safe_kwh, 2),
-            avg_daily_kwh=round(avg_daily_kwh, 2),
-            avg_daily_cost=round(avg_daily_cost, 2),
-            assumed_remaining_days=0,
-            elapsed_days=round(elapsed_days, 2),
-            projected_total_cost_low=final_cost,
-            projected_total_cost_high=final_cost,
-            forecast_method="actual_final",
-            phase_breakdown=(),
-        )
 
     if (
         safe_elapsed_hours < max(_MIN_WARMUP_FLOOR_HOURS, float(min_warmup_hours))

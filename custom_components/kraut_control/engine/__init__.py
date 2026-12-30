@@ -41,6 +41,7 @@ from .irrigation import (
 from .lighting import LIGHT_LEAK_EVENT_CODES
 from .lung_reconcile import LungRoomAssistContext, reconcile_lung_room_assist
 from .models import (
+    MOTHER_ALLOWED_PHASES,
     ActionHintState,
     ActuatorCommand,
     ActuatorRole,
@@ -127,6 +128,7 @@ from .weather_forecast import evaluate_heat_wave_advisory
 __all__ = [
     "ACTION_HINT_CODE_SET",
     "LIGHT_LEAK_EVENT_CODES",
+    "MOTHER_ALLOWED_PHASES",
     "PLAN_PHASES",
     "ActionHintState",
     "ActuatorCommand",

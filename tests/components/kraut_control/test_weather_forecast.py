@@ -1769,3 +1769,46 @@ async def test_coordinator_heat_only_excluded_and_unavailable_lung_room_cooler_s
     assert coord.data.snapshot.lung_room_has_cooler is False
     assert coord.data.result.heat_wave_advisory is not None
     assert coord.data.result.heat_wave_advisory.cooling_limited is True
+
+
+async def test_heat_wave_advisory_suppresses_timing_recommendation_for_mother_runs(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Mother-mode runs suppress plan_phase_or_harvest_timing during Late Veg heat waves."""
+    from custom_components.kraut_control.engine import RunType
+
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-07-10T12:00:00+00:00")
+
+    forecast = OutdoorWeatherForecast(
+        entity_id="weather.forecast_home",
+        days=(
+            WeatherForecastDay(forecast_date=date(2026, 7, 11), high_temp_c=33.5),
+            WeatherForecastDay(forecast_date=date(2026, 7, 12), high_temp_c=34.5),
+        ),
+    )
+    std_snap = _make_snapshot(phase=GrowthPhase.LATE_VEG, forecast_days=forecast.days)
+    std_res = evaluate_tick(std_snap)
+    assert std_res.heat_wave_advisory is not None
+    assert "plan_phase_or_harvest_timing" in std_res.heat_wave_advisory.recommendations
+
+    mother_snap = replace(std_snap, run_type=RunType.MOTHER)
+    mother_res = evaluate_tick(mother_snap)
+    assert mother_res.heat_wave_advisory is not None
+    assert "plan_phase_or_harvest_timing" not in mother_res.heat_wave_advisory.recommendations
+
+    # End-to-end coordinator tick populates TickSnapshot.run_type from stored run metadata.
+    hass.states.async_set("sensor.t1", "24.5")
+    hass.states.async_set("sensor.h1", "55.0")
+    entry = make_growbox_entry(
+        name="Mother Heatwave Tent",
+        initial_phase=GrowthPhase.LATE_VEG.value,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coord = entry.runtime_data.coordinator
+    await coord.async_start_new_run(run_type=RunType.MOTHER, initial_phase=GrowthPhase.LATE_VEG)
+    assert coord.data is not None
+    assert coord.data.snapshot.run_type is RunType.MOTHER

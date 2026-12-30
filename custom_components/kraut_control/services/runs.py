@@ -45,6 +45,7 @@ from ..const import (
     HARVEST_SLOT_PREFERENCES,
     MAX_EXPECTED_HARVEST_DAY,
     MAX_JOURNAL_BODY_LENGTH,
+    MAX_LINEAGE_TEXT_LENGTH,
     MIN_EXPECTED_HARVEST_DAY,
     STATISTICS_RESOLUTION_DAY,
     STATISTICS_RESOLUTION_HOUR,
@@ -116,6 +117,7 @@ _MAX_RUN_TEXT_LENGTH: Final = 256
 _MAX_SUBSTRATE_NOTE_LENGTH: Final = 512
 _MAX_LANGUAGE_LENGTH: Final = 32
 _RUN_TEXT_VALIDATOR: Final = _bounded_text(_MAX_RUN_TEXT_LENGTH)
+_LINEAGE_TEXT_VALIDATOR: Final = _bounded_text(MAX_LINEAGE_TEXT_LENGTH)
 _SUBSTRATE_NOTE_VALIDATOR: Final = _bounded_text(_MAX_SUBSTRATE_NOTE_LENGTH)
 _RUN_NOTES_VALIDATOR: Final = _bounded_text(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
 _LANGUAGE_VALIDATOR: Final = _bounded_text(_MAX_LANGUAGE_LENGTH, strict_str=True)
@@ -383,12 +385,14 @@ def _parse_metadata_patch(data: Mapping[str, object]) -> _RunMetadataPatch:
         harvest_ready_marked=_unset_or_validated(data, CONF_HARVEST_READY_MARKED, cv.boolean),
         run_type=_unset_or_validated(data, CONF_RUN_TYPE, _parse_run_type),
         source_mother_entry_id=_unset_or_nullable(
-            data, CONF_SOURCE_MOTHER_ENTRY_ID, _RUN_TEXT_VALIDATOR
+            data, CONF_SOURCE_MOTHER_ENTRY_ID, _LINEAGE_TEXT_VALIDATOR
         ),
         source_mother_run_id=_unset_or_nullable(
-            data, CONF_SOURCE_MOTHER_RUN_ID, _RUN_TEXT_VALIDATOR
+            data, CONF_SOURCE_MOTHER_RUN_ID, _LINEAGE_TEXT_VALIDATOR
         ),
-        source_mother_label=_unset_or_nullable(data, CONF_SOURCE_MOTHER_LABEL, _RUN_TEXT_VALIDATOR),
+        source_mother_label=_unset_or_nullable(
+            data, CONF_SOURCE_MOTHER_LABEL, _LINEAGE_TEXT_VALIDATOR
+        ),
     )
 
 
@@ -526,9 +530,9 @@ _START_NEW_RUN_FIELDS: Final[VolDictType] = {
     vol.Optional(CONF_BREEDER): _RUN_TEXT_VALIDATOR,
     vol.Optional(CONF_PLANT_COUNT): _start_plant_count,
     vol.Optional(CONF_SUBSTRATE_NOTE): _SUBSTRATE_NOTE_VALIDATOR,
-    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): _RUN_TEXT_VALIDATOR,
-    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): _RUN_TEXT_VALIDATOR,
-    vol.Optional(CONF_SOURCE_MOTHER_LABEL): _RUN_TEXT_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): _LINEAGE_TEXT_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): _LINEAGE_TEXT_VALIDATOR,
+    vol.Optional(CONF_SOURCE_MOTHER_LABEL): _LINEAGE_TEXT_VALIDATOR,
     vol.Optional(CONF_PHASE_DAY, default=DEFAULT_PHASE_DAY): _phase_day,
     vol.Optional(CONF_OPERATING_MODE): vol.In(list(_OPERATING_MODE_VALUES)),
     vol.Optional(ATTR_KEEP_PHASE_PLAN, default=False): cv.boolean,
@@ -566,9 +570,9 @@ _UPDATE_RUN_METADATA_FIELDS: Final[VolDictType] = {
     vol.Optional(CONF_HARVEST_SLOT_PREFERENCE): vol.In(list(HARVEST_SLOT_PREFERENCES)),
     vol.Optional(CONF_HARVEST_READY_MARKED): cv.boolean,
     vol.Optional(CONF_RUN_TYPE): vol.In(list(_RUN_TYPE_VALUES)),
-    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): vol.Any(None, _RUN_TEXT_VALIDATOR),
-    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): vol.Any(None, _RUN_TEXT_VALIDATOR),
-    vol.Optional(CONF_SOURCE_MOTHER_LABEL): vol.Any(None, _RUN_TEXT_VALIDATOR),
+    vol.Optional(CONF_SOURCE_MOTHER_ENTRY_ID): vol.Any(None, _LINEAGE_TEXT_VALIDATOR),
+    vol.Optional(CONF_SOURCE_MOTHER_RUN_ID): vol.Any(None, _LINEAGE_TEXT_VALIDATOR),
+    vol.Optional(CONF_SOURCE_MOTHER_LABEL): vol.Any(None, _LINEAGE_TEXT_VALIDATOR),
 }
 UPDATE_RUN_METADATA_SCHEMA: Final = vol.Schema(_UPDATE_RUN_METADATA_FIELDS)
 
@@ -621,9 +625,11 @@ async def _handle_start_new_run(hass: HomeAssistant, call: ServiceCall) -> None:
     breeder = _opt_validated(data, CONF_BREEDER, _RUN_TEXT_VALIDATOR)
     plant_count = _opt_validated(data, CONF_PLANT_COUNT, _start_plant_count)
     substrate_note = _opt_validated(data, CONF_SUBSTRATE_NOTE, _SUBSTRATE_NOTE_VALIDATOR)
-    source_mother_entry_id = _opt_validated(data, CONF_SOURCE_MOTHER_ENTRY_ID, _RUN_TEXT_VALIDATOR)
-    source_mother_run_id = _opt_validated(data, CONF_SOURCE_MOTHER_RUN_ID, _RUN_TEXT_VALIDATOR)
-    source_mother_label = _opt_validated(data, CONF_SOURCE_MOTHER_LABEL, _RUN_TEXT_VALIDATOR)
+    source_mother_entry_id = _opt_validated(
+        data, CONF_SOURCE_MOTHER_ENTRY_ID, _LINEAGE_TEXT_VALIDATOR
+    )
+    source_mother_run_id = _opt_validated(data, CONF_SOURCE_MOTHER_RUN_ID, _LINEAGE_TEXT_VALIDATOR)
+    source_mother_label = _opt_validated(data, CONF_SOURCE_MOTHER_LABEL, _LINEAGE_TEXT_VALIDATOR)
     keep_phase_plan = _parse_bool(data, ATTR_KEEP_PHASE_PLAN, default=False)
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_start_new_run(

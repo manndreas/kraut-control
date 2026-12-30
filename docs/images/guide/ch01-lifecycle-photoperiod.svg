@@ -13,7 +13,7 @@
   
   <text x="66.5" y="172" text-anchor="middle" font-size="10" font-weight="700" fill="#1a2d1f"></text>
   <text x="66.5" y="190" text-anchor="middle" font-size="9.5" fill="#4d6352">VPD 0.3–0.6</text>
-  <text x="66.5" y="205" text-anchor="middle" font-size="9.5" fill="#4d6352">RH 68–68%</text>
+  <text x="66.5" y="205" text-anchor="middle" font-size="9.5" fill="#4d6352">RH 63–66%</text>
   <text x="66.5" y="220" text-anchor="middle" font-size="9.5" fill="#4d6352">DLI 6–12</text>
   <rect x="121" y="76" width="93" height="160" rx="9" fill="#f5f9f6" stroke="#dce7de" stroke-width="1.1"/>
   <path d="M130 76 H205 Q214 76 214 85 V100 H121 V85 Q121 76 130 76 Z" fill="#5db87a"/>

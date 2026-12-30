@@ -750,7 +750,18 @@ def test_assess_lung_room_mold_arbitration_fallback_and_non_finite_guards() -> N
     assert fallback_arb.max_rh_pct == 58.0
     assert fallback_arb.at_risk is True
 
-    # Non-finite metrics or thresholds return None cleanly.
+    # Lung-Room mold spread threshold always uses DEFAULT_MIN_DEW_POINT_SPREAD_C (2.5 °C),
+    # independent of the growbox's phase dew-point spread (e.g. Propagation 0.5 °C).
+    prop_lung = assess_lung_room_mold(
+        _make_coord_data(
+            targets=_make_targets(min_dew_point_spread_c=0.5),
+            result=_make_tick_result(lung_room_metrics=room_metrics),
+        )
+    )
+    assert prop_lung is not None
+    assert prop_lung.min_dew_point_spread_c == 2.5
+
+    # Non-finite metrics or ceilings return None cleanly.
     for bad_case in (
         _make_coord_data(
             result=_make_tick_result(
@@ -764,10 +775,6 @@ def test_assess_lung_room_mold_arbitration_fallback_and_non_finite_guards() -> N
         ),
         _make_coord_data(
             config=ControllerConfig(lung_room_max_rh_pct=float("nan")),
-            result=_make_tick_result(lung_room_metrics=room_metrics),
-        ),
-        _make_coord_data(
-            targets=_make_targets(min_dew_point_spread_c=cast(float, True)),
             result=_make_tick_result(lung_room_metrics=room_metrics),
         ),
     ):

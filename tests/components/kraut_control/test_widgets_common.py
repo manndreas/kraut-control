@@ -772,3 +772,34 @@ def test_not_found_empty_message_handles_blank_and_braces() -> None:
         "strategy_growbox_not_found"
     ].format(growbox="Tent A")
     assert "{literal}" in _not_found_empty_message(" {literal} ", en_labels)
+
+
+def test_is_note_journal_entry_counts_cuttings_only_entries_with_media() -> None:
+    """is_note_journal_entry returns True for cuttings-only entries even when photos are attached."""
+    from custom_components.kraut_control.persistence import JournalMedia, RunJournalEntry
+
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    photo = (JournalMedia(file_path="snapshots/t/run-001/a.jpg", captured_at=now),)
+    bare_photo = RunJournalEntry(
+        entry_id="bare-1",
+        timestamp_utc=now,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("snapshot",),
+        content="",
+        media=photo,
+    )
+    cuttings_photo = RunJournalEntry(
+        entry_id="cut-photo-1",
+        timestamp_utc=now,
+        run_day=1,
+        phase="early_veg",
+        phase_day=1,
+        tags=("cuttings",),
+        content="",
+        media=photo,
+        cuttings_count=6,
+    )
+    assert is_note_journal_entry(bare_photo) is False
+    assert is_note_journal_entry(cuttings_photo) is True

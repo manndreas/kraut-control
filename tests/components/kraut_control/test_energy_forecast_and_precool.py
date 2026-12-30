@@ -1866,3 +1866,34 @@ def test_mother_run_type_suppresses_phase_plan_and_uses_rolling_30d_forecast() -
         )
         is None
     )
+
+    # Curing returns actual_final even if run_type is MOTHER.
+    proj_mother_curing = project_run_electricity_cost(
+        current_energy_kwh=18.0,
+        elapsed_hours=72.0,
+        price_per_kwh=0.30,
+        phase=GrowthPhase.CURING,
+        genetics=GeneticsType.PHOTOPERIOD,
+        run_type=RunType.MOTHER,
+    )
+    assert proj_mother_curing is not None
+    assert proj_mother_curing.forecast_method == "actual_final"
+    assert proj_mother_curing.assumed_remaining_days == 0
+    assert proj_mother_curing.projected_total_cost == 5.4
+
+    # Full >= 24h zero-draw phase window (e.g. standby) projects 0.0 kWh/d instead of stale veg load.
+    proj_zero_draw = project_run_electricity_cost(
+        current_energy_kwh=60.0,
+        elapsed_hours=240.0,
+        price_per_kwh=0.35,
+        phase=GrowthPhase.EARLY_VEG,
+        genetics=GeneticsType.PHOTOPERIOD,
+        phase_energy_kwh=0.0,
+        phase_energy_hours=24.0,
+        run_type=RunType.MOTHER,
+    )
+    assert proj_zero_draw is not None
+    assert proj_zero_draw.forecast_method == "rolling_30d"
+    assert proj_zero_draw.avg_daily_kwh == 0.0
+    assert proj_zero_draw.projected_total_kwh == 0.0
+    assert proj_zero_draw.projected_total_cost == 0.0

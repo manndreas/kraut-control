@@ -650,9 +650,10 @@ def build_run_plan_events(
             if counters.phase_started_at is not None
             else today
         )
+        # Always project a rolling 30-day active horizon from today for perpetual mothers.
         mother_end = max(
-            active_start + timedelta(days=_MOTHER_ACTIVE_SPAN_DAYS),
-            today + timedelta(days=1),
+            active_start + timedelta(days=1),
+            today + timedelta(days=_MOTHER_ACTIVE_SPAN_DAYS),
         )
         active_label = _phase_label(active_phase.value, lang)
         events.append(

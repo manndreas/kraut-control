@@ -1648,3 +1648,73 @@ def test_ai_context_propagation_dome_mother_mode_cuttings_and_no_lineage_leak(
     assert "**Cuttings taken:** 14" in md_mother
     assert "14 cuttings" in md_mother
     assert "SHOULD_NEVER_LEAK" not in md_mother
+
+    # 3) Cuttings-only journal entry (no title, empty content) is included in AI notes & totals.
+    cuttings_only_state = StoredGrowboxState(
+        active_phase=GrowthPhase.EARLY_VEG,
+        current_run_journal=[
+            RunJournalEntry(
+                entry_id="cut-only-1",
+                timestamp_utc=now - timedelta(hours=4),
+                run_day=12,
+                phase=GrowthPhase.EARLY_VEG.value,
+                phase_day=12,
+                tags=("cuttings",),
+                content="",
+                cuttings_count=5,
+            ),
+        ],
+    )
+    cuttings_only_coord = _make_coord(
+        entry=mother_entry,
+        stored_state=cuttings_only_state,
+        data=_make_coord_data(now),
+    )
+    assert [e.entry_id for e in _active_run_journal_entries(cuttings_only_coord)] == ["cut-only-1"]
+    md_cuttings_only = build_live_context_markdown(
+        hass,
+        cuttings_only_coord,
+        selected_sections=[AI_SECTION_LIVE_CLIMATE, AI_SECTION_JOURNAL],
+    )
+    assert "**Cuttings taken:** 5" in md_cuttings_only
+    assert "5 cuttings" in md_cuttings_only
+
+    # 4) Post-harvest active drying with archived cuttings & empty current_run_journal shows 0 ghost cuttings.
+    post_harvest_state = StoredGrowboxState(
+        active_phase=GrowthPhase.DRYING,
+        run_counter=1,
+        current_run_journal=[],
+        run_history=[
+            LastRunSummary(
+                run_id="run-001",
+                run_number=1,
+                finished_at=now - timedelta(days=1),
+                total_days=60,
+                flower_days=40,
+                total_energy_kwh=90.0,
+                journal=(
+                    RunJournalEntry(
+                        entry_id="arch-cut-1",
+                        timestamp_utc=now - timedelta(days=30),
+                        run_day=30,
+                        phase=GrowthPhase.EARLY_VEG.value,
+                        phase_day=15,
+                        tags=("cuttings",),
+                        content="",
+                        cuttings_count=9,
+                    ),
+                ),
+            )
+        ],
+    )
+    post_harvest_coord = _make_coord(
+        entry=prop_entry,
+        stored_state=post_harvest_state,
+        data=_make_coord_data(now),
+    )
+    md_post_harvest = build_live_context_markdown(
+        hass,
+        post_harvest_coord,
+        selected_sections=[AI_SECTION_LIVE_CLIMATE],
+    )
+    assert "**Cuttings taken:**" not in md_post_harvest

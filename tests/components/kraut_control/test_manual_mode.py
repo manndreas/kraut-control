@@ -54,6 +54,7 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
+    RangeBand,
     SharedLungRoomTargets,
     TickSnapshot,
     ZoneEnvironment,
@@ -273,7 +274,7 @@ def test_resolve_manual_targets_all_modes_akf_and_safety_inheritance() -> None:
     assert t_rh_akf.target_leaf_vpd_kpa is None
     assert t_rh_akf.vpd_control_24h is False
     assert t_rh_akf.akf_rh_cap_active is True
-    assert t_rh_akf.target_rh_pct.high == 68.0
+    assert t_rh_akf.target_rh_pct == RangeBand(63.0, 66.0)
     assert t_rh_akf.effective_max_rh_pct == 68.0
 
     # Without carbon filter (or with dome), high RH target keeps >=4% headroom

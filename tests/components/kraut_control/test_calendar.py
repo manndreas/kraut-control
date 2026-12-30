@@ -1133,7 +1133,13 @@ async def test_calendar_mother_mode_and_propagation_phase(
         assert mother_ev.description is not None
         assert "Perpetual vegetative mother plant" in mother_ev.description
         assert isinstance(mother_ev.start, date) and isinstance(mother_ev.end, date)
-        assert (mother_ev.end - mother_ev.start).days >= 30
+        assert mother_ev.end == _BASE_DT.date() + timedelta(days=30)
+
+        # Rolling horizon stays 30 days ahead of today even on day 45+ of a perpetual mother.
+        day_45_now = _BASE_DT + timedelta(days=35)
+        day_45_events = build_run_plan_events(hass, coord, now_utc=day_45_now)
+        day_45_ev = _events_by_uid_suffix(day_45_events, entry_id)["phase_active:early_veg"]
+        assert day_45_ev.end == day_45_now.date() + timedelta(days=30)
 
         assert not any(key.startswith("phase_end:") for key in by_key)
         assert not any(key.startswith("phase_planned:") for key in by_key)

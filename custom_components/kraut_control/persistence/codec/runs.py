@@ -18,6 +18,7 @@ from ...const import (
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
     MAX_JOURNAL_TITLE_LENGTH,
+    MAX_LINEAGE_TEXT_LENGTH,
     MAX_RUN_HISTORY,
 )
 from ...engine.models import RunType, normalize_run_type
@@ -90,7 +91,6 @@ class _LegacySnapshot:
 
 
 _PLAN_PHASE_KEYS: Final[frozenset[str]] = frozenset(phase.value for phase in PLAN_PHASES)
-_MAX_LINEAGE_STR_LEN: Final = 128
 _UPLOAD_SLOT_KEYS: Final[frozenset[str]] = frozenset({"ai_upload", "journal_upload"})
 _JOURNAL_OWNED_LEGACY_SLOT_KEYS: Final[frozenset[str]] = frozenset(
     {"journal", "journal_upload", "ai_upload"}
@@ -776,15 +776,15 @@ def run_metadata_to_dict(meta: RunMetadata) -> dict[str, Any]:
     if normalized_run_type is not RunType.STANDARD:
         payload["run_type"] = normalized_run_type.value
     if (
-        mother_entry_id := _opt_bounded_str(meta.source_mother_entry_id, _MAX_LINEAGE_STR_LEN)
+        mother_entry_id := _opt_bounded_str(meta.source_mother_entry_id, MAX_LINEAGE_TEXT_LENGTH)
     ) is not None:
         payload["source_mother_entry_id"] = mother_entry_id
     if (
-        mother_run_id := _opt_bounded_str(meta.source_mother_run_id, _MAX_LINEAGE_STR_LEN)
+        mother_run_id := _opt_bounded_str(meta.source_mother_run_id, MAX_LINEAGE_TEXT_LENGTH)
     ) is not None:
         payload["source_mother_run_id"] = mother_run_id
     if (
-        mother_label := _opt_bounded_str(meta.source_mother_label, _MAX_LINEAGE_STR_LEN)
+        mother_label := _opt_bounded_str(meta.source_mother_label, MAX_LINEAGE_TEXT_LENGTH)
     ) is not None:
         payload["source_mother_label"] = mother_label
     return payload
@@ -806,12 +806,14 @@ def run_metadata_from_dict(raw: object) -> RunMetadata:
         harvest_slot_preference=harvest_slot_pref(raw.get("harvest_slot_preference")),
         run_type=normalize_run_type(raw.get("run_type")).value,
         source_mother_entry_id=_opt_bounded_str(
-            raw.get("source_mother_entry_id"), _MAX_LINEAGE_STR_LEN
+            raw.get("source_mother_entry_id"), MAX_LINEAGE_TEXT_LENGTH
         ),
         source_mother_run_id=_opt_bounded_str(
-            raw.get("source_mother_run_id"), _MAX_LINEAGE_STR_LEN
+            raw.get("source_mother_run_id"), MAX_LINEAGE_TEXT_LENGTH
         ),
-        source_mother_label=_opt_bounded_str(raw.get("source_mother_label"), _MAX_LINEAGE_STR_LEN),
+        source_mother_label=_opt_bounded_str(
+            raw.get("source_mother_label"), MAX_LINEAGE_TEXT_LENGTH
+        ),
     )
 
 

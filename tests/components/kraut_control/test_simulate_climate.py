@@ -1520,6 +1520,43 @@ def test_scenario_regression_sensor_plausibility_guards() -> None:
     assert prop_safe.simultaneous_heat_and_cool_ticks == 0
     assert prop_safe.simultaneous_hum_and_dehum_ticks == 0
 
+    # Domed Propagation at 84.5% RH lights-on: zero false condensation_risk / mold_guard_purge.
+    domed_845 = _cached_scenario("propagation_domed_high_rh_no_false_condensation")
+    assert domed_845.plausibility_fault_counts.get("saturated_rh", 0) == 0
+    assert domed_845.plausibility_fault_counts.get("flatline", 0) == 0
+    assert domed_845.max_exhaust_pct < 60.0
+    assert domed_845.dehum_on_ticks == 0
+    assert domed_845.safety_event_counts == {}
+    assert domed_845.final_stability_score >= 90.0
+
+    # Undomed carbon-filter-capped Propagation stabilizes smoothly without P3 <-> P1 chattering.
+    undomed_cap = _cached_scenario("propagation_undomed_akf_capped_stable")
+    assert undomed_cap.simultaneous_hum_and_dehum_ticks == 0
+    assert undomed_cap.simultaneous_heat_and_cool_ticks == 0
+    assert undomed_cap.max_rh_pct <= 68.0
+    assert undomed_cap.max_exhaust_pct < 60.0
+    assert undomed_cap.appliance_on_cycles.get("dehum.tent", 0) <= 6
+    assert undomed_cap.final_stability_score >= 95.0
+    assert undomed_cap.in_target_band_ratio >= 0.90
+
+    # Manual mode with propagation_dome_used=True forwards dome relaxation cleanly.
+    manual_dome_summary = run_simulation_config(
+        SimulationConfig(
+            phase=GrowthPhase.PROPAGATION,
+            operating_mode=OperatingMode.MANUAL,
+            manual_target_mode=ManualTargetMode.TEMP_RH,
+            manual_target_temp_c=25.0,
+            manual_target_rh_pct=78.0,
+            propagation_dome_used=True,
+            hours=2,
+            step_seconds=120,
+            lung_temp_c=23.0,
+            lung_rh_pct=60.0,
+        )
+    )
+    assert manual_dome_summary.simultaneous_hum_and_dehum_ticks == 0
+    assert manual_dome_summary.max_rh_pct > 68.0
+
 
 def test_sensor_fault_and_door_open_window_validation() -> None:
     """SensorFault and DoorOpenWindow reject invalid bounds, metrics, and fault kinds."""

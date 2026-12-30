@@ -24,6 +24,7 @@ from custom_components.kraut_control.engine import (
     OperatingMode,
     PersistentCounters,
     PriorityTier,
+    RangeBand,
     RoleLoadCounters,
     SharedLungRoomTargets,
     TickSnapshot,
@@ -2548,3 +2549,103 @@ def test_p0_thermal_shutoff_latch_hysteresis_welded_relay_and_tending_overrides(
     assert _require_cmd(maint_thermal.commands, ActuatorRole.GROW_LIGHT).turn_on is False
     assert _require_cmd(maint_thermal.commands, ActuatorRole.EXHAUST_FAN).level_pct == 100.0
     assert _require_cmd(maint_thermal.commands, ActuatorRole.COOLER).turn_on is True
+
+
+def test_propagation_akf_cap_humidifier_headroom_and_domed_dew_point_spread() -> None:
+    """Undomed AKF-capped Propagation blocks humidifying within 2% of cap; domed 84.5% RH is safe."""
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+
+    # 1) Undomed AKF-capped Propagation: RH=66.0% (= cap - 2%) does NOT turn humidifier ON
+    #    even if VPD exceeds target high, preventing P3 <-> P1 chattering.
+    undomed_prop = resolve_effective_targets(
+        GrowthPhase.PROPAGATION,
+        carbon_filter_installed=True,
+        propagation_dome_used=False,
+    )
+    assert undomed_prop.akf_rh_cap_active is True
+    assert undomed_prop.effective_max_rh_pct == 68.0
+    assert undomed_prop.target_rh_pct == RangeBand(63.0, 66.0)
+
+    # At 28.0 °C / 66.0% RH (VPD ~1.05 > 0.91), humidifier must stay OFF at the 2% AKF headroom floor.
+    res_at_headroom = evaluate_tick(
+        make_tick(
+            now,
+            targets=undomed_prop,
+            temp_c=28.0,
+            rh_pct=66.0,
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=50.0
+            ),
+            actuators=full_actuators(now),
+        )
+    )
+    assert _require_cmd(res_at_headroom.commands, ActuatorRole.HUMIDIFIER).turn_on is False
+    assert _require_cmd(res_at_headroom.commands, ActuatorRole.DEHUMIDIFIER).turn_on is False
+
+    # Below 66.0% (e.g. 58.0% RH at 25.0 °C, VPD ~1.06 > 0.91), humidifier turns ON cleanly.
+    res_below_headroom = evaluate_tick(
+        make_tick(
+            now,
+            targets=undomed_prop,
+            temp_c=25.0,
+            rh_pct=58.0,
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=50.0
+            ),
+            actuators=full_actuators(now),
+        )
+    )
+    assert _require_cmd(res_below_headroom.commands, ActuatorRole.HUMIDIFIER).turn_on is True
+
+    # 2) Domed Propagation at 25.0 °C and 84.5% RH lights-on (leaf temp 23.5 °C):
+    #    ZERO false condensation_risk or mold_guard_purge.
+    domed_prop = resolve_effective_targets(
+        GrowthPhase.PROPAGATION,
+        carbon_filter_installed=True,
+        propagation_dome_used=True,
+    )
+    assert domed_prop.min_dew_point_spread_c == 0.5
+    res_domed_845 = evaluate_tick(
+        make_tick(
+            now,
+            targets=domed_prop,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=25.0,
+                relative_humidity_pct=84.5,
+                leaf_temperature_c=23.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=55.0
+            ),
+            actuators=full_actuators(now),
+        )
+    )
+    assert res_domed_845.growbox_metrics is not None
+    assert res_domed_845.growbox_metrics.condensation_risk is False
+    assert res_domed_845.active_priority is not PriorityTier.P1_CROP_AND_MOLD_GUARD
+    assert (
+        _require_cmd(res_domed_845.commands, ActuatorRole.EXHAUST_FAN).reason_key
+        != "mold_guard_purge"
+    )
+
+    # Actual near-saturation (92.0% RH) still triggers condensation_risk and P1 mold guard.
+    res_domed_92 = evaluate_tick(
+        make_tick(
+            now,
+            targets=domed_prop,
+            growbox=ZoneEnvironment(
+                ZoneKind.GROWBOX,
+                temperature_c=25.0,
+                relative_humidity_pct=92.0,
+                leaf_temperature_c=23.5,
+            ),
+            lung_room=ZoneEnvironment(
+                ZoneKind.LUNG_ROOM, temperature_c=22.0, relative_humidity_pct=55.0
+            ),
+            actuators=full_actuators(now),
+        )
+    )
+    assert res_domed_92.growbox_metrics is not None
+    assert res_domed_92.growbox_metrics.condensation_risk is True
+    assert res_domed_92.active_priority is PriorityTier.P1_CROP_AND_MOLD_GUARD

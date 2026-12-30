@@ -2624,6 +2624,10 @@
       "fire_detector_still_active": "Cannot acknowledge fire shutdown for {growbox}: bound detector(s) {detectors} still report an active alarm.",
       "fire_detector_unavailable_ack_blocked": "Cannot acknowledge fire shutdown for {growbox}: triggering detector(s) {detectors} are currently unavailable. Inspect the growbox and sensors first, then confirm acknowledgement.",
       "invalid_mother_initial_phase": "Mother-plant runs must start in a vegetative phase (propagation, seedling, early veg, or late veg), not {phase}.",
+      "invalid_mother_phase_transition": "Mother-plant runs must stay in a vegetative phase (propagation, seedling, early veg, or late veg) and cannot switch to {phase}.",
+      "cannot_finish_mother_run": "Mother-plant runs are ongoing vegetative cycles and cannot be finished into drying or curing. Start a new run to archive or retire this mother plant.",
+      "cannot_set_phase_plan_mother": "Mother-plant runs are ongoing vegetative cycles and do not use a phase-duration plan.",
+      "invalid_self_mother_lineage": "A growbox cannot reference itself as its source mother plant.",
       "invalid_cuttings_count": "Cuttings count must be a whole number between 1 and {max}."
     }
   },

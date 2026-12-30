@@ -1004,3 +1004,37 @@ async def test_journal_cuttings_count_validation_autotag_and_update_clear(
     with pytest.raises(ServiceValidationError) as bad_upd_err:
         await coord.async_update_journal_entry(entry_id=note_id, cuttings_count=0)
     assert bad_upd_err.value.translation_key == "invalid_cuttings_count"
+
+    # 5) Auto-tagging prepends 'cuttings' so an entry with 8 existing tags still retains 'cuttings'.
+    eight_tags = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]
+    full_add = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_ADD_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "content": "Eight tags plus cuttings",
+            "tags": eight_tags,
+            "cuttings_count": 5,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    full_add_entry = _as_dict(_as_dict(full_add)["entry"])
+    assert len(full_add_entry["tags"]) == 8
+    assert full_add_entry["tags"][0] == "cuttings"
+
+    full_upd = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_UPDATE_JOURNAL_ENTRY,
+        {
+            "entity_id": status_eid,
+            "entry_id": note_id,
+            "tags": eight_tags,
+            "cuttings_count": 3,
+        },
+        blocking=True,
+        return_response=True,
+    )
+    full_upd_entry = _as_dict(_as_dict(full_upd)["entry"])
+    assert len(full_upd_entry["tags"]) == 8
+    assert full_upd_entry["tags"][0] == "cuttings"
