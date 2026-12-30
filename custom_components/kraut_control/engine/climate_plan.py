@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
-from ..coercion import ensure_utc, is_finite_number
+from ..coercion import clamp_pct, is_finite_number
 from ..const import (
     DEFAULT_DRYING_CIRCULATION_PCT,
     DEFAULT_LIMIT_RELEVANCE_SECONDS,
@@ -40,7 +39,6 @@ from .lung_demand import LungDemandSignals, build_lung_room_demand, standby_lung
 from .models import (
     ActuatorCommand,
     ActuatorRole,
-    ActuatorStateSnapshot,
     CapacityState,
     ClimateConflict,
     ClimateLoopState,
@@ -55,9 +53,11 @@ from .models import (
     SafetyEvent,
     TickSnapshot,
     UnmetDemandFlags,
+    by_role,
+    has_active_role,
 )
 from .photoperiod import is_time_in_window
-from .tick_status import HeadlineSignals, TickContext, by_role, resolve_headline_status
+from .tick_status import HeadlineSignals, TickContext, resolve_headline_status
 
 _DRYING_PASSIVE_EXHAUST_MARGIN_PCT: Final = 10.0
 _DRYING_PASSIVE_PI_INTEGRAL_LIMIT: Final = 2.0
@@ -113,29 +113,6 @@ class _PlanDiagnostics:
     light_limit_oob: bool
 
 
-def _clamp_pct(value: float, *, default: float) -> float:
-    """Clamp finite percentage to ``[0.0, 100.0]``, falling back to ``default`` on NaN/Inf."""
-    if not is_finite_number(value):
-        return default
-    return min(100.0, max(0.0, float(value)))
-
-
-def _is_excluded_active(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
-    """Return True when ``act`` has an active (unexpired) exclusion at ``now_utc``."""
-    return act.excluded and (
-        act.excluded_until is None or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
-    )
-
-
-def _has_active_role(
-    actuators: tuple[ActuatorStateSnapshot, ...],
-    role: ActuatorRole,
-    now_utc: datetime,
-) -> bool:
-    """Return True when at least one actuator of ``role`` is not actively excluded."""
-    return any(not _is_excluded_active(a, now_utc) for a in by_role(actuators, role))
-
-
 def _preserve_positive_timers(
     pairs: Sequence[tuple[str, float]],
     *,
@@ -158,20 +135,20 @@ def _resolve_exhaust_bounds(snapshot: TickSnapshot) -> tuple[float, float, float
     """Normalize exhaust bounds into ``[0, 100]`` and resolve active quiet-hours state."""
     cfg = snapshot.config
     min_exhaust = (
-        _clamp_pct(cfg.min_exhaust_pct, default=DEFAULT_MIN_ODOR_EXHAUST_PCT)
+        clamp_pct(cfg.min_exhaust_pct, default=DEFAULT_MIN_ODOR_EXHAUST_PCT)
         if snapshot.targets.enforce_odor_negative_pressure
         else 0.0
     )
     max_exhaust = max(
         min_exhaust,
-        _clamp_pct(cfg.max_exhaust_pct, default=DEFAULT_MAX_EXHAUST_PCT),
+        clamp_pct(cfg.max_exhaust_pct, default=DEFAULT_MAX_EXHAUST_PCT),
     )
     in_quiet = cfg.quiet_hours_enabled and is_time_in_window(
         snapshot.local_time,
         cfg.quiet_hours_start,
         cfg.quiet_hours_end,
     )
-    quiet_cap = _clamp_pct(cfg.quiet_max_fan_pct, default=DEFAULT_QUIET_MAX_FAN_PCT)
+    quiet_cap = clamp_pct(cfg.quiet_max_fan_pct, default=DEFAULT_QUIET_MAX_FAN_PCT)
     comfort_max_exhaust = max(min_exhaust, min(max_exhaust, quiet_cap)) if in_quiet else max_exhaust
     return min_exhaust, max_exhaust, comfort_max_exhaust, in_quiet
 
@@ -200,9 +177,9 @@ def _build_tending_plan(
                 reason_key="tending_gentle_exhaust",
             )
         )
-    raw_min_circ = _clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
+    raw_min_circ = clamp_pct(cfg.min_circulation_pct, default=DEFAULT_MIN_CIRCULATION_PCT)
     if targets.phase is GrowthPhase.DRYING or not targets.allow_circulation_humidity_boost:
-        raw_drying_cap = _clamp_pct(
+        raw_drying_cap = clamp_pct(
             cfg.drying_circulation_pct, default=DEFAULT_DRYING_CIRCULATION_PCT
         )
         tending_circ = round(min(raw_min_circ, raw_drying_cap), 1)
@@ -243,11 +220,7 @@ def _build_tending_plan(
                     reason_key="paused_tending",
                 )
             commands.append(cmd)
-            if (
-                cmd.turn_on
-                and role in _MOISTURE_APPLIANCE_ROLES
-                and not _is_excluded_active(act, now)
-            ):
+            if cmd.turn_on and role in _MOISTURE_APPLIANCE_ROLES and not act.is_excluded_at(now):
                 tending_moisture_active = True
     prev_loop = snapshot.counters.climate_loop
     return ClimatePlanResult(
@@ -499,11 +472,11 @@ def compute_climate_and_fan_plan(ctx: TickContext) -> ClimatePlanResult:
     ):
         return _build_tending_plan(ctx, base_commands=commands, min_exhaust=min_exhaust)
 
-    has_exhaust = _has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
-    has_cooler = _has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
-    has_heater = _has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
-    has_dehum = _has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
-    has_hum = _has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
+    has_exhaust = has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
+    has_cooler = has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
+    has_heater = has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
+    has_dehum = has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
+    has_hum = has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
     has_heating_or_dehum = has_heater or has_dehum or cfg.lung_room_has_heater
 
     plan_safety_events: list[SafetyEvent] = []

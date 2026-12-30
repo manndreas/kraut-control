@@ -37,6 +37,7 @@ from custom_components.kraut_control.i18n import (
     format_percent,
     format_unit,
     normalize_language,
+    resolve_hass_language,
     t,
     t_list,
     t_or,
@@ -195,6 +196,23 @@ def test_i18n_helpers_normalization_fallbacks_and_formatting() -> None:
     assert normalize_language("fr-CA") == DEFAULT_LOCALE
     assert normalize_language(None) == DEFAULT_LOCALE
     assert normalize_language("") == DEFAULT_LOCALE
+
+    class _FakeConfig:
+        def __init__(self, language: object) -> None:
+            self.language = language
+
+    class _FakeHass:
+        def __init__(self, config: object) -> None:
+            self.config = config
+
+    assert resolve_hass_language(None) == DEFAULT_LOCALE
+    assert resolve_hass_language(cast(Any, object())) == DEFAULT_LOCALE
+    assert resolve_hass_language(cast(Any, _FakeHass(None))) == DEFAULT_LOCALE
+    assert resolve_hass_language(cast(Any, _FakeHass(_FakeConfig("de-AT")))) == "de"
+    assert resolve_hass_language(cast(Any, _FakeHass(_FakeConfig("  DE_CH  ")))) == "de"
+    assert resolve_hass_language(cast(Any, _FakeHass(_FakeConfig("fr")))) == DEFAULT_LOCALE
+    assert resolve_hass_language(cast(Any, _FakeHass(_FakeConfig("")))) == DEFAULT_LOCALE
+    assert resolve_hass_language(cast(Any, _FakeHass(_FakeConfig(123)))) == DEFAULT_LOCALE
 
     assert t("en", "dashboard.cockpit") == "{name} · Cockpit"
     assert t("en", "dashboard.cockpit", name="Tent 1") == "Tent 1 · Cockpit"

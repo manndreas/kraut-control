@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.hass_dict import HassKey
 
@@ -59,6 +59,17 @@ def async_get_domain_data(hass: HomeAssistant) -> KrautControlDomainData:
     startup_grace.async_start()
     hass.data[DATA_DOMAIN] = data
     return data
+
+
+def get_loaded_runtime_data(entry: ConfigEntry[Any]) -> KrautControlRuntimeData | None:
+    """Return runtime data for a loaded, non-unloading config entry, else ``None``."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    runtime: object = getattr(entry, "runtime_data", None)
+    # HA leaves entry.state as LOADED during async_unload_entry teardown.
+    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
+        return None
+    return runtime
 
 
 type KrautControlConfigEntry = ConfigEntry[KrautControlRuntimeData]

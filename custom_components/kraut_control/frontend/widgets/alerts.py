@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from ...coercion import opt_str, strict_finite_float
+from ...coercion import opt_str
 from ...coordinator.formatting import format_mold_alert_detail
 from ...coordinator.read_models import (
     CarbonFilterWear,
@@ -25,7 +25,7 @@ from ..schemas import (
     OverviewAlertKind,
     OverviewAlertSeverity,
 )
-from .common import WidgetContext
+from .common import WidgetContext, _non_negative_finite
 
 if TYPE_CHECKING:
     from typing import Protocol
@@ -39,7 +39,11 @@ if TYPE_CHECKING:
         def subentry_id(self) -> str: ...
 
 
-__all__ = ["build_active_growbox_alerts", "build_fire_shutdown_banner"]
+__all__ = [
+    "build_active_growbox_alerts",
+    "build_fire_shutdown_banner",
+    "format_carbon_filter_alert_detail",
+]
 
 _DETAIL_SEPARATOR: Final = " · "
 _MAX_NAMED_FAULT_DEVICES: Final = 3
@@ -63,14 +67,6 @@ _SENSOR_DEGRADED_FAULT_REASONS: Final[frozenset[str]] = frozenset(
         "lung_room_sensor_implausible",
     }
 )
-
-
-def _non_negative_finite(value: object) -> float | None:
-    """Return a finite non-negative float (normalizing ``-0.0``), or ``None``."""
-    parsed = strict_finite_float(value)
-    if parsed is None or parsed < 0.0:
-        return None
-    return parsed + 0.0
 
 
 def _label(labels: Mapping[str, str], key: str, *, lang: str, section: str) -> str:
@@ -647,6 +643,37 @@ def _format_curing_burp_alert(
     )
 
 
+def format_carbon_filter_alert_detail(
+    wear: CarbonFilterWear,
+    *,
+    lang: str,
+    overview_labels: Mapping[str, str] | None = None,
+) -> str:
+    """Format localized wear-hours detail for an active carbon-filter replacement alert."""
+    used = _non_negative_finite(wear.wear_hours)
+    max_hours = _non_negative_finite(wear.max_hours)
+    wear_pct = _non_negative_finite(wear.wear_pct)
+    if used is None or max_hours is None or max_hours <= 0.0 or wear_pct is None:
+        return ""
+    resolved_labels = (
+        overview_labels
+        if overview_labels is not None
+        else t_section(lang, "backend_widgets.overview")
+    )
+    template = _label(
+        resolved_labels,
+        "alert_detail_carbon_filter_replace",
+        lang=lang,
+        section="backend_widgets.overview",
+    )
+    return _format_label(
+        template,
+        used=format_int(used, lang),
+        max=format_int(max_hours, lang),
+        pct=wear.display_pct,
+    )
+
+
 def _build_carbon_filter_alert(
     ctx: WidgetContext,
     *,
@@ -659,24 +686,11 @@ def _build_carbon_filter_alert(
     """Format the carbon-filter replacement alert when wear reaches threshold."""
     if wear is None:
         return None
-    used = _non_negative_finite(wear.wear_hours)
-    max_hours = _non_negative_finite(wear.max_hours)
-    wear_pct = _non_negative_finite(wear.wear_pct)
-    if used is not None and max_hours is not None and max_hours > 0.0 and wear_pct is not None:
-        template = _label(
-            overview_labels,
-            "alert_detail_carbon_filter_replace",
-            lang=lang,
-            section="backend_widgets.overview",
-        )
-        detail = _format_label(
-            template,
-            used=format_int(used, lang),
-            max=format_int(max_hours, lang),
-            pct=wear.display_pct,
-        )
-    else:
-        detail = ""
+    detail = format_carbon_filter_alert_detail(
+        wear,
+        lang=lang,
+        overview_labels=overview_labels,
+    )
     return _make_alert(
         kind="carbon_filter_replace",
         severity=wear.alert_severity,

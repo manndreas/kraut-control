@@ -1957,7 +1957,7 @@ async def _validate_heat_wave_ws_contracts(
     hass: HomeAssistant,
     coverage: _ContractCoverage,
 ) -> None:
-    """Validate heat_wave_advisory payloads on Overview and Status Telemetry WS commands."""
+    """Validate heat-wave action hints and omission of unused WS advisory fields."""
     hass.states.async_set("sensor.hw_tent_t", "24.5")
     hass.states.async_set("sensor.hw_tent_h", "52.0")
     hass.states.async_set("sensor.hw_room_t", "22.5")
@@ -2026,18 +2026,12 @@ async def _validate_heat_wave_ws_contracts(
             hass,
             {"id": idx, "type": ws_type, "growbox": "Heat Wave Contract Tent", "language": "en"},
         )
-        advisory = (
-            payload.get("status", {}).get("heat_wave_advisory")
-            if ws_type == WS_TYPE_GROWBOX_OVERVIEW
-            else payload.get("heat_wave_advisory")
-        )
-        assert advisory is not None
-        assert set(advisory["recommendations"]) == {
-            "shift_lights_to_night",
-            "pre_cool_lung_room",
-            "dim_grow_light",
-            "plan_phase_or_harvest_timing",
-        }
+        if ws_type == WS_TYPE_GROWBOX_OVERVIEW:
+            assert "heat_wave_advisory" not in payload.get("status", {})
+            hint_codes = {h["code"] for h in payload.get("status", {}).get("action_hints", ())}
+            assert "prepare_heat_wave" in hint_codes
+        else:
+            assert "heat_wave_advisory" not in payload
         assert_matches_typeddict(
             payload,
             td,

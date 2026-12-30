@@ -1871,7 +1871,7 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
     assert phantom_hooks == []
     assert calls == []
 
-    # 4) Message-less TimeoutError formats as "TimeoutError" (never empty "()") in warning logs
+    # 4) Message-less TimeoutError includes best-effort timeout duration (never empty "()")
     async def _raise_empty_timeout(_call: ServiceCall) -> None:
         raise TimeoutError
 
@@ -1903,7 +1903,7 @@ async def test_composite_echo_windows_dispatch_hooks_and_cancellation_safety(
         rec.getMessage() for rec in caplog.records if rec.name == composite_logger
     ]
     assert len(composite_messages) == 2
-    assert all("(TimeoutError)" in msg and "()" not in msg for msg in composite_messages)
+    assert all("(TimeoutError (3s))" in msg and "()" not in msg for msg in composite_messages)
 
     # 5) External asyncio.CancelledError propagates cleanly (never swallowed by best-effort steps)
     entered = asyncio.Event()
@@ -2147,9 +2147,28 @@ async def test_composite_validation_nesting_timestamps_presets_and_normalization
     )
     assert outer_mg.power_switch_entity_id == "switch.deep_relay"
     assert outer_mg.mode_entity_id == "select.deep_mode"
-    assert leaf._override_tracker is tracker_deep
-    assert inner_mg._override_tracker is tracker_deep
-    assert mid_sw._override_tracker is tracker_deep
+    assert outer_mg.override_tracker is tracker_deep
+    assert leaf.override_tracker is tracker_deep
+    assert inner_mg.override_tracker is tracker_deep
+    assert mid_sw.override_tracker is tracker_deep
+
+    # Explicit bind_override_tracker propagates across arbitrarily nested composites and clears cleanly.
+    other_tracker = ManualOverrideTracker(hass)
+    outer_mg.bind_override_tracker(other_tracker)
+    assert outer_mg.override_tracker is other_tracker
+    assert mid_sw.override_tracker is other_tracker
+    assert inner_mg.override_tracker is other_tracker
+    assert leaf.override_tracker is other_tracker
+    outer_mg.bind_override_tracker(None)
+    assert outer_mg.override_tracker is None
+    assert mid_sw.override_tracker is None
+    assert inner_mg.override_tracker is None
+    assert leaf.override_tracker is None
+
+    # composite.py does not re-export RoomVentilationAdapter / RoomVentilationSnapshot.
+    assert not hasattr(adapters_composite, "RoomVentilationAdapter")
+    assert not hasattr(adapters_composite, "RoomVentilationSnapshot")
+
     hass.states.async_set("select.deep_mode", "Schedule")
     assert outer_mg.has_controller_mode_conflict() is True
 

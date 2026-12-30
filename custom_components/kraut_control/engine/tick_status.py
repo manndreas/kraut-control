@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Final
 
-from ..coercion import ensure_utc, is_finite_number
+from ..coercion import ensure_utc, finite_or, is_finite_number, strict_finite_float
 from ..const import (
     DEFAULT_CURING_JAR_BURP_RH_PCT,
     DEFAULT_CURING_JAR_MIN_RH_PCT,
@@ -49,16 +49,6 @@ _STABILITY_TERTIARY_PENALTY_WEIGHT: Final = 0.25
 _TEMP_SETPOINT_ROLES: Final[frozenset[ActuatorRole]] = frozenset(
     {ActuatorRole.HEATER, ActuatorRole.COOLER}
 )
-
-
-def _finite_or_none(value: float | None) -> float | None:
-    """Return ``float(value)`` when finite, otherwise ``None``."""
-    return float(value) if is_finite_number(value) else None
-
-
-def _finite_or_default(value: float, default: float) -> float:
-    """Return ``float(value)`` when finite, otherwise ``default``."""
-    return float(value) if is_finite_number(value) else default
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,29 +200,27 @@ def compute_climate_errors(
     """
     cfg = snapshot.config
     targets = snapshot.targets
-    air_temp_c = _finite_or_none(
+    air_temp_c = strict_finite_float(
         grow_metrics.air_temp_c
         if grow_metrics is not None
         else (snapshot.growbox.temperature_c if use_raw_growbox_fallback else None)
     )
-    rh_pct = _finite_or_none(
+    rh_pct = strict_finite_float(
         grow_metrics.relative_humidity_pct
         if grow_metrics is not None
         else (snapshot.growbox.relative_humidity_pct if use_raw_growbox_fallback else None)
     )
     # Under vertical stratification, canopy thermal_temperature_c can breach P1/P0 while fused
     # air_temp_c remains in band; evaluate P1 thermal override from the canopy thermal channel.
-    raw_thermal_c = _finite_or_none(snapshot.growbox.thermal_temperature_c)
+    raw_thermal_c = strict_finite_float(snapshot.growbox.thermal_temperature_c)
     thermal_temp_c = (
         raw_thermal_c
         if ((use_raw_growbox_fallback or grow_metrics is not None) and raw_thermal_c is not None)
         else air_temp_c
     )
     # Match lighting.py defaults on corrupt config thresholds so P1 protection never blinds.
-    dim_start_c = _finite_or_default(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
-    shutoff_c = _finite_or_default(
-        cfg.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C
-    )
+    dim_start_c = finite_or(cfg.thermal_dim_start_c, DEFAULT_THERMAL_DIM_START_TEMP_C)
+    shutoff_c = finite_or(cfg.thermal_critical_shutoff_c, DEFAULT_THERMAL_CRITICAL_SHUTOFF_TEMP_C)
     high_temp_override = thermal_dimming_active or (
         thermal_temp_c is not None
         and not thermal_shutoff_active
@@ -258,7 +246,7 @@ def compute_climate_errors(
     rh_upper_ref = (
         targets.target_rh_pct.high
         if targets.control_rh
-        else _finite_or_none(targets.effective_max_rh_pct)
+        else strict_finite_float(targets.effective_max_rh_pct)
     )
     rh_excess = (
         max(0.0, rh_pct - rh_upper_ref)
@@ -276,7 +264,7 @@ def compute_climate_errors(
         target_vpd=targets.target_leaf_vpd_kpa,
         vpd_control_24h=targets.vpd_control_24h,
     )
-    leaf_vpd = _finite_or_none(grow_metrics.leaf_vpd_kpa) if grow_metrics is not None else None
+    leaf_vpd = strict_finite_float(grow_metrics.leaf_vpd_kpa) if grow_metrics is not None else None
     vpd_err = (
         targets.target_leaf_vpd_kpa.signed_error(leaf_vpd)
         if (leaf_vpd is not None and vpd_active and targets.target_leaf_vpd_kpa is not None)
@@ -323,14 +311,6 @@ def resolve_transition_temp_band(
     return RangeBand(low=round(min(low, high), 3), high=round(max(low, high), 3))
 
 
-def by_role(
-    actuators: tuple[ActuatorStateSnapshot, ...],
-    role: ActuatorRole,
-) -> tuple[ActuatorStateSnapshot, ...]:
-    """Filter actuator snapshots matching ``role``."""
-    return tuple(a for a in actuators if a.role is role)
-
-
 def debounced_contact_open(
     zone: ZoneEnvironment | None,
     *,
@@ -368,11 +348,11 @@ def zone_metrics(
     minutes_into_period: float,
 ) -> PsychrometricMetrics | None:
     """Compute growbox psychrometrics with effective leaf temperature."""
-    temp_c = _finite_or_none(snapshot.growbox.temperature_c)
-    rh_pct = _finite_or_none(snapshot.growbox.relative_humidity_pct)
+    temp_c = strict_finite_float(snapshot.growbox.temperature_c)
+    rh_pct = strict_finite_float(snapshot.growbox.relative_humidity_pct)
     if temp_c is None or rh_pct is None:
         return None
-    raw_leaf_t = _finite_or_none(snapshot.growbox.leaf_temperature_c)
+    raw_leaf_t = strict_finite_float(snapshot.growbox.leaf_temperature_c)
     leaf_t = (
         raw_leaf_t
         if raw_leaf_t is not None
@@ -401,11 +381,11 @@ def evaluate_curing_containers(
     """Emit P1 high-RH burp alerts and P3 low-RH over-dry hints for curing containers."""
     burp: list[str] = []
     for jar in containers:
-        rh = _finite_or_none(jar.humidity_pct)
+        rh = strict_finite_float(jar.humidity_pct)
         if rh is None:
             continue
-        burp_rh = _finite_or_default(jar.burp_alert_rh_pct, DEFAULT_CURING_JAR_BURP_RH_PCT)
-        dry_rh = _finite_or_default(jar.dry_alert_rh_pct, DEFAULT_CURING_JAR_MIN_RH_PCT)
+        burp_rh = finite_or(jar.burp_alert_rh_pct, DEFAULT_CURING_JAR_BURP_RH_PCT)
+        dry_rh = finite_or(jar.dry_alert_rh_pct, DEFAULT_CURING_JAR_MIN_RH_PCT)
         if rh >= burp_rh:
             burp.append(jar.container_id)
             safety_events.append(
@@ -631,7 +611,7 @@ def compute_stability_breakdown(
     else:
         vpd_penalty = 0.0
 
-    max_rh = _finite_or_none(targets.effective_max_rh_pct)
+    max_rh = strict_finite_float(targets.effective_max_rh_pct)
     rh_excess = max(0.0, grow_metrics.relative_humidity_pct - max_rh) if max_rh is not None else 0.0
     mold_penalty = rh_excess * _STABILITY_MOLD_CEILING_PENALTY_PER_RH + (
         _STABILITY_CONDENSATION_PENALTY if grow_metrics.condensation_risk else 0.0

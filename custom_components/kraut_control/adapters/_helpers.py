@@ -1,4 +1,4 @@
-"""Shared numeric, attribute, and option-matching helpers for hardware adapters."""
+"""Shared numeric, attribute, error-formatting, and option-matching helpers for hardware adapters."""
 
 from __future__ import annotations
 
@@ -14,24 +14,27 @@ from ..entity_state import supported_features
 __all__ = [
     "attr_float",
     "command_wants_off",
-    "finite_num",
+    "format_adapter_error",
     "match_option",
+    "normalize_option_token",
     "supported_features",
 ]
 
 
-def finite_num(raw: object) -> float | None:
-    """Return a finite ``float`` for ``int``/``float`` values, normalizing ``-0.0`` to ``0.0``."""
-    val = strict_finite_float(raw)
-    # Normalize IEEE-754 -0.0 to +0.0 so HA service calls and JSON payloads never emit -0.0.
-    return val + 0.0 if val is not None else None
+def format_adapter_error(err: Exception, *, timeout_s: float | None = None) -> str:
+    """Format an adapter dispatch error cleanly, including timeout duration when available."""
+    if isinstance(err, TimeoutError) and not str(err):
+        safe_timeout = strict_finite_float(timeout_s)
+        if safe_timeout is not None and safe_timeout >= 0.0:
+            return f"{type(err).__name__} ({safe_timeout:g}s)"
+    return str(err) or type(err).__name__
 
 
 def command_wants_off(command: ActuatorCommand) -> bool:
     """Return True when ``command`` turns off or explicitly requests ``<= 0%``."""
     if not command.turn_on:
         return True
-    level = finite_num(command.level_pct)
+    level = strict_finite_float(command.level_pct)
     return level is not None and level <= 0.0
 
 
@@ -51,12 +54,12 @@ def attr_float(state: State | None, attr: str, default: float | None = None) -> 
     """Read a finite float attribute from ``state``, returning ``default`` if absent/invalid."""
     if state is None:
         return default
-    val = finite_num(state.attributes.get(attr))
+    val = strict_finite_float(state.attributes.get(attr))
     return val if val is not None else default
 
 
-def _normalize_option(value: str) -> str:
-    """Normalize option text for canonical Unicode case-insensitive comparison."""
+def normalize_option_token(value: str) -> str:
+    """Normalize an option or controller-mode token for Unicode case-insensitive comparison."""
     return unicodedata.normalize("NFC", value.strip()).casefold()
 
 
@@ -89,8 +92,8 @@ def match_option(state: State | None, attr_key: str, desired: str) -> str | None
         return raw_desired
     if trimmed != raw_desired and trimmed in opts:
         return trimmed
-    wanted = _normalize_option(trimmed)
+    wanted = normalize_option_token(trimmed)
     for opt in opts:
-        if _normalize_option(opt) == wanted:
+        if normalize_option_token(opt) == wanted:
             return opt
     return None

@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Final
 
+from ..coercion import non_negative_finite, strict_finite_float
 from .action_hints import compute_action_hints
 from .arbiter import (
     ARBITER_CLIMATE_ASSIST_VENT_REASONS,
@@ -89,16 +90,6 @@ class _RoomAssistSignals:
     hum_assisted: bool
     dehum_assisted: bool
     active_vent_axis: VentilationBoostAxis | None
-
-
-def _non_negative_finite(value: float) -> float:
-    """Return ``value`` if finite and strictly positive, else ``0.0`` (normalizing ``-0.0``)."""
-    return value if (math.isfinite(value) and value > 0.0) else 0.0
-
-
-def _finite_or_none(value: float | None) -> float | None:
-    """Return ``value`` when finite, otherwise ``None``."""
-    return value if (value is not None and math.isfinite(value)) else None
 
 
 def _vent_boost_assists_axes(
@@ -295,8 +286,8 @@ def reconcile_lung_room_assist(
     cur_unmet = result.counters.unmet_demand
     dt_obs = max(
         0.0,
-        _non_negative_finite(cur_unmet.observed_hours)
-        - _non_negative_finite(prev_unmet.observed_hours),
+        non_negative_finite(cur_unmet.observed_hours)
+        - non_negative_finite(prev_unmet.observed_hours),
     )
     temp_band = resolve_result_temp_band(snapshot, result)
     errors = compute_climate_errors(
@@ -324,7 +315,7 @@ def reconcile_lung_room_assist(
         s for s in result.limited_actuators if s.role is not ActuatorRole.ROOM_VENTILATION
     )
     merged_limited_actuators = (*base_limited, *room_limited_summaries)
-    base_capped_hours = _non_negative_finite(cur_unmet.user_capped_lung_ventilation_hours)
+    base_capped_hours = non_negative_finite(cur_unmet.user_capped_lung_ventilation_hours)
     if room_vent_oob and dt_obs > 0.0:
         total_capped = base_capped_hours + dt_obs
         room_vent_capped_hours = (
@@ -395,22 +386,22 @@ def reconcile_lung_room_assist(
     new_unmet = replace(
         cur_unmet,
         unmet_dehumidify_hours=(
-            _non_negative_finite(prev_unmet.unmet_dehumidify_hours)
+            non_negative_finite(prev_unmet.unmet_dehumidify_hours)
             if (signals.dehum_assisted and ActuatorRole.DEHUMIDIFIER not in suppress_rb)
             else cur_unmet.unmet_dehumidify_hours
         ),
         unmet_humidify_hours=(
-            _non_negative_finite(prev_unmet.unmet_humidify_hours)
+            non_negative_finite(prev_unmet.unmet_humidify_hours)
             if (signals.hum_assisted and ActuatorRole.HUMIDIFIER not in suppress_rb)
             else cur_unmet.unmet_humidify_hours
         ),
         unmet_heating_hours=(
-            _non_negative_finite(prev_unmet.unmet_heating_hours)
+            non_negative_finite(prev_unmet.unmet_heating_hours)
             if (signals.heat_assisted and ActuatorRole.HEATER not in suppress_rb)
             else cur_unmet.unmet_heating_hours
         ),
         unmet_cooling_hours=(
-            _non_negative_finite(prev_unmet.unmet_cooling_hours)
+            non_negative_finite(prev_unmet.unmet_cooling_hours)
             if (signals.cool_assisted and ActuatorRole.COOLER not in suppress_rb)
             else cur_unmet.unmet_cooling_hours
         ),
@@ -663,12 +654,12 @@ def _resolve_lung_room_unassisted_reason(
     ):
         return "out_of_range_lung_room_quiet_hours"
     lm = result.lung_room_metrics
-    room_temp_c = _finite_or_none(
+    room_temp_c = strict_finite_float(
         lm.air_temp_c
         if lm is not None
         else (snapshot.lung_room.temperature_c if snapshot.lung_room is not None else None)
     )
-    room_rh_pct = _finite_or_none(
+    room_rh_pct = strict_finite_float(
         lm.relative_humidity_pct
         if lm is not None
         else (snapshot.lung_room.relative_humidity_pct if snapshot.lung_room is not None else None)

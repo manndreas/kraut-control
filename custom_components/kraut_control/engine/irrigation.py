@@ -10,7 +10,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final, Literal
 
-from ..coercion import ensure_utc, opt_float
+from ..coercion import ensure_utc, non_negative_finite, opt_float, safe_ensure_utc
 from ..const import (
     DEFAULT_DAILY_MAX_SECONDS,
     DEFAULT_INTERVAL_HOURS,
@@ -67,14 +67,6 @@ _DRY_RUN_STARTUP_GRACE_SECONDS: Final = 5.0
 _MINUTES_PER_DAY: Final = 1440.0
 
 
-def _non_negative_finite(value: float) -> float:
-    return value if (math.isfinite(value) and value > 0.0) else 0.0
-
-
-def _opt_utc(value: datetime | None) -> datetime | None:
-    return ensure_utc(value) if value is not None else None
-
-
 def _sanitize_vwc_pct(raw: float | None) -> float | None:
     """Return finite VWC within physical ``[0, 100]%`` bounds, or ``None`` if implausible."""
     val = opt_float(raw)
@@ -100,18 +92,18 @@ def _sanitize_state(
     operating_mode: OperatingMode,
 ) -> IrrigationZonePersistentState:
     """Normalize persisted zone state timestamps, bounds, and impossible flag combinations."""
-    pulse_started_at = _opt_utc(state.pulse_started_at)
+    pulse_started_at = safe_ensure_utc(state.pulse_started_at)
     raw_target = opt_float(state.pulse_target_seconds)
     return replace(
         state,
-        daily_runtime_seconds=_non_negative_finite(state.daily_runtime_seconds),
+        daily_runtime_seconds=non_negative_finite(state.daily_runtime_seconds),
         pulse_started_at=pulse_started_at,
         pulse_target_seconds=max(0.0, raw_target) if raw_target is not None else None,
         # Ignore stray pulse_is_manual without an active pulse so corrupt state cannot bypass
         # Standby/Drying/Curing guards.
         pulse_is_manual=bool(state.pulse_is_manual and pulse_started_at is not None),
-        soak_until=_opt_utc(state.soak_until),
-        last_completed_watering_at=_opt_utc(state.last_completed_watering_at),
+        soak_until=safe_ensure_utc(state.soak_until),
+        last_completed_watering_at=safe_ensure_utc(state.last_completed_watering_at),
         cycle_baseline_vwc_pct=_sanitize_vwc_pct(state.cycle_baseline_vwc_pct),
         pulses_in_current_cycle=max(0, state.pulses_in_current_cycle),
         locked_status=state.locked_status if state.locked_status in _LOCKOUT_SPECS else None,
@@ -786,9 +778,9 @@ def effective_pulse_seconds(
     The cap label is ``None`` when uncapped, ``"budget"`` or ``"watchdog"``. A 0 s daily maximum
     leaves 0 s remaining budget, never unlimited.
     """
-    safe_pulse = _non_negative_finite(pulse_seconds)
-    safe_watchdog = _non_negative_finite(max_watchdog_seconds)
-    safe_budget = _non_negative_finite(remaining_budget_seconds)
+    safe_pulse = non_negative_finite(pulse_seconds)
+    safe_watchdog = non_negative_finite(max_watchdog_seconds)
+    safe_budget = non_negative_finite(remaining_budget_seconds)
     effective = min(safe_pulse, safe_watchdog, safe_budget)
     cap: Literal["budget", "watchdog"] | None = None
     if 0.0 < round(effective, 1) < round(safe_pulse, 1):
@@ -854,7 +846,7 @@ def next_eligible_interval_utc(
         return None
     safe_now_utc = ensure_utc(now_utc)
     safe_last_utc = ensure_utc(last_watered_utc)
-    safe_interval_h = _non_negative_finite(interval_hours)
+    safe_interval_h = non_negative_finite(interval_hours)
     try:
         candidate_utc = safe_last_utc + timedelta(hours=safe_interval_h)
     except OverflowError:
@@ -918,14 +910,14 @@ def evaluate_irrigation_zone(
     was_running = clean_state.pulse_started_at is not None or clean_telemetry.actuator_is_on
     daily_s = round(
         clean_state.daily_runtime_seconds
-        + (_non_negative_finite(dt_seconds) if was_running else 0.0),
+        + (non_negative_finite(dt_seconds) if was_running else 0.0),
         3,
     )
 
-    safe_pulse_s = _non_negative_finite(config.pulse_seconds)
-    safe_watchdog_s = _non_negative_finite(config.max_pulse_watchdog_seconds)
-    safe_daily_max_s = _non_negative_finite(config.daily_max_seconds)
-    safe_interval_h = _non_negative_finite(config.interval_hours)
+    safe_pulse_s = non_negative_finite(config.pulse_seconds)
+    safe_watchdog_s = non_negative_finite(config.max_pulse_watchdog_seconds)
+    safe_daily_max_s = non_negative_finite(config.daily_max_seconds)
+    safe_interval_h = non_negative_finite(config.interval_hours)
     base_pulse_dur = min(safe_pulse_s, safe_watchdog_s)
     target_pulse_dur = (
         min(base_pulse_dur, clean_state.pulse_target_seconds)

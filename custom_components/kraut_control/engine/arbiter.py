@@ -8,7 +8,7 @@ from datetime import datetime
 from types import MappingProxyType
 from typing import Final
 
-from ..coercion import clamp_finite_float, strict_finite_float
+from ..coercion import clamp_finite_float, clamp_pct, finite_or, strict_finite_float
 from ..const import (
     DEFAULT_CO2_VENT_BOOST_PCT,
     DEFAULT_LIMIT_MIN_DELTA_PCT,
@@ -132,17 +132,6 @@ class _EvaluatedVentBoost:
     unclamped_quiet_pct: float
     unclamped_room_pct: float
     p1_non_mold: bool
-
-
-def _finite_or(value: float, default: float) -> float:
-    """Return finite ``value`` as float, or ``default`` when non-finite."""
-    parsed = strict_finite_float(value)
-    return parsed if parsed is not None else default
-
-
-def _clamp_pct(value: float, *, default: float, low: float = 0.0, high: float = 100.0) -> float:
-    """Clamp finite percentage to ``[low, high]``, defaulting non-finite values to ``default``."""
-    return max(low, min(high, _finite_or(value, default)))
 
 
 def _safe_thermal_error(demand: LungRoomDemand) -> float:
@@ -458,10 +447,10 @@ def _build_thermal_commands(
     cool_target_temp = min(cool_targets) if (run_cool and cool_targets) else None
     heat_target_temp = max(heat_targets) if (run_heat and heat_targets) else None
     effective_min_temp = max(
-        _finite_or(d.min_room_temp_c, DEFAULT_LUNG_ROOM_MIN_TEMP_C) for d in active
+        finite_or(d.min_room_temp_c, DEFAULT_LUNG_ROOM_MIN_TEMP_C) for d in active
     )
     effective_max_temp = min(
-        _finite_or(d.max_room_temp_c, DEFAULT_LUNG_ROOM_MAX_TEMP_C) for d in active
+        finite_or(d.max_room_temp_c, DEFAULT_LUNG_ROOM_MAX_TEMP_C) for d in active
     )
     # Apply the opposite bound only when limits overlap; disjoint bounds keep the safer side.
     if cool_target_temp is not None:
@@ -848,18 +837,18 @@ def _build_ventilation_commands(
         return [], False, False, None
 
     effective_min_vent = max(
-        _clamp_pct(d.min_room_ventilation_pct, default=DEFAULT_MIN_ROOM_VENTILATION_PCT)
+        clamp_pct(d.min_room_ventilation_pct, default=DEFAULT_MIN_ROOM_VENTILATION_PCT)
         for d in active
     )
     effective_max_vent = max(
         effective_min_vent,
         min(
-            _clamp_pct(d.max_room_ventilation_pct, default=DEFAULT_MAX_ROOM_VENTILATION_PCT)
+            clamp_pct(d.max_room_ventilation_pct, default=DEFAULT_MAX_ROOM_VENTILATION_PCT)
             for d in active
         ),
     )
     mid_vent_cap = effective_min_vent + 0.6 * (effective_max_vent - effective_min_vent)
-    odor_offset = _clamp_pct(
+    odor_offset = clamp_pct(
         targets.odor_negative_pressure_offset_pct,
         default=DEFAULT_ODOR_NEGATIVE_PRESSURE_OFFSET_PCT,
         low=0.0,
@@ -1071,7 +1060,7 @@ def arbitrate_lung_room(
     # window_open always spans all demands because a shared room window affects every tent.
     rh_source = active if active else demands
     effective_max_rh = (
-        min(_clamp_pct(d.max_room_rh_pct, default=DEFAULT_LUNG_ROOM_MAX_RH_PCT) for d in rh_source)
+        min(clamp_pct(d.max_room_rh_pct, default=DEFAULT_LUNG_ROOM_MAX_RH_PCT) for d in rh_source)
         if rh_source
         else DEFAULT_LUNG_ROOM_MAX_RH_PCT
     )
@@ -1171,7 +1160,7 @@ def arbitrate_lung_room(
     quiet_pause_appliances = any(d.quiet_pause_appliances for d in quiet_demands)
     effective_quiet_max_vent = (
         min(
-            _clamp_pct(
+            clamp_pct(
                 d.quiet_max_room_ventilation_pct,
                 default=DEFAULT_LUNG_ROOM_QUIET_MAX_VENTILATION_PCT,
             )

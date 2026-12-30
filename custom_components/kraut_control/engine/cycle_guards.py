@@ -14,8 +14,8 @@ from .models import (
     ActuatorStateSnapshot,
     PriorityTier,
     TickSnapshot,
+    by_role,
 )
-from .tick_status import by_role
 
 REASON_MIN_ON_CYCLE_GUARD: Final = "min_on_cycle_guard"
 REASON_MIN_OFF_CYCLE_GUARD: Final = "min_off_cycle_guard"
@@ -54,21 +54,6 @@ def _elapsed_since_change(
     if elapsed < 0.0:
         return None
     return elapsed
-
-
-def _is_held_or_excluded(act: ActuatorStateSnapshot, now_utc: datetime | None) -> bool:
-    """Return True when ``act`` has an active exclusion or manual hold at ``now_utc``."""
-    if act.excluded and (
-        act.excluded_until is None
-        or now_utc is None
-        or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
-    ):
-        return True
-    return (
-        now_utc is not None
-        and act.manual_hold_until is not None
-        and ensure_utc(act.manual_hold_until) > ensure_utc(now_utc)
-    )
 
 
 def _resolve_climate_mode(preset_mode: str | None, role: ActuatorRole) -> str:
@@ -211,7 +196,7 @@ def opposing_blocks_start(
     if requester_prio.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
     now_u = ensure_utc(now)
-    return any(act.is_on and _is_held_or_excluded(act, now_u) for act in actuators)
+    return any(act.is_on and act.is_held_or_excluded_at(now_u) for act in actuators)
 
 
 def compute_mutually_exclusive_pair(
@@ -334,7 +319,7 @@ def guard_opposing_room_commands(
         inactive_held_on = (
             inactive_snap is not None
             and inactive_snap.is_on
-            and _is_held_or_excluded(inactive_snap, now_utc)
+            and inactive_snap.is_held_or_excluded_at(now_utc)
         )
         if not active_cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) and (
             guarded_inactive.turn_on or inactive_held_on

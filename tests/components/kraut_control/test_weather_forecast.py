@@ -1167,17 +1167,16 @@ async def test_end_to_end_heat_wave_surfaces_and_fail_silent(
     )
     assert ev_no_recs.description is not None and "Options:" not in ev_no_recs.description
 
-    # 4. Overview & Status Telemetry WS payloads include heat_wave_advisory with summary
+    # 4. Overview & Status Telemetry WS payloads surface prepare_heat_wave via action_hints
+    # and omit the removed redundant heat_wave_advisory WS field (sensor attribute stays canonical).
     overview = build_growbox_overview_response(hass, growbox="Summer Tent", language="en")
     assert overview["found"] is True
-    assert "heat_wave_advisory" in overview["status"]
-    assert overview["status"]["heat_wave_advisory"]["peak_temp_c"] == 35.1
-    assert "summary" in overview["status"]["heat_wave_advisory"]
+    assert "heat_wave_advisory" not in overview["status"]
+    assert any(h["code"] == "prepare_heat_wave" for h in overview["status"].get("action_hints", []))
 
     telemetry = build_status_telemetry_response(hass, growbox="Summer Tent", language="en")
     assert telemetry["found"] is True
-    assert "heat_wave_advisory" in telemetry
-    assert telemetry["heat_wave_advisory"]["peak_temp_c"] == 35.1
+    assert "heat_wave_advisory" not in telemetry
 
     # 5. Once heat wave clears, advisory keys are OMITTED everywhere (zero churn)
     forecast_state["days"] = [

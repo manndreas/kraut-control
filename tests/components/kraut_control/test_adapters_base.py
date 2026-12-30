@@ -939,3 +939,59 @@ async def test_cancellation_and_hook_error_clean_up_dispatch_state(hass: HomeAss
     assert adapter._active_dispatch_context is None
     assert adapter._pending_before_dispatch is None
     assert adapter._dispatch_lock.locked() is False
+
+
+async def test_override_tracker_binding_and_child_dispatch_delegation(
+    hass: HomeAssistant,
+) -> None:
+    """Expose override_tracker, bind_override_tracker, and clean child dispatch delegation."""
+    hass.states.async_set("switch.parent_del", STATE_OFF)
+    hass.states.async_set("switch.child_del", STATE_OFF)
+    tracker = ManualOverrideTracker(hass)
+
+    child_contexts: list[Context] = []
+
+    async def _child_dispatch(ad: _StubSingleAdapter, _cmd: ActuatorCommand) -> AdapterWriteResult:
+        child_contexts.append(ad._new_context())
+        return AdapterWriteResult(dispatched=True)
+
+    child = _StubSingleAdapter(
+        hass,
+        entity_id="switch.child_del",
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        dispatch_fn=_child_dispatch,
+    )
+    assert child.override_tracker is None
+    child.bind_override_tracker(tracker)
+    assert child.override_tracker is tracker
+
+    async def _parent_dispatch(ad: _StubSingleAdapter, cmd: ActuatorCommand) -> AdapterWriteResult:
+        # Delegate without creating an outer context so child lazily allocates and fires hook.
+        return await ad._async_dispatch_child(child, cmd)
+
+    parent = _StubSingleAdapter(
+        hass,
+        entity_id="switch.parent_del",
+        override_tracker=tracker,
+        write_guard=WriteGuardConfig(min_command_interval_s=0.0),
+        dispatch_fn=_parent_dispatch,
+    )
+    assert parent.override_tracker is tracker
+
+    seen_hooks: list[Context] = []
+    cmd = ActuatorCommand("switch.parent_del", ActuatorRole.EXHAUST_FAN, True)
+    res = await parent.async_apply(cmd, now_utc=NOW, before_dispatch=seen_hooks.append)
+    assert res.dispatched is True
+    assert len(child_contexts) == 1
+    assert seen_hooks == child_contexts
+    assert child._active_dispatch_context is None
+    assert child._in_dispatch is False
+    assert child._pending_before_dispatch is None
+
+    # Passing an explicit ctx outside async_apply restores child state without leaking to parent.
+    explicit_ctx = Context()
+    res_direct = await parent._async_dispatch_child(child, cmd, ctx=explicit_ctx)
+    assert res_direct.dispatched is True
+    assert child_contexts[-1] is explicit_ctx
+    assert parent._active_dispatch_context is None
+    assert child._active_dispatch_context is None

@@ -57,32 +57,6 @@ class OverviewLimitedActuatorItem(TypedDict):
 
 type OverviewActionHintSeverity = Literal["info", "warning"]
 
-type HeatWaveRecommendationCode = Literal[
-    "shift_lights_to_night",
-    "pre_cool_lung_room",
-    "dim_grow_light",
-    "plan_phase_or_harvest_timing",
-]
-
-
-class HeatWaveAdvisoryPayload(TypedDict):
-    """Advisory outdoor heat-wave forecast summary for Status and Overview cards."""
-
-    severity: OverviewActionHintSeverity
-    start_date: str
-    end_date: str
-    peak_date: str
-    peak_temp_c: float
-    threshold_c: float
-    excess_c: float
-    hot_days_count: int
-    days_until_start: int
-    cooling_limited: bool
-    recommendations: list[HeatWaveRecommendationCode]
-    suggested_lights_on_time: str | None
-    source_entity_id: str | None
-    summary: NotRequired[str]
-
 
 class OverviewActionHintItem(TypedDict):
     """Advisory live manual action hint entry for Status and Overview chips."""
@@ -104,7 +78,6 @@ class OverviewStatusPayload(TypedDict):
     climate_conflict: NotRequired[ClimateConflictKind | None]
     limited_actuators: NotRequired[list[OverviewLimitedActuatorItem]]
     action_hints: NotRequired[list[OverviewActionHintItem]]
-    heat_wave_advisory: NotRequired[HeatWaveAdvisoryPayload]
     advisor_recommendation: NotRequired[str | None]
     startup_grace_active: NotRequired[bool]
     manual_override_names: NotRequired[list[str]]

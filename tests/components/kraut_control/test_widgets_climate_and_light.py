@@ -43,7 +43,6 @@ from custom_components.kraut_control.engine import (
     ZoneEnvironment,
     ZoneKind,
 )
-from custom_components.kraut_control.engine.photoperiod import compute_next_light_transition_utc
 from custom_components.kraut_control.entity_state import is_present_but_unavailable
 from custom_components.kraut_control.frontend import (
     build_actuator_overview_response,
@@ -92,104 +91,6 @@ from custom_components.kraut_control.identifiers import entity_unique_id
 
 from ._helpers import FakeWsConnection, assert_matches_typeddict, make_growbox_entry
 from ._widget_test_helpers import setup_widget_tent
-
-
-def test_compute_next_light_transition_utc_dst_wrap_and_continuous_modes() -> None:
-    """Verify DST-safe transitions, overnight wrap, 0/24, 24/0, and local_dt=None fallback."""
-    berlin = ZoneInfo("Europe/Berlin")
-
-    local_day = datetime(2026, 5, 10, 14, 30, tzinfo=berlin)
-    next_off = compute_next_light_transition_utc(
-        now_utc=local_day.astimezone(UTC),
-        local_time=local_day.time(),
-        lights_on_time=time(10, 0),
-        hours_on=12.0,
-        local_dt=local_day,
-    )
-    assert next_off is not None
-    assert next_off.astimezone(berlin) == datetime(2026, 5, 10, 22, 0, tzinfo=berlin)
-
-    # Overnight wrap 20:00-08:00 evaluated at 02:00 -> next switch is 08:00 same day
-    local_wrap_lit = datetime(2026, 7, 15, 2, 0, tzinfo=berlin)
-    next_wrap_off = compute_next_light_transition_utc(
-        now_utc=local_wrap_lit.astimezone(UTC),
-        local_time=local_wrap_lit.time(),
-        lights_on_time=time(20, 0),
-        hours_on=12.0,
-        local_dt=local_wrap_lit,
-    )
-    assert next_wrap_off is not None
-    assert next_wrap_off.astimezone(berlin) == datetime(2026, 7, 15, 8, 0, tzinfo=berlin)
-
-    # Overnight wrap evaluated during dark period at 14:00 -> next switch is 20:00 same day
-    local_wrap_dark = datetime(2026, 7, 15, 14, 0, tzinfo=berlin)
-    next_wrap_on = compute_next_light_transition_utc(
-        now_utc=local_wrap_dark.astimezone(UTC),
-        local_time=local_wrap_dark.time(),
-        lights_on_time=time(20, 0),
-        hours_on=12.0,
-        local_dt=local_wrap_dark,
-    )
-    assert next_wrap_on is not None
-    assert next_wrap_on.astimezone(berlin) == datetime(2026, 7, 15, 20, 0, tzinfo=berlin)
-
-    # Spring-forward DST night in Europe/Berlin (2026-03-29: 02:00 jumps to 03:00).
-    # Lights turn on at 20:00 on 2026-03-28 for 12 real hours -> off at 09:00 CEST (UTC+2).
-    dst_night = datetime(2026, 3, 28, 23, 0, tzinfo=berlin)
-    next_dst_off = compute_next_light_transition_utc(
-        now_utc=dst_night.astimezone(UTC),
-        local_time=dst_night.time(),
-        lights_on_time=time(20, 0),
-        hours_on=12.0,
-        local_dt=dst_night,
-    )
-    assert next_dst_off is not None
-    assert (next_dst_off - dst_night.astimezone(UTC)) == timedelta(hours=9)
-    assert next_dst_off.astimezone(berlin).hour == 9
-
-    # Continuous dark (0/24 or lock_light_off) and continuous light (24/0) return None
-    assert (
-        compute_next_light_transition_utc(
-            now_utc=local_day.astimezone(UTC),
-            local_time=local_day.time(),
-            lights_on_time=time(6, 0),
-            hours_on=0.0,
-            local_dt=local_day,
-        )
-        is None
-    )
-    assert (
-        compute_next_light_transition_utc(
-            now_utc=local_day.astimezone(UTC),
-            local_time=local_day.time(),
-            lights_on_time=time(6, 0),
-            hours_on=12.0,
-            lock_light_off=True,
-            local_dt=local_day,
-        )
-        is None
-    )
-    assert (
-        compute_next_light_transition_utc(
-            now_utc=local_day.astimezone(UTC),
-            local_time=local_day.time(),
-            lights_on_time=time(6, 0),
-            hours_on=24.0,
-            local_dt=local_day,
-        )
-        is None
-    )
-
-    # Fallback without local_dt uses local_time + now_utc cleanly
-    fallback_now = datetime(2026, 5, 10, 12, 0, tzinfo=UTC)
-    fallback_next = compute_next_light_transition_utc(
-        now_utc=fallback_now,
-        local_time=time(12, 0),
-        lights_on_time=time(6, 0),
-        hours_on=18.0,
-        local_dt=None,
-    )
-    assert fallback_next == datetime(2026, 5, 11, 0, 0, tzinfo=UTC)
 
 
 async def test_light_cycle_sensor_ws_and_dashboard_sections(

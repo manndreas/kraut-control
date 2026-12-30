@@ -38,7 +38,11 @@ from custom_components.kraut_control.adapters import (
     create_entity_adapter,
 )
 from custom_components.kraut_control.adapters.base import DEFAULT_WRITE_GUARD
-from custom_components.kraut_control.bindings import DeviceBinding
+from custom_components.kraut_control.adapters.factory import (
+    _CLIMATE_ONLY_DOMAINS,
+    _ROOM_VENTILATION_DOMAINS,
+)
+from custom_components.kraut_control.bindings import ENTITY_BINDING_DOMAINS, DeviceBinding
 from custom_components.kraut_control.const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
@@ -50,6 +54,8 @@ from custom_components.kraut_control.const import (
     CONF_MIN_DIM_PERCENT,
     CONF_POWER_SENSOR,
     CONF_PUMP_POWER_SENSOR,
+    CONF_ROOM_CLIMATE,
+    CONF_ROOM_VENTILATION_ENTITY,
     DEFAULT_MIN_DIM_PERCENT,
     SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
@@ -286,7 +292,7 @@ def test_build_adapter_from_binding_composite_wrapping_order_and_propagation(
     assert isinstance(uis_light.control_adapter, NumberActuatorAdapter)
     assert uis_light.watched_entity_ids == ("number.uis_light", "select.uis_light_mode")
     assert uis_light.control_adapter._min_dim_percent == 20.0
-    assert uis_light.control_adapter._override_tracker is tracker_uis
+    assert uis_light.control_adapter.override_tracker is tracker_uis
     assert uis_light.display_name == "UIS Bar"
     assert uis_light.power_sensor_entity_id == "sensor.uis_w"
     assert tracker_uis._convergence_checks["number.uis_light"] == (
@@ -333,7 +339,7 @@ def test_build_adapter_from_binding_composite_wrapping_order_and_propagation(
     assert mg.power_sensor_shared is True
     assert mg.control_adapter.display_name is None
     assert mg.control_adapter.power_sensor_entity_id is None
-    assert mg.control_adapter._override_tracker is tracker_mg
+    assert mg.control_adapter.override_tracker is tracker_mg
     assert tracker_mg._convergence_checks["fan.inline_exh"] == mg.is_converged_with_last_command
 
     # 4) Plain control + power_switch -> SwitchedPowerAdapter(base)
@@ -360,7 +366,7 @@ def test_build_adapter_from_binding_composite_wrapping_order_and_propagation(
     assert sw_light.control_adapter.display_name is None
     assert sw_light.control_adapter.power_sensor_entity_id is None
     assert sw_light.control_adapter._min_dim_percent == 12.0
-    assert sw_light.control_adapter._override_tracker is tracker_sw
+    assert sw_light.control_adapter.override_tracker is tracker_sw
     assert tracker_sw._convergence_checks["light.panel_a"] == (
         sw_light.is_converged_with_last_command
     )
@@ -396,8 +402,8 @@ def test_build_adapter_from_binding_composite_wrapping_order_and_propagation(
     assert sw_uis.control_adapter.display_name is None
     assert sw_uis.control_adapter.power_sensor_entity_id is None
     assert sw_uis.control_adapter.power_sensor_shared is False
-    assert sw_uis.control_adapter._override_tracker is tracker_sw_uis
-    assert sw_uis.control_adapter.control_adapter._override_tracker is tracker_sw_uis
+    assert sw_uis.control_adapter.override_tracker is tracker_sw_uis
+    assert sw_uis.control_adapter.control_adapter.override_tracker is tracker_sw_uis
     assert sw_uis.control_adapter.control_adapter._min_dim_percent == 15.0
     assert tracker_sw_uis._convergence_checks["number.uis_dimmer"] == (
         sw_uis.is_converged_with_last_command
@@ -426,7 +432,7 @@ def test_build_adapter_from_binding_composite_wrapping_order_and_propagation(
         "fan.clip_smart",
         "select.clip_mode",
     )
-    assert sw_mg.control_adapter.control_adapter._override_tracker is tracker_sw_mg
+    assert sw_mg.control_adapter.control_adapter.override_tracker is tracker_sw_mg
 
 
 def test_build_adapter_from_binding_aux_sanitization_and_non_finite_dim_floor(
@@ -1046,4 +1052,10 @@ def test_build_room_adapters_reuse_invalidation_and_snapshot_adoption(
     assert migrated_vent is not ext_changed_vent
     for key, prev_adapter in ext_changed_adapters.items():
         assert migrated_adapters[key] is not prev_adapter
-        assert migrated_adapters[key]._override_tracker is new_tracker
+        assert migrated_adapters[key].override_tracker is new_tracker
+
+    # Room domain allow-lists stay derived from ENTITY_BINDING_DOMAINS.
+    assert _ROOM_VENTILATION_DOMAINS == frozenset(
+        ENTITY_BINDING_DOMAINS[CONF_ROOM_VENTILATION_ENTITY]
+    )
+    assert _CLIMATE_ONLY_DOMAINS == frozenset(ENTITY_BINDING_DOMAINS[CONF_ROOM_CLIMATE])

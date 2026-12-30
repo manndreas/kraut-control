@@ -274,28 +274,6 @@ def evaluate_photoperiod_window(
     return window
 
 
-def compute_next_light_transition_utc(
-    *,
-    now_utc: datetime,
-    local_time: time,
-    lights_on_time: time,
-    hours_on: float,
-    lock_light_off: bool = False,
-    local_dt: datetime | None = None,
-) -> datetime | None:
-    """Return the exact, DST-safe UTC timestamp of the next light switch, or ``None`` for 0/24 & 24/0."""
-    _, next_transition = _evaluate_photoperiod_with_transition(
-        local_time,
-        lights_on_time=lights_on_time,
-        hours_on=hours_on,
-        lock_light_off=lock_light_off,
-        pre_dark_purge_minutes=0.0,
-        local_dt=local_dt,
-        now_utc=now_utc,
-    )
-    return next_transition
-
-
 def _normalize_hhmm(value: time) -> time:
     """Truncate seconds/microseconds so schedule shifts operate on clean minute boundaries."""
     return time(value.hour, value.minute)

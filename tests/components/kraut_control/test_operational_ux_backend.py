@@ -9,6 +9,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import STATE_UNAVAILABLE
@@ -856,8 +857,12 @@ async def test_phase_plan_actual_days_persistence_lifecycle_and_muted_default_du
 # ---------------------------------------------------------------------------
 
 
-async def test_reset_setup_recommendations_service_ws_and_logbook(hass: HomeAssistant) -> None:
+async def test_reset_setup_recommendations_service_ws_and_logbook(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
     """Reset clears ONLY role_load counters, preserves safety/energy/journal, and logs EN/DE."""
+    freezer.move_to(datetime(2026, 7, 1, 12, 0, tzinfo=UTC))
     hass.states.async_set("sensor.rst_t", "42.0")
     hass.states.async_set("sensor.rst_h", "55.0")
     hass.states.async_set("light.rst_led", "on", {"brightness": 200})

@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final
 
-from ..coercion import ensure_utc
+from ..coercion import accumulate_non_negative, non_negative_finite
 from ..const import (
     CLIMATE_RH_EXCESS_TRIGGER_PCT,
     CLIMATE_TEMP_ERR_TRIGGER_C,
@@ -36,6 +36,7 @@ from .models import (
     PriorityTier,
     RoleLoadCounters,
     advance_hysteresis_timer,
+    lookup_actuator,
 )
 
 _SECONDS_PER_HOUR: Final = 3600.0
@@ -149,22 +150,6 @@ class LungAssistCapacityOutcome:
     suppress_unmet_rollback_roles: frozenset[ActuatorRole] = frozenset()
 
 
-def _non_negative_finite(value: float) -> float:
-    """Return ``value`` if finite and strictly positive, else ``0.0`` (normalizing ``-0.0``)."""
-    return value if (math.isfinite(value) and value > 0.0) else 0.0
-
-
-def _accumulate_non_negative(prev: float, delta: float, ndigits: int = 4) -> float:
-    """Add a finite positive ``delta`` to sanitized ``prev``, guarding float overflow."""
-    base = _non_negative_finite(prev)
-    if not math.isfinite(delta) or delta <= 0.0:
-        return round(base, ndigits) + 0.0
-    total = base + delta
-    if not math.isfinite(total):
-        return round(base, ndigits) + 0.0
-    return round(total, ndigits) + 0.0
-
-
 def _is_finite_ge(value: float, threshold: float) -> bool:
     """Return True when ``value`` is finite and ``>= threshold``."""
     return math.isfinite(value) and value >= threshold
@@ -173,15 +158,6 @@ def _is_finite_ge(value: float, threshold: float) -> bool:
 def _is_finite_le(value: float, threshold: float) -> bool:
     """Return True when ``value`` is finite and ``<= threshold``."""
     return math.isfinite(value) and value <= threshold
-
-
-def _is_excluded_active(act: ActuatorStateSnapshot, now_utc: datetime | None) -> bool:
-    """Return True when ``act`` has an active (unexpired) exclusion at ``now_utc``."""
-    return act.excluded and (
-        act.excluded_until is None
-        or now_utc is None
-        or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
-    )
 
 
 def _is_command_blocked_by_override(
@@ -194,25 +170,11 @@ def _is_command_blocked_by_override(
         return False
     # Match adapter dispatch semantics: only P0 OFF cutoffs bypass exclusion, while P0/P1 bypass hold.
     is_p0_cutoff = cmd.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY and not cmd.turn_on
-    if not is_p0_cutoff and _is_excluded_active(act, now_utc):
+    if not is_p0_cutoff and act.is_excluded_at(now_utc):
         return True
     if cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD):
         return False
-    return (
-        now_utc is not None
-        and act.manual_hold_until is not None
-        and ensure_utc(act.manual_hold_until) > ensure_utc(now_utc)
-    )
-
-
-def _lookup_actuator(
-    cmd: ActuatorCommand,
-    *,
-    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot],
-    act_by_id: Mapping[str, ActuatorStateSnapshot],
-) -> ActuatorStateSnapshot | None:
-    """Resolve the snapshot for ``cmd``, preferring exact ``(actuator_id, role)`` matches."""
-    return act_by_key.get((cmd.actuator_id, cmd.role)) or act_by_id.get(cmd.actuator_id)
+    return act.is_held_at(now_utc)
 
 
 def _effective_role_commands(
@@ -230,7 +192,7 @@ def _effective_role_commands(
         for cmd in role_cmds
         if not _is_command_blocked_by_override(
             cmd,
-            _lookup_actuator(cmd, act_by_key=act_by_key, act_by_id=act_by_id),
+            lookup_actuator(cmd, act_by_key=act_by_key, act_by_id=act_by_id),
             now_utc,
         )
     )
@@ -240,13 +202,13 @@ def is_appliance_oversized(rl: RoleLoadCounters, *, observed_hours: float) -> bo
     """Return True when an appliance shows 7-day short-cycling or repeated band overshoot."""
     if not math.isfinite(observed_hours) or observed_hours < DEFAULT_OVERSIZING_WARMUP_HOURS:
         return False
-    demand_hours = _non_negative_finite(rl.demand_hours)
+    demand_hours = non_negative_finite(rl.demand_hours)
     short_cycling = (
         demand_hours >= _MIN_CYCLES_DEMAND_HOURS
         and (rl.cycles / demand_hours) >= DEFAULT_OVERSIZING_MIN_CYCLES_PER_HOUR
         and rl.cycle_guard_hits >= DEFAULT_OVERSIZING_MIN_GUARD_HITS
     )
-    overshoot_hours = _non_negative_finite(rl.idle_overshoot_hours)
+    overshoot_hours = non_negative_finite(rl.idle_overshoot_hours)
     overshoot_pct = (overshoot_hours / observed_hours) * 100.0
     return short_cycling or overshoot_pct >= DEFAULT_OVERSIZING_IDLE_OVERSHOOT_PCT
 
@@ -358,7 +320,7 @@ def _update_binary_appliance_role(
         for c in effective_cmds
         if c.turn_on
         and c.reason_key != REASON_MIN_ON_CYCLE_GUARD
-        and (act := _lookup_actuator(c, act_by_key=act_by_key, act_by_id=act_by_id)) is not None
+        and (act := lookup_actuator(c, act_by_key=act_by_key, act_by_id=act_by_id)) is not None
         and not act.is_on
     )
     new_guard_hits = sum(1 for c in effective_cmds if c.reason_key in _CYCLE_GUARD_REASONS)
@@ -389,11 +351,11 @@ def _update_binary_appliance_role(
     )
     updated = replace(
         rl,
-        demand_hours=_accumulate_non_negative(rl.demand_hours, dt_hours if active_demand else 0.0),
-        saturated_hours=_accumulate_non_negative(
+        demand_hours=accumulate_non_negative(rl.demand_hours, dt_hours if active_demand else 0.0),
+        saturated_hours=accumulate_non_negative(
             rl.saturated_hours, dt_hours if is_saturated else 0.0
         ),
-        idle_overshoot_hours=_accumulate_non_negative(
+        idle_overshoot_hours=accumulate_non_negative(
             rl.idle_overshoot_hours, dt_hours if in_guard_overshoot else 0.0
         ),
         cycles=max(0, rl.cycles) + new_cycles,
@@ -450,20 +412,20 @@ def _evaluate_exhaust_capacity(
     )
     updated = replace(
         rl,
-        demand_hours=_accumulate_non_negative(
+        demand_hours=accumulate_non_negative(
             rl.demand_hours, dt_hours if signals.exhaust_above_baseline else 0.0
         ),
-        saturated_hours=_accumulate_non_negative(
+        saturated_hours=accumulate_non_negative(
             rl.saturated_hours, dt_hours if is_saturated else 0.0
         ),
-        user_capped_hours=_accumulate_non_negative(
+        user_capped_hours=accumulate_non_negative(
             rl.user_capped_hours, dt_hours if signals.exhaust_user_capped else 0.0
         ),
-        lights_on_min_hours=_accumulate_non_negative(
+        lights_on_min_hours=accumulate_non_negative(
             rl.lights_on_min_hours,
             dt_hours if (signals.is_lights_on and signals.exhaust_at_min_in_band) else 0.0,
         ),
-        lights_on_hours=_accumulate_non_negative(
+        lights_on_hours=accumulate_non_negative(
             rl.lights_on_hours, dt_hours if signals.is_lights_on else 0.0
         ),
     )
@@ -506,14 +468,14 @@ def _evaluate_light_and_circulation_capacity(
         )
         next_load[light_key] = replace(
             rl,
-            demand_hours=_accumulate_non_negative(rl.demand_hours, dt_hours if light_on else 0.0),
-            saturated_hours=_accumulate_non_negative(
+            demand_hours=accumulate_non_negative(rl.demand_hours, dt_hours if light_on else 0.0),
+            saturated_hours=accumulate_non_negative(
                 rl.saturated_hours, dt_hours if light_saturated else 0.0
             ),
-            user_capped_hours=_accumulate_non_negative(
+            user_capped_hours=accumulate_non_negative(
                 rl.user_capped_hours, dt_hours if signals.light_user_capped else 0.0
             ),
-            thermal_dimming_hours=_accumulate_non_negative(
+            thermal_dimming_hours=accumulate_non_negative(
                 rl.thermal_dimming_hours, dt_hours if signals.light_thermal_dimming else 0.0
             ),
         )
@@ -527,7 +489,7 @@ def _evaluate_light_and_circulation_capacity(
         rl = next_load.get(circ_key, _EMPTY_ROLE_LOAD)
         next_load[circ_key] = replace(
             rl,
-            user_capped_hours=_accumulate_non_negative(
+            user_capped_hours=accumulate_non_negative(
                 rl.user_capped_hours, dt_hours if signals.circ_user_capped else 0.0
             ),
         )
@@ -563,9 +525,9 @@ def evaluate_capacity_diagnostics(
             capacity_states=live_states,
         )
 
-    safe_dt_seconds = _non_negative_finite(signals.dt_seconds)
+    safe_dt_seconds = non_negative_finite(signals.dt_seconds)
     dt_hours = safe_dt_seconds / _SECONDS_PER_HOUR
-    observed_hours = _accumulate_non_negative(prev_counters.unmet_demand.observed_hours, dt_hours)
+    observed_hours = accumulate_non_negative(prev_counters.unmet_demand.observed_hours, dt_hours)
 
     cmds_by_role: dict[ActuatorRole, list[ActuatorCommand]] = {}
     for cmd in signals.commands:
@@ -621,12 +583,12 @@ def evaluate_capacity_diagnostics(
         exh_key = ActuatorRole.EXHAUST_FAN.value
         unmet = prev_counters.unmet_demand
         unmet_cool_pct = (
-            (_non_negative_finite(unmet.unmet_cooling_hours) / observed_hours) * 100.0
+            (non_negative_finite(unmet.unmet_cooling_hours) / observed_hours) * 100.0
             if observed_hours > 0.0
             else 0.0
         )
         unmet_dehum_pct = (
-            (_non_negative_finite(unmet.unmet_dehumidify_hours) / observed_hours) * 100.0
+            (non_negative_finite(unmet.unmet_dehumidify_hours) / observed_hours) * 100.0
             if observed_hours > 0.0
             else 0.0
         )
@@ -689,8 +651,8 @@ def reconcile_lung_assist_capacity(
     sat_map = {k: v for k, v in saturation_active_seconds if k and math.isfinite(v) and v > 0.0}
     state_map = dict(capacity_states)
 
-    safe_dt_seconds = _non_negative_finite(inp.dt_seconds)
-    dt_obs_hours = _non_negative_finite(inp.dt_obs_hours)
+    safe_dt_seconds = non_negative_finite(inp.dt_seconds)
+    dt_obs_hours = non_negative_finite(inp.dt_obs_hours)
     vent_key = ActuatorRole.ROOM_VENTILATION.value
 
     if room_vent_relevant_limited:
@@ -750,8 +712,8 @@ def reconcile_lung_assist_capacity(
                 rl = load_map.get(target_key, _EMPTY_ROLE_LOAD)
                 load_map[target_key] = replace(
                     rl,
-                    demand_hours=_accumulate_non_negative(rl.demand_hours, dt_obs_hours),
-                    saturated_hours=_accumulate_non_negative(
+                    demand_hours=accumulate_non_negative(rl.demand_hours, dt_obs_hours),
+                    saturated_hours=accumulate_non_negative(
                         rl.saturated_hours, dt_obs_hours if sustained else 0.0
                     ),
                 )
@@ -771,13 +733,13 @@ def reconcile_lung_assist_capacity(
         vent_rl = load_map.get(vent_key, _EMPTY_ROLE_LOAD)
         load_map[vent_key] = replace(
             vent_rl,
-            demand_hours=_accumulate_non_negative(
+            demand_hours=accumulate_non_negative(
                 vent_rl.demand_hours, dt_obs_hours if vent_demand_active else 0.0
             ),
-            saturated_hours=_accumulate_non_negative(
+            saturated_hours=accumulate_non_negative(
                 vent_rl.saturated_hours, dt_obs_hours if vent_sat_active else 0.0
             ),
-            user_capped_hours=_accumulate_non_negative(
+            user_capped_hours=accumulate_non_negative(
                 vent_rl.user_capped_hours, dt_obs_hours if inp.room_vent_oob else 0.0
             ),
         )

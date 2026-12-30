@@ -9,6 +9,7 @@ from statistics import median
 from types import MappingProxyType
 from typing import Final
 
+from ..coercion import round_clean
 from ..const import (
     DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_RH_PCT,
     DEFAULT_CROSS_STRATUM_OUTLIER_MAX_DEV_TEMP_C,
@@ -68,11 +69,6 @@ _CROSS_STRATUM_DEVIATION_FACTOR: Final = 2.5
 _DEVIATION_EPS: Final = 1e-9
 
 
-def _round_clean(value: float, ndigits: int = 3) -> float:
-    """Round ``value`` and normalize ``-0.0`` to canonical ``0.0``."""
-    return round(value, ndigits) + 0.0
-
-
 def _sanitize_non_negative(value: float | None) -> float | None:
     """Return ``value`` if finite and ``>= 0.0``, otherwise ``None``."""
     if value is None or not math.isfinite(value) or value < 0.0:
@@ -86,7 +82,7 @@ def _compute_thermal_channel(surviving: Sequence[_PlausibleSample]) -> float:
     best_rank = min(
         _THERMAL_FALLBACK_RANK.get(sample.placement, fallback_rank) for sample, _ in surviving
     )
-    return _round_clean(
+    return round_clean(
         max(
             val
             for sample, val in surviving
@@ -104,7 +100,7 @@ def _compute_mold_channel(
     """Resolve P1 mold/dew-point value across canopy+lower probes (fallback to remaining control)."""
     primary = [val for sample, val in surviving if sample.placement in _MOLD_PRIMARY_PLACEMENTS]
     pool = primary or [val for _, val in surviving]
-    return _round_clean(max(pool) if worst_case_high else min(pool), 3)
+    return round_clean(max(pool) if worst_case_high else min(pool), 3)
 
 
 def _compute_vertical_stratification(
@@ -127,9 +123,9 @@ def _compute_vertical_stratification(
     top_mean = sum(top_vals) / len(top_vals)
     bottom_mean = sum(bottom_vals) / len(bottom_vals)
     return (
-        _round_clean(top_mean, 3),
-        _round_clean(bottom_mean, 3),
-        _round_clean(top_mean - bottom_mean, 2),
+        round_clean(top_mean, 3),
+        round_clean(bottom_mean, 3),
+        round_clean(top_mean - bottom_mean, 2),
     )
 
 
@@ -350,7 +346,7 @@ def fuse_sensor_samples(
         unavailable_ids or stale_ids or outlier_ids or implausible_ids or probe_spread_detected
     )
     return FusedChannelResult(
-        value=_round_clean(fused_val, 3),
+        value=round_clean(fused_val, 3),
         active_sensor_ids=tuple(s.sensor_id for s, _ in surviving),
         rejected_outlier_ids=tuple(outlier_ids),
         unavailable_sensor_ids=tuple(unavailable_ids),
@@ -360,8 +356,8 @@ def fuse_sensor_samples(
         implausible_reasons=tuple(implausible_reasons),
         probe_spread_detected=probe_spread_detected,
         degraded=degraded,
-        min_value=_round_clean(min(values), 3),
-        max_value=_round_clean(max(values), 3),
+        min_value=round_clean(min(values), 3),
+        max_value=round_clean(max(values), 3),
         top_value=top_val,
         bottom_value=bottom_val,
         stratification_delta=strat_delta,
@@ -431,7 +427,7 @@ def fuse_zone_environment(
             )
             ir_fused = ir_result.value
 
-        leaf_temp_c = _round_clean(
+        leaf_temp_c = round_clean(
             effective_leaf_temperature_c(
                 temp_result.value,
                 is_lights_on=is_lights_on,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -19,10 +19,13 @@ from custom_components.kraut_control.engine.models import (
     PriorityTier,
     RangeBand,
     advance_hysteresis_timer,
+    by_role,
     command_rank,
     deduplicate_commands,
+    has_active_role,
     is_standby_tick,
     is_vpd_control_active,
+    lookup_actuator,
 )
 
 
@@ -140,6 +143,75 @@ def test_actuator_snapshot_hold_and_timed_exclusion_helpers() -> None:
     )
     assert stale_until_only.is_excluded_active(now) is False
     assert stale_until_only.is_held_or_excluded(now) is False
+
+    # Mixed naive/offset timestamps normalize safely via ensure_utc; now_utc=None fails safe.
+    naive_now = datetime(2026, 6, 1, 12, 0)
+    plus2 = timezone(timedelta(hours=2))
+    offset_future = datetime(2026, 6, 1, 14, 5, tzinfo=plus2)  # 12:05 UTC
+    offset_past = datetime(2026, 6, 1, 13, 55, tzinfo=plus2)  # 11:55 UTC
+    mixed_held = ActuatorStateSnapshot(
+        "fan.h",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        manual_hold_until=offset_future,
+    )
+    assert mixed_held.is_held_at(naive_now) is True
+    assert mixed_held.is_held_at(None) is False
+    assert mixed_held.is_held_or_excluded_at(naive_now) is True
+    assert mixed_held.is_held_or_excluded_at(None) is False
+
+    mixed_excl = ActuatorStateSnapshot(
+        "fan.i",
+        ActuatorRole.EXHAUST_FAN,
+        True,
+        excluded=True,
+        excluded_until=offset_past,
+    )
+    assert mixed_excl.is_excluded_at(naive_now) is False
+    assert mixed_excl.is_excluded_at(None) is True
+    assert mixed_excl.is_held_or_excluded_at(None) is True
+
+    # Shared role-filter and actuator-lookup helpers.
+    actuators = (free, timed_excl_active, timed_excl_expired)
+    assert by_role(actuators, ActuatorRole.EXHAUST_FAN) == actuators
+    assert by_role(actuators, ActuatorRole.HEATER) == ()
+    assert has_active_role(actuators, ActuatorRole.EXHAUST_FAN, now) is True
+    assert has_active_role((timed_excl_active,), ActuatorRole.EXHAUST_FAN, now) is False
+    assert has_active_role((timed_excl_expired,), ActuatorRole.EXHAUST_FAN, now) is True
+    assert has_active_role((timed_excl_expired,), ActuatorRole.EXHAUST_FAN, None) is False
+    assert has_active_role(actuators, ActuatorRole.HEATER, now) is False
+
+    shared_heat = ActuatorStateSnapshot("climate.combo", ActuatorRole.HEATER, True)
+    shared_cool = ActuatorStateSnapshot("climate.combo", ActuatorRole.COOLER, False)
+    act_by_key = {
+        ("climate.combo", ActuatorRole.HEATER): shared_heat,
+        ("climate.combo", ActuatorRole.COOLER): shared_cool,
+    }
+    act_by_id = {"climate.combo": shared_heat, "fan.a": free}
+    assert (
+        lookup_actuator(
+            ActuatorCommand("climate.combo", ActuatorRole.COOLER, True),
+            act_by_key=act_by_key,
+            act_by_id=act_by_id,
+        )
+        is shared_cool
+    )
+    assert (
+        lookup_actuator(
+            ActuatorCommand("fan.a", ActuatorRole.EXHAUST_FAN, True),
+            act_by_key=act_by_key,
+            act_by_id=act_by_id,
+        )
+        is free
+    )
+    assert (
+        lookup_actuator(
+            ActuatorCommand("fan.missing", ActuatorRole.EXHAUST_FAN, True),
+            act_by_key=act_by_key,
+            act_by_id=act_by_id,
+        )
+        is None
+    )
 
 
 def test_advance_hysteresis_timer_cap_and_non_finite_guards() -> None:

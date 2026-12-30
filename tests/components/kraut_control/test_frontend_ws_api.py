@@ -32,7 +32,7 @@ from custom_components.kraut_control.const import (
     SUBENTRY_TYPE_LUNG_ROOM,
 )
 from custom_components.kraut_control.frontend import subscriptions as ws_subscriptions
-from custom_components.kraut_control.frontend import ws_api
+from custom_components.kraut_control.frontend import ws_actions, ws_api
 from custom_components.kraut_control.frontend.const import (
     WS_TYPE_ACTUATOR_OVERVIEW,
     WS_TYPE_AI_UPLOAD_PHOTO,
@@ -575,7 +575,9 @@ async def test_dashboard_config_section_view_and_admin_gating(hass: HomeAssistan
     assert conn_sec.results[0][1]["type"] == "grid"
 
     for idx, bad_span in enumerate((True, 0, 5, -1, "2"), start=2):
-        with patch.object(ws_api, "build_section_config", return_value={"ok": True}) as mock_sec:
+        with patch.object(
+            ws_actions, "build_section_config", return_value={"ok": True}
+        ) as mock_sec:
             _ws_handle_dashboard_config(
                 hass,
                 _as_ws_conn(conn_sec),
@@ -656,7 +658,7 @@ async def test_base64_image_decoder_boundaries_and_data_uri_hardening(
 
     # Encoded length exceeding exact 2 MiB base64 budget rejects before calling executor.
     too_many_chars = _b64(_JPEG_MINIMAL + b"\x00" * (AI_UPLOAD_MAX_BYTES + 4))
-    with patch.object(ws_api, "_decode_base64_payload") as mock_decode:
+    with patch.object(ws_actions, "_decode_base64_payload") as mock_decode:
         assert (await _decode_validated_base64_image(hass, too_many_chars))[1] == (
             "photo_size_exceeded"
         )
@@ -679,7 +681,7 @@ async def test_base64_image_decoder_boundaries_and_data_uri_hardening(
     )
 
     # Defensive empty-bytes result from executor decode rejects as photo_size_exceeded.
-    with patch.object(ws_api, "_decode_base64_payload", return_value=b""):
+    with patch.object(ws_actions, "_decode_base64_payload", return_value=b""):
         assert (await _decode_validated_base64_image(hass, "AAAA"))[1] == "photo_size_exceeded"
 
     # Invalid base64, non-ASCII, and invalid magic bytes return clean error codes.
@@ -722,7 +724,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     # Happy path with trimmed owner_id.
     conn_ok = FakeWsConnection(user_id="  user-42  ")
     with patch.object(
-        ws_api,
+        ws_actions,
         "store_ephemeral_ai_photo",
         return_value=("media-source://kraut_control/ai_upload/tok1", "image/png"),
     ) as mock_store:
@@ -749,7 +751,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
         conn_anon = FakeWsConnection(is_admin=None)
         conn_anon.user = user_obj
         with patch.object(
-            ws_api,
+            ws_actions,
             "store_ephemeral_ai_photo",
             return_value=("media-source://kraut_control/ai_upload/tok2", "image/png"),
         ) as mock_store:
@@ -773,7 +775,7 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
 
     # store_ephemeral_ai_photo ValueError with empty message falls back to invalid_image_format.
     conn_val_err = FakeWsConnection()
-    with patch.object(ws_api, "store_ephemeral_ai_photo", side_effect=ValueError("   ")):
+    with patch.object(ws_actions, "store_ephemeral_ai_photo", side_effect=ValueError("   ")):
         _ws_handle_ai_upload_photo(
             hass,
             _as_ws_conn(conn_val_err),
@@ -787,7 +789,9 @@ async def test_ai_upload_photo_owner_binding_typed_payload_and_errors(
     with (
         caplog.at_level(logging.ERROR),
         patch.object(
-            ws_api, "store_ephemeral_ai_photo", side_effect=RuntimeError("secret /etc/shadow path")
+            ws_actions,
+            "store_ephemeral_ai_photo",
+            side_effect=RuntimeError("secret /etc/shadow path"),
         ),
     ):
         _ws_handle_ai_upload_photo(
@@ -811,7 +815,7 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
 
     # 1) Unknown growbox fails fast before attempting to decode uploaded photos.
     conn_nf = FakeWsConnection()
-    with patch.object(ws_api, "_decode_uploaded_photos", new_callable=AsyncMock) as mock_dec:
+    with patch.object(ws_actions, "_decode_uploaded_photos", new_callable=AsyncMock) as mock_dec:
         _ws_handle_save_ai_check_to_journal(
             hass,
             _as_ws_conn(conn_nf),
@@ -853,7 +857,9 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
     conn_race = FakeWsConnection()
     try:
         with (
-            patch.object(ws_api, "_decode_uploaded_photos", side_effect=_decode_while_unloading),
+            patch.object(
+                ws_actions, "_decode_uploaded_photos", side_effect=_decode_while_unloading
+            ),
             patch.object(coord, "async_add_journal_entry", new_callable=AsyncMock) as mock_add,
         ):
             _ws_handle_save_ai_check_to_journal(
@@ -1174,7 +1180,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     assert admin.errors[-1][:2] == (1, "unknown_setting")
 
     with patch.object(
-        ws_api,
+        ws_actions,
         "async_update_setting_action",
         new_callable=AsyncMock,
         return_value={"ok": True, "entry_id": entry.entry_id, "key": "vpd_offset", "value": 0.1},
@@ -1199,7 +1205,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     with (
         caplog.at_level(logging.ERROR),
         patch.object(
-            ws_api,
+            ws_actions,
             "async_update_setting_action",
             side_effect=RuntimeError("secret option state"),
         ),
@@ -1230,7 +1236,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     assert admin.errors[-1][:2] == (5, "growbox_not_found")
 
     with patch.object(
-        ws_api,
+        ws_actions,
         "build_export_settings_response",
         side_effect=HomeAssistantError("Export blocked"),
     ):
@@ -1252,7 +1258,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
         assert admin.errors[-1][:2] == (msg_id, websocket_api.ERR_INVALID_FORMAT)
 
     with patch.object(
-        ws_api,
+        ws_actions,
         "async_import_settings_action",
         new_callable=AsyncMock,
         return_value={"ok": True, "dry_run": True, "applied_count": 0},
@@ -1273,7 +1279,7 @@ async def test_settings_hub_handlers_fail_safe_and_error_mapping(
     assert admin.results[-1][0] == 9
 
     with patch.object(
-        ws_api,
+        ws_actions,
         "async_import_settings_action",
         side_effect=SettingValidationError("growbox_not_found", "Growbox not found."),
     ):

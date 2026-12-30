@@ -80,6 +80,7 @@ from ....i18n import format_band, format_number, format_unit, t, t_or
 from ....identifiers import entry_display_name, friendly_entity_name
 from ....lung_room_siblings import lung_room_key
 from ...schemas import SettingsGroupPayload, SettingsRowItem
+from ..common import _strict_bool
 from .groups_hardware import GROUP_SPEC_BY_KEY
 from .rows_live import (
     EntryHubCtx,
@@ -124,11 +125,6 @@ _BINDING_ENTITY_KEYS: Final[tuple[str, ...]] = (
     CONF_BINDING_POWER_SWITCH,
     CONF_BINDING_POWER_SENSOR,
 )
-
-
-def _strict_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _safe_str_enum[EnumT: StrEnum](

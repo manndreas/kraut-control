@@ -18,6 +18,7 @@ from ...cameras import (
     resolve_configured_cameras,
 )
 from ...coercion import clamp_finite_float, ensure_utc, opt_str, strict_finite_float
+from ...coercion import strict_finite_float as _finite_float
 from ...const import (
     CONF_CAMERA_TIMELAPSE_GIF,
     CONF_GENETICS_TYPE,
@@ -88,7 +89,12 @@ from ..schemas import (
     JournalTrichomeReading,
     RunTypeKind,
 )
-from .common import _resolve_entry_for_widget, collect_available_mothers, resolve_widget_context
+from .common import (
+    _normalize_timelapse_paths,
+    _resolve_entry_for_widget,
+    collect_available_mothers,
+    resolve_widget_context,
+)
 
 _JOURNAL_TAG_ICONS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -123,12 +129,6 @@ def _normalize_camera_id(raw: object) -> str | None:
     return cleaned.lower() if cleaned is not None else None
 
 
-def _finite_float(raw: object) -> float | None:
-    value = strict_finite_float(raw)
-    # Normalize -0.0 to +0.0 and drop NaN/Inf so JSON serialization stays strict.
-    return None if value is None else value + 0.0
-
-
 def _clamp_optional_stability(raw: object) -> float | None:
     value = strict_finite_float(raw)
     if value is None:
@@ -148,12 +148,6 @@ def _harvest_slot_preference(raw: object) -> HarvestSlotPreference:
     if cleaned is not None and cleaned.lower() == HARVEST_SLOT_END_OF_DARK:
         return "end_of_dark_period"
     return "any_time"
-
-
-def _normalize_timelapse_paths(raw_paths: Iterable[str] | None) -> frozenset[str]:
-    if raw_paths is None:
-        return frozenset()
-    return frozenset(cleaned for raw in raw_paths if (cleaned := opt_str(raw)) is not None)
 
 
 def _normalize_archived_timelapse_map(

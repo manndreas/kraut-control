@@ -39,6 +39,7 @@ from ...schemas import (
     SettingsRowItem,
     SettingsSelectOption,
 )
+from ..common import _strict_bool
 from .actions import format_scalar_value_display
 
 if TYPE_CHECKING:
@@ -103,11 +104,6 @@ def _canonical_str(value: object) -> str | None:
     """Return a plain ``str`` for ``str``/``StrEnum`` values, or ``None`` for non-strings."""
     # Use str.__str__ so legacy (str, Enum) subclasses yield their value instead of "Cls.MEMBER".
     return str.__str__(value) if isinstance(value, str) else None
-
-
-def _strict_bool(raw: object, default: bool) -> bool:
-    """Return ``raw`` when it is strictly a ``bool``, else ``default``."""
-    return raw if isinstance(raw, bool) else default
 
 
 def _opt_finite_float(raw: object) -> float | None:

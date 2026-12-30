@@ -33,22 +33,23 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 from ..advisors.capabilities import is_grow_light_dimmable
+from ..coercion import strict_finite_float
 from ..const import DEFAULT_MIN_DIM_PERCENT
 from ..engine.models import ActuatorCommand, PriorityTier
 from ..entity_state import is_state_unavailable
-from ._helpers import attr_float, command_wants_off, finite_num, match_option, supported_features
+from ._helpers import attr_float, command_wants_off, match_option, supported_features
 from .base import AdapterWriteResult, SingleEntityAdapter, UiCapabilityKind, variable_if_feature
 
 
 def apply_min_dim_floor(level_pct: float | None, *, min_dim_percent: float) -> float:
     """Clamp active dimmer output into ``[min_dim_percent, 100.0]%`` above driver cutoff."""
-    safe_level = finite_num(level_pct)
+    safe_level = strict_finite_float(level_pct)
     if safe_level is None:
         return 100.0
     clamped = min(100.0, max(0.0, safe_level))
     if clamped <= 0.0:
         return 0.0
-    safe_floor = finite_num(min_dim_percent)
+    safe_floor = strict_finite_float(min_dim_percent)
     floor = min(100.0, max(1.0, safe_floor if safe_floor is not None else 1.0))
     return max(floor, clamped)
 
@@ -116,7 +117,7 @@ class FanActuatorAdapter(SingleEntityAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         features = supported_features(state)
         if command.preset_mode is not None and (features & FanEntityFeature.PRESET_MODE):
             resolved_preset = match_option(state, "preset_modes", command.preset_mode)
@@ -160,7 +161,7 @@ class FanActuatorAdapter(SingleEntityAdapter):
             can_preset = bool(features & FanEntityFeature.PRESET_MODE)
             can_speed = bool(features & FanEntityFeature.SET_SPEED)
 
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         ctx = self._new_context(expected_state=STATE_ON)
         if command.preset_mode is not None and can_preset:
             resolved_preset = match_option(state, "preset_modes", command.preset_mode)
@@ -207,7 +208,7 @@ class LightActuatorAdapter(SingleEntityAdapter):
         min_dim_percent: float = DEFAULT_MIN_DIM_PERCENT,
         **kwargs: Any,
     ) -> None:
-        safe_dim = finite_num(min_dim_percent)
+        safe_dim = strict_finite_float(min_dim_percent)
         self._min_dim_percent = (
             min(100.0, max(0.0, safe_dim)) if safe_dim is not None else DEFAULT_MIN_DIM_PERCENT
         )
@@ -254,7 +255,7 @@ class LightActuatorAdapter(SingleEntityAdapter):
             return state.state != STATE_ON
         if state.state != STATE_ON:
             return False
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None and self._supports_dimming(state):
             raw_brightness = attr_float(state, "brightness")
             # Treat brightness <= 0 as unlit so low active commands never converge on dark output.
@@ -279,7 +280,7 @@ class LightActuatorAdapter(SingleEntityAdapter):
 
         state = self._hass.states.get(self._entity_id)
         payload: dict[str, Any] = {ATTR_ENTITY_ID: self._entity_id}
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None and self._supports_dimming(state):
             effective_pct = apply_min_dim_floor(
                 level,
@@ -310,9 +311,9 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         integer_steps: bool = False,
         **kwargs: Any,
     ) -> None:
-        safe_dim = finite_num(min_dim_percent)
+        safe_dim = strict_finite_float(min_dim_percent)
         self._min_dim_percent = min(100.0, max(0.0, safe_dim)) if safe_dim is not None else 0.0
-        safe_max = finite_num(default_max)
+        safe_max = strict_finite_float(default_max)
         self._default_max = safe_max if (safe_max is not None and safe_max > 0.0) else 100.0
         self._integer_steps = integer_steps
         super().__init__(hass, entity_id=entity_id, **kwargs)
@@ -356,7 +357,7 @@ class NumberActuatorAdapter(SingleEntityAdapter):
         min_v, max_v, step = self._bounds(state)
         if command_wants_off(command):
             return round(min_v) if self._integer_steps else (min_v + 0.0)
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if self._integer_steps:
             raw_pct = 100.0 if level is None else min(100.0, max(1.0, level))
             pct = max(self._min_dim_percent, raw_pct)
@@ -563,7 +564,7 @@ class SelectActuatorAdapter(SingleEntityAdapter):
             return off_opt
         if command.preset_mode is not None:
             return match_option(state, "options", command.preset_mode) or command.preset_mode
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None and active_opts:
             # Map (0%, 100%] into ceiling buckets; 0.01 floor keeps tiny levels at index 0.
             scaled = min(1.0, max(0.01, level / 100.0))
@@ -662,7 +663,7 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
             resolved_mode = match_option(state, "available_modes", command.preset_mode)
             if resolved_mode is not None and state.attributes.get("mode") != resolved_mode:
                 return False
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None:
             raw_hum = attr_float(state, "humidity")
             if raw_hum is not None:
@@ -694,7 +695,7 @@ class HumidifierActuatorAdapter(SingleEntityAdapter):
             blocking=True,
             context=ctx,
         )
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None:
             await self._hass.services.async_call(
                 "humidifier",
@@ -743,7 +744,7 @@ class ValveActuatorAdapter(SingleEntityAdapter):
             return not is_open
         if not is_open:
             return False
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         features = supported_features(state)
         if (
             level is not None
@@ -772,7 +773,7 @@ class ValveActuatorAdapter(SingleEntityAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None and (features & ValveEntityFeature.SET_POSITION):
             await self._hass.services.async_call(
                 "valve",
@@ -830,7 +831,7 @@ class CoverActuatorAdapter(SingleEntityAdapter):
             return not is_shading or state.state == STATE_OPENING
         if not is_shading:
             return False
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         features = supported_features(state)
         if (
             level is not None
@@ -855,7 +856,7 @@ class CoverActuatorAdapter(SingleEntityAdapter):
             )
             return AdapterWriteResult(dispatched=True)
 
-        level = finite_num(command.level_pct)
+        level = strict_finite_float(command.level_pct)
         if level is not None and (features & CoverEntityFeature.SET_POSITION):
             # Floor active shading at 1% so tiny requests never round to 100% open (0% shading),
             # and omit expected_state because partial moves transition in either direction.

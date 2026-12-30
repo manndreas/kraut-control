@@ -35,11 +35,12 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.engine.lighting import (
     LightScheduleParams,
-    evaluate_light_and_dark_guards,
+    _evaluate_dark_period_guards,
+    _evaluate_light_power_fault,
     evaluate_light_schedule,
 )
 from custom_components.kraut_control.engine.photoperiod import (
-    compute_next_light_transition_utc,
+    evaluate_effective_photoperiod,
     evaluate_photoperiod_window,
     integrate_dli_step,
     resolve_local_cycle_anchors,
@@ -172,21 +173,24 @@ def test_photoperiod_windows_ramps_thermal_protection_and_guards() -> None:
         dim_level_pct=100.0,
     ) == pytest.approx(10.0)
 
-    events_on_zero_w = evaluate_light_and_dark_guards(
+    events_on_zero_w = _evaluate_light_power_fault(
         scheduled_on=True,
         observed_power_w=0.0,
-        dark_period_light_leak_guard=True,
-        tent_door_open=False,
     )
     assert len(events_on_zero_w) == 1
     assert events_on_zero_w[0].code == "grow_light_no_power"
     assert events_on_zero_w[0].priority is PriorityTier.P2_EQUIPMENT_AND_FILTER_GUARD
 
-    events_dark_faults = evaluate_light_and_dark_guards(
-        scheduled_on=False,
-        observed_power_w=120.0,
-        dark_period_light_leak_guard=True,
-        tent_door_open=True,
+    events_dark_faults = (
+        *_evaluate_light_power_fault(
+            scheduled_on=False,
+            observed_power_w=120.0,
+        ),
+        *_evaluate_dark_period_guards(
+            is_dark=True,
+            dark_period_light_leak_guard=True,
+            tent_door_open=True,
+        ),
     )
     assert {e.code for e in events_dark_faults} == {
         "grow_light_stuck_on",
@@ -1229,12 +1233,13 @@ def test_advisor_power_faults_standby_photo_quiet_early_returns_and_dst() -> Non
     # 4) DST spring-forward 23h day with hours_on=23.5 skips overlapping off_utc
     tz = ZoneInfo("Europe/Berlin")
     spring_local = datetime(2026, 3, 29, 10, 0, tzinfo=tz)
-    next_sw = compute_next_light_transition_utc(
-        now_utc=spring_local.astimezone(UTC),
+    _, next_sw, _, _ = evaluate_effective_photoperiod(
         local_time=spring_local.time(),
-        lights_on_time=time(0, 0),
+        base_lights_on_time=time(0, 0),
+        shift=None,
         hours_on=23.5,
         local_dt=spring_local,
+        now_utc=spring_local.astimezone(UTC),
     )
     expected_next_on = datetime(2026, 3, 30, 0, 0, tzinfo=tz).astimezone(UTC)
     assert next_sw == expected_next_on + timedelta(hours=23.5)
@@ -1460,36 +1465,19 @@ def test_non_finite_temp_power_and_hours_never_unlatch_thermal_shutoff_or_bypass
         ).is_lights_on
         is False
     )
-    assert (
-        compute_next_light_transition_utc(
-            now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
-            local_time=time(12, 0),
-            lights_on_time=time(6, 0),
-            hours_on=math.nan,
-        )
-        is None
+    _, nan_next_sw, _, _ = evaluate_effective_photoperiod(
+        local_time=time(12, 0),
+        base_lights_on_time=time(6, 0),
+        shift=None,
+        hours_on=math.nan,
+        now_utc=datetime(2026, 6, 15, 12, 0, tzinfo=UTC),
     )
+    assert nan_next_sw is None
 
     # 4) Non-finite observed_power_w must not emit false stuck-on or no-power faults.
     for bad_w in (math.nan, math.inf, -math.inf):
-        assert (
-            evaluate_light_and_dark_guards(
-                scheduled_on=False,
-                observed_power_w=bad_w,
-                dark_period_light_leak_guard=False,
-                tent_door_open=False,
-            )
-            == ()
-        )
-        assert (
-            evaluate_light_and_dark_guards(
-                scheduled_on=True,
-                observed_power_w=bad_w,
-                dark_period_light_leak_guard=False,
-                tent_door_open=False,
-            )
-            == ()
-        )
+        assert _evaluate_light_power_fault(scheduled_on=False, observed_power_w=bad_w) == ()
+        assert _evaluate_light_power_fault(scheduled_on=True, observed_power_w=bad_w) == ()
 
 
 def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guards() -> None:
@@ -1535,25 +1523,21 @@ def test_light_scheduler_dark_guard_defense_in_depth_and_multi_lamp_wattage_guar
     assert allowed_drying.turn_on is True
     assert allowed_drying.reason_key == "inspection_light_dim"
 
-    # 2) Unified dark-guard SSOT in evaluate_light_and_dark_guards emits flowering_dark_period_light_on
-    #    after the 2-minute grace window and stays quiet within grace.
-    evs_in_grace = evaluate_light_and_dark_guards(
-        scheduled_on=False,
-        observed_power_w=None,
+    # 2) Dark-guard helper emits flowering_dark_period_light_on after the 2-minute grace window
+    #    and stays quiet within grace.
+    evs_in_grace = _evaluate_dark_period_guards(
+        is_dark=True,
         dark_period_light_leak_guard=True,
         tent_door_open=False,
-        in_dark_period=True,
         observed_light_on=True,
         minutes_into_period=1.0,
     )
     assert evs_in_grace == ()
 
-    evs_after_grace = evaluate_light_and_dark_guards(
-        scheduled_on=False,
-        observed_power_w=None,
+    evs_after_grace = _evaluate_dark_period_guards(
+        is_dark=True,
         dark_period_light_leak_guard=True,
         tent_door_open=True,
-        in_dark_period=True,
         observed_light_on=True,
         minutes_into_period=3.0,
     )
@@ -1727,12 +1711,13 @@ def test_photoperiod_dst_anchors_naive_inputs_purge_bounds_and_dli_edges() -> No
     #    rounding, and normalizes naive now_utc to UTC.
     for sec in (1, 10, 31):
         naive_now = datetime(2026, 5, 10, 12, 0, sec)
-        nxt = compute_next_light_transition_utc(
-            now_utc=naive_now,
+        _, nxt, _, _ = evaluate_effective_photoperiod(
             local_time=naive_now.time(),
-            lights_on_time=time(6, 0),
+            base_lights_on_time=time(6, 0),
+            shift=None,
             hours_on=12.0,
             local_dt=None,
+            now_utc=naive_now,
         )
         assert nxt == datetime(2026, 5, 10, 18, 0, 0, tzinfo=UTC)
 
@@ -1936,12 +1921,10 @@ def test_light_power_and_dark_guards_fail_closed_and_handle_thermal_transitions(
     """Verify non-finite guard inputs, welded relay under thermal latch, recovery, and clock skew."""
     # 1) Non-finite or negative minutes_into_period fails closed and emits light-leak alert.
     for bad_mins in (math.nan, -math.inf, -1.0):
-        evs = evaluate_light_and_dark_guards(
-            scheduled_on=False,
-            observed_power_w=None,
+        evs = _evaluate_dark_period_guards(
+            is_dark=True,
             dark_period_light_leak_guard=True,
             tent_door_open=False,
-            in_dark_period=True,
             observed_light_on=True,
             minutes_into_period=bad_mins,
         )
@@ -1950,21 +1933,17 @@ def test_light_power_and_dark_guards_fail_closed_and_handle_thermal_transitions(
     # 2) Non-finite wattage thresholds fall back to defaults rather than disabling power watchdogs.
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=0.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
             lamp_fault_min_watts=math.nan,
         )
     ] == ["grow_light_no_power"]
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=False,
             observed_power_w=120.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
             ghost_power_max_watts=math.nan,
         )
     ] == ["grow_light_stuck_on"]
@@ -2341,92 +2320,76 @@ def test_dimmed_wattage_fault_scaling_and_power_guard_settle_and_hold_rules() ->
     """Verify dimmed wattage scaling, exact power thresholds, settle delay, and held-light skips."""
     # 1) Dimmed wattage floor scales proportionally down to 1.5 W to prevent false ramp alarms.
     assert (
-        evaluate_light_and_dark_guards(
+        _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=1.5,
             target_level_pct=10.0,
             lamp_fault_min_watts=5.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
         == ()
     )
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=1.4,
             target_level_pct=10.0,
             lamp_fault_min_watts=5.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
     ] == ["grow_light_no_power"]
 
     assert (
-        evaluate_light_and_dark_guards(
+        _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=2.5,
             target_level_pct=50.0,
             lamp_fault_min_watts=5.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
         == ()
     )
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=2.4,
             target_level_pct=50.0,
             lamp_fault_min_watts=5.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
     ] == ["grow_light_no_power"]
 
     # Exact ghost-power boundary (3.0 W ok, 3.1 W stuck-on); shared sensor suppresses stuck-on
     # at night yet still catches zero wattage when scheduled ON.
     assert (
-        evaluate_light_and_dark_guards(
+        _evaluate_light_power_fault(
             scheduled_on=False,
             observed_power_w=3.0,
             ghost_power_max_watts=3.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
         == ()
     )
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=False,
             observed_power_w=3.1,
             ghost_power_max_watts=3.0,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
     ] == ["grow_light_stuck_on"]
     assert [
         ev.code
-        for ev in evaluate_light_and_dark_guards(
+        for ev in _evaluate_light_power_fault(
             scheduled_on=True,
             observed_power_w=0.0,
             power_sensor_shared=True,
-            dark_period_light_leak_guard=False,
-            tent_door_open=False,
         )
     ] == ["grow_light_no_power"]
 
     # 2) Dark-period guard boundaries: 1.999m quiet, 2.0m & None alert, maintenance suppresses both.
     assert (
-        evaluate_light_and_dark_guards(
-            scheduled_on=False,
-            observed_power_w=None,
+        _evaluate_dark_period_guards(
+            is_dark=True,
             dark_period_light_leak_guard=True,
             tent_door_open=False,
-            in_dark_period=True,
             observed_light_on=True,
             minutes_into_period=1.999,
         )
@@ -2435,24 +2398,20 @@ def test_dimmed_wattage_fault_scaling_and_power_guard_settle_and_hold_rules() ->
     for mins in (2.0, None):
         assert [
             ev.code
-            for ev in evaluate_light_and_dark_guards(
-                scheduled_on=False,
-                observed_power_w=None,
+            for ev in _evaluate_dark_period_guards(
+                is_dark=True,
                 dark_period_light_leak_guard=True,
                 tent_door_open=False,
-                in_dark_period=True,
                 observed_light_on=True,
                 minutes_into_period=mins,
             )
         ] == ["flowering_dark_period_light_on"]
     assert (
-        evaluate_light_and_dark_guards(
-            scheduled_on=False,
-            observed_power_w=None,
+        _evaluate_dark_period_guards(
+            is_dark=True,
             dark_period_light_leak_guard=True,
             tent_door_open=True,
             maintenance_pause_active=True,
-            in_dark_period=True,
             observed_light_on=True,
             minutes_into_period=10.0,
         )
@@ -2562,3 +2521,86 @@ def test_dimmed_wattage_fault_scaling_and_power_guard_settle_and_hold_rules() ->
     assert any(
         ev.code == "grow_light_no_power" for ev in held_does_not_mask_sibling_res.safety_events
     )
+
+
+def test_evaluate_effective_photoperiod_dst_wrap_and_continuous_modes() -> None:
+    """Verify DST-safe transitions, overnight wrap, 0/24, 24/0, and local_dt=None fallback."""
+    berlin = ZoneInfo("Europe/Berlin")
+
+    local_day = datetime(2026, 5, 10, 14, 30, tzinfo=berlin)
+    _, next_off, _, _ = evaluate_effective_photoperiod(
+        local_time=local_day.time(),
+        base_lights_on_time=time(10, 0),
+        shift=None,
+        hours_on=12.0,
+        local_dt=local_day,
+        now_utc=local_day.astimezone(UTC),
+    )
+    assert next_off is not None
+    assert next_off.astimezone(berlin) == datetime(2026, 5, 10, 22, 0, tzinfo=berlin)
+
+    # Overnight wrap 20:00-08:00 evaluated at 02:00 -> next switch is 08:00 same day.
+    local_wrap_lit = datetime(2026, 7, 15, 2, 0, tzinfo=berlin)
+    _, next_wrap_off, _, _ = evaluate_effective_photoperiod(
+        local_time=local_wrap_lit.time(),
+        base_lights_on_time=time(20, 0),
+        shift=None,
+        hours_on=12.0,
+        local_dt=local_wrap_lit,
+        now_utc=local_wrap_lit.astimezone(UTC),
+    )
+    assert next_wrap_off is not None
+    assert next_wrap_off.astimezone(berlin) == datetime(2026, 7, 15, 8, 0, tzinfo=berlin)
+
+    # Overnight wrap evaluated during dark period at 14:00 -> next switch is 20:00 same day.
+    local_wrap_dark = datetime(2026, 7, 15, 14, 0, tzinfo=berlin)
+    _, next_wrap_on, _, _ = evaluate_effective_photoperiod(
+        local_time=local_wrap_dark.time(),
+        base_lights_on_time=time(20, 0),
+        shift=None,
+        hours_on=12.0,
+        local_dt=local_wrap_dark,
+        now_utc=local_wrap_dark.astimezone(UTC),
+    )
+    assert next_wrap_on is not None
+    assert next_wrap_on.astimezone(berlin) == datetime(2026, 7, 15, 20, 0, tzinfo=berlin)
+
+    # Spring-forward DST night in Europe/Berlin (2026-03-29: 02:00 jumps to 03:00).
+    # Lights turn on at 20:00 on 2026-03-28 for 12 real hours -> off at 09:00 CEST (UTC+2).
+    dst_night = datetime(2026, 3, 28, 23, 0, tzinfo=berlin)
+    _, next_dst_off, _, _ = evaluate_effective_photoperiod(
+        local_time=dst_night.time(),
+        base_lights_on_time=time(20, 0),
+        shift=None,
+        hours_on=12.0,
+        local_dt=dst_night,
+        now_utc=dst_night.astimezone(UTC),
+    )
+    assert next_dst_off is not None
+    assert (next_dst_off - dst_night.astimezone(UTC)) == timedelta(hours=9)
+    assert next_dst_off.astimezone(berlin).hour == 9
+
+    # Continuous dark (0/24 or lock_light_off) and continuous light (24/0) return None.
+    for hours_on, lock_light_off in ((0.0, False), (12.0, True), (24.0, False)):
+        _, transition, _, _ = evaluate_effective_photoperiod(
+            local_time=local_day.time(),
+            base_lights_on_time=time(6, 0),
+            shift=None,
+            hours_on=hours_on,
+            lock_light_off=lock_light_off,
+            local_dt=local_day,
+            now_utc=local_day.astimezone(UTC),
+        )
+        assert transition is None
+
+    # Fallback without local_dt uses local_time + now_utc cleanly.
+    fallback_now = datetime(2026, 5, 10, 12, 0, tzinfo=UTC)
+    _, fallback_next, _, _ = evaluate_effective_photoperiod(
+        local_time=time(12, 0),
+        base_lights_on_time=time(6, 0),
+        shift=None,
+        hours_on=18.0,
+        local_dt=None,
+        now_utc=fallback_now,
+    )
+    assert fallback_next == datetime(2026, 5, 11, 0, 0, tzinfo=UTC)

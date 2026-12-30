@@ -73,10 +73,13 @@ from ..schemas import (
 from .common import (
     VALID_LIMITING_FACTORS,
     WidgetContext,
+    _format_utc_iso,
+    _round_finite_opt,
     collect_available_mothers,
     is_note_journal_entry,
     resolve_widget_context,
 )
+from .common import _non_negative_finite_or as _non_negative_finite
 from .light_cycle import _serialize_lights_on_shift
 
 if TYPE_CHECKING:
@@ -95,28 +98,10 @@ def _optional_utc(value: datetime | None) -> datetime | None:
     return ensure_utc(value) if value is not None else None
 
 
-def _format_utc_iso(value: datetime | None) -> str | None:
-    """Normalize an optional ``datetime`` to a UTC ISO-8601 string."""
-    utc = _optional_utc(value)
-    return utc.isoformat() if utc is not None else None
-
-
-def _non_negative_finite(value: object, default: float = 0.0) -> float:
-    """Return a finite non-negative float (normalizing ``-0.0``), else ``default``."""
-    parsed = strict_finite_float(value)
-    return parsed + 0.0 if parsed is not None and parsed >= 0.0 else default
-
-
 def _positive_finite(value: object, default: float) -> float:
     """Return a finite strictly positive float, else ``default``."""
     parsed = strict_finite_float(value)
     return parsed + 0.0 if parsed is not None and parsed > 0.0 else default
-
-
-def _round_finite_opt(value: object, ndigits: int) -> float | None:
-    """Round a finite number to ``ndigits`` decimals (no ``-0.0``), else ``None``."""
-    parsed = strict_finite_float(value)
-    return round(parsed, ndigits) + 0.0 if parsed is not None else None
 
 
 def _round_non_negative_opt(value: object, ndigits: int) -> float | None:

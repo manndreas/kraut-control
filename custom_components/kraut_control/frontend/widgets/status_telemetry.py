@@ -29,7 +29,7 @@ from ...engine import (
     is_time_in_window,
 )
 from ...entity_state import is_present_but_unavailable, live_state
-from ...i18n import format_int, t_or, t_section
+from ...i18n import t_or, t_section
 from ...identifiers import strip_actuator_role_prefix
 from ...telemetry import read_binary, read_numeric
 from ..schemas import (
@@ -42,10 +42,19 @@ from ..schemas import (
     StatusTelemetryPayload,
 )
 from .actuators import _collect_ranked_commands, _serialize_device_row
-from .alerts import build_active_growbox_alerts, build_fire_shutdown_banner
-from .common import VALID_LIMITING_FACTORS, WidgetContext, WidgetNavPaths, resolve_widget_context
+from .alerts import (
+    build_active_growbox_alerts,
+    build_fire_shutdown_banner,
+    format_carbon_filter_alert_detail,
+)
+from .common import (
+    VALID_LIMITING_FACTORS,
+    WidgetContext,
+    WidgetNavPaths,
+    resolve_widget_context,
+)
+from .common import _round_finite_opt as _round_finite
 from .nav import _collect_actuator_summary
-from .overview import build_heat_wave_advisory_payload
 
 if TYPE_CHECKING:
     from ...adapters import HardwareAdapter
@@ -70,12 +79,6 @@ _HVAC_MODE_TO_ROLE: Final[Mapping[str, ActuatorRole]] = MappingProxyType(
         "cool": ActuatorRole.COOLER,
     }
 )
-
-
-def _round_finite(value: object, ndigits: int) -> float | None:
-    """Round a finite number to ``ndigits`` decimals (no ``-0.0``), else ``None``."""
-    parsed = strict_finite_float(value)
-    return round(parsed, ndigits) + 0.0 if parsed is not None else None
 
 
 def _round_non_negative_float(value: object, ndigits: int) -> float | None:
@@ -287,18 +290,13 @@ def _build_carbon_filter_alert(
     wear = compute_carbon_filter_wear(ctx.entry, counters)
     if wear is None or wear.status != "replace":
         return None
-    overview_labels = t_section(ctx.language, "backend_widgets.overview")
     return {
         "wear_hours": wear.wear_hours,
         "max_hours": wear.max_hours,
         "wear_pct": wear.wear_pct,
         "status": wear.status,
         "severity": wear.alert_severity,
-        "detail": overview_labels["alert_detail_carbon_filter_replace"].format(
-            used=format_int(wear.wear_hours, ctx.language),
-            max=format_int(wear.max_hours, ctx.language),
-            pct=wear.display_pct,
-        ),
+        "detail": format_carbon_filter_alert_detail(wear, lang=ctx.language),
         "entity_id": opt_str(ctx.entity_id("carbon_filter_wear_hours")),
         "navigation_path": journal_path,
     }
@@ -414,14 +412,6 @@ def build_status_telemetry_response(
         )
     ) is not None:
         payload["carbon_filter_replace"] = akf_alert
-
-    if (
-        data is not None
-        and (advisory := getattr(data.result, "heat_wave_advisory", None)) is not None
-    ):
-        payload["heat_wave_advisory"] = build_heat_wave_advisory_payload(
-            advisory, lang=resolved_lang
-        )
 
     if (co2_sensor_eid := opt_str(entry.options.get(CONF_CO2_SENSOR))) is not None:
         raw_co2 = (

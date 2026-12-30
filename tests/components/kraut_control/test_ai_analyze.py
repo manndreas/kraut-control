@@ -3139,7 +3139,7 @@ async def test_localized_ws_and_ai_no_response_errors_de(
         CONF_AI_TASK_ENTITY,
         SERVICE_ANALYZE_GROWBOX,
     )
-    from custom_components.kraut_control.frontend import ws_api as ws_api_mod
+    from custom_components.kraut_control.frontend import ws_actions as ws_actions_mod
     from custom_components.kraut_control.frontend.const import (
         WS_TYPE_AI_UPLOAD_PHOTO,
         WS_TYPE_EXPORT_SETTINGS,
@@ -3225,7 +3225,7 @@ async def test_localized_ws_and_ai_no_response_errors_de(
         raise ValueError("photo_store_rejected")
 
     with monkeypatch.context() as store_patch:
-        store_patch.setattr(ws_api_mod, "store_ephemeral_ai_photo", _reject_store)
+        store_patch.setattr(ws_actions_mod, "store_ephemeral_ai_photo", _reject_store)
         upload_handler(
             hass,
             conn,

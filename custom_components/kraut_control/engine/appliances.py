@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime
 from typing import Final
 
-from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
+from ..coercion import clamp_finite_float, is_finite_number
 from ..const import (
     DEFAULT_HEAT_LIMITED_LIGHT_STEP_PCT,
     DEFAULT_HEAT_LIMITED_LIGHT_TRIGGER_ERR_C,
@@ -29,11 +28,12 @@ from .exhaust_and_air import ExhaustPlan
 from .models import (
     ActuatorCommand,
     ActuatorRole,
-    ActuatorStateSnapshot,
     PriorityTier,
+    by_role,
+    has_active_role,
 )
 from .psychrometrics import rh_pct_for_leaf_vpd, would_dehumidifier_breach_temp_ceiling
-from .tick_status import TickContext, by_role
+from .tick_status import TickContext
 
 _HUMIDIFIER_EXHAUST_HYSTERESIS_PCT: Final = 5.0
 _HUMIDIFIER_EXHAUST_OFF_MARGIN_PCT: Final = 35.0
@@ -97,22 +97,6 @@ class _MoistureApplianceOutcome:
     want_dehum: bool
     hum_exhaust_blocked: bool
     vpd_headroom_defers_hum: bool
-
-
-def _is_excluded_active(act: ActuatorStateSnapshot, now_utc: datetime) -> bool:
-    """Return True when ``act`` has an active (unexpired) exclusion at ``now_utc``."""
-    return act.excluded and (
-        act.excluded_until is None or ensure_utc(act.excluded_until) > ensure_utc(now_utc)
-    )
-
-
-def _has_active_role(
-    actuators: tuple[ActuatorStateSnapshot, ...],
-    role: ActuatorRole,
-    now_utc: datetime,
-) -> bool:
-    """Return True when at least one actuator of ``role`` is not actively excluded."""
-    return any(not _is_excluded_active(a, now_utc) for a in by_role(actuators, role))
 
 
 def _sanitize_thermal_dim_start_c(value: float) -> float:
@@ -543,7 +527,7 @@ def _plan_moisture_appliances(
     # Allow in-tent humidification up to moderate exhaust (leveraging evaporative cooling) with a
     # 5% hysteresis band; suspend only during high-throughput exhaust or purge so mist isn't wasted.
     any_hum_currently_on = any(
-        a.is_on and not _is_excluded_active(a, snapshot.now_utc)
+        a.is_on and not a.is_excluded_at(snapshot.now_utc)
         for a in by_role(snapshot.actuators, ActuatorRole.HUMIDIFIER)
     )
     hum_off_cap = max(
@@ -655,11 +639,11 @@ def compute_tent_appliance_plan(
     snapshot = ctx.snapshot
     targets = snapshot.targets
     now = snapshot.now_utc
-    has_exhaust = _has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
-    has_cooler = _has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
-    has_heater = _has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
-    has_dehum = _has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
-    has_hum = _has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
+    has_exhaust = has_active_role(snapshot.actuators, ActuatorRole.EXHAUST_FAN, now)
+    has_cooler = has_active_role(snapshot.actuators, ActuatorRole.COOLER, now)
+    has_heater = has_active_role(snapshot.actuators, ActuatorRole.HEATER, now)
+    has_dehum = has_active_role(snapshot.actuators, ActuatorRole.DEHUMIDIFIER, now)
+    has_hum = has_active_role(snapshot.actuators, ActuatorRole.HUMIDIFIER, now)
 
     # Block non-emergency dehumidification when canopy is in P1 thermal override or waste heat
     # cannot be absorbed by heating demand, spare cool exhaust, or post-lights-off cooldown.
@@ -726,7 +710,7 @@ def compute_tent_appliance_plan(
 
     # Ignore actively excluded actuators when summarizing ON/latch state because adapters skip
     # ON commands for excluded devices (keeping unmet-demand and drying-equilibrium accurate).
-    excluded_ids = {a.actuator_id for a in snapshot.actuators if _is_excluded_active(a, now)}
+    excluded_ids = {a.actuator_id for a in snapshot.actuators if a.is_excluded_at(now)}
     actual_cooler_on = any(
         c.turn_on and c.actuator_id not in excluded_ids for c in thermal.cooler_cmds
     )

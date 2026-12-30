@@ -21,6 +21,7 @@ from custom_components.kraut_control.adapters import (
     SwitchActuatorAdapter,
     SwitchedPowerAdapter,
 )
+from custom_components.kraut_control.coercion import strict_finite_float as _finite_float
 from custom_components.kraut_control.const import (
     CONF_CUSTOM_VWC_HIGH_PCT,
     CONF_CUSTOM_VWC_LOW_PCT,
@@ -57,18 +58,21 @@ from custom_components.kraut_control.engine import (
 from custom_components.kraut_control.engine.irrigation import _LOCKOUT_SPECS
 from custom_components.kraut_control.frontend import build_irrigation_overview_response
 from custom_components.kraut_control.frontend.schemas import IrrigationOverviewPayload
+from custom_components.kraut_control.frontend.widgets.common import (
+    _format_utc_iso,
+    _normalize_band,
+)
+from custom_components.kraut_control.frontend.widgets.common import (
+    _non_negative_finite_or as _non_negative_finite,
+)
 from custom_components.kraut_control.frontend.widgets.irrigation import (
     _LOCKED_STATUSES,
     _build_metric_reading,
     _compute_daily_budget_pct,
     _compute_next_interval_iso,
-    _finite_float,
     _format_advisor_recommendation,
     _format_mode_label,
-    _format_utc_iso,
     _is_actuator_unavailable,
-    _non_negative_finite,
-    _normalize_band,
     _resolve_pulse_end_iso,
     _round1,
     _safe_non_negative_int,

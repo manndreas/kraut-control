@@ -51,6 +51,7 @@ from .models import (
     ZoneKind,
     advance_hysteresis_timer,
     is_standby_tick,
+    lookup_actuator,
 )
 from .photoperiod import evaluate_effective_photoperiod, is_time_in_window
 from .psychrometrics import evaluate_ventilation_feasibility
@@ -225,26 +226,6 @@ def _sanitize_snooze_minutes(raw_minutes: object) -> int:
     )
 
 
-def _is_actuator_excluded(act: ActuatorStateSnapshot, now_u: datetime) -> bool:
-    """Return True when ``act`` has an active (unexpired) exclusion at UTC ``now_u``."""
-    return act.excluded and (act.excluded_until is None or ensure_utc(act.excluded_until) > now_u)
-
-
-def _is_actuator_held(act: ActuatorStateSnapshot, now_u: datetime) -> bool:
-    """Return True when ``act`` has an active manual user hold at UTC ``now_u``."""
-    return act.manual_hold_until is not None and ensure_utc(act.manual_hold_until) > now_u
-
-
-def _lookup_actuator(
-    cmd: ActuatorCommand,
-    *,
-    act_by_key: Mapping[tuple[str, ActuatorRole], ActuatorStateSnapshot],
-    act_by_id: Mapping[str, ActuatorStateSnapshot],
-) -> ActuatorStateSnapshot | None:
-    """Resolve the snapshot for ``cmd``, preferring exact ``(actuator_id, role)`` matches."""
-    return act_by_key.get((cmd.actuator_id, cmd.role)) or act_by_id.get(cmd.actuator_id)
-
-
 def _effective_command_state(
     cmd: ActuatorCommand,
     act: ActuatorStateSnapshot | None,
@@ -255,11 +236,11 @@ def _effective_command_state(
         return False, None
     if act is None:
         return True, cmd.level_pct
-    if _is_actuator_excluded(act, now_u):
+    if act.is_excluded_at(now_u):
         return False, None
-    if not cmd.priority.outranks_or_equals(
-        PriorityTier.P1_CROP_AND_MOLD_GUARD
-    ) and _is_actuator_held(act, now_u):
+    if not cmd.priority.outranks_or_equals(PriorityTier.P1_CROP_AND_MOLD_GUARD) and act.is_held_at(
+        now_u
+    ):
         # Under a P2-P4 manual hold the adapter skips cmd, so physical actuator state governs.
         return act.is_on, (act.level_pct if act.is_on else None)
     return True, cmd.level_pct
@@ -280,7 +261,7 @@ def _is_exhaust_actively_mitigating(
             continue
         active_on, level_pct = _effective_command_state(
             cmd,
-            _lookup_actuator(cmd, act_by_key=act_by_key, act_by_id=act_by_id),
+            lookup_actuator(cmd, act_by_key=act_by_key, act_by_id=act_by_id),
             now_u,
         )
         if not active_on:
@@ -312,7 +293,7 @@ def _is_axis_unhandled(
         c.role is role
         and _effective_command_state(
             c,
-            _lookup_actuator(c, act_by_key=act_by_key, act_by_id=act_by_id),
+            lookup_actuator(c, act_by_key=act_by_key, act_by_id=act_by_id),
             now_u,
         )[0]
         for c in cmds
@@ -730,9 +711,9 @@ def _maybe_add_tent_door_candidate(
     has_exhaust = any(
         c.role is ActuatorRole.EXHAUST_FAN
         and not (
-            (act := _lookup_actuator(c, act_by_key=hctx.act_by_key, act_by_id=hctx.act_by_id))
+            (act := lookup_actuator(c, act_by_key=hctx.act_by_key, act_by_id=hctx.act_by_id))
             is not None
-            and _is_actuator_excluded(act, hctx.now_u)
+            and act.is_excluded_at(hctx.now_u)
         )
         for c in cmds
     )

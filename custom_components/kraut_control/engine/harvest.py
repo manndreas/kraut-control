@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Final, Literal
 
-from ..coercion import ensure_utc
+from ..coercion import clamp_pct, ensure_utc
 from ..const import (
     AUTOFLOWER_HARVEST_TOTAL_DAY_WINDOW,
     DEFAULT_HARVEST_SLOT_WINDOW_MINUTES,
@@ -156,16 +156,11 @@ def default_harvest_reference_window(
     return basis, default_start, default_end
 
 
-def _clamp_pct(value: int) -> int:
-    """Clamp an integer percentage to ``[0, 100]``."""
-    return max(0, min(100, value))
-
-
 def classify_trichome_stage(clear_pct: int, cloudy_pct: int, amber_pct: int) -> TrichomeStage:
     """Classify one trichome percentage split into an advisory maturity stage."""
-    clear = _clamp_pct(clear_pct)
-    cloudy = _clamp_pct(cloudy_pct)
-    amber = _clamp_pct(amber_pct)
+    clear = int(clamp_pct(clear_pct))
+    cloudy = int(clamp_pct(cloudy_pct))
+    amber = int(clamp_pct(amber_pct))
     mature_pct = min(100, cloudy + amber)
     if amber > 40:
         return "late_amber"
@@ -231,9 +226,9 @@ def evaluate_trichome_trend(samples: Sequence[TrichomeSample]) -> TrichomeTrend:
         key=lambda pair: pair[0],
     )
     latest_ts, latest = ordered[-1]
-    latest_clear = _clamp_pct(latest.clear_pct)
-    latest_cloudy = _clamp_pct(latest.cloudy_pct)
-    latest_amber = _clamp_pct(latest.amber_pct)
+    latest_clear = int(clamp_pct(latest.clear_pct))
+    latest_cloudy = int(clamp_pct(latest.cloudy_pct))
+    latest_amber = int(clamp_pct(latest.amber_pct))
     stage = classify_trichome_stage(latest_clear, latest_cloudy, latest_amber)
 
     amber_rate: float | None = None
@@ -246,8 +241,8 @@ def evaluate_trichome_trend(samples: Sequence[TrichomeSample]) -> TrichomeTrend:
         if span_days >= _MIN_TREND_SPAN_DAYS:
             amber_rate, est_days = _estimate_days_to_target(
                 stage=stage,
-                first_cloudy=_clamp_pct(first.cloudy_pct),
-                first_amber=_clamp_pct(first.amber_pct),
+                first_cloudy=int(clamp_pct(first.cloudy_pct)),
+                first_amber=int(clamp_pct(first.amber_pct)),
                 latest_cloudy=latest_cloudy,
                 latest_amber=latest_amber,
                 span_days=span_days,

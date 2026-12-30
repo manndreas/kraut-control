@@ -13,15 +13,28 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.kraut_control.coercion import (
+    accumulate_non_negative,
     clamp_finite_float,
+    clamp_float,
+    clamp_pct,
+    clean_entity_id_list,
     days_since,
+    dedupe_entity_ids,
     dt_to_iso,
     ensure_utc,
+    finite_or,
     is_finite_number,
+    is_non_text_sequence,
     is_strict_int,
     iso_to_dt,
+    iter_entity_ids,
+    non_negative_finite,
     opt_float,
     opt_str,
+    round_clean,
+    round_finite,
+    safe_bool,
+    safe_ensure_utc,
     safe_enum,
     safe_float,
     safe_int,
@@ -35,6 +48,20 @@ class _NullOffsetTZ(tzinfo):
 
     def utcoffset(self, dt: datetime | None) -> timedelta | None:
         return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
+
+
+class _InvalidOffsetTZ(tzinfo):
+    """Custom ``tzinfo`` whose ``utcoffset()`` raises ``ValueError``."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        msg = "invalid timezone offset"
+        raise ValueError(msg)
 
     def dst(self, dt: datetime | None) -> timedelta | None:
         return None
@@ -293,6 +320,150 @@ def test_utc_iso_and_days_since_helpers() -> None:
     after_dst_24h = datetime(2026, 3, 29, 13, 0, tzinfo=berlin)
     assert days_since(before_dst, after_dst_23h) == 1
     assert days_since(before_dst, after_dst_24h) == 2
+
+
+def test_coercion_numeric_clamping_rounding_and_bool_helpers() -> None:
+    """Cover finite_or, non_negative_finite, accumulate_non_negative, clamp, round, and safe_bool."""
+    # finite_or
+    assert finite_or(3, 9.0) == 3.0
+    assert finite_or(-2.5, 9.0) == -2.5
+    _assert_positive_zero(finite_or(-0.0, 9.0))
+    _assert_positive_zero(finite_or(math.nan, -0.0))
+    for bad in (math.nan, math.inf, -math.inf, True, False, "3.0", None, 10**400):
+        assert finite_or(bad, 4.5) == 4.5
+
+    # non_negative_finite
+    assert non_negative_finite(5) == 5.0
+    _assert_positive_zero(non_negative_finite(0.0, 7.0))
+    _assert_positive_zero(non_negative_finite(-0.0, 7.0))
+    for bad_nn in (-0.1, -5, math.nan, math.inf, -math.inf, True, False, "1.0", None, 10**400):
+        assert non_negative_finite(bad_nn) == 0.0
+        assert non_negative_finite(bad_nn, 2.5) == 2.5
+    _assert_positive_zero(non_negative_finite(-1.0, -0.0))
+
+    # accumulate_non_negative
+    assert accumulate_non_negative(1.25, 0.12345) == 1.3735
+    assert accumulate_non_negative(1.25, 0.123456, ndigits=5) == 1.37346
+    assert accumulate_non_negative(-5.0, 2.0) == 2.0
+    assert accumulate_non_negative(math.nan, 2.0) == 2.0
+    assert accumulate_non_negative(3.5, 0.0) == 3.5
+    assert accumulate_non_negative(3.5, -1.0) == 3.5
+    assert accumulate_non_negative(3.5, math.nan) == 3.5
+    assert accumulate_non_negative(3.5, math.inf) == 3.5
+    assert accumulate_non_negative(3.5, True) == 3.5
+    _assert_positive_zero(accumulate_non_negative(-0.0, 0.0))
+    assert accumulate_non_negative(1e308, 1e308) == 1e308
+
+    # clamp_float and clamp_pct
+    assert clamp_float(-5.0, 0.0, 10.0) == 0.0
+    assert clamp_float(5.0, 0.0, 10.0) == 5.0
+    assert clamp_float(15.0, 0.0, 10.0) == 10.0
+    _assert_positive_zero(clamp_float(-0.0, -5.0, 5.0))
+    _assert_positive_zero(clamp_float(-5.0, -0.0, 5.0))
+    _assert_positive_zero(clamp_float(5.0, -5.0, -0.0))
+
+    assert clamp_pct(-10.0) == 0.0
+    assert clamp_pct(42.5) == 42.5
+    assert clamp_pct(150.0) == 100.0
+    assert clamp_pct(15.0, low=20.0, high=80.0) == 20.0
+    assert clamp_pct(95.0, low=20.0, high=80.0) == 80.0
+    assert clamp_pct(math.nan, default=55.0) == 55.0
+    assert clamp_pct(math.inf, default=120.0, low=10.0, high=90.0) == 90.0
+    assert clamp_pct(True, default=30.0) == 30.0
+    assert clamp_pct("50", default=25.0) == 25.0
+    _assert_positive_zero(clamp_pct(-0.0))
+
+    # round_clean and round_finite
+    assert round_clean(3.14159) == 3.14
+    assert round_clean(3.14159, 3) == 3.142
+    assert isinstance(round_clean(3, 0), float)
+    _assert_positive_zero(round_clean(-0.001, 2))
+    _assert_positive_zero(round_clean(-0.0, 2))
+
+    assert round_finite(3.14159) == 3.14
+    assert round_finite(3.14159, 3) == 3.142
+    _assert_positive_zero(round_finite(-0.001, 2))
+    for bad_rf in (None, True, False, "1.2", math.nan, math.inf, 10**400):
+        assert round_finite(bad_rf) is None
+
+    # safe_bool
+    assert safe_bool(True) is True
+    assert safe_bool(False) is False
+    assert safe_bool(False, True) is False
+    non_bools: tuple[object, ...] = (None, 0, 1, "true", "false", "", [], {})
+    for non_bool in non_bools:
+        assert safe_bool(non_bool) is False
+        assert safe_bool(non_bool, True) is True
+
+
+def test_safe_ensure_utc_non_text_sequence_and_entity_id_helpers() -> None:
+    """Cover safe_ensure_utc overflow/value errors, is_non_text_sequence, and entity-ID helpers."""
+    utc_dt = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    naive_dt = datetime(2026, 6, 1, 12, 0)
+    offset_dt = datetime(2026, 6, 1, 14, 0, tzinfo=timezone(timedelta(hours=2)))
+    overflow_max = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone(timedelta(hours=-5)))
+    bad_tz_dt = datetime(2026, 6, 1, 12, 0, tzinfo=_InvalidOffsetTZ())
+
+    assert safe_ensure_utc(None) is None
+    assert safe_ensure_utc(utc_dt) is utc_dt
+    assert safe_ensure_utc(naive_dt) == utc_dt
+    assert safe_ensure_utc(offset_dt) == utc_dt
+    assert safe_ensure_utc(overflow_max) is None
+    assert safe_ensure_utc(bad_tz_dt) is None
+    untyped_non_dt: Any = "2026-06-01T12:00:00Z"
+    assert safe_ensure_utc(untyped_non_dt) is None
+
+    # is_non_text_sequence
+    for seq in ([], [1, 2], (), ("a",), range(3)):
+        assert is_non_text_sequence(seq) is True
+    for non_seq in (
+        "abc",
+        b"abc",
+        bytearray(b"abc"),
+        memoryview(b"abc"),
+        {},
+        {"a": 1},
+        {1},
+        5,
+        None,
+    ):
+        assert is_non_text_sequence(non_seq) is False
+
+    # dedupe_entity_ids
+    assert dedupe_entity_ids() == ()
+    assert dedupe_entity_ids(
+        ("  sensor.A ", "", "   "),
+        ("sensor.a", "sensor.B", "SENSOR.b"),
+        ["sensor.C"],
+    ) == ("sensor.A", "sensor.B", "sensor.C")
+
+    # clean_entity_id_list and iter_entity_ids
+    assert clean_entity_id_list("  sensor.temp  ") == ["sensor.temp"]
+    assert clean_entity_id_list("   ") == []
+    assert iter_entity_ids("  sensor.temp  ") == ("sensor.temp",)
+    assert iter_entity_ids("   ") == ()
+    for non_ids in (
+        None,
+        123,
+        True,
+        b"sensor.a",
+        bytearray(b"a"),
+        memoryview(b"a"),
+        {"sensor.a": 1},
+    ):
+        assert clean_entity_id_list(non_ids) == []
+        assert iter_entity_ids(non_ids) == ()
+
+    raw_mixed: list[object] = [" sensor.A ", "", "  ", 42, None, "sensor.a", "sensor.B", "SENSOR.B"]
+    assert clean_entity_id_list(raw_mixed) == ["sensor.A", "sensor.B"]
+    assert iter_entity_ids(raw_mixed) == ("sensor.A", "sensor.B")
+    assert clean_entity_id_list(raw_mixed, case_insensitive=False) == [
+        "sensor.A",
+        "sensor.a",
+        "sensor.B",
+        "SENSOR.B",
+    ]
+    assert clean_entity_id_list(["sensor.A", "sensor.A"], case_insensitive=False) == ["sensor.A"]
 
 
 def test_coercion_module_stays_pure() -> None:

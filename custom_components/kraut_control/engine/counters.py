@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 
+from ..coercion import accumulate_non_negative, non_negative_finite
 from ..const import (
     DEFAULT_DRYING_EQUILIBRIUM_MAX_RH_PCT,
     DEFAULT_DRYING_EQUILIBRIUM_MIN_RH_PCT,
@@ -79,22 +80,6 @@ class CounterUpdateInput:
     unmet_flags: UnmetDemandFlags = field(default_factory=UnmetDemandFlags)
 
 
-def _non_negative_finite(value: float) -> float:
-    """Return ``value`` if finite and strictly positive, else ``0.0`` (normalizing ``-0.0``)."""
-    return value if (math.isfinite(value) and value > 0.0) else 0.0
-
-
-def _accumulate_non_negative(prev: float, delta: float, ndigits: int) -> float:
-    """Add a finite positive ``delta`` to sanitized ``prev``, guarding float overflow."""
-    base = _non_negative_finite(prev)
-    if not math.isfinite(delta) or delta <= 0.0:
-        return round(base, ndigits) + 0.0
-    total = base + delta
-    if not math.isfinite(total):
-        return round(base, ndigits) + 0.0
-    return round(total, ndigits) + 0.0
-
-
 def _integrate_tick_dli(
     ctx: TickContext,
     inp: CounterUpdateInput,
@@ -124,7 +109,7 @@ def _integrate_tick_dli(
     )
     if inp.is_lights_on:
         dli_dt_seconds = (
-            min(dt_seconds, _non_negative_finite(ctx.elapsed_since_lights_on_s))
+            min(dt_seconds, non_negative_finite(ctx.elapsed_since_lights_on_s))
             if ctx.crossed_lights_on
             else dt_seconds
         )
@@ -242,7 +227,7 @@ def _merge_role_energy(
         return prev_pairs
     merged = {k: float(v) for k, v in prev_pairs if k and math.isfinite(v) and v > 0.0}
     for role, dkwh in delta_by_role.items():
-        merged[role] = _accumulate_non_negative(merged.get(role, 0.0), dkwh, 5)
+        merged[role] = accumulate_non_negative(merged.get(role, 0.0), dkwh, ndigits=5)
     return tuple(sorted((k, v) for k, v in merged.items() if k and v > 0.0))
 
 
@@ -258,7 +243,7 @@ def _update_light_dim_curve(
         return prev_energy.light_dim_curve, None, 0.0
     prev_stable = min(
         DEFAULT_LIGHT_DIM_CURVE_STABLE_SECONDS,
-        _non_negative_finite(prev_energy.light_dim_stable_seconds),
+        non_negative_finite(prev_energy.light_dim_stable_seconds),
     )
     # Hold in-progress dim stability across zero/non-positive event wakeups instead of resetting.
     if dt_seconds <= 0.0:
@@ -322,15 +307,15 @@ def _update_energy_counters(
     delta_kwh, role_delta_kwh, any_power_reading = _compute_delta_kwh_by_role(
         ctx.snapshot.actuators, dt_hours
     )
-    energy_kwh = _accumulate_non_negative(prev_energy.energy_kwh_current_run, delta_kwh, 5)
-    lifetime_kwh = _accumulate_non_negative(prev_energy.lifetime_energy_kwh, delta_kwh, 5)
-    phase_energy_kwh = _accumulate_non_negative(prev_energy.phase_energy_kwh, delta_kwh, 5)
+    energy_kwh = accumulate_non_negative(prev_energy.energy_kwh_current_run, delta_kwh, ndigits=5)
+    lifetime_kwh = accumulate_non_negative(prev_energy.lifetime_energy_kwh, delta_kwh, ndigits=5)
+    phase_energy_kwh = accumulate_non_negative(prev_energy.phase_energy_kwh, delta_kwh, ndigits=5)
     # Only advance phase energy hours on ticks with valid power readings so unavailable sensor
     # gaps do not artificially depress the phase's kWh/day rate.
     phase_energy_hours = (
-        _accumulate_non_negative(prev_energy.phase_energy_hours, dt_hours, 4)
+        accumulate_non_negative(prev_energy.phase_energy_hours, dt_hours)
         if (any_power_reading and dt_hours > 0.0)
-        else _non_negative_finite(prev_energy.phase_energy_hours)
+        else non_negative_finite(prev_energy.phase_energy_hours)
     )
     role_energy_kwh = _merge_role_energy(prev_energy.role_energy_kwh, role_delta_kwh)
     light_dim_curve, light_dim_bucket, light_dim_stable_s = _update_light_dim_curve(
@@ -385,8 +370,8 @@ def _update_drying_equilibrium(
     """Track passive 60/60 equilibrium hours with linear decay on brief interventions."""
     if phase is not GrowthPhase.DRYING:
         return 0.0, 0.0
-    safe_eq = _non_negative_finite(prev_eq_hours)
-    safe_int = _non_negative_finite(prev_intervention_seconds)
+    safe_eq = non_negative_finite(prev_eq_hours)
+    safe_int = non_negative_finite(prev_intervention_seconds)
     state = drying_equilibrium_state(
         grow_metrics.relative_humidity_pct if grow_metrics is not None else None,
         ready=False,
@@ -417,8 +402,8 @@ def _update_drying_equilibrium(
         decay_rate=1.0,
     )
     if state == "holding":
-        safe_dt = _non_negative_finite(dt_seconds)
-        return _accumulate_non_negative(safe_eq, safe_dt / _SECONDS_PER_HOUR, 4), decayed_int_s
+        safe_dt = non_negative_finite(dt_seconds)
+        return accumulate_non_negative(safe_eq, safe_dt / _SECONDS_PER_HOUR), decayed_int_s
     return safe_eq, decayed_int_s
 
 
@@ -430,7 +415,7 @@ def _update_lamp_warmup_learning(
     snapshot = ctx.snapshot
     prev = snapshot.counters
     prev_rise = (
-        min(DEFAULT_LAMP_WARMUP_MAX_RISE_C, _non_negative_finite(prev.lamp_warmup_rise_c))
+        min(DEFAULT_LAMP_WARMUP_MAX_RISE_C, non_negative_finite(prev.lamp_warmup_rise_c))
         if (prev.lamp_warmup_rise_c is not None and math.isfinite(prev.lamp_warmup_rise_c))
         else None
     )
@@ -492,12 +477,12 @@ def evaluate_limited_actuators(
             cmds_by_role.setdefault(role_key, []).append((cmd, lim))
 
     summaries: list[LimitedActuatorSummary] = []
-    safe_dt = _non_negative_finite(dt_seconds)
+    safe_dt = non_negative_finite(dt_seconds)
     for role_key in sorted(managed_roles):
         role_cmds = cmds_by_role.get(role_key)
         prev_sec = min(
             DEFAULT_LIMIT_RELEVANCE_SECONDS,
-            _non_negative_finite(prev_map.get(role_key, 0.0)),
+            non_negative_finite(prev_map.get(role_key, 0.0)),
         )
         if not role_cmds:
             # Decay smoothly at 2x speed on brief unbinding ticks instead of dropping to 0 immediately.
@@ -583,22 +568,20 @@ def _update_stability_and_unmet(
         ema = prev_stability * (1.0 - alpha) + valid_instant * alpha
         stability = round(min(100.0, max(0.0, ema)), 2) + 0.0
 
-    run_stab_sum = _non_negative_finite(prev.run_stability_sum_hours)
-    run_stab_hours = _non_negative_finite(prev.run_stability_hours)
+    run_stab_sum = non_negative_finite(prev.run_stability_sum_hours)
+    run_stab_hours = non_negative_finite(prev.run_stability_hours)
     unmet = prev.unmet_demand
     # Exclude tending/standby ticks so open-door maintenance does not skew run averages or demand.
     if not inp.tending_active and dt_hours > 0.0 and valid_instant is not None:
-        run_stab_sum = _accumulate_non_negative(run_stab_sum, max(0.0, valid_instant) * dt_hours, 4)
-        run_stab_hours = _accumulate_non_negative(run_stab_hours, dt_hours, 4)
+        run_stab_sum = accumulate_non_negative(run_stab_sum, max(0.0, valid_instant) * dt_hours)
+        run_stab_hours = accumulate_non_negative(run_stab_hours, dt_hours)
         flags = inp.unmet_flags
 
         def _inc(cur: float, active: bool) -> float:
-            return (
-                _accumulate_non_negative(cur, dt_hours, 4) if active else _non_negative_finite(cur)
-            )
+            return accumulate_non_negative(cur, dt_hours) if active else non_negative_finite(cur)
 
         unmet = UnmetDemandCounters(
-            observed_hours=_accumulate_non_negative(unmet.observed_hours, dt_hours, 4),
+            observed_hours=accumulate_non_negative(unmet.observed_hours, dt_hours),
             unmet_dehumidify_hours=_inc(unmet.unmet_dehumidify_hours, flags.dehum),
             unmet_humidify_hours=_inc(unmet.unmet_humidify_hours, flags.hum),
             unmet_heating_hours=_inc(unmet.unmet_heating_hours, flags.heat),
@@ -613,7 +596,7 @@ def _update_stability_and_unmet(
                 unmet.user_capped_circulation_hours, flags.user_capped_circulation
             ),
             user_capped_light_hours=_inc(unmet.user_capped_light_hours, flags.user_capped_light),
-            user_capped_lung_ventilation_hours=_non_negative_finite(
+            user_capped_lung_ventilation_hours=non_negative_finite(
                 unmet.user_capped_lung_ventilation_hours
             ),
             stratification_hours=_inc(unmet.stratification_hours, flags.stratified),
@@ -629,7 +612,7 @@ def update_counters(
     """Advance DLI, AKF wear, energy, drying equilibrium, stability EMA, and unmet demand."""
     snapshot = ctx.snapshot
     prev = snapshot.counters
-    safe_dt_seconds = _non_negative_finite(ctx.dt_seconds)
+    safe_dt_seconds = non_negative_finite(ctx.dt_seconds)
     dt_hours = safe_dt_seconds / _SECONDS_PER_HOUR
 
     dli = _integrate_tick_dli(ctx, inp, dt_seconds=safe_dt_seconds)
@@ -643,13 +626,12 @@ def update_counters(
             )
             else 55.0
         )
-        akf_wear = _accumulate_non_negative(
+        akf_wear = accumulate_non_negative(
             prev.carbon_filter_wear_hours,
             dt_hours * carbon_filter_wear_multiplier(rh),
-            4,
         )
     else:
-        akf_wear = _non_negative_finite(prev.carbon_filter_wear_hours)
+        akf_wear = non_negative_finite(prev.carbon_filter_wear_hours)
 
     updated_energy = _update_energy_counters(
         ctx, inp, dt_seconds=safe_dt_seconds, dt_hours=dt_hours

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 from homeassistant.config_entries import ConfigSubentry
+from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -23,6 +24,7 @@ from .identifiers import (
 __all__ = [
     "KrautControlEntity",
     "KrautControlOptionEntity",
+    "always_supported",
     "growbox_device_info",
     "subentry_device_info",
 ]
@@ -31,6 +33,12 @@ _DEVICE_MANUFACTURER: Final = "KrautControl"
 _GROWBOX_DEVICE_MODEL: Final = "Physics-Aware Growbox Autopilot"
 _DEFAULT_SUBENTRY_MODEL: Final = "KrautControl Module"
 _LUNG_ROOM_DEVICE_MODEL: Final = "Coupled Lung Room"
+_UNSET_SIGNATURE: Final = object()
+
+
+def always_supported(_coordinator: KrautControlCoordinator) -> bool:
+    """Default entity-description capability predicate for always-present entities."""
+    return True
 
 
 def growbox_device_info(coordinator: KrautControlCoordinator) -> DeviceInfo:
@@ -112,6 +120,25 @@ class KrautControlEntity(CoordinatorEntity[KrautControlCoordinator]):
             if subentry is not None
             else growbox_device_info(coordinator)
         )
+        self._last_write_signature: object = _UNSET_SIGNATURE
+
+    def _write_signature(self) -> object:
+        """Return a low-churn state write signature, or ``None`` to write on every update."""
+        return None
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """Record the latest write signature whenever Home Assistant writes entity state."""
+        super()._async_write_ha_state()
+        if (sig := self._write_signature()) is not None:
+            self._last_write_signature = sig
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Skip redundant state writes when a subclass write signature is unchanged."""
+        if (sig := self._write_signature()) is not None and sig == self._last_write_signature:
+            return
+        super()._handle_coordinator_update()
 
 
 class KrautControlOptionEntity(KrautControlEntity):

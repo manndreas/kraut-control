@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.kraut_control.coercion import strict_finite_float as _finite_float
 from custom_components.kraut_control.const import (
     CONF_BASE_PHASE,
     CONF_BURP_ALERT_RH_PCT,
@@ -40,12 +41,13 @@ from custom_components.kraut_control.engine import (
 )
 from custom_components.kraut_control.frontend import build_curing_overview_response
 from custom_components.kraut_control.frontend.schemas import CuringOverviewPayload
-from custom_components.kraut_control.frontend.widgets.common import resolve_widget_context
+from custom_components.kraut_control.frontend.widgets.common import (
+    _format_utc_iso,
+    resolve_widget_context,
+)
 from custom_components.kraut_control.frontend.widgets.curing import (
     _classify_climate_check,
     _classify_jar_rh_status,
-    _finite_float,
-    _format_utc_iso,
     _normalize_band,
     _serialize_container,
 )

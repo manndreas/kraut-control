@@ -5,27 +5,29 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import entity_registry as er
 
 from ...bindings import collect_entry_power_sensors
-from ...coercion import is_strict_int, opt_str
-from ...const import (
-    CONF_SHOW_FIELD_GUIDE,
-    DEFAULT_NAME,
-    DEFAULT_SHOW_FIELD_GUIDE,
-)
+from ...coercion import opt_str
+from ...const import DEFAULT_NAME
 from ...engine.models import GrowthPhase, RunType, normalize_run_type
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
 from ...lung_room_siblings import lung_room_key
-from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ...models import KrautControlConfigEntry
 from ..field_guide import cockpit_guide_heading
 from .common import (
     _LOGBOOK_ROWS,
+    _active_coordinator,
+    _full_width_custom_card,
+    _grid_section,
+    _heading_card,
+    _is_enabled_in_registry,
     _lookup_entity_id,
     _pack_tile_pair,
     _resolve_field_guide_nav_path,
+    _show_field_guide,
     _tile_if_present,
 )
 
@@ -45,88 +47,9 @@ _ENERGY_TILE_PAIRS: Final[tuple[tuple[tuple[str, str], tuple[str, str]], ...]] =
 )
 
 
-def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
-    """Return the active coordinator for ``entry``, or ``None`` if unloaded or unloading."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    runtime_data: object = getattr(entry, "runtime_data", None)
-    # HA leaves entry.state as LOADED during async_unload_entry teardown.
-    if (
-        not isinstance(runtime_data, KrautControlRuntimeData)
-        or runtime_data.coordinator.is_unloading is True
-    ):
-        return None
-    return runtime_data.coordinator
-
-
 def _has_valid_subentries(subentries: Sequence[ConfigSubentry]) -> bool:
     """Return True when at least one subentry carries a non-empty identifier."""
     return any(opt_str(sub.subentry_id) is not None for sub in subentries)
-
-
-def _show_field_guide(entry: KrautControlConfigEntry) -> bool:
-    """Return True when the Field Guide option is enabled for ``entry``."""
-    raw = entry.options.get(CONF_SHOW_FIELD_GUIDE)
-    return raw if isinstance(raw, bool) else DEFAULT_SHOW_FIELD_GUIDE
-
-
-def _is_enabled_in_registry(entity_reg: er.EntityRegistry, entity_id: str) -> bool:
-    """Return False only when ``entity_id`` exists in ``entity_reg`` and is disabled."""
-    reg_entry = entity_reg.async_get(entity_id)
-    return reg_entry is None or reg_entry.disabled_by is None
-
-
-def _heading_card(
-    heading: str,
-    icon: str,
-    *,
-    tap_action: dict[str, object] | None = None,
-    badges: list[dict[str, object]] | None = None,
-) -> dict[str, object]:
-    """Build a fresh Lovelace title heading card without shared nested dicts."""
-    card: dict[str, object] = {
-        "type": "heading",
-        "heading": heading,
-        "heading_style": "title",
-        "icon": icon,
-    }
-    if tap_action is not None:
-        card["tap_action"] = tap_action
-    if badges:
-        card["badges"] = badges
-    return card
-
-
-def _full_width_custom_card(
-    card_type: str,
-    *,
-    growbox: str,
-    language: str,
-) -> dict[str, object]:
-    """Build a fresh full-width, headerless custom KrautControl Lovelace card config."""
-    # Allocate a fresh grid_options dict per card so YAML export never emits anchors/aliases.
-    return {
-        "type": card_type,
-        "growbox": growbox,
-        "language": normalize_language(language),
-        "show_header": False,
-        "grid_options": {"columns": "full", "rows": "auto"},
-    }
-
-
-def _grid_section(
-    cards: Sequence[dict[str, object]],
-    *,
-    column_span: int | None = None,
-) -> dict[str, Any]:
-    """Build a Lovelace ``grid`` section with optional positive integer ``column_span``."""
-    section: dict[str, Any] = {
-        "type": "grid",
-        "cards": list(cards),
-    }
-    if is_strict_int(column_span) and column_span > 0:
-        section["column_span"] = column_span
-    return section
 
 
 def _append_logbook_entity(

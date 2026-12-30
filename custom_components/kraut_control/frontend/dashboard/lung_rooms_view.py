@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.helpers import entity_registry as er
 
 from ...coercion import opt_str
@@ -18,15 +18,18 @@ from ...const import (
 from ...i18n import normalize_language
 from ...identifiers import entry_display_name
 from ...lung_room_siblings import lung_room_key, normalize_lung_room_name
-from ...models import KrautControlConfigEntry, KrautControlRuntimeData
+from ...models import KrautControlConfigEntry
 from ..const import LUNG_ROOMS_VIEW_PATH
 from .common import (
     _LUNG_ROOM_LOGBOOK_ROWS,
+    _active_coordinator,
     _external_entity_tile,
     _fallback_grid_section,
+    _grid_section,
+    _heading_card,
+    _is_enabled_in_registry,
     _lookup_entity_entry,
     _lookup_entity_id,
-    _lookup_registry_entry,
     _pack_variable_tiles,
     _resolve_dashboard_nav_path,
     _resolve_entry_in_list,
@@ -63,20 +66,6 @@ class _LungRoomMember:
     room_key: str
 
 
-def _active_coordinator(entry: KrautControlConfigEntry) -> KrautControlCoordinator | None:
-    """Return the active coordinator for ``entry``, or ``None`` if inactive or unloading."""
-    if entry.state is not ConfigEntryState.LOADED or entry.disabled_by is not None:
-        return None
-    runtime_data: object = getattr(entry, "runtime_data", None)
-    # HA leaves entry.state as LOADED during async_unload_entry teardown.
-    if (
-        not isinstance(runtime_data, KrautControlRuntimeData)
-        or runtime_data.coordinator.is_unloading is True
-    ):
-        return None
-    return runtime_data.coordinator
-
-
 def _lung_room_title(subentry: ConfigSubentry) -> str:
     """Return stripped room title (``CONF_ROOM_NAME`` > ``title`` > ``subentry_id`` > default)."""
     return (
@@ -85,12 +74,6 @@ def _lung_room_title(subentry: ConfigSubentry) -> str:
         or opt_str(subentry.subentry_id)
         or DEFAULT_LUNG_ROOM_NAME
     )
-
-
-def _is_enabled_in_registry(entity_reg: er.EntityRegistry, entity_id: str) -> bool:
-    """Return False only when ``entity_id`` exists in ``entity_reg`` and is disabled."""
-    reg_entry = _lookup_registry_entry(entity_reg, entity_id)
-    return reg_entry is None or reg_entry.disabled_by is None
 
 
 def _append_unique_entity_id(
@@ -111,21 +94,6 @@ def _append_unique_entity_id(
         return
     seen.add(key)
     entities.append(entity_id)
-
-
-def _heading_card(heading: str, icon: str) -> dict[str, object]:
-    """Build a fresh Lovelace title heading card without shared nested dicts."""
-    return {
-        "type": "heading",
-        "heading": heading,
-        "heading_style": "title",
-        "icon": icon,
-    }
-
-
-def _grid_section(cards: Sequence[dict[str, object]]) -> dict[str, Any]:
-    """Build a fresh Lovelace ``grid`` section from ``cards``."""
-    return {"type": "grid", "cards": list(cards)}
 
 
 def _sanitize_context_links(

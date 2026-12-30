@@ -54,10 +54,15 @@ from custom_components.kraut_control.engine.harvest import (
 )
 from custom_components.kraut_control.frontend import build_run_overview_response
 from custom_components.kraut_control.frontend.schemas import RunOverviewPayload
+from custom_components.kraut_control.frontend.widgets.common import (
+    _format_utc_iso,
+    _round_finite_opt,
+)
+from custom_components.kraut_control.frontend.widgets.common import (
+    _non_negative_finite_or as _non_negative_finite,
+)
 from custom_components.kraut_control.frontend.widgets.run_overview import (
     _build_role_energy_breakdown,
-    _format_utc_iso,
-    _non_negative_finite,
     _non_negative_int,
     _optional_non_negative_int,
     _optional_positive_int,
@@ -65,7 +70,6 @@ from custom_components.kraut_control.frontend.widgets.run_overview import (
     _plausible_rh,
     _positive_finite,
     _resolve_live_power,
-    _round_finite_opt,
     _round_non_negative_opt,
     _round_rh_opt,
     _serialize_latest_trichomes,

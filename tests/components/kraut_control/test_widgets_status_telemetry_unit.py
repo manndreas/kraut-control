@@ -44,7 +44,13 @@ from custom_components.kraut_control.frontend.schemas import (
     StatusTelemetryPayload,
 )
 from custom_components.kraut_control.frontend.widgets import status_telemetry as st
-from custom_components.kraut_control.frontend.widgets.common import WidgetContext, WidgetNavPaths
+from custom_components.kraut_control.frontend.widgets.common import (
+    WidgetContext,
+    WidgetNavPaths,
+)
+from custom_components.kraut_control.frontend.widgets.common import (
+    _round_finite_opt as _round_finite,
+)
 
 from ._helpers import assert_matches_typeddict
 
@@ -334,7 +340,7 @@ def test_round_finite_handles_invalid_negative_zero_and_overflow(
     expected: float | None,
 ) -> None:
     """``_round_finite`` rejects non-finite/bool/overflow values and normalizes ``-0.0``."""
-    result = st._round_finite(raw, ndigits)
+    result = _round_finite(raw, ndigits)
     assert result == expected
     if result == 0.0:
         assert math.copysign(1.0, result) == 1.0

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from enum import Enum
-from typing import TypeIs
+from typing import TypeGuard, TypeIs
 
 
 def is_strict_int(value: object) -> TypeIs[int]:
@@ -49,6 +50,61 @@ def strict_finite_float(raw: object) -> float | None:
     return float(raw) + 0.0 if is_finite_number(raw) else None
 
 
+def finite_or(value: object, default: float) -> float:
+    """Return finite numeric ``value`` as canonical float, or ``default``."""
+    return float(value) + 0.0 if is_finite_number(value) else float(default) + 0.0
+
+
+def non_negative_finite(value: object, default: float = 0.0) -> float:
+    """Return finite numeric ``value >= 0`` as canonical float, or ``default``."""
+    if is_finite_number(value) and (num := float(value)) >= 0.0:
+        return num + 0.0
+    return float(default) + 0.0
+
+
+def accumulate_non_negative(current: float, delta: float, *, ndigits: int = 4) -> float:
+    """Add a finite positive ``delta`` to sanitized ``current``, guarding float overflow."""
+    base = non_negative_finite(current)
+    if not is_finite_number(delta) or float(delta) <= 0.0:
+        return round(base, ndigits) + 0.0
+    total = base + float(delta)
+    if not math.isfinite(total):
+        return round(base, ndigits) + 0.0
+    return round(total, ndigits) + 0.0
+
+
+def clamp_float(value: float, low: float, high: float) -> float:
+    """Clamp ``value`` into ``[low, high]``, canonicalizing ``-0.0`` to ``+0.0``."""
+    return min(float(high), max(float(low), float(value))) + 0.0
+
+
+def clamp_pct(
+    value: object,
+    *,
+    default: float = 0.0,
+    low: float = 0.0,
+    high: float = 100.0,
+) -> float:
+    """Clamp finite percentage to ``[low, high]``, defaulting non-finite inputs to ``default``."""
+    return clamp_float(finite_or(value, default), low, high)
+
+
+def round_clean(value: float, ndigits: int = 2) -> float:
+    """Round ``value`` to ``ndigits`` places and canonicalize ``-0.0`` to ``+0.0``."""
+    return round(float(value), ndigits) + 0.0
+
+
+def round_finite(value: object, ndigits: int = 2) -> float | None:
+    """Round finite numeric ``value`` to ``ndigits`` places, or ``None`` if non-finite."""
+    num = strict_finite_float(value)
+    return round(num, ndigits) + 0.0 if num is not None else None
+
+
+def safe_bool(value: object, default: bool = False) -> bool:
+    """Return ``value`` when it is strictly a ``bool``, else ``default``."""
+    return value if isinstance(value, bool) else default
+
+
 def clamp_finite_float(
     value: float,
     *,
@@ -72,6 +128,62 @@ def ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def safe_ensure_utc(value: datetime | None) -> datetime | None:
+    """Normalize an optional ``datetime`` to UTC, returning ``None`` on ``None`` or overflow."""
+    if not isinstance(value, datetime):
+        return None
+    try:
+        return ensure_utc(value)
+    except OverflowError, ValueError:
+        return None
+
+
+def is_non_text_sequence(value: object) -> TypeGuard[Sequence[object]]:
+    """Return True for ``Sequence`` containers excluding ``str``, ``bytes``, and ``bytearray``."""
+    return isinstance(value, Sequence) and not isinstance(
+        value, (str, bytes, bytearray, memoryview)
+    )
+
+
+def dedupe_entity_ids(*groups: Iterable[str]) -> tuple[str, ...]:
+    """Merge non-empty entity IDs across ``groups``, preserving first-seen order (case-insensitive)."""
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for group in groups:
+        for raw in group:
+            if (cleaned := opt_str(raw)) is None:
+                continue
+            key = cleaned.lower()
+            if key not in seen_lower:
+                seen_lower.add(key)
+                out.append(cleaned)
+    return tuple(out)
+
+
+def clean_entity_id_list(raw: object, *, case_insensitive: bool = True) -> list[str]:
+    """Return ordered unique non-empty entity IDs from a bare string or iterable."""
+    if isinstance(raw, str):
+        cleaned = opt_str(raw)
+        return [cleaned] if cleaned is not None else []
+    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, memoryview, Mapping)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if (cleaned := opt_str(item)) is None:
+            continue
+        key = cleaned.lower() if case_insensitive else cleaned
+        if key not in seen:
+            seen.add(key)
+            out.append(cleaned)
+    return out
+
+
+def iter_entity_ids(raw: object) -> tuple[str, ...]:
+    """Return ordered case-insensitively deduplicated non-empty entity IDs as a tuple."""
+    return tuple(clean_entity_id_list(raw))
 
 
 def dt_to_iso(value: datetime | None) -> str | None:

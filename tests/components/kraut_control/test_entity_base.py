@@ -29,6 +29,7 @@ from custom_components.kraut_control.coordinator import KrautControlCoordinator
 from custom_components.kraut_control.entity import (
     KrautControlEntity,
     KrautControlOptionEntity,
+    always_supported,
     growbox_device_info,
     subentry_device_info,
 )
@@ -77,10 +78,11 @@ def _make_subentry(
 
 
 def test_module_exports_sorted_all() -> None:
-    """Expose only the four public entity/device symbols in sorted ``__all__``."""
+    """Expose only the public entity/device symbols in sorted ``__all__``."""
     expected = [
         "KrautControlEntity",
         "KrautControlOptionEntity",
+        "always_supported",
         "growbox_device_info",
         "subentry_device_info",
     ]
@@ -513,3 +515,68 @@ def test_switch_explicit_none_option_preserves_true_default(hass: HomeAssistant)
 
     sw = KrautControlConfigSwitch(coord, desc)
     assert sw.is_on is True
+
+
+def test_always_supported_and_entity_write_signature_gating(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify always_supported helper and optional write-signature gating on KrautControlEntity."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        entry_id="entry_sig_1",
+        title="Sig Tent",
+        data={CONF_NAME: "Sig Tent"},
+    )
+    entry.add_to_hass(hass)
+    coord = _as_coordinator(_FakeCoordinator(hass, entry))
+    assert always_supported(coord) is True
+
+    writes: list[str] = []
+
+    def _fake_write(self: KrautControlEntity) -> None:
+        writes.append(self.unique_id or "")
+
+    monkeypatch.setattr(
+        "homeassistant.helpers.entity.Entity._async_write_ha_state",
+        _fake_write,
+    )
+
+    # Default KrautControlEntity has _write_signature() -> None and writes on every update.
+    plain = KrautControlEntity(coord, "plain_key")
+    plain.hass = hass
+    plain.entity_id = "sensor.plain_key"
+    plain._no_platform_reported = True
+    plain._handle_coordinator_update()
+    plain._handle_coordinator_update()
+    assert len(writes) == 2
+
+    # Subclass overriding _write_signature skips redundant writes while signature is unchanged.
+    class _GatedEntity(KrautControlEntity):
+        sig: object = ("v1", 1)
+
+        def _write_signature(self) -> object:
+            return self.sig
+
+    writes.clear()
+    gated = _GatedEntity(coord, "gated_key")
+    gated.hass = hass
+    gated.entity_id = "sensor.gated_key"
+    gated._no_platform_reported = True
+    gated._handle_coordinator_update()
+    assert len(writes) == 1
+    gated._handle_coordinator_update()
+    assert len(writes) == 1
+
+    # Changing signature triggers a write and updates the stored signature.
+    gated.sig = ("v2", 2)
+    gated._handle_coordinator_update()
+    assert len(writes) == 2
+    gated._handle_coordinator_update()
+    assert len(writes) == 2
+
+    # Returning None dynamically disables gating and writes normally.
+    gated.sig = None
+    gated._handle_coordinator_update()
+    gated._handle_coordinator_update()
+    assert len(writes) == 4

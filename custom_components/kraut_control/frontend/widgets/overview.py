@@ -18,7 +18,6 @@ from ...const import CONF_CONTAINER_HUMIDITY_SENSOR
 from ...coordinator.formatting import (
     format_action_hint,
     format_advisor_recommendation,
-    format_heat_wave_summary,
 )
 from ...coordinator.read_models import (
     collect_curing_container_states,
@@ -31,7 +30,6 @@ from ...engine import (
     ControllerStatus,
     EffectivePhaseTargets,
     GrowthPhase,
-    OperatingMode,
     RunType,
     is_manual_inspection_light_active,
     normalize_run_type,
@@ -42,7 +40,6 @@ from ...identifiers import friendly_entity_name, strip_actuator_role_prefix
 from ...runs.snapshots import group_media_by_camera
 from ..schemas import (
     GrowboxOverviewPayload,
-    HeatWaveAdvisoryPayload,
     NumberBand,
     OverviewActionHintItem,
     OverviewCuringPayload,
@@ -56,25 +53,24 @@ from ..schemas import (
     RunStabilityLevel,
 )
 from .alerts import build_active_growbox_alerts, build_fire_shutdown_banner
-from .common import WidgetContext, resolve_widget_context
+from .common import (
+    WidgetContext,
+    _resolve_effective_targets,
+    resolve_widget_context,
+)
+from .common import _round_finite_opt as _round_finite
 from .journal import _snapshot_api_url
 from .light_cycle import _read_light_telemetry, _resolve_light_adapter
 
 if TYPE_CHECKING:
-    from ...coordinator import GrowboxCoordinatorData, KrautControlCoordinator
+    from ...coordinator import GrowboxCoordinatorData
     from ...engine import HeatWaveAdvisory, PersistentCounters
     from ...engine.models import ActionHint, LimitedActuatorSummary
     from ...persistence import RunJournalEntry, StoredGrowboxState
 
-__all__ = ["build_growbox_overview_response", "build_heat_wave_advisory_payload"]
+__all__ = ["build_growbox_overview_response"]
 
 _SAFETY_THERMAL_SHUTOFF: Final = "critical_over_temperature"
-
-
-def _round_finite(value: object, decimals: int) -> float | None:
-    """Round a finite non-bool number to ``decimals`` without ``-0.0``, else ``None``."""
-    parsed = strict_finite_float(value)
-    return round(parsed, decimals) + 0.0 if parsed is not None else None
 
 
 def _finite_band(
@@ -121,21 +117,6 @@ def _classify_overview_metric(
     if safe_val > high:
         return "above"
     return "in_range"
-
-
-def _resolve_effective_targets(
-    coord: KrautControlCoordinator,
-    *,
-    active_phase: GrowthPhase,
-    operating_mode: OperatingMode,
-) -> EffectivePhaseTargets:
-    """Return active phase targets, rebuilding if stored phase or mode moved ahead of last tick."""
-    targets = coord.effective_targets()
-    if targets.phase is not active_phase or targets.is_manual_targets != (
-        operating_mode is OperatingMode.MANUAL
-    ):
-        return coord.build_effective_targets()
-    return targets
 
 
 def _is_inspection_timer_active(
@@ -249,34 +230,6 @@ def _serialize_limited_actuators(
     return result
 
 
-def build_heat_wave_advisory_payload(
-    advisory: HeatWaveAdvisory,
-    *,
-    lang: str,
-) -> HeatWaveAdvisoryPayload:
-    """Serialize a ``HeatWaveAdvisory`` into a typed WebSocket payload with localized summary."""
-    return {
-        "severity": advisory.severity,
-        "start_date": advisory.start_date.isoformat(),
-        "end_date": advisory.end_date.isoformat(),
-        "peak_date": advisory.peak_date.isoformat(),
-        "peak_temp_c": round(advisory.peak_temp_c, 1) + 0.0,
-        "threshold_c": round(advisory.threshold_c, 1) + 0.0,
-        "excess_c": round(advisory.excess_c, 1) + 0.0,
-        "hot_days_count": advisory.hot_days_count,
-        "days_until_start": advisory.days_until_start,
-        "cooling_limited": advisory.cooling_limited,
-        "recommendations": list(advisory.recommendations),
-        "suggested_lights_on_time": (
-            advisory.suggested_lights_on_time.strftime("%H:%M")
-            if advisory.suggested_lights_on_time is not None
-            else None
-        ),
-        "source_entity_id": advisory.source_entity_id,
-        "summary": format_heat_wave_summary(advisory, lang=lang),
-    }
-
-
 def _serialize_action_hints(
     hints: Sequence[ActionHint],
     *,
@@ -387,10 +340,6 @@ def _build_status_payload(
         heat_wave=advisory,
     ):
         status_payload["action_hints"] = action_hint_items
-    if advisory is not None:
-        status_payload["heat_wave_advisory"] = build_heat_wave_advisory_payload(
-            advisory, lang=resolved_lang
-        )
     return status_payload
 
 

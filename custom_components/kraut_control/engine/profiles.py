@@ -8,6 +8,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Final
 
+from ..coercion import clamp_float, finite_or
 from ..const import (
     DEFAULT_AUTOFLOWER_HOURS_ON,
     DEFAULT_CARBON_FILTER_INSTALLED,
@@ -242,16 +243,6 @@ def get_substrate_profile(substrate: SubstrateType) -> SubstrateProfile:
     return SUBSTRATE_PROFILES[substrate]
 
 
-def _finite_or(value: float, fallback: float) -> float:
-    """Return ``value`` when finite, otherwise ``fallback``."""
-    return value if math.isfinite(value) else fallback
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    """Clamp ``value`` into the inclusive ``[low, high]`` interval."""
-    return min(high, max(low, value))
-
-
 def ppfd_from_dli(dli_mol_m2_d: float, hours_on: float) -> float:
     """Compute target canopy PPFD (``µmol/m²/s``) required to reach ``dli_mol_m2_d``."""
     if (
@@ -284,13 +275,13 @@ def _apply_akf_rh_cap(
         GrowthPhase.PROPAGATION,
         GrowthPhase.SEEDLING,
     )
-    safe_raw_max = _clamp(
-        _finite_or(raw_max_rh, PHASE_PROFILES[phase].hard_max_rh_pct),
+    safe_raw_max = clamp_float(
+        finite_or(raw_max_rh, PHASE_PROFILES[phase].hard_max_rh_pct),
         MIN_VALID_RH_PCT,
         MAX_VALID_RH_PCT,
     )
-    safe_akf_max = _clamp(
-        _finite_or(akf_max_rh_pct, DEFAULT_CARBON_FILTER_MAX_RH_PCT),
+    safe_akf_max = clamp_float(
+        finite_or(akf_max_rh_pct, DEFAULT_CARBON_FILTER_MAX_RH_PCT),
         MIN_VALID_RH_PCT,
         MAX_VALID_RH_PCT,
     )
@@ -315,9 +306,9 @@ def _apply_akf_rh_cap(
             rh_high = min(rh_high, hard_max_rh)
             rh_low = min(rh_low, rh_high)
 
-    clamped_low = _clamp(round(rh_low, 2), MIN_VALID_RH_PCT, MAX_VALID_RH_PCT)
-    clamped_high = _clamp(round(rh_high, 2), clamped_low, MAX_VALID_RH_PCT)
-    effective_max_rh = _clamp(round(hard_max_rh, 2), MIN_VALID_RH_PCT, MAX_VALID_RH_PCT)
+    clamped_low = clamp_float(round(rh_low, 2), MIN_VALID_RH_PCT, MAX_VALID_RH_PCT)
+    clamped_high = clamp_float(round(rh_high, 2), clamped_low, MAX_VALID_RH_PCT)
+    effective_max_rh = clamp_float(round(hard_max_rh, 2), MIN_VALID_RH_PCT, MAX_VALID_RH_PCT)
     return RangeBand(low=clamped_low, high=clamped_high), effective_max_rh, akf_cap_active
 
 
@@ -346,27 +337,27 @@ def resolve_effective_targets(
         default_light_intensity_pct = 0.0
     else:
         if hours_on_override is not None and math.isfinite(hours_on_override):
-            hours_on = _clamp(hours_on_override, 0.0, 24.0)
+            hours_on = clamp_float(hours_on_override, 0.0, 24.0)
             leak_guard = (
                 profile.dark_period_light_leak_guard and genetics is GeneticsType.PHOTOPERIOD
             )
         elif genetics is GeneticsType.AUTOFLOWER:
-            hours_on = _clamp(
-                _finite_or(autoflower_hours_on, DEFAULT_AUTOFLOWER_HOURS_ON),
+            hours_on = clamp_float(
+                finite_or(autoflower_hours_on, DEFAULT_AUTOFLOWER_HOURS_ON),
                 1.0,
                 24.0,
             )
             leak_guard = False
         else:
-            hours_on = _clamp(
-                _finite_or(profile.photoperiod_hours_on, base_profile.photoperiod_hours_on),
+            hours_on = clamp_float(
+                finite_or(profile.photoperiod_hours_on, base_profile.photoperiod_hours_on),
                 0.0,
                 24.0,
             )
             leak_guard = profile.dark_period_light_leak_guard
         target_dli = profile.target_dli_mol_m2_d
-        default_light_intensity_pct = _clamp(
-            _finite_or(
+        default_light_intensity_pct = clamp_float(
+            finite_or(
                 profile.default_light_intensity_pct,
                 base_profile.default_light_intensity_pct,
             ),
@@ -387,19 +378,19 @@ def resolve_effective_targets(
     )
 
     day_temp = profile.day_temp_c.shifted(
-        _finite_or(day_temp_offset_c, 0.0),
+        finite_or(day_temp_offset_c, 0.0),
         floor=MIN_VALID_TEMP_C,
         ceiling=MAX_VALID_TEMP_C,
     )
     night_temp = profile.night_temp_c.shifted(
-        _finite_or(night_temp_offset_c, 0.0),
+        finite_or(night_temp_offset_c, 0.0),
         floor=MIN_VALID_TEMP_C,
         ceiling=MAX_VALID_TEMP_C,
     )
 
     target_vpd = (
         profile.target_leaf_vpd_kpa.shifted(
-            _finite_or(vpd_offset_kpa, 0.0),
+            finite_or(vpd_offset_kpa, 0.0),
             floor=_VPD_BAND_FLOOR_KPA,
             ceiling=_VPD_BAND_CEILING_KPA,
         )
@@ -435,7 +426,7 @@ def resolve_effective_targets(
     # Never weaken the phase's calibrated condensation margin via a custom profile.
     min_dew_point_spread_c = max(
         base_profile.min_dew_point_spread_c,
-        _finite_or(profile.min_dew_point_spread_c, base_profile.min_dew_point_spread_c),
+        finite_or(profile.min_dew_point_spread_c, base_profile.min_dew_point_spread_c),
     )
 
     return EffectivePhaseTargets(
@@ -478,12 +469,14 @@ def resolve_manual_targets(
     controls_vpd = target_mode.controls_vpd
 
     if controls_temp:
-        safe_temp = _finite_or(target_temp_c, DEFAULT_MANUAL_TARGET_TEMP_C)
+        safe_temp = finite_or(target_temp_c, DEFAULT_MANUAL_TARGET_TEMP_C)
         # Keep both day and night band lows >= 12.0 °C to match ClimateEntity min_temp,
         # preventing night_temp from rising above day_temp when target_temp_c < 12.5 °C.
-        clamped_temp = _clamp(round(safe_temp, 1), _MANUAL_TEMP_BAND_MIN_MID_C, _MANUAL_TEMP_MAX_C)
-        safe_drop = _finite_or(night_temp_drop_c, DEFAULT_MANUAL_NIGHT_TEMP_DROP_C)
-        clamped_drop = _clamp(
+        clamped_temp = clamp_float(
+            round(safe_temp, 1), _MANUAL_TEMP_BAND_MIN_MID_C, _MANUAL_TEMP_MAX_C
+        )
+        safe_drop = finite_or(night_temp_drop_c, DEFAULT_MANUAL_NIGHT_TEMP_DROP_C)
+        clamped_drop = clamp_float(
             round(safe_drop, 1), _MANUAL_NIGHT_DROP_MIN_C, _MANUAL_NIGHT_DROP_MAX_C
         )
         day_temp = RangeBand(
@@ -499,13 +492,13 @@ def resolve_manual_targets(
         day_temp = base_targets.day_temp_c
         night_temp = base_targets.night_temp_c
 
-    base_max_rh = _finite_or(
+    base_max_rh = finite_or(
         base_targets.effective_max_rh_pct,
         PHASE_PROFILES[base_targets.phase].hard_max_rh_pct,
     )
     if controls_rh:
-        safe_rh = _finite_or(target_rh_pct, DEFAULT_MANUAL_TARGET_RH_PCT)
-        clamped_rh = _clamp(round(safe_rh, 1), _MANUAL_RH_MIN_PCT, _MANUAL_RH_MAX_PCT)
+        safe_rh = finite_or(target_rh_pct, DEFAULT_MANUAL_TARGET_RH_PCT)
+        clamped_rh = clamp_float(round(safe_rh, 1), _MANUAL_RH_MIN_PCT, _MANUAL_RH_MAX_PCT)
         rh_low = clamped_rh - DEFAULT_MANUAL_RH_HALF_BAND_PCT
         rh_high = clamped_rh + DEFAULT_MANUAL_RH_HALF_BAND_PCT
         # Preserve tighter phase mold ceilings when the manual RH target fits below them,
@@ -536,8 +529,8 @@ def resolve_manual_targets(
     )
 
     if controls_vpd:
-        safe_vpd = _finite_or(target_vpd_kpa, DEFAULT_MANUAL_TARGET_VPD_KPA)
-        clamped_vpd = _clamp(round(safe_vpd, 2), _MANUAL_VPD_MIN_KPA, _MANUAL_VPD_MAX_KPA)
+        safe_vpd = finite_or(target_vpd_kpa, DEFAULT_MANUAL_TARGET_VPD_KPA)
+        clamped_vpd = clamp_float(round(safe_vpd, 2), _MANUAL_VPD_MIN_KPA, _MANUAL_VPD_MAX_KPA)
         target_vpd: RangeBand | None = RangeBand(
             low=max(_VPD_BAND_FLOOR_KPA, round(clamped_vpd - DEFAULT_MANUAL_VPD_HALF_BAND_KPA, 2)),
             high=min(
