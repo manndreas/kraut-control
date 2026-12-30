@@ -215,14 +215,15 @@ def format_heat_wave_summary(
             or f"{advisory.hot_days_count} hot days up to {peak_str} °C {timing}"
         )
 
-    parts = [headline]
+    lead_parts = [headline]
     if advisory.cooling_limited:
-        parts.append(
+        lead_parts.append(
             t_or(resolved_lang, "heat_wave.cooling_limited_note", "cooling capacity limited")
         )
+    lead = _DETAIL_SEPARATOR.join(lead_parts)
     if recs_clause := format_heat_wave_recommendations(advisory, lang=resolved_lang):
-        parts.append(recs_clause)
-    return _DETAIL_SEPARATOR.join(parts)
+        return f"{lead}\n{recs_clause}"
+    return lead
 
 
 def format_action_hint(

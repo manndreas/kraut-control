@@ -26,6 +26,10 @@ export interface LazyFeatureConstructor extends CustomElementConstructor {
   getConfigForm(): Record<string, unknown>;
 }
 
+// Backoff after a failed chunk import so frequent `hass` ticks do not spam requests;
+// explicit actions (`setConfig`, reconnect) reset the cooldown and retry immediately.
+const _LAZY_RETRY_COOLDOWN_MS = 15_000;
+
 export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstructor {
   let pendingLoad: Promise<string> | null = null;
   const implTag = `${spec.tagName}-impl`;
@@ -36,6 +40,7 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
       return Promise.resolve(implTag);
     }
     if (!pendingLoad) {
+      let settled = false;
       const loadPromise = (async () => {
         try {
           const LoadedCtor = await spec.load();
@@ -50,10 +55,13 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
           }
           return implTag;
         } finally {
+          settled = true;
           pendingLoad = null;
         }
       })();
-      pendingLoad = loadPromise;
+      if (!settled) {
+        pendingLoad = loadPromise;
+      }
       return loadPromise;
     }
     return pendingLoad;
@@ -68,6 +76,7 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
     private _stateObj: HassEntityState | null | undefined;
     private _loading = false;
     private _mountGen = 0;
+    private _retryAfterMs = 0;
 
     static getStubConfig(): Record<string, unknown> {
       return spec.stubConfig();
@@ -80,10 +89,11 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
     setConfig(config: Record<string, unknown>): void {
       this._config = config;
       this._hasConfig = true;
+      this._retryAfterMs = 0;
       if (this._inner) {
         this._inner.setConfig(config);
       } else {
-        this._mountInner();
+        this._mountInner(true);
       }
     }
 
@@ -92,7 +102,7 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
       if (this._inner) {
         this._inner.hass = value;
       } else if (value) {
-        this._mountInner();
+        this._mountInner(false);
       }
     }
 
@@ -126,7 +136,8 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
       if (!this.style.display) {
         this.style.display = "block";
       }
-      this._mountInner();
+      this._retryAfterMs = 0;
+      this._mountInner(true);
     }
 
     disconnectedCallback(): void {
@@ -134,8 +145,9 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
       this._loading = false;
     }
 
-    private _mountInner(): void {
+    private _mountInner(force: boolean): void {
       if (this._inner || this._loading || !this.isConnected) return;
+      if (!force && Date.now() < this._retryAfterMs) return;
       void this._loadAndMount();
     }
 
@@ -159,9 +171,12 @@ export function createLazyFeatureClass(spec: LazyFeatureSpec): LazyFeatureConstr
           inner.hass = this._hass;
         }
         this._inner = inner;
+        this._retryAfterMs = 0;
         this.replaceChildren(inner);
       } catch {
-        // Leave shell empty if chunk fails to load; reconnect or setConfig retries cleanly.
+        // Leave shell empty if chunk fails to load; apply retry cooldown until reconnect or setConfig.
+        if (gen !== this._mountGen || !this.isConnected) return;
+        this._retryAfterMs = Date.now() + _LAZY_RETRY_COOLDOWN_MS;
       } finally {
         if (gen === this._mountGen) {
           this._loading = false;

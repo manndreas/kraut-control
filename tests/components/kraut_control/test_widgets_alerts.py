@@ -657,6 +657,125 @@ def test_sensor_degraded_alert_with_and_without_devices_path(
     assert "navigation_path" not in without_path[0]
 
 
+def test_sensor_degraded_alert_detail_includes_plausibility_and_fault_reasons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sensor-degraded alert detail surfaces affected sensor names and localized reasons."""
+    from typing import Any
+
+    from custom_components.kraut_control.coordinator.read_models import DeviceFaultAlertItem
+    from custom_components.kraut_control.engine.models import SensorPlausibilityFault, ZoneKind
+
+    # 1) Plausibility fault from coordinator data (EN & DE) + non-overlapping stale sensor item.
+    _patch_snapshot(
+        monkeypatch,
+        GrowboxAlertSnapshot(
+            sensor_degraded=True,
+            device_fault_items=(
+                DeviceFaultAlertItem(
+                    entity_id="sensor.tent_rh_2",
+                    name="Tent RH 2",
+                    reasons=("sensor_saturated_rh",),
+                ),
+                DeviceFaultAlertItem(
+                    entity_id="sensor.tent_temp_2",
+                    name="Tent Temp 2",
+                    reasons=("sensor_stale",),
+                ),
+                DeviceFaultAlertItem(
+                    entity_id="fan.tent_exhaust",
+                    name="Exhaust",
+                    reasons=("actuator_unavailable",),
+                ),
+            ),
+        ),
+    )
+    fake_data = SimpleNamespace(
+        sensor_plausibility_faults=(
+            SensorPlausibilityFault(
+                sensor_id=" ",
+                metric="rh",
+                kind="saturated_rh",
+                zone=ZoneKind.GROWBOX,
+            ),
+            SensorPlausibilityFault(
+                sensor_id="sensor.tent_rh_2",
+                metric="rh",
+                kind="saturated_rh",
+                zone=ZoneKind.GROWBOX,
+                raw_value=100.0,
+            ),
+            SensorPlausibilityFault(
+                sensor_id="sensor.tent_rh_2",
+                metric="rh",
+                kind="saturated_rh",
+                zone=ZoneKind.GROWBOX,
+                raw_value=100.0,
+            ),
+        )
+    )
+    hass_stub = SimpleNamespace(
+        states=SimpleNamespace(
+            get=lambda eid: (
+                SimpleNamespace(attributes={"friendly_name": "Tent RH 2"})
+                if eid == "sensor.tent_rh_2"
+                else None
+            )
+        )
+    )
+    ctx_en = _make_widget_ctx(
+        language="en",
+        entities={("sensor_degraded", None): "binary_sensor.tent_degraded"},
+    )
+    ctx_en = WidgetContext(
+        hass=cast(Any, hass_stub),
+        language="en",
+        entry=ctx_en.entry,
+        coordinator=ctx_en.coordinator,
+        growbox=ctx_en.growbox,
+        loaded_entries=ctx_en.loaded_entries,
+        entity_reg=ctx_en.entity_reg,
+        entity_map=ctx_en.entity_map,
+    )
+    res_en = build_active_growbox_alerts(
+        ctx_en,
+        data=cast(Any, fake_data),
+        tent_nav_path=None,
+        devices_path="/kraut-control/tent-devices",
+        journal_path=None,
+        lung_room_path=None,
+    )
+    _assert_all_match_schema(res_en, label="sensor_degraded_detail_en")
+    assert len(res_en) == 1
+    assert "Tent RH 2" in res_en[0]["detail"]
+    assert "saturated" in res_en[0]["detail"].lower()
+    assert "Tent Temp 2" in res_en[0]["detail"]
+    assert "stale" in res_en[0]["detail"].lower()
+
+    ctx_de = WidgetContext(
+        hass=cast(Any, hass_stub),
+        language="de",
+        entry=ctx_en.entry,
+        coordinator=ctx_en.coordinator,
+        growbox=ctx_en.growbox,
+        loaded_entries=ctx_en.loaded_entries,
+        entity_reg=ctx_en.entity_reg,
+        entity_map=ctx_en.entity_map,
+    )
+    res_de = build_active_growbox_alerts(
+        ctx_de,
+        data=cast(Any, fake_data),
+        tent_nav_path=None,
+        devices_path="/kraut-control/tent-devices",
+        journal_path=None,
+        lung_room_path=None,
+    )
+    _assert_all_match_schema(res_de, label="sensor_degraded_detail_de")
+    assert "Tent RH 2" in res_de[0]["detail"]
+    assert "gesättigt" in res_de[0]["detail"]
+    assert "Tent Temp 2" in res_de[0]["detail"]
+
+
 # ---------------------------------------------------------------------------
 # Curing burp alerts (single-jar, multi-jar, non-finite/negative/overflow)
 # ---------------------------------------------------------------------------

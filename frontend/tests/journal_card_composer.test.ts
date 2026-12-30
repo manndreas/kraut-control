@@ -975,7 +975,8 @@ describe("Journal edit-run panel, composer outcomes, and unified CRUD recovery",
     await settle(card);
     const archTs = getInput(root, '[data-composer-timestamp="true"]');
     expect(archTs.value.length).toBeGreaterThan(0);
-    expect(root.querySelector(".jr-field-hint")?.textContent).toContain("archived run");
+    expect(root.querySelector("#jr-content-md-hint")?.textContent).toContain("Markdown supported");
+    expect(root.querySelector("#jr-composer-ts-hint")?.textContent).toContain("archived run");
     await submitNote("Post-harvest cure check");
 
     const archCall = getWsServiceCalls(wsCalls, "add_journal_entry").at(-1);

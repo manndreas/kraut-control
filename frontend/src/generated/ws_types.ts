@@ -38,6 +38,8 @@ export interface CalibrationSensorInfo {
   age_days: number | null;
   is_unavailable: boolean;
   is_stale: boolean;
+  is_implausible?: boolean;
+  plausibility_reason_label?: string;
   unit: string;
   min_offset: number;
   max_offset: number;

@@ -278,19 +278,34 @@ def _build_lung_room_status_section(
         }
         if clean_links := _sanitize_context_links(context_links):
             room_status_card["context_links"] = clean_links
+        room_alerts: list[dict[str, str]] = []
+        if (
+            fire_eid := _lookup_entity_id(
+                entity_reg, primary_entry.entry_id, "lung_room_fire_shutdown", subentry_id=psid
+            )
+        ) is not None:
+            room_alerts.append(
+                {
+                    "entity": fire_eid,
+                    "kind": "fire_shutdown",
+                    "severity": "error",
+                }
+            )
         if (
             mold_eid := _lookup_entity_id(
                 entity_reg, primary_entry.entry_id, "lung_room_mold_risk", subentry_id=psid
             )
         ) is not None:
-            room_status_card["alerts"] = [
+            room_alerts.append(
                 {
                     "entity": mold_eid,
                     "kind": "lung_room_mold_risk",
                     "severity": "error",
                     "detail_attribute": "detail",
                 }
-            ]
+            )
+        if room_alerts:
+            room_status_card["alerts"] = room_alerts
         status_cards.append(room_status_card)
     else:
         status_cards.append(

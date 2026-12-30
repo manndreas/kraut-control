@@ -92,7 +92,10 @@ import {
   searchCatalogAcrossScopes,
 } from "./helpers.ts";
 import { SettingsPortabilityController } from "./portability_controller.ts";
-import { renderSensorCalibrationSection } from "./render_calibration.ts";
+import {
+  matchCalibrationSensorsForQuery,
+  renderSensorCalibrationSection,
+} from "./render_calibration.ts";
 import type {
   PendingOptionConfirm,
   SettingsLightsOnShiftContext,
@@ -1770,17 +1773,15 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     }
   }
 
-  private _renderCalibrationForGroup(
-    box: SettingsGrowboxPayload | null,
-    groupKey: string,
+  private _renderCalibrationSection(
+    entryId: string,
+    sensors: readonly CalibrationSensorInfo[],
   ): TemplateResult | typeof nothing {
-    if (!box || groupKey !== "sensors_placement") return nothing;
-    const sensors = box.sensor_calibrations;
-    if (!Array.isArray(sensors) || sensors.length === 0) return nothing;
+    if (!entryId || !Array.isArray(sensors) || sensors.length === 0) return nothing;
     return renderSensorCalibrationSection({
       hass: this._rawHass,
       lang: this._lang(),
-      entryId: box.entry_id,
+      entryId,
       sensors,
       drafts: this._calDrafts,
       busyEntityIds: this._calBusyIds,
@@ -1790,12 +1791,21 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         this._calSaltTestOpen = !this._calSaltTestOpen;
       },
       onDraftInput: this._handleCalDraftInput,
-      onSave: (sensor, offset) =>
-        void this._saveSensorCalibration(box.entry_id, sensor, offset, false),
-      onClear: (sensor) => void this._saveSensorCalibration(box.entry_id, sensor, null, true),
+      onSave: (sensor, offset) => void this._saveSensorCalibration(entryId, sensor, offset, false),
+      onClear: (sensor) => void this._saveSensorCalibration(entryId, sensor, null, true),
       onSaltTestApplied: this._handleCalSaltTestApplied,
       onOpenMoreInfo: (entityId) => dispatchMoreInfo(this, entityId),
     });
+  }
+
+  private _renderCalibrationForGroup(
+    box: SettingsGrowboxPayload | null,
+    groupKey: string,
+  ): TemplateResult | typeof nothing {
+    if (!box || groupKey !== "sensors_placement") return nothing;
+    const sensors = box.sensor_calibrations;
+    if (!Array.isArray(sensors) || sensors.length === 0) return nothing;
+    return this._renderCalibrationSection(box.entry_id, sensors);
   }
 
   private _renderGrowboxDetailContent(
@@ -2020,7 +2030,10 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         this._t("tier_global"),
         lungRoomLabel,
       );
-      shownCount = searchMatches.reduce((acc, m) => acc + m.rows.length, 0);
+      const calibrationMatches = matchCalibrationSensorsForQuery(data.growboxes, this._query);
+      shownCount =
+        searchMatches.reduce((acc, m) => acc + m.rows.length, 0) +
+        calibrationMatches.reduce((acc, m) => acc + m.sensors.length, 0);
       mainBody =
         shownCount === 0
           ? html`
@@ -2051,6 +2064,18 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
                     forceOpenInactive: true,
                   }),
                 )}
+                ${calibrationMatches.map(
+                  (cm) => html`
+                    <div class="sh-cal-search-block" data-cal-search-entry=${cm.box.entry_id}>
+                      ${
+                        data.growboxes.length > 1
+                          ? html`<div class="sh-group-breadcrumb">${cm.box.name}</div>`
+                          : nothing
+                      }
+                      ${this._renderCalibrationSection(cm.box.entry_id, cm.sensors)}
+                    </div>
+                  `,
+                )}
               </div>
             `;
     } else if (activeScopeId === "global" && data.global_group) {
@@ -2068,6 +2093,15 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       const rows = filterRowsByExpertVisibility(activeSharedLungRoom.group.rows, this._showExpert);
       shownCount = rows.length;
       const lungRoomsPath = _safeRootRelativePath(data.lung_rooms_path);
+      const lrBox =
+        data.growboxes.find((b) => b.entry_id === activeSharedLungRoom.primaryEntryId) ??
+        data.growboxes.find((b) =>
+          (b.sensor_calibrations ?? []).some((s) => s.scope === "lung_room"),
+        ) ??
+        null;
+      const lrCalSensors = (lrBox?.sensor_calibrations ?? []).filter(
+        (s) => s.scope === "lung_room",
+      );
       mainBody = html`
         <div class="sh-single-pane" data-tier-section=${activeSharedLungRoom.scopeId}>
           ${
@@ -2094,6 +2128,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               : countHiddenExpertRows(activeSharedLungRoom.group.rows),
             onEnableExpert: this._enableExpert,
           })}
+          ${lrBox ? this._renderCalibrationSection(lrBox.entry_id, lrCalSensors) : nothing}
         </div>
       `;
     } else if (useMasterDetail && activeGrowbox) {

@@ -455,8 +455,12 @@ async def async_start_maintenance_pause(
     await coord.async_refresh()
 
 
-async def async_resume_autopilot(coord: KrautControlCoordinator) -> None:
-    """Clear Maintenance Pause, Inspection Light, Manual Holds, and Actuator Exclusions."""
+async def async_resume_autopilot(
+    coord: KrautControlCoordinator,
+    *,
+    clear_exclusions: bool = True,
+) -> None:
+    """Clear Maintenance Pause, Inspection Light, Manual Holds, and optionally Exclusions."""
     async with coord.tick_lock:
         if coord.is_fire_shutdown_active():
             raise ServiceValidationError(
@@ -472,18 +476,27 @@ async def async_resume_autopilot(coord: KrautControlCoordinator) -> None:
             coord.stored_state.maintenance_pause_until = None
             coord.stored_state.inspection_light_until = None
             coord.stored_state.manual_holds.clear()
-            coord.stored_state.excluded_actuators.clear()
+            if clear_exclusions:
+                coord.stored_state.excluded_actuators.clear()
         coord.activity.reset()
         coord.override_tracker.clear_hold()
-        coord.override_tracker.clear_exclusion()
-        coord.domain_arbiter.clear_room_holds(coord.room_key)
+        if clear_exclusions:
+            coord.override_tracker.clear_exclusion()
+        coord.domain_arbiter.clear_room_holds(
+            coord.room_key,
+            clear_exclusions=clear_exclusions,
+        )
         coord.emit_lifecycle_activity(
             kind="resume_autopilot",
             reason_key="optimal",
         )
-    siblings_to_refresh = await async_sync_room_exclusions_to_siblings(
-        coord,
-        cleared_all_room=True,
+    siblings_to_refresh = (
+        await async_sync_room_exclusions_to_siblings(
+            coord,
+            cleared_all_room=True,
+        )
+        if clear_exclusions
+        else []
     )
     await coord.async_refresh()
     for sibling_coord in siblings_to_refresh:

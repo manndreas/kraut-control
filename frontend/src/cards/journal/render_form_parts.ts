@@ -350,6 +350,7 @@ export function renderTitleContentFields(opts: TitleContentFieldsOptions): Templ
   const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
   const titleId = isEdit ? `jr-edit-title-${domId}` : "jr-title-input";
   const contentId = isEdit ? `jr-edit-content-${domId}` : "jr-content-input";
+  const contentHintId = !isEdit && L.markdown_supported_hint ? "jr-content-md-hint" : "";
   return html`
     <div class="jr-field">
       <label class="kc-field-label" for=${titleId}>${L.title_label}</label>
@@ -376,10 +377,16 @@ export function renderTitleContentFields(opts: TitleContentFieldsOptions): Templ
         maxlength="8000"
         data-composer-content=${!isEdit ? "true" : nothing}
         data-edit-content=${isEdit ? editEntryId : nothing}
+        aria-describedby=${contentHintId || nothing}
         placeholder=${_nonEmptyAttr(L.content_placeholder)}
         .value=${live(content)}
         @input=${(ev: Event) => opts.onContentInput((ev.currentTarget as HTMLTextAreaElement).value)}
       ></textarea>
+      ${
+        contentHintId
+          ? html`<span id=${contentHintId} class="jr-field-hint" data-markdown-hint="true">${L.markdown_supported_hint}</span>`
+          : nothing
+      }
     </div>
   `;
 }

@@ -33,8 +33,8 @@ import {
   HA_CONTRAST_THEMES,
   mountInWrapper,
   nextFrame,
+  parseCssColor,
   renderedBackdrop,
-  renderedBorderColor,
   renderedForeground,
   setupBrowserSuite,
   waitForShadow,
@@ -52,6 +52,7 @@ function makeTileHass(
     operatingMode?: string;
     fireShutdown?: boolean;
     darkGuard?: boolean;
+    inspectionActive?: boolean;
     callService?: HomeAssistant["callService"];
   } = {},
 ): HomeAssistant {
@@ -159,12 +160,17 @@ function makeTileHass(
       },
       "sensor.flower_tent_controller_status": {
         entity_id: "sensor.flower_tent_controller_status",
-        state: options.fireShutdown ? "emergency_fire_shutdown" : "optimal",
+        state: options.fireShutdown
+          ? "emergency_fire_shutdown"
+          : options.inspectionActive
+            ? "inspection_light"
+            : "optimal",
         attributes: {
           operating_mode: options.operatingMode ?? "autopilot",
           active_priority: options.fireShutdown ? "P0" : "P4",
           is_lights_on: !options.darkGuard,
           dark_period_light_leak_guard: Boolean(options.darkGuard),
+          inspection_light_active: Boolean(options.inspectionActive),
         },
       },
       "sensor.flower_tent_canopy_temperature": {
@@ -249,7 +255,8 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
       assertZeroOverflow(modeEl);
       assertZeroOverflow(climateEl);
 
-      // Mode feature: verify every button touch target >= 36px, text >= 4.5:1, border >= 3.0:1, Label in Name.
+      // Mode feature: verify every button touch target >= 36px, text >= 4.5:1, tonal pill track
+      // (borderless resting buttons, active fill >= 3.0:1 vs track), and Label in Name.
       const buttons = Array.from(
         modeEl.shadowRoot?.querySelectorAll<HTMLButtonElement>("button") ?? [],
       );
@@ -273,13 +280,22 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
           `${theme.mode}: button "${btn.textContent?.trim()}" text contrast ${textRatio.toFixed(2)}:1`,
         ).toBeGreaterThanOrEqual(WCAG_TEXT_RATIO);
 
-        const borderColor = renderedBorderColor(btn, getComputedStyle(btn).borderTopColor, cardBg);
-        const backdrop = renderedBackdrop(btn, cardBg);
-        const borderRatio = contrastRatio(borderColor, backdrop);
-        expect(
-          borderRatio,
-          `${theme.mode}: button "${btn.textContent?.trim()}" border contrast ${borderRatio.toFixed(2)}:1`,
-        ).toBeGreaterThanOrEqual(WCAG_UI_RATIO);
+        const isPressed = btn.getAttribute("aria-pressed") === "true";
+        if (isPressed) {
+          const backdrop = renderedBackdrop(btn, cardBg);
+          const activeFillRatio = contrastRatio(bg, backdrop);
+          expect(
+            activeFillRatio,
+            `${theme.mode}: active button "${btn.textContent?.trim()}" fill vs track contrast ${activeFillRatio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(WCAG_UI_RATIO);
+        } else {
+          // Resting buttons inside recessed tonal pill tracks stay borderless.
+          const borderRgba = parseCssColor(getComputedStyle(btn).borderTopColor);
+          expect(
+            borderRgba[3],
+            `${theme.mode}: resting button "${btn.textContent?.trim()}" should be borderless`,
+          ).toBe(0);
+        }
 
         // WCAG 2.5.3 Label in Name: when aria-label is set, it must contain the visible text.
         const ariaLabel = btn.getAttribute("aria-label");
@@ -287,6 +303,19 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
         if (ariaLabel) {
           expect(ariaLabel.toLowerCase()).toContain(visible);
         }
+      }
+
+      // Active inspection light also meets WCAG 2.2 AA contrast & active state semantics.
+      modeEl.hass = makeTileHass({ inspectionActive: true });
+      await nextFrame(modeEl);
+      const activeLightBtn = modeEl.shadowRoot?.querySelector<HTMLButtonElement>(
+        '[data-action="inspection-light"]',
+      );
+      expect(activeLightBtn?.getAttribute("aria-pressed")).toBe("true");
+      if (activeLightBtn) {
+        const bg = effectiveBackgroundColor(activeLightBtn, cardBg);
+        const fg = renderedForeground(activeLightBtn, cardBg);
+        expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(WCAG_TEXT_RATIO);
       }
 
       // Climate feature: zero interactive controls, WCAG 2.2 AA text contrast on every label & value.
@@ -303,7 +332,7 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
         ).toBeGreaterThanOrEqual(WCAG_TEXT_RATIO);
       }
 
-      // P0 fire shutdown state: alert text & badge contrast >= 4.5:1, all controls aria-disabled="true".
+      // P0 fire shutdown state: alert text & badge contrast >= 4.5:1, all disabled buttons >= 4.5:1.
       modeEl.hass = makeTileHass({ fireShutdown: true });
       await waitForShadow(modeEl, '[role="alert"]');
       await nextFrame(modeEl);
@@ -317,10 +346,84 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
         const fg = renderedForeground(el, cardBg);
         expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(WCAG_TEXT_RATIO);
       }
+      for (const btn of modeEl.shadowRoot?.querySelectorAll<HTMLButtonElement>("button") ?? []) {
+        const bg = effectiveBackgroundColor(btn, cardBg);
+        const fg = renderedForeground(btn, cardBg);
+        expect(
+          contrastRatio(fg, bg),
+          `${theme.mode}: disabled button "${btn.textContent?.trim()}" contrast`,
+        ).toBeGreaterThanOrEqual(WCAG_TEXT_RATIO);
+      }
     });
   }
 
-  it("supports real click service calls, arrow-key toolbar navigation, and P0 click lockout in Chromium", async () => {
+  it("reflows cleanly across wide (540px), 1-column HA Tile (400px), and narrow 2x2 grid (280px) containers with zero overflow", async () => {
+    applyHaTheme(false);
+    await page.viewport(640, 720);
+
+    const modeEl = document.createElement("kraut-control-mode-feature") as KrautControlModeFeature;
+    modeEl.setConfig({ show_modes: true, show_actions: true });
+    modeEl.context = { entity_id: "climate.flower_tent_climate" };
+    modeEl.hass = makeTileHass({ lang: "de" });
+
+    const climateEl = document.createElement(
+      "kraut-control-climate-feature",
+    ) as KrautControlClimateFeature;
+    climateEl.setConfig({ show_vpd: true, show_phase: true, show_stability: true });
+    climateEl.context = { entity_id: "climate.flower_tent_climate" };
+    climateEl.hass = makeTileHass({ lang: "de" });
+
+    const host = document.createElement("div");
+    host.append(climateEl, modeEl);
+    const { wrapper } = mountInWrapper(560, host);
+
+    await waitForShadow(modeEl, '[role="toolbar"]');
+    await waitForShadow(climateEl, '[role="group"]');
+    await nextFrame(modeEl);
+
+    // German climate pill uses "rF", never "RLF".
+    const rhLabel = climateEl.shadowRoot?.querySelector('[data-metric="rh"] .kcf-pill-label');
+    expect(rhLabel?.textContent?.trim()).toBe("rF");
+
+    // 1. Wide container (560px > 480px): vertical separator is visible, zero overflow.
+    const sep = modeEl.shadowRoot?.querySelector<HTMLElement>(".kcf-sep");
+    expect(sep).not.toBeNull();
+    expect(getComputedStyle(sep as HTMLElement).display).not.toBe("none");
+    assertZeroOverflow(modeEl);
+    assertZeroOverflow(climateEl);
+
+    // 2. Standard 1-column HA Sections Tile Card (400px <= 480px): separator hidden, 2 clean rows.
+    wrapper.style.width = "400px";
+    await nextFrame(modeEl);
+    expect(getComputedStyle(sep as HTMLElement).display).toBe("none");
+    const modesGroup = modeEl.shadowRoot?.querySelector<HTMLElement>(".kcf-group--modes");
+    const actionsGroup = modeEl.shadowRoot?.querySelector<HTMLElement>(".kcf-group--actions");
+    expect(modesGroup).not.toBeNull();
+    expect(actionsGroup).not.toBeNull();
+    const modesRect400 = (modesGroup as HTMLElement).getBoundingClientRect();
+    const actionsRect400 = (actionsGroup as HTMLElement).getBoundingClientRect();
+    expect(actionsRect400.top).toBeGreaterThanOrEqual(modesRect400.bottom - 1);
+    assertZeroOverflow(modeEl);
+    assertZeroOverflow(climateEl);
+
+    // 3. Narrow Tile Card (280px <= 310px): 4-mode group switches to balanced 2x2 CSS Grid, zero overflow.
+    wrapper.style.width = "280px";
+    await nextFrame(modeEl);
+    expect(getComputedStyle(modesGroup as HTMLElement).display).toBe("grid");
+    const modeBtns = Array.from(
+      modesGroup?.querySelectorAll<HTMLButtonElement>("button[data-mode]") ?? [],
+    );
+    expect(modeBtns).toHaveLength(4);
+    const rects = modeBtns.map((b) => b.getBoundingClientRect());
+    // Row 1: buttons 0 and 1 share the same top; Row 2: buttons 2 and 3 share the same top below Row 1.
+    expect(Math.abs(rects[0].top - rects[1].top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rects[2].top - rects[3].top)).toBeLessThanOrEqual(1);
+    expect(rects[2].top).toBeGreaterThanOrEqual(rects[0].bottom - 1);
+    assertZeroOverflow(modeEl);
+    assertZeroOverflow(climateEl);
+  });
+
+  it("supports real click service calls, arrow-key toolbar navigation, and P0 click lockout with visible toast in Chromium", async () => {
     applyHaTheme(false);
     await page.viewport(420, 720);
 
@@ -359,11 +462,17 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
     await userEvent.keyboard("{Home}");
     expect(modeEl.shadowRoot?.activeElement).toBe(buttons[0]);
 
-    // P0 fire shutdown keeps buttons focusable via arrow keys while blocking clicks
+    // P0 fire shutdown keeps buttons focusable via arrow keys while blocking clicks and firing visible toast
     callService.mockClear();
     modeEl.hass = makeTileHass({ fireShutdown: true, callService });
     await waitForShadow(modeEl, '[role="alert"]');
     await nextFrame(modeEl);
+
+    const toasts: string[] = [];
+    const onToast = (ev: Event): void => {
+      toasts.push((ev as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("hass-notification", onToast);
 
     const lockedButtons = Array.from(
       modeEl.shadowRoot?.querySelectorAll<HTMLButtonElement>("button") ?? [],
@@ -374,6 +483,13 @@ describe("Native HA Tile Card features — real Chromium WCAG 2.2 AA checks", ()
     await userEvent.click(lockedButtons[1], { force: true });
     await userEvent.keyboard("{Enter}");
     await nextFrame(modeEl);
+    window.removeEventListener("hass-notification", onToast);
+
     expect(callService).not.toHaveBeenCalled();
+    expect(toasts.length).toBeGreaterThanOrEqual(1);
+    expect(toasts[0]).toContain("fire shutdown");
+    expect(modeEl.shadowRoot?.querySelector('[role="status"]')?.textContent).toContain(
+      "fire shutdown",
+    );
   });
 });

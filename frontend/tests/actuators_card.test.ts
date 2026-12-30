@@ -2761,9 +2761,13 @@ describe("detached lifecycle safety and settings/lung-room navigation", () => {
     });
     const root = requireShadowRoot(el);
     const row = requireEl(root, '[data-actuator-id="circulation_fan:number.umluft_oben_stufe"]');
+    assert.equal(row.querySelector('[data-aux-kind="power_sensor"]'), null);
     requireBtn(row, '[data-aux-kind="mode_select"]').click();
     requireBtn(row, '[data-aux-kind="power_switch"]').click();
-    requireBtn(row, '[data-aux-kind="power_sensor"]').click();
+    requireBtn(
+      row,
+      'button.ac-power-cell[data-power-sensor="sensor.steckdose_umluft_oben_w"]',
+    ).click();
     assert.deepEqual(moreInfoIds, [
       "select.umluft_oben_modus",
       "switch.steckdose_umluft_oben",

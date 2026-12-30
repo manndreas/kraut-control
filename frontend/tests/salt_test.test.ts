@@ -539,6 +539,14 @@ describe("<kc-salt-test-assistant> Lit component", () => {
     const root = el.shadowRoot;
     assert.ok(root);
 
+    // Single RH sensor is auto-selected on mount and pre-filled from live raw_value
+    const select = root.querySelector<HTMLSelectElement>("[data-salt-sensor-select]");
+    assert.ok(select);
+    expect(select.value).toBe("sensor.shared_uncal");
+    const measured1 = root.querySelector<HTMLInputElement>("[data-salt-measured]");
+    assert.ok(measured1);
+    expect(measured1.value).toBe("77.4");
+
     // Empty temperature input falls back to default 22 °C without error
     const tempInput = root.querySelector<HTMLInputElement>("[data-salt-temp]");
     assert.ok(tempInput);
@@ -548,6 +556,9 @@ describe("<kc-salt-test-assistant> Lit component", () => {
     expect(root.querySelector("[data-salt-ref-out]")?.textContent?.trim()).toBe("75.40%");
 
     // 2nd-point measured reading with empty primary shows second offset but no linearity pill
+    measured1.value = "";
+    measured1.dispatchEvent(new Event("input"));
+    await settle(el);
     const measured2 = root.querySelector<HTMLInputElement>("[data-salt-second-measured]");
     assert.ok(measured2);
     measured2.value = "35.0";
@@ -557,8 +568,6 @@ describe("<kc-salt-test-assistant> Lit component", () => {
     expect(root.querySelector("[data-salt-linearity]")).toBeNull();
 
     // Select uncalibrated shared-room sensor (only shared note, no currentOffsetNote)
-    const select = root.querySelector<HTMLSelectElement>("[data-salt-sensor-select]");
-    assert.ok(select);
     select.value = "sensor.shared_uncal";
     select.dispatchEvent(new Event("change"));
     await settle(el);
@@ -598,5 +607,54 @@ describe("<kc-salt-test-assistant> Lit component", () => {
     deferred.resolve?.({ ok: true, synced_entries: 1 });
     await Promise.resolve();
     expect(onApplied).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves a manually typed jar reading when switching sensors while allowing auto-fill on empty or auto-filled values", async () => {
+    const el = new KrautSaltTestAssistant();
+    el.lang = "en";
+    el.isAdmin = true;
+    el.sensors = [
+      makeRhSensor({ entity_id: "sensor.rh_a", name: "Probe A", raw_value: 74.1 }),
+      makeRhSensor({ entity_id: "sensor.rh_b", name: "Probe B", raw_value: 76.8 }),
+    ];
+    document.body.appendChild(el);
+    await settle(el);
+    const root = el.shadowRoot;
+    assert.ok(root);
+
+    const select = root.querySelector<HTMLSelectElement>("[data-salt-sensor-select]");
+    const measured = root.querySelector<HTMLInputElement>("[data-salt-measured]");
+    assert.ok(select && measured);
+
+    // 2 RH sensors -> does not auto-select
+    expect(select.value).toBe("");
+    expect(measured.value).toBe("");
+
+    // Selecting Probe A while input is empty auto-fills 74.1
+    select.value = "sensor.rh_a";
+    select.dispatchEvent(new Event("change"));
+    await settle(el);
+    expect(measured.value).toBe("74.1");
+
+    // Switching to Probe B while input still equals previous auto-filled value updates to 76.8
+    select.value = "sensor.rh_b";
+    select.dispatchEvent(new Event("change"));
+    await settle(el);
+    expect(measured.value).toBe("76.8");
+
+    // Grower types manual jar reading -> switching back to Probe A MUST preserve manual input
+    measured.value = "73.2";
+    measured.dispatchEvent(new Event("input"));
+    await settle(el);
+    select.value = "sensor.rh_a";
+    select.dispatchEvent(new Event("change"));
+    await settle(el);
+    expect(measured.value).toBe("73.2");
+
+    // Explicit "Use live reading" button still intentionally refreshes from Probe A raw_value
+    root.querySelector<HTMLButtonElement>("[data-salt-use-live]")?.click();
+    await settle(el);
+    expect(measured.value).toBe("74.1");
+    el.remove();
   });
 });

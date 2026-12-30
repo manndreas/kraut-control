@@ -1077,7 +1077,7 @@ test("camera card timelapse lightbox renders metadata, revalidates on reopen, re
   tlBtn.click();
   await settle(card);
   assert.equal(requireEl(root, "h2#cam-lb-title").textContent?.trim(), "Run timelapse · Top View");
-  assert.match(requireEl(root, ".kc-lb-sub").textContent || "", /14 \/ 500 photos/);
+  assert.match(requireEl(root, ".kc-lb-sub").textContent || "", /14 photos · paced by grow day/);
   assert.equal(root.querySelector('[data-lightbox-star="true"]'), null);
   assert.equal(root.querySelector('[data-lightbox-next="true"]'), null);
   assert.equal(root.querySelector('[data-lightbox-prev="true"]'), null);

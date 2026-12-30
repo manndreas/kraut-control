@@ -1591,4 +1591,35 @@ describe("renderTimelineItem inline editor and forwarded isMediaFailed", () => {
       mounted.cleanup();
     }
   });
+
+  it("strips Markdown syntax when phase group header falls back to entry content", () => {
+    const { ctx } = makeContext();
+    const headerEntry = makeJournalTimelineItem({
+      entry_id: "e-phase-md",
+      title: "",
+      content: "## **Flipped** to [12/12](https://example.com) with `60%` RH\nSecond line details",
+    });
+    const mounted = mountTemplate(
+      renderPhaseGroupHeader(
+        {
+          key: "early_flower-1",
+          phase: "early_flower",
+          phaseLabel: "Early Flower",
+          color: "#ec4899",
+          durationDays: 14,
+          dateRange: "Jun 1–14",
+          isOngoing: false,
+          headerEntry,
+          items: [],
+        },
+        ctx,
+      ),
+    );
+    try {
+      const note = mounted.shadow.querySelector(".jr-phase-note")?.textContent?.trim() ?? "";
+      expect(note).toBe("· Flipped to 12/12 with 60% RH");
+    } finally {
+      mounted.cleanup();
+    }
+  });
 });

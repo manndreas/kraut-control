@@ -651,8 +651,35 @@ describe("resolveActionHintTarget validates hint codes and sanitizes target path
     expect(resolveActionHintTarget("open_window_", paths, EN)).toBeNull();
     expect(resolveActionHintTarget("water_manually", paths, EN)).toBeNull();
     expect(resolveActionHintTarget("open_tent_door_brief", paths, EN)).toBeNull();
+    // Without settingsPath (non-admin or omitted), prepare_heat_wave returns null.
     expect(resolveActionHintTarget("prepare_heat_wave", paths, EN)).toBeNull();
     expect(resolveActionHintTarget("  prepare_heat_wave  ", paths, DE)).toBeNull();
+    // With valid admin settingsPath, prepare_heat_wave routes to lights_on_shift settings handoff.
+    expect(
+      resolveActionHintTarget(
+        "prepare_heat_wave",
+        { ...paths, settingsPath: " /kraut-control/settings " },
+        EN,
+      ),
+    ).toEqual({
+      kind: "lights_on_shift",
+      path: "/kraut-control/settings",
+      title: EN.open_settings,
+    });
+    expect(
+      resolveActionHintTarget(
+        "  prepare_heat_wave  ",
+        { ...paths, settingsPath: "/kraut-control/settings" },
+        DE,
+      ),
+    ).toEqual({
+      kind: "lights_on_shift",
+      path: "/kraut-control/settings",
+      title: DE.open_settings,
+    });
+    expect(
+      resolveActionHintTarget("prepare_heat_wave", { settingsPath: "javascript:alert(1)" }, EN),
+    ).toBeNull();
     expect(resolveActionHintTarget(null as unknown as string, paths, EN)).toBeNull();
 
     // Unsafe or missing target paths return null instead of rendering dead navigation chips.
@@ -663,6 +690,29 @@ describe("resolveActionHintTarget validates hint codes and sanitizes target path
       resolveActionHintTarget("open_window_cool", { lungRoomPath: "//evil.example" }, EN),
     ).toBeNull();
     expect(resolveActionHintTarget("raise_light", { devicesPath: "bad path" }, EN)).toBeNull();
+  });
+
+  it("blocks Resume Autopilot on all P0 emergency_* states even when pauses or exclusions are active", () => {
+    for (const p0State of [
+      "emergency_fire_shutdown",
+      "emergency_thermal_cutoff",
+      "emergency_leak_lockout",
+    ]) {
+      expect(
+        shouldShowResumeAction(
+          {
+            state: p0State,
+            attributes: {
+              maintenance_pause_active: true,
+              manual_override_active: true,
+              inspection_light_active: true,
+              excluded_actuators_count: 3,
+            },
+          },
+          "button.tent_resume",
+        ),
+      ).toBe(false);
+    }
   });
 });
 

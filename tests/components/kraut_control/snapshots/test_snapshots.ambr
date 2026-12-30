@@ -5762,6 +5762,7 @@
     'attributes': ReadOnlyDict({
       'action_hints': list([
       ]),
+      'active_phase': 'early_flower',
       'active_priority': 'P3_AGRONOMIC_TARGET',
       'advisor_recommendation': None,
       'capacity_diagnostics': dict({
@@ -5769,6 +5770,7 @@
       'climate_conflict': None,
       'climate_conflict_detail': None,
       'climate_conflict_label': None,
+      'dark_period_light_leak_guard': True,
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'enum',
       'excluded_actuator_names': list([
       ]),

@@ -1598,3 +1598,60 @@ async def test_reconfigure_prunes_orphaned_sensor_calibrations_across_flows(
     assert "sensor.pr_jar_h1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
     assert "sensor.pr_jar_t1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
     assert "sensor.pr_a_h1" in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+
+
+async def test_calibration_sensor_infos_surface_plausibility_faults_only_when_implausible(
+    hass: HomeAssistant,
+) -> None:
+    """Calibration UI metadata flags implausible sensors case-insensitively and omits when healthy."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.engine.models import SensorPlausibilityFault, ZoneKind
+
+    hass.states.async_set("sensor.cal_plaus_t", "24.0")
+    hass.states.async_set("sensor.cal_plaus_h", "99.9")
+    entry = await _setup_tent(
+        hass,
+        "Plaus Cal Tent",
+        temp_sensor="sensor.cal_plaus_t",
+        humidity_sensor="sensor.cal_plaus_h",
+    )
+    coord = entry.runtime_data.coordinator
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+    # Healthy sensors omit plausibility fields entirely.
+    healthy_infos = build_calibration_sensor_infos(hass, entry, now_utc=now, lang="en")
+    for item in healthy_infos:
+        assert "is_implausible" not in item
+        assert "plausibility_reason_label" not in item
+
+    # Seed case-mismatched plausibility fault on the RH probe only.
+    assert coord.data is not None
+    coord.data = replace(
+        coord.data,
+        sensor_plausibility_faults=(
+            SensorPlausibilityFault(
+                sensor_id="SENSOR.CAL_PLAUS_H",
+                metric="rh",
+                kind="saturated_rh",
+                zone=ZoneKind.GROWBOX,
+                raw_value=99.9,
+            ),
+        ),
+    )
+    en_by_id = {
+        item["entity_id"]: item
+        for item in build_calibration_sensor_infos(hass, entry, now_utc=now, lang="en")
+    }
+    assert "is_implausible" not in en_by_id["sensor.cal_plaus_t"]
+    assert en_by_id["sensor.cal_plaus_h"].get("is_implausible") is True
+    assert (
+        "saturated" in en_by_id["sensor.cal_plaus_h"].get("plausibility_reason_label", "").lower()
+    )
+
+    de_by_id = {
+        item["entity_id"]: item
+        for item in build_calibration_sensor_infos(hass, entry, now_utc=now, lang="de")
+    }
+    assert de_by_id["sensor.cal_plaus_h"].get("is_implausible") is True
+    assert "gesättigt" in de_by_id["sensor.cal_plaus_h"].get("plausibility_reason_label", "")

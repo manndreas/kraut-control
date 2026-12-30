@@ -1998,3 +1998,75 @@ async def test_shared_room_operating_mode_cold_boot_stale_sensors_and_capacity_f
         )
     )
     assert ranked["fan.wt_kwl"].level_pct == 90.0
+
+
+async def test_actuator_overview_lung_room_scope_serializes_room_sensors_and_plausibility(
+    hass: HomeAssistant,
+) -> None:
+    """``scope='lung_room'`` exposes linked Lung Room climate probes with plausibility & calibration."""
+    from dataclasses import replace
+
+    from custom_components.kraut_control.const import CONF_SENSOR_CALIBRATIONS
+    from custom_components.kraut_control.engine.models import SensorPlausibilityFault, ZoneKind
+
+    entry = await setup_widget_tent(hass, name="Lung Sensor Tent", with_lung_room=True)
+    coord = entry.runtime_data.coordinator
+    assert coord.lung_room_subentry is not None
+    room_t = coord.lung_room_subentry.data["room_temp_sensors"][0]
+    room_h = coord.lung_room_subentry.data["room_humidity_sensors"][0]
+    hass.states.async_set(room_t, "21.0")
+    hass.states.async_set(room_h, "99.8")
+
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            CONF_SENSOR_CALIBRATIONS: {
+                room_t: {"offset": 0.5, "calibrated_at": "2026-12-01"},
+            },
+        },
+    )
+    assert coord.data is not None
+    coord.data = replace(
+        coord.data,
+        sensor_plausibility_faults=(
+            SensorPlausibilityFault(
+                sensor_id=room_h,
+                metric="rh",
+                kind="saturated_rh",
+                zone=ZoneKind.LUNG_ROOM,
+                raw_value=99.8,
+            ),
+        ),
+    )
+
+    room_ov = build_actuator_overview_response(
+        hass,
+        growbox=entry.title,
+        scope="lung_room",
+        language="en",
+    )
+    assert_matches_typeddict(
+        room_ov,
+        ActuatorOverviewPayload,
+        label="actuator_overview_lung_room_sensors",
+    )
+    sensors = {s["entity_id"]: s for s in room_ov.get("sensors", [])}
+    assert room_t in sensors
+    assert room_h in sensors
+    assert sensors[room_t]["scope"] == "lung_room"
+    assert sensors[room_t]["calibration_offset_label"] == "+0.5 °C"
+    assert "is_implausible" not in sensors[room_t]
+    assert sensors[room_h]["scope"] == "lung_room"
+    assert sensors[room_h].get("is_implausible") is True
+    assert sensors[room_h].get("plausibility_reason") == "saturated_rh"
+    assert "saturated" in (sensors[room_h].get("plausibility_reason_label") or "").lower()
+
+    # Tent without a Lung Room subentry omits sensors under scope='lung_room'.
+    bare_tent = await setup_widget_tent(
+        hass, name="Bare Tent", with_light=False, with_lung_room=False, with_irrigation=False
+    )
+    bare_room_ov = build_actuator_overview_response(
+        hass, growbox=bare_tent.title, scope="lung_room", language="en"
+    )
+    assert "sensors" not in bare_room_ov

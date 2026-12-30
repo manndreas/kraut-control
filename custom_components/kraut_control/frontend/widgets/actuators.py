@@ -26,7 +26,9 @@ from ...calibration import is_calibration_due, resolve_sensor_calibration
 from ...coercion import ensure_utc, opt_float, opt_str, strict_finite_float
 from ...const import (
     CONF_IRRIGATION_ACTUATOR,
+    CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
+    CONF_ROOM_TEMP_SENSORS,
     CONF_SENSOR_CALIBRATIONS,
     CONF_ZONE_NAME,
 )
@@ -46,6 +48,7 @@ from ...engine.capacity import lung_room_role_load_key
 from ...entity_state import is_missing_or_unavailable, live_state
 from ...i18n import format_percent, format_unit, t_or, t_section
 from ...identifiers import entity_unique_id, friendly_entity_name, strip_actuator_role_prefix
+from ...telemetry import read_sensor_list
 from ..calibration_sensors import format_calibration_offset_label
 from ..schemas import (
     ActuatorCapacityState,
@@ -55,6 +58,7 @@ from ..schemas import (
     ActuatorOverviewPayload,
     ActuatorOverviewSensor,
     ActuatorScope,
+    CalibrationSensorScope,
     ClimateProbeMetric,
     SensorPlacementKind,
 )
@@ -1019,35 +1023,33 @@ def _build_room_device_rows(
     ]
 
 
-def _build_tent_sensor_rows(
+def _serialize_climate_sensor_rows(
     hass: HomeAssistant,
     *,
-    entry_data: Mapping[str, object],
-    entry_options: Mapping[str, object],
+    temp_samples: tuple[SensorSample, ...],
+    rh_samples: tuple[SensorSample, ...],
+    calibrations: Mapping[str, object] | None,
+    zone: ZoneKind,
+    sensor_scope: CalibrationSensorScope,
+    sensor_scope_label: str,
     now_utc: datetime,
     lang: str,
     labels: Mapping[str, str],
     plausibility_faults: Sequence[SensorPlausibilityFault] = (),
+    override_placement_label: str | None = None,
+    always_include_scope: bool = False,
 ) -> list[ActuatorOverviewSensor]:
-    """Serialize configured tent climate probes with placement badges for Devices & Control."""
+    """Serialize climate probe rows with plausibility & calibration metadata for one zone."""
     utc_now = ensure_utc(now_utc)
     today = dt_util.as_local(utc_now).date()
-    raw_cals = entry_options.get(CONF_SENSOR_CALIBRATIONS)
-    calibrations: Mapping[str, object] | None = raw_cals if isinstance(raw_cals, Mapping) else None
     fault_by_key: dict[tuple[str, str], SensorPlausibilityFault] = {}
     for plaus_fault in plausibility_faults:
-        if plaus_fault.zone is not ZoneKind.GROWBOX:
+        if plaus_fault.zone is not zone:
             continue
         clean_fid = opt_str(plaus_fault.sensor_id)
         if clean_fid is None:
             continue
         fault_by_key.setdefault((plaus_fault.metric, clean_fid.lower()), plaus_fault)
-    temp_samples, rh_samples = read_tent_climate_probes(
-        hass,
-        entry_data=entry_data,
-        entry_options=entry_options,
-        now_utc=utc_now,
-    )
     rows: list[ActuatorOverviewSensor] = []
     metric_batches: tuple[tuple[ClimateProbeMetric, tuple[SensorSample, ...]], ...] = (
         ("temp", temp_samples),
@@ -1077,17 +1079,25 @@ def _build_tent_sensor_rows(
             else:
                 is_unavail = False
                 val_label = format_percent(safe_val + 0.0, lang, decimals=0)
+            placement_label = (
+                override_placement_label
+                if override_placement_label is not None
+                else t_or(lang, f"sensor_placements.{p_val}", p_val)
+            )
             row: ActuatorOverviewSensor = {
                 "entity_id": sensor_id,
                 "name": friendly_entity_name(hass, sensor_id),
                 "metric": metric,
                 "placement": p_val,
-                "placement_label": t_or(lang, f"sensor_placements.{p_val}", p_val),
+                "placement_label": placement_label,
                 "is_control": sample.placement is not SensorPlacement.MONITOR_ONLY,
                 "value_label": val_label,
                 "is_unavailable": is_unavail,
                 "is_stale": bool(sample.is_stale),
             }
+            if always_include_scope:
+                row["scope"] = sensor_scope
+                row["scope_label"] = sensor_scope_label
             if fault is not None:
                 row["is_implausible"] = True
                 row["plausibility_reason"] = fault.kind
@@ -1111,10 +1121,90 @@ def _build_tent_sensor_rows(
                 )
                 row["calibrated_at"] = cal.calibrated_at
                 row["calibration_due"] = is_calibration_due(cal.calibrated_at, today=today)
-                row["scope"] = "tent"
-                row["scope_label"] = labels["scope_tent"]
+                row["scope"] = sensor_scope
+                row["scope_label"] = sensor_scope_label
             rows.append(row)
     return rows
+
+
+def _build_tent_sensor_rows(
+    hass: HomeAssistant,
+    *,
+    entry_data: Mapping[str, object],
+    entry_options: Mapping[str, object],
+    now_utc: datetime,
+    lang: str,
+    labels: Mapping[str, str],
+    plausibility_faults: Sequence[SensorPlausibilityFault] = (),
+) -> list[ActuatorOverviewSensor]:
+    """Serialize configured tent climate probes with placement badges for Devices & Control."""
+    utc_now = ensure_utc(now_utc)
+    raw_cals = entry_options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = raw_cals if isinstance(raw_cals, Mapping) else None
+    temp_samples, rh_samples = read_tent_climate_probes(
+        hass,
+        entry_data=entry_data,
+        entry_options=entry_options,
+        now_utc=utc_now,
+    )
+    return _serialize_climate_sensor_rows(
+        hass,
+        temp_samples=temp_samples,
+        rh_samples=rh_samples,
+        calibrations=calibrations,
+        zone=ZoneKind.GROWBOX,
+        sensor_scope="tent",
+        sensor_scope_label=labels["scope_tent"],
+        now_utc=utc_now,
+        lang=lang,
+        labels=labels,
+        plausibility_faults=plausibility_faults,
+    )
+
+
+def _build_lung_room_sensor_rows(
+    hass: HomeAssistant,
+    *,
+    subentry_data: Mapping[str, object],
+    entry_options: Mapping[str, object],
+    room_scope_label: str,
+    now_utc: datetime,
+    lang: str,
+    labels: Mapping[str, str],
+    plausibility_faults: Sequence[SensorPlausibilityFault] = (),
+) -> list[ActuatorOverviewSensor]:
+    """Serialize linked Lung Room climate probes with plausibility & calibration info."""
+    utc_now = ensure_utc(now_utc)
+    raw_cals = entry_options.get(CONF_SENSOR_CALIBRATIONS)
+    calibrations: Mapping[str, object] | None = raw_cals if isinstance(raw_cals, Mapping) else None
+    temp_samples = read_sensor_list(
+        hass,
+        subentry_data.get(CONF_ROOM_TEMP_SENSORS, ()),
+        is_temperature=True,
+        now_utc=utc_now,
+        sensor_calibrations=calibrations,
+    )
+    rh_samples = read_sensor_list(
+        hass,
+        subentry_data.get(CONF_ROOM_HUMIDITY_SENSORS, ()),
+        now_utc=utc_now,
+        sensor_calibrations=calibrations,
+    )
+    return _serialize_climate_sensor_rows(
+        hass,
+        temp_samples=temp_samples,
+        rh_samples=rh_samples,
+        calibrations=calibrations,
+        zone=ZoneKind.LUNG_ROOM,
+        sensor_scope="lung_room",
+        sensor_scope_label=room_scope_label,
+        now_utc=utc_now,
+        lang=lang,
+        labels=labels,
+        plausibility_faults=plausibility_faults,
+        override_placement_label=room_scope_label,
+        always_include_scope=True,
+    )
 
 
 def build_actuator_overview_response(
@@ -1228,21 +1318,31 @@ def build_actuator_overview_response(
             if d["control_state"] == "manual_hold"
         }
     )
-    sensors = (
-        _build_tent_sensor_rows(
+    plaus_faults = getattr(data, "sensor_plausibility_faults", ()) if data is not None else ()
+    room_scope_label = lung_room_name or card_labels["scope_lung_room"]
+    if clean_scope in ("all", "tent"):
+        sensors = _build_tent_sensor_rows(
             hass,
             entry_data=entry.data,
             entry_options=entry.options,
             now_utc=now_utc,
             lang=resolved_lang,
             labels=card_labels,
-            plausibility_faults=(
-                getattr(data, "sensor_plausibility_faults", ()) if data is not None else ()
-            ),
+            plausibility_faults=plaus_faults,
         )
-        if clean_scope in ("all", "tent")
-        else []
-    )
+    elif clean_scope == "lung_room" and lung_sub is not None:
+        sensors = _build_lung_room_sensor_rows(
+            hass,
+            subentry_data=lung_sub.data,
+            entry_options=entry.options,
+            room_scope_label=room_scope_label,
+            now_utc=now_utc,
+            lang=resolved_lang,
+            labels=card_labels,
+            plausibility_faults=plaus_faults,
+        )
+    else:
+        sensors = []
 
     nav = ctx.nav_paths()
     payload: ActuatorOverviewPayload = {

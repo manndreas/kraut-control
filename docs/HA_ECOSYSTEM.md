@@ -67,9 +67,9 @@ dark-period guards as the dashboard and service actions.
 
 | Intent | Slots | Safety & Targeting Behavior |
 | --- | --- | --- |
-| **`KrautControlStatus`** | `name` *(optional)*, `metric` *(optional: `all`, `climate`, `vpd`, `temperature`, `humidity`, `phase`, `stability`, `alerts`; default `all`)* | Strictly **read-only**. Matches by growbox name or custom HA device name (case-insensitive, exact or unambiguous substring). Omitting `name` summarizes all loaded growboxes. |
-| **`KrautControlMaintenancePause`** | `name` *(optional)*, `action` *(optional: `start`, `resume`; default `start`)* | Auto-resolves when only one growbox is loaded; **refuses ambiguity** when multiple growboxes are configured without `name` (never pauses every tent by mistake). Blocked during `P0` fire shutdowns. |
-| **`KrautControlInspectionLight`** | `name` *(optional)* | Auto-resolves for a single growbox; refuses ambiguity with multiple growboxes. Refused when no grow light is bound, during `P0` fire shutdowns, in read-only Advisor mode, or when the flowering **dark-period light-leak guard** is active. |
+| **`KrautControlStatus`** | `name` *(optional)*, `metric` *(optional: `all`, `climate`, `vpd`, `temperature`, `humidity`, `phase`, `stability`, `alerts`; default `all`)* | Strictly **read-only**. Matches by growbox name, custom HA device name, or growbox entity name/alias (case-insensitive). Enforces HA entity read permissions and Voice Assistant exposure settings. Omitting `name` summarizes all accessible loaded growboxes. |
+| **`KrautControlMaintenancePause`** | `name` *(optional)*, `action` *(optional: `start`, `resume`; default `start`)* | Auto-resolves only when a single growbox is configured; **refuses ambiguity** when multiple growboxes exist without `name` (even while a sibling is reloading). Enforces HA entity control permissions and assistant exposure, blocks `P0` emergencies and Standby/Advisor resume calls, and preserves admin actuator exclusions when a non-admin user resumes Autopilot. |
+| **`KrautControlInspectionLight`** | `name` *(optional)* | Auto-resolves for a single growbox; refuses ambiguity with multiple growboxes. Enforces HA entity control permissions and assistant exposure, and refuses when no grow light is bound, during `P0` emergencies, in read-only Advisor mode, or when the flowering **dark-period light-leak guard** is active. |
 
 ### Using with LLM Assist Agents
 
@@ -92,6 +92,9 @@ YAML → Conversation**.
 
 ```yaml
 language: "de"
+lists:
+  growbox:
+    wildcard: true
 intents:
   KrautControlStatus:
     data:
@@ -99,45 +102,45 @@ intents:
           - "Wie geht es [dem|der|meinem|meiner] (Zelt|Growbox|KrautControl)"
           - "Wie geht's [dem|der|meinem|meiner] (Zelt|Growbox)"
           - "Status [von|für] [dem|der|meinem|meiner] (Zelt|Growbox)"
-          - "Wie ist der Status [von] {name}"
-          - "Wie geht es {name}"
-          - "Wie geht's {name}"
+          - "Wie ist der Status [von] {growbox:name}"
+          - "Wie geht es {growbox:name}"
+          - "Wie geht's {growbox:name}"
         slots:
           metric: "all"
       - sentences:
           - "Wie ist das Klima [im|in der] (Zelt|Growbox)"
-          - "Wie ist das Klima [in|von] {name}"
+          - "Wie ist das Klima [in|von] {growbox:name}"
         slots:
           metric: "climate"
       - sentences:
           - "Wie hoch ist der [Blatt-]VPD [im|in der] (Zelt|Growbox)"
-          - "Wie hoch ist der [Blatt-]VPD [in|von] {name}"
+          - "Wie hoch ist der [Blatt-]VPD [in|von] {growbox:name}"
         slots:
           metric: "vpd"
       - sentences:
           - "Wie warm ist es [im|in der] (Zelt|Growbox)"
           - "Wie hoch ist die Temperatur [im|in der] (Zelt|Growbox)"
-          - "Wie ist die Temperatur [in|von] {name}"
+          - "Wie ist die Temperatur [in|von] {growbox:name}"
         slots:
           metric: "temperature"
       - sentences:
           - "Wie hoch ist die (Luftfeuchte|Luftfeuchtigkeit) [im|in der] (Zelt|Growbox)"
-          - "Wie ist die (Luftfeuchte|Luftfeuchtigkeit) [in|von] {name}"
+          - "Wie ist die (Luftfeuchte|Luftfeuchtigkeit) [in|von] {growbox:name}"
         slots:
           metric: "humidity"
       - sentences:
           - "In welcher Phase ist [das|die] (Zelt|Growbox)"
-          - "Welche Phase hat {name}"
+          - "Welche Phase hat {growbox:name}"
         slots:
           metric: "phase"
       - sentences:
           - "Wie ist die [Klima-]Stabilität [im|in der] (Zelt|Growbox)"
-          - "Wie ist die [Klima-]Stabilität [von] {name}"
+          - "Wie ist die [Klima-]Stabilität [von] {growbox:name}"
         slots:
           metric: "stability"
       - sentences:
           - "Gibt es (Warnungen|Alarme) [im|in der] (Zelt|Growbox)"
-          - "Gibt es (Warnungen|Alarme) [für|in] {name}"
+          - "Gibt es (Warnungen|Alarme) [für|in] {growbox:name}"
         slots:
           metric: "alerts"
 
@@ -145,16 +148,16 @@ intents:
     data:
       - sentences:
           - "(Starte|Aktiviere) [die] Wartungspause [im|in der|für] [das|die] (Zelt|Growbox)"
-          - "(Starte|Aktiviere) [die] Wartungspause [für] {name}"
+          - "(Starte|Aktiviere) [die] Wartungspause [für] {growbox:name}"
           - "Pausiere [das|die] (Zelt|Growbox) [zur Pflege]"
-          - "Pausiere {name} [zur Pflege]"
+          - "Pausiere {growbox:name} [zur Pflege]"
         slots:
           action: "start"
       - sentences:
           - "(Setze|Starte) [den] Autopilot [im|in der|für] [das|die] (Zelt|Growbox) [fort]"
-          - "(Setze|Starte) [den] Autopilot [für] {name} [fort]"
+          - "(Setze|Starte) [den] Autopilot [für] {growbox:name} [fort]"
           - "Beende [die] Wartungspause [im|in der|für] [das|die] (Zelt|Growbox)"
-          - "Beende [die] Wartungspause [für] {name}"
+          - "Beende [die] Wartungspause [für] {growbox:name}"
         slots:
           action: "resume"
 
@@ -162,8 +165,8 @@ intents:
     data:
       - sentences:
           - "(Schalte|Mach) [das] Inspektionslicht [im|in der|für] [das|die] (Zelt|Growbox) (an|ein)"
-          - "(Schalte|Mach) [das] Inspektionslicht [für|in] {name} (an|ein)"
-          - "Inspektionslicht [für] {name}"
+          - "(Schalte|Mach) [das] Inspektionslicht [für|in] {growbox:name} (an|ein)"
+          - "Inspektionslicht [für] {growbox:name}"
           - "Inspektionslicht (an|ein)"
 ```
 
@@ -171,49 +174,52 @@ intents:
 
 ```yaml
 language: "en"
+lists:
+  growbox:
+    wildcard: true
 intents:
   KrautControlStatus:
     data:
       - sentences:
           - "How is [the|my] (tent|growbox) [doing]"
           - "(What is|Check) [the|my] (tent|growbox) status"
-          - "How is {name} [doing]"
-          - "(What is|Check) [the] status of {name}"
+          - "How is {growbox:name} [doing]"
+          - "(What is|Check) [the] status of {growbox:name}"
         slots:
           metric: "all"
       - sentences:
           - "What is the climate in [the|my] (tent|growbox)"
-          - "What is the climate in {name}"
+          - "What is the climate in {growbox:name}"
         slots:
           metric: "climate"
       - sentences:
           - "What is the [leaf] VPD in [the|my] (tent|growbox)"
-          - "What is the [leaf] VPD in {name}"
+          - "What is the [leaf] VPD in {growbox:name}"
         slots:
           metric: "vpd"
       - sentences:
           - "What is the temperature in [the|my] (tent|growbox)"
-          - "What is the temperature in {name}"
+          - "What is the temperature in {growbox:name}"
         slots:
           metric: "temperature"
       - sentences:
           - "What is the humidity in [the|my] (tent|growbox)"
-          - "What is the humidity in {name}"
+          - "What is the humidity in {growbox:name}"
         slots:
           metric: "humidity"
       - sentences:
           - "What phase is [the|my] (tent|growbox) in"
-          - "What phase is {name} in"
+          - "What phase is {growbox:name} in"
         slots:
           metric: "phase"
       - sentences:
           - "What is the [climate] stability of [the|my] (tent|growbox)"
-          - "What is the [climate] stability of {name}"
+          - "What is the [climate] stability of {growbox:name}"
         slots:
           metric: "stability"
       - sentences:
           - "Are there any alerts in [the|my] (tent|growbox)"
-          - "Are there any alerts for {name}"
+          - "Are there any alerts for {growbox:name}"
         slots:
           metric: "alerts"
 
@@ -221,16 +227,16 @@ intents:
     data:
       - sentences:
           - "(Start|Enable) [a] maintenance pause [for|on] [the|my] (tent|growbox)"
-          - "(Start|Enable) [a] maintenance pause [for|on] {name}"
+          - "(Start|Enable) [a] maintenance pause [for|on] {growbox:name}"
           - "Pause [the|my] (tent|growbox) [for tending]"
-          - "Pause {name} [for tending]"
+          - "Pause {growbox:name} [for tending]"
         slots:
           action: "start"
       - sentences:
           - "Resume autopilot [for|on] [the|my] (tent|growbox)"
-          - "Resume autopilot [for|on] {name}"
+          - "Resume autopilot [for|on] {growbox:name}"
           - "(End|Stop) [the] maintenance pause [for|on] [the|my] (tent|growbox)"
-          - "(End|Stop) [the] maintenance pause [for|on] {name}"
+          - "(End|Stop) [the] maintenance pause [for|on] {growbox:name}"
         slots:
           action: "resume"
 
@@ -238,8 +244,8 @@ intents:
     data:
       - sentences:
           - "Turn on [the] inspection light [in|for] [the|my] (tent|growbox)"
-          - "Turn on [the] inspection light [in|for] {name}"
-          - "Inspection light [for] {name}"
+          - "Turn on [the] inspection light [in|for] {growbox:name}"
+          - "Inspection light [for] {growbox:name}"
           - "Inspection light on"
 ```
 
@@ -256,7 +262,7 @@ Assistant**, **Amazon Alexa**, or **Matter Bridge** integrations:
 | Exposure Tier | KrautControl Entities | Rationale & Safety Notes |
 | --- | --- | --- |
 | **Safe & Recommended to Expose** | `sensor.<tent>_canopy_temperature`, `sensor.<tent>_canopy_humidity`, `sensor.<tent>_canopy_co2`, `sensor.<lung_room>_temperature`, `sensor.<lung_room>_humidity`, `sensor.<jar>_temperature`, `sensor.<jar>_humidity`, `sensor.<zone>_soil_moisture`, `binary_sensor.<tent>_emergency_fire_shutdown`, `binary_sensor.<lung_room>_emergency_fire_shutdown` | Standard `temperature`, `humidity`, `carbon_dioxide`, `moisture`, and `safety` device classes map natively to HomeKit, Google Home, Alexa, and Matter tiles/alerts. Strictly read-only — cannot disrupt climate control, photoperiods, or irrigation. |
-| **Optional (Read-Only / Convenience)** | `climate.<tent>_climate`, `button.<tent>_maintenance_pause`, `button.<tent>_resume_autopilot`, `button.<tent>_inspection_light`, `sensor.<tent>_leaf_vpd`, `sensor.<tent>_climate_stability_score`, `binary_sensor.<tent>_condensation_mold_risk`, `binary_sensor.<jar>_burp_needed`, `binary_sensor.<zone>_irrigation_safety_lockout`, `calendar.<tent>_run_plan` | `climate.<tent>_climate` is bounded (`12–35 °C`, `AUTO`/`OFF` only) and shifts phase offsets or enters Standby cleanly without raw relay bypasses. `inspection_light` and `maintenance_pause` enforce the `P0`–`P4` safety stack and flowering dark-period light-leak guard. Avoid exposing `climate.*` or tending buttons on shared guest speakers where casual voice commands could enter Standby unintentionally. |
+| **Optional (Read-Only / Convenience)** | `climate.<tent>_climate`, `button.<tent>_maintenance_pause_30_min`, `button.<tent>_resume_autopilot`, `button.<tent>_inspection_light_10_min`, `sensor.<tent>_leaf_vpd`, `sensor.<tent>_climate_stability_score`, `binary_sensor.<tent>_condensation_mold_risk`, `binary_sensor.<tent>_flowering_dark_period_light_leak`, `binary_sensor.<jar>_burp_needed`, `binary_sensor.<zone>_irrigation_safety_lockout`, `calendar.<tent>_run_plan` | `climate.<tent>_climate` is bounded (`12–35 °C`, `AUTO`/`OFF` only) and shifts phase offsets or enters Standby cleanly without raw relay bypasses. `button.<tent>_inspection_light_10_min` and `button.<tent>_maintenance_pause_30_min` enforce the `P0`–`P4` safety stack and flowering dark-period light-leak guard. Avoid exposing `climate.*` or tending buttons on shared guest speakers where casual voice commands could enter Standby unintentionally. |
 | **Do NOT Expose** | `select.<tent>_growth_phase`, `select.<tent>_operating_mode`, `select.<tent>_manual_target_mode`, `select.<tent>_light_intensity_mode`, all `number.*` & `switch.*` (`EntityCategory.CONFIG`), `button.<tent>_acknowledge_fire_shutdown`, `button.<zone>_reset_irrigation_lockout`, `button.<zone>_water_now`, and underlying raw actuator entities (`light.*`, `fan.*`, `valve.*`, `switch.*` plugs) | **Safety & crop-loss protection:** `acknowledge_fire_shutdown` and `reset_irrigation_lockout` are admin-only `EntityCategory.CONFIG` recovery controls that require physical inspection before clearing `P0` fire or flood/watchdog lockouts. Switching `growth_phase` by voice can alter photoperiods mid-flower. Exposing raw underlying grow lights, valves, or heaters bypasses KrautControl's `P0`–`P4` guards and flowering dark-period light-leak lockout (triggering manual holds or light leaks). |
 
 > [!IMPORTANT]

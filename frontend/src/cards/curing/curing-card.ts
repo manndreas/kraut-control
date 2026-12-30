@@ -28,7 +28,11 @@ import { extractHaErrorMessage } from "../../errors.ts";
 import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import { formatDashSep } from "../../shared/format.ts";
-import { rememberActiveGrowbox, requestRunHandoff } from "../../shared/nav_handoff.ts";
+import {
+  rememberActiveGrowbox,
+  requestRunHandoff,
+  requestSettingsHandoff,
+} from "../../shared/nav_handoff.ts";
 import { formatSignedOffset } from "../../shared/salt_test.ts";
 import {
   KC_ALERT_STYLES,
@@ -901,6 +905,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
     sharedScale: JarGaugeScale,
     nowMs: number,
     lang: string,
+    calHandoff?: { entryId: string; settingsPath: string } | null,
   ): TemplateResult {
     const labels = this._labels();
     const jarName = _displayJarName(jar);
@@ -1027,6 +1032,10 @@ export class KrautControlCuringCard extends KrautWidgetCard<
         ? this._t("jar_cal_offset_badge", { offset: calBadgeParts.join(" · ") })
         : "";
     const calTooltipText = calTipParts.join(" · ");
+    const calDueTooltip = isGermanLang(lang)
+      ? "Sensorkalibrierung ist über 12 Monate alt – im Einstellungs-Hub → Sensoren & Positionierung neu kalibrieren."
+      : "Sensor calibration is over 12 months old — recalibrate in Settings Hub → Sensors & Placement.";
+    const calDueBadgeText = this._t("jar_cal_due_badge");
 
     return html`
       <div
@@ -1174,9 +1183,51 @@ export class KrautControlCuringCard extends KrautWidgetCard<
                   ${
                     calDue
                       ? html`
-                          <span class="kc-chip is-compact is-warn cur-cal-due-chip" data-jar-cal-due=${jar.container_id}>
-                            <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
-                            <span>${this._t("jar_cal_due_badge")}</span>
+                          <span class="cur-cal-due-wrap">
+                            ${
+                              calHandoff
+                                ? html`
+                                    <button
+                                      type="button"
+                                      class="kc-chip is-compact is-warn cur-cal-due-chip is-interactive"
+                                      data-jar-cal-due=${jar.container_id}
+                                      data-action="open-calibration-settings"
+                                      aria-label=${`${calDueBadgeText}: ${jarName}`}
+                                      title=${calDueTooltip}
+                                      @click=${() => {
+                                        requestSettingsHandoff({
+                                          ...(calHandoff.entryId
+                                            ? { scopeId: calHandoff.entryId }
+                                            : {}),
+                                          groupKey: "sensors_placement",
+                                        });
+                                        navigateToLovelacePath(calHandoff.settingsPath);
+                                      }}
+                                    >
+                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                      <span>${calDueBadgeText}</span>
+                                      <ha-icon
+                                        class="kc-drill-icon"
+                                        icon="mdi:chevron-right"
+                                        aria-hidden="true"
+                                      ></ha-icon>
+                                    </button>
+                                  `
+                                : html`
+                                    <span
+                                      class="kc-chip is-compact is-warn cur-cal-due-chip"
+                                      data-jar-cal-due=${jar.container_id}
+                                      title=${calDueTooltip}
+                                    >
+                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                      <span>${calDueBadgeText}</span>
+                                    </span>
+                                  `
+                            }
+                            <kc-tooltip
+                              .text=${calDueTooltip}
+                              .label=${`${jarName}: ${calDueBadgeText}`}
+                            ></kc-tooltip>
                           </span>
                         `
                       : nothing
@@ -1468,6 +1519,14 @@ export class KrautControlCuringCard extends KrautWidgetCard<
       Object.hasOwn(this._config, "journal_path") && this._config.journal_path !== undefined
         ? _sanitizeNavPath(this._config.journal_path)
         : _sanitizeNavPath(data.journal_path);
+    const effectiveSettingsPath =
+      Object.hasOwn(this._config, "settings_path") && this._config.settings_path !== undefined
+        ? _sanitizeNavPath(this._config.settings_path)
+        : _sanitizeNavPath((data as { settings_path?: string | null }).settings_path);
+    const calHandoff =
+      this._isAdminUser() && effectiveSettingsPath
+        ? { entryId: _trimmedStr(data.entry_id), settingsPath: effectiveSettingsPath }
+        : null;
     const canLogBurp = containers.length > 0 && Boolean(_trimmedStr(data.status_entity_id));
     const lastLoggedAge = formatRelativeBurpAge(this._lastLoggedAt, nowMs, labels);
     const burpBtnLabel = this._loggingBurp
@@ -1509,7 +1568,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
             containers.length > 0
               ? html`
                   <div class="cur-jars" data-jar-list="true">
-                    ${containers.map((jar) => this._renderJarRow(jar, sharedScale, nowMs, lang))}
+                    ${containers.map((jar) => this._renderJarRow(jar, sharedScale, nowMs, lang, calHandoff))}
                   </div>
                   ${this._renderGaugeLegend(containers, lang)}
                 `

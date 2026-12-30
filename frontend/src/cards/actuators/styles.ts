@@ -561,6 +561,35 @@ export const ACTUATORS_CARD_STYLES = css`
     white-space: nowrap;
   }
 
+  button.ac-power-cell {
+    appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    min-width: 24px;
+    margin: -4px -4px;
+    padding: 4px 4px;
+    border: none;
+    border-radius: var(--kc-radius-s);
+    background: transparent;
+    font: inherit;
+    font-size: var(--kc-font-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--kc-subtle-muted);
+    cursor: pointer;
+    transition:
+      color var(--kc-dur-fast, 120ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      background-color var(--kc-dur-fast, 120ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  button.ac-power-cell:hover {
+    color: var(--kc-primary-ink);
+    background: var(--kc-state-hover);
+  }
+
   .ac-power-cell.is-empty {
     display: none;
   }
@@ -970,6 +999,19 @@ export const ACTUATORS_CARD_STYLES = css`
     --mdc-icon-size: 13px;
   }
 
+  button.ac-cal-due-chip.is-interactive {
+    min-height: 24px;
+    cursor: pointer;
+  }
+
+  button.ac-cal-due-chip.is-interactive:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
+  }
+
+  button.ac-cal-due-chip.is-interactive:hover:not(:disabled) .kc-drill-icon {
+    color: var(--kc-primary-accent);
+  }
+
   .ac-cal-chip > span,
   .ac-cal-due-chip > span,
   .ac-implausible-chip > span {
@@ -1098,7 +1140,8 @@ export const ACTUATORS_CARD_STYLES = css`
     }
     .ac-row,
     .ac-sensor-row,
-    .ac-icon-wrap {
+    .ac-icon-wrap,
+    button.ac-power-cell {
       transition: none;
     }
   }

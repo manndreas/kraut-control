@@ -301,16 +301,26 @@ describe("Settings Hub Sensor Calibration section", () => {
       }),
     );
 
-    // Save shared Lung Room sensor exercises synced_entries > 1 toast path
+    // Clean up-to-date saved row disables Save until modified
+    const lungInput = section.querySelector<HTMLInputElement>(
+      '[data-cal-offset-input="sensor.lung_rh"]',
+    );
     const lungSave = section.querySelector<HTMLButtonElement>('[data-cal-save="sensor.lung_rh"]');
-    assert.ok(lungSave);
+    assert.ok(lungInput && lungSave);
+    expect(lungSave.disabled).toBe(true);
+
+    // Modifying shared Lung Room sensor enables Save and exercises synced_entries > 1 toast path
+    lungInput.value = "0.5";
+    lungInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(lungSave.disabled).toBe(false);
     lungSave.click();
     await settle(card);
     expect(wsCalls).toContainEqual(
       expect.objectContaining({
         type: "kraut_control/set_sensor_calibration",
         entity_id: "sensor.lung_rh",
-        offset: 0,
+        offset: 0.5,
         clear: false,
       }),
     );
@@ -429,5 +439,232 @@ describe("Settings Hub Sensor Calibration section", () => {
     };
     assert.ok(assistant2);
     expect(assistant2.ambientTempC).toBeNull();
+  });
+
+  it("supports live offset preview, implausible badge + reason, overdue 0.0 verification, search discovery, and shared lung room calibration", async () => {
+    const wsCalls: Record<string, unknown>[] = [];
+    const implausibleSensor: CalibrationSensorInfo = {
+      entity_id: "sensor.tent_bad_rh",
+      name: "Faulty Canopy RH",
+      metric: "rh",
+      scope: "tent",
+      scope_label: "Tent",
+      raw_value: 99.8,
+      calibrated_value: 99.8,
+      offset: 0,
+      calibrated_at: "2026-06-01",
+      calibration_due: false,
+      age_days: 10,
+      is_unavailable: false,
+      is_stale: false,
+      is_implausible: true,
+      plausibility_reason_label: "Saturated near 100% RH",
+      unit: "%",
+      min_offset: -15,
+      max_offset: 15,
+    };
+    const overdueZeroSensor: CalibrationSensorInfo = {
+      entity_id: "sensor.overdue_rh",
+      name: "Overdue Probe RH",
+      metric: "rh",
+      scope: "tent",
+      scope_label: "Tent",
+      raw_value: 55.0,
+      calibrated_value: 55.0,
+      offset: null,
+      calibrated_at: "2025-01-01",
+      calibration_due: true,
+      age_days: 410,
+      is_unavailable: false,
+      is_stale: false,
+      unit: "%",
+      min_offset: -15,
+      max_offset: 15,
+    };
+    const sharedLungSensor: CalibrationSensorInfo = {
+      entity_id: "sensor.shared_lr_temp",
+      name: "Room Temp Probe",
+      metric: "temp",
+      scope: "lung_room",
+      scope_label: "Lung Room",
+      raw_value: 20.0,
+      calibrated_value: 20.0,
+      offset: 0,
+      calibrated_at: "2026-06-01",
+      calibration_due: false,
+      age_days: 5,
+      is_unavailable: false,
+      is_stale: false,
+      unit: "°C",
+      min_offset: -5,
+      max_offset: 5,
+      shared_tents: ["Flower Tent 1", "Veg Tent 2"],
+    };
+
+    const makeSharedLrGroup = () =>
+      makeSettingsGroup({
+        key: "lung_room",
+        title: "Lung Room",
+        icon: "mdi:home-thermometer-outline",
+        room_key: "room_1",
+        shared_tents: ["Flower Tent 1", "Veg Tent 2"],
+        rows: [
+          makeSettingsRow({
+            id: "lr:identity",
+            key: "lung_room_identity",
+            group: "lung_room",
+            label: "Room",
+            value_display: "Basement Room",
+          }),
+        ],
+      });
+
+    const catalog = makeSettingsCatalogPayload({
+      scope: "all",
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "entry_1",
+          name: "Flower Tent 1",
+          groups: [
+            makeSettingsGroup({
+              key: "sensors_placement",
+              title: "Sensors & placement",
+              icon: "mdi:thermometer-lines",
+              rows: [
+                makeSettingsRow({
+                  id: "entry_1:temp_sensor",
+                  key: "temp_sensor",
+                  group: "sensors_placement",
+                  label: "Canopy temperature sensor",
+                  value_display: "Canopy Temp",
+                }),
+              ],
+            }),
+            makeSharedLrGroup(),
+          ],
+          sensor_calibrations: [implausibleSensor, overdueZeroSensor, sharedLungSensor],
+        }),
+        makeSettingsGrowbox({
+          entry_id: "entry_2",
+          name: "Veg Tent 2",
+          groups: [makeSharedLrGroup()],
+          sensor_calibrations: [sharedLungSensor],
+        }),
+      ],
+    });
+
+    const { hass } = createMockHass({
+      language: "en",
+      user: { is_admin: true },
+      callWS: (msg) => {
+        wsCalls.push(msg);
+        if (msg.type === "kraut_control/set_sensor_calibration") {
+          return { ok: true, entry_id: msg.entry_id, entity_id: msg.entity_id, offset: msg.offset };
+        }
+        return catalog;
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { scope: "all", language: "en" },
+      hass,
+    });
+    const root = card.shadowRoot;
+    assert.ok(root);
+
+    // 1. Implausible badge + visible reason + drill icon on sensor name button
+    const badRow = root.querySelector('[data-cal-entity="sensor.tent_bad_rh"]');
+    assert.ok(badRow);
+    expect(badRow.querySelector('[data-cal-fault="implausible"]')?.textContent).toContain(
+      "Implausible",
+    );
+    expect(badRow.querySelector("[data-cal-implausible-reason]")?.textContent?.trim()).toBe(
+      "Saturated near 100% RH",
+    );
+    expect(badRow.querySelector(".sh-cal-name-btn .kc-drill-icon")?.getAttribute("icon")).toBe(
+      "mdi:open-in-new",
+    );
+
+    // 2. Live preview updates raw -> raw + draft immediately while typing
+    const overdueRow = root.querySelector('[data-cal-entity="sensor.overdue_rh"]');
+    assert.ok(overdueRow);
+    const overdueInput = overdueRow.querySelector<HTMLInputElement>(
+      '[data-cal-offset-input="sensor.overdue_rh"]',
+    );
+    const overdueSave = overdueRow.querySelector<HTMLButtonElement>(
+      '[data-cal-save="sensor.overdue_rh"]',
+    );
+    assert.ok(overdueInput && overdueSave);
+
+    // Overdue row with empty draft enables Save and submits 0.0 verification
+    expect(overdueInput.value).toBe("");
+    expect(overdueSave.disabled).toBe(false);
+    overdueSave.click();
+    await settle(card);
+    expect(wsCalls).toContainEqual(
+      expect.objectContaining({
+        type: "kraut_control/set_sensor_calibration",
+        entity_id: "sensor.overdue_rh",
+        offset: 0,
+        clear: false,
+      }),
+    );
+
+    // Live preview: typing -2.5 shows 55.0% -> 52.5%
+    overdueInput.value = "-2.5";
+    overdueInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    const readingText = overdueRow.querySelector("[data-cal-reading]")?.textContent ?? "";
+    expect(readingText).toContain("55.0%");
+    expect(readingText).toContain("52.5%");
+
+    // 3. Settings Search surfaces calibration section on EN/DE keywords & sensor names
+    const searchInput = root.querySelector<HTMLInputElement>("[data-settings-search]");
+    assert.ok(searchInput);
+    searchInput.value = "salt test";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(
+      root.querySelector("[data-search-results] [data-sensor-calibration-section]"),
+    ).not.toBeNull();
+
+    // Search by individual sensor name & plausibility reason (non-keyword tokens)
+    searchInput.value = "Bad RH";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    const matchedRows = root.querySelectorAll(
+      "[data-search-results] [data-sensor-calibration-section] [data-cal-entity]",
+    );
+    expect(matchedRows.length).toBe(1);
+    expect(matchedRows[0].getAttribute("data-cal-entity")).toBe("sensor.tent_bad_rh");
+
+    searchInput.value = "saturated";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(
+      root.querySelectorAll(
+        "[data-search-results] [data-sensor-calibration-section] [data-cal-entity]",
+      ).length,
+    ).toBe(1);
+
+    searchInput.value = "zzznomatch";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    expect(
+      root.querySelector("[data-search-results] [data-sensor-calibration-section]"),
+    ).toBeNull();
+
+    // Clear search and switch to shared Lung Room scope -> shows only lung_room calibration sensors
+    searchInput.value = "";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+    const scopeSelect = root.querySelector<HTMLSelectElement>("[data-scope-select]");
+    assert.ok(scopeSelect);
+    scopeSelect.value = "lung_room:room_1";
+    scopeSelect.dispatchEvent(new Event("change"));
+    await settle(card);
+    const lrCalRows = root.querySelectorAll("[data-sensor-calibration-section] [data-cal-entity]");
+    expect(lrCalRows.length).toBe(1);
+    expect(lrCalRows[0].getAttribute("data-cal-entity")).toBe("sensor.shared_lr_temp");
   });
 });

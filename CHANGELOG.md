@@ -453,6 +453,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Assist security, native Tile Card features & dashboard UX hardening:**
+  - Enforced Home Assistant entity permissions (`POLICY_READ` / `POLICY_CONTROL`),
+    Voice Assistant exposure filtering (`async_should_expose`), and admin-gated
+    actuator-exclusion clearing on Assist intents; prevented `resume` from
+    falsely reporting `"Autopilot resumed"` in Standby, Advisor, or non-fire
+    `P0` lockouts; checked all non-disabled growbox entries during multi-tent
+    disambiguation; accepted entity names/aliases alongside growbox names; and
+    updated `docs/HA_ECOSYSTEM.md` `custom_sentences` templates to use a
+    `growbox` wildcard list and accurate entity IDs.
+  - Exposed `dark_period_light_leak_guard` and `active_phase` on
+    `sensor.<growbox>_controller_status` and hardened native HA Tile Card
+    features (`custom:kraut-control-mode-feature`,
+    `custom:kraut-control-climate-feature`) to reject subentry child devices,
+    disable global slug fallback once a device matches, support all 19
+    controller statuses and real HA entity suffixes, guard Autoflower nights
+    and custom flowering recipes accurately, show visible `hass-notification`
+    toasts on lockout taps and service errors, add `15 s` lazy-chunk retry
+    backoff, align German `"rF"`, and switch to borderless HA-native tonal
+    tracks with responsive 1-column / narrow-grid reflow.
+  - Protected multiline Markdown and AI journal entries from silent newline
+    flattening in the Journal Lightbox, added timelapse loading spinner and
+    daily pacing subtitles, and added a Markdown-supported composer hint plus
+    plain-text phase-header summaries.
+  - Surfaced the `P0` fire-shutdown alert and recovery banner on the Lung
+    Rooms view and standalone Status cards during active fire shutdowns while
+    hiding blocked `[Resume Autopilot]` actions and keeping the Overview tent
+    `<h2>` header above the banner; made detector chips clickable for
+    `more-info`.
+  - Replaced raw `shift_lights_on_time` copy in heat-wave advisories with
+    natural EN/DE grower guidance and wired clicking the heat-wave chip to hand
+    off admins directly to **Settings → Light & photoperiod → Lights-on time**
+    with multiline tooltips.
+  - Upgraded Sensor Calibration, Salt Test, Unified Wiring, Plausibility, and
+    Curing UX: included calibration in Settings Search and Shared Lung Room
+    scopes, added live `raw → corrected` previews, `Implausible` sensor badges
+    and degraded-sensor alert details, Lung Room sensor rows on the Lung Rooms
+    view, single-sensor Salt Test auto-selection without overwriting typed
+    readings, clickable wattage `more-info` drill-downs, WCAG-sized clickable
+    calibration labels and `"Recalibration due"` Settings handoffs, and aligned
+    German wiring copy on `"Geräte-Verknüpfung hinzufügen"`.
 - **Timelapse, Markdown rendering, weather-forecast, calendar & digest hardening:**
   - Merged archived cultivation and active post-harvest journals when building,
     syncing, deleting, or exporting `timelapse.gif` on shared `run_id`s so

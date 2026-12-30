@@ -1536,6 +1536,8 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
       ? alerts.filter((alert) => alert.kind !== "fire_shutdown")
       : alerts;
 
+    const isAdmin = this._widget.hass?.user?.is_admin !== false;
+
     return html`
       <ha-card
         class="tone-${effectiveTone} state-tone-${pres.tone}"
@@ -1543,22 +1545,6 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
         @keydown=${this._fireConfirm.handleKeydown}
       >
         <div class="kc-stack ov-stack">
-          ${
-            fireBanner
-              ? renderFireShutdownBanner({
-                  fire: fireBanner,
-                  hass: this._widget.hass,
-                  lang,
-                  labels: statusLabels,
-                  confirmOpen: this._fireConfirm.is("fire_ack"),
-                  busy: this._fireAckBusy,
-                  error: this._fireAckError,
-                  onOpenConfirm: this._onOpenFireAckConfirm,
-                  onCancelConfirm: this._onCancelFireAckConfirm,
-                  onConfirmAck: this._onConfirmFireAck,
-                })
-              : nothing
-          }
           <div class="ov-head-block">
             <h2 class="ov-head-heading">
               <button
@@ -1602,6 +1588,24 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
               </button>
             </h2>
           </div>
+
+          ${
+            fireBanner
+              ? renderFireShutdownBanner({
+                  fire: fireBanner,
+                  hass: this._widget.hass,
+                  lang,
+                  labels: statusLabels,
+                  confirmOpen: this._fireConfirm.is("fire_ack"),
+                  busy: this._fireAckBusy,
+                  error: this._fireAckError,
+                  onOpenConfirm: this._onOpenFireAckConfirm,
+                  onCancelConfirm: this._onCancelFireAckConfirm,
+                  onConfirmAck: this._onConfirmFireAck,
+                  onOpenEntity: (eid) => dispatchMoreInfo(this, eid),
+                })
+              : nothing
+          }
 
           ${this._renderAlertStrip(visibleAlerts)}
 
@@ -1662,13 +1666,27 @@ export class KrautControlOverviewCard extends KrautWidgetCard<
             openDetailsTitle: this._t("open_details"),
             onOpenEntity: (entityId) => dispatchMoreInfo(this, entityId),
             onOpenLimitedSettings:
-              this._widget.hass?.user?.is_admin !== false && settingsPath
+              isAdmin && settingsPath
                 ? () => {
                     requestSettingsHandoff({
                       ...(entryId ? { scopeId: entryId } : {}),
                       openLimits: true,
                     });
                     navigateToLovelacePath(settingsPath);
+                  }
+                : undefined,
+            actionHintNav:
+              actionHintChip?.code === "prepare_heat_wave" && isAdmin && settingsPath
+                ? {
+                    title: statusLabels.open_settings,
+                    onNavigate: () => {
+                      requestSettingsHandoff({
+                        ...(entryId ? { scopeId: entryId } : {}),
+                        groupKey: "light_photoperiod",
+                        rowKey: "lights_on_time",
+                      });
+                      navigateToLovelacePath(settingsPath);
+                    },
                   }
                 : undefined,
           })}

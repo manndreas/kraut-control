@@ -211,6 +211,10 @@ export function shouldShowResumeAction(
   resumeEntity: string | null | undefined,
 ): boolean {
   if (typeof resumeEntity !== "string" || !resumeEntity.trim() || !stateObj) return false;
+  // Never offer "Resume Autopilot" during any P0 emergency safety lockout.
+  if (stateObj.state === "emergency_fire_shutdown" || stateObj.state.startsWith("emergency_")) {
+    return false;
+  }
   if (_RESUMABLE_STATES.has(stateObj.state)) return true;
   // Also check attributes because higher-priority states (e.g. active cooling) can mask
   // concurrent pauses, manual holds, or per-device exclusions.
@@ -413,7 +417,7 @@ export function mergeTelemetryCarbonFilterAlert(
 }
 
 export interface ActionHintNavTarget {
-  kind: "akf" | "lung_room" | "devices";
+  kind: "akf" | "lung_room" | "devices" | "lights_on_shift";
   path: string;
   title: string;
 }
@@ -425,6 +429,7 @@ export function resolveActionHintTarget(
     journalPath?: string | null;
     lungRoomPath?: string | null;
     devicesPath?: string | null;
+    settingsPath?: string | null;
   },
   labels: StatusLocaleStrings,
 ): ActionHintNavTarget | null {
@@ -443,6 +448,10 @@ export function resolveActionHintTarget(
   if (cleanCode === "raise_light" || cleanCode === "refill_or_empty_appliance") {
     const path = _sanitizeNavPath(paths.devicesPath);
     return path ? { kind: "devices", path, title: labels.open_devices } : null;
+  }
+  if (cleanCode === "prepare_heat_wave") {
+    const path = _sanitizeNavPath(paths.settingsPath);
+    return path ? { kind: "lights_on_shift", path, title: labels.open_settings } : null;
   }
   return null;
 }
