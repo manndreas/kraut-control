@@ -67,7 +67,7 @@ Go to **Settings → Devices & services → Add integration → KrautControl**.
 | **Tent temperature sensor(s)** | Select one probe, or multiple probes (canopy + lower/upper zones) for automatic sensor fusion. Without explicit assignments under **Configure → Sensor placement**, the **first** probe defaults to **Canopy** (used first for `P1`/`P0` thermal protection and given `3×` weight when **Canopy priority** fusion is selected) and additional probes default to **Lower**. Mount your primary probe at canopy height, shaded from direct LED radiation and out of humidifier mist plumes. |
 | **Tent humidity sensor(s)** | Select one or more relative humidity sensors inside the tent. Ordering applies independently of temperature: without explicit assignments under **Configure → Sensor placement**, the first probe defaults to **Canopy** and additional probes default to **Lower**. |
 | **Plant genetics** | **Photoperiod (`12/12` flowering)** (adds the dark-period light-leak guard during flowering) or **Autoflower (constant veg photoperiod)** (keeps your vegetative light hours across flowering phases). |
-| **Current growth phase** | Initial lifecycle profile (*Seedling / clone* through *Drying (60/60)* and *Curing / Standby*; defaults to *Early veg*). |
+| **Current growth phase** | Initial lifecycle profile (*Propagation / cloning* and *Seedling / clone* through *Drying (60/60)* and *Curing / Standby*; defaults to *Early veg*). |
 | **Current day in phase** | Defaults to `1` (`1–365`). Increase this when onboarding a tent that is already mid-grow (for example Flower Day `21`). |
 
 ### Step 2 — Core Tent Actuators & Photoperiod Anchor
@@ -99,11 +99,12 @@ prevents assigning the same actuator entity to conflicting roles:
   deduplicates run energy (`kWh`) and suppresses single-appliance wattage fault
   alarms on that shared strip.
 - **Activated carbon filter installed:** Enabled by default; caps tent humidity
-  at **`68% RH`** (primarily affecting *Seedling / clone* and *Manual* mode)
-  because water vapor above `~60–65% RH` competes with odor compounds in
-  activated carbon micropores and degrades adsorption. If you cover seedlings or
-  clones with a dome, enable **Propagation dome used for seedlings/clones** in
-  Options to relax the *Seedling* cap safely.
+  at **`68% RH`** (primarily affecting *Propagation / cloning*, *Seedling /
+  clone*, and *Manual* mode) because water vapor above `~60–65% RH` competes
+  with odor compounds in activated carbon micropores and degrades adsorption.
+  If you cover cuttings or seedlings with a dome, enable **Propagation dome
+  used for seedlings/clones** in Options to relax both the *Propagation /
+  cloning* and *Seedling* caps safely.
 - **Canopy circulation fan(s):** One or more clip/canopy `fan.*`, `switch.*`,
   `number.*`, or `select.*` entities.
 
@@ -123,12 +124,13 @@ prevents assigning the same actuator entity to conflicting roles:
     and `P0`–`P1` safety guards active.
   - **Advisor (shadow mode — observe only):** Computes VPD, DLI, and control
     curves and displays recommendations without driving devices (only `P0`
-    emergency cutoffs — water-leak lockouts and `≥ 43 °C` thermal shutoffs —
-    remain armed, never turning devices on). Ideal for verifying behavior for
-    24 hours or mid-grow before handing over live control.
+    emergency cutoffs — smoke/heat emergency fire shutdown, water-leak
+    lockouts, and `≥ 43 °C` thermal shutoffs — remain armed, never turning
+    devices on). Ideal for verifying behavior for 24 hours or mid-grow before
+    handing over live control.
   - **Standby (monitoring only):** Passive monitoring and alerts only (releases
-    actuators; `P0` leak valve lockout and manual bounded **Inspection light**
-    remain available).
+    actuators; `P0` smoke/heat emergency fire shutdown, `P0` leak valve
+    lockout, and manual bounded **Inspection light** remain available).
 
 ### First 3 Steps After Setup
 
@@ -155,8 +157,10 @@ Under each growbox entry, you can attach optional modular building blocks at any
 time:
 
 1. **Add Lung Room (`0..1` per growbox):**
-   Starts with three core fields (**Room name**, **Room temperature sensor(s)**,
-   **Room humidity sensor(s)**) plus four collapsible sections:
+   Starts with core fields (**Room name**, **Room temperature sensor(s)**,
+   **Room humidity sensor(s)**, and optional **Room smoke / heat detectors**,
+   `room_fire_detectors`, for coupled `P0` emergency fire shutdown across
+   sharing tents) plus four collapsible sections:
    - **Room ventilation (HRV) & window contacts:** Primary **Room ventilation**
      (`fan.*`, `number.*`, or preset `select.*` such as Meltem quick mode),
      optional **Secondary room extract fan** (`fan.*` for dual-fan HRV units),
@@ -229,19 +233,20 @@ time:
    sensor) group automatically. Use **Device wiring** when a single physical
    actuator spans *different* Home Assistant devices (for example an ESPHome fan
    or native humidifier plugged into a separate smart plug or third-party power
-   meter) to attach at least one helper entity (`mode_select`, `power_switch` —
-   not permitted on `switch.*` primary controls — or `power_sensor`), plus an
-   optional custom display name (at most one entry per configured tent or
-   irrigation-zone actuator). It is internal-only and creates no extra Home
-   Assistant device or entities.
+   meter) to attach one or more helper entities (`mode_select`, `power_switch`
+   — not permitted on `switch.*` primary controls — or `power_sensor`) and/or
+   save a standalone custom display name (`binding_name`) without helper
+   entities (at most one entry per configured tent or irrigation-zone
+   actuator). It is internal-only and creates no extra Home Assistant device or
+   entities.
 
 ## Reconfiguring & Tuning Options
 
 > [!TIP]
 > **Looking for a specific setting?** See the topic-grouped
 > [Where is each setting?](./CONTROLS.md#where-is-each-setting) lookup table in
-> [Controls & Entities](./CONTROLS.md) (also available as a searchable quick
-> reference inside the Field Guide's **My Setup** tab).
+> [Controls & Entities](./CONTROLS.md), or search and edit settings directly
+> inside the built-in **Settings** tab.
 
 - Use **Reconfigure** on a growbox (or on any subentry) to change bound hardware
   entities, `lights_on_time`, or core setup fields (reloads the entry).
@@ -251,8 +256,11 @@ time:
   plus admin-editable scalar options) live in the **Settings** tab or on the
   Growbox / Lung Room device without reloading (only **Minimum LED dim level**
   and **Manual override hold duration** trigger a reload).
-- Select **Configure** (gear icon) on a growbox for four focused menus (saving
-  changes reloads the entry):
+- Select **Configure** (gear icon) on a growbox for four focused menus
+  (non-structural option edits apply live in place without reloading or
+  dropping active manual holds and startup-grace windows; full entry reloads
+  run only on structural changes such as `manual_hold_minutes`,
+  `min_dim_percent`, or binding/unbinding capability-gating sensors):
   - **Control, quiet hours, expert offsets & dashboard:** Core tuning
     (**Multi-sensor fusion strategy** defaulting to *Average across sensors*,
     **Autoflower daily light hours** shown on Autoflower tents only,
@@ -278,7 +286,10 @@ time:
   - **Auxiliary sensors, power monitoring & AI check:** **IR leaf temperature
     sensor** (clamped within `±5 °C` of air temp), **Tent door / zipper contact
     sensor** (and **Tent door open debounce delay**, default `10 s`), **Floor
-    water-leak sensor**, **Canopy PPFD / Lux light sensor**, **Tent CO₂
+    water-leak sensor**, optional **Smoke / heat / fire detector(s)**
+    (`fire_detectors`, `binary_sensor.*`, arming unconditional `P0` emergency
+    fire shutdown as a supplementary HA-runtime layer), **Canopy PPFD / Lux
+    light sensor**, **Tent CO₂
     sensor**, **Outdoor weather or reference sensor** (`weather.*` or
     `sensor.*`) plus an optional dedicated **Outdoor humidity sensor**
     (combining with a temperature-only outdoor `sensor.*` for full `g/m³`

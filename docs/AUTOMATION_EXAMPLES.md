@@ -338,12 +338,12 @@ mode: single
 
 ## Example 6 — Guard Custom Automations With KrautControl Conditions
 
-All ten conditions (`condensation_risk`, `dark_period_light_leak`,
-`device_fault`, `irrigation_lockout`, `curing_burp_needed`,
-`drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`,
-`phase_plan_due`, `harvest_slot_open`) share the same YAML shape
-(`behavior: any` or `all`). Wrapping them in `condition: not` passes only when
-none of the listed conditions are active:
+All eleven conditions (`fire_shutdown`, `condensation_risk`,
+`dark_period_light_leak`, `device_fault`, `irrigation_lockout`,
+`curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`,
+`action_hint_active`, `phase_plan_due`, `harvest_slot_open`) share the same
+YAML shape (`behavior: any` or `all`). Wrapping them in `condition: not` passes
+only when none of the listed conditions are active:
 
 ```yaml
 conditions:
@@ -477,7 +477,7 @@ When an outdoor `weather.*` entity is configured on the growbox, KrautControl
 evaluates multi-day heat-wave advisories automatically (without ever shifting
 your photoperiod on its own). Advisories surface in four places: the live
 `prepare_heat_wave` hint on `binary_sensor.<growbox>_action_hint_active`, the
-structured `heat_wave_advisory` attribute on `sensor.<growbox>_status` (only
+structured `heat_wave_advisory` attribute on `sensor.<growbox>_controller_status` (only
 while active), the **Daily Grow Digest** (`todos` → `heat_wave_forecast`), and
 as an all-day span on `calendar.<growbox>_run_plan`.
 
@@ -502,7 +502,7 @@ conditions:
       {{ 'prepare_heat_wave' in (state_attr('binary_sensor.YOUR_GROWBOX_action_hint_active', 'hint_codes') or []) }}
 actions:
   - variables:
-      advisory: "{{ state_attr('sensor.YOUR_GROWBOX_status', 'heat_wave_advisory') or {} }}"
+      advisory: "{{ state_attr('sensor.YOUR_GROWBOX_controller_status', 'heat_wave_advisory') or {} }}"
   - action: notify.mobile_app_phone
     data:
       title: "KrautControl · Heat Wave Forecast (up to {{ advisory.get('peak_temp_c', '?') }} °C)"

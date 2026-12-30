@@ -172,6 +172,7 @@ Verify on the running instance:
      [`PHASES_AND_VPD.md`](../PHASES_AND_VPD.md),
      [`IRRIGATION.md`](../IRRIGATION.md),
      [`DRYING_AND_CURING.md`](../DRYING_AND_CURING.md),
+     [`HA_ECOSYSTEM.md`](../HA_ECOSYSTEM.md),
      [`EXPORT_FORMAT.md`](../EXPORT_FORMAT.md) (including its pinned `$schema`
      release tag example if the export schema changed),
      [`AUTOMATION_EXAMPLES.md`](../AUTOMATION_EXAMPLES.md),

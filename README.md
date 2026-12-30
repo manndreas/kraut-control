@@ -21,14 +21,14 @@ The control loop runs locally inside Home Assistant using deterministic psychrom
 
 ## Features
 
-- **Leaf-VPD climate control:** Day and night stomatal Leaf VPD targets, dew-point spread monitoring, multi-probe placement (`canopy`, `upper`, `lower`) with vertical stratification mixing, and absolute-humidity (`g/m³`) intake checks across the growbox, Lung Room, and outdoor air so exhaust fans only increase when intake air improves target conditions.
+- **Leaf-VPD climate control:** Day and night stomatal Leaf VPD targets, dew-point spread monitoring, multi-probe placement (`canopy`, `upper`, `lower`) with vertical stratification mixing, per-sensor calibration offsets and plausibility guards, advisory outdoor weather-forecast heat-wave planning, and absolute-humidity (`g/m³`) intake checks across the growbox, Lung Room, and outdoor air so exhaust fans only increase when intake air improves target conditions.
 - **Lighting and DLI:** Photoperiod and autoflower schedules, 24h cycle bar with DST-safe countdowns, gradual lights-on shifts, sunrise/sunset ramps, phase presets or closed-loop PPFD/lux dimming, live DLI calculation, thermal dimming, and a flowering dark-period lockout.
-- **Multi-tent and shared Lung Room:** Supports `1..N` independent growbox config entries with shared-room arbitration across dehumidifiers, AC, heaters, and HRV/ERV units (including summer bypass) so multiple tents do not work against one another.
+- **Multi-tent, fire safety, and shared Lung Room:** Supports `1..N` independent growbox config entries with optional `P0` smoke & heat detector emergency fire shutdown (cutting all tent and coupled room loads across sibling tents) and shared-room arbitration across dehumidifiers, AC, heaters, and HRV/ERV units (including summer bypass) so multiple tents do not work against one another.
 - **Irrigation and root zone:** Substrate-aware *Interval* and *Pulse & Soak* steering with per-zone VWC bands, guarded by leak-sensor cutoffs, pulse and daily runtime watchdogs, `ΔVWC` no-response and dry-run checks, and reservoir EC, pH, and water-temperature drift alerts.
-- **Drying (`60/60`) and curing:** Dedicated `60/60` drying profile with 24h equilibrium tracking, advisory **Harvest Readiness** checks (trichome logs and pre-harvest room checks), and BLE curing-jar hygrometer tracking with burp alerts.
-- **Cameras, journal, and reports:** Up to 4 labeled cameras per tent with dark-period lockout, 7-day comparisons, timelapse GIF generation, run tracking with phase plans and power forecasts, and `MD`, `JSON` (`v1` schema), and `ZIP` (`climate.csv` plus photos) exports.
-- **Built-in dashboard and Settings Hub:** Automatically registered Home Assistant `sections` sidebar dashboard with **All Growboxes**, per-tent **Cockpit**, **Lung Rooms**, **Grow Journal**, **Regulated Devices**, live Action Hints, and a searchable admin **Settings Hub**.
-- **Field Guide:** Built-in 16-chapter bilingual (EN / DE) handbook with 27 symptom and pest diagnostics, 4 calculators synced to live tent sensors, a 103-term glossary, a telemetry-based Hardware Advisor, and an opt-in read-only **AI Grow Check**.
+- **Propagation, Mother-Plant Mode, drying (`60/60`), and curing:** Dedicated `Propagation / Cloning` phase, perpetual **Mother-Plant Mode** with cuttings counters and mother→clone genetics lineage, `60/60` drying profile with 24h equilibrium tracking, advisory **Harvest Readiness** checks (trichome logs and pre-harvest room checks), and BLE curing-jar hygrometer tracking with burp alerts.
+- **Cameras, journal, calendar, and reports:** Up to 4 labeled cameras per tent with dark-period lockout, 7-day comparisons, time-faithful timelapse GIF generation, run tracking with phase plans, a read-only `calendar.<growbox>_run_plan` entity, power forecasts, a native Home Assistant backup hook (flushing pending store saves before archive), and `MD`, `JSON` (`v1` schema), and `ZIP` (`climate.csv` plus photos) exports.
+- **Built-in dashboard, Settings Hub, and HA ecosystem:** Automatically registered Home Assistant `sections` sidebar dashboard with **All Growboxes**, per-tent **Cockpit**, **Lung Rooms**, **Grow Journal**, **Regulated Devices**, live Action Hints, a searchable admin **Settings Hub**, plus native Home Assistant Tile Card features and EN/DE **Assist** voice/text intents.
+- **Field Guide:** Built-in 16-chapter bilingual (EN / DE) handbook with 27 symptom and pest diagnostics, 5 calculators synced to live tent sensors (including a guided **Calibration (Salt Test)** assistant), a 103-term glossary, a telemetry-based Hardware Advisor, and an opt-in read-only **AI Grow Check**.
 
 ## Architecture and Control Logic
 
@@ -40,7 +40,7 @@ The control loop runs locally inside Home Assistant using deterministic psychrom
 
 On each evaluation tick, the clock-free deterministic engine fuses sensor readings, resolves active phase targets, and computes actuator states through a fixed 5-tier priority stack where a lower tier cannot override a higher one:
 
-- **P0 — Life, property, and flood safety:** Water-leak lockout, irrigation pulse watchdog, and critical light shutoff at `>= 43 °C`.
+- **P0 — Life, property, and flood safety:** Smoke & heat detector emergency fire shutdown (highest `P0` priority, cutting all tent and coupled Lung-Room loads), water-leak lockout, irrigation pulse watchdog, and critical light shutoff at `>= 43 °C`.
 - **P1 — Crop-loss and mold prevention:** Flowering dark-period guard (blocks grow lights, inspection light, and camera snapshots during dark windows), *Botrytis* dew-point and hard RH ceilings (including the `68% RH` carbon-filter ceiling), irrigation daily-cap and `ΔVWC` lockouts, and thermal dimming above `31 °C`.
 - **P2 — Equipment and filter protection:** Compressor cycle guards, empty-tank and actuator power-loss watchdogs, irrigation empty-reservoir/dry-run lockouts, and pre-dark moisture purge.
 - **P3 — Agronomic optimization:** Leaf VPD, day/night temperature, DLI, substrate dryback, and CO₂ fresh-air exchange.
@@ -57,7 +57,7 @@ External state changes on regulated devices are detected via `event.context` and
 
 ### Growth Phases
 
-Built-in profiles cover `Seedling / Clone` → `Early Veg` → `Late Veg` → `Stretch` → `Early / Mid Flower` → `Late Flower` → `Drying (60/60)` → `Curing`, alongside custom phase recipes. Growth phases are never switched automatically. See [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md).
+Built-in profiles cover `Propagation / Cloning` → `Seedling / Clone` → `Early Veg` → `Late Veg` → `Stretch` → `Early / Mid Flower` → `Late Flower` → `Drying (60/60)` → `Curing`, alongside perpetual **Mother-Plant Mode** (vegetative phases only) and custom phase recipes. Growth phases are never switched automatically. See [Growth Phases, Leaf VPD & Coupled Physics](./docs/PHASES_AND_VPD.md).
 
 ## Dashboard
 
@@ -105,7 +105,7 @@ A 16-chapter (Ch. 00–15) bilingual growing handbook in English and German span
 Inside Home Assistant, the **Field Guide** dashboard tab provides interactive tools linked to live tent data:
 
 - **Symptom and pest diagnostics:** 27 illustrated leaf, root, and pest entries paired with current tent readings and differential checks.
-- **Live calculators:** PPFD ↔ DLI, Leaf VPD and dew point, night-spike and `g/m³` air exchange, and EC ↔ PPM / RO water mix, pre-filled from the selected tent.
+- **Live calculators (5):** PPFD ↔ DLI, Leaf VPD and dew point, night-spike and `g/m³` air exchange, EC ↔ PPM / RO water mix, and the guided **Calibration (Salt Test)** assistant (`NaCl` / `MgCl₂` Greenspan equilibrium curves), pre-filled from live tent sensors.
 - **Targets, handbook, and Hardware Advisor:** Actual-vs.-target progression chart, searchable 16-chapter handbook and 103-term glossary, phase tips, and a telemetry-based **My Setup** advisor that highlights measured bottlenecks without recommending specific brands.
 - **Opt-in read-only AI Grow Check:** Multi-turn chat via Home Assistant `ai_task` with selectable telemetry sources, camera or temporary photo attachments, and saving responses to the grow journal. Strictly read-only; never actuates hardware.
 
@@ -147,17 +147,17 @@ Optional subsystems — **Lung Rooms**, **Irrigation Zones**, **Custom Phase Rec
 
 KrautControl operates on standard Home Assistant entities and does not depend on specific hardware brands:
 
-- **Sensors:** Temperature, humidity, IR leaf temperature, soil moisture (VWC), power and energy, CO₂, PPFD or illuminance (`lx` auto-converted), reservoir EC / pH / water temperature, door/window contacts, leak and float sensors, outdoor weather, and BLE jar hygrometers.
+- **Sensors:** Temperature, humidity, IR leaf temperature, soil moisture (VWC), power and energy, CO₂, PPFD or illuminance (`lx` auto-converted), reservoir EC / pH / water temperature, smoke/heat/fire detectors (`binary_sensor.*`), door/window contacts, leak and float sensors, outdoor weather, and BLE jar hygrometers.
 - **Actuators:** `light`, `fan`, `switch`, `number` (`0–10 V` / PWM dimmers), `select` (stepped speeds and dimmers), `humidifier`, `climate`, `valve`, and `cover`.
 - **Composite adapters and wiring:** Built-in adapters for AC Infinity UIS, Meltem room ventilation, and switched dimmers (`switch` plus `0–10 V`/PWM for `0 W` dark-period cutoffs), plus **Device Wiring** subentries to pair any actuator with a separate smart plug or power meter. See [Hardware Recipes](./docs/HARDWARE_RECIPES.md).
-- **Automations:** 11 native triggers and conditions (`fire_shutdown`, `condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), three importable blueprints (Critical Safety & Outage Alerts, Daily Grow Digest, and optional read-only AI Grow Check), and service actions for run lifecycle, daily grow digests, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
+- **Automations:** 11 native triggers and conditions (`fire_shutdown`, `condensation_risk`, `dark_period_light_leak`, `device_fault`, `irrigation_lockout`, `curing_burp_needed`, `drying_equilibrium_ready`, `device_at_capacity`, `action_hint_active`, `phase_plan_due`, and `harvest_slot_open`), three importable blueprints (Critical Safety & Outage Alerts, Daily Grow Digest, and optional read-only AI Grow Check), native Home Assistant **Assist** voice/text intents (EN/DE), a read-only **Run-Plan Calendar** (`calendar.<growbox>_run_plan`), and service actions for run lifecycle, daily grow digests, light-schedule shifts, snapshots, `v1` exports, and opt-in AI grow checks.
 - **Localization:** English and German (`en` / `de`) across config flows, entities, Activity Log entries, dashboard cards, Settings Hub, Setup Advisor, and Field Guide via centralized JSON catalogs.
 
 ### Importable Blueprints
 
 | Blueprint | Purpose | Import |
 | --- | --- | --- |
-| **Critical Safety & Outage Alerts** | Mobile/persistent alerts for leaks, irrigation lockouts, thermal shutoff, mold risk, and sensor outages | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fcritical_safety_alerts.yaml) |
+| **Critical Safety & Outage Alerts** | Mobile/persistent alerts for emergency fire shutdown, leaks, irrigation lockouts, thermal shutoff, mold risk, and sensor outages | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fcritical_safety_alerts.yaml) |
 | **Daily Grow Digest** | Concise scheduled morning summary of phase/day, 24 h stability, active events/limits, and actionable to-dos | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fdaily_grow_digest.yaml) |
 | **AI Grow Check (Read-Only)** | Scheduled or manual opt-in diagnostics via Home Assistant `ai_task` (respects flowering dark periods) | [![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fmanndreas%2Fkraut-control%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkraut_control%2Fai_grow_check.yaml) |
 

@@ -12,7 +12,7 @@ into safe, deterministic actuator commands on every controller tick.
   [AGENTS.md](../../AGENTS.md).
 
 All constants and thresholds below were verified directly against `const.py`,
-`engine/`, `coordinator/`, `lung_room.py`, and `adapters/`.
+`engine/`, `coordinator/`, `lung_room/`, and `adapters/`.
 
 ## Modular `engine/` Package Map
 
@@ -20,15 +20,15 @@ All constants and thresholds below were verified directly against `const.py`,
 | --- | --- |
 | `controller.py` | Pure `evaluate_tick` entry point, immutable `TickContext` builder, Standby/Advisor/Autopilot/Manual routing |
 | `models.py`, `profiles.py` | Immutable snapshot/result dataclasses, `PriorityTier`, `command_rank`, hysteresis timer primitive (`advance_hysteresis_timer`), phase & substrate profiles |
-| `psychrometrics.py`, `fusion.py` | Leaf VPD, Magnus dew point, `g/m³` absolute humidity, single-axis intake feasibility, placement-aware multi-probe fusion & outlier rejection |
+| `psychrometrics.py`, `fusion.py`, `sensor_plausibility.py` | Leaf VPD, Magnus dew point, `g/m³` absolute humidity, single-axis intake feasibility, placement-aware multi-probe fusion & outlier rejection, and clock-free plausibility detectors (capacitive RH saturation, flatlines, jump spikes, probe disagreement) |
 | `photoperiod.py`, `lighting.py` | DST-safe photoperiod windows, gradual lights-on shifts, `is_manual_inspection_light_active`, `evaluate_light_schedule`, thermal dimming/shutoff, PPFD loop, dark-period lamp guards |
 | `climate_needs.py`, `climate_plan.py` | `evaluate_climate_needs` (45 min transitions, sunrise/sunset holds, pre-dark purge, VPD headroom, conflict shares), tending pause plan, and `compute_climate_and_fan_plan` orchestration |
 | `exhaust_and_air.py` | `compute_exhaust_plan` (`P` + dynamic-headroom `PI`, `_select_exhaust_setpoint` cascade), `update_exhaust_saturation`, and `compute_circulation_commands` (stratification mixing, unipolar breeze variation, drying lock) |
 | `appliances.py`, `cycle_guards.py` | `compute_heat_limited_light_cut`, `compute_tent_appliance_plan`, midpoint latches, heat-trap guards, and `180 s` min-on/min-off `cycle_guards` |
-| `lung_demand.py`, `arbiter.py`, `lung_reconcile.py` | Per-tent Lung-Room demand (dynamic pre-cooling with learned thermal gain, AH-projected RH targets, CO₂ fresh-air boost), multi-tent `arbitrate_lung_room`, and same-tick `reconcile_lung_room_assist` |
+| `lung_demand.py`, `arbiter.py`, `arbiter_commands.py`, `lung_reconcile.py` | Per-tent Lung-Room demand (dynamic pre-cooling with learned thermal gain, AH-projected RH targets, CO₂ fresh-air boost), multi-tent `arbitrate_lung_room` and room command builders (`build_fire_shutdown_commands`, `build_ventilation_commands`, thermal/moisture/shading commands), and same-tick `reconcile_lung_room_assist` |
 | `counters.py`, `power_faults.py`, `tick_status.py` | `update_counters` (DLI, carbon-filter wear, drying `60/60`, lamp warmup EMA, role energy), `evaluate_limited_actuators`, `evaluate_actuator_power_faults` & `check_empty_tank_wattage`, `compute_climate_errors`, `resolve_headline_status` |
 | `capacity.py`, `action_hints.py`, `irrigation.py` | Actuator saturation/oversizing diagnostics, live advisory action hints, and 5-layer crop-steering irrigation state machine |
-| `energy_forecast.py`, `harvest.py`, `climate_series.py` | Phase-plan defaults & phase-aware electricity cost projections, advisory harvest readiness, and DST-safe hourly day/night export series |
+| `energy_forecast.py`, `harvest.py`, `climate_series.py`, `weather_forecast.py` | Phase-plan defaults & phase-aware electricity cost projections, advisory harvest readiness, DST-safe hourly day/night export series, and 5-day outdoor heat-wave advisory evaluation (`evaluate_heat_wave_advisory`) |
 
 ---
 
@@ -71,8 +71,9 @@ until after `tick_lock` is released guarantees slow or hung cameras never delay
 persistence, `P0` cutoffs, irrigation pulse shutoffs, or leak interrupts.
 
 **Why arbitrate the Lung Room before `sync_stored_state`?** Calling
-`LungRoomDomainCoordinator.async_update_demand` (`lung_room.py`, which runs
-`engine/arbiter.py` and dispatches shared room commands under `room.lock`)
+`LungRoomDomainCoordinator.async_update_demand` (`lung_room/coordinator.py`,
+which runs `engine/arbiter.py` + `engine/arbiter_commands.py` and dispatches
+shared room commands under `room.lock`)
 followed by `reconcile_lung_room_assist` (`engine/lung_reconcile.py`) in the
 same tick ensures a growbox actively heated, cooled, humidified, or
 dehumidified by its shared Lung Room immediately reports honest active status
@@ -195,7 +196,7 @@ and `compute_exhaust_plan` (`engine/exhaust_and_air.py`):
   (`balance_share < 0.35`).
 - **In-band Leaf-VPD temperature headroom:** When `vpd_control_active`,
   `control_temperature`, `temp_err == 0`, band width `>= 0.4 °C`, and no
-  mold/AKF/pre-dark/thermal override is active:
+  mold/carbon-filter/pre-dark/thermal override is active:
   - *Low VPD (`vpd_err < 0`, `RH <= rh_upper_ref`, heat source available):*
     holds exhaust low / gently warms toward `temp_band.high - 0.1 °C`
     (`vpd_thermal_headroom_heating`; tent heater engages below
@@ -383,9 +384,9 @@ Key dispatch and override mechanics:
 
 | Symptom | First Files & Functions to Inspect | Likely `reason_key` / Counter / Flag |
 | --- | --- | --- |
-| All loads locked off with red `P0` fire shutdown banner | `engine/controller.py` (`_evaluate_fire_shutdown_tick`), `engine/arbiter.py` (`_build_fire_shutdown_arbitration`), `coordinator/fire_shutdown.py` (`inspect_fire_shutdown_state`, `async_acknowledge_fire_shutdown`) | `emergency_fire_shutdown`, `locked_fire`, `fire_detector_still_active`, `fire_detector_unavailable_ack_blocked` |
+| All loads locked off with red `P0` fire shutdown banner | `engine/controller.py` (`_evaluate_fire_shutdown_tick`), `engine/arbiter.py` (`_build_fire_shutdown_result`), `engine/arbiter_commands.py` (`build_fire_shutdown_commands`), `coordinator/fire_shutdown.py` (`inspect_fire_shutdown_state`, `async_acknowledge_fire_shutdown`) | `emergency_fire_shutdown`, `locked_fire`, `fire_detector_still_active`, `fire_detector_unavailable_ack_blocked` |
 | Exhaust stays at baseline even though tent is warm or humid | `engine/climate_needs.py` (`evaluate_climate_needs`), `engine/exhaust_and_air.py` (`compute_exhaust_plan`), `engine/psychrometrics.py` (`evaluate_ventilation_feasibility`) | `retain_heat_or_moisture`, `can_vent_cool=False`, `can_vent_dry=False`, `vpd_headroom_warm`, `exhaust_held` |
-| Exhaust fan won't go above ~45% (or room ventilation stays low) | `engine/exhaust_and_air.py` (`compute_exhaust_plan`, `_compute_exhaust_limit`), `engine/arbiter.py` (`_build_ventilation_commands`) | Quiet hours (`comfort_max_exhaust`, `arbiter_quiet_hours_cap`), `balanced_exhaust_*`, `mid_vent_cap` (`60%` of `[min, max]` span on cold-outdoor heating conflict), or user `LimitInfo` (`limited_actuators`, `limit_binding_seconds`) |
+| Exhaust fan won't go above ~45% (or room ventilation stays low) | `engine/exhaust_and_air.py` (`compute_exhaust_plan`, `_compute_exhaust_limit`), `engine/arbiter_commands.py` (`build_ventilation_commands`) | Quiet hours (`comfort_max_exhaust`, `arbiter_quiet_hours_cap`), `balanced_exhaust_*`, `mid_vent_cap` (`60%` of `[min, max]` span on cold-outdoor heating conflict), or user `LimitInfo` (`limited_actuators`, `limit_binding_seconds`) |
 | Tent heater won't turn on even though tent is below target | `engine/climate_needs.py` (`transition_feedforward_suppression`), `engine/appliances.py` (`compute_tent_appliance_plan`) | Sunrise hold (`suppress_heater`, `lamp_warmup_rise_c`), warm Lung-Room deferral (`passive_exhaust_heating`), `pre_dark_purge_active`, `min_off_cycle_guard` |
 | Tent cooler won't turn on immediately when warm | `engine/climate_needs.py` (`transition_feedforward_suppression`), `engine/appliances.py` (`compute_tent_appliance_plan`), `engine/exhaust_and_air.py` (`update_exhaust_saturation`) | Sunset 30-min hold (`suppress_cooler`), exhaust `< 85%` cap & `< 180 s` at `>= 95%` (`climate_loop.exhaust_saturated_seconds`), `min_off_cycle_guard` |
 | Dehumidifier stays off while tent is humid | `engine/appliances.py` (`_is_dehum_heat_mitigated`, `compute_tent_appliance_plan`) | `dehumidifier_heat_trap_guard` (`high_temp_override` or `T + 1.5 > ceiling`), `dehumidifier_tank_empty_or_idle`, `vpd_headroom_warm` (`abs(vpd_err) <= 0.15 kPa`), exhaust `< 75%` cap |
@@ -394,7 +395,7 @@ Key dispatch and override mechanics:
 | Grow light dimmed unexpectedly | `engine/lighting.py` (`evaluate_light_schedule`), `engine/appliances.py` (`compute_heat_limited_light_cut`, `apply_heat_limited_light_dimming`) | `thermal_light_dimming` (`P1 > 31 °C`, event `high_temperature_dimming`), `missing_temp_light_derating` (`P1 70%`, event `canopy_temp_sensor_missing`), `heat_limited_light_dimming` (`P3`, `climate_loop.heat_limited_light_cut_pct`), `inspection_light_dim` |
 | Inspection light or camera snapshot refused | `engine/controller.py` (`_build_tick_context`), `engine/photoperiod.py` (`is_manual_inspection_light_active`), `coordinator/__init__.py` (`camera_capture_block_key`) | `dark_period_light_leak_guard`, `dark_period_flowering_snapshot_blocked`, `dark_period_snapshot_blocked`, `water_leak_detected`, `critical_over_temperature`, Standby |
 | Command planned in engine but hardware did not move | `coordinator/dispatch.py`, `adapters/base.py` (`async_apply`), `adapters/override.py` | `actuator_excluded`, `manual_hold_active`, `already_converged`, `rate_limited` (`30 s`), `dispatch_backoff`, `OperatingMode.ADVISOR` / `STANDBY` |
-| Lung Room chooses unexpected direction with 2+ tents | `engine/arbiter.py` (`_resolve_thermal_demands`, `_resolve_opposing_demands`, `_build_ventilation_commands`) | Strict `PriorityTier` (`P1 > P3`), same-tier thermal error tiebreak (`>= 0.5 °C`), `_PHASE_SENSITIVITY_RANK` (`Drying > Late Flower > … > Seedling`), `window_open_paused` |
+| Lung Room chooses unexpected direction with 2+ tents | `engine/arbiter.py` (`_resolve_thermal_demands`, `_resolve_opposing_demands`), `engine/arbiter_commands.py` (`build_ventilation_commands`) | Strict `PriorityTier` (`P1 > P3`), same-tier thermal error tiebreak (`>= 0.5 °C`), `PHASE_SENSITIVITY_RANK` (`Drying > Late Flower > … > Propagation`), `window_open_paused` |
 | Status shows `OUT_OF_RANGE` vs. active Lung-Room assist | `engine/tick_status.py` (`resolve_headline_status`), `engine/lung_reconcile.py` (`reconcile_lung_room_assist`), `engine/capacity.py` (`reconcile_lung_assist_capacity`) | Room actuator paused/held/unavailable, `window_open_paused`, `arbiter_room_ventilation_boost` not active, or `room_assist:*` sustained `>= 30 min` (`capacity_states`) |
 | Actuator shows **At capacity** or **Short-cycling / oversized** | `engine/capacity.py` (`evaluate_capacity_diagnostics`, `is_appliance_oversized`, `is_exhaust_oversized`) | Binary appliance continuous ON `>= 30 min` (`saturation_active_seconds`), exhaust `>= 95%` for `180 s` without user cap, `PPFD_TARGET` at `100%` below target, `min_on_cycle_guard` overshoot, or `>= 168 h` short-cycling / `>= 90%` min-pinned exhaust |
 | Live manual action hint appears or auto-cools down | `engine/action_hints.py` (`compute_action_hints`, `apply_irrigation_action_hints`, `apply_action_hint_snooze`) | `action_hints.pending_seconds` (`600 s` persistence, `120 s` for tank), `action_hints.snoozed_until` (`2 h` manual snooze or `6 h` cooldown after `30 min` without error improvement), `action_hints.dismissed_codes` (auto-rearms when condition clears), dark-period guard blocking `open_tent_door_brief` |
@@ -430,7 +431,7 @@ Before adding or modifying a control rule, threshold, or actuator coupling:
    `make i18n-sync` and `npm run build` (or `make sync`).
 6. **Prove it in tests and the simulator:**
    - Add focused unit tests in `tests/components/kraut_control/` that fail
-     without the change and maintain `>= 98%` statement + branch coverage.
+     without the change and maintain `>= 99.5%` statement + branch coverage.
    - Exercise closed-loop dynamics in `tools/simulate_climate.py`
      (`make simulate`) to catch hunting, windup, or multi-tent fighting.
 7. **Keep this document fresh:** Whenever a threshold, priority rule, latch,

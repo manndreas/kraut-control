@@ -5,7 +5,7 @@
 Welcome to the **Kraut Growing Field Guide** — a compact, science-backed reference spanning three parts: indoor cultivation & harvest (Part I), aroma, solventless processing & `ECS` physiology (Part II), and cultural history, myth-busting & control engineering (Part III). Each chapter reads in around `6–8 min`, blends practical guidance with peer-reviewed science, and ties cultivation directly to **KrautControl's** physics engine and Home Assistant dashboard.
 
 > [!TIP]
-> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, the optional read-only **AI Check**, PPFD/DLI, Leaf-VPD, Night, and EC/RO-mix calculators, live target tables, the 3-part searchable handbook, and automatic phase-specific tips in every growbox's Run & Journal view.
+> **Also available live inside Home Assistant:** Open the **Field Guide** tab in your KrautControl sidebar dashboard for an interactive leaf-symptom triage tool, the optional read-only **AI Check**, PPFD/DLI, Leaf-VPD, Night, EC/RO-mix, and Calibration/Salt-Test calculators, live target tables, the 3-part searchable handbook, and automatic phase-specific tips in every growbox's Run & Journal view.
 
 ## Quick Reading Paths
 
@@ -61,7 +61,7 @@ A typical photoperiod run from seed — autoflowers compress the same steps into
 | When | Phase | Key Tasks | Chapters |
 | --- | --- | --- | --- |
 | **Before day 0** | Planning & setup | Build the tent, run it empty for `24–48 h` to test climate, check light leaks | [00](./00-planning-and-setup-basics.md) |
-| **Weeks 1–2** | Germination & seedling / clone | Gentle light (`12–18` DLI), small waterings, dome if needed | [01](./01-genetics-and-botany.md), [02](./02-propagation-clones-and-breeding.md), [05](./05-substrates-and-root-zone.md) |
+| **Weeks 1–2** | Germination, propagation & seedling | Gentle light (`6–12` DLI propagation, `12–18` DLI seedling), small waterings, dome if needed | [01](./01-genetics-and-botany.md), [02](./02-propagation-clones-and-breeding.md), [05](./05-substrates-and-root-zone.md) |
 | **Weeks 3–6+** | Vegetative | Ramp DLI, start LST/topping, pot up, scout weekly for pests | [03](./03-light-and-photosynthesis.md), [06](./06-nutrients-ph-and-ec.md), [07](./07-training-and-canopy.md), [08](./08-diagnostics-pests-and-ipm.md) |
 | **Flower weeks 1–3** | Stretch (`12/12`) | Seal light leaks (incl. camera NIR), raise LED with the canopy, lollipop `~day 18–21`, add a support net | [04](./04-climate-vpd-and-airflow.md), [07](./07-training-and-canopy.md) |
 | **Flower weeks 4–7** | Early / mid flower | Peak DLI, flowering VPD, no more foliar sprays, watch night RH spikes | [03](./03-light-and-photosynthesis.md), [04](./04-climate-vpd-and-airflow.md), [08](./08-diagnostics-pests-and-ipm.md) |
@@ -79,7 +79,7 @@ All numbers in this handbook match KrautControl's built-in horticultural presets
 
 | Phase | Photoperiod (Photo / Auto) | Day Temp | Night Temp | Target RH | Leaf VPD | Target DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Propagation / Cloning** | `18/6` / `18–20 h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `68%`* | `0.30–0.60 kPa` | `6–12` |
+| **Propagation / Cloning** | `18/6` / `18–20 h` | `24.5–26.0 °C` | `22.0–23.5 °C` | `63–66%`* | `0.30–0.60 kPa` | `6–12` |
 | **Seedling / Clone** | `18/6` / `18–20 h` | `24.0–25.0 °C` | `21.5–22.5 °C` | `65–68%`* | `0.40–0.80 kPa` | `12–18` |
 | **Early Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `21.0–22.0 °C` | `60–65%` | `0.80–1.00 kPa` | `20–30` |
 | **Late Veg** | `18/6` / `18–20 h` | `24.5–25.5 °C` | `20.5–21.5 °C` | `55–60%` | `0.90–1.20 kPa` | `30–40` |

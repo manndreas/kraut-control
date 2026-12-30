@@ -5,7 +5,7 @@
 Willkommen im **Kraut-Praxis-Handbuch** – einem kompakten, wissenschaftlich fundierten Gesamtwerk rund um **Kraut** in drei Teilen: vom ersten Growbox-Aufbau und der Ernte (Teil I) über Terpene, Weiterverarbeitung und das `ECS` (Teil II) bis zu Kulturgeschichte, Mythencheck und Regelungstechnik (Teil III). Jedes Kapitel liest sich in rund `6–8 Min.`, verbindet klare Praxis mit peer-reviewter Wissenschaft und verknüpft den Anbau direkt mit der Physik-Engine und dem Home-Assistant-Dashboard von **KrautControl**.
 
 > [!TIP]
-> **Auch direkt in Home Assistant verfügbar:** Im Tab **Kraut-Guide** des KrautControl-Seitenleisten-Dashboards stehen ein interaktives Blatt-Diagnose-Tool, der optionale schreibgeschützte **KI-Check**, PPFD-/DLI-, Blatt-VPD-, Nacht- und EC-/RO-Mix-Rechner, Live-Zielwerttabellen, das nach 3 Teilen gegliederte Handbuch sowie automatische phasenabhängige Tipps in der Tagebuch-Ansicht (**Durchgang & Tagebuch**) jeder Growbox bereit.
+> **Auch direkt in Home Assistant verfügbar:** Im Tab **Kraut-Guide** des KrautControl-Seitenleisten-Dashboards stehen ein interaktives Blatt-Diagnose-Tool, der optionale schreibgeschützte **KI-Check**, PPFD-/DLI-, Blatt-VPD-, Nacht-, EC-/RO-Mix- und Kalibrierungs-/Salztest-Rechner, Live-Zielwerttabellen, das nach 3 Teilen gegliederte Handbuch sowie automatische phasenabhängige Tipps in der Tagebuch-Ansicht (**Durchgang & Tagebuch**) jeder Growbox bereit.
 
 ## Schnelle Lesepfade
 
@@ -61,7 +61,7 @@ Ein typischer photoperiodischer Durchgang ab Samen – Autoflowers durchlaufen d
 | Wann | Phase | Wichtigste Aufgaben | Kapitel |
 | --- | --- | --- | --- |
 | **Vor Tag 0** | Planung & Aufbau | Zelt aufbauen, `24–48 Std.` leer laufen lassen und Klima testen, Störlicht prüfen | [00](./00-planung-und-setup-basics.md) |
-| **Woche 1–2** | Keimung & Sämling / Steckling | Sanftes Licht (`12–18` DLI), kleine Gießmengen, ggf. Anzuchthaube | [01](./01-genetik-und-botanik.md), [02](./02-vermehrung-stecklinge-und-zucht.md), [05](./05-substrate-und-wurzelzone.md) |
+| **Woche 1–2** | Keimung, Anzucht & Sämling | Sanftes Licht (`6–12` DLI Anzucht, `12–18` DLI Sämling), kleine Gießmengen, ggf. Anzuchthaube | [01](./01-genetik-und-botanik.md), [02](./02-vermehrung-stecklinge-und-zucht.md), [05](./05-substrate-und-wurzelzone.md) |
 | **Woche 3–6+** | Vegi | DLI steigern, LST/Topping starten, umtopfen, wöchentlich auf Schädlinge prüfen | [03](./03-licht-und-photosynthese.md), [06](./06-naehrstoffe-ph-und-ec.md), [07](./07-training-und-pflanzenfuehrung.md), [08](./08-diagnose-schaedlinge-und-ipm.md) |
 | **Blütewoche 1–3** | Stretch (`12/12`) | Störlicht (inkl. Kamera-NIR) abdichten, LED mitführen, Lollipopping `ca. Tag 18–21`, Stütznetz einziehen | [04](./04-klima-vpd-und-luftfuehrung.md), [07](./07-training-und-pflanzenfuehrung.md) |
 | **Blütewoche 4–7** | Frühe / mittlere Blüte | Spitzen-DLI, Blüte-VPD, keine Blattspritzungen mehr, Nacht-rF-Spitzen im Blick | [03](./03-licht-und-photosynthese.md), [04](./04-klima-vpd-und-luftfuehrung.md), [08](./08-diagnose-schaedlinge-und-ipm.md) |
@@ -79,7 +79,7 @@ Alle Werte in diesem Handbuch entsprechen exakt den eingebauten KrautControl-Pro
 
 | Phase | Photoperiode (Photo / Auto) | Tag-Temp. | Nacht-Temp. | Ziel-rF | Blatt-VPD | Ziel-DLI (`mol/m²/d`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Anzucht / Stecklinge** | `18/6` / `18–20 Std.` | `24,5–26,0 °C` | `22,0–23,5 °C` | `68 %`* | `0,30–0,60 kPa` | `6–12` |
+| **Anzucht / Stecklinge** | `18/6` / `18–20 Std.` | `24,5–26,0 °C` | `22,0–23,5 °C` | `63–66 %`* | `0,30–0,60 kPa` | `6–12` |
 | **Sämling / Steckling** | `18/6` / `18–20 Std.` | `24,0–25,0 °C` | `21,5–22,5 °C` | `65–68 %`* | `0,40–0,80 kPa` | `12–18` |
 | **Frühe Vegi** | `18/6` / `18–20 Std.` | `24,5–25,5 °C` | `21,0–22,0 °C` | `60–65 %` | `0,80–1,00 kPa` | `20–30` |
 | **Späte Vegi** | `18/6` / `18–20 Std.` | `24,5–25,5 °C` | `20,5–21,5 °C` | `55–60 %` | `0,90–1,20 kPa` | `30–40` |

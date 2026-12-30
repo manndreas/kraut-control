@@ -48,9 +48,11 @@ _UNMERGED_STATUS_CODES: Final[frozenset[str]] = frozenset(
 )
 
 # Per-worktree git-dir markers for interrupted multi-step repository operations.
+# Note: ``REBASE_HEAD`` is intentionally omitted because Git leaves it behind as
+# a historical ref after ``git rebase --continue`` completes; ``rebase-merge`` and
+# ``rebase-apply`` are the authoritative in-progress rebase directories.
 _GIT_STATE_MARKERS: Final[tuple[tuple[str, str], ...]] = (
     ("MERGE_HEAD", "merge"),
-    ("REBASE_HEAD", "rebase"),
     ("rebase-merge", "rebase"),
     ("rebase-apply", "rebase"),
     ("CHERRY_PICK_HEAD", "cherry-pick"),

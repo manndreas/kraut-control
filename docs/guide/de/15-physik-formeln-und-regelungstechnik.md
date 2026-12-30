@@ -12,7 +12,7 @@ Die Kapitel `00–10` konzentrieren sich auf praktische Entscheidungen vor dem 
 > - **Reine Physik statt Black-Box:** Jeder Regelzyklus (Tick) rechnet lokal und reproduzierbar aus den aktuellen Messwerten (`TickSnapshot`) die passenden Gerätebefehle (`TickResult`) aus – komplett offline und ohne KI in der Regelung.
 > - **Absolute Feuchte (`g/m³`) schlägt `% rF`:** Erst der tatsächliche Wassergehalt pro Kubikmeter zeigt zuverlässig, ob Zuluft aus dem Lung Room oder über eine WRG-/ERV-Lüftung das Zelt wirklich entfeuchten kann.
 > - **Schutz vor Fehlmessungen & Gerätetaktung:** Ein Median-Filter fängt einzelne ausreißende Sensoren ab; der Abluftregler stoppt sein Aufregeln an physikalischen Grenzen (Anti-Windup), und `3-Min.`-Mindestlaufzeiten schonen Kompressoren und Relais.
-> - **Sicherheit hat immer Vorrang (`P0`–`P4`):** Not-Aus bei Wasserleck oder Überhitzung (`P0`) sowie Schimmel- und Dunkelphasen-Schutz (`P1`) überstimmen jederzeit Komfortziele, Nachtruhe oder manuelles Halten.
+> - **Sicherheit hat immer Vorrang (`P0`–`P4`):** Not-Aus bei Rauch/Feuer, Wasserleck oder Überhitzung (`P0`) sowie Schimmel- und Dunkelphasen-Schutz (`P1`) überstimmen jederzeit Komfortziele, Nachtruhe oder manuelles Halten.
 
 ## Auf dieser Seite
 
@@ -173,7 +173,7 @@ Der Faktor hängt stark vom Lampenspektrum ab (Thimijan & Heins, 1983): Da Lux-S
 
 ## Multi-Sensor-Fusion & Ausreißer-Filter
 
-Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py).
+Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/engine/fusion.py) und [`engine/sensor_plausibility.py`](../../../custom_components/kraut_control/engine/sensor_plausibility.py).
 
 1. **Positions-Isolation, Veraltung & Plausibilitätsprüfung:** Als `monitor_only` markierte Sonden werden vor Fusion, Ausreißerfilter und Störungsprüfung strikt ausgenommen (reine Diagrammanzeige). Veraltete (`> 60 Min.` im Zelt/Lung Room) sowie nicht verfügbare oder nicht-finite Werte fallen heraus und setzen `degraded = True`. Plausible Regelsonden müssen innerhalb von `[−40, +70] °C` bzw. `[1, 100] % rF` liegen.
 2. **Zweistufiger, positionsbewusster Median-Ausreißerfilter:**
@@ -184,6 +184,11 @@ Implementiert in [`engine/fusion.py`](../../../custom_components/kraut_control/e
    - **Schimmel- & Taupunktschutz (`P1`):** Bewertet unabhängig von der `P3`-Strategie stets konservativ den **höchsten Feuchtewert** und den **niedrigsten Temperaturwert** aller aktiven `canopy`- und `lower`-Sonden (und niemals unkritischer als der fusionierte `P3`-Wert).
    - **Thermisches Dimmen & Notabschaltung (`P1`/`P0`):** Nutzt das Maximum aktiver `canopy`-Sonden; fallen alle Blätterdach-Sonden aus, greift ein deterministischer Fallback (`upper → controller_probe → lower`, niemals `monitor_only`) mit `sensor_degraded`-Markierung.
 4. **Vertikale Schichtungserkennung:** Vergleicht Gruppenmittelwerte (`oben − unten`, Priorität `upper` vs. `lower` → `canopy` vs. `lower` → `upper` vs. `canopy`). Überschreitet `|ΔT| > 3,0 °C` oder `|ΔrF| > 10,0 % rF`, aktiviert KrautControl einen proportionalen `P3`-Umluft-Boost (`+15` bis `+30 Prozentpunkte` in `5 %`-Schritten, unter Beachtung von Nachtruhe und `25 %`-Trocknungs-Obergrenze) sowie nach `72 Std.` Lernphase einen Setup-Advisor-Hinweis (ab `≥ 15 %` beobachteter Schichtungszeit).
+5. **Vier Sensor-Plausibilitätswächter über reine Veraltung hinaus (`sensor_plausibility.py`):**
+   - **Gesättigte rF (`saturated_rh`):** Erkennt kapazitive Feuchtesonden, die trotz aktiver Entfeuchtung `≥ 30 Min.` (`1.800 s`) bei `≥ 99,0 %` feststecken (Freigabe unter `98,0 %`, ausgenommen unter einer Anzucht-/Sämlingshaube). Multi-Sensor-Zelte schließen nur die defekte Sonde aus; bei alleinigem rF-Verlust pausieren Feuchtegeräte sicher, während der thermische `P0`/`P1`-Schutz voll aktiv bleibt.
+   - **Flatline (`flatline`):** Erkennt eingefrorene ADC-/Funkwerte ohne Änderung innerhalb von `±0,001` über `≥ 3 Std.` (`10.800 s`) während aktiver Klimaregelung oder Lichtwechsel (im passiven Standby-/Curing-Betrieb deaktiviert).
+   - **Unplausibler Sprung (`implausible_jump`):** Verwirft plötzliche Rohwertsprünge über `5,0 °C` bzw. `25,0 % rF` innerhalb von `≤ 120 s` (einzelne Tick-Spitzen werden geräuschlos abgefedert, anhaltende Sprünge gemeldet; bei offenen Türen/Fenstern plus `5-Min.`-Abklingzeit unterdrückt und nach `5 Min.` auf stabilem neuem Plateau sauber neu referenziert).
+   - **Sonden-Abweichung (`probe_disagreement`):** Meldet kalibrierte Abweichungen zwischen Schwestersonden aus dem Median-Filter (`±4,0 °C` / `±12,0 % rF` auf derselben Position) als eigenständige Plausibilitätsstörung.
 
 ## PI-Abluftregler, Hysterese, Umluft & deterministische Prioritäten
 
@@ -226,7 +231,7 @@ Jeder Aktor-Befehl trägt einen expliziten `PriorityTier` (`0` = höchste, `4`
 
 | Stufe | Schutzebene | Typische Auslöser & feste Übersteuerungsregeln |
 | --- | --- | --- |
-| **`P0`** | **Lebens- & Flutschutz** | Wasserleck-Ventilsperre, Bewässerungs-Puls-Watchdog, kritischer Lampen-Notaus (`≥ 43,0 °C`, `3,0 °C` Hysterese), Not-Maximalabluft, Heizung/Entfeuchter AUS. Übersteuert Standby, Advisor, Pflegemodus, Mindestlaufzeiten, manuelles Halten und Exklusionen (bei AUS-Befehlen). |
+| **`P0`** | **Lebens-, Brand- & Flutschutz** | Rauch-/Hitze-Brand-Notabschaltung (neustartfest gespeicherte All-Last- & Luftstrom-Abschaltung über Growboxen und gekoppelte Lung Rooms bis zur Admin-Quittierung), Wasserleck-Ventilsperre, Bewässerungs-Puls-Watchdog, kritischer Lampen-Notaus (`≥ 43,0 °C`, `3,0 °C` Hysterese), Not-Maximalabluft, Heizung/Entfeuchter AUS. Übersteuert Standby, Advisor, Curing, Pflegemodus, Mindestlaufzeiten, manuelles Halten und Exklusionen (bei AUS-Befehlen). |
 | **`P1`** | **Ernte- & Schimmelschutz** | *Botrytis*-/Taupunkt- & AKF-/Raum-Schimmelgrenzen (`100 %` Raumlüftung bei Raum-Schimmelalarm), thermisches Lichtdimmen (`> 31,0 °C`), Temperatur-Ausfall-Fail-Safe (`70 %` Licht / `60 %` Abluft), Blüte-Dunkelphasen-Störlichtschutz, Bewässerungs-Tageslimit- & `ΔVWC`-Wächter, Curing-Burp-Alarm (`≥ 64 % rF`). Übersteuert Nachtruhe, Mindestlaufzeiten und manuelles Halten. |
 | **`P2`** | **Geräte- & Filterschutz** | Psychrometrischer Pre-Dark-Purge, Pflege-/Wartungs-/Fenster-offen-Pausen, Leertank-Abschaltung (`< 2,5 W` nach `90 s`), Leistungs-Störungsprüfung, PPFD-Abschattung (`≤ 10 µmol/m²/s`), Leertank-/Trockenlauf-Pumpensperre, Inspektionslicht (`15 %`). |
 | **`P3`** | **Agronomische Zielregelung** | Blatt-VPD-/rF-/Temperatur-PI-Abluft, Konflikt-Balance, Zelt- & Lung-Room-Geräte, opt-in Hitze-Lichtdimmung (`0–20 %`), Schichtungs- & Windvariations-Umluft, `CO₂`-Frischluft-Boost (`< 400 ppm` bei Licht oder `> 1.200 ppm` auf bis zu `50 %` Raumlüftung). |
@@ -234,7 +239,7 @@ Jeder Aktor-Befehl trägt einen expliziten `PriorityTier` (`0` = höchste, `4`
 
 In geteilten Lung Rooms löst [`arbitrate_lung_room`](../../../custom_components/kraut_control/engine/arbiter.py) konkurrierende Anforderungen aller aktiv regelnden Zelte (`AUTOPILOT` / `MANUAL`) deterministisch auf (`ADVISOR` und `STANDBY` greifen nie ein; offene Fenster pausieren jedoch global auf `P2`). Höhere `PriorityTier`-Stufen dominieren dabei strikt.
 
-Treffen gegensätzliche Anforderungen derselben Stufe aufeinander, greift eine feste Rangfolge: Bei Heizen gegen Kühlen gewinnt zunächst die größere Temperaturabweichung (ab `≥ 0,5 °C` Vorsprung). Ansonsten – und immer bei Entfeuchten gegen Befeuchten – entscheidet `(axis_priority, phase_mold_sensitivity)` nach der Schimmel-Rangfolge *Trocknung → Spätblüte → Frühblüte → Stretch → Curing → Späte Vegi → Frühe Vegi → Sämling* (bei Phasengleichstand zugunsten von Entfeuchten bzw. Kühlen; `growbox_id` löst verbleibende Gleichstände der Gewinner-Zuordnung auf). Gleichgerichtete Anforderungen mehrerer Zelte übernehmen jeweils den strengsten zulässigen Sollwert (`min` beim Kühlen und bei rF-Zielen, `max` beim Heizen). Weil die gesamte Regelung auf reiner, deterministischer Mathematik beruht, bleibt jede Entscheidung offline reproduzierbar und in den Diagnosedaten lückenlos nachvollziehbar – ganz ohne Cloud oder Black-Box-KI.
+Treffen gegensätzliche Anforderungen derselben Stufe aufeinander, greift eine feste Rangfolge: Bei Heizen gegen Kühlen gewinnt zunächst die größere Temperaturabweichung (ab `≥ 0,5 °C` Vorsprung). Ansonsten – und immer bei Entfeuchten gegen Befeuchten – entscheidet `(axis_priority, phase_mold_sensitivity)` nach der Schimmel-Rangfolge *Trocknung → Spätblüte → Frühblüte → Stretch → Curing → Späte Vegi → Frühe Vegi → Sämling → Vermehrung* (bei Phasengleichstand zugunsten von Entfeuchten bzw. Kühlen; `growbox_id` löst verbleibende Gleichstände der Gewinner-Zuordnung auf). Gleichgerichtete Anforderungen mehrerer Zelte übernehmen jeweils den strengsten zulässigen Sollwert (`min` beim Kühlen und bei rF-Zielen, `max` beim Heizen). Weil die gesamte Regelung auf reiner, deterministischer Mathematik beruht, bleibt jede Entscheidung offline reproduzierbar und in den Diagnosedaten lückenlos nachvollziehbar – ganz ohne Cloud oder Black-Box-KI.
 
 ## Wissenschaftliche Quellen
 

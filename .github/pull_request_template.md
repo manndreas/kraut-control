@@ -6,7 +6,7 @@
 ## Checklist
 
 - [ ] Focused tests added or updated; local check passes (`make check`, or `make check-full` for UI/browser changes — see `AGENTS.md` → Setup & Quick Check)
-- [ ] Python coverage stays `>= 98%` (statement + branch); changed snapshots were reviewed line by line
+- [ ] Python coverage stays `>= 99.5%` (statement + branch); changed snapshots were reviewed line by line
 - [ ] UI strings updated under `custom_components/kraut_control/` (`strings.json` + `translations/de.json`; `locale/{en,de}.json` & `locale/field_guide/{en,de}.json` for runtime UI); `make i18n-sync` run for `translations/en.json` & card i18n (or `make sync` to also rebuild the bundle)
 - [ ] Files from the `AGENTS.md` Change Checklist updated (docs, Field Guide, TS fallback data, migrations, derived artifacts via `make sync`, …)
 - [ ] User-facing entry added under `## [Unreleased]` in `CHANGELOG.md`

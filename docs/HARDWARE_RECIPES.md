@@ -82,10 +82,11 @@ stress during flowering dark periods.
   heater, cooler, humidifier, dehumidifier, or irrigation pump/valve is plugged
   into a *separate* smart plug (`switch.*`) or third-party power meter
   (`sensor.*`), add a **Device wiring** subentry under **Settings → Devices &
-  services → KrautControl** to attach at least one helper — `mode_select`,
+  services → KrautControl** to attach one or more helpers — `mode_select`,
   `power_switch` (not allowed on `switch.*` primary controls), or
-  `power_sensor` — plus an optional display name directly to that physical
-  actuator without creating an extra Home Assistant device. *(Lung-Room
+  `power_sensor` — and/or save a standalone custom display name
+  (`binding_name`) without helper entities directly on that physical actuator
+  without creating an extra Home Assistant device. *(Lung-Room
   actuators use same-device power-sensor auto-discovery instead of **Device
   wiring** subentries.)*
 - **Conflict guard:** If any UIS port (exhaust, circulation, or light) is
@@ -291,8 +292,11 @@ is unavailable:
 - **Critical safety alerts & independent physical backup:** Import KrautControl's
   [Critical Safety Alerts blueprint](../blueprints/automation/kraut_control/critical_safety_alerts.yaml)
   (see [Automation Examples](./AUTOMATION_EXAMPLES.md)) for immediate
-  notifications on leaks, thermal shutoffs, flowering dark-period light leaks,
-  and irrigation lockouts. Always pair software alerts with standalone physical
-  safeguards: waterproof catch trays under pots and reservoirs, an independent
-  smoke/heat alarm near the grow area, and local device-to-device leak cutoffs
-  where your smart-plug hardware supports them.
+  notifications on emergency fire shutdowns, leaks, thermal shutoffs, flowering
+  dark-period light leaks, and irrigation lockouts. Optionally couple
+  Home Assistant smoke/heat detectors via `fire_detectors` (Options) or
+  `room_fire_detectors` (Lung Room) as a supplementary HA-runtime `P0`
+  all-loads-off layer — and always pair software guards with standalone physical
+  safeguards: waterproof catch trays under pots and reservoirs, certified
+  standalone EN 14604 / UL 217 smoke/heat alarms near the grow area, and local
+  device-to-device leak cutoffs where your smart-plug hardware supports them.

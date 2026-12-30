@@ -38,9 +38,12 @@ are treated as security issues:
 
 ### Physical Safety Interlocks (`P0`–`P4`)
 
-- Bypasses of leak cutoffs, irrigation pulse/daily/`ΔVWC` watchdogs, critical
-  thermal light shutoff, mold ceilings, or the flowering dark-period light-leak
-  guard (grow light, inspection light, and camera snapshots).
+- Bypasses of `P0` smoke/heat emergency fire shutdown (restart-persisted
+  all-load electrical and air-moving cutoff across growboxes and coupled Lung
+  Rooms, and its administrator-only recovery/acknowledgement flow), water-leak
+  cutoffs, irrigation pulse/daily/`ΔVWC` watchdogs, critical thermal light
+  shutoff, mold ceilings, or the flowering dark-period light-leak guard (grow
+  light, inspection light, and camera snapshots).
 
 ### Admin vs. Non-Admin Authorization Matrix
 
@@ -66,31 +69,42 @@ privileges (`user.is_admin is True`).
   - Primary operational controls: `KrautControlOperatingModeSelect`,
     `maintenance_pause`, `resume_autopilot`, `inspection_light` (enforcing the
     dark-period guard), and `water_now` (enforcing all `P0`–`P1` safety gates)
-  - Six daily-tending domain services:
+  - Seven daily-tending and read-only domain services (`services/__init__.py`):
     `kraut_control.add_journal_entry`, `kraut_control.update_journal_entry`,
     `kraut_control.delete_journal_entry`, `kraut_control.capture_snapshot`
     (enforcing the flowering dark-period guard),
-    `kraut_control.analyze_growbox`, and `kraut_control.export_run_data`
+    `kraut_control.analyze_growbox`, `kraut_control.export_run_data`, and
+    `kraut_control.get_daily_digest`
 - **Admin-only entities (`Unauthorized` for non-admin interactive users):**
   - All `EntityCategory.CONFIG` tuning entities inheriting from
     `KrautControlOptionEntity` (`number.py`, `select.py`, `switch.py` — both
     growbox and Lung-Room settings)
-  - `button.*_reset_irrigation_lockout` (`button.py`), which blocks both the
-    lockout clear and `ButtonEntity` press-timestamp mutation before admin
-    verification succeeds
+  - Both admin-gated safety-recovery buttons (`button.py`, inheriting from
+    `_KrautAdminButtonBase`): `button.*_reset_irrigation_lockout` and
+    `button.*_acknowledge_fire_shutdown`, which block both the lockout/latch
+    clear and `ButtonEntity` press-timestamp mutation before admin verification
+    succeeds
 - **Admin-only domain services (`Unauthorized` for non-admin interactive users):**
-  - `kraut_control.export_dashboard_config`, `kraut_control.start_new_run`,
+  - Eleven administrative domain services centrally enforced in
+    `_register_service` (`services/__init__.py`):
+    `kraut_control.export_dashboard_config`, `kraut_control.start_new_run`,
     `kraut_control.finish_run`, `kraut_control.set_phase_day`,
     `kraut_control.set_phase_plan`, `kraut_control.update_run_metadata`,
     `kraut_control.reset_carbon_filter_wear`,
-    `kraut_control.shift_lights_on_time`, and
-    `kraut_control.set_actuator_exclusion`
+    `kraut_control.reset_setup_recommendations`,
+    `kraut_control.shift_lights_on_time`,
+    `kraut_control.set_actuator_exclusion`, and
+    `kraut_control.acknowledge_fire_shutdown`
 - **Admin-only WebSocket commands & live revocation:**
-  - `kraut_control/settings_catalog`,
+  - Nine admin-only WebSocket commands (`ws_api.py` / `ws_actions.py`) —
+    `kraut_control/settings_catalog`,
     `kraut_control/subscribe_settings_catalog`, `kraut_control/update_setting`,
-    `kraut_control/export_settings`, `kraut_control/import_settings`, and
-    `kraut_control/issue_report` enforce `@websocket_api.require_admin` and
-    fail-closed `connection.user.is_admin is True` checks.
+    `kraut_control/set_sensor_calibration`, `kraut_control/export_settings`,
+    `kraut_control/import_settings`,
+    `kraut_control/reset_setup_recommendations`,
+    `kraut_control/acknowledge_fire_shutdown`, and `kraut_control/issue_report`
+    — enforce `@websocket_api.require_admin` and fail-closed
+    `connection.user.is_admin is True` checks.
   - Standalone `kraut_control/dashboard_config` requests for `view='settings'`
     or `section='settings'` require admin, and default dashboard/Field Guide
     builders fail closed (`include_settings=False`) so non-admin callers never

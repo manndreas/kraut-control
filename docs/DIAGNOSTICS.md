@@ -13,7 +13,8 @@ reactions and exact sub-minute pulse timers:
    counters to disk (delayed up to `5 min` on routine ticks, immediate on state
    transitions, pulses, and lockouts).
 2. **Instant Safety & Tending Event Listeners (`0 s` latency):**
-   State changes on linked **floor water-leak**, **tent door/zipper**,
+   State changes on linked **smoke / heat / fire detectors** (`fire_detectors`
+   / `room_fire_detectors`), **floor water-leak**, **tent door/zipper**,
    **reservoir empty float**, and **lung-room window** binary sensors — as well
    as external manual overrides latched on bound tent or Lung-Room actuators —
    trigger an immediate out-of-band evaluation tick.
@@ -94,9 +95,18 @@ silent sensor faults:
 
 ## Interactive Repairs (`Settings → System → Repairs`)
 
-KrautControl automatically creates and clears five Repair issue types (three
+KrautControl automatically creates and clears six Repair issue types (four
 interactive fix flows and two auto-clearing warning notices — four `WARNING`
-issues plus `ERROR` severity for latched irrigation lockouts):
+issues, `ERROR` severity for latched irrigation lockouts, and `CRITICAL`
+severity for active `P0` emergency fire shutdowns):
+
+- **Emergency Fire Shutdown (interactive fix, `CRITICAL`):** Raised immediately
+  when a latched `P0` smoke/heat emergency fire shutdown cuts tent and coupled
+  Lung-Room loads (including sibling growboxes sharing a triggered Lung Room).
+  Guides an administrator through physical inspection and clearing the latch
+  once all bound detectors return to `off` (refusing unconditionally while any
+  detector is still alarming, and requiring explicit unavailable-detector
+  confirmation if a triggering detector is offline).
 
 - **Missing / Renamed Entity (interactive fix, `WARNING`):** Detects missing or
   renamed sensors, cameras, outdoor weather entities, and bound actuators,
@@ -137,14 +147,15 @@ summary), and `affected_entities`:
 
 | Category | `fault_reasons` Code(s) | Trigger & Meaning |
 | --- | --- | --- |
-| Canopy & auxiliary sensors | `sensor_degraded`, `sensor_stale`, `sensor_implausible`, `sensor_saturated_rh`, `sensor_flatline`, `sensor_implausible_jump`, `sensor_probe_spread`, `sensor_unavailable` | Primary temp/RH probe unavailable, stale (`> 60 min`, or `> 120 min` for curing jars), implausible (raw RH saturated `>= 99%` for `30 min` while drying, flatlined for `3 h` during active control, or persistent jump `> 5.0 °C` / `> 25.0%` RH within `2 min`), rejected as an outlier, or `2` co-located probes disagreeing past `4.0 °C` / `12.0% RH`; also covers unavailable control-critical auxiliary/irrigation sensors. |
-| Lung-Room sensors & config | `lung_room_sensor_unavailable`, `lung_room_sensor_stale`, `lung_room_sensor_implausible`, `lung_room_actuator_unavailable`, `lung_room_config_mismatch` | Linked Lung-Room probe offline, stale (`> 60 min`), or implausible (saturated RH, flatlined, or persistent jump), room actuator unavailable, or sibling growboxes sharing a Lung Room have conflicting hardware/Standby settings. |
+| Canopy & auxiliary sensors | `sensor_degraded`, `sensor_stale`, `sensor_implausible`, `sensor_saturated_rh`, `sensor_flatline`, `sensor_implausible_jump`, `sensor_probe_spread`, `sensor_unavailable`, `fire_detector_unavailable` | Primary temp/RH probe unavailable, stale (`> 60 min`, or `> 120 min` for curing jars), implausible (raw RH saturated `>= 99%` for `30 min` while drying, flatlined for `3 h` during active control, or persistent jump `> 5.0 °C` / `> 25.0%` RH within `2 min`), rejected as an outlier, or `2` co-located probes disagreeing past `4.0 °C` / `12.0% RH`; also covers unavailable tent smoke/heat/fire detectors (`fire_detector_unavailable`) and control-critical auxiliary/irrigation sensors. |
+| Lung-Room sensors & config | `lung_room_sensor_unavailable`, `lung_room_sensor_stale`, `lung_room_sensor_implausible`, `lung_room_fire_detector_unavailable`, `lung_room_actuator_unavailable`, `lung_room_config_mismatch` | Linked Lung-Room probe offline, stale (`> 60 min`), or implausible (saturated RH, flatlined, or persistent jump), linked room smoke/heat detector offline (`lung_room_fire_detector_unavailable`), room actuator unavailable, or sibling growboxes sharing a Lung Room have conflicting hardware/Standby settings. |
 | Actuators & UIS mode | `actuator_unavailable`, `actuator_command_failed`, `controller_mode_conflict` | Bound tent actuator entity missing/unavailable, last HA service call failed/timed out (`15 s`), or external controller port is locked in an autonomous mode (`Auto`/`VPD`/`Schedule`, etc.). |
 | Lighting & PPFD guards | `grow_light_no_power`, `grow_light_stuck_on`, `ppfd_sensor_occluded` | Grow light drawing below its wattage floor while scheduled on, drawing `> 5.0 W` on a dedicated (non-shared) sensor during lights-off (possible welded relay), or steady-state PPFD reading `<= 10 µmol/m²/s` while lit (shadowed/occluded sensor). |
 | Appliance power & tanks | `empty_tank`, `exhaust_fan_failure`, `circulation_fan_failure`, `heater_no_power`, `cooler_no_power`, `lung_room_actuator_no_power` | Active tent humidifier/dehumidifier `< 2.5 W` (`90 s` settle), exhaust/circulation/room ventilation `< 0.5 W` (`60 s`), or heater/cooler/Lung-Room climate appliance `< 0.3 W` (`90 s`) on a dedicated power sensor. |
 
 Dedicated alert binary sensors complement `device_fault` on the growbox, Lung
-Room, irrigation-zone, and curing-container devices: **Condensation / mold
+Room, irrigation-zone, and curing-container devices: **Emergency fire
+shutdown** (`fire_shutdown`, `lung_room_fire_shutdown`), **Condensation / mold
 risk** (`condensation_risk`, `lung_room_mold_risk`), **Flowering dark-period
 light leak** (`dark_period_light_leak`), **Sensor fusion degraded**
 (`sensor_degraded`), **Actuator at capacity** (`actuator_at_capacity`),
@@ -262,12 +273,12 @@ creates entities for unconfigured capabilities):
 
 | Scope | Enabled by default | Disabled by default | Total |
 | --- | ---: | ---: | ---: |
-| Minimal growbox (temperature + humidity probes only) | 31 | 4 | 35 |
-| Full-capability growbox (light, variable fans, door, CO₂, PPFD, power) | 50 | 6 | 56 |
-| Coupled Lung Room (sensors + room ventilation) | 15 | 0 | 15 |
+| Minimal growbox (temperature + humidity probes only; includes read-only `calendar.<growbox>_run_plan`) | 32 | 4 | 36 |
+| Full-capability growbox (light, variable fans, door, CO₂, PPFD, power, fire detector; includes `calendar.<growbox>_run_plan`) | 53 | 6 | 59 |
+| Coupled Lung Room (sensors, room ventilation, fire detector) | 16 | 0 | 16 |
 | Irrigation Zone (soil moisture + EC/pH/water temperature) | 10 | 0 | 10 |
 | Curing Container (humidity + temperature) | 3 | 0 | 3 |
-| **Full reference installation (all 4 devices combined)** | **78** | **6** | **84** |
+| **Full reference installation (all 4 devices combined)** | **82** | **6** | **88** |
 
 In **steady state** (unchanged physical readings), the default entity set writes
 **0 Recorder `states` rows per day**. On a realistic active flowering day
@@ -432,13 +443,21 @@ If you restore `.storage/kraut_control.<entry_id>` without
   `missing_media_count`), plus live `runtime` state
   (`stored_state`, `in_startup_grace`, `sensor_degraded`, `snapshot`, `result`,
   `room_arbitration`, `irrigation_zones`) when the entry is loaded and
-  coordinator data is ready. Location-identifying and personal fields
-  (`outdoor_weather_entity`, `outdoor_humidity_sensor`, `latitude`, `longitude`,
-  `export_path`, `file_path`, `snapshot_paths`, `timelapse_paths`, `run_name`,
-  `cultivar`, `breeder`, `substrate_note`, and free-text journal/AI/run `body`,
-  `focus`, `notes`, `tags`, and `text`) are automatically redacted
-  (`**REDACTED**`) before download so the JSON file is safe to attach to GitHub
-  issues.
+  coordinator data is ready. Location-identifying, personal, and free-text
+  fields — including `outdoor_weather_entity`, `outdoor_humidity_sensor`,
+  `outdoor_forecast.entity_id`, `latitude`, `longitude`, user-chosen titles and
+  names (`name`, `title`, `room_name`, `room_key`, `zone_name`, `recipe_name`,
+  `container_name`, `binding_name`, `camera_label`, `label`), run and genetics
+  lineage metadata (`run_name`, `cultivar`, `breeder`, `substrate_note`,
+  `source_mother_entry_id`, `source_mother_run_id`, `source_mother_label`),
+  media/export paths (`export_path`, `file_path`, `snapshot_paths`,
+  `timelapse_paths`, `source_entity_id`), journal/AI/run text (`content`,
+  `body`, `text`, `focus`, `notes`, `tags`), and credential keys (`access_token`,
+  `api_key`, `authorization`, `password`, `secret`, `token`) — are automatically
+  redacted (`**REDACTED**`), and surviving string values are additionally
+  scrubbed for embedded URLs/credentials (including RTSP/RTMP), bearer/API
+  tokens, email addresses, and absolute host filesystem paths before download
+  so the JSON file is safe to attach to GitHub issues.
 - **System Health:** Open **Settings → System → Repairs → ⋮ → System
   information** to view loaded growboxes, active-control count (Autopilot and
   Manual), active Lung-Room controllers, configured irrigation zones, active

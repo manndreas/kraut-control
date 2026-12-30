@@ -14,7 +14,7 @@
   <rect x="42" y="117.5" width="36" height="28" rx="6" fill="#b82d2d"/>
   <text x="60" y="135.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P0</text>
   <text x="90" y="129.5" font-size="11" font-weight="700" fill="#1a2d1f">Life, Fire &amp; Flood Safety</text>
-  <text x="90" y="144.5" font-size="9.5" fill="#4d6352">Leak lockout · ≥43 °C cutoff · pulse watchdog</text>
+  <text x="90" y="144.5" font-size="9.5" fill="#4d6352">Fire shutdown · leak lockout · ≥43 °C cutoff · watchdog</text>
   <rect x="34" y="161" width="364" height="43" rx="8" fill="#feede2" stroke="#cc5a16" stroke-width="1.4"/>
   <rect x="42" y="168.5" width="36" height="28" rx="6" fill="#cc5a16"/>
   <text x="60" y="186.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">P1</text>

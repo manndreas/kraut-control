@@ -370,7 +370,6 @@ def test_origin_default_branch_and_custom_default_refusal(
     ("marker", "is_dir", "expected_op"),
     [
         ("MERGE_HEAD", False, "merge"),
-        ("REBASE_HEAD", False, "rebase"),
         ("rebase-merge", True, "rebase"),
         ("rebase-apply", True, "rebase"),
         ("CHERRY_PICK_HEAD", False, "cherry-pick"),
@@ -388,6 +387,8 @@ def test_in_progress_git_operation_detects_all_markers(
     """Every in-progress git state marker is detected under the resolved git dir."""
     git_dir = tmp_path / ".git"
     git_dir.mkdir()
+    # A leftover REBASE_HEAD file after a completed rebase must not block shipping.
+    (git_dir / "REBASE_HEAD").write_text("deadbeef\n", encoding="utf-8")
     target = git_dir / marker
     if is_dir:
         target.mkdir()

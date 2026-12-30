@@ -8,7 +8,7 @@ and post-`v1.0` subsystems.
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
   `#37`–`#40`, `#43`–`#45`, `#47`–`#54`, `#57`, `#59`, `#61`–`#63`, `#66`–`#67`,
-  `#70`)
+  `#69`–`#70`)
   live in [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -378,7 +378,8 @@ and post-`v1.0` subsystems.
     (radio load, flash wear on some devices); wrong configuration could turn
     devices off during normal operation (timeout must exceed the tick and
     retry interval); safety claims must stay modest ("additional layer").
-- **Next step:** finish the `TD-49` inventory, then list supported device
+- **Next step:** build on the completed `TD-49` hardware fail-safe guide
+  ([HARDWARE_RECIPES.md §9](../HARDWARE_RECIPES.md)) to list supported device
   families and their auto-off mechanisms; decide between active renewal and
   a documented static setting (e.g. maximum on-time configured on the plug).
 
@@ -393,9 +394,9 @@ and post-`v1.0` subsystems.
   - Pros: stretch is a key metric for photoperiod growers and for comparing
     runs (`#56`); lamp distance links the journal with the light model.
   - Cons / risks: manual input (must be quick on mobile); the PPFD hint
-    depends on the lamp model and is only an estimate; touches the journal
-    entry model, which `#50` plans to rework (coordinate both).
-- **Open questions:** Which fields? Combine with `#50`?
+    depends on the lamp model and is only an estimate; extends the unified
+    `RunJournalEntry` model (`#50`, shipped).
+- **Open questions:** Which fields?
 
 ### 64. "What's New" Hint After Updates
 

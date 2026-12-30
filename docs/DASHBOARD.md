@@ -18,8 +18,9 @@ WebSocket API (`kraut_control/dashboard_config`,
 `kraut_control/save_ai_check_to_journal`, `kraut_control/snooze_action_hint`,
 and the admin-only `kraut_control/settings_catalog`,
 `kraut_control/update_setting`, `kraut_control/set_sensor_calibration`, `kraut_control/export_settings`,
-`kraut_control/import_settings`, `kraut_control/issue_report`, and
-`kraut_control/reset_setup_recommendations`), paired with live server-push `subscribe_*`
+`kraut_control/import_settings`, `kraut_control/issue_report`,
+`kraut_control/reset_setup_recommendations`, and
+`kraut_control/acknowledge_fire_shutdown`), paired with live server-push `subscribe_*`
 subscriptions for all 13 reactive widget cards (while the Field Guide hydrates
 on load and reads live `hass.states`). The TypeScript + Lit `esbuild` frontend
 serves a tiny cache-busted ESM entry shell at
@@ -31,7 +32,9 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   2-column grid for 2 growboxes, 3 columns for 3+), rendering one compact
   `custom:kraut-control-overview-card` per growbox:
   - One-tap tent navigation with read-only phase/day and operating-mode pills,
-    plus top-first inline-expandable `P0`/`P1` and maintenance alerts
+    plus an assertive **`P0` fire-shutdown banner** with inline admin
+    acknowledgement (once detectors clear) and top-first inline-expandable
+    `P0`/`P1` and maintenance alerts
     (flowering dark-period light leaks, device or sensor faults, sensor-fusion
     degradation, tent and Lung-Room condensation/mold risks, irrigation
     lockouts, offline leak sensors, reservoir EC/pH/water-temperature drift,
@@ -40,8 +43,9 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   - Compact controller status with a `P0`–`P4` tooltip, discrete `P3`
     climate-conflict balance chip, *"Limited by your settings"* chip (hidden
     when healthy; escalates to *"Safety purge limited by max cap"* if a
-    `P0`/`P1` safety purge is capped), live manual action hint chip, and live
-    pause/hold/inspection timers.
+    `P0`/`P1` safety purge is capped), live manual action hint chip (including
+    the `prepare_heat_wave` advisory chip with `mdi:weather-sunny-alert`), and
+    live pause/hold/inspection timers.
   - Target-band colored canopy KPIs (Temperature, Humidity, Leaf VPD), a
     contextual light / `60/60` equilibrium / curing jars and stability footer,
     and an optional compact camera snapshot preview (pausing background proxy
@@ -59,17 +63,22 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   the tab bar tidy.
   - **Column 1 — Cockpit & Telemetry:** Hosts
     `custom:kraut-control-status-card` (`show_telemetry: true`) with Material 3
-    tonal surfaces, a circular `36 px` tinted header icon badge, integrated
+    tonal surfaces, a circular `36 px` tinted header icon badge, an assertive
+    **`P0` fire-shutdown banner** with inline admin acknowledgement (when a
+    latched fire shutdown is active), integrated
     `P0`/`P1` and maintenance alerts (naming affected devices on faults), live
     pause/hold/inspection countdowns, interactive `P0`–`P4` priority preview
     tooltip linking directly to the priority-stack section of Field Guide
-    Ch. 15, `P3` conflict, *"Limited by your settings"*, startup-grace, and
-    live manual action hint chips, inline **Resume Autopilot**, a compact
-    `<= 520 px` mobile climate strip, live telemetry (**Stability**, configured
-    **CO₂**, total **Power**, active **Quiet hours** / **Door open**
-    indicators, linked **Lung Room** intake climate & feasibility, and merged
-    clickable climate-actuator chips), and a folded **Devices & control**
-    footer linking straight to `<tent>-devices` (`custom:kraut-control-nav-card`
+    Ch. 15, an attached `P3` conflict sub-strip beneath the status hero,
+    *"Limited by your settings"*, startup-grace, and live manual action hint
+    chips (including the `prepare_heat_wave` weather-forecast advisory with
+    `mdi:weather-sunny-alert`), inline **Resume Autopilot**, a compact
+    `<= 520 px` mobile climate strip, a calm pill-free typographic telemetry
+    layout with inline clickable metrics (**Stability**, configured **CO₂**,
+    total **Power**, active **Quiet hours** / **Door open** indicators, and
+    linked **Lung Room** intake climate & feasibility), and a **Devices &
+    control** block embedding indented live climate-actuator readouts and
+    linking straight to `<tent>-devices` (`custom:kraut-control-nav-card`
     remains available for custom dashboards). Below sit confirmation-guarded
     **Operating mode** and **Growth phase** tiles (plus conditional **Manual
     target** tiles while **Operating mode** is `manual`), **Pause (30 min)**
@@ -103,13 +112,17 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
   - **Run & Journal Subview (`<tent>-journal`):** Wide 2-column layout
     combining the main journal stream with a lifecycle sidebar:
     - *Journal column:* Run switcher, 1-line run metadata strip (showing
-      cultivar, genetics, plant count, substrate note, `dry_yield_grams`, and
-      `g/kWh`) with inline editor (including `expected_harvest_day` and
-      `harvest_slot_preference`), collapsed text-first `+ New entry` composer
-      with progressive preset/custom tags, optional collapsible Markdown
-      details, backdating, structured 3-segment trichome inputs (`clear /
-      cloudy / amber %`), run photo picker (up to `8` photos), and
-      dark-period-guarded live photo capture. Entries render in a phase-grouped
+      cultivar, genetics, plant count, genetics lineage chips — source mother
+      on clone runs and total cuttings taken on mother runs — substrate note,
+      `dry_yield_grams`, and `g/kWh`) with inline editor (including
+      `expected_harvest_day`, `harvest_slot_preference`, and source mother
+      lineage), collapsed `+ New entry` composer with an optional **Title** and
+      single always-visible **Markdown content** area, progressive preset/custom
+      tags (including the **`cuttings`** preset tag paired with a
+      `cuttings_count` numeric input), backdating, structured 3-segment
+      trichome inputs (`clear / cloudy / amber %`), run photo picker (up to `8`
+      photos), and dark-period-guarded live photo capture. Entries render in a
+      phase-grouped
       timeline (paginated at `8` entries on mobile `< 680 px`, `15` on desktop)
       with inline `timestamp · climate` readouts, folded phase-change headers,
       and unified `⋮` overflow actions (star, symmetric collapsible inline edit,
@@ -131,8 +144,13 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
       Lung Room `60/60` checks, and direct **Finish run (Drying)** trigger,
       paired run/forecast energy KPIs & **Power breakdown by device** bar,
       carbon-filter wear & guarded reset, and inline-confirmed lifecycle
-      actions (including optional dry-yield entry when finishing drying).
-      Followed by the streamlined live **Field Guide · Phase Tip** card
+      actions (including optional dry-yield entry when finishing drying, **New
+      run** options for run type `standard` / `mother`, initial phase including
+      `propagation`, and a genetics lineage source-mother picker, plus
+      **Mother-Plant Mode** showing a `rolling_30d` energy rate, hiding
+      flip/harvest deadlines, and replacing *Finish run* with **Retire
+      mother**). Followed by the streamlined live **Field Guide · Phase Tip**
+      card
       (`custom:kraut-control-phase-tip-card`, when Field Guide is enabled).
   - **Devices & Control Subview (`<tent>-devices`):** Wide tent-scoped
     `custom:kraut-control-actuators-card` (`scope: tent`, `column_span: 2`)
@@ -157,8 +175,10 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
     persistent manual intervention can help while automation is absent or at
     capacity (`>= 10 min`, or `>= 2 min` for empty/full humidifier or
     dehumidifier tanks — covering open/close window, briefly open tent door,
-    refill/empty tank, check carbon filter, raise thermally dimmed light, or
-    water a dry locked/monitor-only zone), `kraut-control-status-card` and
+    refill/empty tank, check carbon filter, raise thermally dimmed light,
+    prepare for an upcoming outdoor heat wave (`prepare_heat_wave`,
+    `mdi:weather-sunny-alert`), or water a dry locked/monitor-only zone),
+    `kraut-control-status-card` and
     `kraut-control-overview-card` show a single compact top-1 (`+N`) chip
     (`0 px` when inactive) with expected psychrometric benefit in the tooltip
     and one-click **Snooze 2 h** / **Dismiss** controls on the Status card.
@@ -168,12 +188,14 @@ content-hashed card chunks from `/kraut_control_static/chunks/` on demand.
 - **Dedicated Lung Room(s) Tab (`lung-rooms`):** Appears automatically when at
   least one `lung_room` subentry is configured (deduplicated by `room_key`
   across sharing growboxes) in up to 3 balanced columns per room:
-  - *Column 1:* Zero-WS `custom:kraut-control-status-card` with integrated
+  - *Column 1:* Zero-WS `custom:kraut-control-status-card` with assertive
+    **`P0` fire-shutdown banner** and inline admin recovery flow, integrated
     `lung_room_mold_risk` alert, dynamic room pre-cooling subtitles, and
     clickable links back to participating growboxes, plus window contacts and
     the room-scoped **Regulated room devices** card (with composite HRV
-    `In % · Out %` odor negative-pressure targets and state-aware **Actual →
-    Target** indicators).
+    `In % · Out %` odor negative-pressure targets, state-aware **Actual →
+    Target** indicators, and Lung-Room **Climate sensors** rows with calibration
+    and plausibility status).
   - *Column 2:* `custom:kraut-control-climate-chart-card` (`scope: lung_room`)
     with `Temp | RH | Air VPD` tabs, comfort band and mold-ceiling overlays,
     `6h`–`7d` Recorder history, and clickable diagnostic chips (**Dew point**,
@@ -363,17 +385,18 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
 `growbox`.
 
 - **KrautControl Controller Status (`custom:kraut-control-status-card`):**
-  Home Assistant–aligned controller status card with integrated active
-  `P0`/`P1` and maintenance alerts (including named failing actuators and
-  specific sensor plausibility fault details), live pause/hold/inspection
-  countdowns,
-  semantic accent bar, `P0`–`P4` priority tooltip, discrete `P3`
-  climate-conflict balance chip, *"Limited by your settings"* and live manual
-  action hint chips (`0 px` when inactive), paused-device counter, optional
-  live telemetry & active climate-actuator chips (`show_telemetry: true`; zero
-  extra WebSocket traffic when `show_telemetry` is off and `entity` is set),
-  and direct **Resume Autopilot** button (`entity` or `growbox` optional when
-  only 1 growbox is configured):
+  Home Assistant–aligned controller status card with a Material 3 `36 px`
+  circular tinted status icon badge, assertive `P0` fire-shutdown banner with
+  inline admin acknowledgement, integrated active `P0`/`P1` and maintenance
+  alerts (using a hybrid `3 px` start accent, including named failing actuators
+  and specific sensor plausibility fault details), live pause/hold/inspection
+  countdowns, `P0`–`P4` priority tooltip, attached `P3` climate-conflict
+  sub-strip, *"Limited by your settings"* and live manual action hint chips
+  (including `prepare_heat_wave`, `0 px` when inactive), paused-device counter,
+  optional calm typographic live telemetry & indented active climate-actuator
+  readouts (`show_telemetry: true`; zero extra WebSocket traffic when
+  `show_telemetry` is off and `entity` is set), and direct **Resume Autopilot**
+  button (`entity` or `growbox` optional when only 1 growbox is configured):
 
   ```yaml
   type: custom:kraut-control-status-card
@@ -484,10 +507,13 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
 
 - **KrautControl Grow Journal & Photo Timeline
   (`custom:kraut-control-journal-card`):** Run switcher across active and
-  archived runs, calm 1-line run metadata with inline editor, unified
-  backdatable journal entries with text-first composer, progressive preset and
-  custom tags, optional Markdown details, trichome splits, automatic climate
-  context, and lights-on camera snapshots (strictly honoring the flowering
+  archived runs, calm 1-line run metadata (including genetics lineage chips for
+  source mother and total cuttings taken) with inline editor, unified
+  backdatable journal entries with an optional **Title** and single
+  always-visible **Markdown content** composer, progressive preset and custom
+  tags (including the **`cuttings`** tag + `cuttings_count` input), trichome
+  splits, automatic climate context, and lights-on camera snapshots (strictly
+  honoring the flowering
   dark-period guard). Every entry — including snapshots and phase-change
   headers — shares unified star, edit, and delete actions via a compact `⋮`
   menu. Includes a phase progress bar and calendar, phase-grouped `Timeline`
@@ -550,14 +576,19 @@ Settings Hub and Field Guide accept an optional `entity` fallback alongside
   1-line Harvest/Plan & Energy teasers, humidity-weighted **Carbon filter**
   wear bar with guarded `kraut_control.reset_carbon_filter_wear` reset, and
   inline-confirmed **Finish run (Drying)** / **Finish drying (Curing)** — with
-  optional `dry_yield_grams` entry — and **New run** actions), **Plan &
+  optional `dry_yield_grams` entry — and **New run** actions with run-type
+  selection `standard` / `mother`, initial phase including `propagation`, and
+  a genetics lineage source-mother picker; in **Mother-Plant Mode**, flip and
+  harvest deadlines stay hidden, **Finish run** becomes **Retire mother**, and
+  energy forecasting switches to a `rolling_30d` rate), **Plan &
   harvest** (decluttered advisory **Harvest readiness** with unified target-day
   button, flat trichome quick-logger & trend, live 2-item pre-harvest
   checklist, segmented harvest-slot switch, and direct **Finish run (Drying)**
   trigger, plus proportional **Phase plan** bar, flat phase list, and inline
   editor), and **Energy** (capability-gated — live deduplicated wattage with
-  honest unavailable status, paired **This run** cost/kWh + **Forecast** KPI
-  tiles, compact lifetime total, and **Power breakdown by device** bar):
+  honest unavailable status, paired **This run** cost/kWh + **Forecast** /
+  `rolling_30d` KPI tiles, compact lifetime total, and **Power breakdown by
+  device** bar):
 
   ```yaml
   type: custom:kraut-control-run-card
