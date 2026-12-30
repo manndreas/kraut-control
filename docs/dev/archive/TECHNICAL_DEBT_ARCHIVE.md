@@ -5,8 +5,8 @@ Archive of resolved architectural cleanups moved out of
 on open debt, UX defects, and control-logic gaps. Original `TD-xx` IDs are
 preserved for traceability across git history and [CHANGELOG.md](../../../CHANGELOG.md).
 
-All items below (`TD-01`–`TD-35`, `TD-37`–`TD-39`, `TD-41`–`TD-43`, `TD-46`–`TD-49`,
-`TD-51`, `TD-53`–`TD-54`, `TD-56`–`TD-57`, `UX-01`–`UX-18`, `UX-20`–`UX-32`, and
+All items below (`TD-01`–`TD-35`, `TD-37`–`TD-39`, `TD-41`–`TD-43`, `TD-46`–`TD-51`,
+`TD-53`–`TD-57`, `UX-01`–`UX-18`, `UX-20`–`UX-32`, and
 `CG-01`–`CG-28`) were completed and hardened across `v0.12.0`–`Unreleased`.
 Intentionally scoped or parked boundaries are explicitly noted so future
 contributors do not re-litigate them without new evidence.
@@ -151,3 +151,5 @@ contributors do not re-litigate them without new evidence.
 | **UX-31** | Run card Energy row/heading vertical alignment | Shipped in PR `#145`: normalized teaser row and section header padding/alignment in `cards/run/styles.ts` so Energy headings center cleanly between dividers. |
 | **UX-32** | Priority badge tooltip Ch. 15 section anchor | Shipped in PRs `#138` & `#146` (`ADR-21`): extended deep-link routing and GitHub fallback URLs in `<kc-priority-badge>` to jump straight to the priority-stack subsection of Field Guide Ch. 15. |
 | **CG-28** | Reset My Setup hardware recommendations | Shipped in PRs `#137` & `#146`: added the admin-only `kraut_control.reset_setup_recommendations` service & WebSocket command clearing per-role load observation counters, surfaced via an inline-confirmed **Reset recommendations** button in Field Guide **My Setup**. |
+| **TD-50** | Visual regression tests for all 14 cards (canonical Linux baselines) | Shipped across PRs `#132`, `#136`, and `#150`: added `.github/workflows/update-visual-baselines.yml` (`ubuntu-26.04`, pinned `fonts-liberation`/`fonts-noto-core`, `permissions: {}`), failure-diff artifact uploads in `ci.yml`, expanded `frontend/tests/browser/visual_regression.browser.test.ts` to **31 deterministic cases across all 14 custom cards** (Light/Dark × `412`/`880`/`1280 px`), committed all 31 canonical `*-chromium-linux.png` baselines, and tightened `vitest.browser.config.ts` to fail closed unconditionally on Linux CI. |
+| **TD-55** | Systematic Shadow-DOM WCAG 2.2 AA accessibility audit & contrast hardening | Shipped in PRs `#148` & `#150`: added `frontend/tests/browser/a11y_wcag.browser.test.ts` auditing all 14 KrautControl cards, 14 secondary layouts/states, `<kc-tooltip>`, and `<kc-priority-badge>` across accessible names, `<h2>` landmarks, Label in Name (SC 2.5.3), ARIA relationships/IDs, full Tab-order keyboard operability, `:focus-visible` contrast, Focus Not Obscured (SC 2.4.11), touch targets (`>= 24×24 px`, SC 2.5.8), CSS+WAAPI reduced motion, and `320`/`360 px` RTL zero-overflow reflow (fixing 5 real WCAG 2.2 AA defects); hardened `a11y_contrast.browser.test.ts` with 3 HA themes (`#f0f0f0`, `#e5e5e5`, `#282828`), Porter-Duff compositing, `::placeholder`, IACVT sentinels, `>= 12 px` floor, and large-text thresholds; added 6 static CSS parity guards in `css_parity.test.ts` (including reduced-motion, `color-mix`, focus-ring, `@keyframes`, `chrome.ts` lockstep, and `ADR-19` core token structure). |

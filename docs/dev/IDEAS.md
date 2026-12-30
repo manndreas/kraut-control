@@ -7,7 +7,7 @@ and post-`v1.0` subsystems.
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
 - Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
-  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#63`) live in
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#62`–`#63`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -53,7 +53,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
 | **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
-| **P3** | **#62** | Frontend / Cross-repo | Shared design tokens & headless controllers after `#53` (3-tier repo-local boundary + drift check, `ADR-19`; no shared npm custom-element package) | `M` | `Low` | decided in `ADR-19`; executes with `#53`; meltem-ha `#26` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
 | **P3** | **#65** | Docs | User documentation website (e.g. MkDocs Material on GitHub Pages, bilingual, search) built from `docs/` | `M` | `Low` | cross-repo; meltem-ha `#29`; Field Guide stays in the dashboard |
 | **P3** | **#68** | Sensing / Reliability | Battery and signal warnings for bound wireless sensors before they go stale | `S` | `Low` | proposal 2026-12-28; via the sensor's device battery entity |
@@ -572,24 +571,6 @@ and post-`v1.0` subsystems.
     `P0`–`P4` hierarchy.
 - **Next step:** decide during the `#53` design phase which parts belong to
   the redesign scope.
-
-### 62. Shared Design Tokens and Primitives After the Redesign
-
-- **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low` · **Status:** architecture decided (`ADR-19`; cross-repo counterpart: meltem-ha `#26`)
-- **Adopted decision ([ADR-19](./ADRS.md)):**
-  - **No shared npm custom-element package:** Home Assistant shares one global
-    `window.customElements` registry across all integrations, so unprefixed
-    shared packages suffer version skew and break static local `css_parity`
-    parsing.
-  - **Three-tier repo-local boundary:** (1) strictly integration-prefixed custom
-    elements & CSS tokens (`<kc-*>`/`--kc-*` vs. `<mv-*>`/`--mv-*`); (2) pure
-    headless Lit controllers & helpers (`confirm_action.ts`, `card_width.ts`,
-    `animation_visibility.ts`, `interval.ts`, `escape.ts`, `registry.ts`)
-    maintained **byte-identical** across both repos; (3) delimited core
-    Material 3 `tokens.ts` block + Top-Layer Popover `<*-tooltip>` checked via
-    prefix-normalized (`kc` ↔ `mv`) parity once `#53` ships.
-- **Next step:** execute tier 2 & tier 3 alignment during `#53` implementation
-  (Wave K3 `WP-K10`–`WP-K12`) and enforce parity with `check_cross_repo_drift.py`.
 
 ### 64. "What's New" Hint After Updates
 
