@@ -47,6 +47,7 @@ from custom_components.kraut_control.const import (
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
     SERVICE_RESET_CARBON_FILTER_WEAR,
+    SERVICE_RESET_SETUP_RECOMMENDATIONS,
     SERVICE_SET_ACTUATOR_EXCLUSION,
     SERVICE_SET_PHASE_DAY,
     SERVICE_SET_PHASE_PLAN,
@@ -75,6 +76,7 @@ from custom_components.kraut_control.frontend.const import (
     WS_TYPE_FIELD_GUIDE_CONFIG,
     WS_TYPE_GROWBOX_OVERVIEW,
     WS_TYPE_IRRIGATION_OVERVIEW,
+    WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
     WS_TYPE_RUN_OVERVIEW,
     WS_TYPE_SETTINGS_CATALOG,
     WS_TYPE_STATUS_TELEMETRY,
@@ -417,7 +419,7 @@ async def test_domain_services_admin_vs_non_admin_matrix_and_text_bounds(
     )
     status_eid = status_entity_id(hass, entry.entry_id)
 
-    # All 9 admin-only domain services MUST raise Unauthorized for a regular user.
+    # All 10 admin-only domain services MUST raise Unauthorized for a regular user.
     admin_only_calls: tuple[tuple[str, dict[str, Any], bool], ...] = (
         (SERVICE_EXPORT_DASHBOARD_CONFIG, {"format": "json"}, True),
         (SERVICE_START_NEW_RUN, {"entity_id": status_eid, "run_name": "Run 2"}, False),
@@ -430,6 +432,7 @@ async def test_domain_services_admin_vs_non_admin_matrix_and_text_bounds(
         ),
         (SERVICE_UPDATE_RUN_METADATA, {"entity_id": status_eid, "cultivar": "Kush"}, False),
         (SERVICE_RESET_CARBON_FILTER_WEAR, {"entity_id": status_eid}, False),
+        (SERVICE_RESET_SETUP_RECOMMENDATIONS, {"entity_id": status_eid}, False),
         (
             SERVICE_SHIFT_LIGHTS_ON_TIME,
             {"entity_id": status_eid, "target_time": "07:00"},
@@ -706,6 +709,25 @@ async def test_ws_subscription_cap_allowlists_and_live_admin_revocation(
         dash_schema({"id": 22, "type": WS_TYPE_DASHBOARD_CONFIG, "view": "settings"}),
     )
     assert admin_conn.last["success"] is True
+
+    # Reset setup recommendations WS command strictly requires admin.
+    reset_handler, reset_schema = hass.data["websocket_api"][WS_TYPE_RESET_SETUP_RECOMMENDATIONS]
+    reset_msg = reset_schema(
+        {
+            "id": 23,
+            "type": WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+            "growbox": entry.title,
+        }
+    )
+    with pytest.raises(Unauthorized):
+        reset_handler(hass, FakeWsConnection(is_admin=False), reset_msg)
+    with pytest.raises(Unauthorized):
+        reset_handler(hass, FakeWsConnection(is_admin=None), reset_msg)
+    reset_admin = FakeWsConnection(is_admin=True)
+    reset_handler(hass, reset_admin, reset_msg)
+    await hass.async_block_till_done()
+    assert reset_admin.last["success"] is True
+    assert reset_admin.last["result"]["ok"] is True
 
     # Default dashboard & field guide builders fail closed (omit settings when not requested).
     assert "settings" not in [v["path"] for v in build_dashboard_config(hass)["views"]]

@@ -200,7 +200,8 @@
       "empty_tank": "Wassertank leer oder voll",
       "standby_baseline": "Standby-Grundstufe",
       "restore_transient_snapshot": "vorheriger Zustand wiederhergestellt",
-      "ac_infinity_mode_takeover": "UIS-Modus auf manuelle Steuerung umgestellt"
+      "ac_infinity_mode_takeover": "UIS-Modus auf manuelle Steuerung umgestellt",
+      "setup_recommendations_reset": "Setup-Berater-Zähler zurückgesetzt"
     },
     "templates": {
       "on": "eingeschaltet",
@@ -222,6 +223,7 @@
       "run_started": "Neuer Durchgang gestartet ({to_state})",
       "run_finished": "Durchgang abgeschlossen → {to_state}",
       "carbon_filter_replaced": "Aktivkohlefilter gewechselt (von {detail} Std. zurückgesetzt)",
+      "setup_recommendations_reset": "Setup-Berater-Beobachtungszähler zurückgesetzt",
       "journal_entry": "Tagebuch ({category}): {detail}",
       "journal_entry_no_detail": "Tagebuch ({category})",
       "action_hint": "Handlungshinweis: {hint}",
@@ -2400,7 +2402,10 @@
       "alert_detail_curing_burp": "{rh} % rF ≥ {threshold} %",
       "alert_detail_leak_sensor_unavailable": "Automatisches Gießen pausiert (Fail-Safe)",
       "alert_detail_reservoir_nutrient_drift": "EC, pH oder Wassertemperatur außerhalb des Zielbereichs",
-      "alert_detail_carbon_filter_replace": "{used} / {max} Std. ({pct} %)"
+      "alert_detail_carbon_filter_replace": "{used} / {max} Std. ({pct} %)",
+      "alert_detail_device_fault_item": "{name} – {reasons}",
+      "alert_detail_device_fault_all": "Alle {count} Geräte betroffen ({reasons})",
+      "alert_detail_device_fault_many": "{names} (+{more} weitere) – {reasons}"
     },
     "ai_no_response": "Keine KI-Antwort erhalten.",
     "errors": {
@@ -2421,7 +2426,13 @@
       "run_not_found": "Durchgang nicht gefunden.",
       "invalid_run_selection": "Ungültige Durchgangsauswahl.",
       "invalid_statistics_resolution": "Ungültige Statistik-Auflösung.",
-      "not_found": "Nicht gefunden."
+      "not_found": "Nicht gefunden.",
+      "validation_error": "Validierungsfehler.",
+      "home_assistant_error": "Home-Assistant-Fehler.",
+      "unknown_error": "Unbekannter Fehler.",
+      "missing_setting_key": "Einstellungsschlüssel fehlt.",
+      "invalid_settings_payload": "Einstellungsdaten müssen eine Zuordnung sein.",
+      "unknown_setting": "Unbekannte Einstellung: {key}."
     }
   }
 }

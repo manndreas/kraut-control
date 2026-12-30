@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
@@ -58,7 +59,20 @@ if TYPE_CHECKING:
         def has_config_mismatch(self, room_key: str | None) -> bool: ...
 
 
-__all__ = ("collect_device_faults",)
+__all__ = (
+    "DeviceFaultDetail",
+    "collect_device_fault_details",
+    "collect_device_faults",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceFaultDetail:
+    """Single fault reason paired with its normalized affected entity IDs."""
+
+    reason: str
+    entity_ids: tuple[str, ...]
+
 
 _TARGETED_SAFETY_FAULT_CODES: Final[frozenset[str]] = frozenset(
     {
@@ -140,18 +154,29 @@ def _safe_ensure_utc(value: datetime | None) -> datetime | None:
 class _FaultAccumulator:
     """Ordered deduplicating collector for fault reason keys and affected entity IDs."""
 
-    __slots__ = ("_affected_set", "_reason_set", "affected", "reasons")
+    __slots__ = (
+        "_affected_set",
+        "_reason_entities",
+        "_reason_entity_sets",
+        "_reason_set",
+        "affected",
+        "reasons",
+    )
 
     def __init__(self) -> None:
         self.reasons: list[str] = []
         self.affected: list[str] = []
         self._reason_set: set[str] = set()
         self._affected_set: set[str] = set()
+        self._reason_entities: dict[str, list[str]] = {}
+        self._reason_entity_sets: dict[str, set[str]] = {}
 
     def add_reason(self, reason: str) -> None:
         if reason not in self._reason_set:
             self._reason_set.add(reason)
             self.reasons.append(reason)
+            self._reason_entities[reason] = []
+            self._reason_entity_sets[reason] = set()
 
     def add_entity(self, entity_id: object) -> None:
         normalized = _normalize_entity_id(entity_id)
@@ -168,7 +193,28 @@ class _FaultAccumulator:
 
     def add(self, reason: str, entity_id: object) -> None:
         self.add_reason(reason)
-        self.add_entity(entity_id)
+        normalized = _normalize_entity_id(entity_id)
+        if normalized is None:
+            return
+        if normalized not in self._affected_set:
+            self._affected_set.add(normalized)
+            self.affected.append(normalized)
+        reason_set = self._reason_entity_sets[reason]
+        if normalized not in reason_set:
+            reason_set.add(normalized)
+            self._reason_entities[reason].append(normalized)
+
+    def add_for_reason(self, reason: str, entity_ids: Iterable[object]) -> None:
+        self.add_reason(reason)
+        for entity_id in entity_ids:
+            self.add(reason, entity_id)
+
+    def details(self) -> tuple[DeviceFaultDetail, ...]:
+        """Return ordered ``DeviceFaultDetail`` records preserving reason-entity pairings."""
+        return tuple(
+            DeviceFaultDetail(reason=reason, entity_ids=tuple(self._reason_entities[reason]))
+            for reason in self.reasons
+        )
 
 
 def _collect_fused_channel_faults(
@@ -177,7 +223,7 @@ def _collect_fused_channel_faults(
     channels: tuple[FusedChannelResult, ...],
 ) -> None:
     """Collect degraded, stale, outlier, and probe-spread faults from fused climate channels."""
-    any_stale = False
+    stale_entities: list[str] = []
     for ch in channels:
         unavail = _iter_entity_ids(ch.unavailable_sensor_ids)
         stale = _iter_entity_ids(ch.stale_sensor_ids)
@@ -185,15 +231,16 @@ def _collect_fused_channel_faults(
         if not (ch.degraded or unavail or stale or outliers or ch.probe_spread_detected):
             continue
         acc.add_reason("sensor_degraded")
+        # Preserve canonical entity discovery order (unavailable, stale, outliers).
         acc.add_entities((*unavail, *stale, *outliers))
+        acc.add_for_reason("sensor_degraded", (*unavail, *outliers))
         if stale:
-            any_stale = True
-    if any_stale:
-        acc.add_reason("sensor_stale")
+            stale_entities.extend(stale)
+    if stale_entities:
+        acc.add_for_reason("sensor_stale", stale_entities)
     for ch in channels:
         if ch.probe_spread_detected:
-            acc.add_reason("sensor_probe_spread")
-            acc.add_entities(_iter_entity_ids(ch.active_sensor_ids))
+            acc.add_for_reason("sensor_probe_spread", _iter_entity_ids(ch.active_sensor_ids))
 
 
 def _collect_adapter_faults(
@@ -209,11 +256,7 @@ def _collect_adapter_faults(
             if is_missing_or_unavailable(hass, eid):
                 acc.add("actuator_unavailable", eid)
         if adapter.last_dispatch_failed:
-            acc.add_reason("actuator_command_failed")
-            if watched:
-                acc.add_entities(watched)
-            else:
-                acc.add_entity(act_id)
+            acc.add_for_reason("actuator_command_failed", watched or (act_id,))
         if adapter.has_controller_mode_conflict():
             conflict_target = _normalize_entity_id(adapter.mode_entity_id) or act_id
             acc.add("controller_mode_conflict", conflict_target)
@@ -346,26 +389,27 @@ def _record_safety_event_fault[T](
     ev: SafetyEvent,
 ) -> None:
     if ev.code == "grow_light_no_power":
-        acc.add_reason("grow_light_no_power")
-        acc.add_entity(
+        acc.add(
+            "grow_light_no_power",
             _normalize_entity_id(ev.target_id)
-            or get_role_control(entry.data, ActuatorRole.GROW_LIGHT)
+            or get_role_control(entry.data, ActuatorRole.GROW_LIGHT),
         )
         return
     if ev.code == "grow_light_stuck_on":
-        acc.add_reason("grow_light_stuck_on")
-        acc.add_entity(
+        acc.add(
+            "grow_light_stuck_on",
             _normalize_entity_id(ev.target_id)
-            or get_role_control(entry.data, ActuatorRole.GROW_LIGHT)
+            or get_role_control(entry.data, ActuatorRole.GROW_LIGHT),
         )
         return
     if ev.code == "ppfd_sensor_occluded":
-        acc.add_reason("ppfd_sensor_occluded")
-        acc.add_entity(_normalize_entity_id(ev.target_id) or entry.options.get(CONF_PPFD_SENSOR))
+        acc.add(
+            "ppfd_sensor_occluded",
+            _normalize_entity_id(ev.target_id) or entry.options.get(CONF_PPFD_SENSOR),
+        )
         return
     if ev.code in _TARGETED_SAFETY_FAULT_CODES:
-        acc.add_reason(ev.code)
-        acc.add_entity(ev.target_id)
+        acc.add(ev.code, ev.target_id)
 
 
 def _collect_safety_event_faults[T](
@@ -379,13 +423,12 @@ def _collect_safety_event_faults[T](
         acc.add_reason("empty_tank")
     for ev in result.safety_events:
         if ev.code.endswith("_tank_empty_or_idle"):
-            acc.add_reason("empty_tank")
-            acc.add_entity(ev.target_id)
+            acc.add("empty_tank", ev.target_id)
     for ev in result.safety_events:
         _record_safety_event_fault(acc, entry=entry, ev=ev)
 
 
-def collect_device_faults[T](
+def collect_device_fault_details[T](
     hass: HomeAssistant,
     *,
     entry: ConfigEntry[T],
@@ -399,11 +442,11 @@ def collect_device_faults[T](
     in_startup_grace: bool,
     room_power_fault_entities: Sequence[str] = (),
     now_utc: datetime | None = None,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Collect active device/sensor outage reasons and affected entity IDs."""
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[DeviceFaultDetail, ...]]:
+    """Collect active device/sensor fault reasons, affected entities, and paired details."""
     # Suppress cold-boot unavailable/unknown noise until integrations finish initializing.
     if in_startup_grace:
-        return (), ()
+        return (), (), ()
 
     safe_now_utc = _safe_ensure_utc(now_utc)
     acc = _FaultAccumulator()
@@ -438,4 +481,37 @@ def collect_device_faults[T](
         acc.add("lung_room_actuator_no_power", eid)
 
     _collect_safety_event_faults(acc, entry=entry, result=result)
-    return tuple(acc.reasons), tuple(acc.affected)
+    return tuple(acc.reasons), tuple(acc.affected), acc.details()
+
+
+def collect_device_faults[T](
+    hass: HomeAssistant,
+    *,
+    entry: ConfigEntry[T],
+    adapters: Mapping[str, _FaultAdapterLike],
+    domain_arbiter: _RoomFaultArbiterLike,
+    room_key: str | None,
+    lung_sub: ConfigSubentry | None,
+    temp_res: FusedChannelResult,
+    rh_res: FusedChannelResult,
+    result: TickResult,
+    in_startup_grace: bool,
+    room_power_fault_entities: Sequence[str] = (),
+    now_utc: datetime | None = None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Collect active device/sensor outage reasons and affected entity IDs."""
+    reasons, entities, _details = collect_device_fault_details(
+        hass,
+        entry=entry,
+        adapters=adapters,
+        domain_arbiter=domain_arbiter,
+        room_key=room_key,
+        lung_sub=lung_sub,
+        temp_res=temp_res,
+        rh_res=rh_res,
+        result=result,
+        in_startup_grace=in_startup_grace,
+        room_power_fault_entities=room_power_fault_entities,
+        now_utc=now_utc,
+    )
+    return reasons, entities

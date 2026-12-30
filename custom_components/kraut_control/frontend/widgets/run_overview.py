@@ -34,6 +34,7 @@ from ...coordinator.read_models import (
     compute_run_energy_projection,
     entry_genetics,
     evaluate_coordinator_harvest_readiness,
+    has_custom_phase_plan,
     resolve_stability_summary,
 )
 from ...engine import (
@@ -343,12 +344,14 @@ def _build_phase_plan_payload(
     lang = ctx.language
     defaults = default_phase_plan_days(genetics)
     resolved = resolve_phase_plan_days(genetics, custom_plan)
-    active_due, active_planned = is_phase_plan_due(
+    custom_plan_configured = has_custom_phase_plan(custom_plan)
+    raw_due, active_planned = is_phase_plan_due(
         active_phase=active_phase,
         phase_day=phase_day,
         genetics=genetics,
         custom_plan=custom_plan,
     )
+    active_due = raw_due and custom_plan_configured
 
     completed_days_by_phase: dict[str, int] = {}
     for rec in stored.current_run_phase_history:
@@ -361,6 +364,13 @@ def _build_phase_plan_payload(
         completed_days_by_phase[norm_key] = completed_days_by_phase.get(norm_key, 0) + max(
             1, rec.duration_days
         )
+    # Overlay persisted completed-phase actual durations so post-harvest phases keep them.
+    raw_actual_days = getattr(stored, "current_run_phase_actual_days", None)
+    if isinstance(raw_actual_days, Mapping):
+        for raw_key, raw_days in raw_actual_days.items():
+            phase_key = _opt_str(raw_key)
+            if phase_key is not None and is_strict_int(raw_days) and 1 <= raw_days <= 365:
+                completed_days_by_phase[phase_key.lower()] = raw_days
 
     active_idx = (
         PLAN_PHASES.index(active_phase) if active_phase in PLAN_PHASES else len(PLAN_PHASES)
@@ -371,12 +381,16 @@ def _build_phase_plan_payload(
         is_custom = planned != defaults[phase]
         status: RunPhasePlanStatus
         actual_days: int | None
+        is_actual = False
         if phase is active_phase:
             status = "active"
             actual_days = phase_day
         elif idx < active_idx:
             status = "completed"
             actual_days = completed_days_by_phase.get(phase.value)
+            if actual_days is not None:
+                planned = actual_days
+                is_actual = True
         else:
             status = "upcoming"
             actual_days = None
@@ -386,6 +400,7 @@ def _build_phase_plan_payload(
                 "label": t_or(lang, f"phases.{phase.value}", phase.value),
                 "planned_days": planned,
                 "actual_days": actual_days,
+                "is_actual": is_actual,
                 "status": status,
                 "is_custom": is_custom,
                 "due": phase is active_phase and active_due,
@@ -394,7 +409,7 @@ def _build_phase_plan_payload(
 
     return {
         "items": items,
-        "total_planned_days": sum(resolved[p] for p in PLAN_PHASES),
+        "total_planned_days": sum(item["planned_days"] for item in items),
         "is_custom": any(item["is_custom"] for item in items),
         "active_phase_due": active_due,
         "active_planned_days": active_planned,

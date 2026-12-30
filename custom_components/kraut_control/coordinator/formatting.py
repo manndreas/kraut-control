@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import re
 from typing import Final, NotRequired, TypedDict
 
-from ..coercion import ensure_utc, opt_str, strict_finite_float
-from ..engine.models import ActionHint, ActionHintSeverity
-from ..i18n import format_number, normalize_language, t, t_or
+from ..coercion import ensure_utc, opt_float, opt_str, strict_finite_float
+from ..engine.models import ActionHint, ActionHintSeverity, ControllerStatus
+from ..i18n import format_number, format_percent, format_unit, normalize_language, t, t_or
 
 __all__ = [
     "FormattedActionHint",
     "format_action_hint",
+    "format_advisor_recommendation",
     "format_mold_alert_detail",
 ]
 
 _DETAIL_SEPARATOR: Final = " · "
+_ADVISOR_HEADER_RE: Final = re.compile(r"\A([a-z0-9_]+)\s+\(([^()]+)\)(?:\s+·\s+(.+))?\Z")
+_ADVISOR_CMD_RE: Final = re.compile(r"\A([a-z0-9_]+)=(.+)\Z")
+_VALID_CONTROLLER_STATUSES: Final[frozenset[str]] = frozenset(s.value for s in ControllerStatus)
 _TANK_DETAIL_TARGETS: Final[frozenset[str]] = frozenset({"humidifier", "dehumidifier"})
 _WINDOW_CONTACT_HINT_CODES: Final[frozenset[str]] = frozenset(
     {"open_window_cool", "open_window_dry"}
@@ -146,3 +151,65 @@ def format_action_hint(hint: ActionHint, *, lang: str | None) -> FormattedAction
     if hint.since_utc is not None:
         payload["since"] = ensure_utc(hint.since_utc).isoformat()
     return payload
+
+
+def _format_advisor_command_value(raw_val: str, *, lang: str) -> str:
+    """Localize one actuator value token emitted by ``format_advisor_summary``."""
+    token = raw_val.strip()
+    if token == "ON":
+        return t_or(lang, "backend_widgets.actuators.state_on", "On")
+    if token == "OFF":
+        return t_or(lang, "backend_widgets.actuators.state_off", "Off")
+    if token.endswith("%") and (pct := opt_float(token[:-1].strip())) is not None:
+        return format_percent(pct, lang, decimals=0)
+    if token.endswith("°C") and (temp := opt_float(token[:-2].strip())) is not None:
+        return format_unit(temp, "°C", lang, decimals=1)
+    return token
+
+
+def _format_advisor_command(token: str, *, lang: str) -> str:
+    """Localize one ``role=value`` segment in a structured advisor summary."""
+    cleaned = token.strip()
+    match = _ADVISOR_CMD_RE.match(cleaned)
+    if match is None:
+        return cleaned
+    role_key, raw_val = match.group(1), match.group(2)
+    role_label = t_or(lang, f"logbook.roles.{role_key}", role_key.replace("_", " "))
+    val_label = _format_advisor_command_value(raw_val, lang=lang)
+    return f"{role_label}: {val_label}"
+
+
+def format_advisor_recommendation(
+    raw_summary: str | None,
+    *,
+    lang: str | None,
+) -> str | None:
+    """Localize a structured engine advisor summary while passing custom strings through."""
+    cleaned = opt_str(raw_summary)
+    if cleaned is None:
+        return None
+    match = _ADVISOR_HEADER_RE.match(cleaned)
+    if match is None or (status_key := match.group(1)) not in _VALID_CONTROLLER_STATUSES:
+        return cleaned
+    resolved_lang = normalize_language(lang)
+    status_label = t_or(resolved_lang, f"status_card.state_{status_key}", status_key)
+    base_reason = match.group(2).split(":", 1)[0].strip()
+    reason_label = (
+        t_or(resolved_lang, f"logbook.reasons.{base_reason}", base_reason.replace("_", " "))
+        if base_reason
+        else ""
+    )
+    header = (
+        f"{status_label} ({reason_label})"
+        if reason_label and reason_label.casefold() != status_label.casefold()
+        else status_label
+    )
+    raw_cmds = opt_str(match.group(3))
+    if raw_cmds is None:
+        return header
+    formatted_cmds = [
+        _format_advisor_command(part, lang=resolved_lang)
+        for part in raw_cmds.split(",")
+        if part.strip()
+    ]
+    return f"{header}{_DETAIL_SEPARATOR}{', '.join(formatted_cmds)}" if formatted_cmds else header

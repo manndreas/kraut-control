@@ -15,7 +15,7 @@ from ...bindings import get_role_control
 from ...cameras import ConfiguredCamera, resolve_configured_cameras
 from ...coercion import days_since, ensure_utc, opt_str, strict_finite_float
 from ...const import CONF_CONTAINER_HUMIDITY_SENSOR
-from ...coordinator.formatting import format_action_hint
+from ...coordinator.formatting import format_action_hint, format_advisor_recommendation
 from ...coordinator.read_models import (
     collect_curing_container_states,
     collect_override_summary,
@@ -284,6 +284,7 @@ def _build_status_payload(
             latest_hold=None,
         )
         standby = ControllerStatus.STANDBY.value
+        grace_tracker = getattr(ctx.coordinator, "startup_grace", None)
         return {
             "state": standby,
             "label": opt_str(status_labels.get("state_standby")) or standby,
@@ -291,6 +292,9 @@ def _build_status_payload(
             "priority": None,
             "climate_conflict": None,
             "advisor_recommendation": None,
+            "startup_grace_active": (
+                bool(grace_tracker.in_grace_period()) if grace_tracker is not None else False
+            ),
             "manual_override_names": [],
             "excluded_actuators_count": 0,
             "excluded_actuator_names": [],
@@ -325,7 +329,10 @@ def _build_status_payload(
         "reason": reason_text,
         "priority": priority_code(data.result.active_priority),
         "climate_conflict": data.result.climate_conflict,
-        "advisor_recommendation": opt_str(data.result.advisor_recommendation),
+        "advisor_recommendation": format_advisor_recommendation(
+            getattr(data.result, "advisor_recommendation", None), lang=resolved_lang
+        ),
+        "startup_grace_active": bool(getattr(data, "in_startup_grace", False)),
         "manual_override_names": [
             friendly_entity_name(hass, eid) for eid in overrides.held_entity_ids
         ],

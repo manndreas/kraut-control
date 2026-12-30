@@ -53,6 +53,7 @@ from .const import (
     WS_TYPE_LIGHT_CYCLE,
     WS_TYPE_NAV_SUMMARY,
     WS_TYPE_PHASE_TIP,
+    WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
     WS_TYPE_RUN_OVERVIEW,
     WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
     WS_TYPE_SETTINGS_CATALOG,
@@ -79,7 +80,12 @@ from .dashboard import (
     build_section_config,
     build_view_config,
 )
-from .schemas import AiUploadPhotoPayload, IssueReportPayload, SaveAiCheckJournalPayload
+from .schemas import (
+    AiUploadPhotoPayload,
+    IssueReportPayload,
+    ResetSetupRecommendationsPayload,
+    SaveAiCheckJournalPayload,
+)
 from .subscriptions import (
     ALL_SUBSCRIPTION_TOPICS,
     FRONTEND_TOPIC_CONFIG,
@@ -713,8 +719,9 @@ def _send_ws_action_error(
     err: Exception,
     *,
     command: str,
+    lang: str | None = None,
 ) -> None:
-    """Map action exceptions to safe WS error codes without leaking internal details."""
+    """Map action exceptions to safe localized WS error codes without leaking internals."""
     if isinstance(err, SettingValidationError):
         connection.send_error(msg_id, err.code, err.message)
         return
@@ -722,18 +729,22 @@ def _send_ws_action_error(
         connection.send_error(
             msg_id,
             opt_str(err.translation_key) or "validation_error",
-            opt_str(str(err)) or "Validation error.",
+            opt_str(str(err)) or t(lang, "backend_widgets.errors.validation_error"),
         )
         return
     if isinstance(err, HomeAssistantError):
         connection.send_error(
             msg_id,
             opt_str(err.translation_key) or websocket_api.ERR_HOME_ASSISTANT_ERROR,
-            opt_str(str(err)) or "Home Assistant error.",
+            opt_str(str(err)) or t(lang, "backend_widgets.errors.home_assistant_error"),
         )
         return
     _LOGGER.error("Unexpected error handling WebSocket command %s", command, exc_info=err)
-    connection.send_error(msg_id, websocket_api.ERR_UNKNOWN_ERROR, "Unknown error.")
+    connection.send_error(
+        msg_id,
+        websocket_api.ERR_UNKNOWN_ERROR,
+        t(lang, "backend_widgets.errors.unknown_error"),
+    )
 
 
 @callback
@@ -903,7 +914,9 @@ async def _ws_handle_ai_upload_photo(
         )
         return
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_AI_UPLOAD_PHOTO)
+        _send_ws_action_error(
+            connection, msg["id"], err, command=WS_TYPE_AI_UPLOAD_PHOTO, lang=lang
+        )
         return
     result: AiUploadPhotoPayload = {
         "media_content_id": media_content_id,
@@ -974,7 +987,13 @@ async def _ws_handle_save_ai_check_to_journal(
             uploaded_photos=decoded_uploads or None,
         )
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL)
+        _send_ws_action_error(
+            connection,
+            msg["id"],
+            err,
+            command=WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+            lang=lang,
+        )
         return
 
     result: SaveAiCheckJournalPayload = {
@@ -1030,7 +1049,13 @@ async def _ws_handle_snooze_action_hint(
             dismiss=dismiss,
         )
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_SNOOZE_ACTION_HINT)
+        _send_ws_action_error(
+            connection,
+            msg["id"],
+            err,
+            command=WS_TYPE_SNOOZE_ACTION_HINT,
+            lang=lang,
+        )
         return
     result: _SnoozeActionHintPayload = {
         "ok": True,
@@ -1051,9 +1076,14 @@ async def _ws_handle_update_setting(
     if not connection_is_admin(connection):
         connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
         return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
     key = opt_str(msg.get("key"))
     if key is None:
-        connection.send_error(msg["id"], "unknown_setting", "Missing setting key.")
+        connection.send_error(
+            msg["id"],
+            "unknown_setting",
+            t(lang, "backend_widgets.errors.missing_setting_key"),
+        )
         return
     try:
         payload = await async_update_setting_action(
@@ -1063,10 +1093,10 @@ async def _ws_handle_update_setting(
             reset=msg.get("reset") is True,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
-            language=opt_str(msg.get("language")),
+            language=lang,
         )
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_UPDATE_SETTING)
+        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_UPDATE_SETTING, lang=lang)
         return
     connection.send_result(msg["id"], payload)
 
@@ -1082,15 +1112,18 @@ def _ws_handle_export_settings(
     if not connection_is_admin(connection):
         connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
         return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
     try:
         payload = build_export_settings_response(
             hass,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
-            language=opt_str(msg.get("language")),
+            language=lang,
         )
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_EXPORT_SETTINGS)
+        _send_ws_action_error(
+            connection, msg["id"], err, command=WS_TYPE_EXPORT_SETTINGS, lang=lang
+        )
         return
     connection.send_result(msg["id"], payload)
 
@@ -1106,12 +1139,13 @@ async def _ws_handle_import_settings(
     if not connection_is_admin(connection):
         connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
         return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
     raw_settings = msg.get("settings")
     if not isinstance(raw_settings, Mapping):
         connection.send_error(
             msg["id"],
             websocket_api.ERR_INVALID_FORMAT,
-            "Settings payload must be a mapping.",
+            t(lang, "backend_widgets.errors.invalid_settings_payload"),
         )
         return
     # Default to dry-run whenever dry_run is omitted or non-boolean so callers fail safe.
@@ -1124,12 +1158,59 @@ async def _ws_handle_import_settings(
             dry_run=dry_run,
             entry_id=opt_str(msg.get("entry_id")),
             growbox=opt_str(msg.get("growbox")),
-            language=opt_str(msg.get("language")),
+            language=lang,
         )
     except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
-        _send_ws_action_error(connection, msg["id"], err, command=WS_TYPE_IMPORT_SETTINGS)
+        _send_ws_action_error(
+            connection, msg["id"], err, command=WS_TYPE_IMPORT_SETTINGS, lang=lang
+        )
         return
     connection.send_result(msg["id"], payload)
+
+
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_handle_reset_setup_recommendations(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Reset Setup Advisor hardware observation counters for one growbox (admin-only)."""
+    if not connection_is_admin(connection):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+        return
+    lang = resolve_widget_language(hass, opt_str(msg.get("language")))
+    entry = _resolve_entry_for_widget(
+        hass,
+        entry_id=opt_str(msg.get("entry_id")),
+        growbox=opt_str(msg.get("growbox")),
+        entity_id=opt_str(msg.get("entity_id")),
+    )
+    coord = _live_coordinator(entry) if entry is not None else None
+    if entry is None or coord is None:
+        connection.send_error(
+            msg["id"],
+            "growbox_not_found",
+            t(lang, "backend_widgets.errors.growbox_not_found"),
+        )
+        return
+    try:
+        cleared_roles = await coord.async_reset_setup_recommendations()
+    except Exception as err:  # noqa: BLE001 - WS boundary maps unexpected errors safely
+        _send_ws_action_error(
+            connection,
+            msg["id"],
+            err,
+            command=WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+            lang=lang,
+        )
+        return
+    result: ResetSetupRecommendationsPayload = {
+        "ok": True,
+        "entry_id": entry.entry_id,
+        "cleared_roles": cleared_roles,
+    }
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.require_admin
@@ -1260,6 +1341,19 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
                 vol.Optional("dry_run"): bool,
                 vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("language"): _LANGUAGE_SCHEMA,
+            }
+        ),
+    ),
+    _CustomCommandSpec(
+        ws_type=WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+        handler=_ws_handle_reset_setup_recommendations,
+        schema_fields=MappingProxyType(
+            {
+                vol.Required("type"): WS_TYPE_RESET_SETUP_RECOMMENDATIONS,
+                vol.Optional("entry_id"): _IDENTIFIER_SCHEMA,
+                vol.Optional("growbox"): _IDENTIFIER_SCHEMA,
+                vol.Optional("entity_id"): _IDENTIFIER_SCHEMA,
                 vol.Optional("language"): _LANGUAGE_SCHEMA,
             }
         ),

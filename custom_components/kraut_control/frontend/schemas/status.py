@@ -55,6 +55,16 @@ class StatusCarbonFilterAlert(TypedDict):
     navigation_path: NotRequired[str | None]
 
 
+class StatusDevicesNavSummary(TypedDict):
+    """Compact reconciled actuator summary for the ``status-card`` Devices footer."""
+
+    path: str | None
+    active_count: int
+    paused_count: int
+    total_count: int
+    fault_count: int
+
+
 class StatusTelemetryPayload(TypedDict):
     """Payload for ``kraut_control/status_telemetry``."""
 
@@ -81,6 +91,9 @@ class StatusTelemetryPayload(TypedDict):
     door_open: NotRequired[bool]
     door_entity_id: NotRequired[str | None]
     lung_room: NotRequired[StatusLungRoomContext | None]
+    advisor_recommendation: NotRequired[str | None]
+    startup_grace_active: NotRequired[bool]
+    devices_nav: NotRequired[StatusDevicesNavSummary]
     alerts: NotRequired[list[OverviewAlertItem]]
     carbon_filter_replace: NotRequired[StatusCarbonFilterAlert | None]
     actuators: NotRequired[list[StatusActuatorChip]]

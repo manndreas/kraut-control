@@ -77,6 +77,7 @@ class OverviewStatusPayload(TypedDict):
     limited_actuators: NotRequired[list[OverviewLimitedActuatorItem]]
     action_hints: NotRequired[list[OverviewActionHintItem]]
     advisor_recommendation: NotRequired[str | None]
+    startup_grace_active: NotRequired[bool]
     manual_override_names: NotRequired[list[str]]
     excluded_actuators_count: int
     excluded_actuator_names: list[str]

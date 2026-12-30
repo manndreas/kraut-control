@@ -427,6 +427,7 @@ class StoredGrowboxState:
     current_run_metadata: RunMetadata = field(default_factory=RunMetadata)
     current_run_phase_history: list[PhaseRecord] = field(default_factory=list)
     current_run_phase_plan: dict[str, int] = field(default_factory=dict)
+    current_run_phase_actual_days: dict[str, int] = field(default_factory=dict)
     harvest_ready_marked: bool = False
     harvest_slot_fired_at: datetime | None = None
     harvest_slot_active_window_end: datetime | None = None

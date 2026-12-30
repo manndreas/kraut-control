@@ -115,6 +115,12 @@ def serialize_stored_state(state: StoredGrowboxState) -> dict[str, Any]:
             if is_strict_int(days := state.current_run_phase_plan.get(phase.value))
             and _MIN_PHASE_PLAN_DAYS <= days <= _MAX_PHASE_PLAN_DAYS
         },
+        "current_run_phase_actual_days": {
+            phase.value: int(days)
+            for phase in PLAN_PHASES
+            if is_strict_int(days := state.current_run_phase_actual_days.get(phase.value))
+            and _MIN_PHASE_PLAN_DAYS <= days <= _MAX_PHASE_PLAN_DAYS
+        },
         "harvest_ready_marked": bool(state.harvest_ready_marked),
         "harvest_slot_fired_at": dt_to_iso(state.harvest_slot_fired_at),
         "harvest_slot_active_window_end": dt_to_iso(state.harvest_slot_active_window_end),
@@ -163,6 +169,7 @@ def deserialize_stored_state(
         current_run_metadata=run_metadata_from_dict(raw.get("current_run_metadata")),
         current_run_phase_history=phase_history,
         current_run_phase_plan=parse_phase_plan(raw.get("current_run_phase_plan")),
+        current_run_phase_actual_days=parse_phase_plan(raw.get("current_run_phase_actual_days")),
         harvest_ready_marked=raw.get("harvest_ready_marked") is True,
         harvest_slot_fired_at=iso_to_dt(raw.get("harvest_slot_fired_at")),
         harvest_slot_active_window_end=iso_to_dt(raw.get("harvest_slot_active_window_end")),

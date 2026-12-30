@@ -146,6 +146,7 @@ KIND_ICONS: Final[Mapping[str, str]] = MappingProxyType(
         "run_started": "mdi:flag-outline",
         "run_finished": "mdi:flag-checkered",
         "carbon_filter_replaced": "mdi:air-filter",
+        "setup_recommendations_reset": "mdi:restart",
         "journal_entry": "mdi:notebook-edit-outline",
         "action_hint": "mdi:lightbulb-on-outline",
         "harvest_slot_open": "mdi:weather-sunset-up",

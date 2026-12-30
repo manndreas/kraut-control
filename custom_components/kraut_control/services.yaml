@@ -599,6 +599,11 @@ reset_carbon_filter_wear:
     entity:
       - integration: kraut_control
 
+reset_setup_recommendations:
+  target:
+    entity:
+      - integration: kraut_control
+
 shift_lights_on_time:
   target:
     entity:

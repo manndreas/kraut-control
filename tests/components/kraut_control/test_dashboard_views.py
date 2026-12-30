@@ -967,7 +967,7 @@ async def test_build_dashboard_config_single_multi_guide_settings_and_yaml_ancho
         "Tent Beta"
     ]
     assert dash_two["views"][-1]["path"] == SETTINGS_VIEW_PATH
-    assert dash_two["views"][-1]["show_icon_and_title"] is True
+    assert dash_two["views"][-1]["show_icon_and_title"] is False
 
     # Add 3rd and 4th tents -> Overview max_columns=3 and utility tabs compact to icon-only.
     t3 = await _setup_full_entry(

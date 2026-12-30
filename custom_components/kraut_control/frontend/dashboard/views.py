@@ -672,6 +672,7 @@ def _build_growbox_devices_subview(
     _, devices_path = _subview_paths_for(clean_view_path)
 
     # Fine Offsets live in the dedicated Settings Hub tab (opt-in `section: offsets` preserved).
+    coord = _active_coordinator(entry)
     actuators_sec = (
         _build_actuators_section(
             entry,
@@ -682,15 +683,21 @@ def _build_growbox_devices_subview(
             column_span=2,
             field_guide_path=clean_guide_path,
         )
-        if _active_coordinator(entry) is not None
+        if coord is not None
         else None
     )
-    activity_sec = _build_activity_log_section(
-        entity_reg,
-        entry,
-        labels=labels,
-        shared_room_status_eids=shared_room_status_eids,
-        column_span=2,
+    # Omit the 24h Activity Log box on monitor-only tents with 0 bound actuators so
+    # minimal setups do not reserve an empty logbook card on the Devices & control view.
+    activity_sec = (
+        _build_activity_log_section(
+            entity_reg,
+            entry,
+            labels=labels,
+            shared_room_status_eids=shared_room_status_eids,
+            column_span=2,
+        )
+        if coord is not None and bool(coord.adapters)
+        else None
     )
     sections = [sec for sec in (actuators_sec, activity_sec) if sec is not None] or [
         _fallback_grid_section(
@@ -764,7 +771,8 @@ def _build_utility_views(
             _build_settings_view(
                 labels=labels,
                 language=language,
-                show_icon_and_title=utility_show_icon_and_title,
+                # Keep Settings icon-only in the top tab bar to avoid mobile tab-bar crowding.
+                show_icon_and_title=False,
             )
         )
 

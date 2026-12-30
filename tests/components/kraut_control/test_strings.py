@@ -797,3 +797,66 @@ def test_windows_posix_shims_install_only_on_win32(monkeypatch: pytest.MonkeyPat
     install_windows_posix_shims(platform="win32")
     assert fake_modules["fcntl"] is fcntl_sentinel
     assert fake_modules["resource"] is resource_sentinel
+
+
+_INVALID_MDI_ICON_DENYLIST: Final[frozenset[str]] = frozenset(
+    {
+        "mdi:jar",
+        "mdi:jar-outline",
+    }
+)
+_MDI_LITERAL_RE: Final = re.compile(r'"(mdi:[a-z0-9-]+)"|\'(mdi:[a-z0-9-]+)\'')
+
+
+def _load_installed_hass_frontend_mdi_names() -> set[str] | None:
+    """Load the official Material Design Icons index from ``hass_frontend`` when installed."""
+    spec = importlib.util.find_spec("hass_frontend")
+    if spec is None or not spec.submodule_search_locations:
+        return None
+    mdi_dir = Path(next(iter(spec.submodule_search_locations))) / "static" / "mdi"
+    if not mdi_dir.is_dir():
+        return None
+    icon_names: set[str] = set()
+    for shard in sorted(mdi_dir.glob("*.json")):
+        payload: object = json.loads(shard.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            icon_names.update(f"mdi:{key}" for key in payload if isinstance(key, str))
+    return icon_names or None
+
+
+def test_all_backend_mdi_icons_are_valid() -> None:
+    """Every backend MDI icon literal must match syntax, skip known-missing icons, and exist."""
+    collected: list[tuple[str, str]] = []
+
+    icons_data = _load_json(_COMPONENT_DIR / "icons.json")
+
+    def _walk_icons(node: object, path_prefix: str) -> None:
+        if isinstance(node, dict):
+            for key, val in node.items():
+                _walk_icons(val, f"{path_prefix}.{key}")
+        elif isinstance(node, str) and node.startswith("mdi:"):
+            collected.append((f"icons.json:{path_prefix}", node))
+
+    _walk_icons(icons_data, "root")
+
+    for py_path in sorted(_COMPONENT_DIR.rglob("*.py")):
+        rel = py_path.relative_to(_COMPONENT_DIR).as_posix()
+        text = py_path.read_text(encoding="utf-8")
+        for match in _MDI_LITERAL_RE.finditer(text):
+            icon = match.group(1) or match.group(2)
+            collected.append((rel, icon))
+
+    assert collected, "Expected at least one MDI icon in backend sources"
+
+    for origin, icon in collected:
+        assert _MDI_ICON_RE.match(icon), f"Malformed MDI icon {icon!r} in {origin}"
+        assert icon not in _INVALID_MDI_ICON_DENYLIST, (
+            f"Known-missing MDI icon {icon!r} in {origin}"
+        )
+
+    installed_mdi = _load_installed_hass_frontend_mdi_names()
+    if installed_mdi is not None:
+        unknown = sorted(
+            {f"{icon} ({origin})" for origin, icon in collected if icon not in installed_mdi}
+        )
+        assert not unknown, f"Unknown MDI icons not in hass_frontend registry: {unknown}"

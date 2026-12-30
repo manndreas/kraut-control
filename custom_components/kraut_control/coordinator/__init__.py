@@ -104,6 +104,7 @@ from .config import (
 from .exclusions import (
     async_set_actuator_exclusion as _async_set_actuator_exclusion_impl,
 )
+from .faults import DeviceFaultDetail
 from .irrigation import (
     IrrigationZoneRuntime,
 )
@@ -179,6 +180,7 @@ class GrowboxCoordinatorData:
     room_exclusions: Mapping[str, datetime | None] = _EMPTY_MAPPING
     device_fault_reasons: tuple[str, ...] = ()
     device_fault_entities: tuple[str, ...] = ()
+    device_fault_details: tuple[DeviceFaultDetail, ...] = ()
     room_power_fault_entities: tuple[str, ...] = ()
 
 
@@ -786,6 +788,7 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
     async_start_new_run = _run_actions.async_start_new_run
     async_set_phase_day = _run_actions.async_set_phase_day
     async_reset_carbon_filter_wear = _run_actions.async_reset_carbon_filter_wear
+    async_reset_setup_recommendations = _run_actions.async_reset_setup_recommendations
     async_sync_reconfigured_state = _run_actions.async_sync_reconfigured_state
     async_finish_run = _run_actions.async_finish_run
     async_update_run_metadata = _run_actions.async_update_run_metadata

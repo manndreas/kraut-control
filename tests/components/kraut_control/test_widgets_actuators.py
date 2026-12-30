@@ -1458,7 +1458,7 @@ async def test_dual_role_actuator_entity_id_dedup_and_locale_sensor_rh(
     assert_matches_typeddict(nav_active, NavSummaryPayload, label="dual_role_nav_active")
     assert nav_active["found"] is True
     assert nav_active["devices_total"] == 1
-    assert nav_active["devices_active"] == 1
+    assert nav_active["devices_active"] == 0
     assert nav_active["devices_paused"] == 1
     assert nav_active["devices_fault"] == 0
     assert nav_active["journal_path"] == "/kraut-control/dual_role_tent-journal"

@@ -956,6 +956,7 @@ export interface RunPhasePlanItem {
   label: string;
   planned_days: number;
   actual_days?: number | null;
+  is_actual?: boolean;
   status: RunPhasePlanStatus;
   is_custom: boolean;
   due: boolean;
@@ -1088,6 +1089,7 @@ export interface OverviewStatusPayload {
   limited_actuators?: OverviewLimitedActuatorItem[];
   action_hints?: OverviewActionHintItem[];
   advisor_recommendation?: string | null;
+  startup_grace_active?: boolean;
   manual_override_names?: string[];
   excluded_actuators_count: number;
   excluded_actuator_names: string[];
@@ -1214,6 +1216,14 @@ export interface StatusCarbonFilterAlert {
   navigation_path?: string | null;
 }
 
+export interface StatusDevicesNavSummary {
+  path: string | null;
+  active_count: number;
+  paused_count: number;
+  total_count: number;
+  fault_count: number;
+}
+
 export interface StatusTelemetryPayload {
   found: boolean;
   language: string;
@@ -1238,6 +1248,9 @@ export interface StatusTelemetryPayload {
   door_open?: boolean;
   door_entity_id?: string | null;
   lung_room?: StatusLungRoomContext | null;
+  advisor_recommendation?: string | null;
+  startup_grace_active?: boolean;
+  devices_nav?: StatusDevicesNavSummary;
   alerts?: OverviewAlertItem[];
   carbon_filter_replace?: StatusCarbonFilterAlert | null;
   actuators?: StatusActuatorChip[];
@@ -1328,6 +1341,42 @@ export interface SettingsGroupPayload {
   rows: SettingsRowItem[];
 }
 
+export interface SettingsWiringBindingItem {
+  role: string;
+  role_label: string;
+  actuator_id: string;
+  control_entity_id: string;
+  control_name: string;
+  mode_select_entity_id?: string | null;
+  power_switch_entity_id?: string | null;
+  power_sensor_entity_id?: string | null;
+  power_sensor_shared: boolean;
+}
+
+export interface SettingsWiringSensorItem {
+  entity_id: string;
+  name: string;
+  metric: "temperature" | "humidity";
+  placement: SensorPlacementKind;
+  placement_label: string;
+}
+
+export interface SettingsWiringSubentryItem {
+  subentry_id: string;
+  subentry_type: string;
+  subentry_type_label: string;
+  title: string;
+  entity_ids: string[];
+}
+
+export interface SettingsHardwareWiringSummary {
+  bindings: SettingsWiringBindingItem[];
+  sensors: SettingsWiringSensorItem[];
+  subentries: SettingsWiringSubentryItem[];
+  ambiguous_group_count: number;
+  deep_link: string;
+}
+
 export interface SettingsGrowboxPayload {
   entry_id: string;
   name: string;
@@ -1342,6 +1391,7 @@ export interface SettingsGrowboxPayload {
   journal_path?: string | null;
   modified_count: number;
   groups: SettingsGroupPayload[];
+  hardware_wiring?: SettingsHardwareWiringSummary;
 }
 
 export interface SettingsCatalogPayload {
@@ -1394,6 +1444,12 @@ export interface SettingsImportResultPayload {
   changes: SettingsImportDiffItem[];
   requires_reload: boolean;
   has_mid_run_risky: boolean;
+}
+
+export interface ResetSetupRecommendationsPayload {
+  ok: boolean;
+  entry_id: string;
+  cleared_roles: number;
 }
 
 export interface IssueReportPayload {

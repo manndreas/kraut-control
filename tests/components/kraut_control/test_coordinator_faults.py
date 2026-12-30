@@ -161,7 +161,11 @@ def _make_subentry(
 
 def test_public_exports_and_startup_grace_short_circuit(hass: HomeAssistant) -> None:
     """Startup grace suppresses all fault checks without querying the room arbiter."""
-    assert faults_mod.__all__ == ("collect_device_faults",)
+    assert faults_mod.__all__ == (
+        "DeviceFaultDetail",
+        "collect_device_fault_details",
+        "collect_device_faults",
+    )
     assert isinstance(faults_mod._STALE_SUBENTRY_SENSOR_SPECS, MappingProxyType)
 
     entry = _make_entry(options={CONF_LEAK_SENSOR: "binary_sensor.missing_leak"})

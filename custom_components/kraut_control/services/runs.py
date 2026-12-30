@@ -85,6 +85,7 @@ __all__ = [
     "EXPORT_RUN_DATA_SCHEMA",
     "FINISH_RUN_SCHEMA",
     "RESET_CARBON_FILTER_WEAR_SCHEMA",
+    "RESET_SETUP_RECOMMENDATIONS_SCHEMA",
     "SET_PHASE_DAY_SCHEMA",
     "SET_PHASE_PLAN_SCHEMA",
     "START_NEW_RUN_SCHEMA",
@@ -93,6 +94,7 @@ __all__ = [
     "_handle_export_run_data",
     "_handle_finish_run",
     "_handle_reset_carbon_filter_wear",
+    "_handle_reset_setup_recommendations",
     "_handle_set_phase_day",
     "_handle_set_phase_plan",
     "_handle_start_new_run",
@@ -559,6 +561,9 @@ EXPORT_RUN_DATA_SCHEMA: Final = vol.Schema(_EXPORT_RUN_DATA_FIELDS)
 _RESET_CARBON_FILTER_WEAR_FIELDS: Final[VolDictType] = {**cv.TARGET_SERVICE_FIELDS}
 RESET_CARBON_FILTER_WEAR_SCHEMA: Final = vol.Schema(_RESET_CARBON_FILTER_WEAR_FIELDS)
 
+_RESET_SETUP_RECOMMENDATIONS_FIELDS: Final[VolDictType] = {**cv.TARGET_SERVICE_FIELDS}
+RESET_SETUP_RECOMMENDATIONS_SCHEMA: Final = vol.Schema(_RESET_SETUP_RECOMMENDATIONS_FIELDS)
+
 _SET_PHASE_PLAN_FIELDS: Final[VolDictType] = {
     **cv.TARGET_SERVICE_FIELDS,
     **{vol.Optional(phase.value): _phase_day for phase in PLAN_PHASES},
@@ -713,6 +718,13 @@ async def _handle_reset_carbon_filter_wear(hass: HomeAssistant, call: ServiceCal
     await async_require_admin_if_user(hass, call.context)
     for coord in _resolve_target_coordinators(hass, call):
         await coord.async_reset_carbon_filter_wear()
+
+
+async def _handle_reset_setup_recommendations(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Reset Setup Advisor observation counters on all targeted growboxes."""
+    await async_require_admin_if_user(hass, call.context)
+    for coord in _resolve_target_coordinators(hass, call):
+        await coord.async_reset_setup_recommendations()
 
 
 async def _handle_set_phase_plan(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:

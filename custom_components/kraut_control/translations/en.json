@@ -1805,6 +1805,10 @@
       "name": "Reset carbon filter wear",
       "description": "Resets the humidity-weighted activated-carbon filter wear counter to 0 hours after installing a new filter."
     },
+    "reset_setup_recommendations": {
+      "name": "Reset setup advisor counters",
+      "description": "Clears accumulated hardware-sizing and saturation observation counters for the Setup Advisor after upgrading equipment mid-run, without altering run history, energy totals, or safety state."
+    },
     "shift_lights_on_time": {
       "name": "Gradually shift lights-on time",
       "description": "Steps daily lights-on time toward a target across multiple cycles without ever shortening a flowering dark period (later shifts extend darkness; earlier shifts shorten the light phase).",

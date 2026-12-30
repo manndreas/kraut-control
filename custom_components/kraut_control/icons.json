@@ -399,6 +399,9 @@
     "reset_carbon_filter_wear": {
       "service": "mdi:air-filter"
     },
+    "reset_setup_recommendations": {
+      "service": "mdi:restart"
+    },
     "set_actuator_exclusion": {
       "service": "mdi:pause-circle-outline"
     },

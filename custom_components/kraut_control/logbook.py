@@ -401,6 +401,16 @@ def _format_carbon_filter_replaced_message(
     )
 
 
+def _format_setup_recommendations_reset_message(
+    data: Mapping[str, object], *, lang: str, reason_key: str
+) -> str:
+    return _safe_t(
+        lang,
+        "logbook.templates.setup_recommendations_reset",
+        "Setup advisor observation counters reset",
+    )
+
+
 def _format_journal_entry_message(data: Mapping[str, object], *, lang: str, reason_key: str) -> str:
     category = (
         t_or(lang, f"backend_widgets.journal.cat_{reason_key}", reason_key.replace("_", " "))
@@ -436,6 +446,7 @@ _ACTIVITY_FORMATTERS: Final[Mapping[str, _ActivityFormatter]] = MappingProxyType
         "run_started": _format_run_started_message,
         "run_finished": _format_run_finished_message,
         "carbon_filter_replaced": _format_carbon_filter_replaced_message,
+        "setup_recommendations_reset": _format_setup_recommendations_reset_message,
         "journal_entry": _format_journal_entry_message,
         "action_hint": _format_action_hint_message,
         "lights_on_shift_started": _format_lights_on_shift_started_message,

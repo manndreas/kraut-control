@@ -630,7 +630,7 @@ def test_engine_stratification_circulation_boost_scaling_quiet_and_drying_lock()
 
 def test_storage_codec_roundtrips_stratification_hours() -> None:
     """Verify stratification_hours persistence roundtrip and default on missing key."""
-    assert STORAGE_MINOR_VERSION == 2
+    assert STORAGE_MINOR_VERSION == 3
     state = StoredGrowboxState(
         counters=PersistentCounters(
             unmet_demand=UnmetDemandCounters(observed_hours=80.0, stratification_hours=18.5)

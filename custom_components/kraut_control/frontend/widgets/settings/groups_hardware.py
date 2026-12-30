@@ -268,7 +268,6 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         opt_str(entry.data.get(CONF_GENETICS_TYPE)),
         GeneticsType.PHOTOPERIOD,
     )
-    gen_labels: Mapping[str, str] = ctx.hub["enums"]["genetics_type"]
 
     lights_on = fmt_hhmm_str(entry.data.get(CONF_LIGHTS_ON_TIME), DEFAULT_LIGHTS_ON_TIME)
     default_lights_on = fmt_hhmm_str(DEFAULT_LIGHTS_ON_TIME, DEFAULT_LIGHTS_ON_TIME)
@@ -286,14 +285,10 @@ def build_light_group(ctx: EntryHubCtx) -> SettingsGroupPayload:
         build_entity_ref_row(
             ctx, "grow_light", _binding_entity_ids(light_binding), is_modified=False
         ),
-        make_row(
+        build_catalog_scalar_row(
             ctx,
-            hub=ctx.hub,
-            en_hub=ctx.en_hub,
-            key="genetics_type",
-            value_display=gen_labels.get(genetics.value, genetics.value),
-            default_display=gen_labels.get(GeneticsType.PHOTOPERIOD.value, "Photoperiod"),
-            is_modified=genetics is not GeneticsType.PHOTOPERIOD,
+            "genetics_type",
+            source_mapping={CONF_GENETICS_TYPE: genetics.value},
         ),
         make_row(
             ctx,

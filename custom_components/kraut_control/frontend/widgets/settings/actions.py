@@ -11,7 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from ....cameras import resolve_configured_cameras
 from ....coercion import ensure_utc, opt_str, safe_float, safe_int, strict_finite_float
-from ....const import CONF_PPFD_SENSOR, OPT_MANUAL_TARGET_MODE
+from ....const import CONF_GENETICS_TYPE, CONF_PPFD_SENSOR, OPT_MANUAL_TARGET_MODE
 from ....coordinator.config import update_entry_in_place
 from ....engine import LightIntensityMode, OperatingMode
 from ....i18n import format_unit, t, t_section
@@ -125,6 +125,22 @@ def read_current_option_scalar(
     if spec.value_type == "int":
         return int(round(parsed))
     return parsed
+
+
+def _read_entry_setting_scalar(
+    entry: KrautControlConfigEntry,
+    key: str,
+    spec: SettingValueSpec,
+) -> SettingScalarValue:
+    """Read the effective scalar setting from entry data (for genetics) or options."""
+    if key == "genetics_type":
+        raw_genetics = opt_str(entry.data.get(CONF_GENETICS_TYPE))
+        if raw_genetics is None:
+            raw_genetics = opt_str(
+                entry.runtime_data.coordinator.stored_state.current_run_metadata.genetics_type
+            )
+        return read_current_option_scalar({CONF_GENETICS_TYPE: raw_genetics}, spec)
+    return read_current_option_scalar(entry.options, spec)
 
 
 def format_scalar_value_display(
@@ -273,6 +289,16 @@ async def _async_update_growbox_setting(
 ) -> SettingsUpdateResultPayload:
     """Persist a growbox-scoped scalar option with precondition checks and reload handling."""
     _check_entry_preconditions(entry, key, validated, lang=lang)
+    if key == "genetics_type":
+        # Single source of truth: update both entry.data and active run metadata without reload.
+        await entry.runtime_data.coordinator.async_update_run_metadata(genetics_type=str(validated))
+        return {
+            "ok": True,
+            "entry_id": entry.entry_id,
+            "key": key,
+            "value": _serialize_export_value(spec, validated),
+            "reloaded": False,
+        }
     unset_key = spec.unset_on_default and (reset or is_setting_equal(spec, validated, spec.default))
 
     if defn.requires_reload:
@@ -320,7 +346,10 @@ async def async_update_setting_action(
     resolved_lang = resolve_widget_language(hass, language)
     defn = SETTING_DEFINITIONS_BY_KEY.get(key)
     if defn is None:
-        raise SettingValidationError("unknown_setting", f"Unknown setting '{key}'.")
+        raise SettingValidationError(
+            "unknown_setting",
+            t(resolved_lang, "backend_widgets.errors.unknown_setting", key=key),
+        )
     spec = defn.value_spec
     if spec is None:
         raise SettingValidationError(
@@ -391,7 +420,7 @@ def build_export_settings_response(
     all_settings: dict[str, float | bool | str] = {}
     for key in EXPORTABLE_SETTING_KEYS:
         _defn, spec = _require_value_spec(key)
-        cur = read_current_option_scalar(entry.options, spec)
+        cur = _read_entry_setting_scalar(entry, key, spec)
         serialized = _serialize_export_value(spec, cur)
         all_settings[key] = serialized
         if not is_setting_equal(spec, cur, spec.default):
@@ -490,7 +519,7 @@ def _plan_import_changes(
             invalid_keys[key] = err.code
             continue
 
-        cur = read_current_option_scalar(entry.options, spec)
+        cur = _read_entry_setting_scalar(entry, key, spec)
         if is_setting_equal(spec, cur, validated):
             continue
 
@@ -521,7 +550,7 @@ def _build_updated_options(
     base_options: Mapping[str, object],
     validated_updates: Mapping[str, _ValidatedUpdate],
 ) -> tuple[dict[str, object], bool]:
-    """Merge validated scalar updates into ``base_options`` and report sidebar sync need."""
+    """Merge validated scalar option updates into ``base_options`` and report sidebar sync need."""
     new_opts: dict[str, object] = dict(base_options)
     needs_sidebar_sync = False
     for _defn, spec, validated in validated_updates.values():
@@ -544,13 +573,25 @@ async def _async_apply_import_updates(
 ) -> None:
     """Persist validated import updates atomically, honoring reload and PI-reset invariants."""
     coord = entry.runtime_data.coordinator
+    genetics_update = validated_updates.get("genetics_type")
+    option_updates = {k: v for k, v in validated_updates.items() if k != "genetics_type"}
+
+    if genetics_update is not None and not option_updates:
+        if coord.is_unloading:
+            raise SettingValidationError(
+                "growbox_not_found",
+                t(lang, "backend_widgets.errors.growbox_not_found"),
+            )
+        await coord.async_update_run_metadata(genetics_type=str(genetics_update[2]))
+        return
+
     async with coord.tick_lock:
         if coord.is_unloading:
             raise SettingValidationError(
                 "growbox_not_found",
                 t(lang, "backend_widgets.errors.growbox_not_found"),
             )
-        new_opts, needs_sidebar_sync = _build_updated_options(entry.options, validated_updates)
+        new_opts, needs_sidebar_sync = _build_updated_options(entry.options, option_updates)
         if (
             entry.options.get(OPT_MANUAL_TARGET_MODE) != new_opts.get(OPT_MANUAL_TARGET_MODE)
             and coord.stored_state.operating_mode is OperatingMode.MANUAL
@@ -565,6 +606,9 @@ async def _async_apply_import_updates(
                 options=new_opts,
                 coordinator=coord,
             )
+
+    if genetics_update is not None and not coord.is_unloading:
+        await coord.async_update_run_metadata(genetics_type=str(genetics_update[2]))
 
     if requires_reload:
         hass.config_entries.async_update_entry(entry, options=new_opts)

@@ -133,6 +133,7 @@ def test_public_exports_and_pure_helpers() -> None:
         "LightsOnShiftResult",
         "async_finish_run",
         "async_reset_carbon_filter_wear",
+        "async_reset_setup_recommendations",
         "async_resume_autopilot",
         "async_select_phase_option",
         "async_set_operating_mode",
