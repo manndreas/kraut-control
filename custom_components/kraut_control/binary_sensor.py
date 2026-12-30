@@ -21,9 +21,7 @@ from .bindings import has_role_binding
 from .coercion import dt_to_iso, ensure_utc, opt_str, strict_finite_float
 from .const import (
     CONF_EC_SENSOR,
-    CONF_FIRE_DETECTORS,
     CONF_PH_SENSOR,
-    CONF_ROOM_FIRE_DETECTORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WATER_TEMP_SENSOR,
     SUBENTRY_TYPE_CURING_CONTAINER,
@@ -47,11 +45,11 @@ from .coordinator.read_models import (
     reservoir_drift_state,
     sensor_degraded_active,
 )
+from .coordinator.run_actions import collect_entry_scope_fire_detectors
 from .engine import ActuatorRole, HarvestReadinessEvaluation, LungRoomStatus
 from .entity import KrautControlEntity
 from .i18n import normalize_language, t_or
 from .models import KrautControlConfigEntry
-from .telemetry import _iter_entity_ids
 
 __all__ = (
     "CURING_BURP_DESCRIPTION",
@@ -108,12 +106,13 @@ def _has_dark_period_light_leak_capability(coord: KrautControlCoordinator) -> bo
 
 
 def _has_fire_detector_capability(coord: KrautControlCoordinator) -> bool:
-    """Return True when growbox or coupled Lung Room binds at least one fire detector."""
-    if _iter_entity_ids(coord.entry.options.get(CONF_FIRE_DETECTORS)):
-        return True
-    lung_sub = coord.lung_room_subentry
-    return lung_sub is not None and bool(
-        _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS))
+    """Return True when growbox, coupled Lung Room, or sharing siblings bind fire detectors."""
+    return bool(
+        collect_entry_scope_fire_detectors(
+            coord.hass,
+            coord.entry,
+            room_key=getattr(coord, "room_key", None),
+        )
     )
 
 

@@ -204,17 +204,18 @@ async def async_set_sensor_calibration_action(
     )
     update_entry_in_place(hass, entry, options=new_opts, coordinator=coord)
 
-    synced_targets: list[tuple[KrautControlConfigEntry, KrautControlCoordinator]] = [(entry, coord)]
+    synced_count = 1
+    refresh_targets: list[tuple[KrautControlConfigEntry, KrautControlCoordinator]] = [
+        (entry, coord)
+    ]
     if bound.scope == "lung_room" and (lung_sub := coord.lung_room_subentry) is not None:
         r_key = opt_str(coord.room_key) or lung_room_key(lung_sub)
         for other_entry, other_sub in iter_lung_room_siblings(
             hass,
             exclude_entry_id=entry.entry_id,
             room_keys={r_key},
-            allowed_states={ConfigEntryState.LOADED},
         ):
-            other_coord = live_entry_coordinator(other_entry)
-            if other_coord is None or not _subentry_binds_sensor(other_sub.data, bound.entity_id):
+            if not _subentry_binds_sensor(other_sub.data, bound.entity_id):
                 continue
             other_opts = _apply_calibration_to_options(
                 other_entry.options,
@@ -223,10 +224,17 @@ async def async_set_sensor_calibration_action(
                 calibrated_at=new_date,
                 clear=clear,
             )
+            other_coord = (
+                live_entry_coordinator(other_entry)
+                if other_entry.state is ConfigEntryState.LOADED
+                else None
+            )
             update_entry_in_place(hass, other_entry, options=other_opts, coordinator=other_coord)
-            synced_targets.append((other_entry, other_coord))
+            synced_count += 1
+            if other_coord is not None:
+                refresh_targets.append((other_entry, other_coord))
 
-    for target_entry, target_coord in synced_targets:
+    for target_entry, target_coord in refresh_targets:
         await target_coord.async_refresh()
         async_notify_frontend_update(hass, entry_id=target_entry.entry_id, topic="config")
         async_notify_frontend_update(hass, entry_id=target_entry.entry_id, topic="tick")
@@ -270,5 +278,5 @@ async def async_set_sensor_calibration_action(
         "metric": bound.metric,
         "offset": new_offset,
         "calibrated_at": new_date,
-        "synced_entries": len(synced_targets),
+        "synced_entries": synced_count,
     }

@@ -20,7 +20,9 @@ from homeassistant.util import dt as dt_util
 
 from ..coercion import clamp_finite_float, ensure_utc, is_finite_number
 from ..const import (
+    CONF_FIRE_DETECTORS,
     CONF_PROPAGATION_DOME_USED,
+    CONF_ROOM_FIRE_DETECTORS,
     CONF_SENSOR_CALIBRATIONS,
     DEFAULT_SATURATED_RH_MIN_EXHAUST_PCT,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -48,12 +50,14 @@ from ..engine import (
 )
 from ..frontend import async_notify_frontend_update
 from ..lung_room import merge_fire_shutdown_latches
+from ..lung_room_siblings import iter_lung_room_siblings
 from ..repairs import sync_coordinator_repairs
 from ..runs.snapshot_service import has_due_scheduled_snapshot
 from ..telemetry import (
     fuse_growbox_raw_inputs,
     fuse_lung_room_raw_inputs,
     read_curing_containers,
+    read_fire_detectors,
     read_growbox_raw_inputs,
     read_lung_room_raw_inputs,
     read_outdoor_zone,
@@ -249,11 +253,6 @@ def _climate_activity_signals(
             climate_active = True
         elif act.role in (ActuatorRole.HEATER, ActuatorRole.HUMIDIFIER):
             climate_active = True
-        elif act.role is ActuatorRole.GROW_LIGHT:
-            if act.level_pct is None or (
-                is_finite_number(act.level_pct) and float(act.level_pct) > 0.0
-            ):
-                climate_active = True
         elif act.role is vent_role:
             if act.level_pct is None or (
                 is_finite_number(act.level_pct)
@@ -264,23 +263,88 @@ def _climate_activity_signals(
     return dehum_active, climate_active
 
 
-def _effective_input_fire_latch(coord: KrautControlCoordinator) -> FireShutdownLatch | None:
-    """Merge local stored latch with any active shared Lung-Room fire shutdown latch."""
+def _read_sibling_live_fire_latch(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+) -> FireShutdownLatch | None:
+    """Synthesize a live P0 fire latch when any shared-room sibling detector is currently ON."""
+    room_key = getattr(coord, "room_key", None)
+    if not isinstance(room_key, str) or not room_key.strip():
+        return None
+    config_entries = getattr(coord.hass, "config_entries", None)
+    if config_entries is None or not callable(getattr(config_entries, "async_entries", None)):
+        return None
+    merged: FireShutdownLatch | None = None
+    for other_entry, other_sub in iter_lung_room_siblings(
+        coord.hass,
+        exclude_entry_id=coord.entry.entry_id,
+        room_keys={room_key},
+    ):
+        sib_alarm, sib_active_ids, _ = read_fire_detectors(
+            coord.hass, other_entry.options.get(CONF_FIRE_DETECTORS)
+        )
+        if sib_alarm:
+            merged = merge_fire_shutdown_latches(
+                merged,
+                FireShutdownLatch(
+                    active=True,
+                    triggered_at_utc=now_utc,
+                    triggered_by_entities=sib_active_ids,
+                    origin_zone="sibling_growbox",
+                    source_growbox_id=other_entry.entry_id,
+                    room_key=room_key,
+                ),
+                room_key=room_key,
+            )
+        room_alarm, room_active_ids, _ = read_fire_detectors(
+            coord.hass, other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)
+        )
+        if room_alarm:
+            merged = merge_fire_shutdown_latches(
+                merged,
+                FireShutdownLatch(
+                    active=True,
+                    triggered_at_utc=now_utc,
+                    triggered_by_entities=room_active_ids,
+                    origin_zone="lung_room",
+                    source_growbox_id=other_entry.entry_id,
+                    room_key=room_key,
+                ),
+                room_key=room_key,
+            )
+    return merged
+
+
+def _effective_input_fire_latch(
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+) -> FireShutdownLatch | None:
+    """Merge local stored latch, shared Lung-Room latch, and live sibling detector alarms."""
     local_latch = coord.stored_state.fire_shutdown
     room_latch = coord.domain_arbiter.room_fire_latch(coord.room_key)
-    merged = merge_fire_shutdown_latches(local_latch, room_latch, room_key=coord.room_key)
+    sibling_live_latch = _read_sibling_live_fire_latch(coord, now_utc=now_utc)
+    merged = merge_fire_shutdown_latches(
+        merge_fire_shutdown_latches(local_latch, room_latch, room_key=coord.room_key),
+        sibling_live_latch,
+        room_key=coord.room_key,
+    )
     if merged is None:
         return None
-    if (local_latch is None or not local_latch.active) and room_latch is not None:
-        origin_zone = (
-            "sibling_growbox"
-            if (
-                room_latch.origin_zone == "growbox"
-                and room_latch.source_growbox_id != coord.entry.entry_id
+    if local_latch is None or not local_latch.active:
+        if room_latch is not None:
+            origin_zone = (
+                "sibling_growbox"
+                if (
+                    room_latch.origin_zone == "growbox"
+                    and room_latch.source_growbox_id != coord.entry.entry_id
+                )
+                else room_latch.origin_zone
             )
-            else room_latch.origin_zone
-        )
-        return replace(merged, origin_zone=origin_zone)
+            return replace(merged, origin_zone=origin_zone)
+        if sibling_live_latch is not None:
+            return replace(merged, origin_zone=sibling_live_latch.origin_zone)
     return merged
 
 
@@ -425,7 +489,7 @@ def read_tick_inputs(
         sensor_calibrations=calibrations,
     )
 
-    effective_fire_latch = _effective_input_fire_latch(coord)
+    effective_fire_latch = _effective_input_fire_latch(coord, now_utc=safe_now_utc)
     room_targets = (
         coord.domain_arbiter.room_targets(coord.room_key) if coord.room_key is not None else None
     )
@@ -1071,7 +1135,12 @@ def publish_tick(
         result=result,
         room_arbitration=room_arb,
         irrigation_zones=sync.irrigation_runtimes,
-        sensor_degraded=inp.temp_res.degraded or inp.rh_res.degraded,
+        sensor_degraded=(
+            inp.temp_res.degraded
+            or inp.rh_res.degraded
+            or (inp.lung_temp_res is not None and inp.lung_temp_res.degraded)
+            or (inp.lung_rh_res is not None and inp.lung_rh_res.degraded)
+        ),
         in_startup_grace=in_grace,
         room_manual_holds=MappingProxyType(
             dict(

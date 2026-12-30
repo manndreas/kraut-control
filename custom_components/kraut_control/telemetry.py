@@ -144,6 +144,17 @@ def _safe_ensure_utc(value: object) -> datetime | None:
         return None
 
 
+def _state_reported_at_utc(state: State | None) -> datetime | None:
+    """Return latest UTC timestamp from ``state.last_reported`` and ``state.last_updated``."""
+    if state is None:
+        return None
+    reported = _safe_ensure_utc(getattr(state, "last_reported", None))
+    updated = _safe_ensure_utc(getattr(state, "last_updated", None))
+    if reported is not None and updated is not None:
+        return max(reported, updated)
+    return reported or updated
+
+
 def _parse_finite_state_float(state: State) -> float | None:
     """Parse ``state.state`` as a finite float normalized so ``-0.0`` becomes ``0.0``."""
     val = opt_float(state.state)
@@ -442,6 +453,7 @@ def read_sensor_list(
             if is_temperature and state is not None
             else val
         )
+        reported_at = _state_reported_at_utc(state)
         cal = resolve_sensor_calibration(sensor_calibrations, entity_id, metric=metric)
         if cal is not None:
             calibrated = (
@@ -457,6 +469,7 @@ def read_sensor_list(
                     is_available=True,
                     raw_value=raw_val,
                     calibration_offset=cal.offset,
+                    reported_at_utc=reported_at,
                 )
             )
             continue
@@ -467,6 +480,7 @@ def read_sensor_list(
                 placement=placement,
                 is_available=True,
                 raw_value=raw_val,
+                reported_at_utc=reported_at,
             )
         )
     return tuple(samples)

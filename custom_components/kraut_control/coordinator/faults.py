@@ -355,7 +355,7 @@ def _collect_lung_room_sensor_faults(
     now_utc: datetime | None,
     lung_channels: tuple[FusedChannelResult, ...] = (),
 ) -> None:
-    """Collect unavailable, stale, and implausible Lung-Room temperature/humidity probe faults."""
+    """Collect unavailable, stale, implausible, outlier, and probe-spread Lung-Room probe faults."""
     if lung_sub is None:
         return
     room_sensor_ids = dict.fromkeys(
@@ -372,6 +372,10 @@ def _collect_lung_room_sensor_faults(
     for ch in lung_channels:
         for eid in _iter_entity_ids(ch.implausible_sensor_ids):
             acc.add("lung_room_sensor_implausible", eid)
+        for eid in _iter_entity_ids(ch.rejected_outlier_ids):
+            acc.add("lung_room_sensor_implausible", eid)
+        if ch.probe_spread_detected:
+            acc.add_for_reason("sensor_probe_spread", _iter_entity_ids(ch.active_sensor_ids))
 
 
 def _collect_lung_room_faults(

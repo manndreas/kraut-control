@@ -20,6 +20,7 @@ from custom_components.kraut_control.adapters import AcInfinityUisAdapter
 from custom_components.kraut_control.const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -1223,3 +1224,83 @@ async def test_irrigation_lockout_flow_aborts_placeholders_errors_and_clearing(
     reloaded = await store.async_load()
     assert reloaded.irrigation_zones[named_sub.subentry_id].locked_status is None
     assert reloaded.irrigation_zones[named_sub.subentry_id].daily_runtime_seconds == 45.0
+
+
+async def test_unbind_missing_aux_preserves_named_device_binding_and_prunes_unnamed(
+    hass: HomeAssistant,
+) -> None:
+    """Unbinding a missing aux entity preserves naming-only bindings and prunes unnamed ones."""
+    entry = make_growbox_entry(
+        entry_id="rebind_named_binding",
+        name="Named Binding Tent",
+        temp_sensors=("sensor.nb_t",),
+        humidity_sensors=("sensor.nb_h",),
+        grow_light="light.nb_led",
+        circulation_fans=("fan.nb_c1", "fan.nb_c2"),
+        subentries_data=(
+            ConfigSubentryData(
+                data={
+                    CONF_BINDING_CONTROL_ENTITY: "light.nb_led",
+                    CONF_BINDING_NAME: "Main LED",
+                    CONF_BINDING_POWER_SENSOR: "sensor.led_w_missing",
+                },
+                subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+                title="Main LED",
+                unique_id="device_binding:light.nb_led",
+            ),
+            ConfigSubentryData(
+                data={
+                    CONF_BINDING_CONTROL_ENTITY: "fan.nb_c1",
+                    CONF_BINDING_NAME: "   ",
+                    CONF_BINDING_POWER_SENSOR: "sensor.c1_w_missing",
+                },
+                subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+                title="Blank Name Wiring",
+                unique_id="device_binding:fan.nb_c1",
+            ),
+            ConfigSubentryData(
+                data={
+                    CONF_BINDING_CONTROL_ENTITY: "fan.nb_c2",
+                    CONF_BINDING_NAME: "Clip Fan",
+                },
+                subentry_type=SUBENTRY_TYPE_DEVICE_BINDING,
+                title="Clip Fan",
+                unique_id="device_binding:fan.nb_c2",
+            ),
+        ),
+    )
+    entry.add_to_hass(hass)
+
+    # 1) Unbinding the sole aux slot on a named binding keeps the subentry intact with its name.
+    f_named = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.led_w_missing"}
+    )
+    f_named.hass = hass
+    assert (await f_named.async_step_init({CONF_REMOVE_ENTITY: True})).get(
+        "type"
+    ) is FlowResultType.CREATE_ENTRY
+    led_sub = next(
+        s for s in entry.subentries.values() if s.unique_id == "device_binding:light.nb_led"
+    )
+    assert led_sub.data[CONF_BINDING_NAME] == "Main LED"
+    assert CONF_BINDING_POWER_SENSOR not in led_sub.data
+
+    # 2) Unbinding the sole aux slot on a binding without a non-empty name deletes the subentry.
+    f_unnamed = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "sensor.c1_w_missing"}
+    )
+    f_unnamed.hass = hass
+    assert (await f_unnamed.async_step_init({CONF_REMOVE_ENTITY: True})).get(
+        "type"
+    ) is FlowResultType.CREATE_ENTRY
+    assert not any(s.unique_id == "device_binding:fan.nb_c1" for s in entry.subentries.values())
+
+    # 3) Unbinding the control entity itself still removes even a named device_binding subentry.
+    f_ctrl = RebindMissingEntityRepairFlow(
+        {"entry_id": entry.entry_id, "missing_entity_id": "fan.nb_c2"}
+    )
+    f_ctrl.hass = hass
+    assert (await f_ctrl.async_step_init({CONF_REMOVE_ENTITY: True})).get(
+        "type"
+    ) is FlowResultType.CREATE_ENTRY
+    assert not any(s.unique_id == "device_binding:fan.nb_c2" for s in entry.subentries.values())

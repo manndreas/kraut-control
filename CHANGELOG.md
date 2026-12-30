@@ -453,6 +453,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Safety, sensor plausibility, cross-device `P0` shutoff & persistence hardening:**
+  - Measured jump-plausibility elapsed time against Home Assistant sensor
+    report timestamps (`last_reported` / `last_updated`) with bounded `5 min`
+    plateau re-baselining so sparse battery sensors and unmonitored step
+    changes never permanently lock out a probe; stopped steady-state grow-light
+    operation from tripping `flatline` faults and cleared sticky flatline
+    activity flags in **Standby** and passive **Curing**.
+  - Included Lung-Room physically out-of-range outliers and multi-probe spread
+    in `device_fault` and `sensor_degraded`.
+  - Hardened cross-device `SwitchedPowerAdapter`, AC Infinity UIS
+    `ModeGuardedAdapter`, and Meltem KWL `"inactive"` select handling so `P0`
+    emergency cutoffs always verify and dispatch inner control/mode shutoffs,
+    an offline smart plug never blinds live `is_on` / dark-period light-leak
+    telemetry, and external turn-ons during active `P0` fire shutdown trigger
+    immediate OFF re-assertion.
+  - Unified shared Lung-Room sibling fire-detector scope across entities,
+    orphan cleanup, listeners, and ticks so sibling growboxes without own
+    detectors still receive fire entities and live `P0` cutoffs even when the
+    detector-owning sibling is disabled/unloaded, and enforced per-sibling
+    unavailable-detector confirmation before clearing shared fire latches.
+  - Redacted `binding_name`, `room_key`, `source_entity_id`, and
+    `outdoor_forecast.entity_id` in downloaded diagnostics, preserved
+    naming-only `device_binding` subentries when unbinding missing auxiliary
+    entities in Repairs, synchronized shared Lung-Room sensor calibrations
+    across 1-click room adoption and unloaded siblings while pruning orphaned
+    offsets on reconfigure, closed a settings-import concurrent-options /
+    unload race, and fixed dual-role `climate.*` cooling kWh attribution plus
+    case-insensitive power-sensor deduplication.
 - **Automation condition fail-closed behavior & `coercion.py` edge cases:**
   - Fixed custom binary-sensor automation conditions (`behavior: all`)
     evaluating vacuously to `True` on empty or disabled targets, excluded

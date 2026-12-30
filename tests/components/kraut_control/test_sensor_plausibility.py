@@ -22,6 +22,7 @@ from custom_components.kraut_control.const import (
     DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS,
     DEFAULT_FLATLINE_HOLD_SECONDS,
     DEFAULT_JUMP_MAX_WINDOW_SECONDS,
+    DEFAULT_JUMP_REBASELINE_SECONDS,
     DEFAULT_MAX_RH_JUMP_PCT,
     DEFAULT_MAX_TEMP_JUMP_C,
     DEFAULT_SATURATED_RH_CLEAR_PCT,
@@ -73,6 +74,7 @@ from custom_components.kraut_control.frontend.widgets.alerts import build_active
 from custom_components.kraut_control.frontend.widgets.common import WidgetContext
 from custom_components.kraut_control.i18n import t_section
 from custom_components.kraut_control.persistence import StoredGrowboxState
+from custom_components.kraut_control.telemetry import read_sensor_list
 
 _T0 = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
@@ -107,6 +109,7 @@ def _sample(
     placement: SensorPlacement = SensorPlacement.CANOPY,
     is_available: bool = True,
     is_stale: bool = False,
+    reported_at_utc: datetime | None = None,
 ) -> SensorSample:
     return SensorSample(
         sensor_id=sensor_id,
@@ -115,6 +118,7 @@ def _sample(
         is_available=is_available,
         is_stale=is_stale,
         raw_value=raw_value,
+        reported_at_utc=reported_at_utc,
     )
 
 
@@ -984,9 +988,11 @@ def test_coordinator_climate_activity_signals_and_read_tick_inputs_plausibility(
     assert _climate_activity_signals(
         (ActuatorStateSnapshot("heater.1", ActuatorRole.HEATER, True),)
     ) == (False, True)
+    # Steady-state grow light ON does not count as climate forcing (photoperiod flips are tracked
+    # separately via light_transition in evaluate_sensor_plausibility).
     assert _climate_activity_signals(
         (ActuatorStateSnapshot("light.1", ActuatorRole.GROW_LIGHT, True, 50.0),)
-    ) == (False, True)
+    ) == (False, False)
     assert _climate_activity_signals(
         (ActuatorStateSnapshot("dehum.1", ActuatorRole.DEHUMIDIFIER, True),)
     ) == (True, True)
@@ -1075,3 +1081,237 @@ def test_coordinator_climate_activity_signals_and_read_tick_inputs_plausibility(
         local_dt=_T0 + timedelta(seconds=DEFAULT_SATURATED_RH_HOLD_SECONDS + 30),
     )
     assert coord.plausibility_state is prev_state
+
+
+def test_jump_detector_uses_reported_at_utc_and_rebaselines_sustained_plateaus(
+    hass: HomeAssistant,
+) -> None:
+    """Sparse Zigbee/BLE reports avoid false jumps and sustained shifts never lock probes out."""
+    # 1) read_sensor_list populates reported_at_utc = max(last_reported, last_updated) in UTC.
+    hass.states.async_set("sensor.zb_temp", "20.0")
+    st = hass.states.get("sensor.zb_temp")
+    assert st is not None
+    st.last_updated = _T0 + timedelta(seconds=10)
+    st.last_reported = _T0 + timedelta(seconds=25)
+    samples = read_sensor_list(
+        hass,
+        ("sensor.zb_temp",),
+        is_temperature=True,
+        now_utc=_T0 + timedelta(seconds=30),
+    )
+    assert samples[0].reported_at_utc == _T0 + timedelta(seconds=25)
+
+    # When last_updated is newer than last_reported (or last_reported is absent), max/fallback wins.
+    st.last_updated = _T0 + timedelta(seconds=40)
+    st.last_reported = _T0 + timedelta(seconds=20)
+    samples_upd = read_sensor_list(
+        hass,
+        ("sensor.zb_temp",),
+        is_temperature=True,
+        now_utc=_T0 + timedelta(seconds=45),
+    )
+    assert samples_upd[0].reported_at_utc == _T0 + timedelta(seconds=40)
+
+    from custom_components.kraut_control.telemetry import _state_reported_at_utc
+
+    assert _state_reported_at_utc(None) is None
+    st.last_reported = None  # type: ignore[assignment]
+    assert _state_reported_at_utc(st) == _T0 + timedelta(seconds=40)
+
+    # 2) Sparse Zigbee sensor polled every 30 s for 25 min with cached reported_at_utc, then
+    #    reports a real +6.5 °C shift on a new transmission -> accepted cleanly with zero fault.
+    state = evaluate_sensor_plausibility(
+        SensorPlausibilityState(),
+        temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
+        humidity_samples=(),
+        now_utc=_T0,
+    ).state
+    for step in range(1, 50):
+        poll_t = _T0 + timedelta(seconds=30 * step)
+        res = evaluate_sensor_plausibility(
+            state,
+            temperature_samples=(_sample("sensor.zb", 20.0, reported_at_utc=_T0),),
+            humidity_samples=(),
+            now_utc=poll_t,
+        )
+        assert not res.faults
+        state = res.state
+    assert state.probes["temp:sensor.zb"].last_reported_utc == _T0
+
+    report_25m = _T0 + timedelta(minutes=25)
+    res_new = evaluate_sensor_plausibility(
+        state,
+        temperature_samples=(_sample("sensor.zb", 26.5, reported_at_utc=report_25m),),
+        humidity_samples=(),
+        now_utc=report_25m,
+    )
+    assert not res_new.faults
+    assert res_new.temperature_samples[0].is_implausible is False
+    assert res_new.temperature_samples[0].transient_spike is False
+    assert res_new.state.probes["temp:sensor.zb"].last_raw_value == 26.5
+    assert res_new.state.probes["temp:sensor.zb"].last_reported_utc == report_25m
+
+    # 3) Fast jump + cached HA poll does NOT escalate Tick 1 -> Tick 2 until a second report arrives.
+    t_jump1 = report_25m + timedelta(seconds=30)
+    spike = evaluate_sensor_plausibility(
+        res_new.state,
+        temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
+        humidity_samples=(),
+        now_utc=t_jump1,
+    )
+    assert not spike.faults
+    assert spike.temperature_samples[0].transient_spike is True
+
+    cached_poll = evaluate_sensor_plausibility(
+        spike.state,
+        temperature_samples=(_sample("sensor.zb", 33.0, reported_at_utc=t_jump1),),
+        humidity_samples=(),
+        now_utc=t_jump1 + timedelta(seconds=30),
+    )
+    assert not cached_poll.faults
+    assert cached_poll.temperature_samples[0].transient_spike is True
+    assert cached_poll.temperature_samples[0].is_implausible is False
+
+    # Second fresh report within jump window confirms Tick 2 jump fault.
+    t_jump2 = t_jump1 + timedelta(seconds=60)
+    confirmed = evaluate_sensor_plausibility(
+        cached_poll.state,
+        temperature_samples=(_sample("sensor.zb", 33.2, reported_at_utc=t_jump2),),
+        humidity_samples=(),
+        now_utc=t_jump2,
+    )
+    assert len(confirmed.faults) == 1
+    assert confirmed.faults[0].kind == "implausible_jump"
+    assert confirmed.state.probes["temp:sensor.zb"].pending_jump_utc == t_jump1
+
+    # 4) Continuous 30 s polling at the new plateau (33.2 °C) never permanently locks out the probe:
+    #    stays faulted before DEFAULT_JUMP_REBASELINE_SECONDS, then cleanly re-baselines at 300 s!
+    st_hold = confirmed.state
+    for elapsed_s in range(90, int(DEFAULT_JUMP_REBASELINE_SECONDS), 30):
+        t_tick = t_jump1 + timedelta(seconds=elapsed_s)
+        held = evaluate_sensor_plausibility(
+            st_hold,
+            temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_tick),),
+            humidity_samples=(),
+            now_utc=t_tick,
+        )
+        assert len(held.faults) == 1
+        assert held.faults[0].kind == "implausible_jump"
+        assert held.state.probes["temp:sensor.zb"].pending_jump_utc == t_jump1
+        st_hold = held.state
+
+    t_rebaseline = t_jump1 + timedelta(seconds=DEFAULT_JUMP_REBASELINE_SECONDS)
+    rebaselined = evaluate_sensor_plausibility(
+        st_hold,
+        temperature_samples=(_sample("sensor.zb", 33.3, reported_at_utc=t_rebaseline),),
+        humidity_samples=(),
+        now_utc=t_rebaseline,
+    )
+    assert not rebaselined.faults
+    assert rebaselined.temperature_samples[0].is_implausible is False
+    assert rebaselined.state.probes["temp:sensor.zb"].last_raw_value == 33.3
+    assert rebaselined.state.probes["temp:sensor.zb"].jump_fault_active is False
+
+    # 5) Erratic bouncing readings exceeding jump_limit reset the plateau anchor and stay faulted.
+    t_b0 = t_rebaseline + timedelta(seconds=30)
+    b1 = evaluate_sensor_plausibility(
+        rebaselined.state,
+        temperature_samples=(_sample("sensor.zb", 40.0, reported_at_utc=t_b0),),
+        humidity_samples=(),
+        now_utc=t_b0,
+    )
+    t_b1 = t_b0 + timedelta(seconds=30)
+    b2 = evaluate_sensor_plausibility(
+        b1.state,
+        temperature_samples=(_sample("sensor.zb", 48.0, reported_at_utc=t_b1),),
+        humidity_samples=(),
+        now_utc=t_b1,
+    )
+    assert len(b2.faults) == 1
+    assert b2.state.probes["temp:sensor.zb"].pending_jump_utc == t_b1
+    assert b2.state.probes["temp:sensor.zb"].pending_jump_value == 48.0
+
+    # 6) Backward reported_at_utc re-baselines cleanly without raising a fault.
+    backward = evaluate_sensor_plausibility(
+        b2.state,
+        temperature_samples=(_sample("sensor.zb", 25.0, reported_at_utc=t_b0),),
+        humidity_samples=(),
+        now_utc=t_b1 + timedelta(seconds=30),
+    )
+    assert not backward.faults
+    assert backward.state.probes["temp:sensor.zb"].last_raw_value == 25.0
+
+    # 7) Same-timestamp value jump without prior pending spike sits outside (0, window] and accepts.
+    same_ts_jump = evaluate_sensor_plausibility(
+        backward.state,
+        temperature_samples=(_sample("sensor.zb", 32.0, reported_at_utc=t_b0),),
+        humidity_samples=(),
+        now_utc=t_b1 + timedelta(seconds=60),
+    )
+    assert not same_ts_jump.faults
+    assert same_ts_jump.state.probes["temp:sensor.zb"].last_raw_value == 32.0
+
+
+def test_flatline_suppressed_and_reset_in_standby_and_passive_curing_but_active_in_manual_curing() -> (
+    None
+):
+    """Entering STANDBY or passive CURING resets sticky flatline activity; MANUAL CURING stays active."""
+    # Latch flatline_had_climate_activity=True during active LATE_FLOWER.
+    s0 = evaluate_sensor_plausibility(
+        SensorPlausibilityState(),
+        temperature_samples=(_sample("sensor.t", 22.0),),
+        humidity_samples=(),
+        now_utc=_T0,
+        phase=GrowthPhase.LATE_FLOWER,
+        operating_mode=OperatingMode.AUTOPILOT,
+        climate_activity_active=True,
+    )
+    s1 = evaluate_sensor_plausibility(
+        s0.state,
+        temperature_samples=(_sample("sensor.t", 22.0),),
+        humidity_samples=(),
+        now_utc=_T0 + timedelta(seconds=60),
+        phase=GrowthPhase.LATE_FLOWER,
+        operating_mode=OperatingMode.AUTOPILOT,
+        climate_activity_active=True,
+    )
+    assert s1.state.probes["temp:sensor.t"].flatline_had_climate_activity is True
+
+    # Switching into STANDBY resets flatline_had_climate_activity=False and suppresses flatline.
+    in_standby = evaluate_sensor_plausibility(
+        s1.state,
+        temperature_samples=(_sample("sensor.t", 22.0),),
+        humidity_samples=(),
+        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+        phase=GrowthPhase.LATE_FLOWER,
+        operating_mode=OperatingMode.STANDBY,
+        climate_activity_active=True,
+    )
+    assert not in_standby.faults
+    assert in_standby.state.probes["temp:sensor.t"].flatline_had_climate_activity is False
+
+    # Switching into passive CURING (AUTOPILOT or ADVISOR) also resets sticky activity & suppresses.
+    for passive_mode in (OperatingMode.AUTOPILOT, OperatingMode.ADVISOR):
+        in_curing = evaluate_sensor_plausibility(
+            s1.state,
+            temperature_samples=(_sample("sensor.t", 22.0),),
+            humidity_samples=(),
+            now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+            phase=GrowthPhase.CURING,
+            operating_mode=passive_mode,
+            climate_activity_active=True,
+        )
+        assert not in_curing.faults
+        assert in_curing.state.probes["temp:sensor.t"].flatline_had_climate_activity is False
+
+    # Explicit MANUAL mode in CURING runs active climate conditioning -> flatline still detects!
+    manual_curing = evaluate_sensor_plausibility(
+        s1.state,
+        temperature_samples=(_sample("sensor.t", 22.0),),
+        humidity_samples=(),
+        now_utc=_T0 + timedelta(seconds=DEFAULT_FLATLINE_HOLD_SECONDS + 300),
+        phase=GrowthPhase.CURING,
+        operating_mode=OperatingMode.MANUAL,
+        climate_activity_active=True,
+    )
+    assert [f.kind for f in manual_curing.faults] == ["flatline"]

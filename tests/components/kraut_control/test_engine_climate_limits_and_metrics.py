@@ -2516,3 +2516,129 @@ def test_tick_status_stability_curing_headline_and_advisor_summary() -> None:
         "heating (active_heating_engaged) · heater=24.5°C · cooler=off · "
         "exhaust_fan=0% · grow_light=75% · humidifier=on · dehumidifier=on"
     )
+
+
+def test_compute_delta_kwh_by_role_dual_role_climate_and_case_insensitive_dedup() -> None:
+    """Dual-role climate energy credits active role, idle/ambiguous -> other, dedup is case-insensitive."""
+    from custom_components.kraut_control.engine.counters import _compute_delta_kwh_by_role
+
+    # 1) Dual-role split-AC actively cooling (HEATER listed first, is_on=False; COOLER is_on=True)
+    #    with mixed-case & whitespace-padded sensor IDs -> credited to "cooler" once.
+    cooling_snaps = (
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.HEATER,
+            False,
+            power_w=800.0,
+            power_sensor_id="  Sensor.Split_AC_Power  ",
+            power_sensor_shared=False,
+        ),
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.COOLER,
+            True,
+            power_w=800.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+    )
+    total_cool, by_role_cool, any_cool = _compute_delta_kwh_by_role(cooling_snaps, 1.0)
+    assert any_cool is True
+    assert total_cool == pytest.approx(0.8)
+    assert by_role_cool == {"cooler": pytest.approx(0.8)}
+
+    # 2) Dual-role split-AC actively heating -> credited to "heater".
+    heating_snaps = (
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.HEATER,
+            True,
+            power_w=1200.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.COOLER,
+            False,
+            power_w=1200.0,
+            power_sensor_id="SENSOR.SPLIT_AC_POWER",
+            power_sensor_shared=False,
+        ),
+    )
+    total_heat, by_role_heat, any_heat = _compute_delta_kwh_by_role(heating_snaps, 1.0)
+    assert any_heat is True
+    assert total_heat == pytest.approx(1.2)
+    assert by_role_heat == {"heater": pytest.approx(1.2)}
+
+    # 3) Dual-role split-AC idle standby draw (both off) -> credited to "other".
+    idle_snaps = (
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.HEATER,
+            False,
+            power_w=20.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.COOLER,
+            False,
+            power_w=20.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+    )
+    total_idle, by_role_idle, any_idle = _compute_delta_kwh_by_role(idle_snaps, 1.0)
+    assert any_idle is True
+    assert total_idle == pytest.approx(0.02)
+    assert by_role_idle == {"other": pytest.approx(0.02)}
+
+    # 4) Dual-role split-AC ambiguous (both on simultaneously) -> credited to "other".
+    both_on_snaps = (
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.HEATER,
+            True,
+            power_w=900.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+        ActuatorStateSnapshot(
+            "climate.split_ac",
+            ActuatorRole.COOLER,
+            True,
+            power_w=900.0,
+            power_sensor_id="sensor.split_ac_power",
+            power_sensor_shared=False,
+        ),
+    )
+    total_both, by_role_both, any_both = _compute_delta_kwh_by_role(both_on_snaps, 1.0)
+    assert any_both is True
+    assert total_both == pytest.approx(0.9)
+    assert by_role_both == {"other": pytest.approx(0.9)}
+
+    # 5) Mixed-case shared multi-device sensor deduplicates once into "other".
+    shared_mixed_case = (
+        ActuatorStateSnapshot(
+            "light.main",
+            ActuatorRole.GROW_LIGHT,
+            True,
+            power_w=400.0,
+            power_sensor_id="Sensor.Tent_Plug_W",
+            power_sensor_shared=True,
+        ),
+        ActuatorStateSnapshot(
+            "fan.exh",
+            ActuatorRole.EXHAUST_FAN,
+            False,
+            power_w=400.0,
+            power_sensor_id="sensor.tent_plug_w",
+            power_sensor_shared=True,
+        ),
+    )
+    total_sh, by_role_sh, any_sh = _compute_delta_kwh_by_role(shared_mixed_case, 1.0)
+    assert any_sh is True
+    assert total_sh == pytest.approx(0.4)
+    assert by_role_sh == {"other": pytest.approx(0.4)}

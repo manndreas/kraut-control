@@ -15,6 +15,7 @@ from ..const import (
     DEFAULT_FLATLINE_EPSILON,
     DEFAULT_FLATLINE_HOLD_SECONDS,
     DEFAULT_JUMP_MAX_WINDOW_SECONDS,
+    DEFAULT_JUMP_REBASELINE_SECONDS,
     DEFAULT_MAX_RH_JUMP_PCT,
     DEFAULT_MAX_TEMP_JUMP_C,
     DEFAULT_SATURATED_RH_CLEAR_PCT,
@@ -33,6 +34,7 @@ from .models import (
     SensorPlausibilityFault,
     SensorSample,
     ZoneKind,
+    is_standby_tick,
 )
 
 __all__ = (
@@ -59,6 +61,7 @@ class ProbePlausibilityEntry:
     pending_jump_value: float | None = None
     pending_jump_utc: datetime | None = None
     jump_fault_active: bool = False
+    last_reported_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +100,7 @@ class _PlausibilityThresholds:
     max_temp_jump_c: float
     max_rh_jump_pct: float
     jump_max_window_seconds: float
+    jump_rebaseline_seconds: float
     door_jump_cooldown_seconds: float
 
 
@@ -146,24 +150,52 @@ def _evaluate_jump_detector(
     metric: _MetricKind,
     raw: float,
     prev: ProbePlausibilityEntry,
-    dt: float,
+    jump_dt: float,
+    same_report: bool,
+    sample_reported_utc: datetime | None,
     now: datetime,
     zone: ZoneKind,
     door_suppressed: bool,
     thresholds: _PlausibilityThresholds,
 ) -> tuple[SensorSample, ProbePlausibilityEntry, SensorPlausibilityFault | None] | None:
-    """Evaluate single-tick spike absorption and Tick-2+ persistent jump confirmation."""
+    """Evaluate single-tick spike absorption, Tick-2+ jump confirmation, and plateau re-baseline."""
     jump_limit = thresholds.max_temp_jump_c if metric == "temp" else thresholds.max_rh_jump_pct
-    if door_suppressed or dt > thresholds.jump_max_window_seconds:
+    if door_suppressed or jump_dt > thresholds.jump_max_window_seconds:
         return None
     if abs(raw - prev.last_raw_value) <= jump_limit:
         return None
 
-    if dt == 0.0:
+    # Re-baseline cleanly once a physically valid reading holds at a consistent new plateau
+    # past the bounded hold window so legitimate shifts never lock a probe out permanently.
+    plateau_consistent = (
+        prev.pending_jump_value is not None and abs(raw - prev.pending_jump_value) <= jump_limit
+    )
+    if (
+        plateau_consistent
+        and prev.pending_jump_utc is not None
+        and (now - ensure_utc(prev.pending_jump_utc)).total_seconds()
+        >= thresholds.jump_rebaseline_seconds
+    ):
+        return None
+
+    next_reported = (
+        sample_reported_utc if sample_reported_utc is not None else prev.last_reported_utc
+    )
+    if same_report:
         if prev.jump_fault_active:
+            next_pending_val = prev.pending_jump_value if plateau_consistent else raw
+            next_pending_utc = (
+                prev.pending_jump_utc if (plateau_consistent and prev.pending_jump_utc) else now
+            )
             return (
                 replace(sample, is_implausible=True, plausibility_reason="implausible_jump"),
-                prev,
+                replace(
+                    prev,
+                    last_seen_utc=now,
+                    last_reported_utc=next_reported,
+                    pending_jump_value=next_pending_val,
+                    pending_jump_utc=next_pending_utc,
+                ),
                 SensorPlausibilityFault(
                     sensor_id=sample.sensor_id,
                     metric=metric,
@@ -172,6 +204,17 @@ def _evaluate_jump_detector(
                     raw_value=raw,
                     reference_value=prev.last_raw_value,
                 ),
+            )
+        if prev.pending_jump_value is not None:
+            # Cached re-read of an unconfirmed Tick-1 spike: keep absorbed without escalating.
+            return (
+                replace(sample, transient_spike=True),
+                replace(
+                    prev,
+                    last_seen_utc=now,
+                    last_reported_utc=next_reported,
+                ),
+                None,
             )
         # Same-timestamp re-read (dt == 0.0): outside strict (0, jump_max_window] rate window.
         return None
@@ -183,20 +226,26 @@ def _evaluate_jump_detector(
             replace(
                 prev,
                 last_seen_utc=now,
+                last_reported_utc=next_reported,
                 pending_jump_value=raw,
                 pending_jump_utc=now,
             ),
             None,
         )
 
-    # Tick 2+ confirmed jump: flag implausible while keeping baseline anchored.
+    # Tick 2+ confirmed jump: flag implausible while keeping baseline and plateau anchor intact.
+    next_pending_val = prev.pending_jump_value if plateau_consistent else raw
+    next_pending_utc = (
+        prev.pending_jump_utc if (plateau_consistent and prev.pending_jump_utc) else now
+    )
     return (
         replace(sample, is_implausible=True, plausibility_reason="implausible_jump"),
         replace(
             prev,
             last_seen_utc=now,
-            pending_jump_value=raw,
-            pending_jump_utc=prev.pending_jump_utc or now,
+            last_reported_utc=next_reported,
+            pending_jump_value=next_pending_val,
+            pending_jump_utc=next_pending_utc,
             jump_fault_active=True,
         ),
         SensorPlausibilityFault(
@@ -260,6 +309,7 @@ def _evaluate_probe_sample(
     door_suppressed: bool,
     dome_suppressed: bool,
     dehumidification_active: bool,
+    passive_monitoring: bool,
     activity_now: bool,
     thresholds: _PlausibilityThresholds,
 ) -> tuple[SensorSample, ProbePlausibilityEntry | None, SensorPlausibilityFault | None]:
@@ -274,25 +324,53 @@ def _evaluate_probe_sample(
     if raw is None or not _is_within_physical_bounds(raw, metric):
         return sample, None, None
 
+    sample_reported = (
+        ensure_utc(sample.reported_at_utc) if sample.reported_at_utc is not None else None
+    )
+
     if prev is not None:
-        dt = (now - ensure_utc(prev.last_seen_utc)).total_seconds()
+        tick_dt = (now - ensure_utc(prev.last_seen_utc)).total_seconds()
         # Backward clock step (NTP jump): re-baseline cleanly without advancing timers or faulting.
-        if dt < 0.0:
+        if tick_dt < 0.0:
             return (
                 sample,
                 ProbePlausibilityEntry(
                     last_raw_value=raw,
                     last_seen_utc=now,
                     flatline_since_utc=now,
+                    last_reported_utc=sample_reported,
                 ),
                 None,
             )
+        prev_reported = (
+            ensure_utc(prev.last_reported_utc) if prev.last_reported_utc is not None else None
+        )
+        if sample_reported is not None and prev_reported is not None:
+            report_dt = (sample_reported - prev_reported).total_seconds()
+            if report_dt < 0.0:
+                return (
+                    sample,
+                    ProbePlausibilityEntry(
+                        last_raw_value=raw,
+                        last_seen_utc=now,
+                        flatline_since_utc=now,
+                        last_reported_utc=sample_reported,
+                    ),
+                    None,
+                )
+            same_report = report_dt == 0.0
+            jump_dt = report_dt
+        else:
+            same_report = tick_dt == 0.0
+            jump_dt = tick_dt
         jump_outcome = _evaluate_jump_detector(
             sample,
             metric=metric,
             raw=raw,
             prev=prev,
-            dt=dt,
+            jump_dt=jump_dt,
+            same_report=same_report,
+            sample_reported_utc=sample_reported,
             now=now,
             zone=zone,
             door_suppressed=door_suppressed,
@@ -315,7 +393,12 @@ def _evaluate_probe_sample(
         )
 
     # Detector 3: Flatline (frozen ADC/radio reporting identical values during active control).
-    if prev is None or abs(raw - prev.last_raw_value) > thresholds.flatline_epsilon:
+    # Passive monitoring (Standby or passive Curing) resets flatline activity/timer so stale
+    # pre-standby climate activity never carries over into or out of passive monitoring.
+    if passive_monitoring:
+        flat_since = now
+        flat_active = False
+    elif prev is None or abs(raw - prev.last_raw_value) > thresholds.flatline_epsilon:
         flat_since = now
         flat_active = False
     else:
@@ -323,7 +406,8 @@ def _evaluate_probe_sample(
         flat_active = prev.flatline_had_climate_activity or activity_now
 
     flatline_fault = (
-        not saturated_fault
+        not passive_monitoring
+        and not saturated_fault
         and flat_active
         and (now - flat_since).total_seconds() >= thresholds.flatline_hold_seconds
     )
@@ -335,6 +419,7 @@ def _evaluate_probe_sample(
         flatline_had_climate_activity=flat_active,
         saturated_since_utc=sat_since,
         saturated_fault_active=saturated_fault,
+        last_reported_utc=sample_reported,
     )
     if saturated_fault:
         return (
@@ -400,6 +485,7 @@ def evaluate_sensor_plausibility(
     max_temp_jump_c: float = DEFAULT_MAX_TEMP_JUMP_C,
     max_rh_jump_pct: float = DEFAULT_MAX_RH_JUMP_PCT,
     jump_max_window_seconds: float = DEFAULT_JUMP_MAX_WINDOW_SECONDS,
+    jump_rebaseline_seconds: float = DEFAULT_JUMP_REBASELINE_SECONDS,
     door_jump_cooldown_seconds: float = DEFAULT_DOOR_JUMP_COOLDOWN_SECONDS,
 ) -> PlausibilityEvaluation:
     """Evaluate temperature and humidity probes for saturation, flatline, and implausible jumps."""
@@ -413,6 +499,7 @@ def evaluate_sensor_plausibility(
         max_temp_jump_c=max_temp_jump_c,
         max_rh_jump_pct=max_rh_jump_pct,
         jump_max_window_seconds=jump_max_window_seconds,
+        jump_rebaseline_seconds=jump_rebaseline_seconds,
         door_jump_cooldown_seconds=door_jump_cooldown_seconds,
     )
     next_last_door_open, door_suppressed = _resolve_door_suppression(
@@ -430,9 +517,12 @@ def evaluate_sensor_plausibility(
         and is_lights_on is not None
         and is_lights_on != prev_state.last_lights_on
     )
-    activity_now = operating_mode is not OperatingMode.STANDBY and (
-        climate_activity_active or light_transition
+    passive_monitoring = (
+        operating_mode is OperatingMode.STANDBY
+        if phase is None
+        else is_standby_tick(operating_mode, phase)
     )
+    activity_now = not passive_monitoring and (climate_activity_active or light_transition)
     next_lights_on = is_lights_on if is_lights_on is not None else prev_state.last_lights_on
 
     next_probes: dict[str, ProbePlausibilityEntry] = {}
@@ -460,6 +550,7 @@ def evaluate_sensor_plausibility(
                 door_suppressed=jump_suppressed,
                 dome_suppressed=dome_suppressed,
                 dehumidification_active=dehumidification_active,
+                passive_monitoring=passive_monitoring,
                 activity_now=activity_now,
                 thresholds=thresholds,
             )

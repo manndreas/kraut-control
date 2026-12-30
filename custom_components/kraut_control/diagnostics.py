@@ -19,6 +19,7 @@ from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_BINDING_NAME,
     CONF_BREEDER,
     CONF_CONTAINER_NAME,
     CONF_CULTIVAR,
@@ -46,6 +47,7 @@ __all__ = [
 
 TO_REDACT: Final[frozenset[str]] = frozenset(
     {
+        CONF_BINDING_NAME,
         CONF_BREEDER,
         CONF_CONTAINER_NAME,
         CONF_CULTIVAR,
@@ -71,8 +73,10 @@ TO_REDACT: Final[frozenset[str]] = frozenset(
         "latitude",
         "longitude",
         "password",
+        "room_key",
         "secret",
         "snapshot_paths",
+        "source_entity_id",
         "tags",
         "text",
         "timelapse_paths",
@@ -202,7 +206,7 @@ def _build_runtime_payload(runtime_data: KrautControlRuntimeData) -> dict[str, A
     data = runtime_data.coordinator.data
     if data is None:
         return None
-    return _redact_mapping(
+    payload = _redact_mapping(
         {
             "stored_state": runtime_data.state.to_dict(),
             "in_startup_grace": data.in_startup_grace,
@@ -213,6 +217,10 @@ def _build_runtime_payload(runtime_data: KrautControlRuntimeData) -> dict[str, A
             "irrigation_zones": dict(sorted(data.irrigation_zones.items())),
         }
     )
+    outdoor_forecast = payload["snapshot"].get("outdoor_forecast")
+    if isinstance(outdoor_forecast, dict) and outdoor_forecast.get("entity_id") is not None:
+        outdoor_forecast["entity_id"] = REDACTED
+    return payload
 
 
 def _collect_persisted_media_paths(state: StoredGrowboxState) -> frozenset[str]:

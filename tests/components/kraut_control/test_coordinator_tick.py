@@ -1532,3 +1532,63 @@ async def test_async_execute_tick_full_pipeline_and_unload_abort(hass: HomeAssis
     assert coord3.stored_state.daily_budget_date == "2026-06-14"
     assert spy_sync.call_count == 0
     assert spy_commit.call_count == 0
+
+
+def test_publish_tick_marks_sensor_degraded_on_lung_room_channel_degradation(
+    hass: HomeAssistant,
+) -> None:
+    """publish_tick propagates degraded Lung-Room temperature or humidity channels to sensor_degraded."""
+    coord = _FakeCoordinator(hass, room_key="room_a", in_grace=False)
+    sync = StateSyncOutcome(
+        result=_make_result(),
+        irrigation_runtimes={},
+        next_irr_wakeup=None,
+        prev_zone_states={},
+        needs_immediate_save=False,
+    )
+
+    base_inp = _make_inputs(temp_degraded=False)
+    assert base_inp.temp_res.degraded is False
+    assert base_inp.rh_res.degraded is False
+
+    inp_lung_temp_deg = replace(
+        base_inp,
+        lung_temp_res=FusedChannelResult(
+            value=None, rejected_outlier_ids=("sensor.rt",), degraded=True
+        ),
+        lung_rh_res=FusedChannelResult(
+            value=50.0, active_sensor_ids=("sensor.rh",), degraded=False
+        ),
+    )
+    with patch.object(tick_mod, "sync_coordinator_repairs"):
+        data_temp = publish_tick(coord.as_coord(), inp_lung_temp_deg, sync, None)
+    assert data_temp.sensor_degraded is True
+
+    inp_lung_rh_deg = replace(
+        base_inp,
+        lung_temp_res=FusedChannelResult(
+            value=21.0, active_sensor_ids=("sensor.rt",), degraded=False
+        ),
+        lung_rh_res=FusedChannelResult(
+            value=50.0,
+            active_sensor_ids=("sensor.rh1", "sensor.rh2"),
+            probe_spread_detected=True,
+            degraded=True,
+        ),
+    )
+    with patch.object(tick_mod, "sync_coordinator_repairs"):
+        data_rh = publish_tick(coord.as_coord(), inp_lung_rh_deg, sync, None)
+    assert data_rh.sensor_degraded is True
+
+    inp_all_healthy = replace(
+        base_inp,
+        lung_temp_res=FusedChannelResult(
+            value=21.0, active_sensor_ids=("sensor.rt",), degraded=False
+        ),
+        lung_rh_res=FusedChannelResult(
+            value=50.0, active_sensor_ids=("sensor.rh",), degraded=False
+        ),
+    )
+    with patch.object(tick_mod, "sync_coordinator_repairs"):
+        data_ok = publish_tick(coord.as_coord(), inp_all_healthy, sync, None)
+    assert data_ok.sensor_degraded is False

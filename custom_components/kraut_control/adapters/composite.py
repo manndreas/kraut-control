@@ -216,6 +216,14 @@ class ModeGuardedAdapter(HardwareAdapter):
         )
 
     @property
+    def off_mode_option(self) -> str:
+        """Return the configured off-mode option for the active mode select entity."""
+        if self._mode_entity_id is not None:
+            return self._off_mode_option
+        inner_off = getattr(self._control_adapter, "off_mode_option", None)
+        return inner_off if isinstance(inner_off, str) else self._off_mode_option
+
+    @property
     def power_switch_entity_id(self) -> str | None:
         """Delegate upstream mains power switch identity to the inner control adapter."""
         return self._control_adapter.power_switch_entity_id
@@ -539,6 +547,9 @@ class SwitchedPowerAdapter(HardwareAdapter):
     def _read_hardware_state(self) -> tuple[bool, float | None, datetime | None]:
         sw_state = live_state(self._hass, self._power_switch_entity_id)
         if sw_state is None:
+            inner_on, inner_pct, inner_changed = self._control_adapter._read_hardware_state()
+            if inner_on:
+                return True, inner_pct, inner_changed
             return False, None, None
         if sw_state.state != STATE_ON:
             return False, 0.0, sw_state.last_changed
@@ -549,13 +560,40 @@ class SwitchedPowerAdapter(HardwareAdapter):
             return True, None, sw_state.last_changed
         return inner_on, inner_pct, _latest_timestamp(inner_changed, sw_state.last_changed)
 
+    def _inner_watched_entity_ids(self) -> tuple[str, ...]:
+        """Return downstream control watched entity IDs excluding the upstream relay switch."""
+        relay_key = self._power_switch_entity_id.lower()
+        return tuple(
+            eid for eid in self._control_adapter.watched_entity_ids if eid.lower() != relay_key
+        )
+
+    def _mode_entity_requires_off(self) -> bool:
+        """Return True when an inner mode select entity is live and not in its off option."""
+        mode_eid = self.mode_entity_id
+        if mode_eid is None:
+            return False
+        mode_state = live_state(self._hass, mode_eid)
+        if mode_state is None:
+            return False
+        off_option = getattr(self._control_adapter, "off_mode_option", "Off")
+        resolved_off = off_option if isinstance(off_option, str) else "Off"
+        return not ModeGuardedAdapter._mode_matches(mode_state, resolved_off)
+
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         sw_state = live_state(self._hass, self._power_switch_entity_id)
         if sw_state is None:
             return False
-        # When off, relay state is authoritative; the unpowered device may cache old levels.
+        # When off, relay state is authoritative for routine ticks; for P0 cutoffs also require
+        # any live downstream controller (e.g. separately powered UIS hub) to converge to OFF.
         if command_wants_off(command):
-            return sw_state.state != STATE_ON
+            if sw_state.state == STATE_ON:
+                return False
+            if command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY:
+                inner_eids = self._inner_watched_entity_ids()
+                if inner_eids and all(live_state(self._hass, eid) is None for eid in inner_eids):
+                    return True
+                return self._control_adapter._is_already_converged(command)
+            return True
         if sw_state.state != STATE_ON:
             return False
         return self._control_adapter._is_already_converged(command)
@@ -564,11 +602,10 @@ class SwitchedPowerAdapter(HardwareAdapter):
         """Suppress uncontextualized power-cycle echoes on downstream entities without masking relay."""
         if self._override_tracker is None:
             return
-        relay_key = self._power_switch_entity_id.lower()
-        inner_eids = tuple(
-            eid for eid in self._control_adapter.watched_entity_ids if eid.lower() != relay_key
+        self._override_tracker.register_echo_window(
+            self._inner_watched_entity_ids(),
+            expected_state=None,
         )
-        self._override_tracker.register_echo_window(inner_eids, expected_state=None)
 
     async def _async_dispatch_off(self, command: ActuatorCommand) -> AdapterWriteResult:
         ctx = self._new_context(
@@ -579,7 +616,14 @@ class SwitchedPowerAdapter(HardwareAdapter):
         # call never triggers outer CancelledError and skips opening the mains relay.
         inner_err: Exception | None = None
         inner_on, inner_pct, _ = self._control_adapter._read_hardware_state()
-        if inner_on or (inner_pct is not None and inner_pct > 0.0):
+        should_dispatch_inner = (
+            inner_on
+            or (inner_pct is not None and inner_pct > 0.0)
+            or command.priority is PriorityTier.P0_LIFE_AND_FLOOD_SAFETY
+            or self._control_adapter.has_controller_mode_conflict()
+            or self._mode_entity_requires_off()
+        )
+        if should_dispatch_inner:
             try:
                 async with asyncio.timeout(best_effort_step_timeout_seconds()):
                     await _dispatch_inner(self, self._control_adapter, command, ctx=ctx)

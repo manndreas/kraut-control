@@ -24,9 +24,11 @@ from custom_components.kraut_control.calibration import (
     apply_sensor_calibration,
     calibration_age_days,
     calibration_offset_bounds,
+    collect_calibratable_sensor_ids,
     is_calibration_due,
     normalize_calibration_date,
     normalize_sensor_calibrations,
+    prune_sensor_calibrations,
     resolve_sensor_calibration,
     salt_equilibrium_rh_pct,
     validate_calibration_offset,
@@ -1259,3 +1261,340 @@ async def test_calibration_edge_branches_sibling_mismatch_temp_only_jar_and_ai_v
     assert not any(
         s.scope == "curing" for s in collect_bound_calibration_sensors(hass, entry_a, lang="en")
     )
+
+
+def test_collect_calibratable_sensor_ids_and_prune_sensor_calibrations() -> None:
+    """Verify pure calibratable sensor collection and orphaned calibration pruning."""
+    active = collect_calibratable_sensor_ids(
+        {
+            CONF_TEMP_SENSORS: [" Sensor.T1 ", ""],
+            CONF_HUMIDITY_SENSORS: "sensor.h1",
+        },
+        {CONF_IR_LEAF_TEMP_SENSOR: "sensor.ir1"},
+        [
+            (
+                SUBENTRY_TYPE_LUNG_ROOM,
+                {
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.rt1"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh1"],
+                },
+            ),
+            (
+                SUBENTRY_TYPE_CURING_CONTAINER,
+                {
+                    CONF_CONTAINER_TEMP_SENSOR: "sensor.jt1",
+                    CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.jh1",
+                },
+            ),
+            ("irrigation_zone", {"soil_moisture_sensor": "sensor.vwc1"}),
+        ],
+    )
+    assert active == frozenset(
+        {
+            "sensor.t1",
+            "sensor.h1",
+            "sensor.ir1",
+            "sensor.rt1",
+            "sensor.rh1",
+            "sensor.jt1",
+            "sensor.jh1",
+        }
+    )
+
+    # Non-iterable / mapping and blank string sensor values are ignored safely.
+    assert (
+        collect_calibratable_sensor_ids(
+            {CONF_TEMP_SENSORS: {"bad": 1}, CONF_HUMIDITY_SENSORS: "   "},
+            {},
+            [],
+        )
+        == frozenset()
+    )
+
+    # No calibrations or all still active -> returns None (no-op).
+    assert prune_sensor_calibrations({}, active) is None
+    assert prune_sensor_calibrations({CONF_SENSOR_CALIBRATIONS: {}}, active) is None
+    opts_all_active: dict[str, object] = {
+        CONF_SENSOR_CALIBRATIONS: {
+            "SENSOR.T1": {"offset": 0.5, "calibrated_at": "2026-06-01"},
+        }
+    }
+    assert prune_sensor_calibrations(opts_all_active, active) is None
+
+    # Partial prune retains bound sensors and removes orphaned/malformed keys.
+    opts_partial: dict[str, object] = {
+        CONF_SENSOR_CALIBRATIONS: {
+            "sensor.t1": {"offset": 0.5, "calibrated_at": "2026-06-01"},
+            "sensor.removed": {"offset": -1.0, "calibrated_at": "2026-06-01"},
+        },
+        "keep_other": True,
+    }
+    pruned = prune_sensor_calibrations(opts_partial, active)
+    assert pruned == {
+        CONF_SENSOR_CALIBRATIONS: {
+            "sensor.t1": {"offset": 0.5, "calibrated_at": "2026-06-01"},
+        },
+        "keep_other": True,
+    }
+
+    # Pruning the last entry pops CONF_SENSOR_CALIBRATIONS completely.
+    pruned_empty = prune_sensor_calibrations(
+        {CONF_SENSOR_CALIBRATIONS: {"sensor.removed": {"offset": 1.0}}, "keep_other": True},
+        active,
+    )
+    assert pruned_empty == {"keep_other": True}
+
+
+async def test_shared_lung_room_adoption_copies_calibrations_and_unloaded_sibling_sync(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """1-click Lung Room adoption copies room calibrations and sync reaches unloaded siblings."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2026-06-15T12:00:00+00:00")
+
+    for eid, val in (
+        ("sensor.adopt_a_t", "24.0"),
+        ("sensor.adopt_a_h", "55.0"),
+        ("sensor.adopt_b_t", "23.0"),
+        ("sensor.adopt_b_h", "52.0"),
+        ("sensor.adopt_room_t", "20.0"),
+        ("sensor.adopt_room_h", "48.0"),
+    ):
+        hass.states.async_set(eid, val)
+
+    entry_a = await _setup_tent(
+        hass,
+        "Adopt Tent A",
+        temp_sensor="sensor.adopt_a_t",
+        humidity_sensor="sensor.adopt_a_h",
+    )
+    entry_b = await _setup_tent(
+        hass,
+        "Adopt Tent B",
+        temp_sensor="sensor.adopt_b_t",
+        humidity_sensor="sensor.adopt_b_h",
+        options={
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.adopt_b_t": {"offset": -0.3, "calibrated_at": "2026-05-01"},
+            }
+        },
+    )
+    await _attach_lung_room(
+        hass,
+        entry_a,
+        room_name="Adopt Cellar",
+        temp_sensors=["sensor.adopt_room_t"],
+        humidity_sensors=["sensor.adopt_room_h"],
+    )
+    # Calibrate both Tent A's own sensor and the Lung Room's sensors (including undated offset).
+    hass.config_entries.async_update_entry(
+        entry_a,
+        options={
+            **entry_a.options,
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.adopt_a_t": {"offset": 0.9, "calibrated_at": "2026-06-01"},
+                "sensor.adopt_room_t": {"offset": 0.7, "calibrated_at": "2026-06-02"},
+                "sensor.adopt_room_h": {"offset": -2.5},
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
+    # 1) 1-click adoption on Tent B copies room calibrations (not Tent A's tent probe) and keeps B's probe.
+    await _attach_lung_room(
+        hass,
+        entry_b,
+        room_name="Adopt Cellar",
+        temp_sensors=["sensor.adopt_room_t"],
+        humidity_sensors=["sensor.adopt_room_h"],
+        share_with_entry=entry_a,
+    )
+    assert entry_b.options[CONF_SENSOR_CALIBRATIONS] == {
+        "sensor.adopt_b_t": {"offset": -0.3, "calibrated_at": "2026-05-01"},
+        "sensor.adopt_room_t": {"offset": 0.7, "calibrated_at": "2026-06-02"},
+        "sensor.adopt_room_h": {"offset": -2.5},
+    }
+
+    # 2) Unload Tent B; updating and clearing a room calibration on Tent A still syncs to unloaded Tent B!
+    assert await hass.config_entries.async_unload(entry_b.entry_id)
+    await hass.async_block_till_done()
+    assert entry_b.state is ConfigEntryState.NOT_LOADED
+
+    res_set = await async_set_sensor_calibration_action(
+        hass,
+        entry_id=entry_a.entry_id,
+        entity_id="sensor.adopt_room_t",
+        offset=-0.4,
+        calibrated_at="2026-06-15",
+    )
+    assert res_set["synced_entries"] == 2
+    assert entry_b.options[CONF_SENSOR_CALIBRATIONS]["sensor.adopt_room_t"] == {
+        "offset": -0.4,
+        "calibrated_at": "2026-06-15",
+    }
+
+    res_clear = await async_set_sensor_calibration_action(
+        hass,
+        entry_id=entry_a.entry_id,
+        entity_id="sensor.adopt_room_t",
+        clear=True,
+    )
+    assert res_clear["synced_entries"] == 2
+    assert "sensor.adopt_room_t" not in entry_b.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.adopt_b_t" in entry_b.options[CONF_SENSOR_CALIBRATIONS]
+
+
+async def test_reconfigure_prunes_orphaned_sensor_calibrations_across_flows(
+    hass: HomeAssistant,
+) -> None:
+    """ConfigFlow, LungRoom, and CuringContainer reconfigures prune removed sensor calibrations."""
+    for eid, val in (
+        ("sensor.pr_a_t1", "24.0"),
+        ("sensor.pr_a_t2", "24.5"),
+        ("sensor.pr_a_h1", "55.0"),
+        ("sensor.pr_b_t1", "23.0"),
+        ("sensor.pr_b_h1", "52.0"),
+        ("sensor.pr_lr_t1", "20.0"),
+        ("sensor.pr_lr_t2", "20.5"),
+        ("sensor.pr_lr_h1", "48.0"),
+        ("sensor.pr_jar_t1", "19.0"),
+        ("sensor.pr_jar_h1", "61.0"),
+        ("sensor.pr_jar_h2", "60.0"),
+    ):
+        hass.states.async_set(eid, val)
+
+    entry_a = await _setup_tent(
+        hass,
+        "Prune Tent A",
+        temp_sensor="sensor.pr_a_t1",
+        humidity_sensor="sensor.pr_a_h1",
+    )
+    entry_b = await _setup_tent(
+        hass,
+        "Prune Tent B",
+        temp_sensor="sensor.pr_b_t1",
+        humidity_sensor="sensor.pr_b_h1",
+    )
+    await _attach_lung_room(
+        hass,
+        entry_a,
+        room_name="Prune Cellar",
+        temp_sensors=["sensor.pr_lr_t1"],
+        humidity_sensors=["sensor.pr_lr_h1"],
+    )
+    await _attach_lung_room(
+        hass,
+        entry_b,
+        room_name="Prune Cellar",
+        temp_sensors=["sensor.pr_lr_t1"],
+        humidity_sensors=["sensor.pr_lr_h1"],
+        share_with_entry=entry_a,
+    )
+    jar_init = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": "user"},
+    )
+    jar_created = await hass.config_entries.subentries.async_configure(
+        str(jar_init["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Prune Jar",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.pr_jar_h1",
+            CONF_CONTAINER_TEMP_SENSOR: "sensor.pr_jar_t1",
+        },
+    )
+    assert jar_created["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    hass.config_entries.async_update_entry(
+        entry_a,
+        options={
+            **entry_a.options,
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.pr_a_t1": {"offset": 0.5, "calibrated_at": "2026-06-01"},
+                "sensor.pr_a_h1": {"offset": -1.0, "calibrated_at": "2026-06-01"},
+                "sensor.pr_lr_t1": {"offset": 0.8, "calibrated_at": "2026-06-01"},
+                "sensor.pr_jar_h1": {"offset": -2.0, "calibrated_at": "2026-06-01"},
+                "sensor.pr_jar_t1": {"offset": 0.4, "calibrated_at": "2026-06-01"},
+            },
+        },
+    )
+    hass.config_entries.async_update_entry(
+        entry_b,
+        options={
+            **entry_b.options,
+            CONF_SENSOR_CALIBRATIONS: {
+                "sensor.pr_b_t1": {"offset": 0.2, "calibrated_at": "2026-06-01"},
+                "sensor.pr_lr_t1": {"offset": 0.8, "calibrated_at": "2026-06-01"},
+            },
+        },
+    )
+    await hass.async_block_till_done()
+
+    # 1) ConfigFlow reconfigure swaps tent temp sensor pr_a_t1 -> pr_a_t2: prunes pr_a_t1 only.
+    cf_init = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": "reconfigure", "entry_id": entry_a.entry_id},
+    )
+    cf_s2 = await hass.config_entries.flow.async_configure(
+        cf_init["flow_id"],
+        {
+            "name": "Prune Tent A",
+            CONF_TEMP_SENSORS: ["sensor.pr_a_t2"],
+            CONF_HUMIDITY_SENSORS: ["sensor.pr_a_h1"],
+        },
+    )
+    cf_s3 = await hass.config_entries.flow.async_configure(cf_s2["flow_id"], {})
+    cf_done = await hass.config_entries.flow.async_configure(cf_s3["flow_id"], {})
+    assert cf_done["type"] is FlowResultType.ABORT
+    assert cf_done["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+    assert "sensor.pr_a_t1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_a_h1" in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_lr_t1" in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+
+    # 2) LungRoom subentry reconfigure swaps pr_lr_t1 -> pr_lr_t2: prunes on BOTH Tent A and Tent B!
+    lr_sub_a = next(
+        s for s in entry_a.subentries.values() if s.subentry_type == SUBENTRY_TYPE_LUNG_ROOM
+    )
+    lr_rec = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_LUNG_ROOM),
+        context={"source": "reconfigure", "subentry_id": lr_sub_a.subentry_id},
+    )
+    lr_done = await hass.config_entries.subentries.async_configure(
+        str(lr_rec["flow_id"]),
+        {
+            CONF_ROOM_NAME: "Prune Cellar",
+            CONF_ROOM_TEMP_SENSORS: ["sensor.pr_lr_t2"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.pr_lr_h1"],
+        },
+    )
+    assert lr_done["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+    assert "sensor.pr_lr_t1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_lr_t1" not in entry_b.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_b_t1" in entry_b.options[CONF_SENSOR_CALIBRATIONS]
+
+    # 3) CuringContainer subentry reconfigure swaps jar RH and drops optional jar temp: prunes both!
+    jar_sub_a = next(
+        s for s in entry_a.subentries.values() if s.subentry_type == SUBENTRY_TYPE_CURING_CONTAINER
+    )
+    jar_rec = await hass.config_entries.subentries.async_init(
+        (entry_a.entry_id, SUBENTRY_TYPE_CURING_CONTAINER),
+        context={"source": "reconfigure", "subentry_id": jar_sub_a.subentry_id},
+    )
+    jar_done = await hass.config_entries.subentries.async_configure(
+        str(jar_rec["flow_id"]),
+        {
+            CONF_CONTAINER_NAME: "Prune Jar",
+            CONF_CONTAINER_HUMIDITY_SENSOR: "sensor.pr_jar_h2",
+        },
+    )
+    assert jar_done["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+
+    assert "sensor.pr_jar_h1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_jar_t1" not in entry_a.options[CONF_SENSOR_CALIBRATIONS]
+    assert "sensor.pr_a_h1" in entry_a.options[CONF_SENSOR_CALIBRATIONS]

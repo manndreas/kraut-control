@@ -19,6 +19,7 @@ from custom_components.kraut_control.const import (
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
     CONF_ELECTRICITY_PRICE_PER_KWH,
     CONF_FUSION_STRATEGY,
+    CONF_GENETICS_TYPE,
     CONF_LUNG_ROOM_QUIET_HOURS_ENABLED,
     CONF_MANUAL_HOLD_MINUTES,
     CONF_MAX_ROOM_RH_PCT,
@@ -31,6 +32,7 @@ from custom_components.kraut_control.const import (
     CONF_ROOM_HUMIDITY_SENSORS,
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SHOW_FIELD_GUIDE,
     CONF_TENT_CAMERAS,
     CONF_TENT_DOOR_OPEN_DELAY_SECONDS,
@@ -868,3 +870,162 @@ async def test_import_settings_manual_pi_reset_rollback_and_unloading_races(
             coord._unloading = False
     assert res_post_unload["ok"] is True
     assert mock_refresh.await_count == 0
+
+
+async def test_import_settings_genetics_plus_reload_preserves_concurrent_options_and_unloading_guard(
+    hass: HomeAssistant,
+) -> None:
+    """Concurrent option edits during genetics + reload import survive and mid-import unload aborts."""
+    entry = await _setup_tent(
+        hass,
+        "Import Race Tent",
+        options={OPT_MANUAL_TARGET_MODE: "temp_vpd"},
+    )
+    coord = entry.runtime_data.coordinator
+    orig_update_meta = coord.async_update_run_metadata
+
+    # 1) Concurrent option update during async_update_run_metadata is NOT clobbered by reload write.
+    async def _meta_with_concurrent_option_edit(*, genetics_type: str) -> object:
+        res = await orig_update_meta(genetics_type=genetics_type)
+        hass.config_entries.async_update_entry(
+            entry,
+            options={
+                **entry.options,
+                CONF_SENSOR_CALIBRATIONS: {
+                    "sensor.import_race_tent_t": {"offset": 0.4, "calibrated_at": "2026-06-15"}
+                },
+            },
+        )
+        return res
+
+    with patch.object(
+        coord, "async_update_run_metadata", side_effect=_meta_with_concurrent_option_edit
+    ):
+        res_race = await async_import_settings_action(
+            hass,
+            entry_id=entry.entry_id,
+            settings={"genetics_type": "autoflower", "manual_hold_minutes": 90},
+            dry_run=False,
+        )
+    assert res_race["ok"] is True
+    assert res_race["requires_reload"] is True
+    await hass.async_block_till_done()
+    assert entry.data[CONF_GENETICS_TYPE] == "autoflower"
+    assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 90
+    assert entry.options[CONF_SENSOR_CALIBRATIONS] == {
+        "sensor.import_race_tent_t": {"offset": 0.4, "calibrated_at": "2026-06-15"}
+    }
+
+    # 2) Concurrent option edit during manual PI-reset await is NOT clobbered either.
+    coord = entry.runtime_data.coordinator
+    coord.stored_state.operating_mode = OperatingMode.MANUAL
+    orig_pi_reset = coord._async_reset_manual_climate_loop_locked
+
+    async def _pi_reset_with_concurrent_option_edit() -> None:
+        await orig_pi_reset()
+        hass.config_entries.async_update_entry(
+            entry,
+            options={**entry.options, CONF_ELECTRICITY_PRICE_PER_KWH: 0.47},
+        )
+
+    with patch.object(
+        coord,
+        "_async_reset_manual_climate_loop_locked",
+        side_effect=_pi_reset_with_concurrent_option_edit,
+    ):
+        res_pi = await async_import_settings_action(
+            hass,
+            entry_id=entry.entry_id,
+            settings={"manual_target_mode": "temp_rh"},
+            dry_run=False,
+        )
+    assert res_pi["ok"] is True
+    assert entry.options[OPT_MANUAL_TARGET_MODE] == "temp_rh"
+    assert entry.options[CONF_ELECTRICITY_PRICE_PER_KWH] == pytest.approx(0.47)
+
+    # 3) Unloading triggered during async_update_run_metadata aborts cleanly before options write.
+    async def _meta_triggers_unload(**kwargs: object) -> None:
+        del kwargs
+        coord._unloading = True
+
+    with (
+        patch.object(coord, "async_update_run_metadata", side_effect=_meta_triggers_unload),
+        patch.object(
+            hass.config_entries,
+            "async_update_entry",
+            wraps=hass.config_entries.async_update_entry,
+        ) as spy_update,
+    ):
+        try:
+            with pytest.raises(SettingValidationError) as err_mid_unload:
+                await async_import_settings_action(
+                    hass,
+                    entry_id=entry.entry_id,
+                    settings={"genetics_type": "photoperiod", "manual_hold_minutes": 120},
+                    dry_run=False,
+                )
+            assert err_mid_unload.value.code == "growbox_not_found"
+            assert spy_update.call_count == 0
+            assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 90
+        finally:
+            coord._unloading = False
+
+    # 4) Unloading triggered during manual PI-reset in a reload import skips async_update_entry!
+    async def _pi_reset_triggers_unload() -> None:
+        coord._unloading = True
+
+    with (
+        patch.object(
+            coord,
+            "_async_reset_manual_climate_loop_locked",
+            side_effect=_pi_reset_triggers_unload,
+        ),
+        patch.object(
+            hass.config_entries,
+            "async_update_entry",
+            wraps=hass.config_entries.async_update_entry,
+        ) as spy_reload_update,
+    ):
+        try:
+            res_pi_unload = await async_import_settings_action(
+                hass,
+                entry_id=entry.entry_id,
+                settings={"manual_target_mode": "temp_only", "manual_hold_minutes": 150},
+                dry_run=False,
+            )
+            assert res_pi_unload["ok"] is True
+            assert spy_reload_update.call_count == 0
+            assert entry.options[CONF_MANUAL_HOLD_MINUTES] == 90
+        finally:
+            coord._unloading = False
+
+    # 5) Genetics-only import succeeds without touching options and rejects unloading state.
+    res_gen_only = await async_import_settings_action(
+        hass,
+        entry_id=entry.entry_id,
+        settings={"genetics_type": "photoperiod"},
+        dry_run=False,
+    )
+    assert res_gen_only["ok"] is True
+    assert res_gen_only["applied_count"] == 1
+    assert entry.data[CONF_GENETICS_TYPE] == "photoperiod"
+
+    from custom_components.kraut_control.frontend.widgets.settings.actions import (
+        _async_apply_import_updates,
+        _require_value_spec,
+    )
+
+    gen_defn, gen_spec = _require_value_spec("genetics_type")
+    coord._unloading = True
+    try:
+        with pytest.raises(SettingValidationError) as err_gen_unloading:
+            await _async_apply_import_updates(
+                hass,
+                entry,
+                {"genetics_type": (gen_defn, gen_spec, "autoflower")},
+                requires_reload=False,
+                lang="en",
+            )
+        assert err_gen_unloading.value.code == "growbox_not_found"
+    finally:
+        coord._unloading = False

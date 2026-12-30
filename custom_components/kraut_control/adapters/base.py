@@ -613,6 +613,24 @@ class HardwareAdapter(ABC):
             return False
         return self._is_already_converged(self._last_applied_command)
 
+    def requires_p0_cutoff(self) -> bool:
+        """Return True when live hardware state is not converged with a P0 OFF cutoff."""
+        if self._role is ActuatorRole.SHADING_COVER:
+            return False
+        # Do not wake immediate re-assertion loops when every watched entity is unavailable.
+        if not any(live_state(self._hass, eid) is not None for eid in self.watched_entity_ids):
+            return False
+        p0_off = ActuatorCommand(
+            actuator_id=self._actuator_id,
+            role=self._role,
+            turn_on=False,
+            level_pct=0.0,
+            priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+            reason_key="emergency_fire_shutdown",
+            allow_full_off=True,
+        )
+        return not self._is_already_converged(p0_off)
+
     def _is_already_converged(self, command: ActuatorCommand) -> bool:
         """Return True if live Home Assistant state already matches binary ``command``."""
         if any(is_missing_or_unavailable(self._hass, eid) for eid in self.watched_entity_ids):

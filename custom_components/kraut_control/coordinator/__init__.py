@@ -31,13 +31,11 @@ from ..adapters import (
 from ..coercion import ensure_utc, is_finite_number
 from ..coercion import opt_str as _opt_str
 from ..const import (
-    CONF_FIRE_DETECTORS,
     CONF_GENETICS_TYPE,
     CONF_LEAK_SENSOR,
     CONF_LIGHTS_ON_TIME,
     CONF_OUTDOOR_WEATHER_ENTITY,
     CONF_RESERVOIR_EMPTY_SENSOR,
-    CONF_ROOM_FIRE_DETECTORS,
     CONF_TENT_DOOR_SENSOR,
     CONF_WINDOW_SENSORS,
     DEFAULT_TICK_INTERVAL_SECONDS,
@@ -463,11 +461,12 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
         return self.stored_state.active_phase.value
 
     def fire_detector_entity_ids(self) -> tuple[str, ...]:
-        """Return deduplicated fire/smoke/heat detector entity IDs for this tent and Lung Room."""
-        ids: list[str] = list(_iter_entity_ids(self.entry.options.get(CONF_FIRE_DETECTORS)))
-        if (lung_sub := self.lung_room_subentry) is not None:
-            ids.extend(_iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-        return _iter_entity_ids(ids)
+        """Return deduplicated fire/smoke/heat detector entity IDs across tent, Lung Room, and siblings."""
+        return _run_actions.collect_entry_scope_fire_detectors(
+            self.hass,
+            self.entry,
+            room_key=self._room_key,
+        )
 
     def is_fire_shutdown_active(self) -> bool:
         """Return True when P0 fire shutdown is latched or a bound fire detector is active."""
@@ -628,18 +627,17 @@ class KrautControlCoordinator(DataUpdateCoordinator[GrowboxCoordinatorData]):
 
     @callback
     def handle_external_actuator_change(self, entity_id: str) -> None:
-        """Immediately re-assert P0 OFF if a tent actuator flips ON externally during fire."""
+        """Immediately re-assert P0 OFF if a tent actuator exits P0 cutoff externally during fire."""
         if self._unloading or not self.is_fire_shutdown_active():
             return
         norm_eid = entity_id.strip().lower()
-        now_utc = ensure_utc(dt_util.utcnow())
         for adapter in self.adapters.values():
             if not any(w.strip().lower() == norm_eid for w in adapter.watched_entity_ids):
                 continue
             # Avoid tight retry loops when the last dispatch failed; the 30 s tick retries P0.
             if adapter.last_dispatch_failed:
                 continue
-            if adapter.read_snapshot(now_utc=now_utc).is_on:
+            if adapter.requires_p0_cutoff():
                 self._request_immediate_refresh()
                 return
 

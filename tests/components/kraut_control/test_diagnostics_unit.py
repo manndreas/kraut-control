@@ -24,6 +24,8 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.kraut_control import diagnostics
 from custom_components.kraut_control.const import (
+    CONF_BINDING_CONTROL_ENTITY,
+    CONF_BINDING_NAME,
     CONF_BREEDER,
     CONF_CONTAINER_NAME,
     CONF_CULTIVAR,
@@ -39,6 +41,7 @@ from custom_components.kraut_control.const import (
     EXPORT_STORAGE_WARNING_BYTES,
     SNAPSHOTS_SUBDIR_NAME,
     SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_DEVICE_BINDING,
     SUBENTRY_TYPE_IRRIGATION_ZONE,
     SUBENTRY_TYPE_LUNG_ROOM,
 )
@@ -55,8 +58,10 @@ from custom_components.kraut_control.engine import (
     ActuatorCommand,
     ActuatorRole,
     ControllerStatus,
+    FireShutdownLatch,
     GeneticsType,
     GrowthPhase,
+    HeatWaveAdvisory,
     IrrigationZoneConfig,
     IrrigationZonePersistentState,
     IrrigationZoneResult,
@@ -65,11 +70,13 @@ from custom_components.kraut_control.engine import (
     LungRoomArbitrationResult,
     LungRoomStatus,
     OperatingMode,
+    OutdoorWeatherForecast,
     PersistentCounters,
     PriorityTier,
     RangeBand,
     TickResult,
     TickSnapshot,
+    WeatherForecastDay,
     ZoneEnvironment,
     ZoneKind,
     resolve_effective_targets,
@@ -248,6 +255,7 @@ def test_module_exports_and_to_redact_immutability() -> None:
     ]
     assert isinstance(TO_REDACT, frozenset)
     expected_keys = {
+        CONF_BINDING_NAME,
         CONF_BREEDER,
         CONF_CONTAINER_NAME,
         CONF_CULTIVAR,
@@ -273,8 +281,10 @@ def test_module_exports_and_to_redact_immutability() -> None:
         "latitude",
         "longitude",
         "password",
+        "room_key",
         "secret",
         "snapshot_paths",
+        "source_entity_id",
         "tags",
         "text",
         "timelapse_paths",
@@ -971,3 +981,112 @@ async def test_diagnostics_storage_counts_symlinks_fifo_oserror_warning_and_miss
 
     with patch.object(os, "scandir", return_value=_FakeScandirCtx()):
         assert diagnostics._scan_export_dir_tree(export_dir) == (True, 0, 0, 0, 0)
+
+
+async def test_diagnostics_redacts_binding_name_room_key_heat_wave_and_outdoor_forecast() -> None:
+    """Diagnostics redacts binding_name, room_key, heat_wave source_entity_id, and forecast entity_id."""
+    hass = _fake_hass()
+    now_utc = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    fire_latch = FireShutdownLatch(
+        active=True,
+        triggered_at_utc=now_utc,
+        triggered_by_entities=("binary_sensor.smoke_1",),
+        origin_zone="lung_room",
+        source_growbox_id="entry_1",
+        room_key="secret_cellar_room",
+    )
+    forecast = OutdoorWeatherForecast(
+        days=(WeatherForecastDay(forecast_date=date(2026, 6, 16), high_temp_c=35.0),),
+        entity_id="weather.home_berlin",
+    )
+    advisory = HeatWaveAdvisory(
+        severity="warning",
+        start_date=date(2026, 6, 16),
+        end_date=date(2026, 6, 18),
+        peak_date=date(2026, 6, 17),
+        peak_temp_c=36.0,
+        threshold_c=30.0,
+        excess_c=6.0,
+        hot_days_count=3,
+        days_until_start=1,
+        cooling_limited=True,
+        recommendations=("shift_lights_to_night",),
+        source_entity_id="weather.home_berlin",
+    )
+    base_data = _sample_coordinator_data(with_room_arbitration=False)
+    coord_data = GrowboxCoordinatorData(
+        snapshot=dataclasses.replace(
+            base_data.snapshot,
+            outdoor_forecast=forecast,
+            fire_shutdown_latch=fire_latch,
+        ),
+        result=dataclasses.replace(
+            base_data.result,
+            heat_wave_advisory=advisory,
+            fire_shutdown_latch=fire_latch,
+        ),
+        room_arbitration=None,
+        irrigation_zones={},
+        sensor_degraded=False,
+        in_startup_grace=False,
+    )
+    entry = make_growbox_entry(
+        name="Privacy Check Tent",
+        subentries_data=[
+            {
+                "subentry_id": "sub_bind",
+                "subentry_type": SUBENTRY_TYPE_DEVICE_BINDING,
+                "title": "Secret Bedroom Heater",
+                "unique_id": "device_binding:climate.heater",
+                "data": MappingProxyType(
+                    {
+                        CONF_BINDING_CONTROL_ENTITY: "climate.heater",
+                        CONF_BINDING_NAME: "Secret Bedroom Heater",
+                    }
+                ),
+            }
+        ],
+    )
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    entry.runtime_data = _make_runtime_data(
+        data=coord_data,
+        state=StoredGrowboxState(fire_shutdown=fire_latch),
+    )
+
+    diag = await async_get_config_entry_diagnostics(hass, cast(KrautControlConfigEntry, entry))
+    serialized = json.dumps(diag, allow_nan=False)
+    for leaked in ("Secret Bedroom Heater", "secret_cellar_room", "weather.home_berlin"):
+        assert leaked not in serialized
+
+    assert diag["entry"]["subentries"][0]["data"][CONF_BINDING_NAME] == REDACTED
+    runtime = diag["runtime"]
+    assert runtime["stored_state"]["fire_shutdown"]["room_key"] == REDACTED
+    assert runtime["snapshot"]["fire_shutdown_latch"]["room_key"] == REDACTED
+    assert runtime["result"]["fire_shutdown_latch"]["room_key"] == REDACTED
+    assert runtime["result"]["heat_wave_advisory"]["source_entity_id"] == REDACTED
+    assert runtime["snapshot"]["outdoor_forecast"]["entity_id"] == REDACTED
+
+    # Leave outdoor_forecast: None and entity_id: None completely untouched.
+    entry_none = make_growbox_entry(name="No Forecast Tent")
+    entry_none.mock_state(hass, ConfigEntryState.LOADED)
+    entry_none.runtime_data = _make_runtime_data(data=base_data)
+    diag_none = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, entry_none)
+    )
+    assert diag_none["runtime"]["snapshot"]["outdoor_forecast"] is None
+
+    entry_no_eid = make_growbox_entry(name="No Forecast Entity Tent")
+    entry_no_eid.mock_state(hass, ConfigEntryState.LOADED)
+    entry_no_eid.runtime_data = _make_runtime_data(
+        data=dataclasses.replace(
+            base_data,
+            snapshot=dataclasses.replace(
+                base_data.snapshot,
+                outdoor_forecast=OutdoorWeatherForecast(days=(), entity_id=None),
+            ),
+        )
+    )
+    diag_no_eid = await async_get_config_entry_diagnostics(
+        hass, cast(KrautControlConfigEntry, entry_no_eid)
+    )
+    assert diag_no_eid["runtime"]["snapshot"]["outdoor_forecast"] == {"days": [], "entity_id": None}

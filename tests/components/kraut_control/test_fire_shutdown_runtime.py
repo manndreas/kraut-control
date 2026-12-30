@@ -1473,3 +1473,313 @@ async def test_fire_shutdown_cold_boot_button_and_arbiter_edge_branches(
     btn.hass = hass
     assert btn.available is False
     await btn.async_press()
+
+
+async def test_external_smart_plug_and_meltem_inactive_trigger_immediate_p0_reassertion(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Turning on a backing smart plug or flipping Meltem to 'inactive' re-asserts P0 immediately."""
+    freezer.move_to(datetime(2026, 6, 15, 14, 30, tzinfo=UTC))
+    _register_actuator_services(hass)
+
+    @callback
+    def _handle_select(call: ServiceCall) -> None:
+        eid = str(call.data.get("entity_id", ""))
+        opt = str(call.data.get("option", ""))
+        prev = hass.states.get(eid)
+        attrs = dict(prev.attributes) if prev is not None else {}
+        hass.states.async_set(eid, opt, attrs, context=call.context)
+
+    hass.services.async_register("select", "select_option", _handle_select)
+
+    _seed_full_hardware_states(hass)
+    hass.states.async_set("switch.light_plug", STATE_ON)
+    hass.states.async_set(
+        "select.meltem_kwl",
+        "medium",
+        {"options": ["inactive", "off", "low", "medium", "high", "intensive"]},
+    )
+
+    entry = make_growbox_entry(
+        entry_id="p0_reassert",
+        name="Reassert Tent",
+        grow_light="light.grow_led",
+        grow_light_power_switch="switch.light_plug",
+        exhaust_fan="fan.tent_exhaust",
+        options={
+            CONF_FIRE_DETECTORS: ["binary_sensor.tent_smoke"],
+            CONF_MANUAL_HOLD_MINUTES: 0,
+        },
+        subentries_data=[
+            ConfigSubentryData(
+                data={
+                    CONF_ROOM_NAME: "Basement",
+                    CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+                    CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+                    CONF_ROOM_VENTILATION_ENTITY: "select.meltem_kwl",
+                },
+                subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+                title="Basement",
+                unique_id="p0_reassert_lr",
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    _register_actuator_services(hass)
+    hass.services.async_register("select", "select_option", _handle_select)
+
+    # Trigger P0 fire shutdown -> light, smart plug, and Meltem KWL all switch to true OFF.
+    hass.states.async_set("binary_sensor.tent_smoke", STATE_ON)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.light_plug").state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get("light.grow_led").state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get("select.meltem_kwl").state == "off"  # type: ignore[union-attr]
+
+    # External turn-on of backing smart plug (while inner light.grow_led stays off) is defeated!
+    hass.states.async_set("switch.light_plug", STATE_ON)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.light_plug").state == STATE_OFF  # type: ignore[union-attr]
+
+    # External flip of Meltem KWL from "off" to "inactive" (resuming Individual mode) is defeated!
+    hass.states.async_set(
+        "select.meltem_kwl",
+        "inactive",
+        {"options": ["inactive", "off", "low", "medium", "high", "intensive"]},
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("select.meltem_kwl").state == "off"  # type: ignore[union-attr]
+
+
+async def test_shared_room_sibling_fire_entities_listeners_and_unloaded_trigger(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Tent B without own fire detectors gets entities, listeners, and live P0 when Tent A is unloaded."""
+    from custom_components.kraut_control.entity_cleanup import cleanup_orphaned_capability_entities
+
+    freezer.move_to(datetime(2026, 6, 15, 17, 0, tzinfo=dt_util.get_default_time_zone()))
+    _register_actuator_services(hass)
+    _seed_full_hardware_states(hass)
+    hass.states.async_set("sensor.t2", "23.5")
+    hass.states.async_set("sensor.h2", "54.0")
+    hass.states.async_set("light.tent_b_led", STATE_ON, {"supported_color_modes": ["onoff"]})
+    hass.states.async_set("fan.tent_b_exh", STATE_ON, {"percentage": 50})
+
+    def _room_sub(uid: str) -> ConfigSubentryData:
+        return ConfigSubentryData(
+            data={
+                CONF_ROOM_NAME: "Basement",
+                CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+                CONF_ROOM_VENTILATION_ENTITY: "fan.room_vent",
+            },
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            title="Basement",
+            unique_id=uid,
+        )
+
+    # Only Tent A configures a fire detector; Tent B has NONE of its own or on its room subentry.
+    entry_a = make_growbox_entry(
+        entry_id="sib_only_a",
+        name="Tent A",
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.tent_smoke"]},
+        subentries_data=(_room_sub("sib_only_a_lr"),),
+    )
+    entry_b = make_growbox_entry(
+        entry_id="sib_only_b",
+        name="Tent B",
+        temp_sensors=("sensor.t2",),
+        humidity_sensors=("sensor.h2",),
+        grow_light="light.tent_b_led",
+        exhaust_fan="fan.tent_b_exh",
+        options={},
+        subentries_data=(_room_sub("sib_only_b_lr"),),
+    )
+    entry_a.add_to_hass(hass)
+    entry_b.add_to_hass(hass)
+    # Setup Tent B and ensure Tent A is unloaded (simulates Tent A disabled/unloaded!).
+    assert await hass.config_entries.async_setup(entry_b.entry_id)
+    await hass.async_block_till_done()
+    if entry_a.state.name == "LOADED":
+        assert await hass.config_entries.async_unload(entry_a.entry_id)
+        await hass.async_block_till_done()
+    assert entry_a.state.name != "LOADED"
+    _register_actuator_services(hass)
+
+    coord_b = entry_b.runtime_data.coordinator
+    ent_reg = er.async_get(hass)
+    lung_sub_b = coord_b.lung_room_subentry
+    assert lung_sub_b is not None
+
+    # Tent B inherits sibling Tent A's fire detector capability and keeps all 3 fire entities!
+    assert "binary_sensor.tent_smoke" in coord_b.fire_detector_entity_ids()
+    assert (
+        ent_reg.async_get_entity_id(
+            BINARY_SENSOR_DOMAIN, DOMAIN, entity_unique_id(entry_b.entry_id, "fire_shutdown")
+        )
+        is not None
+    )
+    assert (
+        ent_reg.async_get_entity_id(
+            BINARY_SENSOR_DOMAIN,
+            DOMAIN,
+            entity_unique_id(
+                entry_b.entry_id, "lung_room_fire_shutdown", subentry_id=lung_sub_b.subentry_id
+            ),
+        )
+        is not None
+    )
+    assert (
+        ent_reg.async_get_entity_id(
+            BUTTON_DOMAIN, DOMAIN, entity_unique_id(entry_b.entry_id, "acknowledge_fire_shutdown")
+        )
+        is not None
+    )
+    assert cleanup_orphaned_capability_entities(hass, entry_b, coord_b) == 0
+
+    # Tripping unloaded Tent A's smoke detector triggers Tent B's live P0 shutdown immediately!
+    hass.states.async_set("binary_sensor.tent_smoke", STATE_ON, {"friendly_name": "Tent Smoke"})
+    await hass.async_block_till_done()
+
+    assert coord_b.data is not None
+    assert coord_b.data.result.status is ControllerStatus.EMERGENCY_FIRE_SHUTDOWN
+    assert coord_b.stored_state.fire_shutdown is not None
+    assert coord_b.stored_state.fire_shutdown.origin_zone == "sibling_growbox"
+    assert coord_b.stored_state.fire_shutdown.triggered_by_entities == ("binary_sensor.tent_smoke",)
+    assert hass.states.get("light.tent_b_led").state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get("fan.tent_b_exh").state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get("fan.room_vent").state == STATE_OFF  # type: ignore[union-attr]
+
+
+async def test_cross_sibling_unavailable_ack_blocked_for_loaded_and_unloaded_siblings(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Refuse allow_unavailable=False ack when a sharing sibling's own trigger detector is offline."""
+    from custom_components.kraut_control.coordinator.run_actions import (
+        _async_clear_sibling_fire_latches,
+    )
+
+    freezer.move_to(datetime(2026, 6, 15, 18, 0, tzinfo=UTC))
+    _register_actuator_services(hass)
+    _seed_full_hardware_states(hass)
+    hass.states.async_set("sensor.t2", "23.5")
+    hass.states.async_set("sensor.h2", "54.0")
+    hass.states.async_set(
+        "binary_sensor.tent_b_smoke", STATE_OFF, {"friendly_name": "Tent B Smoke"}
+    )
+
+    def _room_sub(uid: str) -> ConfigSubentryData:
+        return ConfigSubentryData(
+            data={
+                CONF_ROOM_NAME: "Basement",
+                CONF_ROOM_TEMP_SENSORS: ["sensor.room_t"],
+                CONF_ROOM_HUMIDITY_SENSORS: ["sensor.room_h"],
+                CONF_ROOM_VENTILATION_ENTITY: "fan.room_vent",
+            },
+            subentry_type=SUBENTRY_TYPE_LUNG_ROOM,
+            title="Basement",
+            unique_id=uid,
+        )
+
+    entry_a = make_growbox_entry(
+        entry_id="sib_unavail_a",
+        name="Tent A",
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.tent_smoke"]},
+        subentries_data=(_room_sub("sib_unavail_a_lr"),),
+    )
+    entry_b = make_growbox_entry(
+        entry_id="sib_unavail_b",
+        name="Tent B",
+        temp_sensors=("sensor.t2",),
+        humidity_sensors=("sensor.h2",),
+        options={CONF_FIRE_DETECTORS: ["binary_sensor.tent_b_smoke"]},
+        subentries_data=(_room_sub("sib_unavail_b_lr"),),
+    )
+    entry_a.add_to_hass(hass)
+    entry_b.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry_a.entry_id)
+    await hass.async_block_till_done()
+
+    # Seed Tent A with a latch from tent_smoke (now OFF), and loaded Tent B with its own
+    # latch triggered by tent_b_smoke (now UNAVAILABLE!).
+    coord_a = entry_a.runtime_data.coordinator
+    now_utc = dt_util.utcnow()
+    latch_a = FireShutdownLatch(
+        active=True,
+        triggered_at_utc=now_utc,
+        triggered_by_entities=("binary_sensor.tent_smoke",),
+        origin_zone="growbox",
+        source_growbox_id=entry_a.entry_id,
+        room_key=coord_a.room_key,
+    )
+    latch_b = FireShutdownLatch(
+        active=True,
+        triggered_at_utc=now_utc,
+        triggered_by_entities=("binary_sensor.tent_b_smoke",),
+        origin_zone="growbox",
+        source_growbox_id=entry_b.entry_id,
+        room_key=coord_a.room_key,
+    )
+    coord_a.stored_state.fire_shutdown = latch_a
+    await coord_a.store.async_save(coord_a.stored_state)
+    coord_a.domain_arbiter.set_room_fire_latch(coord_a.room_key, latch_a)
+
+    # First verify loaded sibling Tent B blocks allow_unavailable=False on Tent A and direct clear.
+    if entry_b.state.name != "LOADED":
+        assert await hass.config_entries.async_setup(entry_b.entry_id)
+        await hass.async_block_till_done()
+    coord_b = entry_b.runtime_data.coordinator
+    coord_b.stored_state.fire_shutdown = latch_b
+    await coord_b.store.async_save(coord_b.stored_state)
+
+    hass.states.async_set("binary_sensor.tent_smoke", STATE_OFF)
+    hass.states.async_set("binary_sensor.tent_b_smoke", STATE_UNAVAILABLE)
+
+    with pytest.raises(ServiceValidationError) as exc_loaded_sib:
+        await coord_a.async_acknowledge_fire_shutdown(allow_unavailable=False)
+    assert exc_loaded_sib.value.translation_key == "fire_detector_unavailable_ack_blocked"
+    assert coord_a.stored_state.fire_shutdown is not None
+    assert coord_b.stored_state.fire_shutdown is not None
+
+    assert coord_a.room_key is not None
+    await _async_clear_sibling_fire_latches(coord_a, coord_a.room_key, allow_unavailable=False)
+    assert coord_b.stored_state.fire_shutdown is not None
+
+    # Now unload Tent B so its persisted latch sits on disk only, and re-verify!
+    assert await hass.config_entries.async_unload(entry_b.entry_id)
+    await hass.async_block_till_done()
+    store_b = KrautControlStore(hass, entry_b.entry_id)
+
+    # 1) Loaded Tent A ack with allow_unavailable=False must be refused and leave both latched!
+    with pytest.raises(ServiceValidationError) as exc_loaded:
+        await coord_a.async_acknowledge_fire_shutdown(allow_unavailable=False)
+    assert exc_loaded.value.translation_key == "fire_detector_unavailable_ack_blocked"
+    assert coord_a.stored_state.fire_shutdown is not None
+    reloaded_b = await store_b.async_load(persist_migration=False)
+    assert reloaded_b.fire_shutdown is not None
+
+    # 2) Direct _async_clear_sibling_fire_latches(..., allow_unavailable=False) also skips Tent B.
+    await _async_clear_sibling_fire_latches(coord_a, coord_a.room_key, allow_unavailable=False)
+    assert (await store_b.async_load(persist_migration=False)).fire_shutdown is not None
+
+    # 3) Unloaded Tent A ack with allow_unavailable=False is also refused and leaves both latched!
+    assert await hass.config_entries.async_unload(entry_a.entry_id)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError) as exc_unloaded:
+        await async_acknowledge_fire_shutdown_for_entry(hass, entry_a, allow_unavailable=False)
+    assert exc_unloaded.value.translation_key == "fire_detector_unavailable_ack_blocked"
+    assert (
+        await KrautControlStore(hass, entry_a.entry_id).async_load(persist_migration=False)
+    ).fire_shutdown is not None
+    assert (await store_b.async_load(persist_migration=False)).fire_shutdown is not None
+
+    # 4) Explicit allow_unavailable=True cleanly clears both unloaded entries!
+    await async_acknowledge_fire_shutdown_for_entry(hass, entry_a, allow_unavailable=True)
+    assert (
+        await KrautControlStore(hass, entry_a.entry_id).async_load(persist_migration=False)
+    ).fire_shutdown is None
+    assert (await store_b.async_load(persist_migration=False)).fire_shutdown is None
