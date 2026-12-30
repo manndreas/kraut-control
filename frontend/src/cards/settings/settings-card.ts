@@ -14,12 +14,14 @@ import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
+import { EscapeKeyController } from "../../controllers/escape.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   SETTINGS_CARD_I18N,
   type SettingsCardI18nKey,
 } from "../../generated/i18n/settings_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
+import { isGermanLang } from "../../shared/format.ts";
 import {
   consumeSettingsHandoff,
   readLastActiveGrowbox,
@@ -34,6 +36,7 @@ import {
   KC_CONFIRM_BAR_STYLES,
   KC_DIVIDER_LIST_STYLES,
   KC_INPUT_STYLES,
+  KC_MENU_STYLES,
   KC_SELECT_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
@@ -102,15 +105,50 @@ import {
 } from "./render_navigation.ts";
 import { renderPortabilityDrawer } from "./render_portability.ts";
 import { renderSettingsGroup, renderUnconfiguredGroups } from "./render_sections.ts";
+import { renderHardwareWiringOverview } from "./render_wiring.ts";
 import { SETTINGS_CARD_STYLES } from "./styles.ts";
 
 export type { SettingsCardConfig };
+
+/** Bounded client-side timeout for `kraut_control/update_setting` WS mutations. */
+export const UPDATE_SETTING_TIMEOUT_MS = 25_000;
 
 // Match backend `settings_catalog/validation.py` float equality tolerance.
 const _FLOAT_EQUALITY_TOLERANCE = 1e-6;
 const _DECIMAL_NUMBER_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const _HHMM_OPT_SECONDS_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
 const _HORIZONTAL_TRIM_RE = /^[ \t]+|[ \t]+$/g;
+
+function _callWsWithTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+): { promise: Promise<T>; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const cancel = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  const raced = new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      timer = null;
+      reject({ code: "timeout" });
+    }, timeoutMs);
+    unrefTimer(timer);
+    promise.then(
+      (value) => {
+        cancel();
+        resolve(value);
+      },
+      (err) => {
+        cancel();
+        reject(err);
+      },
+    );
+  });
+  return { promise: raced, cancel };
+}
 
 type ResolvedGrowboxNav =
   | { readonly navId: "limits"; readonly kind: "limits" }
@@ -244,6 +282,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
     KC_BUTTON_STYLES,
+    KC_MENU_STYLES,
     KC_INPUT_STYLES,
     KC_SELECT_STYLES,
     KC_ALERT_STYLES,
@@ -259,6 +298,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     _selectedScope: { state: true },
     _selectedNav: { state: true },
     _showExpert: { state: true },
+    _overflowOpen: { state: true },
     _busyIds: { state: true },
     _reportingIssue: { state: true },
     _actionError: { state: true },
@@ -278,7 +318,10 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     kind: "schedule" | "cancel";
     entryId: string;
   }>;
+  private readonly _overflowEscape: EscapeKeyController;
   private readonly _portability: SettingsPortabilityController;
+  private readonly _pendingTimeouts = new Set<() => void>();
+  private _overflowOutsideDoc: Document | null = null;
   private _lastLiveWatchKey = "";
   private _actionGen = 0;
   private _shiftActionGen = 0;
@@ -295,6 +338,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   declare private _selectedScope: string | null;
   declare private _selectedNav: string | null;
   declare private _showExpert: boolean;
+  declare private _overflowOpen: boolean;
   declare private _busyIds: Set<string>;
   declare private _reportingIssue: boolean;
   declare private _actionError: string | null;
@@ -316,6 +360,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._selectedScope = null;
     this._selectedNav = null;
     this._showExpert = false;
+    this._overflowOpen = false;
     this._busyIds = new Set();
     this._reportingIssue = false;
     this._actionError = null;
@@ -350,6 +395,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       isEqual: (a, b) => a.kind === b.kind && a.entryId === b.entryId,
       isBusy: () => this._shiftBusy,
     });
+    this._overflowEscape = new EscapeKeyController(this);
   }
 
   protected override _normalizeConfig(
@@ -390,6 +436,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   }
 
   override disconnectedCallback(): void {
+    this._closeOverflow(false);
     this._clearHighlightTimer();
     this._confirm.close(false);
     this._invalidateInFlightActions();
@@ -416,6 +463,10 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
 
   private _invalidateInFlightActions(): void {
     this._actionGen += 1;
+    for (const cancel of this._pendingTimeouts) {
+      cancel();
+    }
+    this._pendingTimeouts.clear();
     if (this._busyIds.size > 0) {
       this._busyIds = new Set();
     }
@@ -423,6 +474,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   }
 
   private _clearTransientSessionState(): void {
+    this._closeOverflow(false);
     this._invalidateInFlightActions();
     this._clearHighlightTimer();
     this._reportingIssue = false;
@@ -431,6 +483,74 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._portability.reset();
     this._lastLiveWatchKey = "";
   }
+
+  private readonly _handleOverflowOutsideClick = (ev: Event): void => {
+    if (!this._overflowOpen) return;
+    const anchor = this.renderRoot.querySelector(".sh-overflow-anchor");
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    if (anchor && path.includes(anchor)) {
+      return;
+    }
+    this._closeOverflow(false);
+  };
+
+  private _detachOverflowOutsideClick(): void {
+    const doc = this._overflowOutsideDoc;
+    if (!doc) return;
+    this._overflowOutsideDoc = null;
+    doc.removeEventListener("click", this._handleOverflowOutsideClick);
+  }
+
+  private _syncOverflowListeners(open: boolean): void {
+    if (!open || !this.isConnected) {
+      this._detachOverflowOutsideClick();
+      this._overflowEscape.stop();
+      return;
+    }
+    const doc = this.ownerDocument ?? (typeof document !== "undefined" ? document : null);
+    if (doc && this._overflowOutsideDoc !== doc) {
+      this._detachOverflowOutsideClick();
+      doc.addEventListener("click", this._handleOverflowOutsideClick);
+      this._overflowOutsideDoc = doc;
+    }
+    this._overflowEscape.sync(true, (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this._closeOverflow(true);
+    });
+  }
+
+  private _getOverflowTrigger = (): HTMLElement | null =>
+    this.renderRoot.querySelector<HTMLElement>("[data-overflow-menu-toggle]");
+
+  private _closeOverflow = (restoreFocus = false): void => {
+    const wasOpen = this._overflowOpen;
+    this._overflowOpen = false;
+    this._syncOverflowListeners(false);
+    if (wasOpen && restoreFocus) {
+      this._getOverflowTrigger()?.focus?.();
+    }
+  };
+
+  private _toggleOverflow = (focusFirstItem = false): void => {
+    const next = !this._overflowOpen;
+    this._overflowOpen = next;
+    this._syncOverflowListeners(next);
+    if (next && focusFirstItem) {
+      focusAfterUpdate(
+        this,
+        ".sh-overflow-menu .kc-menu-item:not(:disabled)",
+        () => this._overflowOpen,
+      );
+    }
+  };
+
+  private _resetFilters = (): void => {
+    this._query = "";
+    this._showExpert = false;
+    this._persistViewState();
+    this._focusSearchInput();
+  };
 
   private _clearHighlightTimer(): void {
     this._scrollSeq += 1;
@@ -1039,19 +1159,24 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
     this._actionError = null;
     this._confirm.close(true);
     this._setRowBusy(params.rowId, true);
+    const msg: Record<string, unknown> = {
+      type: "kraut_control/update_setting",
+      key: params.key,
+      reset: params.reset,
+    };
+    if (params.entryId && params.entryId !== "global") {
+      msg.entry_id = params.entryId;
+    }
+    if (!params.reset) {
+      msg.value = params.value;
+    }
+    const timed = _callWsWithTimeout(
+      hass.callWS<SettingsUpdateResultPayload>(msg),
+      UPDATE_SETTING_TIMEOUT_MS,
+    );
+    this._pendingTimeouts.add(timed.cancel);
     try {
-      const msg: Record<string, unknown> = {
-        type: "kraut_control/update_setting",
-        key: params.key,
-        reset: params.reset,
-      };
-      if (params.entryId && params.entryId !== "global") {
-        msg.entry_id = params.entryId;
-      }
-      if (!params.reset) {
-        msg.value = params.value;
-      }
-      const res = await hass.callWS<SettingsUpdateResultPayload>(msg);
+      const res = await timed.promise;
       if (!this.isConnected || gen !== this._actionGen) return;
       const toastMsg =
         res?.reloaded === true
@@ -1067,6 +1192,8 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       if (!this.isConnected || gen !== this._actionGen) return;
       this._actionError = `${this._t("save_error")} ${extractHaErrorMessage(err, undefined, this._lang())}`;
     } finally {
+      timed.cancel();
+      this._pendingTimeouts.delete(timed.cancel);
       if (gen === this._actionGen) {
         this._setRowBusy(params.rowId, false);
       }
@@ -1336,6 +1463,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   };
 
   private _selectScope = (scopeId: string): void => {
+    this._closeOverflow(false);
     this._forcedLimitsNav = false;
     this._selectedScope = scopeId;
     this._selectedNav = null;
@@ -1346,6 +1474,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   };
 
   private _selectNav = (navId: string): void => {
+    this._closeOverflow(false);
     this._forcedLimitsNav = false;
     this._selectedNav = navId;
     this._confirm.close(false);
@@ -1435,7 +1564,8 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
       if (!this.isConnected || gen !== this._actionGen) return;
       const safeUrl = _safeGitHubIssueUrl(resp?.url);
       if (!safeUrl) {
-        this._actionError = `${this._t("report_issue_error")} Invalid URL.`;
+        const invalidUrlMsg = isGermanLang(this._lang()) ? "Ungültige URL." : "Invalid URL.";
+        this._actionError = `${this._t("report_issue_error")} ${invalidUrlMsg}`;
         return;
       }
       if (typeof window !== "undefined" && typeof window.open === "function") {
@@ -1454,15 +1584,20 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
   private _renderSimpleHeader(integrationUrl?: string): TemplateResult | typeof nothing {
     return renderTopChrome({
       showHeader: this._config.show_header !== false,
+      lang: this._lang(),
       integrationUrl,
       scopeOptions: [],
       activeScopeId: "",
       activeGrowbox: null,
       drawerOpen: false,
+      overflowOpen: this._overflowOpen,
       t: this._t,
       onSelectScope: this._selectScope,
       onTogglePortability: this._togglePortability,
       onDeepLinkClick: this._handleDeepLinkClick,
+      onToggleOverflow: this._toggleOverflow,
+      onCloseOverflow: () => this._closeOverflow(false),
+      getOverflowTrigger: this._getOverflowTrigger,
     });
   }
 
@@ -1906,6 +2041,11 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
             }
             ${renderPortabilityDrawer(activeGrowbox, this._portability, this._t)}
             ${detail.content}
+            ${renderHardwareWiringOverview(activeGrowbox.hardware_wiring, {
+              lang: this._lang(),
+              t: this._t,
+              onDeepLinkClick: this._handleDeepLinkClick,
+            })}
             <div class="sh-mobile-unconfigured">
               ${renderUnconfiguredGroups(unconfiguredGroups, this._t, this._handleDeepLinkClick)}
             </div>
@@ -1930,6 +2070,11 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               onEnableExpert: this._enableExpert,
             }),
           )}
+          ${renderHardwareWiringOverview(activeGrowbox.hardware_wiring, {
+            lang: this._lang(),
+            t: this._t,
+            onDeepLinkClick: this._handleDeepLinkClick,
+          })}
           ${renderUnconfiguredGroups(unconfiguredGroups, this._t, this._handleDeepLinkClick)}
         </div>
       `;
@@ -1945,6 +2090,7 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
         <div class="sh-wrap">
           ${renderTopChrome({
             showHeader: this._config.show_header !== false,
+            lang: this._lang(),
             integrationUrl: data.integration_url,
             scopeOptions,
             activeScopeId,
@@ -1953,11 +2099,17 @@ export class KrautControlSettingsCard extends KrautWidgetCard<
               activeGrowbox && this._portability.openDrawerEntryId === activeGrowbox.entry_id,
             ),
             reportingIssue: this._reportingIssue,
+            overflowOpen: this._overflowOpen,
+            hasResettableFilters: Boolean(this._query.trim() || this._showExpert),
             t: this._t,
             onSelectScope: this._selectScope,
             onTogglePortability: this._togglePortability,
             onDeepLinkClick: this._handleDeepLinkClick,
             onReportIssue: this._handleReportIssue,
+            onToggleOverflow: this._toggleOverflow,
+            onCloseOverflow: () => this._closeOverflow(false),
+            onResetFilters: this._resetFilters,
+            getOverflowTrigger: this._getOverflowTrigger,
           })}
 
           ${

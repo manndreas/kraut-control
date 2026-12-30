@@ -1438,4 +1438,68 @@ describe("Prototype safety, deep links, ARIA contracts, DOM IDs, and paired rows
     expect(descs2[1]!.id).toBe("sh-desc-empty");
     expect(pair2Root.querySelectorAll(".sh-hw-link")).toHaveLength(2);
   });
+
+  it("wraps comma-separated multi-entity hardware values as chips, keeps parenthesized text intact, and renders calm metadata with tooltips", () => {
+    const multiEntityRow = makeSettingsRow({
+      id: "e1:circulation_fans",
+      key: "circulation_fans",
+      label: "Circulation fans",
+      value_display: "fan.tent_circ_top_left, fan.tent_circ_top_right, fan.tent_circ_bottom_left",
+      deep_link: "/config/integrations/integration/kraut_control",
+      is_modified: true,
+      default_display: null,
+      requires_reload: true,
+    });
+    const hwRoot = mountTemplate(
+      renderSettingsRow(makeCtx(), multiEntityRow, { compactHardware: true }),
+    );
+    const chips = [...hwRoot.querySelectorAll(".sh-entity-chip")];
+    expect(chips).toHaveLength(3);
+    expect(chips.map((c) => c.textContent?.trim())).toEqual([
+      "fan.tent_circ_top_left",
+      "fan.tent_circ_top_right",
+      "fan.tent_circ_bottom_left",
+    ]);
+    // Calm changed dot + fallback label when default_display is absent; no loud per-row Changed pill.
+    expect(hwRoot.querySelector("[data-modified-badge]")).toBeNull();
+    expect(hwRoot.querySelector("[data-modified-indicator] .sh-changed-dot")).not.toBeNull();
+    // Calm reload metadata tag carries an explanatory <kc-tooltip>.
+    const reloadMeta = hwRoot.querySelector("[data-meta-reload]");
+    expect(reloadMeta).not.toBeNull();
+    expect(reloadMeta?.querySelector("kc-tooltip")?.getAttribute("text")).toContain("Reloads");
+
+    // Parenthesized comma strings (e.g. shared room summaries) stay intact rather than breaking inside parens.
+    const parenRow = makeSettingsRow({
+      id: "global:shared_lung_rooms",
+      key: "shared_lung_rooms",
+      label: "Shared lung rooms",
+      value_display: "Grow Room (Tent A, Tent B)",
+      deep_link: "",
+    });
+    const parenRoot = mountTemplate(renderSettingsRow(makeCtx(), parenRow));
+    expect(parenRoot.querySelector("[data-entity-chips]")).toBeNull();
+    expect(parenRoot.querySelector(".sh-value-text")?.textContent).toBe(
+      "Grow Room (Tent A, Tent B)",
+    );
+
+    // Inline select control line carries .is-select-line for side-by-side narrow layout.
+    const selectRow = makeSettingsRow({
+      id: "e1:mode",
+      key: "light_intensity_mode",
+      label: "Light intensity mode",
+      is_modified: true,
+      default_display: "Manual",
+      entity_control: {
+        entity_id: "select.light_mode",
+        domain: "select",
+        options: [
+          { value: "manual", label: "Manual" },
+          { value: "preset", label: "Preset" },
+        ],
+      },
+    });
+    const selRoot = mountTemplate(renderSettingsRow(makeCtx(), selectRow));
+    expect(selRoot.querySelector(".sh-ctrl-line.is-select-line")).not.toBeNull();
+    expect(selRoot.querySelector("[data-default-caption] .sh-changed-dot")).not.toBeNull();
+  });
 });

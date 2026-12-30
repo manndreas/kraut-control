@@ -469,25 +469,9 @@ describe("settings/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
     }
   });
 
-  it("clears >= 3.0:1 on row/pair gutter strips, hint start stripes, active limits stripe, and active/hover/focus borders", () => {
-    const modBar = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-row.is-modified::before"),
-      "background",
-    );
-    const limBar = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-row.is-limited::before"),
-      "background",
-    );
-    const hiBar = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-row.is-highlighted::before"),
-      "background",
-    );
-    const pairModBar = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-pair-row.is-modified::before"),
-      "background",
-    );
-    const pairLimBar = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-pair-row.is-limited::before"),
+  it("clears >= 3.0:1 on changed dot, hint start stripes, active limits stripe, and active rail/button accent rings", () => {
+    const changedDotBg = getPropertyValue(
+      getRuleBody(SETTINGS_CSS, ".sh-changed-dot"),
       "background",
     );
 
@@ -503,43 +487,34 @@ describe("settings/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
       getRuleBody(SETTINGS_CSS, ".kc-alert.sh-limits-banner"),
       "border-inline-start-color",
     );
-    const expertActiveBorder = getPropertyValue(
+    const expertActiveRing = getPropertyValue(
       getRuleBody(SETTINGS_CSS, ".kc-chip.sh-expert-toggle.is-active"),
-      "border-color",
-    );
-    const linkActiveBorder = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-link-btn.is-active"),
-      "border-color",
-    );
-    const shiftActiveBorder = getPropertyValue(
+      "box-shadow",
+    ).split("1.5px ")[1];
+    const linkActiveRing = getPropertyValue(
+      getRuleBody(SETTINGS_CSS, ".kc-btn-secondary.sh-link-btn.is-active"),
+      "box-shadow",
+    ).split("1.5px ")[1];
+    const railActiveRing = getPropertyValue(
+      getRuleBody(SETTINGS_CSS, ".sh-rail-item.is-active"),
+      "box-shadow",
+    ).split("1.5px ")[1];
+    const shiftActiveRing = getPropertyValue(
       getRuleBody(SETTINGS_CSS, ".sh-shift-toggle-btn.is-active"),
-      "border-color",
-    );
-    const stepHoverBorder = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-step-btn:hover:not(:disabled)"),
-      "border-color",
-    );
-    const fileFocusBorder = getPropertyValue(
-      getRuleBody(SETTINGS_CSS, ".sh-file-label:focus-within"),
-      "border-color",
-    );
+      "box-shadow",
+    ).split("1.5px ")[1];
 
     for (const theme of HA_THEMES) {
       const env = { ...theme.vars, ...hostTokens };
       const card = theme.cardBg;
 
       for (const [label, expr] of [
-        ["row.is-modified::before", modBar],
-        ["row.is-limited::before", limBar],
-        ["row.is-highlighted::before", hiBar],
-        ["pair-row.is-modified::before", pairModBar],
-        ["pair-row.is-limited::before", pairLimBar],
+        ["changed-dot accent", changedDotBg],
         ["limits-banner start stripe", limitsBannerBorder],
-        ["expert-toggle.is-active border", expertActiveBorder],
-        ["link-btn.is-active border", linkActiveBorder],
-        ["shift-toggle-btn.is-active border", shiftActiveBorder],
-        ["step-btn:hover border", stepHoverBorder],
-        ["file-label:focus-within border", fileFocusBorder],
+        ["expert-toggle.is-active accent ring", expertActiveRing],
+        ["link-btn.is-active accent ring", linkActiveRing],
+        ["rail-item.is-active accent ring", railActiveRing],
+        ["shift-toggle-btn.is-active accent ring", shiftActiveRing],
       ] as const) {
         const fg = compositeOver(evalCssColor(expr, env), card);
         expect(contrastRatio(fg, card), `${theme.name}: ${label}`).toBeGreaterThanOrEqual(3.0);
@@ -633,32 +608,33 @@ describe("settings/styles.ts containers, RTL, optical pills, form controls, and 
     expect(clean).toMatch(/@container\s+kc-settings-detail\s*\(\s*max-width:\s*560px\s*\)/);
   });
 
-  it("preserves optical pill padding-block/padding-inline and avoids rigid heights on pill buttons", () => {
+  it("uses symmetric pill padding-block (retiring legacy asymmetric hacks) and avoids rigid heights on pill buttons", () => {
     const linkBtn = getRuleBody(clean, ".sh-link-btn");
     expect(getPropertyValue(linkBtn, "min-height")).toBe("36px");
     expect(linkBtn).not.toMatch(/(?:^|;)\s*height\s*:/m);
-    expect(getPropertyValue(linkBtn, "padding-block")).toBe("7px 5px");
+    expect(getPropertyValue(linkBtn, "padding-block")).toBe("6px");
     expect(getPropertyValue(linkBtn, "padding-inline")).toBe("14px");
     expect(clean).not.toMatch(/\.sh-link-btn\s+ha-icon\s*\{[^}]*transform\s*:\s*none/);
 
     const compactLinkBtn = getRuleBody(
       clean,
-      ".sh-group-head-right .sh-link-btn,\n  .sh-hardware-head .sh-link-btn,\n  .sh-unconfigured-item .sh-link-btn",
+      ".sh-group-head-right .sh-link-btn,\n  .sh-hardware-head .sh-link-btn,\n  .sh-unconfigured-item .sh-link-btn,\n  .sh-wiring-intro-row .sh-link-btn",
     );
     expect(getPropertyValue(compactLinkBtn, "min-height")).toBe("32px");
     expect(compactLinkBtn).not.toMatch(/(?:^|;)\s*height\s*:/m);
-    expect(getPropertyValue(compactLinkBtn, "padding-block")).toBe("6px 4px");
+    expect(getPropertyValue(compactLinkBtn, "padding-block")).toBe("5px");
     expect(getPropertyValue(compactLinkBtn, "padding-inline")).toBe("10px");
 
     const expertBtn = getRuleBody(clean, ".kc-chip.sh-expert-toggle");
     expect(getPropertyValue(expertBtn, "min-height")).toBe("36px");
     expect(expertBtn).not.toMatch(/(?:^|;)\s*height\s*:/m);
+    expect(getPropertyValue(expertBtn, "padding-block")).toBe("6px");
     expect(getPropertyValue(expertBtn, "padding-inline")).toBe("14px");
 
     const ctxNavBtn = getRuleBody(clean, ".sh-context-nav-btn");
     expect(getPropertyValue(ctxNavBtn, "min-height")).toBe("28px");
     expect(ctxNavBtn).not.toMatch(/(?:^|;)\s*height\s*:/m);
-    expect(getPropertyValue(ctxNavBtn, "padding-block")).toBe("5px 3px");
+    expect(getPropertyValue(ctxNavBtn, "padding-block")).toBe("4px");
     expect(getPropertyValue(ctxNavBtn, "padding-inline")).toBe("10px");
   });
 
@@ -695,15 +671,32 @@ describe("settings/styles.ts containers, RTL, optical pills, form controls, and 
     expect(getPropertyValue(cancelGlyph, "appearance")).toBe("none");
   });
 
-  it("enforces logical RTL properties, :dir(rtl) + :host(:dir(rtl)) mirroring, single 3px bar hierarchy, and Forced Colors Mode", () => {
+  it("enforces logical RTL properties, sticky rail header offset, bounded desktop row tracks, narrow side-by-side select, and Forced Colors Mode", () => {
     // No physical directional margin/padding/border/text-align properties.
     expect(clean).not.toMatch(/\b(?:margin|padding|border)-(?:left|right)\s*:/);
     expect(clean).not.toMatch(/\btext-align\s*:\s*(?:left|right)\b/);
 
-    // Logical side rail & gutter strips.
+    // Isolated stacking context on card and HA header-height-aware sticky rail.
+    expect(getPropertyValue(getRuleBody(clean, "ha-card"), "isolation")).toBe("isolate");
     const rail = getRuleBody(clean, ".sh-rail");
-    expect(rail).toContain("padding-inline-end: 20px");
-    expect(rail).toContain("border-inline-end: 1px solid var(--kc-divider)");
+    expect(getPropertyValue(rail, "top")).toBe("calc(var(--header-height, 56px) + 12px)");
+    expect(getPropertyValue(rail, "background")).toBe("var(--kc-surface-tonal)");
+
+    // Bounded desktop grid prevents long entity lists from squeezing label column.
+    const rowRule = getRuleBody(clean, ".sh-row");
+    expect(getPropertyValue(rowRule, "grid-template-columns")).toBe(
+      "minmax(180px, 1fr) minmax(200px, min(48%, 360px))",
+    );
+
+    // Narrow detail pane keeps .sh-select side-by-side with trailing [↗] button (no width: 100%).
+    const detailNarrow = extractAtRuleBlocks(
+      clean,
+      /@container\s+kc-settings-detail\s*\(\s*max-width:\s*560px\s*\)\s*\{/g,
+    ).blocks[0];
+    const narrowSelect = getRuleBody(detailNarrow, ".sh-select");
+    expect(getPropertyValue(narrowSelect, "flex")).toBe("1 1 0");
+    expect(getPropertyValue(narrowSelect, "min-width")).toBe("0");
+    expect(getPropertyValue(narrowSelect, "width")).toBe("auto");
 
     // Complete RTL mirroring for select chevron, switch thumb, and details chevron.
     expect(clean).toContain(".sh-scope-select:dir(rtl),\n  :host(:dir(rtl)) .sh-scope-select");
@@ -717,23 +710,22 @@ describe("settings/styles.ts containers, RTL, optical pills, form controls, and 
       ".sh-inactive-block[open]:dir(rtl) .sh-inactive-chevron,\n  :host(:dir(rtl)) .sh-inactive-block[open] .sh-inactive-chevron",
     );
 
-    // Parallel 3px accent bar suppression includes highlighted rows and info hints.
-    expect(clean).toContain(".sh-row.is-highlighted .sh-hint");
-    expect(clean).toContain(".sh-row.is-highlighted .sh-hint.is-info");
-
     // 360px overflow truncation for long button labels inside .sh-link-btn.
     const linkSpan = getRuleBody(clean, ".sh-link-btn > span");
     expect(getPropertyValue(linkSpan, "overflow")).toBe("hidden");
     expect(getPropertyValue(linkSpan, "text-overflow")).toBe("ellipsis");
 
-    // Forced Colors Mode keeps custom switch & gutter bars visible.
+    // Forced Colors Mode keeps borderless tonal surfaces, switches, and placement dots visible.
     const { blocks } = extractAtRuleBlocks(
       clean,
       /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g,
     );
     expect(blocks.length).toBe(1);
+    expect(blocks[0]).toContain(".sh-rail");
+    expect(blocks[0]).toContain(".sh-wiring-disclosure");
     expect(blocks[0]).toContain(".sh-switch-thumb");
     expect(blocks[0]).toContain("HighlightText");
-    expect(blocks[0]).toContain(".sh-row.is-modified::before");
+    expect(blocks[0]).toContain(".sh-changed-dot");
+    expect(blocks[0]).toContain(".sh-placement-dot");
   });
 });

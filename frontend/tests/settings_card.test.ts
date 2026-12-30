@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { validateLightsOnShiftInput } from "../src/cards/settings/helpers.ts";
 import { MAX_IMPORT_FILE_BYTES } from "../src/cards/settings/portability_controller.ts";
-import { KrautControlSettingsCard } from "../src/cards/settings/settings-card.ts";
+import {
+  KrautControlSettingsCard,
+  UPDATE_SETTING_TIMEOUT_MS,
+} from "../src/cards/settings/settings-card.ts";
 import {
   consumeSettingsHandoff,
   HANDOFF_TTL_MS,
@@ -3141,5 +3144,420 @@ describe("Settings handoff consumption & view-state persistence", () => {
       navKey: "group:lung_room",
       showExpert: true,
     });
+  });
+});
+
+describe("Bounded update_setting timeout, inline genetics, overflow menu, and wiring overview", () => {
+  it("releases busy state, re-enables dropdown, renders localized EN/DE timeout error, and supports immediate retry when update_setting hangs", async () => {
+    vi.useFakeTimers();
+
+    const makeGeneticsCatalog = () =>
+      makeCatalogPayload({
+        growboxes: [
+          makeSettingsGrowbox({
+            entry_id: "entry_timeout",
+            name: "Timeout Tent",
+            groups: [
+              makeSettingsGroup({
+                key: "light_photoperiod",
+                title: "Light & Photoperiod",
+                icon: "mdi:white-balance-sunny",
+                rows: [
+                  makeSettingsRow({
+                    id: "entry_timeout:fusion_strategy",
+                    key: "fusion_strategy",
+                    group: "light_photoperiod",
+                    label: "Sensor fusion strategy",
+                    description: "Select how multiple sensors are combined.",
+                    source: "options",
+                    source_label: "Options",
+                    value_display: "Average",
+                    default_display: "Average",
+                    entry_id: "entry_timeout",
+                    requires_reload: false,
+                    option_control: {
+                      value_type: "select",
+                      raw_value: "average",
+                      default_value: "average",
+                      options: [
+                        { value: "average", label: "Average" },
+                        { value: "worst_case", label: "Worst-case" },
+                      ],
+                      mid_run_risky: false,
+                      scope: "growbox",
+                    },
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      });
+
+    let callCount = 0;
+    const hungRejects: Array<(err: unknown) => void> = [];
+    const mock = createMockHass({
+      language: "en",
+      user: { id: "admin", is_admin: true },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") {
+          return makeGeneticsCatalog();
+        }
+        if (msg.type === "kraut_control/update_setting") {
+          callCount += 1;
+          if (callCount === 1) {
+            return new Promise<SettingsUpdateResultPayload>((_resolve, reject) => {
+              hungRejects.push(reject);
+            });
+          }
+          return Promise.resolve<SettingsUpdateResultPayload>({
+            ok: true,
+            entry_id: "entry_timeout",
+            key: "fusion_strategy",
+            value: "worst_case",
+            reloaded: false,
+          });
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+    const sel = mustQuery(root, '[data-option-select="fusion_strategy"]', HTMLSelectElement);
+
+    // First call hangs -> control stays busy & disabled while awaiting response
+    setSelectValue(sel, "worst_case");
+    await card.updateComplete;
+    expect(sel.disabled).toBe(true);
+    expect(sel.getAttribute("aria-busy")).toBe("true");
+
+    // Advance past bounded client timeout -> clears busy state, re-enables dropdown, shows localized timeout error
+    await vi.advanceTimersByTimeAsync(UPDATE_SETTING_TIMEOUT_MS + 10);
+    await card.updateComplete;
+    expect(sel.disabled).toBe(false);
+    expect(sel.hasAttribute("aria-busy")).toBe(false);
+    expect(root.querySelector(".kc-alert.is-error")?.textContent).toContain("Request timed out");
+
+    // Late rejection of the original hung promise does not cause unhandled rejection or re-corrupt state
+    hungRejects[0]?.(new Error("late network drop"));
+    await Promise.resolve();
+
+    // Immediate retry succeeds and clears the error banner
+    setSelectValue(sel, "worst_case");
+    await vi.advanceTimersByTimeAsync(0);
+    await card.updateComplete;
+    expect(callCount).toBe(2);
+    expect(sel.disabled).toBe(false);
+    expect(root.querySelector(".kc-alert.is-error")).toBeNull();
+
+    // German timeout localization + disconnect cancels active timeout cleanly
+    const deMock = createMockHass({
+      language: "de",
+      user: { id: "admin", is_admin: true },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") {
+          return makeGeneticsCatalog();
+        }
+        if (msg.type === "kraut_control/update_setting") {
+          return new Promise<SettingsUpdateResultPayload>(() => {
+            // intentionally hung
+          });
+        }
+        return {};
+      },
+    });
+    const deCard = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
+      hass: deMock.hass,
+    });
+    const deRoot = getRoot(deCard);
+    const deSel = mustQuery(deRoot, '[data-option-select="fusion_strategy"]', HTMLSelectElement);
+    setSelectValue(deSel, "worst_case");
+    await deCard.updateComplete;
+    await vi.advanceTimersByTimeAsync(UPDATE_SETTING_TIMEOUT_MS + 10);
+    await deCard.updateComplete;
+    expect(deRoot.querySelector(".kc-alert.is-error")?.textContent).toContain(
+      "Zeitüberschreitung der Anfrage",
+    );
+
+    // Start another hung call and disconnect before timeout expires -> timer cleaned up without error
+    setSelectValue(deSel, "worst_case");
+    await deCard.updateComplete;
+    expect(deSel.disabled).toBe(true);
+    deCard.remove();
+    await vi.advanceTimersByTimeAsync(UPDATE_SETTING_TIMEOUT_MS + 10);
+    expect(deRoot.querySelector(".kc-alert.is-error")).toBeNull();
+  });
+
+  it("renders inline genetics_type as an editable select without reload warnings and saves cleanly via WS", async () => {
+    const catalog = makeCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "entry_gen",
+          name: "Genetics Tent",
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Light & Photoperiod",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "entry_gen:genetics_type",
+                  key: "genetics_type",
+                  group: "light_photoperiod",
+                  label: "Genetics",
+                  description: "Choose photoperiod or autoflower light schedule.",
+                  source: "options",
+                  source_label: "Options",
+                  value_display: "Photoperiod (18/6 → 12/12)",
+                  default_display: "Photoperiod (18/6 → 12/12)",
+                  requires_reload: false,
+                  entry_id: "entry_gen",
+                  option_control: {
+                    value_type: "select",
+                    raw_value: "photoperiod",
+                    default_value: "photoperiod",
+                    options: [
+                      { value: "photoperiod", label: "Photoperiod (18/6 → 12/12)" },
+                      { value: "autoflower", label: "Autoflower" },
+                    ],
+                    mid_run_risky: true,
+                    scope: "growbox",
+                  },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+
+    const mock = createMockHass({
+      language: "en",
+      user: { id: "admin", is_admin: true },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") return catalog;
+        if (msg.type === "kraut_control/update_setting") {
+          return {
+            ok: true,
+            entry_id: "entry_gen",
+            key: "genetics_type",
+            value: "autoflower",
+            reloaded: false,
+          };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "en" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+    const row = mustQuery(root, '[data-row-key="genetics_type"]', HTMLElement);
+    const select = mustQuery(row, '[data-option-select="genetics_type"]', HTMLSelectElement);
+
+    expect(select.value).toBe("photoperiod");
+    // Zero reload metadata or warning badge; calm mid-run metadata + tooltip present.
+    expect(row.querySelector("[data-meta-reload]")).toBeNull();
+    const midRunMeta = mustQuery(row, "[data-meta-mid-run]", HTMLElement);
+    expect(midRunMeta.querySelector("kc-tooltip")).not.toBeNull();
+
+    // Selecting autoflower opens mid-run confirm bar without reload warning note
+    setSelectValue(select, "autoflower");
+    await settle(card);
+    const confirmBar = mustQuery(root, '[data-confirm-bar="genetics_type"]', HTMLElement);
+    expect(confirmBar.textContent).toContain("Mid-run change");
+    expect(confirmBar.textContent).not.toContain("Reloads the growbox");
+
+    mustQuery(confirmBar, "[data-confirm-apply]", HTMLButtonElement).click();
+    await settle(card);
+
+    expect(mock.wsCalls).toContainEqual({
+      type: "kraut_control/update_setting",
+      entry_id: "entry_gen",
+      key: "genetics_type",
+      value: "autoflower",
+      reset: false,
+    });
+  });
+
+  it("operates mobile overflow menu (Export/Import, Reset filters, Report issue, Integration, outside click, Escape) and renders read-only hardware wiring overview", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const wiringSummary = {
+      bindings: [
+        {
+          role: "exhaust_fan",
+          role_label: "Exhaust fan",
+          actuator_id: "exhaust_fan:fan.alpha_exhaust",
+          control_entity_id: "fan.alpha_exhaust",
+          control_name: "Alpha Exhaust",
+          power_switch_entity_id: "switch.alpha_exhaust_plug",
+          power_sensor_shared: false,
+        },
+      ],
+      sensors: [
+        {
+          entity_id: "sensor.alpha_temp",
+          name: "Alpha Canopy Temp",
+          metric: "temperature" as const,
+          placement: "canopy" as const,
+          placement_label: "Canopy",
+        },
+      ],
+      subentries: [
+        {
+          subentry_id: "sub_1",
+          subentry_type: "irrigation_zone",
+          subentry_type_label: "Irrigation",
+          title: "Zone 1",
+          entity_ids: ["switch.z1_pump"],
+        },
+      ],
+      ambiguous_group_count: 1,
+      deep_link: "/config/integrations/integration/kraut_control",
+    };
+
+    const baseCatalog = makeCatalogPayload();
+    const catalog: SettingsCatalogPayload = {
+      ...baseCatalog,
+      growboxes: [
+        {
+          ...baseCatalog.growboxes[0],
+          hardware_wiring: wiringSummary,
+        },
+        ...baseCatalog.growboxes.slice(1),
+      ],
+    };
+
+    const mock = createMockHass({
+      language: "de",
+      user: { id: "admin", is_admin: true },
+      callWS: (msg) => {
+        if (msg.type === "kraut_control/settings_catalog") return catalog;
+        if (msg.type === "kraut_control/issue_report") {
+          return { url: "https://evil.example/bad", growbox_count: 1 };
+        }
+        if (msg.type === "kraut_control/export_settings") {
+          return {
+            schema_version: 1,
+            exported_at_utc: "2026-06-15T12:00:00Z",
+            growbox: "Tent Alpha",
+            entry_id: "entry_alpha",
+            diff_count: 0,
+            diff: {},
+            all_settings: {},
+          };
+        }
+        return {};
+      },
+    });
+
+    const card = await mountCard(KrautControlSettingsCard, {
+      config: { type: "custom:kraut-control-settings-card", scope: "all", language: "de" },
+      hass: mock.hass,
+    });
+    const root = getRoot(card);
+
+    // Read-only Hardware Wiring Overview disclosure renders inside the growbox detail pane
+    const wiringEl = mustQuery(root, '[data-hardware-wiring="true"]', HTMLDetailsElement);
+    expect(wiringEl.querySelector("[data-wiring-ambiguous-badge]")).not.toBeNull();
+    expect(wiringEl.querySelector('[data-wiring-grouped="true"]')).not.toBeNull();
+
+    // Activate search & expert filter so "Reset filters" item appears inside overflow menu
+    const searchInput = mustQuery(root, "[data-settings-search]", HTMLInputElement);
+    searchInput.value = "exhaust";
+    searchInput.dispatchEvent(new Event("input"));
+    await settle(card);
+
+    const overflowBtn = mustQuery(root, "[data-overflow-menu-toggle]", HTMLButtonElement);
+    expect(overflowBtn.getAttribute("aria-expanded")).toBe("false");
+    overflowBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await settle(card);
+    expect(overflowBtn.getAttribute("aria-expanded")).toBe("true");
+    const menu = mustQuery(root, '[role="menu"]', HTMLElement);
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.length).toBe(4);
+
+    // Clicking inside anchor keeps menu open; clicking outside closes it
+    menu.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    await settle(card);
+    expect(root.querySelector('[role="menu"]')).not.toBeNull();
+
+    document.body.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    await settle(card);
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+
+    // Open again and press Escape -> closes menu and restores focus to trigger
+    overflowBtn.click();
+    await settle(card);
+    expect(root.querySelector('[role="menu"]')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(card);
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    expect(root.activeElement).toBe(overflowBtn);
+
+    // Open and click "Suche zurücksetzen" (Reset filters)
+    overflowBtn.click();
+    await settle(card);
+    const resetItem = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (el) => el.textContent?.includes("Suche zurücksetzen"),
+    );
+    expect(resetItem).toBeDefined();
+    resetItem?.click();
+    await settle(card);
+    expect(searchInput.value).toBe("");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+
+    // Open and click "Export / Import"
+    overflowBtn.click();
+    await settle(card);
+    const exportItem = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (el) => el.textContent?.includes("Export / Import"),
+    );
+    exportItem?.click();
+    await settle(card);
+    expect(root.querySelector('[data-portability-drawer="entry_alpha"]')).not.toBeNull();
+
+    // Open and click "Problem melden" -> German localized invalid URL error
+    overflowBtn.click();
+    await settle(card);
+    const reportItem = [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (el) => el.textContent?.includes("Problem melden"),
+    );
+    reportItem?.click();
+    await settle(card);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(root.querySelector(".kc-alert.is-error")?.textContent).toContain("Ungültige URL.");
+
+    // Open and click Integration link -> closes menu & navigates
+    overflowBtn.click();
+    await settle(card);
+    const intLink = root.querySelector<HTMLAnchorElement>('[role="menu"] a[role="menuitem"]');
+    expect(intLink?.getAttribute("href")).toBe("/config/integrations/integration/kraut_control");
+    intLink?.click();
+    await settle(card);
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+
+    // Standalone topic scope also renders Hardware Wiring Overview when present
+    const standaloneCard = await mountCard(KrautControlSettingsCard, {
+      config: {
+        type: "custom:kraut-control-settings-card",
+        scope: "exhaust",
+        growbox: "Tent Alpha",
+        language: "en",
+      },
+      hass: createMockHass({
+        language: "en",
+        user: { id: "admin", is_admin: true },
+        payload: { ...catalog, scope: "exhaust", global_group: null },
+      }).hass,
+    });
+    expect(getRoot(standaloneCard).querySelector('[data-hardware-wiring="true"]')).not.toBeNull();
   });
 });

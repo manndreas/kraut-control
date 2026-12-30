@@ -364,10 +364,39 @@ function renderModifiedDefaultCaption(
 ): TemplateResult | typeof nothing {
   if (!defaultCaption) return nothing;
   return html`
-    <span id=${defaultCaption.id} class="sh-default-text" data-default-caption>
-      ${ctx.t("default_prefix", { value: defaultCaption.text })}
+    <span
+      id=${defaultCaption.id}
+      class="sh-default-text"
+      data-default-caption
+      data-modified-indicator
+    >
+      <span class="sh-changed-dot" aria-hidden="true"></span>
+      <span>${ctx.t("default_prefix", { value: defaultCaption.text })}</span>
     </span>
   `;
+}
+
+function _splitHardwareValueChips(valueDisplay: string): string[] | null {
+  if (!valueDisplay || valueDisplay.includes("(") || valueDisplay.includes(")")) {
+    return null;
+  }
+  const parts = valueDisplay
+    .split(", ")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length >= 2 ? parts : null;
+}
+
+function _renderHardwareValueDisplay(valueDisplay: string): TemplateResult {
+  const chips = _splitHardwareValueChips(valueDisplay);
+  if (chips) {
+    return html`
+      <span class="sh-value-text sh-entity-chips" data-entity-chips>
+        ${chips.map((item) => html`<span class="sh-entity-chip">${item}</span>`)}
+      </span>
+    `;
+  }
+  return html`<span class="sh-value-text">${valueDisplay}</span>`;
 }
 
 function renderHardwareLink(
@@ -379,7 +408,7 @@ function renderHardwareLink(
   if (!safeHref) {
     return html`
       <div class="sh-value-stack">
-        <span class="sh-value-text">${row.value_display}</span>
+        ${_renderHardwareValueDisplay(row.value_display)}
         ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
       </div>
     `;
@@ -394,7 +423,7 @@ function renderHardwareLink(
       @click=${(ev: MouseEvent) => ctx.onDeepLinkClick(ev, safeHref)}
     >
       <span class="sh-hw-val-wrap">
-        <span class="sh-value-text">${row.value_display}</span>
+        ${_renderHardwareValueDisplay(row.value_display)}
         ${renderModifiedDefaultCaption(ctx, aria.defaultCaption)}
       </span>
       <ha-icon class="kc-drill-icon" icon="mdi:open-in-new" aria-hidden="true"></ha-icon>
@@ -462,7 +491,7 @@ function renderSelectControl(opts: {
   const isInvalid = !hasOptions || !allowedValues.has(displayVal);
   return html`
     <div class="sh-ctrl-col">
-      <div class="sh-ctrl-line">
+      <div class="sh-ctrl-line is-select-line">
         <select
           class="kc-select sh-select"
           aria-label=${ctx.t("select_label", { label: row.label })}
@@ -981,29 +1010,71 @@ function renderExceptionBadges(
   return html`
     ${
       isRowActiveLimit(row)
-        ? html`<span class="kc-chip is-compact sh-badge is-limit" data-active-limit-badge>${t("badge_active_limit")}</span>`
-        : nothing
-    }
-    ${
-      row.is_modified
-        ? html`<span class="kc-chip is-compact sh-badge is-modified" data-modified-badge>${t("badge_modified")}</span>`
+        ? html`<span class="kc-chip is-compact is-warn sh-badge is-limit" data-active-limit-badge>${t("badge_active_limit")}</span>`
         : nothing
     }
     ${
       row.is_expert && ctx.showExpert
-        ? html`<span class="kc-chip is-compact sh-badge is-expert" data-expert-badge>${t("badge_expert")}</span>`
+        ? html`<span class="kc-chip is-compact is-muted sh-badge is-expert" data-expert-badge>${t("badge_expert")}</span>`
         : nothing
     }
-    ${
-      row.option_control?.mid_run_risky
-        ? html`<span class="kc-chip is-compact sh-badge is-mid-run">${t("badge_mid_run")}</span>`
-        : nothing
-    }
-    ${
-      row.requires_reload && isRowEditableInline(row)
-        ? html`<span class="kc-chip is-compact sh-badge is-reload">${t("badge_reload")}</span>`
-        : nothing
-    }
+  `;
+}
+
+function renderRowMeta(
+  ctx: SettingsRowRenderContext,
+  row: SettingsRowItem,
+  aria: RowAriaMeta,
+  compactHardware = false,
+): TemplateResult | typeof nothing {
+  const { t } = ctx;
+  const showMidRun = Boolean(row.option_control?.mid_run_risky);
+  const showReload = Boolean(row.requires_reload && (compactHardware || isRowEditableInline(row)));
+  const showModifiedFallback = Boolean(row.is_modified && !aria.defaultCaption);
+
+  if (!showMidRun && !showReload && !showModifiedFallback) {
+    return nothing;
+  }
+
+  return html`
+    <div class="sh-row-meta">
+      ${
+        showModifiedFallback
+          ? html`
+              <span class="sh-default-text" data-modified-indicator>
+                <span class="sh-changed-dot" aria-hidden="true"></span>
+                <span>${t("badge_modified")}</span>
+              </span>
+            `
+          : nothing
+      }
+      ${
+        showMidRun
+          ? html`
+              <span class="sh-meta-tag" data-meta-mid-run>
+                <span class="kc-chip is-compact is-muted sh-badge is-mid-run">
+                  <ha-icon icon="mdi:play-circle-outline" aria-hidden="true"></ha-icon>
+                  <span>${t("badge_mid_run")}</span>
+                </span>
+                <kc-tooltip label=${t("badge_mid_run")} text=${t("confirm_mid_run_note")}></kc-tooltip>
+              </span>
+            `
+          : nothing
+      }
+      ${
+        showReload
+          ? html`
+              <span class="sh-meta-tag" data-meta-reload>
+                <span class="kc-chip is-compact is-muted sh-badge is-reload">
+                  <ha-icon icon="mdi:refresh" aria-hidden="true"></ha-icon>
+                  <span>${t("badge_reload")}</span>
+                </span>
+                <kc-tooltip label=${t("badge_reload")} text=${t("confirm_reload_note")}></kc-tooltip>
+              </span>
+            `
+          : nothing
+      }
+    </div>
   `;
 }
 
@@ -1378,18 +1449,9 @@ export function renderSettingsRow(
           <div class="sh-row-label-line">
             <span class="sh-row-label">${row.label}</span>
             ${renderRowTooltip(row, t)}
-            ${
-              row.is_modified
-                ? html`<span class="kc-chip is-compact sh-badge is-modified" data-modified-badge>${t("badge_modified")}</span>`
-                : nothing
-            }
-            ${
-              row.requires_reload
-                ? html`<span class="kc-chip is-compact sh-badge is-reload">${t("badge_reload")}</span>`
-                : nothing
-            }
           </div>
           ${renderRowDescription(aria.desc, "sh-row-desc")}
+          ${renderRowMeta(ctx, row, aria, true)}
           ${renderRowHint(aria.hint)}
         </div>
         <div class="sh-row-control">
@@ -1412,6 +1474,7 @@ export function renderSettingsRow(
           ${renderExceptionBadges(ctx, row)}
         </div>
         ${renderRowDescription(aria.desc, "sh-row-desc")}
+        ${renderRowMeta(ctx, row, aria, false)}
         ${renderRowHint(aria.hint)}
       </div>
       <div class="sh-row-control">
@@ -1443,6 +1506,7 @@ function renderPairedBoundSlot(
         ${renderExceptionBadges(ctx, row)}
       </div>
       ${renderRowDescription(aria.desc, "sh-pair-slot-desc")}
+      ${renderRowMeta(ctx, row, aria, false)}
       <div class="sh-pair-slot-ctrl">
         ${renderRowControl(ctx, row, aria)}
       </div>

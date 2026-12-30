@@ -1461,9 +1461,9 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
           `${mode} settings limit badge`,
         );
         assertTextContrast(
-          shRoot.querySelector("[data-modified-badge]"),
+          shRoot.querySelector("[data-default-caption]"),
           cardBg,
-          `${mode} settings modified badge`,
+          `${mode} settings modified default caption`,
         );
         assertTextContrast(
           shRoot.querySelector("[data-expert-badge]"),

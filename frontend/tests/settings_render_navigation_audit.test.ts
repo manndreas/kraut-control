@@ -337,7 +337,7 @@ describe("renderTopChrome — header visibility, URL sanitization, portability a
     assertCleanNavigationAria(compact.shadow);
   });
 
-  it("renders level-2 heading and omits empty .sh-header-actions when showHeader is true and no actions exist", () => {
+  it("renders M3 36px tinted icon badge, h2 heading landmark, and omits empty .sh-header-actions when showHeader is true and no actions exist", () => {
     const { shadow } = mountInShadow(
       renderTopChrome(
         makeTopChromeCtx({
@@ -348,9 +348,10 @@ describe("renderTopChrome — header visibility, URL sanitization, portability a
         }),
       ),
     );
-    const title = shadow.querySelector(".kc-card-title");
-    expect(title?.getAttribute("role")).toBe("heading");
-    expect(title?.getAttribute("aria-level")).toBe("2");
+    const badge = shadow.querySelector(".kc-icon-badge");
+    expect(badge).not.toBeNull();
+    const title = shadow.querySelector("h2.kc-card-title");
+    expect(title).not.toBeNull();
     expect(title?.textContent?.trim()).toBe("Settings Hub");
     expect(shadow.querySelector(".sh-header-actions")).toBeNull();
     assertCleanNavigationAria(shadow);
@@ -1252,5 +1253,85 @@ describe("renderCategoryRail & renderMobileCategoryBar — ARIA, roving tabindex
     );
     expect(noJumpShadow.querySelector("[data-jump-scope]")).toBeNull();
     assertCleanNavigationAria(noJumpShadow);
+  });
+
+  it("renders accessible overflow menu with ArrowDown/Escape keyboard triggers and localized labels", () => {
+    const onToggleOverflow = vi.fn();
+    const onCloseOverflow = vi.fn();
+    const onResetFilters = vi.fn();
+    const onReportIssue = vi.fn();
+    const onTogglePortability = vi.fn();
+    const onDeepLinkClick = vi.fn();
+    const box = makeSettingsGrowbox({ entry_id: "e_ov", name: "Overflow Tent" });
+
+    // Closed state: button renders with German label, menu panel absent
+    const closed = mountInShadow(
+      renderTopChrome(
+        makeTopChromeCtx({
+          lang: "de",
+          t: tDe,
+          activeGrowbox: box,
+          overflowOpen: false,
+          onToggleOverflow,
+          onCloseOverflow,
+        }),
+      ),
+    );
+    const closedBtn = closed.shadow.querySelector<HTMLButtonElement>(
+      "[data-overflow-menu-toggle]",
+    )!;
+    expect(closedBtn.getAttribute("aria-label")).toBe("Weitere Aktionen");
+    expect(closedBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(closed.shadow.querySelector('[role="menu"]')).toBeNull();
+
+    // ArrowDown on closed trigger invokes onToggleOverflow(true); Escape on closed is ignored
+    closedBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(onToggleOverflow).toHaveBeenCalledWith(true);
+    closedBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onCloseOverflow).not.toHaveBeenCalled();
+
+    // Open state with all 4 items + divider; ArrowDown focuses first enabled item; Escape closes
+    const open = mountInShadow(
+      renderTopChrome(
+        makeTopChromeCtx({
+          lang: "en",
+          t: tEn,
+          activeGrowbox: box,
+          drawerOpen: true,
+          overflowOpen: true,
+          hasResettableFilters: true,
+          reportingIssue: true,
+          integrationUrl: "/config/integrations/integration/kraut_control",
+          onToggleOverflow,
+          onCloseOverflow,
+          onResetFilters,
+          onReportIssue,
+          onTogglePortability,
+          onDeepLinkClick,
+        }),
+      ),
+    );
+    const openBtn = open.shadow.querySelector<HTMLButtonElement>("[data-overflow-menu-toggle]")!;
+    expect(openBtn.getAttribute("aria-label")).toBe("More actions");
+    expect(openBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(open.shadow.querySelector("hr.kc-menu-divider")).not.toBeNull();
+    const items = [...open.shadow.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items).toHaveLength(4);
+    openBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(open.shadow.activeElement).toBe(items[0]);
+    openBtn.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(onCloseOverflow).toHaveBeenCalledTimes(1);
+
+    // Click each enabled menu item -> invokes handler & closes
+    items[0].click();
+    expect(onTogglePortability).toHaveBeenCalledWith(box);
+    items[1].click();
+    expect(onResetFilters).toHaveBeenCalledTimes(1);
+    items[3].click();
+    expect(onDeepLinkClick).toHaveBeenCalledWith(
+      expect.any(MouseEvent),
+      "/config/integrations/integration/kraut_control",
+    );
+    assertCleanNavigationAria(open.shadow);
   });
 });

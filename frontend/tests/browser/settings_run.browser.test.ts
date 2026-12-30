@@ -1478,11 +1478,45 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
         "[data-mobile-category-select]",
         "[data-expert-toggle]",
         '[data-jump-limit="max_exhaust_speed"]',
-        '[data-portability-toggle="e_browser_settings"]',
+        "[data-overflow-menu-toggle]",
       ]) {
         const rect = requireEl<HTMLElement>(root, sel).getBoundingClientRect();
         expect(rect.height).toBeGreaterThanOrEqual(24);
       }
+
+      // Compact 360px mobile header hides desktop secondary pills into the ⋯ overflow menu
+      expect(
+        getComputedStyle(requireEl<HTMLElement>(root, ".sh-header-secondary-actions")).display,
+      ).toBe("none");
+      expect(
+        getComputedStyle(requireEl<HTMLElement>(root, ".sh-overflow-anchor")).display,
+      ).not.toBe("none");
+      const firstRowOffset =
+        requireEl<HTMLElement>(
+          root,
+          '[data-row-key="light_intensity_mode"]',
+        ).getBoundingClientRect().top - haCard.getBoundingClientRect().top;
+      expect(firstRowOffset).toBeLessThan(360);
+
+      // Select dropdown + trailing [↗] more-info stay strictly side-by-side on the same row at 360px & 320px
+      for (const width of [360, 320]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+        const lightSelectRect = requireEl<HTMLSelectElement>(
+          root,
+          '[data-inline-select="select.browser_light_mode"]',
+        ).getBoundingClientRect();
+        const moreInfoRect = requireEl<HTMLButtonElement>(
+          root,
+          '[data-more-info="select.browser_light_mode"]',
+        ).getBoundingClientRect();
+        expect(Math.abs(lightSelectRect.top - moreInfoRect.top)).toBeLessThanOrEqual(4);
+        expect(moreInfoRect.left).toBeGreaterThanOrEqual(lightSelectRect.right - 1);
+        expect(lightSelectRect.width).toBeGreaterThanOrEqual(150);
+      }
+      wrapper.style.width = "360px";
+      await nextFrame(card);
 
       // Search clear button restores focus to the search input
       const searchInput = requireEl<HTMLInputElement>(root, "[data-settings-search]");
@@ -1566,7 +1600,18 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       expect(root.querySelector('[data-confirm-bar="fusion_strategy"]')).toBeNull();
       expect(root.activeElement).toBe(fusionSel);
 
-      requireEl<HTMLButtonElement>(root, '[data-portability-toggle="e_browser_settings"]').click();
+      // At 360px mobile, Export / Import lives inside the accessible ⋯ overflow menu
+      const overflowBtn = requireEl<HTMLButtonElement>(root, "[data-overflow-menu-toggle]");
+      expect(overflowBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+      overflowBtn.click();
+      const overflowMenu = await waitForShadow<HTMLElement>(card, '[role="menu"]');
+      await nextFrame(card);
+      assertZeroOverflow(haCard);
+      const exportMenuItem = [
+        ...overflowMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((el) => el.textContent?.includes("Export / Import"));
+      expect(exportMenuItem).toBeDefined();
+      exportMenuItem?.click();
       await waitForShadow<HTMLElement>(card, '[data-portability-drawer="e_browser_settings"]');
       await nextFrame(card);
       assertZeroOverflow(haCard);
@@ -1843,6 +1888,160 @@ describe("kraut-control-settings-card browser layout & keyboard accessibility", 
       const thumbMatrix = new DOMMatrixReadOnly(getComputedStyle(thumb).transform);
       expect(thumbMatrix.m41).toBeLessThan(0);
       assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("prevents long linked-entity lists from squeezing labels, offsets sticky rail by --header-height, and renders inline genetics + read-only hardware wiring at 1280px/360px/320px", async () => {
+    const payload = makeSettingsCatalogPayload({
+      growboxes: [
+        makeSettingsGrowbox({
+          entry_id: "e_wiring_browser",
+          name: "Wiring Tent",
+          groups: [
+            makeSettingsGroup({
+              key: "light_photoperiod",
+              title: "Light & Photoperiod",
+              icon: "mdi:white-balance-sunny",
+              rows: [
+                makeSettingsRow({
+                  id: "e_wiring_browser:genetics_type",
+                  key: "genetics_type",
+                  group: "light_photoperiod",
+                  label: "Genetics",
+                  description: "Select photoperiod or autoflower light profile.",
+                  source: "options",
+                  source_label: "Options",
+                  value_display: "Photoperiod (18/6 → 12/12)",
+                  default_display: "Photoperiod (18/6 → 12/12)",
+                  requires_reload: false,
+                  entry_id: "e_wiring_browser",
+                  option_control: {
+                    value_type: "select",
+                    raw_value: "photoperiod",
+                    default_value: "photoperiod",
+                    options: [
+                      { value: "photoperiod", label: "Photoperiod (18/6 → 12/12)" },
+                      { value: "autoflower", label: "Autoflower" },
+                    ],
+                    mid_run_risky: true,
+                    scope: "growbox",
+                  },
+                }),
+                makeSettingsRow({
+                  id: "e_wiring_browser:circulation_fans",
+                  key: "circulation_fans",
+                  group: "light_photoperiod",
+                  label: "Circulation fans",
+                  description: "Multi-entity linked fan devices bound to this growbox.",
+                  source: "reconfigure",
+                  source_label: "Reconfigure",
+                  value_display:
+                    "fan.growbox_circulation_upper_left_primary, fan.growbox_circulation_upper_right_primary, fan.growbox_circulation_lower_left_aux, fan.growbox_circulation_lower_right_aux, switch.growbox_circulation_oscillation_plug, sensor.growbox_circulation_power_meter",
+                  requires_reload: true,
+                  deep_link: "/config/integrations/integration/kraut_control",
+                }),
+              ],
+            }),
+          ],
+          hardware_wiring: {
+            bindings: [
+              {
+                role: "exhaust_fan",
+                role_label: "Exhaust fan",
+                actuator_id: "exhaust_fan:fan.wiring_exhaust",
+                control_entity_id: "fan.wiring_exhaust",
+                control_name: "AC Infinity T6",
+                mode_select_entity_id: "select.wiring_exhaust_mode",
+                power_switch_entity_id: "switch.wiring_exhaust_plug",
+                power_sensor_entity_id: "sensor.wiring_exhaust_power",
+                power_sensor_shared: true,
+              },
+            ],
+            sensors: [
+              {
+                entity_id: "sensor.wiring_canopy_temp",
+                name: "Canopy Temp",
+                metric: "temperature",
+                placement: "canopy",
+                placement_label: "Canopy",
+              },
+              {
+                entity_id: "sensor.wiring_lower_rh",
+                name: "Lower Humidity",
+                metric: "humidity",
+                placement: "lower",
+                placement_label: "Lower",
+              },
+            ],
+            subentries: [
+              {
+                subentry_id: "sub_irr_w1",
+                subentry_type: "irrigation_zone",
+                subentry_type_label: "Irrigation zones",
+                title: "Coco Zone 1",
+                entity_ids: ["switch.wiring_pump", "sensor.wiring_vwc"],
+              },
+            ],
+            ambiguous_group_count: 1,
+            deep_link: "/config/integrations/integration/kraut_control",
+          },
+        }),
+      ],
+    });
+
+    const card = new KrautControlSettingsCard();
+    card.setConfig({ type: "custom:kraut-control-settings-card", scope: "all", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(1280, card);
+    wrapper.style.setProperty("--header-height", "64px");
+    try {
+      card.hass = createMockHass({ user: { is_admin: true }, payload }).hass;
+      await waitForShadow<HTMLElement>(card, '[data-row-key="circulation_fans"]');
+      await nextFrame(card);
+
+      const root = requireShadowRoot(card);
+      const haCard = requireEl<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
+
+      // Isolated stacking context + sticky rail offset respects --header-height (64 + 12 = 76px)
+      expect(getComputedStyle(haCard).isolation).toBe("isolate");
+      const rail = requireEl<HTMLElement>(root, ".sh-rail");
+      expect(getComputedStyle(rail).position).toBe("sticky");
+      expect(getComputedStyle(rail).top).toBe("76px");
+
+      // Long linked-entity list wraps cleanly as chips without squeezing label column at 1280px
+      const hwRow = requireEl<HTMLElement>(root, '[data-row-key="circulation_fans"]');
+      const infoRect = requireEl<HTMLElement>(hwRow, ".sh-row-info").getBoundingClientRect();
+      const labelRect = requireEl<HTMLElement>(hwRow, ".sh-row-label").getBoundingClientRect();
+      const chips = [...hwRow.querySelectorAll<HTMLElement>(".sh-entity-chip")];
+      expect(chips).toHaveLength(6);
+      expect(infoRect.width).toBeGreaterThanOrEqual(240);
+      expect(labelRect.height).toBeLessThanOrEqual(40);
+
+      // Inline genetics_type renders as editable select with zero reload metadata
+      const genRow = requireEl<HTMLElement>(root, '[data-row-key="genetics_type"]');
+      expect(genRow.querySelector('[data-option-select="genetics_type"]')).not.toBeNull();
+      expect(genRow.querySelector("[data-meta-reload]")).toBeNull();
+      expect(genRow.querySelector("[data-meta-mid-run] kc-tooltip")).not.toBeNull();
+      assertTooltipClearance("settings metadata tooltips @ 1280px", root, 2);
+
+      // Expand read-only Hardware Wiring Overview disclosure and verify layout across 1280px, 360px, and 320px
+      const wiring = requireEl<HTMLDetailsElement>(root, '[data-hardware-wiring="true"]');
+      expect(wiring.open).toBe(false);
+      requireEl<HTMLElement>(wiring, "summary").click();
+      await nextFrame(card);
+      expect(wiring.open).toBe(true);
+      expect(wiring.querySelector("[data-wiring-ambiguous-alert]")).not.toBeNull();
+      expect(wiring.querySelector('[data-wiring-grouped="true"]')).not.toBeNull();
+      expect(wiring.querySelector('[data-wiring-placement="canopy"]')).not.toBeNull();
+      expect(wiring.querySelector("input, select, textarea, button")).toBeNull();
+
+      for (const width of [1280, 360, 320]) {
+        wrapper.style.width = `${width}px`;
+        await nextFrame(card);
+        assertZeroOverflow(haCard);
+      }
     } finally {
       cleanup();
     }
