@@ -709,6 +709,14 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
     navigateToLovelacePath(settingsPath);
   }
 
+  private _openCalibrationSettings(entryId: string, settingsPath: string): void {
+    requestSettingsHandoff({
+      scopeId: entryId,
+      groupKey: "sensors_placement",
+    });
+    navigateToLovelacePath(settingsPath);
+  }
+
   private _dismissActionError = (): void => {
     this._actionError = null;
     focusFirstAvailable(this, [".ac-resume-all-btn", ".ac-ident", "button"], () =>
@@ -1240,6 +1248,9 @@ export class KrautControlActuatorsCard extends KrautWidgetCard<
                   devices.length === 0,
                   this._lbl,
                   this._openMoreInfo,
+                  canOpenSettings && entryId
+                    ? () => this._openCalibrationSettings(entryId, settingsPath)
+                    : undefined,
                 )
               : nothing
           }

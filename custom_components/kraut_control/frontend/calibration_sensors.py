@@ -33,7 +33,8 @@ from ..const import (
     DEFAULT_CURING_SENSOR_STALENESS_SECONDS,
     DEFAULT_SENSOR_STALENESS_SECONDS,
 )
-from ..i18n import format_unit, t
+from ..engine import SensorPlausibilityFault
+from ..i18n import format_unit, t, t_section
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..lung_room_siblings import iter_lung_room_siblings, lung_room_key
 from ..models import KrautControlConfigEntry, KrautControlRuntimeData
@@ -269,6 +270,16 @@ def build_calibration_sensor_infos(
         lang=lang,
         shared_room_tents=shared_room_tents,
     )
+    coord = live_entry_coordinator(entry)
+    data = coord.data if coord is not None else None
+    raw_faults = getattr(data, "sensor_plausibility_faults", ()) if data is not None else ()
+    fault_by_key: dict[tuple[str, str], SensorPlausibilityFault] = {}
+    for plaus_fault in raw_faults:
+        if (clean_fid := opt_str(plaus_fault.sensor_id)) is not None:
+            fault_by_key.setdefault((plaus_fault.metric, clean_fid.lower()), plaus_fault)
+    act_labels: Mapping[str, str] = (
+        t_section(lang, "backend_widgets.actuators") if fault_by_key else {}
+    )
     infos: list[CalibrationSensorInfo] = []
     for bound in bound_sensors:
         samples = read_sensor_list(
@@ -301,6 +312,12 @@ def build_calibration_sensor_infos(
             "min_offset": min_off,
             "max_offset": max_off,
         }
+        if (fault := fault_by_key.get((bound.metric, bound.entity_id.lower()))) is not None:
+            info["is_implausible"] = True
+            info["plausibility_reason_label"] = act_labels.get(
+                f"plausibility_{fault.kind}",
+                act_labels.get("state_implausible", fault.kind),
+            )
         if bound.is_shared_lung_room and bound.shared_tents:
             info["shared_tents"] = list(bound.shared_tents)
         infos.append(info)

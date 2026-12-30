@@ -1697,4 +1697,58 @@ describe("curing-card timers, language sync, and in-flight lifecycle guards", ()
     // Uncalibrated jar renders no calibration row at all
     assert.equal(root.querySelector('[data-jar-cal="jar_plain"]'), null);
   });
+
+  test("makes Recalibration due badge clickable for admins with settings_path and static for non-admins", async () => {
+    const payload = makePayload({
+      entry_id: "entry_cure_1",
+      containers: [
+        makeContainer({
+          container_id: "jar_due",
+          name: "Due Jar",
+          humidity_pct: 60.0,
+          calibration_due: true,
+          rh_status: "in_band",
+        }),
+      ],
+    });
+    const navEvents: string[] = [];
+    const onLoc = () => navEvents.push(window.location.pathname);
+    window.addEventListener("location-changed", onLoc);
+    try {
+      const adminCard = await mountCard(KrautControlCuringCard, {
+        config: {
+          growbox: "Curing Tent",
+          settings_path: "/kraut-control/settings",
+          language: "en",
+        },
+        hass: createMockHass({ payload, user: { is_admin: true } }).hass,
+      });
+      const adminRoot = getShadowRoot(adminCard);
+      const dueBtn = requireButton(adminRoot, 'button[data-jar-cal-due="jar_due"]');
+      assert.equal(dueBtn.getAttribute("data-action"), "open-calibration-settings");
+      dueBtn.click();
+      assert.equal(navEvents.at(-1), "/kraut-control/settings");
+      const rawHandoff = window.sessionStorage.getItem("kraut_control_settings_handoff_v1");
+      assert.ok(rawHandoff);
+      const parsed = JSON.parse(rawHandoff) as { scopeId?: string; groupKey?: string };
+      assert.equal(parsed.scopeId, "entry_cure_1");
+      assert.equal(parsed.groupKey, "sensors_placement");
+
+      // Non-admin renders static span + tooltip instead of button
+      const userCard = await mountCard(KrautControlCuringCard, {
+        config: {
+          growbox: "Curing Tent",
+          settings_path: "/kraut-control/settings",
+          language: "en",
+        },
+        hass: createMockHass({ payload, user: { is_admin: false } }).hass,
+      });
+      const userRoot = getShadowRoot(userCard);
+      const dueSpan = requireHtmlEl(userRoot, '[data-jar-cal-due="jar_due"]');
+      assert.notEqual(dueSpan.tagName, "BUTTON");
+      assert.ok(userRoot.querySelector(".cur-cal-due-wrap kc-tooltip"));
+    } finally {
+      window.removeEventListener("location-changed", onLoc);
+    }
+  });
 });

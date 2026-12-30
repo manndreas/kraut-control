@@ -20,7 +20,7 @@ import type {
   ActuatorOverviewDevice,
   ActuatorOverviewSensor,
 } from "../src/types.ts";
-import { makeActuatorDevice } from "./fixtures/payloads.ts";
+import { makeActuatorDevice, makeActuatorSensor } from "./fixtures/payloads.ts";
 
 const NOW_MS = Date.parse("2026-06-15T12:00:00.000Z");
 
@@ -1080,10 +1080,14 @@ describe("actuators/renderers sensors section and loading skeleton", () => {
 
     const modeBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="mode_select"]');
     const plugBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="power_switch"]');
-    const powerBtn = fullHost.querySelector<HTMLButtonElement>('[data-aux-kind="power_sensor"]');
+    // Redundant valueless [Power ↗] chip is removed; .ac-power-cell itself opens power sensor more-info.
+    expect(fullHost.querySelector('[data-aux-kind="power_sensor"]')).toBeNull();
+    const powerCellBtn = fullHost.querySelector<HTMLButtonElement>(
+      'button.ac-power-cell[data-power-sensor="sensor.steckdose_umluft_oben_leistung"]',
+    );
     expect(modeBtn).not.toBeNull();
     expect(plugBtn).not.toBeNull();
-    expect(powerBtn).not.toBeNull();
+    expect(powerCellBtn).not.toBeNull();
 
     expect(modeBtn?.classList.contains("is-muted")).toBe(true);
     expect(modeBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:tune-variant");
@@ -1098,15 +1102,12 @@ describe("actuators/renderers sensors section and loading skeleton", () => {
     expect(plugBtn?.getAttribute("aria-label")).toBe("Plug: On: Umluft oben");
     expect(plugBtn?.getAttribute("title")).toContain("switch.steckdose_umluft_oben");
 
-    expect(powerBtn?.classList.contains("is-muted")).toBe(true);
-    expect(powerBtn?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:flash-outline");
-    expect(powerBtn?.textContent?.trim()).toBe("Power");
-    expect(powerBtn?.getAttribute("aria-label")).toBe("Power: Umluft oben");
-    expect(powerBtn?.getAttribute("title")).toContain("sensor.steckdose_umluft_oben_leistung");
+    expect(powerCellBtn?.textContent?.trim()).toBe("11.4 W");
+    expect(powerCellBtn?.getAttribute("title")).toContain("sensor.steckdose_umluft_oben_leistung");
 
     modeBtn?.click();
     plugBtn?.click();
-    powerBtn?.click();
+    powerCellBtn?.click();
     expect(onOpenMoreInfo).toHaveBeenNthCalledWith(1, "select.umluft_oben_modus");
     expect(onOpenMoreInfo).toHaveBeenNthCalledWith(2, "switch.steckdose_umluft_oben");
     expect(onOpenMoreInfo).toHaveBeenNthCalledWith(3, "sensor.steckdose_umluft_oben_leistung");
@@ -1183,5 +1184,47 @@ describe("actuators/renderers sensors section and loading skeleton", () => {
     );
     expect(modeOnlyHost.querySelector('[data-aux-kind="mode_select"]')).not.toBeNull();
     expect(modeOnlyHost.querySelector('[data-aux-kind="power_switch"]')).toBeNull();
+  });
+
+  it("renders visible implausible reason notes and clickable Recalibration due handoff buttons on sensor rows", () => {
+    const onOpenMoreInfo = vi.fn();
+    const onOpenCalSettings = vi.fn();
+    const sensors = [
+      makeActuatorSensor({
+        entity_id: "sensor.canopy_rh",
+        name: "Canopy RH",
+        metric: "rh",
+        is_implausible: true,
+        plausibility_reason_label: "Saturated near 100% RH",
+        calibration_due: true,
+        calibrated_at: "2025-01-01",
+      }),
+    ];
+
+    const adminHost = renderTemplate(
+      renderActuatorSensorsSection(
+        sensors,
+        false,
+        makeLbl("en"),
+        onOpenMoreInfo,
+        onOpenCalSettings,
+      ),
+    );
+    expect(adminHost.querySelector("[data-sensor-implausible-reason]")?.textContent?.trim()).toBe(
+      "Saturated near 100% RH",
+    );
+    const calDueBtn = adminHost.querySelector<HTMLButtonElement>(
+      'button[data-action="open-calibration-settings"]',
+    );
+    expect(calDueBtn).not.toBeNull();
+    calDueBtn?.click();
+    expect(onOpenCalSettings).toHaveBeenCalledTimes(1);
+
+    // Without admin calibration handoff callback, Recalibration due renders as static span
+    const userHost = renderTemplate(
+      renderActuatorSensorsSection(sensors, false, makeLbl("en"), onOpenMoreInfo),
+    );
+    expect(userHost.querySelector('button[data-action="open-calibration-settings"]')).toBeNull();
+    expect(userHost.querySelector(".ac-cal-due-chip")?.tagName).toBe("SPAN");
   });
 });

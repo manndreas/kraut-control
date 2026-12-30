@@ -63,10 +63,19 @@ function _trimStr(value: string | null | undefined): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function _formatPhotoCount(count: number | null | undefined, unit: string | undefined): string {
+function _formatTimelapseSubtitle(
+  count: number | null | undefined,
+  template: string | undefined,
+  unitFallback: string | undefined,
+): string {
   if (typeof count !== "number" || !Number.isFinite(count) || count < 0) return "";
-  const cleanUnit = _trimStr(unit);
-  return cleanUnit ? `${Math.trunc(count)} ${cleanUnit}` : String(Math.trunc(count));
+  const cleanCount = String(Math.trunc(count));
+  const cleanTemplate = _trimStr(template);
+  if (cleanTemplate) {
+    return cleanTemplate.replaceAll("{count}", () => cleanCount);
+  }
+  const cleanUnit = _trimStr(unitFallback);
+  return cleanUnit ? `${cleanCount} ${cleanUnit}` : cleanCount;
 }
 
 function _buildEntryTitle(
@@ -356,7 +365,11 @@ export class JournalLightboxController implements ReactiveController {
     this._snapshotList = null;
     this._options.enqueueMediaFetch(tlUrl, { priority: true, forceRefresh: true });
     const L = this._options.getLabels();
-    const countText = _formatPhotoCount(source.snapshot_count, L.photos_unit);
+    const countText = _formatTimelapseSubtitle(
+      source.snapshot_count,
+      L.timelapse_pacing_subtitle,
+      L.photos_unit,
+    );
     this._noteDraft = "";
     this._noteDirty = false;
     this._openMedia({
@@ -366,6 +379,7 @@ export class JournalLightboxController implements ReactiveController {
       title: [_trimStr(L.timelapse_title), titleSubject].filter(Boolean).join(" · "),
       subtitle: [...subtitlePrefix, countText].filter(Boolean).join(" · "),
       snapshotIndex: null,
+      isTimelapse: true,
     });
   }
 

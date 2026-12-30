@@ -501,7 +501,9 @@
     "harvest_slot_end_of_dark": "End of dark period (advisory)",
     "ai_generated_badge": "AI-generated",
     "title_label": "Title (optional)",
-    "title_placeholder": "Title (optional)",
+    "title_placeholder": "e.g. Week 3 defoliation",
+    "markdown_supported_hint": "Markdown supported",
+    "timelapse_pacing_subtitle": "{count} photos · paced by grow day",
     "content_label": "Content (Markdown)",
     "content_placeholder": "Add a grow note, feeding plan, or observation (Markdown supported)…",
     "content_show_more": "Show more",
@@ -878,8 +880,8 @@
     "summary_multi_day": "{days} hot days up to {peak} °C forecast {timing} (threshold {threshold} °C)",
     "cooling_limited_note": "cooling capacity limited",
     "recommendations_clause": "Options: {items}",
-    "rec_shift_lights_to_night_with_time": "shift lights to night via shift_lights_on_time (e.g. {time})",
-    "rec_shift_lights_to_night": "shift lights to night via shift_lights_on_time",
+    "rec_shift_lights_to_night_with_time": "gradually shift lights-on to night (e.g. {time})",
+    "rec_shift_lights_to_night": "gradually shift lights-on to night",
     "rec_pre_cool_lung_room": "pre-cool Lung Room",
     "rec_dim_grow_light": "reduce grow-light intensity",
     "rec_plan_phase_or_harvest_timing": "plan phase transition or harvest timing"
@@ -1886,7 +1888,36 @@
     "cal_stale": "Stale",
     "cal_date_label": "Calibration date",
     "cal_offset_aria": "Calibration offset for {name}",
-    "cal_date_aria": "Calibration date for {name}"
+    "cal_date_aria": "Calibration date for {name}",
+    "cal_implausible": "Implausible",
+    "wiring_title": "Hardware wiring overview",
+    "wiring_read_only": "Read-only",
+    "wiring_intro": "Resolved actuator groups, climate sensor placements, and attached modules. Edit wiring in Home Assistant.",
+    "wiring_bindings_heading": "Actuators & grouped devices",
+    "wiring_sensors_heading": "Climate sensors",
+    "wiring_subentries_heading": "Attached modules & subentries",
+    "wiring_grouped_badge": "Grouped",
+    "wiring_cross_device_badge": "Cross-device",
+    "wiring_shared_badge": "Shared",
+    "wiring_role_control": "Control",
+    "wiring_role_mode": "Mode",
+    "wiring_role_power_switch": "Power switch",
+    "wiring_role_power_sensor": "Power sensor",
+    "wiring_actuator_count_one": "1 actuator",
+    "wiring_actuator_count_many": "{count} actuators",
+    "wiring_sensor_count_one": "1 sensor",
+    "wiring_sensor_count_many": "{count} sensors",
+    "wiring_module_count_one": "1 module",
+    "wiring_module_count_many": "{count} modules",
+    "wiring_ambiguous_badge": "{count} ambiguous",
+    "wiring_ambiguous_alert_one": "1 multi-entity device group could not be auto-paired unambiguously — review bindings in Integration.",
+    "wiring_ambiguous_alert_many": "{count} multi-entity device groups could not be auto-paired unambiguously — review bindings in Integration.",
+    "wiring_ambiguous_guidance": "Pair these entities explicitly via Add device wiring in the KrautControl integration.",
+    "wiring_ambiguous_reason_multiple_controls": "Multiple controls on one device",
+    "wiring_ambiguous_reason_auxiliaries": "Unmatched helper entities",
+    "wiring_metric_temp": "Temperature",
+    "wiring_metric_humidity": "Humidity",
+    "wiring_metric_fire_detector": "Smoke / heat detector"
   },
   "settings_hub": {
     "groups": {
@@ -1969,7 +2000,7 @@
       "lung_room": "No Lung Room configured. Add a Lung Room sub-entry in the Integration.",
       "irrigation": "No irrigation zones configured. Add an Irrigation zone sub-entry in the Integration.",
       "curing": "No curing containers configured. Add a Curing container sub-entry in the Integration.",
-      "device_wiring": "No cross-device actuator bindings needed yet. Add a Device wiring sub-entry only for split smart-plug or UIS pairings."
+      "device_wiring": "No custom device bindings configured yet. Add a Device wiring sub-entry for split smart-plug or UIS pairings, standalone power meters, or custom actuator display names."
     },
     "enums": {
       "operating_mode": {
@@ -2418,6 +2449,7 @@
     "timelapse_title": "Run timelapse",
     "timelapse_min_photos": "Timelapse needs at least 2 photos from this camera.",
     "timelapse_generating": "Building timelapse…",
+    "timelapse_pacing_subtitle": "{count} photos · paced by grow day",
     "compare_btn": "Compare ({days}d)",
     "compare_exit_btn": "Live view",
     "compare_latest": "Latest · Day {day}",
@@ -2737,6 +2769,10 @@
     "summary_stability": "stability {pct}",
     "summary_alerts": "alerts: {alerts}",
     "summary_nominal": "all nominal",
-    "summary_entry": "{name}: {details}."
+    "summary_entry": "{name}: {details}.",
+    "unauthorized": "You do not have permission to perform this KrautControl action.",
+    "unauthorized_read": "You do not have permission to view this KrautControl growbox.",
+    "resume_requires_active_control": "{name}: Autopilot cannot be resumed while the growbox is in Standby or Advisor mode.",
+    "growbox_unavailable": "{name}: This growbox is currently unavailable or reloading. Please try again in a moment."
   }
 }

@@ -7,13 +7,61 @@ import { html, nothing, type TemplateResult } from "lit";
 import { live as liveValue } from "lit/directives/live.js";
 
 import "../../components/salt_test_assistant.ts";
+import "../../components/tooltip.ts";
 import {
   formatSensorMetricValue,
   formatSignedOffset,
   parseLocaleNumber,
 } from "../../shared/salt_test.ts";
-import type { CalibrationSensorInfo, HomeAssistant } from "../../types.ts";
+import type { CalibrationSensorInfo, HomeAssistant, SettingsGrowboxPayload } from "../../types.ts";
 import type { SettingsTranslate } from "./portability_controller.ts";
+
+const _CALIBRATION_SEARCH_KEYWORDS =
+  "calibration calibrate recalibrate recalibration offset salt test salztest salz kalibrierung kalibrieren neukalibrierung hygrometer nacl mgcl2 drift implausible unplausibel sensor";
+
+export interface CalibrationSearchMatch {
+  readonly box: SettingsGrowboxPayload;
+  readonly sensors: readonly CalibrationSensorInfo[];
+}
+
+/**
+ * Find growboxes whose calibration sensors match a Settings Hub search query
+ * (matching EN/DE calibration/salt-test keywords or individual sensor names/entity IDs).
+ */
+export function matchCalibrationSensorsForQuery(
+  growboxes: readonly SettingsGrowboxPayload[],
+  rawQuery: string,
+): CalibrationSearchMatch[] {
+  const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  const matchesKeywordAll = tokens.every((tok) => _CALIBRATION_SEARCH_KEYWORDS.includes(tok));
+  const out: CalibrationSearchMatch[] = [];
+  for (const box of growboxes) {
+    const sensors = Array.isArray(box.sensor_calibrations) ? box.sensor_calibrations : [];
+    if (sensors.length === 0) continue;
+    if (matchesKeywordAll) {
+      out.push({ box, sensors });
+      continue;
+    }
+    const matched = sensors.filter((sensor) => {
+      const haystack = [
+        box.name,
+        sensor.name,
+        sensor.entity_id,
+        sensor.scope_label,
+        sensor.plausibility_reason_label ?? "",
+        _CALIBRATION_SEARCH_KEYWORDS,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    });
+    if (matched.length > 0) {
+      out.push({ box, sensors: matched });
+    }
+  }
+  return out;
+}
 
 export interface SensorCalibrationRenderContext {
   readonly hass: HomeAssistant | null;
@@ -66,6 +114,8 @@ function _renderSensorReading(
   sensor: CalibrationSensorInfo,
   lang: string,
   t: SettingsTranslate,
+  parsedDraft: number | null,
+  outOfBounds: boolean,
 ): TemplateResult {
   if (sensor.is_unavailable) {
     return html`
@@ -83,33 +133,70 @@ function _renderSensorReading(
       </span>
     `;
   }
-  const hasNonZeroOffset =
-    typeof sensor.offset === "number" &&
-    Number.isFinite(sensor.offset) &&
-    sensor.offset !== 0 &&
-    typeof sensor.raw_value === "number" &&
-    Number.isFinite(sensor.raw_value) &&
-    typeof sensor.calibrated_value === "number" &&
-    Number.isFinite(sensor.calibrated_value);
+  const hasRaw = typeof sensor.raw_value === "number" && Number.isFinite(sensor.raw_value);
+  const savedOffset =
+    typeof sensor.offset === "number" && Number.isFinite(sensor.offset) ? sensor.offset : null;
+  const effectiveOffset =
+    !outOfBounds && parsedDraft !== null && Number.isFinite(parsedDraft)
+      ? parsedDraft
+      : savedOffset;
 
-  if (hasNonZeroOffset) {
-    const rawStr = formatSensorMetricValue(sensor.raw_value, sensor.metric, lang);
-    const calStr = formatSensorMetricValue(sensor.calibrated_value, sensor.metric, lang);
-    return html`
+  let readingTpl: TemplateResult;
+  if (hasRaw && effectiveOffset !== null && effectiveOffset !== 0) {
+    const rawVal = sensor.raw_value as number;
+    const previewVal =
+      !outOfBounds && parsedDraft !== null
+        ? rawVal + parsedDraft
+        : typeof sensor.calibrated_value === "number" && Number.isFinite(sensor.calibrated_value)
+          ? sensor.calibrated_value
+          : rawVal + effectiveOffset;
+    const rawStr = formatSensorMetricValue(rawVal, sensor.metric, lang);
+    const calStr = formatSensorMetricValue(previewVal, sensor.metric, lang);
+    readingTpl = html`
       <span class="sh-cal-reading kc-tabular" data-cal-reading>
         <span>${rawStr}</span>
         <span class="sh-cal-arrow" aria-hidden="true">→</span>
         <strong>${calStr}</strong>
       </span>
     `;
+  } else {
+    const liveVal =
+      hasRaw && effectiveOffset === 0
+        ? sensor.raw_value
+        : (sensor.calibrated_value ?? sensor.raw_value);
+    readingTpl = html`
+      <span class="sh-cal-reading kc-tabular" data-cal-reading>
+        ${formatSensorMetricValue(liveVal, sensor.metric, lang)}
+      </span>
+    `;
   }
 
-  const liveVal = sensor.calibrated_value ?? sensor.raw_value;
-  return html`
-    <span class="sh-cal-reading kc-tabular" data-cal-reading>
-      ${formatSensorMetricValue(liveVal, sensor.metric, lang)}
-    </span>
-  `;
+  if (sensor.is_implausible) {
+    const reason = (sensor.plausibility_reason_label ?? "").trim();
+    return html`
+      <span class="sh-cal-implausible-wrap" data-cal-fault="implausible">
+        <span
+          class="kc-chip is-compact is-error sh-cal-fault-chip"
+          title=${reason || nothing}
+        >
+          <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+          <span>${t("cal_implausible")}</span>
+        </span>
+        ${
+          reason
+            ? html`<kc-tooltip
+                class="sh-cal-tip"
+                .text=${reason}
+                .label=${`${sensor.name}: ${t("cal_implausible")}`}
+              ></kc-tooltip>`
+            : nothing
+        }
+      </span>
+      ${readingTpl}
+    `;
+  }
+
+  return readingTpl;
 }
 
 /** Render the Sensor Calibration section inside Settings Hub → Sensors & Placement. */
@@ -188,7 +275,14 @@ export function renderSensorCalibrationSection(
             hasInput &&
             (parsed === null || parsed < sensor.min_offset || parsed > sensor.max_offset);
           const busy = ctx.busyEntityIds.has(sensor.entity_id);
-          const canSave = !busy && parsed !== null && !outOfBounds;
+          const isDirty =
+            parsed !== null &&
+            !outOfBounds &&
+            (sensor.offset === null || Math.abs(parsed - sensor.offset) > 1e-6);
+          const canVerifyDue =
+            sensor.calibration_due === true && !outOfBounds && (parsed !== null || !hasInput);
+          const canSave = !busy && (isDirty || canVerifyDue);
+          const saveOffset = parsed !== null ? parsed : 0;
           const hasStored = sensor.offset !== null || sensor.calibrated_at !== null;
           const errId = `sh-cal-err-${_safeIdToken(sensor.entity_id)}`;
           const rowBoundsText = t("cal_bounds_hint", {
@@ -199,6 +293,9 @@ export function renderSensorCalibrationSection(
             Array.isArray(sensor.shared_tents) && sensor.shared_tents.length > 1
               ? sensor.shared_tents.join(", ")
               : "";
+          const implausibleReason = sensor.is_implausible
+            ? (sensor.plausibility_reason_label ?? "").trim()
+            : "";
 
           return html`
             <div class="sh-cal-row" data-cal-entity=${sensor.entity_id}>
@@ -211,6 +308,11 @@ export function renderSensorCalibrationSection(
                     @click=${() => ctx.onOpenMoreInfo(sensor.entity_id)}
                   >
                     <span class="sh-cal-name">${sensor.name}</span>
+                    <ha-icon
+                      class="kc-drill-icon"
+                      icon="mdi:open-in-new"
+                      aria-hidden="true"
+                    ></ha-icon>
                   </button>
                   <span class="kc-chip is-compact is-muted sh-cal-scope-chip">
                     <span>${sensor.scope_label}</span>
@@ -218,7 +320,7 @@ export function renderSensorCalibrationSection(
                 </div>
 
                 <div class="sh-cal-meta-line">
-                  ${_renderSensorReading(sensor, lang, t)}
+                  ${_renderSensorReading(sensor, lang, t, parsed, outOfBounds)}
                   <span class="sh-cal-meta-sep" aria-hidden="true">·</span>
                   ${
                     sensor.calibration_due
@@ -261,6 +363,16 @@ export function renderSensorCalibrationSection(
                 </div>
 
                 ${
+                  implausibleReason
+                    ? html`
+                        <span class="sh-cal-implausible-note" data-cal-implausible-reason>
+                          ${implausibleReason}
+                        </span>
+                      `
+                    : nothing
+                }
+
+                ${
                   sharedTents
                     ? html`
                         <span class="sh-cal-shared-note" data-cal-shared>
@@ -301,8 +413,8 @@ export function renderSensorCalibrationSection(
                     aria-busy=${busy ? "true" : nothing}
                     ?disabled=${!canSave}
                     @click=${() => {
-                      if (parsed !== null && !outOfBounds) {
-                        ctx.onSave(sensor, parsed);
+                      if (canSave) {
+                        ctx.onSave(sensor, saveOffset);
                       }
                     }}
                   >

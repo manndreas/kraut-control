@@ -20,17 +20,19 @@ export const TILE_FEATURE_STYLES = css`
     --_bg: var(--ha-card-background, var(--card-background-color, #ffffff));
     --_fg: var(--primary-text-color, #212121);
     --_muted: color-mix(in srgb, var(--secondary-text-color, #727272) 68%, var(--_fg));
+    --_track: color-mix(in srgb, var(--_fg) 7%, var(--_bg));
     --_surface: color-mix(in srgb, var(--_fg) 7%, var(--_bg));
     --_surface-hover: color-mix(in srgb, var(--_fg) 13%, var(--_bg));
-    /* >= 3.0:1 UI control border in both Light and Dark HA themes. */
-    --_border: color-mix(in srgb, var(--_fg) 54%, var(--_bg));
     --_divider: color-mix(in srgb, var(--_fg) 22%, var(--_bg));
     --_accent: color-mix(in srgb, var(--primary-color, #03a9f4) 68%, var(--_fg));
-    --_active-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, var(--_bg));
-    --_active-fg: color-mix(in srgb, var(--primary-color, #03a9f4) 44%, var(--_fg));
+    /* High-contrast HA-native selected fill (>= 4.5:1 ink and >= 3.0:1 vs track in Light & Dark). */
+    --_active-bg: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, var(--_fg));
+    --_active-bg-hover: color-mix(in srgb, var(--primary-color, #03a9f4) 52%, var(--_fg));
+    --_active-fg: var(--_bg);
     --_error-bg: color-mix(in srgb, var(--error-color, #db4437) 14%, var(--_bg));
     --_error-accent: color-mix(in srgb, var(--error-color, #db4437) 80%, var(--_fg));
     --_radius: var(--ha-border-radius-md, 10px);
+    --_radius-track: calc(var(--_radius) + 3px);
     --_radius-pill: var(--ha-border-radius-pill, 9999px);
     --_focus-ring: 2px solid var(--_accent);
   }
@@ -107,7 +109,10 @@ export const TILE_FEATURE_STYLES = css`
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--_radius-track);
+    background: var(--_track);
     min-inline-size: 0;
     flex: 1 1 auto;
   }
@@ -115,7 +120,8 @@ export const TILE_FEATURE_STYLES = css`
   .kcf-sep {
     inline-size: 1px;
     block-size: 22px;
-    background: var(--_divider);
+    background: transparent;
+    border-inline-start: 1px solid var(--_divider);
     flex-shrink: 0;
   }
 
@@ -131,8 +137,8 @@ export const TILE_FEATURE_STYLES = css`
     min-block-size: 36px;
     flex: 1 1 auto;
     border-radius: var(--_radius);
-    border: 1px solid var(--_border);
-    background: var(--_surface);
+    border: 1px solid transparent;
+    background: transparent;
     font: inherit;
     font-size: 12.5px;
     font-weight: 500;
@@ -145,16 +151,22 @@ export const TILE_FEATURE_STYLES = css`
 
   .kcf-btn[aria-pressed="true"] {
     background: var(--_active-bg);
-    border-color: var(--_accent);
+    border-color: transparent;
     color: var(--_active-fg);
     font-weight: 600;
   }
 
   .kcf-btn[aria-disabled="true"] {
     cursor: not-allowed;
-    border-style: dashed;
+    border: 1px dashed var(--_divider);
     color: var(--_muted);
-    background: var(--_bg);
+    background: transparent;
+  }
+
+  .kcf-btn[aria-pressed="true"][aria-disabled="true"] {
+    background: var(--_muted);
+    border: 1px dashed var(--_bg);
+    color: var(--_bg);
   }
 
   .kcf-btn:focus-visible {
@@ -165,11 +177,10 @@ export const TILE_FEATURE_STYLES = css`
   @media (hover: hover) {
     .kcf-btn:hover:not([aria-disabled="true"]) {
       background: var(--_surface-hover);
-      border-color: var(--_accent);
     }
 
     .kcf-btn[aria-pressed="true"]:hover:not([aria-disabled="true"]) {
-      background: color-mix(in srgb, var(--primary-color, #03a9f4) 22%, var(--_bg));
+      background: var(--_active-bg-hover);
     }
   }
 
@@ -189,13 +200,20 @@ export const TILE_FEATURE_STYLES = css`
     }
   }
 
-  @container (max-width: 300px) {
+  @container (max-width: 480px) {
     .kcf-sep {
       display: none;
     }
 
     .kcf-group {
       flex-basis: 100%;
+    }
+  }
+
+  @container (max-width: 310px) {
+    .kcf-group--modes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -215,7 +233,7 @@ export const TILE_FEATURE_STYLES = css`
     padding: 5px 10px;
     border-radius: var(--_radius-pill);
     background: var(--_surface);
-    border: 1px solid var(--_divider);
+    border: 1px solid transparent;
     color: var(--_fg);
     font-size: 12.5px;
     line-height: 1.25;
@@ -264,6 +282,11 @@ export const TILE_FEATURE_STYLES = css`
       border: 1px solid CanvasText;
     }
 
+    .kcf-group {
+      background: Canvas;
+      border: 1px solid CanvasText;
+    }
+
     .kcf-btn {
       background: ButtonFace;
       color: ButtonText;
@@ -274,16 +297,21 @@ export const TILE_FEATURE_STYLES = css`
       background: Highlight;
       color: HighlightText;
       border-color: Highlight;
+      outline: 2px solid CanvasText;
+      outline-offset: -2px;
     }
 
-    .kcf-btn[aria-disabled="true"] {
+    .kcf-btn[aria-disabled="true"],
+    .kcf-btn[aria-pressed="true"][aria-disabled="true"] {
       color: GrayText;
       border-color: GrayText;
       background: Canvas;
+      outline: none;
     }
 
     .kcf-btn:focus-visible {
       outline: 2px solid Highlight;
+      outline-offset: 2px;
     }
 
     .kcf-pill {
@@ -298,7 +326,8 @@ export const TILE_FEATURE_STYLES = css`
     }
 
     .kcf-sep {
-      background: CanvasText;
+      background: transparent;
+      border-inline-start-color: CanvasText;
     }
   }
 `;

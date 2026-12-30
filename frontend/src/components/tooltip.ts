@@ -136,7 +136,7 @@ export class KrautControlTooltip extends LitElement {
         font-weight: 400;
         line-height: 1.4;
         text-align: start;
-        white-space: normal;
+        white-space: pre-line;
         overflow-wrap: anywhere;
         pointer-events: none;
         display: none;

@@ -72,6 +72,7 @@ export interface LightboxMedia {
   snapshotIndex: number | null;
   cameraLabel?: string | null;
   capturedAt?: string | null;
+  isTimelapse?: boolean;
 }
 
 export interface RunMetadataDraft {
@@ -483,4 +484,29 @@ export function formatZipContentsSummary(opts: {
   return L.export_zip_no_timelapse_photos
     .replaceAll("{csv_sep}", () => csvSep)
     .replaceAll("{photos_sep}", () => photosSep);
+}
+
+/**
+ * Strip common Markdown formatting and extract the first non-empty plain-text
+ * line for compact single-line summaries (e.g. phase headers & lightbox previews).
+ */
+export function extractPlainMarkdownSummary(raw: string | null | undefined): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .trim()
+      .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/, "")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/(\*\*|__|~~)(.*?)\1/g, "$2")
+      .replace(/([*_])([^*_]+)\1/g, "$2")
+      .replace(/[`#]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned) return cleaned;
+  }
+  return "";
 }

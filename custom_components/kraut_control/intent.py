@@ -3,25 +3,36 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Final
+from typing import Any, Final
 
 import probatio as vol
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
+from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
+from homeassistant.components.homeassistant.exposed_entities import async_should_expose
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import intent
 from homeassistant.util import dt as dt_util
 
 from .bindings import has_role_binding
 from .coercion import days_since, ensure_utc, opt_str, strict_finite_float
-from .const import DEFAULT_MAINTENANCE_PAUSE_MINUTES
+from .const import DEFAULT_MAINTENANCE_PAUSE_MINUTES, DOMAIN
 from .coordinator import GrowboxCoordinatorData, KrautControlCoordinator
 from .coordinator.read_models import evaluate_growbox_alerts, resolve_stability_summary
 from .engine.models import ActuatorRole, OperatingMode
 from .i18n import format_number, format_percent, normalize_language, t, t_or
-from .identifiers import custom_recipe_label, entry_display_name, growbox_device_identifier
+from .identifiers import (
+    custom_recipe_label,
+    entity_unique_id,
+    entry_display_name,
+    growbox_device_identifier,
+)
+from .models import KrautControlRuntimeData
 from .runs.metrics import FLOWER_PHASES, compute_run_summary_view
-from .services.targeting import _loaded_coordinators
 
 __all__ = [
     "INTENT_INSPECTION_LIGHT",
@@ -50,6 +61,10 @@ _STATUS_METRICS: Final[tuple[str, ...]] = (
 _PAUSE_ACTIONS: Final[tuple[str, ...]] = ("start", "resume")
 
 
+_CLIMATE_ENTITY_KEY: Final = "growbox_climate"
+_STATUS_ENTITY_KEY: Final = "status"
+
+
 def _normalize_name(raw: str) -> str:
     """Normalize a growbox name for case-insensitive, whitespace-tolerant matching."""
     return " ".join(raw.strip().casefold().split())
@@ -68,109 +83,285 @@ def _slot_value(slots: intent._SlotsType, key: str) -> str | None:
     return opt_str(raw_slot.get("value"))
 
 
+def _growbox_device(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+) -> dr.DeviceEntry | None:
+    """Return the growbox device registry entry for ``entry``, if registered."""
+    dev_reg = dr.async_get(hass)
+    return dev_reg.async_get_device_by_identifier(
+        growbox_device_identifier(entry.entry_id),
+        entry.entry_id,
+    )
+
+
 def _growbox_device_user_name(
     hass: HomeAssistant,
-    coord: KrautControlCoordinator,
+    entry: ConfigEntry[Any],
 ) -> str | None:
     """Return any custom ``name_by_user`` assigned to the growbox device in HA."""
-    dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get_device_by_identifier(
-        growbox_device_identifier(coord.entry.entry_id),
-        coord.entry.entry_id,
-    )
+    device = _growbox_device(hass, entry)
     if device is None:
         return None
     return opt_str(device.name_by_user)
 
 
-def _growbox_spoken_name(hass: HomeAssistant, coord: KrautControlCoordinator) -> str:
+def _growbox_spoken_name(hass: HomeAssistant, entry: ConfigEntry[Any]) -> str:
     """Return the preferred spoken growbox name (custom device name > entry display name)."""
-    return _growbox_device_user_name(hass, coord) or entry_display_name(coord.entry)
+    return _growbox_device_user_name(hass, entry) or entry_display_name(entry)
 
 
-def _growbox_match_candidates(hass: HomeAssistant, coord: KrautControlCoordinator) -> set[str]:
-    """Return normalized matchable names for a growbox (display name + custom device name)."""
-    names = {_normalize_name(entry_display_name(coord.entry))}
-    if (custom := _growbox_device_user_name(hass, coord)) is not None:
+def _growbox_primary_names(hass: HomeAssistant, entry: ConfigEntry[Any]) -> set[str]:
+    """Return normalized growbox display and device names for ``entry``."""
+    names = {_normalize_name(entry_display_name(entry))}
+    if (custom := _growbox_device_user_name(hass, entry)) is not None:
         names.add(_normalize_name(custom))
     return names
 
 
-def _sorted_loaded_coordinators(hass: HomeAssistant) -> list[KrautControlCoordinator]:
-    """Return active, non-unloading growbox coordinators ordered deterministically by name."""
-    coordinators = list(_loaded_coordinators(hass).values())
-    coordinators.sort(
-        key=lambda coord: (_normalize_name(_growbox_spoken_name(hass, coord)), coord.entry.entry_id)
-    )
-    return coordinators
-
-
-def _format_name_list(hass: HomeAssistant, coords: Sequence[KrautControlCoordinator]) -> str:
-    """Format a comma-separated list of growbox spoken names."""
-    return ", ".join(_growbox_spoken_name(hass, coord) for coord in coords)
-
-
-def _match_named_coordinators(
+def _growbox_entity_names(
     hass: HomeAssistant,
-    coords: Sequence[KrautControlCoordinator],
+    entry: ConfigEntry[Any],
+) -> tuple[set[str], set[str]]:
+    """Return ``(exact_names, substring_safe_names)`` from enabled entities of ``entry``."""
+    entity_reg = er.async_get(hass)
+    spoken = _growbox_spoken_name(hass, entry)
+    exact_names: set[str] = set()
+    substring_names: set[str] = set()
+    status_uid = entity_unique_id(entry.entry_id, _STATUS_ENTITY_KEY)
+    climate_uid = entity_unique_id(entry.entry_id, _CLIMATE_ENTITY_KEY)
+
+    for reg_entry in er.async_entries_for_config_entry(entity_reg, entry.entry_id):
+        if reg_entry.disabled_by is not None:
+            continue
+        is_primary_entity = reg_entry.unique_id in (status_uid, climate_uid)
+        for label, allow_sub in (
+            (opt_str(reg_entry.name), True),
+            (opt_str(reg_entry.original_name), False),
+        ):
+            if label is None:
+                continue
+            norm_label = _normalize_name(label)
+            exact_names.add(norm_label)
+            composed = _normalize_name(f"{spoken} {label}")
+            exact_names.add(composed)
+            if allow_sub:
+                substring_names.add(norm_label)
+                substring_names.add(composed)
+            elif is_primary_entity:
+                substring_names.add(composed)
+        state = hass.states.get(reg_entry.entity_id)
+        if state is not None and (friendly := opt_str(state.attributes.get("friendly_name"))):
+            norm_friendly = _normalize_name(friendly)
+            exact_names.add(norm_friendly)
+            if is_primary_entity or reg_entry.name is not None:
+                substring_names.add(norm_friendly)
+        for raw_alias in reg_entry.aliases:
+            if (alias := opt_str(raw_alias)) is not None:
+                norm_alias = _normalize_name(alias)
+                exact_names.add(norm_alias)
+                substring_names.add(norm_alias)
+    return exact_names, substring_names
+
+
+def _growbox_match_candidates(hass: HomeAssistant, entry: ConfigEntry[Any]) -> set[str]:
+    """Return normalized matchable names for a growbox (device, display, and entity names/aliases)."""
+    entity_exact, _ = _growbox_entity_names(hass, entry)
+    return _growbox_primary_names(hass, entry) | entity_exact
+
+
+def _live_coordinator(entry: ConfigEntry[Any]) -> KrautControlCoordinator | None:
+    """Return the active coordinator for ``entry`` when loaded and not unloading."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    runtime: object = getattr(entry, "runtime_data", None)
+    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
+        return None
+    return runtime.coordinator
+
+
+def _sorted_active_entries(hass: HomeAssistant) -> list[ConfigEntry[Any]]:
+    """Return all non-disabled KrautControl config entries ordered deterministically by name."""
+    entries = [
+        entry for entry in hass.config_entries.async_entries(DOMAIN) if entry.disabled_by is None
+    ]
+    entries.sort(
+        key=lambda entry: (_normalize_name(_growbox_spoken_name(hass, entry)), entry.entry_id)
+    )
+    return entries
+
+
+def _lookup_enabled_entity_id(
+    hass: HomeAssistant,
+    entry_id: str,
+    *,
+    domain: str,
+    key: str,
+) -> str | None:
+    """Look up an enabled KrautControl entity ID by domain and key in the entity registry."""
+    entity_reg = er.async_get(hass)
+    eid = entity_reg.async_get_entity_id(domain, DOMAIN, entity_unique_id(entry_id, key))
+    if eid is None:
+        return None
+    reg_entry = entity_reg.async_get(eid)
+    return eid if (reg_entry is not None and reg_entry.disabled_by is None) else None
+
+
+def _resolve_backing_entity_id(
+    hass: HomeAssistant,
+    entry_id: str,
+    *,
+    domain: str,
+    key: str,
+) -> str | None:
+    """Resolve the backing entity for RBAC/exposure checks, falling back to growbox climate."""
+    return _lookup_enabled_entity_id(
+        hass, entry_id, domain=domain, key=key
+    ) or _lookup_enabled_entity_id(hass, entry_id, domain="climate", key=_CLIMATE_ENTITY_KEY)
+
+
+def _is_entry_exposed_to_assistant(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    assistant: str,
+    domain: str,
+    key: str,
+) -> bool:
+    """Return True when the growbox's backing entity (or climate entity) is exposed to ``assistant``."""
+    if DATA_EXPOSED_ENTITIES not in hass.data:
+        return True
+    candidate_eids = [
+        eid
+        for eid in (
+            _lookup_enabled_entity_id(hass, entry.entry_id, domain=domain, key=key),
+            _lookup_enabled_entity_id(
+                hass, entry.entry_id, domain="climate", key=_CLIMATE_ENTITY_KEY
+            ),
+        )
+        if eid is not None
+    ]
+    return not candidate_eids or any(
+        async_should_expose(hass, assistant, eid) for eid in candidate_eids
+    )
+
+
+async def _async_resolve_intent_user(
+    hass: HomeAssistant,
+    intent_obj: intent.Intent,
+) -> tuple[User | None, bool]:
+    """Resolve the authenticated HA user for ``intent_obj``; return ``(user, allowed)``."""
+    user_id = opt_str(getattr(intent_obj.context, "user_id", None))
+    if user_id is None:
+        return None, True
+    user = await hass.auth.async_get_user(user_id)
+    if user is None:
+        return None, False
+    return user, True
+
+
+def _user_can_access_entry(
+    hass: HomeAssistant,
+    user: User | None,
+    entry: ConfigEntry[Any],
+    *,
+    domain: str,
+    key: str,
+    policy: str,
+) -> bool:
+    """Check ``user.permissions.check_entity`` against ``entry``'s backing entity when present."""
+    if user is None:
+        return True
+    entity_id = _resolve_backing_entity_id(hass, entry.entry_id, domain=domain, key=key)
+    if entity_id is None:
+        return True
+    return bool(user.permissions.check_entity(entity_id, policy))
+
+
+def _format_entry_name_list(hass: HomeAssistant, entries: Sequence[ConfigEntry[Any]]) -> str:
+    """Format a comma-separated list of growbox spoken names."""
+    return ", ".join(_growbox_spoken_name(hass, entry) for entry in entries)
+
+
+def _match_named_entries(
+    hass: HomeAssistant,
+    entries: Sequence[ConfigEntry[Any]],
     raw_name: str,
     *,
     lang: str,
-) -> tuple[list[KrautControlCoordinator], str | None]:
-    """Match loaded coordinators by exact name first, then unambiguous substring."""
+) -> tuple[list[ConfigEntry[Any]], str | None]:
+    """Match configured growboxes by exact device/entity name first, then unambiguous substring."""
     query = _normalize_name(raw_name)
-    exact = [coord for coord in coords if query in _growbox_match_candidates(hass, coord)]
-    if len(exact) == 1:
-        return exact, None
-    if len(exact) > 1:
-        return [], t(
-            lang,
-            "assist.ambiguous_growbox",
-            name=raw_name.strip(),
-            options=_format_name_list(hass, exact),
-        )
+    primary_map = {entry.entry_id: _growbox_primary_names(hass, entry) for entry in entries}
+    entity_map = {entry.entry_id: _growbox_entity_names(hass, entry) for entry in entries}
 
-    partial = [
-        coord
-        for coord in coords
-        if any(query in candidate for candidate in _growbox_match_candidates(hass, coord))
-    ]
-    if len(partial) == 1:
-        return partial, None
-    if len(partial) > 1:
-        return [], t(
-            lang,
-            "assist.ambiguous_growbox",
-            name=raw_name.strip(),
-            options=_format_name_list(hass, partial),
-        )
+    tiers = (
+        [entry for entry in entries if query in primary_map[entry.entry_id]],
+        [entry for entry in entries if query in entity_map[entry.entry_id][0]],
+        [
+            entry
+            for entry in entries
+            if any(query in candidate for candidate in primary_map[entry.entry_id])
+        ],
+        [
+            entry
+            for entry in entries
+            if any(query in candidate for candidate in entity_map[entry.entry_id][1])
+        ],
+    )
+    for matched in tiers:
+        if len(matched) == 1:
+            return matched, None
+        if len(matched) > 1:
+            return [], t(
+                lang,
+                "assist.ambiguous_growbox",
+                name=raw_name.strip(),
+                options=_format_entry_name_list(hass, matched),
+            )
+
     return [], t(
         lang,
         "assist.growbox_not_found",
         name=raw_name.strip(),
-        options=_format_name_list(hass, coords),
+        options=_format_entry_name_list(hass, entries),
     )
 
 
-def _resolve_targets(
+def _resolve_target_entries(
     hass: HomeAssistant,
     raw_name: str | None,
     *,
     lang: str,
     allow_multiple_when_unnamed: bool,
-) -> tuple[list[KrautControlCoordinator], str | None]:
-    """Resolve target growbox coordinators, returning an error message on failure."""
-    coords = _sorted_loaded_coordinators(hass)
-    if not coords:
+    assistant: str | None,
+    domain: str,
+    key: str,
+) -> tuple[list[ConfigEntry[Any]], str | None]:
+    """Resolve target growbox config entries respecting assistant exposure and disambiguation."""
+    entries = _sorted_active_entries(hass)
+    if (clean_assistant := opt_str(assistant)) is not None:
+        entries = [
+            entry
+            for entry in entries
+            if _is_entry_exposed_to_assistant(
+                hass,
+                entry,
+                assistant=clean_assistant,
+                domain=domain,
+                key=key,
+            )
+        ]
+    if not entries:
         return [], t(lang, "assist.no_growbox_loaded")
     if raw_name is not None:
-        return _match_named_coordinators(hass, coords, raw_name, lang=lang)
-    if len(coords) == 1 or allow_multiple_when_unnamed:
-        return coords, None
+        return _match_named_entries(hass, entries, raw_name, lang=lang)
+    if len(entries) == 1 or allow_multiple_when_unnamed:
+        return entries, None
     return [], t(
         lang,
         "assist.specify_growbox",
-        options=_format_name_list(hass, coords),
+        options=_format_entry_name_list(hass, entries),
     )
 
 
@@ -470,20 +661,69 @@ class KrautControlStatusIntent(intent.IntentHandler):
         metric = _slot_value(slots, "metric") or "all"
 
         response = intent_obj.create_response()
-        coords, error_msg = _resolve_targets(
+        user, user_allowed = await _async_resolve_intent_user(intent_obj.hass, intent_obj)
+        if not user_allowed:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized_read"),
+            )
+            return response
+
+        entries, error_msg = _resolve_target_entries(
             intent_obj.hass,
             raw_name,
             lang=lang,
             allow_multiple_when_unnamed=True,
+            assistant=intent_obj.assistant,
+            domain="sensor",
+            key=_STATUS_ENTITY_KEY,
         )
         if error_msg is not None:
             response.async_set_error(intent.IntentResponseErrorCode.NO_VALID_TARGETS, error_msg)
             return response
 
+        permitted_entries = [
+            entry
+            for entry in entries
+            if _user_can_access_entry(
+                intent_obj.hass,
+                user,
+                entry,
+                domain="sensor",
+                key=_STATUS_ENTITY_KEY,
+                policy=POLICY_READ,
+            )
+        ]
+        if not permitted_entries:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized_read"),
+            )
+            return response
+
+        coords: list[KrautControlCoordinator] = []
+        unavailable_entries: list[ConfigEntry[Any]] = []
+        for entry in permitted_entries:
+            if (coord := _live_coordinator(entry)) is not None:
+                coords.append(coord)
+            else:
+                unavailable_entries.append(entry)
+
+        if not coords:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(
+                    lang,
+                    "assist.growbox_unavailable",
+                    name=_format_entry_name_list(intent_obj.hass, unavailable_entries),
+                ),
+            )
+            return response
+
         parts = [
             _format_growbox_metric(
                 coord,
-                name=_growbox_spoken_name(intent_obj.hass, coord),
+                name=_growbox_spoken_name(intent_obj.hass, coord.entry),
                 metric=metric,
                 lang=lang,
             )
@@ -500,7 +740,7 @@ class KrautControlMaintenancePauseIntent(intent.IntentHandler):
     intent_type = INTENT_MAINTENANCE_PAUSE
     description = (
         "Start a 30-minute maintenance tending pause or resume Autopilot for a KrautControl "
-        "growbox. Refuses ambiguous multi-tent commands and P0 emergency fire shutdowns."
+        "growbox. Refuses ambiguous multi-tent commands and P0 emergency lockouts."
     )
 
     @property
@@ -517,20 +757,54 @@ class KrautControlMaintenancePauseIntent(intent.IntentHandler):
         slots = self.async_validate_slots(intent_obj.slots)
         raw_name = _slot_value(slots, "name")
         action = _slot_value(slots, "action") or "start"
+        backing_key = "resume_autopilot" if action == "resume" else "maintenance_pause"
 
         response = intent_obj.create_response()
-        coords, error_msg = _resolve_targets(
+        user, user_allowed = await _async_resolve_intent_user(intent_obj.hass, intent_obj)
+        if not user_allowed:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized"),
+            )
+            return response
+
+        entries, error_msg = _resolve_target_entries(
             intent_obj.hass,
             raw_name,
             lang=lang,
             allow_multiple_when_unnamed=False,
+            assistant=intent_obj.assistant,
+            domain="button",
+            key=backing_key,
         )
         if error_msg is not None:
             response.async_set_error(intent.IntentResponseErrorCode.NO_VALID_TARGETS, error_msg)
             return response
 
-        coord = coords[0]
-        name = _growbox_spoken_name(intent_obj.hass, coord)
+        entry = entries[0]
+        if not _user_can_access_entry(
+            intent_obj.hass,
+            user,
+            entry,
+            domain="button",
+            key=backing_key,
+            policy=POLICY_CONTROL,
+        ):
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized"),
+            )
+            return response
+
+        name = _growbox_spoken_name(intent_obj.hass, entry)
+        coord = _live_coordinator(entry)
+        if coord is None:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.growbox_unavailable", name=name),
+            )
+            return response
+
         if coord.is_fire_shutdown_active():
             response.async_set_error(
                 intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
@@ -538,9 +812,23 @@ class KrautControlMaintenancePauseIntent(intent.IntentHandler):
             )
             return response
 
+        if action == "resume":
+            if coord.active_p0_emergency_reason() is not None:
+                response.async_set_error(
+                    intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                    t(lang, "assist.emergency_lockout_blocked", name=name),
+                )
+                return response
+            if not coord.stored_state.operating_mode.is_active_control:
+                response.async_set_error(
+                    intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                    t(lang, "assist.resume_requires_active_control", name=name),
+                )
+                return response
+
         try:
             if action == "resume":
-                await coord.async_resume_autopilot()
+                await coord.async_resume_autopilot(clear_exclusions=(user is None or user.is_admin))
                 speech = t(lang, "assist.autopilot_resumed", name=name)
             else:
                 await coord.async_start_maintenance_pause()
@@ -586,18 +874,51 @@ class KrautControlInspectionLightIntent(intent.IntentHandler):
         raw_name = _slot_value(slots, "name")
 
         response = intent_obj.create_response()
-        coords, error_msg = _resolve_targets(
+        user, user_allowed = await _async_resolve_intent_user(intent_obj.hass, intent_obj)
+        if not user_allowed:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized"),
+            )
+            return response
+
+        entries, error_msg = _resolve_target_entries(
             intent_obj.hass,
             raw_name,
             lang=lang,
             allow_multiple_when_unnamed=False,
+            assistant=intent_obj.assistant,
+            domain="button",
+            key="inspection_light",
         )
         if error_msg is not None:
             response.async_set_error(intent.IntentResponseErrorCode.NO_VALID_TARGETS, error_msg)
             return response
 
-        coord = coords[0]
-        name = _growbox_spoken_name(intent_obj.hass, coord)
+        entry = entries[0]
+        if not _user_can_access_entry(
+            intent_obj.hass,
+            user,
+            entry,
+            domain="button",
+            key="inspection_light",
+            policy=POLICY_CONTROL,
+        ):
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.unauthorized"),
+            )
+            return response
+
+        name = _growbox_spoken_name(intent_obj.hass, entry)
+        coord = _live_coordinator(entry)
+        if coord is None:
+            response.async_set_error(
+                intent.IntentResponseErrorCode.FAILED_TO_HANDLE,
+                t(lang, "assist.growbox_unavailable", name=name),
+            )
+            return response
+
         if coord.is_fire_shutdown_active():
             response.async_set_error(
                 intent.IntentResponseErrorCode.FAILED_TO_HANDLE,

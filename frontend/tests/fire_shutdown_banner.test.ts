@@ -6,8 +6,10 @@ import "../src/cards/overview/overview-card.ts";
 import "../src/cards/status/status-card.ts";
 import type { KrautControlOverviewCard } from "../src/cards/overview/overview-card.ts";
 import { renderHardwareWiringOverview } from "../src/cards/settings/render_wiring.ts";
+import { tCard } from "../src/cards/shared.ts";
 import type { KrautControlStatusCard } from "../src/cards/status/status-card.ts";
 import { extractHaErrorMessage, localizeHaErrorCode } from "../src/errors.ts";
+import { SETTINGS_CARD_I18N } from "../src/generated/i18n/settings_card.ts";
 import { STATUS_CARD_I18N } from "../src/generated/i18n/status_card.ts";
 import {
   acknowledgeFireShutdown,
@@ -251,7 +253,7 @@ describe("P0 fire shutdown banner helpers & shared contracts", () => {
         },
         {
           lang: "en",
-          t: (k) => k,
+          t: (k, p) => tCard(SETTINGS_CARD_I18N, "en", k, p),
           onDeepLinkClick: () => {},
         },
       ),
@@ -350,10 +352,15 @@ describe("Status Card P0 fire shutdown banner", () => {
     assert.ok(banner);
     assert.equal(banner.getAttribute("role"), "alert");
     assert.equal(banner.getAttribute("aria-live"), "assertive");
-    assert.equal(
-      banner.querySelector("[data-fire-detector-state]")?.getAttribute("data-fire-detector-state"),
-      "alarming",
-    );
+    const detectorChip = banner.querySelector<HTMLButtonElement>("[data-fire-detector-state]");
+    assert.equal(detectorChip?.getAttribute("data-fire-detector-state"), "alarming");
+    assert.equal(detectorChip?.tagName, "BUTTON");
+    const moreInfoSpy = vi.fn();
+    card.addEventListener("hass-more-info", (ev) => {
+      moreInfoSpy((ev as CustomEvent<{ entityId?: string }>).detail?.entityId);
+    });
+    detectorChip?.click();
+    assert.deepEqual(moreInfoSpy.mock.calls, [["binary_sensor.flower_tent_1_fire_shutdown"]]);
     const openBtn = banner.querySelector<HTMLButtonElement>('[data-action="fire-ack-open"]');
     assert.ok(openBtn?.disabled);
     assert.equal(root.querySelectorAll('[data-alert-kind="fire_shutdown"]').length, 0);
@@ -539,5 +546,85 @@ describe("Overview Card P0 fire shutdown banner", () => {
     // Resetting hass to null cleans up cleanly.
     card.hass = null;
     await _flush(card);
+  });
+
+  it("places the Overview fire shutdown banner directly below .ov-head-block so the growbox heading stays at the top", async () => {
+    const payload = makeOverviewPayload({
+      status: {
+        state: "emergency_fire_shutdown",
+        label: "Emergency fire shutdown",
+        reason: "Smoke detected",
+        priority: "P0",
+        advisor_recommendation: null,
+        excluded_actuators_count: 0,
+        excluded_actuator_names: [],
+        timers: [],
+      },
+      fire_shutdown: _makeFireBanner({ can_acknowledge: true }),
+    });
+    const { hass } = createMockHass({ payload });
+    const card = await _mountCard<KrautControlOverviewCard>(
+      "kraut-control-overview-card",
+      { growbox: "Flower Tent 1" },
+      hass,
+    );
+    await _flush(card);
+
+    const stack = card.shadowRoot?.querySelector(".ov-stack");
+    assert.ok(stack);
+    const children = Array.from(stack.children);
+    const headIdx = children.findIndex((el) => el.classList.contains("ov-head-block"));
+    const fireIdx = children.findIndex((el) => el.hasAttribute("data-fire-shutdown-banner"));
+    assert.ok(headIdx >= 0 && fireIdx === headIdx + 1);
+  });
+
+  it("hydrates fire banner on standalone/Lung-Room status cards only during emergency_fire_shutdown (zero WS when healthy)", async () => {
+    const wsCalls: string[] = [];
+    const fireTel = makeStatusTelemetryPayload({
+      fire_shutdown: _makeFireBanner({ origin_zone: "lung_room", can_acknowledge: true }),
+    });
+    const { hass: healthyHass } = createMockHass({
+      states: {
+        "sensor.lung_status": {
+          state: "optimal",
+          attributes: { active_priority: "P3", status_reason: "Optimal" },
+        },
+      },
+      payload: async (msg: Record<string, unknown>) => {
+        wsCalls.push(String(msg.type));
+        return fireTel;
+      },
+    });
+    // Note: show_telemetry is NOT set (standalone / Lung Room mode).
+    const card = await _mountCard<KrautControlStatusCard>(
+      "kraut-control-status-card",
+      { entity: "sensor.lung_status", growbox: "Lung Room" },
+      healthyHass,
+    );
+    await _flush(card);
+    assert.equal(wsCalls.length, 0, "Healthy standalone status card must make zero WS calls");
+    assert.equal(card.shadowRoot?.querySelector("[data-fire-shutdown-banner]"), null);
+
+    // Transition into emergency_fire_shutdown -> hydrates telemetry & renders fire recovery banner
+    card.hass = {
+      ...healthyHass,
+      states: {
+        "sensor.lung_status": {
+          state: "emergency_fire_shutdown",
+          attributes: {
+            active_priority: "P0",
+            status_reason: "Smoke detected",
+            excluded_actuators_count: 2,
+          },
+        },
+      },
+    };
+    await _flush(card);
+    assert.ok(wsCalls.includes("kraut_control/status_telemetry"));
+    assert.ok(card.shadowRoot?.querySelector("[data-fire-shutdown-banner]"));
+    // Full tent telemetry chips remain hidden when show_telemetry !== true
+    assert.equal(card.shadowRoot?.querySelector("[data-telemetry-block]"), null);
+    // Resume Autopilot is strictly hidden during P0 emergency state
+    assert.equal(card.shadowRoot?.querySelector('[data-action="resume-autopilot"]'), null);
   });
 });

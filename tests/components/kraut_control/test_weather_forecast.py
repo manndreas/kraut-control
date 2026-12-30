@@ -692,14 +692,18 @@ def test_formatting_and_serialization_en_and_de() -> None:
     assert "3 hot days up to 35.2 °C" in en_summary
     assert "starting tomorrow" in en_summary
     assert "cooling capacity limited" in en_summary
-    assert "shift_lights_on_time (e.g. 21:00)" in en_summary
+    assert "gradually shift lights-on to night (e.g. 21:00)" in en_summary
+    assert "shift_lights_on_time" not in en_summary
+    assert "\nOptions:" in en_summary
     assert "AKF" not in en_summary
 
     de_summary = format_heat_wave_summary(advisory_multi, lang="de")
     assert "3 heiße Tage bis 35,2" in de_summary
     assert "ab morgen" in de_summary
     assert "Kühlkapazität begrenzt" in de_summary
-    assert "21:00" in de_summary
+    assert "Einschaltzeit schrittweise in die Nacht verschieben (z.\u00a0B. 21:00)" in de_summary
+    assert "shift_lights_on_time" not in de_summary
+    assert "\nOptionen:" in de_summary
 
     # Single-day spike today + shift without time + empty recommendations branch
     advisory_single = replace(
@@ -713,7 +717,8 @@ def test_formatting_and_serialization_en_and_de() -> None:
     single_en = format_heat_wave_summary(advisory_single, lang="en")
     assert "Peak 35.2 °C forecast starting today" in single_en
     assert "cooling capacity limited" not in single_en
-    assert "shift_lights_on_time" in single_en
+    assert "gradually shift lights-on to night" in single_en
+    assert "shift_lights_on_time" not in single_en
 
     advisory_future_empty = replace(
         advisory_multi,

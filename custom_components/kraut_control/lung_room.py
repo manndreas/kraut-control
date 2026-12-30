@@ -761,11 +761,17 @@ class LungRoomDomainCoordinator:
         room.member_configs[entry_id] = new_sig
         return room_key
 
-    def clear_room_holds(self, room_key: str | None) -> None:
-        """Clear manual override holds and exclusions on shared Lung-Room actuators."""
+    def clear_room_holds(
+        self,
+        room_key: str | None,
+        *,
+        clear_exclusions: bool = True,
+    ) -> None:
+        """Clear manual override holds and optionally exclusions on shared Lung-Room actuators."""
         if room_key is not None and (room := self._rooms.get(room_key)) is not None:
             room.override_tracker.clear_hold()
-            room.override_tracker.clear_exclusion()
+            if clear_exclusions:
+                room.override_tracker.clear_exclusion()
             room.activity.reset()
 
     def active_room_holds(

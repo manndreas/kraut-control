@@ -1833,4 +1833,99 @@ describe("renderLightbox", () => {
       mounted.cleanup();
     }
   });
+
+  it("protects multiline Markdown & AI notes from single-line stripping, shows title-only context, and spins on timelapse generation", () => {
+    const { ctrl: composerCtrl } = makeMockComposer();
+    const onEditFullEntry = vi.fn();
+    const makeBaseProps = (
+      lbCtrl: JournalLightboxController,
+      timeline: JournalTimelineItem[],
+      labels: JournalCardLabels = EN,
+    ): LightboxProps => ({
+      lightboxCtrl: lbCtrl,
+      composerCtrl,
+      timeline,
+      mediaUrls: { "/api/kraut_control/snapshots/entry-1/day014.jpg": "blob:ok" },
+      labels,
+      onEditFullEntry,
+      onImageError: vi.fn(),
+      onRetryMedia: vi.fn(),
+    });
+
+    // 1. Multiline Markdown entry renders read-only preview + 1-tap full edit, NO <input type="text">
+    const multilineEntry = makeJournalTimelineItem({
+      entry_id: "entry-1",
+      title: "Week 4 Feed",
+      content: "## Feeding Notes\n- **EC**: 1.6\n- pH: 5.9",
+      media: [makeJournalMediaItem({ file_path: "snapshots/main_tent/run_002/day014.jpg" })],
+    });
+    const mlLb = makeMockLightbox({ noteDraft: multilineEntry.content });
+    const mounted = mountTemplate(renderLightbox(makeBaseProps(mlLb.ctrl, [multilineEntry])));
+    try {
+      const { shadow } = mounted;
+      expect(shadow.querySelector('[data-lightbox-note-input="true"]')).toBeNull();
+      expect(shadow.querySelector('[data-lightbox-caption-readonly="true"]')).not.toBeNull();
+      expect(
+        shadow.querySelector('[data-lightbox-caption-title="true"]')?.textContent?.trim(),
+      ).toBe("Week 4 Feed");
+      expect(
+        shadow.querySelector('[data-lightbox-caption-excerpt="true"]')?.textContent?.trim(),
+      ).toBe("Feeding Notes");
+      shadow.querySelector<HTMLButtonElement>('[data-lightbox-edit-caption="true"]')?.click();
+      expect(onEditFullEntry).toHaveBeenCalledWith("entry-1");
+
+      // 2. AI entry (even single-line) renders read-only preview + 1-tap full edit
+      const aiEntry = makeJournalTimelineItem({
+        entry_id: "entry-1",
+        title: "AI Grow Check",
+        content: "VPD slightly high during peak light.",
+        ai_metadata: { source: "ai", focus: "climate", ai_task_entity: "ai_task.gemini" },
+        media: [makeJournalMediaItem({ file_path: "snapshots/main_tent/run_002/day014.jpg" })],
+      });
+      mounted.rerender(renderLightbox(makeBaseProps(mlLb.ctrl, [aiEntry])));
+      expect(shadow.querySelector('[data-lightbox-note-input="true"]')).toBeNull();
+      expect(shadow.querySelector('[data-lightbox-caption-readonly="true"]')).not.toBeNull();
+
+      // 3. Title-only photo entry shows title in read-only caption context alongside inline caption input
+      const titleOnlyEntry = makeJournalTimelineItem({
+        entry_id: "entry-1",
+        title: "Week 3 defoliation",
+        content: "",
+        media: [makeJournalMediaItem({ file_path: "snapshots/main_tent/run_002/day014.jpg" })],
+      });
+      const titleOnlyLb = makeMockLightbox({ noteDraft: "" });
+      mounted.rerender(renderLightbox(makeBaseProps(titleOnlyLb.ctrl, [titleOnlyEntry])));
+      expect(shadow.querySelector('[data-lightbox-note-input="true"]')).not.toBeNull();
+      expect(
+        shadow.querySelector('[data-lightbox-caption-title="true"]')?.textContent?.trim(),
+      ).toBe("Week 3 defoliation");
+
+      // 4. Timelapse lightbox while generating renders spinning mdi:loading + localized generating text
+      const tlLb = makeMockLightbox({
+        media: {
+          path: "/api/kraut_control/timelapse/entry-1/current.gif",
+          entryId: null,
+          filePath: null,
+          title: "Run timelapse · Summer",
+          subtitle: "12 photos · paced by grow day",
+          snapshotIndex: null,
+          isTimelapse: true,
+        },
+        activeSnapshots: [],
+      });
+      mounted.rerender(renderLightbox(makeBaseProps(tlLb.ctrl, [], EN)));
+      const placeholder = queryRequired<HTMLElement>(shadow, ".kc-lb-placeholder");
+      expect(placeholder.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:loading");
+      expect(placeholder.querySelector("ha-icon")?.classList.contains("kc-lb-spin")).toBe(true);
+      expect(placeholder.textContent).toContain("Building timelapse…");
+
+      mounted.rerender(renderLightbox(makeBaseProps(tlLb.ctrl, [], DE)));
+      expect(shadow.querySelector(".kc-lb-placeholder")?.textContent).toContain(
+        "Zeitraffer wird erstellt…",
+      );
+      assertPanelMarkupHygiene(shadow);
+    } finally {
+      mounted.cleanup();
+    }
+  });
 });

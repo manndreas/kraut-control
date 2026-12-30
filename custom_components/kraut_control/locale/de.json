@@ -501,7 +501,9 @@
     "harvest_slot_end_of_dark": "Ende der Dunkelphase (Hinweis)",
     "ai_generated_badge": "KI-generiert",
     "title_label": "Titel (optional)",
-    "title_placeholder": "Titel (optional)",
+    "title_placeholder": "z. B. Entlaubung Woche 3",
+    "markdown_supported_hint": "Markdown unterstützt",
+    "timelapse_pacing_subtitle": "{count} Fotos · zeitgetreu nach Grow-Tagen",
     "content_label": "Inhalt (Markdown)",
     "content_placeholder": "Grow-Notiz, Düngeplan oder Beobachtung hinzufügen (Markdown unterstützt)…",
     "content_show_more": "Mehr anzeigen",
@@ -878,8 +880,8 @@
     "summary_multi_day": "{days} heiße Tage bis {peak} °C vorhergesagt {timing} (Schwelle {threshold} °C)",
     "cooling_limited_note": "Kühlkapazität begrenzt",
     "recommendations_clause": "Optionen: {items}",
-    "rec_shift_lights_to_night_with_time": "Lichtphase über shift_lights_on_time in die Nacht verschieben (z. B. {time})",
-    "rec_shift_lights_to_night": "Lichtphase über shift_lights_on_time in die Nacht verschieben",
+    "rec_shift_lights_to_night_with_time": "Einschaltzeit schrittweise in die Nacht verschieben (z. B. {time})",
+    "rec_shift_lights_to_night": "Einschaltzeit schrittweise in die Nacht verschieben",
     "rec_pre_cool_lung_room": "Lung Room vorkühlen",
     "rec_dim_grow_light": "Grow-Lampe leicht dimmen",
     "rec_plan_phase_or_harvest_timing": "Phasenwechsel oder Erntezeitpunkt planen"
@@ -1886,7 +1888,36 @@
     "cal_stale": "Veraltet",
     "cal_date_label": "Kalibrierungsdatum",
     "cal_offset_aria": "Kalibrierungs-Offset für {name}",
-    "cal_date_aria": "Kalibrierungsdatum für {name}"
+    "cal_date_aria": "Kalibrierungsdatum für {name}",
+    "cal_implausible": "Unplausibel",
+    "wiring_title": "Hardware-Verkabelung (Übersicht)",
+    "wiring_read_only": "Schreibgeschützt",
+    "wiring_intro": "Aufgelöste Aktor-Gruppen, Klimasensor-Positionen und verknüpfte Module. Änderungen erfolgen in Home Assistant.",
+    "wiring_bindings_heading": "Aktoren & gruppierte Geräte",
+    "wiring_sensors_heading": "Klimasensoren",
+    "wiring_subentries_heading": "Verknüpfte Module & Untereinträge",
+    "wiring_grouped_badge": "Gruppiert",
+    "wiring_cross_device_badge": "Geräteübergreifend",
+    "wiring_shared_badge": "Geteilt",
+    "wiring_role_control": "Steuerung",
+    "wiring_role_mode": "Modus",
+    "wiring_role_power_switch": "Schaltsteckdose",
+    "wiring_role_power_sensor": "Leistungssensor",
+    "wiring_actuator_count_one": "1 Aktor",
+    "wiring_actuator_count_many": "{count} Aktoren",
+    "wiring_sensor_count_one": "1 Sensor",
+    "wiring_sensor_count_many": "{count} Sensoren",
+    "wiring_module_count_one": "1 Modul",
+    "wiring_module_count_many": "{count} Module",
+    "wiring_ambiguous_badge": "{count} mehrdeutig",
+    "wiring_ambiguous_alert_one": "1 Gerätegruppe mit mehreren Entitäten konnte nicht eindeutig automatisch zugeordnet werden – Zuordnung in der Integration prüfen.",
+    "wiring_ambiguous_alert_many": "{count} Gerätegruppen mit mehreren Entitäten konnten nicht eindeutig automatisch zugeordnet werden – Zuordnungen in der Integration prüfen.",
+    "wiring_ambiguous_guidance": "Ordne diese Entitäten über Geräte-Verknüpfung hinzufügen in der KrautControl-Integration gezielt zu.",
+    "wiring_ambiguous_reason_multiple_controls": "Mehrere Steuerungen auf einem Gerät",
+    "wiring_ambiguous_reason_auxiliaries": "Nicht eindeutig zuordenbare Hilfsentitäten",
+    "wiring_metric_temp": "Temperatur",
+    "wiring_metric_humidity": "Luftfeuchte",
+    "wiring_metric_fire_detector": "Rauch-/Hitzemelder"
   },
   "settings_hub": {
     "groups": {
@@ -1969,7 +2000,7 @@
       "lung_room": "Kein Lung Room eingerichtet. In der Integration einen Lung-Room-Untereintrag hinzufügen.",
       "irrigation": "Keine Bewässerungszonen eingerichtet. In der Integration eine Bewässerungszone hinzufügen.",
       "curing": "Keine Curing-Behälter eingerichtet. In der Integration einen Curing-Behälter hinzufügen.",
-      "device_wiring": "Noch keine geräteübergreifende Verknüpfung nötig. Einen Untereintrag „Geräte-Verknüpfung“ nur für getrennte Schaltsteckdosen- oder UIS-Kombinationen anlegen."
+      "device_wiring": "Noch keine benutzerdefinierte Geräte-Verknüpfung eingerichtet. Einen Untereintrag „Geräte-Verknüpfung“ für getrennte Schaltsteckdosen- oder UIS-Kombinationen, separate Leistungsmesser oder eigene Anzeigenamen anlegen."
     },
     "enums": {
       "operating_mode": {
@@ -2418,6 +2449,7 @@
     "timelapse_title": "Durchgangs-Zeitraffer",
     "timelapse_min_photos": "Zeitraffer benötigt mindestens 2 Fotos dieser Kamera.",
     "timelapse_generating": "Zeitraffer wird erstellt…",
+    "timelapse_pacing_subtitle": "{count} Fotos · zeitgetreu nach Grow-Tagen",
     "compare_btn": "Vergleich ({days} T.)",
     "compare_exit_btn": "Live-Ansicht",
     "compare_latest": "Aktuell · Tag {day}",
@@ -2737,6 +2769,10 @@
     "summary_stability": "Stabilität {pct}",
     "summary_alerts": "Warnungen: {alerts}",
     "summary_nominal": "alles im grünen Bereich",
-    "summary_entry": "{name}: {details}."
+    "summary_entry": "{name}: {details}.",
+    "unauthorized": "Du hast keine Berechtigung für diese KrautControl-Aktion.",
+    "unauthorized_read": "Du hast keine Berechtigung, den Status dieser KrautControl-Growbox abzurufen.",
+    "resume_requires_active_control": "{name}: Der Autopilot kann im Standby- oder Advisor-Modus nicht fortgesetzt werden.",
+    "growbox_unavailable": "{name}: Diese Growbox ist aktuell nicht verfügbar oder wird neu geladen. Bitte versuche es gleich noch einmal."
   }
 }

@@ -6,7 +6,6 @@
 
 import { html, nothing, type TemplateResult } from "lit";
 
-import { isGermanLang } from "../../shared/format.ts";
 import type {
   SensorPlacementKind,
   SettingsHardwareWiringSummary,
@@ -50,69 +49,38 @@ interface WiringCopy {
   readonly metricFireDetector: string;
 }
 
-const _WIRING_COPY_EN: WiringCopy = {
-  title: "Hardware wiring overview",
-  readOnly: "Read-only",
-  intro:
-    "Resolved actuator groups, climate sensor placements, and attached modules. Edit wiring in Home Assistant.",
-  bindingsHeading: "Actuators & grouped devices",
-  sensorsHeading: "Climate sensors",
-  subentriesHeading: "Attached modules & subentries",
-  groupedBadge: "Grouped",
-  crossDeviceBadge: "Cross-device",
-  sharedBadge: "Shared",
-  roleControl: "Control",
-  roleMode: "Mode",
-  rolePowerSwitch: "Power switch",
-  rolePowerSensor: "Power sensor",
-  actuatorCount: (n) => (n === 1 ? "1 actuator" : `${n} actuators`),
-  sensorCount: (n) => (n === 1 ? "1 sensor" : `${n} sensors`),
-  moduleCount: (n) => (n === 1 ? "1 module" : `${n} modules`),
-  ambiguousBadge: (n) => `${n} ambiguous`,
-  ambiguousAlert: (n) =>
-    n === 1
-      ? "1 multi-entity device group could not be auto-paired unambiguously — review bindings in Integration."
-      : `${n} multi-entity device groups could not be auto-paired unambiguously — review bindings in Integration.`,
-  ambiguousGuidance:
-    "Pair these entities explicitly via Add device wiring in the KrautControl integration.",
-  ambiguousReasonMultipleControls: "Multiple controls on one device",
-  ambiguousReasonAuxiliaries: "Unmatched helper entities",
-  metricTemp: "Temperature",
-  metricHumidity: "Humidity",
-  metricFireDetector: "Smoke / heat detector",
-};
-
-const _WIRING_COPY_DE: WiringCopy = {
-  title: "Hardware-Verkabelung (Übersicht)",
-  readOnly: "Schreibgeschützt",
-  intro:
-    "Aufgelöste Aktor-Gruppen, Klimasensor-Positionen und verknüpfte Module. Änderungen erfolgen in Home Assistant.",
-  bindingsHeading: "Aktoren & gruppierte Geräte",
-  sensorsHeading: "Klimasensoren",
-  subentriesHeading: "Verknüpfte Module & Untereinträge",
-  groupedBadge: "Gruppiert",
-  crossDeviceBadge: "Geräteübergreifend",
-  sharedBadge: "Geteilt",
-  roleControl: "Steuerung",
-  roleMode: "Modus",
-  rolePowerSwitch: "Schaltsteckdose",
-  rolePowerSensor: "Leistungssensor",
-  actuatorCount: (n) => (n === 1 ? "1 Aktor" : `${n} Aktoren`),
-  sensorCount: (n) => (n === 1 ? "1 Sensor" : `${n} Sensoren`),
-  moduleCount: (n) => (n === 1 ? "1 Modul" : `${n} Module`),
-  ambiguousBadge: (n) => `${n} mehrdeutig`,
-  ambiguousAlert: (n) =>
-    n === 1
-      ? "1 Gerätegruppe mit mehreren Entitäten konnte nicht eindeutig automatisch zugeordnet werden – Zuordnung in der Integration prüfen."
-      : `${n} Gerätegruppen mit mehreren Entitäten konnten nicht eindeutig automatisch zugeordnet werden – Zuordnungen in der Integration prüfen.`,
-  ambiguousGuidance:
-    "Ordne diese Entitäten über Geräte-Verdrahtung hinzufügen in der KrautControl-Integration gezielt zu.",
-  ambiguousReasonMultipleControls: "Mehrere Steuerungen auf einem Gerät",
-  ambiguousReasonAuxiliaries: "Nicht eindeutig zuordenbare Hilfsentitäten",
-  metricTemp: "Temperatur",
-  metricHumidity: "Luftfeuchte",
-  metricFireDetector: "Rauch-/Hitzemelder",
-};
+function _resolveWiringCopy(t: SettingsTranslate): WiringCopy {
+  return {
+    title: t("wiring_title"),
+    readOnly: t("wiring_read_only"),
+    intro: t("wiring_intro"),
+    bindingsHeading: t("wiring_bindings_heading"),
+    sensorsHeading: t("wiring_sensors_heading"),
+    subentriesHeading: t("wiring_subentries_heading"),
+    groupedBadge: t("wiring_grouped_badge"),
+    crossDeviceBadge: t("wiring_cross_device_badge"),
+    sharedBadge: t("wiring_shared_badge"),
+    roleControl: t("wiring_role_control"),
+    roleMode: t("wiring_role_mode"),
+    rolePowerSwitch: t("wiring_role_power_switch"),
+    rolePowerSensor: t("wiring_role_power_sensor"),
+    actuatorCount: (n) =>
+      n === 1 ? t("wiring_actuator_count_one") : t("wiring_actuator_count_many", { count: n }),
+    sensorCount: (n) =>
+      n === 1 ? t("wiring_sensor_count_one") : t("wiring_sensor_count_many", { count: n }),
+    moduleCount: (n) =>
+      n === 1 ? t("wiring_module_count_one") : t("wiring_module_count_many", { count: n }),
+    ambiguousBadge: (n) => t("wiring_ambiguous_badge", { count: n }),
+    ambiguousAlert: (n) =>
+      n === 1 ? t("wiring_ambiguous_alert_one") : t("wiring_ambiguous_alert_many", { count: n }),
+    ambiguousGuidance: t("wiring_ambiguous_guidance"),
+    ambiguousReasonMultipleControls: t("wiring_ambiguous_reason_multiple_controls"),
+    ambiguousReasonAuxiliaries: t("wiring_ambiguous_reason_auxiliaries"),
+    metricTemp: t("wiring_metric_temp"),
+    metricHumidity: t("wiring_metric_humidity"),
+    metricFireDetector: t("wiring_metric_fire_detector"),
+  };
+}
 
 const _VALID_PLACEMENTS: ReadonlySet<SensorPlacementKind> = new Set([
   "canopy",
@@ -370,7 +338,7 @@ export function renderHardwareWiringOverview(
     return nothing;
   }
 
-  const copy = isGermanLang(opts.lang) ? _WIRING_COPY_DE : _WIRING_COPY_EN;
+  const copy = _resolveWiringCopy(opts.t);
   const safeHref = _safeDeepLinkHref(wiring.deep_link);
   const editLabel = opts.t("edit_in_integration");
   const summaryParts: string[] = [];

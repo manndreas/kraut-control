@@ -256,13 +256,18 @@ describe("Unified cross-device actuator wiring WCAG 2.2 AA & reflow checks", () 
       const root = card.shadowRoot;
       expect(root).not.toBeNull();
       const chips = Array.from(root?.querySelectorAll<HTMLButtonElement>(".ac-aux-chip") ?? []);
-      expect(chips.length).toBe(9);
+      // 3 unified devices × (mode_select + power_switch); power_sensor moved onto clickable .ac-power-cell
+      expect(chips.length).toBe(6);
+      const powerBtns = Array.from(
+        root?.querySelectorAll<HTMLButtonElement>("button.ac-power-cell[data-power-sensor]") ?? [],
+      );
+      expect(powerBtns.length).toBe(3);
 
-      // WCAG 2.2 AA contrast >= 4.5:1 on every aux chip text label
-      _assertElementsContrast(chips, cardBg, `${theme.mode} actuators aux chip`);
+      // WCAG 2.2 AA contrast >= 4.5:1 on every aux chip & clickable power cell text label
+      _assertElementsContrast([...chips, ...powerBtns], cardBg, `${theme.mode} actuators aux chip`);
 
       // WCAG 2.2 SC 2.5.8 target size >= 24×24px & SC 2.5.3 Label in Name
-      for (const chip of chips) {
+      for (const chip of [...chips, ...powerBtns]) {
         const rect = chip.getBoundingClientRect();
         expect(rect.width, `${theme.mode} chip width`).toBeGreaterThanOrEqual(
           WCAG_MIN_TARGET_PX - TARGET_TOLERANCE_PX,

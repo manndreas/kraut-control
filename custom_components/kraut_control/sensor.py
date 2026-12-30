@@ -522,7 +522,9 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> dict[str, object
         "phase_plan_target_days": plan_status.planned_days,
         "phase_plan_days": plan_status.phase_plan_days,
         "operating_mode": data.snapshot.operating_mode.value,
+        "active_phase": data.snapshot.targets.phase.value,
         "is_lights_on": data.result.is_lights_on,
+        "dark_period_light_leak_guard": bool(data.snapshot.targets.dark_period_light_leak_guard),
         "advisor_recommendation": format_advisor_recommendation(
             data.result.advisor_recommendation, lang=lang
         ),

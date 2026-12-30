@@ -1144,4 +1144,112 @@ describe("Cross-tab handoffs, AKF alignment, and admin gating", () => {
       requireEl<HTMLButtonElement>(fgRoot, 'button[data-calc="vpd"]').getAttribute("aria-pressed"),
     ).toBe("true");
   });
+
+  it("routes prepare_heat_wave action hint to Settings Hub light_photoperiod/lights_on_time for admins only on Status and Overview cards", async () => {
+    const heatHint = {
+      code: "prepare_heat_wave",
+      severity: "warning" as const,
+      title: "Heat wave forecast (35 °C)",
+      detail: "Peak 35 °C expected.\nShift lights-on to cooler night hours.",
+    };
+    // Status card (admin): clickable hint navigates + queues Settings handoff
+    const statusTel = makeStatusTelemetryPayload({
+      entry_id: "tent_heat",
+      settings_path: "/kraut-control/settings",
+    });
+    const statusCard = await mountCard(KrautControlStatusCard, {
+      config: {
+        entity: "sensor.tent_heat_status",
+        growbox: "Tent Heat",
+        show_telemetry: true,
+        language: "en",
+      },
+      hass: createMockHass({
+        user: { is_admin: true },
+        payload: statusTel,
+        states: {
+          "sensor.tent_heat_status": {
+            state: "optimal",
+            attributes: {
+              active_priority: "P3",
+              status_reason: "Optimal",
+              action_hints: [heatHint],
+            },
+          },
+        },
+      }).hass,
+    });
+    const statusRoot = requireShadowRoot(statusCard);
+    const hintBtn = requireEl<HTMLButtonElement>(
+      statusRoot,
+      '[data-action-hint="prepare_heat_wave"] [data-action="navigate-hint"]',
+    );
+    hintBtn.click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
+    expect(consumeSettingsHandoff()).toEqual({
+      scopeId: "tent_heat",
+      groupKey: "light_photoperiod",
+      rowKey: "lights_on_time",
+    });
+
+    // Status card (non-admin): hint is NOT a navigation button
+    const nonAdminStatus = await mountCard(KrautControlStatusCard, {
+      config: {
+        entity: "sensor.tent_heat_status",
+        growbox: "Tent Heat",
+        show_telemetry: true,
+        language: "en",
+      },
+      hass: createMockHass({
+        user: { is_admin: false },
+        payload: statusTel,
+        states: {
+          "sensor.tent_heat_status": {
+            state: "optimal",
+            attributes: {
+              active_priority: "P3",
+              status_reason: "Optimal",
+              action_hints: [heatHint],
+            },
+          },
+        },
+      }).hass,
+    });
+    expect(
+      requireShadowRoot(nonAdminStatus).querySelector(
+        '[data-action-hint="prepare_heat_wave"] [data-action="navigate-hint"]',
+      ),
+    ).toBeNull();
+
+    // Overview card (admin): clickable prepare_heat_wave hint navigates + queues Settings handoff
+    const ovPayload = makeOverviewPayload({
+      entry_id: "tent_ov_heat",
+      settings_path: "/kraut-control/settings",
+      status: {
+        state: "optimal",
+        label: "Optimal",
+        reason: "Optimal",
+        priority: "P3",
+        advisor_recommendation: null,
+        excluded_actuators_count: 0,
+        excluded_actuator_names: [],
+        timers: [],
+        action_hints: [heatHint],
+      },
+    });
+    const ovCard = await mountCard(KrautControlOverviewCard, {
+      config: { growbox: "Tent Heat", language: "en" },
+      hass: createMockHass({ user: { is_admin: true }, payload: ovPayload }).hass,
+    });
+    requireEl<HTMLButtonElement>(
+      requireShadowRoot(ovCard),
+      '[data-action-hint="prepare_heat_wave"] [data-action="navigate-hint"]',
+    ).click();
+    expect(pushedPaths.at(-1)).toBe("/kraut-control/settings");
+    expect(consumeSettingsHandoff()).toEqual({
+      scopeId: "tent_ov_heat",
+      groupKey: "light_photoperiod",
+      rowKey: "lights_on_time",
+    });
+  });
 });

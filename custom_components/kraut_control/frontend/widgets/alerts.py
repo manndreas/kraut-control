@@ -48,6 +48,21 @@ _UNKNOWN_SEVERITY_RANK: Final = 99
 _SEVERITY_ORDER: Final[Mapping[OverviewAlertSeverity, int]] = MappingProxyType(
     {"error": 0, "warning": 1, "info": 2}
 )
+_SENSOR_DEGRADED_FAULT_REASONS: Final[frozenset[str]] = frozenset(
+    {
+        "sensor_degraded",
+        "sensor_stale",
+        "sensor_unavailable",
+        "sensor_probe_spread",
+        "sensor_implausible",
+        "sensor_saturated_rh",
+        "sensor_flatline",
+        "sensor_implausible_jump",
+        "lung_room_sensor_unavailable",
+        "lung_room_sensor_stale",
+        "lung_room_sensor_implausible",
+    }
+)
 
 
 def _non_negative_finite(value: object) -> float | None:
@@ -467,22 +482,89 @@ def _build_grouped_zone_alert(
     )
 
 
+def _format_sensor_degraded_detail(
+    ctx: WidgetContext,
+    *,
+    data: GrowboxCoordinatorData | None,
+    lang: str,
+    overview_labels: Mapping[str, str],
+    snapshot: GrowboxAlertSnapshot,
+) -> str:
+    """Format affected sensor names and localized degraded/plausibility reasons."""
+    item_tpl = _label(
+        overview_labels,
+        "alert_detail_device_fault_item",
+        lang=lang,
+        section="backend_widgets.overview",
+    )
+    parts: list[str] = []
+    covered_entities: set[str] = set()
+
+    plaus_faults = getattr(data, "sensor_plausibility_faults", ()) if data is not None else ()
+    if plaus_faults:
+        act_labels = t_section(lang, "backend_widgets.actuators")
+        reasons_by_sid: dict[str, tuple[str, list[str]]] = {}
+        for fault in plaus_faults:
+            if (clean_sid := opt_str(getattr(fault, "sensor_id", None))) is None:
+                continue
+            key = clean_sid.lower()
+            covered_entities.add(key)
+            reason_label = act_labels.get(
+                f"plausibility_{fault.kind}",
+                act_labels.get("state_implausible", str(fault.kind)),
+            ).strip()
+            name = friendly_entity_name(ctx.hass, clean_sid)
+            _, bucket = reasons_by_sid.setdefault(key, (name, []))
+            if reason_label not in bucket:
+                bucket.append(reason_label)
+        for name, reason_labels in reasons_by_sid.values():
+            reasons_str = ", ".join(reason_labels)
+            parts.append(
+                _format_label(item_tpl, name=name, reasons=reasons_str) or f"{name}: {reasons_str}"
+            )
+
+    for item in snapshot.device_fault_items:
+        norm_eid = opt_str(item.entity_id)
+        if norm_eid is None or norm_eid.lower() in covered_entities:
+            continue
+        sensor_reasons = [r for r in item.reasons if r in _SENSOR_DEGRADED_FAULT_REASONS]
+        if not sensor_reasons:
+            continue
+        covered_entities.add(norm_eid.lower())
+        reasons_str = ", ".join(_localize_fault_reasons(sensor_reasons, lang=lang))
+        parts.append(
+            _format_label(item_tpl, name=item.name, reasons=reasons_str)
+            or f"{item.name}: {reasons_str}"
+        )
+
+    return _join_parts(parts)
+
+
 def _build_sensor_degraded_alert(
     ctx: WidgetContext,
     *,
+    data: GrowboxCoordinatorData | None,
     lang: str,
     status_labels: Mapping[str, str],
+    overview_labels: Mapping[str, str],
     snapshot: GrowboxAlertSnapshot,
     devices_path: str | None,
 ) -> OverviewAlertItem | None:
     """Format the sensor-fusion degraded warning alert."""
     if not snapshot.sensor_degraded:
         return None
+    detail = _format_sensor_degraded_detail(
+        ctx,
+        data=data,
+        lang=lang,
+        overview_labels=overview_labels,
+        snapshot=snapshot,
+    )
     return _make_alert(
         kind="sensor_degraded",
         severity="warning",
         title=_label(status_labels, "alert_sensor_degraded", lang=lang, section="status_card"),
-        detail="",
+        detail=detail,
         entity_id=ctx.entity_id("sensor_degraded"),
         navigation_path=devices_path,
     )
@@ -712,8 +794,10 @@ def build_active_growbox_alerts(
         ),
         _build_sensor_degraded_alert(
             ctx,
+            data=data,
             lang=resolved_lang,
             status_labels=resolved_status,
+            overview_labels=resolved_overview,
             snapshot=snapshot,
             devices_path=devices_path,
         ),

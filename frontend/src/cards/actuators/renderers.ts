@@ -363,7 +363,6 @@ function _renderBundledAuxChips(
   if (!modeSelectId && !powerSwitchId) {
     return nothing;
   }
-  const powerSensorId = _trimOrEmpty(dev.power_sensor_entity_id);
   const openDetailsLabel = ctx.lbl("open_details");
   const isModeConflict = dev.control_state === "mode_conflict";
   const modeLabel = ctx.lbl("aux_mode_label");
@@ -382,7 +381,6 @@ function _renderBundledAuxChips(
         : "mdi:alert-outline";
   const plugTone = plugIsOn === true ? "is-ok" : plugIsOn === false ? "is-muted" : "is-warn";
   const plugState = plugIsOn === true ? "on" : plugIsOn === false ? "off" : "unavailable";
-  const powerLabel = ctx.lbl("aux_power_label");
 
   return html`
     <div
@@ -429,28 +427,6 @@ function _renderBundledAuxChips(
               >
                 <ha-icon icon=${plugIcon} aria-hidden="true"></ha-icon>
                 <span>${plugLabel}</span>
-                <ha-icon
-                  class="kc-drill-icon ac-aux-drill"
-                  icon="mdi:open-in-new"
-                  aria-hidden="true"
-                ></ha-icon>
-              </button>
-            `
-          : nothing
-      }
-      ${
-        powerSensorId
-          ? html`
-              <button
-                type="button"
-                class="kc-chip is-compact is-muted ac-aux-chip"
-                data-aux-kind="power_sensor"
-                aria-label=${_disambiguatedButtonLabel(powerLabel, deviceName)}
-                title=${_formatEntityTitle(openDetailsLabel, powerSensorId)}
-                @click=${() => ctx.onOpenMoreInfo(powerSensorId)}
-              >
-                <ha-icon icon="mdi:flash-outline" aria-hidden="true"></ha-icon>
-                <span>${powerLabel}</span>
                 <ha-icon
                   class="kc-drill-icon ac-aux-drill"
                   icon="mdi:open-in-new"
@@ -717,6 +693,8 @@ export function renderActuatorDeviceRow(
       : "";
   const powerW =
     typeof dev.power_w === "number" && Number.isFinite(dev.power_w) ? dev.power_w : null;
+  const powerSensorId = _trimOrEmpty(dev.power_sensor_entity_id);
+  const powerText = powerW !== null ? `${formatCompactDecimal(powerW, 1, ctx.lang)} W` : "—";
   const reasonLabel = _trimOrEmpty(dev.reason_label);
   // Group headers hoist shared reason/priority, but paused/faulted subrows still show theirs.
   const showReason = Boolean(reasonLabel) && (!opts?.hideSharedReason || isPausedOrHold || isFault);
@@ -804,9 +782,26 @@ export function renderActuatorDeviceRow(
           </div>
 
           <div class="ac-telemetry-right">
-            <div class="ac-power-cell ${powerW !== null ? "" : "is-empty"}">
-              ${powerW !== null ? `${formatCompactDecimal(powerW, 1, ctx.lang)} W` : "—"}
-            </div>
+            ${
+              powerW !== null && powerSensorId
+                ? html`
+                    <button
+                      type="button"
+                      class="ac-power-cell is-clickable"
+                      data-power-sensor=${powerSensorId}
+                      aria-label=${_scopedControlLabel(`${powerText} (${ctx.lbl("aux_power_label")})`, deviceName)}
+                      title=${_formatEntityTitle(openDetailsLabel, powerSensorId)}
+                      @click=${() => ctx.onOpenMoreInfo(powerSensorId)}
+                    >
+                      ${powerText}
+                    </button>
+                  `
+                : html`
+                    <div class="ac-power-cell ${powerW !== null ? "" : "is-empty"}">
+                      ${powerText}
+                    </div>
+                  `
+            }
 
             <div class="ac-prio-cell ${showPrio ? "" : "is-empty"}">
               ${
@@ -918,6 +913,7 @@ export function renderActuatorSensorsSection(
   sensorsOnly: boolean,
   lbl: ActuatorsLabelFn,
   onOpenMoreInfo: (entityId: string) => void,
+  onOpenCalibrationSettings?: () => void,
 ): TemplateResult {
   const openDetailsLabel = lbl("open_details");
   return html`
@@ -1040,10 +1036,33 @@ export function renderActuatorSensorsSection(
                     calDue
                       ? html`
                           <span class="ac-cal-wrap" data-sensor-cal-due=${sensorEid || nothing}>
-                            <span class="kc-chip is-compact is-warn ac-cal-due-chip">
-                              <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
-                              <span>${calDueText}</span>
-                            </span>
+                            ${
+                              onOpenCalibrationSettings
+                                ? html`
+                                    <button
+                                      type="button"
+                                      class="kc-chip is-compact is-warn ac-cal-due-chip is-interactive"
+                                      data-action="open-calibration-settings"
+                                      aria-label=${_disambiguatedButtonLabel(calDueText, sensorName)}
+                                      title=${calDueTooltip || nothing}
+                                      @click=${onOpenCalibrationSettings}
+                                    >
+                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                      <span>${calDueText}</span>
+                                      <ha-icon
+                                        class="kc-drill-icon ac-limit-drill"
+                                        icon="mdi:chevron-right"
+                                        aria-hidden="true"
+                                      ></ha-icon>
+                                    </button>
+                                  `
+                                : html`
+                                    <span class="kc-chip is-compact is-warn ac-cal-due-chip">
+                                      <ha-icon icon="mdi:calendar-alert" aria-hidden="true"></ha-icon>
+                                      <span>${calDueText}</span>
+                                    </span>
+                                  `
+                            }
                             <kc-tooltip
                               class="ac-val-tip"
                               .text=${calDueTooltip}
@@ -1070,6 +1089,11 @@ export function renderActuatorSensorsSection(
                               .label=${_scopedControlLabel(implausibleBadgeText, sensorName)}
                             ></kc-tooltip>
                           </span>
+                          ${
+                            implausibleReason
+                              ? html`<span class="ac-sensor-ui-note" data-sensor-implausible-reason>${implausibleReason}</span>`
+                              : nothing
+                          }
                         `
                       : nothing
                   }

@@ -470,6 +470,8 @@ export class KrautSaltTestAssistant extends LitElement {
 
   private readonly _uid: string;
   private _tempTouched = false;
+  private _sensorUserChanged = false;
+  private _lastAutoFilledMeasured: string | null = null;
   private _applySeq = 0;
 
   constructor() {
@@ -507,10 +509,17 @@ export class KrautSaltTestAssistant extends LitElement {
         this._tempInput = String(Math.round(this.ambientTempC * 10) / 10);
       }
     }
-    if (changed.has("sensors") && this._selectedEntityId) {
+    if (changed.has("sensors")) {
       const rhSensors = this._rhSensors();
-      if (!rhSensors.some((s) => s.entity_id === this._selectedEntityId)) {
+      if (
+        this._selectedEntityId &&
+        !rhSensors.some((s) => s.entity_id === this._selectedEntityId)
+      ) {
         this._selectedEntityId = "";
+      }
+      if (!this._sensorUserChanged && !this._selectedEntityId && rhSensors.length === 1) {
+        this._selectedEntityId = rhSensors[0].entity_id;
+        this._populateFromRaw(rhSensors[0], false);
       }
     }
   }
@@ -531,7 +540,7 @@ export class KrautSaltTestAssistant extends LitElement {
     return this._rhSensors().find((s) => s.entity_id === this._selectedEntityId) ?? null;
   }
 
-  private _populateFromRaw(sensor: CalibrationSensorInfo | null): void {
+  private _populateFromRaw(sensor: CalibrationSensorInfo | null, force = true): void {
     if (
       !sensor ||
       sensor.is_unavailable ||
@@ -540,16 +549,25 @@ export class KrautSaltTestAssistant extends LitElement {
     ) {
       return;
     }
-    this._measuredInput = String(Math.round(sensor.raw_value * 10) / 10);
+    if (!force) {
+      const cur = this._measuredInput.trim();
+      if (cur !== "" && cur !== this._lastAutoFilledMeasured) {
+        return;
+      }
+    }
+    const nextVal = String(Math.round(sensor.raw_value * 10) / 10);
+    this._measuredInput = nextVal;
+    this._lastAutoFilledMeasured = nextVal;
   }
 
   private _onSensorChange = (ev: Event): void => {
     const val = (ev.currentTarget as HTMLSelectElement).value;
+    this._sensorUserChanged = true;
     this._selectedEntityId = val;
     this._applyError = null;
     const sensor = this._rhSensors().find((s) => s.entity_id === val) ?? null;
     if (sensor) {
-      this._populateFromRaw(sensor);
+      this._populateFromRaw(sensor, false);
     }
   };
 

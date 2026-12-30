@@ -127,7 +127,10 @@ _VALID_IOT_CLASSES: Final[frozenset[str]] = frozenset(
         "local_push",
     }
 )
-_HA_HOOK_COMPONENTS: Final[frozenset[str]] = frozenset({"diagnostics", "repairs", "system_health"})
+# Always-loaded core/hook components that Hassfest does not expect in manifest dependencies.
+_HA_HOOK_COMPONENTS: Final[frozenset[str]] = frozenset(
+    {"diagnostics", "homeassistant", "repairs", "system_health"}
+)
 # Service-only / selector-only integrations (plus entity platforms invoked via services)
 # declared in after_dependencies for startup ordering rather than non-platform Python imports.
 _RUNTIME_ONLY_AFTER_DEPENDENCIES: Final[frozenset[str]] = frozenset({"ai_task", "weather"})

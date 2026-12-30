@@ -467,7 +467,8 @@ describe("JournalLightboxController opening, validation, and snapshot-list isola
       });
       expect(ctrl.activeSnapshots).toEqual([snap]);
       expect(ctrl.media?.path).toBe("/api/persisted.gif");
-      expect(ctrl.media?.subtitle).toBe("5");
+      expect(ctrl.media?.isTimelapse).toBe(true);
+      expect(ctrl.media?.subtitle).toBe("5 photos · paced by grow day");
       expect(fetched.at(-1)).toEqual({
         path: "/api/persisted.gif",
         opts: { priority: true, forceRefresh: true },
@@ -498,7 +499,7 @@ describe("JournalLightboxController opening, validation, and snapshot-list isola
         timelapse_generate_url: null,
       });
       expect(ctrlEn.media?.path).toBe("/api/cam_persisted.gif");
-      expect(ctrlEn.media?.subtitle).toBe("Kraut Run · 3 photos");
+      expect(ctrlEn.media?.subtitle).toBe("Kraut Run · 3 photos · paced by grow day");
 
       ctrl.close(false);
       ctrlEn.close(false);

@@ -1259,6 +1259,22 @@ async def _validate_secondary_state_ws_contracts(
             coverage=coverage,
             forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
         )
+        plaus_settings_payload = await _call_ws_command(
+            hass,
+            {
+                "id": 240,
+                "type": WS_TYPE_SETTINGS_CATALOG,
+                "growbox": name,
+                "language": "en",
+            },
+        )
+        assert_matches_typeddict(
+            plaus_settings_payload,
+            SettingsCatalogPayload,
+            label="settings_catalog.implausible_sensor",
+            coverage=coverage,
+            forbid_secrets=_CONTRACT_FORBIDDEN_SECRETS,
+        )
     coord.data = orig_data
 
 

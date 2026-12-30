@@ -24,6 +24,7 @@ import type { JournalComposerController } from "./composer_controller.ts";
 import {
   type EntryEditDraft,
   entryDraftHasContent,
+  extractPlainMarkdownSummary,
   formatClimateContext,
   formatJournalTimestamp,
   isLongJournalContent,
@@ -906,7 +907,8 @@ export function renderPhaseGroupHeader(
     const title = phaseLabel || headerTags[0]?.label || L.tab_timeline;
     const dayLabel = _formatRunDay(headerEntry.run_day, L.day_prefix);
     const entryContext = [title, dayLabel].filter(Boolean).join(", ");
-    const headerNote = _trimStr(headerEntry.title) || _trimStr(headerEntry.content);
+    const headerNote =
+      _trimStr(headerEntry.title) || extractPlainMarkdownSummary(headerEntry.content);
     const headerMediaCount = Array.isArray(headerEntry.media) ? headerEntry.media.length : 0;
     const confirmDelText =
       headerMediaCount > 0 ? L.confirm_delete_entry_with_photos : L.confirm_delete_entry;

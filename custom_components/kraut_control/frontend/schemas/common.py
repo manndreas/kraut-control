@@ -59,6 +59,8 @@ class CalibrationSensorInfo(TypedDict):
     age_days: int | None
     is_unavailable: bool
     is_stale: bool
+    is_implausible: NotRequired[bool]
+    plausibility_reason_label: NotRequired[str]
     unit: str
     min_offset: float
     max_offset: float

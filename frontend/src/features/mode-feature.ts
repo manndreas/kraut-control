@@ -42,8 +42,10 @@ interface _ModeLabels {
   readonly lightLabel: string;
   readonly lightAriaLabel: string;
   readonly blockedFireTitle: string;
+  readonly blockedEmergencyTitle: string;
   readonly blockedDarkTitle: string;
   readonly blockedAdvisorTitle: string;
+  readonly blockedStandbyTitle: string;
   readonly modeNames: Readonly<Record<OperatingMode, string>>;
   readonly modeSetAnnouncement: (modeLabel: string) => string;
   readonly pauseAnnouncement: string;
@@ -64,8 +66,10 @@ const _EN_LABELS: _ModeLabels = Object.freeze({
   lightLabel: "Light",
   lightAriaLabel: "Inspection light",
   blockedFireTitle: "Blocked during P0 emergency fire shutdown",
+  blockedEmergencyTitle: "Blocked during P0 emergency lockout",
   blockedDarkTitle: "Blocked during flowering dark period",
   blockedAdvisorTitle: "Unavailable in read-only Advisor mode",
+  blockedStandbyTitle: "Unavailable in Standby mode",
   modeNames: Object.freeze({
     autopilot: "Autopilot",
     manual: "Manual",
@@ -91,8 +95,10 @@ const _DE_LABELS: _ModeLabels = Object.freeze({
   lightLabel: "Licht",
   lightAriaLabel: "Inspektionslicht",
   blockedFireTitle: "Gesperrt während P0 Brand-Notabschaltung",
+  blockedEmergencyTitle: "Gesperrt während P0 Notfall-Sperre",
   blockedDarkTitle: "Gesperrt während Blüte-Dunkelphase",
   blockedAdvisorTitle: "Nicht verfügbar im reinen Berater-Modus",
+  blockedStandbyTitle: "Im Standby-Modus nicht verfügbar",
   modeNames: Object.freeze({
     autopilot: "Autopilot",
     manual: "Manuell",
@@ -178,17 +184,36 @@ export class KrautControlModeFeature extends LitElement {
     return isGermanLang(lang) ? _DE_LABELS : _EN_LABELS;
   }
 
+  private _notifyFeedback(message: string): void {
+    const clean = message.trim();
+    if (!clean) return;
+    this._statusAnnouncement = clean;
+    this.dispatchEvent(
+      new CustomEvent("hass-notification", {
+        bubbles: true,
+        composed: true,
+        detail: { message: clean },
+      }),
+    );
+  }
+
   private async _runAction(
-    blocked: boolean,
+    blockedReason: string | null,
+    missingEntity: boolean,
     call: (callService: NonNullable<HomeAssistant["callService"]>) => Promise<unknown>,
     successAnnouncement: string,
   ): Promise<void> {
-    if (blocked || this._busy) return;
+    if (this._busy) return;
+    if (blockedReason !== null) {
+      this._notifyFeedback(blockedReason);
+      return;
+    }
+    if (missingEntity) return;
     const lang = this._resolvedLang();
     const labels = this._labels(lang);
     const callService = this.hass?.callService;
     if (typeof callService !== "function") {
-      this._statusAnnouncement = labels.serviceUnavailableError;
+      this._notifyFeedback(labels.serviceUnavailableError);
       return;
     }
     this._busy = true;
@@ -196,10 +221,38 @@ export class KrautControlModeFeature extends LitElement {
       await call(callService);
       this._statusAnnouncement = successAnnouncement;
     } catch (err) {
-      this._statusAnnouncement = extractHaErrorMessage(err, undefined, lang);
+      this._notifyFeedback(extractHaErrorMessage(err, undefined, lang));
     } finally {
       this._busy = false;
     }
+  }
+
+  private _modeBlockedReason(snapshot: GrowboxTileSnapshot, labels: _ModeLabels): string | null {
+    if (snapshot.isFireShutdown) return labels.blockedFireTitle;
+    return null;
+  }
+
+  private _pauseOrResumeBlockedReason(
+    snapshot: GrowboxTileSnapshot,
+    isResume: boolean,
+    labels: _ModeLabels,
+  ): string | null {
+    if (snapshot.isFireShutdown) return labels.blockedFireTitle;
+    if (snapshot.isEmergencyLockout) return labels.blockedEmergencyTitle;
+    if (!isResume && snapshot.isStandbyMode) return labels.blockedStandbyTitle;
+    if (snapshot.isAdvisorMode) return labels.blockedAdvisorTitle;
+    return null;
+  }
+
+  private _inspectionBlockedReason(
+    snapshot: GrowboxTileSnapshot,
+    labels: _ModeLabels,
+  ): string | null {
+    if (snapshot.isFireShutdown) return labels.blockedFireTitle;
+    if (snapshot.isEmergencyLockout) return labels.blockedEmergencyTitle;
+    if (snapshot.isAdvisorMode) return labels.blockedAdvisorTitle;
+    if (snapshot.isFloweringDarkGuard) return labels.blockedDarkTitle;
+    return null;
   }
 
   private _handleModeClick(
@@ -208,9 +261,10 @@ export class KrautControlModeFeature extends LitElement {
     labels: _ModeLabels,
   ): void {
     const entityId = snapshot.operatingModeEntityId;
-    const blocked = snapshot.isFireShutdown || !entityId;
+    const blockedReason = this._modeBlockedReason(snapshot, labels);
     void this._runAction(
-      blocked,
+      blockedReason,
+      !entityId,
       (callService) =>
         callService("select", "select_option", {
           entity_id: entityId,
@@ -221,13 +275,14 @@ export class KrautControlModeFeature extends LitElement {
   }
 
   private _handlePauseOrResumeClick(snapshot: GrowboxTileSnapshot, labels: _ModeLabels): void {
-    const isResume = snapshot.isPausedMaintenance && snapshot.resumeAutopilotEntityId !== null;
+    const isResume = snapshot.hasResumableState && snapshot.resumeAutopilotEntityId !== null;
     const entityId = isResume
       ? snapshot.resumeAutopilotEntityId
       : snapshot.maintenancePauseEntityId;
-    const blocked = snapshot.isFireShutdown || !entityId;
+    const blockedReason = this._pauseOrResumeBlockedReason(snapshot, isResume, labels);
     void this._runAction(
-      blocked,
+      blockedReason,
+      !entityId,
       (callService) =>
         callService("button", "press", {
           entity_id: entityId,
@@ -238,29 +293,16 @@ export class KrautControlModeFeature extends LitElement {
 
   private _handleInspectionLightClick(snapshot: GrowboxTileSnapshot, labels: _ModeLabels): void {
     const entityId = snapshot.inspectionLightEntityId;
-    const blocked =
-      snapshot.isFireShutdown ||
-      snapshot.isAdvisorMode ||
-      snapshot.isFloweringDarkGuard ||
-      !entityId;
+    const blockedReason = this._inspectionBlockedReason(snapshot, labels);
     void this._runAction(
-      blocked,
+      blockedReason,
+      !entityId,
       (callService) =>
         callService("button", "press", {
           entity_id: entityId,
         }),
       labels.lightAnnouncement,
     );
-  }
-
-  private _inspectionBlockedReason(
-    snapshot: GrowboxTileSnapshot,
-    labels: _ModeLabels,
-  ): string | null {
-    if (snapshot.isFireShutdown) return labels.blockedFireTitle;
-    if (snapshot.isAdvisorMode) return labels.blockedAdvisorTitle;
-    if (snapshot.isFloweringDarkGuard) return labels.blockedDarkTitle;
-    return null;
   }
 
   protected override render(): TemplateResult {
@@ -270,17 +312,17 @@ export class KrautControlModeFeature extends LitElement {
     const snapshot = resolveGrowboxTileSnapshot(this.hass, targetEntityId);
 
     const showModes = this._config.show_modes && snapshot.operatingModeEntityId !== null;
-    const hasPauseOrResume = snapshot.isPausedMaintenance
-      ? snapshot.resumeAutopilotEntityId !== null || snapshot.maintenancePauseEntityId !== null
-      : snapshot.maintenancePauseEntityId !== null;
+    const isResume = snapshot.hasResumableState && snapshot.resumeAutopilotEntityId !== null;
+    const hasPauseOrResume = isResume || snapshot.maintenancePauseEntityId !== null;
     const hasInspection = snapshot.hasInspectionLight && snapshot.inspectionLightEntityId !== null;
     const showActions = this._config.show_actions && (hasPauseOrResume || hasInspection);
 
-    const modesDisabled = snapshot.isFireShutdown || this._busy;
-    const pauseDisabled = snapshot.isFireShutdown || this._busy;
+    const modeBlockedReason = this._modeBlockedReason(snapshot, labels);
+    const modesDisabled = modeBlockedReason !== null || this._busy;
+    const pauseOrResumeBlockedReason = this._pauseOrResumeBlockedReason(snapshot, isResume, labels);
+    const pauseDisabled = pauseOrResumeBlockedReason !== null || this._busy;
     const lightBlockedReason = this._inspectionBlockedReason(snapshot, labels);
     const lightDisabled = lightBlockedReason !== null || this._busy;
-    const isResume = snapshot.isPausedMaintenance && snapshot.resumeAutopilotEntityId !== null;
 
     return html`
       <div class="kcf-stack">
@@ -306,7 +348,11 @@ export class KrautControlModeFeature extends LitElement {
                   ${
                     showModes
                       ? html`
-                          <div class="kcf-group" role="group" aria-label=${labels.modesGroupLabel}>
+                          <div
+                            class="kcf-group kcf-group--modes"
+                            role="group"
+                            aria-label=${labels.modesGroupLabel}
+                          >
                             ${OPERATING_MODES.map((mode) => {
                               const pressed = snapshot.operatingMode === mode;
                               return html`
@@ -316,7 +362,7 @@ export class KrautControlModeFeature extends LitElement {
                                   data-mode=${mode}
                                   aria-pressed=${pressed ? "true" : "false"}
                                   aria-disabled=${modesDisabled ? "true" : nothing}
-                                  title=${snapshot.isFireShutdown ? labels.blockedFireTitle : nothing}
+                                  title=${modeBlockedReason ?? nothing}
                                   @click=${() => this._handleModeClick(mode, snapshot, labels)}
                                 >
                                   ${labels.modeNames[mode]}
@@ -335,7 +381,11 @@ export class KrautControlModeFeature extends LitElement {
                   ${
                     showActions
                       ? html`
-                          <div class="kcf-group" role="group" aria-label=${labels.actionsGroupLabel}>
+                          <div
+                            class="kcf-group kcf-group--actions"
+                            role="group"
+                            aria-label=${labels.actionsGroupLabel}
+                          >
                             ${
                               hasPauseOrResume
                                 ? html`
@@ -347,9 +397,7 @@ export class KrautControlModeFeature extends LitElement {
                                         isResume ? labels.resumeAriaLabel : labels.pauseAriaLabel
                                       }
                                       aria-disabled=${pauseDisabled ? "true" : nothing}
-                                      title=${
-                                        snapshot.isFireShutdown ? labels.blockedFireTitle : nothing
-                                      }
+                                      title=${pauseOrResumeBlockedReason ?? nothing}
                                       @click=${() => this._handlePauseOrResumeClick(snapshot, labels)}
                                     >
                                       ${isResume ? labels.resumeLabel : labels.pauseLabel}
@@ -365,6 +413,9 @@ export class KrautControlModeFeature extends LitElement {
                                       class="kcf-btn"
                                       data-action="inspection-light"
                                       aria-label=${labels.lightAriaLabel}
+                                      aria-pressed=${
+                                        snapshot.isInspectionLightActive ? "true" : nothing
+                                      }
                                       aria-disabled=${lightDisabled ? "true" : nothing}
                                       title=${lightBlockedReason ?? nothing}
                                       @click=${() => this._handleInspectionLightClick(snapshot, labels)}

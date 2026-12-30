@@ -865,10 +865,30 @@ export const CURING_CARD_STYLES = css`
     min-width: 0;
   }
 
+  .cur-cal-due-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
   .cur-cal-chip,
   .cur-cal-due-chip {
     font-variant-numeric: tabular-nums;
     --mdc-icon-size: 13px;
+  }
+
+  button.cur-cal-due-chip.is-interactive {
+    min-height: 24px;
+    cursor: pointer;
+  }
+
+  button.cur-cal-due-chip.is-interactive:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, var(--kc-surface-card, #fff));
+  }
+
+  button.cur-cal-due-chip.is-interactive:hover:not(:disabled) .kc-drill-icon {
+    color: var(--kc-primary-accent);
   }
 
   .cur-cal-chip > span,

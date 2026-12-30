@@ -13,6 +13,7 @@ import type {
   HomeAssistant,
 } from "../types.ts";
 import { formatDateTime } from "./format.ts";
+import { dispatchMoreInfo } from "./runtime.ts";
 import type { StatusLocaleStrings } from "./status.ts";
 
 export interface FireShutdownAckParams {
@@ -34,6 +35,7 @@ export interface FireShutdownBannerRenderOptions {
   readonly onOpenConfirm: () => void;
   readonly onCancelConfirm: () => void;
   readonly onConfirmAck: () => void;
+  readonly onOpenEntity?: (entityId: string) => void;
 }
 
 function _cleanNames(raw: readonly string[] | null | undefined): string[] {
@@ -144,6 +146,18 @@ export function renderFireShutdownBanner(
         unavailWarnNames.join(", "),
       )
     : "";
+  const fireEntityId = typeof fire.entity_id === "string" ? fire.entity_id.trim() : "";
+  const handleOpenEntity = (ev: Event): void => {
+    if (!fireEntityId) return;
+    if (opts.onOpenEntity) {
+      opts.onOpenEntity(fireEntityId);
+      return;
+    }
+    const target = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null;
+    if (target) {
+      dispatchMoreInfo(target, fireEntityId);
+    }
+  };
 
   return html`
     <div
@@ -169,13 +183,36 @@ export function renderFireShutdownBanner(
       </div>
 
       <div class="kc-fire-state-row">
-        <span
-          class="kc-chip is-compact kc-fire-state ${stateToneCls}"
-          data-fire-detector-state=${detectorState}
-        >
-          <ha-icon icon=${stateIcon} aria-hidden="true"></ha-icon>
-          <span>${stateText}</span>
-        </span>
+        ${
+          fireEntityId
+            ? html`
+                <button
+                  type="button"
+                  class="kc-chip is-compact kc-fire-state ${stateToneCls} is-interactive"
+                  data-fire-detector-state=${detectorState}
+                  data-fire-entity-id=${fireEntityId}
+                  title=${labels.open_details}
+                  @click=${handleOpenEntity}
+                >
+                  <ha-icon icon=${stateIcon} aria-hidden="true"></ha-icon>
+                  <span>${stateText}</span>
+                  <ha-icon
+                    class="kc-drill-icon kc-fire-drill-icon"
+                    icon="mdi:open-in-new"
+                    aria-hidden="true"
+                  ></ha-icon>
+                </button>
+              `
+            : html`
+                <span
+                  class="kc-chip is-compact kc-fire-state ${stateToneCls}"
+                  data-fire-detector-state=${detectorState}
+                >
+                  <ha-icon icon=${stateIcon} aria-hidden="true"></ha-icon>
+                  <span>${stateText}</span>
+                </span>
+              `
+        }
       </div>
 
       <p class="kc-fire-disclaimer">${labels.fire_banner_disclaimer}</p>
@@ -376,6 +413,27 @@ export const KC_FIRE_BANNER_STYLES = css`
     font-weight: 600;
   }
 
+  button.kc-chip.kc-fire-state {
+    appearance: none;
+    min-height: 28px;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  button.kc-chip.kc-fire-state:hover {
+    background: var(--kc-surface-tonal-hover);
+  }
+
+  button.kc-chip.kc-fire-state .kc-fire-drill-icon {
+    --mdc-icon-size: 13px;
+    color: var(--kc-subtle-muted);
+    flex-shrink: 0;
+  }
+
+  button.kc-chip.kc-fire-state:hover .kc-fire-drill-icon {
+    color: var(--kc-primary-accent);
+  }
+
   .kc-chip.kc-fire-state.is-alarm {
     box-shadow: inset 0 0 0 1.5px var(--kc-error-accent);
   }
@@ -403,9 +461,21 @@ export const KC_FIRE_BANNER_STYLES = css`
   .kc-fire-disclaimer {
     margin: 0;
     font-size: var(--kc-font-xs);
-    line-height: var(--kc-lh-normal);
+    line-height: 1.35;
     color: var(--primary-text-color, #212121);
     overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 420px) {
+    .kc-fire-banner {
+      gap: 6px;
+      padding: 10px;
+    }
+
+    .kc-fire-disclaimer {
+      font-size: 11px;
+      line-height: 1.3;
+    }
   }
 
   .kc-fire-actions {

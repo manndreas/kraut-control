@@ -3266,3 +3266,83 @@ async def test_lung_room_filtering_disabled_status_and_common_helper_edges(
     assert "alerts" not in minimal_status[0]
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_lung_room_status_card_includes_fire_shutdown_alert_first(
+    hass: HomeAssistant,
+) -> None:
+    """Lung Room status card pins ``lung_room_fire_shutdown`` first and preserves zero-WS invariant."""
+    from custom_components.kraut_control.const import CONF_ROOM_FIRE_DETECTORS
+
+    hass.states.async_set("sensor.lrf_t", "24.0")
+    hass.states.async_set("sensor.lrf_h", "55.0")
+    hass.states.async_set("sensor.lrf_rt", "21.0")
+    hass.states.async_set("sensor.lrf_rh", "50.0")
+    hass.states.async_set("binary_sensor.lrf_smoke", "off")
+
+    entry = make_growbox_entry(
+        entry_id="01KRAUTLRFIREALERT000001",
+        unique_id="lr_fire_alert_tent",
+        name="LR Fire Tent",
+        temp_sensors=("sensor.lrf_t",),
+        humidity_sensors=("sensor.lrf_h",),
+        subentries_data=[
+            {
+                "subentry_id": "01KRAUTLRFIRESUB00000001",
+                "subentry_type": SUBENTRY_TYPE_LUNG_ROOM,
+                "title": "Basement Room",
+                "unique_id": "lr_fire_room",
+                "data": MappingProxyType(
+                    {
+                        CONF_ROOM_NAME: "Basement Room",
+                        CONF_ROOM_TEMP_SENSORS: ["sensor.lrf_rt"],
+                        CONF_ROOM_HUMIDITY_SENSORS: ["sensor.lrf_rh"],
+                        CONF_ROOM_FIRE_DETECTORS: ["binary_sensor.lrf_smoke"],
+                    }
+                ),
+            }
+        ],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    ent_reg = er.async_get(hass)
+    cfg = build_dashboard_config(hass, language="en")
+    lung_view = next(v for v in cfg["views"] if v["path"] == "lung-rooms")
+    room_status_card = next(
+        c
+        for sec in lung_view["sections"]
+        for c in sec["cards"]
+        if c.get("type") == "custom:kraut-control-status-card"
+    )
+    assert "show_telemetry" not in room_status_card
+    alerts = room_status_card.get("alerts", [])
+    assert len(alerts) == 2
+    fire_eid = ent_reg.async_get_entity_id(
+        "binary_sensor",
+        DOMAIN,
+        entity_unique_id(
+            entry.entry_id,
+            "lung_room_fire_shutdown",
+            subentry_id="01KRAUTLRFIRESUB00000001",
+        ),
+    )
+    mold_eid = ent_reg.async_get_entity_id(
+        "binary_sensor",
+        DOMAIN,
+        entity_unique_id(
+            entry.entry_id,
+            "lung_room_mold_risk",
+            subentry_id="01KRAUTLRFIRESUB00000001",
+        ),
+    )
+    assert alerts[0] == {
+        "entity": fire_eid,
+        "kind": "fire_shutdown",
+        "severity": "error",
+    }
+    assert alerts[1]["entity"] == mold_eid
+    assert alerts[1]["kind"] == "lung_room_mold_risk"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

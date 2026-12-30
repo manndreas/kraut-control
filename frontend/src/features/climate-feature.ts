@@ -126,7 +126,7 @@ export class KrautControlClimateFeature extends LitElement {
           <span class="kcf-pill-value">${tempText}</span>
         </span>
         <span class="kcf-pill" data-metric="rh">
-          <span class="kcf-pill-label">${de ? "RLF" : "RH"}</span>
+          <span class="kcf-pill-label">${de ? "rF" : "RH"}</span>
           <span class="kcf-pill-value">${rhText}</span>
         </span>
         ${

@@ -2385,6 +2385,11 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-cal-name-btn {
     appearance: none;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
     background: transparent;
     border: none;
     padding: 0;
@@ -2401,6 +2406,10 @@ export const SETTINGS_CARD_STYLES = css`
 
   .sh-cal-name-btn:hover {
     color: var(--kc-primary-ink);
+  }
+
+  .sh-cal-name-btn:hover .kc-drill-icon {
+    color: var(--kc-primary-accent);
   }
 
   .sh-cal-name {
@@ -2450,6 +2459,33 @@ export const SETTINGS_CARD_STYLES = css`
   .sh-cal-verified-chip,
   .sh-cal-fault-chip {
     --mdc-icon-size: 13px;
+  }
+
+  .sh-cal-implausible-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .sh-cal-tip {
+    --kc-tip-size: 16px;
+    --kc-tip-font-size: 10px;
+    --kc-tip-gap: 0px;
+  }
+
+  .sh-cal-implausible-note {
+    font-size: var(--kc-font-xs);
+    line-height: 1.35;
+    color: var(--kc-subtle-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .sh-cal-search-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
   }
 
   .sh-cal-shared-note {

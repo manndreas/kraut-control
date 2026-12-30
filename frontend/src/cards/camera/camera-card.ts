@@ -740,15 +740,17 @@ export class KrautControlCameraCard extends KrautWidgetCard<
     return [ts, climate].filter(Boolean).join(" · ");
   }
 
-  private _buildTimelapseMeta(
-    cam: CameraCardCameraItem,
-    maxSnapshots: number | undefined,
-  ): { title: string; subtitle: string; cameraLabel: string | null } {
+  private _buildTimelapseMeta(cam: CameraCardCameraItem): {
+    title: string;
+    subtitle: string;
+    cameraLabel: string | null;
+  } {
     const camLabel = _trimmedStr(cam.label);
-    const max = _normalizePositiveInt(maxSnapshots) ?? _DEFAULT_MAX_SNAPSHOTS;
     return {
       title: camLabel ? `${this._t("timelapse_title")} · ${camLabel}` : this._t("timelapse_title"),
-      subtitle: this._t("photo_count", { count: _normalizeNonNegInt(cam.snapshot_count), max }),
+      subtitle: this._t("timelapse_pacing_subtitle", {
+        count: _normalizeNonNegInt(cam.snapshot_count),
+      }),
       cameraLabel: camLabel || null,
     };
   }
@@ -770,7 +772,7 @@ export class KrautControlCameraCard extends KrautWidgetCard<
       this._lightbox.update({
         ...lb,
         path: url,
-        ...this._buildTimelapseMeta(cam, payload.max_snapshots_per_camera),
+        ...this._buildTimelapseMeta(cam),
       });
       if (url !== prevPath) {
         this._media.enqueue(url, { priority: true, forceRefresh: true });
@@ -1143,7 +1145,7 @@ export class KrautControlCameraCard extends KrautWidgetCard<
       path: url,
       entryId: null,
       filePath: null,
-      ...this._buildTimelapseMeta(cam, this._widget.data?.max_snapshots_per_camera),
+      ...this._buildTimelapseMeta(cam),
       snapshotIndex: null,
       starred: false,
       note: null,

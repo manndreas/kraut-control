@@ -470,8 +470,16 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     }
   }
 
+  private _needsFireTelemetry(): boolean {
+    return this._lookupStatusState()?.state === "emergency_fire_shutdown";
+  }
+
+  private _isTelemetryFeedEnabled(): boolean {
+    return this._config.show_telemetry === true || this._needsFireTelemetry();
+  }
+
   protected override _shouldFeedWidget(): boolean {
-    return this._config.show_telemetry === true;
+    return this._isTelemetryFeedEnabled();
   }
 
   override connectedCallback(): void {
@@ -539,7 +547,6 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   override setConfig(config: StatusCardConfig): void {
     const prev = this._config;
     const { config: next, contextLinks } = _normalizeStatusConfig(config);
-    const telemetryEnabled = next.show_telemetry === true;
     const targetChanged =
       (prev.growbox ?? "") !== (next.growbox ?? "") || (prev.entity ?? "") !== (next.entity ?? "");
     const langChanged = (prev.language ?? "") !== (next.language ?? "");
@@ -584,7 +591,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     }
     this._nowMs = Date.now();
     this._syncStateSignature();
-    if (!telemetryEnabled) {
+    const feedTelemetry = this._isTelemetryFeedEnabled();
+    if (!feedTelemetry) {
       this._restoreFocusAfterTelemetryRetry = false;
       this._telemetry.setHass(null);
       this._telemetry.resetForConfig(true, false, { resync: false });
@@ -619,8 +627,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       this._countdown.stop();
     }
     this._syncStateSignature();
-    if (this._config.show_telemetry === true) {
+    if (this._isTelemetryFeedEnabled()) {
       this._telemetry.setHass(this._hass);
+    } else {
+      this._telemetry.setHass(null);
     }
     if (!this._resolvedEntity && this._hass && !this._hydrating) {
       const attemptKey = `${this._config.growbox ?? ""}|${this._resolvedLang()}`;
@@ -747,7 +757,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       }
     }
     const fireBannerActive =
-      this._config.show_telemetry === true &&
+      this._isTelemetryFeedEnabled() &&
       this._telemetry.data?.found === true &&
       this._telemetry.data.fire_shutdown?.active === true;
     const contextLinksRow = this._contextLinksCache.length > 0 ? 1 : 0;
@@ -1021,6 +1031,9 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         this._hydrateRetryAfterMs = 0;
         this._notFound = false;
         this._syncStateSignature();
+        if (this._isTelemetryFeedEnabled() && this._hass) {
+          this._telemetry.setHass(this._hass);
+        }
       } else {
         this._notFound = true;
         this._hydrateRetryAfterMs = Date.now() + _HYDRATE_RETRY_COOLDOWN_MS;
@@ -1043,7 +1056,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   }
 
   private _resolvedEntryId(): string | undefined {
-    const tel = this._config.show_telemetry === true ? this._telemetry.data : null;
+    const tel = this._isTelemetryFeedEnabled() ? this._telemetry.data : null;
     const telEntryId = tel?.found ? _trimmedNonEmpty(tel.entry_id) : null;
     return telEntryId ?? this._hydratedEntryId ?? undefined;
   }
@@ -1913,7 +1926,12 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const hintTarget = view.actionHintChip
       ? resolveActionHintTarget(
           view.actionHintChip.code,
-          { journalPath, lungRoomPath, devicesPath },
+          {
+            journalPath,
+            lungRoomPath,
+            devicesPath,
+            settingsPath: isAdmin ? settingsPath : undefined,
+          },
           t,
         )
       : null;
@@ -1959,6 +1977,12 @@ export class KrautControlStatusCard extends KrautWidgetCard<
                       ...(entryId ? { entryId } : {}),
                       tab: "overview",
                       scrollTo: "akf",
+                    });
+                  } else if (hintTarget.kind === "lights_on_shift") {
+                    requestSettingsHandoff({
+                      ...(entryId ? { scopeId: entryId } : {}),
+                      groupKey: "light_photoperiod",
+                      rowKey: "lights_on_time",
                     });
                   }
                   navigateToLovelacePath(hintTarget.path);
@@ -2013,7 +2037,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   private async _executeFireAck(): Promise<void> {
     const hass = this._hass;
     const fire =
-      this._config.show_telemetry === true && this._telemetry.data?.found
+      this._isTelemetryFeedEnabled() && this._telemetry.data?.found
         ? this._telemetry.data.fire_shutdown
         : null;
     if (!hass || this._fireAckBusy || !fire?.active || !fire.can_acknowledge) return;
@@ -2070,7 +2094,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const contextLinks = this._contextLinksCache;
     const lang = this._resolvedLang();
     const fireBanner =
-      this._config.show_telemetry === true &&
+      this._isTelemetryFeedEnabled() &&
       this._telemetry.data?.found &&
       this._telemetry.data.fire_shutdown?.active === true
         ? this._telemetry.data.fire_shutdown
@@ -2097,6 +2121,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
                 onOpenConfirm: this._onOpenFireAckConfirm,
                 onCancelConfirm: this._onCancelFireAckConfirm,
                 onConfirmAck: this._onConfirmFireAck,
+                onOpenEntity: (eid) => this._openMoreInfo(eid),
               })
             : nothing
         }

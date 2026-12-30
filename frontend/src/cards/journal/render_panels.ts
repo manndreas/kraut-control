@@ -10,7 +10,8 @@ import { html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
 
 import { renderMediaLightbox } from "../../components/media_lightbox.ts";
-import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
+import { CAMERA_CARD_I18N } from "../../generated/i18n/camera_card.ts";
+import { JOURNAL_CARD_I18N, type JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import type {
   JournalPayload,
   JournalRunSummary,
@@ -23,6 +24,7 @@ import { type JournalExportController, normalizeExportZipUrl } from "./export_co
 import {
   classifyPhotoRemoval,
   entryDraftHasContent,
+  extractPlainMarkdownSummary,
   MAX_JOURNAL_SNAPSHOT_PATHS,
   PHOTO_PICKER_PAGE_SIZE,
   parseOptionalTrichomeDraft,
@@ -957,6 +959,9 @@ interface LightboxEditContext {
   readonly isStarred: boolean;
   readonly isCameraMedia: boolean;
   readonly isExcluded: boolean;
+  readonly titleText: string;
+  readonly savedNote: string;
+  readonly isRichOrMultiline: boolean;
   readonly noteDraft: string;
   readonly noteChanged: boolean;
   readonly removalMode: ReturnType<typeof classifyPhotoRemoval>;
@@ -1124,8 +1129,44 @@ function _renderLightboxCaptionBar(
   lightboxCtrl: JournalLightboxController,
   composerCtrl: JournalComposerController,
   L: JournalCardLabels,
+  onEditFullEntry: (entryId: string) => void,
 ): TemplateResult {
-  return html`
+  if (edit.isRichOrMultiline) {
+    const excerpt = extractPlainMarkdownSummary(edit.savedNote) || _trimStr(edit.savedNote);
+    return html`
+      <div
+        class="jr-lightbox-caption-bar is-readonly"
+        data-lightbox-caption-readonly="true"
+        aria-label=${L.entry_note_label}
+      >
+        <div class="jr-lb-caption-preview">
+          ${
+            edit.titleText
+              ? html`<span class="jr-lb-caption-title" data-lightbox-caption-title="true">${edit.titleText}</span>`
+              : nothing
+          }
+          ${
+            excerpt
+              ? html`<span class="jr-lb-caption-excerpt" data-lightbox-caption-excerpt="true">${excerpt}</span>`
+              : nothing
+          }
+        </div>
+        <button
+          type="button"
+          class="kc-btn-secondary"
+          data-lightbox-edit-caption="true"
+          ?disabled=${edit.busy}
+          @click=${() => onEditFullEntry(edit.entryId)}
+        >
+          <ha-icon icon="mdi:pencil-outline" aria-hidden="true"></ha-icon>
+          <span>${L.edit_full_entry}</span>
+        </button>
+      </div>
+    `;
+  }
+
+  const showTitleContext = Boolean(edit.titleText && !edit.savedNote.trim());
+  const formTpl = html`
     <form
       class="jr-lightbox-caption-bar"
       data-lightbox-caption-form="true"
@@ -1166,6 +1207,19 @@ function _renderLightboxCaptionBar(
       </button>
     </form>
   `;
+
+  if (!showTitleContext) {
+    return formTpl;
+  }
+
+  return html`
+    <div class="jr-lightbox-caption-wrap">
+      <div class="jr-lb-caption-title-ctx" data-lightbox-caption-title="true">
+        ${edit.titleText}
+      </div>
+      ${formTpl}
+    </div>
+  `;
 }
 
 export function renderLightbox(props: LightboxProps): TemplateResult | typeof nothing {
@@ -1189,6 +1243,10 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   if (entryId && fp) {
     const noteDraft = _asString(lightboxCtrl.noteDraft);
     const savedNote = _asString(owningEntry?.content ?? activeSnap?.note);
+    const titleText = _trimStr(owningEntry?.title);
+    const isRichOrMultiline =
+      /[\r\n]/.test(savedNote) ||
+      Boolean(owningEntry?.ai_metadata && typeof owningEntry.ai_metadata === "object");
     const mediaSource = entryMedia?.source ?? activeSnap?.source ?? lb.source ?? "camera";
     editCtx = {
       entryId,
@@ -1196,6 +1254,9 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
       isStarred: Boolean(owningEntry?.starred ?? activeSnap?.starred),
       isCameraMedia: mediaSource === "camera",
       isExcluded: Boolean(entryMedia?.exclude_from_timelapse ?? activeSnap?.exclude_from_timelapse),
+      titleText,
+      savedNote,
+      isRichOrMultiline,
       noteDraft,
       noteChanged: noteDraft.trim() !== savedNote.trim(),
       removalMode: classifyPhotoRemoval(timeline, entryId, fp),
@@ -1208,6 +1269,13 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   const mediaFailed = Boolean(props.mediaFailed) || !mediaLookup.safePath || mediaLookup.invalid;
   const mediaSrc = mediaFailed ? undefined : mediaLookup.safeSrc;
   const safeMediaPath = mediaLookup.safePath;
+  const isTimelapse = Boolean(lb.isTimelapse);
+  const timelapseGeneratingText = isTimelapse
+    ? ((L as Readonly<Record<string, string | undefined>>).timelapse_generating ??
+      (L.timelapse_title === JOURNAL_CARD_I18N.de.timelapse_title
+        ? CAMERA_CARD_I18N.de.timelapse_generating
+        : CAMERA_CARD_I18N.en.timelapse_generating))
+    : "";
 
   return renderMediaLightbox({
     dialogClass: "jr-lightbox-backdrop jr-lightbox-dialog",
@@ -1230,10 +1298,13 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
     mediaErrorLabel: L.media_load_error,
     retryLabel: L.retry,
     stageClass: "jr-lightbox-stage",
+    placeholderIcon: isTimelapse ? "mdi:loading" : "mdi:camera-outline",
+    placeholderSpin: isTimelapse,
+    placeholderText: timelapseGeneratingText,
     onImageError: props.onImageError,
     onRetryMedia: safeMediaPath ? props.onRetryMedia : undefined,
     bottomSlot: editCtx
-      ? _renderLightboxCaptionBar(editCtx, lightboxCtrl, composerCtrl, L)
+      ? _renderLightboxCaptionBar(editCtx, lightboxCtrl, composerCtrl, L, props.onEditFullEntry)
       : nothing,
     nav: navState
       ? {

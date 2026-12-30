@@ -535,7 +535,7 @@ describe("renderHardwareWiringOverview", () => {
       "Nicht eindeutig zuordenbare Hilfsentitäten",
     );
     expect(deRoot.querySelector(".sh-wiring-ambiguous-guidance")?.textContent).toContain(
-      "Geräte-Verdrahtung hinzufügen",
+      "Geräte-Verknüpfung hinzufügen",
     );
   });
 });

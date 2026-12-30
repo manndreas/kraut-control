@@ -759,7 +759,7 @@ describe("kraut-control-mode-feature", () => {
     // Flowering dark-period lockout blocks inspection light only, with explanatory title.
     el.hass = makeGrowboxHass({
       phase: "early_flower",
-      statusAttrs: { is_lights_on: false },
+      statusAttrs: { is_lights_on: false, dark_period_light_leak_guard: true },
       callService,
     });
     await el.updateComplete;
@@ -768,21 +768,35 @@ describe("kraut-control-mode-feature", () => {
     );
     expect(lightBtn?.getAttribute("aria-disabled")).toBe("true");
     expect(lightBtn?.getAttribute("title")).toContain("flowering dark period");
+    const lockedToasts: string[] = [];
+    const onToast = (ev: Event): void => {
+      lockedToasts.push((ev as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("hass-notification", onToast);
     lightBtn?.click();
     await el.updateComplete;
+    window.removeEventListener("hass-notification", onToast);
     expect(callService).not.toHaveBeenCalled();
+    expect(lockedToasts).toEqual(["Blocked during flowering dark period"]);
+    expect(el.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
+      "Blocked during flowering dark period",
+    );
 
-    // Advisor mode blocks inspection light with advisor tooltip.
+    // Advisor mode blocks BOTH pause and inspection light with advisor tooltip.
     el.hass = makeGrowboxHass({
       operatingMode: "advisor",
       controllerStatus: "advisor_observing",
       callService,
     });
     await el.updateComplete;
+    const pauseBtnAdvisor =
+      el.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="pause"]');
+    expect(pauseBtnAdvisor?.getAttribute("aria-disabled")).toBe("true");
+    expect(pauseBtnAdvisor?.getAttribute("title")).toContain("Advisor");
     expect(lightBtn?.getAttribute("aria-disabled")).toBe("true");
     expect(lightBtn?.getAttribute("title")).toContain("Advisor");
 
-    // Service error is announced cleanly in role="status" and German labels render.
+    // Service error is announced cleanly in role="status", fires hass-notification toast, and German labels render.
     const failingCall = vi.fn(async () => {
       throw { code: "unauthorized", message: "Admin only" };
     });
@@ -790,12 +804,19 @@ describe("kraut-control-mode-feature", () => {
     await el.updateComplete;
     const manualBtn = el.shadowRoot?.querySelector<HTMLButtonElement>('[data-mode="manual"]');
     expect(manualBtn?.textContent?.trim()).toBe("Manuell");
+    const errorToasts: string[] = [];
+    const onErrToast = (ev: Event): void => {
+      errorToasts.push((ev as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("hass-notification", onErrToast);
     manualBtn?.click();
     await el.updateComplete;
     await Promise.resolve();
     await el.updateComplete;
+    window.removeEventListener("hass-notification", onErrToast);
     const statusRegion = el.shadowRoot?.querySelector<HTMLElement>('[role="status"]');
     expect(statusRegion?.textContent).toContain("Admin only");
+    expect(errorToasts.some((m) => m.includes("Admin only"))).toBe(true);
 
     // Missing callService reports localized error cleanly without throwing.
     const noServiceHass = makeGrowboxHass({ lang: "de" });
@@ -998,13 +1019,16 @@ describe("kraut-control-climate-feature", () => {
     );
     expect(el.shadowRoot?.querySelector('[data-metric="stability"]')?.textContent).toContain("94%");
 
-    // German localization & legacy stateObj fallback
+    // German localization & legacy stateObj fallback ("rF", NOT "RLF")
     el.context = null;
     el.stateObj = { entity_id: "climate.flower_tent_climate", state: "auto" };
     el.hass = makeGrowboxHass({ lang: "de", phase: "late_veg", phaseDay: "unavailable" });
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector('[data-metric="temp"]')?.textContent).toContain("24,2");
-    expect(el.shadowRoot?.querySelector('[data-metric="rh"]')?.textContent).toContain("52\u00a0%");
+    const rhPillText = el.shadowRoot?.querySelector('[data-metric="rh"]')?.textContent ?? "";
+    expect(rhPillText).toContain("rF");
+    expect(rhPillText).not.toContain("RLF");
+    expect(rhPillText).toContain("52\u00a0%");
     expect(el.shadowRoot?.querySelector('[data-metric="vpd"]')?.textContent).toContain("1,24");
     expect(el.shadowRoot?.querySelector('[data-metric="phase"]')?.textContent).toContain(
       "Späte Vegi",
@@ -1012,6 +1036,20 @@ describe("kraut-control-climate-feature", () => {
     expect(el.shadowRoot?.querySelector('[data-metric="stability"]')?.textContent).toContain(
       "Stabilität",
     );
+
+    // Custom recipe select state ("recipe:<id>") prefers statusAttrs.active_phase for localized display
+    el.context = { entity_id: "climate.flower_tent_climate" };
+    el.hass = makeGrowboxHass({
+      lang: "de",
+      phase: "recipe:my_autoflower_recipe",
+      statusAttrs: { active_phase: "early_flower" },
+      phaseDay: "9",
+    });
+    await el.updateComplete;
+    const recipePhaseText =
+      el.shadowRoot?.querySelector('[data-metric="phase"]')?.textContent ?? "";
+    expect(recipePhaseText).toContain("Frühe Blüte · T9");
+    expect(recipePhaseText).not.toContain("recipe:");
 
     // Unknown phase string falls back verbatim without crashing.
     el.hass = makeGrowboxHass({ lang: "en", phase: "custom_stage", phaseDay: "unavailable" });
@@ -1168,25 +1206,84 @@ describe("lazy tile feature wrappers", () => {
     expect(inst4.childElementCount).toBe(1);
 
     const badTag = "kc-test-lazy-bad-feature";
+    let badLoadAttempts = 0;
     const BadCtor = createLazyFeatureClass({
       tagName: badTag as TileFeatureTagName,
       feature: { type: badTag, name: "Bad Feature" },
       stubConfig: () => ({}),
       configForm: () => ({}),
-      load: async () => "not-a-ctor" as unknown as CustomElementConstructor,
+      load: async () => {
+        badLoadAttempts += 1;
+        return "not-a-ctor" as unknown as CustomElementConstructor;
+      },
     });
     customElements.define(badTag, BadCtor);
-    const badEl = document.createElement(badTag) as LovelaceTileFeatureElement;
-    document.body.appendChild(badEl);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(badEl.childElementCount).toBe(0);
-    // Calling hass after failed load retries cleanly.
-    badEl.hass = makeHass();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(badEl.childElementCount).toBe(0);
-    badEl.remove();
+
+    let nowMs = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => nowMs);
+    try {
+      const badEl = document.createElement(badTag) as LovelaceTileFeatureElement;
+      document.body.appendChild(badEl);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(badEl.childElementCount).toBe(0);
+      expect(badLoadAttempts).toBe(1);
+
+      // Frequent `hass` ticks inside the 15s retry cooldown do NOT spam chunk imports.
+      badEl.hass = makeHass();
+      nowMs += 5_000;
+      badEl.hass = makeHass();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(badLoadAttempts).toBe(1);
+
+      // Once 15_000ms elapse, the next `hass` tick retries cleanly.
+      nowMs += 10_001;
+      badEl.hass = makeHass();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(badLoadAttempts).toBe(2);
+
+      // `setConfig` resets the cooldown and retries immediately.
+      nowMs += 100;
+      badEl.setConfig({ show_modes: true });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(badLoadAttempts).toBe(3);
+
+      // Reconnecting resets the cooldown and retries immediately.
+      nowMs += 100;
+      badEl.remove();
+      document.body.appendChild(badEl);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(badLoadAttempts).toBe(4);
+      badEl.remove();
+
+      // Disconnecting while a failing load is in flight skips setting cooldown.
+      const pendingReject: { fn: ((err: Error) => void) | null } = { fn: null };
+      const failTag = "kc-test-lazy-disconnect-fail";
+      const FailCtor = createLazyFeatureClass({
+        tagName: failTag as TileFeatureTagName,
+        feature: { type: failTag, name: "Fail Feature" },
+        stubConfig: () => ({}),
+        configForm: () => ({}),
+        load: () =>
+          new Promise<CustomElementConstructor>((_resolve, reject) => {
+            pendingReject.fn = reject;
+          }),
+      });
+      customElements.define(failTag, FailCtor);
+      const failEl = document.createElement(failTag) as LovelaceTileFeatureElement;
+      document.body.appendChild(failEl);
+      failEl.remove();
+      pendingReject.fn?.(new Error("network failed"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(failEl.childElementCount).toBe(0);
+    } finally {
+      nowSpy.mockRestore();
+    }
 
     // Verify dynamic FEATURE_LOADERS resolve to the real Lit feature classes.
     expect(await FEATURE_LOADERS["kraut-control-mode-feature"]()).toBe(KrautControlModeFeature);
@@ -1209,5 +1306,428 @@ describe("lazy tile feature wrappers", () => {
     expect(
       (window.customCardFeatures ?? []).filter((f) => f.type === "kraut-control-climate-feature"),
     ).toHaveLength(1);
+  });
+});
+
+describe("Slice 3B hardening — child-device gating, slug isolation, suffixes, dark-period guard, standby/P0/resume & feedback", () => {
+  it("gates out subentry child devices (Curing Jar, Irrigation Zone, Lung Room) and prevents cross-growbox slug leaks", () => {
+    const hassWithChildren = {
+      ...makeGrowboxHass({ includeEntities: true }),
+      devices: {
+        "dev-tent-1": { via_device_id: null },
+        "dev-jar-1": { via_device_id: "dev-tent-1" },
+        "dev-zone-1": { via_device_id: "dev-tent-1" },
+        "dev-lung-1": { via_device_id: "dev-tent-1" },
+        "dev-dry-1": { via_device_id: null },
+      },
+      entities: {
+        ...makeGrowboxHass({ includeEntities: true }).entities,
+        // Curing jar child device (no growbox translation_keys, has via_device_id)
+        "sensor.jar_1_humidity": {
+          entity_id: "sensor.jar_1_humidity",
+          platform: "kraut_control",
+          device_id: "dev-jar-1",
+          translation_key: "curing_jar_humidity",
+        },
+        // Irrigation zone child device (no via_device_id in devices map test too)
+        "button.zone_1_water_now": {
+          entity_id: "button.zone_1_water_now",
+          platform: "kraut_control",
+          device_id: "dev-zone-1",
+          translation_key: "water_now",
+        },
+        // Lung room child device (lacks growbox translation_keys)
+        "sensor.lung_room_temperature": {
+          entity_id: "sensor.lung_room_temperature",
+          platform: "kraut_control",
+          device_id: "dev-lung-1",
+          translation_key: "lung_room_temperature",
+        },
+        // Child device WITHOUT devices map entry (still gated by missing growbox translation_keys)
+        "binary_sensor.curing_burp_needed": {
+          entity_id: "binary_sensor.curing_burp_needed",
+          platform: "kraut_control",
+          device_id: "dev-jar-unlisted",
+          translation_key: "curing_burp_needed",
+        },
+        // Drying tent growbox WITHOUT inspection_light or fire_shutdown in hass.entities
+        "climate.dry_tent_climate": {
+          entity_id: "climate.dry_tent_climate",
+          platform: "kraut_control",
+          device_id: "dev-dry-1",
+          translation_key: "growbox_climate",
+        },
+        "select.dry_tent_operating_mode": {
+          entity_id: "select.dry_tent_operating_mode",
+          platform: "kraut_control",
+          device_id: "dev-dry-1",
+          translation_key: "operating_mode",
+        },
+        "sensor.dry_tent_controller_status": {
+          entity_id: "sensor.dry_tent_controller_status",
+          platform: "kraut_control",
+          device_id: "dev-dry-1",
+          translation_key: "status",
+        },
+      },
+      states: {
+        ...makeGrowboxHass({ includeEntities: true }).states,
+        "climate.dry_tent_climate": {
+          entity_id: "climate.dry_tent_climate",
+          state: "auto",
+          attributes: { current_temperature: 19.5, current_humidity: 58 },
+        },
+        "select.dry_tent_operating_mode": {
+          entity_id: "select.dry_tent_operating_mode",
+          state: "autopilot",
+        },
+        "sensor.dry_tent_controller_status": {
+          entity_id: "sensor.dry_tent_controller_status",
+          state: "optimal",
+        },
+        // Stray same-slug entities belonging to another device in hass.states (MUST NOT cross-wire!)
+        "button.dry_tent_inspection_light_10_min": {
+          entity_id: "button.dry_tent_inspection_light_10_min",
+          state: "unknown",
+        },
+        "binary_sensor.dry_tent_emergency_fire_shutdown": {
+          entity_id: "binary_sensor.dry_tent_emergency_fire_shutdown",
+          state: "on",
+        },
+      },
+    } as HomeAssistant;
+
+    // Growboxes are supported; subentry child devices are NOT.
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, {
+        entity_id: "climate.flower_tent_climate",
+      }),
+    ).toBe(true);
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, { entity_id: "climate.dry_tent_climate" }),
+    ).toBe(true);
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, { entity_id: "sensor.jar_1_humidity" }),
+    ).toBe(false);
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, { entity_id: "button.zone_1_water_now" }),
+    ).toBe(false);
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, {
+        entity_id: "sensor.lung_room_temperature",
+      }),
+    ).toBe(false);
+    expect(
+      isKrautControlFeatureSupported(hassWithChildren, {
+        entity_id: "binary_sensor.curing_burp_needed",
+      }),
+    ).toBe(false);
+
+    // Drying tent matched by device_id NEVER falls back to global slug lookup in hass.states!
+    const drySnap = resolveGrowboxTileSnapshot(hassWithChildren, "climate.dry_tent_climate");
+    expect(drySnap.operatingModeEntityId).toBe("select.dry_tent_operating_mode");
+    expect(drySnap.inspectionLightEntityId).toBeNull();
+    expect(drySnap.hasInspectionLight).toBe(false);
+    expect(drySnap.isFireShutdown).toBe(false);
+
+    // Subentry child device snapshot resolves cleanly to empty/false without cross-wiring.
+    const jarSnap = resolveGrowboxTileSnapshot(hassWithChildren, "sensor.jar_1_humidity");
+    expect(jarSnap.operatingModeEntityId).toBeNull();
+    expect(jarSnap.controllerStatusEntityId).toBeNull();
+    expect(jarSnap.hasInspectionLight).toBe(false);
+  });
+
+  it("recognizes real HA English suffixes, all 19 ControllerStatus values, prototype-safe keys, and corrupt button states", () => {
+    const all19Statuses = [
+      "optimal",
+      "out_of_range",
+      "cooling_passive",
+      "cooling_active",
+      "heating",
+      "humidifying",
+      "dehumidifying",
+      "pre_dark_purge",
+      "paused_door_open",
+      "paused_window_open",
+      "paused_maintenance",
+      "inspection_light",
+      "manual_override",
+      "advisor_observing",
+      "standby",
+      "fault_empty_tank",
+      "emergency_thermal_cutoff",
+      "emergency_leak_lockout",
+      "emergency_fire_shutdown",
+    ];
+    for (const statusVal of all19Statuses) {
+      const h = makeHass({
+        states: {
+          "sensor.box_controller_status": {
+            entity_id: "sensor.box_controller_status",
+            state: statusVal,
+          },
+        },
+      });
+      expect(
+        isKrautControlFeatureSupported(h, { entity_id: "sensor.box_controller_status" }),
+        `status "${statusVal}" should be recognized`,
+      ).toBe(true);
+    }
+
+    // Real HA English suffixes in fallback mode (without hass.entities)
+    const englishSuffixHass = makeHass({
+      states: {
+        "sensor.alpha_controller_status": {
+          entity_id: "sensor.alpha_controller_status",
+          state: "out_of_range",
+          attributes: { is_lights_on: true },
+        },
+        "button.alpha_maintenance_pause_30_min": {
+          entity_id: "button.alpha_maintenance_pause_30_min",
+          state: "unknown",
+        },
+        "button.alpha_inspection_light_10_min": {
+          entity_id: "button.alpha_inspection_light_10_min",
+          state: "2026-12-30T10:00:00+00:00",
+        },
+        "binary_sensor.alpha_emergency_fire_shutdown": {
+          entity_id: "binary_sensor.alpha_emergency_fire_shutdown",
+          state: "off",
+        },
+        "binary_sensor.alpha_flowering_dark_period_light_leak": {
+          entity_id: "binary_sensor.alpha_flowering_dark_period_light_leak",
+          state: "on",
+        },
+        "binary_sensor.alpha_condensation_mold_risk": {
+          entity_id: "binary_sensor.alpha_condensation_mold_risk",
+          state: "off",
+        },
+        "binary_sensor.alpha_device_or_sensor_fault": {
+          entity_id: "binary_sensor.alpha_device_or_sensor_fault",
+          state: "off",
+        },
+      },
+    });
+    for (const eid of [
+      "button.alpha_maintenance_pause_30_min",
+      "button.alpha_inspection_light_10_min",
+      "binary_sensor.alpha_flowering_dark_period_light_leak",
+      "binary_sensor.alpha_condensation_mold_risk",
+      "binary_sensor.alpha_device_or_sensor_fault",
+    ]) {
+      expect(isKrautControlFeatureSupported(englishSuffixHass, { entity_id: eid }), eid).toBe(true);
+    }
+    const suffixSnap = resolveGrowboxTileSnapshot(
+      englishSuffixHass,
+      "binary_sensor.alpha_condensation_mold_risk",
+    );
+    expect(suffixSnap.maintenancePauseEntityId).toBe("button.alpha_maintenance_pause_30_min");
+    expect(suffixSnap.inspectionLightEntityId).toBe("button.alpha_inspection_light_10_min");
+    expect(suffixSnap.hasInspectionLight).toBe(true);
+    expect(suffixSnap.isFloweringDarkGuard).toBe(true);
+
+    // Prototype-pollution keys & null-prototype maps + non-string corrupt inspection button state
+    const nullProtoStates = Object.create(null) as Record<string, HassEntityState>;
+    nullProtoStates["button.beta_inspection_light_10_min"] = {
+      entity_id: "button.beta_inspection_light_10_min",
+      state: 42 as unknown as string,
+    };
+    const protoHass = makeHass({ states: nullProtoStates });
+    expect(isKrautControlFeatureSupported(protoHass, { entity_id: "toString" })).toBe(false);
+    expect(isKrautControlFeatureSupported(protoHass, { entity_id: "constructor" })).toBe(false);
+    expect(isKrautControlFeatureSupported(protoHass, { entity_id: "__proto__" })).toBe(false);
+    expect(() => resolveGrowboxTileSnapshot(protoHass, "toString")).not.toThrow();
+    const corruptSnap = resolveGrowboxTileSnapshot(
+      protoHass,
+      "button.beta_inspection_light_10_min",
+    );
+    expect(corruptSnap.hasInspectionLight).toBe(false);
+  });
+
+  it("handles accurate dark-period guard (Autoflower vs Photoperiod vs legacy), recipe phases, Standby/P0/Resume & active inspection light", async () => {
+    // 1. Autoflower in flowering phase: dark_period_light_leak_guard === false -> NOT blocked!
+    const autoSnap = resolveGrowboxTileSnapshot(
+      makeGrowboxHass({
+        phase: "early_flower",
+        statusAttrs: { dark_period_light_leak_guard: false, is_lights_on: false },
+      }),
+      "climate.flower_tent_climate",
+    );
+    expect(autoSnap.isFloweringDarkGuard).toBe(false);
+
+    // 2. Photoperiod / custom recipe: dark_period_light_leak_guard === true & lights ON -> NOT blocked!
+    const photoDaySnap = resolveGrowboxTileSnapshot(
+      makeGrowboxHass({
+        phase: "recipe:custom_bloom",
+        statusAttrs: {
+          active_phase: "early_flower",
+          dark_period_light_leak_guard: true,
+          is_lights_on: true,
+        },
+      }),
+      "climate.flower_tent_climate",
+    );
+    expect(photoDaySnap.phase).toBe("early_flower");
+    expect(photoDaySnap.isFloweringDarkGuard).toBe(false);
+
+    // 3. Photoperiod / custom recipe: dark_period_light_leak_guard === true & lights OFF -> BLOCKED!
+    const photoNightSnap = resolveGrowboxTileSnapshot(
+      makeGrowboxHass({
+        phase: "recipe:custom_bloom",
+        statusAttrs: {
+          active_phase: "late_veg",
+          dark_period_light_leak_guard: true,
+          is_lights_on: false,
+        },
+      }),
+      "climate.flower_tent_climate",
+    );
+    expect(photoNightSnap.isFloweringDarkGuard).toBe(true);
+
+    // 4. Legacy fallback: dark_period_light_leak_guard absent (undefined) -> falls back to _FLOWERING_PHASES
+    const legacyHass = makeGrowboxHass({
+      phase: "stretch",
+      statusAttrs: { dark_period_light_leak_guard: undefined, is_lights_on: false },
+    });
+    expect(
+      resolveGrowboxTileSnapshot(legacyHass, "climate.flower_tent_climate").isFloweringDarkGuard,
+    ).toBe(true);
+
+    // 5. Standby mode locks [Pause 30m] with EN/DE copy & dispatches toast on click
+    const callService = vi.fn(async () => ({}));
+    const el = document.createElement("kraut-control-mode-feature") as KrautControlModeFeature;
+    el.setConfig({ show_modes: true, show_actions: true });
+    el.context = { entity_id: "climate.flower_tent_climate" };
+    el.hass = makeGrowboxHass({
+      lang: "de",
+      operatingMode: "standby",
+      controllerStatus: "standby",
+      callService,
+    });
+    document.body.appendChild(el);
+    await el.updateComplete;
+
+    const pauseStandby = el.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="pause"]');
+    expect(pauseStandby?.getAttribute("aria-disabled")).toBe("true");
+    expect(pauseStandby?.getAttribute("title")).toBe("Im Standby-Modus nicht verfügbar");
+    const standbyToasts: string[] = [];
+    const onStandbyToast = (ev: Event): void => {
+      standbyToasts.push((ev as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("hass-notification", onStandbyToast);
+    pauseStandby?.click();
+    await el.updateComplete;
+    window.removeEventListener("hass-notification", onStandbyToast);
+    expect(callService).not.toHaveBeenCalled();
+    expect(standbyToasts).toEqual(["Im Standby-Modus nicht verfügbar"]);
+
+    // 6. Non-fire P0 emergency (emergency_thermal_cutoff) locks BOTH [Pause 30m] and [Light], while mode buttons stay usable
+    el.hass = makeGrowboxHass({
+      lang: "en",
+      controllerStatus: "emergency_thermal_cutoff",
+      callService,
+    });
+    await el.updateComplete;
+    const pauseEmergency = el.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="pause"]');
+    const lightEmergency = el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="inspection-light"]',
+    );
+    const standbyModeBtn = el.shadowRoot?.querySelector<HTMLButtonElement>('[data-mode="standby"]');
+    expect(pauseEmergency?.getAttribute("aria-disabled")).toBe("true");
+    expect(pauseEmergency?.getAttribute("title")).toBe("Blocked during P0 emergency lockout");
+    expect(lightEmergency?.getAttribute("aria-disabled")).toBe("true");
+    expect(lightEmergency?.getAttribute("title")).toBe("Blocked during P0 emergency lockout");
+    expect(standbyModeBtn?.getAttribute("aria-disabled")).toBeNull();
+
+    // 7. Active inspection light -> shows aria-pressed="true" on [Light] AND switches [Pause 30m] to [Resume]
+    el.hass = makeGrowboxHass({
+      lang: "en",
+      controllerStatus: "inspection_light",
+      statusAttrs: { inspection_light_active: true },
+      callService,
+    });
+    await el.updateComplete;
+    const activeLightBtn = el.shadowRoot?.querySelector<HTMLButtonElement>(
+      '[data-action="inspection-light"]',
+    );
+    const resumeFromLight =
+      el.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="resume"]');
+    expect(activeLightBtn?.getAttribute("aria-pressed")).toBe("true");
+    expect(resumeFromLight).not.toBeNull();
+    expect(resumeFromLight?.getAttribute("aria-disabled")).toBeNull();
+
+    // 8. Manual override / excluded actuators -> shows [Resume], blocked during emergency_leak_lockout
+    el.hass = makeGrowboxHass({
+      lang: "en",
+      statusAttrs: { manual_override_active: true, excluded_actuators_count: 2 },
+      callService,
+    });
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector('[data-action="resume"]')).not.toBeNull();
+
+    el.hass = makeGrowboxHass({
+      lang: "de",
+      controllerStatus: "emergency_leak_lockout",
+      statusAttrs: { excluded_actuators_count: 1 },
+      callService,
+    });
+    await el.updateComplete;
+    const blockedResume = el.shadowRoot?.querySelector<HTMLButtonElement>('[data-action="resume"]');
+    expect(blockedResume?.getAttribute("aria-disabled")).toBe("true");
+    expect(blockedResume?.getAttribute("title")).toBe("Gesperrt während P0 Notfall-Sperre");
+
+    // 9. Missing callService triggers visible serviceUnavailableError toast
+    const noSvcHass = makeGrowboxHass({ lang: "en" });
+    delete (noSvcHass as { callService?: unknown }).callService;
+    el.hass = noSvcHass;
+    await el.updateComplete;
+    const noSvcToasts: string[] = [];
+    const onNoSvcToast = (ev: Event): void => {
+      noSvcToasts.push((ev as CustomEvent<{ message?: string }>).detail?.message ?? "");
+    };
+    window.addEventListener("hass-notification", onNoSvcToast);
+    el.shadowRoot?.querySelector<HTMLButtonElement>('[data-mode="manual"]')?.click();
+    await el.updateComplete;
+    window.removeEventListener("hass-notification", onNoSvcToast);
+    expect(noSvcToasts.length).toBe(1);
+    el.remove();
+
+    // 10. Device without any growbox translation_key in hass.entities clears resolved siblings & fails isSupported
+    const orphanDeviceHass = makeHass({
+      entities: {
+        "sensor.orphan_misc": {
+          entity_id: "sensor.orphan_misc",
+          platform: "kraut_control",
+          device_id: "dev_orphan",
+          translation_key: "unrecognized_key",
+        },
+      },
+      states: {
+        "sensor.orphan_misc": { entity_id: "sensor.orphan_misc", state: "ok" },
+      },
+    });
+    expect(
+      isKrautControlFeatureSupported(orphanDeviceHass, { entity_id: "sensor.orphan_misc" }),
+    ).toBe(false);
+    const orphanSnap = resolveGrowboxTileSnapshot(orphanDeviceHass, "sensor.orphan_misc");
+    expect(orphanSnap.operatingModeEntityId).toBeNull();
+    expect(orphanSnap.controllerStatusEntityId).toBeNull();
+
+    // Entity in hass.entities without device_id checks direct translation_key membership
+    const noDeviceHass = makeHass({
+      entities: {
+        "sensor.direct_status": {
+          entity_id: "sensor.direct_status",
+          platform: "kraut_control",
+          translation_key: "status",
+        },
+      },
+      states: {
+        "sensor.direct_status": { entity_id: "sensor.direct_status", state: "optimal" },
+      },
+    });
+    expect(
+      isKrautControlFeatureSupported(noDeviceHass, { entity_id: "sensor.direct_status" }),
+    ).toBe(true);
   });
 });

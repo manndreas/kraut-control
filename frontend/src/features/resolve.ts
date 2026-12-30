@@ -9,6 +9,7 @@
  */
 
 import type { CustomCardFeatureContext, HassEntityState, HomeAssistant } from "../types.ts";
+import { GROWBOX_TRANSLATION_KEYS, isSubentryChildDevice, ownGet } from "./support.ts";
 
 export { isKrautControlFeatureSupported } from "./support.ts";
 
@@ -26,7 +27,7 @@ const _FLOWERING_PHASES = new Set<string>(["stretch", "early_flower", "late_flow
 const _UNAVAILABLE_STATES = new Set<string>(["", "unknown", "unavailable", "none"]);
 
 const _KNOWN_SUFFIX_RE =
-  /_(?:climate|controller_status|status|operating_mode|growth_phase|canopy_temperature|canopy_humidity|leaf_vpd|phase_day|run_day|stability_score|climate_stability_score|maintenance_pause|resume_autopilot|inspection_light|fire_shutdown|emergency_fire_shutdown|dark_period_light_leak|condensation_risk|device_fault|run_plan)$/;
+  /_(?:climate|controller_status|status|operating_mode|growth_phase|canopy_temperature|canopy_humidity|leaf_vpd|phase_day|run_day|climate_stability_score|stability_score|maintenance_pause_30_min|maintenance_pause|resume_autopilot|inspection_light_10_min|inspection_light|emergency_fire_shutdown|fire_shutdown|flowering_dark_period_light_leak|dark_period_light_leak|condensation_mold_risk|condensation_risk|device_or_sensor_fault|device_fault|run_plan)$/;
 
 export interface GrowboxTileSnapshot {
   readonly targetEntityId: string | null;
@@ -40,8 +41,12 @@ export interface GrowboxTileSnapshot {
   readonly controllerStatus: string | null;
   readonly isPausedMaintenance: boolean;
   readonly isFireShutdown: boolean;
+  readonly isEmergencyLockout: boolean;
   readonly isFloweringDarkGuard: boolean;
   readonly isAdvisorMode: boolean;
+  readonly isStandbyMode: boolean;
+  readonly isInspectionLightActive: boolean;
+  readonly hasResumableState: boolean;
   readonly hasInspectionLight: boolean;
   readonly tempC: number | null;
   readonly tempUnit: string;
@@ -105,7 +110,7 @@ function _pickFirstExisting(
 ): string | null {
   if (!states) return null;
   for (const eid of candidates) {
-    if (states[eid] !== undefined) return eid;
+    if (ownGet(states, eid) !== undefined) return eid;
   }
   return null;
 }
@@ -123,14 +128,21 @@ export function resolveGrowboxTileSnapshot(
   const entities = hass?.entities;
 
   // 1. Preferred path: gather all sibling entities sharing `device_id` on platform `kraut_control`.
+  //    Once `targetEntityId` is present in `hass.entities`, global slug fallback is disabled so a
+  //    growbox missing optional entities (e.g. a drying tent without an inspection light or fire
+  //    sensor) or a subentry child device (Curing Jar, Irrigation Zone, Lung Room) never cross-wires
+  //    to another device's entities.
   const byKey = new Map<string, string>();
-  const targetEntry = targetEntityId ? entities?.[targetEntityId] : undefined;
+  const targetEntry = ownGet(entities, targetEntityId);
   const deviceId =
-    typeof targetEntry?.device_id === "string" && targetEntry.device_id.trim()
+    targetEntry?.platform === "kraut_control" &&
+    typeof targetEntry.device_id === "string" &&
+    targetEntry.device_id.trim()
       ? targetEntry.device_id.trim()
       : null;
 
-  if (deviceId && entities) {
+  let isGrowboxDevice = false;
+  if (deviceId && entities && !isSubentryChildDevice(hass, deviceId)) {
     for (const [eid, entry] of Object.entries(entities)) {
       if (
         entry?.platform !== "kraut_control" ||
@@ -141,6 +153,9 @@ export function resolveGrowboxTileSnapshot(
       }
       const key = entry.translation_key.trim();
       if (!key) continue;
+      if (GROWBOX_TRANSLATION_KEYS.has(key)) {
+        isGrowboxDevice = true;
+      }
       if (!byKey.has(key)) {
         const resolvedId =
           typeof entry.entity_id === "string" && entry.entity_id.trim()
@@ -149,10 +164,15 @@ export function resolveGrowboxTileSnapshot(
         byKey.set(key, resolvedId);
       }
     }
+    if (!isGrowboxDevice) {
+      byKey.clear();
+    }
   }
 
-  // 2. Fallback path: derive growbox slug from `targetEntityId` and resolve standard entity IDs.
-  const slug = targetEntityId ? _deriveSlugPrefix(targetEntityId) : null;
+  // 2. Fallback path: derive growbox slug from `targetEntityId` only when `targetEntityId` is not
+  //    present in `hass.entities` (e.g., legacy/minimal environments without entity registry data).
+  const allowSlugFallback = targetEntry === undefined;
+  const slug = allowSlugFallback && targetEntityId ? _deriveSlugPrefix(targetEntityId) : null;
   const resolveSibling = (
     keys: readonly string[],
     fallbackIds: readonly string[],
@@ -193,7 +213,7 @@ export function resolveGrowboxTileSnapshot(
   );
   const maintenancePauseEntityId = resolveSibling(
     ["maintenance_pause"],
-    slug ? [`button.${slug}_maintenance_pause`] : [],
+    slug ? [`button.${slug}_maintenance_pause_30_min`, `button.${slug}_maintenance_pause`] : [],
   );
   const resumeAutopilotEntityId = resolveSibling(
     ["resume_autopilot"],
@@ -201,36 +221,54 @@ export function resolveGrowboxTileSnapshot(
   );
   const inspectionLightEntityId = resolveSibling(
     ["inspection_light"],
-    slug ? [`button.${slug}_inspection_light`] : [],
+    slug ? [`button.${slug}_inspection_light_10_min`, `button.${slug}_inspection_light`] : [],
   );
   const fireShutdownEntityId = resolveSibling(
     ["fire_shutdown"],
     slug
-      ? [`binary_sensor.${slug}_fire_shutdown`, `binary_sensor.${slug}_emergency_fire_shutdown`]
+      ? [`binary_sensor.${slug}_emergency_fire_shutdown`, `binary_sensor.${slug}_fire_shutdown`]
       : [],
   );
   const darkLeakEntityId = resolveSibling(
     ["dark_period_light_leak"],
-    slug ? [`binary_sensor.${slug}_dark_period_light_leak`] : [],
+    slug
+      ? [
+          `binary_sensor.${slug}_flowering_dark_period_light_leak`,
+          `binary_sensor.${slug}_dark_period_light_leak`,
+        ]
+      : [],
   );
 
   // 3. Parse live entity states and attributes safely.
-  const statusStateObj = controllerStatusEntityId ? states?.[controllerStatusEntityId] : undefined;
+  const statusStateObj = ownGet(states, controllerStatusEntityId);
   const statusAttrs = statusStateObj?.attributes;
   const controllerStatusRaw = _cleanState(statusStateObj);
   const controllerStatus = controllerStatusRaw ? controllerStatusRaw.toLowerCase() : null;
 
   const operatingMode =
-    _parseOperatingMode(
-      operatingModeEntityId ? states?.[operatingModeEntityId]?.state : undefined,
-    ) ?? _parseOperatingMode(statusAttrs?.operating_mode);
+    _parseOperatingMode(ownGet(states, operatingModeEntityId)?.state) ??
+    _parseOperatingMode(statusAttrs?.operating_mode);
 
-  const phaseRaw = _cleanState(growthPhaseEntityId ? states?.[growthPhaseEntityId] : undefined);
-  const phase = phaseRaw ? phaseRaw.toLowerCase() : null;
+  const selectPhaseRaw = _cleanState(ownGet(states, growthPhaseEntityId));
+  const selectPhaseLower = selectPhaseRaw ? selectPhaseRaw.toLowerCase() : null;
+  const statusActivePhaseRaw =
+    typeof statusAttrs?.active_phase === "string" ? statusAttrs.active_phase.trim() : "";
+  const statusActivePhase =
+    statusActivePhaseRaw && !_UNAVAILABLE_STATES.has(statusActivePhaseRaw.toLowerCase())
+      ? statusActivePhaseRaw.toLowerCase()
+      : null;
+  const phase = selectPhaseLower?.startsWith("recipe:")
+    ? (statusActivePhase ?? selectPhaseLower)
+    : (selectPhaseLower ?? (growthPhaseEntityId === null ? statusActivePhase : null));
 
-  const fireState = _cleanState(fireShutdownEntityId ? states?.[fireShutdownEntityId] : undefined);
+  const fireState = _cleanState(ownGet(states, fireShutdownEntityId));
   const isFireShutdown =
     fireState?.toLowerCase() === "on" || controllerStatus === "emergency_fire_shutdown";
+
+  const isEmergencyLockout =
+    isFireShutdown ||
+    controllerStatus === "emergency_thermal_cutoff" ||
+    controllerStatus === "emergency_leak_lockout";
 
   const isPausedMaintenance =
     controllerStatus === "paused_tending" ||
@@ -238,25 +276,42 @@ export function resolveGrowboxTileSnapshot(
     statusAttrs?.maintenance_pause_active === true;
 
   const isAdvisorMode = operatingMode === "advisor" || controllerStatus === "advisor_observing";
+  const isStandbyMode = operatingMode === "standby" || controllerStatus === "standby";
 
-  const darkLeakState = _cleanState(darkLeakEntityId ? states?.[darkLeakEntityId] : undefined);
+  const isInspectionLightActive =
+    statusAttrs?.inspection_light_active === true || controllerStatus === "inspection_light";
+
+  const excludedActuatorsCount = _parseFiniteNumber(statusAttrs?.excluded_actuators_count);
+  const hasResumableState =
+    isPausedMaintenance ||
+    isInspectionLightActive ||
+    statusAttrs?.manual_override_active === true ||
+    (excludedActuatorsCount !== null && excludedActuatorsCount > 0);
+
+  const darkLeakState = _cleanState(ownGet(states, darkLeakEntityId));
+  const darkLeakActive = darkLeakState?.toLowerCase() === "on";
   const isFloweringDarkGuard =
-    statusAttrs?.dark_period_light_leak_guard === true ||
-    darkLeakState?.toLowerCase() === "on" ||
-    (statusAttrs?.is_lights_on === false && phase !== null && _FLOWERING_PHASES.has(phase));
+    typeof statusAttrs?.dark_period_light_leak_guard === "boolean"
+      ? (statusAttrs.dark_period_light_leak_guard && statusAttrs?.is_lights_on === false) ||
+        darkLeakActive
+      : darkLeakActive ||
+        (statusAttrs?.is_lights_on === false && phase !== null && _FLOWERING_PHASES.has(phase));
 
-  const inspectionStateObj = inspectionLightEntityId
-    ? states?.[inspectionLightEntityId]
-    : undefined;
+  const inspectionStateObj = ownGet(states, inspectionLightEntityId);
+  const inspectionCleanState = _cleanState(inspectionStateObj);
+  const inspectionIsNeverPressedButton =
+    typeof inspectionStateObj?.state === "string" &&
+    inspectionStateObj.state.trim().toLowerCase() === "unknown";
   const hasInspectionLight =
     inspectionLightEntityId !== null &&
     inspectionStateObj !== undefined &&
-    inspectionStateObj.state.trim().toLowerCase() !== "unavailable";
+    (inspectionCleanState !== null || inspectionIsNeverPressedButton);
 
-  const targetStateObj = targetEntityId ? states?.[targetEntityId] : undefined;
-  const targetIsClimate = targetEntityId?.startsWith("climate.") === true;
-  const tempStateObj = tempEntityId ? states?.[tempEntityId] : undefined;
-  const rhStateObj = rhEntityId ? states?.[rhEntityId] : undefined;
+  const targetStateObj = ownGet(states, targetEntityId);
+  const targetIsClimate =
+    targetEntityId?.startsWith("climate.") === true && (allowSlugFallback || isGrowboxDevice);
+  const tempStateObj = ownGet(states, tempEntityId);
+  const rhStateObj = ownGet(states, rhEntityId);
 
   const tempC =
     _parseFiniteNumber(tempStateObj?.state) ??
@@ -269,16 +324,10 @@ export function resolveGrowboxTileSnapshot(
     _parseFiniteNumber(rhStateObj?.state) ??
     (targetIsClimate ? _parseFiniteNumber(targetStateObj?.attributes?.current_humidity) : null);
 
-  const leafVpdKpa = _parseFiniteNumber(vpdEntityId ? states?.[vpdEntityId]?.state : undefined);
-  const phaseDayRaw = _parseFiniteNumber(
-    phaseDayEntityId ? states?.[phaseDayEntityId]?.state : undefined,
-  );
-  const runDayRaw = _parseFiniteNumber(
-    runDayEntityId ? states?.[runDayEntityId]?.state : undefined,
-  );
-  const stabilityPct = _parseFiniteNumber(
-    stabilityEntityId ? states?.[stabilityEntityId]?.state : undefined,
-  );
+  const leafVpdKpa = _parseFiniteNumber(ownGet(states, vpdEntityId)?.state);
+  const phaseDayRaw = _parseFiniteNumber(ownGet(states, phaseDayEntityId)?.state);
+  const runDayRaw = _parseFiniteNumber(ownGet(states, runDayEntityId)?.state);
+  const stabilityPct = _parseFiniteNumber(ownGet(states, stabilityEntityId)?.state);
 
   return Object.freeze({
     targetEntityId,
@@ -292,8 +341,12 @@ export function resolveGrowboxTileSnapshot(
     controllerStatus,
     isPausedMaintenance,
     isFireShutdown,
+    isEmergencyLockout,
     isFloweringDarkGuard,
     isAdvisorMode,
+    isStandbyMode,
+    isInspectionLightActive,
+    hasResumableState,
     hasInspectionLight,
     tempC,
     tempUnit,
