@@ -2342,3 +2342,182 @@ async def test_mode_guarded_without_mode_select_inner_unavailable_and_ui_capabil
         write_guard=_NO_GUARD,
     )
     assert sw_temp.ui_capability_kind() == "temperature"
+
+
+async def test_switched_power_offline_plug_p0_convergence_and_requires_p0_cutoff(
+    hass: HomeAssistant,
+) -> None:
+    """Verify offline-plug inner detection, P0 convergence on live UIS, and requires_p0_cutoff."""
+    from custom_components.kraut_control.adapters.entities import CoverActuatorAdapter
+
+    calls = register_recording_services(
+        hass,
+        {
+            "switch": ("turn_on", "turn_off"),
+            "light": ("turn_on", "turn_off"),
+            "select": ("select_option",),
+            "number": ("set_value",),
+        },
+    )
+    now = datetime(2026, 12, 24, 18, 0, tzinfo=UTC)
+
+    # 1) Offline smart plug with inner light ON still reports is_on=True so dark-period
+    #    light-leak alarms & P0 guards are not blinded by an unavailable plug.
+    hass.states.async_set("switch.offline_plug", STATE_UNAVAILABLE)
+    hass.states.async_set(
+        "light.inner_led",
+        "on",
+        {"brightness": 128, "supported_color_modes": ["brightness"]},
+    )
+    inner_light = LightActuatorAdapter(
+        hass,
+        actuator_id="light.inner_led",
+        role=ActuatorRole.GROW_LIGHT,
+        entity_id="light.inner_led",
+        write_guard=_NO_GUARD,
+    )
+    sw_light = SwitchedPowerAdapter(
+        hass,
+        actuator_id="light.inner_led",
+        role=ActuatorRole.GROW_LIGHT,
+        power_switch_entity_id="switch.offline_plug",
+        control_adapter=inner_light,
+        write_guard=_NO_GUARD,
+    )
+    snap_leak = sw_light.read_snapshot(now_utc=now)
+    assert snap_leak.is_on is True
+    assert snap_leak.level_pct == pytest.approx(50.2, abs=0.2)
+    assert sw_light.requires_p0_cutoff() is True
+
+    # When inner light is OFF and plug is offline, snapshot stays (False, None).
+    hass.states.async_set("light.inner_led", "off")
+    snap_off = sw_light.read_snapshot(now_utc=now)
+    assert snap_off.is_on is False
+    assert snap_off.level_pct is None
+
+    # Backing smart plug flipped ON while inner light is OFF still requires P0 cutoff!
+    hass.states.async_set("switch.offline_plug", "on")
+    assert sw_light.read_snapshot(now_utc=now).is_on is False
+    assert sw_light.requires_p0_cutoff() is True
+
+    # 2) SwitchedPowerAdapter wrapping AcInfinityUisAdapter: P0 OFF must NOT short-circuit when
+    #    relay is off while UIS controller is live in Auto with speed=0; must dispatch Off!
+    hass.states.async_set("switch.uis_plug", "off")
+    hass.states.async_set("select.uis_mode", "Auto", {"options": ["Off", "On", "Auto", "VPD"]})
+    hass.states.async_set("number.uis_speed", "0", {"min": 0, "max": 10, "step": 1})
+    uis = AcInfinityUisAdapter(
+        hass,
+        actuator_id="number.uis_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        speed_number_entity_id="number.uis_speed",
+        mode_select_entity_id="select.uis_mode",
+        write_guard=_NO_GUARD,
+    )
+    sw_uis = SwitchedPowerAdapter(
+        hass,
+        actuator_id="number.uis_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        power_switch_entity_id="switch.uis_plug",
+        control_adapter=uis,
+        write_guard=_NO_GUARD,
+    )
+    p0_off = ActuatorCommand(
+        "number.uis_speed",
+        ActuatorRole.EXHAUST_FAN,
+        False,
+        level_pct=0.0,
+        priority=PriorityTier.P0_LIFE_AND_FLOOD_SAFETY,
+        reason_key="emergency_fire_shutdown",
+        allow_full_off=True,
+    )
+    routine_off = ActuatorCommand(
+        "number.uis_speed",
+        ActuatorRole.EXHAUST_FAN,
+        False,
+        level_pct=0.0,
+        priority=PriorityTier.P3_AGRONOMIC_TARGET,
+        reason_key="idle",
+    )
+    assert sw_uis.is_converged_with(routine_off) is True
+    assert sw_uis.is_converged_with(p0_off) is False
+    assert sw_uis.requires_p0_cutoff() is True
+
+    calls.clear()
+    res_p0 = await sw_uis.async_apply(p0_off, now_utc=now)
+    assert res_p0.dispatched is True
+    assert [(c.domain, c.service, dict(c.data)) for c in calls] == [
+        ("select", "select_option", {"entity_id": "select.uis_mode", "option": "Off"}),
+        ("number", "set_value", {"entity_id": "number.uis_speed", "value": 0}),
+        ("switch", "turn_off", {"entity_id": "switch.uis_plug"}),
+    ]
+
+    # Once UIS mode is Off and speed is 0, P0 OFF converges cleanly.
+    hass.states.async_set("select.uis_mode", "Off", {"options": ["Off", "On", "Auto", "VPD"]})
+    assert sw_uis.is_converged_with(p0_off) is True
+    assert sw_uis.requires_p0_cutoff() is False
+
+    # When relay is OFF and all inner UIS entities are unpowered/unavailable, P0 OFF converges.
+    hass.states.async_set("select.uis_mode", STATE_UNAVAILABLE)
+    hass.states.async_set("number.uis_speed", STATE_UNAVAILABLE)
+    assert sw_uis.is_converged_with(p0_off) is True
+    assert sw_uis.requires_p0_cutoff() is False
+
+    # Mode-less ModeGuardedAdapter delegates off_mode_option to inner UIS, and unavailable mode
+    # select on SwitchedPowerAdapter returns False from _mode_entity_requires_off().
+    modeless_wrapper = ModeGuardedAdapter(
+        hass,
+        actuator_id="number.uis_speed",
+        role=ActuatorRole.EXHAUST_FAN,
+        control_adapter=uis,
+        mode_select_entity_id=None,
+        off_mode_option="Standby",
+        write_guard=_NO_GUARD,
+    )
+    assert modeless_wrapper.off_mode_option == "Off"
+    assert sw_uis._mode_entity_requires_off() is False
+
+    # Routine OFF with relay ON, mode=On, and speed=0 still switches UIS mode to Off before relay.
+    calls.clear()
+    hass.states.async_set("switch.uis_plug", "on")
+    hass.states.async_set("select.uis_mode", "On", {"options": ["Off", "On", "Auto", "VPD"]})
+    hass.states.async_set("number.uis_speed", "0", {"min": 0, "max": 10, "step": 1})
+    res_routine = await sw_uis.async_apply(routine_off, now_utc=now)
+    assert res_routine.dispatched is True
+    assert ("select", "select_option", {"entity_id": "select.uis_mode", "option": "Off"}) in [
+        (c.domain, c.service, dict(c.data)) for c in calls
+    ]
+
+    # 3) Meltem KWL select: "off" is converged with P0, while "inactive" requires P0 cutoff!
+    hass.states.async_set(
+        "select.meltem_p0",
+        "off",
+        {"options": ["inactive", "off", "low", "medium", "high", "intensive"]},
+    )
+    meltem = RoomVentilationAdapter(
+        hass,
+        actuator_id="select.meltem_p0",
+        role=ActuatorRole.ROOM_VENTILATION,
+        primary_entity_id="select.meltem_p0",
+        write_guard=_NO_GUARD,
+    )
+    assert meltem.requires_p0_cutoff() is False
+    hass.states.async_set(
+        "select.meltem_p0",
+        "inactive",
+        {"options": ["inactive", "off", "low", "medium", "high", "intensive"]},
+    )
+    assert meltem.read_snapshot(now_utc=now).is_on is False
+    assert meltem.requires_p0_cutoff() is True
+
+    # 4) Shading covers never trigger P0 cutoff, and fully unavailable actuators do not loop.
+    hass.states.async_set("cover.room_blind", "closed", {"current_position": 0})
+    cover = CoverActuatorAdapter(
+        hass,
+        actuator_id="cover.room_blind",
+        role=ActuatorRole.SHADING_COVER,
+        entity_id="cover.room_blind",
+        write_guard=_NO_GUARD,
+    )
+    assert cover.requires_p0_cutoff() is False
+    hass.states.async_set("select.meltem_p0", STATE_UNAVAILABLE)
+    assert meltem.requires_p0_cutoff() is False

@@ -28,6 +28,7 @@ from ..coercion import dt_to_iso, opt_str
 from ..const import (
     CONF_BINDING_CONTROL_ENTITY,
     CONF_BINDING_MODE_SELECT,
+    CONF_BINDING_NAME,
     CONF_BINDING_POWER_SENSOR,
     CONF_BINDING_POWER_SWITCH,
     CONF_CAMERA_SNAPSHOTS_PER_DAY,
@@ -507,12 +508,12 @@ def _mutate_entity_in_mapping(
 
 
 def _is_orphaned_device_binding(sub_data: Mapping[str, object]) -> bool:
-    """Return True when a device_binding subentry lost its control or all auxiliary slots."""
+    """Return True when a device_binding subentry lost its control or all name/auxiliary slots."""
     has_control = opt_str(sub_data.get(CONF_BINDING_CONTROL_ENTITY)) is not None
-    has_aux = any(
+    has_slot = opt_str(sub_data.get(CONF_BINDING_NAME)) is not None or any(
         opt_str(sub_data.get(slot_key)) is not None for slot_key in _BINDING_AUX_SLOT_KEYS
     )
-    return not has_control or not has_aux
+    return not has_control or not has_slot
 
 
 def _build_rebind_schema(allowed_domains: Sequence[str], *, can_unbind: bool) -> vol.Schema:

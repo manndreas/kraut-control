@@ -9,6 +9,7 @@ from typing import Any, Final, Literal
 import probatio as vol
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
@@ -24,6 +25,11 @@ from ..binding_uniqueness import (
     validate_actuator_uniqueness,
 )
 from ..bindings import iter_stored_device_bindings, serialize_device_binding
+from ..calibration import (
+    collect_calibratable_sensor_ids,
+    normalize_sensor_calibrations,
+    prune_sensor_calibrations,
+)
 from ..coercion import opt_float as _opt_float
 from ..coercion import opt_str as _opt_str
 from ..coercion import safe_enum as _safe_enum
@@ -80,6 +86,7 @@ from ..const import (
     CONF_ROOM_NAME,
     CONF_ROOM_TEMP_SENSORS,
     CONF_ROOM_VENTILATION_ENTITY,
+    CONF_SENSOR_CALIBRATIONS,
     CONF_SHADING_COVERS,
     CONF_SHARED_LUNG_ROOM_SOURCE,
     CONF_SOIL_MOISTURE_SENSOR,
@@ -135,6 +142,7 @@ from ..const import (
     SUBENTRY_TYPE_LUNG_ROOM,
     SUBENTRY_TYPE_PHASE_RECIPE,
 )
+from ..coordinator.config import update_entry_in_place
 from ..engine.models import (
     ActuatorRole,
     GrowthPhase,
@@ -148,6 +156,7 @@ from ..lung_room_siblings import (
     lung_room_key,
     normalize_lung_room_name,
 )
+from ..models import KrautControlRuntimeData
 from ..settings_catalog import (
     SettingValidationError,
     get_numeric_bounds,
@@ -343,6 +352,90 @@ def _clean_entity_id_list(raw: object) -> list[str]:
     return result
 
 
+def _live_coordinator(entry: EntryRef) -> Any | None:
+    """Return active non-unloading coordinator for ``entry`` when loaded, else ``None``."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
+    runtime: object = getattr(entry, "runtime_data", None)
+    if not isinstance(runtime, KrautControlRuntimeData) or runtime.coordinator.is_unloading:
+        return None
+    return runtime.coordinator
+
+
+def _prune_entry_calibrations_in_place(
+    hass: HomeAssistant,
+    entry: EntryRef,
+    *,
+    subentry_overrides: Mapping[str, FlowMapping] | None = None,
+) -> None:
+    """Prune orphaned ``CONF_SENSOR_CALIBRATIONS`` on ``entry`` without triggering extra reloads."""
+    overrides = subentry_overrides or {}
+    active_ids = collect_calibratable_sensor_ids(
+        entry.data,
+        entry.options,
+        (
+            (sub.subentry_type, overrides.get(sub.subentry_id, sub.data))
+            for sub in entry.subentries.values()
+        ),
+    )
+    pruned_opts = prune_sensor_calibrations(entry.options, active_ids)
+    if pruned_opts is not None:
+        update_entry_in_place(
+            hass,
+            entry,
+            options=pruned_opts,
+            coordinator=_live_coordinator(entry),
+        )
+
+
+def _copy_shared_room_calibrations(
+    hass: HomeAssistant,
+    target_entry: EntryRef,
+    source_entry: EntryRef | None,
+    room_data: FlowMapping,
+) -> None:
+    """Copy matching room-sensor calibrations from ``source_entry`` onto ``target_entry``."""
+    if source_entry is None:
+        return
+    room_sensor_ids = {
+        eid.lower()
+        for key in (CONF_ROOM_TEMP_SENSORS, CONF_ROOM_HUMIDITY_SENSORS)
+        for eid in _clean_entity_id_list(room_data.get(key))
+    }
+    if not room_sensor_ids:
+        return
+    source_cals = normalize_sensor_calibrations(source_entry.options.get(CONF_SENSOR_CALIBRATIONS))
+    copied = {eid: cal for eid, cal in source_cals.items() if eid.lower() in room_sensor_ids}
+    if not copied:
+        return
+    raw_target_cals = target_entry.options.get(CONF_SENSOR_CALIBRATIONS)
+    copied_lower = {eid.lower() for eid in copied}
+    merged_cals: dict[object, object] = (
+        {
+            k: v
+            for k, v in raw_target_cals.items()
+            if not (isinstance(k, str) and k.strip().lower() in copied_lower)
+        }
+        if isinstance(raw_target_cals, Mapping)
+        else {}
+    )
+    for eid, cal in copied.items():
+        record: dict[str, object] = {"offset": cal.offset}
+        if cal.calibrated_at is not None:
+            record["calibrated_at"] = cal.calibrated_at
+        merged_cals[eid] = record
+    new_opts: dict[str, object] = {
+        **target_entry.options,
+        CONF_SENSOR_CALIBRATIONS: merged_cals,
+    }
+    update_entry_in_place(
+        hass,
+        target_entry,
+        options=new_opts,
+        coordinator=_live_coordinator(target_entry),
+    )
+
+
 def _discover_shareable_lung_rooms(
     hass: HomeAssistant,
     *,
@@ -470,6 +563,8 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
         self,
         entry: EntryRef,
         source_sub: ConfigSubentry,
+        *,
+        source_entry: EntryRef | None = None,
     ) -> SubentryFlowResult | None:
         """Create a shared Lung Room subentry when its actuators do not collide on ``entry``."""
         data: FlowData = dict(source_sub.data)
@@ -486,6 +581,7 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
             ignore_room_key=lung_room_key(source_sub),
         ):
             return None
+        _copy_shared_room_calibrations(self.hass, entry, source_entry, data)
         return self.async_create_entry(
             title=room_name,
             data=data,
@@ -510,7 +606,15 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 return await self.async_step_details()
             default_choice = choice
             _, source_sub = shareable[choice]
-            if (result := self._try_adopt_shared_lung_room(entry, source_sub)) is not None:
+            source_entry_id, _, _ = choice.partition(":")
+            source_entry = self.hass.config_entries.async_get_entry(source_entry_id)
+            if (
+                result := self._try_adopt_shared_lung_room(
+                    entry,
+                    source_sub,
+                    source_entry=source_entry,
+                )
+            ) is not None:
                 return result
             errors["base"] = "actuator_already_assigned"
 
@@ -635,6 +739,11 @@ class LungRoomSubentryFlow(ConfigSubentryFlow):
                 old_room_key=lung_room_key(subentry),
                 room_name=room_name,
                 data=data,
+            )
+            _prune_entry_calibrations_in_place(
+                self.hass,
+                entry,
+                subentry_overrides={subentry.subentry_id: data},
             )
             return finish_reconfigure(
                 self, entry, subentry, title=room_name, data=data, unique_id=uid
@@ -1032,6 +1141,21 @@ class CuringContainerSubentryFlow(_SingleStepSubentryFlow):
         )
         return name, cleaned, uid
 
+    def _before_commit(
+        self,
+        entry: EntryRef,
+        cleaned: FlowData,
+        *,
+        subentry: ConfigSubentry | None,
+    ) -> None:
+        if subentry is None:
+            return
+        _prune_entry_calibrations_in_place(
+            self.hass,
+            entry,
+            subentry_overrides={subentry.subentry_id: cleaned},
+        )
+
     def _build_schema(
         self,
         defaults: FlowMapping,
@@ -1373,6 +1497,11 @@ def _sync_shared_lung_room_siblings(
     for other_entry, other_sub in iter_lung_room_siblings(
         hass, exclude_entry_id=source_entry_id, room_keys={old_room_key}
     ):
+        _prune_entry_calibrations_in_place(
+            hass,
+            other_entry,
+            subentry_overrides={other_sub.subentry_id: data},
+        )
         hass.config_entries.async_update_subentry(
             other_entry,
             other_sub,

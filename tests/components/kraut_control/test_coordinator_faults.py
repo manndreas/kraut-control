@@ -987,3 +987,63 @@ def test_safety_event_faults_and_role_prefix_stripping(hass: HomeAssistant) -> N
         "exhaust_fan_failure",
     )
     assert e_ovr == ("light.override",)
+
+
+def test_lung_room_outliers_and_probe_spread_surface_in_device_faults(
+    hass: HomeAssistant,
+) -> None:
+    """Lung-Room rejected outliers and multi-probe disagreements surface under device_fault."""
+    _set_state_with_age(hass, "sensor.t1", "24.0", now_utc=_NOW, age_seconds=10.0)
+    _set_state_with_age(hass, "sensor.h1", "55.0", now_utc=_NOW, age_seconds=10.0)
+    _set_state_with_age(hass, "sensor.rt_oob", "125.0", now_utc=_NOW, age_seconds=10.0)
+    _set_state_with_age(hass, "sensor.rh_a", "40.0", now_utc=_NOW, age_seconds=10.0)
+    _set_state_with_age(hass, "sensor.rh_b", "62.0", now_utc=_NOW, age_seconds=10.0)
+
+    lung_sub = _make_subentry(
+        "lr_outliers",
+        SUBENTRY_TYPE_LUNG_ROOM,
+        {
+            CONF_ROOM_TEMP_SENSORS: ["sensor.rt_oob"],
+            CONF_ROOM_HUMIDITY_SENSORS: ["sensor.rh_a", "sensor.rh_b"],
+        },
+    )
+    entry = _make_entry(
+        data={CONF_TEMP_SENSORS: ["sensor.t1"], CONF_HUMIDITY_SENSORS: ["sensor.h1"]},
+        subentries=(lung_sub,),
+    )
+
+    lung_temp_res = FusedChannelResult(
+        value=None,
+        rejected_outlier_ids=("Sensor.RT_OOB",),
+        degraded=True,
+    )
+    lung_rh_res = FusedChannelResult(
+        value=51.0,
+        active_sensor_ids=("sensor.rh_a", "sensor.rh_b"),
+        probe_spread_detected=True,
+        degraded=True,
+    )
+
+    reasons, entities, details = faults_mod.collect_device_fault_details(
+        hass,
+        entry=entry,
+        adapters={},
+        domain_arbiter=_StubArbiter(),
+        room_key="cellar",
+        lung_sub=lung_sub,
+        temp_res=_healthy_channel("sensor.t1"),
+        rh_res=_healthy_channel("sensor.h1"),
+        result=_tick_result(),
+        in_startup_grace=False,
+        now_utc=_NOW,
+        lung_temp_res=lung_temp_res,
+        lung_rh_res=lung_rh_res,
+    )
+    assert "lung_room_sensor_implausible" in reasons
+    assert "sensor_probe_spread" in reasons
+    assert "sensor.rt_oob" in entities
+    assert "sensor.rh_a" in entities
+    assert "sensor.rh_b" in entities
+    by_reason = {d.reason: d.entity_ids for d in details}
+    assert by_reason["lung_room_sensor_implausible"] == ("sensor.rt_oob",)
+    assert by_reason["sensor_probe_spread"] == ("sensor.rh_a", "sensor.rh_b")

@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Final, Literal
 
 from .coercion import opt_str, strict_finite_float
 from .const import (
+    CONF_CONTAINER_HUMIDITY_SENSOR,
+    CONF_CONTAINER_TEMP_SENSOR,
+    CONF_HUMIDITY_SENSORS,
+    CONF_IR_LEAF_TEMP_SENSOR,
+    CONF_ROOM_HUMIDITY_SENSORS,
+    CONF_ROOM_TEMP_SENSORS,
+    CONF_SENSOR_CALIBRATIONS,
+    CONF_TEMP_SENSORS,
     MAX_VALID_RH_PCT,
     MAX_VALID_TEMP_C,
     MIN_VALID_RH_PCT,
@@ -20,6 +28,8 @@ from .const import (
     SENSOR_CALIBRATION_MIN_RH_OFFSET_PCT,
     SENSOR_CALIBRATION_MIN_TEMP_OFFSET_C,
     SENSOR_CALIBRATION_REMINDER_DAYS,
+    SUBENTRY_TYPE_CURING_CONTAINER,
+    SUBENTRY_TYPE_LUNG_ROOM,
 )
 
 __all__ = [
@@ -29,9 +39,11 @@ __all__ = [
     "apply_sensor_calibration",
     "calibration_age_days",
     "calibration_offset_bounds",
+    "collect_calibratable_sensor_ids",
     "is_calibration_due",
     "normalize_calibration_date",
     "normalize_sensor_calibrations",
+    "prune_sensor_calibrations",
     "resolve_sensor_calibration",
     "salt_equilibrium_rh_pct",
     "validate_calibration_offset",
@@ -232,3 +244,68 @@ def salt_equilibrium_rh_pct(salt: SaltTestType, temp_c: float) -> float:
         c0, c1, c2 = _MGCL2_COEFFS
         rh = c0 + t * (c1 + t * c2)
     return _normalize_zero(round(rh, 2))
+
+
+def _add_lower_sensor_ids(target: set[str], raw: object) -> None:
+    """Add stripped lowercased sensor entity IDs from a string or iterable into ``target``."""
+    if isinstance(raw, str):
+        if (cleaned := opt_str(raw)) is not None:
+            target.add(cleaned.lower())
+        return
+    if not isinstance(raw, Iterable) or isinstance(raw, (bytes, bytearray, Mapping)):
+        return
+    for item in raw:
+        if (cleaned := opt_str(item)) is not None:
+            target.add(cleaned.lower())
+
+
+def collect_calibratable_sensor_ids(
+    data: Mapping[str, object],
+    options: Mapping[str, object],
+    subentries: Iterable[tuple[str, Mapping[str, object]]] = (),
+) -> frozenset[str]:
+    """Collect lowercased calibratable climate sensor IDs across entry data, options, and subentries."""
+    ids: set[str] = set()
+    _add_lower_sensor_ids(ids, data.get(CONF_TEMP_SENSORS))
+    _add_lower_sensor_ids(ids, data.get(CONF_HUMIDITY_SENSORS))
+    _add_lower_sensor_ids(ids, options.get(CONF_IR_LEAF_TEMP_SENSOR))
+    for sub_type, sub_data in subentries:
+        if sub_type == SUBENTRY_TYPE_LUNG_ROOM:
+            _add_lower_sensor_ids(ids, sub_data.get(CONF_ROOM_TEMP_SENSORS))
+            _add_lower_sensor_ids(ids, sub_data.get(CONF_ROOM_HUMIDITY_SENSORS))
+        elif sub_type == SUBENTRY_TYPE_CURING_CONTAINER:
+            _add_lower_sensor_ids(ids, sub_data.get(CONF_CONTAINER_TEMP_SENSOR))
+            _add_lower_sensor_ids(ids, sub_data.get(CONF_CONTAINER_HUMIDITY_SENSOR))
+    return frozenset(ids)
+
+
+def prune_sensor_calibrations(
+    options: Mapping[str, object],
+    active_sensor_ids: Iterable[str],
+) -> dict[str, object] | None:
+    """Return updated ``options`` with orphaned ``sensor_calibrations`` removed, or ``None``."""
+    raw_cals = options.get(CONF_SENSOR_CALIBRATIONS)
+    if not isinstance(raw_cals, Mapping) or not raw_cals:
+        return None
+    allowed = {
+        cleaned.lower() for item in active_sensor_ids if (cleaned := opt_str(item)) is not None
+    }
+    kept: dict[object, object] = {}
+    removed = False
+    for raw_key, raw_val in raw_cals.items():
+        if (
+            isinstance(raw_key, str)
+            and (key_clean := opt_str(raw_key)) is not None
+            and key_clean.lower() in allowed
+        ):
+            kept[raw_key] = raw_val
+        else:
+            removed = True
+    if not removed:
+        return None
+    updated: dict[str, object] = dict(options)
+    if kept:
+        updated[CONF_SENSOR_CALIBRATIONS] = kept
+    else:
+        updated.pop(CONF_SENSOR_CALIBRATIONS, None)
+    return updated

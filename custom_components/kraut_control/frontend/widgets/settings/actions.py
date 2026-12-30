@@ -579,14 +579,15 @@ async def _async_apply_import_updates(
     genetics_update = validated_updates.get("genetics_type")
     option_updates = {k: v for k, v in validated_updates.items() if k != "genetics_type"}
 
-    if genetics_update is not None and not option_updates:
+    if genetics_update is not None:
         if coord.is_unloading:
             raise SettingValidationError(
                 "growbox_not_found",
                 t(lang, "backend_widgets.errors.growbox_not_found"),
             )
         await coord.async_update_run_metadata(genetics_type=str(genetics_update[2]))
-        return
+        if not option_updates:
+            return
 
     async with coord.tick_lock:
         if coord.is_unloading:
@@ -602,6 +603,10 @@ async def _async_apply_import_updates(
             # Persist climate-loop PI reset before updating entry.options so failed saves
             # roll back atomically without leaving entry.options diverged from counters.
             await coord._async_reset_manual_climate_loop_locked()
+            if coord.is_unloading:
+                return
+            # Re-snapshot entry.options after awaiting so concurrent option edits survive.
+            new_opts, needs_sidebar_sync = _build_updated_options(entry.options, option_updates)
         if not requires_reload:
             update_entry_in_place(
                 hass,
@@ -610,14 +615,12 @@ async def _async_apply_import_updates(
                 coordinator=coord,
             )
 
-    if genetics_update is not None and not coord.is_unloading:
-        await coord.async_update_run_metadata(genetics_type=str(genetics_update[2]))
-
-    if requires_reload:
-        hass.config_entries.async_update_entry(entry, options=new_opts)
-        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
-        return
     if coord.is_unloading:
+        return
+    if requires_reload:
+        reload_opts, _ = _build_updated_options(entry.options, option_updates)
+        hass.config_entries.async_update_entry(entry, options=reload_opts)
+        async_notify_frontend_update(hass, entry_id=entry.entry_id, topic="config")
         return
     await coord.async_refresh()
     if needs_sidebar_sync:

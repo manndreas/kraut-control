@@ -153,7 +153,11 @@ async def async_acknowledge_fire_shutdown_for_entry(
         )
         return
 
-    from ..coordinator.run_actions import inspect_entry_fire_shutdown_state
+    from ..coordinator.run_actions import (
+        async_collect_sibling_unavailable_fire_triggers,
+        inspect_entry_fire_shutdown_state,
+    )
+    from ..telemetry import _iter_entity_ids
 
     store = KrautControlStore(hass, entry.entry_id)
     state = await async_load_entry_state(entry, hass, store=store, persist_migration=False)
@@ -185,18 +189,26 @@ async def async_acknowledge_fire_shutdown_for_entry(
         )
     if not inspection.active:
         return
-    if not allow_unavailable and inspection.unavailable_trigger_entities:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="fire_detector_unavailable_ack_blocked",
-            translation_placeholders={
-                "growbox": growbox_name,
-                "detectors": ", ".join(
-                    friendly_entity_name(hass, eid)
-                    for eid in inspection.unavailable_trigger_entities
-                ),
-            },
+    if not allow_unavailable:
+        sibling_unavail = await async_collect_sibling_unavailable_fire_triggers(
+            hass,
+            entry,
+            room_key,
         )
+        blocked_unavail = _iter_entity_ids(
+            (*inspection.unavailable_trigger_entities, *sibling_unavail)
+        )
+        if blocked_unavail:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="fire_detector_unavailable_ack_blocked",
+                translation_placeholders={
+                    "growbox": growbox_name,
+                    "detectors": ", ".join(
+                        friendly_entity_name(hass, eid) for eid in blocked_unavail
+                    ),
+                },
+            )
     state.fire_shutdown = None
     await store.async_save(state)
     domain_arbiter.clear_room_fire_latch(room_key)
@@ -214,6 +226,17 @@ async def async_acknowledge_fire_shutdown_for_entry(
                 other_state = await async_load_entry_state(
                     other_entry, hass, store=other_store, persist_migration=False
                 )
+                other_inspection = inspect_entry_fire_shutdown_state(
+                    hass,
+                    other_entry,
+                    stored_latch=other_state.fire_shutdown,
+                    room_latch=None,
+                    room_key=room_key,
+                )
+                if other_inspection.active_alarm_entities or (
+                    not allow_unavailable and other_inspection.requires_unavailable_confirm
+                ):
+                    continue
                 if other_state.fire_shutdown is not None:
                     other_state.fire_shutdown = None
                     await other_store.async_save(other_state)

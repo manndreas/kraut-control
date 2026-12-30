@@ -230,6 +230,17 @@ def test_finish_reconfigure_for_config_flow_loaded_and_unloaded() -> None:
         },
     )
 
+    res_with_opts = finish_reconfigure(
+        flow,
+        entry,
+        title="Tent D",
+        data={"name": "Tent D"},
+        unique_id="tent_d",
+        options={"sensor_calibrations": {"sensor.t": {"offset": 0.5}}},
+    )
+    assert res_with_opts["reason"] == "reconfigure_successful"
+    assert flow.calls[-1][2]["options"] == {"sensor_calibrations": {"sensor.t": {"offset": 0.5}}}
+
 
 def test_finish_reconfigure_for_subentry_flow_loaded_and_unloaded() -> None:
     """ConfigSubentryFlow reconfigure passes ``(entry, subentry)`` in both states."""

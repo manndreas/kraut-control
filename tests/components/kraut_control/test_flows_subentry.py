@@ -338,6 +338,16 @@ async def test_lung_room_user_abort_share_adoption_conflict_and_fallbacks(
     unknown_choice = await direct_b.async_step_user({CONF_SHARED_LUNG_ROOM_SOURCE: "missing:id"})
     assert unknown_choice.get("step_id") == "details"
 
+    # Direct helper guards: _live_coordinator and _copy_shared_room_calibrations no-op edges.
+    assert sub_mod._live_coordinator(tent_c) is None
+    tent_c.mock_state(hass, config_entries.ConfigEntryState.LOADED)
+    assert sub_mod._live_coordinator(tent_c) is None
+    tent_c.mock_state(hass, config_entries.ConfigEntryState.NOT_LOADED)
+    sub_mod._copy_shared_room_calibrations(
+        hass, tent_c, None, {CONF_ROOM_TEMP_SENSORS: ["sensor.x"]}
+    )
+    sub_mod._copy_shared_room_calibrations(hass, tent_c, tent_a, {})
+
     # 4) Tent C adopting Tent D's blank-name room falls back to DEFAULT_LUNG_ROOM_NAME (not "None").
     c_init = await hass.config_entries.subentries.async_init(
         (tent_c.entry_id, SUBENTRY_TYPE_LUNG_ROOM),

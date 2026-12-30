@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Final
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import dt as dt_util
 
 from .activity_log import (
     ActuatorActivityTracker,
@@ -573,19 +572,18 @@ class LungRoomDomainCoordinator:
         self.notify_room_members(room_key)
 
     def _on_room_external_state_change(self, room_key: str, entity_id: str) -> None:
-        """Immediately re-assert P0 OFF when a room actuator flips ON externally during fire."""
+        """Immediately re-assert P0 OFF when a room actuator exits P0 cutoff externally during fire."""
         if (room := self._rooms.get(room_key)) is None:
             return
         if room.room_fire_latch is None or not room.room_fire_latch.active:
             return
         norm_eid = entity_id.strip().lower()
-        now_utc = ensure_utc(dt_util.utcnow())
         for adapter in room.adapters.values():
             if not any(w.strip().lower() == norm_eid for w in adapter.watched_entity_ids):
                 continue
             if adapter.last_dispatch_failed:
                 continue
-            if adapter.read_snapshot(now_utc=now_utc).is_on:
+            if adapter.requires_p0_cutoff():
                 self.notify_room_members(room_key)
                 return
 

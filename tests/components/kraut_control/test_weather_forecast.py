@@ -1178,6 +1178,8 @@ async def test_end_to_end_heat_wave_surfaces_and_fail_silent(
     freezer.move_to("2026-07-10T13:00:00+00:00")
     hass.states.async_set("sensor.t1", "24.6")
     hass.states.async_set("sensor.h1", "52.1")
+    hass.states.async_set("sensor.room_t", "22.6")
+    hass.states.async_set("sensor.room_h", "50.1")
     await coord.async_refresh()
     await hass.async_block_till_done()
 
@@ -1198,6 +1200,8 @@ async def test_end_to_end_heat_wave_surfaces_and_fail_silent(
     freezer.move_to("2026-07-10T14:00:00+00:00")
     hass.states.async_set("sensor.t1", "24.7")
     hass.states.async_set("sensor.h1", "52.2")
+    hass.states.async_set("sensor.room_t", "22.7")
+    hass.states.async_set("sensor.room_h", "50.2")
     await coord.async_refresh()
     await hass.async_block_till_done()
 

@@ -29,6 +29,7 @@ from .bindings import (
     iter_stored_device_bindings,
     stored_bindings_to_form_defaults,
 )
+from .calibration import collect_calibratable_sensor_ids, prune_sensor_calibrations
 from .coercion import days_since
 from .coercion import opt_str as _opt_str
 from .coercion import safe_enum as _safe_enum
@@ -495,8 +496,17 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="already_configured")
 
         store_changed = await self._async_sync_reconfigured_store(entry)
+        active_sensor_ids = collect_calibratable_sensor_ids(
+            new_data,
+            entry.options,
+            ((sub.subentry_type, sub.data) for sub in entry.subentries.values()),
+        )
+        pruned_options = prune_sensor_calibrations(entry.options, active_sensor_ids)
         entry_unchanged = (
-            dict(entry.data) == new_data and entry.title == name and entry.unique_id == new_uid
+            dict(entry.data) == new_data
+            and entry.title == name
+            and entry.unique_id == new_uid
+            and pruned_options is None
         )
         # HA skips reload when entry fields are unchanged; push store edits live.
         if store_changed and entry_unchanged:
@@ -509,6 +519,7 @@ class KrautControlConfigFlow(ConfigFlow, domain=DOMAIN):
             unique_id=new_uid,
             title=name,
             data=new_data,
+            options=pruned_options,
         )
 
     async def async_step_climate(

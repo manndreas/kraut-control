@@ -491,28 +491,42 @@ async def async_resume_autopilot(coord: KrautControlCoordinator) -> None:
             await sibling_coord.async_refresh()
 
 
+def collect_entry_scope_fire_detectors(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    room_key: str | None = None,
+) -> tuple[str, ...]:
+    """Collect deduplicated bound fire detectors across ``entry``, its Lung Room, and siblings."""
+    collected: list[str] = list(_iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
+    resolved_room_key = room_key if isinstance(room_key, str) and room_key.strip() else None
+    raw_subentries = getattr(entry, "subentries", None)
+    if isinstance(raw_subentries, Mapping):
+        for sub in raw_subentries.values():
+            if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
+                collected.extend(_iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+                if resolved_room_key is None:
+                    resolved_room_key = lung_room_key(sub)
+                break
+    if resolved_room_key is not None:
+        config_entries = getattr(hass, "config_entries", None)
+        if config_entries is not None and callable(getattr(config_entries, "async_entries", None)):
+            for other_entry, other_sub in iter_lung_room_siblings(
+                hass, exclude_entry_id=entry.entry_id, room_keys={resolved_room_key}
+            ):
+                collected.extend(_iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
+                collected.extend(_iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
+    return _iter_entity_ids(collected)
+
+
 def _collect_entry_scope_fire_detectors(
     hass: HomeAssistant,
     entry: ConfigEntry[Any],
     *,
     room_key: str | None,
 ) -> tuple[str, ...]:
-    """Collect deduplicated bound fire detectors across ``entry``, its Lung Room, and siblings."""
-    collected: list[str] = list(_iter_entity_ids(entry.options.get(CONF_FIRE_DETECTORS)))
-    resolved_room_key = room_key
-    for sub in entry.subentries.values():
-        if sub.subentry_type == SUBENTRY_TYPE_LUNG_ROOM:
-            collected.extend(_iter_entity_ids(sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-            if resolved_room_key is None:
-                resolved_room_key = lung_room_key(sub)
-            break
-    if resolved_room_key is not None:
-        for other_entry, other_sub in iter_lung_room_siblings(
-            hass, exclude_entry_id=entry.entry_id, room_keys={resolved_room_key}
-        ):
-            collected.extend(_iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS)))
-            collected.extend(_iter_entity_ids(other_sub.data.get(CONF_ROOM_FIRE_DETECTORS)))
-    return _iter_entity_ids(collected)
+    """Backward-compatible internal alias for ``collect_entry_scope_fire_detectors``."""
+    return collect_entry_scope_fire_detectors(hass, entry, room_key=room_key)
 
 
 def _resolve_origin_zone_for_entry(
@@ -625,11 +639,62 @@ def _format_detector_list(hass: HomeAssistant, entity_ids: Sequence[str]) -> str
     return ", ".join(friendly_entity_name(hass, eid) for eid in entity_ids)
 
 
+async def async_collect_sibling_unavailable_fire_triggers(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    room_key: str | None,
+) -> tuple[str, ...]:
+    """Return unavailable trigger detectors across sharing siblings' own persisted latches."""
+    if not isinstance(room_key, str) or not room_key.strip():
+        return ()
+    unavailable: list[str] = []
+    seen_ids: set[str] = set()
+    for other_entry, _other_sub in iter_lung_room_siblings(
+        hass, exclude_entry_id=entry.entry_id, room_keys={room_key}
+    ):
+        if other_entry.entry_id in seen_ids:
+            continue
+        seen_ids.add(other_entry.entry_id)
+        runtime: object = (
+            getattr(other_entry, "runtime_data", None)
+            if other_entry.state is ConfigEntryState.LOADED
+            else None
+        )
+        if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
+            other_coord = runtime.coordinator
+            other_latch = other_coord.stored_state.fire_shutdown
+            other_result_latch = (
+                other_coord.data.result.fire_shutdown_latch
+                if other_coord.data is not None
+                else None
+            )
+        else:
+            other_store = KrautControlStore(hass, other_entry.entry_id)
+            other_state = await other_store.async_load(persist_migration=False)
+            other_latch = other_state.fire_shutdown
+            other_result_latch = None
+        if other_latch is None and other_result_latch is None:
+            continue
+        other_inspection = inspect_entry_fire_shutdown_state(
+            hass,
+            other_entry,
+            stored_latch=other_latch,
+            result_latch=other_result_latch,
+            room_latch=None,
+            room_key=room_key,
+        )
+        if other_inspection.requires_unavailable_confirm:
+            unavailable.extend(other_inspection.unavailable_trigger_entities)
+    return _iter_entity_ids(unavailable)
+
+
 async def _async_clear_sibling_fire_latches(
     coord: KrautControlCoordinator,
     room_key: str,
+    *,
+    allow_unavailable: bool = False,
 ) -> list[KrautControlCoordinator]:
-    """Clear persisted fire latches on sharing siblings whose own detectors are not active."""
+    """Clear persisted fire latches on sharing siblings whose own detectors allow ack."""
     loaded_to_refresh: list[KrautControlCoordinator] = []
     seen_ids: set[str] = set()
     for other_entry, _other_sub in iter_lung_room_siblings(
@@ -638,10 +703,6 @@ async def _async_clear_sibling_fire_latches(
         if other_entry.entry_id in seen_ids:
             continue
         seen_ids.add(other_entry.entry_id)
-        own_detectors = _iter_entity_ids(other_entry.options.get(CONF_FIRE_DETECTORS))
-        own_alarm, _, _ = read_fire_detectors(coord.hass, own_detectors)
-        if own_alarm:
-            continue
         runtime: object = (
             getattr(other_entry, "runtime_data", None)
             if other_entry.state is ConfigEntryState.LOADED
@@ -650,6 +711,22 @@ async def _async_clear_sibling_fire_latches(
         if isinstance(runtime, KrautControlRuntimeData) and not runtime.coordinator.is_unloading:
             other_coord = runtime.coordinator
             async with other_coord.tick_lock:
+                other_inspection = inspect_entry_fire_shutdown_state(
+                    coord.hass,
+                    other_entry,
+                    stored_latch=other_coord.stored_state.fire_shutdown,
+                    result_latch=(
+                        other_coord.data.result.fire_shutdown_latch
+                        if other_coord.data is not None
+                        else None
+                    ),
+                    room_latch=None,
+                    room_key=room_key,
+                )
+                if other_inspection.active_alarm_entities or (
+                    not allow_unavailable and other_inspection.requires_unavailable_confirm
+                ):
+                    continue
                 if other_coord.stored_state.fire_shutdown is not None:
                     async with _async_state_transaction(other_coord):
                         other_coord.stored_state.fire_shutdown = None
@@ -664,6 +741,17 @@ async def _async_clear_sibling_fire_latches(
             # does not re-introduce a stale acknowledged shared-room latch.
             other_store = KrautControlStore(coord.hass, other_entry.entry_id)
             other_state = await other_store.async_load(persist_migration=False)
+            other_inspection = inspect_entry_fire_shutdown_state(
+                coord.hass,
+                other_entry,
+                stored_latch=other_state.fire_shutdown,
+                room_latch=None,
+                room_key=room_key,
+            )
+            if other_inspection.active_alarm_entities or (
+                not allow_unavailable and other_inspection.requires_unavailable_confirm
+            ):
+                continue
             if other_state.fire_shutdown is not None:
                 other_state.fire_shutdown = None
                 await other_store.async_save(other_state)
@@ -693,17 +781,24 @@ async def async_acknowledge_fire_shutdown(
             )
         if not inspection.active:
             return
-        if not allow_unavailable and inspection.unavailable_trigger_entities:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="fire_detector_unavailable_ack_blocked",
-                translation_placeholders={
-                    "growbox": growbox_name,
-                    "detectors": _format_detector_list(
-                        coord.hass, inspection.unavailable_trigger_entities
-                    ),
-                },
+        if not allow_unavailable:
+            sibling_unavail = await async_collect_sibling_unavailable_fire_triggers(
+                coord.hass,
+                coord.entry,
+                coord.room_key,
             )
+            blocked_unavail = _iter_entity_ids(
+                (*inspection.unavailable_trigger_entities, *sibling_unavail)
+            )
+            if blocked_unavail:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="fire_detector_unavailable_ack_blocked",
+                    translation_placeholders={
+                        "growbox": growbox_name,
+                        "detectors": _format_detector_list(coord.hass, blocked_unavail),
+                    },
+                )
         async with _async_state_transaction(coord):
             coord.stored_state.fire_shutdown = None
         coord.domain_arbiter.clear_room_fire_latch(coord.room_key)
@@ -717,7 +812,11 @@ async def async_acknowledge_fire_shutdown(
     # Clear sharing siblings outside coord.tick_lock so lock ordering can never deadlock.
     siblings_to_refresh: list[KrautControlCoordinator] = []
     if cleared_room_key is not None:
-        siblings_to_refresh = await _async_clear_sibling_fire_latches(coord, cleared_room_key)
+        siblings_to_refresh = await _async_clear_sibling_fire_latches(
+            coord,
+            cleared_room_key,
+            allow_unavailable=allow_unavailable,
+        )
 
     await coord.async_refresh()
     async_notify_frontend_update(coord.hass, entry_id=coord.entry.entry_id, topic="tick")

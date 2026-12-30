@@ -324,6 +324,7 @@ class SensorSample:
     is_implausible: bool = False
     plausibility_reason: PlausibilityFaultKind | None = None
     transient_spike: bool = False
+    reported_at_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

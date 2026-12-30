@@ -15,16 +15,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .auth import async_require_admin_if_user
 from .bindings import has_role_binding
-from .const import (
-    CONF_FIRE_DETECTORS,
-    CONF_ROOM_FIRE_DETECTORS,
-    SUBENTRY_TYPE_IRRIGATION_ZONE,
-)
+from .const import SUBENTRY_TYPE_IRRIGATION_ZONE
 from .coordinator import KrautControlCoordinator
+from .coordinator.run_actions import collect_entry_scope_fire_detectors
 from .engine.models import ActuatorRole
 from .entity import KrautControlEntity
 from .models import KrautControlConfigEntry
-from .telemetry import _iter_entity_ids
 
 __all__ = [
     "BUTTON_DESCRIPTIONS",
@@ -52,12 +48,13 @@ def _has_grow_light(coordinator: KrautControlCoordinator) -> bool:
 
 
 def _has_fire_detector_capability(coordinator: KrautControlCoordinator) -> bool:
-    """Return True when the growbox or coupled Lung Room binds at least one fire detector."""
-    if _iter_entity_ids(coordinator.entry.options.get(CONF_FIRE_DETECTORS)):
-        return True
-    lung_sub = getattr(coordinator, "lung_room_subentry", None)
-    return lung_sub is not None and bool(
-        _iter_entity_ids(lung_sub.data.get(CONF_ROOM_FIRE_DETECTORS))
+    """Return True when growbox, coupled Lung Room, or sharing siblings bind fire detectors."""
+    return bool(
+        collect_entry_scope_fire_detectors(
+            coordinator.hass,
+            coordinator.entry,
+            room_key=getattr(coordinator, "room_key", None),
+        )
     )
 
 

@@ -1502,7 +1502,9 @@ def test_scenario_regression_sensor_plausibility_guards() -> None:
     assert 19.0 <= flatline.final_temp_c <= 26.0
 
     jump_safe = _cached_scenario("implausible_jump_door_safe")
-    assert jump_safe.plausibility_fault_counts.get("implausible_jump", 0) == 41
+    # 4 rejected ticks on the +8 °C step before bounded 5-min plateau re-baseline,
+    # plus 4 rejected ticks on the -8 °C return step (no permanent lockout).
+    assert jump_safe.plausibility_fault_counts.get("implausible_jump", 0) == 8
     assert jump_safe.dark_period_light_violations == 0
 
     dome_safe = _cached_scenario("propagation_dome_high_rh_safe")

@@ -160,6 +160,21 @@ def _integrate_tick_dli(
     )
 
 
+def _resolve_sensor_group_bucket(group: Sequence[ActuatorStateSnapshot]) -> str:
+    """Resolve the energy role bucket for one or more snapshots sharing a power sensor."""
+    if any(act.power_sensor_shared for act in group):
+        return "other"
+    roles = {act.role for act in group}
+    if len(roles) == 1:
+        sole_role = next(iter(roles))
+        return sole_role.value if sole_role in _TRACKED_ENERGY_ROLES else "other"
+    active_roles = {act.role for act in group if act.is_on is True}
+    if len(active_roles) == 1:
+        active_role = next(iter(active_roles))
+        return active_role.value if active_role in _TRACKED_ENERGY_ROLES else "other"
+    return "other"
+
+
 def _compute_delta_kwh_by_role(
     actuators: tuple[ActuatorStateSnapshot, ...],
     dt_hours: float,
@@ -167,22 +182,38 @@ def _compute_delta_kwh_by_role(
     """Integrate tick energy (kWh) overall and per role, deduplicating shared power sensors.
 
     Unavailable/non-finite power readings are skipped (never filled as 0). Shared multi-role
-    power sensors are attributed to ``other`` so no single role is overstated.
+    power sensors are attributed to ``other`` so no single role is overstated; dual-role
+    appliances sharing an unshared power sensor credit the solely active role (or ``other``
+    when idle or ambiguous).
     """
     if not math.isfinite(dt_hours) or dt_hours <= 0.0:
         return 0.0, {}, False
-    seen_power_sensors: set[str] = set()
-    total_watts = 0.0
-    role_watts: dict[str, float] = {}
-    any_valid_reading = False
+    sensor_groups: dict[str, list[ActuatorStateSnapshot]] = {}
+    unkeyed_actuators: list[ActuatorStateSnapshot] = []
     for act in actuators:
         if act.power_w is None or not math.isfinite(act.power_w):
             continue
-        if act.power_sensor_id is not None:
-            if act.power_sensor_id in seen_power_sensors:
-                continue
-            seen_power_sensors.add(act.power_sensor_id)
-        any_valid_reading = True
+        sensor_key = act.power_sensor_id.strip().lower() if act.power_sensor_id is not None else ""
+        if sensor_key:
+            sensor_groups.setdefault(sensor_key, []).append(act)
+        else:
+            unkeyed_actuators.append(act)
+
+    total_watts = 0.0
+    role_watts: dict[str, float] = {}
+    any_valid_reading = bool(sensor_groups or unkeyed_actuators)
+
+    for group in sensor_groups.values():
+        first_power = group[0].power_w
+        assert first_power is not None
+        watts = max(0.0, first_power)
+        total_watts += watts
+        if watts > 0.0:
+            bucket = _resolve_sensor_group_bucket(group)
+            role_watts[bucket] = role_watts.get(bucket, 0.0) + watts
+
+    for act in unkeyed_actuators:
+        assert act.power_w is not None
         watts = max(0.0, act.power_w)
         total_watts += watts
         if watts > 0.0:
@@ -192,6 +223,7 @@ def _compute_delta_kwh_by_role(
                 else act.role.value
             )
             role_watts[bucket] = role_watts.get(bucket, 0.0) + watts
+
     total_kwh = (total_watts * dt_hours) / 1000.0
     safe_total_kwh = total_kwh if (math.isfinite(total_kwh) and total_kwh > 0.0) else 0.0
     role_kwh = {

@@ -106,6 +106,7 @@ def finish_reconfigure(
     title: str,
     data: Mapping[str, object],
     unique_id: str,
+    options: Mapping[str, object] | None = None,
     reason: str = "reconfigure_successful",
 ) -> ConfigFlowResult: ...
 
@@ -131,12 +132,16 @@ def finish_reconfigure[TResult](
     title: str,
     data: Mapping[str, object],
     unique_id: str,
+    options: Mapping[str, object] | None = None,
     reason: str = "reconfigure_successful",
 ) -> TResult:
     """Update an entry or subentry safely whether its parent entry is loaded or unloaded."""
     targets: tuple[ConfigEntry[Any], ConfigSubentry] | tuple[ConfigEntry[Any]] = (
         (entry, subentry) if subentry is not None else (entry,)
     )
+    extra_kwargs: dict[str, Any] = {}
+    if subentry is None and options is not None:
+        extra_kwargs["options"] = options
     # Loaded entries already reload via _async_reload_entry; avoid double reload.
     if entry.update_listeners:
         return flow.async_update_and_abort(
@@ -145,6 +150,7 @@ def finish_reconfigure[TResult](
             data=data,
             unique_id=unique_id,
             reason=reason,
+            **extra_kwargs,
         )
     return flow.async_update_reload_and_abort(
         *targets,
@@ -153,6 +159,7 @@ def finish_reconfigure[TResult](
         unique_id=unique_id,
         reason=reason,
         reload_even_if_entry_is_unchanged=False,
+        **extra_kwargs,
     )
 
 
