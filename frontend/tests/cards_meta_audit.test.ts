@@ -136,7 +136,13 @@ describe("cards/meta static catalog invariants & parity", () => {
 
   test("stays in 1:1 parity with Python dashboard builders, Settings catalog, Field Guide tabs, and DASHBOARD.md", () => {
     const metaTags = CARD_METAS.map((m) => m.tagName).sort();
-    assert.deepEqual(metaTags, extractPythonCardTags());
+    // Cockpit folds Devices & Control into status-card footer; nav-card stays registered for standalone user dashboards.
+    const standaloneOnlyTags: readonly CardTagName[] = ["kraut-control-nav-card"];
+    const pythonTags = extractPythonCardTags();
+    for (const tag of standaloneOnlyTags) {
+      assert.equal(pythonTags.includes(tag), false, `Expected ${tag} to be standalone-only`);
+    }
+    assert.deepEqual(metaTags, [...new Set([...pythonTags, ...standaloneOnlyTags])].sort());
     assert.deepEqual(metaTags, extractDocsDashboardCardTags());
 
     const prevLang = document.documentElement.lang;

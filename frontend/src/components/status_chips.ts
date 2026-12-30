@@ -10,6 +10,7 @@
 
 import { css, html, nothing, type TemplateResult } from "lit";
 
+import { isGermanLang } from "../shared/format.ts";
 import type {
   ResolvedActionHintChip,
   ResolvedClimateConflict,
@@ -17,6 +18,19 @@ import type {
   StatusLocaleStrings,
   StatusTimerKind,
 } from "../shared/status.ts";
+
+const _STARTUP_GRACE_LABELS = Object.freeze({
+  en: Object.freeze({
+    label: "Startup grace",
+    detail:
+      "Sensors and devices are still initializing after startup; fault alerts are briefly held.",
+  }),
+  de: Object.freeze({
+    label: "Anlaufphase",
+    detail:
+      "Sensoren und Geräte initialisieren sich nach dem Start; Störungsmeldungen werden kurz zurückgehalten.",
+  }),
+});
 
 export interface StatusContextTimerItem {
   kind: StatusTimerKind;
@@ -37,6 +51,10 @@ export interface StatusContextChipsOptions {
   labels: StatusLocaleStrings;
   openDetailsTitle: string;
   onOpenEntity: (entityId: string) => void;
+  /** Optional startup grace flag surfaced calmly while entities finish initializing. */
+  startupGraceActive?: boolean;
+  /** Optional language hint (`en` / `de`) for component-scoped status copy. */
+  lang?: string;
   /** Optional admin-gated Settings Hub handoff for the "Limited by your settings" chip. */
   onOpenLimitedSettings?: () => void;
   /** Optional Devices & Control navigation for the paused-devices summary chip. */
@@ -53,7 +71,7 @@ export interface StatusContextChipsOptions {
   };
 }
 
-/** Shared CSS for status context chips (layered on top of `KC_CHIP_STYLES`). */
+/** Shared Material 3 borderless tonal CSS for status context chips (layered on `KC_CHIP_STYLES`). */
 export const KC_STATUS_CHIPS_STYLES = css`
   .kc-ctx-chips {
     display: flex;
@@ -66,11 +84,11 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-chip {
     /* Default icon accent uses AA-safe --kc-warn-accent so even fallback timer kinds clear >= 3:1 on hover. */
-    --kc-ctx-accent: var(--warning-color, #f59e0b);
+    --kc-ctx-accent: var(--warning-color, #ffa600);
     --kc-ctx-icon: var(--kc-warn-accent);
-    border-radius: 16px;
-    background: color-mix(in srgb, var(--kc-ctx-accent) 10%, transparent);
-    border-color: color-mix(in srgb, var(--kc-ctx-accent) 32%, transparent);
+    border-radius: var(--kc-radius-pill);
+    border: none;
+    background: var(--kc-tint-warn);
     min-width: 0;
     max-width: 100%;
     white-space: nowrap;
@@ -83,43 +101,41 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-chip.kind-maintenance_pause,
   .kc-ctx-chip.kind-paused {
-    --kc-ctx-accent: var(--warning-color, #f59e0b);
+    --kc-ctx-accent: var(--warning-color, #ffa600);
     --kc-ctx-icon: var(--kc-warn-accent);
+    background: var(--kc-tint-warn);
   }
 
   .kc-ctx-chip.kind-manual_hold {
     --kc-ctx-accent: #fb8c00;
     --kc-ctx-icon: color-mix(in srgb, #fb8c00 72%, var(--primary-text-color, #212121));
+    background: color-mix(in srgb, #fb8c00 14%, var(--kc-surface-card, #fff));
   }
 
   .kc-ctx-chip.kind-inspection_light,
   .kc-ctx-chip.kind-climate_conflict,
   .kc-ctx-chip.kind-limited_info,
-  .kc-ctx-chip.kind-action_hint_info {
+  .kc-ctx-chip.kind-action_hint_info,
+  .kc-ctx-chip.kind-startup_grace {
     --kc-ctx-accent: var(--info-color, #039be5);
     --kc-ctx-icon: var(--kc-info-accent);
+    background: var(--kc-tint-info);
   }
 
   .kc-ctx-chip.kind-limited_warning,
   .kc-ctx-chip.kind-action_hint_warning {
-    --kc-ctx-accent: var(--warning-color, #f59e0b);
+    --kc-ctx-accent: var(--warning-color, #ffa600);
     --kc-ctx-icon: var(--kc-warn-accent);
-    background: color-mix(in srgb, var(--kc-ctx-accent) 13%, transparent);
-    border-color: color-mix(in srgb, var(--kc-ctx-accent) 44%, transparent);
-  }
-
-  button.kc-ctx-chip {
-    border-color: color-mix(in srgb, var(--kc-ctx-accent) 42%, transparent);
+    background: var(--kc-tint-warn);
   }
 
   button.kc-ctx-chip:hover {
-    background: color-mix(in srgb, var(--kc-ctx-accent) 18%, transparent);
-    border-color: color-mix(in srgb, var(--kc-ctx-accent) 58%, transparent);
+    background: color-mix(in srgb, var(--kc-ctx-accent) 22%, var(--kc-surface-card, #fff));
   }
 
   button.kc-ctx-chip:hover .kc-drill-icon {
     opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .kc-ctx-chip-wrap {
@@ -156,12 +172,10 @@ export const KC_STATUS_CHIPS_STYLES = css`
     flex: 0 1 auto;
     min-width: 0;
     min-height: 24px;
-    padding: 0;
-    padding-block: 4px 2px;
-    padding-inline-start: 9px;
-    margin: 0;
-    margin-block: -4px -2px;
-    margin-inline-start: -9px;
+    padding-block: 3px;
+    padding-inline: 10px 0;
+    margin-block: -3px;
+    margin-inline: -10px 0;
     border: none;
     border-radius: var(--kc-radius-pill);
     background: transparent;
@@ -182,7 +196,7 @@ export const KC_STATUS_CHIPS_STYLES = css`
 
   .kc-ctx-hint-link:hover .kc-drill-icon {
     opacity: 1;
-    color: var(--kc-primary-icon);
+    color: var(--kc-primary-accent);
   }
 
   .kc-ctx-chip-sep {
@@ -206,8 +220,8 @@ export const KC_STATUS_CHIPS_STYLES = css`
     font-size: var(--kc-font-xs);
     font-weight: 600;
     padding: 0 5px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--kc-ctx-accent) 18%, transparent);
+    border-radius: var(--kc-radius-pill);
+    background: color-mix(in srgb, var(--kc-ctx-accent) 20%, var(--kc-surface-card, #fff));
     color: var(--primary-text-color);
   }
 
@@ -235,10 +249,13 @@ export const KC_STATUS_CHIPS_STYLES = css`
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: var(--kc-text-muted);
+    color: var(--kc-subtle-muted);
     cursor: pointer;
     --mdc-icon-size: 15px;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition:
+      background-color var(--kc-dur-normal, 160ms)
+        var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1)),
+      color var(--kc-dur-normal, 160ms) var(--kc-ease-standard, cubic-bezier(0.2, 0, 0, 1));
   }
 
   /* Expand pointer/touch hit target to 28x28px without overlapping adjacent buttons (6px gap). */
@@ -249,13 +266,30 @@ export const KC_STATUS_CHIPS_STYLES = css`
   }
 
   .kc-ctx-hint-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--primary-text-color, #212121) 10%, transparent);
+    background: var(--kc-state-pressed);
     color: var(--primary-text-color);
   }
 
   .kc-ctx-hint-btn:disabled {
     opacity: 0.45;
     cursor: wait;
+  }
+
+  @supports (text-box: trim-both cap alphabetic) {
+    :where(.kc-ctx-chip, .kc-ctx-hint-link)
+      > span:where(:not(.kc-sr-only):not(.kc-chip-truncate):not(.kc-ctx-hint-label)) {
+      text-box: trim-both cap alphabetic;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .kc-ctx-hint-more {
+      border: 1px solid CanvasText;
+    }
+
+    .kc-ctx-hint-btn {
+      border: 1px solid ButtonBorder;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -354,6 +388,8 @@ export function renderStatusContextChips(
     labels,
     openDetailsTitle,
     onOpenEntity,
+    startupGraceActive,
+    lang,
     onOpenLimitedSettings,
     onOpenPausedDevices,
     actionHintNav,
@@ -364,11 +400,19 @@ export function renderStatusContextChips(
   const limited = _normalizeLimited(limitedChip);
   const actionHint = _normalizeActionHint(actionHintChip);
   const activeTimers = _normalizeTimers(timers);
+  const hasStartupGrace = startupGraceActive === true;
   // Reject NaN/Infinity and fractional noise before rendering a paused-devices badge.
   const safeExcludedCount = Number.isFinite(excludedCount) ? Math.floor(excludedCount) : 0;
   const hasExcluded = safeExcludedCount > 0;
 
-  if (!conflict && !limited && !actionHint && activeTimers.length === 0 && !hasExcluded) {
+  if (
+    !conflict &&
+    !limited &&
+    !actionHint &&
+    activeTimers.length === 0 &&
+    !hasExcluded &&
+    !hasStartupGrace
+  ) {
     return nothing;
   }
 
@@ -376,6 +420,20 @@ export function renderStatusContextChips(
   const baseChip = isStatus ? "kc-chip kc-ctx-chip" : "kc-chip kc-ctx-chip ov-chip";
   const drillCls = isStatus ? "kc-drill-icon st-drill-icon" : "kc-drill-icon ov-drill-icon";
   const detailsTitle = openDetailsTitle.trim();
+
+  const startupGraceCopy = isGermanLang(lang) ? _STARTUP_GRACE_LABELS.de : _STARTUP_GRACE_LABELS.en;
+  const startupGraceTpl = hasStartupGrace
+    ? html`
+        <span class="${baseChip} kind-startup_grace" data-startup-grace="true">
+          <ha-icon icon="mdi:clock-start" aria-hidden="true"></ha-icon>
+          <span class="kc-chip-truncate">${startupGraceCopy.label}</span>
+          <kc-tooltip
+            label=${startupGraceCopy.label}
+            text=${startupGraceCopy.detail}
+          ></kc-tooltip>
+        </span>
+      `
+    : nothing;
 
   const conflictTpl = conflict
     ? html`
@@ -558,6 +616,7 @@ export function renderStatusContextChips(
 
   return html`
     <div class="kc-ctx-chips">
+      ${startupGraceTpl}
       ${conflictTpl}
       ${limitedTpl}
       ${actionHintTpl}

@@ -276,10 +276,8 @@ async def test_sidebar_dashboard_lifecycle_camera_card_and_lux_conversion(
     assert first_section_cards[1].get("show_telemetry") is True
     assert first_section_cards[1].get("devices_path") == "cam_tent-devices"
     assert first_section_cards[1].get("journal_path") == "cam_tent-journal"
-    assert first_section_cards[-3].get("type") == "custom:kraut-control-nav-card"
-    assert first_section_cards[-3].get("show_journal") is False
-    assert first_section_cards[-3].get("devices_path") == "cam_tent-devices"
-    assert "journal_path" not in first_section_cards[-3]
+    # Devices & Control navigation is folded into status-card footer instead of a separate 1-row nav-card.
+    assert all(c.get("type") != "custom:kraut-control-nav-card" for c in first_section_cards)
     assert first_section_cards[-2].get("type") == "heading"
     assert first_section_cards[-2].get("heading") == "Run & journal"
     assert first_section_cards[-1].get("type") == "custom:kraut-control-run-card"
@@ -1033,8 +1031,8 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
             if feat.get("type") == "numeric-input":
                 assert feat.get("style") == "buttons"
 
-    # 3) Cockpit hosts Nav Card above the fold; Column 3 pairs Lighting + Irrigation (when no
-    #    Camera is configured); Airflow & Light CONFIG tiles live in the Settings Hub tab instead
+    # 3) Cockpit folds Devices & Control navigation into status-card footer; Column 3 pairs
+    #    Lighting + Irrigation (when no Camera is configured); Airflow & Light CONFIG tiles live in Settings Hub
     t1_all_headings = [
         c.get("heading")
         for sec in t1_view["sections"]
@@ -1052,14 +1050,9 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     t1_col3_eids = {c.get("entity") for c in t1_view["sections"][2]["cards"]}
     assert "select.flower_box_light_intensity_mode" not in t1_col3_eids
     assert "number.flower_box_maximum_grow_light_intensity" not in t1_col3_eids
-    t1_nav = next(
-        c
-        for c in t1_view["sections"][0]["cards"]
-        if c.get("type") == "custom:kraut-control-nav-card"
+    assert all(
+        c.get("type") != "custom:kraut-control-nav-card" for c in t1_view["sections"][0]["cards"]
     )
-    assert t1_nav["show_journal"] is False
-    assert "journal_path" not in t1_nav
-    assert t1_nav["devices_path"] == "flower_box-devices"
     t1_run_compact = next(
         c
         for c in t1_view["sections"][0]["cards"]
@@ -1069,13 +1062,14 @@ async def test_dashboard_external_names_split_sections_and_dew_point_dedup(
     assert t1_run_compact["navigation_path"] == "flower_box-journal"
 
     # Built-in growbox view wires relative lung_room_path when a Lung Room is linked,
-    # and omits it on tents without a Lung Room.
+    # devices_path into status-card footer, and omits lung_room_path on tents without a Lung Room.
     t1_status = next(
         c
         for c in t1_view["sections"][0]["cards"]
         if c.get("type") == "custom:kraut-control-status-card"
     )
     assert t1_status["lung_room_path"] == "lung-rooms"
+    assert t1_status["devices_path"] == "flower_box-devices"
     t2_status = next(
         c
         for c in t2_view["sections"][0]["cards"]
@@ -1588,15 +1582,19 @@ async def test_standalone_dashboard_navigation_urls_and_subview_flags(
     assert "back_path" not in standalone_devices
 
     growbox_view = build_view_config(hass, view="growbox", growbox="Flower Box", language="en")
-    nav_card = next(
+    assert all(
+        c.get("type") != "custom:kraut-control-nav-card"
+        for sec in growbox_view["sections"]
+        for c in sec["cards"]
+    )
+    status_card = next(
         c
         for sec in growbox_view["sections"]
         for c in sec["cards"]
-        if c.get("type") == "custom:kraut-control-nav-card"
+        if c.get("type") == "custom:kraut-control-status-card"
     )
-    assert nav_card["show_journal"] is False
-    assert "journal_path" not in nav_card
-    assert nav_card["devices_path"] == "/kraut-control/flower_box-devices"
+    assert status_card["devices_path"] == "/kraut-control/flower_box-devices"
+    assert status_card["journal_path"] == "/kraut-control/flower_box-journal"
     run_card = next(
         c
         for sec in growbox_view["sections"]

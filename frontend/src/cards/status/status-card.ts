@@ -22,6 +22,8 @@ import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
+import { NAV_CARD_I18N } from "../../generated/i18n/nav_card.ts";
+import { OVERVIEW_CARD_I18N } from "../../generated/i18n/overview_card.ts";
 import { STATUS_CARD_I18N } from "../../generated/i18n/status_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -57,7 +59,6 @@ import {
   KC_BUTTON_STYLES,
   KC_CARD_CHROME_STYLES,
   KC_CHIP_STYLES,
-  KC_STATUS_TONE_STYLES,
   KC_TOKENS,
 } from "../../styles/tokens.ts";
 import { showToast } from "../../toast.ts";
@@ -66,6 +67,7 @@ import type {
   HomeAssistant,
   PhaseTipPayload,
   StatusActuatorChip,
+  StatusDevicesNavSummary,
   StatusLungRoomContext,
   StatusTelemetryPayload,
 } from "../../types.ts";
@@ -90,21 +92,24 @@ import {
   collectActiveAlerts,
   collectActiveTimers,
   formatLungRoomSummary,
+  groupActuatorChips,
   hasTelemetryContent,
   mergeTelemetryCarbonFilterAlert,
   normalizeContextLinks,
   type ResolvedStatusAlert,
   type ResolvedStatusTimer,
   resolveActionHintTarget,
-  resolveActuatorChipLabel,
   resolveActuatorChipStatusIcon,
   resolveActuatorChipStatusTag,
-  resolveActuatorChipTone,
-  resolveActuatorChipTooltip,
+  resolveActuatorGroupLabel,
+  resolveActuatorGroupTooltip,
   resolveAlertTooltip,
   resolveLungRoomFeasibilityHint,
+  resolveMobileClimateEntityIds,
+  resolveMobileClimateReadings,
   resolveStatusStabilityPresentation,
   resolveTelemetryAlerts,
+  type StatusActuatorGroup,
   type StatusAlertConfig,
   type StatusContextLink,
   type StatusTimerConfig,
@@ -123,6 +128,7 @@ interface DerivedStatusView {
   conflictChip: ResolvedClimateConflict | null;
   limitedChip: ResolvedLimitedSettingsChip | null;
   actionHintChip: ResolvedActionHintChip | null;
+  startupGraceActive: boolean;
   resumeEid: string | null;
   showResume: boolean;
   hasChips: boolean;
@@ -146,6 +152,9 @@ export interface StatusCardConfig {
   lung_room_path?: string | null;
   devices_path?: string | null;
   journal_path?: string | null;
+  vpd_entity?: string;
+  temp_entity?: string;
+  rh_entity?: string;
 }
 
 const _TIMER_TICK_MS = 30_000;
@@ -275,6 +284,9 @@ function _normalizeStatusConfig(raw: unknown): {
     "language",
     "maintenance_pause_ends_entity",
     "manual_hold_ends_entity",
+    "vpd_entity",
+    "temp_entity",
+    "rh_entity",
   ] as const;
   for (const key of strKeys) {
     const val = _ownTrimmedConfigString(rec, key);
@@ -323,7 +335,6 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
-    KC_STATUS_TONE_STYLES,
     KC_ALERT_STYLES,
     KC_ALERT_ROW_STYLES,
     KC_BUTTON_STYLES,
@@ -650,6 +661,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     );
     const limitedChip = resolveLimitedSettingsChip(_ownAttr(attrs, "limited_actuators"), t);
     const actionHintChip = resolveActionHintChip(_ownAttr(attrs, "action_hints"), t);
+    const startupGraceActive = Boolean(
+      (tel?.found && tel.startup_grace_active === true) ||
+        _ownAttr(attrs, "startup_grace_active") === true,
+    );
     const resumeEid = this._resumeEntityId();
     const showResume = shouldShowResumeAction(stateObj, resumeEid);
     const hasChips =
@@ -657,7 +672,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       hasExcluded ||
       conflictChip !== null ||
       limitedChip !== null ||
-      actionHintChip !== null;
+      actionHintChip !== null ||
+      startupGraceActive;
     return {
       pres,
       activeAlerts,
@@ -669,6 +685,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       conflictChip,
       limitedChip,
       actionHintChip,
+      startupGraceActive,
       resumeEid,
       showResume,
       hasChips,
@@ -853,6 +870,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
             .join(",")
         : "",
       _ownAttrSignature(attrs, "advisor_recommendation"),
+      _ownAttrSignature(attrs, "startup_grace_active"),
       _ownAttrSignature(attrs, "excluded_actuators_count"),
       Array.isArray(rawExcludedNames) ? rawExcludedNames.join(",") : "",
       _ownAttrSignature(attrs, "maintenance_pause_active"),
@@ -888,6 +906,26 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     const resumeEid = this._resumeEntityId();
     if (resumeEid) {
       parts.push(_lookupOwnState(states, resumeEid)?.state ?? "");
+    }
+
+    if (this._config.show_telemetry === true && states) {
+      const tel = this._telemetry.data?.found ? this._telemetry.data : null;
+      const climateIds = resolveMobileClimateEntityIds(states, {
+        vpdEntity: this._config.vpd_entity,
+        tempEntity: this._config.temp_entity,
+        rhEntity: this._config.rh_entity,
+        statusEntityId: eid,
+        stabilityEntityId: tel?.stability_entity_id,
+      });
+      if (climateIds.vpd) {
+        parts.push(`v:${climateIds.vpd}:${_lookupOwnState(states, climateIds.vpd)?.state ?? ""}`);
+      }
+      if (climateIds.temp) {
+        parts.push(`t:${climateIds.temp}:${_lookupOwnState(states, climateIds.temp)?.state ?? ""}`);
+      }
+      if (climateIds.rh) {
+        parts.push(`h:${climateIds.rh}:${_lookupOwnState(states, climateIds.rh)?.state ?? ""}`);
+      }
     }
 
     const sig = parts.join("\u0000");
@@ -1100,11 +1138,19 @@ export class KrautControlStatusCard extends KrautWidgetCard<
   ): string {
     const attrs = stateObj.attributes;
     const rawOverrides = _ownAttr(attrs, "manual_override_names");
+    const tel =
+      this._config.show_telemetry === true && this._telemetry.data?.found
+        ? this._telemetry.data
+        : null;
+    // Prefer localized backend telemetry recommendation over HA state attributes when present.
+    const advisorRec =
+      _trimmedNonEmpty(tel?.advisor_recommendation) ??
+      _ownStringAttr(attrs, "advisor_recommendation");
     const primary = resolveStatusSubtitle({
       state: stateObj.state,
       title: titleText,
       reason: _ownStringAttr(attrs, "status_reason"),
-      advisorRecommendation: _ownStringAttr(attrs, "advisor_recommendation"),
+      advisorRecommendation: advisorRec,
       manualOverrideNames: Array.isArray(rawOverrides)
         ? rawOverrides.filter((v): v is string => typeof v === "string")
         : [],
@@ -1241,6 +1287,151 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     return this._resolveConfigOrFallbackPath("devices_path", tel?.devices_path);
   }
 
+  private _resolveDevicesNavPath(tel: StatusTelemetryPayload | null): string {
+    return this._resolveConfigOrFallbackPath("devices_path", tel?.devices_nav?.path);
+  }
+
+  private _onDevicesNavClick(navPath: string): void {
+    const tel = this._telemetry.data;
+    const entryId = tel?.found ? _trimmedNonEmpty(tel.entry_id) : null;
+    if (entryId) {
+      rememberActiveGrowbox(entryId, tel?.growbox);
+    }
+    navigateToLovelacePath(navPath);
+  }
+
+  private _renderMobileClimateStrip(
+    lang: string,
+    t: StatusLocaleStrings,
+  ): TemplateResult | typeof nothing {
+    if (this._config.show_telemetry !== true) return nothing;
+    const tel = this._telemetry.data?.found ? this._telemetry.data : null;
+    const readings = resolveMobileClimateReadings(
+      this._hass?.states,
+      {
+        vpdEntity: this._config.vpd_entity,
+        tempEntity: this._config.temp_entity,
+        rhEntity: this._config.rh_entity,
+        statusEntityId: this._entityId(),
+        stabilityEntityId: tel?.stability_entity_id,
+      },
+      lang,
+    );
+    if (readings.length === 0) return nothing;
+    const ovLabels = resolveCardLabels(OVERVIEW_CARD_I18N, lang);
+    const labelFor = (kind: "vpd" | "temp" | "rh"): string =>
+      kind === "vpd" ? ovLabels.kpi_vpd : kind === "temp" ? ovLabels.kpi_temp : ovLabels.kpi_rh;
+    return html`
+      <div
+        class="st-mobile-climate"
+        data-mobile-climate="true"
+        role="group"
+        aria-label=${t.telemetry_region_label}
+      >
+        ${readings.map((item) => {
+          const lbl = labelFor(item.kind);
+          return html`
+            <button
+              type="button"
+              class="st-climate-tile kind-${item.kind}${item.unavailable ? " is-unavail" : ""}"
+              data-climate-metric=${item.kind}
+              title=${`${lbl} · ${t.open_details}`}
+              aria-label=${`${lbl} ${item.valueText}`}
+              @click=${() => this._openMoreInfo(item.entityId)}
+            >
+              <span class="st-climate-lbl">
+                <ha-icon icon=${item.icon} aria-hidden="true"></ha-icon>
+                <span>${lbl}</span>
+              </span>
+              <span class="st-climate-val kc-tabular">${item.valueText}</span>
+            </button>
+          `;
+        })}
+      </div>
+    `;
+  }
+
+  private _renderDevicesNavRow(
+    nav: StatusDevicesNavSummary,
+    navPath: string,
+    lang: string,
+  ): TemplateResult {
+    const navLabels = resolveCardLabels(NAV_CARD_I18N, lang);
+    const total = _parseExcludedCount(nav.total_count);
+    const active = Math.min(total, _parseExcludedCount(nav.active_count));
+    const paused = _parseExcludedCount(nav.paused_count);
+    const faults = _parseExcludedCount(nav.fault_count);
+    const summaryText =
+      total === 0
+        ? navLabels.no_devices
+        : navLabels.active_of_total
+            .replace("{active}", String(active))
+            .replace("{total}", String(total));
+    const faultBadgeLabel =
+      faults > 0
+        ? (faults === 1 ? navLabels.fault_badge_singular : navLabels.fault_badge_plural).replace(
+            "{count}",
+            String(faults),
+          )
+        : "";
+    const pausedBadgeLabel =
+      paused > 0 ? navLabels.paused_badge.replace("{count}", String(paused)) : "";
+    const iconToneCls = faults > 0 ? " is-error" : paused > 0 ? " is-warn" : "";
+
+    return html`
+      <button
+        type="button"
+        class="st-devices-nav-row"
+        data-telemetry="devices-nav"
+        @click=${() => this._onDevicesNavClick(navPath)}
+      >
+        <span class="st-devices-nav-main">
+          <ha-icon
+            class="st-devices-nav-icon${iconToneCls}"
+            icon="mdi:devices"
+            aria-hidden="true"
+          ></ha-icon>
+          <span class="st-devices-nav-title">${navLabels.devices_title}</span>
+          <span class="st-devices-nav-sep" aria-hidden="true">·</span>
+          <span class="st-devices-nav-meta kc-tabular">${summaryText}</span>
+        </span>
+        <span class="st-devices-nav-end">
+          ${
+            faults > 0
+              ? html`
+                  <span
+                    class="kc-chip is-compact is-error st-devices-nav-badge"
+                    data-devices-fault=${String(faults)}
+                  >
+                    <ha-icon icon="mdi:alert-circle-outline" aria-hidden="true"></ha-icon>
+                    <span>${faultBadgeLabel}</span>
+                  </span>
+                `
+              : nothing
+          }
+          ${
+            paused > 0
+              ? html`
+                  <span
+                    class="kc-chip is-compact is-warn st-devices-nav-badge"
+                    data-devices-paused=${String(paused)}
+                  >
+                    <ha-icon icon="mdi:pause-circle-outline" aria-hidden="true"></ha-icon>
+                    <span>${pausedBadgeLabel}</span>
+                  </span>
+                `
+              : nothing
+          }
+          <ha-icon
+            class="kc-drill-icon st-devices-nav-chevron"
+            icon="mdi:chevron-right"
+            aria-hidden="true"
+          ></ha-icon>
+        </span>
+      </button>
+    `;
+  }
+
   private _resolveJournalPath(tel: StatusTelemetryPayload | null): string {
     return this._resolveConfigOrFallbackPath("journal_path", tel?.journal_path);
   }
@@ -1330,23 +1521,32 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     `;
   }
 
-  private _renderActuatorChip(
-    chip: StatusActuatorChip,
+  private _renderActuatorGroupChip(
+    group: StatusActuatorGroup,
     roleCounts: ReadonlyMap<string, number>,
+    devicesPath: string,
     lang: string,
     t: StatusLocaleStrings,
   ): TemplateResult {
-    const tone = resolveActuatorChipTone(chip);
-    const label = resolveActuatorChipLabel(chip, roleCounts);
-    const tooltip = resolveActuatorChipTooltip(chip, t, lang);
-    const statusTag = resolveActuatorChipStatusTag(chip, t);
-    const statusIcon = resolveActuatorChipStatusIcon(chip);
+    const chip = group.representative;
+    const tone = group.tone;
+    const label = resolveActuatorGroupLabel(group, roleCounts);
+    const tooltip = resolveActuatorGroupTooltip(group, t, lang);
+    const statusTag = group.count === 1 ? resolveActuatorChipStatusTag(chip, t) : "";
+    const statusIcon = group.count === 1 ? resolveActuatorChipStatusIcon(chip) : null;
     const accent = roleAccentColor(chip.role);
     const eid = _trimmedNonEmpty(chip.entity_id);
     const actualLabel = typeof chip.actual_label === "string" ? chip.actual_label.trim() : "";
     const icon = _trimmedNonEmpty(chip.icon) ?? "mdi:power-plug-outline";
     const visibleSummary = [label, actualLabel].filter(Boolean).join(" ");
     const ariaLabel = statusTag ? `${visibleSummary}${formatDashSep(lang)}${statusTag}` : undefined;
+    const isMerged = group.count > 1;
+    const onActivate =
+      isMerged && devicesPath
+        ? () => this._onDevicesNavClick(devicesPath)
+        : eid
+          ? () => this._openMoreInfo(eid)
+          : null;
 
     const content = html`
       <ha-icon icon=${icon} aria-hidden="true"></ha-icon>
@@ -1363,7 +1563,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
       }
     `;
 
-    if (eid) {
+    if (onActivate) {
       return html`
         <button
           type="button"
@@ -1371,9 +1571,10 @@ export class KrautControlStatusCard extends KrautWidgetCard<
           style="--st-act-accent: ${accent};"
           data-actuator-role=${chip.role}
           data-actuator-tone=${tone}
+          data-actuator-count=${isMerged ? String(group.count) : nothing}
           aria-label=${ariaLabel ?? nothing}
           title=${tooltip || nothing}
-          @click=${() => this._openMoreInfo(eid)}
+          @click=${onActivate}
         >
           ${content}
         </button>
@@ -1385,6 +1586,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
         style="--st-act-accent: ${accent};"
         data-actuator-role=${chip.role}
         data-actuator-tone=${tone}
+        data-actuator-count=${isMerged ? String(group.count) : nothing}
         title=${tooltip || nothing}
       >
         ${content}
@@ -1613,8 +1815,12 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     for (const act of actuators) {
       roleCounts.set(act.role, (roleCounts.get(act.role) ?? 0) + 1);
     }
-    const hasTentRows = metricChips.length > 0 || actuators.length > 0;
-    if (!hasTentRows && !data.lung_room) return nothing;
+    const actuatorGroups = groupActuatorChips(actuators);
+    const devicesNavPath = data.devices_nav ? this._resolveDevicesNavPath(data) : "";
+    const devicesPath = devicesNavPath || this._resolveDevicesPath(data);
+    const hasTentRows = metricChips.length > 0 || actuatorGroups.length > 0;
+    const hasDevicesNav = Boolean(data.devices_nav && devicesNavPath);
+    if (!hasTentRows && !data.lung_room && !hasDevicesNav) return nothing;
 
     return html`
       <div class="st-telemetry-block" data-telemetry-block="true">
@@ -1628,15 +1834,22 @@ export class KrautControlStatusCard extends KrautWidgetCard<
             : nothing
         }
         ${
-          actuators.length > 0
+          actuatorGroups.length > 0
             ? html`
                 <div class="st-actuators-row" role="group" aria-label=${t.actuators_region_label}>
-                  ${actuators.map((chip) => this._renderActuatorChip(chip, roleCounts, lang, t))}
+                  ${actuatorGroups.map((group) =>
+                    this._renderActuatorGroupChip(group, roleCounts, devicesPath, lang, t),
+                  )}
                 </div>
               `
             : nothing
         }
         ${data.lung_room ? this._renderLungRoomRow(data.lung_room, lang, t, hasTentRows) : nothing}
+        ${
+          hasDevicesNav && data.devices_nav
+            ? this._renderDevicesNavRow(data.devices_nav, devicesNavPath, lang)
+            : nothing
+        }
       </div>
     `;
   }
@@ -1671,6 +1884,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
           conflictChip: view.conflictChip,
           limitedChip: view.limitedChip,
           actionHintChip: view.actionHintChip,
+          startupGraceActive: view.startupGraceActive,
+          lang: this._resolvedLang(),
           timers: view.activeTimers.map((timer) => ({
             kind: timer.kind,
             icon: timer.icon,
@@ -1759,9 +1974,13 @@ export class KrautControlStatusCard extends KrautWidgetCard<
     );
     const primaryLabel = `${this._config.name || t.heading_fallback}: ${titleText}`;
     const contextLinks = this._contextLinksCache;
+    const lang = this._resolvedLang();
+    const cardCls = `tone-${effectiveTone} state-tone-${pres.tone}${
+      this._config.show_telemetry === true ? " has-telemetry" : ""
+    }`;
 
     return html`
-      <ha-card class="tone-${effectiveTone} state-tone-${pres.tone}">
+      <ha-card class=${cardCls}>
         ${this._renderAlerts(activeAlerts, t)}
 
         <div class="st-main">
@@ -1797,7 +2016,7 @@ export class KrautControlStatusCard extends KrautWidgetCard<
                 <span class="st-meta-badges">
                   <kc-priority-badge
                     .priority=${prio}
-                    .lang=${this._resolvedLang()}
+                    .lang=${lang}
                     .fieldGuidePath=${this._resolvedFieldGuidePath()}
                     .entryId=${this._resolvedEntryId()}
                   ></kc-priority-badge>
@@ -1806,6 +2025,8 @@ export class KrautControlStatusCard extends KrautWidgetCard<
               : nothing
           }
         </div>
+
+        ${this._renderMobileClimateStrip(lang, t)}
 
         ${
           contextLinks.length > 0

@@ -509,13 +509,49 @@ describe("status_chips component rendering and edge cases", () => {
     );
   });
 
-  it("exposes mobile-safe truncation, AA contrast tokens, and reduced-motion styles", () => {
+  it("renders calm startup-grace chip in English and German when startupGraceActive is true", () => {
+    const enHost = renderIntoContainer(
+      makeOpts({
+        startupGraceActive: true,
+        lang: "en",
+      }),
+    );
+    const enChip = enHost.querySelector<HTMLElement>('[data-startup-grace="true"]');
+    expect(enChip).not.toBeNull();
+    expect(enChip?.classList.contains("kind-startup_grace")).toBe(true);
+    expect(enChip?.querySelector("ha-icon")?.getAttribute("icon")).toBe("mdi:clock-start");
+    expect(enChip?.querySelector(".kc-chip-truncate")?.textContent).toBe("Startup grace");
+    expect(enChip?.querySelector("kc-tooltip")?.getAttribute("text")).toContain(
+      "initializing after startup",
+    );
+
+    const deHost = renderIntoContainer(
+      makeOpts({
+        variant: "overview",
+        startupGraceActive: true,
+        lang: "de-DE",
+      }),
+    );
+    const deChip = deHost.querySelector<HTMLElement>('[data-startup-grace="true"]');
+    expect(deChip?.classList.contains("ov-chip")).toBe(true);
+    expect(deChip?.querySelector(".kc-chip-truncate")?.textContent).toBe("Anlaufphase");
+    expect(deChip?.querySelector("kc-tooltip")?.getAttribute("text")).toContain("Sensoren");
+
+    expect(renderStatusContextChips(makeOpts({ startupGraceActive: false }))).toBe(nothing);
+  });
+
+  it("exposes borderless Material 3 tonal fills, symmetric padding, text-box trim, Forced Colors, and reduced-motion styles", () => {
     const cssText = KC_STATUS_CHIPS_STYLES.cssText;
     expect(cssText).toContain("min-width: 0");
     expect(cssText).toContain(".kc-ctx-chip-wrap > .kc-ctx-chip");
     expect(cssText).toContain(".kc-ctx-timer-rem");
+    expect(cssText).toContain("background: var(--kc-tint-warn)");
+    expect(cssText).toContain("background: var(--kc-tint-info)");
     expect(cssText).toContain("--kc-ctx-icon: var(--kc-warn-accent)");
     expect(cssText).toContain("--kc-ctx-icon: var(--kc-info-accent)");
+    expect(cssText).toContain("padding-block: 3px");
+    expect(cssText).toContain("@supports (text-box: trim-both cap alphabetic)");
+    expect(cssText).toContain("@media (forced-colors: active)");
     expect(cssText).toContain("prefers-reduced-motion: reduce");
   });
 });

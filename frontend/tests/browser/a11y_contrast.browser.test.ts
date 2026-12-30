@@ -695,12 +695,11 @@ describe("WCAG 2.1 AA contrast across cockpit & operational cards (Light & Dark)
           cardBg,
           `${mode} status warn hint`,
         );
+        // Material 3 status badge replaces outer 3px card-edge stripe.
+        const stBadge = queryRequired(stRoot, ".st-icon-wrap", `${mode} status badge`);
+        assertIconContrast(stBadge, cardBg, `${mode} status badge icon`);
         const stCard = queryRequired(stRoot, "ha-card", `${mode} status`);
-        assertColorContrast(
-          getComputedStyle(stCard).getPropertyValue("--kc-status-accent"),
-          cardBg,
-          `${mode} status accent bar`,
-        );
+        expect(getComputedStyle(stCard, "::before").content).toBe("none");
       } finally {
         mSt.cleanup();
       }
@@ -1926,22 +1925,24 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           "button.st-act-chip.tone-idle",
           "hover status",
         );
-        // Hovering tone-error / tone-warn intensifies semantic accent rather than flipping to primary blue
+        // Hovering tone-error / tone-warn intensifies semantic tonal fill rather than flipping to primary blue
         const idleBgBefore = getComputedStyle(stIdleChip).backgroundColor;
         await userEvent.hover(stIdleChip);
         await nextFrame(stHover);
         expect(getComputedStyle(stIdleChip).backgroundColor).not.toBe(idleBgBefore);
+        const errBgBefore = getComputedStyle(stErrChip).backgroundColor;
         await userEvent.hover(stErrChip);
         await nextFrame(stHover);
-        // Error border remains visible (alpha > 0) and red-dominant (R > B), never clobbered to primary blue
-        const errBorder = parseCssColor(getComputedStyle(stErrChip).borderColor);
-        expect(errBorder[3]).toBeGreaterThan(0);
-        expect(errBorder[0]).toBeGreaterThan(errBorder[2]);
+        // Error tonal fill stays red-dominant (R > B) and intensifies on hover, never clobbered to primary blue
+        const errBgHover = parseCssColor(getComputedStyle(stErrChip).backgroundColor);
+        expect(getComputedStyle(stErrChip).backgroundColor).not.toBe(errBgBefore);
+        expect(errBgHover[0]).toBeGreaterThan(errBgHover[2]);
+        const warnBgBefore = getComputedStyle(stWarnChip).backgroundColor;
         await userEvent.hover(stWarnChip);
         await nextFrame(stHover);
-        const warnBorder = parseCssColor(getComputedStyle(stWarnChip).borderColor);
-        expect(warnBorder[3]).toBeGreaterThan(0);
-        expect(warnBorder[0]).toBeGreaterThan(warnBorder[2]);
+        const warnBgHover = parseCssColor(getComputedStyle(stWarnChip).backgroundColor);
+        expect(getComputedStyle(stWarnChip).backgroundColor).not.toBe(warnBgBefore);
+        expect(warnBgHover[0]).toBeGreaterThan(warnBgHover[2]);
         await userEvent.unhover(stWarnChip);
       } finally {
         mStHover.cleanup();
@@ -2229,10 +2230,20 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
                 active_priority: "P3_AGRONOMIC_TARGET",
               },
             },
+            "sensor.a11y_tent_leaf_vpd": { state: "1.18" },
+            "sensor.a11y_tent_canopy_temperature": { state: "24.8" },
+            "sensor.a11y_tent_canopy_humidity": { state: "53.0" },
           },
           payload: makeStatusTelemetryPayload({
             quiet_hours_active: true,
             door_open: true,
+            devices_nav: {
+              total_count: 5,
+              active_count: 3,
+              paused_count: 1,
+              fault_count: 1,
+              path: "/kraut-control/a11y-devices",
+            },
             actuators: [
               makeStatusActuatorChip({
                 role: "exhaust_fan",
@@ -2299,6 +2310,14 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           '[data-telemetry="door-open"]',
           '[data-telemetry="lung-room"] .st-lung-name',
           '[data-telemetry="lung-room"] .st-lung-vals',
+          ".st-climate-tile.kind-vpd .st-climate-lbl",
+          ".st-climate-tile.kind-vpd .st-climate-val",
+          ".st-climate-tile.kind-temp .st-climate-val",
+          ".st-climate-tile.kind-rh .st-climate-val",
+          '[data-telemetry="devices-nav"] .st-devices-nav-title',
+          '[data-telemetry="devices-nav"] .st-devices-nav-meta',
+          '[data-devices-fault="1"]',
+          '[data-devices-paused="1"]',
         ]) {
           assertTextContrast(sRoot.querySelector(sel), cardBg, `${mode} status ${sel}`);
         }
@@ -2309,8 +2328,13 @@ describe("Real-Chromium computed-style & interaction regressions", () => {
           '[data-telemetry="power"] > ha-icon',
           '[data-telemetry="quiet-hours"] > ha-icon',
           '[data-telemetry="door-open"] > ha-icon',
+          ".st-climate-tile.kind-vpd .st-climate-lbl ha-icon",
+          ".st-climate-tile.kind-temp .st-climate-lbl ha-icon",
+          ".st-climate-tile.kind-rh .st-climate-lbl ha-icon",
           ".st-lung-icon",
           ".st-lung-chevron",
+          ".st-devices-nav-icon",
+          ".st-devices-nav-chevron",
         ]) {
           assertIconContrast(sRoot.querySelector(iconSel), cardBg, `${mode} status ${iconSel}`);
         }

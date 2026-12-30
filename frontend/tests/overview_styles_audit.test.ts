@@ -296,9 +296,14 @@ describe("overview/styles.ts structural, typography, and modern Web Component gu
   const rawCss = OVERVIEW_CARD_STYLES.cssText;
   const cleanCss = stripCssComments(rawCss);
 
-  it("loads KC_TOKENS first on KrautControlOverviewCard and keeps balanced valid syntax", () => {
+  it("loads KC_TOKENS first on KrautControlOverviewCard, retires outer 3px stripe, and keeps balanced valid syntax", () => {
     expect(Array.isArray(KrautControlOverviewCard.styles)).toBe(true);
     expect((KrautControlOverviewCard.styles as readonly unknown[])[0]).toBe(KC_TOKENS);
+    expect(KrautControlOverviewCard.styles as readonly unknown[]).not.toContain(
+      KC_STATUS_TONE_STYLES,
+    );
+    expect(cleanCss).not.toContain("ha-card::before");
+    expect(cleanCss).toContain("@media (forced-colors: active)");
 
     let braces = 0;
     let parens = 0;
@@ -380,10 +385,12 @@ describe("overview/styles.ts structural, typography, and modern Web Component gu
       expect(px, `${sel} min-height`).toBeGreaterThanOrEqual(minPx);
     }
 
-    // Preserve optical pill padding on button.ov-chip (5px top / 3px bottom, logical padding-inline).
+    // Enforce symmetric pill padding on button.ov-chip and forbid legacy optical hacks.
     const chipBtnBody = getRuleBody(rawCss, "button.ov-chip");
-    expect(getPropertyValue(chipBtnBody, "padding-block")).toBe("5px 3px");
+    expect(getPropertyValue(chipBtnBody, "padding-block")).toBe("4px");
     expect(getPropertyValue(chipBtnBody, "padding-inline")).toBe("10px");
+    expect(cleanCss).not.toMatch(/translateY\(\s*-1px\s*\)/);
+    expect(cleanCss).not.toMatch(/vertical-align\s*:\s*-1px/);
 
     // Enforce >= 12px font-size floor across every explicit font-size declaration.
     for (const m of cleanCss.matchAll(/font-size\s*:\s*([^;]+);/g)) {
@@ -402,7 +409,7 @@ describe("overview/styles.ts structural, typography, and modern Web Component gu
 describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark, and unthemed fallbacks", () => {
   const rawCss = OVERVIEW_CARD_STYLES.cssText;
 
-  it("clears >= 3.0:1 for all semantic accents, mode icons, status circles, and hover borders", () => {
+  it("clears >= 3.0:1 for all semantic accents, mode icons, decoupled status circles, and hover states", () => {
     const modeRules = [
       ".ov-mode-pill.mode-autopilot ha-icon",
       ".ov-mode-pill.mode-manual ha-icon",
@@ -413,19 +420,15 @@ describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
     const statusIconBody = getRuleBody(rawCss, ".ov-status-icon");
     const statusIconColorExpr = getPropertyValue(statusIconBody, "color");
     const statusIconBgExpr = getPropertyValue(statusIconBody, "background");
-    const statusTones = ["green", "blue", "orange", "red", "cyan"] as const;
+    const statusTones = ["green", "blue", "amber", "orange", "red", "cyan", "grey"] as const;
 
-    const camBtnHoverBorder = getPropertyValue(
-      getRuleBody(rawCss, ".ov-camera-btn:hover:not(:disabled)"),
-      "border-color",
-    );
     const camUnavailHoverBorder = getPropertyValue(
       getRuleBody(rawCss, ".ov-camera-unavail:hover:not(:disabled)"),
       "border-color",
     );
-    const moreHoverBorder = getPropertyValue(
+    const moreHoverBg = getPropertyValue(
       getRuleBody(rawCss, ".kc-chip.ov-alert-more:hover:not(:disabled)"),
-      "border-color",
+      "background",
     );
     const kpiCeilBg = getPropertyValue(
       getRuleBody(rawCss, ".ov-kpi.is-above_ceiling"),
@@ -446,7 +449,7 @@ describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
 
     for (const theme of THEMES) {
       const env = buildThemeEnv(theme);
-      const recessedBg = compositeOver(evalCssColor("var(--ov-surface-kpi)", env), theme.cardBg);
+      const tonalBg = compositeOver(evalCssColor("var(--ov-surface-kpi)", env), theme.cardBg);
 
       for (const accentVar of [
         "--ov-accent-primary",
@@ -455,28 +458,27 @@ describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
         "--ov-accent-warn",
         "--ov-accent-error",
       ]) {
-        const fg = compositeOver(evalCssColor(`var(${accentVar})`, env), recessedBg);
+        const fg = compositeOver(evalCssColor(`var(${accentVar})`, env), tonalBg);
         expect(
-          contrastRatio(fg, recessedBg),
+          contrastRatio(fg, tonalBg),
           `${theme.name}: ${accentVar} on --ov-surface-kpi`,
         ).toBeGreaterThanOrEqual(3.0);
       }
 
       for (const modeSel of modeRules) {
         const colorExpr = getPropertyValue(getRuleBody(rawCss, modeSel), "color");
-        const fg = compositeOver(evalCssColor(colorExpr, env), recessedBg);
-        expect(contrastRatio(fg, recessedBg), `${theme.name}: ${modeSel}`).toBeGreaterThanOrEqual(
-          3.0,
-        );
+        const fg = compositeOver(evalCssColor(colorExpr, env), tonalBg);
+        expect(contrastRatio(fg, tonalBg), `${theme.name}: ${modeSel}`).toBeGreaterThanOrEqual(3.0);
       }
 
       for (const tone of statusTones) {
-        const toneAccent = getPropertyValue(
-          getRuleBody(KC_STATUS_TONE_STYLES.cssText, `ha-card.state-tone-${tone}`),
-          "--kc-state-accent",
-        );
-        const toneEnv = { ...env, "--kc-state-accent": toneAccent };
-        const circleBg = compositeOver(evalCssColor(statusIconBgExpr, toneEnv), theme.cardBg);
+        const toneRule = getRuleBody(rawCss, `ha-card.state-tone-${tone}`);
+        const toneEnv = {
+          ...env,
+          "--ov-status-bg": getPropertyValue(toneRule, "--ov-status-bg"),
+          "--ov-status-fg": getPropertyValue(toneRule, "--ov-status-fg"),
+        };
+        const circleBg = compositeOver(evalCssColor(statusIconBgExpr, toneEnv), tonalBg);
         const iconFg = compositeOver(evalCssColor(statusIconColorExpr, toneEnv), circleBg);
         expect(
           contrastRatio(iconFg, circleBg),
@@ -484,26 +486,8 @@ describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
         ).toBeGreaterThanOrEqual(3.0);
       }
 
-      for (const [tone, overrideSel] of [
-        ["amber", "ha-card.state-tone-amber .ov-status-icon"],
-        ["grey", "ha-card.state-tone-grey .ov-status-icon"],
-      ] as const) {
-        const toneAccent = getPropertyValue(
-          getRuleBody(KC_STATUS_TONE_STYLES.cssText, `ha-card.state-tone-${tone}`),
-          "--kc-state-accent",
-        );
-        const toneEnv = { ...env, "--kc-state-accent": toneAccent };
-        const circleBg = compositeOver(evalCssColor(statusIconBgExpr, toneEnv), theme.cardBg);
-        const overrideColor = getPropertyValue(getRuleBody(rawCss, overrideSel), "color");
-        const iconFg = compositeOver(evalCssColor(overrideColor, toneEnv), circleBg);
-        expect(
-          contrastRatio(iconFg, circleBg),
-          `${theme.name}: ${overrideSel}`,
-        ).toBeGreaterThanOrEqual(3.0);
-      }
-
-      // Verify .ov-status-icon fallback when neither --kc-state-accent nor --kc-status-accent is set.
-      const fallbackCircleBg = compositeOver(evalCssColor(statusIconBgExpr, env), theme.cardBg);
+      // Verify .ov-status-icon default fallback clears >= 3.0:1 inside tonal status row.
+      const fallbackCircleBg = compositeOver(evalCssColor(statusIconBgExpr, env), tonalBg);
       const fallbackIconFg = compositeOver(
         evalCssColor(statusIconColorExpr, env),
         fallbackCircleBg,
@@ -513,28 +497,28 @@ describe("overview/styles.ts WCAG 2.1 AA contrast across Light, Core Light, Dark
         `${theme.name}: .ov-status-icon fallback`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      for (const [label, borderExpr] of [
-        [".ov-camera-btn:hover border", camBtnHoverBorder],
-        [".ov-camera-unavail:hover border", camUnavailHoverBorder],
-      ] as const) {
-        const borderRgb = compositeOver(evalCssColor(borderExpr, env), theme.cardBg);
-        expect(
-          contrastRatio(borderRgb, theme.cardBg),
-          `${theme.name}: ${label}`,
-        ).toBeGreaterThanOrEqual(3.0);
-      }
+      const unavailHoverRgb = compositeOver(evalCssColor(camUnavailHoverBorder, env), theme.cardBg);
+      expect(
+        contrastRatio(unavailHoverRgb, theme.cardBg),
+        `${theme.name}: .ov-camera-unavail:hover border`,
+      ).toBeGreaterThanOrEqual(3.0);
 
-      for (const sev of ["sev-error", "sev-warning", "sev-info"] as const) {
-        const sevIconVar = getPropertyValue(
-          getRuleBody(rawCss, `.ov-alert-wrap.${sev}`),
-          "--kc-alert-icon-color",
+      // .kc-chip.ov-alert-more primary text clears >= 4.5:1 on hover across all severities.
+      for (const [sev, alertColor] of [
+        ["sev-error", "var(--error-color, #e53935)"],
+        ["sev-warning", "var(--warning-color, #ffa600)"],
+        ["sev-info", "var(--info-color, #039be5)"],
+      ] as const) {
+        const sevEnv = { ...env, "--kc-alert-color": alertColor };
+        const hoverBg = compositeOver(evalCssColor(moreHoverBg, sevEnv), theme.cardBg);
+        const hoverFg = compositeOver(
+          evalCssColor("var(--primary-text-color, #212121)", sevEnv),
+          hoverBg,
         );
-        const sevEnv = { ...env, "--kc-alert-icon-color": sevIconVar };
-        const borderRgb = compositeOver(evalCssColor(moreHoverBorder, sevEnv), theme.cardBg);
         expect(
-          contrastRatio(borderRgb, theme.cardBg),
+          contrastRatio(hoverFg, hoverBg),
           `${theme.name}: .kc-chip.ov-alert-more:hover (${sev})`,
-        ).toBeGreaterThanOrEqual(3.0);
+        ).toBeGreaterThanOrEqual(4.5);
       }
 
       // Hard-ceiling KPI target text clears >= 4.5:1 on its tinted tile.
@@ -702,9 +686,13 @@ describe("overview/styles.ts RTL logical properties, reduced motion, and 360px l
     expect(cleanCss).toContain("@container (max-width: 420px)");
     expect(cleanCss).toContain("@container (max-width: 360px)");
 
-    // Keep toned KPI selectors at (0,2,0) so they override neutral .kc-kpi-tile hover tint.
-    for (const sel of [".ov-kpi.is-below", ".ov-kpi.is-above", ".ov-kpi.is-above_ceiling"]) {
-      expect(getPropertyValue(getRuleBody(rawCss, sel), "background")).toContain("color-mix(");
+    // Keep toned KPI selectors at (0,2,0) with M3 tint tokens so hover never reverts them to neutral.
+    for (const [sel, token] of [
+      [".ov-kpi.is-below", "var(--kc-tint-info)"],
+      [".ov-kpi.is-above", "var(--kc-tint-warn)"],
+      [".ov-kpi.is-above_ceiling", "var(--kc-tint-error)"],
+    ] as const) {
+      expect(getPropertyValue(getRuleBody(rawCss, sel), "background")).toBe(token);
     }
   });
 });

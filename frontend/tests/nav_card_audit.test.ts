@@ -870,6 +870,20 @@ describe("nav-card formatting, cold-start sizing, metadata, focus recovery, and 
     for (const titled of root.querySelectorAll("[title]")) {
       expect((titled.getAttribute("title") ?? "").trim().length).toBeGreaterThan(0);
     }
+
+    // Localized HA error codes render in German when no static row paths are configured.
+    const errEl = await mountCard(KrautControlNavCard, {
+      config: { growbox: "Err Tent", language: "de" },
+      hass: createMockHass({
+        language: "de",
+        callWS: async () => {
+          throw { code: "unauthorized" };
+        },
+      }).hass,
+    });
+    expect(errEl.shadowRoot!.querySelector(".kc-error-box")?.textContent).toContain(
+      "Nicht autorisiert",
+    );
   });
 });
 
@@ -892,13 +906,24 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
 
     // Valid inset focus ring & Forced Colors fallback; never pass --kc-focus-ring into box-shadow or double outline.
     expect(navCss).toMatch(
-      /\.nav-row:focus-visible\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--kc-primary-icon/,
+      /\.nav-row:focus-visible\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--kc-primary-accent/,
+    );
+    expect(navCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.nav-icon-wrap\s*\{[^}]*border:\s*1px solid CanvasText/,
+    );
+    expect(navCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.nav-row\[aria-current="page"\]\s*\{[^}]*outline:\s*1px solid Highlight/,
     );
     expect(navCss).toMatch(
       /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.nav-row:focus-visible\s*\{[^}]*outline:\s*2px solid Highlight/,
     );
     expect(navCss).not.toMatch(/outline:\s*2px\s+solid\s+var\(--kc-focus-ring/);
     expect(navCss).not.toMatch(/box-shadow:[^;]*var\(--kc-focus-ring/);
+
+    // Symmetric retry button padding (no legacy asymmetric optical padding hacks).
+    expect(navCss).toMatch(
+      /\.nav-counter-fallback\s+\.kc-retry-btn\s*\{[^}]*min-height:\s*28px[^}]*padding-block:\s*4px[^}]*padding-inline:\s*10px/,
+    );
 
     // Every var(...) inside color-mix(...) includes an explicit fallback value.
     for (const m of navCss.matchAll(/color-mix\(([^;]+)\)/g)) {
@@ -946,12 +971,9 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
       };
 
       // 1. Primary icon wrap (>= 3:1)
-      const primaryBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent)", env),
-        theme.cardBg,
-      );
+      const primaryBg = compositeOver(evalCssColor("var(--kc-active-fill)", env), theme.cardBg);
       const primaryIcon = compositeOver(
-        evalCssColor("var(--kc-primary-icon, #0d7db0)", env),
+        evalCssColor("var(--kc-primary-accent, #0d7db0)", env),
         primaryBg,
       );
       expect(
@@ -961,7 +983,7 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
 
       // 2. Journal icon wrap: both color-mix and static fallback (#288b81) clear >= 3:1
       const journalBg = compositeOver(
-        evalCssColor("color-mix(in srgb, #26a69a 16%, transparent)", env),
+        evalCssColor("color-mix(in srgb, #26a69a 14%, var(--kc-surface-card, #fff))", env),
         theme.cardBg,
       );
       const journalIconMix = compositeOver(
@@ -979,20 +1001,14 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
       ).toBeGreaterThanOrEqual(3.0);
 
       // 3. Warn & danger icon wraps (>= 3:1)
-      const warnBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--warning-color, #f59e0b) 18%, transparent)", env),
-        theme.cardBg,
-      );
+      const warnBg = compositeOver(evalCssColor("var(--kc-tint-warn)", env), theme.cardBg);
       const warnIcon = compositeOver(evalCssColor("var(--kc-warn-accent)", env), warnBg);
       expect(contrastRatio(warnIcon, warnBg), `${theme.name} warn icon`).toBeGreaterThanOrEqual(
         3.0,
       );
 
-      const dangerBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--error-color, #e53935) 18%, transparent)", env),
-        theme.cardBg,
-      );
-      const dangerIcon = compositeOver(evalCssColor("var(--error-color, #e53935)", env), dangerBg);
+      const dangerBg = compositeOver(evalCssColor("var(--kc-tint-error)", env), theme.cardBg);
+      const dangerIcon = compositeOver(evalCssColor("var(--kc-error-accent)", env), dangerBg);
       expect(
         contrastRatio(dangerIcon, dangerBg),
         `${theme.name} danger icon`,
@@ -1000,16 +1016,19 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
 
       // 4. Current-page tinted row subtitle & chevron (>= 4.5:1 text, >= 3.0:1 chevron at 0.85 opacity)
       const currentRowBg = compositeOver(
-        evalCssColor("color-mix(in srgb, var(--primary-color, #03a9f4) 8%, transparent)", env),
+        evalCssColor(
+          "color-mix(in srgb, var(--primary-color, #03a9f4) 9%, var(--kc-surface-card, #fff))",
+          env,
+        ),
         theme.cardBg,
       );
-      const mutedText = compositeOver(evalCssColor("var(--kc-text-muted)", env), currentRowBg);
+      const mutedText = compositeOver(evalCssColor("var(--kc-subtle-muted)", env), currentRowBg);
       expect(
         contrastRatio(mutedText, currentRowBg),
         `${theme.name} current-page subtitle`,
       ).toBeGreaterThanOrEqual(4.5);
 
-      const chevronRaw = evalCssColor("var(--kc-text-muted)", env);
+      const chevronRaw = evalCssColor("var(--kc-subtle-muted)", env);
       const chevronRest = compositeOver(
         [chevronRaw[0], chevronRaw[1], chevronRaw[2], chevronRaw[3] * 0.85],
         currentRowBg,
@@ -1019,17 +1038,17 @@ describe("nav-card embedded CSS geometry, contrast, fallbacks, focus rings, RTL,
         `${theme.name} chevron on current row`,
       ).toBeGreaterThanOrEqual(3.0);
 
-      // 5. Counter-unavailable fallback footer text on --kc-surface-subtle (>= 4.5:1)
-      const subtleBg = compositeOver(evalCssColor("var(--kc-surface-subtle)", env), theme.cardBg);
-      const footerFg = compositeOver(evalCssColor("var(--kc-text-muted)", env), subtleBg);
+      // 5. Counter-unavailable fallback footer text on --kc-surface-tonal (>= 4.5:1)
+      const tonalBg = compositeOver(evalCssColor("var(--kc-surface-tonal)", env), theme.cardBg);
+      const footerFg = compositeOver(evalCssColor("var(--kc-subtle-muted)", env), tonalBg);
       expect(
-        contrastRatio(footerFg, subtleBg),
+        contrastRatio(footerFg, tonalBg),
         `${theme.name} counter-fallback footer`,
       ).toBeGreaterThanOrEqual(4.5);
 
       // 6. Focus ring against card background (>= 3.0:1)
       const focusRing = compositeOver(
-        evalCssColor("var(--kc-primary-icon, #0d7db0)", env),
+        evalCssColor("var(--kc-primary-accent, #0d7db0)", env),
         theme.cardBg,
       );
       expect(
