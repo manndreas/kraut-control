@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import logging
 import os
@@ -10,22 +11,27 @@ import tempfile
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import Any, Final
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from PIL import Image, ImageOps
 
 from ..cameras import ConfiguredCamera, camera_slug
-from ..coercion import ensure_utc, is_finite_number, is_strict_int, opt_str
+from ..coercion import ensure_utc, is_finite_number, is_strict_int, iso_to_dt, opt_str
 from ..const import (
     EXPORT_DIR_NAME,
     JOURNAL_TAG_SNAPSHOT,
+    MAX_TIMELAPSE_FRAMES,
     SNAPSHOT_JPEG_QUALITY,
     SNAPSHOTS_SUBDIR_NAME,
     TIMELAPSE_FRAME_DURATION_MS,
+    TIMELAPSE_MAX_FRAMES_PER_DAY,
+    TIMELAPSE_MAX_GAP_DAYS,
     TIMELAPSE_MAX_WIDTH,
 )
 from ..engine.models import GrowthPhase
@@ -466,8 +472,278 @@ def _encode_and_write_unique_jpeg(
             tmp_path.unlink(missing_ok=True)
 
 
-MAX_TIMELAPSE_FRAMES: Final[int] = 120
 TIMELAPSE_BUILD_TIMEOUT_SECONDS: Final[float] = 30.0
+_TIMELAPSE_CACHE_COMMENT_PREFIX: Final[bytes] = b"kc-tl:v2:"
+_MIN_GIF_FRAME_DURATION_MS: Final[int] = 20
+_GIF_TICK_MS: Final[int] = 10
+
+
+@dataclass(frozen=True, slots=True)
+class TimelapseFrameInput:
+    """One candidate timelapse snapshot with optional capture timestamp and run day."""
+
+    rel_path: str
+    captured_at: datetime | None = None
+    run_day: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlannedTimelapseFrame:
+    """One planned timelapse GIF frame paired with its display duration in milliseconds."""
+
+    rel_path: str
+    duration_ms: int
+
+
+type TimelapseInput = str | TimelapseFrameInput
+
+
+@dataclass(frozen=True, slots=True)
+class _IndexedFrame:
+    orig_idx: int
+    item: TimelapseFrameInput
+    day_index: int
+    sort_ts: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class _DayBucket:
+    day_index: int
+    items: tuple[_IndexedFrame, ...]
+
+
+def _normalize_timelapse_input(raw: TimelapseInput) -> TimelapseFrameInput:
+    """Normalize a bare relative path or structured input into ``TimelapseFrameInput``."""
+    if isinstance(raw, TimelapseFrameInput):
+        return TimelapseFrameInput(
+            rel_path=raw.rel_path.strip(),
+            captured_at=raw.captured_at,
+            run_day=raw.run_day,
+        )
+    return TimelapseFrameInput(rel_path=raw.strip())
+
+
+def _select_uniform_indices(total: int, count: int) -> list[int]:
+    """Select ``count`` distinct ascending indices uniformly across ``range(total)``."""
+    if count >= total:
+        return list(range(total))
+    if count == 1:
+        return [total // 2]
+    step = (total - 1) / float(count - 1)
+    indices = [round(i * step) for i in range(count)]
+    indices[0] = 0
+    indices[-1] = total - 1
+    return indices
+
+
+def _select_along_axis(values: Sequence[float], count: int) -> list[int]:
+    """Select ``count`` distinct indices evenly spaced along monotonic ``values``."""
+    total = len(values)
+    first_val = values[0]
+    last_val = values[-1]
+    if last_val <= first_val:
+        return _select_uniform_indices(total, count)
+    if count == 1:
+        target = (first_val + last_val) / 2.0
+        return [min(range(total), key=lambda idx: (abs(values[idx] - target), idx))]
+    selected: set[int] = {0, total - 1}
+    available = list(range(1, total - 1))
+    for slot in range(1, count - 1):
+        target = first_val + (last_val - first_val) * (slot / float(count - 1))
+        best_idx = min(available, key=lambda idx: (abs(values[idx] - target), idx))
+        selected.add(best_idx)
+        available.remove(best_idx)
+    return sorted(selected)
+
+
+def _thin_day_frames(items: Sequence[_IndexedFrame], quota: int) -> list[_IndexedFrame]:
+    """Select ``quota`` representative frames from one day's chronological shots."""
+    if quota >= len(items):
+        return list(items)
+    timestamps: list[float] = []
+    for entry in items:
+        if entry.sort_ts is None:
+            indices = _select_uniform_indices(len(items), quota)
+            return [items[idx] for idx in indices]
+        timestamps.append(entry.sort_ts)
+    indices = _select_along_axis(timestamps, quota)
+    return [items[idx] for idx in indices]
+
+
+def _allocate_day_quotas(
+    buckets: Sequence[_DayBucket],
+    *,
+    max_frames: int,
+) -> list[int]:
+    """Distribute ``max_frames`` across ``buckets`` (>= 1/day) via deterministic water-filling."""
+    quotas = [1] * len(buckets)
+    remaining = max_frames - len(buckets)
+    level = 2
+    while remaining > 0:
+        eligible = [idx for idx, bucket in enumerate(buckets) if len(bucket.items) >= level]
+        if remaining >= len(eligible):
+            for idx in eligible:
+                quotas[idx] = level
+            remaining -= len(eligible)
+        else:
+            for pos in _select_uniform_indices(len(eligible), remaining):
+                quotas[eligible[pos]] = level
+            remaining = 0
+        level += 1
+    return quotas
+
+
+def _split_day_durations_ms(frame_count: int, day_ms: int, *, span_days: int) -> list[int]:
+    """Split ``day_ms`` across ``frame_count`` shots in 10 ms ticks, adding gap hold to last."""
+    base = max(
+        _MIN_GIF_FRAME_DURATION_MS,
+        (day_ms // _GIF_TICK_MS // frame_count) * _GIF_TICK_MS,
+    )
+    durations = [base] * frame_count
+    remainder = max(0, day_ms - base * frame_count)
+    durations[-1] += remainder + (span_days - 1) * day_ms
+    return durations
+
+
+def _plan_timelapse_entries(
+    frames: Sequence[TimelapseFrameInput],
+    *,
+    day_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    local_tz: tzinfo | None = None,
+) -> list[tuple[TimelapseFrameInput, int]]:
+    """Compute time-faithful ``(input, duration_ms)`` pairs bounded by ``max_frames``."""
+    if not is_strict_int(day_duration_ms) or day_duration_ms <= 0:
+        msg = "day_duration_ms must be a positive integer"
+        raise ValueError(msg)
+    if not is_strict_int(max_frames) or max_frames < 2:
+        msg = "max_frames must be an integer >= 2"
+        raise ValueError(msg)
+    if not is_strict_int(max_frames_per_day) or max_frames_per_day <= 0:
+        msg = "max_frames_per_day must be a positive integer"
+        raise ValueError(msg)
+    if not is_strict_int(max_gap_days) or max_gap_days <= 0:
+        msg = "max_gap_days must be a positive integer"
+        raise ValueError(msg)
+
+    if len(frames) < 2:
+        return []
+
+    # Fall back to uniform index thinning with constant frame duration when timing is absent.
+    if any(frame.captured_at is None and not is_strict_int(frame.run_day) for frame in frames):
+        indices = _select_uniform_indices(len(frames), min(len(frames), max_frames))
+        return [(frames[idx], day_duration_ms) for idx in indices]
+
+    tz = local_tz or UTC
+    grouped: dict[int, list[_IndexedFrame]] = {}
+    for orig_idx, frame in enumerate(frames):
+        if frame.captured_at is not None:
+            utc_dt = ensure_utc(frame.captured_at)
+            day_index = utc_dt.astimezone(tz).date().toordinal()
+            sort_ts: float | None = utc_dt.timestamp()
+        else:
+            day_index = int(frame.run_day)  # type: ignore[arg-type]
+            sort_ts = None
+        grouped.setdefault(day_index, []).append(
+            _IndexedFrame(orig_idx=orig_idx, item=frame, day_index=day_index, sort_ts=sort_ts)
+        )
+
+    buckets: list[_DayBucket] = []
+    for day_index in sorted(grouped):
+        day_entries = sorted(
+            grouped[day_index],
+            key=lambda entry: (
+                entry.sort_ts is None,
+                entry.sort_ts if entry.sort_ts is not None else 0.0,
+                entry.orig_idx,
+            ),
+        )
+        buckets.append(_DayBucket(day_index=day_index, items=tuple(day_entries)))
+
+    day_ms = max(
+        _MIN_GIF_FRAME_DURATION_MS,
+        round(day_duration_ms / _GIF_TICK_MS) * _GIF_TICK_MS,
+    )
+
+    # Single-day edge case: preserve at least 2 frames so the GIF remains animated.
+    if len(buckets) == 1:
+        single_items = buckets[0].items
+        quota = min(len(single_items), max(2, min(max_frames, max_frames_per_day)))
+        kept = _thin_day_frames(single_items, quota)
+        durations = _split_day_durations_ms(len(kept), day_ms, span_days=1)
+        return [(entry.item, dur) for entry, dur in zip(kept, durations, strict=True)]
+
+    kept_days: list[tuple[int, list[_IndexedFrame]]]
+    if len(buckets) > max_frames:
+        selected_day_indices = _select_along_axis(
+            [float(bucket.day_index) for bucket in buckets],
+            max_frames,
+        )
+        kept_days = [
+            (buckets[pos].day_index, _thin_day_frames(buckets[pos].items, 1))
+            for pos in selected_day_indices
+        ]
+    else:
+        capped_total = sum(min(len(b.items), max_frames_per_day) for b in buckets)
+        if capped_total > max_frames:
+            quotas = _allocate_day_quotas(buckets, max_frames=max_frames)
+        else:
+            quotas = [min(len(b.items), max_frames_per_day) for b in buckets]
+        kept_days = [
+            (bucket.day_index, _thin_day_frames(bucket.items, quota))
+            for bucket, quota in zip(buckets, quotas, strict=True)
+        ]
+
+    planned: list[tuple[TimelapseFrameInput, int]] = []
+    last_day_pos = len(kept_days) - 1
+    for pos, (day_index, day_frames) in enumerate(kept_days):
+        if pos < last_day_pos:
+            day_delta = max(1, kept_days[pos + 1][0] - day_index)
+            span_days = min(day_delta, max_gap_days)
+        else:
+            span_days = 1
+        durations = _split_day_durations_ms(len(day_frames), day_ms, span_days=span_days)
+        planned.extend((entry.item, dur) for entry, dur in zip(day_frames, durations, strict=True))
+    return planned
+
+
+def plan_timelapse_frames(
+    frames: Sequence[TimelapseFrameInput],
+    *,
+    day_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    local_tz: tzinfo | None = None,
+) -> list[PlannedTimelapseFrame]:
+    """Plan deterministic time-faithful timelapse frames and per-frame GIF durations."""
+    return [
+        PlannedTimelapseFrame(rel_path=item.rel_path, duration_ms=duration_ms)
+        for item, duration_ms in _plan_timelapse_entries(
+            frames,
+            day_duration_ms=day_duration_ms,
+            max_frames=max_frames,
+            max_frames_per_day=max_frames_per_day,
+            max_gap_days=max_gap_days,
+            local_tz=local_tz,
+        )
+    ]
+
+
+def _timelapse_cache_comment(
+    planned_frames: Sequence[PlannedTimelapseFrame],
+    *,
+    max_width: int,
+    max_frames: int,
+) -> bytes:
+    """Compute a compact GIF89a comment fingerprint over planned frames and dimensions."""
+    digest = hashlib.sha256()
+    digest.update(f"w={max_width};m={max_frames};".encode())
+    for frame in planned_frames:
+        digest.update(f"{frame.rel_path}\x1f{frame.duration_ms}\x1e".encode())
+    return _TIMELAPSE_CACHE_COMMENT_PREFIX + digest.hexdigest()[:16].encode("ascii")
 
 
 def _load_timelapse_frame(
@@ -501,7 +777,8 @@ def _save_gif_atomically(
     target_path: Path,
     frames: Sequence[Image.Image],
     *,
-    frame_duration_ms: int,
+    frame_durations_ms: int | Sequence[int],
+    comment: bytes | None = None,
 ) -> None:
     target_path.parent.mkdir(parents=True, exist_ok=True)
     # Stage in target_path.parent so os.replace is an atomic same-filesystem rename.
@@ -513,15 +790,20 @@ def _save_gif_atomically(
     ) as tmp:
         tmp_path = Path(tmp.name)
     try:
-        frames[0].save(
-            tmp_path,
-            format="GIF",
-            save_all=True,
-            append_images=list(frames[1:]),
-            duration=frame_duration_ms,
-            loop=0,
-            optimize=True,
+        duration: int | list[int] = (
+            frame_durations_ms if isinstance(frame_durations_ms, int) else list(frame_durations_ms)
         )
+        save_kwargs: dict[str, Any] = {
+            "format": "GIF",
+            "save_all": True,
+            "append_images": list(frames[1:]),
+            "duration": duration,
+            "loop": 0,
+            "optimize": True,
+        }
+        if comment is not None:
+            save_kwargs["comment"] = comment
+        frames[0].save(tmp_path, **save_kwargs)
         os.replace(tmp_path, target_path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
@@ -530,12 +812,15 @@ def _save_gif_atomically(
 
 def build_timelapse_gif(
     export_dir: Path,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
     output_rel_path: str,
     *,
     max_width: int = TIMELAPSE_MAX_WIDTH,
     frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
     max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    local_tz: tzinfo | None = None,
 ) -> str | None:
     """Build an animated timelapse GIF from ``>= 2`` chronological JPEG snapshots."""
     if not is_strict_int(max_width) or max_width <= 0:
@@ -547,6 +832,12 @@ def build_timelapse_gif(
     if not is_strict_int(max_frames) or max_frames < 2:
         msg = "max_frames must be an integer >= 2"
         raise ValueError(msg)
+    if not is_strict_int(max_frames_per_day) or max_frames_per_day <= 0:
+        msg = "max_frames_per_day must be a positive integer"
+        raise ValueError(msg)
+    if not is_strict_int(max_gap_days) or max_gap_days <= 0:
+        msg = "max_gap_days must be a positive integer"
+        raise ValueError(msg)
 
     target_path = _resolve_verified_snapshot_target(
         export_dir,
@@ -557,26 +848,46 @@ def build_timelapse_gif(
         _LOGGER.warning("Refusing timelapse output path outside snapshots dir: %s", output_rel_path)
         return None
 
-    valid_sources = [
-        src
-        for rel in snapshot_rel_paths
-        if (src := _resolve_verified_snapshot_target(export_dir, rel)) is not None and src.is_file()
-    ]
-    if len(valid_sources) < 2:
+    verified_inputs: list[TimelapseFrameInput] = []
+    path_by_rel: dict[str, Path] = {}
+    for raw_item in snapshot_rel_paths:
+        normalized = _normalize_timelapse_input(raw_item)
+        src = _resolve_verified_snapshot_target(export_dir, normalized.rel_path)
+        if src is None or not src.is_file():
+            continue
+        verified_inputs.append(normalized)
+        path_by_rel[normalized.rel_path] = src
+
+    if len(verified_inputs) < 2:
         return None
 
-    # Uniformly downsample long runs while keeping both first and last chronological frames.
-    if len(valid_sources) > max_frames:
-        step = (len(valid_sources) - 1) / float(max_frames - 1)
-        selected_sources = [valid_sources[round(i * step)] for i in range(max_frames)]
-    else:
-        selected_sources = valid_sources
+    planned_entries = _plan_timelapse_entries(
+        verified_inputs,
+        day_duration_ms=frame_duration_ms,
+        max_frames=max_frames,
+        max_frames_per_day=max_frames_per_day,
+        max_gap_days=max_gap_days,
+        local_tz=local_tz,
+    )
+    pre_decode_plan = [
+        PlannedTimelapseFrame(rel_path=item.rel_path, duration_ms=dur)
+        for item, dur in planned_entries
+    ]
+    cache_comment = _timelapse_cache_comment(
+        pre_decode_plan,
+        max_width=max_width,
+        max_frames=max_frames,
+    )
 
     frames: list[Image.Image] = []
+    surviving_inputs: list[TimelapseFrameInput] = []
+    surviving_durations: list[int] = []
+    skipped_any = False
     target_size: tuple[int, int] | None = None
 
     try:
-        for src in selected_sources:
+        for item, dur in planned_entries:
+            src = path_by_rel[item.rel_path]
             try:
                 frame, target_size = _load_timelapse_frame(
                     src,
@@ -584,16 +895,33 @@ def build_timelapse_gif(
                     max_width=max_width,
                 )
                 frames.append(frame)
+                surviving_inputs.append(item)
+                surviving_durations.append(dur)
             except Exception as err:  # noqa: BLE001 - skip corrupt frame so GIF still builds
+                skipped_any = True
                 _LOGGER.debug("Skipping unreadable snapshot %s for timelapse: %s", src, err)
 
         if len(frames) < 2:
             return None
 
+        if skipped_any:
+            replanned = plan_timelapse_frames(
+                surviving_inputs,
+                day_duration_ms=frame_duration_ms,
+                max_frames=max_frames,
+                max_frames_per_day=max_frames_per_day,
+                max_gap_days=max_gap_days,
+                local_tz=local_tz,
+            )
+            final_durations = [pf.duration_ms for pf in replanned]
+        else:
+            final_durations = surviving_durations
+
         _save_gif_atomically(
             target_path,
             frames,
-            frame_duration_ms=frame_duration_ms,
+            frame_durations_ms=final_durations,
+            comment=cache_comment,
         )
         return output_rel_path.strip()
     finally:
@@ -745,7 +1073,7 @@ async def async_generate_run_timelapse(
     *,
     growbox_name: str,
     run_id: str,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
     output_rel_path: str | None = None,
 ) -> str | None:
     """Generate (or refresh) a run's timelapse GIF in the executor and return its relative path."""
@@ -753,11 +1081,15 @@ async def async_generate_run_timelapse(
         return None
     output_rel = output_rel_path or timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    local_tz = dt_util.get_default_time_zone()
     return await hass.async_add_executor_job(
-        build_timelapse_gif,
-        export_dir,
-        tuple(snapshot_rel_paths),
-        output_rel,
+        partial(
+            build_timelapse_gif,
+            export_dir,
+            tuple(snapshot_rel_paths),
+            output_rel,
+            local_tz=local_tz,
+        )
     )
 
 
@@ -766,7 +1098,7 @@ async def async_generate_run_timelapses_by_camera(
     *,
     growbox_name: str,
     run_id: str,
-    camera_groups: Sequence[tuple[str | None, bool, Sequence[str]]],
+    camera_groups: Sequence[tuple[str | None, bool, Sequence[TimelapseInput]]],
     existing_map: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """Generate per-camera timelapse GIFs for all camera groups with >= 2 eligible paths."""
@@ -799,9 +1131,16 @@ async def async_generate_run_timelapses_by_camera(
 def is_timelapse_fresh(
     export_dir: Path,
     output_rel_path: str,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
+    *,
+    frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
+    max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    max_width: int = TIMELAPSE_MAX_WIDTH,
+    local_tz: tzinfo | None = None,
 ) -> bool:
-    """Return True when ``output_rel_path`` exists and is at least as new as every snapshot."""
+    """Return True when ``output_rel_path`` exists, is fresh, and matches the planned cache key."""
     target = _resolve_verified_snapshot_target(
         export_dir,
         output_rel_path,
@@ -817,36 +1156,75 @@ def is_timelapse_fresh(
         return False
     tl_mtime_ns = tl_stat.st_mtime_ns
 
-    valid_snaps = 0
+    has_structured = any(isinstance(item, TimelapseFrameInput) for item in snapshot_rel_paths)
+    verified_inputs: list[TimelapseFrameInput] = []
     newest_snap_ns = -1
-    for rel in snapshot_rel_paths:
-        src = _resolve_verified_snapshot_target(export_dir, rel)
+    for raw_item in snapshot_rel_paths:
+        normalized = _normalize_timelapse_input(raw_item)
+        src = _resolve_verified_snapshot_target(export_dir, normalized.rel_path)
         if src is None or not src.is_file():
             continue
         try:
             snap_ns = src.stat().st_mtime_ns
         except OSError:
             continue
-        valid_snaps += 1
+        verified_inputs.append(normalized)
         if snap_ns > newest_snap_ns:
             newest_snap_ns = snap_ns
 
-    return valid_snaps >= 2 and tl_mtime_ns >= newest_snap_ns
+    if len(verified_inputs) < 2 or tl_mtime_ns < newest_snap_ns:
+        return False
+
+    if not has_structured:
+        return True
+
+    planned = plan_timelapse_frames(
+        verified_inputs,
+        day_duration_ms=frame_duration_ms,
+        max_frames=max_frames,
+        max_frames_per_day=max_frames_per_day,
+        max_gap_days=max_gap_days,
+        local_tz=local_tz,
+    )
+    expected_comment = _timelapse_cache_comment(
+        planned,
+        max_width=max_width,
+        max_frames=max_frames,
+    )
+    try:
+        with Image.open(target) as gif:
+            raw_comment = gif.info.get("comment")
+    except OSError:
+        return False
+    return bool(raw_comment == expected_comment)
 
 
 def ensure_run_timelapse_sync(
     export_dir: Path,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
     output_rel_path: str,
     *,
     max_width: int = TIMELAPSE_MAX_WIDTH,
     frame_duration_ms: int = TIMELAPSE_FRAME_DURATION_MS,
     max_frames: int = MAX_TIMELAPSE_FRAMES,
+    max_frames_per_day: int = TIMELAPSE_MAX_FRAMES_PER_DAY,
+    max_gap_days: int = TIMELAPSE_MAX_GAP_DAYS,
+    local_tz: tzinfo | None = None,
 ) -> tuple[str | None, bool]:
     """Return ``(rel_path, rebuilt)``, reusing a fresh cached GIF or rebuilding when missing/stale."""
     if len(snapshot_rel_paths) < 2:
         return None, False
-    if is_timelapse_fresh(export_dir, output_rel_path, snapshot_rel_paths):
+    if is_timelapse_fresh(
+        export_dir,
+        output_rel_path,
+        snapshot_rel_paths,
+        frame_duration_ms=frame_duration_ms,
+        max_frames=max_frames,
+        max_frames_per_day=max_frames_per_day,
+        max_gap_days=max_gap_days,
+        max_width=max_width,
+        local_tz=local_tz,
+    ):
         return output_rel_path.strip(), False
     built = build_timelapse_gif(
         export_dir,
@@ -855,6 +1233,9 @@ def ensure_run_timelapse_sync(
         max_width=max_width,
         frame_duration_ms=frame_duration_ms,
         max_frames=max_frames,
+        max_frames_per_day=max_frames_per_day,
+        max_gap_days=max_gap_days,
+        local_tz=local_tz,
     )
     return built, built is not None
 
@@ -864,7 +1245,7 @@ async def async_ensure_run_timelapse(
     *,
     growbox_name: str,
     run_id: str,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
     output_rel_path: str | None = None,
     timeout_seconds: float = TIMELAPSE_BUILD_TIMEOUT_SECONDS,
 ) -> tuple[str | None, bool]:
@@ -873,6 +1254,7 @@ async def async_ensure_run_timelapse(
         return None, False
     output_rel = output_rel_path or timelapse_rel_path_for_run(growbox_name, run_id)
     export_dir = Path(hass.config.path(EXPORT_DIR_NAME))
+    local_tz = dt_util.get_default_time_zone()
     safe_timeout = (
         float(timeout_seconds)
         if is_finite_number(timeout_seconds) and timeout_seconds > 0.0
@@ -881,10 +1263,13 @@ async def async_ensure_run_timelapse(
     try:
         return await asyncio.wait_for(
             hass.async_add_executor_job(
-                ensure_run_timelapse_sync,
-                export_dir,
-                tuple(snapshot_rel_paths),
-                output_rel,
+                partial(
+                    ensure_run_timelapse_sync,
+                    export_dir,
+                    tuple(snapshot_rel_paths),
+                    output_rel,
+                    local_tz=local_tz,
+                )
             ),
             timeout=safe_timeout,
         )
@@ -1005,17 +1390,17 @@ def unique_run_media(
     return sorted(resolved, key=lambda m: (ensure_utc(m.captured_at), m.file_path))
 
 
-def filter_timelapse_media(
+def filter_timelapse_frames(
     media_items: Sequence[ProjectedRunMedia],
     *,
     camera_id: str | None = None,
     primary_camera_id: str | None = None,
-) -> list[str]:
-    """Return non-excluded camera media paths for timelapse generation (optionally per camera)."""
+) -> list[TimelapseFrameInput]:
+    """Return non-excluded camera timelapse frame inputs (optionally filtered per camera)."""
     excluded = {
         rec.file_path for rec in media_items if rec.exclude_from_timelapse and rec.file_path
     }
-    paths: list[str] = []
+    frames: list[TimelapseFrameInput] = []
     seen: set[str] = set()
     for rec in media_items:
         if rec.source != "camera" or not rec.file_path or rec.file_path in excluded:
@@ -1029,8 +1414,31 @@ def filter_timelapse_media(
             if not matches:
                 continue
         seen.add(rec.file_path)
-        paths.append(rec.file_path)
-    return paths
+        frames.append(
+            TimelapseFrameInput(
+                rel_path=rec.file_path,
+                captured_at=rec.captured_at,
+                run_day=rec.run_day,
+            )
+        )
+    return frames
+
+
+def filter_timelapse_media(
+    media_items: Sequence[ProjectedRunMedia],
+    *,
+    camera_id: str | None = None,
+    primary_camera_id: str | None = None,
+) -> list[str]:
+    """Return non-excluded camera media paths for timelapse generation (optionally per camera)."""
+    return [
+        frame.rel_path
+        for frame in filter_timelapse_frames(
+            media_items,
+            camera_id=camera_id,
+            primary_camera_id=primary_camera_id,
+        )
+    ]
 
 
 def _iter_ordered_camera_groups[ItemT](
@@ -1106,19 +1514,21 @@ def group_media_by_camera(
     ]
 
 
-def group_snapshot_paths_by_camera(
+def group_snapshot_frames_by_camera(
     snaps: Sequence[Mapping[str, object]],
     *,
     configured_cameras: Sequence[ConfiguredCamera] = (),
-) -> list[tuple[str | None, bool, list[str]]]:
-    """Group non-excluded exported camera snapshot paths per camera (primary camera first)."""
+) -> list[tuple[str | None, bool, list[TimelapseFrameInput]]]:
+    """Group non-excluded exported camera snapshots as frame inputs per camera (primary first)."""
     primary_id = configured_cameras[0].entity_id if configured_cameras else None
     excluded_paths = {
         fp
         for snap in snaps
         if snap.get("exclude_from_timelapse") and (fp := opt_str(snap.get("file_path"))) is not None
     }
-    grouped: dict[str | None, list[str]] = {cam.entity_id: [] for cam in configured_cameras}
+    grouped: dict[str | None, list[TimelapseFrameInput]] = {
+        cam.entity_id: [] for cam in configured_cameras
+    }
     seen: set[str] = set()
     for snap in snaps:
         raw_source = snap.get("source")
@@ -1129,14 +1539,35 @@ def group_snapshot_paths_by_camera(
             continue
         seen.add(fp)
         cam_key = opt_str(snap.get("camera_id")) or primary_id
-        grouped.setdefault(cam_key, []).append(fp)
+        raw_cap = snap.get("captured_at")
+        captured_at = ensure_utc(raw_cap) if isinstance(raw_cap, datetime) else iso_to_dt(raw_cap)
+        raw_day = snap.get("run_day")
+        run_day = int(raw_day) if is_strict_int(raw_day) and raw_day >= 1 else None
+        grouped.setdefault(cam_key, []).append(
+            TimelapseFrameInput(rel_path=fp, captured_at=captured_at, run_day=run_day)
+        )
 
     return [
-        (cam_id, is_primary, paths)
-        for cam_id, is_primary, _slug, paths in _iter_ordered_camera_groups(
+        (cam_id, is_primary, frames)
+        for cam_id, is_primary, _slug, frames in _iter_ordered_camera_groups(
             grouped,
             configured_cameras=configured_cameras,
             include_empty_configured=False,
+        )
+    ]
+
+
+def group_snapshot_paths_by_camera(
+    snaps: Sequence[Mapping[str, object]],
+    *,
+    configured_cameras: Sequence[ConfiguredCamera] = (),
+) -> list[tuple[str | None, bool, list[str]]]:
+    """Group non-excluded exported camera snapshot paths per camera (primary camera first)."""
+    return [
+        (cam_id, is_primary, [frame.rel_path for frame in frames])
+        for cam_id, is_primary, frames in group_snapshot_frames_by_camera(
+            snaps,
+            configured_cameras=configured_cameras,
         )
     ]
 

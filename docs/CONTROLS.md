@@ -534,10 +534,11 @@ DLI, coupled Lung Room climate, and irrigation soil moisture)
   DST-safe lights-on vs. lights-off day/night splits, Markdown day/night
   summary table, and sparklines).
 - **`include_timelapse`** *(optional, default `true`)*: Compile captured JPEG
-  snapshots into an animated timelapse GIF (`timelapse.gif`, or per-camera
-  `timelapse_<camera_slug>.gif`) when `save_to_file: true` and at least two
-  non-excluded photos exist for a camera, and link it inside Markdown/JSON
-  exports.
+  snapshots into an animated, time-faithful timelapse GIF (`timelapse.gif`, or
+  per-camera `timelapse_<camera_slug>.gif`, `450 ms/day`, splitting multi-shot
+  days up to `4` frames/day and holding empty gap days up to `4×` day duration)
+  when `save_to_file: true` and at least two non-excluded photos exist for a
+  camera, and link it inside Markdown/JSON exports.
 - **`save_to_file`** *(optional, default `false`)*: Write the report to
   `config/kraut_control_exports/` and return the saved file path(s).
 

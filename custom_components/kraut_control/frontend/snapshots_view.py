@@ -32,8 +32,10 @@ from ..runs.repository import runs_of
 from ..runs.snapshot_service import find_persisted_archived_timelapse
 from ..runs.snapshots import (
     CameraMediaBucket,
+    TimelapseFrameInput,
+    TimelapseInput,
     async_ensure_run_timelapse,
-    filter_timelapse_media,
+    filter_timelapse_frames,
     group_media_by_camera,
     timelapse_rel_path_for_run,
 )
@@ -302,8 +304,8 @@ def _match_archived_run_timelapse(
     *,
     gb_name: str,
     configured_cams: Sequence[ConfiguredCamera],
-) -> list[str] | None:
-    """Return eligible snapshot paths if ``clean_rel`` belongs to a camera in ``run``."""
+) -> list[TimelapseFrameInput] | None:
+    """Return eligible timelapse frame inputs if ``clean_rel`` belongs to a camera in ``run``."""
     tl_map = dict(run.timelapse_paths)
     # Paths explicitly persisted under a named camera cannot be hijacked after Options reordering.
     claimed_paths = {
@@ -320,17 +322,17 @@ def _match_archived_run_timelapse(
             claimed_paths=claimed_paths,
         )
         if target == clean_rel:
-            paths = filter_timelapse_media(bucket.media)
-            if len(paths) >= 2:
-                return paths
+            frames = filter_timelapse_frames(bucket.media)
+            if len(frames) >= 2:
+                return frames
     return None
 
 
 def _find_run_snapshots_for_timelapse(
     entry: KrautControlConfigEntry,
     clean_rel: str,
-) -> tuple[str, list[str]] | None:
-    """Match a primary or per-camera ``timelapse*.gif`` request to eligible snapshot paths."""
+) -> tuple[str, list[TimelapseFrameInput]] | None:
+    """Match a primary or per-camera ``timelapse*.gif`` request to eligible frame inputs."""
     if not _is_timelapse_filename(clean_rel):
         return None
     state = entry.runtime_data.coordinator.stored_state
@@ -348,19 +350,19 @@ def _find_run_snapshots_for_timelapse(
             is_primary=bucket.is_primary,
         )
         if expected == clean_rel:
-            paths = filter_timelapse_media(bucket.media)
-            if len(paths) >= 2:
-                return state.current_run_id, paths
+            frames = filter_timelapse_frames(bucket.media)
+            if len(frames) >= 2:
+                return state.current_run_id, frames
 
     for run in runs_of(state).archived:
-        matched_paths = _match_archived_run_timelapse(
+        matched_frames = _match_archived_run_timelapse(
             run,
             clean_rel,
             gb_name=gb_name,
             configured_cams=configured_cams,
         )
-        if matched_paths is not None:
-            return run.run_id, matched_paths
+        if matched_frames is not None:
+            return run.run_id, matched_frames
     return None
 
 
@@ -369,7 +371,7 @@ async def _async_ensure_timelapse_safe(
     *,
     growbox_name: str,
     run_id: str,
-    snapshot_rel_paths: Sequence[str],
+    snapshot_rel_paths: Sequence[TimelapseInput],
     output_rel_path: str,
 ) -> bool:
     """Run on-demand timelapse generation, logging unexpected errors without returning 500."""

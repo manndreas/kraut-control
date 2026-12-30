@@ -252,6 +252,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Time-faithful timelapse GIFs (constant duration per calendar day):**
+  - Switched timelapse GIF generation across playback, auto-export, ZIP
+    bundles, and journal updates to a time-faithful per-day cadence
+    (`450 ms/day`) so growth speed reflects real elapsed time rather than
+    snapshot capture frequency.
+  - Multi-shot days split the `450 ms` day budget evenly across up to `4`
+    timestamp-thinned shots per day (always keeping the day's first and last
+    shot), days without photos hold the preceding day's final frame via GIF
+    per-frame durations up to `4×` day duration (`1800 ms`, adding zero
+    duplicate frame bytes), and long runs thin cleanly along the calendar axis
+    within the `120`-frame limit.
+  - Embedded a compact GIF89a cache fingerprint (`kc-tl:v2:…`) so existing
+    legacy GIFs on disk and any GIFs affected by timestamp or exclusion edits
+    refresh automatically on the next playback or export.
 - **Simplified Grow Journal entry model (optional title + single Markdown content):**
   - Replaced the two-field note + hidden "extended note" model with an optional
     single-line **Title** (max `120` chars) and one always-visible **Markdown

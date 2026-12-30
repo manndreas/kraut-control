@@ -625,10 +625,16 @@ def test_find_run_snapshots_for_timelapse_active_archived_and_reordered_cameras(
         is None
     )
 
+    def _matched_paths(rel: str) -> tuple[str, list[str]] | None:
+        matched = _find_run_snapshots_for_timelapse(entry, rel)
+        if matched is None:
+            return None
+        run_id, frames = matched
+        assert all(frame.captured_at is not None for frame in frames)
+        return run_id, [frame.rel_path for frame in frames]
+
     # Active run primary matches >=2 frames; secondary with only 1 frame returns None
-    assert _find_run_snapshots_for_timelapse(
-        entry, "snapshots/unit_tent/run_002/timelapse.gif"
-    ) == (
+    assert _matched_paths("snapshots/unit_tent/run_002/timelapse.gif") == (
         "run-002",
         ["snapshots/unit_tent/run_002/s1.jpg", "snapshots/unit_tent/run_002/s2.jpg"],
     )
@@ -640,21 +646,17 @@ def test_find_run_snapshots_for_timelapse_active_archived_and_reordered_cameras(
     )
 
     # Reordered archived run-001: camera.top keeps ownership of timelapse.gif (NOT camera.side!)
-    assert _find_run_snapshots_for_timelapse(
-        entry, "snapshots/unit_tent/run_001/timelapse.gif"
-    ) == (
+    assert _matched_paths("snapshots/unit_tent/run_001/timelapse.gif") == (
         "run-001",
         ["snapshots/unit_tent/run_001/t1.jpg", "snapshots/unit_tent/run_001/t2.jpg"],
     )
 
     # Legacy renamed growbox archived run-000 matches persisted "primary" and unpersisted secondary
-    assert _find_run_snapshots_for_timelapse(entry, "snapshots/old_tent/run_000/timelapse.gif") == (
+    assert _matched_paths("snapshots/old_tent/run_000/timelapse.gif") == (
         "run-000",
         ["snapshots/old_tent/run_000/s1.jpg", "snapshots/old_tent/run_000/s2.jpg"],
     )
-    assert _find_run_snapshots_for_timelapse(
-        entry, "snapshots/unit_tent/run_000/timelapse_camera_top.gif"
-    ) == (
+    assert _matched_paths("snapshots/unit_tent/run_000/timelapse_camera_top.gif") == (
         "run-000",
         ["snapshots/old_tent/run_000/t1.jpg", "snapshots/old_tent/run_000/t2.jpg"],
     )

@@ -70,7 +70,7 @@ from .metrics import FLOWER_PHASES, compute_run_summary_view, run_display_name
 from .repository import runs_of
 from .snapshots import (
     async_generate_run_timelapses_by_camera,
-    filter_timelapse_media,
+    filter_timelapse_frames,
     group_media_by_camera,
     unique_run_media,
 )
@@ -480,7 +480,7 @@ async def _async_refresh_export_timelapses(
             precomputed_media=camera_media,
         )
         camera_groups = [
-            (bucket.camera_id, bucket.is_primary, filter_timelapse_media(bucket.media))
+            (bucket.camera_id, bucket.is_primary, filter_timelapse_frames(bucket.media))
             for bucket in buckets
         ]
         tl_map = await async_generate_run_timelapses_by_camera(

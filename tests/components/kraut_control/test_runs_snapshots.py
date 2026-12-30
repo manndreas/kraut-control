@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import homeassistant.components as ha_components
 import pytest
 from homeassistant.core import HomeAssistant
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageSequence, UnidentifiedImageError
 
 from custom_components.kraut_control.cameras import ConfiguredCamera
 from custom_components.kraut_control.const import EXPORT_DIR_NAME
@@ -36,7 +36,9 @@ from custom_components.kraut_control.persistence import (
 from custom_components.kraut_control.runs import snapshots as snap_mod
 from custom_components.kraut_control.runs.snapshots import (
     MAX_CAMERA_SNAPSHOT_BYTES,
+    PlannedTimelapseFrame,
     ProjectedRunMedia,
+    TimelapseFrameInput,
     async_capture_run_snapshot,
     async_delete_snapshot_file,
     async_ensure_run_timelapse,
@@ -49,11 +51,14 @@ from custom_components.kraut_control.runs.snapshots import (
     delete_snapshot_file_safe,
     encode_snapshot_jpeg,
     ensure_run_timelapse_sync,
+    filter_timelapse_frames,
     filter_timelapse_media,
     group_media_by_camera,
+    group_snapshot_frames_by_camera,
     group_snapshot_paths_by_camera,
     is_timelapse_fresh,
     iter_run_media,
+    plan_timelapse_frames,
     select_due_snapshot_slot,
     timelapse_rel_path_for_run,
     unique_run_media,
@@ -1311,4 +1316,390 @@ def test_media_projection_dedup_filtering_grouping_and_eviction() -> None:
     ) == ["snapshots/t/r/orphan.jpg"]
     assert unreferenced_state_evicted_paths([e_bare, e_naive, e_upload], state) == [
         "snapshots/t/r/up.jpg"
+    ]
+
+
+def test_plan_timelapse_frames_time_faithful_cadence_and_edge_cases() -> None:
+    """Verify per-day cadence, thinning, gap caps, water-filling, timezone, and validation."""
+    # Parameter validation
+    for bad_dur in (0, -10, True):
+        with pytest.raises(ValueError, match="day_duration_ms"):
+            plan_timelapse_frames([], day_duration_ms=bad_dur)
+    for bad_max in (1, 0, -5, True):
+        with pytest.raises(ValueError, match="max_frames"):
+            plan_timelapse_frames([], max_frames=bad_max)
+    for bad_per_day in (0, -1, True):
+        with pytest.raises(ValueError, match="max_frames_per_day"):
+            plan_timelapse_frames([], max_frames_per_day=bad_per_day)
+    for bad_gap in (0, -2, True):
+        with pytest.raises(ValueError, match="max_gap_days"):
+            plan_timelapse_frames([], max_gap_days=bad_gap)
+
+    # Fewer than 2 frames produces empty plan
+    assert plan_timelapse_frames([]) == []
+    assert (
+        plan_timelapse_frames(
+            [TimelapseFrameInput("d1.jpg", captured_at=datetime(2026, 6, 1, 12, 0, tzinfo=UTC))]
+        )
+        == []
+    )
+
+    # Equal-day cadence: Day 1 (3 shots) vs Day 2 (1 shot) -> [150, 150, 150, 450]
+    day1 = datetime(2026, 6, 1, 8, 0, tzinfo=UTC)
+    day2 = datetime(2026, 6, 2, 12, 0, tzinfo=UTC)
+    planned_eq = plan_timelapse_frames(
+        [
+            TimelapseFrameInput("d1_a.jpg", captured_at=day1),
+            TimelapseFrameInput("d1_c.jpg", captured_at=day1 + timedelta(hours=8)),
+            TimelapseFrameInput("d1_b.jpg", captured_at=day1 + timedelta(hours=4)),
+            TimelapseFrameInput("d2_a.jpg", captured_at=day2),
+        ]
+    )
+    assert planned_eq == [
+        PlannedTimelapseFrame("d1_a.jpg", 150),
+        PlannedTimelapseFrame("d1_b.jpg", 150),
+        PlannedTimelapseFrame("d1_c.jpg", 150),
+        PlannedTimelapseFrame("d2_a.jpg", 450),
+    ]
+
+    # Multi-shot day > 4 shots (burst at 08:00 + afternoon shots) -> 4 timestamp-thinned frames
+    burst_day = datetime(2026, 6, 1, 8, 0, tzinfo=UTC)
+    burst_inputs = [
+        TimelapseFrameInput(f"burst_{i}.jpg", captured_at=burst_day + timedelta(minutes=i))
+        for i in range(6)
+    ] + [
+        TimelapseFrameInput("midday.jpg", captured_at=burst_day + timedelta(hours=4)),
+        TimelapseFrameInput("afternoon.jpg", captured_at=burst_day + timedelta(hours=8)),
+        TimelapseFrameInput("evening.jpg", captured_at=burst_day + timedelta(hours=11)),
+        TimelapseFrameInput("night.jpg", captured_at=burst_day + timedelta(hours=12)),
+        TimelapseFrameInput("day2.jpg", captured_at=burst_day + timedelta(days=1)),
+    ]
+    planned_burst = plan_timelapse_frames(burst_inputs)
+    assert planned_burst == [
+        PlannedTimelapseFrame("burst_0.jpg", 110),
+        PlannedTimelapseFrame("midday.jpg", 110),
+        PlannedTimelapseFrame("afternoon.jpg", 110),
+        PlannedTimelapseFrame("night.jpg", 120),
+        PlannedTimelapseFrame("day2.jpg", 450),
+    ]
+    assert sum(f.duration_ms for f in planned_burst[:4]) == 450
+
+    # Gap days: 1 missing day -> 900 ms, 3 missing days -> 1800 ms, 14 missing days -> 1800 ms cap
+    d0 = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    planned_gaps = plan_timelapse_frames(
+        [
+            TimelapseFrameInput("day1.jpg", captured_at=d0),
+            TimelapseFrameInput("day3.jpg", captured_at=d0 + timedelta(days=2)),
+            TimelapseFrameInput("day7.jpg", captured_at=d0 + timedelta(days=6)),
+            TimelapseFrameInput("day22.jpg", captured_at=d0 + timedelta(days=21)),
+        ]
+    )
+    assert planned_gaps == [
+        PlannedTimelapseFrame("day1.jpg", 900),
+        PlannedTimelapseFrame("day3.jpg", 1800),
+        PlannedTimelapseFrame("day7.jpg", 1800),
+        PlannedTimelapseFrame("day22.jpg", 450),
+    ]
+
+    # Multi-shot day followed by 2 missing days -> [150, 150, 1050] (total 1350 = 3 * 450 ms)
+    planned_multi_gap = plan_timelapse_frames(
+        [
+            TimelapseFrameInput("d1_1.jpg", captured_at=d0),
+            TimelapseFrameInput("d1_2.jpg", captured_at=d0 + timedelta(hours=3)),
+            TimelapseFrameInput("d1_3.jpg", captured_at=d0 + timedelta(hours=6)),
+            TimelapseFrameInput("d4_1.jpg", captured_at=d0 + timedelta(days=3)),
+        ]
+    )
+    assert planned_multi_gap == [
+        PlannedTimelapseFrame("d1_1.jpg", 150),
+        PlannedTimelapseFrame("d1_2.jpg", 150),
+        PlannedTimelapseFrame("d1_3.jpg", 1050),
+        PlannedTimelapseFrame("d4_1.jpg", 450),
+    ]
+
+    # Same-day runs: 2 shots -> [220, 230]; 5 shots -> 4 frames [110, 110, 110, 120]
+    assert plan_timelapse_frames(
+        [
+            TimelapseFrameInput("a.jpg", captured_at=d0),
+            TimelapseFrameInput("b.jpg", captured_at=d0 + timedelta(hours=2)),
+        ]
+    ) == [
+        PlannedTimelapseFrame("a.jpg", 220),
+        PlannedTimelapseFrame("b.jpg", 230),
+    ]
+    same_day_5 = [
+        TimelapseFrameInput(f"s{i}.jpg", captured_at=d0 + timedelta(hours=i)) for i in range(5)
+    ]
+    planned_same_5 = plan_timelapse_frames(same_day_5)
+    assert [f.duration_ms for f in planned_same_5] == [110, 110, 110, 120]
+    assert planned_same_5[0].rel_path == "s0.jpg"
+    assert planned_same_5[-1].rel_path == "s4.jpg"
+
+    # Same-day with max_frames_per_day=1 still keeps 2 frames; identical timestamps fall back cleanly
+    same_ts_inputs = [TimelapseFrameInput(f"tie{i}.jpg", captured_at=d0) for i in range(4)]
+    assert plan_timelapse_frames(same_ts_inputs, max_frames_per_day=1) == [
+        PlannedTimelapseFrame("tie0.jpg", 220),
+        PlannedTimelapseFrame("tie3.jpg", 230),
+    ]
+
+    # Tiny day_duration_ms enforces >= 20 ms per frame floor
+    tiny_plan = plan_timelapse_frames(same_day_5, day_duration_ms=40)
+    assert [f.duration_ms for f in tiny_plan] == [20, 20, 20, 20]
+
+    # Water-filling when days <= max_frames but total shots > max_frames:
+    # (a) Exact round fill (remaining hits 0 after full level=2 round) + partial level=3 round
+    wf_inputs: list[TimelapseFrameInput] = []
+    for day_offset, shot_count in enumerate((3, 3, 3, 1)):
+        base_dt = d0 + timedelta(days=day_offset)
+        for s in range(shot_count):
+            wf_inputs.append(
+                TimelapseFrameInput(
+                    f"d{day_offset}_{s}.jpg",
+                    captured_at=base_dt + timedelta(hours=s * 2),
+                )
+            )
+    # 4 days, total 10 shots; max_frames=7 -> quotas [2, 2, 2, 1] (level 2 fills remaining=3 exactly)
+    wf_exact = plan_timelapse_frames(wf_inputs, max_frames=7)
+    assert len(wf_exact) == 7
+    assert [f.rel_path for f in wf_exact] == [
+        "d0_0.jpg",
+        "d0_2.jpg",
+        "d1_0.jpg",
+        "d1_2.jpg",
+        "d2_0.jpg",
+        "d2_2.jpg",
+        "d3_0.jpg",
+    ]
+    # max_frames=8 -> level 2 gives [2,2,2,1] (rem=1), level 3 picks middle eligible day -> [2,3,2,1]
+    wf_partial = plan_timelapse_frames(wf_inputs, max_frames=8)
+    assert len(wf_partial) == 8
+    assert [f.duration_ms for f in wf_partial] == [220, 230, 150, 150, 150, 220, 230, 450]
+    # max_frames == len(days) -> 1 frame per day (remaining=0 immediately)
+    wf_one_per_day = plan_timelapse_frames(wf_inputs, max_frames=4)
+    assert [f.rel_path for f in wf_one_per_day] == [
+        "d0_1.jpg",
+        "d1_1.jpg",
+        "d2_1.jpg",
+        "d3_0.jpg",
+    ]
+
+    # Long run with days > max_frames: picks 1 midpoint frame per day & thins along real day axis
+    long_run_days = [0, 1, 2, 3, 4, 5, 6, 14, 21, 29]
+    long_inputs: list[TimelapseFrameInput] = []
+    for day_off in long_run_days:
+        dt_day = d0 + timedelta(days=day_off)
+        long_inputs.append(TimelapseFrameInput(f"day{day_off}_am.jpg", captured_at=dt_day))
+        long_inputs.append(
+            TimelapseFrameInput(f"day{day_off}_mid.jpg", captured_at=dt_day + timedelta(hours=5))
+        )
+        long_inputs.append(
+            TimelapseFrameInput(f"day{day_off}_pm.jpg", captured_at=dt_day + timedelta(hours=10))
+        )
+    planned_long = plan_timelapse_frames(long_inputs, max_frames=5)
+    assert [f.rel_path for f in planned_long] == [
+        "day0_mid.jpg",
+        "day6_mid.jpg",
+        "day14_mid.jpg",
+        "day21_mid.jpg",
+        "day29_mid.jpg",
+    ]
+    assert [f.duration_ms for f in planned_long] == [1800, 1800, 1800, 1800, 450]
+
+    # Local timezone grouping across UTC midnight (22:30 UTC == 00:30 CEST next day in Europe/Berlin)
+    berlin = ZoneInfo("Europe/Berlin")
+    tz_inputs = [
+        TimelapseFrameInput("utc_late.jpg", captured_at=datetime(2026, 6, 1, 22, 30, tzinfo=UTC)),
+        TimelapseFrameInput("utc_early.jpg", captured_at=datetime(2026, 6, 2, 6, 0, tzinfo=UTC)),
+    ]
+    # In UTC: 2 separate days -> [450, 450]
+    assert [f.duration_ms for f in plan_timelapse_frames(tz_inputs, local_tz=UTC)] == [450, 450]
+    # In Europe/Berlin: both fall on 2026-06-02 -> same day [220, 230]
+    assert [f.duration_ms for f in plan_timelapse_frames(tz_inputs, local_tz=berlin)] == [220, 230]
+
+    # run_day-only fallback when captured_at is None (including multi-shot thinning & gap hold)
+    run_day_inputs = [
+        TimelapseFrameInput("r1_a.jpg", run_day=1),
+        TimelapseFrameInput("r1_b.jpg", run_day=1),
+        TimelapseFrameInput("r1_c.jpg", run_day=1),
+        TimelapseFrameInput("r1_d.jpg", run_day=1),
+        TimelapseFrameInput("r1_e.jpg", run_day=1),
+        TimelapseFrameInput("r3_a.jpg", run_day=3),
+    ]
+    planned_run_day = plan_timelapse_frames(run_day_inputs)
+    assert [f.rel_path for f in planned_run_day] == [
+        "r1_a.jpg",
+        "r1_b.jpg",
+        "r1_d.jpg",
+        "r1_e.jpg",
+        "r3_a.jpg",
+    ]
+    assert [f.duration_ms for f in planned_run_day] == [110, 110, 110, 570, 450]
+
+    # Bare / untimed fallback: uniform index thinning with constant day_duration_ms
+    bare_inputs = [TimelapseFrameInput(f"b{i}.jpg") for i in range(5)]
+    assert plan_timelapse_frames(bare_inputs, max_frames=3, day_duration_ms=300) == [
+        PlannedTimelapseFrame("b0.jpg", 300),
+        PlannedTimelapseFrame("b2.jpg", 300),
+        PlannedTimelapseFrame("b4.jpg", 300),
+    ]
+
+
+def test_build_timelapse_gif_time_faithful_pillow_durations_corrupt_and_cache_refresh(
+    tmp_path: Path,
+) -> None:
+    """Verify real GIF frame durations, corrupt-frame recompute, cache comment, and legacy refresh."""
+    export_dir = tmp_path / EXPORT_DIR_NAME
+    run_dir = export_dir / "snapshots" / "tent" / "run_001"
+    run_dir.mkdir(parents=True)
+
+    colors = [
+        (220, 40, 40),
+        (40, 220, 40),
+        (40, 40, 220),
+        (220, 220, 40),
+        (40, 220, 220),
+    ]
+    rels = [f"snapshots/tent/run_001/f{i}.jpg" for i in range(len(colors))]
+    for rel, color in zip(rels, colors, strict=True):
+        (export_dir / rel).write_bytes(make_jpeg_bytes(size=(160, 120), color=color))
+    corrupt_rel = "snapshots/tent/run_001/corrupt.jpg"
+    (export_dir / corrupt_rel).write_bytes(b"not-a-jpeg")
+
+    tl_rel = "snapshots/tent/run_001/timelapse.gif"
+    d0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+
+    # Parameter validation for new time-faithful args
+    for bad_per_day in (0, -1, True):
+        with pytest.raises(ValueError, match="max_frames_per_day"):
+            build_timelapse_gif(export_dir, rels[:2], tl_rel, max_frames_per_day=bad_per_day)
+    for bad_gap in (0, -1, True):
+        with pytest.raises(ValueError, match="max_gap_days"):
+            build_timelapse_gif(export_dir, rels[:2], tl_rel, max_gap_days=bad_gap)
+
+    # 1) End-to-end Pillow verification: Day 1 (3 shots) + 2 missing days -> Day 4 (1 shot)
+    frames_in = [
+        TimelapseFrameInput(rels[0], captured_at=d0, run_day=1),
+        TimelapseFrameInput(rels[1], captured_at=d0 + timedelta(hours=3), run_day=1),
+        TimelapseFrameInput(rels[2], captured_at=d0 + timedelta(hours=6), run_day=1),
+        TimelapseFrameInput(rels[3], captured_at=d0 + timedelta(days=3), run_day=4),
+    ]
+    assert build_timelapse_gif(export_dir, frames_in, tl_rel) == tl_rel
+    with Image.open(export_dir / tl_rel) as gif:
+        assert getattr(gif, "n_frames", 0) == 4
+        comment = gif.info.get("comment")
+        assert isinstance(comment, bytes) and comment.startswith(b"kc-tl:v2:")
+        durations = [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)]
+        assert durations == [150, 150, 1050, 450]
+
+    # Cache hit on matching structured inputs
+    assert is_timelapse_fresh(export_dir, tl_rel, frames_in) is True
+    assert ensure_run_timelapse_sync(export_dir, frames_in, tl_rel) == (tl_rel, False)
+
+    # 2) Timestamp edit or frame exclusion invalidates cache comment even when mtime is newer!
+    edited_frames = [
+        *frames_in[:3],
+        TimelapseFrameInput(rels[3], captured_at=d0 + timedelta(days=1), run_day=2),
+    ]
+    assert is_timelapse_fresh(export_dir, tl_rel, edited_frames) is False
+    assert ensure_run_timelapse_sync(export_dir, edited_frames, tl_rel) == (tl_rel, True)
+    with Image.open(export_dir / tl_rel) as gif:
+        assert [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)] == [
+            150,
+            150,
+            150,
+            450,
+        ]
+
+    excluded_frames = [frames_in[0], frames_in[2], frames_in[3]]
+    assert is_timelapse_fresh(export_dir, tl_rel, excluded_frames) is False
+    assert ensure_run_timelapse_sync(export_dir, excluded_frames, tl_rel) == (tl_rel, True)
+    with Image.open(export_dir / tl_rel) as gif:
+        assert [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)] == [220, 1130, 450]
+
+    # 3) Corrupt JPEG skipped mid-build -> surviving durations & gaps recomputed cleanly
+    corrupt_plan_inputs = [
+        TimelapseFrameInput(rels[0], captured_at=d0, run_day=1),
+        TimelapseFrameInput(corrupt_rel, captured_at=d0 + timedelta(days=1), run_day=2),
+        TimelapseFrameInput(rels[3], captured_at=d0 + timedelta(days=2), run_day=3),
+    ]
+    corrupt_tl_rel = "snapshots/tent/run_001/timelapse_corrupt.gif"
+    assert build_timelapse_gif(export_dir, corrupt_plan_inputs, corrupt_tl_rel) == corrupt_tl_rel
+    with Image.open(export_dir / corrupt_tl_rel) as gif:
+        assert getattr(gif, "n_frames", 0) == 2
+        assert [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)] == [900, 450]
+    # Pre-decode cache fingerprint prevents endless rebuild loops on the corrupt input
+    assert is_timelapse_fresh(export_dir, corrupt_tl_rel, corrupt_plan_inputs) is True
+
+    # 4) Legacy pre-v2 GIF (no kc-tl:v2: comment, newer mtime) is detected as stale & rebuilt
+    legacy_tl_rel = "snapshots/tent/run_001/timelapse_legacy.gif"
+    legacy_path = export_dir / legacy_tl_rel
+    p1 = Image.new("RGB", (64, 48), (180, 40, 40)).convert("P", palette=Image.Palette.ADAPTIVE)
+    p2 = Image.new("RGB", (64, 48), (40, 180, 40)).convert("P", palette=Image.Palette.ADAPTIVE)
+    try:
+        snap_mod._save_gif_atomically(legacy_path, [p1, p2], frame_durations_ms=450)
+    finally:
+        p1.close()
+        p2.close()
+    future_ns = max((export_dir / r).stat().st_mtime_ns for r in rels) + 10_000_000_000
+    os.utime(legacy_path, ns=(future_ns, future_ns))
+    # Legacy bare-string check still sees newer mtime as fresh; structured check refreshes it!
+    assert is_timelapse_fresh(export_dir, legacy_tl_rel, [rels[0], rels[3]]) is True
+    assert is_timelapse_fresh(export_dir, legacy_tl_rel, frames_in) is False
+    assert ensure_run_timelapse_sync(export_dir, frames_in, legacy_tl_rel) == (legacy_tl_rel, True)
+    with Image.open(legacy_path) as gif:
+        comment = gif.info.get("comment")
+        assert isinstance(comment, bytes) and comment.startswith(b"kc-tl:v2:")
+        assert [fr.info.get("duration") for fr in ImageSequence.Iterator(gif)] == [
+            150,
+            150,
+            1050,
+            450,
+        ]
+
+    # Corrupt GIF file on disk returns False from is_timelapse_fresh without crashing
+    legacy_path.write_bytes(b"corrupt-gif-bytes")
+    os.utime(legacy_path, ns=(future_ns + 1_000_000_000, future_ns + 1_000_000_000))
+    assert is_timelapse_fresh(export_dir, legacy_tl_rel, frames_in) is False
+
+    # 5) filter_timelapse_frames & group_snapshot_frames_by_camera preserve timing metadata
+    cams = (ConfiguredCamera("camera.top", "Top", "camera_top", True),)
+    grouped_frames = group_snapshot_frames_by_camera(
+        [
+            {
+                "file_path": rels[0],
+                "camera_id": "camera.top",
+                "captured_at": d0.isoformat(),
+                "run_day": 1,
+            },
+            {
+                "file_path": rels[1],
+                "camera_id": "camera.top",
+                "captured_at": d0 + timedelta(days=1),
+                "run_day": 2,
+            },
+            {
+                "file_path": rels[2],
+                "camera_id": "camera.top",
+                "captured_at": "invalid-date",
+                "run_day": 0,
+            },
+        ],
+        configured_cameras=cams,
+    )
+    assert grouped_frames == [
+        (
+            "camera.top",
+            True,
+            [
+                TimelapseFrameInput(rels[0], captured_at=d0, run_day=1),
+                TimelapseFrameInput(rels[1], captured_at=d0 + timedelta(days=1), run_day=2),
+                TimelapseFrameInput(rels[2], captured_at=None, run_day=None),
+            ],
+        )
+    ]
+    projected_sample = iter_run_media(
+        [_make_entry(entry_id="f1", ts=d0, file_path=rels[0], camera_id="camera.top")]
+    )
+    assert filter_timelapse_frames(projected_sample) == [
+        TimelapseFrameInput(rels[0], captured_at=d0, run_day=5)
     ]

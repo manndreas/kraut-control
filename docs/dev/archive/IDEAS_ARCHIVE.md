@@ -738,3 +738,24 @@ Original idea numbers are preserved so references from
   primary tag or `Day N` when untitled), and smoothly clamp only long entries
   (`> 400` chars or `> 6` lines) behind an accessible **Show more / Show less**
   disclosure control.
+
+### 51. Time-Faithful Timelapse (Even Time per Day Instead of per Snapshot)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`
+- **Summary:** Replaced uniform per-snapshot GIF timing with a deterministic
+  time-faithful planner (`plan_timelapse_frames` in `runs/snapshots.py`) wired
+  across playback (`frontend/snapshots_view.py`), journal edit/delete sync
+  (`runs/snapshot_service.py`), archival auto-export (`runs/lifecycle.py`), and
+  ZIP/report exports (`runs/export/builder.py`). Every real local calendar day
+  receives a `450 ms` base budget (`TIMELAPSE_FRAME_DURATION_MS`) split in exact
+  `10 ms` GIF centisecond ticks across up to `4` timestamp-thinned shots/day
+  (`TIMELAPSE_MAX_FRAMES_PER_DAY = 4`, always keeping first & last shot); empty
+  gap days extend the preceding day's final frame via GIF per-frame duration up
+  to `4×` day budget (`TIMELAPSE_MAX_GAP_DAYS = 4`, `1800 ms`, zero duplicate
+  frame bytes); long runs exceeding `MAX_TIMELAPSE_FRAMES = 120` apply
+  water-filling (when `days <= 120`) or real-calendar-axis day thinning (when
+  `days > 120`). Embedded a GIF89a comment fingerprint (`kc-tl:v2:<sha256-16>`)
+  so `is_timelapse_fresh()` automatically rebuilds pre-v2 legacy GIFs and
+  detects timestamp, exclusion, or frame-selection changes on next playback or
+  export.
