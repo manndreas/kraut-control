@@ -716,7 +716,7 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
 
     await coord.async_set_phase_plan(phase_days={"early_flower": 35, "late_flower": 14})
     await coord.async_add_journal_entry(
-        text="80% cloudy trichomes",
+        content="80% cloudy trichomes",
         tags=(JOURNAL_TAG_TRICHOME_CHECK,),
         trichome_clear_pct=10,
         trichome_cloudy_pct=80,
@@ -743,7 +743,7 @@ async def _seed_rich_contract_state(hass: HomeAssistant, entry: ConfigEntry[Any]
         phase="early_flower",
         phase_day=8,
         tags=("snapshot",),
-        text="Stacking nicely",
+        content="Stacking nicely",
         starred=True,
         canopy_temp_c=24.2,
         canopy_rh_pct=50.5,
@@ -960,8 +960,8 @@ async def _validate_primary_and_ai_ws_contracts(
                 "id": 78,
                 "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
                 "growbox": name,
-                "text": "Canopy climate looks balanced",
-                "body": "Detailed AI check notes.",
+                "title": "Canopy climate looks balanced",
+                "content": "Detailed AI check notes.",
                 "attach_camera_snapshot": True,
                 "uploaded_photos": [
                     base64.b64encode(_PNG_1X1).decode("ascii"),

@@ -99,7 +99,7 @@ def _make_entry(
         phase="early_veg",
         phase_day=3,
         tags=tags,
-        text=text,
+        content=text,
         starred=starred,
         canopy_temp_c=24.0,
         canopy_rh_pct=55.0,

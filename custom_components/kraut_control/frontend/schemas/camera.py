@@ -12,7 +12,8 @@ class SaveAiCheckJournalPayload(TypedDict):
     run_id: str
     timestamp_utc: str
     run_day: int
-    text: str
+    title: NotRequired[str | None]
+    content: str
     snapshot_status: str | None
     snapshot_paths: list[str]
 

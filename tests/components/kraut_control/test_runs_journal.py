@@ -625,7 +625,7 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
     """Verify export dict omits empty optionals, clamps days, and sanitizes non-finite/-0.0 metrics."""
     ts = datetime(2026, 6, 10, 12, 0, tzinfo=UTC)
 
-    # Minimal entry with whitespace body, non-finite metrics, and zero/negative days.
+    # Minimal entry with whitespace title, non-finite metrics, and zero/negative days.
     minimal = RunJournalEntry(
         entry_id="j-min",
         timestamp_utc=ts,
@@ -633,8 +633,8 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
         phase="early_veg",
         phase_day=-2,
         tags=("note",),
-        text="Quick check",
-        body="   \n\t  ",
+        title="   \n\t  ",
+        content="Quick check",
         canopy_temp_c=float("nan"),
         canopy_rh_pct=float("inf"),
         leaf_vpd_kpa=float("-inf"),
@@ -648,7 +648,7 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
         "phase_day": 1,
         "category": "note",
         "tags": ["note"],
-        "text": "Quick check",
+        "content": "Quick check",
         "canopy_temp_c": None,
         "canopy_rh_pct": None,
         "leaf_vpd_kpa": None,
@@ -656,13 +656,13 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
     }
     assert "starred" not in min_dict
     assert "media" not in min_dict
-    assert "body" not in min_dict
+    assert "title" not in min_dict
     assert "ai_metadata" not in min_dict
     assert "trichome_reading" not in min_dict
     # Valid strict JSON without NaN/Infinity.
     assert json.dumps(min_dict, allow_nan=False)
 
-    # Full entry with -0.0/rounding metrics, starred, camera+upload media, body, AI metadata, trichomes.
+    # Full entry with -0.0/rounding metrics, starred, camera+upload media, title/content, AI metadata, trichomes.
     full = RunJournalEntry(
         entry_id="j-full",
         timestamp_utc=ts,
@@ -670,8 +670,8 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
         phase="late_flower",
         phase_day=21,
         tags=("trichome_check", "ai_check"),
-        text="Harvest window check",
-        body="Mostly cloudy trichomes on top colas.",
+        title="Harvest window check",
+        content="Mostly cloudy trichomes on top colas.",
         starred=True,
         media=(
             JournalMedia(
@@ -711,7 +711,8 @@ def test_journal_entry_to_dict_serialization_sanitization_and_optional_fields() 
     assert full_dict["leaf_vpd_kpa"] == 1.25
     assert full_dict["category"] == "trichome_check"
     assert full_dict["starred"] is True
-    assert full_dict["body"] == "Mostly cloudy trichomes on top colas."
+    assert full_dict["title"] == "Harvest window check"
+    assert full_dict["content"] == "Mostly cloudy trichomes on top colas."
     assert full_dict["snapshot_paths"] == [
         "snapshots/tent/run_001/cam1.jpg",
         "snapshots/tent/run_001/upload1.jpg",

@@ -12,6 +12,7 @@ import type {
   JournalSnapshotItem,
   JournalTimelineItem,
 } from "../../types.ts";
+import { isLongJournalContent } from "./formatters.ts";
 
 export { PHASE_COLORS };
 
@@ -595,7 +596,7 @@ function _buildDayBuckets(
       item.phase_label,
     );
     const hasTextOrStructured = Boolean(
-      item.text?.trim() || item.body?.trim() || item.trichome_reading || item.ai_metadata,
+      item.title?.trim() || item.content?.trim() || item.trichome_reading || item.ai_metadata,
     );
     if (hasTextOrStructured || !item.media?.length) {
       acc.noteCount += 1;
@@ -768,14 +769,21 @@ export interface TimelinePhaseGroup {
   items: JournalTimelineItem[];
 }
 
-/** True when a `phase_change` entry has no media, extended body, trichomes, AI metadata, or extra tags. */
+/** True when a `phase_change` entry has no media, rich/multiline content, trichomes, AI metadata, or extra tags. */
 export function isCompactPhaseChangeEntry(item: JournalTimelineItem): boolean {
   const tags = item.tags || [];
+  const trimmedTitle = item.title?.trim() ?? "";
+  const trimmedContent = item.content?.trim() ?? "";
+  const hasBothTitleAndContent = Boolean(trimmedTitle && trimmedContent);
+  const hasMultilineOrLongContent =
+    Boolean(trimmedContent) &&
+    (/[\r\n]/.test(trimmedContent) || isLongJournalContent(trimmedContent));
   return (
     tags.length === 1 &&
     _normalizeFilterTag(tags[0]) === "phase_change" &&
     !(item.media && item.media.length > 0) &&
-    !(item.body && item.body.trim().length > 0) &&
+    !hasBothTitleAndContent &&
+    !hasMultilineOrLongContent &&
     !item.trichome_reading &&
     !item.ai_metadata
   );
@@ -924,12 +932,12 @@ export const DEFAULT_JOURNAL_FILTERS: Readonly<JournalFilterState> = Object.free
   searchQuery: "",
 });
 
-/** True when `item` matches `searchQuery` across text, body, tags, cameras, and phase. */
+/** True when `item` matches `searchQuery` across title, content, tags, cameras, and phase. */
 function _matchesTimelineSearch(item: JournalTimelineItem, searchQuery: string): boolean {
   const camLabels = (item.media || []).map((m) => m.camera_label).filter(Boolean);
   const hay = [
-    item.text,
-    item.body,
+    item.title,
+    item.content,
     ...(item.tags || []),
     ...(item.tag_labels || []),
     ...camLabels,

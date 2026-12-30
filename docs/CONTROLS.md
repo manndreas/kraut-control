@@ -676,13 +676,17 @@ automatically in `LastRunSummary.journal`, included in `Markdown` / `JSON` /
 Assistant Logbook; `SupportsResponse.OPTIONAL`).
 
 - **Target:** Growbox entity, device, area, floor, or label
-- **`text`** *(optional string, max 1000 chars)*: Short observation, title, or
-  caption (optional when `body`, photos, trichome split, or curing burps are
-  supplied).
-- **`body`** *(optional string, max 8000 chars)*: Extended Markdown body
-  (available on any entry, including saved AI checks; rendered safely via the
-  XSS-sanitized Markdown renderer in the Journal card and included as a
-  blockquote in Markdown reports).
+- **`title`** *(optional string, max 120 chars)*: Short optional headline shown
+  prominently on the timeline card, in Markdown reports, and in Activity Log
+  entries (when omitted, the timeline falls back cleanly to the primary tag or
+  run day).
+- **`content`** *(optional string, max 8000 chars)*: Markdown entry content
+  (optional when `title`, photos, trichome split, curing burps, or tags are
+  supplied; rendered safely inline via the XSS-sanitized Markdown renderer in
+  the Journal card and included directly in Markdown reports).
+- **`text` / `body`** *(optional legacy aliases)*: Accepted for backward
+  compatibility with existing automations (`text` + `body` together map to
+  `title` + `content`; either alone maps to `content`).
 - **`tags`** *(optional list of strings, max `8` tags, max `32` chars each)*:
   Combine any preset tags (`note`, `watering_feeding`, `training`,
   `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`,
@@ -731,12 +735,14 @@ checks, AI checks, or phase changes — on the active run or any archived run
   update or delete.
 - **`run_id`** *(optional string)*: Target run ID (defaults to searching the
   active run, then archived runs).
-- **Editable fields on `update_journal_entry`** *(all optional)*: `text`,
-  `body`, `tags` (or legacy `category` alias), `starred`, `timestamp`,
-  `snapshot_paths`, `exclude_from_timelapse` (sets the timelapse flag for all
-  camera photos on the entry), `media_exclude_from_timelapse` (per-photo
-  `{file_path: bool}` map synced across shared references),
-  `trichome_clear_pct`, `trichome_cloudy_pct`, and `trichome_amber_pct`.
+- **Editable fields on `update_journal_entry`** *(all optional)*: `title`
+  (pass empty string or `null` to clear), `content` (plus legacy `text`/`body`
+  aliases for backward compatibility), `tags` (or legacy `category` alias),
+  `starred`, `timestamp`, `snapshot_paths`, `exclude_from_timelapse` (sets the
+  timelapse flag for all camera photos on the entry),
+  `media_exclude_from_timelapse` (per-photo `{file_path: bool}` map synced
+  across shared references), `trichome_clear_pct`, `trichome_cloudy_pct`, and
+  `trichome_amber_pct`.
 - **Automatic media & timelapse cleanup:** Removing an unreferenced photo from
   an entry or deleting an entry deletes unreferenced JPEGs on disk (shared
   photos stay intact while referenced by another entry), revokes authenticated

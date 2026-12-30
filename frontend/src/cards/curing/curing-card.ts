@@ -510,7 +510,7 @@ export class KrautControlCuringCard extends KrautWidgetCard<
         "kraut_control",
         "add_journal_entry",
         {
-          text: noteText,
+          content: noteText,
           tags: ["note"],
           curing_container_ids: selectedIds,
         },

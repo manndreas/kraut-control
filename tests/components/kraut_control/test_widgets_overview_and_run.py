@@ -1762,7 +1762,7 @@ async def test_nav_card_journal_count_and_ws_journal_perf_caching(
             phase="early_veg",
             phase_day=1,
             tags=("snapshot",),
-            text="Healthy canopy",
+            content="Healthy canopy",
             media=_media("p4"),
         ),
         RunJournalEntry(
@@ -1772,7 +1772,7 @@ async def test_nav_card_journal_count_and_ws_journal_perf_caching(
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            body="## Markdown only",
+            title="Markdown title only",
             media=_media("p5"),
         ),
         RunJournalEntry(

@@ -1619,7 +1619,8 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
                 tag_labels: ["AI Grow Check", "Defoliation"],
                 primary_tag: "ai_check",
                 primary_icon: "mdi:creation",
-                text: "Canopy VPD looks balanced.",
+                title: "Canopy balance check",
+                content: "Canopy VPD looks balanced.",
                 ai_metadata: { source: "ai", ai_task_entity: "ai_task.local" },
               }),
             ],
@@ -1659,9 +1660,9 @@ describe("WCAG 2.1 AA contrast across feature cards (Light & Dark)", () => {
           `${mode} journal active filter btn`,
         );
         assertTextContrast(
-          jrRoot.querySelector(".jr-item-text"),
+          jrRoot.querySelector(".jr-item-content"),
           cardBg,
-          `${mode} journal entry text`,
+          `${mode} journal entry content`,
         );
         assertTextContrast(
           jrRoot.querySelector(".jr-ai-badge"),
@@ -4124,9 +4125,14 @@ describe("KC_TOKENS IACVT sentinel, Porter-Duff nested tonal compositing & place
             jr,
             '[data-composer-custom-tag="true"]',
           );
-          const jrNote = queryRequired<HTMLTextAreaElement>(
+          const jrTitle = queryRequired<HTMLInputElement>(
             jrRoot,
-            "#jr-note-input",
+            "#jr-title-input",
+            `${mode} journal`,
+          );
+          const jrContent = queryRequired<HTMLTextAreaElement>(
+            jrRoot,
+            "#jr-content-input",
             `${mode} journal`,
           );
           assertPlaceholderContrast(
@@ -4134,7 +4140,12 @@ describe("KC_TOKENS IACVT sentinel, Porter-Duff nested tonal compositing & place
             cardBg,
             `${mode} journal composer custom tag placeholder`,
           );
-          assertPlaceholderContrast(jrNote, cardBg, `${mode} journal composer note placeholder`);
+          assertPlaceholderContrast(jrTitle, cardBg, `${mode} journal composer title placeholder`);
+          assertPlaceholderContrast(
+            jrContent,
+            cardBg,
+            `${mode} journal composer content placeholder`,
+          );
         } finally {
           mJr.cleanup();
         }

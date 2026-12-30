@@ -35,10 +35,10 @@ from custom_components.kraut_control.const import (
     JOURNAL_TAG_NOTE,
     JOURNAL_TAG_TRICHOME_CHECK,
     MAX_AI_CHECK_ENTRIES_PER_RUN,
-    MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
-    MAX_JOURNAL_TEXT_LENGTH,
+    MAX_JOURNAL_TITLE_LENGTH,
     SERVICE_ADD_JOURNAL_ENTRY,
     SERVICE_DELETE_JOURNAL_ENTRY,
     SERVICE_EXPORT_RUN_DATA,
@@ -87,6 +87,8 @@ from custom_components.kraut_control.persistence import (
     TrichomeReading,
     bound_run_journal,
     compute_yield_grams_per_kwh,
+    normalize_journal_content,
+    normalize_journal_title,
 )
 from custom_components.kraut_control.runs.export import (
     RUN_SELECTION_CURRENT,
@@ -105,8 +107,6 @@ from custom_components.kraut_control.runs.journal_service import (
     _normalize_ai_metadata,
     _normalize_container_ids,
     _normalize_explicit_snapshot_args,
-    _normalize_journal_body,
-    _normalize_journal_text,
     _parse_trichome_reading,
     _recompute_curing_last_burped,
     _resolve_initial_tags,
@@ -669,7 +669,7 @@ async def test_journal_timestamp_parsing_history_pickers_and_bounds(
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text=f"note {i}",
+            content=f"note {i}",
         )
         for i in range(510)
     ]
@@ -790,8 +790,8 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
         blocking=True,
         return_response=True,
     )
-    assert _require_nested_dict(live_resp)["text"] == "Current flower note"
-    assert [e.text for e in coord.stored_state.current_run_journal] == [
+    assert _require_nested_dict(live_resp)["content"] == "Current flower note"
+    assert [e.content for e in coord.stored_state.current_run_journal] == [
         "Backdated topping note",
         "Current flower note",
     ]
@@ -818,7 +818,7 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
         )
     upd_entry = _require_nested_dict(upd_resp)
     assert upd_entry["phase"] == GrowthPhase.EARLY_FLOWER.value
-    assert upd_entry["text"] == "Updated flower training note"
+    assert upd_entry["content"] == "Updated flower training note"
     assert upd_entry["category"] == "defoliation"
     assert upd_entry["canopy_temp_c"] is None
 
@@ -855,7 +855,7 @@ async def test_journal_backdating_recorder_backfill_and_active_crud(
             "deleted_files": [],
         }
     ]
-    assert [e.text for e in coord.stored_state.current_run_journal] == ["Current flower note"]
+    assert [e.content for e in coord.stored_state.current_run_journal] == ["Current flower note"]
 
 
 async def test_journal_crud_on_archived_runs_syncs_summary(
@@ -927,7 +927,8 @@ async def test_journal_crud_on_archived_runs_syncs_summary(
         blocking=True,
     )
     assert any(
-        j.text == "Retroactive cure review v2" for j in coord.stored_state.last_run_summary.journal
+        j.content == "Retroactive cure review v2"
+        for j in coord.stored_state.last_run_summary.journal
     )
 
     # Delete archived journal entry syncs both run_history and last_run_summary
@@ -1440,7 +1441,7 @@ async def test_journal_category_only_edit_breeder_markdown_and_light_cycle_genet
         category="ipm",
         timestamp=live_entry.timestamp_utc.isoformat(),
     )
-    assert upd_same.text == "Keep this text"
+    assert upd_same.content == "Keep this text"
     assert upd_same.category == "ipm"
 
     md_breeder = format_export_markdown(
@@ -1607,7 +1608,7 @@ async def test_journal_snapshot_security_concurrency_and_post_harvest_edits(
             text="Concurrent edit",
             timestamp=moved_ts.isoformat(),
         )
-    assert upd_race.text == "Concurrent edit"
+    assert upd_race.content == "Concurrent edit"
     assert upd_race.snapshot_paths == ()  # Concurrent unlink preserved, not clobbered
 
     # Run change during journal snapshot capture cleans up orphan JPEG & marks status
@@ -1654,7 +1655,7 @@ async def test_journal_snapshot_security_concurrency_and_post_harvest_edits(
         run_id="run-001",
     )
     assert upd_rid == "run-001"
-    assert upd_post.text == "Edited during drying"
+    assert upd_post.content == "Edited during drying"
 
     back_ts = run_start + timedelta(days=3)
     freezer.move_to(now + timedelta(days=1))
@@ -1873,7 +1874,7 @@ async def _setup_multi_photo_tent(
         phase="early_flower",
         phase_day=3,
         tags=("snapshot",),
-        text="Canopy check",
+        content="Canopy check",
         starred=True,
         media=(m1,),
     )
@@ -1966,7 +1967,7 @@ async def test_multi_photo_journal_entries_unlink_and_ws_camera_metadata(
     )
     snap_entry = _require_nested_dict(upd_snap)
     assert snap_entry["tags"] == []
-    assert snap_entry["text"] == ""
+    assert snap_entry["content"] == ""
     assert bool(snap_entry.get("starred")) is False
     # Shared media ref on entry_id also received exclude_from_timelapse=True
     linked_ref = next(e for e in coord.stored_state.current_run_journal if e.entry_id == entry_id)
@@ -2100,7 +2101,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="Older tie",
+                content="Older tie",
             ),
             RunJournalEntry(
                 entry_id="b2",
@@ -2109,7 +2110,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="Newer tie",
+                content="Newer tie",
             ),
             RunJournalEntry(
                 entry_id="c3",
@@ -2118,7 +2119,7 @@ def test_plural_timelapse_and_zip_archive_edge_helpers(tmp_path: Path) -> None:
                 phase="early_veg",
                 phase_day=1,
                 tags=("note",),
-                text="Newest",
+                content="Newest",
             ),
         ],
         lang="en",
@@ -2552,7 +2553,7 @@ async def test_shared_media_ownership_upload_exclusion_timelapse_sync_and_cross_
         phase="early_veg",
         phase_day=10,
         tags=("snapshot",),
-        text="",
+        content="",
         starred=False,
         media=(
             JournalMedia(
@@ -2571,7 +2572,7 @@ async def test_shared_media_ownership_upload_exclusion_timelapse_sync_and_cross_
         phase="early_flower",
         phase_day=2,
         tags=("training",),
-        text="Topped canopy",
+        content="Topped canopy",
         starred=True,
         media=(
             JournalMedia(
@@ -2596,7 +2597,7 @@ async def test_shared_media_ownership_upload_exclusion_timelapse_sync_and_cross_
         phase="early_flower",
         phase_day=2,
         tags=("snapshot",),
-        text="",
+        content="",
         media=(
             JournalMedia(
                 file_path=p2,
@@ -2939,15 +2940,16 @@ def test_journal_trichome_tag_text_and_container_id_normalization() -> None:
     ai_meta = AiJournalMetadata(ai_task_entity="ai_task.grow_check", language="en")
     assert _normalize_ai_metadata(ai_meta) is ai_meta
 
-    # Text & body normalization handle non-strings and strip trailing spaces after length slicing
-    assert _normalize_journal_text(None) == ""
-    assert _normalize_journal_text(42) == ""
-    long_text = "x" * (MAX_JOURNAL_TEXT_LENGTH - 2) + "   tail"
-    assert _normalize_journal_text(long_text) == "x" * (MAX_JOURNAL_TEXT_LENGTH - 2)
-    assert _normalize_journal_body(None) is None
-    assert _normalize_journal_body("   \n\t ") is None
-    long_body = "b" * (MAX_JOURNAL_BODY_LENGTH - 2) + "   tail"
-    assert _normalize_journal_body(long_body) == "b" * (MAX_JOURNAL_BODY_LENGTH - 2)
+    # Title & content normalization handle non-strings and strip trailing spaces after length slicing
+    assert normalize_journal_title(None) is None
+    assert normalize_journal_title("   \n\t ") is None
+    assert normalize_journal_title("  Hello\n  world  ") == "Hello world"
+    long_title = "x" * (MAX_JOURNAL_TITLE_LENGTH - 1) + "   tail"
+    assert normalize_journal_title(long_title) == "x" * (MAX_JOURNAL_TITLE_LENGTH - 1)
+    assert normalize_journal_content(None) == ""
+    assert normalize_journal_content(42) == ""
+    long_content = "b" * (MAX_JOURNAL_CONTENT_LENGTH - 2) + "   tail"
+    assert normalize_journal_content(long_content) == "b" * (MAX_JOURNAL_CONTENT_LENGTH - 2)
 
     # Tag coercion handles bare strings, mixed sequences, and non-sequences cleanly
     assert _coerce_tags("training") == ("training",)
@@ -2970,14 +2972,14 @@ def test_journal_trichome_tag_text_and_container_id_normalization() -> None:
     assert _resolve_initial_tags(
         tags=UNSET,
         category=UNSET,
-        has_text_or_body=False,
+        has_title_or_content=False,
         has_media=False,
         has_trichomes=True,
     ) == (JOURNAL_TAG_TRICHOME_CHECK,)
     assert _resolve_initial_tags(
         tags=UNSET,
         category=UNSET,
-        has_text_or_body=False,
+        has_title_or_content=False,
         has_media=False,
         has_trichomes=False,
     ) == (JOURNAL_TAG_NOTE,)
@@ -3002,7 +3004,7 @@ def test_journal_trichome_tag_text_and_container_id_normalization() -> None:
         phase="early_flower",
         phase_day=1,
         tags=("note",),
-        text="Blurry frame",
+        content="Blurry frame",
         media=(JournalMedia(file_path=p1, captured_at=t1, exclude_from_timelapse=True),),
     )
     indexed = _index_run_media_by_path([e_incl, e_excl])
@@ -3126,7 +3128,7 @@ async def test_journal_upload_cap_eviction_timelapse_sync_and_store_save_rollbac
     reloaded_burp = next(
         e for e in coord.stored_state.current_run_journal if e.entry_id == burp_entry.entry_id
     )
-    assert reloaded_burp.text == "Burp with photo"
+    assert reloaded_burp.content == "Burp with photo"
     assert reloaded_burp.snapshot_paths == (burp_photo,)
     assert coord.stored_state.curing_last_burped["jar-1"] == burp_ts
     assert (export_dir / burp_photo).is_file()
@@ -3176,7 +3178,7 @@ async def test_journal_upload_cap_eviction_timelapse_sync_and_store_save_rollbac
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Oldest camera note to be evicted",
+            content="Oldest camera note to be evicted",
             media=(
                 JournalMedia(
                     file_path=evict_p1,
@@ -3192,7 +3194,7 @@ async def test_journal_upload_cap_eviction_timelapse_sync_and_store_save_rollbac
             phase="early_veg",
             phase_day=1,
             tags=("note",),
-            text="Second camera note kept",
+            content="Second camera note kept",
             media=(
                 JournalMedia(
                     file_path=evict_p2,
@@ -3209,7 +3211,7 @@ async def test_journal_upload_cap_eviction_timelapse_sync_and_store_save_rollbac
                 phase="early_veg",
                 phase_day=2,
                 tags=("note",),
-                text=f"Filler note {idx}",
+                content=f"Filler note {idx}",
             )
             for idx in range(MAX_JOURNAL_ENTRIES_PER_RUN - 2)
         ],
@@ -3301,14 +3303,14 @@ async def test_journal_update_delete_edge_cases_burp_recompute_and_toctou_add(
     )
     assert cleared_tri.trichome_reading is None
 
-    # Non-string text=None clears text when body exists; invalid timestamp type raises
+    # Non-string title=None clears title when content exists; invalid timestamp type raises
     upd_body, _ = await coord.async_update_journal_entry(
         entry_id=tri_entry.entry_id,
-        text=None,
-        body="Kept via body",
+        title=None,
+        content="Kept via content",
     )
-    assert upd_body.text == ""
-    assert upd_body.body == "Kept via body"
+    assert upd_body.title is None
+    assert upd_body.content == "Kept via content"
 
     with pytest.raises(ServiceValidationError) as bad_ts_err:
         await coord.async_update_journal_entry(
@@ -3378,7 +3380,7 @@ async def test_journal_update_delete_edge_cases_burp_recompute_and_toctou_add(
                 phase="curing",
                 phase_day=9,
                 tags=("note",),
-                text="Newer burp",
+                content="Newer burp",
                 burped_container_ids=("jar-a", "jar-other"),
             ),
             RunJournalEntry(
@@ -3388,7 +3390,7 @@ async def test_journal_update_delete_edge_cases_burp_recompute_and_toctou_add(
                 phase="curing",
                 phase_day=5,
                 tags=("note",),
-                text="Older burp",
+                content="Older burp",
                 burped_container_ids=("jar-a",),
             ),
         ]
@@ -3441,7 +3443,7 @@ async def test_journal_update_delete_edge_cases_burp_recompute_and_toctou_add(
                         phase="early_veg",
                         phase_day=10,
                         tags=("note",),
-                        text="Archived entry with shared + own photo",
+                        content="Archived entry with shared + own photo",
                         media=(
                             JournalMedia(file_path=arch_shared, captured_at=t_arch),
                             JournalMedia(file_path=arch_own, captured_at=t_arch),
@@ -3662,7 +3664,7 @@ async def test_journal_ai_capacity_capture_guards_and_missing_file_delete(
             phase="early_veg",
             phase_day=1,
             tags=("ai_check",),
-            text=f"AI check {idx}",
+            content=f"AI check {idx}",
             ai_metadata=ai_meta,
         )
         for idx in range(MAX_AI_CHECK_ENTRIES_PER_RUN - 1)
@@ -3695,3 +3697,150 @@ async def test_journal_ai_capacity_capture_guards_and_missing_file_delete(
     )
     _, deleted_ghost = await coord.async_delete_journal_entry(entry_id="ghost-media")
     assert deleted_ghost == []
+
+
+async def test_journal_title_content_crud_activity_detail_and_legacy_aliases(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    tmp_path: Path,
+) -> None:
+    """Verify canonical title/content CRUD, title-only entries, activity detail, and legacy aliases."""
+    hass.config.config_dir = str(tmp_path)
+    now = datetime(2026, 8, 12, 12, 0, tzinfo=UTC)
+    freezer.move_to(now)
+    entry = await setup_journal_tent(hass, name="Title Content Tent", with_camera=False)
+    coord = entry.runtime_data.coordinator
+
+    activity_details: list[str] = []
+    orig_emit = coord.emit_lifecycle_activity
+
+    def _capture_activity(*, kind: str, reason_key: str, detail: str = "") -> None:
+        if kind == "journal_entry":
+            activity_details.append(detail)
+        orig_emit(kind=kind, reason_key=reason_key, detail=detail)
+
+    with patch.object(coord, "emit_lifecycle_activity", side_effect=_capture_activity):
+        # 1) Canonical title-only entry is valid and sets activity detail to title
+        title_only, _, _ = await coord.async_add_journal_entry(
+            title="  Flipped to 12/12\nschedule  ",
+            tags=("milestone",),
+        )
+        assert title_only.title == "Flipped to 12/12 schedule"
+        assert title_only.content == ""
+
+        # 2) Canonical title + multi-line content prefers title for activity detail
+        both_entry, _, _ = await coord.async_add_journal_entry(
+            title="Week 4 Feeding",
+            content="## Nutrients\n- 2 ml/L bloom\n- 1 ml/L calmag",
+            tags=("watering_feeding",),
+        )
+        assert both_entry.title == "Week 4 Feeding"
+        assert both_entry.content == "## Nutrients\n- 2 ml/L bloom\n- 1 ml/L calmag"
+
+        # 3) Content-only multi-line entry uses first line of content for activity detail
+        content_only, _, _ = await coord.async_add_journal_entry(
+            content="First summary line\nSecond detail line",
+        )
+        assert content_only.title is None
+        assert content_only.content == "First summary line\nSecond detail line"
+
+        # 4) Explicit title with empty content folds legacy text + body into content
+        hybrid_add, _, _ = await coord.async_add_journal_entry(
+            title="Explicit Title",
+            text="Legacy short text",
+            body="Legacy body details",
+        )
+        assert hybrid_add.title == "Explicit Title"
+        assert hybrid_add.content == "Legacy short text\n\nLegacy body details"
+
+        # 5) Explicit title with single legacy text folds cleanly without blank separator
+        hybrid_single, _, _ = await coord.async_add_journal_entry(
+            title="Single Legacy",
+            text="Only legacy text",
+        )
+        assert hybrid_single.title == "Single Legacy"
+        assert hybrid_single.content == "Only legacy text"
+
+        # 6) Trichome-only entry emits empty activity detail
+        await coord.async_add_journal_entry(
+            trichome_clear_pct=10,
+            trichome_cloudy_pct=80,
+            trichome_amber_pct=10,
+        )
+
+    assert activity_details == [
+        "Flipped to 12/12 schedule",
+        "Week 4 Feeding",
+        "First summary line",
+        "Explicit Title",
+        "Single Legacy",
+        "",
+    ]
+
+    # 7) Update matrix: clearing content keeps title-only valid; clearing title keeps content valid
+    cleared_content, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        content=None,
+    )
+    assert cleared_content.title == "Week 4 Feeding"
+    assert cleared_content.content == ""
+
+    restored_content, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        content="Updated notes",
+    )
+    cleared_title, _ = await coord.async_update_journal_entry(
+        entry_id=restored_content.entry_id,
+        title="",
+    )
+    assert cleared_title.title is None
+    assert cleared_title.content == "Updated notes"
+
+    # Clearing both title and content on a text-only entry fails validation
+    with pytest.raises(ServiceValidationError) as empty_err:
+        await coord.async_update_journal_entry(
+            entry_id=both_entry.entry_id,
+            title=None,
+            content="",
+        )
+    assert empty_err.value.translation_key == "journal_text_empty"
+
+    # 8) Legacy update aliases: both text + body (with UNSET title vs explicit title) & body-only
+    upd_legacy_both, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        text="Legacy Headline",
+        body="Legacy Markdown body",
+    )
+    assert upd_legacy_both.title == "Legacy Headline"
+    assert upd_legacy_both.content == "Legacy Markdown body"
+
+    upd_legacy_with_title, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        title="Pinned Title",
+        text="Part A",
+        body="Part B",
+    )
+    assert upd_legacy_with_title.title == "Pinned Title"
+    assert upd_legacy_with_title.content == "Part A\n\nPart B"
+
+    upd_legacy_one_empty, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        text="Only legacy text kept",
+        body=None,
+    )
+    assert upd_legacy_one_empty.title == "Pinned Title"
+    assert upd_legacy_one_empty.content == "Only legacy text kept"
+
+    upd_legacy_body_only, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        body="Body-only patch",
+    )
+    assert upd_legacy_body_only.title == "Pinned Title"
+    assert upd_legacy_body_only.content == "Body-only patch"
+
+    upd_legacy_clear_body, _ = await coord.async_update_journal_entry(
+        entry_id=both_entry.entry_id,
+        body=None,
+    )
+    assert upd_legacy_clear_body.title == "Pinned Title"
+    assert upd_legacy_clear_body.content == ""

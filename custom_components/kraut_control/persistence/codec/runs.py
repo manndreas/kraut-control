@@ -13,10 +13,11 @@ from ...const import (
     JOURNAL_TAG_PHASE_CHANGE,
     JOURNAL_TAG_SNAPSHOT,
     MAX_CAMERA_LABEL_LENGTH,
-    MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_ENTRIES_PER_RUN,
     MAX_JOURNAL_SNAPSHOT_PATHS,
     MAX_JOURNAL_TEXT_LENGTH,
+    MAX_JOURNAL_TITLE_LENGTH,
     MAX_RUN_HISTORY,
 )
 from ...engine.profiles import PLAN_PHASES
@@ -31,7 +32,9 @@ from ..store import (
     TrichomeReading,
     bound_run_journal,
     is_migrated_legacy_snapshot,
+    normalize_journal_content,
     normalize_journal_tags,
+    normalize_journal_title,
     sort_dedup_journal,
 )
 from .counters import parse_role_energy_pairs
@@ -114,6 +117,29 @@ def _deterministic_migrated_id(prefix: str, key: str) -> str:
     return f"{prefix}-{digest}"
 
 
+def migrate_legacy_journal_text_body(
+    raw_text: object,
+    raw_body: object,
+) -> tuple[str | None, str]:
+    """Losslessly convert legacy ``(text, body)`` fields into ``(title, content)``."""
+    clean_text = normalize_journal_content(raw_text)
+    clean_body = normalize_journal_content(raw_body)
+    if clean_text and clean_body:
+        if (
+            "\n" not in clean_text
+            and "\r" not in clean_text
+            and len(clean_text) <= MAX_JOURNAL_TITLE_LENGTH
+        ):
+            return normalize_journal_title(clean_text), clean_body
+        combined = f"{clean_text}\n\n{clean_body}"[:MAX_JOURNAL_CONTENT_LENGTH].rstrip()
+        return None, combined
+    if clean_text:
+        return None, clean_text
+    if clean_body:
+        return None, clean_body
+    return None, ""
+
+
 def needs_v1_2_journal_migration(raw: Mapping[str, Any]) -> bool:
     """Return True when a persisted payload still carries legacy v1.1 snapshot lists."""
     if "current_run_snapshots" in raw:
@@ -121,6 +147,25 @@ def needs_v1_2_journal_migration(raw: Mapping[str, Any]) -> bool:
     raw_history = raw.get("run_history")
     return isinstance(raw_history, list) and any(
         isinstance(item, Mapping) and "snapshots" in item for item in raw_history
+    )
+
+
+def _has_legacy_text_body_entry(raw_journal: object) -> bool:
+    """Return True when any raw journal dict still carries legacy ``text``/``body`` without ``content``."""
+    return isinstance(raw_journal, list) and any(
+        isinstance(item, Mapping) and "content" not in item and ("text" in item or "body" in item)
+        for item in raw_journal
+    )
+
+
+def needs_v1_5_journal_migration(raw: Mapping[str, Any]) -> bool:
+    """Return True when persisted journal entries still use legacy v1.1–v1.4 ``text``/``body``."""
+    if _has_legacy_text_body_entry(raw.get("current_run_journal")):
+        return True
+    raw_history = raw.get("run_history")
+    return isinstance(raw_history, list) and any(
+        isinstance(item, Mapping) and _has_legacy_text_body_entry(item.get("journal"))
+        for item in raw_history
     )
 
 
@@ -359,15 +404,15 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> dict[str, Any]:
         "phase": entry.phase,
         "phase_day": max(1, int(entry.phase_day)),
         "tags": list(entry.tags),
-        "text": entry.text,
+        "content": entry.content,
         "canopy_temp_c": finite_optional_round(entry.canopy_temp_c, 2),
         "canopy_rh_pct": finite_optional_round(entry.canopy_rh_pct, 1),
         "leaf_vpd_kpa": finite_optional_round(entry.leaf_vpd_kpa, 2),
     }
+    if entry.title is not None:
+        payload["title"] = entry.title
     if entry.starred:
         payload["starred"] = True
-    if entry.body is not None and entry.body.strip():
-        payload["body"] = entry.body
     if entry.media:
         payload["media"] = [journal_media_to_dict(m) for m in entry.media]
     if entry.ai_metadata is not None:
@@ -499,7 +544,7 @@ def journal_entry_from_dict(
     legacy_snaps: Mapping[str, _LegacySnapshot] | None = None,
     consumed_paths: set[str] | None = None,
 ) -> RunJournalEntry | None:
-    """Deserialize a ``RunJournalEntry`` (v1.2 unified format or legacy v1.1 format)."""
+    """Deserialize a ``RunJournalEntry`` (v1.5 title/content or legacy v1.1–v1.4 format)."""
     if not isinstance(raw, dict):
         return None
     ts = iso_to_dt(raw.get("timestamp_utc"))
@@ -507,8 +552,25 @@ def journal_entry_from_dict(
     if ts is None or phase is None:
         return None
     tags = _parse_entry_tags(raw)
-    text = _opt_bounded_str(raw.get("text"), MAX_JOURNAL_TEXT_LENGTH) or ""
-    body = _opt_bounded_str(raw.get("body"), MAX_JOURNAL_BODY_LENGTH)
+    if "content" in raw or "title" in raw:
+        title = normalize_journal_title(raw.get("title"))
+        content = normalize_journal_content(raw.get("content"))
+        if "content" not in raw and ("text" in raw or "body" in raw):
+            legacy_title, legacy_content = migrate_legacy_journal_text_body(
+                raw.get("text"),
+                raw.get("body"),
+            )
+            if title is None:
+                title = legacy_title
+                content = legacy_content
+            elif legacy_title and legacy_content:
+                content = f"{legacy_title}\n\n{legacy_content}"[
+                    :MAX_JOURNAL_CONTENT_LENGTH
+                ].rstrip()
+            else:
+                content = legacy_content or legacy_title or ""
+    else:
+        title, content = migrate_legacy_journal_text_body(raw.get("text"), raw.get("body"))
     ai_metadata = ai_metadata_from_dict(raw.get("ai_metadata"))
     trichome_reading = trichome_reading_from_dict(raw.get("trichome_reading"))
     raw_cids = raw.get("burped_container_ids")
@@ -527,13 +589,13 @@ def journal_entry_from_dict(
 
     # Preserve distinct legacy snapshot captions when folding snapshots into their linked note.
     for snap_note in inherited_notes:
-        if snap_note != text and (body is None or snap_note not in body):
-            merged_body = f"{body}\n\n{snap_note}" if body else snap_note
-            body = merged_body[:MAX_JOURNAL_BODY_LENGTH].rstrip()
+        if snap_note != title and snap_note not in content:
+            merged_content = f"{content}\n\n{snap_note}" if content else snap_note
+            content = merged_content[:MAX_JOURNAL_CONTENT_LENGTH].rstrip()
 
     has_content = bool(
-        text
-        or body
+        title
+        or content
         or media
         or trichome_reading is not None
         or burped_ids
@@ -550,8 +612,8 @@ def journal_entry_from_dict(
         phase=phase,
         phase_day=max(1, non_negative_int(raw.get("phase_day"))),
         tags=tags,
-        text=text,
-        body=body,
+        title=title,
+        content=content,
         starred=starred,
         media=media,
         ai_metadata=ai_metadata,
@@ -602,7 +664,7 @@ def _append_migrated_v1_1_entries(
                 phase=snap.phase,
                 phase_day=snap.phase_day,
                 tags=(JOURNAL_TAG_SNAPSHOT,),
-                text=snap.note or "",
+                content=snap.note or "",
                 starred=snap.starred,
                 media=(snap.to_journal_media(),),
                 canopy_temp_c=snap.canopy_temp_c,
@@ -628,7 +690,7 @@ def _append_migrated_v1_1_entries(
                 phase=ph.phase,
                 phase_day=1,
                 tags=(JOURNAL_TAG_PHASE_CHANGE,),
-                text=ph.custom_recipe_name or "",
+                content=ph.custom_recipe_name or "",
             )
         )
 

@@ -1968,7 +1968,7 @@ def _build_journal_entry_payloads(now_utc: datetime) -> list[_JsonObject]:
         payload: _JsonObject = {
             "entity_id": "sensor.flower_tent_1_controller_status",
             "tags": [spec.category],
-            "text": spec.text,
+            "content": spec.text,
         }
         if spec.offset is not None:
             payload["timestamp"] = (now_utc - spec.offset).isoformat()

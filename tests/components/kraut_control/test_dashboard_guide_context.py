@@ -997,7 +997,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
         run_day=5,
         phase="early_flower",
         phase_day=5,
-        text="Manual note",
+        content="Manual note",
     )
     blank_ai = RunJournalEntry(
         entry_id="   ",
@@ -1005,7 +1005,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
         run_day=10,
         phase="early_flower",
         phase_day=10,
-        text="Ignored blank ID",
+        content="Ignored blank ID",
         ai_metadata=AiJournalMetadata(),
     )
     no_ai_entry = _make_entry(
@@ -1015,14 +1015,14 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
     )
     assert _latest_ai_check_summary(no_ai_entry) is None
 
-    # Out-of-order timestamps + tie at latest timestamp + naive timestamp + invalid run_day/text.
+    # Out-of-order timestamps + tie at latest timestamp + naive timestamp + invalid run_day/content.
     newer_first = RunJournalEntry(
         entry_id="ai-tie-1",
         timestamp_utc=datetime(2026, 6, 18, 9, 30),  # naive -> UTC
         run_day=8,
         phase="early_flower",
         phase_day=8,
-        text="First at 09:30",
+        content="First at 09:30",
         ai_metadata=AiJournalMetadata(),
     )
     older_second = RunJournalEntry(
@@ -1031,7 +1031,7 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
         run_day=6,
         phase="early_flower",
         phase_day=6,
-        text="Older check",
+        content="Older check",
         ai_metadata=AiJournalMetadata(),
     )
     tie_winner = RunJournalEntry(
@@ -1040,11 +1040,11 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
         run_day=cast(Any, True),  # bool must not pass as int
         phase="early_flower",
         phase_day=8,
-        text=cast(Any, None),
+        content=cast(Any, None),
         ai_metadata=AiJournalMetadata(),
     )
-    # Bypass __post_init__ text handling if needed; ensure non-str text is tested directly.
-    object.__setattr__(tie_winner, "text", None)
+    # Bypass __post_init__ content handling to verify non-str content is guarded directly.
+    object.__setattr__(tie_winner, "content", None)
 
     ai_entry = _make_entry(
         hass,
@@ -1056,18 +1056,19 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
         "entry_id": "ai-tie-2",
         "timestamp_utc": "2026-06-18T09:30:00+00:00",
         "run_day": 1,
-        "text": "",
+        "content": "",
     }
     assert_matches_typeddict(summary, LastAiCheckInfo, label="last_ai_check")
 
-    # Negative run_day clamps to 1 while valid text is preserved.
+    # Negative run_day clamps to 1 while valid title and content are preserved.
     valid_ai = RunJournalEntry(
         entry_id="ai-valid",
         timestamp_utc=datetime(2026, 6, 19, 10, 0, tzinfo=UTC),
         run_day=-3,
         phase="early_flower",
         phase_day=9,
-        text="Canopy balanced",
+        title="AI Grow Check",
+        content="Canopy balanced",
         ai_metadata=AiJournalMetadata(),
     )
     ai_entry2 = _make_entry(
@@ -1078,7 +1079,8 @@ def test_latest_ai_check_summary_orders_by_timestamp_and_sanitizes_fields(
     summary2 = _latest_ai_check_summary(ai_entry2)
     assert summary2 is not None
     assert summary2["run_day"] == 1
-    assert summary2["text"] == "Canopy balanced"
+    assert summary2["title"] == "AI Grow Check"
+    assert summary2["content"] == "Canopy balanced"
     assert_matches_typeddict(summary2, LastAiCheckInfo, label="last_ai_check_clamped")
 
 

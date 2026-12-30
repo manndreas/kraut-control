@@ -882,7 +882,8 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
         phase="early_veg",
         phase_day=7,
         tags=(JOURNAL_TAG_AI_CHECK,),
-        text="",
+        title="AI Check",
+        content="Detailed findings",
         media=(JournalMedia(file_path="snapshots/a.jpg", captured_at=ts),),
     )
     conn_norm = FakeWsConnection()
@@ -899,6 +900,8 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
                 "id": 4,
                 "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
                 "growbox": entry.title,
+                "title": 123,
+                "content": 456,
                 "text": 12345,
                 "body": 999,
                 "ai_metadata": "not-a-mapping",
@@ -908,7 +911,9 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
         )
         await hass.async_block_till_done(wait_background_tasks=True)
     mock_add.assert_awaited_once_with(
-        text="",
+        title=None,
+        content="",
+        text=None,
         body=None,
         tags=(JOURNAL_TAG_AI_CHECK,),
         ai_metadata={"source": "ai"},
@@ -923,7 +928,8 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
                 "run_id": "run-001",
                 "timestamp_utc": "2026-06-15T12:00:00+00:00",
                 "run_day": 7,
-                "text": "",
+                "title": "AI Check",
+                "content": "Detailed findings",
                 "snapshot_status": "saved",
                 "snapshot_paths": ["snapshots/a.jpg"],
             },
@@ -974,6 +980,76 @@ async def test_save_ai_check_to_journal_toctou_validation_and_errors(
                 await hass.async_block_till_done(wait_background_tasks=True)
             assert conn_err.errors == [(msg_id, expected_code, expected_msg)]
             assert "secret" not in conn_err.errors[0][2]
+
+    # 6) End-to-end save_ai_check_to_journal with canonical title/content, content-only, and legacy text/body.
+    conn_canon = FakeWsConnection()
+    _ws_handle_save_ai_check_to_journal(
+        hass,
+        _as_ws_conn(conn_canon),
+        {
+            "id": 8,
+            "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+            "growbox": entry.title,
+            "title": "AI Canopy Check",
+            "content": "## Assessment\nVPD is balanced.",
+            "ai_metadata": {"source": "ai"},
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(conn_canon.results) == 1
+    canon_payload = conn_canon.results[0][1]
+    assert canon_payload["title"] == "AI Canopy Check"
+    assert canon_payload["content"] == "## Assessment\nVPD is balanced."
+
+    conn_content_only = FakeWsConnection()
+    _ws_handle_save_ai_check_to_journal(
+        hass,
+        _as_ws_conn(conn_content_only),
+        {
+            "id": 9,
+            "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+            "growbox": entry.title,
+            "content": "Content-only AI answer.",
+            "ai_metadata": {"source": "ai"},
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(conn_content_only.results) == 1
+    content_only_payload = conn_content_only.results[0][1]
+    assert "title" not in content_only_payload
+    assert content_only_payload["content"] == "Content-only AI answer."
+
+    conn_legacy = FakeWsConnection()
+    _ws_handle_save_ai_check_to_journal(
+        hass,
+        _as_ws_conn(conn_legacy),
+        {
+            "id": 10,
+            "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+            "growbox": entry.title,
+            "text": "Legacy AI Title",
+            "body": "Legacy AI Markdown body.",
+            "ai_metadata": {"source": "ai"},
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(conn_legacy.results) == 1
+    legacy_payload = conn_legacy.results[0][1]
+    assert legacy_payload["title"] == "Legacy AI Title"
+    assert legacy_payload["content"] == "Legacy AI Markdown body."
+
+    conn_empty = FakeWsConnection()
+    _ws_handle_save_ai_check_to_journal(
+        hass,
+        _as_ws_conn(conn_empty),
+        {
+            "id": 11,
+            "type": WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
+            "growbox": entry.title,
+        },
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conn_empty.errors[0][:2] == (11, "journal_text_empty")
 
 
 async def test_snooze_action_hint_validation_and_error_mapping(

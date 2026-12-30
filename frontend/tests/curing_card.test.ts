@@ -1220,7 +1220,7 @@ describe("curing-card burp picker, service calls, reconciliation, and error dism
       service: "add_journal_entry",
       target: { entity_id: "sensor.drying_tent_status" },
       serviceData: {
-        text: "Burped Jar 1 — Top Colas (65.2% RH)",
+        content: "Burped Jar 1 — Top Colas (65.2% RH)",
         tags: ["note"],
         curing_container_ids: ["jar1"],
       },
@@ -1427,7 +1427,7 @@ describe("curing-card burp picker, service calls, reconciliation, and error dism
 
     assert.equal(mock.serviceCalls.length, 1);
     assert.deepEqual(mock.serviceCalls[0].serviceData, {
-      text: "Burped Dry Jar (51.2% RH)",
+      content: "Burped Dry Jar (51.2% RH)",
       tags: ["note"],
       curing_container_ids: ["jar_dry"],
     });

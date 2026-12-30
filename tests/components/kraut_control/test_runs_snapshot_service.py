@@ -148,7 +148,7 @@ def _make_camera_entry(
         phase=GrowthPhase.EARLY_VEG.value,
         phase_day=5,
         tags=(JOURNAL_TAG_SNAPSHOT,),
-        text=text,
+        content=text,
         media=(
             JournalMedia(
                 file_path=file_path,
@@ -881,7 +881,7 @@ async def test_manual_capture_non_finite_climate_negative_zero_phase_and_text(
         entry = await async_capture_snapshot(coord, text=None, tags=["custom"])
     assert entry is not None
     assert entry.phase == GrowthPhase.EARLY_FLOWER.value
-    assert entry.text == ""
+    assert entry.content == ""
     assert entry.tags == ("custom",)
     assert entry.canopy_temp_c is None
     assert entry.canopy_rh_pct == 0.0
@@ -900,7 +900,7 @@ async def test_manual_capture_non_finite_climate_negative_zero_phase_and_text(
     ):
         trimmed_entry = await async_capture_snapshot(coord, text=long_text)
     assert trimmed_entry is not None
-    assert trimmed_entry.text == "x" * (MAX_JOURNAL_TEXT_LENGTH - 3)
+    assert trimmed_entry.content == "x" * (MAX_JOURNAL_TEXT_LENGTH - 3)
     assert trimmed_entry.canopy_temp_c == 0.0
     assert math.copysign(1.0, trimmed_entry.canopy_temp_c) > 0.0
     assert trimmed_entry.canopy_rh_pct is None

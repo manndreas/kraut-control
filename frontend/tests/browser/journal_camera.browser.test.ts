@@ -133,7 +133,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           phase: "early_flower",
           phase_label: "Early Flower",
           phase_day: 15,
-          text: "Canopy looks healthy in real Chromium.",
+          content: "Canopy looks healthy in real Chromium.",
         }),
       ],
       preset_tags: [{ id: "note", label: "Note", icon: "mdi:note-text-outline" }],
@@ -323,7 +323,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           tag_labels: ["Training"],
           primary_tag: "training",
           primary_icon: "mdi:content-cut",
-          text: "Multi-angle canopy inspection",
+          content: "Multi-angle canopy inspection",
           starred: true,
           media: [
             makeJournalMediaItem({
@@ -479,8 +479,16 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           tag_labels: ["AI Grow Check"],
           primary_tag: "ai_check",
           primary_icon: "mdi:creation",
-          text: "Canopy looks balanced.",
-          body: "### Full check\n- Maintain 1.2 kPa VPD.",
+          title: "Canopy looks balanced.",
+          content: [
+            "### Full check",
+            "- Maintain 1.2 kPa VPD.",
+            "- Canopy temperature steady at 24.4 °C.",
+            "- Humidity balanced around 52% RH.",
+            "- Lower foliage shows clean airflow.",
+            "- Leaf tips show zero nutrient burn.",
+            "- Continue current fertigation EC schedule.",
+          ].join("\n"),
           ai_metadata: { source: "ai", ai_task_entity: "ai_task.gemini", focus: "canopy" },
         }),
       ],
@@ -500,16 +508,16 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         fetchWithAuth: fakeImageFetch,
       }).hass;
 
-      await waitForShadow(card, '[data-toggle-body="ai-1"]');
+      await waitForShadow(card, '[data-toggle-content="ai-1"]');
       await nextFrame(card);
       const root = mustShadow(card);
       const haCard = mustQuery<HTMLElement>(root, "ha-card");
       assertZeroOverflow(haCard);
 
-      // >= 24px touch targets on Markdown body toggle & provenance summary
-      const aiToggle = mustQuery<HTMLElement>(root, '[data-toggle-body="ai-1"]');
+      // >= 24px touch targets on long-content disclosure toggle & provenance summary
+      const contentToggle = mustQuery<HTMLElement>(root, '[data-toggle-content="ai-1"]');
       const provSummary = mustQuery<HTMLElement>(root, ".jr-ai-provenance summary");
-      expect(aiToggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      expect(contentToggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
       expect(provSummary.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
 
       for (const widthPx of [360, 412]) {
@@ -689,7 +697,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
           tag_labels: [LONG_TAG_A, LONG_TAG_B],
           primary_tag: LONG_TAG_A,
           primary_icon: "mdi:tag-outline",
-          text: "Entry with two 32-character custom tags next to an inline photo.",
+          content: "Entry with two 32-character custom tags next to an inline photo.",
           canopy_temp_c: 24.4,
           canopy_rh_pct: 52,
           leaf_vpd_kpa: 1.24,
@@ -921,8 +929,8 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
         tag_labels: idx === 0 ? ["Trichome Check"] : ["Note"],
         primary_tag: idx === 0 ? "trichome_check" : "note",
         primary_icon: idx === 0 ? "mdi:magnify" : "mdi:note-text-outline",
-        text: idx === 0 ? "Trichome inspection" : `Routine note ${idx + 1}`,
-        body: idx === 0 ? "Detailed macro markdown note." : undefined,
+        title: idx === 0 ? "Trichome inspection" : undefined,
+        content: idx === 0 ? "Detailed macro markdown note." : `Routine note ${idx + 1}`,
         trichome_reading: idx === 0 ? { clear_pct: 20, cloudy_pct: 70, amber_pct: 10 } : undefined,
         canopy_temp_c: 24.4,
         canopy_rh_pct: 52.0,
@@ -964,7 +972,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       expect(root.querySelectorAll(".jr-item").length).toBe(8);
       assertZeroOverflow(haCard);
 
-      // Inline edit keeps both extended-note and trichome toggles visible and collapsible at 360px
+      // Inline edit keeps title/content directly visible and trichome section collapsible at 360px
       const menuBtn = mustQuery<HTMLButtonElement>(firstRow, '[data-entry-menu-toggle="m-1"]');
       menuBtn.click();
       const editBtn = await waitForShadow<HTMLButtonElement>(card, '[data-edit-entry="m-1"]');
@@ -972,21 +980,307 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       await waitForShadow(card, '[data-edit-entry-form="m-1"]');
       await nextFrame(card);
 
-      const bodyToggle = mustQuery<HTMLButtonElement>(root, '[data-edit-toggle-body="m-1"]');
+      expect(root.querySelector('[data-edit-title="m-1"]')).not.toBeNull();
+      expect(root.querySelector('[data-edit-content="m-1"]')).not.toBeNull();
+      expect(root.querySelector('[data-edit-toggle-body="m-1"]')).toBeNull();
       const triToggle = mustQuery<HTMLButtonElement>(root, '[data-edit-toggle-trichomes="m-1"]');
-      expect(bodyToggle.getAttribute("aria-expanded")).toBe("true");
       expect(triToggle.getAttribute("aria-expanded")).toBe("true");
-      expect(root.querySelector('[data-edit-body="m-1"]')).not.toBeNull();
       expect(root.querySelector('[data-edit-tri="clear"]')).not.toBeNull();
       assertZeroOverflow(haCard);
 
-      bodyToggle.click();
       triToggle.click();
       await nextFrame(card);
-      expect(bodyToggle.getAttribute("aria-expanded")).toBe("false");
       expect(triToggle.getAttribute("aria-expanded")).toBe("false");
-      expect(root.querySelector('[data-edit-body="m-1"]')).toBeNull();
       expect(root.querySelector('[data-edit-tri="clear"]')).toBeNull();
+      assertZeroOverflow(haCard);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("supports title + Markdown content workflows, headline fallbacks, inline edit, long-content clamping, and 360px LTR/RTL", async () => {
+    const longMarkdown = [
+      "### Canopy Audit",
+      "- Day temp steady at **24.4 °C**",
+      "- Relative humidity held at 52%",
+      "- Leaf VPD measured at 1.24 kPa",
+      "- Runoff EC 1.45 mS/cm and pH 5.9",
+      "- Lower sucker branches pruned cleanly",
+      "- No pests observed under 60x loupe",
+      "- Next feed scheduled for tomorrow morning",
+    ].join("\n");
+
+    const payload = makeJournalPayload({
+      entry_id: "e_browser_title_content",
+      growbox: "Title Content Tent",
+      status_entity_id: "sensor.tc_status",
+      preset_tags: [
+        { id: "training", label: "Training", icon: "mdi:content-cut" },
+        { id: "note", label: "Note", icon: "mdi:note-text-outline" },
+      ],
+      timeline: [
+        makeJournalTimelineItem({
+          id: "titled-md",
+          entry_id: "titled-md",
+          timestamp_utc: "2026-06-15T12:00:00+00:00",
+          run_day: 21,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 7,
+          tags: ["training", "note"],
+          tag_labels: ["Training", "Note"],
+          primary_tag: "training",
+          primary_icon: "mdi:content-cut",
+          title: "Week 3 Defoliation",
+          content: "### Steps\n- Cleared **lower** fan leaves",
+        }),
+        makeJournalTimelineItem({
+          id: "untitled-tag",
+          entry_id: "untitled-tag",
+          timestamp_utc: "2026-06-14T12:00:00+00:00",
+          run_day: 20,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 6,
+          tags: ["note"],
+          tag_labels: ["Note"],
+          primary_tag: "note",
+          primary_icon: "mdi:note-text-outline",
+          content: "Quick untitled note.",
+        }),
+        makeJournalTimelineItem({
+          id: "untitled-notags",
+          entry_id: "untitled-notags",
+          timestamp_utc: "2026-06-13T12:00:00+00:00",
+          run_day: 19,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 5,
+          tags: [],
+          tag_labels: [],
+          primary_tag: "",
+          content: "Fallback to Day N headline.",
+        }),
+        makeJournalTimelineItem({
+          id: "long-entry",
+          entry_id: "long-entry",
+          timestamp_utc: "2026-06-12T12:00:00+00:00",
+          run_day: 18,
+          phase: "early_flower",
+          phase_label: "Early Flower",
+          phase_day: 4,
+          tags: ["note"],
+          tag_labels: ["Note"],
+          primary_tag: "note",
+          title: "Full Canopy Audit",
+          content: longMarkdown,
+        }),
+      ],
+    });
+
+    const card = new KrautControlJournalCard();
+    card.setConfig({ growbox: "Title Content Tent", language: "en" });
+    const { wrapper, cleanup } = mountInWrapper(360, card);
+    try {
+      const mock = createMockHass({
+        payload,
+        states: { "sensor.tc_status": { state: "optimal" } },
+        fetchWithAuth: fakeImageFetch,
+      });
+      card.hass = mock.hass;
+      const lastServiceCall = () => mock.wsCalls.filter((m) => m.type === "call_service").at(-1);
+
+      await waitForShadow(card, '[data-entry-id="titled-md"]');
+      await nextFrame(card);
+      const root = mustShadow(card);
+      const haCard = mustQuery<HTMLElement>(root, "ha-card");
+      assertZeroOverflow(haCard);
+
+      // 1) Titled entry shows explicit title + ALL tag pills + direct inline rendered Markdown (no toggle)
+      const titledRow = mustQuery<HTMLElement>(root, '[data-entry-id="titled-md"]');
+      expect(mustQuery<HTMLElement>(titledRow, ".jr-item-title").textContent?.trim()).toBe(
+        "Week 3 Defoliation",
+      );
+      const titledPills = Array.from(titledRow.querySelectorAll(".jr-extra-tag-pill")).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(titledPills).toEqual(["Training", "Note"]);
+      const titledContent = mustQuery<HTMLElement>(titledRow, ".jr-item-content");
+      expect(titledContent.querySelector("h4")?.textContent?.trim()).toBe("Steps");
+      expect(titledContent.querySelector("ul li")?.textContent?.trim()).toBe(
+        "Cleared lower fan leaves",
+      );
+      expect(titledContent.querySelector("strong")?.textContent?.trim()).toBe("lower");
+      expect(titledContent.classList.contains("is-clamped")).toBe(false);
+      expect(titledRow.querySelector("[data-toggle-content]")).toBeNull();
+      expect(titledRow.querySelector("[data-toggle-body]")).toBeNull();
+
+      // 2) Untitled entries fall back cleanly to primary tag label or Day N
+      const untitledTagRow = mustQuery<HTMLElement>(root, '[data-entry-id="untitled-tag"]');
+      expect(mustQuery<HTMLElement>(untitledTagRow, ".jr-item-title").textContent?.trim()).toBe(
+        "Note",
+      );
+      expect(untitledTagRow.querySelectorAll(".jr-extra-tag-pill").length).toBe(0);
+
+      const untitledNoTagsRow = mustQuery<HTMLElement>(root, '[data-entry-id="untitled-notags"]');
+      expect(mustQuery<HTMLElement>(untitledNoTagsRow, ".jr-item-title").textContent?.trim()).toBe(
+        "Day 19",
+      );
+
+      // 3) Long content clamps cleanly and expands/collapses via accessible Show more / Show less toggle
+      const longRow = mustQuery<HTMLElement>(root, '[data-entry-id="long-entry"]');
+      const longContentEl = mustQuery<HTMLElement>(longRow, ".jr-item-content");
+      const toggleBtn = mustQuery<HTMLButtonElement>(longRow, '[data-toggle-content="long-entry"]');
+      expect(longContentEl.classList.contains("is-clamped")).toBe(true);
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+      expect(toggleBtn.getAttribute("aria-controls")).toBe(longContentEl.id);
+      expect(toggleBtn.textContent?.trim()).toBe("Show more");
+      expect(toggleBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+      const clampedHeight = longContentEl.getBoundingClientRect().height;
+
+      toggleBtn.click();
+      await nextFrame(card);
+      expect(longContentEl.classList.contains("is-clamped")).toBe(false);
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+      expect(toggleBtn.textContent?.trim()).toBe("Show less");
+      expect(longContentEl.getBoundingClientRect().height).toBeGreaterThan(clampedHeight);
+
+      toggleBtn.click();
+      await nextFrame(card);
+      expect(longContentEl.classList.contains("is-clamped")).toBe(true);
+      expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+
+      // 4) Composer: submit titled + Markdown entry, untitled quick note, and title-only entry
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
+      const titleInput = await waitForShadow<HTMLInputElement>(
+        card,
+        '[data-composer-title="true"]',
+      );
+      const contentTa = mustQuery<HTMLTextAreaElement>(root, '[data-composer-content="true"]');
+      expect(root.querySelector('[data-toggle-composer-body="true"]')).toBeNull();
+      expect(root.querySelector(`label[for="${titleInput.id}"]`)).not.toBeNull();
+      expect(root.querySelector(`label[for="${contentTa.id}"]`)).not.toBeNull();
+      assertZeroOverflow(haCard);
+
+      // 4a) Titled + Markdown content
+      titleInput.value = "Canopy Check";
+      titleInput.dispatchEvent(new Event("input"));
+      contentTa.value = "**All good**\n- EC 1.4";
+      contentTa.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      mustQuery<HTMLFormElement>(root, "form.jr-composer").dispatchEvent(
+        new Event("submit", { cancelable: true }),
+      );
+      await nextFrame(card);
+      expect(lastServiceCall()).toEqual(
+        expect.objectContaining({
+          type: "call_service",
+          domain: "kraut_control",
+          service: "add_journal_entry",
+          service_data: expect.objectContaining({
+            title: "Canopy Check",
+            content: "**All good**\n- EC 1.4",
+          }),
+        }),
+      );
+
+      // 4b) Title-only entry (empty content still enables submit)
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
+      const titleOnlyInput = await waitForShadow<HTMLInputElement>(
+        card,
+        '[data-composer-title="true"]',
+      );
+      titleOnlyInput.value = "Flushed reservoir";
+      titleOnlyInput.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      const submitBtn = mustQuery<HTMLButtonElement>(
+        root,
+        'form.jr-composer button[type="submit"]',
+      );
+      expect(submitBtn.disabled).toBe(false);
+      mustQuery<HTMLFormElement>(root, "form.jr-composer").dispatchEvent(
+        new Event("submit", { cancelable: true }),
+      );
+      await nextFrame(card);
+      expect(lastServiceCall()).toEqual(
+        expect.objectContaining({
+          type: "call_service",
+          domain: "kraut_control",
+          service: "add_journal_entry",
+          service_data: expect.objectContaining({
+            title: "Flushed reservoir",
+            content: "",
+          }),
+        }),
+      );
+
+      // 4c) Untitled quick note (no title sent, content sent cleanly)
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
+      const quickContentTa = await waitForShadow<HTMLTextAreaElement>(
+        card,
+        '[data-composer-content="true"]',
+      );
+      quickContentTa.value = "Quick untitled check.";
+      quickContentTa.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      mustQuery<HTMLFormElement>(root, "form.jr-composer").dispatchEvent(
+        new Event("submit", { cancelable: true }),
+      );
+      await nextFrame(card);
+      const quickCall = lastServiceCall();
+      expect(quickCall).toEqual(
+        expect.objectContaining({
+          type: "call_service",
+          domain: "kraut_control",
+          service: "add_journal_entry",
+          service_data: expect.objectContaining({
+            content: "Quick untitled check.",
+          }),
+        }),
+      );
+      expect(
+        (quickCall?.service_data as Record<string, unknown> | undefined)?.title,
+      ).toBeUndefined();
+
+      // 5) Inline edit: clear title (sends title: null) and update content
+      mustQuery<HTMLButtonElement>(titledRow, '[data-entry-menu-toggle="titled-md"]').click();
+      const editBtn = await waitForShadow<HTMLButtonElement>(card, '[data-edit-entry="titled-md"]');
+      editBtn.click();
+      const editTitleInput = await waitForShadow<HTMLInputElement>(
+        card,
+        '[data-edit-title="titled-md"]',
+      );
+      const editContentTa = mustQuery<HTMLTextAreaElement>(root, '[data-edit-content="titled-md"]');
+      expect(editTitleInput.value).toBe("Week 3 Defoliation");
+      expect(editContentTa.value).toBe("### Steps\n- Cleared **lower** fan leaves");
+      assertZeroOverflow(haCard);
+
+      editTitleInput.value = "";
+      editTitleInput.dispatchEvent(new Event("input"));
+      editContentTa.value = "Updated inline markdown content.";
+      editContentTa.dispatchEvent(new Event("input"));
+      await nextFrame(card);
+      mustQuery<HTMLFormElement>(root, '[data-edit-entry-form="titled-md"]').dispatchEvent(
+        new Event("submit", { cancelable: true }),
+      );
+      await nextFrame(card);
+      expect(mock.serviceCalls.at(-1)).toEqual(
+        expect.objectContaining({
+          domain: "kraut_control",
+          service: "update_journal_entry",
+          serviceData: expect.objectContaining({
+            entry_id: "titled-md",
+            title: null,
+            content: "Updated inline markdown content.",
+          }),
+        }),
+      );
+
+      // 6) RTL + 360px zero overflow on composer + timeline
+      mustQuery<HTMLButtonElement>(root, '[data-toggle-composer="true"]').click();
+      await waitForShadow(card, '[data-composer-title="true"]');
+      wrapper.dir = "rtl";
+      await nextFrame(card);
       assertZeroOverflow(haCard);
     } finally {
       cleanup();

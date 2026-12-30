@@ -479,7 +479,7 @@ describe("renderComposer", () => {
     const { ctrl, mock } = makeMockComposer({
       composerOpen: true,
       photoMode: "capture",
-      composerDraft: makeDraft({ text: "", body: "", tags: ["note"], snapshotPaths: [] }),
+      composerDraft: makeDraft({ title: "", content: "", tags: ["note"], snapshotPaths: [] }),
     });
     const mounted = mountTemplate(
       renderComposer(
@@ -751,9 +751,8 @@ describe("renderComposer", () => {
       composerOpen: true,
       backdateOpen: true,
       composerDraft: makeDraft({
-        text: "Initial note",
-        showBody: true,
-        body: "Extended body",
+        title: "Initial title",
+        content: "Initial note",
         showTrichomes: true,
         trichomeClear: "10",
         trichomeCloudy: "75",
@@ -780,11 +779,17 @@ describe("renderComposer", () => {
       expect(form.getAttribute("aria-labelledby")).toBe("jr-composer-title");
       expect(form.hasAttribute("aria-busy")).toBe(false);
 
-      // Note textarea + live() sync
-      const noteInput = queryRequired<HTMLTextAreaElement>(shadow, "#jr-note-input");
-      noteInput.value = "Changed note";
-      noteInput.dispatchEvent(new Event("input"));
-      expect(mock.updateComposerDraft).toHaveBeenCalledWith({ text: "Changed note" });
+      // Optional title input + always-visible Markdown content textarea + live() sync
+      const titleInput = queryRequired<HTMLInputElement>(shadow, '[data-composer-title="true"]');
+      titleInput.value = "Changed title";
+      titleInput.dispatchEvent(new Event("input"));
+      expect(mock.updateComposerDraft).toHaveBeenCalledWith({ title: "Changed title" });
+
+      const contentInput = queryRequired<HTMLTextAreaElement>(shadow, "#jr-content-input");
+      contentInput.value = "Changed note";
+      contentInput.dispatchEvent(new Event("input"));
+      expect(mock.updateComposerDraft).toHaveBeenCalledWith({ content: "Changed note" });
+      expect(shadow.querySelector('[data-toggle-composer-body="true"]')).toBeNull();
 
       // Tag picker callbacks
       queryRequired<HTMLButtonElement>(shadow, '[data-journal-tag="training"]').click();
@@ -800,12 +805,6 @@ describe("renderComposer", () => {
       expect(mock.updateComposerDraft).toHaveBeenCalledWith({ customTagInput: "runoff" });
       queryRequired<HTMLButtonElement>(shadow, '[data-composer-add-tag="true"]').click();
       expect(mock.commitDraftCustomTag).toHaveBeenCalledWith("composer");
-
-      // Body field callback
-      const bodyArea = queryRequired<HTMLTextAreaElement>(shadow, '[data-composer-body="true"]');
-      bodyArea.value = "Updated markdown";
-      bodyArea.dispatchEvent(new Event("input"));
-      expect(mock.updateComposerDraft).toHaveBeenCalledWith({ body: "Updated markdown" });
 
       // Trichome field callback
       const clearInput = queryRequired<HTMLInputElement>(shadow, '[data-composer-tri="clear"]');
@@ -854,8 +853,6 @@ describe("renderComposer", () => {
       expect(mock.toggleDraftPhoto).toHaveBeenCalledWith("composer", "snaps/p0.jpg");
 
       // Footer toggle buttons, close button, cancel button, and submit
-      queryRequired<HTMLButtonElement>(shadow, '[data-toggle-composer-body="true"]').click();
-      expect(mock.updateComposerDraft).toHaveBeenCalledWith({ showBody: false });
       queryRequired<HTMLButtonElement>(shadow, '[data-toggle-composer-trichomes="true"]').click();
       expect(mock.toggleComposerTrichomes).toHaveBeenCalledTimes(1);
       queryRequired<HTMLButtonElement>(shadow, '[data-toggle-photo-picker="true"]').click();
@@ -874,7 +871,7 @@ describe("renderComposer", () => {
       const submittingComposer = makeMockComposer({
         composerOpen: true,
         submitting: true,
-        composerDraft: makeDraft({ text: "Note" }),
+        composerDraft: makeDraft({ content: "Note" }),
       });
       mounted.rerender(
         renderComposer(
@@ -901,7 +898,7 @@ describe("renderComposer", () => {
       const updatingComposer = makeMockComposer({
         composerOpen: true,
         updatingEntry: true,
-        composerDraft: makeDraft({ text: "Note" }),
+        composerDraft: makeDraft({ content: "Note" }),
       });
       mounted.rerender(renderComposer(makeComposerProps({ composer: updatingComposer.ctrl })));
       expect(submitBtn.disabled).toBe(true);
@@ -909,7 +906,7 @@ describe("renderComposer", () => {
       // Whitespace entityId disables submit
       const validComposer = makeMockComposer({
         composerOpen: true,
-        composerDraft: makeDraft({ text: "Note" }),
+        composerDraft: makeDraft({ content: "Note" }),
       });
       mounted.rerender(
         renderComposer(makeComposerProps({ composer: validComposer.ctrl, entityId: "   " })),
@@ -946,7 +943,7 @@ describe("renderComposer", () => {
       const badTriComposer = makeMockComposer({
         composerOpen: true,
         composerDraft: makeDraft({
-          text: "Loupe check",
+          content: "Loupe check",
           showTrichomes: true,
           trichomeClear: "10",
           trichomeCloudy: "60",
@@ -1162,7 +1159,7 @@ describe("renderLightbox", () => {
       timeline: [
         makeJournalTimelineItem({
           entry_id: "entry-1",
-          text: "Canopy fill",
+          content: "Canopy fill",
           starred: false,
           media: [
             makeJournalMediaItem({
@@ -1493,7 +1490,7 @@ describe("renderLightbox", () => {
     const timelineUnstarred: JournalTimelineItem[] = [
       makeJournalTimelineItem({
         entry_id: "entry-1",
-        text: "Canopy fill",
+        content: "Canopy fill",
         starred: false,
         media: [
           makeJournalMediaItem({
@@ -1555,7 +1552,7 @@ describe("renderLightbox", () => {
       const timelineStarredShared: JournalTimelineItem[] = [
         makeJournalTimelineItem({
           entry_id: "entry-1",
-          text: "Canopy fill",
+          content: "Canopy fill",
           starred: true,
           media: [
             makeJournalMediaItem({
@@ -1569,7 +1566,7 @@ describe("renderLightbox", () => {
         }),
         makeJournalTimelineItem({
           entry_id: "entry-2",
-          text: "Second reference",
+          content: "Second reference",
           media: [
             makeJournalMediaItem({
               file_path: fp,
@@ -1659,7 +1656,7 @@ describe("renderLightbox", () => {
       captionForm.dispatchEvent(new Event("submit", { cancelable: true }));
       expect(composerMock.patchEntry).toHaveBeenLastCalledWith(
         "entry-1",
-        { text: "Updated note" },
+        { content: "Updated note" },
         expect.any(Function),
       );
       expect(confirmLb.mock.markNoteSaved).toHaveBeenCalledWith("entry-1", "Updated note");
@@ -1739,7 +1736,7 @@ describe("renderLightbox", () => {
             timeline: [
               makeJournalTimelineItem({
                 entry_id: "entry-1",
-                text: "Keep note",
+                content: "Keep note",
                 media: [
                   makeJournalMediaItem({ file_path: fp, source: "upload", camera_label: null }),
                 ],

@@ -919,7 +919,7 @@ def apply_phase_change(
                 phase=next_phase.value,
                 phase_day=clamped_day,
                 tags=(JOURNAL_TAG_PHASE_CHANGE,),
-                text=clean_recipe_name or "",
+                content=clean_recipe_name or "",
             ),
             primary_camera_id=primary_camera_id,
         )

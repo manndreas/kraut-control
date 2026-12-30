@@ -22,9 +22,9 @@ from ..const import (
     JOURNAL_TAG_SNAPSHOT,
     JOURNAL_TAG_TRICHOME_CHECK,
     MAX_AI_CHECK_ENTRIES_PER_RUN,
-    MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_SNAPSHOT_PATHS,
-    MAX_JOURNAL_TEXT_LENGTH,
+    MAX_JOURNAL_TITLE_LENGTH,
 )
 from ..engine import GrowthPhase
 from ..persistence import (
@@ -34,10 +34,16 @@ from ..persistence import (
     RunJournalEntry,
     StoredGrowboxState,
     TrichomeReading,
+    normalize_journal_content,
     normalize_journal_tags,
+    normalize_journal_title,
     partition_bounded_journal,
 )
-from ..persistence.codec.runs import ai_metadata_from_dict, parse_trichome_values
+from ..persistence.codec.runs import (
+    ai_metadata_from_dict,
+    migrate_legacy_journal_text_body,
+    parse_trichome_values,
+)
 from .context import live_climate_context
 from .journal import (
     async_backfill_climate_context,
@@ -67,17 +73,57 @@ _MAX_AI_TASK_ENTITY_LENGTH = 128
 _MAX_AI_LANGUAGE_LENGTH = 16
 
 
-def _normalize_journal_text(raw_text: object) -> str:
-    if not isinstance(raw_text, str):
-        return ""
-    return raw_text.strip()[:MAX_JOURNAL_TEXT_LENGTH].rstrip()
+def _merge_legacy_into_content(raw_text: object, raw_body: object) -> str:
+    """Combine legacy ``text`` and/or ``body`` into a single bounded content string."""
+    clean_text = normalize_journal_content(raw_text)
+    clean_body = normalize_journal_content(raw_body)
+    if clean_text and clean_body:
+        return f"{clean_text}\n\n{clean_body}"[:MAX_JOURNAL_CONTENT_LENGTH].rstrip()
+    return clean_text or clean_body
 
 
-def _normalize_journal_body(raw_body: object) -> str | None:
-    if not isinstance(raw_body, str):
-        return None
-    cleaned = raw_body.strip()[:MAX_JOURNAL_BODY_LENGTH].rstrip()
-    return cleaned if cleaned else None
+def _resolve_added_title_and_content(
+    *,
+    title: object,
+    content: object,
+    text: object,
+    body: object,
+) -> tuple[str | None, str]:
+    """Resolve canonical ``(title, content)`` for new entries, supporting legacy ``text``/``body``."""
+    clean_title = normalize_journal_title(title)
+    clean_content = normalize_journal_content(content)
+    if clean_title is not None or clean_content:
+        if not clean_content:
+            clean_content = _merge_legacy_into_content(text, body)
+        return clean_title, clean_content
+    return migrate_legacy_journal_text_body(text, body)
+
+
+def _resolve_updated_title_and_content(
+    cur_existing: RunJournalEntry,
+    *,
+    title: object,
+    content: object,
+    text: object,
+    body: object,
+) -> tuple[str | None, str]:
+    """Resolve patched ``(title, content)`` preserving UNSET semantics and legacy aliases."""
+    next_title = normalize_journal_title(title) if title is not UNSET else cur_existing.title
+    if content is not UNSET:
+        return next_title, normalize_journal_content(content)
+    if text is not UNSET and body is not UNSET:
+        clean_text = normalize_journal_content(text)
+        clean_body = normalize_journal_content(body)
+        if clean_text and clean_body:
+            if title is UNSET:
+                return migrate_legacy_journal_text_body(clean_text, clean_body)
+            return next_title, _merge_legacy_into_content(clean_text, clean_body)
+        return next_title, clean_text or clean_body
+    if text is not UNSET:
+        return next_title, normalize_journal_content(text)
+    if body is not UNSET:
+        return next_title, normalize_journal_content(body)
+    return next_title, cur_existing.content
 
 
 def _coerce_tags(raw: object) -> tuple[str, ...]:
@@ -145,7 +191,7 @@ def _resolve_initial_tags(
     *,
     tags: object,
     category: object,
-    has_text_or_body: bool,
+    has_title_or_content: bool,
     has_media: bool,
     has_trichomes: bool,
 ) -> tuple[str, ...]:
@@ -153,7 +199,7 @@ def _resolve_initial_tags(
         return _coerce_tags(tags)
     if category is not UNSET and category is not None:
         return normalize_journal_tags(str(category))
-    if not has_text_or_body:
+    if not has_title_or_content:
         if has_media:
             return (JOURNAL_TAG_SNAPSHOT,)
         if has_trichomes:
@@ -161,28 +207,28 @@ def _resolve_initial_tags(
     return (JOURNAL_TAG_NOTE,)
 
 
-def _journal_activity_detail(clean_text: str, clean_body: str | None) -> str:
-    """Return a concise single-line activity summary from note text or Markdown body."""
-    if clean_text:
-        return " ".join(clean_text.splitlines()).strip()[:120]
-    if clean_body:
-        # _normalize_journal_body strips leading whitespace, so line 0 is always non-empty.
-        return clean_body.splitlines()[0].strip()[:120]
+def _journal_activity_detail(clean_title: str | None, clean_content: str) -> str:
+    """Return a concise single-line activity summary from title or first line of content."""
+    if clean_title:
+        return clean_title[:MAX_JOURNAL_TITLE_LENGTH]
+    if clean_content:
+        # normalize_journal_content strips leading whitespace, so line 0 is always non-empty.
+        return clean_content.splitlines()[0].strip()[:MAX_JOURNAL_TITLE_LENGTH]
     return ""
 
 
 def _ensure_entry_has_content(
     *,
-    text: str,
-    body: str | None,
+    title: str | None,
+    content: str,
     media: Sequence[JournalMedia],
     trichome_reading: TrichomeReading | None,
     burped_container_ids: Sequence[str],
     tags: Sequence[str],
 ) -> None:
     if (
-        text
-        or (body is not None and body.strip())
+        title
+        or content
         or media
         or trichome_reading is not None
         or burped_container_ids
@@ -780,8 +826,8 @@ def _prepare_and_stage_added_entry(
     coordinator: KrautControlCoordinator,
     *,
     target: _AddTarget,
-    clean_text: str,
-    clean_body: str | None,
+    clean_title: str | None,
+    clean_content: str,
     resolved_ai_meta: AiJournalMetadata | None,
     trichome_reading: TrichomeReading | None,
     raw_tags: object,
@@ -869,13 +915,13 @@ def _prepare_and_stage_added_entry(
     resolved_tags = _resolve_initial_tags(
         tags=raw_tags,
         category=raw_category,
-        has_text_or_body=bool(clean_text or clean_body),
+        has_title_or_content=bool(clean_title or clean_content),
         has_media=bool(final_media),
         has_trichomes=trichome_reading is not None,
     )
     _ensure_entry_has_content(
-        text=clean_text,
-        body=clean_body,
+        title=clean_title,
+        content=clean_content,
         media=final_media,
         trichome_reading=trichome_reading,
         burped_container_ids=burped_ids,
@@ -889,8 +935,8 @@ def _prepare_and_stage_added_entry(
         phase=resolved_phase,
         phase_day=phase_day,
         tags=resolved_tags,
-        text=clean_text,
-        body=clean_body,
+        title=clean_title,
+        content=clean_content,
         starred=starred,
         media=final_media,
         ai_metadata=resolved_ai_meta,
@@ -943,11 +989,13 @@ def _prepare_and_stage_added_entry(
 async def async_add_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
-    text: str = "",
+    title: str | None = None,
+    content: str = "",
+    text: str | None = None,
+    body: str | None = None,
     tags: object = UNSET,
     category: object = UNSET,
     starred: bool = False,
-    body: str | None = None,
     ai_metadata: AiJournalMetadata | Mapping[str, object] | None = None,
     trichome_clear_pct: int | None = None,
     trichome_cloudy_pct: int | None = None,
@@ -963,8 +1011,12 @@ async def async_add_journal_entry(
     curing_container_ids: Sequence[str] | None = None,
 ) -> tuple[RunJournalEntry, str | None, str]:
     """Record a unified dated grow-journal entry with climate context (live or Recorder backfill)."""
-    clean_text = _normalize_journal_text(text)
-    clean_body = _normalize_journal_body(body)
+    clean_title, clean_content = _resolve_added_title_and_content(
+        title=title,
+        content=content,
+        text=text,
+        body=body,
+    )
     resolved_ai_meta = _normalize_ai_metadata(ai_metadata)
     trichome_reading = _parse_trichome_reading(
         trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct
@@ -977,14 +1029,14 @@ async def async_add_journal_entry(
     preliminary_tags = _resolve_initial_tags(
         tags=tags,
         category=category,
-        has_text_or_body=bool(clean_text or clean_body),
+        has_title_or_content=bool(clean_title or clean_content),
         has_media=has_potential_media,
         has_trichomes=trichome_reading is not None,
     )
     if not has_potential_media:
         _ensure_entry_has_content(
-            text=clean_text,
-            body=clean_body,
+            title=clean_title,
+            content=clean_content,
             media=(),
             trichome_reading=trichome_reading,
             burped_container_ids=burped_ids,
@@ -1053,8 +1105,8 @@ async def async_add_journal_entry(
             staged = _prepare_and_stage_added_entry(
                 coordinator,
                 target=target,
-                clean_text=clean_text,
-                clean_body=clean_body,
+                clean_title=clean_title,
+                clean_content=clean_content,
                 resolved_ai_meta=resolved_ai_meta,
                 trichome_reading=trichome_reading,
                 raw_tags=tags,
@@ -1097,7 +1149,7 @@ async def async_add_journal_entry(
     coordinator.emit_lifecycle_activity(
         kind="journal_entry",
         reason_key=staged.entry.category,
-        detail=_journal_activity_detail(clean_text, clean_body),
+        detail=_journal_activity_detail(clean_title, clean_content),
     )
     coordinator.async_notify_journal_updated()
     return staged.entry, staged.snapshot_status, staged.resolved_run_id
@@ -1218,7 +1270,9 @@ def _apply_journal_entry_patch(
     *,
     run_entries: Sequence[RunJournalEntry],
     other_referenced_paths: frozenset[str] = frozenset(),
-    cleaned_text: str | None,
+    title: object,
+    content: object,
+    text: object,
     body: object,
     tags: object,
     category: object,
@@ -1268,14 +1322,19 @@ def _apply_journal_entry_patch(
                 synced_media.append(item)
         next_media = tuple(synced_media)
 
-    next_text = cleaned_text if cleaned_text is not None else cur_existing.text
-    next_body = _normalize_journal_body(body) if body is not UNSET else cur_existing.body
+    next_title, next_content = _resolve_updated_title_and_content(
+        cur_existing,
+        title=title,
+        content=content,
+        text=text,
+        body=body,
+    )
     next_trichome = updated_trichome if trichome_provided else cur_existing.trichome_reading
     next_starred = bool(starred) if starred is not UNSET else cur_existing.starred
 
     _ensure_entry_has_content(
-        text=next_text,
-        body=next_body,
+        title=next_title,
+        content=next_content,
         media=next_media,
         trichome_reading=next_trichome,
         burped_container_ids=cur_existing.burped_container_ids,
@@ -1295,8 +1354,8 @@ def _apply_journal_entry_patch(
         phase=ts_update[2] if ts_update is not None else cur_existing.phase,
         phase_day=ts_update[3] if ts_update is not None else cur_existing.phase_day,
         tags=next_tags,
-        text=next_text,
-        body=next_body,
+        title=next_title,
+        content=next_content,
         starred=next_starred,
         media=next_media,
         trichome_reading=next_trichome,
@@ -1311,6 +1370,8 @@ async def async_update_journal_entry(
     coordinator: KrautControlCoordinator,
     *,
     entry_id: str,
+    title: object = UNSET,
+    content: object = UNSET,
     text: object = UNSET,
     body: object = UNSET,
     tags: object = UNSET,
@@ -1327,7 +1388,6 @@ async def async_update_journal_entry(
 ) -> tuple[RunJournalEntry, str]:
     """Edit any field of an existing unified grow journal entry on an active or archived run."""
     is_active, arch_run, _idx, existing = locate_journal_entry(coordinator, entry_id, run_id=run_id)
-    cleaned_text: str | None = _normalize_journal_text(text) if text is not UNSET else None
 
     trichome_provided = any(
         val is not UNSET for val in (trichome_clear_pct, trichome_cloudy_pct, trichome_amber_pct)
@@ -1414,7 +1474,9 @@ async def async_update_journal_entry(
             cur_existing,
             run_entries=run_entries,
             other_referenced_paths=other_referenced_paths,
-            cleaned_text=cleaned_text,
+            title=title,
+            content=content,
+            text=text,
             body=body,
             tags=tags,
             category=category,

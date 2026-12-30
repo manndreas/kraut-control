@@ -47,7 +47,8 @@ function validSavePayload(overrides: Record<string, unknown> = {}): Record<strin
     run_id: "run-001",
     timestamp_utc: "2026-06-15T12:00:00+00:00",
     run_day: 14,
-    text: "Saved check",
+    title: "Saved check",
+    content: "### Saved check",
     snapshot_status: "captured",
     snapshot_paths: ["snapshots/a.jpg"],
     ...overrides,
@@ -207,8 +208,8 @@ describe("transport, required-field, and photo attachment validation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(enHass, {
-          text: "   ",
-          body: "\n\t ",
+          title: "   ",
+          content: "\n\t ",
           aiMetadata: { source: "ai" },
         }),
       /cannot both be empty/i,
@@ -216,8 +217,8 @@ describe("transport, required-field, and photo attachment validation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(deHass, {
-          text: "",
-          body: "",
+          title: "",
+          content: "",
           aiMetadata: { source: "ai" },
         }),
       /darf nicht leer sein/i,
@@ -225,8 +226,8 @@ describe("transport, required-field, and photo attachment validation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal({ locale: { language: "de" } } as unknown as HomeAssistant, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       /WebSocket-Verbindung nicht verfügbar/i,
@@ -366,8 +367,8 @@ describe("transport, required-field, and photo attachment validation", () => {
       await assert.rejects(
         () =>
           saveAiCheckToJournal(deHass, {
-            text: "Title",
-            body: "Body",
+            title: "Title",
+            content: "Body",
             aiMetadata: { source: "ai" },
             uploadedPhotos: [makePhoto({ base64: big })],
           }),
@@ -609,7 +610,8 @@ describe("WS payload construction and prototype-safe response parsing", () => {
       run_id: "  run-7  ",
       timestamp_utc: 12345,
       run_day: Number.NaN,
-      text: null,
+      title: null,
+      content: null,
       snapshot_status: 99,
       snapshot_paths: ["snapshots/1.jpg", " ", 42, "snapshots/1.jpg"],
     }));
@@ -617,8 +619,8 @@ describe("WS payload construction and prototype-safe response parsing", () => {
     const res = await saveAiCheckToJournal(hass, {
       growbox: "   ",
       entityId: "   ",
-      text: "  Saved Title  ",
-      body: "  ### Body  ",
+      title: "  Saved Title  ",
+      content: "  ### Body  ",
       aiMetadata: {
         source: "ai",
         ai_task_entity: "  ai_task.local  ",
@@ -634,8 +636,8 @@ describe("WS payload construction and prototype-safe response parsing", () => {
 
     assert.deepEqual(callWS.mock.calls[0][0], {
       type: "kraut_control/save_ai_check_to_journal",
-      text: "Saved Title",
-      body: "### Body",
+      title: "Saved Title",
+      content: "### Body",
       ai_metadata: {
         source: "ai",
         ai_task_entity: "ai_task.local",
@@ -651,7 +653,7 @@ describe("WS payload construction and prototype-safe response parsing", () => {
       run_id: "run-7",
       timestamp_utc: "",
       run_day: 0,
-      text: "Saved Title",
+      content: "### Body",
       snapshot_status: null,
       snapshot_paths: ["snapshots/1.jpg"],
     });
@@ -661,17 +663,18 @@ describe("WS payload construction and prototype-safe response parsing", () => {
       entry_id: "e-sparse",
     }));
     const sparseRes = await saveAiCheckToJournal(sparseHass, {
-      text: "",
-      body: "Body only",
+      title: "",
+      content: "Body only",
       aiMetadata: null as unknown as JournalAiMetadata,
     });
     assert.deepEqual(sparseWs.mock.calls[0][0].ai_metadata, { source: "ai" });
+    assert.equal("title" in sparseWs.mock.calls[0][0], false);
     assert.deepEqual(sparseRes, {
       entry_id: "e-sparse",
       run_id: "",
       timestamp_utc: "",
       run_day: 0,
-      text: "",
+      content: "Body only",
       snapshot_status: null,
       snapshot_paths: [],
     });
@@ -683,8 +686,8 @@ describe("WS payload construction and prototype-safe response parsing", () => {
       await assert.rejects(
         () =>
           saveAiCheckToJournal(badHass, {
-            text: "Summary",
-            body: "Body",
+            title: "Summary",
+            content: "Body",
             aiMetadata: { source: "ai" },
           }),
         /Invalid journal save response/i,
@@ -694,8 +697,8 @@ describe("WS payload construction and prototype-safe response parsing", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(badDeHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       /Ungültige Antwort beim Speichern ins Journal/i,
@@ -789,8 +792,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(exactHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) => err === exactErr,
@@ -803,8 +806,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(abortHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
         }),
       (err: unknown) => err === domAbort && isAbortError(err),
@@ -944,8 +947,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
       { language: "de" },
     );
     const saveCustomTimeout = saveAiCheckToJournal(saveTimeoutHass, {
-      text: "Title",
-      body: "Body",
+      title: "Title",
+      content: "Body",
       aiMetadata: { source: "ai" },
       timeoutMs: 2_500,
       timeoutMessage: "  Limit {seconds}s ({seconds} sec)  ",
@@ -961,8 +964,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
 
     // Default German & English save timeout messages.
     const saveDeDefault = saveAiCheckToJournal(saveTimeoutHass, {
-      text: "Title",
-      body: "Body",
+      title: "Title",
+      content: "Body",
       aiMetadata: { source: "ai" },
       timeoutMs: -1,
     });
@@ -972,8 +975,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
 
     const { hass: saveEnHass } = makeHass(() => new Promise(() => {}), { language: "en" });
     const saveEnDefault = saveAiCheckToJournal(saveEnHass, {
-      text: "Title",
-      body: "Body",
+      title: "Title",
+      content: "Body",
       aiMetadata: { source: "ai" },
       timeoutMs: 50,
     });
@@ -990,8 +993,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(saveEnHass, {
-          text: "Title",
-          body: "Body",
+          title: "Title",
+          content: "Body",
           aiMetadata: { source: "ai" },
           signal: preAbortedSave.signal,
         }),
@@ -1000,8 +1003,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
 
     const asyncSaveAbort = new AbortController();
     const pendingSave = saveAiCheckToJournal(saveEnHass, {
-      text: "Title",
-      body: "Body",
+      title: "Title",
+      content: "Body",
       aiMetadata: { source: "ai" },
       signal: asyncSaveAbort.signal,
     });
@@ -1138,8 +1141,8 @@ describe("error normalization, timeouts, and AbortSignal cancellation", () => {
     await assert.rejects(
       () =>
         saveAiCheckToJournal(overrideHass, {
-          text: "Summary",
-          body: "Body",
+          title: "Summary",
+          content: "Body",
           aiMetadata: { source: "ai" },
           language: "de",
         }),

@@ -571,9 +571,9 @@ def test_is_note_journal_entry_variants() -> None:
         )
 
     assert is_note_journal_entry(_entry(media=media)) is False
-    assert is_note_journal_entry(_entry(text="   ", body=" \n ", media=media)) is False
-    assert is_note_journal_entry(_entry(text="Defoliated lowers", media=media)) is True
-    assert is_note_journal_entry(_entry(body="Details here", media=media)) is True
+    assert is_note_journal_entry(_entry(title="   ", content=" \n ", media=media)) is False
+    assert is_note_journal_entry(_entry(title="Defoliated lowers", media=media)) is True
+    assert is_note_journal_entry(_entry(content="Details here", media=media)) is True
     assert (
         is_note_journal_entry(
             _entry(

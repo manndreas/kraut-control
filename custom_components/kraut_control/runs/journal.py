@@ -359,12 +359,14 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
         "phase_day": max(1, int(entry.phase_day)),
         "category": cast(ExportJournalCategory, entry.category),
         "tags": list(entry.tags),
-        "text": entry.text,
+        "content": entry.content,
         "canopy_temp_c": finite_optional_round(entry.canopy_temp_c, 2),
         "canopy_rh_pct": finite_optional_round(entry.canopy_rh_pct, 1),
         "leaf_vpd_kpa": finite_optional_round(entry.leaf_vpd_kpa, 2),
         "snapshot_paths": list(entry.snapshot_paths),
     }
+    if entry.title is not None:
+        result["title"] = entry.title
     if entry.starred:
         result["starred"] = True
     if entry.media:
@@ -372,8 +374,6 @@ def journal_entry_to_dict(entry: RunJournalEntry) -> ExportJournalEntry:
             cast(ExportJournalMedia, journal_media_to_dict(m, always_include_source=True))
             for m in entry.media
         ]
-    if entry.body is not None and entry.body.strip():
-        result["body"] = entry.body
     if entry.ai_metadata is not None:
         result["ai_metadata"] = cast(
             ExportAiJournalMetadata, ai_metadata_to_dict(entry.ai_metadata)

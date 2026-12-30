@@ -31,6 +31,7 @@ from .primitives import (
 from .runs import (
     journal_entry_to_dict,
     needs_v1_2_journal_migration,
+    needs_v1_5_journal_migration,
     parse_phase_plan,
     parse_run_collections,
     parse_run_counter,
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
 __all__ = [
     "deserialize_stored_state",
     "needs_v1_2_journal_migration",
+    "needs_v1_5_journal_migration",
     "serialize_stored_state",
 ]
 

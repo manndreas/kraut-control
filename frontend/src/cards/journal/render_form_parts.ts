@@ -4,6 +4,7 @@
  */
 
 import { html, nothing, type TemplateResult } from "lit";
+import { live } from "lit/directives/live.js";
 
 import type { JournalCardLabels } from "../../generated/i18n/journal_card.ts";
 import type { JournalSnapshotItem, JournalTagMeta } from "../../types.ts";
@@ -34,11 +35,13 @@ export interface TagPickerOptions {
   onCommitCustomTag: () => void;
 }
 
-export interface BodyFieldOptions {
+export interface TitleContentFieldsOptions {
   entryId: string | null;
-  value: string;
+  title: string;
+  content: string;
   labels: JournalCardLabels;
-  onInput: (value: string) => void;
+  onTitleInput: (value: string) => void;
+  onContentInput: (value: string) => void;
 }
 
 export interface TrichomeFieldsOptions {
@@ -339,24 +342,43 @@ export function renderTagPicker(opts: TagPickerOptions): TemplateResult {
   `;
 }
 
-/** Render the optional extended Markdown body textarea. */
-export function renderBodyField(opts: BodyFieldOptions): TemplateResult {
-  const { value, labels: L } = opts;
+/** Render the optional single-line title input and always-visible Markdown content textarea. */
+export function renderTitleContentFields(opts: TitleContentFieldsOptions): TemplateResult {
+  const { title, content, labels: L } = opts;
   const editEntryId = _resolveEditEntryId(opts.entryId);
   const isEdit = editEntryId !== null;
-  const fieldId = isEdit ? `jr-edit-body-${_toDomIdSuffix(editEntryId)}` : "jr-composer-body";
+  const domId = isEdit ? _toDomIdSuffix(editEntryId) : "";
+  const titleId = isEdit ? `jr-edit-title-${domId}` : "jr-title-input";
+  const contentId = isEdit ? `jr-edit-content-${domId}` : "jr-content-input";
   return html`
     <div class="jr-field">
-      <label class="kc-field-label" for=${fieldId}>${L.body_label}</label>
+      <label class="kc-field-label" for=${titleId}>${L.title_label}</label>
+      <input
+        id=${titleId}
+        name="title"
+        class="kc-input"
+        type="text"
+        maxlength="120"
+        autocomplete="off"
+        data-composer-title=${!isEdit ? "true" : nothing}
+        data-edit-title=${isEdit ? editEntryId : nothing}
+        placeholder=${_nonEmptyAttr(L.title_placeholder)}
+        .value=${live(title)}
+        @input=${(ev: Event) => opts.onTitleInput((ev.currentTarget as HTMLInputElement).value)}
+      />
+    </div>
+    <div class="jr-field">
+      <label class="kc-field-label" for=${contentId}>${L.content_label}</label>
       <textarea
-        id=${fieldId}
-        class="kc-textarea jr-body-textarea"
-        data-composer-body=${!isEdit ? "true" : nothing}
-        data-edit-body=${isEdit ? editEntryId : nothing}
+        id=${contentId}
+        name="content"
+        class="kc-textarea jr-content-textarea"
         maxlength="8000"
-        placeholder=${L.body_placeholder}
-        .value=${value}
-        @input=${(ev: Event) => opts.onInput((ev.currentTarget as HTMLTextAreaElement).value)}
+        data-composer-content=${!isEdit ? "true" : nothing}
+        data-edit-content=${isEdit ? editEntryId : nothing}
+        placeholder=${_nonEmptyAttr(L.content_placeholder)}
+        .value=${live(content)}
+        @input=${(ev: Event) => opts.onContentInput((ev.currentTarget as HTMLTextAreaElement).value)}
       ></textarea>
     </div>
   `;

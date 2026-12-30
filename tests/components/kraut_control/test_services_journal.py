@@ -89,11 +89,13 @@ async def _setup_tent(
 def test_add_journal_entry_schema_defaults_sanitization_and_rejections() -> None:
     """ADD_JOURNAL_ENTRY_SCHEMA applies defaults, sanitizes lists/timestamps, and rejects bad data."""
     minimal = ADD_JOURNAL_ENTRY_SCHEMA({"entity_id": "all"})
-    assert minimal["text"] == ""
+    assert minimal["content"] == ""
     assert minimal["starred"] is False
     assert minimal["attach_snapshot"] is False
     assert minimal["use_latest_snapshot"] is False
     assert minimal["exclude_from_timelapse"] is False
+    assert "title" not in minimal
+    assert "text" not in minimal
     assert "tags" not in minimal
     assert "category" not in minimal
     assert "body" not in minimal
@@ -360,7 +362,7 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
         phase=GrowthPhase.EARLY_VEG.value,
         phase_day=5,
         tags=(JOURNAL_TAG_NOTE,),
-        text="Direct test",
+        content="Direct test",
     )
 
     mock_coord = MagicMock()
@@ -387,6 +389,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
                 SERVICE_ADD_JOURNAL_ENTRY,
                 {
                     "entity_id": "all",
+                    "title": None,
+                    "content": None,
                     "text": None,
                     "body": None,
                     "tags": None,
@@ -406,7 +410,9 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
         add_payload = _as_dict(add_resp)
         assert add_payload["entry"] == _as_dict_list(add_payload["entries"])[0]
         add_kwargs = mock_coord.async_add_journal_entry.await_args.kwargs
-        assert add_kwargs["text"] == ""
+        assert add_kwargs["title"] is None
+        assert add_kwargs["content"] == ""
+        assert add_kwargs["text"] is None
         assert add_kwargs["body"] is None
         assert add_kwargs["tags"] is UNSET
         assert add_kwargs["category"] is UNSET
@@ -430,7 +436,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
                 SERVICE_ADD_JOURNAL_ENTRY,
                 {
                     "entity_id": "all",
-                    "text": "With tags",
+                    "title": "Headline",
+                    "content": "With tags",
                     "tags": [],
                     "category": "training",
                     "camera_entity_id": "  camera.top  ",
@@ -441,6 +448,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
             ),
         )
         add_kwargs2 = mock_coord.async_add_journal_entry.await_args.kwargs
+        assert add_kwargs2["title"] == "Headline"
+        assert add_kwargs2["content"] == "With tags"
         assert add_kwargs2["tags"] == []
         assert add_kwargs2["category"] == "training"
         assert add_kwargs2["camera_entity_id"] == "camera.top"
@@ -457,6 +466,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
         assert upd_omitted["entry_id"] == "e1"
         assert upd_omitted["run_id"] is None
         for key in (
+            "title",
+            "content",
             "text",
             "body",
             "tags",
@@ -483,6 +494,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
                     "entity_id": "all",
                     "entry_id": "e1",
                     "run_id": "  run-001  ",
+                    "title": None,
+                    "content": None,
                     "body": None,
                     "tags": None,
                     "category": None,
@@ -500,6 +513,8 @@ async def test_direct_handlers_guard_none_unset_types_and_forward_arguments(
         upd_cleared = mock_coord.async_update_journal_entry.await_args.kwargs
         assert upd_cleared["run_id"] == "run-001"
         for key in (
+            "title",
+            "content",
             "body",
             "tags",
             "category",
@@ -619,7 +634,7 @@ async def test_service_crud_explicit_none_clears_and_dark_guard_end_to_end(
     assert add_payload["entries"] == [created]
     assert created["growbox"] == "Service Journal Tent"
     assert created["snapshot_status"] == "captured"
-    assert created["body"] == "Detailed inspection notes"
+    assert created["content"] == "Detailed inspection notes"
     assert created["tags"] == [JOURNAL_TAG_TRICHOME_CHECK, JOURNAL_TAG_IPM]
     assert created["starred"] is True
     assert created["trichome_reading"] == {"clear_pct": 15, "cloudy_pct": 75, "amber_pct": 10}
@@ -641,7 +656,7 @@ async def test_service_crud_explicit_none_clears_and_dark_guard_end_to_end(
     assert set(upd_star.keys()) == {"entries", "entry"}
     star_entry = upd_star["entry"]
     assert isinstance(star_entry, dict)
-    assert star_entry["body"] == "Detailed inspection notes"
+    assert star_entry["content"] == "Detailed inspection notes"
     assert star_entry["tags"] == [JOURNAL_TAG_TRICHOME_CHECK, JOURNAL_TAG_IPM]
     assert star_entry["trichome_reading"] == {"clear_pct": 15, "cloudy_pct": 75, "amber_pct": 10}
     assert star_entry["snapshot_paths"] == [snap_path]
@@ -672,14 +687,14 @@ async def test_service_crud_explicit_none_clears_and_dark_guard_end_to_end(
         )
     assert partial_err.value.translation_key == "invalid_trichome_reading"
 
-    # 5) Explicit None on body, tags, all 3 trichome fields, and snapshot_paths clears each one.
+    # 5) Explicit None on content, tags, all 3 trichome fields, and snapshot_paths clears each one.
     upd_clear = await hass.services.async_call(
         DOMAIN,
         SERVICE_UPDATE_JOURNAL_ENTRY,
         {
             "entity_id": status_eid,
             "entry_id": entry_id,
-            "body": None,
+            "content": None,
             "tags": None,
             "trichome_clear_pct": None,
             "trichome_cloudy_pct": None,
@@ -692,7 +707,8 @@ async def test_service_crud_explicit_none_clears_and_dark_guard_end_to_end(
     assert isinstance(upd_clear, dict)
     cleared_entry = upd_clear["entry"]
     assert isinstance(cleared_entry, dict)
-    assert "body" not in cleared_entry
+    assert cleared_entry["content"] == ""
+    assert "title" not in cleared_entry or cleared_entry["title"] is not None
     assert cleared_entry["tags"] == []
     assert "trichome_reading" not in cleared_entry
     assert cleared_entry["snapshot_paths"] == []
@@ -842,7 +858,7 @@ async def test_service_multi_target_response_shapes_for_add_update_and_delete(
                 phase=GrowthPhase.EARLY_VEG.value,
                 phase_day=1,
                 tags=(JOURNAL_TAG_NOTE,),
-                text="Initial shared note",
+                content="Initial shared note",
                 media=(
                     JournalMedia(
                         file_path=f"snapshots/{entry.entry_id}/run_001/a.jpg",
@@ -871,7 +887,7 @@ async def test_service_multi_target_response_shapes_for_add_update_and_delete(
     assert "entry" not in upd_payload
     upd_items = _as_dict_list(upd_payload["entries"])
     assert [item["growbox"] for item in upd_items] == ["Tent Alpha", "Tent Bravo"]
-    assert all(item["text"] == "Updated shared note" for item in upd_items)
+    assert all(item["content"] == "Updated shared note" for item in upd_items)
     assert all(item["starred"] is True for item in upd_items)
 
     # 3) Multi-target delete_journal_entry returns both deleted records in sorted order.

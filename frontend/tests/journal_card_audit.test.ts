@@ -25,7 +25,7 @@ interface JournalCardInternals {
   _calendarMonth0: number;
   _openMenuEntryId: string | null;
   _highlightedEntryKey: string | null;
-  _expandedBodyIds: ReadonlySet<string>;
+  _expandedContentIds: ReadonlySet<string>;
   _filters: {
     dateKey: string | null;
     phase: string | null;
@@ -483,12 +483,12 @@ describe("JournalCard camera normalization, tag NFC/trim handling, and export ZI
           entry_id: "e-tag",
           tags: [nfdTag, "  CustomTag  ", "   "],
           tag_labels: ["Blüte", "CustomTag"],
-          text: "Tag normalization note",
+          content: "Tag normalization note",
         }),
         makeTimelineItem({
           entry_id: "e-no-tags",
           tags: undefined as unknown as string[],
-          text: "Untagged note",
+          content: "Untagged note",
         }),
       ],
     });
@@ -580,7 +580,7 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
         id: `j-${i}`,
         entry_id: `e-${i}`,
         timestamp_utc: `2026-06-${String(20 - i).padStart(2, "0")}T12:00:00+00:00`,
-        text: `Entry #${i}`,
+        content: `Entry #${i}`,
       }),
     );
     const payload = makeJournalPayload({ timeline: longTimeline });
@@ -606,9 +606,11 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
     expect(card.shadowRoot!.querySelector('[data-edit-entry-form="e-18"]')).not.toBeNull();
   });
 
-  it("prunes stale _expandedBodyIds, closes deleted entry menus/highlights, reconciles phase/date filters, and cleans up on found=false", async () => {
+  it("prunes stale _expandedContentIds, closes deleted entry menus/highlights, reconciles phase/date filters, and cleans up on found=false", async () => {
     stubObjectUrls("blob:prune-");
     let pushCb: ((payload: unknown) => void) | undefined;
+    const longMd1 = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7 markdown 1";
+    const longMd2 = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7 markdown 2";
     const basePayload = makeJournalPayload({
       entry_id: "prune_tent",
       phases: [
@@ -632,21 +634,21 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
           entry_id: "b1",
           timestamp_utc: "2026-06-14T12:00:00+00:00",
           phase: "early_veg",
-          body: "Body 1 markdown",
-          text: "First note",
+          title: "First note",
+          content: longMd1,
         }),
         makeTimelineItem({
           entry_id: "b2",
           timestamp_utc: "2026-06-12T12:00:00+00:00",
           phase: "seedling",
-          body: "Body 2 markdown",
-          text: "Second note",
+          title: "Second note",
+          content: longMd2,
         }),
         makeTimelineItem({
           entry_id: "",
           timestamp_utc: "2026-06-11T12:00:00+00:00",
           phase: "custom_only_phase",
-          text: "Blank entry id item",
+          content: "Blank entry id item",
         }),
       ],
     });
@@ -674,19 +676,19 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
     const root = card.shadowRoot!;
     const ic = internals(card);
 
-    // Highlight active on b1; expand bodies on both b1 and b2; open menu on b1
+    // Highlight active on b1; expand long content on both b1 and b2; open menu on b1
     expect(ic._highlightedEntryKey).toBe("b1");
-    root.querySelector<HTMLButtonElement>('[data-toggle-body="b1"]')!.click();
-    root.querySelector<HTMLButtonElement>('[data-toggle-body="b2"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-content="b1"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-toggle-content="b2"]')!.click();
     await settle(card);
-    expect([...ic._expandedBodyIds].sort()).toEqual(["b1", "b2"]);
+    expect([...ic._expandedContentIds].sort()).toEqual(["b1", "b2"]);
     await openEntryMenu(card, "b1");
     expect(ic._openMenuEntryId).toBe("b1");
 
     // Push with same items keeps expanded IDs intact (pruned === false branch)
     pushCb!({ ...basePayload });
     await settle(card);
-    expect([...ic._expandedBodyIds].sort()).toEqual(["b1", "b2"]);
+    expect([...ic._expandedContentIds].sort()).toEqual(["b1", "b2"]);
 
     // Set filters: padded dateKey, phase from segment with blank label, then timeline-only phase
     ic._filters = {
@@ -700,14 +702,14 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
       "seedling",
     );
 
-    // Push deletes b1 -> prunes b1 from _expandedBodyIds (keeps b2!), closes menu, clears highlight,
+    // Push deletes b1 -> prunes b1 from _expandedContentIds (keeps b2!), closes menu, clears highlight,
     // and normalizes padded dateKey to "2026-06-12"
     pushCb!({
       ...basePayload,
       timeline: basePayload.timeline.filter((item) => item.entry_id !== "b1"),
     });
     await settle(card);
-    expect([...ic._expandedBodyIds]).toEqual(["b2"]);
+    expect([...ic._expandedContentIds]).toEqual(["b2"]);
     expect(ic._openMenuEntryId).toBeNull();
     expect(ic._highlightedEntryKey).toBeNull();
     expect(ic._filters.dateKey).toBe("2026-06-12");
@@ -735,7 +737,7 @@ describe("JournalCard scoped lightbox removal, push reconciliation, and media co
     pushCb!({ found: false, empty_message: "Removed" });
     await settle(card);
     expect(ic._openMenuEntryId).toBeNull();
-    expect(ic._expandedBodyIds.size).toBe(0);
+    expect(ic._expandedContentIds.size).toBe(0);
     expect(ic._actionGen).toBeGreaterThan(genBefore);
   });
 
@@ -1036,7 +1038,7 @@ describe("JournalCard lifecycle teardown, menu isolation, keyboard edges, and ha
         id: `legacy-id-${i}`,
         entry_id: `e-${i}`,
         timestamp_utc: `2026-06-${String(20 - i).padStart(2, "0")}T12:00:00+00:00`,
-        text: `Long entry #${i}`,
+        content: `Long entry #${i}`,
       }),
     );
     // Match by item.id (when entryKey !== entry_id) past TIMELINE_PAGE_SIZE=15
@@ -1130,12 +1132,12 @@ describe("JournalCard lifecycle teardown, menu isolation, keyboard edges, and ha
         makeTimelineItem({
           id: "only-legacy-id",
           entry_id: "",
-          text: "No entry_id item",
+          content: "No entry_id item",
         }),
         makeTimelineItem({
           id: "no-scroll",
           entry_id: "no-scroll",
-          text: "No scrollIntoView item",
+          content: "No scrollIntoView item",
         }),
       ],
     });

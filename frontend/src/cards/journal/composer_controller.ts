@@ -1,6 +1,6 @@
 /**
  * Lit `ReactiveController` managing unified Grow Journal mutations and editor forms:
- * - Add-entry composer (tags, text, Markdown body, trichomes, backdate timestamp, photo attach)
+ * - Add-entry composer (tags, optional title, Markdown content, trichomes, backdate timestamp, photo attach)
  * - Run-metadata editor drawer
  * - Unified inline entry edit (every field on every entry) & delete confirmation states
  * - 1-click Star toggle, Lightbox quick-edit/remove, and immediate camera snapshot capture
@@ -197,7 +197,8 @@ function _resolveEntryRunId(run: JournalRunSummary): string | null {
 
 function _hasEffectivePatch(patch: JournalEntryPatch): boolean {
   if (
-    patch.text !== undefined ||
+    patch.title !== undefined ||
+    patch.content !== undefined ||
     patch.starred !== undefined ||
     patch.snapshotPaths !== undefined
   ) {
@@ -438,7 +439,7 @@ export class JournalComposerController implements ReactiveController {
         this._options.onPanelOpen();
         focusAfterUpdate(
           this._host,
-          "#jr-note-input",
+          "#jr-content-input",
           () => this.composerOpen && focusSeq === this._focusSeq,
         );
       }
@@ -657,9 +658,8 @@ export class JournalComposerController implements ReactiveController {
       tags: [...(item.tags || [])],
       customTagInput: "",
       showMoreTags: false,
-      text: item.text || "",
-      body: item.body || "",
-      showBody: Boolean(_trimStr(item.body)),
+      title: item.title || "",
+      content: item.content || "",
       timestampLocal,
       initialTimestampLocal: timestampLocal,
       trichomeClear: _formatOptionalNumberInput(item.trichome_reading?.clear_pct),
@@ -677,7 +677,7 @@ export class JournalComposerController implements ReactiveController {
     const esc = escapeAttrValue(entryId);
     focusAfterUpdate(
       this._host,
-      `[data-edit-text="${esc}"]`,
+      `[data-edit-content="${esc}"]`,
       () => this.editingEntry?.entryId === entryId && focusSeq === this._focusSeq,
     );
   }
@@ -851,8 +851,8 @@ export class JournalComposerController implements ReactiveController {
     if (targetRunId === null) return;
 
     const d = this.composerDraft;
-    const text = _trimStr(d.text);
-    const body = _trimStr(d.body);
+    const title = _trimStr(d.title);
+    const content = _trimStr(d.content);
     const finalTags = _mergeAndSanitizeTags(d.tags, d.customTagInput, ctx.payload.preset_tags);
     const snapshotPaths = _sanitizeSnapshotPaths(d.snapshotPaths);
     const rawTimestamp = _trimStr(d.timestampLocal);
@@ -866,8 +866,8 @@ export class JournalComposerController implements ReactiveController {
         : "none";
     const tri = _parseDraftTrichomes(d, d.showTrichomes);
     const hasContent = entryDraftHasContent({
-      text,
-      body,
+      title,
+      content,
       snapshotCount: snapshotPaths.length,
       attachLivePhoto: effectivePhotoMode === "capture",
       trichomesProvided: tri.provided,
@@ -883,8 +883,8 @@ export class JournalComposerController implements ReactiveController {
         addJournalEntryService(ctx.hass, ctx.entityId, {
           runId: targetRunId,
           isArchivedRun,
-          text,
-          body,
+          title,
+          content,
           tags: finalTags,
           noteTimestamp: rawTimestamp,
           photoMode: effectivePhotoMode,
@@ -941,12 +941,13 @@ export class JournalComposerController implements ReactiveController {
       customTagInput: "",
       snapshotPaths,
     };
-    const trimmed = _trimStr(draft.text);
+    const trimmedTitle = _trimStr(draft.title);
+    const trimmedContent = _trimStr(draft.content);
     // Preserve entered trichome values even when the user collapses the section before saving.
     const tri = _parseDraftTrichomes(draft, true);
     const hasContent = entryDraftHasContent({
-      text: trimmed,
-      body: draft.body,
+      title: trimmedTitle,
+      content: trimmedContent,
       snapshotCount: snapshotPaths.length,
       trichomesProvided: tri.provided,
       tags: finalTags,
@@ -957,7 +958,8 @@ export class JournalComposerController implements ReactiveController {
       busyFlag: "submitting",
       runSelector: ctx.runSelector,
       errorPrefix: ctx.L.save_error,
-      execute: () => updateJournalEntryService(ctx.hass, ctx.entityId, targetRunId, draft, trimmed),
+      execute: () =>
+        updateJournalEntryService(ctx.hass, ctx.entityId, targetRunId, draft, trimmedContent),
       onSuccess: () => {
         showToast(ctx.L.entry_updated, { host: this._host, kind: "success" });
         this.editingEntry = null;

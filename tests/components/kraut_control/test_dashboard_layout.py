@@ -3044,7 +3044,7 @@ async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
                 run_day=5,
                 phase="early_flower",
                 phase_day=2,
-                text="Plain note",
+                content="Plain note",
             ),
             RunJournalEntry(
                 entry_id="j_ai_old",
@@ -3052,7 +3052,7 @@ async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
                 run_day=5,
                 phase="early_flower",
                 phase_day=2,
-                text="Older AI check",
+                content="Older AI check",
                 ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.grow_coach"),
             ),
             RunJournalEntry(
@@ -3061,7 +3061,8 @@ async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
                 run_day=5,
                 phase="early_flower",
                 phase_day=2,
-                text="Latest AI check",
+                title="AI Check",
+                content="Latest AI check",
                 ai_metadata=AiJournalMetadata(ai_task_entity="ai_task.grow_coach"),
             ),
         ]
@@ -3080,7 +3081,8 @@ async def test_guide_context_live_telemetry_ai_check_custom_recipe_and_gating(
     assert ctx["camera_count"] == 1
     assert ctx["can_capture_snapshot_now"] is True
     assert ctx["last_ai_check"]["entry_id"] == "j_ai_new"
-    assert ctx["last_ai_check"]["text"] == "Latest AI check"
+    assert ctx["last_ai_check"]["title"] == "AI Check"
+    assert ctx["last_ai_check"]["content"] == "Latest AI check"
     assert ctx["entities"]["ppfd"] == ppfd_reg.entity_id
     assert ctx["entities"]["zones"][0]["name"] == "Coco Zone"
     assert ctx["entities"]["jars"][0]["name"] == "Guide Jar"

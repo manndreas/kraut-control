@@ -460,7 +460,7 @@ async def test_run_overview_cold_boot_full_and_bare_tents(
             phase=GrowthPhase.LATE_FLOWER.value,
             phase_day=9,
             tags=(JOURNAL_TAG_TRICHOME_CHECK,),
-            text="Mostly cloudy",
+            content="Mostly cloudy",
             trichome_reading=TrichomeReading(clear_pct=15, cloudy_pct=75, amber_pct=10),
         ),
         RunJournalEntry(
@@ -470,7 +470,7 @@ async def test_run_overview_cold_boot_full_and_bare_tents(
             phase=GrowthPhase.LATE_FLOWER.value,
             phase_day=9,
             tags=(JOURNAL_TAG_SNAPSHOT,),
-            text="",
+            content="",
             media=(
                 JournalMedia(
                     file_path="snapshots/cold/run-001/day050.jpg",
@@ -486,7 +486,7 @@ async def test_run_overview_cold_boot_full_and_bare_tents(
             phase=GrowthPhase.LATE_FLOWER.value,
             phase_day=9,
             tags=(JOURNAL_TAG_SNAPSHOT,),
-            text="Canopy close-up",
+            content="Canopy close-up",
             media=(
                 JournalMedia(
                     file_path="snapshots/cold/run-001/day050.jpg",

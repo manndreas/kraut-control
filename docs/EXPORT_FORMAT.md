@@ -135,7 +135,7 @@ All fields are required:
 | `average_stability_score` | `number \| null` | Average climate stability (`0`–`100` %). |
 | `phase_history` | `ExportPhase[]` | Chronological phase segments: required `phase`, `started_at`, `ended_at` (`string \| null`), `duration_days` (`integer >= 1`), `custom_recipe_name` (`string \| null`); optional `energy_kwh` (`number \| null`). |
 | `snapshots` | `ExportSnapshot[]` | Flattened `v1` projection of run media from the unified journal: required `captured_at`, `file_path`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `slot_key` (`string \| null`), `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa` (`number \| null`); optional `camera_id`, `camera_label`, `source` (`"camera" \| "upload"`), `note`, `starred`, `exclude_from_timelapse`. |
-| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries: required `entry_id`, `timestamp_utc`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `category` (`note`, `watering_feeding`, `training`, `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`, `ai_check`, `snapshot`, `phase_change`), `text`, `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa`; optional `tags` (`string[]`), `body` (`string \| null`), `starred` (`boolean`), `media` (`ExportJournalMedia[]`: required `file_path`, `captured_at`; optional `source`, `camera_id`, `camera_label`, `slot_key`, `exclude_from_timelapse`), `ai_metadata` (`ExportAiJournalMetadata \| null`: required `source: "ai"`; optional `ai_task_entity`, `language`, `focus`, `included_sections`, `camera_attached`, `user_photos_attached`, `turn_count >= 1`), `trichome_reading` (`ExportTrichomeReading \| null`: `clear_pct`, `cloudy_pct`, `amber_pct` integers `0..100`), and `snapshot_paths` (`string[]`). |
+| `journal` | `ExportJournalEntry[]` | Unified timestamped journal entries: required `entry_id`, `timestamp_utc`, `run_day` (`>= 1`), `phase`, `phase_day` (`>= 1`), `category` (`note`, `watering_feeding`, `training`, `defoliation`, `transplant`, `ipm`, `milestone`, `trichome_check`, `ai_check`, `snapshot`, `phase_change`), `content`, `canopy_temp_c`, `canopy_rh_pct`, `leaf_vpd_kpa`; optional `tags` (`string[]`), `title` (`string \| null`), `starred` (`boolean`), `media` (`ExportJournalMedia[]`: required `file_path`, `captured_at`; optional `source`, `camera_id`, `camera_label`, `slot_key`, `exclude_from_timelapse`), `ai_metadata` (`ExportAiJournalMetadata \| null`: required `source: "ai"`; optional `ai_task_entity`, `language`, `focus`, `included_sections`, `camera_attached`, `user_photos_attached`, `turn_count >= 1`), `trichome_reading` (`ExportTrichomeReading \| null`: `clear_pct`, `cloudy_pct`, `amber_pct` integers `0..100`), and `snapshot_paths` (`string[]`). |
 | `timelapse_paths` | `Record<string, string>` *(optional)* | Per-camera timelapse GIF paths keyed by camera entity ID (or `"primary"` when no camera ID is recorded) when one or more timelapses exist. |
 | `notes` | `string \| null` | Optional closing harvest notes. |
 | `export_path` | `string \| null` | Last saved report path on disk for archived runs. |
@@ -225,10 +225,10 @@ containing per growbox:
      zero-dependency 24-character Unicode sparklines (`▁▂▃▄▅▆▇█`) and coverage
      percentages, followed by `#### Day vs. Night Climate Summary` when hourly
      day/night summaries are present.
-   - Optional `#### Notes`, `#### Grow Journal (<N>)` (with `[AI-generated]`
-     badge and provenance line on AI entries, quoted `body` when present,
-     `[Trichomes: ...]` badges, climate context, and photo links),
-     `#### Timelapse`, and `#### Grow Photos (<N>)`.
+   - Optional `#### Notes`, `#### Grow Journal (<N>)` (with optional bold
+     `title`, inline or blockquoted Markdown `content`, `[AI-generated]` badge
+     and provenance line on AI entries, `[Trichomes: ...]` badges, climate
+     context, and photo links), `#### Timelapse`, and `#### Grow Photos (<N>)`.
 3. `### Setup Capabilities & Hardware Recommendations` (when `setup_advisor` is
    present), with the capability table and either `#### Recommendations for Next Run`
    or a no-upgrade-needed summary once warmup is complete.
@@ -322,7 +322,8 @@ containing per growbox:
           "phase_day": 34,
           "category": "trichome_check",
           "tags": ["trichome_check"],
-          "text": "Pre-harvest check",
+          "title": "Pre-harvest check",
+          "content": "Mostly cloudy trichomes across upper colas.",
           "starred": true,
           "trichome_reading": {
             "clear_pct": 10,

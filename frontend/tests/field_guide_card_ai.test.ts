@@ -312,7 +312,8 @@ async function mountMultiTurnAiCheckCard(opts: MultiTurnMountOptions = {}) {
           run_id: "run-001",
           timestamp_utc: "2026-06-15T12:10:00+00:00",
           run_day: 26,
-          text: String(msg.text || ""),
+          title: typeof msg.title === "string" ? msg.title : null,
+          content: String(msg.content || ""),
           snapshot_status: null,
           snapshot_paths: [],
         };
@@ -367,7 +368,8 @@ async function mountMultiTurnAiCheckCard(opts: MultiTurnMountOptions = {}) {
       entry_id: "prev-ai-1",
       timestamp_utc: new Date(Date.now() - 2 * 86_400_000).toISOString(),
       run_day: 24,
-      text: "Previous check",
+      title: "Previous check",
+      content: "Previous check details",
     },
     entities: { status: "sensor.chat_status" },
     ...opts.primaryTentOverrides,
@@ -1172,9 +1174,9 @@ describe("AI Grow Check multi-turn conversation and Save to Journal", () => {
 
       const saveCall = wsCalls.find((c) => c.type === "kraut_control/save_ai_check_to_journal");
       assert.ok(saveCall);
-      assert.equal(saveCall.text, "Saved 3-turn VPD thread");
+      assert.equal(saveCall.title, "Saved 3-turn VPD thread");
       assert.equal(saveCall.attach_camera_snapshot, false);
-      assert.ok(String(saveCall.body || "").includes("Answer 3"));
+      assert.ok(String(saveCall.content || "").includes("Answer 3"));
       const aiMetadata = mustRecord(saveCall.ai_metadata, "saveCall.ai_metadata");
       assert.equal(aiMetadata.turn_count, 3);
 
@@ -1321,7 +1323,7 @@ describe("AI Grow Check multi-turn conversation and Save to Journal", () => {
       run_id: "run-001",
       timestamp_utc: "2026-06-15T12:15:00+00:00",
       run_day: 26,
-      text: "Stale escaped save",
+      content: "Stale escaped save",
     });
     clearHoldNextSaveResolve();
     await settle(card);
@@ -1349,7 +1351,7 @@ describe("AI Grow Check multi-turn conversation and Save to Journal", () => {
       run_id: "run-001",
       timestamp_utc: "2026-06-15T12:16:00+00:00",
       run_day: 26,
-      text: "Stale switched save",
+      content: "Stale switched save",
     });
     clearHoldNextSaveResolve();
     await settle(card);

@@ -26,7 +26,9 @@ from ..const import (
     EXPORT_DIR_NAME,
     JOURNAL_TAG_AI_CHECK,
     MAX_JOURNAL_BODY_LENGTH,
+    MAX_JOURNAL_CONTENT_LENGTH,
     MAX_JOURNAL_TEXT_LENGTH,
+    MAX_JOURNAL_TITLE_LENGTH,
 )
 from ..engine import ACTION_HINT_CODE_SET
 from ..i18n import t
@@ -230,6 +232,8 @@ _IDENTIFIER_SCHEMA: Final = _bounded_ws_str(_MAX_IDENTIFIER_LENGTH)
 _SELECTOR_SCHEMA: Final = _bounded_ws_str(_MAX_SELECTOR_LENGTH)
 _VIEW_SCHEMA: Final = _optional_enum_str(_DASHBOARD_VIEWS, "view")
 _SECTION_SCHEMA: Final = _optional_enum_str(_DASHBOARD_SECTIONS, "section")
+_JOURNAL_TITLE_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_TITLE_LENGTH)
+_JOURNAL_CONTENT_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_CONTENT_LENGTH, allow_newlines=True)
 _JOURNAL_TEXT_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_TEXT_LENGTH, allow_newlines=True)
 _JOURNAL_BODY_SCHEMA: Final = _bounded_ws_str(MAX_JOURNAL_BODY_LENGTH, allow_newlines=True)
 
@@ -987,7 +991,12 @@ async def _ws_handle_save_ai_check_to_journal(
         )
         return
 
-    text = opt_str(msg.get("text")) or ""
+    raw_title = msg.get("title")
+    title = raw_title if isinstance(raw_title, str) else None
+    raw_content = msg.get("content")
+    content = raw_content if isinstance(raw_content, str) else ""
+    raw_text = msg.get("text")
+    text = raw_text if isinstance(raw_text, str) else None
     raw_body = msg.get("body")
     body = raw_body if isinstance(raw_body, str) else None
     raw_meta = msg.get("ai_metadata")
@@ -998,6 +1007,8 @@ async def _ws_handle_save_ai_check_to_journal(
 
     try:
         j_entry, snap_status, resolved_run_id = await coord.async_add_journal_entry(
+            title=title,
+            content=content,
             text=text,
             body=body,
             tags=(JOURNAL_TAG_AI_CHECK,),
@@ -1020,10 +1031,12 @@ async def _ws_handle_save_ai_check_to_journal(
         "run_id": resolved_run_id,
         "timestamp_utc": j_entry.timestamp_utc.isoformat(),
         "run_day": j_entry.run_day,
-        "text": j_entry.text,
+        "content": j_entry.content,
         "snapshot_status": snap_status,
         "snapshot_paths": list(j_entry.snapshot_paths),
     }
+    if j_entry.title is not None:
+        result["title"] = j_entry.title
     connection.send_result(msg["id"], result)
 
 
@@ -1382,7 +1395,9 @@ _CUSTOM_COMMAND_SPECS: Final[tuple[_CustomCommandSpec, ...]] = (
         schema_fields=MappingProxyType(
             {
                 vol.Required("type"): WS_TYPE_SAVE_AI_CHECK_TO_JOURNAL,
-                vol.Required("text"): _JOURNAL_TEXT_SCHEMA,
+                vol.Optional("title"): vol.Any(None, _JOURNAL_TITLE_SCHEMA),
+                vol.Optional("content"): _JOURNAL_CONTENT_SCHEMA,
+                vol.Optional("text"): _JOURNAL_TEXT_SCHEMA,
                 vol.Optional("body"): _JOURNAL_BODY_SCHEMA,
                 vol.Optional("ai_metadata"): dict,
                 vol.Optional("growbox"): _IDENTIFIER_SCHEMA,

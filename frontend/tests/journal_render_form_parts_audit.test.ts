@@ -10,15 +10,15 @@ import {
   parseOptionalTrichomeDraft,
 } from "../src/cards/journal/formatters.ts";
 import {
-  type BodyFieldOptions,
   type PhotoPickerOptions,
   type PickedPhotosOptions,
-  renderBodyField,
   renderPhotoPicker,
   renderPickedPhotos,
   renderTagPicker,
+  renderTitleContentFields,
   renderTrichomeFields,
   type TagPickerOptions,
+  type TitleContentFieldsOptions,
   type TrichomeFieldKey,
   type TrichomeFieldsOptions,
 } from "../src/cards/journal/render_form_parts.ts";
@@ -339,46 +339,85 @@ describe("renderTagPicker", () => {
   });
 });
 
-describe("renderBodyField", () => {
-  function makeBodyOpts(overrides: Partial<BodyFieldOptions> = {}): BodyFieldOptions {
+describe("renderTitleContentFields", () => {
+  function makeTitleContentOpts(
+    overrides: Partial<TitleContentFieldsOptions> = {},
+  ): TitleContentFieldsOptions {
     return {
       entryId: null,
-      value: "",
+      title: "",
+      content: "",
       labels: EN,
-      onInput: vi.fn(),
+      onTitleInput: vi.fn(),
+      onContentInput: vi.fn(),
       ...overrides,
     };
   }
 
-  it("links unique <label for> and <textarea id> across composer, edit, and whitespace/percent entryIds", () => {
-    const onInput = vi.fn();
-    const mounted = mountTemplate(renderBodyField(makeBodyOpts({ value: "Initial", onInput })));
+  it("links unique <label for> and input/textarea ids across composer, edit, and whitespace/percent entryIds", () => {
+    const onTitleInput = vi.fn();
+    const onContentInput = vi.fn();
+    const mounted = mountTemplate(
+      renderTitleContentFields(
+        makeTitleContentOpts({
+          title: "Initial title",
+          content: "Initial content",
+          onTitleInput,
+          onContentInput,
+        }),
+      ),
+    );
     try {
       const { shadow } = mounted;
-      const label = shadow.querySelector<HTMLLabelElement>("label.kc-field-label")!;
-      const textarea = shadow.querySelector<HTMLTextAreaElement>("textarea.jr-body-textarea")!;
-      expect(label.getAttribute("for")).toBe("jr-composer-body");
-      expect(textarea.id).toBe("jr-composer-body");
-      expect(textarea.getAttribute("data-composer-body")).toBe("true");
-      expect(textarea.hasAttribute("data-edit-body")).toBe(false);
-      expect(textarea.getAttribute("maxlength")).toBe("8000");
-      expect(textarea.value).toBe("Initial");
+      const labels = [...shadow.querySelectorAll<HTMLLabelElement>("label.kc-field-label")];
+      const titleInput = shadow.querySelector<HTMLInputElement>("input.kc-input")!;
+      const textarea = shadow.querySelector<HTMLTextAreaElement>("textarea.jr-content-textarea")!;
+      expect(labels[0].getAttribute("for")).toBe("jr-title-input");
+      expect(titleInput.id).toBe("jr-title-input");
+      expect(titleInput.getAttribute("data-composer-title")).toBe("true");
+      expect(titleInput.hasAttribute("data-edit-title")).toBe(false);
+      expect(titleInput.getAttribute("maxlength")).toBe("120");
+      expect(titleInput.value).toBe("Initial title");
 
-      textarea.value = "Updated body";
+      expect(labels[1].getAttribute("for")).toBe("jr-content-input");
+      expect(textarea.id).toBe("jr-content-input");
+      expect(textarea.getAttribute("data-composer-content")).toBe("true");
+      expect(textarea.hasAttribute("data-edit-content")).toBe(false);
+      expect(textarea.getAttribute("maxlength")).toBe("8000");
+      expect(textarea.value).toBe("Initial content");
+
+      titleInput.value = "Updated title";
+      titleInput.dispatchEvent(new Event("input"));
+      expect(onTitleInput).toHaveBeenCalledWith("Updated title");
+
+      textarea.value = "Updated content";
       textarea.dispatchEvent(new Event("input"));
-      expect(onInput).toHaveBeenCalledWith("Updated body");
+      expect(onContentInput).toHaveBeenCalledWith("Updated content");
 
       // Blank entryId stays in composer mode
-      mounted.rerender(renderBodyField(makeBodyOpts({ entryId: "   ", value: "" })));
-      expect(textarea.id).toBe("jr-composer-body");
-      expect(textarea.getAttribute("data-composer-body")).toBe("true");
+      mounted.rerender(
+        renderTitleContentFields(makeTitleContentOpts({ entryId: "   ", title: "", content: "" })),
+      );
+      expect(titleInput.id).toBe("jr-title-input");
+      expect(titleInput.getAttribute("data-composer-title")).toBe("true");
+      expect(textarea.id).toBe("jr-content-input");
+      expect(textarea.getAttribute("data-composer-content")).toBe("true");
 
-      // Edit mode with space & % keeps single-token DOM id and exact data-edit-body
-      mounted.rerender(renderBodyField(makeBodyOpts({ entryId: "row 2%x", value: "Edit" })));
-      expect(textarea.id).toBe("jr-edit-body-row%202%25x");
-      expect(label.getAttribute("for")).toBe("jr-edit-body-row%202%25x");
-      expect(textarea.getAttribute("data-edit-body")).toBe("row 2%x");
-      expect(textarea.hasAttribute("data-composer-body")).toBe(false);
+      // Edit mode with space & % keeps single-token DOM ids and exact data-edit-* attributes
+      mounted.rerender(
+        renderTitleContentFields(
+          makeTitleContentOpts({ entryId: "row 2%x", title: "Edit title", content: "Edit" }),
+        ),
+      );
+      expect(titleInput.id).toBe("jr-edit-title-row%202%25x");
+      expect(labels[0].getAttribute("for")).toBe("jr-edit-title-row%202%25x");
+      expect(titleInput.getAttribute("data-edit-title")).toBe("row 2%x");
+      expect(titleInput.hasAttribute("data-composer-title")).toBe(false);
+
+      expect(textarea.id).toBe("jr-edit-content-row%202%25x");
+      expect(labels[1].getAttribute("for")).toBe("jr-edit-content-row%202%25x");
+      expect(textarea.getAttribute("data-edit-content")).toBe("row 2%x");
+      expect(textarea.hasAttribute("data-composer-content")).toBe(false);
     } finally {
       mounted.cleanup();
     }

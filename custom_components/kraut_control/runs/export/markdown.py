@@ -483,6 +483,25 @@ def _format_journal_meta_parts(j_item: Mapping[str, object]) -> list[str]:
     return meta_parts
 
 
+def _extract_journal_title_and_content(j_item: Mapping[str, object]) -> tuple[str, str]:
+    """Extract ``(inline_title, raw_content)`` from canonical or legacy journal dicts."""
+    if "title" in j_item or "content" in j_item:
+        title_line = _opt_inline(j_item.get("title"))
+        raw_content = j_item.get("content")
+        content = raw_content.strip() if isinstance(raw_content, str) else ""
+        return title_line, content
+    # Graceful fallback when a caller passes a legacy v1.4 {text, body} dict directly.
+    raw_text = j_item.get("text")
+    raw_body = j_item.get("body")
+    text = raw_text.strip() if isinstance(raw_text, str) else ""
+    body = raw_body.strip() if isinstance(raw_body, str) else ""
+    if text and body:
+        if "\n" not in text and "\r" not in text:
+            return _md_inline(text), body
+        return "", f"{text}\n\n{body}"
+    return "", text or body
+
+
 def _append_journal_entry_markdown(
     lines: list[str],
     j_item: Mapping[str, object],
@@ -492,21 +511,28 @@ def _append_journal_entry_markdown(
     raw_ts = _opt_inline(j_item.get("timestamp_utc"))
     ts_code = _md_code(raw_ts[:16].replace("T", " ")) if raw_ts else ""
     prefix = f"{ts_code} · " if ts_code else ""
-    text_line = _opt_inline(j_item.get("text"))
+    title_line, content = _extract_journal_title_and_content(j_item)
     photo_suffix = _format_journal_photo_suffix(j_item, map_media)
-    if text_line:
-        lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {text_line}{photo_suffix}")
+    is_multiline_content = "\n" in content or "\r" in content
+
+    if title_line:
+        lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** **{title_line}**{photo_suffix}")
+        blockquote_content = content
+    elif content and not is_multiline_content:
+        lines.append(f"- {prefix}**{' · '.join(meta_parts)}:** {_md_inline(content)}{photo_suffix}")
+        blockquote_content = ""
     else:
         lines.append(f"- {prefix}**{' · '.join(meta_parts)}**{photo_suffix}")
+        blockquote_content = content
+
     ai_meta = j_item.get("ai_metadata")
     if isinstance(ai_meta, Mapping):
         prov = _format_ai_provenance_parts(ai_meta)
         if prov:
             lines.append(f"  > _AI provenance: {' · '.join(prov)}_")
-    raw_body = j_item.get("body")
-    if isinstance(raw_body, str) and raw_body.strip():
-        for body_line in raw_body.strip().splitlines():
-            lines.append(f"  > {body_line}" if body_line.strip() else "  >")
+    if blockquote_content:
+        for content_line in blockquote_content.splitlines():
+            lines.append(f"  > {content_line}" if content_line.strip() else "  >")
 
 
 def _append_run_journal_and_media(

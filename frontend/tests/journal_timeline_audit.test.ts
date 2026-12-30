@@ -81,7 +81,7 @@ function makeTimelineItem(overrides: Partial<JournalTimelineItem> = {}): Journal
     timestamp_utc: "2026-06-03T14:00:00.000Z",
     run_day: 3,
     phase_day: 3,
-    text: "Healthy canopy",
+    content: "Healthy canopy",
     canopy_temp_c: 25.0,
     canopy_rh_pct: 60,
     leaf_vpd_kpa: 1.15,
@@ -439,8 +439,8 @@ describe("journal/timeline buildMacroTimeline robustness", () => {
         run_day: 3,
         phase: "early_veg",
         phase_label: "Early Veg",
-        text: "",
-        body: "",
+        title: null,
+        content: "",
         ai_metadata: { source: "ai", turn_count: 1 },
         media: [
           {
@@ -464,7 +464,7 @@ describe("journal/timeline buildMacroTimeline robustness", () => {
         phase: "late_veg",
         phase_label: "Late Veg",
         tags: ["  PHASE_CHANGE  "],
-        text: "",
+        content: "",
         media: [],
         canopy_temp_c: 23.0,
         canopy_rh_pct: 55,
@@ -479,7 +479,7 @@ describe("journal/timeline buildMacroTimeline robustness", () => {
         phase: "late_veg",
         phase_label: "Late Veg",
         tags: ["note"],
-        text: "Prototype key entry",
+        content: "Prototype key entry",
         canopy_temp_c: 25.0,
         canopy_rh_pct: 59,
         leaf_vpd_kpa: 1.3,
@@ -490,7 +490,7 @@ describe("journal/timeline buildMacroTimeline robustness", () => {
         entry_id: "",
         timestamp_utc: localNoonIso("2026-06-07", 12, 0),
         run_day: 7,
-        text: "",
+        content: "",
         media: [
           {
             file_path: "",
@@ -600,15 +600,29 @@ describe("journal/timeline buildCalendarMonthGrid edge cases", () => {
 });
 
 describe("journal/timeline phase grouping & compact phase_change folding", () => {
-  it("evaluates isCompactPhaseChangeEntry across casing, media, body, trichomes, and AI metadata", () => {
+  it("evaluates isCompactPhaseChangeEntry across casing, media, rich/multiline content, trichomes, and AI metadata", () => {
     expect(
       isCompactPhaseChangeEntry(
-        makeTimelineItem({ tags: ["  PHASE_CHANGE  "], text: "", body: "   ", media: [] }),
+        makeTimelineItem({ tags: ["  PHASE_CHANGE  "], title: null, content: "   ", media: [] }),
       ),
     ).toBe(true);
     expect(
       isCompactPhaseChangeEntry(
-        makeTimelineItem({ tags: undefined as unknown as string[], text: "" }),
+        makeTimelineItem({
+          tags: ["phase_change"],
+          title: "Flipped",
+          content: "Switched to 12/12",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isCompactPhaseChangeEntry(
+        makeTimelineItem({ tags: ["phase_change"], content: "Line 1\nLine 2" }),
+      ),
+    ).toBe(false);
+    expect(
+      isCompactPhaseChangeEntry(
+        makeTimelineItem({ tags: undefined as unknown as string[], content: "" }),
       ),
     ).toBe(false);
     expect(
@@ -816,8 +830,8 @@ describe("journal/timeline filtering, search, counting, and filter-clearing help
     phase_label: "Early Flower",
     tags: ["milestone", "Blüte"],
     tag_labels: ["Meilenstein", "Blüte"],
-    text: "Haupttrieb entwickelt dichte Blüten",
-    body: "CO₂ stabil bei 900 ppm",
+    title: "Haupttrieb entwickelt dichte Blüten",
+    content: "CO₂ stabil bei 900 ppm",
     starred: true,
     media: [
       {
@@ -839,8 +853,8 @@ describe("journal/timeline filtering, search, counting, and filter-clearing help
     phase_label: "",
     tags: [],
     tag_labels: [],
-    text: "",
-    body: null,
+    title: null,
+    content: "",
     starred: false,
     media: [],
   });

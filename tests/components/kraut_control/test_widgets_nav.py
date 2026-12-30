@@ -403,7 +403,7 @@ async def test_nav_summary_utc_safety_with_naive_and_offset_timestamps(
             phase="early_veg",
             phase_day=3,
             tags=("snapshot",),
-            text="Naive timestamp note",
+            content="Naive timestamp note",
             media=(
                 JournalMedia(
                     file_path="snapshots/tz_tent/run-1/naive.jpg",
@@ -492,7 +492,7 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
     now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
     shared_path = "snapshots/guard_tent/run-1/shared.jpg"
     coord.stored_state.current_run_journal = [
-        # Bare photo-only snapshot (whitespace text) -> 1 photo, 0 notes.
+        # Bare photo-only snapshot (whitespace content) -> 1 photo, 0 notes.
         RunJournalEntry(
             entry_id="bare-1",
             timestamp_utc=now - timedelta(hours=5),
@@ -500,7 +500,7 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
             phase="early_veg",
             phase_day=2,
             tags=("snapshot",),
-            text="   ",
+            content="   ",
             media=(JournalMedia(file_path=shared_path, captured_at=now - timedelta(hours=5)),),
         ),
         # Note reusing the same photo -> still 1 unique photo, +1 note.
@@ -511,10 +511,10 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
             phase="early_veg",
             phase_day=2,
             tags=("note",),
-            text="Topped main stem",
+            content="Topped main stem",
             media=(JournalMedia(file_path=shared_path, captured_at=now - timedelta(hours=4)),),
         ),
-        # Body-only note with uploaded photo -> +1 unique photo, +1 note.
+        # Title-only note with uploaded photo -> +1 unique photo, +1 note.
         RunJournalEntry(
             entry_id="body-1",
             timestamp_utc=now - timedelta(hours=3),
@@ -522,8 +522,8 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
             phase="early_veg",
             phase_day=2,
             tags=("note",),
-            text="",
-            body="Detailed inspection body",
+            title="Detailed inspection title",
+            content="",
             media=(
                 JournalMedia(
                     file_path="snapshots/guard_tent/run-1/upload.jpg",
@@ -540,7 +540,7 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
             phase="early_veg",
             phase_day=2,
             tags=("trichome_check",),
-            text="",
+            content="",
             trichome_reading=TrichomeReading(clear_pct=20, cloudy_pct=70, amber_pct=10),
             media=(
                 JournalMedia(
@@ -557,7 +557,7 @@ async def test_nav_summary_sensors_cameras_journal_akf_and_numeric_guards(
             phase="late_veg",
             phase_day=1,
             tags=("phase_change",),
-            text="",
+            content="",
         ),
     ]
 

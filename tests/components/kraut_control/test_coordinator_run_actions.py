@@ -196,7 +196,7 @@ def test_public_exports_and_pure_helpers() -> None:
                 run_day=1,
                 phase=GrowthPhase.EARLY_FLOWER.value,
                 phase_day=1,
-                text="original",
+                content="original",
             )
         ],
     )

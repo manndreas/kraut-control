@@ -1677,13 +1677,13 @@
       "name": "Grow-Tagebuch-Eintrag hinzufügen",
       "description": "Speichert einen einheitlichen datierten Tagebuch-Eintrag inkl. automatischem Klima-Kontext (Temperatur, rF, Blatt-VPD), optionalen Tags, Fotos und Messwerten.",
       "fields": {
-        "text": {
-          "name": "Tagebuch-Notiz (optional)",
-          "description": "Kurze Beobachtung, Dünge-/Gießnotiz, Trainingsschritt oder Meilenstein (bis 1.000 Zeichen; optional, wenn Markdown-Details, Fotos, Trichom-Werte oder gelüftete Behälter-IDs angegeben sind)."
+        "title": {
+          "name": "Titel (optional)",
+          "description": "Optionale einzeilige Überschrift für den Tagebuch-Eintrag (bis 120 Zeichen)."
         },
-        "body": {
-          "name": "Erweiterter Markdown-Text (optional)",
-          "description": "Optionaler längerer Markdown-Inhalt (bis 8.000 Zeichen)."
+        "content": {
+          "name": "Inhalt (optional)",
+          "description": "Notiz oder Markdown-Inhalt (bis 8.000 Zeichen; optional, wenn Titel, Fotos, Trichom-Werte oder gelüftete Behälter-IDs angegeben sind)."
         },
         "tags": {
           "name": "Tags (optional)",
@@ -1745,7 +1745,7 @@
     },
     "update_journal_entry": {
       "name": "Grow-Tagebuch-Eintrag bearbeiten",
-      "description": "Aktualisiert Text, Markdown-Details, Tags, Favorit, Trichome, Zeitstempel, angehängte Fotos oder Zeitraffer-Ausschluss eines beliebigen Tagebuch-Eintrags.",
+      "description": "Aktualisiert Titel, Markdown-Inhalt, Tags, Favorit, Trichome, Zeitstempel, angehängte Fotos oder Zeitraffer-Ausschluss eines beliebigen Tagebuch-Eintrags.",
       "fields": {
         "entry_id": {
           "name": "Eintrags-ID",
@@ -1755,13 +1755,13 @@
           "name": "Durchgangs-ID (optional)",
           "description": "Optionale Durchgangs-ID (durchsucht sonst zuerst den aktiven, dann archivierte Durchgänge)."
         },
-        "text": {
-          "name": "Tagebuch-Notiz",
-          "description": "Aktualisierter Notiztext (bis 1.000 Zeichen; darf leer sein, solange Fotos, Details, Trichom-Werte oder gelüftete Behälter-IDs vorhanden sind)."
+        "title": {
+          "name": "Titel",
+          "description": "Aktualisierte einzeilige Überschrift (bis 120 Zeichen) oder leer / null zum Entfernen."
         },
-        "body": {
-          "name": "Erweiterter Markdown-Text",
-          "description": "Aktualisierter Markdown-Inhalt (bis 8.000 Zeichen) oder null zum Leeren."
+        "content": {
+          "name": "Inhalt",
+          "description": "Aktualisierter Markdown-Inhalt (bis 8.000 Zeichen) oder leer / null zum Leeren, solange Titel, Fotos, Trichom-Werte oder gelüftete Behälter-IDs vorhanden sind."
         },
         "tags": {
           "name": "Tags",

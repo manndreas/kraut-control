@@ -97,7 +97,7 @@ def _make_journal_photo_entry(
         phase=phase,
         phase_day=4,
         tags=("snapshot",),
-        text=text,
+        content=text,
         media=(
             JournalMedia(
                 file_path=file_path,
@@ -334,23 +334,23 @@ def test_merge_post_harvest_export_media_dedup_and_chronological_order() -> None
         "phase": "late_flower",
         "phase_day": 5,
         "category": "note",
-        "text": "Archived note",
+        "content": "Archived note",
         "canopy_temp_c": None,
         "canopy_rh_pct": None,
         "leaf_vpd_kpa": None,
     }
-    j_dup: ExportJournalEntry = {**j_existing, "text": "Duplicate ignored"}
+    j_dup: ExportJournalEntry = {**j_existing, "content": "Duplicate ignored"}
     j_backdated: ExportJournalEntry = {
         **j_existing,
         "entry_id": "j0",
         "timestamp_utc": t_backdated.isoformat(),
-        "text": "Backdated note",
+        "content": "Backdated note",
     }
     j_blank_id: ExportJournalEntry = {
         **j_existing,
         "entry_id": "",
         "timestamp_utc": t_after.isoformat(),
-        "text": "No-ID note",
+        "content": "No-ID note",
     }
 
     archived = cast(

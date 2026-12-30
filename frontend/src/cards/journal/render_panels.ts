@@ -30,10 +30,10 @@ import {
 } from "./formatters.ts";
 import type { JournalLightboxController } from "./lightbox_controller.ts";
 import {
-  renderBodyField,
   renderPhotoPicker,
   renderPickedPhotos,
   renderTagPicker,
+  renderTitleContentFields,
   renderTrichomeFields,
 } from "./render_form_parts.ts";
 
@@ -513,16 +513,6 @@ function _renderComposerFooter(opts: {
       <div class="jr-photo-opts">
         <button
           type="button"
-          class="kc-btn-secondary ${draft.showBody ? "is-active" : ""}"
-          data-toggle-composer-body="true"
-          aria-pressed=${draft.showBody ? "true" : "false"}
-          @click=${() => composer.updateComposerDraft({ showBody: !draft.showBody })}
-        >
-          <ha-icon icon="mdi:text-long" aria-hidden="true"></ha-icon>
-          <span>${L.body_toggle_add}</span>
-        </button>
-        <button
-          type="button"
           class="kc-btn-secondary ${draft.showTrichomes ? "is-active" : ""}"
           data-toggle-composer-trichomes="true"
           aria-pressed=${draft.showTrichomes ? "true" : "false"}
@@ -655,8 +645,8 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
     : { provided: false, valid: true, sum: 0, clear: 0, cloudy: 0, amber: 0 };
   const triInvalid = triState.provided && !triState.valid;
   const hasContent = entryDraftHasContent({
-    text: draft.text,
-    body: draft.body,
+    title: draft.title,
+    content: draft.content,
     snapshotCount: pickedPhotoCount,
     attachLivePhoto,
     trichomesProvided: triState.provided,
@@ -701,17 +691,14 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         </button>
       </div>
 
-      <textarea
-        class="kc-textarea"
-        id="jr-note-input"
-        name="text"
-        aria-label=${L.note_placeholder}
-        maxlength="1000"
-        placeholder=${L.note_placeholder}
-        .value=${live(_asString(draft.text))}
-        @input=${(ev: Event) =>
-          composer.updateComposerDraft({ text: (ev.currentTarget as HTMLTextAreaElement).value })}
-      ></textarea>
+      ${renderTitleContentFields({
+        entryId: null,
+        title: _asString(draft.title),
+        content: _asString(draft.content),
+        labels: L,
+        onTitleInput: (title) => composer.updateComposerDraft({ title }),
+        onContentInput: (content) => composer.updateComposerDraft({ content }),
+      })}
 
       ${renderTagPicker({
         entryId: null,
@@ -723,17 +710,6 @@ export function renderComposer(props: ComposerProps): TemplateResult | typeof no
         onCustomTagInput: (val) => composer.updateComposerDraft({ customTagInput: val }),
         onCommitCustomTag: () => composer.commitDraftCustomTag("composer"),
       })}
-
-      ${
-        draft.showBody
-          ? renderBodyField({
-              entryId: null,
-              value: _asString(draft.body),
-              labels: L,
-              onInput: (body) => composer.updateComposerDraft({ body }),
-            })
-          : nothing
-      }
 
       ${
         draft.showTrichomes
@@ -1158,9 +1134,9 @@ function _renderLightboxCaptionBar(
       @submit=${(ev: Event) => {
         ev.preventDefault();
         if (edit.noteChanged && !edit.busy) {
-          const nextText = edit.noteDraft.trim();
-          void composerCtrl.patchEntry(edit.entryId, { text: nextText }, () => {
-            lightboxCtrl.markNoteSaved(edit.entryId, nextText);
+          const nextContent = edit.noteDraft.trim();
+          void composerCtrl.patchEntry(edit.entryId, { content: nextContent }, () => {
+            lightboxCtrl.markNoteSaved(edit.entryId, nextContent);
           });
         }
       }}
@@ -1169,7 +1145,7 @@ function _renderLightboxCaptionBar(
         type="text"
         name="entry_note"
         class="kc-input jr-lb-caption-input"
-        maxlength="1000"
+        maxlength="8000"
         enterkeyhint="done"
         data-lightbox-note-input="true"
         aria-label=${L.entry_note_label}
@@ -1212,7 +1188,7 @@ export function renderLightbox(props: LightboxProps): TemplateResult | typeof no
   let editCtx: LightboxEditContext | null = null;
   if (entryId && fp) {
     const noteDraft = _asString(lightboxCtrl.noteDraft);
-    const savedNote = _asString(owningEntry?.text ?? activeSnap?.note);
+    const savedNote = _asString(owningEntry?.content ?? activeSnap?.note);
     const mediaSource = entryMedia?.source ?? activeSnap?.source ?? lb.source ?? "camera";
     editCtx = {
       entryId,

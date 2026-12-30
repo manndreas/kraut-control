@@ -316,7 +316,7 @@ export class JournalLightboxController implements ReactiveController {
     const L = this._options.getLabels();
     const lang = this._options.getLang();
     const capturedAt = _trimStr(matchedMedia?.captured_at) || _trimStr(item.timestamp_utc) || null;
-    this._noteDraft = item.text || "";
+    this._noteDraft = item.content || "";
     this._noteDirty = false;
     this._openMedia({
       path: targetUrl,
@@ -498,7 +498,7 @@ export class JournalLightboxController implements ReactiveController {
     const owningEntry = entryId
       ? (this._options.getPayload()?.timeline ?? []).find((e) => _trimStr(e.entry_id) === entryId)
       : undefined;
-    this._noteDraft = owningEntry?.text ?? snap.note ?? "";
+    this._noteDraft = owningEntry?.content ?? snap.note ?? "";
     this._noteDirty = false;
     this._openMedia({
       path: imageUrl,
@@ -622,7 +622,7 @@ export class JournalLightboxController implements ReactiveController {
       this._options.enqueueMediaFetch(nextMedia.path, { priority: true });
     }
 
-    const serverText = entry?.text ?? snap?.note ?? "";
+    const serverText = entry?.content ?? snap?.note ?? "";
     const noteChanged = !this._noteDirty && serverText !== this._noteDraft;
     if (noteChanged) {
       this._noteDraft = serverText;

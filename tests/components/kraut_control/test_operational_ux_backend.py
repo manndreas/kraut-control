@@ -879,7 +879,7 @@ async def test_reset_setup_recommendations_service_ws_and_logbook(hass: HomeAssi
         run_day=5,
         phase="early_veg",
         phase_day=5,
-        text="Keep me",
+        content="Keep me",
     )
     # Keep canopy temp above P0 shutoff threshold so live refresh preserves thermal_shutoff_latched.
     hass.states.async_set("sensor.rst_t", "42.0")

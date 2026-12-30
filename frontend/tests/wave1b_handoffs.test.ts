@@ -96,7 +96,7 @@ function makeFieldGuideConfig(language: "en" | "de" = "en"): FieldGuideConfig {
           entry_id: "ai_entry_99",
           timestamp_utc: "2026-06-15T10:00:00Z",
           run_day: 42,
-          text: "Looks healthy",
+          content: "Looks healthy",
         },
         entities: { status: "sensor.beta_status" },
       },

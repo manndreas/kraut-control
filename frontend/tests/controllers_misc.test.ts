@@ -1183,12 +1183,12 @@ test("JournalLightboxController skips unopenable snapshots on step and reconcile
     timeline: [
       makeJournalTimelineItem({
         entry_id: "e0",
-        text: "Initial",
+        content: "Initial",
         media: [makeJournalMediaItem({ file_path: "snapshots/a.jpg", image_url: "/api/a.jpg" })],
       }),
       makeJournalTimelineItem({
         entry_id: "e2",
-        text: "Third",
+        content: "Third",
         media: [makeJournalMediaItem({ file_path: "snapshots/c.jpg", image_url: "/api/c.jpg" })],
       }),
     ],
@@ -1561,7 +1561,7 @@ test("JournalComposerController enforces busy Escape guards, dark-period photo g
 
   // reconcile() prunes invalid snapshotPaths and closes deleted editingEntry & delete confirm
   const keepSnap = makeJournalSnapshotItem({ file_path: "snapshots/keep.jpg" });
-  const entryA = makeJournalTimelineItem({ entry_id: "entry-a", text: "Hello" });
+  const entryA = makeJournalTimelineItem({ entry_id: "entry-a", content: "Hello" });
   composer.updateComposerDraft({
     snapshotPaths: ["snapshots/keep.jpg", "snapshots/deleted.jpg"],
   });

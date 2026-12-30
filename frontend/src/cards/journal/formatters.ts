@@ -44,6 +44,8 @@ export const MAX_JOURNAL_SNAPSHOT_PATHS = 8;
 export const MAX_JOURNAL_TAGS = 8;
 const MAX_JOURNAL_TAG_LENGTH = 32;
 export const PHOTO_PICKER_PAGE_SIZE = 24;
+export const LONG_JOURNAL_CONTENT_CHARS = 400;
+export const LONG_JOURNAL_CONTENT_LINES = 6;
 
 export type JournalPresetTagId =
   | "note"
@@ -88,9 +90,8 @@ export interface JournalEntryDraft {
   tags: string[];
   customTagInput: string;
   showMoreTags: boolean;
-  text: string;
-  body: string;
-  showBody: boolean;
+  title: string;
+  content: string;
   timestampLocal: string;
   trichomeClear: string;
   trichomeCloudy: string;
@@ -127,9 +128,8 @@ export function createDefaultComposerDraft(): JournalEntryDraft {
     tags: ["note"],
     customTagInput: "",
     showMoreTags: false,
-    text: "",
-    body: "",
-    showBody: false,
+    title: "",
+    content: "",
     timestampLocal: "",
     trichomeClear: "",
     trichomeCloudy: "",
@@ -143,17 +143,25 @@ export function createDefaultComposerDraft(): JournalEntryDraft {
 
 /** True when a journal entry or draft carries at least one persistable payload field. */
 export function entryDraftHasContent(opts: {
-  text?: string | null;
-  body?: string | null;
+  title?: string | null;
+  content?: string | null;
   snapshotCount?: number;
   attachLivePhoto?: boolean;
   trichomesProvided?: boolean;
   tags?: readonly string[] | null;
 }): boolean {
-  if (_trimStr(opts.text) || _trimStr(opts.body)) return true;
+  if (_trimStr(opts.title) || _trimStr(opts.content)) return true;
   if (_safeNonNegativeInt(opts.snapshotCount) > 0) return true;
   if (opts.attachLivePhoto || opts.trichomesProvided) return true;
   return Boolean(opts.tags?.some((tag) => _trimStr(tag).toLowerCase() === "phase_change"));
+}
+
+/** True when Markdown journal content exceeds the inline preview threshold (> 400 chars or > 6 lines). */
+export function isLongJournalContent(content: string | null | undefined): boolean {
+  const trimmed = _trimStr(content);
+  if (!trimmed) return false;
+  if (trimmed.length > LONG_JOURNAL_CONTENT_CHARS) return true;
+  return trimmed.split(/\r\n|\r|\n/).length > LONG_JOURNAL_CONTENT_LINES;
 }
 
 /**
@@ -282,8 +290,8 @@ export function classifyPhotoRemoval(
     }
   }
   const hasOtherContent = entryDraftHasContent({
-    text: entry.text,
-    body: entry.body,
+    title: entry.title,
+    content: entry.content,
     snapshotCount: remainingPhotoCount,
     trichomesProvided: Boolean(entry.trichome_reading),
     tags: entry.tags,
