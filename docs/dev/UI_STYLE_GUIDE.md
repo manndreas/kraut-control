@@ -7,9 +7,8 @@ KrautControl Lovelace cards (`frontend/src/cards/`), shared UI components
 (`frontend/src/controllers/`), shared styles (`frontend/src/styles/`), and
 Python dashboard/widget builders (`custom_components/kraut_control/frontend/`).
 
-Approved Material 3 redesign decisions (`K1`–`K5` and shared `ADR-19` defaults)
-are tracked in
-[2026-12-28_UI_REDESIGN_MATERIAL3.md](./plans/2026-12-28_UI_REDESIGN_MATERIAL3.md).
+Durable Material 3 architectural decisions (`ADR-19`, `ADR-20`, `ADR-21`) are
+recorded in [ADRS.md](./ADRS.md).
 
 ---
 

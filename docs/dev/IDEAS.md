@@ -6,7 +6,8 @@ and post-`v1.0` subsystems.
 - Technical debt, UX defects, and control-logic gaps live in
   [TECHNICAL_DEBT.md](./TECHNICAL_DEBT.md).
 - Durable architectural decisions live in [ADRS.md](./ADRS.md).
-- Implemented ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`, `#37`–`#39`, `#47`, `#63`) live in
+- Implemented and closed ideas (`#1`, `#4`, `#6`, `#9`–`#19`, `#21`–`#35`,
+  `#37`–`#40`, `#43`–`#45`, `#47`–`#49`, `#52`–`#54`, `#63`) live in
   [archive/IDEAS_ARCHIVE.md](./archive/IDEAS_ARCHIVE.md).
 
 ## How to Use This Backlog
@@ -43,18 +44,10 @@ and post-`v1.0` subsystems.
 | **P2** | **#67** | Sensing | Temperature/RH calibration offsets per sensor with a guided salt test (NaCl ≈ 75 % RH, MgCl₂ ≈ 33 % RH) | `S`–`M` | `Medium` | proposal 2026-12-28; today only nominal PPFD can be calibrated |
 | **P2** | **#71** | Diagnostics / Setup | Actuator check: switch each bound actuator briefly and verify state feedback, power draw, and (qualitatively) the expected climate response; controller paused, `P0` guards respected | `M` | `Medium` | proposal 2026-12-28; meltem-ha `#33`; power check benefits from `#2` |
 | **P3** | **#20** | i18n | Additional community UI languages via local `locale/<lang>.json` assets + RTL polish | `M` | `Medium` | Per-user WS language already shipped in `v0.10.0` |
-| **P3** | **#40** | Settings Hub / UX | Hardware wiring overview in the Settings Hub (read-only; editing stays in native HA flows) | `S` | `Low` | `ADR-12`, `ADR-13` |
 | **P3** | **#41** | Camera / Journal | Timelapse viewer: progress feedback and playback controls (pause, play, restart) | `M` | `Low` | Today the GIF is built on demand per request |
-| **P3** | **#43** | Frontend / UX | Subtle motion polish (gauge segments, other state changes) | `S` / `M` | `Low` | `UI_STYLE_GUIDE` §6 reduced-motion rules |
-| **P3** | **#45** | Cockpit / UX | Merge identical actuator pills in the Status card | `S` | `Low` | Must never hide faults or per-device state |
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
-| **P3** | **#48** | Settings Hub / UX | Genetics type (and similar non-hardware setup values) editable inline in the Settings Hub; policy for what belongs inline vs. in HA flows | `S` | `Low`–`Medium` | `ADR-13`; two sources of truth for genetics (`entry.data` and run metadata) |
-| **P4** | **#49** | Journal / UX | Journal entry: timestamp in the same line as the climate readout (temp/RH/VPD), before it; mobile behavior to be decided | `S` | `Low` | — |
 | **P3** | **#50** | Journal / UX | Rework the journal entry model: replace short note + "extended note (Markdown)" with one title + content per entry | `M`–`L` | `Medium` | — |
 | **P3** | **#51** | Camera / Timelapse | Time-faithful timelapse: constant time per day instead of one equal-length frame per snapshot; rules for days with 0, 1, or many frames | `M` | `Low` | — |
-| **P4** | **#52** | Run card / UX | Compact run header ("Durchgang & Tagebuch"): entry/photo counts as compact badges, grow name larger (like "Geräte & Regelung") | `S` | `Low` | — |
-| **P1** | **#53** | Frontend / UX | Material 3 design refresh that fits Home Assistant (fewer borders, tonal surfaces); absorbs visual `UX` items and `#43`/`#44`/`#45`/`#49`/`#52`/`#54`; applies to both repos | `L` | `Medium` | Phase 0 (`TD-41`/`43`/`46`/`48`) + Phase 1 prototype (`plans/ui-redesign/prototype/index.html`) done; awaiting Phase 2 `K1`–`K5` review |
-| **P3** | **#54** | Cockpit / UX | Priority badge tooltip: show the explanation of the inactive `P0`–`P4` tiers on hover/focus/tap | `S` | `Low` | `kc-priority-badge` (status, actuators, overview cards); Stage 2 per-tier live state `M` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
 | **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
@@ -73,7 +66,6 @@ and post-`v1.0` subsystems.
 | **P4** | **#8 (Stage 2)** | Climate | Active CO₂ enrichment (`CO2_VALVE`) + HRV/ERV throttling & `P0` gas-safety watchdogs | `L` | `High` | Stage 1 shipped; requires dedicated `P0` gas-safety plan |
 | **P4** | **#3** | Irrigation | Active peristaltic nutrient & pH dosing (`nutrient_reservoir` subentry) | `L` | `High` | Post-`v1.0` (`ADR-3`); requires dedicated `P0` dosing-safety plan |
 | **P4** | **#42** | Settings Hub / UX | Operating preferences / presets (quiet, eco, max yield, room priority)? Demand unproven | `M` | `Low` | `ADR-7`, `ADR-13`; synergy with `#2` |
-| **P4** | **#44** | Run card / UI | Align section content in "Run & Journal" with the heading text instead of the heading icon | `S` | `Low` | Trade-off: less content width on 1-column cards |
 
 ---
 
@@ -244,25 +236,6 @@ and post-`v1.0` subsystems.
   entities, while KrautControl cards also call custom WebSocket commands
   (`kraut_control/*`); whether that works with fixtures is unverified.
 
-### 40. Hardware Wiring Overview in the Settings Hub (Read-Only)
-
-- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low`
-- **Decision (user):** Stage 1 only: the Settings Hub *shows* which hardware
-  is bound, with links to where it is changed. Inline editing of bindings in
-  the dashboard (former Stage 2) is rejected.
-- **Summary:** Day-to-day tuning lives in the Settings Hub, but bound hardware
-  (actuators, sensors, power sensors, cameras, Lung Room / subentry wiring)
-  is only visible in native Home Assistant Reconfigure and Subentry flows.
-  The Hub should become the single place to see the setup.
-- **Why inline editing is rejected:** `ADR-13` keeps hardware binding in native
-  flows so entity-selector validation and `P0`–`P4` safety bounds cannot be
-  bypassed; the binding rules (`bindings.py`, `binding_uniqueness.py`,
-  `flows/subentry.py`, `flows/subentry_schemas.py`, ~3.7k lines) would be
-  duplicated; the frontend has no entity-picker precedent; rebinding a running
-  actuator is safety-relevant.
-- **Open questions:** Can HA's Reconfigure/Subentry flows be opened by direct
-  URL, or does a link only reach the integration page?
-
 ### 41. Timelapse Viewer: Progress Feedback and Playback Controls
 
 - **Priority:** `P3` · **Effort:** `M` · **Risk:** `Low`
@@ -311,67 +284,6 @@ and post-`v1.0` subsystems.
   would trigger this? Would two Lung-Room "comfort vs. performance" controls
   suffice?
 
-### 43. Subtle Motion Polish
-
-- **Priority:** `P3` · **Effort:** `S` / `M` · **Risk:** `Low`
-- **Observation:** Motion is applied inconsistently. In the shared bullet
-  gauge (`KC_BULLET_GAUGE_STYLES` in `styles/tokens.ts`), only
-  `.kc-gauge-needle` has `transition: left 0.25s ease`; the target band
-  (`.kc-gauge-band`) and the colored zones (`.cc-bullet-zone`, plus the ceiling
-  tick) jump when the Climate History card switches between VPD, Temp, and RH.
-  Their `left` / `width` / colors come from inline styles that Lit updates on
-  the same DOM nodes, so plain CSS transitions would animate them. Durations
-  are hard-coded in ~150 places (`0.12s`–`0.25s`).
-- **User request:** more subtle CSS animations to improve the look, e.g. the
-  bar segments when switching VPD / Temp / RH, and "surely many other places".
-- **Assessment (score `B`):** Cheap, low-risk polish; benefits grow with
-  consistency. Limits: only subtle, short, non-looping motion fits a control
-  dashboard; wall tablets, low-power hosts, and screenshot tooling must not be
-  affected; every transition needs a `prefers-reduced-motion` override of
-  equal or higher specificity (`UI_STYLE_GUIDE` §6).
-- **Open questions:** Preferred global feel (`0.15s` vs. `0.25s`)? Are
-  chart-level (SVG) animations wanted, or only CSS polish on DOM elements?
-
-### 44. Run & Journal Card: Align Section Content with the Heading Text
-
-- **Priority:** `P4` · **Effort:** `S` · **Risk:** `Low`
-- **Observation:** In the **Run & Journal** card (`frontend/src/cards/run/`),
-  the sections **Phase plan** (`render_phase_plan.ts`), **Energy**
-  (`render_energy.ts`), **AKF / carbon filter** (`render_carbon_filter.ts`),
-  and **Harvest** (`render_harvest.ts`) share one header pattern:
-  `.run-sec-head` > `.run-sec-title` = `16px` icon + `6px` gap + heading text.
-  The content below starts at the left edge (under the *icon*), so the heading
-  text sits right of the content's left edge.
-- **User request:** indent the content under "Phase plan", "Energy", "AKF" so
-  it is horizontally level with the heading text.
-- **Assessment (score `B-`, taste-driven):**
-  - *Pros:* clearer hierarchy; the heading text becomes the visual anchor.
-  - *Cons:* costs `22px` of content width (~6% on the ~348px 1-column mobile
-    card); full-bleed visuals (phase-plan bar, AKF track, KPI tiles) may look
-    better flush with the card edge; the phase-plan edit mode needs the width
-    most.
-- **Open questions:** Indent everything or only text rows? Should other cards
-  with an icon + title header follow?
-
-### 45. Merge Identical Actuator Pills in the Cockpit Status Card
-
-- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low`
-- **Observation:** The Cockpit **Status card** renders one pill per actuator
-  (`_renderActuatorChip` in `frontend/src/cards/status/status-card.ts`, data
-  from `_build_climate_actuator_chips`, type `StatusActuatorChip`). When a
-  role occurs more than once the label falls back to the device name
-  (`resolveActuatorChipLabel`, `roleCounts`), so two circulation fans at the
-  same level show two nearly identical pills (`Umluft Oben Einschaltstufe
-  Stufe 8 (80 %)` and `Umluft Unten Einschaltstufe Stufe 8 (80 %)`).
-- **User request:** summarize pills under certain conditions, e.g. when all
-  circulation fans are at the same value.
-- **Assessment (score `B+`):** A clear information-density win that fits the
-  "calm when healthy" principle. The risk is hiding per-device information,
-  especially faults, limits, or holds; the verbose device names
-  (`... Einschaltstufe`) are a related annoyance.
-- **Open questions:** Merge across roles too (e.g. all lights)? Shorten
-  verbose names?
-
 ### 46. `visible` Field Conditions in Actions and Flows
 
 - **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low`
@@ -392,111 +304,6 @@ and post-`v1.0` subsystems.
 - **Open questions:** Raise the minimum Home Assistant version to `2027.1`
   right after release, or keep supporting `2026.12` until the first
   `2027.1.x` patch?
-
-### 48. Genetics Type (and Similar Setup Values) Editable in the Settings Hub
-
-- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low`–`Medium`
-- **User question (2026-12-27):** Why can the genetics type not be changed
-  directly in the Settings Hub; is there a reason? Should not as much as
-  possible be editable in the Settings tab?
-- **Current state (code analysis):**
-  - The Hub row for `genetics_type` (`settings_catalog/specs.py`, group *Light &
-    photoperiod*) is a `_reconfigure_setting`, that is `source="reconfigure"`,
-    `requires_reload=True`. It is shown with a link, and the change is done in
-    the native Home Assistant **Reconfigure** flow, which reloads the entry.
-    Other values in the same group are inline (`max_light_intensity`,
-    `light_intensity_mode`, and so on), so the group already mixes both kinds.
-  - Genetics exists in **two places**: `entry.data[CONF_GENETICS_TYPE]` (set in
-    the setup wizard and Reconfigure 1/3) and the **run metadata**
-    (`current_run_metadata.genetics_type`). Readers use both with a fallback
-    (`entry.data` for phase targets in `coordinator/config.py`
-    `build_effective_targets()`, run metadata first for the phase plan
-    defaults and harvest read models). `update_run_metadata` and
-    `start_new_run` can already change genetics at runtime without a reload;
-    editing the active run's genetics then syncs `entry.data` in place
-    (`_sync_active_entry_genetics`). The Journal run editor and the
-    `update_run_metadata` / `start_new_run` actions expose it. So the
-    Reconfigure route is not the only way, and no reload is technically
-    needed for it.
-  - Behavior depends on it: photoperiod (`12/12` flowering with the dark-period
-    guard) vs. autoflower (veg light schedule retained across flowering,
-    `autoflower_hours_on`), phase plan defaults, harvest/readiness estimates,
-    and energy comparisons by genetics. Changing it mid-run therefore changes
-    targets, light schedule, and the flowering dark-period guard, which is
-    safety-relevant (a photoperiod plant under an autoflower schedule in
-    flower).
-  - No architectural decision records why genetics is reconfigure-only. `ADR-13`
-    only states that **hardware entity binding** stays in native flows; genetics
-    is not hardware. The most plausible reasons are historical (it was part of
-    the setup wizard) and the mid-run risk, but this is inferred, not
-    documented.
-- **Assessment (score `B` for the genetics case, `B+` for a general policy):**
-  - *For:* it is a plain enum, needs no entity selector, validation is trivial,
-    and the Hub is meant to be the single place for configuration tuning
-    (`ADR-13`); `reload` is not required; the duplicate source of truth is a
-    maintenance risk anyway.
-  - *Against / to decide first:* the semantic risk of changing genetics during
-    a flowering run (needs the same confirmation treatment as other
-    `mid_run_risky` settings), which source is authoritative (`entry.data` vs.
-    run metadata), and what happens to a custom phase plan or an in-progress
-    run when the value flips.
-  - *General principle:* the sensible dividing line is not "everything editable
-    inline", but: **inline** for scalar, enum, and boolean tuning values that
-    can be validated locally and applied without a reload; **native HA flows**
-    for entity/device binding and anything that needs entity selectors or
-    affects the topology (`ADR-12`, `ADR-13`). Other `reconfigure` rows in the
-    Hub that are not hardware and could follow the same reasoning: `lights_on_time`
-    (already gradually shiftable inline), `carbon_filter_installed`, and
-    similar toggles.
-- **User position (2026-12-27):** the information should not be kept twice.
-  Genetics should have a single stored source of truth instead of
-  `entry.data` plus run metadata with fallbacks. This is a requirement for the
-  idea above, not an optional cleanup: readers that currently fall back from
-  one to the other (`coordinator/config.py`, `coordinator/run_actions.py`,
-  `coordinator/read_models/harvest.py`, `sensor.py`,
-  `frontend/dashboard/guide_context.py`) and the in-place sync
-  `_sync_active_entry_genetics` exist only because of the duplication. Points
-  that come with it: archived runs keep their own genetics (the run is a
-  historical record, and `read_models/energy.py` compares genetics across
-  archived runs), existing installations store both values and need a
-  migration, the setup wizard and Reconfigure currently write `entry.data`, and
-  the answer to "which one is authoritative" decides whether genetics is a
-  growbox setting or a per-run property.
-- **Open questions:** Which of the two stored values should be the source of
-  truth for genetics? Should a mid-run change require an explicit confirmation
-  or be limited to run start or non-flowering phases? Which other reconfigure
-  rows fall under "not hardware, safe inline"?
-
-### 49. Journal Entry: Timestamp in the Same Line, Before the Climate Readout
-
-- **Priority:** `P4` · **Effort:** `S` · **Risk:** `Low`
-- **User wish (2026-12-27):** Put the entry timestamp on the same line as the
-  temp/RH/VPD readout, in front of it. Question: what should mobile do?
-- **Current state (code analysis):** In `cards/journal/render_items.ts` the
-  timestamp is part of `whenParts` (optional run day when tags exist + `ts`) and
-  is rendered in the **head row** next to tags/title as `.jr-item-when`
-  (`styles_timeline.ts`: `font-size: var(--kc-font-xs)`, `white-space: nowrap`,
-  `margin-inline-start: auto`, i.e. right-aligned). The climate readout
-  (`formatClimateContext`) is a **separate line below the entry text**
-  (`.jr-item-climate`, same size and secondary color). So the time and the
-  conditions at that time are at opposite ends of the entry, although they belong
-  together. The lightbox subtitle already combines both as `ts · climate`
-  (`lightbox_controller.ts`).
-- **Assessment (score `C`):**
-  - Pros: time and conditions read as one line of context; head row gets less
-    crowded (tags, starred mark, AI badge, camera pill compete with the
-    timestamp there); consistent with the lightbox subtitle.
-  - Cons / risks: the head row currently also carries the run day when tags
-    exist (`Tag 12 · 14:05`), so run day and time would need a decision; entries
-    without climate data (older entries, no sensors) would have no line to host
-    the timestamp, so the position would differ between entries; a long climate
-    string plus timestamp can wrap on narrow widths; the right-aligned time is a
-    quick visual scan anchor in the timeline today.
-- **Open questions:**
-  - Where does the timestamp go for entries without a climate readout?
-  - What happens to the run day (head row vs. new line)?
-  - Mobile: one line that wraps, timestamp on top and readout below, or readout
-    only? Equal behavior on tablet?
 
 ### 50. Journal Entries: One Title and One Content Instead of Note + Extended Note
 
@@ -612,167 +419,6 @@ and post-`v1.0` subsystems.
     reference time, lights-on only)?
   - Should the previous behavior stay selectable (for example as a mode)?
   - How should runs longer than the frame limit be handled?
-
-### 52. Compact Run Header: Journal Counts as Badges, Larger Grow Name
-
-- **Priority:** `P4` · **Effort:** `S` · **Risk:** `Low`
-- **User wish (2026-12-27):** On the "Durchgang & Tagebuch" card, perhaps replace the
-  "6 entries · 30 photos" line with compact badges and make the grow name a bit
-  larger, as on the "Geräte & Regelung" card.
-- **Current state (code analysis):** `renderRunIdentityHeader` in
-  `cards/run/render_lifecycle.ts` (compact mode) builds a header with
-  a phase icon badge and three text lines in `.run-titles`: the grow name
-  (`.run-name`, `var(--kc-font-subhead, 0.9375rem)`, weight 600), a day line
-  (`Day N · Phase day X/Y`, `.run-days-row`), and a third muted line
-  (`.run-compact-journal-row`, `var(--kc-font-xs)`, secondary color) with the
-  journal counts joined by `·` (`journal_entries_*`, `journal_photos_*`, shown
-  only when greater than 0). The whole header is one button to the journal
-  (`run-head is-clickable`, chevron). So the counts are plain, small, low-contrast
-  text, and the identity block is three lines high. The "Geräte & Regelung" card
-  uses the shared card header (`.kc-card-header`, `.kc-card-title`,
-  `.kc-badge` / `.kc-card-header-badges` in `styles/tokens.ts`; see the header
-  comment in `actuators-card.ts`) with the title as the primary element and
-  badges next to it.
-- **Assessment (score `C`):**
-  - Pros: consistent look between cards; counts become scannable and can carry an
-    icon (entries, photos); less text-heavy third line; a larger name improves the
-    hierarchy.
-  - Cons / risks: badges for pure counts may look like actions or status (the
-    whole header is clickable); a larger name needs more width (long grow names
-    are already ellipsized with `flex: 1 1 112px`); the compact cockpit uses
-    little vertical space, so changes in line count/height affect the layout of
-    the surrounding cards; badges need a narrow-width wrapping rule.
-- **Open questions:**
-  - Should the day/phase-day line also become badges, or stay as text?
-  - Icons only, icon + number, or number + word?
-  - What happens when there are no entries/photos (nothing, or `0` badges)?
-  - Which name size is meant (the same token as the other card titles)?
-
-### 53. Align the Dashboard Look More Closely with Home Assistant (both repos)
-
-- **Priority:** `P1` · **Effort:** `L` · **Risk:** `Medium` · **Status:** Phase 0 (`TD-41`, `TD-43`, `TD-46`, `TD-48` in [ux-review-2026-12.md](plans/ui-redesign/ux-review-2026-12.md)) and Phase 1 interactive prototype ([plans/ui-redesign/prototype/index.html](plans/ui-redesign/prototype/index.html)) complete; awaiting Phase 2 joint review (`K1`–`K5`) before Phase 3–5 implementation ([plans/2026-12-28_UI_REDESIGN_MATERIAL3.md](plans/2026-12-28_UI_REDESIGN_MATERIAL3.md))
-- **Update 2026-12-28 (user request, Material 3 redesign, same as meltem-ha `#15`):**
-  - Scope widened to a general design update: fewer borders, tonal surfaces,
-    modern Material 3 / HA tile-card look that still blends in seamlessly with
-    HA, combined with the open UX fine-tuning items. Three inspiration mockups
-    (Lung Room view, Field Guide diagnosis, cockpit overview) are stored in
-    [plans/ui-redesign/](plans/ui-redesign/).
-  - Process (as in meltem-ha): baseline + native HA references (needs `TD-41`
-    mobile viewports and `TD-43` equipment-level fixtures) → interactive
-    prototype with switchable variants → joint review → exact style
-    guide/token update → foundation slice (tokens, primitives, tooltip,
-    priority badge) → parallel per-card agents (7 slices) → parallel review
-    by angle.
-  - Recommendation: decide the design language **once for both repos** (joint
-    prototype, shared token values); implement meltem-ha first as the smaller
-    pilot, then kraut-control.
-  - Absorbs the visual items `UX-12`, `UX-13`, `UX-14`, `UX-17`, `UX-20`,
-    `UX-21`, `UX-22`, `UX-23`, `UX-24`, `UX-26`, `UX-28`, `UX-31` and the ideas
-    `#43`, `#44`, `#45`, `#49`, `#52`, `#54`; functional `UX` items stay
-    separate (list in the plan).
-  - Overall assessment (score `B+`): high benefit (visible quality, HA-native
-    feel, clears a large part of the open UX list), `L` effort (kraut-control has
-    by far the larger UI surface), medium risk (every card, contrast tokens,
-    screenshots/snapshots).
-- **User wish (2026-12-27, both repos):** The look of the dashboards should lean a
-  bit more on Home Assistant itself, e.g. hover states, paddings/margins, text and
-  icon sizes, and many other adjustment points.
-- **Current state (static code analysis of `frontend/src`; no side-by-side
-  screenshot comparison with native HA cards made yet):**
-  - Colors already come mostly from HA theme variables (`--primary-text-color`
-    425×, `--secondary-text-color`, `--primary-color`, `--error-color`,
-    `--warning-color`, `--divider-color` via `--kc-divider`, `--ha-card-background`
-    via `--kc-surface-card`). So theming works; the differences are in
-    geometry and behavior, not in colors.
-  - Own design tokens in `styles/tokens.ts` (`--kc-*`; meltem-ha `--mv-*`) that
-    partly pin HA values: `--kc-font-xs: max(12px, var(--ha-font-size-s, …))` and
-    `--kc-font-s: max(12.5px, …)` set a floor above the HA size; radii are fixed
-    `6px` / `10px` / `12px` instead of HA radius variables
-    (`--ha-card-border-radius` is used in 4 places only); `--kc-hover-bg` is a 7 %
-    primary-color tint.
-  - Hover: 179 `:hover` rules in kraut-control (57 in meltem-ha), mostly a tinted
-    `--kc-hover-bg` background (50×) plus `opacity`, `transform`, `box-shadow` and
-    hard-coded `rgba(127,127,127,.16)` variants. Native HA controls use a ripple /
-    state-layer effect instead. The code uses no HA controls other than
-    `<ha-card>` (73) and `<ha-icon>` (505); buttons, switches, sliders, chips and
-    tabs are all custom-built.
-  - Sizes and spacing: 13 distinct `font-size` values (partly fixed `9px`, `9.5px`,
-    `10px`, `0.96rem`, `1.0625rem`, …) beside the tokens; `gap`/`padding` values are
-    mixed (`2/4/5/6/7/8/10px`, no consistent step); no use of HA spacing variables
-    (`--ha-space-*`, if present in the targeted HA frontend). Transitions are
-    uniformly `0.15s ease`, whereas native HA uses its own durations/easing.
-  - 1 224 color literals in kraut-control (407 in meltem-ha) include fallback
-    values inside `var(--x, #fff)`; I did not separate those from real hard-coded
-    colors.
-  - Whether HA's current frontend actually offers all of the variables named above
-    (`--ha-space-*`, `--ha-border-radius-*`, font-size variables) depends on the
-    HA version; not verified against the current frontend source.
-- **Assessment (score `B`):**
-  - Pros: the cards feel native next to other HA cards; fewer surprises with
-    third-party themes; both repos share the same token structure, which makes a
-    broad change tractable; fits `TD-40` (HA version targets) and the planned
-    dashboard UX review in meltem-ha.
-  - Cons / risks: wide-reaching (every card, hundreds of rules) and easy to
-    regress layouts; HA's own look changes between releases, so "like HA" is a
-    moving target and needs a defined reference (which card/view); some current
-    deviations are deliberate (12px text floor for readability; custom controls
-    such as the airflow slider, pills and charts have no HA equivalent); tying
-    sizes to HA variables makes the layout depend on the user's HA font-size
-    setting and theme; screenshots and tests that pin pixel values need to be
-    regenerated.
-- **Open questions:**
-  - Which HA surface is the reference (default dashboard cards, tile card, HA
-    settings pages, the more-info dialog)?
-  - Is the minimum readable text size (12px floor) more important than matching HA
-    sizes?
-  - Which items from the wish are felt most (hover, spacing, sizes, or others you
-    noticed)? Concrete examples would help scoping.
-  - Should this be one cross-repo effort, or per card as part of other reviews?
-
-### 54. Priority Badge Tooltip: Explain the Inactive `P0`–`P4` Tiers on Hover
-
-- **Priority:** `P3` · **Effort:** `S` (Stage 2: `M`) · **Risk:** `Low`
-- **User wish (2026-12-28):** In the `P0`–`P5` tooltip, show a hover explanation
-  for the other, inactive tiers too. *(Note: the stack has five tiers,
-  `P0`–`P4`; the header reads "Priority {rank} of 5".)*
-- **Current state (code, 2026-12-28):**
-  - `frontend/src/components/priority_badge.ts` (`<kc-priority-badge>`, used in
-    the status, actuators, and overview cards) renders a rich `<kc-tooltip>`
-    with the header, a list of all five tiers (dot, code, short label
-    `prio_pX_short`), **only the active tier's** long text (`prio_pX` or the
-    `detail` property), and the field guide link (chapter 15).
-  - The inactive rows are plain `<li>` elements without interaction; their
-    explanations (`prio_p0`..`prio_p4`) already exist in
-    `generated/i18n/status_card.ts` (EN/DE), so no new texts are needed.
-  - `<kc-tooltip rich>` is already hoverable (WCAG 1.4.13: stays open while the
-    pointer is over the bubble) and allows interactive content (link button),
-    so rows can become interactive inside it.
-- **Proposal:**
-  - **Stage 1 (`S`):** hover, keyboard focus, or tap on a stack row shows that
-    tier's long text in the existing detail area (with a small label "active"
-    vs. "preview"); leaving the row or closing the tooltip falls back to the
-    active tier. Rows become focusable (`button` or `tabindex`, arrow-key
-    navigation), with `aria-controls`/`aria-live="polite"` on the detail area.
-    The tooltip height should stay stable (reserve the height of the longest
-    text or let it grow only once) so the bubble does not jump or flip while
-    the pointer moves.
-  - **Stage 2 (optional, `M`):** per-tier live status in the rows (e.g.
-    "P0: no alarm", "P2: compressor guard, 3 min remaining"). Needs a WS payload
-    extension (`frontend/schemas/` → `ws_types.ts`) and is more valuable for
-    understanding *why* a lower tier is not acting.
-- **Assessment (score `B`):**
-  - Pros: makes the non-negotiable `P0`–`P4` hierarchy understandable without
-    leaving the cockpit; reuses existing texts and component; small, local
-    change in one shared component (all three cards benefit).
-  - Cons / risks: hover does not exist on touch devices (tap must work, and
-    nested interaction inside a tooltip needs careful focus/Escape handling);
-    the tooltip gets busier, so keep the active tier visually dominant; changing
-    height can make the bubble jump or flip; browser tests for keyboard/touch
-    and `css_parity` need updates.
-- **Open questions:**
-  - Detail area swaps on hover (recommended), or show all five explanations
-    as an accordion?
-  - Is Stage 2 (live per-tier status) wanted?
 
 ### 55. Brand Feeding Schedules, Soil Pre-Fertilization, and Dosing Tips
 

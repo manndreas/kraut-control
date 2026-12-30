@@ -43,6 +43,15 @@ Original idea numbers are preserved so references from
 | **39** | Demand-Derived & Gain-Aware Lung-Room Cooling Setpoint | `M` | `v0.14.0` |
 | **47** | Release Checklist & Runbook for Maintainers and Agents (`docs/dev/RELEASING.md`) | `S` | `Unreleased` (PR `#128`) |
 | **63** | "Report a Problem" Button with a Redacted Prefilled GitHub Issue | `S` | `Unreleased` (PR `#119`) |
+| **40** | Read-Only Hardware Wiring Overview in the Settings Hub | `S` | `Unreleased` (PRs `#137`, `#144`) |
+| **43** | Subtle Motion Polish & Shared Motion Tokens | `S` | `Unreleased` (PRs `#138`, `#141`–`#146`) |
+| **44** | Run & Journal Section Content Indent *(Declined)* | `S` | `Declined` (`TD-48` / PR `#145`) |
+| **45** | Merge Identical Healthy Actuator Pills in Cockpit Status Card | `S` | `Unreleased` (PR `#142`) |
+| **48** | Inline Genetics Type Editing in the Settings Hub | `S` | `Unreleased` (PRs `#137`, `#144`) |
+| **49** | Journal Entry Inline `timestamp · climate` Row | `S` | `Unreleased` (PR `#145`) |
+| **52** | Compact Run Header with Count Badges & Larger Grow Name | `S` | `Unreleased` (PR `#145`) |
+| **53** | Material 3 Dashboard Redesign Fitting Home Assistant (`ADR-20`, `ADR-21`) | `L` | `Unreleased` (PRs `#135`–`#146`) |
+| **54** | Interactive `P0`–`P4` Priority Badge Tooltip Preview (Stage 1) | `S` | `Unreleased` (PR `#138`) |
 
 ---
 
@@ -571,3 +580,90 @@ Original idea numbers are preserved so references from
   live HA deploy smoke check, local offline `python3 -m tools.release_helpers dry-run`,
   release PR & `main` CI verification, `vX.Y.Z` tagging, post-release checks,
   and rollback), paired with pure-stdlib `tools/release_helpers.py` (`TD-42`).
+
+### 40. Read-Only Hardware Wiring Overview in the Settings Hub
+
+- **Status:** `Implemented` (`Unreleased`, PRs `#137`, `#144`; Stage 1 only —
+  inline binding editing remains intentionally rejected per `ADR-13`)
+- **Effort:** `S`
+- **Summary:** Added `frontend/widgets/settings/wiring.py` and the read-only
+  `render_wiring.ts` disclosure block in the Settings Hub showing all bound
+  actuators, sensors, cameras, and subentry modules with links to Home
+  Assistant's native Reconfigure and Subentry flows.
+
+### 43. Subtle Motion Polish & Shared Motion Tokens
+
+- **Status:** `Implemented` (`Unreleased`, PRs `#138`, `#141`–`#146`)
+- **Effort:** `S`
+- **Summary:** Consolidated shared motion duration and easing tokens
+  (`--kc-dur-fast/normal/slow/enter`, `--kc-ease-standard/out`,
+  `@keyframes kc-panel-in`) in `styles/tokens.ts`, added smooth target-band and
+  bullet-gauge segment transitions across Climate Chart, Irrigation, and
+  Curing, and paired every animation/transition with `prefers-reduced-motion`
+  overrides (`ADR-20`).
+
+### 44. Run & Journal Card: Align Section Content with the Heading Text
+
+- **Status:** `Declined` (`TD-48` / PR `#145`)
+- **Effort:** `S`
+- **Summary:** Evaluated during the holistic UX review (`TD-48`) and rejected
+  because indenting section content by `22 px` sacrifices ~6 % of usable width
+  on narrow `360 px` 1-column cards and cramps full-bleed visuals (phase-plan
+  bar, carbon-filter bar, KPI tiles). Visual balance was addressed instead via
+  symmetric divider/header rhythm (`UX-31`).
+
+### 45. Merge Identical Healthy Actuator Pills in the Cockpit Status Card
+
+- **Status:** `Implemented` (`Unreleased`, PR `#142`)
+- **Effort:** `S`
+- **Summary:** Collapsed identical healthy same-role actuator pills in
+  `custom:kraut-control-status-card` into compact `N× Role` summary chips while
+  automatically splitting any actuator carrying a fault, manual hold, or active
+  user limit, and simplified idle appliance pills to calm `"Off"` readouts.
+
+### 48. Inline Genetics Type Editing in the Settings Hub
+
+- **Status:** `Implemented` (`Unreleased`, PRs `#137`, `#144`)
+- **Effort:** `S`
+- **Summary:** Exposed `genetics_type` as an inline mid-run-confirmed setting
+  in the Settings Hub under **Light & photoperiod**, syncing active growbox
+  genetics cleanly without requiring a full Reconfigure reload while keeping
+  hardware entity binding in native Home Assistant flows (`ADR-13`).
+
+### 49. Journal Entry Inline `timestamp · climate` Row
+
+- **Status:** `Implemented` (`Unreleased`, PR `#145`)
+- **Effort:** `S`
+- **Summary:** Moved the journal entry timestamp into a unified
+  `timestamp · climate` metadata line beneath the entry text (wrapping cleanly
+  on narrow widths and matching the lightbox subtitle format), decluttering the
+  timeline header row.
+
+### 52. Compact Run Header with Count Badges & Larger Grow Name
+
+- **Status:** `Implemented` (`Unreleased`, PR `#145`)
+- **Effort:** `S`
+- **Summary:** Upgraded the compact Cockpit Run & Journal card header with a
+  prominent card-title-sized grow name and compact tonal entry/photo count
+  badges consistent with the other Material 3 card headers.
+
+### 53. Material 3 Dashboard Redesign Fitting Home Assistant
+
+- **Status:** `Implemented` (`Unreleased`, PRs `#135`–`#146`, `ADR-20`, `ADR-21`)
+- **Effort:** `L`
+- **Summary:** Completed all 6 phases of the Home Assistant-aligned Material 3
+  redesign across all 14 custom cards (`tokens.ts`, `cards/chrome.ts`,
+  `cards/base_card.ts`, `<kc-tooltip>`, `<kc-priority-badge>`, and all 7 card
+  slices), incorporating `K1`–`K5` (`K4` borderless tonal actuator tiles),
+  approved `TD-48` IA improvements (`P-01`–`P-12`), and regenerating all 38
+  lossless WebP README screenshots.
+
+### 54. Priority Badge Tooltip: Interactive `P0`–`P4` Tier Preview (Stage 1)
+
+- **Status:** `Implemented` (`Unreleased`, PR `#138`, `ADR-21`; optional Stage 2
+  per-tier live engine telemetry remains unscheduled)
+- **Effort:** `S`
+- **Summary:** Made all five `P0`–`P4` rows inside `<kc-priority-badge>`'s
+  Top-Layer popover interactive on hover, keyboard focus, and tap, previewing
+  each tier's explanation inside a height-stabilized `aria-live="polite"` panel
+  paired with section-anchored links to Field Guide Chapter 15 (`UX-32`).
