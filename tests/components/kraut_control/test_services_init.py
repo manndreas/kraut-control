@@ -34,6 +34,7 @@ from custom_components.kraut_control.const import (
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
+    SERVICE_GET_DAILY_DIGEST,
     SERVICE_RESET_CARBON_FILTER_WEAR,
     SERVICE_RESET_SETUP_RECOMMENDATIONS,
     SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -60,6 +61,10 @@ from custom_components.kraut_control.services.climate import (
     _handle_acknowledge_fire_shutdown,
     _handle_set_actuator_exclusion,
     _handle_shift_lights_on_time,
+)
+from custom_components.kraut_control.services.digest import (
+    GET_DAILY_DIGEST_SCHEMA,
+    _handle_get_daily_digest,
 )
 from custom_components.kraut_control.services.journal import (
     ADD_JOURNAL_ENTRY_SCHEMA,
@@ -212,6 +217,12 @@ _EXPECTED_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         supports_response=SupportsResponse.NONE,
         require_admin=True,
     ),
+    _ServiceRegistration(
+        service=SERVICE_GET_DAILY_DIGEST,
+        handler=_handle_get_daily_digest,
+        schema=GET_DAILY_DIGEST_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    ),
 )
 
 
@@ -228,7 +239,7 @@ def test_public_exports_and_frozen_registration_specs() -> None:
     """Verify public exports, callback decoration, immutability, and zero duplicates."""
     assert services_pkg.__all__ == ["async_setup_services"]
     assert is_callback(async_setup_services)
-    assert len(_SERVICE_REGISTRATIONS) == 17
+    assert len(_SERVICE_REGISTRATIONS) == 18
     assert _SERVICE_REGISTRATIONS == _EXPECTED_REGISTRATIONS
 
     service_names = [reg.service for reg in _SERVICE_REGISTRATIONS]

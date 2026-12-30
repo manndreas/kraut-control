@@ -46,7 +46,6 @@ and post-`v1.0` subsystems.
 | **P3** | **#46** | Services / Flows UX | Use `visible` field conditions in actions and flows | `S` | `Low` | HA `2027.1` for `services.yaml`; flows already support it in `2026.12` |
 | **P3** | **#55** | Guide / Nutrients | Feeding schedules of common brands (BioBizz, Canna, Plagron, …) combined with soil pre-fertilization and mixed products → dosing tips | `L` (staged) | `Medium` | idea only, no plan yet; guide ch. 05/06, EC calculator, run metadata; related `#3` |
 | **P3** | **#57** | Runs / HA fit | Calendar entity: phase plan, flip date, harvest window, planned tasks | `S`–`M` | `Low` | shows up in HA calendar, notifications, calendar sync |
-| **P3** | **#59** | Automation | Daily grow digest blueprint (stability, events, to-dos) | `S` | `Low` | extends the existing blueprints |
 | **P3** | **#60** | Journal / Plants | Plant measurements in the journal (height, lamp distance) → stretch chart, lamp distance/PPFD hint | `M` | `Low` | synergy `#56` |
 | **P3** | **#61** | Frontend / HA fit | Fit into the HA ecosystem: tile card features (mode, pause), Assist status queries, HomeKit/Google exposure check | `S`–`M` | `Low` | with `#53`; meltem-ha `#20`, `#22`, `#25` |
 | **P3** | **#64** | Frontend / UX | "What's new" hint after updates (dismissible changelog highlights in the dashboard) | `S`–`M` | `Low` | cross-repo; meltem-ha `#28` |
@@ -401,22 +400,6 @@ and post-`v1.0` subsystems.
 - **Next step:** finish the `TD-49` inventory, then list supported device
   families and their auto-off mechanisms; decide between active renewal and
   a documented static setting (e.g. maximum on-time configured on the plug).
-
-### 59. Daily Grow Digest Blueprint
-
-- **Priority:** `P3` · **Effort:** `S` · **Risk:** `Low` · **Status:** open (proposal 2026-12-28)
-- **Idea:** A blueprint next to `critical_safety_alerts` and `ai_grow_check`
-  that sends one morning notification per growbox: phase and day, climate
-  stability of the last 24 h, notable events (faults, overrides, limits),
-  and to-dos (watering due, photo/journal entry, harvest window, filter).
-- **Assessment (score `B`):**
-  - Pros: low effort, high daily value; uses existing entities and
-    attributes; reduces the need to open the dashboard.
-  - Cons / risks: the message must stay short and not duplicate critical
-    alerts; some to-dos need data that is not exposed as entities yet
-    (possibly a small summary attribute or service response).
-- **Open questions:** Template-only blueprint or a service that returns a
-  ready-made, localized digest text?
 
 ### 60. Plant Measurements in the Journal
 

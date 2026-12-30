@@ -71,6 +71,7 @@ from custom_components.kraut_control.number import (
     LUNG_ROOM_NUMBER_DESCRIPTIONS,
     NUMBER_DESCRIPTIONS,
 )
+from custom_components.kraut_control.runs.digest import ALL_DIGEST_SECTIONS
 from custom_components.kraut_control.runs.export import (
     RUN_SELECTION_ALL,
     RUN_SELECTION_CURRENT,
@@ -295,6 +296,7 @@ def test_translations_match_strings_and_enum_options() -> None:
         "ai_section": set(ALL_AI_SECTIONS),
         "journal_category": set(JOURNAL_PRESET_TAGS),
         "harvest_slot_preference": set(HARVEST_SLOT_PREFERENCES),
+        "digest_section": set(ALL_DIGEST_SECTIONS),
     }
     assert set(selectors) == set(expected_selectors)
     assert "camera_card_type" not in selectors

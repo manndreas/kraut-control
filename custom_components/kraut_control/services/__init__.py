@@ -25,6 +25,7 @@ from ..const import (
     SERVICE_EXPORT_DASHBOARD_CONFIG,
     SERVICE_EXPORT_RUN_DATA,
     SERVICE_FINISH_RUN,
+    SERVICE_GET_DAILY_DIGEST,
     SERVICE_RESET_CARBON_FILTER_WEAR,
     SERVICE_RESET_SETUP_RECOMMENDATIONS,
     SERVICE_SET_ACTUATOR_EXCLUSION,
@@ -44,6 +45,7 @@ from .climate import (
     _handle_set_actuator_exclusion,
     _handle_shift_lights_on_time,
 )
+from .digest import GET_DAILY_DIGEST_SCHEMA, _handle_get_daily_digest
 from .journal import (
     ADD_JOURNAL_ENTRY_SCHEMA,
     DELETE_JOURNAL_ENTRY_SCHEMA,
@@ -204,6 +206,12 @@ _SERVICE_REGISTRATIONS: Final[tuple[_ServiceRegistration, ...]] = (
         schema=ACKNOWLEDGE_FIRE_SHUTDOWN_SCHEMA,
         supports_response=SupportsResponse.NONE,
         require_admin=True,
+    ),
+    _ServiceRegistration(
+        service=SERVICE_GET_DAILY_DIGEST,
+        handler=_handle_get_daily_digest,
+        schema=GET_DAILY_DIGEST_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     ),
 )
 

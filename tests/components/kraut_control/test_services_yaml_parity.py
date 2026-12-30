@@ -35,6 +35,7 @@ from custom_components.kraut_control.engine import (
     GrowthPhase,
     OperatingMode,
 )
+from custom_components.kraut_control.runs.digest import ALL_DIGEST_SECTIONS
 from custom_components.kraut_control.services import _SERVICE_REGISTRATIONS, async_setup_services
 from tools.sync_translations import validate_terminology
 
@@ -255,6 +256,8 @@ def test_services_yaml_select_options_and_translation_keys_parity() -> None:
         ("analyze_growbox", "include_sections"): list(ALL_AI_SECTIONS),
         ("add_journal_entry", "category"): list(JOURNAL_PRESET_TAGS),
         ("update_journal_entry", "category"): list(JOURNAL_PRESET_TAGS),
+        ("get_daily_digest", "include_sections"): list(ALL_DIGEST_SECTIONS),
+        ("get_daily_digest", "language"): ["en", "de"],
     }
 
     seen_select_fields: set[tuple[str, str]] = set()

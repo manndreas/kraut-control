@@ -790,3 +790,30 @@ Returns the complete Python-generated Lovelace `sections` dashboard
 - **`format`** *(optional, default `yaml`)*: `yaml` or `json`.
 - **`language`** *(optional string)*: Optional dashboard language override
   (e.g. `en` or `de`; defaults to Home Assistant's language).
+
+### `kraut_control.get_daily_digest`
+
+Read-only action (`SupportsResponse.ONLY`, non-admin allowed) returning both
+structured JSON telemetry and concise localized push-notification text
+(`title`, `message`, `has_attention_items`, `is_standby`, `run`, plus
+requested sections) for one or more targeted growboxes. The bundled
+[`daily_grow_digest.yaml`](../blueprints/automation/kraut_control/daily_grow_digest.yaml)
+blueprint calls this action directly.
+
+- **Target:** Growbox entity, device, area, floor, or label (returns a single
+  digest object for one growbox, or a combined `digests` envelope for multiple
+  growboxes).
+- **`include_sections`** *(optional list)*: Any subset of
+  `climate_stability` (live canopy climate plus 24-hour Recorder Long-Term
+  Statistics stability mean with live EMA fallback), `events_limits` (compact
+  status pointer for active critical alerts, device/plausibility faults,
+  manual holds/exclusions, and active operational limits), and `todos`
+  (irrigation lockouts, manual watering, reservoir drift, curing burps,
+  drying equilibrium, phase plan, harvest readiness/window, carbon filter
+  wear, overdue sensor recalibration, and stale journal/snapshot reminders —
+  never leaking private journal text). Defaults to all three sections. Note:
+  `is_standby` reflects `OperatingMode.STANDBY` (between runs) so active
+  Curing still delivers jar-burp and journal digests while suppressing passive
+  tent climate, limit, and watering noise.
+- **`language`** *(optional string)*: Language override (`en` or `de`);
+  blank or omitted follows Home Assistant's configured language.

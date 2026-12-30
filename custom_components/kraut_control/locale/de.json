@@ -2544,5 +2544,100 @@
       "fire_detector_still_active": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Verknüpfte(r) Melder {detectors} melden weiterhin einen aktiven Alarm.",
       "fire_detector_unavailable_ack_blocked": "Brand-Notabschaltung für {growbox} kann nicht quittiert werden: Auslösende(r) Melder {detectors} sind derzeit nicht verfügbar. Growbox und Sensoren zuerst prüfen und dann bestätigen."
     }
+  },
+  "daily_digest": {
+    "title": "KrautControl · {growbox} – Täglicher Grow-Überblick",
+    "multi_title": "KrautControl – Täglicher Grow-Überblick ({count})",
+    "header_standby": "{phase} · Tag {run_day} (Standby)",
+    "header_flower": "{phase} · Tag {run_day} (Blütetag {flower_day})",
+    "header_phase_day": "{phase} · Tag {run_day} (Phasentag {phase_day})",
+    "header_run_day": "{phase} · Tag {run_day}",
+    "modes": {
+      "autopilot": "Autopilot",
+      "manual": "Manuell",
+      "advisor": "Ratgeber",
+      "standby": "Standby"
+    },
+    "metric_temp": "{value} °C",
+    "metric_rh": "{value} rF",
+    "metric_vpd": "{value} kPa VPD",
+    "climate_lights_on": "Licht an",
+    "climate_lights_off": "Licht aus",
+    "climate_line": "Klima: {metrics}",
+    "climate_line_with_light": "Klima: {metrics} ({light})",
+    "climate_sensors_unavailable": "Klima: Sensoren nicht verfügbar",
+    "stability_24h": "24-Std.-Stabilität: {score} ({level})",
+    "stability_ema": "Stabilität (live): {score} ({level})",
+    "stability_unavailable": "Stabilität: nicht verfügbar",
+    "stability_run_avg_suffix": " · Durchgang Ø {score}",
+    "stability_limiting_suffix": " · Begrenzt durch {factor}",
+    "stability_levels": {
+      "good": "Gut",
+      "warn": "Beobachten",
+      "poor": "Niedrig",
+      "unknown": "Unbekannt"
+    },
+    "limiting_factors": {
+      "optimal": "Optimal",
+      "temperature": "Temperatur",
+      "vpd": "Blatt-VPD",
+      "humidity": "Luftfeuchte",
+      "humidity_ceiling": "Feuchte-Obergrenze",
+      "mold_risk": "Schimmel- / Taupunktrisiko",
+      "sensor_unavailable": "Sensoren nicht verfügbar"
+    },
+    "section_events_limits": "Ereignisse & Limits",
+    "section_todos": "Aufgaben",
+    "critical_alert_banner": "Kritischer Alarm aktiv: {alerts}",
+    "critical_alerts": {
+      "emergency_fire_shutdown": "Brand-Notabschaltung",
+      "critical_over_temperature": "Thermische Licht-Notabschaltung",
+      "water_leak_detected": "Wasserleck-Sperre",
+      "condensation_risk": "Kondensations- / Schimmelrisiko im Zelt",
+      "lung_room_condensation_risk": "Kondensationsrisiko im Lung Room",
+      "flowering_dark_period_light_on": "Licht in Blüte-Dunkelphase an",
+      "flowering_dark_period_door_open": "Zelttür in Blüte-Dunkelphase offen"
+    },
+    "event_device_faults": "Geräte- oder Sensorfehler aktiv ({count})",
+    "event_sensor_degraded": "Primäre Sensorfusion eingeschränkt",
+    "plausibility_fault_item": "{sensor} ({kind})",
+    "event_plausibility_faults": "Sensor-Plausibilität: {faults}",
+    "plausibility_kinds": {
+      "saturated_rh": "gesättigte rF",
+      "flatline": "eingefrorener Messwert",
+      "implausible_jump": "unplausibler Sprung",
+      "probe_disagreement": "Sensor-Abweichung"
+    },
+    "event_manual_overrides": "Manuelle Übersteuerung aktiv ({count}): {devices}",
+    "event_excluded_actuators": "Von Automatik pausiert ({count}): {devices}",
+    "event_active_limits": "Aktive Limits: {limits}",
+    "limits": {
+      "quiet_hours": "Nachtruhe",
+      "thermal_dimming": "Thermische Lichtdimmung",
+      "akf_rh_cap": "Aktivkohlefilter-Feuchtelimit",
+      "maintenance_pause": "Wartungspause",
+      "device_at_capacity": "Aktor am Kapazitätslimit",
+      "lights_on_shift_active": "Lichtzeit-Verschiebung aktiv"
+    },
+    "todos": {
+      "irrigation_lockout": "Bewässerungssperre nach Prüfung aufheben: {zones}",
+      "watering_due": "Manuelles Gießen fällig: {zones}",
+      "reservoir_drift": "Nährlösung (EC/pH/Temperatur) prüfen: {zones}",
+      "curing_burp_needed": "Curing-Behälter lüften: {jars}",
+      "drying_equilibrium_ready": "Trocknungs-Gleichgewicht erreicht – bereit zur Curing-Prüfung",
+      "phase_plan_due": "Phasenplan für {phase} erreicht (Tag {day}/{planned})",
+      "harvest_ready_marked": "Als erntereif markiert – Erntezeitpunkt prüfen",
+      "harvest_window_due": "Im Erntefenster (Tag {start}–{end}) – Trichome prüfen",
+      "harvest_window_soon": "Erntefenster in {days} Tag(en)",
+      "carbon_filter_replace": "Aktivkohlefilter bald wechseln ({pct} Verschleiß)",
+      "carbon_filter_warning": "Hoher Aktivkohlefilter-Verschleiß ({pct})",
+      "sensor_calibration_due": "Sensor-Nachkalibrierung fällig: {sensors}",
+      "journal_entry_due_days": "Seit {days} Tagen kein Grow-Tagebuch-Eintrag",
+      "journal_entry_due_never": "Noch kein Grow-Tagebuch-Eintrag erfasst (Tag {run_day})",
+      "snapshot_due_days": "Seit {days} Tagen kein Zelt-Snapshot",
+      "snapshot_due_never": "Noch kein Zelt-Snapshot aufgenommen (Tag {run_day})"
+    },
+    "all_nominal": "Alles im grünen Bereich – keine aktiven Alarme oder Aufgaben.",
+    "standby_nominal": "Standby-Modus aktiv – kein Handlungsbedarf."
   }
 }
