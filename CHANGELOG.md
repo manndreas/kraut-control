@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Weather-Forecast Planning (Heat Waves):**
+  - Added a strictly advisory, clock-free outdoor heat-wave planner
+    (`engine/weather_forecast.py`) paired with a cached, fail-silent Home
+    Assistant forecast fetcher (`weather_forecast.py`) that reads multi-day
+    `weather.get_forecasts` data (`daily` preferred over `hourly`, `30 min`
+    cache, `10 min` error backoff, `6 h` stale fallback, `5 s` timeout) from
+    the growbox's configured outdoor `weather.*` entity with zero extra
+    configuration knobs and zero automatic photoperiod or phase changes.
+  - Derives conservative, phase- and cooling-capacity-aware outdoor thresholds
+    (accounting for active tent/Lung-Room cooling presence and run-diagnostic
+    cooling strain or thermal dimming) over a 5-day lookahead and recommends
+    tailored manual countermeasures: gradually shifting lights to night via
+    `kraut_control.shift_lights_on_time` (with a suggested 30-minute-snapped
+    lights-on time when afternoon overlap can be reduced), pre-cooling the
+    coupled Lung Room, reducing grow-light intensity, or planning phase/harvest
+    timing.
+  - Surfaced active advisories across the live `prepare_heat_wave` action hint
+    (`binary_sensor.<growbox>_action_hint_active`, **Controller Status** and
+    **Overview** cards with `mdi:weather-sunny-alert`, rich localized detail
+    tooltip, and snooze/dismiss actions), a structured `heat_wave_advisory`
+    attribute on `sensor.<growbox>_status` (emitted only when active), the
+    **Daily Grow Digest** (`heat_wave_forecast` to-do), and an all-day
+    **Heat wave forecast** span on `calendar.<growbox>_run_plan` (suppressed in
+    **Standby** mode).
 - **Home Assistant Ecosystem Fit (Native Tile Card Features, Assist Intents & Smart-Home Bridge Guide):**
   - Added two native Home Assistant Tile Card features registered in
     `window.customCardFeatures` (with lazy-loaded Lit chunks, visual config

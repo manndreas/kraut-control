@@ -6,14 +6,22 @@ import re
 from typing import Final, NotRequired, TypedDict
 
 from ..coercion import ensure_utc, opt_float, opt_str, strict_finite_float
-from ..engine.models import ActionHint, ActionHintSeverity, ControllerStatus
+from ..engine.models import (
+    ActionHint,
+    ActionHintSeverity,
+    ControllerStatus,
+    HeatWaveAdvisory,
+)
 from ..i18n import format_number, format_percent, format_unit, normalize_language, t, t_or
 
 __all__ = [
     "FormattedActionHint",
     "format_action_hint",
     "format_advisor_recommendation",
+    "format_heat_wave_recommendations",
+    "format_heat_wave_summary",
     "format_mold_alert_detail",
+    "serialize_heat_wave_advisory",
 ]
 
 _DETAIL_SEPARATOR: Final = " · "
@@ -111,7 +119,118 @@ def format_mold_alert_detail(
     return _DETAIL_SEPARATOR.join(parts)
 
 
-def format_action_hint(hint: ActionHint, *, lang: str | None) -> FormattedActionHint:
+def serialize_heat_wave_advisory(advisory: HeatWaveAdvisory) -> dict[str, object]:
+    """Serialize a ``HeatWaveAdvisory`` into a clean JSON-safe dictionary."""
+    return {
+        "severity": advisory.severity,
+        "start_date": advisory.start_date.isoformat(),
+        "end_date": advisory.end_date.isoformat(),
+        "peak_date": advisory.peak_date.isoformat(),
+        "peak_temp_c": round(advisory.peak_temp_c, 1) + 0.0,
+        "threshold_c": round(advisory.threshold_c, 1) + 0.0,
+        "excess_c": round(advisory.excess_c, 1) + 0.0,
+        "hot_days_count": advisory.hot_days_count,
+        "days_until_start": advisory.days_until_start,
+        "cooling_limited": advisory.cooling_limited,
+        "recommendations": list(advisory.recommendations),
+        "suggested_lights_on_time": (
+            advisory.suggested_lights_on_time.strftime("%H:%M")
+            if advisory.suggested_lights_on_time is not None
+            else None
+        ),
+        "source_entity_id": advisory.source_entity_id,
+    }
+
+
+def format_heat_wave_recommendations(
+    advisory: HeatWaveAdvisory,
+    *,
+    lang: str | None,
+) -> str | None:
+    """Format localized heat-wave action recommendations, or ``None`` when empty."""
+    if not advisory.recommendations:
+        return None
+    resolved_lang = normalize_language(lang)
+    items: list[str] = []
+    for rec in advisory.recommendations:
+        if rec == "shift_lights_to_night" and advisory.suggested_lights_on_time is not None:
+            rendered = _format_template(
+                resolved_lang,
+                "heat_wave.rec_shift_lights_to_night_with_time",
+                time=advisory.suggested_lights_on_time.strftime("%H:%M"),
+            )
+        else:
+            rendered = _format_template(resolved_lang, f"heat_wave.rec_{rec}")
+        items.append(rendered or rec.replace("_", " "))
+    joined = ", ".join(items)
+    return _format_template(resolved_lang, "heat_wave.recommendations_clause", items=joined) or (
+        joined
+    )
+
+
+def format_heat_wave_summary(
+    advisory: HeatWaveAdvisory,
+    *,
+    lang: str | None,
+) -> str:
+    """Format a localized human-readable heat-wave advisory summary."""
+    resolved_lang = normalize_language(lang)
+    if advisory.days_until_start <= 0:
+        timing = t_or(resolved_lang, "heat_wave.timing_today", "starting today")
+    elif advisory.days_until_start == 1:
+        timing = t_or(resolved_lang, "heat_wave.timing_tomorrow", "starting tomorrow")
+    else:
+        timing = (
+            _format_template(
+                resolved_lang,
+                "heat_wave.timing_in_days",
+                days=advisory.days_until_start,
+            )
+            or f"in {advisory.days_until_start} days"
+        )
+
+    peak_str = format_number(advisory.peak_temp_c, resolved_lang, decimals=1)
+    threshold_str = format_number(advisory.threshold_c, resolved_lang, decimals=1)
+    if advisory.hot_days_count <= 1:
+        headline = (
+            _format_template(
+                resolved_lang,
+                "heat_wave.summary_single_day",
+                peak=peak_str,
+                timing=timing,
+                threshold=threshold_str,
+            )
+            or f"Peak {peak_str} °C {timing}"
+        )
+    else:
+        headline = (
+            _format_template(
+                resolved_lang,
+                "heat_wave.summary_multi_day",
+                days=advisory.hot_days_count,
+                peak=peak_str,
+                timing=timing,
+                threshold=threshold_str,
+            )
+            or f"{advisory.hot_days_count} hot days up to {peak_str} °C {timing}"
+        )
+
+    parts = [headline]
+    if advisory.cooling_limited:
+        parts.append(
+            t_or(resolved_lang, "heat_wave.cooling_limited_note", "cooling capacity limited")
+        )
+    if recs_clause := format_heat_wave_recommendations(advisory, lang=resolved_lang):
+        parts.append(recs_clause)
+    return _DETAIL_SEPARATOR.join(parts)
+
+
+def format_action_hint(
+    hint: ActionHint,
+    *,
+    lang: str | None,
+    heat_wave: HeatWaveAdvisory | None = None,
+) -> FormattedActionHint:
     """Format an engine ``ActionHint`` into a localized UI/attribute dict."""
     resolved_lang = normalize_language(lang)
     code = opt_str(hint.code) or ""
@@ -128,7 +247,9 @@ def format_action_hint(hint: ActionHint, *, lang: str | None) -> FormattedAction
         detail_key = f"action_hints.{code}_detail_if_closed"
 
     title = t_or(resolved_lang, title_key, code.replace("_", " "))
-    if code == "water_manually" and detail_target is not None:
+    if code == "prepare_heat_wave" and heat_wave is not None:
+        detail = format_heat_wave_summary(heat_wave, lang=resolved_lang)
+    elif code == "water_manually" and detail_target is not None:
         detail = _format_template(
             resolved_lang,
             "action_hints.water_manually_detail_zones",

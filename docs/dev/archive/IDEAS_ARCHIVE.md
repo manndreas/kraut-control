@@ -59,6 +59,7 @@ Original idea numbers are preserved so references from
 | **59** | Daily Grow Digest Blueprint & Read-Only `kraut_control.get_daily_digest` Service | `S` | `Unreleased` |
 | **57** | Calendar Entity for the Run Plan (`Platform.CALENDAR`, `runs/calendar_plan.py`) | `S`–`M` | `Unreleased` |
 | **61** | Fit into the Home Assistant Ecosystem (Native Tile Card Features, Assist Intents & Bridge Exposure Guide) | `S`–`M` | `Unreleased` |
+| **70** | Weather-Forecast Planning (Heat Waves) | `M` | `Unreleased` |
 
 ---
 
@@ -829,3 +830,25 @@ Original idea numbers are preserved so references from
      `EntityCategory.CONFIG` isolation across KrautControl entities and
      documented the recommended **HomeKit Bridge**, **Google Assistant**,
      **Alexa**, and **Matter** exposure matrix.
+
+### 70. Weather-Forecast Planning (Heat Waves)
+
+- **Status:** `Implemented` (`Unreleased`)
+- **Effort:** `M`
+- **Summary:** Added a strictly advisory, clock-free 5-day outdoor heat-wave
+  planner (`engine/weather_forecast.py`) paired with a cached, fail-silent Home
+  Assistant forecast fetcher (`weather_forecast.py`, `weather.get_forecasts`,
+  `daily` preferred over `hourly`, `30 min` TTL, `10 min` error backoff, `6 h`
+  stale fallback, `5 s` timeout) using the growbox's configured outdoor
+  `weather.*` entity with zero extra configuration knobs and zero automatic
+  photoperiod or phase changes. Derives conservative phase- and
+  cooling-capacity-aware outdoor thresholds (checking tent/Lung-Room cooler
+  presence and run diagnostics for cooling saturation, unmet cooling demand, or
+  thermal dimming), emits tailored manual recommendations (`shift_lights_to_night`
+  with a 30-minute-snapped target time for `kraut_control.shift_lights_on_time`,
+  `pre_cool_lung_room`, `dim_grow_light`, `plan_phase_or_harvest_timing`), and
+  surfaces active advisories via the `prepare_heat_wave` live action hint
+  (`mdi:weather-sunny-alert`, snooze/dismiss on Status Card), a conditional
+  `heat_wave_advisory` attribute on `sensor.<growbox>_status`, the Daily Grow
+  Digest (`heat_wave_forecast` to-do), and an all-day **Heat wave forecast**
+  span on `calendar.<growbox>_run_plan` (suppressed in **Standby** mode).

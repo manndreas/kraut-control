@@ -9,6 +9,7 @@
     "lovelace",
     "media_source",
     "recorder",
+    "weather",
     "websocket_api"
   ],
   "categories": [

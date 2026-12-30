@@ -35,6 +35,7 @@ from ..const import (
     CONF_TEMP_SENSORS,
     SENSOR_CALIBRATION_REMINDER_DAYS,
 )
+from ..coordinator.formatting import format_heat_wave_recommendations
 from ..coordinator.read_models import (
     entry_genetics,
     evaluate_coordinator_harvest_readiness,
@@ -48,7 +49,7 @@ from ..engine import (
     PersistentCounters,
     resolve_phase_plan_days,
 )
-from ..i18n import normalize_language, t, t_or
+from ..i18n import format_number, normalize_language, t, t_or
 from ..identifiers import entry_display_name, friendly_entity_name
 from ..telemetry import _iter_entity_ids
 from .metrics import FLOWER_PHASES, compute_run_summary_view, resolve_run_display_name
@@ -455,6 +456,55 @@ def _iter_bound_climate_sensors(
     return unique
 
 
+def _append_heat_wave_event(
+    events: list[CalendarEvent],
+    *,
+    coord: KrautControlCoordinator,
+    entry_id: str,
+    run_id: str,
+    run_label: str,
+    location: str,
+    lang: str,
+) -> None:
+    """Append an all-day advisory span when an outdoor heat wave is forecast."""
+    if (
+        coord.data is None
+        or (advisory := getattr(coord.data.result, "heat_wave_advisory", None)) is None
+    ):
+        return
+    # Round peak to whole degrees and omit countdowns to preserve Recorder hygiene.
+    peak_whole = round(advisory.peak_temp_c)
+    threshold_str = format_number(advisory.threshold_c, lang, decimals=1)
+    actions = format_heat_wave_recommendations(advisory, lang=lang)
+    if actions is not None:
+        description = t(
+            lang,
+            "run_calendar.heat_wave_desc_with_actions",
+            run=run_label,
+            peak=peak_whole,
+            threshold=threshold_str,
+            actions=actions,
+        )
+    else:
+        description = t(
+            lang,
+            "run_calendar.heat_wave_desc",
+            run=run_label,
+            peak=peak_whole,
+            threshold=threshold_str,
+        )
+    events.append(
+        CalendarEvent(
+            start=advisory.start_date,
+            end=advisory.end_date + timedelta(days=1),
+            summary=t(lang, "run_calendar.heat_wave_summary", peak=peak_whole),
+            description=description,
+            location=location,
+            uid=_event_uid(entry_id, run_id, "heat_wave", advisory.start_date.isoformat()),
+        )
+    )
+
+
 def _append_calibration_due_events(
     events: list[CalendarEvent],
     *,
@@ -626,6 +676,15 @@ def build_run_plan_events(
         events,
         counters=counters,
         today=today,
+        entry_id=entry_id,
+        run_id=run_id,
+        run_label=run_label,
+        location=location,
+        lang=lang,
+    )
+    _append_heat_wave_event(
+        events,
+        coord=coord,
         entry_id=entry_id,
         run_id=run_id,
         run_label=run_label,

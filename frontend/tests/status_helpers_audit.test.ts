@@ -651,6 +651,8 @@ describe("resolveActionHintTarget validates hint codes and sanitizes target path
     expect(resolveActionHintTarget("open_window_", paths, EN)).toBeNull();
     expect(resolveActionHintTarget("water_manually", paths, EN)).toBeNull();
     expect(resolveActionHintTarget("open_tent_door_brief", paths, EN)).toBeNull();
+    expect(resolveActionHintTarget("prepare_heat_wave", paths, EN)).toBeNull();
+    expect(resolveActionHintTarget("  prepare_heat_wave  ", paths, DE)).toBeNull();
     expect(resolveActionHintTarget(null as unknown as string, paths, EN)).toBeNull();
 
     // Unsafe or missing target paths return null instead of rendering dead navigation chips.

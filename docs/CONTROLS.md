@@ -133,8 +133,8 @@ clock-free plausibility checks on control-active temperature and humidity probes
 | `select` | **Operating mode** | Switch between `autopilot` (phase automation), `manual` (direct custom VPD, temperature, and/or RH targets with full coupled psychrometrics & `P0`–`P1` safety), `advisor` (shadow dry-run), and `standby`. |
 | `select` | **Growth phase** | Select any built-in lifecycle phase or custom phase recipe (`recipe:<id>`). |
 | `climate` | **Climate** | Shows active temperature corridor and current canopy temp/RH; adjusting setpoints updates **Manual target temperature** while in `manual` mode (when temperature control is enabled) or **Day/Night temperature offset** in phase modes, and toggling `HVACMode.OFF` / `HVACMode.AUTO` switches between `standby` and `autopilot`. |
-| `calendar` | **Run plan** | Strictly read-only Home Assistant calendar (`calendar.<growbox>_run_plan`) projecting completed phases, active & upcoming phase spans, planned phase-end milestones, Photoperiod **Flip to flower (12/12)**, **Expected harvest window** (and optional timed **Advisory harvest slot**), active gradual lights-on shifts, and grouped sensor recalibration due dates. Returns no events (`off`) in **Standby** mode. |
-| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`emergency_fire_shutdown`, `optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
+| `calendar` | **Run plan** | Strictly read-only Home Assistant calendar (`calendar.<growbox>_run_plan`) projecting completed phases, active & upcoming phase spans, planned phase-end milestones, Photoperiod **Flip to flower (12/12)**, **Expected harvest window** (and optional timed **Advisory harvest slot**), active gradual lights-on shifts, advisory **Heat wave forecast** spans (when an outdoor `weather.*` entity is configured), and grouped sensor recalibration due dates. Returns no events (`off`) in **Standby** mode. |
+| `sensor` | **Controller status** (`ENUM`) | Localized discrete controller state (`emergency_fire_shutdown`, `optimal`, `out_of_range`, `cooling_passive`, `dehumidifying`, `paused_maintenance`, `inspection_light`, `manual_override`, etc.) with `reason_key`, localized `status_reason`, `active_priority`, `climate_conflict`, `climate_conflict_label`, `climate_conflict_detail`, `limited_actuators`, `capacity_diagnostics`, `action_hints`, `heat_wave_advisory` *(present only when an active heat-wave forecast advisory applies)*, `lights_on_shift`, `phase_plan_due`, `phase_plan_target_days`, `phase_plan_days`, `operating_mode`, `is_lights_on`, `advisor_recommendation`, `maintenance_pause_active`, `inspection_light_active`, `inspection_light_ends_at`, `manual_override_active`, `manual_override_actuators`, human-readable `manual_override_names`, `excluded_actuators_count`, `excluded_actuators`, `excluded_actuator_names`, and `safety_events` attributes. |
 | `binary_sensor` | **Emergency fire shutdown** | `SAFETY` sensor *(created when `fire_detectors` or coupled `room_fire_detectors` are configured)*; turns `on` when a latched `P0` fire shutdown cuts all tent and coupled Lung-Room loads. Attributes expose `origin_zone`, `triggered_at_utc`, `triggered_by_entities`, `active_alarm_entities`, `unavailable_detector_entities`, `can_acknowledge`, and `requires_unavailable_confirm`; enables the `kraut_control.fire_shutdown` trigger and condition. |
 | `sensor` | **Leaf VPD** (`kPa`) | Live canopy leaf-to-air vapor-pressure deficit. |
 | `sensor` | **Canopy temperature / humidity** | Fused, outlier-filtered tent environment. |
@@ -174,6 +174,10 @@ store or emitting spurious Recorder writes on coordinator ticks:
   2 hours before lights-on.
 - **Gradual lights-on shift:** All-day span covering remaining daily steps while
   `kraut_control.shift_lights_on_time` is in progress.
+- **Heat-wave forecast *(advisory)*:** All-day span covering the projected hot
+  window whenever an active outdoor heat-wave advisory is triggered from the
+  configured `weather.*` entity (with peak outdoor temperature, threshold, and
+  tailored preparation options in the event description).
 - **Sensor recalibration due dates:** 1-day milestones (`365` days after each
   bound climate sensor's `calibrated_at` date), grouped per due date so sensors
   calibrated together appear as one concise event.
@@ -341,7 +345,7 @@ Devices & services → KrautControl**:
 | `binary_sensor` | **Device or sensor fault** | Always | `PROBLEM` diagnostic sensor; turns `on` (after `90 s` startup grace, enabling the `kraut_control.device_fault` trigger and condition) on degraded, stale, implausible (saturated RH, flatline, or implausible jump), or offline primary/auxiliary/Lung-Room sensors, unavailable or failed actuators, external controller mode conflicts (on exhaust, circulation, or any UIS port), shared Lung-Room config mismatches, occluded PPFD probes, empty appliance tanks (`< 2.5 W` after `90 s`), ghost grow-light power in dark periods (`> 5.0 W`), or near-zero power draw on commanded-on grow lights (`< 8.0 W` at 100%, scaled down to `1.5 W` when dimmed, after `90 s`), exhaust/circulation/room ventilation fans (`< 0.5 W` after `60 s`), heaters/coolers (`< 0.3 W` after `90 s`), or Lung-Room climate appliances (`fault_reasons`, localized `fault_summary`, and `affected_entities` attributes, plus auto-clearing Repair notices). |
 | `binary_sensor` | **Drying equilibrium reached** | Always | Turns `on` (enabling the `kraut_control.drying_equilibrium_ready` trigger and condition) once a tent in **Drying (`60/60`)** holds steady within `55–62% RH` for `24` continuous hours without active humidification, dehumidification, or elevated drying exhaust (allowing a 15-minute soft pause for brief interventions before resetting, distinct from sealed curing jars at `58–62% RH`). |
 | `binary_sensor` | **Actuator at capacity** | Always | `PROBLEM` diagnostic sensor; turns `on` when an actuator runs continuously at maximum useful output while climate stays outside target (not explained by user caps, intake physics, or mutual conflicts). Attributes expose `at_capacity_roles` and `capacity_states`; enables the `kraut_control.device_at_capacity` trigger and condition. |
-| `binary_sensor` | **Action hint active** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, or manually watering a dry locked/monitor-only zone — suppressed during Standby, Curing, tending, and `P0` emergencies; climate hints also skip unavailable canopy telemetry, and tent-door hints are strictly blocked during guarded flowering dark periods and pre-dark purge). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
+| `binary_sensor` | **Action hint active** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` when KrautControl suggests a live manual intervention (for example opening a window when outdoor air is cooler/drier, closing a window when cold, checking an appliance tank, raising a thermally dimmed light, inspecting a worn carbon filter, manually watering a dry locked/monitor-only zone, or preparing ahead of a forecast heat wave via `prepare_heat_wave` — suppressed during Standby, Curing, tending, and `P0` emergencies; climate hints also skip unavailable canopy telemetry, and tent-door hints are strictly blocked during guarded flowering dark periods and pre-dark purge). Attributes expose `hint_codes` and localized `active_hints` (also mirrored in `sensor.<growbox>_status` as `action_hints`); enables the `kraut_control.action_hint_active` trigger and condition. |
 | `binary_sensor` | **Planned phase end reached** | Always | Advisory diagnostic sensor (no `PROBLEM` class); turns `on` once the active growth phase exceeds its planned duration in days from the per-run phase plan (strictly advisory — never switches phases automatically). Attributes expose `active_phase`, `phase_day`, `planned_days`, `overdue_days`, and `phase_plan`; enables the `kraut_control.phase_plan_due` trigger and condition. |
 | `binary_sensor` | **Advisory harvest slot open** | Always | Opt-in one-shot advisory diagnostic sensor (no `PROBLEM` class); turns `on` once during the final `2 h` before scheduled lights-on for an active flowering run (`early_flower` or `late_flower`) when `harvest_slot_preference: end_of_dark_period` and **Mark harvest-ready** (`harvest_ready_marked`) are enabled. Never controls lights or switches phases automatically; turns `off` when the slot closes and stays `off` on subsequent mornings until re-armed. Enables the `kraut_control.harvest_slot_open` trigger and condition. |
 
@@ -425,6 +429,61 @@ bounds) clip an actuator command by `>= 5 pp`:
   hardware saturation in the growbox runtime store, so **Setup Advisor**
   recommends raising your existing speed, quiet-hours, or intensity limits
   *before* suggesting dedicated hardware upgrades.
+
+## Weather-Forecast Heat-Wave Planning (Advisory)
+
+When an outdoor Home Assistant `weather.*` entity is configured on the growbox
+(under **Configure → Auxiliary sensors, power monitoring & AI check** or in the
+**Settings** tab), KrautControl periodically reads its multi-day forecast via
+`weather.get_forecasts` (preferring `daily` forecasts over `hourly`, cached for
+`30 min` with `10 min` error backoff, a `5 s` timeout, and up to `6 h` stale
+cache retention; failing silently if the weather integration is unavailable or
+lacks forecast support).
+
+- **Strictly advisory — never auto-shifts lights or phases:** KrautControl
+  never alters your photoperiod or flowering dark period automatically based on
+  weather forecasts. All recommended countermeasures — gradually shifting
+  lights to cooler night hours via `kraut_control.shift_lights_on_time` (with a
+  suggested 30-minute-snapped lights-on time whenever shifting meaningfully
+  reduces 12:00–18:00 afternoon overlap), pre-cooling a coupled Lung Room,
+  reducing grow-light intensity, or planning phase/harvest timing — remain
+  explicit manual decisions.
+- **Conservative, phase- and cooling-capacity-aware thresholds:** No extra
+  threshold knob is required. KrautControl derives the outdoor heat-wave
+  threshold automatically from the active phase's upper temperature target and
+  whether cooling capacity is limited (no active tent or Lung-Room cooler, or
+  run diagnostics showing cooling saturation, unmet cooling demand, or recent
+  thermal light dimming):
+  - **Cultivation phases:** `max(28.0 °C, target_high + 2.0 °C)` when
+    cooling-limited, or `max(32.0 °C, target_high + 5.0 °C)` with active
+    cooling headroom.
+  - **Drying (`60/60`):** `max(26.0 °C, target_high + 5.0 °C)` when
+    cooling-limited, or `max(30.0 °C, target_high + 9.0 °C)` with cooling
+    headroom.
+  - **Curing:** `max(28.0 °C, target_high + 4.0 °C)` when cooling-limited, or
+    `max(32.0 °C, target_high + 8.0 °C)` with cooling headroom.
+  - An advisory fires over the next 5 calendar days when either at least `2`
+    days reach the threshold or a single peak exceeds the threshold by at least
+    `3.0 °C` (`warning` severity for `>= 3.0 °C` excess, multi-day heat waves
+    starting within `2` days on cooling-limited tents, or multi-day heat waves
+    during `late_flower` / `drying`; otherwise `info`). Suppressed completely
+    in **Standby** mode.
+- **Where heat-wave advisories surface:**
+  1. **Live Action Hint (`prepare_heat_wave`):** Appears in
+     `binary_sensor.<growbox>_action_hint_active`, on the **Controller Status**
+     card (with `mdi:weather-sunny-alert`, localized rich detail tooltip, and
+     snooze/dismiss controls), and on the **Overview** card.
+  2. **Status Sensor Attribute (`heat_wave_advisory`):** Exposed on
+     `sensor.<growbox>_status` only while an advisory is active (`severity`,
+     `start_date`, `end_date`, `peak_date`, `peak_temp_c`, `threshold_c`,
+     `excess_c`, `hot_days_count`, `days_until_start`, `cooling_limited`,
+     `recommendations`, `suggested_lights_on_time`, and `source_entity_id`).
+  3. **Daily Grow Digest:** Included as a prioritized `heat_wave_forecast`
+     to-do item in `kraut_control.get_daily_digest` and the Daily Grow Digest
+     blueprint.
+  4. **Run-Plan Calendar (`calendar.<growbox>_run_plan`):** Projected as an
+     advisory all-day **Heat wave forecast** span across `start_date` through
+     `end_date`.
 
 ## Grow Run Lifecycle & Multi-Run History
 

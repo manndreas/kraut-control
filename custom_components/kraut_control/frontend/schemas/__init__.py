@@ -130,6 +130,8 @@ from .journal import (
 from .overview import (
     ClimateConflictKind,
     GrowboxOverviewPayload,
+    HeatWaveAdvisoryPayload,
+    HeatWaveRecommendationCode,
     OverviewActionHintItem,
     OverviewActionHintSeverity,
     OverviewAlertItem,
@@ -239,6 +241,8 @@ __all__ = [
     "HarvestReferenceBasis",
     "HarvestSlotPreference",
     "HarvestWindowStatus",
+    "HeatWaveAdvisoryPayload",
+    "HeatWaveRecommendationCode",
     "IrrigationMetricReading",
     "IrrigationMetricStatus",
     "IrrigationOverviewPayload",

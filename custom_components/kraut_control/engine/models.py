@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import date, datetime, time
 from enum import IntEnum, StrEnum
 from typing import Literal
 
@@ -560,7 +560,54 @@ type ActionHintCode = Literal[
     "water_manually",
     "check_filter",
     "open_tent_door_brief",
+    "prepare_heat_wave",
 ]
+
+type HeatWaveRecommendationCode = Literal[
+    "shift_lights_to_night",
+    "pre_cool_lung_room",
+    "dim_grow_light",
+    "plan_phase_or_harvest_timing",
+]
+
+type HeatWaveSeverity = Literal["info", "warning"]
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherForecastDay:
+    """Single calendar-day outdoor forecast summary for heat-wave planning."""
+
+    forecast_date: date
+    high_temp_c: float
+    low_temp_c: float | None = None
+    humidity_pct: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutdoorWeatherForecast:
+    """Multi-day outdoor weather forecast consumed by the pure controller engine."""
+
+    days: tuple[WeatherForecastDay, ...] = ()
+    entity_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HeatWaveAdvisory:
+    """Read-only advisory emitted when upcoming outdoor heat threatens tent climate."""
+
+    severity: HeatWaveSeverity
+    start_date: date
+    end_date: date
+    peak_date: date
+    peak_temp_c: float
+    threshold_c: float
+    excess_c: float
+    hot_days_count: int
+    days_until_start: int
+    cooling_limited: bool
+    recommendations: tuple[HeatWaveRecommendationCode, ...]
+    suggested_lights_on_time: time | None = None
+    source_entity_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1012,6 +1059,8 @@ class TickSnapshot:
     inspection_light_until: datetime | None = None
     local_dt: datetime | None = None
     fire_shutdown_latch: FireShutdownLatch | None = None
+    outdoor_forecast: OutdoorWeatherForecast | None = None
+    lung_room_has_cooler: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1053,3 +1102,4 @@ class TickResult:
     action_hints: tuple[ActionHint, ...] = ()
     completed_lights_on_time: time | None = None
     fire_shutdown_latch: FireShutdownLatch | None = None
+    heat_wave_advisory: HeatWaveAdvisory | None = None

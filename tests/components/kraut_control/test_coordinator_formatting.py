@@ -38,7 +38,10 @@ def test_module_exports_public_api() -> None:
         "FormattedActionHint",
         "format_action_hint",
         "format_advisor_recommendation",
+        "format_heat_wave_recommendations",
+        "format_heat_wave_summary",
         "format_mold_alert_detail",
+        "serialize_heat_wave_advisory",
     }
     assert FormattedActionHint is formatting.FormattedActionHint
 

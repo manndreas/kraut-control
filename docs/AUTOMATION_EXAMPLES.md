@@ -123,9 +123,9 @@ Key options and guardrails built into the blueprint:
   (live climate + 24 h Recorder stability score with EMA fallback),
   `events_limits` (1-line critical alert status pointer, faults, overrides,
   exclusions, and active operational limits), and `todos` (irrigation lockouts,
-  manual watering, reservoir drift, curing burps, drying equilibrium, phase
-  plan, harvest window, carbon filter wear, sensor recalibration, and stale
-  journal/snapshot reminders).
+  manual watering, reservoir drift, curing burps, drying equilibrium, forecast
+  heat-wave preparation, phase plan, harvest window, carbon filter wear, sensor
+  recalibration, and stale journal/snapshot reminders).
 - **Localized delivery:** Supports `language` (`""` Auto, `en`, `de`),
   persistent sidebar notifications (`create_persistent_notification`, default
   `true`, replacing the prior day's notification per growbox), `notify.*`
@@ -443,7 +443,8 @@ mode: single
 Each growbox exposes a read-only Home Assistant `calendar` entity
 (`calendar.<growbox>_run_plan`) with derived phase spans, **Flip to flower
 (12/12)**, **Expected harvest window**, optional timed **Advisory harvest
-slot**, active lights-on shifts, and grouped sensor recalibration due dates.
+slot**, active lights-on shifts, advisory **Heat wave forecast** spans, and
+grouped sensor recalibration due dates.
 Use Home Assistant's built-in `calendar` trigger with a negative `offset` to
 get advance reminders before upcoming milestones:
 
@@ -469,3 +470,57 @@ actions:
       message: "{{ trigger.calendar_event.description }}"
 mode: queued
 ```
+
+## Example 11 — Heat-Wave Forecast Notification & Manual Night-Shift Preparation
+
+When an outdoor `weather.*` entity is configured on the growbox, KrautControl
+evaluates multi-day heat-wave advisories automatically (without ever shifting
+your photoperiod on its own). Advisories surface in four places: the live
+`prepare_heat_wave` hint on `binary_sensor.<growbox>_action_hint_active`, the
+structured `heat_wave_advisory` attribute on `sensor.<growbox>_status` (only
+while active), the **Daily Grow Digest** (`todos` → `heat_wave_forecast`), and
+as an all-day span on `calendar.<growbox>_run_plan`.
+
+To receive an immediate push alert when a heat-wave advisory appears — including
+KrautControl's suggested lights-on time so you can decide whether to start a
+gradual shift manually with `kraut_control.shift_lights_on_time` — filter on
+`prepare_heat_wave`:
+
+```yaml
+alias: "Grow: Notify on heat-wave forecast advisory"
+description: Send an advisory push notification with peak forecast and suggested night lights-on time.
+triggers:
+  - trigger: kraut_control.action_hint_active
+    target:
+      device_id: YOUR_GROWBOX_DEVICE_ID
+    options:
+      behavior: first
+      for: "00:00:00"
+conditions:
+  - condition: template
+    value_template: >-
+      {{ 'prepare_heat_wave' in (state_attr('binary_sensor.YOUR_GROWBOX_action_hint_active', 'hint_codes') or []) }}
+actions:
+  - variables:
+      advisory: "{{ state_attr('sensor.YOUR_GROWBOX_status', 'heat_wave_advisory') or {} }}"
+  - action: notify.mobile_app_phone
+    data:
+      title: "KrautControl · Heat Wave Forecast (up to {{ advisory.get('peak_temp_c', '?') }} °C)"
+      message: >-
+        {{ advisory.get('hot_days_count', 1) }} hot day(s) starting {{ advisory.get('start_date', 'soon') }}
+        (threshold {{ advisory.get('threshold_c', '?') }} °C).
+        {% if advisory.get('suggested_lights_on_time') -%}
+        Consider a gradual shift via kraut_control.shift_lights_on_time to {{ advisory.suggested_lights_on_time }}.
+        {%- else -%}
+        Consider pre-cooling the Lung Room or reducing grow-light intensity.
+        {%- endif %}
+mode: single
+```
+
+> [!NOTE]
+> KrautControl deliberately keeps photoperiod shifting manual so flowering dark
+> periods are never altered unexpectedly. When you choose to shift lights into
+> cooler night hours, call `kraut_control.shift_lights_on_time` (or use
+> **Settings → Light & photoperiod → Shift lights-on time gradually**), which
+> steps the schedule safely across cycles without ever shortening a flowering
+> dark period.

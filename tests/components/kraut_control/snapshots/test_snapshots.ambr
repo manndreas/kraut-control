@@ -295,6 +295,7 @@
           'relative_humidity_pct': 50.0,
           'saturation_vapor_pressure_air_kpa': 3.0687,
         }),
+        'heat_wave_advisory': None,
         'is_lights_on': False,
         'limited_actuators': list([
         ]),
@@ -652,10 +653,12 @@
           'thermal_temperature_c': 21.0,
           'zone': 'lung_room',
         }),
+        'lung_room_has_cooler': False,
         'maintenance_pause_until': None,
         'now_utc': '2026-12-09T12:00:00+00:00',
         'operating_mode': 'autopilot',
         'outdoor': None,
+        'outdoor_forecast': None,
         'targets': dict({
           'akf_rh_cap_active': False,
           'allow_circulation_humidity_boost': True,

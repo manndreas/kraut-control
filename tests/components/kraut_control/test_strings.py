@@ -128,8 +128,9 @@ _VALID_IOT_CLASSES: Final[frozenset[str]] = frozenset(
     }
 )
 _HA_HOOK_COMPONENTS: Final[frozenset[str]] = frozenset({"diagnostics", "repairs", "system_health"})
-# Service-only / selector-only integrations invoked dynamically rather than via Python imports.
-_RUNTIME_ONLY_AFTER_DEPENDENCIES: Final[frozenset[str]] = frozenset({"ai_task"})
+# Service-only / selector-only integrations (plus entity platforms invoked via services)
+# declared in after_dependencies for startup ordering rather than non-platform Python imports.
+_RUNTIME_ONLY_AFTER_DEPENDENCIES: Final[frozenset[str]] = frozenset({"ai_task", "weather"})
 
 
 def _load_json(path: Path) -> dict[str, Any]:

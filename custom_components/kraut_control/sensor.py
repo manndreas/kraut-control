@@ -66,7 +66,11 @@ from .coordinator import (
     IrrigationZoneRuntime,
     KrautControlCoordinator,
 )
-from .coordinator.formatting import format_action_hint, format_advisor_recommendation
+from .coordinator.formatting import (
+    format_action_hint,
+    format_advisor_recommendation,
+    serialize_heat_wave_advisory,
+)
 from .coordinator.read_models import (
     ReadModelCache,
     RunEnergyProjection,
@@ -501,14 +505,18 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> dict[str, object
     hass = getattr(coord, "hass", None)
     reason_key = data.result.reason_key
     plan_status = evaluate_phase_plan_status(coord)
-    return {
+    heat_wave = getattr(data.result, "heat_wave_advisory", None)
+    attrs: dict[str, object] = {
         "reason_key": reason_key,
         "status_reason": t_or(lang, f"logbook.reasons.{reason_key}", reason_key),
         "active_priority": data.result.active_priority.name,
         **_climate_conflict_attrs(data.result.climate_conflict, lang),
         "limited_actuators": _serialize_limited_actuators(data, lang),
         "capacity_diagnostics": dict(data.result.capacity_states),
-        "action_hints": [format_action_hint(hint, lang=lang) for hint in data.result.action_hints],
+        "action_hints": [
+            format_action_hint(hint, lang=lang, heat_wave=heat_wave)
+            for hint in data.result.action_hints
+        ],
         "lights_on_shift": _format_lights_on_shift_attr(data.result.counters.lights_on_shift),
         "phase_plan_due": plan_status.due,
         "phase_plan_target_days": plan_status.planned_days,
@@ -531,6 +539,9 @@ def _status_extra_attributes(coord: KrautControlCoordinator) -> dict[str, object
         "excluded_actuator_names": _friendly_entity_names(hass, excluded_actuators),
         "safety_events": [ev.code for ev in data.result.safety_events],
     }
+    if heat_wave is not None:
+        attrs["heat_wave_advisory"] = serialize_heat_wave_advisory(heat_wave)
+    return attrs
 
 
 def _format_pre_cooling_detail(

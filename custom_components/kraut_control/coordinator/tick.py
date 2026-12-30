@@ -33,6 +33,7 @@ from ..engine import (
     LungRoomArbitrationResult,
     LungRoomAssistContext,
     OperatingMode,
+    OutdoorWeatherForecast,
     PhotoperiodWindow,
     SensorPlausibilityFault,
     SensorPlausibilityState,
@@ -187,7 +188,24 @@ async def async_execute_tick(coord: KrautControlCoordinator) -> GrowboxCoordinat
         else rollover_daily_budget_if_needed(coord, local_dt.date().isoformat())
     )
 
-    inp = read_tick_inputs(coord, now_utc=now_utc, local_dt=local_dt)
+    outdoor_forecast: OutdoorWeatherForecast | None = None
+    refresh_forecast = getattr(coord, "async_refresh_outdoor_forecast", None)
+    if (
+        callable(refresh_forecast)
+        and not coord.is_unloading
+        and coord.stored_state.operating_mode is not OperatingMode.STANDBY
+    ):
+        outdoor_forecast = await refresh_forecast(
+            now_utc=now_utc,
+            local_dt=local_dt,
+        )
+
+    inp = read_tick_inputs(
+        coord,
+        now_utc=now_utc,
+        local_dt=local_dt,
+        outdoor_forecast=outdoor_forecast,
+    )
     result = evaluate_tick(
         inp.snapshot,
         growbox_id=coord.entry.entry_id,
@@ -267,7 +285,11 @@ def _effective_input_fire_latch(coord: KrautControlCoordinator) -> FireShutdownL
 
 
 def read_tick_inputs(
-    coord: KrautControlCoordinator, *, now_utc: datetime, local_dt: datetime
+    coord: KrautControlCoordinator,
+    *,
+    now_utc: datetime,
+    local_dt: datetime,
+    outdoor_forecast: OutdoorWeatherForecast | None = None,
 ) -> TickInputs:
     """Read HA states and adapters into the immutable engine ``TickSnapshot``."""
     safe_now_utc = ensure_utc(now_utc)
@@ -404,6 +426,19 @@ def read_tick_inputs(
     )
 
     effective_fire_latch = _effective_input_fire_latch(coord)
+    room_targets = (
+        coord.domain_arbiter.room_targets(coord.room_key) if coord.room_key is not None else None
+    )
+    raw_room_adapters_for_cool = getattr(coord, "room_adapters", None)
+    lung_room_has_cooler = bool(
+        room_targets is not None and room_targets.cooler_id is not None
+    ) or (
+        isinstance(raw_room_adapters_for_cool, Mapping)
+        and any(
+            getattr(adapter, "role", None) is ActuatorRole.COOLER
+            for adapter in raw_room_adapters_for_cool.values()
+        )
+    )
     snapshot = TickSnapshot(
         now_utc=safe_now_utc,
         local_time=local_dt.time(),
@@ -420,6 +455,8 @@ def read_tick_inputs(
         inspection_light_until=_opt_utc(coord.stored_state.inspection_light_until),
         local_dt=local_dt,
         fire_shutdown_latch=effective_fire_latch,
+        outdoor_forecast=outdoor_forecast,
+        lung_room_has_cooler=lung_room_has_cooler,
     )
     return TickInputs(
         now_utc=safe_now_utc,

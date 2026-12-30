@@ -270,7 +270,11 @@ def _action_hint_active_attributes(
     if (data := coord.data) is None:
         return None
     lang = _coordinator_language(coord)
-    hints = [format_action_hint(hint, lang=lang) for hint in data.result.action_hints]
+    heat_wave = getattr(data.result, "heat_wave_advisory", None)
+    hints = [
+        format_action_hint(hint, lang=lang, heat_wave=heat_wave)
+        for hint in data.result.action_hints
+    ]
     return {
         "hint_codes": [hint["code"] for hint in hints],
         "active_hints": hints,
