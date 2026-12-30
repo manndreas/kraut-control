@@ -8,8 +8,8 @@
  *
  * Manages the full per-card data lifecycle in a single controller with a single
  * `requestUpdate()` per payload: `hass` reference, `data` / `loading` / `error`
- * state, initial static-label hydration, error & fallback retry cooldowns,
- * HA connection `"ready"` reconnect recovery, server-clock offset
+ * state, serialized one-shot `refresh()` coalescing, error & fallback retry
+ * cooldowns, HA connection `"ready"` reconnect recovery, server-clock offset
  * (`server_now_utc`), entity watch-key diffing, boundary-expiry refreshes,
  * explicit Retry recovery, and config-change resets.
  */
@@ -24,14 +24,21 @@ const _DEFAULT_BOUNDARY_COOLDOWN_MS = 60_000;
 
 type SubscriptionState = "idle" | "subscribing" | "subscribed" | "fallback";
 
+export type WidgetDataParams = Readonly<Record<string, unknown>>;
+
+export type WidgetDataHost = ReactiveControllerHost & {
+  readonly isConnected?: boolean;
+};
+
+export interface ResetForConfigOptions {
+  readonly resync?: boolean;
+}
+
 /**
  * Equality check for flat WS param bags; compares primitives directly without
  * allocating and falls back to `JSON.stringify` only for nested object values.
  */
-function _paramsEqual(
-  prev: Record<string, unknown> | null,
-  next: Record<string, unknown>,
-): boolean {
+function _paramsEqual(prev: WidgetDataParams | null, next: WidgetDataParams): boolean {
   if (!prev) return false;
   const prevKeys = Object.keys(prev);
   const nextKeys = Object.keys(next);
@@ -60,48 +67,45 @@ function _paramsEqual(
 }
 
 export interface WidgetDataOptions<T> {
-  subscribeType: string;
-  fallbackType: string;
+  readonly subscribeType: string;
+  readonly fallbackType: string;
   /** Build the current WS subscription/query parameters. */
-  getParams: () => Record<string, unknown>;
+  readonly getParams: () => WidgetDataParams;
   /** Compute a watched-entity signature for fallback polling and live re-renders. */
-  getWatchKey: () => string;
+  readonly getWatchKey: () => string;
   /** Error & fallback retry backoff in ms (default `30_000`). */
-  retryCooldownMs?: number;
+  readonly retryCooldownMs?: number;
   /** Called whenever a new payload arrives (after `requestUpdate()`, before `getWatchKey` is snapshotted). */
-  onData?: (payload: T, receivedAtMs: number) => void;
+  readonly onData?: (payload: T, receivedAtMs: number) => void;
   /**
    * Optional override invoked on `setHass` when live push is already active and
    * subscription params did not change (e.g. camera-only watch diff in Overview).
    */
-  onSubscribedHass?: () => void;
+  readonly onSubscribedHass?: () => void;
   /**
    * Optional override invoked on `setHass` when push is NOT active and params did
    * not change (e.g. power-sensor debounce in Actuators). Return `true` if handled.
    */
-  onFallbackHass?: (hass: HomeAssistant) => boolean;
+  readonly onFallbackHass?: (hass: HomeAssistant) => boolean;
   /** Called whenever `getWatchKey()` changes during a `setHass` tick. */
-  onWatchChange?: () => void;
+  readonly onWatchChange?: () => void;
 }
 
 export class WidgetDataController<T> implements ReactiveController {
-  private readonly _host: ReactiveControllerHost;
+  private readonly _host: WidgetDataHost;
   private readonly _options: WidgetDataOptions<T>;
-  private readonly _retryCooldownMs: number;
 
   private _hass: HomeAssistant | null = null;
   private _connection: HassConnection | null = null;
   private _readyConn: HassConnection | null = null;
-  private _params: Record<string, unknown> | null = null;
+  private _params: WidgetDataParams | null = null;
   private _unsub: HassUnsubscribeFunc | null = null;
   private _gen = 0;
   private _refreshSeq = 0;
-  private _fallbackSeq = 0;
   private _state: SubscriptionState = "idle";
-  private _fallbackInFlight = false;
-  private _refreshInFlight = false;
+  private _refreshInFlight: Promise<void> | null = null;
+  private _refreshQueued = false;
   private _fallbackRetryAfterMs = 0;
-  private _cachedLabels: Record<string, string> | null = null;
   private _connected: boolean;
 
   private _data: T | null = null;
@@ -110,6 +114,7 @@ export class WidgetDataController<T> implements ReactiveController {
   private _errorRetryAfterMs = 0;
   private _clockOffsetMs = 0;
   private _lastWatchKey = "";
+  private _lastIsAdmin: boolean | null = null;
   private _lastBoundaryRefreshKey = "";
   private _lastBoundaryRefreshAtMs = 0;
 
@@ -131,12 +136,10 @@ export class WidgetDataController<T> implements ReactiveController {
     }
   };
 
-  constructor(host: ReactiveControllerHost, options: WidgetDataOptions<T>) {
+  constructor(host: WidgetDataHost, options: WidgetDataOptions<T>) {
     this._host = host;
     this._options = options;
-    this._retryCooldownMs = options.retryCooldownMs ?? _DEFAULT_RETRY_COOLDOWN_MS;
-    this._connected =
-      typeof Element !== "undefined" && host instanceof Element ? host.isConnected : true;
+    this._connected = typeof host.isConnected === "boolean" ? host.isConnected : true;
     host.addController(this);
   }
 
@@ -163,7 +166,7 @@ export class WidgetDataController<T> implements ReactiveController {
 
   /** True while a subscription handshake, fallback fetch, or manual refresh is in flight. */
   get isInFlight(): boolean {
-    return this._state === "subscribing" || this._fallbackInFlight || this._refreshInFlight;
+    return this._state === "subscribing" || this._refreshInFlight !== null;
   }
 
   /** Epoch ms until automatic error retries/boundary refreshes are suppressed (0 when healthy). */
@@ -180,9 +183,15 @@ export class WidgetDataController<T> implements ReactiveController {
     return clientNowMs + this._clockOffsetMs;
   }
 
+  private _cooldownMs(): number {
+    const configured = this._options.retryCooldownMs;
+    if (configured === undefined) return _DEFAULT_RETRY_COOLDOWN_MS;
+    return Number.isFinite(configured) && configured >= 0 ? configured : _DEFAULT_RETRY_COOLDOWN_MS;
+  }
+
   private _refreshTarget(): {
     hass: HomeAssistant;
-    params: Record<string, unknown>;
+    params: WidgetDataParams;
   } | null {
     const hass = this._hass;
     const params = this._params;
@@ -221,6 +230,7 @@ export class WidgetDataController<T> implements ReactiveController {
   hostConnected(): void {
     this._connected = true;
     if (this._hass) {
+      this._lastIsAdmin = this._hass.user?.is_admin !== false;
       this._attachReadyListener(this._hass.connection ?? null);
       this.sync(false);
     }
@@ -235,12 +245,16 @@ export class WidgetDataController<T> implements ReactiveController {
 
   /** Update `hass` from the host's `set hass(hass)` property and sync/refresh as needed. */
   setHass(hass: HomeAssistant | null | undefined): void {
-    const prevCallWS = this._hass?.callWS;
-    const prevIsAdmin = this._hass?.user?.is_admin !== false;
+    const prevHass = this._hass;
+    const prevCallWS = prevHass?.callWS;
     this._hass = hass || null;
     if (!this._hass) {
+      if (!prevHass) return;
       this._params = null;
       this._lastWatchKey = "";
+      this._lastIsAdmin = null;
+      this._lastBoundaryRefreshKey = "";
+      this._lastBoundaryRefreshAtMs = 0;
       this._loading = false;
       this._errorRetryAfterMs = 0;
       this._teardown();
@@ -250,7 +264,9 @@ export class WidgetDataController<T> implements ReactiveController {
     if (!this._connected) {
       return;
     }
-    const adminChanged = (this._hass.user?.is_admin !== false) !== prevIsAdmin;
+    const nextIsAdmin = this._hass.user?.is_admin !== false;
+    const adminChanged = this._lastIsAdmin !== null && this._lastIsAdmin !== nextIsAdmin;
+    this._lastIsAdmin = nextIsAdmin;
     this._attachReadyListener(this._hass.connection ?? null);
     if (!this._data) {
       if (this._loading) {
@@ -258,6 +274,9 @@ export class WidgetDataController<T> implements ReactiveController {
         // params, connection, or callWS transport changed mid-flight.
         const started = this.sync(false);
         if (!started && this._state === "fallback" && this._hass.callWS !== prevCallWS) {
+          this._gen += 1;
+          this._refreshInFlight = null;
+          this._refreshQueued = false;
           void this.refresh();
         }
         return;
@@ -338,9 +357,7 @@ export class WidgetDataController<T> implements ReactiveController {
       (this._state === "subscribed" ||
         this._state === "subscribing" ||
         (this._state === "fallback" &&
-          (this._fallbackInFlight ||
-            this._refreshInFlight ||
-            Date.now() < this._fallbackRetryAfterMs)));
+          (this._refreshInFlight !== null || Date.now() < this._fallbackRetryAfterMs)));
     if (!alreadyCovered) {
       void this._start(this._hass, params);
       started = true;
@@ -365,37 +382,76 @@ export class WidgetDataController<T> implements ReactiveController {
     return started;
   }
 
-  /** Force an immediate one-shot `callWS` refresh. */
-  async refresh(): Promise<void> {
+  /** Force a serialized one-shot `callWS` refresh (coalesces overlapping calls to one trailing fetch). */
+  refresh(): Promise<void> {
     const target = this._refreshTarget();
     if (!target) {
-      return;
+      return Promise.resolve();
     }
-    const { hass, params } = target;
+    if (this._refreshInFlight) {
+      this._refreshQueued = true;
+      return this._refreshInFlight;
+    }
+    let settled = false;
+    const run = this._runRefreshLoop(target, () => {
+      settled = true;
+    });
+    if (!settled) {
+      this._refreshInFlight = run;
+    }
+    return run;
+  }
+
+  private async _runRefreshLoop(
+    initialTarget: {
+      hass: HomeAssistant;
+      params: WidgetDataParams;
+    },
+    onSettled: () => void,
+  ): Promise<void> {
     const gen = this._gen;
-    const refreshSeq = ++this._refreshSeq;
-    this._refreshInFlight = true;
+    let target = initialTarget;
     try {
-      const data = await hass.callWS<T>({
-        ...params,
-        type: this._options.fallbackType,
-      });
-      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        if (this._state === "fallback") {
-          this._fallbackRetryAfterMs = Date.now() + this._retryCooldownMs;
+      for (;;) {
+        const refreshSeq = ++this._refreshSeq;
+        try {
+          const data = await target.hass.callWS<T>({
+            ...target.params,
+            type: this._options.fallbackType,
+          });
+          if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
+            if (this._state === "fallback") {
+              this._fallbackRetryAfterMs = Date.now() + this._cooldownMs();
+            }
+            this._handleData(data);
+          }
+        } catch (err) {
+          if (
+            gen === this._gen &&
+            refreshSeq === this._refreshSeq &&
+            this._connected &&
+            (!this._refreshQueued || !this._refreshTarget())
+          ) {
+            if (this._state === "fallback") {
+              this._fallbackRetryAfterMs = Date.now() + this._cooldownMs();
+            }
+            this._handleError(err);
+          }
         }
-        this._handleData(data);
-      }
-    } catch (err) {
-      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        if (this._state === "fallback") {
-          this._fallbackRetryAfterMs = Date.now() + this._retryCooldownMs;
+        if (gen !== this._gen || !this._refreshQueued) {
+          return;
         }
-        this._handleError(err);
+        const nextTarget = this._refreshTarget();
+        if (!nextTarget) {
+          return;
+        }
+        this._refreshQueued = false;
+        target = nextTarget;
       }
     } finally {
-      if (gen === this._gen && refreshSeq === this._refreshSeq) {
-        this._refreshInFlight = false;
+      onSettled();
+      if (gen === this._gen) {
+        this._refreshInFlight = null;
       }
     }
   }
@@ -413,10 +469,12 @@ export class WidgetDataController<T> implements ReactiveController {
     if (!expiredKey || !this._data || !this._refreshTarget() || nowMs < this._errorRetryAfterMs) {
       return false;
     }
+    const effectiveCooldown =
+      Number.isFinite(cooldownMs) && cooldownMs >= 0 ? cooldownMs : _DEFAULT_BOUNDARY_COOLDOWN_MS;
     if (
       expiredKey === this._lastBoundaryRefreshKey &&
       nowMs >= this._lastBoundaryRefreshAtMs &&
-      nowMs - this._lastBoundaryRefreshAtMs < cooldownMs
+      nowMs - this._lastBoundaryRefreshAtMs < effectiveCooldown
     ) {
       return false;
     }
@@ -427,14 +485,14 @@ export class WidgetDataController<T> implements ReactiveController {
   }
 
   /** Clear error state and backoff, reset subscription state, and immediately re-subscribe. */
-  retry = (): void => {
+  readonly retry = (): void => {
     this._error = null;
     this._errorRetryAfterMs = 0;
     this._params = null;
     this._lastWatchKey = "";
     this._lastBoundaryRefreshKey = "";
     this._lastBoundaryRefreshAtMs = 0;
-    this._teardown(this._hass?.connection ?? null);
+    this._teardown(this._connected ? (this._hass?.connection ?? null) : null);
     const wasLoading = this._loading;
     this.sync(false);
     if (wasLoading === this._loading) {
@@ -446,7 +504,7 @@ export class WidgetDataController<T> implements ReactiveController {
   resetForConfig(
     targetChanged: boolean,
     forceRefresh = false,
-    options?: { resync?: boolean },
+    options?: ResetForConfigOptions,
   ): void {
     const shouldResync = options?.resync ?? true;
     if (targetChanged) {
@@ -482,31 +540,18 @@ export class WidgetDataController<T> implements ReactiveController {
     if (!keepReadyConn || this._readyConn !== keepReadyConn) {
       this._detachReadyListener();
     }
-    this._fallbackInFlight = false;
-    this._refreshInFlight = false;
+    this._refreshInFlight = null;
+    this._refreshQueued = false;
     this._fallbackRetryAfterMs = 0;
-    this._cachedLabels = null;
     const unsub = this._unsub;
     this._unsub = null;
     this._safeUnsub(unsub);
     return gen;
   }
 
-  private _hydrateLabels(payload: unknown): T {
-    if (payload && typeof payload === "object" && !Array.isArray(payload)) {
-      const record = payload as Record<string, unknown>;
-      if (record.labels && typeof record.labels === "object" && !Array.isArray(record.labels)) {
-        this._cachedLabels = record.labels as Record<string, string>;
-      } else if (this._cachedLabels !== null && !("labels" in record)) {
-        // Backend sends static labels once per subscription; reattach them transparently.
-        return { ...record, labels: this._cachedLabels } as T;
-      }
-    }
-    return payload as T;
-  }
-
   private _handleData(rawPayload: unknown): void {
-    const payload = this._hydrateLabels(rawPayload);
+    const gen = this._gen;
+    const payload = rawPayload as T;
     const nowClient = Date.now();
     const serverUtc =
       payload && typeof payload === "object" && "server_now_utc" in payload
@@ -522,6 +567,9 @@ export class WidgetDataController<T> implements ReactiveController {
     // (e.g. cold-start same-tab scroll handoffs) wait for the new payload render.
     this._host.requestUpdate();
     this._options.onData?.(payload, nowClient);
+    if (gen !== this._gen) {
+      return;
+    }
     this._lastWatchKey = this._options.getWatchKey();
   }
 
@@ -530,18 +578,15 @@ export class WidgetDataController<T> implements ReactiveController {
     const paramLang = typeof this._params?.language === "string" ? this._params.language : "";
     const lang = paramLang || this._hass?.locale?.language || this._hass?.language;
     this._error = extractHaErrorMessage(err, undefined, lang);
-    this._errorRetryAfterMs = Math.max(
-      Date.now() + this._retryCooldownMs,
-      this._fallbackRetryAfterMs,
-    );
+    this._errorRetryAfterMs = Math.max(Date.now() + this._cooldownMs(), this._fallbackRetryAfterMs);
     this._host.requestUpdate();
   }
 
-  private async _start(hass: HomeAssistant, params: Record<string, unknown>): Promise<void> {
+  private async _start(hass: HomeAssistant, params: WidgetDataParams): Promise<void> {
     const nextConn = hass.connection ?? null;
     const gen = this._teardown(nextConn);
     // Re-entrant unsub() callbacks may disconnect the host or start a newer generation.
-    if (gen !== this._gen) return;
+    if (gen !== this._gen || !this._connected) return;
     this._connection = nextConn;
     this._attachReadyListener(this._connection);
 
@@ -561,6 +606,7 @@ export class WidgetDataController<T> implements ReactiveController {
               this._state = "subscribed";
               this._fallbackRetryAfterMs = 0;
             }
+            this._refreshSeq += 1;
             this._handleData(payload);
           },
           { ...params, type: this._options.subscribeType },
@@ -585,33 +631,12 @@ export class WidgetDataController<T> implements ReactiveController {
 
     this._state = "fallback";
     if (typeof activeHass.callWS !== "function") {
-      this._fallbackRetryAfterMs = Date.now() + this._retryCooldownMs;
+      this._fallbackRetryAfterMs = Date.now() + this._cooldownMs();
       this._handleError(subscribeErr);
       return;
     }
-    this._fallbackInFlight = true;
-    // Track fallback completion independently from manual refresh() so an overlapping refresh
-    // cannot prevent clearing _fallbackInFlight and permanently block future subscribe retries.
-    const fallbackSeq = ++this._fallbackSeq;
-    const refreshSeq = ++this._refreshSeq;
-    try {
-      const data = await activeHass.callWS<T>({
-        ...params,
-        type: this._options.fallbackType,
-      });
-      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        this._fallbackRetryAfterMs = Date.now() + this._retryCooldownMs;
-        this._handleData(data);
-      }
-    } catch (err) {
-      if (gen === this._gen && refreshSeq === this._refreshSeq && this._connected) {
-        this._fallbackRetryAfterMs = Date.now() + this._retryCooldownMs;
-        this._handleError(err);
-      }
-    } finally {
-      if (gen === this._gen && fallbackSeq === this._fallbackSeq) {
-        this._fallbackInFlight = false;
-      }
+    if (!this._refreshInFlight) {
+      await this.refresh();
     }
   }
 }

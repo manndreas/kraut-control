@@ -561,7 +561,7 @@ test("WidgetDataController handles null hass, same-ref sync, disconnected sync, 
   assert.equal(widget.error, null);
   assert.equal(widget.isInFlight, false);
 
-  // Stale refresh() resolving AFTER disconnect is ignored (both _start fallback and refresh promises settle cleanly)
+  // Stale refresh() resolving AFTER disconnect is ignored (serialized fallback + queued trailing refresh)
   widget.hostConnected();
   const slowResolveCalls: Array<Deferred<{ n: number }>> = [];
   const slowRefreshHass: HomeAssistant = {
@@ -574,12 +574,12 @@ test("WidgetDataController handles null hass, same-ref sync, disconnected sync, 
   growbox = "Tent 9";
   widget.setHass(slowRefreshHass);
   const refreshPromise = widget.refresh();
-  assert.equal(slowResolveCalls.length, 2);
+  assert.equal(slowResolveCalls.length, 1);
   widget.hostDisconnected();
   slowResolveCalls[0]?.resolve({ n: 554 });
-  slowResolveCalls[1]?.resolve({ n: 555 });
   await refreshPromise;
   await flushMicrotasks();
+  assert.equal(slowResolveCalls.length, 1);
   assert.equal(received.length, countBeforeStale);
   assert.equal(widget.isInFlight, false);
 
@@ -596,12 +596,12 @@ test("WidgetDataController handles null hass, same-ref sync, disconnected sync, 
   growbox = "Tent 10";
   widget.setHass(failRefreshHass);
   const failRefreshPromise = widget.refresh();
-  assert.equal(slowRejectCalls.length, 2);
+  assert.equal(slowRejectCalls.length, 1);
   widget.hostDisconnected();
   slowRejectCalls[0]?.reject(new Error("stale fallback fail"));
-  slowRejectCalls[1]?.reject(new Error("stale refresh fail"));
   await failRefreshPromise;
   await flushMicrotasks();
+  assert.equal(slowRejectCalls.length, 1);
   assert.equal(widget.error, null);
   assert.equal(widget.isInFlight, false);
 
@@ -629,7 +629,7 @@ test("WidgetDataController handles null hass, same-ref sync, disconnected sync, 
   assert.equal(subOnlyCalls, 1);
 });
 
-test("WidgetDataController reattaches initial static labels when subsequent push frames omit them", async () => {
+test("WidgetDataController delivers push frames verbatim without retaining prior payload fields", async () => {
   const host = new FakeHost();
   const received: Array<{ count: number; labels?: Record<string, string> }> = [];
   const callbacks: Array<(msg: unknown) => void> = [];
@@ -669,19 +669,18 @@ test("WidgetDataController reattaches initial static labels when subsequent push
 
   assert.deepEqual(received[0], { count: 1, labels: { title: "Growbox" } });
 
-  // Subsequent push omits unchanged labels; controller reattaches cached labels transparently
+  // Subsequent push frames pass through verbatim without mutating or caching obsolete fields
   const pushEn = callbacks[0];
   assert.ok(pushEn, "initial subscription callback must be registered");
   pushEn({ count: 2 });
-  assert.deepEqual(received[1], { count: 2, labels: { title: "Growbox" } });
+  assert.deepEqual(received[1], { count: 2 });
 
-  // Pushing updated labels replaces the cache for subsequent frameless pushes
   pushEn({ count: 3, labels: { title: "Growbox v2" } });
   pushEn({ count: 4 });
   assert.deepEqual(received[2], { count: 3, labels: { title: "Growbox v2" } });
-  assert.deepEqual(received[3], { count: 4, labels: { title: "Growbox v2" } });
+  assert.deepEqual(received[3], { count: 4 });
 
-  // Re-subscribing with new params clears cached labels so a new language starts fresh
+  // Re-subscribing with new params delivers fresh payloads cleanly
   params = { growbox: "Tent 1", language: "de" };
   widget.setHass(hass);
   await flushMicrotasks();
@@ -689,9 +688,8 @@ test("WidgetDataController reattaches initial static labels when subsequent push
   const pushDe = callbacks[1];
   assert.ok(pushDe, "re-subscribed German callback must be registered");
   pushDe({ count: 11 });
-  assert.deepEqual(received[5], { count: 11, labels: { title: "Growbox DE" } });
+  assert.deepEqual(received[5], { count: 11 });
 
-  // Resubscribing into a stream without labels must NOT leak previous language's cached labels
   params = { growbox: "Tent 1", language: "nolabels" };
   widget.setHass(hass);
   await flushMicrotasks();
@@ -810,7 +808,7 @@ test("WidgetDataController resubscribes on connection change, avoids in-flight l
   assert.deepEqual(received, [{ v: 77 }, { v: 1 }, { v: 2 }]);
 });
 
-test("WidgetDataController clears _fallbackInFlight even when refresh() overlaps _start() fallback", async () => {
+test("WidgetDataController serializes refresh() overlapping _start() fallback and retries push after cooldown", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(500_000);
 
@@ -855,15 +853,17 @@ test("WidgetDataController clears _fallbackInFlight even when refresh() overlaps
   assert.equal(widget.isSubscribed, false);
   assert.equal(widget.isInFlight, true);
 
-  // Manual refresh() overlaps the in-flight fallback and finishes first
-  await widget.refresh();
-  assert.deepEqual(received, [{ v: 2 }]);
+  // Manual refresh() while fallback is in flight queues a single trailing fetch without double-flight
+  const refreshPromise = widget.refresh();
+  assert.equal(callCount, 1);
   assert.equal(widget.isInFlight, true);
 
-  // Now the older _start() fallback settles: it must NOT deliver stale data AND must clear _fallbackInFlight
+  // Resolving the initial fallback runs the queued trailing refresh cleanly and clears isInFlight
   firstFallback.resolve({ v: 1 });
+  await refreshPromise;
   await flushMicrotasks();
-  assert.deepEqual(received, [{ v: 2 }]);
+  assert.equal(callCount, 2);
+  assert.deepEqual(received, [{ v: 1 }, { v: 2 }]);
   assert.equal(widget.isInFlight, false);
 
   // After fallback cooldown expires, sync() MUST retry subscribeMessage instead of staying stuck
@@ -1038,7 +1038,7 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown, handl
     widget.refreshIfBoundaryExpired("dev-1@2026-01-01T00:00:00Z", 60_000, nowMs + 10_000),
     false,
   );
-  // After cooldown expires (or on a new key), refresh fires again
+  // After cooldown expires (or on a new key), refresh fires again; synchronous overlapping calls coalesce
   assert.equal(
     widget.refreshIfBoundaryExpired("dev-1@2026-01-01T00:00:00Z", 60_000, nowMs + 65_000),
     true,
@@ -1048,7 +1048,7 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown, handl
     true,
   );
   await flushMicrotasks();
-  assert.equal(boundaryRefreshes, 3);
+  assert.equal(boundaryRefreshes, 2);
 
   // Boundary refresh is suppressed while error backoff is active
   failBoundary = true;
@@ -1058,7 +1058,7 @@ test("WidgetDataController avoids infinite loading on disconnect/cooldown, handl
     widget.refreshIfBoundaryExpired("dev-3@2026-01-01T00:10:00Z", 60_000, Date.now()),
     false,
   );
-  assert.equal(boundaryRefreshes, 4);
+  assert.equal(boundaryRefreshes, 3);
 
   // 4) resetForConfig(true, false, { resync: false }) tears down previous growbox stream so late pushes cannot leak
   growbox = "Tent B";

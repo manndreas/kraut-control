@@ -7,12 +7,11 @@
  * visual Photo Gallery + Timelapse player.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { KC_MEDIA_LIGHTBOX_STYLES } from "../../components/media_lightbox.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { JOURNAL_CARD_I18N, type JournalCardI18nKey } from "../../generated/i18n/journal_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
 import {
@@ -44,7 +43,8 @@ import type {
   JournalTagMeta,
   JournalTimelineItem,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
   escapeAttrValue,
@@ -175,7 +175,9 @@ function _parseTimestampCalendarMonth(
   return dateKey ? _parseValidDateKeyYearMonth(dateKey) : null;
 }
 
-export class KrautControlJournalCard extends LitElement {
+export class KrautControlJournalCard extends KrautWidgetCard<JournalCardConfig, JournalPayload> {
+  protected static override _meta = cardMeta("kraut-control-journal-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -213,20 +215,11 @@ export class KrautControlJournalCard extends LitElement {
     _highlightedEntryKey: { state: true },
   };
 
-  static getStubConfig(): JournalCardConfig {
-    return cardMeta("kraut-control-journal-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-journal-card");
-  }
-
   private _lastAppliedRunSelector: string | null = null;
   private _actionGen = 0;
   private _liveDarkGuardOverride = false;
   private _macroCachePayload: JournalPayload | null = null;
   private _macroCacheModel: MacroTimelineModel | null = null;
-  private readonly _widget: WidgetDataController<JournalPayload>;
   private readonly _lightboxCtrl: JournalLightboxController;
   private readonly _exportCtrl: JournalExportController;
   private readonly _composerCtrl: JournalComposerController;
@@ -239,7 +232,6 @@ export class KrautControlJournalCard extends LitElement {
     },
   });
 
-  declare private _config: JournalCardConfig;
   declare private _selectedRunId: string | null;
   declare private _filter: TimelineFilter;
   declare private _newestFirst: boolean;
@@ -266,9 +258,13 @@ export class KrautControlJournalCard extends LitElement {
   };
 
   constructor() {
-    super();
+    super({
+      subscribeType: "kraut_control/subscribe_journal",
+      fallbackType: "kraut_control/journal",
+      initialConfig: {},
+      retryCooldownMs: 15_000,
+    });
     const now = new Date();
-    this._config = {};
     this._selectedRunId = null;
     this._filter = "all";
     this._newestFirst = true;
@@ -285,16 +281,6 @@ export class KrautControlJournalCard extends LitElement {
     this._expandedBodyIds = new Set();
     this._openMenuEntryId = null;
     this._highlightedEntryKey = null;
-    this._widget = new WidgetDataController<JournalPayload>(this, {
-      subscribeType: "kraut_control/subscribe_journal",
-      fallbackType: "kraut_control/journal",
-      retryCooldownMs: 15_000,
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        this._applyJournalPayload(payload);
-      },
-    });
     this._lightboxCtrl = new JournalLightboxController(this, {
       getPayload: () => this._widget.data,
       getLang: () => this._resolvedLang(),
@@ -586,13 +572,41 @@ export class KrautControlJournalCard extends LitElement {
     this._composerCtrl.handleConfirmKeydown(ev);
   };
 
-  setConfig(config: JournalCardConfig): void {
-    const nextConfig: JournalCardConfig = { ...(config || {}) };
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): JournalCardConfig {
+    return { ...((rawInput as JournalCardConfig) || {}) };
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: JournalPayload): void {
+    this._applyJournalPayload(payload);
+  }
+
+  protected override _configResetAction(
+    prevConfig: JournalCardConfig,
+    nextConfig: JournalCardConfig,
+  ): ConfigResetAction {
+    if (
+      _trimStr(nextConfig.growbox) !== _trimStr(prevConfig.growbox) ||
+      _trimStr(nextConfig.entity) !== _trimStr(prevConfig.entity)
+    ) {
+      return "clear";
+    }
+    return _trimStr(nextConfig.language) !== _trimStr(prevConfig.language) ? "refetch" : "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: JournalCardConfig,
+    nextConfig: JournalCardConfig,
+  ): void {
     const targetChanged =
-      _trimStr(nextConfig.growbox) !== _trimStr(this._config.growbox) ||
-      _trimStr(nextConfig.entity) !== _trimStr(this._config.entity);
-    const langChanged = _trimStr(nextConfig.language) !== _trimStr(this._config.language);
-    this._config = nextConfig;
+      _trimStr(nextConfig.growbox) !== _trimStr(prevConfig.growbox) ||
+      _trimStr(nextConfig.entity) !== _trimStr(prevConfig.entity);
     if (targetChanged) {
       this._actionGen += 1;
       this._selectedRunId = null;
@@ -605,36 +619,28 @@ export class KrautControlJournalCard extends LitElement {
       this._resetRunScopedState();
       this._mediaLoader.teardown();
     }
-    this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    if (!hass) {
+  protected override _onHassChanged(
+    _prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._actionGen += 1;
       this._liveDarkGuardOverride = false;
       this._clearHighlightTimer();
       this._closeEntryMenu(false);
       this._mediaLoader.teardown();
-    }
-    this._widget.setHass(hass);
-    if (hass && this.isConnected) {
+    } else if (this.isConnected) {
       this._reconcileLiveDarkGuard();
     }
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
-    if (!data) return cardMeta("kraut-control-journal-card").cardSize;
+    if (!data) return super.getCardSize();
     if (!data.found || !data.selected_run) return 2;
     return 6;
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-journal-card").gridOptions };
   }
 
   private _resolvedLang(): string {
@@ -690,7 +696,7 @@ export class KrautControlJournalCard extends LitElement {
     this.requestUpdate();
   }
 
-  private _wsParams(): Record<string, unknown> {
+  protected override _wsParams(): Record<string, unknown> {
     const payload = this._widget.data;
     const rawRunId = _trimStr(this._selectedRunId) || null;
     const activeRunId =

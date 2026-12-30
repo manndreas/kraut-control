@@ -11,12 +11,11 @@
  * 4. Clickable live lamp status (HA more-info), genetics badge, and lightweight legend
  */
 
-import { html, LitElement, nothing, svg, type TemplateResult } from "lit";
+import { html, nothing, svg, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { type HorizontalAxisTick, renderHorizontalAxis } from "../../components/x_axis.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { LIGHT_CYCLE_I18N, type LightCycleI18nKey } from "../../generated/i18n/light_cycle.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -39,9 +38,9 @@ import type {
   LightsOnShiftPayload,
   TransitionAction,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   quantizePowerState,
@@ -214,7 +213,12 @@ export function computeRampOverlayRects(geom: LightCycleGeometry, svgW = _SVG_W)
   return { sunrise, sunset };
 }
 
-export class KrautControlLightCycleCard extends LitElement {
+export class KrautControlLightCycleCard extends KrautWidgetCard<
+  LightCycleCardConfig,
+  LightCyclePayload
+> {
+  protected static override _meta = cardMeta("kraut-control-light-cycle-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -235,14 +239,6 @@ export class KrautControlLightCycleCard extends LitElement {
     _shiftError: { state: true },
   };
 
-  static getStubConfig(): LightCycleCardConfig {
-    return cardMeta("kraut-control-light-cycle-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-light-cycle-card");
-  }
-
   private _configGen = 0;
   private _fetchedAtMs: number | null = null;
   private _stageResizeObs: ResizeObserver | null = null;
@@ -251,9 +247,7 @@ export class KrautControlLightCycleCard extends LitElement {
   private _outsideScrubDoc: Document | null = null;
   private _pointerCapture: { pointerId: number; element: HTMLElement } | null = null;
   private readonly _poll = new IntervalController(this);
-  private readonly _widget: WidgetDataController<LightCyclePayload>;
 
-  declare private _config: LightCycleCardConfig;
   declare private _nowMs: number;
   declare private _scrubMin: number | null;
   declare private _stageWidthPx: number | null;
@@ -261,30 +255,39 @@ export class KrautControlLightCycleCard extends LitElement {
   declare private _shiftError: string | null;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_light_cycle",
+      fallbackType: "kraut_control/light_cycle",
+      initialConfig: {},
+      retryCooldownMs: 15_000,
+    });
     this._nowMs = Date.now();
     this._scrubMin = null;
     this._stageWidthPx = null;
     this._cancellingShift = false;
     this._shiftError = null;
-    this._widget = new WidgetDataController<LightCyclePayload>(this, {
-      subscribeType: "kraut_control/subscribe_light_cycle",
-      fallbackType: "kraut_control/light_cycle",
-      retryCooldownMs: 15_000,
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload, receivedAtMs) => {
-        this._fetchedAtMs = receivedAtMs;
-        this._nowMs = receivedAtMs;
-        if (!payload.found) {
-          this._setScrubMin(null);
-        }
-        if (!payload.lights_on_shift) {
-          this._shiftError = null;
-        }
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): LightCycleCardConfig {
+    return rawInput ? { ...(rawInput as LightCycleCardConfig) } : {};
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: LightCyclePayload, receivedAtMs: number): void {
+    this._fetchedAtMs = receivedAtMs;
+    this._nowMs = receivedAtMs;
+    if (!payload.found) {
+      this._setScrubMin(null);
+    }
+    if (!payload.lights_on_shift) {
+      this._shiftError = null;
+    }
   }
 
   override connectedCallback(): void {
@@ -444,11 +447,12 @@ export class KrautControlLightCycleCard extends LitElement {
     }
   }
 
-  setConfig(config: LightCycleCardConfig): void {
+  override setConfig(config: LightCycleCardConfig): void {
     const prevGrowbox = this._config.growbox?.trim() || "";
     const prevEntity = this._config.entity?.trim() || "";
     const prevLang = this._config.language?.trim() || "";
     this._config = config ? { ...config } : {};
+    this._hasConfig = true;
     const targetChanged =
       (this._config.growbox?.trim() || "") !== prevGrowbox ||
       (this._config.entity?.trim() || "") !== prevEntity;
@@ -467,18 +471,10 @@ export class KrautControlLightCycleCard extends LitElement {
     this._widget.resetForConfig(targetChanged, needsResync, { resync: needsResync });
   }
 
-  set hass(hass: HomeAssistant | null) {
-    this._widget.setHass(hass);
-  }
-
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
     if (!data) {
-      return this._widget.error ? 2 : cardMeta("kraut-control-light-cycle-card").cardSize;
+      return this._widget.error ? 2 : super.getCardSize();
     }
     if (!data.found) return 2;
     const showHeader = this._config.show_header !== false;
@@ -491,16 +487,8 @@ export class KrautControlLightCycleCard extends LitElement {
     return (showHeader ? 6 : 5) + extraBanners;
   }
 
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-light-cycle-card").gridOptions };
-  }
-
   private _resolvedLang(): string {
     return resolveCardLang(this._widget.hass, this._config.language);
-  }
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._resolvedLang(), this._config);
   }
 
   private _computeWatchKey(): string {

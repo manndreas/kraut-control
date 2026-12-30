@@ -7,11 +7,10 @@
  * energy/cost analytics — with Tier-1 actionable alerts pinned above the tabs.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { RUN_CARD_I18N, type RunCardI18nKey } from "../../generated/i18n/run_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -47,9 +46,9 @@ import type {
   RunOverviewPayload,
   RunPhasePlanPayload,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   focusFirstAvailable,
@@ -59,7 +58,6 @@ import {
   renderCardEmptyState,
   renderCardErrorBox,
   renderCardHeader,
-  resolveCardLang,
   tCard,
 } from "../shared.ts";
 import {
@@ -215,7 +213,9 @@ function _sanitizeNavPath(raw: unknown): string {
   return trimmed;
 }
 
-export class KrautControlRunCard extends LitElement {
+export class KrautControlRunCard extends KrautWidgetCard<RunCardConfig, RunOverviewPayload> {
+  protected static override _meta = cardMeta("kraut-control-run-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -251,14 +251,6 @@ export class KrautControlRunCard extends LitElement {
     _dryYieldDraft: { state: true },
   };
 
-  static getStubConfig(): RunCardConfig {
-    return cardMeta("kraut-control-run-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-run-card");
-  }
-
   private _pendingConfirmRunId: string | null = null;
   private _actionGen = 0;
   private _lastRunId: string | null = null;
@@ -278,9 +270,7 @@ export class KrautControlRunCard extends LitElement {
       this._dryYieldDraft = "";
     },
   });
-  private readonly _widget: WidgetDataController<RunOverviewPayload>;
 
-  declare private _config: RunCardConfig;
   declare private _activeTab: RunCardTab;
   declare private _busyAction: RunConfirmAction | null;
   declare private _actionError: ScopedActionError | null;
@@ -299,8 +289,11 @@ export class KrautControlRunCard extends LitElement {
   declare private _dryYieldDraft: string;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_run_overview",
+      fallbackType: "kraut_control/run_overview",
+      initialConfig: {},
+    });
     this._activeTab = "overview";
     this._busyAction = null;
     this._actionError = null;
@@ -317,15 +310,21 @@ export class KrautControlRunCard extends LitElement {
     this._trichomeNote = "";
     this._savingTrichomes = false;
     this._dryYieldDraft = "";
-    this._widget = new WidgetDataController<RunOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_run_overview",
-      fallbackType: "kraut_control/run_overview",
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        this._reconcileOnData(payload);
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): RunCardConfig {
+    return _normalizeConfig(rawInput as RunCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: RunOverviewPayload): void {
+    this._reconcileOnData(payload);
   }
 
   private _resetTransientAsyncState(): void {
@@ -448,30 +447,38 @@ export class KrautControlRunCard extends LitElement {
     this._resetTransientAsyncState();
   }
 
-  setConfig(config: RunCardConfig): void {
-    const prevGrowbox = _trimmedStr(this._config.growbox);
-    const prevEntity = _trimmedStr(this._config.entity);
-    const prevLanguage = _trimmedStr(this._config.language);
-    const prevInitialTab = this._config.initial_tab;
-    const prevCompact = this._config.compact === true;
-    this._config = _normalizeConfig(config);
+  protected override _configResetAction(
+    prevConfig: RunCardConfig,
+    nextConfig: RunCardConfig,
+  ): ConfigResetAction {
+    if (
+      _trimmedStr(nextConfig.growbox) !== _trimmedStr(prevConfig.growbox) ||
+      _trimmedStr(nextConfig.entity) !== _trimmedStr(prevConfig.entity)
+    ) {
+      return "clear";
+    }
+    return _trimmedStr(nextConfig.language) !== _trimmedStr(prevConfig.language)
+      ? "refetch"
+      : "none";
+  }
+
+  protected override _onConfigChanged(prevConfig: RunCardConfig, nextConfig: RunCardConfig): void {
     const targetChanged =
-      _trimmedStr(this._config.growbox) !== prevGrowbox ||
-      _trimmedStr(this._config.entity) !== prevEntity;
-    const langChanged = _trimmedStr(this._config.language) !== prevLanguage;
-    const initialTabChanged = this._config.initial_tab !== prevInitialTab;
-    const becameCompact = this._config.compact === true && !prevCompact;
+      _trimmedStr(nextConfig.growbox) !== _trimmedStr(prevConfig.growbox) ||
+      _trimmedStr(nextConfig.entity) !== _trimmedStr(prevConfig.entity);
+    const initialTabChanged = nextConfig.initial_tab !== prevConfig.initial_tab;
+    const becameCompact = nextConfig.compact === true && prevConfig.compact !== true;
     if (targetChanged) {
       this._resetTransientAsyncState();
       this._lastRunId = null;
-      this._activeTab = normalizeRunTab(this._config.initial_tab);
+      this._activeTab = normalizeRunTab(nextConfig.initial_tab);
       this._actionError = null;
       this._closeAllEditors(true);
       this._dryYieldDraft = "";
       this._confirm.close(false);
     } else {
       if (initialTabChanged) {
-        this._activeTab = normalizeRunTab(this._config.initial_tab);
+        this._activeTab = normalizeRunTab(nextConfig.initial_tab);
         this._closeTabScopedConfirm();
       }
       if (becameCompact) {
@@ -481,9 +488,6 @@ export class KrautControlRunCard extends LitElement {
         this._actionError = null;
       }
     }
-    this._widget.resetForConfig(targetChanged, false, {
-      resync: targetChanged || langChanged,
-    });
     this._syncRunCardRegistration();
   }
 
@@ -491,26 +495,24 @@ export class KrautControlRunCard extends LitElement {
     return this._widget.hass?.user?.is_admin !== false;
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    if (!hass) {
+  protected override _onHassChanged(
+    _prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._resetTransientAsyncState();
       this._confirm.close(false);
-    } else if (hass.user?.is_admin === false) {
+    } else if (nextHass.user?.is_admin === false) {
       this._confirm.close(false);
       this._editingPlan = false;
       this._editingHarvestTarget = false;
     }
-    this._widget.setHass(hass);
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
     const compact = this._config.compact === true;
-    if (!data) return cardMeta("kraut-control-run-card").cardSize;
+    if (!data) return super.getCardSize();
     if (!data.found) return 2;
     if (compact) {
       let rows = 2;
@@ -526,24 +528,8 @@ export class KrautControlRunCard extends LitElement {
     return 3 + (data.carbon_filter ? 1 : 0) + (hasTabContent ? 1 : 0);
   }
 
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-run-card").gridOptions };
-  }
-
-  private _lang(): string {
-    const configLang = _trimmedStr(this._config.language);
-    if (configLang) return configLang;
-    const hass = this._widget.hass;
-    const hassLang = _trimmedStr(hass?.locale?.language) || _trimmedStr(hass?.language);
-    return resolveCardLang(hass, hassLang ? undefined : _trimmedStr(this._widget.data?.language));
-  }
-
   private _t = (key: RunCardI18nKey, params?: Readonly<Record<string, string | number>>): string =>
     tCard(RUN_CARD_I18N, this._lang(), key, params);
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._lang(), this._config);
-  }
 
   private _computeWatchKey(): string {
     const states = this._widget.hass?.states;

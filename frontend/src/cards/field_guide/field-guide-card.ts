@@ -41,7 +41,7 @@ import type {
   HomeAssistant,
   TentContext,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta, resolveCardSize, resolveGridOptions } from "../meta.ts";
 import { focusFirstAvailable, handleRovingTabKeydown } from "../shared.ts";
 import { FieldGuideAiController } from "./ai_controller.ts";
 import { AsyncCacheLoader } from "./async_cache.ts";
@@ -178,6 +178,7 @@ export class KrautControlFieldGuideCard extends LitElement {
   private _restoredTabFromSession = false;
   private _appliedDeepLink = false;
   private _tabErrors = new Map<FieldGuideTabKey, string>();
+  private _chapterSectionAnchor: Readonly<{ chapterNum: string; anchor: string }> | null = null;
   private _tabLoadGen = 0;
   private _tabLoadSeqByTab = new Map<FieldGuideTabKey, number>();
   private _tabInflight = new Map<FieldGuideTabKey, InflightTabLoad>();
@@ -223,6 +224,7 @@ export class KrautControlFieldGuideCard extends LitElement {
       onScopeChanged: () => {
         this._clearRecHighlight();
         this._pendingChapterNum = null;
+        this._chapterSectionAnchor = null;
         this._pendingSymptomId = null;
         this._pendingDeepLinkTent = null;
         this._tab = "diagnostics";
@@ -502,6 +504,7 @@ export class KrautControlFieldGuideCard extends LitElement {
 
   private _openHandbookChapter(chapterNum: string): void {
     this._pendingChapterNum = _cleanText(chapterNum) || null;
+    this._chapterSectionAnchor = null;
     this._ui = { ...this._ui, handbookMode: "chapters", search: "", chapterPartIdx: null };
     this._selectTab("chapters");
     void this._ensureTabModule("chapters");
@@ -550,6 +553,9 @@ export class KrautControlFieldGuideCard extends LitElement {
       uiPatch.search = "";
       uiPatch.chapterPartIdx = null;
       this._pendingChapterNum = link.chapterNum;
+      this._chapterSectionAnchor = link.sectionAnchor
+        ? { chapterNum: link.chapterNum, anchor: link.sectionAnchor }
+        : null;
     }
     if (link.entryId || link.growbox) {
       this._pendingDeepLinkTent = {
@@ -598,11 +604,11 @@ export class KrautControlFieldGuideCard extends LitElement {
   }
 
   getCardSize(): number {
-    return cardMeta(CARD_TAG).cardSize;
+    return resolveCardSize(cardMeta(CARD_TAG), this._hydration.config);
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta(CARD_TAG).gridOptions };
+    return resolveGridOptions(cardMeta(CARD_TAG), this._hydration.config);
   }
 
   private _activeTent(): TentContext | null {
@@ -910,6 +916,7 @@ export class KrautControlFieldGuideCard extends LitElement {
             live,
             pre,
             patchUi: (patch, persist) => this._patchUiState(patch, persist),
+            chapterAnchor: this._chapterSectionAnchor,
             docsUrl: (file) => this._docsUrl(file),
             recipesUrl: () => this._recipesUrl(),
             focusId: (id) => this._focusId(id),

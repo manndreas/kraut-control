@@ -1,0 +1,2 @@
+// KrautControl Frontend Bundle (TypeScript + Lit + esbuild). Edit frontend/src/ and run `npm run build`.
+function o(n){if(typeof n!="object"||n===null)return n;try{let t=Reflect.get(n,"unref");typeof t=="function"&&Reflect.apply(t,n,[])}catch{}return n}function f(n,t){let e=typeof t=="string"?t.trim():"";!e||typeof CustomEvent!="function"||typeof n?.dispatchEvent!="function"||n.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:e},bubbles:!0,composed:!0}))}export{o as a,f as b};

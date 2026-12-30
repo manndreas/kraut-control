@@ -172,6 +172,7 @@ export interface ActiveTabPanelArgs {
     patch: Partial<FieldGuideUiState> & { geneticsManual?: boolean },
     persist?: boolean,
   ) => void;
+  chapterAnchor?: Readonly<{ chapterNum: string; anchor: string }> | null;
   docsUrl: (file: string) => string;
   recipesUrl: () => string;
   focusId: (id: string) => void;
@@ -895,6 +896,7 @@ function _renderChaptersPanel(
     search: ui.search,
     chapterPartIdx: ui.chapterPartIdx,
     glossaryCategoryIdx: ui.glossaryCategoryIdx,
+    chapterAnchor: args.chapterAnchor,
     docsUrl: args.docsUrl,
     scrollLabels: { left: pre.scrollCatLeft, right: pre.scrollCatRight },
     callbacks: {

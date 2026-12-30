@@ -10,11 +10,10 @@
  * resets, and per-growbox scalar JSON export / dry-run validated import.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   SETTINGS_CARD_I18N,
@@ -50,7 +49,8 @@ import type {
   SettingsRowItem,
   SettingsUpdateResultPayload,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
   callHaService,
   dispatchMoreInfo,
@@ -234,7 +234,12 @@ function _optionValuesEqual(ctrl: SettingsOptionControl, a: unknown, b: unknown)
   return numA !== null && numB !== null && Math.abs(numA - numB) <= _FLOAT_EQUALITY_TOLERANCE;
 }
 
-export class KrautControlSettingsCard extends LitElement {
+export class KrautControlSettingsCard extends KrautWidgetCard<
+  SettingsCardConfig,
+  SettingsCatalogPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-settings-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -265,16 +270,9 @@ export class KrautControlSettingsCard extends LitElement {
     _shiftBusy: { state: true },
   };
 
-  static getStubConfig(): SettingsCardConfig {
-    return cardMeta("kraut-control-settings-card").stubConfig();
+  private get _rawHass(): HomeAssistant | null {
+    return this._hass;
   }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-settings-card");
-  }
-
-  private _rawHass: HomeAssistant | null = null;
-  private readonly _widget: WidgetDataController<SettingsCatalogPayload>;
   private readonly _confirm: ConfirmActionController<PendingOptionConfirm>;
   private readonly _shiftConfirm: ConfirmActionController<{
     kind: "schedule" | "cancel";
@@ -293,7 +291,6 @@ export class KrautControlSettingsCard extends LitElement {
   private _renderedNavId = "";
   private _highlightTimer: ReturnType<typeof setTimeout> | null = null;
 
-  declare private _config: SettingsCardConfig;
   declare private _query: string;
   declare private _selectedScope: string | null;
   declare private _selectedNav: string | null;
@@ -309,8 +306,12 @@ export class KrautControlSettingsCard extends LitElement {
   declare private _shiftBusy: boolean;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_settings_catalog",
+      fallbackType: "kraut_control/settings_catalog",
+      initialConfig: {},
+      retryCooldownMs: 15_000,
+    });
     this._query = "";
     this._selectedScope = null;
     this._selectedNav = null;
@@ -349,30 +350,36 @@ export class KrautControlSettingsCard extends LitElement {
       isEqual: (a, b) => a.kind === b.kind && a.entryId === b.entryId,
       isBusy: () => this._shiftBusy,
     });
-    this._widget = new WidgetDataController<SettingsCatalogPayload>(this, {
-      subscribeType: "kraut_control/subscribe_settings_catalog",
-      fallbackType: "kraut_control/settings_catalog",
-      retryCooldownMs: 15_000,
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        this._lastLiveWatchKey = this._computeWatchKey();
-        this._reconcilePendingConfirm();
-        this._reconcileShiftConfirm(payload);
-        this._portability.reconcileWithCatalog(payload.found ? payload.growboxes : []);
-        if (payload.found) {
-          this._applyHandoffOrRestoreState(payload);
-        }
-      },
-      onSubscribedHass: () => {
-        // Re-render only when tracked live entity states actually changed.
-        const nextKey = this._computeWatchKey();
-        if (nextKey !== this._lastLiveWatchKey) {
-          this._lastLiveWatchKey = nextKey;
-          this.requestUpdate();
-        }
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): SettingsCardConfig {
+    return _normalizeConfig(rawInput as SettingsCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: SettingsCatalogPayload): void {
+    this._lastLiveWatchKey = this._computeWatchKey();
+    this._reconcilePendingConfirm();
+    this._reconcileShiftConfirm(payload);
+    this._portability.reconcileWithCatalog(payload.found ? payload.growboxes : []);
+    if (payload.found) {
+      this._applyHandoffOrRestoreState(payload);
+    }
+  }
+
+  protected override _onSubscribedHass(): void {
+    // Re-render only when tracked live entity states actually changed.
+    const nextKey = this._computeWatchKey();
+    if (nextKey !== this._lastLiveWatchKey) {
+      this._lastLiveWatchKey = nextKey;
+      this.requestUpdate();
+    }
   }
 
   override connectedCallback(): void {
@@ -651,11 +658,12 @@ export class KrautControlSettingsCard extends LitElement {
     }
   }
 
-  setConfig(config: SettingsCardConfig): void {
+  override setConfig(config: SettingsCardConfig): void {
     const prevScope = _trimmedStr(this._config.scope) || "all";
     const prevBox = _trimmedStr(this._config.growbox);
     const prevLang = this._lang();
     this._config = _normalizeConfig(config);
+    this._hasConfig = true;
     const nextScope = _trimmedStr(this._config.scope) || "all";
     const nextBox = _trimmedStr(this._config.growbox);
     const targetChanged = prevScope !== nextScope || prevBox !== nextBox;
@@ -678,10 +686,10 @@ export class KrautControlSettingsCard extends LitElement {
     });
   }
 
-  set hass(value: HomeAssistant | null | undefined) {
-    const prevHass = this._rawHass;
-    this._rawHass = value ?? null;
-    if (!this._rawHass) {
+  override set hass(value: HomeAssistant | null | undefined) {
+    const prevHass = this._hass;
+    this._hass = value ?? null;
+    if (!this._hass) {
       this._adminBlocked = false;
       this._lastBlockedLang = "";
       if (prevHass !== null) {
@@ -690,7 +698,7 @@ export class KrautControlSettingsCard extends LitElement {
       this._widget.setHass(null);
       return;
     }
-    if (isAdminAccessBlocked(this._rawHass, null)) {
+    if (isAdminAccessBlocked(this._hass, null)) {
       const lang = this._lang();
       const transitioned = !this._adminBlocked;
       const langChanged = lang !== this._lastBlockedLang;
@@ -708,23 +716,23 @@ export class KrautControlSettingsCard extends LitElement {
     const wasBlocked = this._adminBlocked;
     this._adminBlocked = false;
     this._lastBlockedLang = "";
-    this._widget.setHass(this._rawHass);
+    this._widget.setHass(this._hass);
     if (wasBlocked) {
       this.requestUpdate();
     }
   }
 
-  get hass(): HomeAssistant | undefined {
-    return this._rawHass ?? undefined;
+  override get hass(): HomeAssistant | undefined {
+    return this._hass ?? undefined;
   }
 
-  getCardSize(): number {
+  override getCardSize(): number {
     if (isAdminAccessBlocked(this._rawHass, this._widget.error)) {
       return 2;
     }
     const data = this._widget.data;
     if (!data) {
-      return this._widget.error ? 2 : cardMeta("kraut-control-settings-card").cardSize;
+      return this._widget.error ? 2 : super.getCardSize();
     }
     if (!data.found) {
       return 2;
@@ -733,11 +741,7 @@ export class KrautControlSettingsCard extends LitElement {
     return data.scope === "global" ? 4 : 8;
   }
 
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-settings-card").gridOptions };
-  }
-
-  private _lang(): string {
+  protected override _lang(): string {
     return resolveCardLang(this._rawHass, this._config.language);
   }
 
@@ -746,7 +750,7 @@ export class KrautControlSettingsCard extends LitElement {
     params?: Readonly<Record<string, string | number>>,
   ): string => tCard(SETTINGS_CARD_I18N, this._lang(), key, params);
 
-  private _wsParams(): Record<string, unknown> {
+  protected override _wsParams(): Record<string, unknown> {
     const params: Record<string, unknown> = {
       language: this._lang(),
       scope: _trimmedStr(this._config.scope) || "all",

@@ -14,14 +14,13 @@
  * - Optional compact camera snapshot preview (`entity_picture`) opening native live view
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import "../../components/priority_badge.ts";
 import { KC_STATUS_CHIPS_STYLES, renderStatusContextChips } from "../../components/status_chips.ts";
 import "../../components/tooltip.ts";
 import { IntervalController } from "../../controllers/interval.ts";
 import { MediaLoaderController } from "../../controllers/media_loader.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import {
   OVERVIEW_CARD_I18N,
   type OverviewCardI18nKey,
@@ -64,15 +63,14 @@ import type {
   OverviewMetricPayload,
   OverviewMetricStatus,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   dispatchMoreInfo,
   navigateToLovelacePath,
   renderCardEmptyState,
   renderCardErrorBox,
   resolveCardLabels,
-  resolveCardLang,
   resolveFieldGuidePath,
   tCard,
 } from "../shared.ts";
@@ -339,7 +337,12 @@ function _normalizeAlerts(rawAlerts: unknown): OverviewAlertItem[] {
   return out;
 }
 
-export class KrautControlOverviewCard extends LitElement {
+export class KrautControlOverviewCard extends KrautWidgetCard<
+  OverviewCardConfig,
+  GrowboxOverviewPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-overview-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -364,23 +367,13 @@ export class KrautControlOverviewCard extends LitElement {
     _alertsExpanded: { state: true },
   };
 
-  static getStubConfig(): OverviewCardConfig {
-    return cardMeta("kraut-control-overview-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-overview-card");
-  }
-
   private _lastCamWatchKey = "";
   private _lastCameraEntityId: string | null = null;
   private _darkSnapRetriedPath: string | null = null;
   private _restoreFocusAfterRetry = false;
   private readonly _tickInterval = new IntervalController(this);
   private readonly _media: MediaLoaderController;
-  private readonly _widget: WidgetDataController<GrowboxOverviewPayload>;
 
-  declare private _config: OverviewCardConfig;
   declare private _nowMs: number;
   declare private _camTick: number;
   declare private _camErrorUrl: string | null;
@@ -392,8 +385,11 @@ export class KrautControlOverviewCard extends LitElement {
   declare private _alertsExpanded: boolean;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_growbox_overview",
+      fallbackType: "kraut_control/growbox_overview",
+      initialConfig: {},
+    });
     this._nowMs = Date.now();
     this._camTick = 0;
     this._camErrorUrl = null;
@@ -411,50 +407,58 @@ export class KrautControlOverviewCard extends LitElement {
         this._mediaUrls = urls;
       },
     });
-    this._widget = new WidgetDataController<GrowboxOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_growbox_overview",
-      fallbackType: "kraut_control/growbox_overview",
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload, receivedAtMs) => {
-        this._nowMs = receivedAtMs;
-        if (_normalizeAlerts(payload.alerts).length <= 1) {
-          this._alertsExpanded = false;
-        }
-        const nextCamEid = payload.found ? _trimmedNonEmpty(payload.camera_entity_id) : null;
-        const isDarkGuarded = _isDarkGuarded(payload);
-        const camChanged = nextCamEid !== this._lastCameraEntityId;
-        this._lastCameraEntityId = nextCamEid;
-        // Track configured camera_entity_id separately from _camLoadedEntityId so a failing
-        // initial load does not reset _camErrorUrl on every 30s push and cause 110px CLS flicker.
-        if (camChanged || isDarkGuarded) {
-          this._resetLiveCameraState(camChanged);
-        }
-        if (isDarkGuarded) {
-          const snapUrl = _sanitizeSnapshotPath(payload.last_snapshot_url);
-          if (this._darkSnapFailedPath !== snapUrl) {
-            this._darkSnapFailedPath = null;
-          }
-          if (this._darkSnapRetriedPath !== snapUrl) {
-            this._darkSnapRetriedPath = null;
-          }
-          this._hydrateDarkSnapshot(payload);
-        } else {
-          this._resetDarkSnapshotState(true);
-        }
-        this._lastCamWatchKey = this._computeCameraWatchKey();
-        this._syncTickTimer();
-      },
-      onSubscribedHass: () => {
-        // Subscribed mode receives live data pushes; only live camera state/picture needs re-render.
-        this._syncCameraWatchKey();
-      },
-      onFallbackHass: () => {
-        // Handle camera token/state changes locally without triggering redundant backend WS fetches.
-        this._syncCameraWatchKey();
-        return false;
-      },
-    });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): OverviewCardConfig {
+    return _normalizeOverviewConfig(rawInput as OverviewCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: GrowboxOverviewPayload, receivedAtMs: number): void {
+    this._nowMs = receivedAtMs;
+    if (_normalizeAlerts(payload.alerts).length <= 1) {
+      this._alertsExpanded = false;
+    }
+    const nextCamEid = payload.found ? _trimmedNonEmpty(payload.camera_entity_id) : null;
+    const isDarkGuarded = _isDarkGuarded(payload);
+    const camChanged = nextCamEid !== this._lastCameraEntityId;
+    this._lastCameraEntityId = nextCamEid;
+    // Track configured camera_entity_id separately from _camLoadedEntityId so a failing
+    // initial load does not reset _camErrorUrl on every 30s push and cause 110px CLS flicker.
+    if (camChanged || isDarkGuarded) {
+      this._resetLiveCameraState(camChanged);
+    }
+    if (isDarkGuarded) {
+      const snapUrl = _sanitizeSnapshotPath(payload.last_snapshot_url);
+      if (this._darkSnapFailedPath !== snapUrl) {
+        this._darkSnapFailedPath = null;
+      }
+      if (this._darkSnapRetriedPath !== snapUrl) {
+        this._darkSnapRetriedPath = null;
+      }
+      this._hydrateDarkSnapshot(payload);
+    } else {
+      this._resetDarkSnapshotState(true);
+    }
+    this._lastCamWatchKey = this._computeCameraWatchKey();
+    this._syncTickTimer();
+  }
+
+  protected override _onSubscribedHass(): void {
+    // Subscribed mode receives live data pushes; only live camera state/picture needs re-render.
+    this._syncCameraWatchKey();
+  }
+
+  protected override _onFallbackHass(): boolean {
+    // Handle camera token/state changes locally without triggering redundant backend WS fetches.
+    this._syncCameraWatchKey();
+    return false;
   }
 
   private _resetLiveCameraState(resetTick: boolean): void {
@@ -488,16 +492,24 @@ export class KrautControlOverviewCard extends LitElement {
     this._widget.retry();
   };
 
-  setConfig(config: OverviewCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevLanguage = this._config.language;
-    const prevShowCamera = this._config.show_camera !== false;
-    this._config = _normalizeOverviewConfig(config);
+  protected override _configResetAction(
+    prevConfig: OverviewCardConfig,
+    nextConfig: OverviewCardConfig,
+  ): ConfigResetAction {
+    if (nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity) {
+      return "clear";
+    }
+    return nextConfig.language !== prevConfig.language ? "refetch" : "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: OverviewCardConfig,
+    nextConfig: OverviewCardConfig,
+  ): void {
     const targetChanged =
-      this._config.growbox !== prevGrowbox || this._config.entity !== prevEntity;
-    const langChanged = this._config.language !== prevLanguage;
-    const nextShowCamera = this._config.show_camera !== false;
+      nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity;
+    const prevShowCamera = prevConfig.show_camera !== false;
+    const nextShowCamera = nextConfig.show_camera !== false;
     if (targetChanged) {
       this._alertsExpanded = false;
       this._restoreFocusAfterRetry = false;
@@ -512,41 +524,29 @@ export class KrautControlOverviewCard extends LitElement {
       this._resetDarkSnapshotState(false);
       this._hydrateDarkSnapshot(this._widget.data);
     }
-    this._widget.resetForConfig(targetChanged, false, {
-      resync: targetChanged || langChanged,
-    });
     this._lastCamWatchKey = this._computeCameraWatchKey();
     this._syncTickTimer();
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    const hadHass = Boolean(this._widget.hass);
-    this._widget.setHass(hass);
-    if (!hass) {
+  protected override _onHassChanged(
+    prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._tickInterval.stop();
       this._resetDarkSnapshotState(true);
       this._lastCamWatchKey = "";
-    } else if (!hadHass && this.isConnected && this._widget.data) {
+    } else if (!prevHass && this.isConnected && this._widget.data) {
       this._hydrateDarkSnapshot(this._widget.data);
       this._syncTickTimer();
     }
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     if (!this._widget.data) {
-      return this._config.show_camera === false
-        ? 4
-        : cardMeta("kraut-control-overview-card").cardSize;
+      return this._config.show_camera === false ? 4 : super.getCardSize();
     }
     return this._showsCamera() ? 6 : 4;
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-overview-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -576,28 +576,12 @@ export class KrautControlOverviewCard extends LitElement {
     this._resetDarkSnapshotState(false);
   }
 
-  private _lang(): string {
-    const hass = this._widget.hass;
-    if (
-      this._config.language ||
-      _trimmedNonEmpty(hass?.locale?.language) ||
-      _trimmedNonEmpty(hass?.language)
-    ) {
-      return resolveCardLang(hass, this._config.language);
-    }
-    return _trimmedNonEmpty(this._widget.data?.language) ?? "en";
-  }
-
   private _serverNowMs(): number {
     return this._widget.serverNowMs(this._nowMs);
   }
 
   private _t(key: OverviewCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
     return tCard(OVERVIEW_CARD_I18N, this._lang(), key, params);
-  }
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._lang(), this._config);
   }
 
   private _activeCameraEntityId(): string | null {

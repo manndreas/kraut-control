@@ -14,7 +14,7 @@
  *   and dismissible `.kc-alert.is-error` for service errors.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import {
   type ActuatorsCardConfig,
@@ -37,7 +37,6 @@ import "../../components/priority_badge.ts";
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import {
   ACTUATORS_CARD_I18N,
@@ -65,7 +64,8 @@ import type {
   HassEntityState,
   HomeAssistant,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
   buildStandardWsParams,
   callHaService,
@@ -203,7 +203,12 @@ function _menuTriggerSelector(escapedId: string, mode: PendingActuatorMenu["mode
     : `[data-actuator-id="${escapedId}"] .ac-pause-btn`;
 }
 
-export class KrautControlActuatorsCard extends LitElement {
+export class KrautControlActuatorsCard extends KrautWidgetCard<
+  ActuatorsCardConfig,
+  ActuatorOverviewPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-actuators-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -222,14 +227,6 @@ export class KrautControlActuatorsCard extends LitElement {
     _nowMs: { state: true },
   };
 
-  static getStubConfig(): ActuatorsCardConfig {
-    return cardMeta("kraut-control-actuators-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-actuators-card");
-  }
-
   private _actionGen = 0;
   private _lastCoreWatchKey = "";
   private _lastPowerWatchKey = "";
@@ -238,9 +235,7 @@ export class KrautControlActuatorsCard extends LitElement {
   private _outsideClickDoc: Document | null = null;
   private readonly _poll = new IntervalController(this);
   private readonly _menu: ConfirmActionController<PendingActuatorMenu>;
-  private readonly _widget: WidgetDataController<ActuatorOverviewPayload>;
 
-  declare private _config: ActuatorsCardConfig;
   declare private _actionError: string | null;
   declare private _busyIds: Set<string>;
   declare private _resumingAll: boolean;
@@ -262,8 +257,12 @@ export class KrautControlActuatorsCard extends LitElement {
   };
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_actuator_overview",
+      fallbackType: "kraut_control/actuator_overview",
+      initialConfig: {},
+      retryCooldownMs: 15_000,
+    });
     this._actionError = null;
     this._busyIds = new Set();
     this._resumingAll = false;
@@ -276,64 +275,70 @@ export class KrautControlActuatorsCard extends LitElement {
         this._syncOutsideClickListener();
       },
     });
-    this._widget = new WidgetDataController<ActuatorOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_actuator_overview",
-      fallbackType: "kraut_control/actuator_overview",
-      retryCooldownMs: 15_000,
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeCoreWatchKey(),
-      onData: (payload, receivedAtMs) => {
-        const entryId = _trimOrEmpty(payload.entry_id);
-        if (payload.found && entryId && _trimOrEmpty(this._config.scope) !== "lung_room") {
-          rememberActiveGrowbox(entryId, payload.growbox);
-        }
-        this._nowMs = receivedAtMs;
-        this._reconcileOpenMenu();
-        this._lastCoreWatchKey = this._computeCoreWatchKey();
-        this._lastPowerWatchKey = this._computePowerWatchKey();
-        this._syncPoll();
-      },
-      onFallbackHass: () => {
-        const nextCoreKey = this._computeCoreWatchKey();
-        const nextPowerKey = this._computePowerWatchKey();
-        const coreChanged = nextCoreKey !== this._lastCoreWatchKey;
-        const powerChanged = nextPowerKey !== this._lastPowerWatchKey;
-        if (!coreChanged && !powerChanged) {
-          return true;
-        }
-        if (!coreChanged && powerChanged) {
-          const now = Date.now();
-          // Snapshot immediately so a failed refresh cannot spin on unrelated hass ticks.
-          this._lastPowerWatchKey = nextPowerKey;
-          if (this._widget.error !== null && now < this._widget.retryAfterMs) {
-            return true;
-          }
-          const elapsed = now - this._lastPowerRefreshMs;
-          if (elapsed >= 0 && elapsed < _POWER_REFRESH_THROTTLE_MS) {
-            if (this._powerDebounceTimer === null) {
-              this._powerDebounceTimer = setTimeout(() => {
-                this._powerDebounceTimer = null;
-                const firedAt = Date.now();
-                this._lastPowerWatchKey = this._computePowerWatchKey();
-                if (this._widget.error !== null && firedAt < this._widget.retryAfterMs) {
-                  return;
-                }
-                this._lastPowerRefreshMs = firedAt;
-                void this._widget.refresh();
-              }, _POWER_REFRESH_THROTTLE_MS - elapsed);
-              unrefTimer(this._powerDebounceTimer);
-            }
-            return true;
-          }
-          this._lastPowerRefreshMs = now;
-        }
-        this._clearPowerDebounce();
-        this._lastCoreWatchKey = nextCoreKey;
-        this._lastPowerWatchKey = nextPowerKey;
-        void this._widget.refresh();
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): ActuatorsCardConfig {
+    return rawInput && typeof rawInput === "object" ? { ...(rawInput as ActuatorsCardConfig) } : {};
+  }
+
+  protected override _watchKey(): string {
+    return this._computeCoreWatchKey();
+  }
+
+  protected override _onPayload(payload: ActuatorOverviewPayload, receivedAtMs: number): void {
+    const entryId = _trimOrEmpty(payload.entry_id);
+    if (payload.found && entryId && _trimOrEmpty(this._config.scope) !== "lung_room") {
+      rememberActiveGrowbox(entryId, payload.growbox);
+    }
+    this._nowMs = receivedAtMs;
+    this._reconcileOpenMenu();
+    this._lastCoreWatchKey = this._computeCoreWatchKey();
+    this._lastPowerWatchKey = this._computePowerWatchKey();
+    this._syncPoll();
+  }
+
+  protected override _onFallbackHass(): boolean {
+    const nextCoreKey = this._computeCoreWatchKey();
+    const nextPowerKey = this._computePowerWatchKey();
+    const coreChanged = nextCoreKey !== this._lastCoreWatchKey;
+    const powerChanged = nextPowerKey !== this._lastPowerWatchKey;
+    if (!coreChanged && !powerChanged) {
+      return true;
+    }
+    if (!coreChanged && powerChanged) {
+      const now = Date.now();
+      // Snapshot immediately so a failed refresh cannot spin on unrelated hass ticks.
+      this._lastPowerWatchKey = nextPowerKey;
+      if (this._widget.error !== null && now < this._widget.retryAfterMs) {
         return true;
-      },
-    });
+      }
+      const elapsed = now - this._lastPowerRefreshMs;
+      if (elapsed >= 0 && elapsed < _POWER_REFRESH_THROTTLE_MS) {
+        if (this._powerDebounceTimer === null) {
+          this._powerDebounceTimer = setTimeout(() => {
+            this._powerDebounceTimer = null;
+            const firedAt = Date.now();
+            this._lastPowerWatchKey = this._computePowerWatchKey();
+            if (this._widget.error !== null && firedAt < this._widget.retryAfterMs) {
+              return;
+            }
+            this._lastPowerRefreshMs = firedAt;
+            void this._widget.refresh();
+          }, _POWER_REFRESH_THROTTLE_MS - elapsed);
+          unrefTimer(this._powerDebounceTimer);
+        }
+        return true;
+      }
+      this._lastPowerRefreshMs = now;
+    }
+    this._clearPowerDebounce();
+    this._lastCoreWatchKey = nextCoreKey;
+    this._lastPowerWatchKey = nextPowerKey;
+    void this._widget.refresh();
+    return true;
   }
 
   private _devices(): readonly ActuatorOverviewDevice[] {
@@ -497,17 +502,31 @@ export class KrautControlActuatorsCard extends LitElement {
     }
   }
 
-  setConfig(config: ActuatorsCardConfig): void {
-    const prevGrowbox = _trimOrEmpty(this._config.growbox);
-    const prevEntity = _trimOrEmpty(this._config.entity);
-    const prevScope = _trimOrEmpty(this._config.scope);
-    const prevLang = _trimOrEmpty(this._config.language);
-    this._config = config && typeof config === "object" ? { ...config } : {};
+  protected override _configResetAction(
+    prevConfig: ActuatorsCardConfig,
+    nextConfig: ActuatorsCardConfig,
+  ): ConfigResetAction {
+    if (
+      _trimOrEmpty(nextConfig.growbox) !== _trimOrEmpty(prevConfig.growbox) ||
+      _trimOrEmpty(nextConfig.entity) !== _trimOrEmpty(prevConfig.entity) ||
+      _trimOrEmpty(nextConfig.scope) !== _trimOrEmpty(prevConfig.scope)
+    ) {
+      return "clear";
+    }
+    return _trimOrEmpty(nextConfig.language) !== _trimOrEmpty(prevConfig.language)
+      ? "refetch"
+      : "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: ActuatorsCardConfig,
+    nextConfig: ActuatorsCardConfig,
+  ): void {
     const targetChanged =
-      _trimOrEmpty(this._config.growbox) !== prevGrowbox ||
-      _trimOrEmpty(this._config.entity) !== prevEntity ||
-      _trimOrEmpty(this._config.scope) !== prevScope;
-    const langChanged = _trimOrEmpty(this._config.language) !== prevLang;
+      _trimOrEmpty(nextConfig.growbox) !== _trimOrEmpty(prevConfig.growbox) ||
+      _trimOrEmpty(nextConfig.entity) !== _trimOrEmpty(prevConfig.entity) ||
+      _trimOrEmpty(nextConfig.scope) !== _trimOrEmpty(prevConfig.scope);
+    const langChanged = _trimOrEmpty(nextConfig.language) !== _trimOrEmpty(prevConfig.language);
     if (targetChanged || langChanged) {
       this._lastCoreWatchKey = "";
       this._lastPowerWatchKey = "";
@@ -520,11 +539,13 @@ export class KrautControlActuatorsCard extends LitElement {
       this._resumingAll = false;
       this._menu.close(false);
     }
-    this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
   }
 
-  set hass(hass: HomeAssistant | null) {
-    if (!hass) {
+  protected override _onHassChanged(
+    _prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
       this._actionGen += 1;
       this._clearPowerDebounce();
       this._poll.stop();
@@ -535,17 +556,12 @@ export class KrautControlActuatorsCard extends LitElement {
         this._resumingAll = false;
       }
       this._menu.close(false);
-    } else if (hass.user?.is_admin === false) {
+    } else if (nextHass.user?.is_admin === false) {
       this._menu.close(false);
     }
-    this._widget.setHass(hass);
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
     const devCount = Array.isArray(data?.devices) ? data.devices.length : 2;
     const sensorCount = Array.isArray(data?.sensors) ? data.sensors.length : 0;
@@ -553,15 +569,11 @@ export class KrautControlActuatorsCard extends LitElement {
     return Math.max(3, Math.min(8, 1 + Math.ceil(effective * 0.7)));
   }
 
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-actuators-card").gridOptions };
-  }
-
   private _resolvedLang(): string {
     return resolveCardLang(this._widget.hass, this._config.language);
   }
 
-  private _wsParams(): Record<string, unknown> {
+  protected override _wsParams(): Record<string, unknown> {
     const params = buildStandardWsParams(this._resolvedLang(), this._config);
     const scope = _trimOrEmpty(this._config.scope);
     if (scope) params.scope = scope;

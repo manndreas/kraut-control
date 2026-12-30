@@ -8,9 +8,8 @@
  * whenever the growbox's growth phase, configuration, or user language changes.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import {
   PHASE_TIP_CARD_I18N,
   type PhaseTipCardLabels,
@@ -32,9 +31,9 @@ import type {
   PhaseTipPayload,
   PhaseTipTarget,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   dispatchMoreInfo,
   isGermanLang,
   navigateToLovelacePath,
@@ -292,7 +291,9 @@ function renderInlineMd(raw: string): Array<TemplateResult | string> {
   });
 }
 
-export class KrautControlPhaseTipCard extends LitElement {
+export class KrautControlPhaseTipCard extends KrautWidgetCard<PhaseTipCardConfig, PhaseTipPayload> {
+  protected static override _meta = cardMeta("kraut-control-phase-tip-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -306,37 +307,35 @@ export class KrautControlPhaseTipCard extends LitElement {
     _config: { state: true },
   };
 
-  static getStubConfig(): PhaseTipCardConfig {
-    return cardMeta("kraut-control-phase-tip-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-phase-tip-card");
-  }
-
-  private readonly _widget: WidgetDataController<PhaseTipPayload>;
   private _restoreFocusAfterRetry = false;
 
-  declare private _config: PhaseTipCardConfig;
-
   constructor() {
-    super();
-    this._config = {};
-    this._widget = new WidgetDataController<PhaseTipPayload>(this, {
+    super({
       subscribeType: "kraut_control/subscribe_phase_tip",
       fallbackType: "kraut_control/phase_tip",
+      initialConfig: {},
       retryCooldownMs: 15_000,
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        if (_isRecord(payload) && payload.found) {
-          const entryId = _ownTrimmedString(payload, "entry_id");
-          if (entryId) {
-            rememberActiveGrowbox(entryId, _ownTrimmedString(payload, "growbox"));
-          }
-        }
-      },
     });
+  }
+
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): PhaseTipCardConfig {
+    return _normalizePhaseTipConfig(rawInput as PhaseTipCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: PhaseTipPayload): void {
+    if (_isRecord(payload) && payload.found) {
+      const entryId = _ownTrimmedString(payload, "entry_id");
+      if (entryId) {
+        rememberActiveGrowbox(entryId, _ownTrimmedString(payload, "growbox"));
+      }
+    }
   }
 
   private readonly _handleRetry = (): void => {
@@ -375,31 +374,32 @@ export class KrautControlPhaseTipCard extends LitElement {
     this._restoreFocusAfterRetry = false;
   }
 
-  setConfig(config: PhaseTipCardConfig): void {
-    const prevGrowbox = this._config.growbox;
-    const prevEntity = this._config.entity;
-    const prevLang = this._config.language;
-    const next = _normalizePhaseTipConfig(config);
-    const targetChanged = next.growbox !== prevGrowbox || next.entity !== prevEntity;
-    const langChanged = next.language !== prevLang;
-    this._config = next;
-    if (targetChanged) {
-      this._restoreFocusAfterRetry = false;
+  protected override _configResetAction(
+    prevConfig: PhaseTipCardConfig,
+    nextConfig: PhaseTipCardConfig,
+  ): ConfigResetAction {
+    if (nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity) {
+      return "clear";
     }
-    this._widget.resetForConfig(targetChanged, false, {
-      resync: targetChanged || langChanged,
-    });
+    return nextConfig.language !== prevConfig.language ? "refetch" : "none";
   }
 
-  set hass(hass: HomeAssistant | null) {
-    if (!hass) {
+  protected override _onConfigChanged(
+    prevConfig: PhaseTipCardConfig,
+    nextConfig: PhaseTipCardConfig,
+  ): void {
+    if (nextConfig.growbox !== prevConfig.growbox || nextConfig.entity !== prevConfig.entity) {
       this._restoreFocusAfterRetry = false;
     }
-    this._widget.setHass(hass);
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
+  protected override _onHassChanged(
+    _prevHass: HomeAssistant | null | undefined,
+    nextHass: HomeAssistant | null | undefined,
+  ): void {
+    if (!nextHass) {
+      this._restoreFocusAfterRetry = false;
+    }
   }
 
   private _validData(): PhaseTipPayload | null {
@@ -411,14 +411,14 @@ export class KrautControlPhaseTipCard extends LitElement {
     return _optTrimmedString(this._widget.error) || null;
   }
 
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._validData();
     const error = this._resolvedError();
     if (error && !data?.found) {
       return 2;
     }
     if (!data) {
-      return cardMeta("kraut-control-phase-tip-card").cardSize;
+      return super.getCardSize();
     }
     if (!data.found) {
       return 2;
@@ -467,16 +467,8 @@ export class KrautControlPhaseTipCard extends LitElement {
     };
   }
 
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-phase-tip-card").gridOptions };
-  }
-
   private _resolvedLang(): string {
     return resolveCardLang(this._widget.hass, this._config.language);
-  }
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._resolvedLang(), this._config);
   }
 
   // Watch both `phase_entity_id` and `status_entity_id.attributes.phase` so fallback polling

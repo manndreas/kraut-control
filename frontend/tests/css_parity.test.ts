@@ -1144,6 +1144,7 @@ describe("Static CSS-class parity across cards and components", () => {
     const componentFiles = [
       ...listTsFiles(COMPONENTS_DIR),
       path.join(CARDS_DIR, "shared.ts"),
+      path.join(CARDS_DIR, "chrome.ts"),
       path.join(SRC_ROOT, "shared/trichome.ts"),
     ];
     const allTokenCss = extractCssClasses(
@@ -1310,6 +1311,7 @@ describe("Static CSS-class parity across cards and components", () => {
     for (const compFile of [
       ...listTsFiles(COMPONENTS_DIR),
       path.join(CARDS_DIR, "shared.ts"),
+      path.join(CARDS_DIR, "chrome.ts"),
       path.join(SRC_ROOT, "shared/trichome.ts"),
     ]) {
       const loaded = await resolveElementLoadedCss(compFile);

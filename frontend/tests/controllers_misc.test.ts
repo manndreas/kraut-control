@@ -810,10 +810,10 @@ test("WidgetDataController skips watch-key scans while subscribed, hydrates stat
   assert.equal(widget.isSubscribed, true);
   assert.deepEqual(widget.data, { value: 1, labels: { title: "Grow" } });
 
-  // Subsequent push omitting static labels transparently reattaches cached labels
+  // Subsequent push frames pass through verbatim without mutating fields
   assert.ok(stream.push);
   stream.push({ value: 2 });
-  assert.deepEqual(widget.data, { value: 2, labels: { title: "Grow" } });
+  assert.deepEqual(widget.data, { value: 2 });
 
   const watchAfterData = watchCalls;
   const updatesAfterData = host.updates;
@@ -962,21 +962,26 @@ test("WidgetDataController deduplicates boundary refreshes, isolates resetForCon
   assert.equal(widget.data?.v, 1);
   assert.equal(widget.clockOffsetMs, 2_000);
 
-  // Out-of-order refresh(): slower first refresh must not overwrite newer second refresh
+  // Overlapping refresh() calls serialize cleanly so the trailing refresh always wins
   const p1 = widget.refresh();
   const p2 = widget.refresh();
+  assert.equal(p1, p2);
+  assert.equal(callIndex, 2);
+  firstRefresh.resolve({ v: 10 });
+  await flushMicrotasks();
+  assert.equal(callIndex, 3);
+  assert.equal(widget.data?.v, 10);
   secondRefresh.resolve({ v: 20 });
   await p2;
-  assert.equal(widget.data?.v, 20);
-  firstRefresh.resolve({ v: 10 });
-  await p1;
   assert.equal(widget.data?.v, 20);
 
   // Boundary refresh deduplicates same key within cooldown and dispatches after cooldown or key change
   const callsBeforeBoundary = wsCalls.length;
   assert.equal(widget.refreshIfBoundaryExpired("hold:1", 60_000, Date.now()), true);
   assert.equal(widget.refreshIfBoundaryExpired("hold:1", 60_000, Date.now() + 30_000), false);
+  await flushMicrotasks();
   assert.equal(widget.refreshIfBoundaryExpired("hold:2", 60_000, Date.now() + 30_000), true);
+  await flushMicrotasks();
   assert.equal(widget.refreshIfBoundaryExpired("hold:2", 60_000, Date.now() + 90_000), true);
   await flushMicrotasks();
   assert.equal(wsCalls.length, callsBeforeBoundary + 3);

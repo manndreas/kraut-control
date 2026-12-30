@@ -17,7 +17,7 @@ import { akfDisplayPercent } from "../../shared/format.ts";
 import { rememberActiveGrowbox } from "../../shared/nav_handoff.ts";
 import { KC_CARD_CHROME_STYLES, KC_CHIP_STYLES, KC_TOKENS } from "../../styles/tokens.ts";
 import type { HassEntityState, HomeAssistant, NavSummaryPayload } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { cardConfigForm, cardMeta, resolveCardSize, resolveGridOptions } from "../meta.ts";
 import {
   buildStandardWsParams,
   navigateToLovelacePath,
@@ -791,7 +791,7 @@ export class KrautControlNavCard extends LitElement {
 
   getCardSize(): number {
     if (!this._hasConfig) {
-      return cardMeta("kraut-control-nav-card").cardSize;
+      return resolveCardSize(cardMeta("kraut-control-nav-card"), this._config);
     }
     const data = this._widget.data;
     const error = this._widget.error?.trim() || null;
@@ -804,7 +804,7 @@ export class KrautControlNavCard extends LitElement {
     if (!data && !error && rowCount === 0) {
       const pendingRows = (journalCanHydrate ? 1 : 0) + (devicesCanHydrate ? 1 : 0);
       return pendingRows === 2
-        ? cardMeta("kraut-control-nav-card").cardSize
+        ? resolveCardSize(cardMeta("kraut-control-nav-card"), this._config)
         : Math.max(1, pendingRows);
     }
     if (rowCount === 0) {
@@ -814,7 +814,7 @@ export class KrautControlNavCard extends LitElement {
   }
 
   getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-nav-card").gridOptions };
+    return resolveGridOptions(cardMeta("kraut-control-nav-card"), this._config);
   }
 
   private _resolvedLang(): string {

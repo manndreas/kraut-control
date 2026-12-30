@@ -122,9 +122,9 @@ test("IntervalController refuses to schedule while disconnected and handles repe
     assert.equal(ticks, 2);
     assert.equal(visibles, 1);
 
-    // Remounting re-enables scheduling cleanly with balanced add/remove counts
+    // Remounting automatically restores the persisted desired schedule cleanly
     document.body.appendChild(el);
-    assert.equal(el.timer.running, false);
+    assert.equal(el.timer.running, true);
     el.timer.ensure(
       () => {
         ticks += 10;

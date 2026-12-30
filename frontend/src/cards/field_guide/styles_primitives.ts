@@ -360,10 +360,10 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
   }
   .fg-live-chip.is-clickable {
     cursor: pointer;
-    border-color: #767676;
+    border-color: #787878;
     border-color: color-mix(
       in srgb,
-      var(--primary-text-color, #212121) 52%,
+      var(--primary-text-color, #212121) 56%,
       var(--kc-surface-card, #fff)
     );
     transition: border-color 0.15s ease, background-color 0.15s ease;
@@ -414,7 +414,7 @@ export const FIELD_GUIDE_PRIMITIVE_STYLES = css`
     background: var(--kc-surface-recessed, #f7f7f7);
   }
   .fg-live-chip.is-clickable:hover:not(:disabled) {
-    border-color: #0d7db0;
+    border-color: #1085ba;
     border-color: color-mix(
       in srgb,
       var(--primary-color, #03a9f4) 68%,

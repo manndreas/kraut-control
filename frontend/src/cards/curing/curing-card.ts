@@ -18,13 +18,12 @@
  * - Real-time push updates via `kraut_control/subscribe_curing_overview`.
  */
 
-import { html, LitElement, nothing, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 
 import { renderBulletGauge } from "../../components/bullet_gauge.ts";
 import "../../components/tooltip.ts";
 import { ConfirmActionController } from "../../controllers/confirm_action.ts";
 import { IntervalController } from "../../controllers/interval.ts";
-import { WidgetDataController } from "../../controllers/widget_data.ts";
 import { extractHaErrorMessage } from "../../errors.ts";
 import { CURING_CARD_I18N, type CuringCardI18nKey } from "../../generated/i18n/curing_card.ts";
 import { defineElementOnce, registerCustomCard } from "../../registry.ts";
@@ -46,12 +45,11 @@ import type {
   CuringDryingPayload,
   CuringOverviewPayload,
   HassEntityState,
-  HomeAssistant,
   NumberBand,
 } from "../../types.ts";
-import { cardConfigForm, cardMeta } from "../meta.ts";
+import { type ConfigResetAction, KrautWidgetCard } from "../base_card.ts";
+import { cardMeta } from "../meta.ts";
 import {
-  buildStandardWsParams,
   callHaService,
   dispatchMoreInfo,
   focusFirstAvailable,
@@ -201,7 +199,12 @@ function _foundContainers(
   return payload?.found && Array.isArray(payload.containers) ? payload.containers : [];
 }
 
-export class KrautControlCuringCard extends LitElement {
+export class KrautControlCuringCard extends KrautWidgetCard<
+  CuringCardConfig,
+  CuringOverviewPayload
+> {
+  protected static override _meta = cardMeta("kraut-control-curing-card");
+
   static override styles = [
     KC_TOKENS,
     KC_CARD_CHROME_STYLES,
@@ -223,23 +226,13 @@ export class KrautControlCuringCard extends LitElement {
     _nowMs: { state: true },
   };
 
-  static getStubConfig(): CuringCardConfig {
-    return cardMeta("kraut-control-curing-card").stubConfig();
-  }
-
-  static getConfigForm(): Record<string, unknown> {
-    return cardConfigForm("kraut-control-curing-card");
-  }
-
   private readonly _ageTimer = new IntervalController(this);
   private readonly _burpConfirm = new ConfirmActionController<"burp">(this, {
     restoreFocusOnToggle: true,
     isBusy: () => this._loggingBurp,
   });
-  private readonly _widget: WidgetDataController<CuringOverviewPayload>;
   private _configGen = 0;
 
-  declare private _config: CuringCardConfig;
   declare private _loggingBurp: boolean;
   declare private _actionError: string | null;
   declare private _selectedBurpIds: string[];
@@ -248,41 +241,66 @@ export class KrautControlCuringCard extends LitElement {
   declare private _nowMs: number;
 
   constructor() {
-    super();
-    this._config = {};
+    super({
+      subscribeType: "kraut_control/subscribe_curing_overview",
+      fallbackType: "kraut_control/curing_overview",
+      initialConfig: {},
+    });
     this._loggingBurp = false;
     this._actionError = null;
     this._selectedBurpIds = [];
     this._recentBurpedAt = _emptyBurpMap();
     this._lastLoggedAt = null;
     this._nowMs = Date.now();
-    this._widget = new WidgetDataController<CuringOverviewPayload>(this, {
-      subscribeType: "kraut_control/subscribe_curing_overview",
-      fallbackType: "kraut_control/curing_overview",
-      getParams: () => this._wsParams(),
-      getWatchKey: () => this._computeWatchKey(),
-      onData: (payload) => {
-        if (payload.found) {
-          rememberActiveGrowbox(payload.entry_id, payload.growbox);
-        }
-        this._nowMs = this._widget.serverNowMs();
-        this._reconcileOptimisticBurps(_foundContainers(payload));
-        this._reconcileBurpSelection(payload);
-        this._syncAgeTimer();
-      },
-    });
   }
 
-  setConfig(config: CuringCardConfig): void {
-    const nextConfig = _normalizeConfig(config);
-    const prevGrowbox = _trimmedStr(this._config.growbox);
-    const prevEntity = _trimmedStr(this._config.entity);
-    const prevLang = this._lang();
+  protected override _normalizeConfig(
+    _raw: Record<string, unknown>,
+    rawInput?: unknown,
+  ): CuringCardConfig {
+    return _normalizeConfig(rawInput as CuringCardConfig);
+  }
+
+  protected override _watchKey(): string {
+    return this._computeWatchKey();
+  }
+
+  protected override _onPayload(payload: CuringOverviewPayload): void {
+    if (payload.found) {
+      rememberActiveGrowbox(payload.entry_id, payload.growbox);
+    }
+    this._nowMs = this._widget.serverNowMs();
+    this._reconcileOptimisticBurps(_foundContainers(payload));
+    this._reconcileBurpSelection(payload);
+    this._syncAgeTimer();
+  }
+
+  protected override _configResetAction(
+    prevConfig: CuringCardConfig,
+    nextConfig: CuringCardConfig,
+  ): ConfigResetAction {
+    if (
+      _trimmedStr(nextConfig.growbox) !== _trimmedStr(prevConfig.growbox) ||
+      _trimmedStr(nextConfig.entity) !== _trimmedStr(prevConfig.entity)
+    ) {
+      return "clear";
+    }
+    return resolveCardLang(this._hass, nextConfig.language) !==
+      resolveCardLang(this._hass, prevConfig.language)
+      ? "refetch"
+      : "none";
+  }
+
+  protected override _onConfigChanged(
+    prevConfig: CuringCardConfig,
+    nextConfig: CuringCardConfig,
+  ): void {
     const targetChanged =
-      _trimmedStr(nextConfig.growbox) !== prevGrowbox ||
-      _trimmedStr(nextConfig.entity) !== prevEntity;
-    this._config = nextConfig;
-    const langChanged = this._lang() !== prevLang;
+      _trimmedStr(nextConfig.growbox) !== _trimmedStr(prevConfig.growbox) ||
+      _trimmedStr(nextConfig.entity) !== _trimmedStr(prevConfig.entity);
+    const langChanged =
+      resolveCardLang(this._hass, nextConfig.language) !==
+      resolveCardLang(this._hass, prevConfig.language);
     if (targetChanged) {
       this._configGen += 1;
       this._loggingBurp = false;
@@ -295,28 +313,18 @@ export class KrautControlCuringCard extends LitElement {
     } else if (langChanged) {
       this._actionError = null;
     }
-    this._widget.resetForConfig(targetChanged, false, { resync: targetChanged || langChanged });
   }
 
-  set hass(hass: HomeAssistant | null | undefined) {
-    this._widget.setHass(hass);
+  protected override _onHassChanged(): void {
     this._syncAgeTimer();
   }
 
-  get hass(): HomeAssistant | null {
-    return this._widget.hass;
-  }
-
-  getCardSize(): number {
+  override getCardSize(): number {
     const data = this._widget.data;
-    if (!data) return cardMeta("kraut-control-curing-card").cardSize;
+    if (!data) return super.getCardSize();
     const hasDrying = data.found && data.drying ? 2 : 0;
     const jars = _foundContainers(data).length;
     return Math.max(2, Math.min(8, hasDrying + Math.max(1, jars) + 1));
-  }
-
-  getGridOptions(): Record<string, unknown> {
-    return { ...cardMeta("kraut-control-curing-card").gridOptions };
   }
 
   override connectedCallback(): void {
@@ -332,26 +340,12 @@ export class KrautControlCuringCard extends LitElement {
     this._loggingBurp = false;
   }
 
-  private _lang(): string {
-    const configLang = _trimmedStr(this._config.language);
-    if (configLang) return configLang;
-    const hass = this._widget.hass;
-    if (_trimmedStr(hass?.locale?.language) || _trimmedStr(hass?.language)) {
-      return resolveCardLang(hass);
-    }
-    return _trimmedStr(this._widget.data?.language) || "en";
-  }
-
   private _labels(): Readonly<Record<CuringCardI18nKey, string>> {
     return resolveCardLabels(CURING_CARD_I18N, this._lang());
   }
 
   private _t(key: CuringCardI18nKey, params?: Readonly<Record<string, string | number>>): string {
     return tCard(CURING_CARD_I18N, this._lang(), key, params);
-  }
-
-  private _wsParams(): Record<string, unknown> {
-    return buildStandardWsParams(this._lang(), this._config);
   }
 
   private _computeWatchKey(): string {

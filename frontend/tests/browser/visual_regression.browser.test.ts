@@ -29,7 +29,7 @@ type ViewportWidth = 412 | 880;
 type VisualCardTag = "kraut-control-status-card" | "kraut-control-light-cycle-card";
 
 interface VisualCardElement extends HTMLElement {
-  hass: HomeAssistant | null;
+  hass: HomeAssistant | null | undefined;
   setConfig(config: Record<string, unknown>): void;
   updateComplete: Promise<boolean>;
 }

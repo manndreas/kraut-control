@@ -892,7 +892,7 @@ describe("kraut-control-journal-card browser layout & accessibility", () => {
       const pickedChip = mustQuery<HTMLElement>(root, ".jr-picked-chip");
       const pickedStyleLtr = getComputedStyle(pickedChip);
       expect(pickedStyleLtr.paddingTop).toBe("4px");
-      expect(pickedStyleLtr.paddingBottom).toBe("2px");
+      expect(pickedStyleLtr.paddingBottom).toBe("4px");
       expect(pickedStyleLtr.paddingLeft).toBe("4px");
       expect(pickedStyleLtr.paddingRight).toBe("6px");
       assertZeroOverflow(haCard);

@@ -74,6 +74,7 @@ function defineLazyCard(
   const ctor = createLazyCardClass({
     tagName: tag,
     card: overrides.card ?? { type: tag, name: `Test ${suffix}`, description: "desc" },
+    cardName: overrides.cardName,
     stubConfig: overrides.stubConfig ?? (() => ({ type: `custom:${tag}` })),
     configForm: overrides.configForm,
     cardSize: overrides.cardSize ?? 2,
@@ -278,7 +279,7 @@ describe("createLazyCardClass", () => {
     assert.ok(errEl);
     assert.equal(
       errEl.querySelector("span")?.textContent,
-      `Failed to load ${tag}: chunk network error`,
+      "Failed to load Fail Lazy: chunk network error",
     );
     const retryBtn = errEl.querySelector("button.kc-lazy-retry");
     assert.ok(retryBtn instanceof HTMLButtonElement);
@@ -407,14 +408,14 @@ describe("createLazyCardClass", () => {
     await settle();
     assert.equal(
       elStr.querySelector(".kc-lazy-error span")?.textContent,
-      `Failed to load ${strErr.tag}: offline-string-reason`,
+      "Failed to load Test str-err: offline-string-reason",
     );
 
     const blankErr = defineLazyCard("blank-err", {
       cardSize: 1,
       gridOptions: { columns: 6 },
       load: async () => {
-        throw { opaque: true };
+        throw {};
       },
     });
 
@@ -424,7 +425,7 @@ describe("createLazyCardClass", () => {
     await settle();
     assert.equal(
       elDe.querySelector(".kc-lazy-error span")?.textContent,
-      `Karte ${blankErr.tag} konnte nicht geladen werden: Unbekannter Fehler`,
+      "Karte Test blank-err konnte nicht geladen werden: Unbekannter Fehler",
     );
     assert.equal(elDe.querySelector("button.kc-lazy-retry")?.textContent, "Erneut versuchen");
 
@@ -434,7 +435,7 @@ describe("createLazyCardClass", () => {
     await settle();
     assert.equal(
       elEn.querySelector(".kc-lazy-error span")?.textContent,
-      `Failed to load ${blankErr.tag}: Unknown error`,
+      "Failed to load Test blank-err: Unknown error",
     );
     assert.equal(elEn.querySelector("button.kc-lazy-retry")?.textContent, "Retry");
   });
@@ -920,9 +921,38 @@ describe("registerAllLazyCards", () => {
         expectedStub,
         `Stub mismatch on loaded class ${implTag}`,
       );
-      assertConfigForm(spec, implCtor.getConfigForm, implTag);
+      assertConfigForm(spec, implCtor.getConfigForm?.bind(implCtor), implTag);
+      assert.ok((meta.cardName?.("en") ?? "").length > 0);
+      assert.ok((meta.cardName?.("de") ?? "").length > 0);
       el.remove();
     }
+  });
+
+  test("supports dynamic cardSize/gridOptions functions, localized cardName errors, and null hass forwarding", async () => {
+    const dyn = defineLazyCard("dynamic-spec", {
+      cardName: (lang) => (lang === "de" ? "Dynamische Karte" : "Dynamic Card"),
+      cardSize: (cfg) => (cfg?.compact ? 2 : 5),
+      gridOptions: (cfg) => ({ columns: cfg?.compact ? 6 : 12, rows: "auto" }),
+      load: async () => {
+        throw new Error("chunk failed");
+      },
+    });
+    const el = document.createElement(dyn.tag) as LovelaceCardElement;
+    assert.equal(el.getCardSize?.(), 5);
+    assert.deepEqual(el.getGridOptions?.(), { columns: 12, rows: "auto" });
+    el.setConfig({ compact: true, language: "de" });
+    assert.equal(el.getCardSize?.(), 2);
+    assert.deepEqual(el.getGridOptions?.(), { columns: 6, rows: "auto" });
+
+    // Null hass while unmounted/failed must not trigger extra mount attempts
+    el.hass = null;
+    document.body.appendChild(el);
+    await settle();
+    assert.equal(
+      el.querySelector(".kc-lazy-error span")?.textContent,
+      "Karte Dynamische Karte konnte nicht geladen werden: chunk failed",
+    );
+    el.remove();
   });
 });
 

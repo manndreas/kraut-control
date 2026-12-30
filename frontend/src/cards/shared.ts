@@ -15,10 +15,41 @@ import {
   SUPPORTED_CARD_LOCALES,
 } from "../generated/i18n/locales.ts";
 import { isGermanLang } from "../shared/format.ts";
-import { unrefTimer } from "../shared/runtime.ts";
+import { dispatchMoreInfo, unrefTimer } from "../shared/runtime.ts";
 import type { HomeAssistant } from "../types.ts";
 
-export { isGermanLang, unrefTimer };
+export {
+  type AlertRowOptions,
+  type AlertSeverity,
+  alertSeverityIcon,
+  type CardChromeStateOptions,
+  type ChipToneOption,
+  type ChromeCardHeaderOptions,
+  chipToneClass,
+  type EntityChipOptions,
+  type EntityChipTooltipOptions,
+  type ExternalLinkOptions,
+  handleMenuKeydown,
+  type IconBadgeTone,
+  iconBadgeToneClass,
+  type LiveRegionOptions,
+  type MenuItemOption,
+  type MenuKeydownOptions,
+  type MenuPanelOptions,
+  renderAlertRow,
+  renderCardChromeState,
+  renderCardHeader as renderChromeCardHeader,
+  renderCardSkeleton,
+  renderDismissibleErrorBox,
+  renderEmptyState,
+  renderEntityChip,
+  renderErrorBox,
+  renderExternalLink,
+  renderLiveRegion,
+  renderMenuPanel,
+  renderPostLoadErrorBanner,
+} from "./chrome.ts";
+export { dispatchMoreInfo, isGermanLang, unrefTimer };
 
 const _SUPPORTED_LOCALE_SET: ReadonlySet<string> = new Set<string>(SUPPORTED_CARD_LOCALES);
 const _URI_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
@@ -131,26 +162,6 @@ export function quantizePowerState(rawState: string | undefined): string {
     return String(quantized);
   }
   return rawState;
-}
-
-/** Open Home Assistant's native more-info dialog for an entity from a card host. */
-export function dispatchMoreInfo(host: EventTarget, entityId: string | null | undefined): void {
-  const cleanEntityId = typeof entityId === "string" ? entityId.trim() : "";
-  if (
-    !cleanEntityId ||
-    typeof CustomEvent !== "function" ||
-    typeof host?.dispatchEvent !== "function"
-  ) {
-    return;
-  }
-  host.dispatchEvent(
-    new CustomEvent("hass-more-info", {
-      detail: { entityId: cleanEntityId },
-      bubbles: true,
-      // Must be composed so the event crosses Shadow DOM up to HA's root listener.
-      composed: true,
-    }),
-  );
 }
 
 function _hasUnsafeNavigationChars(value: string): boolean {

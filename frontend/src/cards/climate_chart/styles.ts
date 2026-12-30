@@ -203,7 +203,7 @@ export const CLIMATE_CHART_STYLES = css`
     justify-content: center;
     gap: 3px;
     min-width: 0;
-    min-height: 37px;
+    min-height: 43px;
     flex: 1 1 auto;
   }
   .cc-target-summary {
@@ -213,7 +213,7 @@ export const CLIMATE_CHART_STYLES = css`
     gap: 5px;
     min-width: 0;
     max-width: 100%;
-    min-height: 17px;
+    min-height: 24px;
     font-size: var(--kc-font-xs, 0.78rem);
     font-weight: 600;
     color: var(--primary-text-color);
@@ -252,11 +252,11 @@ export const CLIMATE_CHART_STYLES = css`
     flex-shrink: 0;
     margin-inline-start: auto;
   }
-  /* Match 36px outer height across .cc-ranges (28 + 6 pad + 2 border) and .cc-more-info-btn. */
+  /* Match 36px outer height across borderless .cc-ranges (30 + 6 pad) and .cc-more-info-btn. */
   .cc-ranges .kc-seg-btn {
     min-width: 24px;
-    min-height: 28px;
-    padding-block: 4px 2px;
+    min-height: 30px;
+    padding-block: 4px;
     padding-inline: 9px;
   }
   .cc-more-info-btn {
@@ -549,7 +549,7 @@ export const CLIMATE_CHART_STYLES = css`
     align-items: center;
     align-content: flex-start;
     gap: 9px 14px;
-    min-height: 44px;
+    min-height: 48px;
     box-sizing: border-box;
     margin-top: 12px;
     padding-top: 10px;
@@ -783,10 +783,10 @@ export const CLIMATE_CHART_STYLES = css`
     }
     /* Keep single-probe cards compact (3 wrapped rows max at 7d RH); reserve 4 rows only with probe/stratification chips. */
     .cc-legend:not(.is-lung-room) {
-      min-height: 80px;
+      min-height: 88px;
     }
     .cc-legend.has-probe-meta:not(.is-lung-room) {
-      min-height: 98px;
+      min-height: 104px;
     }
   }
 

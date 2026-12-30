@@ -3,6 +3,7 @@ import { describe, test, vi } from "vitest";
 
 import {
   dismissFallbackToast,
+  MAX_TOAST_DURATION_MS,
   showToast,
   type ToastKind,
   type ToastOptions,
@@ -239,8 +240,13 @@ describe("toast DOM, accessibility, and XSS hardening", () => {
     });
     const el = document.getElementById("kc-fallback-toast");
     assert.ok(el);
-    assert.equal(el.textContent, payload);
-    assert.equal(el.children.length, 0);
+    const textSpan = el.querySelector<HTMLSpanElement>("span");
+    const closeBtn = el.querySelector<HTMLButtonElement>("button.kc-fallback-toast-close");
+    assert.ok(textSpan);
+    assert.ok(closeBtn);
+    assert.equal(textSpan.textContent, payload);
+    assert.equal(el.querySelector("img"), null);
+    assert.equal(el.querySelector("script"), null);
     assert.equal(el.className, "kc-fallback-toast is-info");
     assert.ok(el.style.cssText.includes("var(--primary-color"));
     assert.ok(el.style.cssText.includes("box-sizing: border-box"));
@@ -256,14 +262,132 @@ describe("toast DOM, accessibility, and XSS hardening", () => {
     // Empty or whitespace messages must not disturb an already-active fallback toast.
     showToast("   \n\t  ");
     showToast(undefined as unknown as string);
-    assert.equal(document.getElementById("kc-fallback-toast")?.textContent, "Injected class");
+    assert.equal(
+      document.getElementById("kc-fallback-toast")?.querySelector("span")?.textContent,
+      "Injected class",
+    );
 
     // Non-callable CustomEvent stub still renders fallback safely.
     vi.stubGlobal("CustomEvent", {} as unknown as typeof CustomEvent);
     showToast("Non-callable CustomEvent", { durationMs: 0 } satisfies ToastOptions);
     assert.equal(
-      document.getElementById("kc-fallback-toast")?.textContent,
+      document.getElementById("kc-fallback-toast")?.querySelector("span")?.textContent,
       "Non-callable CustomEvent",
     );
+  });
+
+  test("pauses timer on hover/focus, supports close button and Escape, clamps 32-bit delays, and localizes labels", () => {
+    vi.useFakeTimers();
+    try {
+      showToast("Gespeichert", { kind: "success", durationMs: 2500, lang: "de" });
+      const live = document.getElementById("kc-fallback-toast-live");
+      const toast = document.getElementById("kc-fallback-toast");
+      assert.ok(live);
+      assert.ok(toast);
+      assert.equal(live.getAttribute("aria-label"), "Benachrichtigungen");
+      assert.equal(live.getAttribute("aria-live"), "polite");
+      const closeBtn = toast.querySelector<HTMLButtonElement>("button.kc-fallback-toast-close");
+      assert.ok(closeBtn);
+      assert.equal(closeBtn.getAttribute("aria-label"), "Schließen");
+
+      // Hover pauses auto-dismiss; leaving resumes with >= 1000ms remaining
+      vi.advanceTimersByTime(2000);
+      toast.dispatchEvent(new MouseEvent("mouseenter"));
+      vi.advanceTimersByTime(10_000);
+      assert.ok(document.getElementById("kc-fallback-toast"));
+
+      toast.dispatchEvent(new MouseEvent("mouseleave"));
+      vi.advanceTimersByTime(900);
+      assert.ok(document.getElementById("kc-fallback-toast"));
+      vi.advanceTimersByTime(200);
+      assert.equal(document.getElementById("kc-fallback-toast"), null);
+
+      // Focus pauses auto-dismiss; internal focus transfer stays paused; external focusout resumes
+      showToast("Focus pause test", { kind: "error", durationMs: 2000, lang: "en" });
+      const liveEn = document.getElementById("kc-fallback-toast-live");
+      const toastEn = document.getElementById("kc-fallback-toast");
+      assert.ok(liveEn && toastEn);
+      assert.equal(liveEn.getAttribute("aria-label"), "Notifications");
+      assert.equal(liveEn.getAttribute("aria-live"), "assertive");
+      const closeBtnEn = toastEn.querySelector<HTMLButtonElement>(
+        "button.kc-fallback-toast-close",
+      )!;
+      assert.equal(closeBtnEn.getAttribute("aria-label"), "Close");
+
+      toastEn.dispatchEvent(new FocusEvent("focusin"));
+      vi.advanceTimersByTime(5000);
+      assert.ok(document.getElementById("kc-fallback-toast"));
+      toastEn.dispatchEvent(new FocusEvent("focusout", { relatedTarget: closeBtnEn }));
+      vi.advanceTimersByTime(5000);
+      assert.ok(document.getElementById("kc-fallback-toast"));
+
+      // Moving focus outside the toast while not hovered resumes timer and dismisses
+      toastEn.dispatchEvent(new FocusEvent("focusout", { relatedTarget: document.body }));
+      vi.advanceTimersByTime(2500);
+      assert.equal(document.getElementById("kc-fallback-toast"), null);
+
+      // Hovering while focused: mouseleave stays paused until focus leaves; close button dismisses immediately
+      document.documentElement.lang = "de-DE";
+      showToast("Lang from document", { kind: "warning", durationMs: 2000 });
+      const docLangToast = document.getElementById("kc-fallback-toast")!;
+      assert.equal(
+        docLangToast.querySelector("button.kc-fallback-toast-close")?.getAttribute("aria-label"),
+        "Schließen",
+      );
+      docLangToast.dispatchEvent(new MouseEvent("mouseenter"));
+      docLangToast.dispatchEvent(new FocusEvent("focusin"));
+      docLangToast.dispatchEvent(new MouseEvent("mouseleave"));
+      vi.advanceTimersByTime(5000);
+      assert.ok(document.getElementById("kc-fallback-toast"));
+      docLangToast.querySelector<HTMLButtonElement>("button.kc-fallback-toast-close")!.click();
+      assert.equal(document.getElementById("kc-fallback-toast"), null);
+
+      // Clicking toast body also dismisses immediately; host in viewless document dispatches cleanly
+      const viewlessDoc = document.implementation.createHTMLDocument("viewless");
+      const viewlessHost = viewlessDoc.createElement("div");
+      viewlessDoc.body.appendChild(viewlessHost);
+      showToast("Body click dismiss", { host: viewlessHost, durationMs: 0 });
+      const bodyToast = viewlessDoc.getElementById("kc-fallback-toast")!;
+      assert.ok(bodyToast);
+      bodyToast.click();
+      assert.equal(viewlessDoc.getElementById("kc-fallback-toast"), null);
+
+      // Dispatching on an EventTarget when window is unavailable still delivers to host
+      const orphanHost = new EventTarget();
+      let orphanCount = 0;
+      orphanHost.addEventListener("hass-notification", () => {
+        orphanCount += 1;
+      });
+      const origWin = globalThis.window;
+      vi.stubGlobal("window", undefined);
+      try {
+        showToast("Windowless dispatch", { host: orphanHost, disableFallback: true });
+        assert.equal(orphanCount, 1);
+      } finally {
+        vi.stubGlobal("window", origWin);
+      }
+      document.documentElement.lang = "";
+
+      // Escape dismisses active toast (ignoring modified Escape)
+      showToast("Escape dismiss", { durationMs: MAX_TOAST_DURATION_MS + 10_000 });
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", shiftKey: true }));
+      assert.ok(document.getElementById("kc-fallback-toast"));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      assert.equal(document.getElementById("kc-fallback-toast"), null);
+
+      // Re-entrant dismissal inside hass-notification listener prevents stale fallback mount
+      const onNotif = (): void => {
+        dismissFallbackToast();
+      };
+      window.addEventListener("hass-notification", onNotif);
+      try {
+        showToast("Suppressed by re-entrant dismiss", { durationMs: 0 });
+        assert.equal(document.getElementById("kc-fallback-toast"), null);
+      } finally {
+        window.removeEventListener("hass-notification", onNotif);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

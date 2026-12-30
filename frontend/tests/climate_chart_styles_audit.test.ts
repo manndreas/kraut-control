@@ -652,8 +652,8 @@ describe("climate_chart/styles.ts RTL, native controls, pill padding, targets, a
 
     const rangeBtn = getRuleBody(cssText, ".cc-ranges .kc-seg-btn");
     expect(getPropertyValue(rangeBtn, "min-width")).toBe("24px");
-    expect(getPropertyValue(rangeBtn, "min-height")).toBe("28px");
-    expect(getPropertyValue(rangeBtn, "padding-block")).toBe("4px 2px");
+    expect(getPropertyValue(rangeBtn, "min-height")).toBe("30px");
+    expect(getPropertyValue(rangeBtn, "padding-block")).toBe("4px");
     expect(getPropertyValue(rangeBtn, "padding-inline")).toBe("9px");
 
     const sensorsBtn = getRuleBody(cssText, ".cc-sensors-toggle");

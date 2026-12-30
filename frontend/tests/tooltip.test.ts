@@ -80,12 +80,13 @@ function expectOpenState(
   expect(tip.hasAttribute("data-open")).toBe(open);
   expect(btn.getAttribute("aria-expanded")).toBe(open ? "true" : "false");
   expect(bubble.classList.contains("is-open")).toBe(open);
-  expect(bubble.getAttribute("aria-hidden")).toBe(open ? "false" : "true");
+  expect(bubble.getAttribute("popover")).toBe("manual");
+  expect(bubble.getAttribute("aria-hidden")).toBeNull();
   if (mode === "rich") {
-    expect(btn.getAttribute("aria-controls")).toBe(open ? "kc-tip-bubble" : null);
+    expect(btn.getAttribute("aria-controls")).toBe("kc-tip-bubble");
     expect(btn.getAttribute("aria-describedby")).toBeNull();
   } else {
-    expect(btn.getAttribute("aria-describedby")).toBe(open ? "kc-tip-bubble" : null);
+    expect(btn.getAttribute("aria-describedby")).toBe("kc-tip-bubble");
     expect(btn.getAttribute("aria-controls")).toBeNull();
   }
 }
@@ -700,8 +701,12 @@ describe("kc-tooltip lifecycle and cleanup", () => {
 
     expect(tip.hasAttribute("data-open")).toBe(false);
     expect(tip.shadowRoot?.querySelector("button.kc-tip-btn")).toBeNull();
-    expect(docRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["pointerdown", "keydown"]);
-    expect(winRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["resize", "scroll"]);
+    expect(docRemoveSpy.mock.calls.map(([type]) => type)).toEqual([
+      "pointerdown",
+      "keydown",
+      "scroll",
+    ]);
+    expect(winRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["resize"]);
 
     // Subsequent Escape is no longer intercepted
     const escEv = new KeyboardEvent("keydown", {
@@ -727,8 +732,12 @@ describe("kc-tooltip lifecycle and cleanup", () => {
     tip.remove();
 
     expect(tip.hasAttribute("data-open")).toBe(false);
-    expect(docRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["pointerdown", "keydown"]);
-    expect(winRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["resize", "scroll"]);
+    expect(docRemoveSpy.mock.calls.map(([type]) => type)).toEqual([
+      "pointerdown",
+      "keydown",
+      "scroll",
+    ]);
+    expect(winRemoveSpy.mock.calls.map(([type]) => type)).toEqual(["resize"]);
 
     // Global Escape and pointerdown listeners are genuinely gone
     const escEv = new KeyboardEvent("keydown", {
@@ -743,5 +752,141 @@ describe("kc-tooltip lifecycle and cleanup", () => {
     await mountCard(tip);
     const reattached = getTooltipParts(tip);
     expectOpenState(tip, reattached.btn, reattached.bubble, false, "plain");
+  });
+
+  it("invokes native Popover API, clamps via visualViewport, and dismisses when scrolled out of clipping view", async () => {
+    const clipContainer = document.createElement("div");
+    clipContainer.style.overflowY = "auto";
+    const shadowHost = document.createElement("div");
+    const shadow = shadowHost.attachShadow({ mode: "open" });
+    const tip = document.createElement("kc-tooltip") as KrautControlTooltip;
+    tip.label = "Popover tip";
+    tip.text = "Top-layer popover content";
+    shadow.appendChild(tip);
+    clipContainer.appendChild(shadowHost);
+    await mountCard(clipContainer);
+    await settle(tip);
+
+    const { btn, bubble } = getTooltipParts(tip);
+    let nativeOpen = false;
+    const showPopover = vi.fn(() => {
+      nativeOpen = true;
+    });
+    const hidePopover = vi.fn(() => {
+      nativeOpen = false;
+    });
+    (bubble as HTMLElement & { showPopover?: () => void }).showPopover = showPopover;
+    (bubble as HTMLElement & { hidePopover?: () => void }).hidePopover = hidePopover;
+    const origMatches = bubble.matches.bind(bubble);
+    vi.spyOn(bubble, "matches").mockImplementation((sel: string) =>
+      sel === ":popover-open" ? nativeOpen : origMatches(sel),
+    );
+
+    const vvListeners: Record<string, EventListener> = {};
+    const origVV = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: {
+        width: 320,
+        height: 500,
+        offsetLeft: 20,
+        offsetTop: 10,
+        addEventListener: (type: string, fn: EventListener) => {
+          vvListeners[type] = fn;
+        },
+        removeEventListener: (type: string) => {
+          delete vvListeners[type];
+        },
+      },
+    });
+
+    try {
+      let btnRect = new DOMRect(100, 120, 24, 24);
+      let clipRect = new DOMRect(0, 50, 320, 400);
+      mockElementRect(btn, () => btnRect);
+      mockElementRect(clipContainer, () => clipRect);
+      mockElementRect(bubble, () => new DOMRect(150, 60, 220, 40));
+
+      btn.click();
+      await settle(tip);
+      expect(showPopover).toHaveBeenCalledTimes(1);
+      expect(bubble.style.getPropertyValue("--kc-tip-vp-width")).toBe("320px");
+      expect(bubble.style.getPropertyValue("--kc-tip-shift")).toBe("-38px");
+
+      // Anchor scrolled above clipping container dismisses tooltip cleanly
+      btnRect = new DOMRect(100, 10, 24, 24);
+      shadow.dispatchEvent(new Event("scroll"));
+      await settle(tip);
+      expect(hidePopover).toHaveBeenCalledTimes(1);
+      expect(tip.hasAttribute("data-open")).toBe(false);
+
+      // Horizontal clipping container (overflowX: hidden) dismisses tooltip when anchor leaves X bounds
+      clipContainer.style.overflowX = "hidden";
+      btnRect = new DOMRect(100, 120, 24, 24);
+      clipRect = new DOMRect(50, 50, 200, 400);
+      btn.click();
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(true);
+      // Duplicate resize while popover is already shown does not re-call showPopover
+      const showCount = showPopover.mock.calls.length;
+      vvListeners.resize?.(new Event("resize"));
+      expect(showPopover).toHaveBeenCalledTimes(showCount);
+
+      btnRect = new DOMRect(20, 120, 24, 24);
+      shadow.dispatchEvent(new Event("scroll"));
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(false);
+
+      // Anchor scrolled below viewport bottom dismisses tooltip cleanly
+      clipContainer.style.overflowX = "";
+      btnRect = new DOMRect(100, 120, 24, 24);
+      clipRect = new DOMRect(0, 0, 320, 500);
+      btn.click();
+      await settle(tip);
+      btnRect = new DOMRect(100, 520, 24, 24);
+      vvListeners.scroll?.(new Event("scroll"));
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(false);
+
+      // Anchor scrolled outside viewport X bounds dismisses tooltip cleanly
+      btnRect = new DOMRect(100, 120, 24, 24);
+      btn.click();
+      await settle(tip);
+      btnRect = new DOMRect(400, 120, 24, 24);
+      vvListeners.scroll?.(new Event("scroll"));
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(false);
+
+      // Throwing matches(":popover-open"), showPopover, and hidePopover degrade cleanly
+      vi.spyOn(bubble, "matches").mockImplementationOnce(() => {
+        throw new Error("SyntaxError");
+      });
+      showPopover.mockImplementationOnce(() => {
+        throw new Error("InvalidStateError");
+      });
+      hidePopover.mockImplementationOnce(() => {
+        throw new Error("InvalidStateError");
+      });
+      btnRect = new DOMRect(100, 120, 24, 24);
+      btn.click();
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(true);
+      // Calling connectedCallback while already open refreshes listeners and viewport shift cleanly
+      tip.connectedCallback();
+      // Zero-size trigger button rect falls back to host rect during scroll check
+      btnRect = new DOMRect(0, 0, 0, 0);
+      mockElementRect(tip, () => new DOMRect(100, 120, 24, 24));
+      vvListeners.scroll?.(new Event("scroll"));
+      expect(tip.hasAttribute("data-open")).toBe(true);
+      tip.close();
+      await settle(tip);
+      expect(tip.hasAttribute("data-open")).toBe(false);
+    } finally {
+      if (origVV) {
+        Object.defineProperty(window, "visualViewport", origVV);
+      } else {
+        Reflect.deleteProperty(window, "visualViewport");
+      }
+    }
   });
 });
